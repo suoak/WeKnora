@@ -53,20 +53,20 @@ func portalBaseMember(
 	if row == nil || err != nil {
 		return nil, err
 	}
-	copy := *row
-	return &copy, nil
+	cloned := *row
+	return &cloned, nil
 }
 
 func clonePortalBaseKeyScope(row *types.APIKeyTenantScope) *types.APIKeyTenantScope {
 	if row == nil {
 		return nil
 	}
-	copy := *row
-	copy.KnowledgeBases = append(row.KnowledgeBases[:0:0], row.KnowledgeBases...)
-	for i := range copy.KnowledgeBases {
-		copy.KnowledgeBases[i].KBShareID = clonePortalSnapshotPointer(row.KnowledgeBases[i].KBShareID)
+	cloned := *row
+	cloned.KnowledgeBases = append(row.KnowledgeBases[:0:0], row.KnowledgeBases...)
+	for i := range cloned.KnowledgeBases {
+		cloned.KnowledgeBases[i].KBShareID = clonePortalSnapshotPointer(row.KnowledgeBases[i].KBShareID)
 	}
-	return &copy
+	return &cloned
 }
 
 func portalBaseKeyScope(
@@ -126,6 +126,6 @@ func portalBaseKB(ctx context.Context, lookup DocumentKBLookup, id string) (*typ
 	if row == nil || err != nil {
 		return nil, err
 	}
-	copy := *row
-	return &copy, nil
+	cloned := *row
+	return &cloned, nil
 }

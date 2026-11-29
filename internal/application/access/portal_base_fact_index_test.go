@@ -102,7 +102,10 @@ func TestPortalSetProofBaseIndexMergesReadsAndOwnsCopies(t *testing.T) {
 	require.Equal(t, types.TenantRoleViewer, members.row.Role)
 	require.Equal(t, "exact-share", *keys.row.KnowledgeBases[0].KBShareID)
 	require.EqualValues(t, 1, kbs.row.TenantID)
-	for _, fresh := range []context.Context{WithoutPortalSnapshotReads(ctx), WithPortalSnapshotReads(WithoutPortalSnapshotReads(ctx))} {
+	for _, fresh := range []context.Context{
+		WithoutPortalSnapshotReads(ctx),
+		WithPortalSnapshotReads(WithoutPortalSnapshotReads(ctx)),
+	} {
 		_, err := portalBaseMember(fresh, members, "employee", 1)
 		require.NoError(t, err)
 		_, err = portalBaseKeyScope(fresh, keys, 7, 1)
