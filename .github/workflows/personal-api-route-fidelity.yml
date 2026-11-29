@@ -6,6 +6,8 @@ on:
     paths:
       - "internal/application/access/portal_text.go"
       - "internal/application/access/portal_api_*.go"
+      - "internal/application/access/portal_namespace_*.go"
+      - "internal/application/access/portal_opaque_nonce_projection_test.go"
       - "internal/config/config.go"
       - "internal/config/personal_mcp*.go"
       - "internal/mcpserver/personal*.go"

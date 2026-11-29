@@ -133,10 +133,10 @@ func redactPortalSpansWithRoutes(
 		if technicalRoutes && pattern == portalAbsolutePath && documentedPortalAPIRoute(text, view, match) {
 			continue
 		}
-		// The generic location rule also matches /api/vN literals. Apply the
-		// same documented-route predicate before that rule removes the bytes.
+		// Retain only a complete declared version namespace here. Full /api
+		// routes remain subject to the original location containment policy.
 		if technicalRoutes && pattern == portalLocation &&
-			documentedPortalAPIRouteSpan(text, view, match[0], match[1]) {
+			documentedPortalAPINamespaceSpan(text, view, match[0], match[1]) {
 			continue
 		}
 		start, end := view.sourceRange(match[0], match[1])

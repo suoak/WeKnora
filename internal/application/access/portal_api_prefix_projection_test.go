@@ -6,12 +6,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestPortalTechnicalAPIPrefixedRoutesAndDeclaredNamespace(t *testing.T) {
+func TestPortalTechnicalDeclaredVersionNamespace(t *testing.T) {
 	for _, input := range []string{
-		"POST `/api/v8/widgets/activate/`",
-		"| GET | `/api/v8/widgets/read_status` | status |",
-		"URL: /api/v8/widgets/configure/\nMethod: PATCH",
-		"POST /v8/widgets/activate",
 		"API Prefix: `/api/v8`",
 		"API 前缀： /api/v8/",
 		"接口前缀： /v8",
@@ -33,6 +29,31 @@ func TestPortalTechnicalAPIPrefixedRoutesAndDeclaredNamespace(t *testing.T) {
 	strict, err := SanitizePortalText(query)
 	require.NoError(t, err)
 	require.NotEqual(t, query, strict)
+}
+
+func TestPortalTechnicalNamespaceDoesNotEnableFullResourcePaths(t *testing.T) {
+	for _, path := range []string{
+		"/api/v8/widgets/aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeF",
+		"/api/v8/widgets/aBcDeFgHiJkLmNoPqRsTuVwXyZaBcDeF/",
+		"/api/v8/widgets/activate/", "/api/v8/widgets/activate", "/v8/widgets/activate",
+	} {
+		got, err := SanitizePortalTechnicalOutputText("GET `" + path + "` remaining text")
+		require.NoError(t, err)
+		require.NotContains(t, got, path)
+		require.Contains(t, got, "remaining text")
+	}
+	for _, value := range []string{
+		"/api/v8{SYNTHETIC_OPAQUE}", "/api/v8[SYNTHETIC_OPAQUE]",
+		"/v8{SYNTHETIC_OPAQUE}", "/v8[SYNTHETIC_OPAQUE]",
+		"/api/v8%7bSYNTHETIC_OPAQUE%7d", "/api/v8\u200b",
+	} {
+		got, err := SanitizePortalTechnicalOutputText("API Prefix: " + value)
+		require.NoError(t, err)
+		require.NotContains(t, got, "/api/v8")
+		if len(value) > 2 && value[:2] == "/v" {
+			require.NotContains(t, got, "/v8")
+		}
+	}
 }
 
 func TestPortalTechnicalAPIPrefixedRoutesKeepContainment(t *testing.T) {
@@ -65,10 +86,10 @@ func TestPortalTechnicalAPIPrefixedRoutesKeepContainment(t *testing.T) {
 			require.Contains(t, got, "remaining text")
 		})
 	}
-	input := "POST `/api/v8/widgets/activate/` and POST `/api/v8/files/private/?token=SYNTHETIC_SECRET`"
+	input := "POST `/v8/widgets/activate/` and POST `/api/v8/files/private/?token=SYNTHETIC_SECRET`"
 	got, err := SanitizePortalTechnicalOutputText(input)
 	require.NoError(t, err)
-	require.Contains(t, got, "/api/v8/widgets/activate/")
+	require.Contains(t, got, "/v8/widgets/activate/")
 	require.NotContains(t, got, "/api/v8/files/")
 	require.NotContains(t, got, "SYNTHETIC_SECRET")
 }
