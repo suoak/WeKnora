@@ -2,13 +2,57 @@ package service
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	fixture "github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
+
+func TestPortalSetProofCandidateBaseFactsReduceRepeatedKBReads(t *testing.T) {
+	f := fixture.New(t)
+	f.PreparePublished(t)
+	s := publishedServiceM7(t, f)
+	var c types.Chunk
+	require.NoError(t, f.DB.Where("knowledge_id=? AND chunk_type=?",
+		"public-doc", types.ChunkTypeText).First(&c).Error)
+	s.SearchCapabilities = func(context.Context, access.PortalKBDescriptor) ([]string, error) {
+		return []string{"keyword", "semantic"}, nil
+	}
+	s.Embed = func(context.Context, access.PortalKBDescriptor, string) ([]float32, error) {
+		return []float32{1}, nil
+	}
+	s.Engine = func(context.Context, access.PortalKBDescriptor) (access.DocumentRetriever, error) {
+		return portalV1Driver{f: func(context.Context, types.RetrieveParams) ([]*types.RetrieveResult, error) {
+			return []*types.RetrieveResult{{Results: []*types.IndexWithScore{{
+				KnowledgeID: c.KnowledgeID, KnowledgeBaseID: c.KnowledgeBaseID,
+				ChunkID: c.ID, Content: c.Content, SourceType: types.ChunkSourceType,
+			}}}}, nil
+		}}, nil
+	}
+	var kbReads atomic.Int64
+	require.NoError(t, f.DB.Callback().Query().Before("gorm:query").Register("proof-base-kb-count",
+		func(db *gorm.DB) {
+			if db.Statement.Table == "knowledge_bases" && db.Statement.Schema != nil &&
+				db.Statement.Schema.Name == "KnowledgeBase" {
+				kbReads.Add(1)
+			}
+		}))
+	ctx := fixture.Key("A", 1, 1, true)
+	control, err := s.Search(ctx, []string{"public-kb"}, "query", "hybrid", 10)
+	require.NoError(t, err)
+	controlReads := kbReads.Swap(0)
+	candidate, err := s.Search(access.WithPortalSetProof(ctx), []string{"public-kb"}, "query", "hybrid", 10)
+	require.NoError(t, err)
+	candidateReads := kbReads.Load()
+	require.Equal(t, control, candidate, "fact indexing cannot change candidates, ranking or completeness")
+	require.Positive(t, candidateReads)
+	require.Less(t, candidateReads, controlReads)
+	t.Logf("synthetic actual coordinator KB metadata reads: control=%d indexed=%d", controlReads, candidateReads)
+}
 
 func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) {
 	for _, boundary := range []string{"between-consumers", "after-last-consumer"} {
