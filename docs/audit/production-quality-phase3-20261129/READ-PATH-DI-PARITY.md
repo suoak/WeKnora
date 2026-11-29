@@ -77,3 +77,34 @@ by model identity, embeds once per group, merges full KB IDs for HybridSearch
 and skips repeated enrichment on the relevant path. This prototype addresses
 additional KnowHub fact/proof loops; upstream's different security graph is
 not permission to omit the local proof boundaries.
+
+## Independent pilot harness
+
+`TestControlledPortalReadPathAB` is separate from the frozen ranking test. It
+accepts one original Hybrid case and one source variant, preserves the approved
+ranking configuration and limit 10, verifies the complete 71-KB scope, and
+requires UID/GID 1000. It creates actual share/agent/vector-ownership adapters,
+the real Ollama provider object without starting/heartbeat probing it, model
+usage analytics, and the persisted publication reader. It uses the isolated
+read-only MCP route and real Gin fallback. Its PostgreSQL engine is only allowed
+when all expected KBs have no concrete vector-store binding; otherwise it fails
+instead of substituting a different store. Explicit-ID embedding is covered;
+the unused model-list/default-resolution graph is not claimed equivalent.
+
+The common driver observer is copied byte-for-byte from root diagnostic source
+`d1b629a3ecd8c653a0113acbfb8fdd4b91ce376e` and selected with `stackMode=none`.
+The C-only `portal_readpath_set_proof_adapter_test.go` assigns the existing
+operator option; exclude this file from baseline overlays. The common harness
+must not receive C authorization implementations merely to compile. Historical
+409 initialization compatibility is still unverified and its execution gate
+remains false. First prepare f71/C on the actual corpus while retaining the
+three-arm objective.
+
+Preflight and actual-request-plus-drain pool windows are separate. GORM
+completion counts, category durations and actual returned row counts are
+reported separately from pgx calls/server confirmations. Negative GORM row
+counts remain unknown, never zero. Driver duration and fixed phase breakdown
+are explicitly pending; GORM duration is not relabeled wire/server time.
+The observer records no query arguments or SQL text. Normal CI skips the actual
+operator invocation and tests pool-wait accounting and unknown-row semantics
+with synthetic dependencies.

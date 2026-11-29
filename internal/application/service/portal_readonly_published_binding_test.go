@@ -111,7 +111,7 @@ func TestPortalReadOnlyPublishedBindingDoesNotBypassUnverifiedPersonalReceipt(t 
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 	mock.ExpectQuery(`SELECT \* FROM "task_pending_ops"`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "scope_id", "tenant_id", "op", "payload"}).
-			AddRow(1, "personal-doc", 1, "failed", `{"knowledge_id":"personal-doc"}`))
+			AddRow(1, "personal-doc", 1, "failed", []byte(`{"knowledge_id":"personal-doc"}`)))
 	_, err = portal.publishedDocumentContext(ctx, "personal-doc")
 	require.ErrorIs(t, err, errPersonalExactDocument)
 	// Both real production and the operator use the same ordinary local-source

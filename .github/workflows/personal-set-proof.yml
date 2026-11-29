@@ -14,6 +14,8 @@ on:
       - internal/application/service/portal_mcp.go
       - internal/application/service/portal_set_proof_boundary_test.go
       - internal/application/service/portal_readonly_published_binding*.go
+      - internal/router/portal_readpath*_test.go
+      - internal/router/personal_rank_controlled_sql_driver_test.go
       - .github/workflows/personal-set-proof.yml
   workflow_dispatch:
 permissions:
@@ -55,6 +57,7 @@ jobs:
           go test -race -json -p 2 -count=1 -timeout=4m ./internal/application/access ./internal/application/repository -run '^TestPortalSetProof|^TestPublishedSnapshotSet|^TestSharedKeyScopeSet|^TestGetUserMCPTenantScope' | tee set-proof-evidence/boundaries.jsonl
           go test -json -p 2 -count=1 -timeout=5m ./internal/application/service -run '^TestPortal(SetProof|ReadOnlyPublished|ReadPhaseFacts|Consistency|Search|Batch|Bounded)' | tee set-proof-evidence/service.jsonl
           go vet -p 2 ./internal/application/access ./internal/application/repository
+          go test -race -json -p 2 -count=1 -timeout=4m ./internal/router -run '^TestControlled(ReadPath|PortalReadPathAB|Driver|SQL)' | tee set-proof-evidence/read-path-operator.jsonl
           sha256sum set-proof-evidence/* > set-proof-evidence/SHA256SUMS
       - uses: actions/upload-artifact@v6
         if: always()
