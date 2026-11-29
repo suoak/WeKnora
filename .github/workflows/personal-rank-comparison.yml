@@ -1,14 +1,6 @@
-name: Personal retrieval rank comparison
+name: Exact main gate replay operator
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
 
 permissions:
@@ -16,33 +8,38 @@ permissions:
 
 jobs:
   build:
-    name: Compatible ranking regressions and operator harness
+    name: Exact source gate tests and default-disabled operator
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: "1"
+      CONTROLLED_PORTAL_GATE_REPLAY: "0"
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Verify exact source and prepare private test overlay
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          git diff --exit-code 7ec46cacf22c814eecbfd478c0b6c09fbda045ef -- internal/application/service/portal_mcp.go
+          python tools/portal_gate_replay/test_prepare_overlay.py
+          python tools/portal_gate_replay/prepare_overlay.py --worktree "$GITHUB_WORKSPACE" --outdir "$RUNNER_TEMP/portal-gate-overlay"
+      - name: Test normal default build and tagged fixed observers
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          go test -race -count=1 -timeout=2m ./internal/router -run '^TestControlledPersonalRankAB$'
+          go test -race -count=1 -timeout=2m -overlay "$RUNNER_TEMP/portal-gate-overlay/overlay.json" -tags portal_gate_replay ./internal/application/service -run '^TestPortalGateReplay'
+          go test -race -count=1 -timeout=2m -overlay "$RUNNER_TEMP/portal-gate-overlay/overlay.json" -tags portal_gate_replay ./internal/router -run '^TestControlled(ReadPath.*|PortalGateReplay|SQLDriver.*)$'
+      - name: Build exact-source operator without live credentials
+        run: |
+          mkdir -p gate-replay
+          go test -overlay "$RUNNER_TEMP/portal-gate-overlay/overlay.json" -tags portal_gate_replay -c -o gate-replay/router.test ./internal/router
+          git rev-parse HEAD > gate-replay/source-sha.txt
+          go version > gate-replay/go-version.txt
+          sha256sum gate-replay/router.test > gate-replay/SHA256SUMS
+          cp "$RUNNER_TEMP/portal-gate-overlay/manifest.json" gate-replay/overlay-manifest.json
       - uses: actions/upload-artifact@v6
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: portal-gate-replay-${{ github.sha }}
+          path: gate-replay/
