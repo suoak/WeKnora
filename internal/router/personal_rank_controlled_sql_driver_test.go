@@ -591,8 +591,10 @@ func TestControlledSQLDriverObservationRowsAndErrors(t *testing.T) {
 		{name: "deadline", err: context.DeadlineExceeded, unknown: 1, errors: 1, deadline: 1},
 		{name: "server_57014", err: &pgconn.PgError{Code: "57014"}, unknown: 1, errors: 1, serverCanceled: 1},
 		{name: "client_error", err: errors.New("synthetic private error"), unknown: 1, errors: 1},
-		{name: "tag_with_error", tag: "SELECT 2", err: context.Canceled,
-			selectCalls: 1, selectRows: 2, errors: 1, canceled: 1},
+		{
+			name: "tag_with_error", tag: "SELECT 2", err: context.Canceled,
+			selectCalls: 1, selectRows: 2, errors: 1, canceled: 1,
+		},
 		{name: "missing_number", tag: "SELECT", unknown: 1},
 		{name: "negative", tag: "SELECT -1", unknown: 1},
 		{name: "overflow", tag: "SELECT 999999999999999999999999999999", unknown: 1},
