@@ -13,6 +13,7 @@ on:
       - internal/application/repository/tenant_api_key.go
       - internal/application/service/portal_mcp.go
       - internal/application/service/portal_set_proof_boundary_test.go
+      - internal/application/service/portal_readonly_published_binding*.go
       - .github/workflows/personal-set-proof.yml
   workflow_dispatch:
 permissions:
@@ -52,7 +53,7 @@ jobs:
           git rev-parse HEAD > set-proof-evidence/source-sha.txt
           git diff --check
           go test -race -json -p 2 -count=1 -timeout=4m ./internal/application/access ./internal/application/repository -run '^TestPortalSetProof|^TestPublishedSnapshotSet|^TestSharedKeyScopeSet|^TestGetUserMCPTenantScope' | tee set-proof-evidence/boundaries.jsonl
-          go test -json -p 2 -count=1 -timeout=5m ./internal/application/service -run '^TestPortal(SetProof|ReadPhaseFacts|Consistency|Search|Batch|Bounded)' | tee set-proof-evidence/service.jsonl
+          go test -json -p 2 -count=1 -timeout=5m ./internal/application/service -run '^TestPortal(SetProof|ReadOnlyPublished|ReadPhaseFacts|Consistency|Search|Batch|Bounded)' | tee set-proof-evidence/service.jsonl
           go vet -p 2 ./internal/application/access ./internal/application/repository
           sha256sum set-proof-evidence/* > set-proof-evidence/SHA256SUMS
       - uses: actions/upload-artifact@v6
