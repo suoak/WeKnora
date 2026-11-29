@@ -1,0 +1,133 @@
+
+type portalGateObserverKey struct{}
+
+// PortalGateReplayObserver contains only fixed-size numeric counters, never
+// authority, IDs, text, SQL, errors, or captured candidate/chunk pointers.
+type PortalGateReplayObserver struct {
+ first atomic.Uint64
+ counters [portalGateCount]portalGateCounter
+}
+type portalGateCounter struct {
+ calls, mask, readSamples, maxRead, sourceContexts, exactPublished, exactIdentity atomic.Uint64
+}
+type PortalGateReplayRecord struct {
+ Calls uint64 `json:"calls"`
+ ConditionMask uint64 `json:"condition_mask"`
+ ReadSamples uint64 `json:"read_samples"`
+ MaxReadLen *uint64 `json:"max_read_len,omitempty"`
+ SourceContexts uint64 `json:"source_context_observations"`
+ HasExactPublished bool `json:"has_exact_published"`
+ HasExactIdentity bool `json:"has_exact_identity"`
+}
+type PortalGateReplaySummary struct {
+ CompiledBaseSHA string `json:"compiled_base_sha"`
+ FirstObservedGate string `json:"first_observed_gate,omitempty"`
+ Gates map[string]PortalGateReplayRecord `json:"observed_failing_gates"`
+}
+
+// PortalGateReplayCompiledBase intentionally requires the generated overlay.
+// Building the tag without the exact overlay fails to link this source helper.
+func PortalGateReplayCompiledBase() string { return portalGateReplayOverlayBase() }
+
+func NewPortalGateReplayObserver() *PortalGateReplayObserver { return &PortalGateReplayObserver{} }
+func WithPortalGateReplayObserver(ctx context.Context, observer *PortalGateReplayObserver) context.Context {
+ return context.WithValue(ctx, portalGateObserverKey{}, observer)
+}
+func (o *PortalGateReplayObserver) Snapshot() PortalGateReplaySummary {
+ out := PortalGateReplaySummary{CompiledBaseSHA: PortalGateReplayCompiledBase(), Gates: map[string]PortalGateReplayRecord{}}
+ if first := o.first.Load(); first > 0 && first < uint64(portalGateCount) { out.FirstObservedGate = portalGateNames[first] }
+ for i := portalGateCode(1); i < portalGateCount; i++ {
+  c := &o.counters[i]
+  calls := c.calls.Load()
+  if calls == 0 { continue }
+  row := PortalGateReplayRecord{Calls: calls, ConditionMask: c.mask.Load(), ReadSamples: c.readSamples.Load(),
+   SourceContexts: c.sourceContexts.Load(), HasExactPublished: c.exactPublished.Load()!=0, HasExactIdentity: c.exactIdentity.Load()!=0}
+  if row.ReadSamples != 0 { n:=c.maxRead.Load(); row.MaxReadLen=&n }
+  out.Gates[portalGateNames[i]]=row
+ }
+ return out
+}
+func portalGateObserve(ctx context.Context, gate portalGateCode, mask uint64, length int, source context.Context) {
+ if ctx == nil || gate == portalGateUnknown || gate >= portalGateCount { return }
+ observer, _ := ctx.Value(portalGateObserverKey{}).(*PortalGateReplayObserver)
+ if observer == nil { return }
+ observer.first.CompareAndSwap(0,uint64(gate))
+ c:= &observer.counters[gate]
+ c.calls.Add(1)
+ for { previous:=c.mask.Load(); if c.mask.CompareAndSwap(previous,previous|mask) {break} }
+ if length >= 0 {
+  c.readSamples.Add(1)
+  n:=uint64(length)
+  for { old:=c.maxRead.Load(); if old>=n || c.maxRead.CompareAndSwap(old,n) {break} }
+ }
+ if source != nil {
+  c.sourceContexts.Add(1)
+  if _,_,_,_,ok:=types.ExactPublishedDocumentIdentity(source);ok { c.exactPublished.Store(1) }
+  if _,_,_,ok:=types.ExactDocumentIdentity(source);ok {c.exactIdentity.Store(1)}
+ }
+}
+
+const (
+ portalGateBitNil uint64 = 1<<iota
+ portalGateBitDependency
+ portalGateBitMembership
+ portalGateBitTenant
+ portalGateBitKB
+ portalGateBitDocument
+ portalGateBitDeleted
+ portalGateBitDisabled
+ portalGateBitNonText
+ portalGateBitContent
+ portalGateBitSourceType
+)
+
+// All masks run ONLY inside the unchanged failed predicate. They compare owned
+// scalar fields and do not call Revalidate, SearchContext, portalContains, DB,
+// file APIs or hash content again. A missing membership/content bit is unknown
+// if another OR predicate already fails, never proof of equality.
+func portalGateAdmissionMask(dependencyMissing bool) uint64 {
+ if dependencyMissing {return portalGateBitDependency};return portalGateBitMembership
+}
+func portalGateKnowledgeMask(row *types.Knowledge, tenant uint64, kb string) uint64 {
+ if row==nil {return portalGateBitNil}
+ var bits uint64
+ if row.TenantID!=tenant {bits|=portalGateBitTenant}
+ if row.KnowledgeBaseID!=kb {bits|=portalGateBitKB}
+ return bits
+}
+func portalGateCandidateMask(row *types.IndexWithScore, kb string) uint64 {
+ if row==nil {return portalGateBitNil}
+ var bits uint64
+ if row.KnowledgeBaseID!=kb {bits|=portalGateBitKB}
+ if row.SourceType!=types.ChunkSourceType {bits|=portalGateBitSourceType}
+ // In the original failed OR, only membership remains when both fields agree.
+ if bits==0 {bits|=portalGateBitMembership}
+ return bits
+}
+func portalGateReadChunkMask(row *types.Chunk, tenant uint64, doc, kb string) uint64 {
+ if row==nil {return portalGateBitNil}
+ var bits uint64
+ if row.TenantID!=tenant {bits|=portalGateBitTenant}
+ if row.KnowledgeID!=doc {bits|=portalGateBitDocument}
+ if row.KnowledgeBaseID!=kb {bits|=portalGateBitKB}
+ if row.DeletedAt.Valid {bits|=portalGateBitDeleted}
+ return bits
+}
+func portalGateChunkIdentityMask(row *types.Chunk, tenant uint64, doc, kb string) uint64 {
+ bits:=portalGateReadChunkMask(row,tenant,doc,kb)
+ if row==nil {return bits}
+ if !row.IsEnabled {bits|=portalGateBitDisabled}
+ if row.ChunkType!=types.ChunkTypeText {bits|=portalGateBitNonText}
+ return bits
+}
+func portalGateCanonicalChunkMask(row *types.Chunk, tenant uint64, doc, kb, text string) uint64 {
+ bits:=portalGateChunkIdentityMask(row,tenant,doc,kb)
+ if row!=nil && row.Content!=text {bits|=portalGateBitContent}
+ return bits
+}
+func portalGateFinalChunkMask(row *types.Chunk, tenant uint64, doc, kb string) uint64 {
+ bits:=portalGateChunkIdentityMask(row,tenant,doc,kb)
+ // Only digest inequality remains in the failed OR; do not recompute a hash.
+ if bits==0 {bits|=portalGateBitContent}
+ return bits
+}
