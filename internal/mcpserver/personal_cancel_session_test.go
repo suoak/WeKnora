@@ -198,3 +198,28 @@ func TestPersonalCancelSessionUnknownNotificationCannotUseTargetNamespace(t *tes
 		t.Fatal("synthetic target not drained")
 	}
 }
+
+// Private cancellation namespaces do not become SDK registered-session keys.
+// Context notification delivery is supported; by-specific-client lookup must
+// continue using an independently registered original session ID.
+func TestPersonalCancelSessionAliasMapBoundary(t *testing.T) {
+	transport, base := cancelFixCaptureSession(t)
+	ctx := context.Background()
+	base.Initialize()
+	require.NoError(t, transport.sdk.RegisterSession(ctx, base))
+	defer transport.sdk.UnregisterSession(ctx, base.SessionID())
+	view := &personalSessionView{base, "synthetic-private-unregistered-alias"}
+	require.ErrorIs(t, transport.sdk.SendNotificationToSpecificClient(view.SessionID(), "notifications/progress", nil), server.ErrSessionNotFound)
+	require.NoError(t, transport.sdk.SendNotificationToSpecificClient(base.SessionID(), "notifications/progress", nil))
+	select {
+	case <-base.NotificationChannel():
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("registered original session notification missing")
+	}
+	require.NoError(t, transport.sdk.SendNotificationToClient(transport.sdk.WithContext(ctx, view), "notifications/progress", nil))
+	select {
+	case <-base.NotificationChannel():
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("context view notification missing")
+	}
+}

@@ -214,6 +214,9 @@ func TestPersonalCancelIsolationActorTypeAndAmbiguous(t *testing.T) {
 			false,
 		)
 	})
+	t.Run("null-is-not-numeric-zero", func(t *testing.T) {
+		cancelFixRunTasks(t, a, b, json.RawMessage(`0`), a, json.RawMessage(`null`), false, false)
+	})
 	t.Run("unauthenticated", func(t *testing.T) {
 		cancelFixRunTasks(t, a, b, json.RawMessage(`0`), context.Background(), json.RawMessage(`0`), false, false)
 	})
@@ -475,4 +478,27 @@ func TestPersonalCancelIsolationDuplicateCompletesThenUniqueCanCancel(t *testing
 	remaining := len(owner.cancellations.active)
 	owner.cancellations.mu.Unlock()
 	require.Zero(t, remaining)
+}
+
+func TestPersonalCancelIsolationNullIDRemainsSDKNotification(t *testing.T) {
+	var invoked atomic.Bool
+	owner, _, handler := cancelFixFixture(func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		invoked.Store(true)
+		return mcp.NewToolResultText("synthetic"), nil
+	})
+	reply := cancelFixServe(handler, cancelFixActor("synthetic", 1, false), "tools/call", json.RawMessage(`null`), map[string]any{"name": "search_knowledge", "arguments": map[string]any{}})
+	require.Equal(t, http.StatusAccepted, reply.status)
+	require.Empty(t, reply.body)
+	require.False(t, invoked.Load(), "SDK treats null id as notification, never a tools/call request")
+	require.Zero(t, owner.cancellations.next)
+	require.Empty(t, owner.cancellations.active)
+	control := server.NewMCPServer("synthetic-control", "1")
+	control.AddTool(mcp.NewTool("search_knowledge"), func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		invoked.Store(true)
+		return mcp.NewToolResultText("synthetic"), nil
+	})
+	original := cancelFixServe(transportProbeWrap(control, &transportProbeSink{}), cancelFixActor("synthetic", 1, false), "tools/call", json.RawMessage(`null`), map[string]any{"name": "search_knowledge", "arguments": map[string]any{}})
+	require.Equal(t, original.status, reply.status)
+	require.Equal(t, original.body, reply.body)
+	require.False(t, invoked.Load(), "both pinned SDK and candidate leave null-ID tools notification unexecuted")
 }
