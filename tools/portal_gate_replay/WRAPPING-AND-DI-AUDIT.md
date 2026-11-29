@@ -10,9 +10,10 @@ the deeper operation diagnosis and callers retain `errors.Is` / `errors.As` beha
 An arbitrary `access.ErrForbidden` is not classified as a known real permission
 change. Unknown errors stay unknown; SQLSTATE is a validated five-character code.
 
-`portalOperationFailure` call sites in `portal_mcp.go`, `portal_documents.go`,
-`portal_documents_snapshot.go` and published-source code annotate existing error
-returns. Their original failure predicates and successful returns remain intact.
+`portalOperationFailure` is defined in `portal_failures.go`; call sites in
+`portal_mcp.go` and `portal_documents.go` annotate existing error returns,
+including source-proof and final-output boundaries. Their original failure
+predicates and successful returns remain intact.
 The reachable callers of `document` use `errors.Is(err, errPersonalExactDocument)`
 for the pre-existing allowed skip, otherwise propagate failure. Batch fatal,
 cancel and retry checks use `errors.Is`. Source review found no reachable direct
