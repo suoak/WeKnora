@@ -30,6 +30,7 @@ jobs:
           python tools/portal_gate_replay/prepare_overlay.py --worktree "$GITHUB_WORKSPACE" --outdir "$RUNNER_TEMP/portal-gate-overlay"
       - name: Test normal default build and tagged fixed observers
         run: |
+          go test -race -count=1 -timeout=3m ./internal/application/access
           go test -race -count=1 -timeout=2m ./internal/router -run '^TestControlledPersonalRankAB$'
           go test -race -count=1 -timeout=2m -overlay "$RUNNER_TEMP/portal-gate-overlay/overlay.json" -tags portal_gate_replay ./internal/application/service -run '^TestPortalGateReplay'
           go test -race -count=1 -timeout=2m -overlay "$RUNNER_TEMP/portal-gate-overlay/overlay.json" -tags portal_gate_replay ./internal/router -run '^TestControlled(ReadPath.*|PortalGateReplay|SQLDriver.*)$'
