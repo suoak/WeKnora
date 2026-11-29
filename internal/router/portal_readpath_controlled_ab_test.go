@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -140,53 +139,48 @@ func controlledPoolSampler(db *sql.DB) func() controlledPoolWindow {
 	}
 }
 
-type controlledReadPathQuerySummary struct {
-	Calls, Errors, RowsKnown, RowsUnknown int64
-	Rows, DurationNanos                   int64
-}
-
-type controlledReadPathLogger struct {
-	gormlog.Interface
-	mu         sync.Mutex
-	categories map[string]controlledReadPathQuerySummary
-}
-
-func (l *controlledReadPathLogger) Trace(_ context.Context, started time.Time,
-	statement func() (string, int64), err error,
-) {
-	query, rows := statement()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	category := controlledSQLCategory(query)
-	value := l.categories[category]
-	value.Calls++
-	value.DurationNanos += int64(time.Since(started))
-	if err != nil {
-		value.Errors++
+// Match main 7ec46cacf22c814eecbfd478c0b6c09fbda045ef PostgreSQL pool setup.
+// Invalid/empty values preserve database/sql's unlimited default; no pilot-only cap.
+func controlledReadPathApplyPool(db *sql.DB, raw string) string {
+	db.SetMaxIdleConns(10)
+	db.SetConnMaxLifetime(10 * time.Minute)
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "unset_unlimited"
 	}
-	if rows < 0 {
-		value.RowsUnknown++
-	} else {
-		value.RowsKnown++
-		value.Rows += rows
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return "invalid_ignored_unlimited"
 	}
-	l.categories[category] = value
+	db.SetMaxOpenConns(n)
+	return "configured"
 }
 
-func (l *controlledReadPathLogger) reset() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.categories = make(map[string]controlledReadPathQuerySummary)
-}
-
-func (l *controlledReadPathLogger) snapshot() map[string]controlledReadPathQuerySummary {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	result := make(map[string]controlledReadPathQuerySummary, len(l.categories))
-	for category, value := range l.categories {
-		result[category] = value
+func TestControlledReadPathPoolMatchesMain(t *testing.T) {
+	for _, tc := range []struct {
+		raw    string
+		want   int
+		policy string
+	}{
+		{"", 0, "unset_unlimited"},
+		{" 0 ", 0, "configured"},
+		{"3", 3, "configured"},
+		{"-1", 0, "invalid_ignored_unlimited"},
+		{"bad", 0, "invalid_ignored_unlimited"},
+		{"999999999999999999999999999999", 0, "invalid_ignored_unlimited"},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			db, _, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = db.Close() }()
+			policy := controlledReadPathApplyPool(db, tc.raw)
+			if db.Stats().MaxOpenConnections != tc.want || policy != tc.policy {
+				t.Fatalf("unexpected pool configuration: %s %+v", policy, db.Stats())
+			}
+		})
 	}
-	return result
 }
 
 func TestControlledReadPathPoolWindowMeasuresActualWait(t *testing.T) {
@@ -194,13 +188,13 @@ func TestControlledReadPathPoolWindowMeasuresActualWait(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	db.SetMaxOpenConns(1)
 	first, err := db.Conn(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer first.Close()
+	defer func() { _ = first.Close() }()
 	finish := controlledPoolSampler(db)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
@@ -214,17 +208,6 @@ func TestControlledReadPathPoolWindowMeasuresActualWait(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestControlledReadPathRowsUnknownAreNotZero(t *testing.T) {
-	logger := &controlledReadPathLogger{}
-	logger.reset()
-	logger.Trace(context.Background(), time.Now(), func() (string, int64) { return "SELECT id", -1 }, nil)
-	logger.Trace(context.Background(), time.Now(), func() (string, int64) { return "SELECT id", 7 }, nil)
-	value := logger.snapshot()["other"]
-	if value.Calls != 2 || value.RowsKnown != 1 || value.RowsUnknown != 1 || value.Rows != 7 {
-		t.Fatalf("unknown row count was lost: %+v", value)
 	}
 }
 
@@ -293,10 +276,17 @@ func TestControlledPortalReadPathAB(t *testing.T) {
 	connectionConfig.Tracer = driverCounts
 	conn := sql.OpenDB(controlledSQLConnector{Connector: stdlib.GetConnector(*connectionConfig), counts: driverCounts})
 	t.Cleanup(func() { _ = conn.Close() })
-	conn.SetMaxOpenConns(10)
-	logger := &controlledReadPathLogger{Interface: gormlog.Default.LogMode(gormlog.Silent)}
-	logger.reset()
-	db, err := gorm.Open(postgres.New(postgres.Config{Conn: conn}), &gorm.Config{Logger: logger})
+	// Require an explicit attested value (empty means unset/empty in APP).
+	if _, ok := input.Env["DB_MAX_OPEN_CONNS"]; !ok {
+		t.Fatal("attested APP DB_MAX_OPEN_CONNS required; encode unset as explicit empty")
+	}
+	poolPolicy := controlledReadPathApplyPool(conn, input.Env["DB_MAX_OPEN_CONNS"])
+	_, poolEnvPresent := input.Env["DB_MAX_OPEN_CONNS"]
+	// Silent does not evaluate GORM's SQL interpolation closure. Driver counting
+	// retains fixed categories without the additional per-SQL Explain observer.
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: conn}), &gorm.Config{
+		Logger: gormlog.Default.LogMode(gormlog.Silent),
+	})
 	if err != nil {
 		t.Fatal("database unavailable")
 	}
@@ -408,7 +398,6 @@ func TestControlledPortalReadPathAB(t *testing.T) {
 	if !driverCounts.reset() {
 		t.Fatal("preflight driver work not drained")
 	}
-	logger.reset()
 	actualPool := controlledPoolSampler(conn)
 	started := time.Now()
 	status, response := rpc(input.Key, "tools/call", map[string]any{
@@ -429,7 +418,7 @@ func TestControlledPortalReadPathAB(t *testing.T) {
 	}
 	result, err := json.Marshal(map[string]any{
 		"case": input.Case.ID, "variant": input.Variant,
-		"source_sha": input.RuntimeSHA, "http": status, "response": payload,
+		"serving_runtime_sha": input.RuntimeSHA, "http": status, "response": payload,
 		"duration_ms": float64(duration.Microseconds()) / 1000, "authorized_kbs": len(ids),
 		"scope_narrowed": false, "result_limit": 10, "ranking_unchanged": true,
 		"compatible_global_ranks": cfg.PersonalMCP.CompatibleGlobalRanks,
@@ -437,9 +426,17 @@ func TestControlledPortalReadPathAB(t *testing.T) {
 		"set_proof":               input.SetProof, "gin_context_fallback": true, "uid": os.Getuid(), "gid": os.Getgid(),
 		"publication_reader_bound": true, "database_read_only": true,
 		"preflight_pool": preflight, "actual_request_and_drain_pool": actual,
-		"sample_period_ms": 10, "gorm_completions": logger.snapshot(), "pgx_driver": driver,
-		"metric_limits": "pool maximum sampled; GORM rows unknown when negative; driver durations not collected; " +
-			"global DB CPU not attributable; fixed phase breakdown pending common overlay; no listener/worker/scheduler",
+		"sample_period_ms": 10, "gorm_completions": nil, "pgx_driver": driver,
+		"pool_configuration": map[string]any{
+			"source": "normal_APP_main_7ec", "attested_value_present": poolEnvPresent, "policy": poolPolicy,
+			"max_open_measured":  actual.After.MaxOpenConnections,
+			"max_idle_requested": 10, "conn_max_lifetime_applied_ns": int64(10 * time.Minute),
+			"idle_capacity_getter_available": false, "lifetime_getter_available": false,
+		},
+		"gorm_rows_affected": "not_collected",
+		"metric_limits": "pool maximum sampled; GORM observation disabled; GORM RowsAffected not collected; " +
+			"driver durations are inclusive pgx query walltime; server execution/CPU not isolated; " +
+			"fixed phase breakdown pending; no listener/worker/scheduler",
 	})
 	if err != nil {
 		t.Fatal("result cannot be retained")
