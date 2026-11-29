@@ -16,11 +16,24 @@ import (
 	"gorm.io/gorm/logger"
 )
 
+const lexicalScalarTestMaxConnections = 16
+
 func lexicalScalarTestDB(t *testing.T) (*gorm.DB, sqlmock.Sqlmock) {
 	t.Helper()
 	conn, mock, err := sqlmock.New()
 	require.NoError(t, err)
-	t.Cleanup(func() { mock.ExpectClose(); require.NoError(t, conn.Close()) })
+	// Keep every concurrent test connection idle until cleanup. sqlmock shares
+	// its expectation queue across connections, but expects one driver Close
+	// per connection; the default two-idle pool otherwise closes them mid-test.
+	conn.SetMaxOpenConns(lexicalScalarTestMaxConnections)
+	conn.SetMaxIdleConns(lexicalScalarTestMaxConnections)
+	t.Cleanup(func() {
+		for range conn.Stats().OpenConnections {
+			mock.ExpectClose()
+		}
+		require.NoError(t, conn.Close())
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 	db, err := gorm.Open(
 		pgdriver.New(pgdriver.Config{Conn: conn}),
 		&gorm.Config{DisableAutomaticPing: true, Logger: logger.Discard},
@@ -264,7 +277,7 @@ func TestPortalLexicalScalarObserverIsNumericAndConcurrent(t *testing.T) {
 	ctx := WithPortalLexicalScalarTransport(context.Background(), observer)
 	params := types.RetrieveParams{KnowledgeBaseIDs: []string{"kb"}}
 	built := lexicalScalarDryQuery(t, lexicalScalarOldLookup(db, ctx, 1, params))
-	const workers = 16
+	const workers = lexicalScalarTestMaxConnections
 	for range workers {
 		mock.ExpectQuery(regexp.QuoteMeta(built.Statement.SQL.String())).
 			WithArgs(lexicalScalarDriverArgs(built.Statement.Vars)...).
