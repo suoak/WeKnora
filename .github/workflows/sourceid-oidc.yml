@@ -14,6 +14,15 @@ on:
       - "docker-compose.yml"
       - ".github/workflows/sourceid-oidc.yml"
   workflow_dispatch:
+    inputs:
+      artifact_smoke:
+        description: Run synthetic full-image OAuth2 startup on disposable runner
+        type: boolean
+        default: false
+      image_run_id:
+        description: Successful official knowledge-folder-images main7ec run ID
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,7 +37,65 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
+  artifact-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.artifact_smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Offline probe contract tests
+        run: python3 scripts/ci/test_oa_artifact_startup.py
+      - name: Verify official main7ec artifacts and load immutable images
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_RUN_ID: ${{ inputs.image_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_RUN_ID" =~ ^[0-9]+$ ]]
+          python3 scripts/ci/load_oa_official_artifacts.py \
+            --run-id "$IMAGE_RUN_ID" \
+            --source 7ec46cacf22c814eecbfd478c0b6c09fbda045ef \
+            --output "$RUNNER_TEMP/oa-artifacts"
+      - name: Prepare disposable fixture images
+        id: fixtures
+        run: |
+          set -euo pipefail
+          docker pull paradedb/paradedb:v0.22.2-pg17
+          docker pull redis:7-alpine
+          echo "postgres=$(docker image inspect --format '{{.Id}}' paradedb/paradedb:v0.22.2-pg17)" >> "$GITHUB_OUTPUT"
+          echo "redis=$(docker image inspect --format '{{.Id}}' redis:7-alpine)" >> "$GITHUB_OUTPUT"
+      - name: Synthetic full APP migration and OAuth2 entry startup
+        env:
+          APP_IMAGE: ${{ steps.images.outputs.app }}
+          FE_IMAGE: ${{ steps.images.outputs.frontend }}
+          PG_IMAGE: ${{ steps.fixtures.outputs.postgres }}
+          REDIS_IMAGE: ${{ steps.fixtures.outputs.redis }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/oa_artifact_startup.py \
+            --app "$APP_IMAGE" --frontend "$FE_IMAGE" \
+            --postgres "$PG_IMAGE" --redis "$REDIS_IMAGE" \
+            --source 7ec46cacf22c814eecbfd478c0b6c09fbda045ef \
+            --frontend-source 7ec46cacf22c814eecbfd478c0b6c09fbda045ef \
+            --output "$RUNNER_TEMP/oa-startup"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: oa-synthetic-artifact-startup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/oa-startup/report.json
+            ${{ runner.temp }}/oa-startup/*.private.log
+            ${{ runner.temp }}/oa-artifacts/provenance.json
+          retention-days: 7
+
   linux:
+    if: github.event_name != 'workflow_dispatch' || !inputs.artifact_smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -92,6 +159,7 @@ jobs:
           path: sourceid-results
 
   browser:
+    if: github.event_name != 'workflow_dispatch' || !inputs.artifact_smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -118,6 +186,7 @@ jobs:
           path: sourceid-results
 
   postgres:
+    if: github.event_name != 'workflow_dispatch' || !inputs.artifact_smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     services:
@@ -145,6 +214,7 @@ jobs:
           go test -race -v -count=1 ./internal/accountprep -run SourceIDAccountPrepPostgres
 
   frontend:
+    if: github.event_name != 'workflow_dispatch' || !inputs.artifact_smoke
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
