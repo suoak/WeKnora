@@ -58,7 +58,7 @@ func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) 
 	for _, boundary := range []string{"between-consumers", "after-last-consumer"} {
 		mutations := []string{
 			"unchanged", "key-revoked", "source-version", "publication", "private-owner",
-			"membership", "scope-mode", "private-owner-transfer",
+			"membership", "tenant-scope-removed", "private-owner-transfer",
 		}
 		for _, mutation := range mutations {
 			t.Run(boundary+"/"+mutation, func(t *testing.T) {
@@ -71,17 +71,17 @@ func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) 
 					).Error,
 				)
 				f.DB = types.EnablePrivateKBGuards(f.DB)
-				if mutation == "private-owner-transfer" {
-					require.NoError(t, f.DB.Exec(
-						`INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES ('public-kb','A')`,
-					).Error)
-				}
 				s := publishedServiceM7(t, f)
 				var c types.Chunk
 				require.NoError(
 					t,
 					f.DB.Where("knowledge_id=? AND chunk_type=?", "public-doc", types.ChunkTypeText).First(&c).Error,
 				)
+				if mutation == "private-owner-transfer" {
+					require.NoError(t, f.DB.Exec(
+						`INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES ('public-kb','A')`,
+					).Error)
+				}
 				s.Engine = func(context.Context, access.PortalKBDescriptor) (access.DocumentRetriever, error) {
 					return portalV1Driver{
 						f: func(context.Context, types.RetrieveParams) ([]*types.RetrieveResult, error) {
@@ -117,8 +117,10 @@ func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) 
 							q = `INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES ('public-kb','B')`
 						case "membership":
 							q = `UPDATE tenant_members SET status='suspended' WHERE user_id='A' AND tenant_id=1`
-						case "scope-mode":
-							q = `UPDATE tenant_api_keys SET personal_scope_mode='invalid' WHERE id=1`
+						case "tenant-scope-removed":
+							q = `UPDATE tenant_api_keys SET personal_scope_mode='fixed' WHERE id=1;
+							 DELETE FROM api_key_kb_scopes WHERE api_key_id=1;
+							 DELETE FROM api_key_tenant_scopes WHERE api_key_id=1`
 						case "private-owner-transfer":
 							q = `UPDATE feishu_private_kbs SET owner_id='B' WHERE kb_id='public-kb'`
 						}
