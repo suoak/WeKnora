@@ -89,6 +89,10 @@ func (g *pgRepository) portalLexicalSearchScope(ctx context.Context, tenant uint
 	// Order is irrelevant when the corpus exceeds the bound: all sampled IDs
 	// are discarded and the complete KB predicate is retained. Ordering before
 	// LIMIT can force a global primary-key scan instead of the scoped access path.
+	if option, enabled := ctx.Value(portalLexicalScalarKey{}).(portalLexicalScalarOption); enabled &&
+		g.db.Name() == "postgres" {
+		return portalLexicalScalarScope(ctx, q, where, vars, params, option.observer)
+	}
 	if err := q.Limit(maxPortalLexicalCandidateIDs+1).Pluck("e.id", &ids).Error; err != nil {
 		return "", nil, err
 	}
