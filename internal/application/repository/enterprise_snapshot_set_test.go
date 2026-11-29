@@ -178,6 +178,23 @@ func TestPublishedSnapshotSetMatchesAtomicReadsAndLiveMutations(t *testing.T) {
 	require.False(t, after["public-kb"].UserActive)
 }
 
+func TestPublishedSnapshotSetOwnsMutableFactsBetweenKBs(t *testing.T) {
+	f := newEnterpriseFixture(t)
+	f.approveClean(t)
+	rows, err := f.repo.LoadPublishedDocumentReadSnapshots(context.Background(), "A", 1,
+		[]string{"public-kb", "unapproved"})
+	require.NoError(t, err)
+	first, other := rows["public-kb"], rows["unapproved"]
+	*first.Credential.OwnerUserID = "mutated"
+	first.Credential.Capabilities[0] = "mutated"
+	*first.Space.ReviewedBy = "mutated"
+	*first.Space.ReviewedAt = first.Space.ReviewedAt.Add(time.Hour)
+	require.Equal(t, "A", *other.Credential.OwnerUserID)
+	require.Equal(t, "retrieve", other.Credential.Capabilities[0])
+	require.Equal(t, "reviewer", *other.Space.ReviewedBy)
+	require.NotEqual(t, *first.Space.ReviewedAt, *other.Space.ReviewedAt)
+}
+
 func TestPublishedSnapshotSetPreservesIsolationAndFailsClosed(t *testing.T) {
 	f := newEnterpriseFixture(t)
 	ctx := context.Background()

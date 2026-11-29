@@ -149,11 +149,16 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(
 		}
 		// Preserve each existing per-KB limit as well as the set memory bound.
 		for _, a := range anchors {
+			ownedCredential := credential.EnterpriseCredential
+			ownedCredential.OwnerUserID = copySnapshotSetPointer(ownedCredential.OwnerUserID)
+			ownedCredential.RevokedAt = copySnapshotSetPointer(ownedCredential.RevokedAt)
+			ownedCredential.ExpiresAt = copySnapshotSetPointer(ownedCredential.ExpiresAt)
+			ownedCredential.Capabilities = append(ownedCredential.Capabilities[:0:0], ownedCredential.Capabilities...)
 			s := &types.EnterpriseReadSnapshot{
-				UserID: user, UserActive: account.IsActive, Credential: credential.EnterpriseCredential,
+				UserID: user, UserActive: account.IsActive, Credential: ownedCredential,
 				TenantID: a.TenantID, TenantActive: true, PortalPublished: a.Status == "published",
 				KBID: a.ID, KBType: a.Type, KBTemporary: a.IsTemporary,
-				Space: spacePolicies[a.TenantID], KB: kbPolicies[a.ID],
+				Space: copySnapshotSetPolicy(spacePolicies[a.TenantID]), KB: copySnapshotSetPolicy(kbPolicies[a.ID]),
 			}
 			s.Documents = []types.EnterpriseDocumentState{}
 			s.PortalPublicBlocked = types.ExplicitPortalPublicBlock(s.KB) || types.ExplicitPortalPublicBlock(s.Space)
@@ -231,6 +236,20 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(
 		return nil, err
 	}
 	return out, nil
+}
+
+func copySnapshotSetPointer[T any](value *T) *T {
+	if value == nil {
+		return nil
+	}
+	copy := *value
+	return &copy
+}
+
+func copySnapshotSetPolicy(value types.EnterprisePolicy) types.EnterprisePolicy {
+	value.ReviewedBy = copySnapshotSetPointer(value.ReviewedBy)
+	value.ReviewedAt = copySnapshotSetPointer(value.ReviewedAt)
+	return value
 }
 
 func publishedParentVersion(

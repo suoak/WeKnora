@@ -70,7 +70,7 @@ func (v *LiveDocumentBaseVerifier) CheckDocumentReadBase(ctx context.Context, te
 	if experiment, _ := ctx.Value(portalSetProofKey{}).(bool); experiment && operation == types.DocumentFile {
 		// The experiment is limited to parsed read/search metadata. File
 		// containment and its live base checks keep the original lookup path.
-		ctx = context.WithValue(ctx, portalSetProofKey{}, false)
+		ctx = WithoutPortalSnapshotReads(context.WithValue(ctx, portalSetProofKey{}, false))
 	}
 	caller := types.CallerFromContext(ctx)
 	if caller.UserID == "" || caller.TenantID == 0 {
