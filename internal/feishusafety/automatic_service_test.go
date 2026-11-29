@@ -126,8 +126,9 @@ func TestAutomaticServiceRequiresExactEpochSourceAndRuntime(t *testing.T) {
 			defer cancelWork()
 			var mutation *automaticConsumerCASChange
 			switch fault {
-			case "metadata-check-race", "metadata-budget-race", "healthy-metadata-check-race", "healthy-metadata-budget-race",
-				"race-source-withdrawal", "race-root-change", "race-budget-permit-withdrawal", "race-budget-conflict-twice",
+			case "metadata-check-race", "metadata-budget-race", "healthy-metadata-check-race",
+				"healthy-metadata-budget-race", "race-source-withdrawal", "race-root-change",
+				"race-budget-permit-withdrawal", "race-budget-conflict-twice",
 				"race-check-context-canceled":
 				writer := redis.NewClient(client.Options())
 				t.Cleanup(func() { require.NoError(t, writer.Close()) })
@@ -139,7 +140,10 @@ func TestAutomaticServiceRequiresExactEpochSourceAndRuntime(t *testing.T) {
 				mutation.change = func() error {
 					var next any = "changed-after-semantic-validation"
 					if strings.HasPrefix(fault, "healthy-") || strings.HasPrefix(fault, "race-") {
-						message.Set(message.Descriptor().Fields().ByName("active_worker_count"), protoreflect.ValueOfInt32(mutation.count.Load()))
+						message.Set(
+							message.Descriptor().Fields().ByName("active_worker_count"),
+							protoreflect.ValueOfInt32(mutation.count.Load()),
+						)
 						next = automaticConsumerWire(t, message)
 					}
 					if err := writer.Set(ctx, serverKey, next, 10*time.Second).Err(); err != nil {
@@ -230,7 +234,9 @@ func TestAutomaticServiceRequiresExactEpochSourceAndRuntime(t *testing.T) {
 					require.True(t, mutation.once.Load())
 					require.EqualValues(t, 1, mutation.count.Load())
 					require.Zero(t, client.HLen(ctx, g.key("inflight")).Val())
-					require.EqualValues(t, 1, client.ZCard(ctx, g.key("window")).Val(), "exactly one allocation is charged")
+					require.EqualValues(
+						t, 1, client.ZCard(ctx, g.key("window")).Val(), "exactly one allocation is charged",
+					)
 				}
 			} else if fault == "race-root-change" {
 				require.ErrorIs(t, checkErr, ErrClosed, "the first proof cannot cross a controller-root change")
