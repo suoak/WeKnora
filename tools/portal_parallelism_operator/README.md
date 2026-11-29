@@ -79,9 +79,13 @@ limit violation or incomplete driver drain is explicitly invalidated.
 
 ## Current validation boundary
 
-Only Python overlay/source-boundary checks and source formatting have run.
-No Go build/test, CI, push, model, DB, EXPLAIN or live invocation occurred. No CI
-workflow was edited. Existing source/tests are retained; no current branch/PR or
-production default changed. Root must review before any further build/execution.
+The initial5255 preparation ran only Python overlay/source-boundary checks and
+source formatting. Root subsequently prepared one explicit registered CI
+workflow override, whose exact LF hash is checked by verify_source.py. It tests
+default exclusion and synthetic cap/cancellation/driver behavior, then builds
+the tagged ELF. The native live harness remains deliberately skipped, with no
+credentials, DB, model or EXPLAIN access. CI results must be verified separately;
+workflow preparation is not evidence that Go tests have passed. This workflow
+override is branch-only and must be restored before any production merge.
 Metadata fences may remain unchanged while physical index/cache/workload state
 differs. Four partial single-question samples cannot certify P95 or Gold quality.

@@ -1,48 +1,54 @@
-name: Personal retrieval rank comparison
+name: Trusted batch parallelism isolated operator
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Compatible ranking regressions and operator harness
+  batch-operator:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: "1"
+      GOMAXPROCS: "2"
+      CONTROLLED_PORTAL_BATCH_PARALLELISM_OPERATOR: "0"
+      CONTROLLED_PERSONAL_RANK_AB: "0"
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Verify immutable production sources and test-only overlay
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          mkdir -p batch-parallelism
+          python -m unittest discover -s tools/portal_parallelism_operator -p 'test_*.py'
+          python tools/portal_parallelism_operator/verify_source.py > batch-parallelism/source-manifest.json
+          python tools/portal_parallelism_operator/prepare_overlay.py --worktree "$GITHUB_WORKSPACE" --outdir "$RUNNER_TEMP/batch-parallelism-overlay"
+          cp "$RUNNER_TEMP/batch-parallelism-overlay/manifest.json" batch-parallelism/overlay-manifest.json
+      - name: Require default build exclusion and actual mock regressions
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          set -o pipefail
+          go test -race -json -count=1 -timeout=90s ./internal/router -run '^TestControlledPortalBatchParallelismOperator$' | tee batch-parallelism/default-tests.jsonl
+          go list -json ./internal/router ./internal/application/service > batch-parallelism/default-packages.json
+          go test -overlay "$RUNNER_TEMP/batch-parallelism-overlay/overlay.json" -tags portal_parallelism_operator -race -json -count=1 -timeout=90s ./internal/application/service -run '^TestPortalParallelism' | tee batch-parallelism/service-tests.jsonl
+          go test -overlay "$RUNNER_TEMP/batch-parallelism-overlay/overlay.json" -tags portal_parallelism_operator -race -json -count=1 -timeout=90s ./internal/router -run '^TestControlled(ReadPath.*|ParallelismSummary.*|SQLDriver.*|PortalBatchParallelismOperator)$' | tee batch-parallelism/router-tests.jsonl
+          python tools/portal_parallelism_operator/verify_ci.py batch-parallelism > batch-parallelism/test-verification.json
+      - name: Build independent operator without credentials or live execution
+        run: |
+          go test -overlay "$RUNNER_TEMP/batch-parallelism-overlay/overlay.json" -tags portal_parallelism_operator -c -o batch-parallelism/router.test ./internal/router
+          batch-parallelism/router.test -test.run '^TestControlledPortalBatchParallelismOperator$' -test.v -test.timeout=20s > batch-parallelism/default-operator-skip.txt
+          git rev-parse HEAD > batch-parallelism/operator-source-sha.txt
+          git rev-parse de5c031724e0b8679d28dd0af5993a30e8b2e900 > batch-parallelism/compiled-baseline-sha.txt
+          go version > batch-parallelism/go-version.txt
+          sha256sum batch-parallelism/router.test > batch-parallelism/SHA256SUMS
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: portal-batch-parallelism-${{ github.sha }}
+          path: batch-parallelism/

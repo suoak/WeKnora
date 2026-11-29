@@ -16,8 +16,14 @@ def main():
     protected = ['internal/application/access', 'internal/mcpserver', 'internal/types',
         'internal/application/repository', 'internal/application/service/portal_mcp.go',
         'internal/application/service/portal_search_batch.go', 'internal/application/service/portal_candidate_work.go',
-        'internal/application/service/portal_mcp_models.go', 'internal/config', '.github/workflows']
+        'internal/application/service/portal_mcp_models.go', 'internal/config']
     subprocess.run(['git', '-C', str(ROOT), 'diff', '--exit-code', BASE, '--', *protected], check=True)
+    workflow = '.github/workflows/personal-rank-comparison.yml'
+    changed_ci = subprocess.check_output(['git', '-C', str(ROOT), 'diff', '--name-only', BASE,
+                                         '--', '.github/workflows'], text=True).splitlines()
+    assert changed_ci == [workflow], 'only the reviewed registered CI override is permitted'
+    workflow_sha = hashlib.sha256(text(workflow).encode()).hexdigest()
+    assert workflow_sha == '88fad892c8e54f1e66e9f7b49216d203d90548c9d0644fbaca80594470e8c71a'
     harness = text('internal/router/portal_batch_parallelism_operator_test.go')
     assert harness.startswith('//go:build portal_parallelism_operator && linux\n')
     assert 'input.RuntimeSHA != controlledBatchParallelismBase' in harness
@@ -40,7 +46,9 @@ def main():
                'internal/router/portal_batch_parallelism_default_test.go',
                'internal/router/portal_batch_parallelism_summary_test.go', driver]
     value = {'compiled_baseline_sha': BASE, 'production_core_identical': True,
-             'ci_workflows_unchanged': True, 'scalar_C_G_optimizations_absent': True,
+             'ci_workflows_unchanged': False, 'registered_test_workflow_only': True,
+             'registered_test_workflow_lf_sha256': workflow_sha,
+             'scalar_C_G_optimizations_absent': True,
              'candidate_reservation_unweighted_32_unchanged': True,
              'checked': 'static_only_not_runtime_validation',
              'lf_source_sha256': {p: hashlib.sha256(text(p).encode()).hexdigest() for p in sources}}
