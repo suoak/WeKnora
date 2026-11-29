@@ -3,8 +3,9 @@ import argparse,hashlib,json,pathlib,re,subprocess
 BASE='7ec46cacf22c814eecbfd478c0b6c09fbda045ef'
 SOURCE='internal/application/service/portal_mcp.go'
 # Every entry corresponds, in source order, to an existing error return.
-# Expressions inspect only already-owned scalar fields; no I/O or authorization
-# method is re-executed. Membership/digest-only bits are inferred when all
+# Expressions inspect already-owned fields; no I/O or authorization method is
+# re-executed. D2 allows only the pure text probe to replay failed projection.
+# Membership/digest-only bits are inferred when all
 # simpler predicates in the already-failed OR expression are false.
 SPECS={
  'document':[
@@ -21,7 +22,7 @@ SPECS={
   ('read_full_chunk_cap','0','len(chunks)','read'),
   ('read_chunk_identity','portalGateReadChunkMask(c, row.TenantID, id, row.KnowledgeBaseID)','len(chunks)','read'),
   ('read_chunk_type','portalGateBitNonText','len(chunks)','read'),
-  ('read_text_projection','0','len(chunks)','read'),
+  ('read_text_projection','access.PortalTextProbeMask(c.Content)','len(chunks)','read'),
   ('read_final_target','0','len(chunks)','read'),
   ('read_final_publication','0','len(chunks)','read'),('read_no_target','portalGateBitMembership','-1','ctx')],
  'searchPortalTarget':[
@@ -33,7 +34,7 @@ SPECS={
   ('target_document_metadata','0','-1','ctx'),('target_published_context','0','-1','ctx'),
   ('target_chunk_read','0','-1','read'),
   ('target_chunk_canonical','portalGateCanonicalChunkMask(chunk, descriptor.TenantID, row.ID, descriptor.ID, candidate.Content)','-1','read'),
-  ('target_text_projection','0','-1','read'),('target_cross_mode_content','portalGateBitContent','-1','ctx')],
+  ('target_text_projection','access.PortalTextProbeMask(chunk.Content)','-1','read'),('target_cross_mode_content','portalGateBitContent','-1','ctx')],
  'search':[
   ('search_arguments','0','-1','ctx'),('search_mode','0','-1','ctx'),('search_query_policy','0','-1','ctx'),
   ('search_pattern_compile','0','-1','ctx'),('search_scope','0','-1','ctx'),
@@ -94,7 +95,9 @@ def prepare(worktree,outdir):
  result={'base_sha':BASE,'original_blob_sha1':blob,'original_sha256':hashlib.sha256(original).hexdigest(),
   'observed_sha256':hashlib.sha256(observed.encode()).hexdigest(),'error_return_observations':len(manifest),
   'original_conditions_returns_errors_unchanged':True,'observations':manifest,
-  'build_or_execution_performed':False,'new_io_authorization_calls':False}
+  'build_or_execution_performed':False,'new_io_authorization_calls':False,
+  'pure_projection_replays':['read_text_projection','target_text_projection'],
+  'observer_cpu_is_not_latency_comparison':True}
  (outdir/'manifest.json').write_text(json.dumps(result,indent=2),encoding='utf8')
  return result
 if __name__=='__main__':

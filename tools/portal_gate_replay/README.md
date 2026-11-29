@@ -1,4 +1,4 @@
-# Exact-main7ec gate replay D (review only)
+# Exact-main7ec gate replay D2 (local integration, review only)
 
 This package observes retained `grep_chunks` and `read_document` failures on
 `7ec46cacf22c814eecbfd478c0b6c09fbda045ef`. It does not implement a retrieval
@@ -26,13 +26,60 @@ existing exact-publication/document contexts. The identity accessors used for
 these booleans read context values only; they do not validate or access storage.
 
 Masks compare already-owned scalar fields. They never repeat `Revalidate`,
-`SearchContext`, `portalContains`, sanitization, hashing, database or file calls.
+`SearchContext`, `portalContains`, hashing, database or file calls. D2 additionally
+allows only `access.PortalTextProbeMask` on the already-failed
+`read_text_projection` and `target_text_projection` branches. Both inputs are the
+same already-owned chunk text passed to the original failed projection; this
+pure CPU replay repeats sanitization/detection for attribution, adding observer
+CPU and allocation cost. D2 cannot be used as a latency A/B comparison.
 Membership and digest bits are inferred only when all simpler predicates in the
 already failed original OR are false. When another predicate is already false,
 an absent membership/content bit is unknown. Aggregated masks OR together
 observations; they cannot reconstruct a specific candidate. The first observed
 gate is scheduling-dependent when concurrent tasks fail; propagated error gates
 may also appear. This is a diagnostic sequence, not a claim of one root cause.
+
+## D2 closed text-reason bits
+
+The actual package is `internal/application/access`; it contains the existing
+private detection/redaction helpers. The new exported pure probe is tag-only and
+does not change production `SanitizePortalText` or authority. Original bytes are
+still recovered after removing exactly 52 observations and the overlay marker.
+The static call whitelist admits this single additional pure helper at only the
+two failed projection sites; other projection sites remain unchanged.
+
+| Bit | Reason |
+|---|---|
+| 32 | Original input invalid UTF8 |
+| 33 | Original input exceeds production 2MiB limit |
+| 34 | Diagnostic input/intermediate replay exceeds 64KiB; also sets unknown |
+| 35 | A fourth percent-unescape pass would still change the detection view |
+| 36 | A fourth HTML-unescape pass would still change the detection view |
+| 37 | Decoded detection view invalid UTF8 |
+| 38 | Final strict image marker remains |
+| 39 | Final strict URL/location marker remains |
+| 40 | Final NUL remains |
+| 41 | Redaction source-span overlap (no reachable fixture claimed) |
+| 42 | Unknown or mixed attribution |
+
+The closed union is below 2^43 and disjoint from existing low-eleven condition
+bits. Valid input above 64KiB returns budget+unknown before projection allocation,
+including text production accepts. Production-size or original-UTF8 failure can
+be classified directly. Original size is an early predicate rather than an
+exhaustive inventory of other properties. Accepted projections within budget
+return zero. Invalid percent syntax alone and closed image labels are not
+necessarily refusals; raw URLs can be successfully redacted. A final URL bit
+means a marker remains after real redaction, not that an input had a URL.
+
+Several coexisting rejection predicates retain unknown. Detection replay uses
+the same three passes/private view helpers, and does not inspect later stages
+after a failed detection stage. Exact production returns on residual percent
+before checking later predicates; diagnostic co-occurrence does not change or
+reconstruct that return order. No body, identifiers, SQL, raw errors, hashes,
+I/O, credentials or authority are produced by the text probe. Parallel query
+cancellations after a projection failure remain propagation evidence rather
+than independent proof of a permission failure. Actual reason bits require a
+separately reviewed D2 observation; synthetic candidates are not real causes.
 
 ## Bounded operator harness and differences from the APP
 
@@ -102,6 +149,7 @@ Proposed Linux CI validation (not executed):
 
 ```text
 go test -overlay <private-overlay>/overlay.json -tags portal_gate_replay ./internal/application/service -run '^TestPortalGateReplay' -race
+go test -tags portal_gate_replay ./internal/application/access -run '^TestPortalTextProbe' -race
 go test -overlay <private-overlay>/overlay.json -tags portal_gate_replay ./internal/router -run '^TestControlled(ReadPath|PortalGateReplay)' -race
 ```
 

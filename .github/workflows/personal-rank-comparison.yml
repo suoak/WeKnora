@@ -31,6 +31,7 @@ jobs:
       - name: Test normal default build and tagged fixed observers
         run: |
           go test -race -count=1 -timeout=2m ./internal/router -run '^TestControlledPersonalRankAB$'
+          go test -race -count=1 -timeout=2m -tags portal_gate_replay ./internal/application/access -run '^TestPortalTextProbe'
           go test -race -count=1 -timeout=2m -overlay "$RUNNER_TEMP/portal-gate-overlay/overlay.json" -tags portal_gate_replay ./internal/application/service -run '^TestPortalGateReplay'
           go test -race -count=1 -timeout=2m -overlay "$RUNNER_TEMP/portal-gate-overlay/overlay.json" -tags portal_gate_replay ./internal/router -run '^TestControlled(ReadPath.*|PortalGateReplay|SQLDriver.*)$'
       - name: Build exact-source operator without live credentials

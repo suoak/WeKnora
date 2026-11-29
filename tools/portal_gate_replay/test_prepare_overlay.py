@@ -59,15 +59,49 @@ class ObservationOverlayTest(unittest.TestCase):
             'len', 'portalGateAdmissionMask', 'portalGateKnowledgeMask',
             'portalGateCandidateMask', 'portalGateReadChunkMask',
             'portalGateCanonicalChunkMask', 'portalGateFinalChunkMask',
+            'access.PortalTextProbeMask',
         })
         for forbidden in ['Revalidate', 'SearchContext', 'portalContains', 'Sanitize', 'Digest', '.Get', '.Read']:
             self.assertNotIn(forbidden, expressions)
+
+    def test_only_failed_projection_inputs_allow_pure_replay(self):
+        probes = {row[0]: row[1] for rows in SPECS.values() for row in rows
+                  if 'access.PortalTextProbeMask' in row[1]}
+        self.assertEqual(probes, {
+            'read_text_projection': 'access.PortalTextProbeMask(c.Content)',
+            'target_text_projection': 'access.PortalTextProbeMask(chunk.Content)',
+        })
+        original = subprocess.check_output(
+            ['git', 'show', BASE + ':' + SOURCE], cwd=WORKTREE
+        ).decode()
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = prepare(WORKTREE, directory)
+            observed = (pathlib.Path(directory) / 'portal_mcp.observed.go').read_text()
+        for variable, gate, result in [('c', 'ReadTextProjection', 'err'),
+                                       ('chunk', 'TargetTextProjection', 'e')]:
+            self.assertIn('access.SanitizePortalText(' + variable + '.Content)', original)
+            self.assertRegex(observed,
+                r'access\.SanitizePortalText\(' + variable + r'\.Content\)\n\s*if ' + result +
+                r' != nil \{\n\s*// PORTAL_GATE_REPLAY_OBSERVE [a-z_]+\n\s*' +
+                r'portalGateObserve\(ctx, portalGate' + gate + r', access\.PortalTextProbeMask\(' +
+                variable + r'\.Content\), [^\n]+\)\n\s*return (?:nil|outcome), ' + result)
+        self.assertTrue(manifest['observer_cpu_is_not_latency_comparison'])
+
+    def test_probe_has_bounded_tag_only_pure_surface(self):
+        source = (WORKTREE / 'internal/application/access/portal_text_probe.go').read_text()
+        self.assertTrue(source.startswith('//go:build portal_gate_replay\n'))
+        self.assertLess(source.index('len(text) > 64*1024'), source.index('SanitizePortalText(text)'))
+        self.assertNotRegex(source, r'(?m)^var ')
+        for forbidden in ['"os"', '"io"', '"context"', 'sha256', 'TaskInitiator', 'log.', 'fmt.']:
+            self.assertNotIn(forbidden, source)
 
     def test_tagged_files_are_absent_from_default_application(self):
         for relative in [
             'internal/application/service/portal_gate_replay_observer.go',
             'internal/application/service/portal_readonly_published_binding.go',
             'internal/router/portal_gate_replay_test.go',
+            'internal/application/access/portal_text_probe.go',
+            'internal/application/access/portal_text_probe_test.go',
         ]:
             source = (WORKTREE / relative).read_text(encoding='utf8')
             self.assertTrue(source.startswith('//go:build portal_gate_replay\n'))
