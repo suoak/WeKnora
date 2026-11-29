@@ -73,6 +73,10 @@ It forwards original search_knowledge Hybrid/limit10 without scope selectors.
 Same ELF/DI/ENV/observer for both variants, only Parallelism differs. Output is
 fixed numeric coverage/driver/pool/worker observations, status, response and
 ordered identity hashes, effective worker limit and max active batch workers.
+Per-result domain-separated document, chunk and pair fingerprints also permit
+offline comparison against the frozen source IDs and ranks. Gold is never
+provided to the operator, used for query construction or hard-coded in source;
+source identity hits alone are not answer quality or factual completeness.
 No body/ID/query/SQL/raw error/statement shape/Gold data leaves the row. Baseline
 also uses the observer. A row with wrong effective limit, active/leaked workers,
 limit violation or incomplete driver drain is explicitly invalidated.

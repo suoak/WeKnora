@@ -27,6 +27,23 @@ type controlledParallelismSummary struct {
 	Returned                    int
 	Coverage                    controlledParallelismCoverage
 	IdentitySHA256              string
+	EvidenceHashes              []controlledParallelismEvidenceHash
+}
+
+// These domain-separated fingerprints permit offline source recall grading.
+// No Gold or original source identity enters the query or the safe output.
+type controlledParallelismEvidenceHash struct {
+	Document string `json:"document_sha256,omitempty"`
+	Chunk    string `json:"chunk_sha256,omitempty"`
+	Pair     string `json:"pair_sha256,omitempty"`
+}
+
+func controlledParallelismIdentityHash(domain, value string) string {
+	if value == "" {
+		return ""
+	}
+	digest := sha256.Sum256([]byte(domain + "\x00" + value))
+	return fmt.Sprintf("%x", digest)
 }
 
 func controlledBatchParallelismResponseSummary(response []byte) controlledParallelismSummary {
@@ -79,6 +96,16 @@ func controlledBatchParallelismResponseSummary(response []byte) controlledParall
 	identities, _ := json.Marshal(body.Results)
 	digest := sha256.Sum256(identities)
 	summary.IdentitySHA256 = fmt.Sprintf("%x", digest)
+	for _, result := range body.Results {
+		row := controlledParallelismEvidenceHash{
+			Document: controlledParallelismIdentityHash("document", result.Document),
+			Chunk:    controlledParallelismIdentityHash("chunk", result.Chunk),
+		}
+		if result.Document != "" && result.Chunk != "" {
+			row.Pair = controlledParallelismIdentityHash("evidence", result.Document+"\x00"+result.Chunk)
+		}
+		summary.EvidenceHashes = append(summary.EvidenceHashes, row)
+	}
 	return summary
 }
 
@@ -102,6 +129,18 @@ func TestControlledParallelismSummaryRetainsCoverageAndHashesOnly(t *testing.T) 
 	if !a.Parsed || a.ToolError || a.RPCError || a.Returned != 2 || a.Status != "partial" ||
 		a.Coverage.Searched != 71 || a.Coverage.Partial != 23 || a.IdentitySHA256 == b.IdentitySHA256 {
 		t.Fatal("coverage or ordered identity digest changed")
+	}
+	if len(a.EvidenceHashes) != 2 || len(b.EvidenceHashes) != 2 ||
+		a.EvidenceHashes[0].Document != b.EvidenceHashes[1].Document ||
+		a.EvidenceHashes[0].Pair == b.EvidenceHashes[1].Pair ||
+		a.EvidenceHashes[0].Document != controlledParallelismIdentityHash("document", "doc-a") ||
+		a.EvidenceHashes[0].Chunk != controlledParallelismIdentityHash("chunk", "chunk-a") ||
+		a.EvidenceHashes[0].Pair != controlledParallelismIdentityHash("evidence", "doc-a\x00chunk-a") {
+		t.Fatal("per-result source fingerprints or rank order changed")
+	}
+	if controlledParallelismIdentityHash("document", "") != "" ||
+		controlledParallelismIdentityHash("document", "same") == controlledParallelismIdentityHash("chunk", "same") {
+		t.Fatal("empty identity or hash domain separation changed")
 	}
 	encoded, _ := json.Marshal(a)
 	for _, sensitive := range []string{"doc-a", "doc-b", "chunk-a", "private-body", "private-title"} {
