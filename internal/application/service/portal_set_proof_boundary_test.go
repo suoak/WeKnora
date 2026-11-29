@@ -53,7 +53,8 @@ func TestPortalSetProofRejectsChangesBeforeFirstConsumer(t *testing.T) {
 			s.Consumers = []func(context.Context, []PortalMCPHit) error{
 				func(context.Context, []PortalMCPHit) error { consumed++; return nil },
 			}
-			ctx := access.WithPortalSetProof(fixture.Key("A", 1, 1, true))
+			ctx := context.WithValue(fixture.Key("A", 1, 1, true), types.UserIDContextKey, "A")
+			ctx = access.WithPortalSetProof(ctx)
 			result, err := s.Search(ctx, []string{"public-kb"}, "query", "keyword", 10)
 			require.Error(t, err)
 			require.Nil(t, result)
@@ -91,7 +92,7 @@ func TestPortalSetProofCandidateBaseFactsReduceRepeatedKBReads(t *testing.T) {
 				kbReads.Add(1)
 			}
 		}))
-	ctx := fixture.Key("A", 1, 1, true)
+	ctx := context.WithValue(fixture.Key("A", 1, 1, true), types.UserIDContextKey, "A")
 	control, err := s.Search(ctx, []string{"public-kb"}, "query", "hybrid", 10)
 	require.NoError(t, err)
 	controlReads := kbReads.Swap(0)
@@ -186,7 +187,8 @@ func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) 
 						func(context.Context, []PortalMCPHit) error { consumed++; return nil },
 					)
 				}
-				ctx := access.WithPortalSetProof(fixture.Key("A", 1, 1, true))
+				ctx := context.WithValue(fixture.Key("A", 1, 1, true), types.UserIDContextKey, "A")
+				ctx = access.WithPortalSetProof(ctx)
 				result, err := s.Search(ctx, []string{"public-kb"}, "query", "keyword", 10)
 				if mutation == "unchanged" {
 					require.NoError(t, err)
