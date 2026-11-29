@@ -95,6 +95,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/models/limiter" // register built-in vendors
 	"github.com/Tencent/WeKnora/internal/models/utils/ollama"
 	"github.com/Tencent/WeKnora/internal/router"
+	"github.com/Tencent/WeKnora/internal/runtime/taskruntime"
 	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/storageallowlist"
 	"github.com/Tencent/WeKnora/internal/stream"
@@ -462,38 +463,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 
 	logger.Debugf(ctx, "[Container] Registering task enqueuer...")
 	redisAvailable := os.Getenv("REDIS_ADDR") != ""
-	if redisAvailable {
-		must(container.Provide(router.NewAsyncqClient, dig.As(new(interfaces.TaskEnqueuer))))
-		// Dedicated pools guarantee capacity for each stage. The shared pool
-		// additionally subscribes to core/enrichment queues to provide elastic
-		// borrowing while post-process and maintenance remain hard-isolated.
-		must(container.Provide(router.NewCoreAsynqServer, dig.Name("coreAsynqServer")))
-		must(container.Provide(router.NewPostProcessAsynqServer, dig.Name("postProcessAsynqServer")))
-		must(container.Provide(router.NewEnrichmentAsynqServer, dig.Name("enrichmentAsynqServer")))
-		must(container.Provide(router.NewMaintenanceAsynqServer, dig.Name("maintenanceAsynqServer")))
-		must(container.Provide(router.NewGeneralSyncAsynqServer, dig.Name("generalSyncAsynqServer")))
-		must(container.Provide(router.NewSharedAsynqServer, dig.Name("sharedAsynqServer")))
-		must(container.Provide(router.NewWikiAsynqServer, dig.Name("wikiAsynqServer")))
-		// Asynq inspector for cancel-by-knowledge-id (best-effort
-		// dequeue of pending/scheduled/retry tasks + active-task cancel).
-		must(container.Provide(router.NewAsynqInspector))
-		must(container.Provide(router.NewAsynqTaskInspector))
-		// Install the distributed per-model chat concurrency governor. Only
-		// available with Redis (the shared semaphore backend); Lite mode is
-		// single-process and low-volume, so it runs ungated.
-		must(container.Invoke(registerModelConcurrencyLimiter))
-	} else {
-		syncExec := router.NewSyncTaskExecutor()
-		must(container.Provide(func() interfaces.TaskEnqueuer { return syncExec }))
-		must(container.Provide(func() *router.SyncTaskExecutor { return syncExec }))
-		// Lite mode: no Redis means no asynq inspector. SyncTaskExecutor
-		// dispatches inline goroutines that the checkpoint-based abort
-		// already handles.
-		must(container.Provide(router.NewNoopTaskInspector))
-		// Even without Redis, background ingestion/enrichment can burst the
-		// worker pool against one provider, so install an in-process governor.
-		must(container.Invoke(registerLiteModelConcurrencyLimiter))
-	}
+	taskAssembly, taskAssemblyErr := taskruntime.New(taskruntime.Combined, redisAvailable)
+	must(taskAssemblyErr)
+	must(registerTaskRuntimeProviders(container, taskAssembly))
 	must(container.Provide(service.NewTemporaryDocumentService))
 	must(container.Invoke(startTemporaryDocumentCleanup))
 
@@ -655,11 +627,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Invoke(configurePublishedSnapshotPortal))
 	must(container.Invoke(registerPortalCandidateCleanup))
 
-	if redisAvailable {
-		must(container.Invoke(router.RunAsynqServer))
-	} else {
-		must(container.Invoke(router.RegisterSyncHandlers))
-	}
+	must(activateTaskRuntime(container, taskAssembly))
 	// Wiki operation rows are durable, while their wake-up triggers may be
 	// lost across a process restart (always in Lite mode, and in Redis mode if
 	// persistence succeeded immediately before trigger enqueue failed). Re-arm
