@@ -4,6 +4,9 @@ This is a source and runtime-metadata investigation, not a completed quality A/B
 The old direct-handler success for F017 returned ten documents. Production HTTP
 and TLS returned a tool error. That difference remains unexplained; success in
 the smaller graph is not evidence that the production failure was fixed.
+Root's later single-variable old-graph probe completed with Gin fallback both
+false (3.530s) and true (4.016s), same retained F017 parameters and 71-KB scope.
+Gin fallback alone therefore did not reproduce the production tool error.
 
 | Boundary | Existing controlled ranking harness | Serving application | Required independent read-path pilot |
 | --- | --- | --- | --- |
@@ -90,6 +93,12 @@ read-only MCP route and real Gin fallback. Its PostgreSQL engine is only allowed
 when all expected KBs have no concrete vector-store binding; otherwise it fails
 instead of substituting a different store. Explicit-ID embedding is covered;
 the unused model-list/default-resolution graph is not claimed equivalent.
+Its Viper initializer registers both ranking and technical-route defaults,
+matching normal config decoding even when old mounted YAML omits these keys.
+Both decoded booleans must exactly match the attested current input environment
+and are retained in the receipt. The local-file and usage-analytics constructors
+only assign dependencies; neither creates files, starts a spool/background
+process or runs analytics initialization. `InitializeUsageAnalytics` is not called.
 
 The common driver observer is copied byte-for-byte from root diagnostic source
 `d1b629a3ecd8c653a0113acbfb8fdd4b91ce376e` and selected with `stackMode=none`.

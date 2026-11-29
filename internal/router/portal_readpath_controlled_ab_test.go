@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +51,55 @@ type controlledReadPathInput struct {
 	Env                                 map[string]string
 	ExpectedKBs                         []string
 	Case                                struct{ ID, Question string }
+}
+
+func controlledReadPathViper() *viper.Viper {
+	v := viper.New()
+	v.SetConfigType("yaml")
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+	// Match normal config.registerPersonalMCPRanking and the old harness.
+	v.SetDefault("personal_mcp.compatible_global_ranks", false)
+	v.SetDefault("personal_mcp.technical_api_routes", false)
+	return v
+}
+
+func controlledReadPathFlagsMatch(cfg *config.Config, env map[string]string) bool {
+	if cfg == nil || cfg.PersonalMCP == nil {
+		return false
+	}
+	ranks, rankErr := strconv.ParseBool(env["PERSONAL_MCP_COMPATIBLE_GLOBAL_RANKS"])
+	routes, routeErr := strconv.ParseBool(env["PERSONAL_MCP_TECHNICAL_API_ROUTES"])
+	return rankErr == nil && routeErr == nil && ranks == cfg.PersonalMCP.CompatibleGlobalRanks &&
+		routes == cfg.PersonalMCP.TechnicalAPIRoutes
+}
+
+func TestControlledReadPathFlagsRegisterOldMountedConfig(t *testing.T) {
+	t.Setenv("PERSONAL_MCP_COMPATIBLE_GLOBAL_RANKS", "true")
+	t.Setenv("PERSONAL_MCP_TECHNICAL_API_ROUTES", "true")
+	v := controlledReadPathViper()
+	if err := v.ReadConfig(strings.NewReader("personal_mcp:\n  enabled: true\n")); err != nil {
+		t.Fatal(err)
+	}
+	var cfg config.Config
+	if err := v.Unmarshal(&cfg, func(dc *mapstructure.DecoderConfig) { dc.TagName = "yaml" }); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"PERSONAL_MCP_COMPATIBLE_GLOBAL_RANKS": "true",
+		"PERSONAL_MCP_TECHNICAL_API_ROUTES":    "true",
+	}
+	if !controlledReadPathFlagsMatch(&cfg, env) {
+		t.Fatal("environment overrides missing mounted keys must decode exactly as production")
+	}
+	env["PERSONAL_MCP_TECHNICAL_API_ROUTES"] = "false"
+	if controlledReadPathFlagsMatch(&cfg, env) {
+		t.Fatal("an environment/decoded configuration mismatch must reject the comparison")
+	}
+	delete(env, "PERSONAL_MCP_TECHNICAL_API_ROUTES")
+	if controlledReadPathFlagsMatch(&cfg, env) {
+		t.Fatal("missing attested environment flags must reject the comparison")
+	}
 }
 
 type controlledPoolWindow struct {
@@ -218,10 +268,7 @@ func TestControlledPortalReadPathAB(t *testing.T) {
 		os.Getenv("FEISHU_PERSONAL_STAGING_DIR") != "/data/feishu-personal-private" {
 		t.Fatal("this pilot requires the verified local-provider bindings and existing read-only mounts")
 	}
-	v := viper.New()
-	v.SetConfigType("yaml")
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
+	v := controlledReadPathViper()
 	yaml := os.Expand(input.YAML, func(name string) string {
 		if value, ok := input.Env[name]; ok {
 			return value
@@ -234,6 +281,9 @@ func TestControlledPortalReadPathAB(t *testing.T) {
 		cfg.PersonalMCP == nil || !cfg.PersonalMCP.Enabled || !cfg.PersonalMCP.CompatibleGlobalRanks ||
 		cfg.PersonalMCP.PolicyReference == "" {
 		t.Fatal("exact approved enabled ranking configuration required")
+	}
+	if !controlledReadPathFlagsMatch(&cfg, input.Env) {
+		t.Fatal("decoded ranking and technical-route flags differ from the actual attested environment")
 	}
 	driverCounts := &controlledDriverSQLCounts{stackMode: "none"}
 	connectionConfig, err := pgx.ParseConfig(input.DSN)
@@ -382,7 +432,9 @@ func TestControlledPortalReadPathAB(t *testing.T) {
 		"source_sha": input.RuntimeSHA, "http": status, "response": payload,
 		"duration_ms": float64(duration.Microseconds()) / 1000, "authorized_kbs": len(ids),
 		"scope_narrowed": false, "result_limit": 10, "ranking_unchanged": true,
-		"set_proof": input.SetProof, "gin_context_fallback": true, "uid": os.Getuid(), "gid": os.Getgid(),
+		"compatible_global_ranks": cfg.PersonalMCP.CompatibleGlobalRanks,
+		"technical_api_routes":    cfg.PersonalMCP.TechnicalAPIRoutes,
+		"set_proof":               input.SetProof, "gin_context_fallback": true, "uid": os.Getuid(), "gid": os.Getgid(),
 		"publication_reader_bound": true, "database_read_only": true,
 		"preflight_pool": preflight, "actual_request_and_drain_pool": actual,
 		"sample_period_ms": 10, "gorm_completions": logger.snapshot(), "pgx_driver": driver,
