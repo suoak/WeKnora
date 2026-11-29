@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
-MAIN = '7ec46cacf22c814eecbfd478c0b6c09fbda045ef'
+MAIN = 'de5c031724e0b8679d28dd0af5993a30e8b2e900'
 ISSUER = 'https://sid.ruijie.com.cn'
 CALLBACK = 'http://knowhub.ruijie.com.cn/api/v1/auth/oidc/callback'
 

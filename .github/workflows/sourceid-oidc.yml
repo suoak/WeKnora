@@ -20,7 +20,7 @@ on:
         type: boolean
         default: false
       image_run_id:
-        description: Successful official knowledge-folder-images main7ec run ID
+        description: Successful official reviewed main image run ID
         type: string
         default: ""
 
@@ -64,7 +64,7 @@ jobs:
           trap 'rm -f "$fixture"' EXIT
           python3 scripts/ci/test_oa_artifact_startup.py --write-go-fixture "$fixture"
           go test scripts/ci/oa_fixture_config_test.go -count=1 -v -fixture-env "$fixture"
-      - name: Verify official main7ec artifacts and load immutable images
+      - name: Verify official reviewed main artifacts and load immutable images
         id: images
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +74,7 @@ jobs:
           [[ "$IMAGE_RUN_ID" =~ ^[0-9]+$ ]]
           python3 scripts/ci/load_oa_official_artifacts.py \
             --run-id "$IMAGE_RUN_ID" \
-            --source 7ec46cacf22c814eecbfd478c0b6c09fbda045ef \
+            --source de5c031724e0b8679d28dd0af5993a30e8b2e900 \
             --output "$RUNNER_TEMP/oa-artifacts"
       - name: Prepare disposable fixture images
         id: fixtures
@@ -96,8 +96,8 @@ jobs:
           python3 scripts/ci/oa_artifact_startup.py \
             --app "$APP_IMAGE" --frontend "$FE_IMAGE" \
             --postgres "$PG_IMAGE" --redis "$REDIS_IMAGE" \
-            --source 7ec46cacf22c814eecbfd478c0b6c09fbda045ef \
-            --frontend-source 7ec46cacf22c814eecbfd478c0b6c09fbda045ef \
+            --source de5c031724e0b8679d28dd0af5993a30e8b2e900 \
+            --frontend-source de5c031724e0b8679d28dd0af5993a30e8b2e900 \
             --probe-source "$PROBE_SOURCE" \
             --output "$RUNNER_TEMP/oa-startup"
       - uses: actions/upload-artifact@v6
