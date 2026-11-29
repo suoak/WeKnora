@@ -1,14 +1,6 @@
-name: Personal retrieval rank comparison
+name: Runtime task boundary compile (branch-only)
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
 
 permissions:
@@ -16,33 +8,89 @@ permissions:
 
 jobs:
   build:
-    name: Compatible ranking regressions and operator harness
+    name: Task scope race and default container compile only
     runs-on: ubuntu-22.04
     timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: "1"
+      CONTROLLED_PORTAL_GATE_REPLAY: "0"
+      CONTROLLED_PORTAL_READPATH_AB: "0"
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Retain exact source and original main workflow
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          mkdir -p task-boundary-evidence
+          git rev-parse HEAD | tee task-boundary-evidence/source-sha.txt
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git show de5c031724e0b8679d28dd0af5993a30e8b2e900:.github/workflows/personal-rank-comparison.yml > task-boundary-evidence/main-workflow-original.yml
+          go version | tee task-boundary-evidence/go-version.txt
+          go env CGO_ENABLED GOOS GOARCH CC GOTOOLCHAIN > task-boundary-evidence/go-env.txt
+      - name: Verify native compile prerequisites
+        timeout-minutes: 8
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          if [ "$(dpkg-query -W -f='${db:Status-Status}\n' build-essential libsqlite3-dev 2>/dev/null | grep -c '^installed$')" != 2 ]; then
+            sudo timeout 240 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 update
+            sudo timeout 180 apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y build-essential libsqlite3-dev
+          fi
+          gcc --version | tee task-boundary-evidence/gcc-version.txt
+          test -r /usr/include/sqlite3.h
+      - name: Check unchanged default entry and list default packages
+        id: source
+        run: |
+          git diff --exit-code de5c031724e0b8679d28dd0af5993a30e8b2e900 -- cmd/server/main.go internal/config internal/container/ssrf_test.go > task-boundary-evidence/default-entry.diff
+          git diff --check
+          go list -json ./cmd/server ./internal/container ./internal/runtime/taskruntime > task-boundary-evidence/default-packages.json
+          python - <<'PY'
+          import json,pathlib
+          text=pathlib.Path('task-boundary-evidence/default-packages.json').read_text()
+          decoder=json.JSONDecoder();rows=[]
+          while text.strip():
+              text=text.lstrip();row,end=decoder.raw_decode(text);rows.append(row);text=text[end:]
+          row=next(v for v in rows if v['ImportPath'].endswith('/internal/container'))
+          assert 'task_runtime.go' in row['GoFiles']
+          assert not row.get('Error')
+          PY
+      - name: Run eight pure task scope race tests
+        id: task
+        run: |
+          set +e
+          go test -race -count=1 -timeout=2m -json ./internal/runtime/taskruntime 2>&1 | tee task-boundary-evidence/taskruntime-race.jsonl
+          result=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$result" > task-boundary-evidence/taskruntime-exit.txt
+          exit "$result"
+      - name: Compile and link default container adapter without test functions
+        id: adapter
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: |
+          set +e
+          go test -run '^$' -count=1 -timeout=2m -json ./internal/container 2>&1 | tee task-boundary-evidence/container-compile.jsonl
+          result=${PIPESTATUS[0]}
+          set -e
+          printf '%s\n' "$result" > task-boundary-evidence/container-exit.txt
+          exit "$result"
+      - name: Retain original results and honest manifest
+        if: always()
+        env:
+          SOURCE_OUTCOME: ${{ steps.source.outcome }}
+          TASK_OUTCOME: ${{ steps.task.outcome }}
+          ADAPTER_OUTCOME: ${{ steps.adapter.outcome }}
+        run: python scripts/ci/runtime_task_boundary_report.py --evidence task-boundary-evidence
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: runtime-task-boundary-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: task-boundary-evidence/
+          if-no-files-found: warn

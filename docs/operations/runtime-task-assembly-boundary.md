@@ -120,3 +120,18 @@ builder uses the new task boundary and role refusal precedes the shared builder.
 No mocks are labeled a full APP run. Full container/backend compilation and
 isolated real service/lifecycle tests remain separate checks; no global Windows
 toolchain changes or live tests are performed here.
+
+The branch-only `personal-rank-comparison.yml` override supplies one manual
+Linux job using the already registered workflow path; main's original workflow
+remains unchanged. It pins Go1.26.8/CGO1 and standard build-essential/sqlite3
+headers, runs the eight pure task tests with race, and compiles/links the default
+container with `go test -run '^$'`. No test functions, BuildContainer, listener,
+DB/Redis service or provider are started. The current container TestMain only
+sets/resets its process-local SSRF test whitelist around m.Run. Default `go list`
+and an exact-base main/config source guard verify the unchanged entry selection.
+Original test logs, command exits, source SHA, toolchain and default package list
+are retained with a manifest/artifact even on failure; zero/skipped/unrun tests
+cannot count as a pass. This prepared CI was not dispatched locally and is not
+evidence of full role separation. Restore the original main ranking workflow or
+review a permanent CI arrangement before any eventual main merge; this override
+exists solely to run the isolated branch without changing workflow registration.
