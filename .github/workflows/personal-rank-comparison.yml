@@ -1,55 +1,48 @@
-name: Credential-free Personal cancellation isolation
+name: Personal retrieval rank comparison
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "internal/application/service/portal_global_rank*.go"
+      - "internal/router/personal_rank_controlled_ab_test.go"
+      - "internal/router/personal_rank_controlled_sql_driver_test.go"
+      - "internal/config/personal_mcp_ranking*.go"
+      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  cancellation-isolation:
+  build:
+    name: Compatible ranking regressions and operator harness
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: "1"
-      GOMAXPROCS: "2"
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Guard exact base and unchanged public security loops
+      - name: Test comparable ranking and default-disabled controlled harness
         run: |
-          set -o pipefail
-          mkdir -p cancellation-proof
-          git rev-parse HEAD > cancellation-proof/source-sha.txt
-          go version > cancellation-proof/go-version.txt
-          cp tools/personal_cancel_isolation/expected.json cancellation-proof/expected.json
-          python tools/personal_cancel_isolation/verify_source.py > cancellation-proof/source-check.json
-          python -m unittest discover -s tools/personal_cancel_isolation -p 'test_*.py' -v 2>&1 | tee cancellation-proof/verifier-tests.log
-      - name: Run actual credential-free controls candidate and original regressions
-        shell: bash
+          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
+          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
+          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
+      - name: Build operator harness without deployment credentials
         run: |
-          set -o pipefail
-          go test -race -count=1 -timeout=60s -json ./internal/mcpserver -run '^(TestContentUsageOriginalCause|TestIsolatedOutputDoesNotChangeOriginalPersonalContent|TestIsolatedPersonalRejectsAllWriteNamesAndHeaderClaims|TestMCPUsageAdmissionPreservesExecutionCancellation|TestMCPUsageFinalResultAndSafeErrors|TestMCPUsageHTTPAdmissionAndSingleFinalEvent|TestMCPUsagePanicIsRecordedAndRethrown|TestMCPUsageResourcesFollowDetachedAgentExecution|TestPersonalAdmissionCancellationGrantRace|TestPersonalAdmissionConcurrentLoads|TestPersonalAdmissionFairnessAndQueueBounds|TestPersonalAdmissionFourIndependentProtocolRequests|TestPersonalAdmissionHTTPIdentityProtocolIsolationAndUsage|TestPersonalAdmissionTimeoutAndOverload|TestPersonalCancelIDExactTypeAndValue|TestPersonalCancelIsolationActorTypeAndAmbiguous|TestPersonalCancelIsolationAuthBeforeRegistry|TestPersonalCancelIsolationDeadlineKeepsOriginalTimeoutResponse|TestPersonalCancelIsolationDuplicateCompletesThenUniqueCanCancel|TestPersonalCancelIsolationHTTPParentCancellationAndClose|TestPersonalCancelIsolationNullIDRemainsSDKNotification|TestPersonalCancelIsolationRoutesToOriginalSDK|TestPersonalCancelIsolationUniqueSDKSessionAndNotifications|TestPersonalCancelRegistryAmbiguityActorTypeAndGeneration|TestPersonalCancelRegistryBoundedCloseAndDrain|TestPersonalCancelRegistryCloseDoesNotFalselyDiscardPendingWork|TestPersonalCancelRegistryConcurrentReleaseAndLookup|TestPersonalCancelRegistryOwnsKeyAndRetainsSelectedGeneration|TestPersonalCancelSessionAliasMapBoundary|TestPersonalCancelSessionAllOptionalInterfacesForward|TestPersonalCancelSessionUnknownNotificationCannotUseTargetNamespace|TestPersonalCancelSessionUnknownOrMissingInterfaceFailsClosed|TestPersonalContentUsesSeparateRegistryAndAdmissionSlots|TestPersonalLargeUsageBodyReplayAndLimit|TestPersonalMCPBadSelectionNeverFallsBackToAll|TestPersonalMCPHTTPAdmissionRejectsInvalidSelection|TestPersonalMCPHTTPAdmissionUsesToolSelection|TestPersonalMCPSelectedReadIgnoresUnrelatedSourceFailure|TestPersonalMCPSelectedReadStillDiscardsStaleOrRevokedOutput|TestPersonalMetadataShortcutExcludesDataAndFutureMethods|TestPersonalOutputErrorsAndPanicsNeverReflectPayload|TestPersonalOutputNoPhysicalPathsOrBearerURLs|TestPersonalOutputPreservesAuthorizedTextAroundRedactions|TestPersonalOutputTechnicalTextSurvivesFinalSerialization|TestPersonalProtocolDiscoveryDoesNotResolveCorpusOrGrantData|TestPersonalProtocolNormalJSONAndExactLimit|TestPersonalProtocolPathMediaAndOrigin|TestPersonalProtocolRejectsPayloadBeforeDispatch|TestPersonalRPCTimeoutDoesNotReplyToNotificationsOrCancellation|TestPersonalRPCTimeoutHandlerAndAccounting|TestPersonalRPCTimeoutPreservesCommittedResponses|TestPersonalRPCTimeoutRealTransport|TestPersonalRPCTimeoutSSEProgressAndFinalResponse|TestPersonalRegistryNeverInheritsWorkspaceOrFutureWriteTools|TestPersonalScopeTimeoutIsNotReportedAsPermissionDenial|TestPersonalStreamsBoundInitialScopeResolution|TestPersonalTransportMatrixCancellationKeyCollision|TestPersonalTransportMatrixTwoConcurrentFirstCalls|TestPersonalUnknownToolRetainsName|TestPersonalUsageConcurrentInvocationLifecycle|TestPersonalWikiRegexUsageInvalidArguments|TestPortalM6PersonalDefaultClosed)$' 2> >(tee cancellation-proof/test-stderr.log >&2) | tee cancellation-proof/tests.jsonl
-          python tools/personal_cancel_isolation/verify_tests.py cancellation-proof/tests.jsonl > cancellation-proof/actual-summary.json
-      - name: Hash original proof files even on test failure
-        if: always()
-        run: |
-          python - <<'PY'
-          import hashlib
-          from pathlib import Path
-          p = Path('cancellation-proof')
-          p.mkdir(exist_ok=True)
-          files = sorted(f for f in p.iterdir() if f.is_file() and f.name != 'SHA256SUMS')
-          (p / 'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest() + '  ' + f.name + '\n' for f in files))
-          PY
+          mkdir -p rank-comparison
+          go test -c -o rank-comparison/router.test ./internal/router
+          git rev-parse HEAD > rank-comparison/source-sha.txt
+          go version > rank-comparison/go-version.txt
+          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
       - uses: actions/upload-artifact@v6
-        if: always()
         with:
-          name: personal-cancel-isolation-${{ github.sha }}
-          path: cancellation-proof/
+          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
+          path: rank-comparison/

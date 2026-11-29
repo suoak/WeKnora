@@ -1,4 +1,4 @@
-"""Offline exact-base/source guard. Workflow change is explicitly allowed/reported."""
+"""Offline exact-base/source guard. Independent workflow addition is explicitly allowed/reported."""
 import hashlib
 import json
 from pathlib import Path
@@ -34,7 +34,9 @@ assert text(b).replace("s.externalHandler = s.newCancellationTransport(m)",
                        "s.externalHandler = server.NewStreamableHTTPServer(m, server.WithStateLess(true))") == original(b)
 control = "internal/mcpserver/personal_transport_matrix_probe_test.go"
 assert hashlib.sha256(text(control).encode()).hexdigest() == EXPECTED["original_control_sha256"]
-allowed = {a, b, control, ".github/workflows/personal-rank-comparison.yml"}
+rank_workflow = ".github/workflows/personal-rank-comparison.yml"
+assert text(rank_workflow) == original(rank_workflow), "existing rank workflow must remain exact base"
+allowed = {a, b, control, ".github/workflows/personal-cancel-isolation.yml"}
 allowed.update("internal/mcpserver/" + n for n in [
     "personal_cancel_id.go", "personal_cancel_registry.go", "personal_cancel_transport.go",
     "personal_cancel_registry_test.go", "personal_cancel_session_test.go", "personal_cancel_transport_test.go"])
@@ -48,10 +50,10 @@ for name in EXPECTED["selected_test_files"]:
 assert sorted(roots) == EXPECTED["root_tests"]
 assert len(roots) == len(set(roots))
 print(json.dumps({"source_sha": git("rev-parse", "HEAD").decode().strip(), "base_sha": BASE,
-                  "workflow_unchanged": False, "workflow_change_allowlisted": True,
+                  "rank_workflow_matches_exact_base": True, "new_cancellation_workflow_allowlisted": True,
                   "existing_public_auth_and_output_loops_recovered_exactly": True,
                   "go_mod_sum_config_service_repository_usage_timeout_protocol_unchanged": True,
                   "original_control_sha256": EXPECTED["original_control_sha256"],
                   "selected_root_tests": len(roots), "source_sha256": {
                       name: hashlib.sha256(text(name).encode()).hexdigest()
-                      for name in sorted(allowed) if (ROOT / name).is_file()}}, indent=2))
+                      for name in sorted(allowed | {rank_workflow}) if (ROOT / name).is_file()}}, indent=2))
