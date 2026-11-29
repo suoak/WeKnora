@@ -1,14 +1,6 @@
-name: Personal retrieval rank comparison
+name: Explicit document indexed query operator
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
 
 permissions:
@@ -16,33 +8,39 @@ permissions:
 
 jobs:
   build:
-    name: Compatible ranking regressions and operator harness
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: "1"
+      CONTROLLED_PORTAL_DOCUMENT_INDEX_PROBE: "0"
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Verify default source and explicit operator overlay
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          git diff --exit-code 7ec46cacf22c814eecbfd478c0b6c09fbda045ef -- internal/application/service/portal_mcp.go internal/mcpserver/personal.go internal/application/repository/retriever/postgres/portal_scope.go
+          python tools/portal_document_index_probe/test_prepare_overlay.py
+          python tools/portal_document_index_probe/prepare_overlay.py --worktree "$GITHUB_WORKSPACE" --outdir "$RUNNER_TEMP/document-index-overlay"
+      - name: Test default exclusion, scope and canonical boundaries
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          go test -race -count=1 -timeout=2m ./internal/router -run '^TestControlledPersonalRankAB$'
+          go test -race -count=1 -timeout=3m -overlay "$RUNNER_TEMP/document-index-overlay/overlay.json" -tags portal_document_index_probe ./internal/application/repository ./internal/application/service ./internal/mcpserver -run '^TestDocumentIndexProbe'
+          go test -race -count=1 -timeout=3m -overlay "$RUNNER_TEMP/document-index-overlay/overlay.json" -tags portal_document_index_probe ./internal/router -run '^TestControlled(ReadPath.*|PortalDocumentIndexProbe|SQLDriver.*)$'
+      - name: Build default disabled operator without live credentials
+        run: |
+          mkdir -p document-index-probe
+          go test -overlay "$RUNNER_TEMP/document-index-overlay/overlay.json" -tags portal_document_index_probe -c -o document-index-probe/router.test ./internal/router
+          git rev-parse HEAD > document-index-probe/source-sha.txt
+          go version > document-index-probe/go-version.txt
+          sha256sum document-index-probe/router.test > document-index-probe/SHA256SUMS
+          cp "$RUNNER_TEMP/document-index-overlay/manifest.json" document-index-probe/overlay-manifest.json
       - uses: actions/upload-artifact@v6
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: portal-document-index-probe-${{ github.sha }}
+          path: document-index-probe/
