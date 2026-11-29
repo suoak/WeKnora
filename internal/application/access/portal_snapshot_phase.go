@@ -43,6 +43,9 @@ func WithPortalSnapshotReads(ctx context.Context) context.Context {
 		entries: make(map[portalSnapshotIdentity]*portalSnapshotEntry),
 	}
 	phase.factsEnabled, _ = ctx.Value(portalReadFactReuseKey{}).(bool)
+	if experiment, _ := ctx.Value(portalSetProofKey{}).(bool); experiment {
+		phase.factsEnabled = true
+	}
 	ctx = context.WithValue(ctx, portalSnapshotPhaseKey{}, phase)
 	if phase.factsEnabled {
 		ctx = types.WithPrivateKBOwnerReadFactLoader(ctx, phase.privateOwner)

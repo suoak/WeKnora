@@ -5,6 +5,9 @@ on:
   pull_request:
     paths:
       - internal/application/access/portal_live_snapshot_set*.go
+      - internal/application/access/portal_base_fact_index*.go
+      - internal/application/access/portal_snapshot_phase.go
+      - internal/application/access/document_base.go
       - internal/application/repository/enterprise_snapshot_set*.go
       - internal/application/repository/tenant_api_key_scope_set*.go
       - internal/application/repository/tenant_api_key.go

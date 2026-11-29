@@ -12,7 +12,10 @@ import (
 
 func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) {
 	for _, boundary := range []string{"between-consumers", "after-last-consumer"} {
-		mutations := []string{"unchanged", "key-revoked", "source-version", "publication", "private-owner"}
+		mutations := []string{
+			"unchanged", "key-revoked", "source-version", "publication", "private-owner",
+			"membership", "scope-mode", "private-owner-transfer",
+		}
 		for _, mutation := range mutations {
 			t.Run(boundary+"/"+mutation, func(t *testing.T) {
 				f := fixture.New(t)
@@ -24,6 +27,11 @@ func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) 
 					).Error,
 				)
 				f.DB = types.EnablePrivateKBGuards(f.DB)
+				if mutation == "private-owner-transfer" {
+					require.NoError(t, f.DB.Exec(
+						`INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES ('public-kb','A')`,
+					).Error)
+				}
 				s := publishedServiceM7(t, f)
 				var c types.Chunk
 				require.NoError(
@@ -62,7 +70,13 @@ func TestPortalSetProofRevalidatesBetweenConsumersAndBeforeReturn(t *testing.T) 
 						case "publication":
 							q = `UPDATE tenant_portal_configs SET status='archived' WHERE tenant_id=99`
 						case "private-owner":
-							q = `INSERT INTO feishu_private_kbs VALUES ('public-kb','B')`
+							q = `INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES ('public-kb','B')`
+						case "membership":
+							q = `UPDATE tenant_members SET status='suspended' WHERE user_id='A' AND tenant_id=1`
+						case "scope-mode":
+							q = `UPDATE tenant_api_keys SET personal_scope_mode='invalid' WHERE id=1`
+						case "private-owner-transfer":
+							q = `UPDATE feishu_private_kbs SET owner_id='B' WHERE kb_id='public-kb'`
 						}
 						if q != "" {
 							require.NoError(t, f.DB.Exec(q).Error)

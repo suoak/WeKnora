@@ -71,7 +71,7 @@ func (v *LiveDocumentBaseVerifier) CheckDocumentReadBase(ctx context.Context, te
 	if caller.UserID == "" || caller.TenantID == 0 {
 		return ErrUnauthorized
 	}
-	member, err := v.Members.GetMembership(ctx, caller.UserID, caller.TenantID)
+	member, err := portalBaseMember(ctx, v.Members, caller.UserID, caller.TenantID)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (v *LiveDocumentBaseVerifier) CheckDocumentReadBase(ctx context.Context, te
 		if v.Keys == nil || scope.ScopeType != types.APIKeyScopeUserMCP || scope.FullAccess {
 			return ErrForbidden
 		}
-		live, err := v.Keys.GetUserMCPTenantScope(ctx, scope.KeyID, caller.TenantID)
+		live, err := portalBaseKeyScope(ctx, v.Keys, scope.KeyID, caller.TenantID)
 		if err != nil {
 			return err
 		}
@@ -115,7 +115,7 @@ func (v *LiveDocumentBaseVerifier) CheckDocumentReadBase(ctx context.Context, te
 			return ErrForbidden
 		}
 	}
-	kb, err := v.KBs.GetKnowledgeBaseByID(ctx, kbID)
+	kb, err := portalBaseKB(ctx, v.KBs, kbID)
 	if err != nil {
 		return err
 	}

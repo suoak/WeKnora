@@ -34,6 +34,10 @@
 
 新确认的嵌套N+1：`GetUserMCPTenantScope` 对fixed／selected Key的每个shared KB pin逐条执行 `kb_shares JOIN organization_tenant_members JOIN organizations JOIN knowledge_bases` COUNT。该方法又位于前述每个read／search base检查内。若有S个shared pins、P次base校验，该部分往返随P×S增长；dynamic_all Key不进入此分支，不能宣称同样收益。
 
+2026-11-29T15:07:41Z轻量只读元数据确认：目录95库，按Key34 owner的私有guard可见81库，正常最终范围71库；不是每请求扫描千库。Key34为 `dynamic_all`，固定tenant scopes18但selected为0，KB pins／shared pins均0。fixed-selected修复对这把实际Key**没有收益**。dynamic_all分支每次读取mode，再执行Key／active-user／membership／tenant JOIN COUNT，直接返回虚拟all scope，不Preload18条固定scope。
+
+当前剩余主放大是每次 `Revalidate` 的read／search重复进入base：每库SearchContext一次，每mode前后、各层Guard及批次证书又多次进入。已有phase合并snapshot／账户／负向owner，却未合并membership、Key-scope与KB行及其AfterFind。每题约2,513条KB查询（历史113,112／45）与71库约35次lookup／库的源码嵌套方向一致，但不能由这个平均数反推各阶段的精确比例。
+
 候选chunk数并不直接解释Hybrid的这批高频调用：非grep路径已先对授权索引候选排名，只对最终命中的chunk回读正文／标题。grep仍逐候选回读；同文档多个chunk会重复取document。Wiki还有页面版本、来源document闭包及内容哈希的独立成本。本原型没有去掉任何这些来源证明，更没有把整页输入闭包当作逐事实来源。
 
 ## 实现与安全边界
@@ -42,6 +46,9 @@
 2. `LoadPublishedDocumentReadSnapshots` 在一个新的repeatable-read只读事务内批量读取账户／Key、KB与空间策略、文档元数据和live epoch。沿用原Published版本wire；KB／空间hash由原格式重建。私有owner仍运行持久化guard；隔离不一致、缺epoch／触发器覆盖和数据库故障均失败关闭。最多128库、16,384文档，超过集合预算转回原逐库完整证明，不丢库或缩小TopK。
 3. `access.RevalidatePortalTargets` 无条件丢弃candidate phase，再为这个输出boundary加载新集合。集合仅是metadata facts；随后仍逐项运行原 `PortalKBTarget.Revalidate`，Public授权、当前base、Key scope、membership、来源版本与安全发布语义保持。函数不返回可延用的ctx或facts。
 4. 只有可信代码显式调用 `WithPortalSetProof(ctx)` 才启用集合原型；没有HTTP参数、header或生产默认开关。默认臂保持原逐库路径。原文／来源exact receipt最终验证与所有模型消费者门禁未移除。
+5. 同一operator实验还建立base事实索引：最小membership、Key-scope、KB身份投影，以完整caller／Key／private-user／store／fresh-phase隔离，有界256项、singleflight、返回独占副本；Key-scope大于64KiB或2048项不缓存，保持完整原查询。错误、停用和**正向私有owner仍不缓存**。每个新consumer／输出boundary清空索引，重新读取当前事实；候选phase的读取不能代替最终授权。
+
+集合主路径目前只接线service的 `validatePortalTargets`；mcpserver最终guard仍是原逐库实时核验。原driver只有每指纹首次调用栈，不能离线分出service-final、MCP-final、候选Resolve或来源版本的真实SQL比例。三臂测试需要统一无逐SQL采栈counter，并用无对象信息的phase枚举聚合；未覆盖的外层guard、各source／Wiki证明和adapter配置读取继续单列，不能由12条快照推算全请求减幅。
 
 ## 当前验证及限制
 
