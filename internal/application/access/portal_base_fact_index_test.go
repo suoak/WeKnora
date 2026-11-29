@@ -167,3 +167,15 @@ func TestPortalSetProofBaseIndexBindsCallerKeyAndStore(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 3, kbs.calls.Load())
 }
+
+func TestPortalSetProofBaseIndexDoesNotChangeFileContainment(t *testing.T) {
+	ctx, members, keys, kbs := baseFactFixture()
+	ctx = WithPortalSnapshotReads(WithPortalSetProof(ctx))
+	v := &LiveDocumentBaseVerifier{Members: members, Keys: keys, KBs: kbs}
+	for range 2 {
+		require.ErrorIs(t, v.CheckDocumentReadBase(ctx, 1, "kb", types.DocumentFile, false), ErrForbidden)
+	}
+	require.EqualValues(t, 2, members.calls.Load())
+	require.EqualValues(t, 2, keys.calls.Load())
+	require.EqualValues(t, 2, kbs.calls.Load())
+}

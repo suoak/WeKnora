@@ -48,11 +48,15 @@
 4. 只有可信代码显式调用 `WithPortalSetProof(ctx)` 才启用集合原型；没有HTTP参数、header或生产默认开关。默认臂保持原逐库路径。原文／来源exact receipt最终验证与所有模型消费者门禁未移除。
 5. 同一operator实验还建立base事实索引：最小membership、Key-scope、KB身份投影，以完整caller／Key／private-user／store／fresh-phase隔离，有界256项、singleflight、返回独占副本；Key-scope大于64KiB或2048项不缓存，保持完整原查询。错误、停用和**正向私有owner仍不缓存**。每个新consumer／输出boundary清空索引，重新读取当前事实；候选phase的读取不能代替最终授权。
 
+文件读取的base核验明确走原lookup路径，不使用新增base事实索引，原file containment仍独立必需；8443与Personal写能力策略没有改动。
+
 集合主路径目前只接线service的 `validatePortalTargets`；mcpserver最终guard仍是原逐库实时核验。原driver只有每指纹首次调用栈，不能离线分出service-final、MCP-final、候选Resolve或来源版本的真实SQL比例。三臂测试需要统一无逐SQL采栈counter，并用无对象信息的phase枚举聚合；未覆盖的外层guard、各source／Wiki证明和adapter配置读取继续单列，不能由12条快照推算全请求减幅。
 
 ## 当前验证及限制
 
 真实SQLite合成计数（同一账户Key、同空间、1个非空库，其余空库，未启用私有guard）为：1／10／30／71库，旧快照13／103／303／713条，新集合均12条。这是快照子路径约59倍减法的合成证明，不是生产请求总SQL或端到端收益。真实private guard仍有逐KB读取，原base及来源门禁也仍有其他成本。
+
+Linux上真实coordinator／GORM合成回归另记录1库Hybrid的KB行读取18→2，完整Search候选、融合分数、内容与完整性对象相等。检索driver／embedding为同一固定合成适配器，因此只证明重复base元数据的减法，不代表真实BM25／vector、71库总SQL、延迟或Gold质量。该事件在ed8a7d9的CI确实通过；同一workflow的其他新增fixture曾失败，整体状态仍失败，原日志保留。
 
 本地已执行的等价用例覆盖非空／空库parent hash、原快照对象完整相等、chunk epoch变化、document停用、账号停用、Key撤销、Published撤回、空间／KB污染、来源策略变化、私有owner隔离、candidate缓存失效、base实时拒绝和集合容量回退。selected pin的独立原COUNT JOIN oracle覆盖205个唯一share只用2条集合JOIN、重复pin、错误KB、另一空间、撤销后重建及组织撤销。
 
