@@ -30,7 +30,9 @@ class DocumentIndexOverlayTest(unittest.TestCase):
         # The only SQL change is an overflow-to-NULL content projection. All
         # authority/canonical WHERE, ordering and index matching source stays exact.
         replacement='CASE WHEN octet_length(acl_projection.content)<='+str(CHUNK_BYTES)+' THEN acl_projection.content ELSE NULL END'
-        self.assertEqual(projection.replace(replacement,'acl_projection.content'),original)
+        marker='\nfunc DocumentIndexProbeProjectionLimit() int { return '+str(CHUNK_BYTES)+' }\n'
+        self.assertTrue(projection.endswith(marker))
+        self.assertEqual(projection[:-len(marker)].replace(replacement,'acl_projection.content'),original)
 
     def test_default_builds_exclude_every_go_addition(self):
         paths=list(ROOT.glob('internal/**/portal_document_index_probe*.go'))

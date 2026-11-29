@@ -41,8 +41,9 @@ def prepare(worktree,outdir):
                 ' THEN acl_projection.content ELSE NULL END FROM chunks acl_projection\n')
             if source.count(anchor)!=1:
                 raise ValueError('canonical text projection layout changed')
-            observed=source.replace(anchor,bounded)
-            recovered=observed.replace(bounded,anchor)
+            marker='\nfunc DocumentIndexProbeProjectionLimit() int { return '+str(CHUNK_BYTES)+' }\n'
+            observed=source.replace(anchor,bounded)+marker
+            recovered=observed[:-len(marker)].replace(bounded,anchor)
             changes='projection payload ceiling only; WHERE, canonical authority, ranking and LIMIT unchanged'
         if recovered!=source:
             raise ValueError('unexpected original-source mutation')

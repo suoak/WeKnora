@@ -266,6 +266,9 @@ func TestControlledPortalDocumentIndexProbe(t *testing.T) {
 	if mcpserver.DocumentIndexProbeCompiledBase() != controlledGateReplayBase {
 		t.Fatal("exact main7ec document-index overlay required")
 	}
+	if pgretrieve.DocumentIndexProbeProjectionLimit() != 83886 {
+		t.Fatal("exact candidate projection payload ceiling overlay required")
+	}
 	if query, ok := input.Case.Arguments["query"].(string); !ok || query == "" {
 		t.Fatal("the retained nonempty query branch is required")
 	}
