@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -11,6 +12,55 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestPortalSetProofRejectsChangesBeforeFirstConsumer(t *testing.T) {
+	for _, mutation := range []string{"key-revoked", "membership", "source-version", "private-owner"} {
+		t.Run(mutation, func(t *testing.T) {
+			f := fixture.New(t)
+			f.PreparePublished(t)
+			require.NoError(t, f.DB.Exec(
+				`CREATE TABLE IF NOT EXISTS feishu_private_kbs(kb_id TEXT PRIMARY KEY,owner_id TEXT)`,
+			).Error)
+			f.DB = types.EnablePrivateKBGuards(f.DB)
+			s := publishedServiceM7(t, f)
+			var c types.Chunk
+			require.NoError(t, f.DB.Where("knowledge_id=? AND chunk_type=?",
+				"public-doc", types.ChunkTypeText).First(&c).Error)
+			var once sync.Once
+			s.Engine = func(context.Context, access.PortalKBDescriptor) (access.DocumentRetriever, error) {
+				return portalV1Driver{f: func(context.Context, types.RetrieveParams) ([]*types.RetrieveResult, error) {
+					once.Do(func() {
+						q := ""
+						switch mutation {
+						case "key-revoked":
+							q = `UPDATE tenant_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=1`
+						case "membership":
+							q = `UPDATE tenant_members SET status='suspended' WHERE user_id='A' AND tenant_id=1`
+						case "source-version":
+							q = `UPDATE chunks SET content='NEW_SOURCE_VERSION' WHERE knowledge_id='public-doc'`
+						case "private-owner":
+							q = `INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES ('public-kb','B')`
+						}
+						require.NoError(t, f.DB.Exec(q).Error)
+					})
+					return []*types.RetrieveResult{{Results: []*types.IndexWithScore{{
+						KnowledgeID: c.KnowledgeID, KnowledgeBaseID: c.KnowledgeBaseID,
+						ChunkID: c.ID, Content: c.Content, SourceType: types.ChunkSourceType,
+					}}}}, nil
+				}}, nil
+			}
+			consumed := 0
+			s.Consumers = []func(context.Context, []PortalMCPHit) error{
+				func(context.Context, []PortalMCPHit) error { consumed++; return nil },
+			}
+			ctx := access.WithPortalSetProof(fixture.Key("A", 1, 1, true))
+			result, err := s.Search(ctx, []string{"public-kb"}, "query", "keyword", 10)
+			require.Error(t, err)
+			require.Nil(t, result)
+			require.Zero(t, consumed, "candidate-phase facts cannot authorize the first external consumer")
+		})
+	}
+}
 
 func TestPortalSetProofCandidateBaseFactsReduceRepeatedKBReads(t *testing.T) {
 	f := fixture.New(t)
