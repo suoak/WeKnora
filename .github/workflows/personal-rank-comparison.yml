@@ -1,48 +1,41 @@
-name: Personal retrieval rank comparison
+name: Credential-free Personal transport matrix
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Compatible ranking regressions and operator harness
+  protocol:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 20
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: "1"
+      GOMAXPROCS: "2"
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Require exact production wrappers and transport dependency pin
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          git diff --exit-code de5c031724e0b8679d28dd0af5993a30e8b2e900 -- internal/mcpserver/personal.go internal/mcpserver/usage.go internal/mcpserver/personal_timeout.go internal/mcpserver/personal_protocol.go internal/router/routes_personal_mcp.go go.mod go.sum
+      - name: Run synthetic protocol matrix without any APP DB provider or token
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          set -o pipefail
+          mkdir -p protocol-proof
+          go test -race -count=1 -timeout=60s -json ./internal/mcpserver -run '^TestPersonalTransportMatrix' | tee protocol-proof/tests.jsonl
+          python tools/personal_transport_matrix/verify_tests.py protocol-proof/tests.jsonl
+          git rev-parse HEAD > protocol-proof/source-sha.txt
+          go version > protocol-proof/go-version.txt
+          sha256sum protocol-proof/tests.jsonl > protocol-proof/SHA256SUMS
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: personal-transport-matrix-${{ github.sha }}
+          path: protocol-proof/

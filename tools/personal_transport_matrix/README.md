@@ -29,9 +29,13 @@ dependency cancellation-map observations, never an attribution of production70s
 timeouts, missing final results, or a change to authorization semantics.
 
 First Windows focused attempt hit its external60s command bound before producing
-any test JSON event; original empty log/receipt are preserved privately. There
-is no real test PASS/fail or linker diagnosis from that attempt. This workflow
-is only a minimal Linux preparation for review, not an executed CI result. It
+any test JSON event; original empty log/receipt are preserved privately. The
+subsequent separately authorized compile180s/test60s attempt reached the180s
+compile bound with an empty log and no executable; its exact owned process tree
+was stopped. The test binary was never run: PASS0/FAIL0/SKIP0, execution NOT RUN.
+Neither attempt produced a linker diagnostic, so DuckDB is not a proven cause.
+The existing registered personal-rank-comparison workflow path is repurposed
+on this local branch for review, not pushed or dispatched. It
 uses no DB service/secret/model and runs only these synthetic tests with race.
 The Go runtime test timeout stays60s; compilation may precede test startup.
 
