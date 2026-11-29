@@ -124,6 +124,7 @@ func TestControlledPersonalRankAB(t *testing.T) {
 		ReadPhaseFacts                  bool
 		ReadPhaseFactsProductionDefault bool
 		FailureReplayIsolated           bool
+		FailureReplayContextFallback    *bool
 		SQLStackMode                    string
 		Env                             map[string]string
 		ExpectedKBs                     []string
@@ -148,6 +149,9 @@ func TestControlledPersonalRankAB(t *testing.T) {
 	}
 	if input.Comparison == "failure_replay" && !input.ReadPhaseFactsProductionDefault {
 		t.Fatal("failure replay must retain production read-phase defaults")
+	}
+	if input.Comparison != "failure_replay" && input.FailureReplayContextFallback != nil {
+		t.Fatal("context fallback override is restricted to diagnostic failure replay")
 	}
 	for _, item := range input.Cases {
 		if input.Comparison == "failure_replay" && !controlledFailureReplayTool(item.Tool) {
@@ -314,6 +318,9 @@ func TestControlledPersonalRankAB(t *testing.T) {
 			return vector, err
 		}
 		engine := gin.New()
+		if input.Comparison == "failure_replay" && input.FailureReplayContextFallback != nil {
+			engine.ContextWithFallback = *input.FailureReplayContextFallback
+		}
 		engine.Use(legacyReadScopeMiddleware(tenants))
 		var observedFailure *perftrace.FailureDetail
 		engine.Use(func(c *gin.Context) {
@@ -433,6 +440,7 @@ func TestControlledPersonalRankAB(t *testing.T) {
 			}
 			if input.Comparison == "failure_replay" {
 				row["failure"] = observedFailure
+				row["context_with_fallback"] = engine.ContextWithFallback
 				row["frozen_quality_protocol"] = false
 				delete(row, "result_limit")
 			}
