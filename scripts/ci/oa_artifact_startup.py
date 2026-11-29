@@ -46,7 +46,11 @@ def synthetic_env(password):
         'DOCREADER_ADDR': '127.0.0.1:50051', 'GOMAXPROCS': '2', 'GOMEMLIMIT': '1500MiB',
         'OIDC_AUTH_ENABLE': 'true', 'SOURCEID_ENABLE': 'true',
         'SOURCEID_CONTRACT_CONFIRMED': 'true', 'SOURCEID_PROTOCOL_ONLY': 'false',
-        'OIDC_AUTH_ISSUER_URL': ISSUER, 'OIDC_AUTH_DISCOVERY_URL': '',
+        # The real loader replaces an empty Discovery URL with issuer+/.well-known,
+        # which violates the pinned SID /oidc/ contract even with explicit endpoints.
+        # All three endpoints below are supplied, so this URL is never requested.
+        'OIDC_AUTH_ISSUER_URL': ISSUER,
+        'OIDC_AUTH_DISCOVERY_URL': ISSUER + '/oidc/.well-known/openid-configuration',
         'OIDC_AUTH_AUTHORIZATION_ENDPOINT': ISSUER + '/oidc/authorize',
         'OIDC_AUTH_TOKEN_ENDPOINT': ISSUER + '/oidc/accessToken',
         'OIDC_AUTH_USER_INFO_ENDPOINT': ISSUER + '/oidc/profile',
@@ -122,6 +126,7 @@ def run(args):
     network = 'oa-synthetic-' + uuid.uuid4().hex[:12]
     created_network = False
     report = {'source_sha': args.source, 'passed': False, 'test_only': True,
+              'probe_source_sha': args.probe_source,
               'provider_authorize_requests': 0, 'provider_token_requests': 0,
               'provider_userinfo_requests': 0, 'http': [], 'employee_login': 'NOT_EXECUTED'}
     try:
@@ -253,11 +258,15 @@ def main():
         parser.add_argument('--' + key, required=True, type=immutable)
     parser.add_argument('--source', required=True, choices=[MAIN])
     parser.add_argument('--frontend-source', required=True)
+    parser.add_argument('--probe-source', required=True)
     parser.add_argument('--output', type=pathlib.Path, required=True)
     def interrupted(signum, frame):
         raise InterruptedError('Disposable runner interrupted')
     signal.signal(signal.SIGTERM, interrupted)
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if not re.fullmatch('[0-9a-f]{40}', args.probe_source):
+        parser.error('Explicit full probe source SHA required')
+    run(args)
 
 
 if __name__ == '__main__':

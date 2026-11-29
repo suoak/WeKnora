@@ -41,3 +41,20 @@ unittest cases mock all Docker/HTTP/subprocess execution, test actual probe
 control paths and cleanup on failure, reject provider URLs/mutable images and
 ZIP traversal, and verify safe entry proof/policy fields. Passing these tests
 does not constitute runtime startup acceptance.
+
+The first real disposable-runner execution46284120289 loaded verified official
+images, migrated a fresh clean3052 database, reached APP/frontend health/root200
+and removed its fixtures. Its OA config gate failed. The original fixture left
+Discovery empty; real LoadConfig fills that with issuer+`/.well-known/…`, while
+the pinned SID mode requires issuer+`/oidc/.well-known/…`. The fixture now sets
+the exact public official URL, alongside all three explicit endpoints; the
+complete endpoint set still prevents Discovery requests. The product validator
+and image source7ec remain unchanged; the failed run is retained.
+
+Before artifact download/load, the opt-in CI job now runs two Go tests against
+the actual Python synthetic ENV and real LoadConfig/Provider/Local/Account
+policies. The positive test accepts the corrected fixture; the negative test
+reproduces the original empty-Discovery failure. These tests require CGO1
+because config transitively imports utils/pg_query. The startup report records
+probe_source_sha separately from immutable APP source_sha7ec; changing probe
+code is never attributed to the already-built APP image.

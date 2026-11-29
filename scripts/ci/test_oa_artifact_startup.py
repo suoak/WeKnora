@@ -2,6 +2,7 @@
 import argparse
 import json
 import pathlib
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -79,7 +80,8 @@ class ProbeTests(unittest.TestCase):
         db_name, networks = ['not-started'], []
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / 'new-owned-fixture'
-            args = argparse.Namespace(**images, source=probe.MAIN, frontend_source=probe.MAIN, output=output)
+            args = argparse.Namespace(**images, source=probe.MAIN, frontend_source=probe.MAIN,
+                                      probe_source='a' * 40, output=output)
             with mock.patch.dict(probe.os.environ, {'GITHUB_ACTIONS': 'true', 'RUNNER_ENVIRONMENT': 'github-hosted'}), \
                     mock.patch.object(probe, 'docker', side_effect=docker), \
                     mock.patch.object(probe, 'inspect', side_effect=inspect), \
@@ -93,6 +95,7 @@ class ProbeTests(unittest.TestCase):
                     probe.run(args)
                 chown.assert_called_once()
             result = json.loads((output / 'report.json').read_text())
+            self.assertEqual(result['probe_source_sha'], 'a' * 40)
             self.assertFalse((output / 'synthetic.env').exists())
             self.assertNotIn('private failure', json.dumps(result))
             runs = [c for c in commands if c[0] == 'run']
@@ -114,7 +117,7 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(env['SOURCEID_TLS_USERINFO_EXPIRES_AT'], '2026-11-29T06:00:00+08:00')
         self.assertEqual(env['SOURCEID_VALIDATION_STRATEGY'], 'oauth2_code_userinfo')
         self.assertEqual(env['OIDC_AUTH_CLIENT_ID'], 'knowhub')
-        self.assertEqual(env['OIDC_AUTH_DISCOVERY_URL'], '')
+        self.assertEqual(env['OIDC_AUTH_DISCOVERY_URL'], probe.ISSUER + '/oidc/.well-known/openid-configuration')
         self.assertTrue(all('synthetic' in v for k, v in env.items() if k.endswith('_POLICY_REF')))
 
     def test_artifact_zip_traversal_rejected_without_extracting(self):
@@ -129,4 +132,10 @@ class ProbeTests(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    if len(sys.argv) == 3 and sys.argv[1] == '--write-go-fixture':
+        path = pathlib.Path(sys.argv[2])
+        with path.open('x', encoding='utf8') as stream:
+            json.dump(probe.synthetic_env('synthetic-private-config-test-only'), stream)
+        path.chmod(0o600)
+    else:
+        unittest.main()
