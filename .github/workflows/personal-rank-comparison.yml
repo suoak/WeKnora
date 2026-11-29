@@ -24,6 +24,7 @@ jobs:
           cache: true
       - name: Guard exact base and unchanged public security loops
         run: |
+          set -o pipefail
           mkdir -p cancellation-proof
           git rev-parse HEAD > cancellation-proof/source-sha.txt
           go version > cancellation-proof/go-version.txt
