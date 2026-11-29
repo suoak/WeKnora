@@ -19,7 +19,9 @@ import (
 // authority cache. Consumers must still run the original grant evaluators. It
 // deliberately omits optional candidate incarnation stamps: this API is for a
 // new output boundary, not for sharing candidate computations.
-func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx context.Context, user string, key uint64, ids []string) (map[string]*types.EnterpriseReadSnapshot, error) {
+func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(
+	ctx context.Context, user string, key uint64, ids []string,
+) (map[string]*types.EnterpriseReadSnapshot, error) {
 	if r == nil || r.db == nil || user == "" || len(ids) > 128 {
 		return nil, errors.New("invalid published snapshot set")
 	}
@@ -47,7 +49,8 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 			}
 		}
 		var account struct{ IsActive bool }
-		if err := tx.Table("users").Select("is_active").Where("id=? AND deleted_at IS NULL", user).Take(&account).Error; err != nil {
+		if err := tx.Table("users").Select("is_active").
+			Where("id=? AND deleted_at IS NULL", user).Take(&account).Error; err != nil {
 			return err
 		}
 		var credential struct {
@@ -55,7 +58,9 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 			CapabilitiesJSON string `gorm:"column:capabilities"`
 		}
 		if key != 0 {
-			if err := tx.Table("tenant_api_keys").Select("id,owner_user_id,scope_type,capabilities,revoked_at,expires_at,full_access").Where("id=?", key).Take(&credential).Error; err != nil {
+			if err := tx.Table("tenant_api_keys").
+				Select("id,owner_user_id,scope_type,capabilities,revoked_at,expires_at,full_access").
+				Where("id=?", key).Take(&credential).Error; err != nil {
 				return err
 			}
 			if err := json.Unmarshal([]byte(credential.CapabilitiesJSON), &credential.Capabilities); err != nil {
@@ -71,9 +76,11 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 			UpdatedAt   time.Time
 		}
 		var anchors []anchor
-		if err := tx.Table("knowledge_bases kb").Select("kb.id,kb.tenant_id,kb.type,kb.is_temporary,pc.status,kb.updated_at").
+		if err := tx.Table("knowledge_bases kb").
+			Select("kb.id,kb.tenant_id,kb.type,kb.is_temporary,pc.status,kb.updated_at").
 			Joins("JOIN tenants t ON t.id=kb.tenant_id AND t.deleted_at IS NULL AND t.status='active'").
-			Joins("LEFT JOIN tenant_portal_configs pc ON pc.tenant_id=t.id").Where("kb.id IN ? AND kb.deleted_at IS NULL", unique).Find(&anchors).Error; err != nil {
+			Joins("LEFT JOIN tenant_portal_configs pc ON pc.tenant_id=t.id").
+			Where("kb.id IN ? AND kb.deleted_at IS NULL", unique).Find(&anchors).Error; err != nil {
 			return err
 		}
 		if len(anchors) != len(unique) {
@@ -91,12 +98,14 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 			ID        uint64
 			UpdatedAt time.Time
 		}
-		if err := tx.Table("tenants").Select("id,updated_at").Where("id IN ? AND deleted_at IS NULL AND status='active'", tenantIDs).Find(&tenants).Error; err != nil {
+		if err := tx.Table("tenants").Select("id,updated_at").
+			Where("id IN ? AND deleted_at IS NULL AND status='active'", tenantIDs).Find(&tenants).Error; err != nil {
 			return err
 		}
 		tenantVersions := map[uint64]string{}
 		for _, t := range tenants {
-			v, err := publishedParentVersion(types.EnterprisePolicyTarget{Kind: "space", ID: strconv.FormatUint(t.ID, 10)}, t.ID, "", t.UpdatedAt, nil)
+			target := types.EnterprisePolicyTarget{Kind: "space", ID: strconv.FormatUint(t.ID, 10)}
+			v, err := publishedParentVersion(target, t.ID, "", t.UpdatedAt, nil)
 			if err != nil {
 				return err
 			}
@@ -106,7 +115,8 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 			TenantID uint64
 			types.EnterprisePolicy
 		}
-		if err := tx.Table("enterprise_space_policies").Where("tenant_id IN ?", tenantIDs).Find(&spaces).Error; err != nil {
+		if err := tx.Table("enterprise_space_policies").
+			Where("tenant_id IN ?", tenantIDs).Find(&spaces).Error; err != nil {
 			return err
 		}
 		spacePolicies := map[uint64]types.EnterprisePolicy{}
@@ -117,7 +127,8 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 			KnowledgeBaseID string
 			types.EnterprisePolicy
 		}
-		if err := tx.Table("kb_publication_policies").Where("knowledge_base_id IN ?", unique).Find(&kbs).Error; err != nil {
+		if err := tx.Table("kb_publication_policies").
+			Where("knowledge_base_id IN ?", unique).Find(&kbs).Error; err != nil {
 			return err
 		}
 		kbPolicies := map[string]types.EnterprisePolicy{}
@@ -127,7 +138,10 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 		var docs []types.EnterpriseDocumentState
 		// A hard resource budget fails closed; it never silently drops a KB or
 		// document. This cap is independent of retrieval TopK.
-		if err := tx.Table("knowledges").Select("id,tenant_id,knowledge_base_id,type,parse_status,enable_status,channel").Where("knowledge_base_id IN ? AND deleted_at IS NULL", unique).Order("knowledge_base_id,id").Limit(16385).Find(&docs).Error; err != nil {
+		if err := tx.Table("knowledges").
+			Select("id,tenant_id,knowledge_base_id,type,parse_status,enable_status,channel").
+			Where("knowledge_base_id IN ? AND deleted_at IS NULL", unique).
+			Order("knowledge_base_id,id").Limit(16385).Find(&docs).Error; err != nil {
 			return err
 		}
 		if len(docs) > 16384 {
@@ -135,7 +149,12 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 		}
 		// Preserve each existing per-KB limit as well as the set memory bound.
 		for _, a := range anchors {
-			s := &types.EnterpriseReadSnapshot{UserID: user, UserActive: account.IsActive, Credential: credential.EnterpriseCredential, TenantID: a.TenantID, TenantActive: true, PortalPublished: a.Status == "published", KBID: a.ID, KBType: a.Type, KBTemporary: a.IsTemporary, Space: spacePolicies[a.TenantID], KB: kbPolicies[a.ID]}
+			s := &types.EnterpriseReadSnapshot{
+				UserID: user, UserActive: account.IsActive, Credential: credential.EnterpriseCredential,
+				TenantID: a.TenantID, TenantActive: true, PortalPublished: a.Status == "published",
+				KBID: a.ID, KBType: a.Type, KBTemporary: a.IsTemporary,
+				Space: spacePolicies[a.TenantID], KB: kbPolicies[a.ID],
+			}
 			s.Documents = []types.EnterpriseDocumentState{}
 			s.PortalPublicBlocked = types.ExplicitPortalPublicBlock(s.KB) || types.ExplicitPortalPublicBlock(s.Space)
 			out[a.ID] = s
@@ -143,7 +162,8 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 		// Version calculation is already a bounded set primitive. At most eight
 		// 2048-document batches; trigger coverage and epochs are read live.
 		for start := 0; start < len(docs); start += 2048 {
-			if err := populateDocumentSnapshotVersions(tx, docs[start:min(start+2048, len(docs))], r.versions, true, 0, true); err != nil {
+			part := docs[start:min(start+2048, len(docs))]
+			if err := populateDocumentSnapshotVersions(tx, part, r.versions, true, 0, true); err != nil {
 				return err
 			}
 		}
@@ -158,7 +178,9 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 		}
 		// Match resourceVersion's driver-native map representation exactly.
 		var childRows []map[string]interface{}
-		if err := tx.Table("knowledges").Select("id,tenant_id,knowledge_base_id").Where("knowledge_base_id IN ? AND deleted_at IS NULL", unique).Order("knowledge_base_id,id").Find(&childRows).Error; err != nil {
+		if err := tx.Table("knowledges").Select("id,tenant_id,knowledge_base_id").
+			Where("knowledge_base_id IN ? AND deleted_at IS NULL", unique).
+			Order("knowledge_base_id,id").Find(&childRows).Error; err != nil {
 			return err
 		}
 		for _, row := range childRows {
@@ -186,7 +208,9 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 			if a.IsTemporary {
 				return gorm.ErrRecordNotFound
 			}
-			version, err := publishedParentVersion(types.EnterprisePolicyTarget{Kind: "kb", ID: a.ID}, a.TenantID, a.ID, a.UpdatedAt, children[a.ID])
+			version, err := publishedParentVersion(
+				types.EnterprisePolicyTarget{Kind: "kb", ID: a.ID}, a.TenantID, a.ID, a.UpdatedAt, children[a.ID],
+			)
 			if err != nil {
 				return err
 			}
@@ -209,7 +233,9 @@ func (r *EnterpriseAccessRepository) LoadPublishedDocumentReadSnapshots(ctx cont
 	return out, nil
 }
 
-func publishedParentVersion(target types.EnterprisePolicyTarget, tenant uint64, kb string, updated time.Time, children []map[string]interface{}) (string, error) {
+func publishedParentVersion(
+	target types.EnterprisePolicyTarget, tenant uint64, kb string, updated time.Time, children []map[string]interface{},
+) (string, error) {
 	if tenant == 0 || updated.IsZero() {
 		return "", errors.New("resource version unavailable")
 	}

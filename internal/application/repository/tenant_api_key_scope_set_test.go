@@ -13,7 +13,10 @@ import (
 )
 
 func TestSharedKeyScopeSetPreservesPinnedShareAndRevocation(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	db, err := gorm.Open(
+		sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"),
+		&gorm.Config{Logger: logger.Default.LogMode(logger.Silent)},
+	)
 	require.NoError(t, err)
 	for _, q := range []string{
 		`CREATE TABLE kb_shares(id TEXT PRIMARY KEY,knowledge_base_id TEXT,organization_id TEXT,deleted_at DATETIME)`,
@@ -31,10 +34,23 @@ func TestSharedKeyScopeSetPreservesPinnedShareAndRevocation(t *testing.T) {
 		kb := fmt.Sprintf("kb-%03d", i)
 		require.NoError(t, db.Exec(`INSERT INTO kb_shares VALUES (?,?,'org',NULL)`, id, kb).Error)
 		require.NoError(t, db.Exec(`INSERT INTO knowledge_bases VALUES (?,NULL)`, kb).Error)
-		scopes = append(scopes, types.APIKeyKnowledgeBaseScope{KnowledgeBaseID: kb, SourceType: types.APIKeyKBSourceShared, KBShareID: &id})
+		scopes = append(
+			scopes,
+			types.APIKeyKnowledgeBaseScope{KnowledgeBaseID: kb, SourceType: types.APIKeyKBSourceShared, KBShareID: &id},
+		)
 	}
 	pinned := "share-000"
-	scopes = append(scopes, scopes[0], types.APIKeyKnowledgeBaseScope{KnowledgeBaseID: "owned", SourceType: types.APIKeyKBSourceOwned}, types.APIKeyKnowledgeBaseScope{KnowledgeBaseID: "missing-pin", SourceType: types.APIKeyKBSourceShared}, types.APIKeyKnowledgeBaseScope{KnowledgeBaseID: "different-kb", SourceType: types.APIKeyKBSourceShared, KBShareID: &pinned})
+	scopes = append(
+		scopes,
+		scopes[0],
+		types.APIKeyKnowledgeBaseScope{KnowledgeBaseID: "owned", SourceType: types.APIKeyKBSourceOwned},
+		types.APIKeyKnowledgeBaseScope{KnowledgeBaseID: "missing-pin", SourceType: types.APIKeyKBSourceShared},
+		types.APIKeyKnowledgeBaseScope{
+			KnowledgeBaseID: "different-kb",
+			SourceType:      types.APIKeyKBSourceShared,
+			KBShareID:       &pinned,
+		},
+	)
 	counts := &proofQueryCount{Interface: logger.Default}
 	repo := &tenantAPIKeyRepository{db: db.Session(&gorm.Session{Logger: counts})}
 	read := func(tenant uint64) []types.APIKeyKnowledgeBaseScope {
@@ -54,7 +70,18 @@ func TestSharedKeyScopeSetPreservesPinnedShareAndRevocation(t *testing.T) {
 				continue
 			}
 			var n int64
-			require.NoError(t, db.Table("kb_shares ks").Joins("JOIN organization_tenant_members m ON m.organization_id=ks.organization_id AND m.tenant_id=?", tenant).Joins("JOIN organizations o ON o.id=ks.organization_id AND o.deleted_at IS NULL").Joins("JOIN knowledge_bases kb ON kb.id=ks.knowledge_base_id AND kb.deleted_at IS NULL").Where("ks.id=? AND ks.knowledge_base_id=? AND ks.deleted_at IS NULL", *s.KBShareID, s.KnowledgeBaseID).Count(&n).Error)
+			require.NoError(
+				t,
+				db.Table("kb_shares ks").
+					Joins("JOIN organization_tenant_members m ON "+
+						"m.organization_id=ks.organization_id AND m.tenant_id=?", tenant).
+					Joins("JOIN organizations o ON o.id=ks.organization_id AND o.deleted_at IS NULL").
+					Joins("JOIN knowledge_bases kb ON kb.id=ks.knowledge_base_id AND kb.deleted_at IS NULL").
+					Where("ks.id=? AND ks.knowledge_base_id=? AND ks.deleted_at IS NULL",
+						*s.KBShareID, s.KnowledgeBaseID).
+					Count(&n).
+					Error,
+			)
 			if n > 0 {
 				want = append(want, s)
 			}

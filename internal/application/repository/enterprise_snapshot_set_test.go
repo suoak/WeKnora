@@ -40,13 +40,18 @@ func TestPublishedSnapshotSetPostgresLiveEquivalence(t *testing.T) {
 		`INSERT INTO users VALUES ('A',true,NULL)`,
 		`CREATE TABLE tenants(id INTEGER PRIMARY KEY,status TEXT,updated_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ)`,
 		`INSERT INTO tenants VALUES (99,'active','2026-10-20',NULL)`,
-		`CREATE TABLE knowledge_bases(id VARCHAR(36) PRIMARY KEY,tenant_id INTEGER,type TEXT,is_temporary BOOLEAN,updated_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ)`,
-		`INSERT INTO knowledge_bases VALUES ('public-kb',99,'document',false,'2026-10-20',NULL),('empty-kb',99,'document',false,'2026-10-20',NULL)`,
-		`CREATE TABLE knowledges(id VARCHAR(36) PRIMARY KEY,tenant_id INTEGER,knowledge_base_id VARCHAR(36),type TEXT,parse_status TEXT,enable_status TEXT,channel TEXT,updated_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ)`,
+		`CREATE TABLE knowledge_bases(id VARCHAR(36) PRIMARY KEY,tenant_id INTEGER,type TEXT,
+		 is_temporary BOOLEAN,updated_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ)`,
+		`INSERT INTO knowledge_bases VALUES ('public-kb',99,'document',false,'2026-10-20',NULL),
+		 ('empty-kb',99,'document',false,'2026-10-20',NULL)`,
+		`CREATE TABLE knowledges(id VARCHAR(36) PRIMARY KEY,tenant_id INTEGER,knowledge_base_id VARCHAR(36),
+		 type TEXT,parse_status TEXT,enable_status TEXT,channel TEXT,updated_at TIMESTAMPTZ,deleted_at TIMESTAMPTZ)`,
 		`INSERT INTO knowledges VALUES ('doc',99,'public-kb','file','completed','enabled','web','2026-10-20',NULL)`,
-		`CREATE TABLE chunks(id TEXT PRIMARY KEY,knowledge_id TEXT,content_revision INTEGER,updated_at TIMESTAMPTZ,is_enabled BOOLEAN,deleted_at TIMESTAMPTZ)`,
+		`CREATE TABLE chunks(id TEXT PRIMARY KEY,knowledge_id TEXT,content_revision INTEGER,
+		 updated_at TIMESTAMPTZ,is_enabled BOOLEAN,deleted_at TIMESTAMPTZ)`,
 		`INSERT INTO chunks VALUES ('chunk','doc',1,'2026-10-20',true,NULL)`,
-		`CREATE TABLE tenant_api_keys(id BIGINT PRIMARY KEY,owner_user_id TEXT,scope_type TEXT,capabilities JSONB,revoked_at TIMESTAMPTZ,expires_at TIMESTAMPTZ,full_access BOOLEAN)`,
+		`CREATE TABLE tenant_api_keys(id BIGINT PRIMARY KEY,owner_user_id TEXT,scope_type TEXT,
+		 capabilities JSONB,revoked_at TIMESTAMPTZ,expires_at TIMESTAMPTZ,full_access BOOLEAN)`,
 		`INSERT INTO tenant_api_keys VALUES (1,'A','user_mcp','["retrieve","enterprise_retrieve"]',NULL,NULL,false)`,
 		`CREATE TABLE tenant_portal_configs(tenant_id INTEGER PRIMARY KEY,status TEXT)`,
 		`INSERT INTO tenant_portal_configs VALUES (99,'published')`,
@@ -61,7 +66,12 @@ func TestPublishedSnapshotSetPostgresLiveEquivalence(t *testing.T) {
 	repo := NewEnterpriseAccessRepository(db)
 	check := func() map[string]*types.EnterpriseReadSnapshot {
 		t.Helper()
-		got, err := repo.LoadPublishedDocumentReadSnapshots(context.Background(), "A", 1, []string{"public-kb", "empty-kb"})
+		got, err := repo.LoadPublishedDocumentReadSnapshots(
+			context.Background(),
+			"A",
+			1,
+			[]string{"public-kb", "empty-kb"},
+		)
 		require.NoError(t, err)
 		for id, row := range got {
 			want, err := repo.LoadPublishedDocumentReadSnapshot(context.Background(), "A", 1, id)
@@ -71,7 +81,12 @@ func TestPublishedSnapshotSetPostgresLiveEquivalence(t *testing.T) {
 		return got
 	}
 	before := check()
-	for _, q := range []string{`UPDATE chunks SET content_revision=content_revision+1 WHERE id='chunk'`, `UPDATE tenant_api_keys SET revoked_at=clock_timestamp() WHERE id=1`, `UPDATE tenant_portal_configs SET status='draft' WHERE tenant_id=99`, `UPDATE users SET is_active=false WHERE id='A'`} {
+	for _, q := range []string{
+		`UPDATE chunks SET content_revision=content_revision+1 WHERE id='chunk'`,
+		`UPDATE tenant_api_keys SET revoked_at=clock_timestamp() WHERE id=1`,
+		`UPDATE tenant_portal_configs SET status='draft' WHERE tenant_id=99`,
+		`UPDATE users SET is_active=false WHERE id='A'`,
+	} {
 		require.NoError(t, db.Exec(q).Error)
 		check()
 	}
@@ -93,7 +108,13 @@ func TestPublishedSnapshotSetSQLScalesByBatchInsteadOfKB(t *testing.T) {
 	ids := []string{"public-kb"}
 	for i := 1; i < 71; i++ {
 		id := fmt.Sprintf("batch-kb-%03d", i)
-		require.NoError(t, f.db.Exec(`INSERT INTO knowledge_bases VALUES (?,99,'document',false,'2026-10-20 00:00:00',NULL)`, id).Error)
+		require.NoError(
+			t,
+			f.db.Exec(
+				`INSERT INTO knowledge_bases VALUES (?,99,'document',false,'2026-10-20 00:00:00',NULL)`,
+				id,
+			).Error,
+		)
 		ids = append(ids, id)
 	}
 	counts := &proofQueryCount{Interface: logger.Default}
@@ -189,14 +210,24 @@ func TestPublishedSnapshotSetRetainsPersistedPrivateOwnerGuard(t *testing.T) {
 func TestPublishedSnapshotSetParentVersionMatchesCanonicalHash(t *testing.T) {
 	f := newEnterpriseFixture(t)
 	// Includes the empty KB wire representation and approvals at both levels.
-	for _, target := range []types.EnterprisePolicyTarget{{Kind: "space", ID: "99"}, {Kind: "kb", ID: "public-kb"}, {Kind: "kb", ID: "unapproved"}} {
+	for _, target := range []types.EnterprisePolicyTarget{
+		{Kind: "space", ID: "99"}, {Kind: "kb", ID: "public-kb"}, {Kind: "kb", ID: "unapproved"},
+	} {
 		want, _, err := resourceVersion(f.db, target)
 		require.NoError(t, err)
 		var children []map[string]interface{}
 		kb := ""
 		if target.Kind == "kb" {
 			kb = target.ID
-			require.NoError(t, f.db.Table("knowledges").Select("id,tenant_id").Where("knowledge_base_id=? AND deleted_at IS NULL", kb).Order("id").Find(&children).Error)
+			require.NoError(
+				t,
+				f.db.Table("knowledges").
+					Select("id,tenant_id").
+					Where("knowledge_base_id=? AND deleted_at IS NULL", kb).
+					Order("id").
+					Find(&children).
+					Error,
+			)
 		}
 		// Read the exact timestamps from the source rather than reconstructing.
 		var timestamp struct{ UpdatedAt time.Time }

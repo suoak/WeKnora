@@ -8,6 +8,8 @@
 
 `internal/router/personal_rank_controlled_sql_driver_test.go:TraceQueryStart` 只计算SQL哈希、捕获调用栈、修改内存计数，不发出伴随SQL。`TraceQueryEnd` 与事务归还核对同样没有额外查询。授权快照的BEGIN／COMMIT来自 `EnterpriseAccessRepository.readSnapshotMode` 的原子只读事务，属于正常应用路径。明确的测窗差异是45次正常Key last-used维护UPDATE因诊断连接只读而被拒绝（25006）；不是45次生产数据库事故。前置SHOW、连接验证与语料检查在计数reset前执行，不能混入测窗。探针的CPU、栈采样、锁和调度成本会影响实际完成分支与延迟；现有证据无法给出无探针生产的精确SQL数或因果P95。
 
+探针存在一个具体且尚未量化的CPU放大：`TraceQueryStart` 对**每次SQL**都执行 `runtime.Callers` 和 `CallersFrames`，遍历最多48帧；但 `statement.Callers` 只保存该SQL指纹首次出现的调用栈。因此1,451,160次驱动调用仍可能触发同量级的重复采栈。它没有额外SQL，却可能明显占用受控2核进程、增加锁竞争并使原预算内较少检索分支完成。需要将纯计数臂／每指纹首次采栈臂与原全量采栈臂分开量化；不能把这组1.45m视为无探针普通生产请求的确定数量。
+
 前五个无参数指纹的服务端ACK合计899,768：
 
 | SQL指纹 | ACK | 来源函数／语义 |

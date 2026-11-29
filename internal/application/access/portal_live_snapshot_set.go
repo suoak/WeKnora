@@ -34,7 +34,9 @@ func RevalidatePortalTargets(ctx context.Context, targets []*PortalKBTarget) err
 		}
 		r := first.resolver
 		loader, supported := r.Store.(interface {
-			LoadPublishedDocumentReadSnapshots(context.Context, string, uint64, []string) (map[string]*types.EnterpriseReadSnapshot, error)
+			LoadPublishedDocumentReadSnapshots(
+				context.Context, string, uint64, []string,
+			) (map[string]*types.EnterpriseReadSnapshot, error)
 		})
 		if supported && r.PublishedDefaults {
 			ids := make([]string, 0, len(targets))
@@ -67,7 +69,8 @@ func RevalidatePortalTargets(ctx context.Context, targets []*PortalKBTarget) err
 					if s == nil || s.UserID != p.ID || s.KBID != id {
 						return ErrForbidden
 					}
-					if _, err := ReadPortalSnapshot(ctx, r.Store, p.ID, key.KeyID, id, false, true, func() (*types.EnterpriseReadSnapshot, error) { return s, nil }); err != nil {
+					load := func() (*types.EnterpriseReadSnapshot, error) { return s, nil }
+					if _, err := ReadPortalSnapshot(ctx, r.Store, p.ID, key.KeyID, id, false, true, load); err != nil {
 						return err
 					}
 				}
