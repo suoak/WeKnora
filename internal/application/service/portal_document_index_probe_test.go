@@ -92,8 +92,8 @@ func TestDocumentIndexProbePartialTruthAndCanonicalNeighbors(t *testing.T) {
 		{"zzz-after", "text", "processing", true},
 	} {
 		require.NoError(t, f.DB.Exec(`INSERT INTO chunks
-		 (id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_type,is_enabled,chunk_index,index_status)
-		 VALUES(?,99,'public-kb','public-doc','neighbor',?,?,0,?)`, row.id, row.kind, row.enabled, row.status).Error)
+		 (id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_type,is_enabled,chunk_index,index_status,start_at,end_at)
+		 VALUES(?,99,'public-kb','public-doc','neighbor',?,?,0,?,0,8)`, row.id, row.kind, row.enabled, row.status).Error)
 	}
 	result, err := s.ReadDocumentIndexedQuery(ctx, "public-doc", "äbc", 0, 20)
 	require.NoError(t, err)
@@ -220,9 +220,10 @@ func TestDocumentIndexProbeByteBudgetsAndDeniedIdentity(t *testing.T) {
 
 func TestDocumentIndexProbeOutputByteCeilingRejectsWholeResult(t *testing.T) {
 	f, s, ctx, _, _ := documentIndexProbeFixture(t)
+	largeNeighbor := strings.Repeat("n", (1<<20)+1)
 	require.NoError(t, f.DB.Exec(`INSERT INTO chunks
-	 (id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_type,is_enabled,chunk_index)
-	 VALUES('neighbor-large',99,'public-kb','public-doc',?,'text',true,1)`, strings.Repeat("n", (1<<20)+1)).Error)
+	 (id,tenant_id,knowledge_base_id,knowledge_id,content,chunk_type,is_enabled,chunk_index,start_at,end_at)
+	 VALUES('neighbor-large',99,'public-kb','public-doc',?,'text',true,1,0,?)`, largeNeighbor, len(largeNeighbor)).Error)
 	result, err := s.ReadDocumentIndexedQuery(ctx, "public-doc", "äbc", 0, 20)
 	require.Error(t, err)
 	require.Nil(t, result, "oversized output is rejected rather than silently clipped")
