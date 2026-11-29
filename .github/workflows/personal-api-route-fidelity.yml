@@ -5,7 +5,7 @@ on:
     branches: [main]
     paths:
       - "internal/application/access/portal_text.go"
-      - "internal/application/access/portal_api_routes*.go"
+      - "internal/application/access/portal_api_*.go"
       - "internal/config/config.go"
       - "internal/config/personal_mcp*.go"
       - "internal/mcpserver/personal*.go"
@@ -34,10 +34,13 @@ jobs:
           cache: true
       - name: Check default, rollback, API literals and containment
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCP(CompatibleGlobalRanks|TechnicalAPIRoutes)Environment$'
-          go test -race -count=1 -timeout=3m ./internal/application/access -run '^TestPortal'
-          go test -race -count=1 -timeout=3m ./internal/mcpserver -run '^Test(Personal.*(Output|Technical)|IsolatedOutput)'
-          go test -count=1 -timeout=1m ./internal/router -run '^TestControlledPersonalRankAB$'
+          set -euo pipefail
+          mkdir -p api-route-comparison
+          git rev-parse HEAD > api-route-comparison/source-sha.txt
+          go test -race -json -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCP(CompatibleGlobalRanks|TechnicalAPIRoutes)Environment$' | tee api-route-comparison/config-tests.jsonl
+          go test -race -json -count=1 -timeout=3m ./internal/application/access -run '^TestPortal' | tee api-route-comparison/access-tests.jsonl
+          go test -race -json -count=1 -timeout=3m ./internal/mcpserver -run '^Test(Personal.*(Output|Technical)|IsolatedOutput)' | tee api-route-comparison/mcp-tests.jsonl
+          go test -json -count=1 -timeout=1m ./internal/router -run '^TestControlledPersonalRankAB$' | tee api-route-comparison/router-tests.jsonl
       - name: Build default-disabled read-only comparison operator
         run: |
           mkdir -p api-route-comparison
@@ -46,6 +49,7 @@ jobs:
           go version > api-route-comparison/go-version.txt
           sha256sum api-route-comparison/router.test > api-route-comparison/SHA256SUMS
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: personal-api-route-comparison-${{ github.event.pull_request.head.sha || github.sha }}
           path: api-route-comparison/

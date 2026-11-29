@@ -28,7 +28,11 @@ var (
 // Legacy M2/M3 readers retain their strict predicate; only the personal Portal
 // surface opts into this projection, followed by the same strict predicate.
 func SanitizePortalText(text string) (string, error) {
-	projected, err := sanitizePortalTextProjection(text)
+	return sanitizePortalTextWithRoutes(text, false)
+}
+
+func sanitizePortalTextWithRoutes(text string, technicalRoutes bool) (string, error) {
+	projected, err := sanitizePortalTextProjectionWithRoutes(text, technicalRoutes)
 	if err == nil {
 		return projected, nil
 	}
@@ -38,10 +42,14 @@ func SanitizePortalText(text string) (string, error) {
 	}
 	// Re-run every original predicate once; repair is never an authorization or
 	// an unchecked output path, and cannot recursively consume another budget.
-	return sanitizePortalTextProjection(repaired)
+	return sanitizePortalTextProjectionWithRoutes(repaired, technicalRoutes)
 }
 
 func sanitizePortalTextProjection(text string) (string, error) {
+	return sanitizePortalTextProjectionWithRoutes(text, false)
+}
+
+func sanitizePortalTextProjectionWithRoutes(text string, technicalRoutes bool) (string, error) {
 	if !utf8.ValidString(text) || len(text) > 2*1024*1024 {
 		return "", ErrForbidden
 	}
@@ -64,7 +72,7 @@ func sanitizePortalTextProjection(text string) (string, error) {
 		{portalLocation, "[link omitted]"},
 	} {
 		var err error
-		text, err = redactPortalSpans(text, rule.pattern, rule.marker)
+		text, err = redactPortalSpansWithRoutes(text, rule.pattern, rule.marker, technicalRoutes)
 		if err != nil {
 			return "", err
 		}
@@ -91,7 +99,7 @@ func SanitizePortalTechnicalOutputText(text string) (string, error) {
 }
 
 func sanitizePortalOutputText(text string, technicalRoutes bool) (string, error) {
-	text, err := SanitizePortalText(text)
+	text, err := sanitizePortalTextWithRoutes(text, technicalRoutes)
 	if err != nil {
 		return "", err
 	}
@@ -123,6 +131,12 @@ func redactPortalSpansWithRoutes(
 	last := 0
 	for _, match := range matches {
 		if technicalRoutes && pattern == portalAbsolutePath && documentedPortalAPIRoute(text, view, match) {
+			continue
+		}
+		// The generic location rule also matches /api/vN literals. Apply the
+		// same documented-route predicate before that rule removes the bytes.
+		if technicalRoutes && pattern == portalLocation &&
+			documentedPortalAPIRouteSpan(text, view, match[0], match[1]) {
 			continue
 		}
 		start, end := view.sourceRange(match[0], match[1])
