@@ -90,13 +90,7 @@ func validatePortalTargets(ctx context.Context, ts []*access.PortalKBTarget) err
 	// This is a NEW live output boundary, never the candidate phase's cache.
 	// The same KB is checked by public admission and both document operations;
 	// share that boundary's immutable facts without sharing across consumers.
-	ctx = access.WithPortalSnapshotReads(access.WithoutPortalSnapshotReads(ctx))
-	for _, t := range ts {
-		if err := t.Revalidate(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
+	return access.RevalidatePortalTargets(ctx, ts)
 }
 
 func portalContains(t *access.PortalKBTarget, id string) bool {

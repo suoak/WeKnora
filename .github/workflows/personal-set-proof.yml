@@ -1,0 +1,58 @@
+name: Personal live set proof prototype
+on:
+  push:
+    branches: [perf/phase3-batch-proof-20261129]
+  pull_request:
+    paths:
+      - internal/application/access/portal_live_snapshot_set*.go
+      - internal/application/repository/enterprise_snapshot_set*.go
+      - internal/application/repository/tenant_api_key_scope_set*.go
+      - internal/application/repository/tenant_api_key.go
+      - internal/application/service/portal_mcp.go
+      - .github/workflows/personal-set-proof.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-set-proof-only
+          POSTGRES_DB: portal_set_proof_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd 'pg_isready -U postgres -d portal_set_proof_test'
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '2'
+      PORTAL_SET_PROOF_POSTGRES_DSN: postgres://postgres:synthetic-set-proof-only@127.0.0.1:5432/portal_set_proof_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.8'
+          cache: true
+      - name: Verify exact source and live proof equivalence
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p set-proof-evidence
+          git rev-parse HEAD > set-proof-evidence/source-sha.txt
+          git diff --check
+          go test -race -json -p 2 -count=1 -timeout=4m ./internal/application/access ./internal/application/repository -run '^TestPortalSetProof|^TestPublishedSnapshotSet|^TestSharedKeyScopeSet|^TestGetUserMCPTenantScope' | tee set-proof-evidence/boundaries.jsonl
+          go test -json -p 2 -count=1 -timeout=5m ./internal/application/service -run '^TestPortal(ReadPhaseFacts|Consistency|Search|Batch|Bounded)' | tee set-proof-evidence/service.jsonl
+          go vet -p 2 ./internal/application/access ./internal/application/repository
+          sha256sum set-proof-evidence/* > set-proof-evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: personal-set-proof-${{ github.event.pull_request.head.sha || github.sha }}
+          path: set-proof-evidence/

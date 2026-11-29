@@ -141,30 +141,10 @@ func (r *tenantAPIKeyRepository) GetUserMCPTenantScope(ctx context.Context, keyI
 	// Filter stale rows here so revoking and recreating a share never silently
 	// restores an old key's access through another share path.
 	if scope.KBScopeMode == types.APIKeyKBScopeSelected {
-		active := make([]types.APIKeyKnowledgeBaseScope, 0, len(scope.KnowledgeBases))
-		for _, kbScope := range scope.KnowledgeBases {
-			if kbScope.SourceType != types.APIKeyKBSourceShared {
-				active = append(active, kbScope)
-				continue
-			}
-			if kbScope.KBShareID == nil {
-				continue
-			}
-			var count int64
-			queryErr := r.db.WithContext(ctx).Table("kb_shares AS ks").
-				Joins("JOIN organization_tenant_members otm ON otm.organization_id = ks.organization_id AND otm.tenant_id = ?", tenantID).
-				Joins("JOIN organizations o ON o.id = ks.organization_id AND o.deleted_at IS NULL").
-				Joins("JOIN knowledge_bases kb ON kb.id = ks.knowledge_base_id AND kb.deleted_at IS NULL").
-				Where("ks.id = ? AND ks.knowledge_base_id = ? AND ks.deleted_at IS NULL", *kbScope.KBShareID, kbScope.KnowledgeBaseID).
-				Count(&count).Error
-			if queryErr != nil {
-				return nil, queryErr
-			}
-			if count > 0 {
-				active = append(active, kbScope)
-			}
+		scope.KnowledgeBases, err = r.currentSharedKeyScopes(ctx, tenantID, scope.KnowledgeBases)
+		if err != nil {
+			return nil, err
 		}
-		scope.KnowledgeBases = active
 	}
 	return &scope, nil
 }
