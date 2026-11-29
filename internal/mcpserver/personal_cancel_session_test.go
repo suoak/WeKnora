@@ -199,11 +199,25 @@ func TestPersonalCancelSessionUnknownNotificationCannotUseTargetNamespace(t *tes
 	}
 }
 
+// Keep the SDK send-only method signature; tests receive only from their
+// own channel. The original session supplies every other optional capability.
+type cancelNotificationSpy struct {
+	personalHTTPSession
+	notifications chan mcp.JSONRPCNotification
+}
+
+func (s *cancelNotificationSpy) NotificationChannel() chan<- mcp.JSONRPCNotification {
+	return s.notifications
+}
+
 // Private cancellation namespaces do not become SDK registered-session keys.
 // Context notification delivery is supported; by-specific-client lookup must
 // continue using an independently registered original session ID.
 func TestPersonalCancelSessionAliasMapBoundary(t *testing.T) {
-	transport, base := cancelFixCaptureSession(t)
+	transport, original := cancelFixCaptureSession(t)
+	notifications := make(chan mcp.JSONRPCNotification, 2)
+	base := &cancelNotificationSpy{original, notifications}
+	require.True(t, samePersonalSessionMethods(original, base))
 	ctx := context.Background()
 	base.Initialize()
 	require.NoError(t, transport.sdk.RegisterSession(ctx, base))
@@ -212,13 +226,13 @@ func TestPersonalCancelSessionAliasMapBoundary(t *testing.T) {
 	require.ErrorIs(t, transport.sdk.SendNotificationToSpecificClient(view.SessionID(), "notifications/progress", nil), server.ErrSessionNotFound)
 	require.NoError(t, transport.sdk.SendNotificationToSpecificClient(base.SessionID(), "notifications/progress", nil))
 	select {
-	case <-base.NotificationChannel():
+	case <-notifications:
 	case <-time.After(100 * time.Millisecond):
 		t.Fatal("registered original session notification missing")
 	}
 	require.NoError(t, transport.sdk.SendNotificationToClient(transport.sdk.WithContext(ctx, view), "notifications/progress", nil))
 	select {
-	case <-base.NotificationChannel():
+	case <-notifications:
 	case <-time.After(100 * time.Millisecond):
 		t.Fatal("context view notification missing")
 	}
