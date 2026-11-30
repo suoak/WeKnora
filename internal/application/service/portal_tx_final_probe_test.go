@@ -30,18 +30,52 @@ func TestPortalTxFinalProbeUnsupportedCannotBecomeAllow(t *testing.T) {
 }
 
 func TestPortalTxFinalProbeRejectsInheritedExactCallbackBeforeDB(t *testing.T) {
-	calls := 0
-	ctx, err := types.WithExactDocumentScope(context.Background(), types.ExactDocumentScope{
-		TenantID: 1, KnowledgeID: "synthetic", KBID: "synthetic",
-		Read:   func(context.Context) error { calls++; return nil },
-		Commit: func(*gorm.DB) error { return nil },
-	})
-	require.NoError(t, err)
-	calls = 0
-	probe := &PortalTxFinalProbe{}
-	err = probe.Verify(ctx, []*access.PortalKBTarget{nil})
-	require.ErrorIs(t, err, access.ErrTxFinalUnsupported)
-	require.Zero(t, calls, "an old source owner closure must never be executed")
+	for _, kind := range []string{"exact_document", "source_read_guard"} {
+		t.Run(kind, func(t *testing.T) {
+			pool, mock, err := sqlmock.New()
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				mock.ExpectClose()
+				require.NoError(t, pool.Close())
+			})
+			db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{
+				DisableAutomaticPing: true, Logger: logger.Default.LogMode(logger.Silent),
+			})
+			require.NoError(t, err)
+			db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
+			source := &PortalMCPKnowledge{personalRecovery: &PersonalRecovery{
+				service: &FeishuPersonalService{knowledge: &knowledgeService{
+					fileSvc: fileadapter.NewLocalFileService(t.TempDir(), ""),
+				}}, store: &personalManifestStore{root: t.TempDir()},
+			}}
+			assembly := &PortalTxFinalProbe{db: db, source: source}
+			original, err := assembly.composeAuthority(db)
+			require.NoError(t, err)
+			probe, err := NewPortalTxFinalProbe(db, original.portal)
+			require.NoError(t, err, "valid factory shape; empty-probe rejection cannot satisfy this test")
+			calls := 0
+			callback := func(context.Context) error { calls++; return nil }
+			ctx := context.Background()
+			if kind == "exact_document" {
+				ctx, err = types.WithExactDocumentScope(ctx, types.ExactDocumentScope{
+					TenantID: 1, KnowledgeID: "synthetic", KBID: "synthetic", Read: callback,
+					Commit: func(*gorm.DB) error { return nil },
+				})
+				require.NoError(t, err)
+				calls = 0 // Construction checks once; Verify must not invoke it.
+			} else {
+				// Only the front context gate rejects this opaque source callback.
+				// Removing it attempts an unexpected BEGIN: sqlmock rejects that
+				// attempt, and ErrorIs(UNSUPPORTED) below must fail.
+				ctx = types.WithFeishuSourceReadGuard(ctx, callback)
+			}
+			// No BEGIN/query/exec expectation: Verify must reject before any SQL.
+			err = probe.Verify(ctx, []*access.PortalKBTarget{nil})
+			require.ErrorIs(t, err, access.ErrTxFinalUnsupported)
+			require.Zero(t, calls, "an old source owner closure must never be executed")
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestPortalTxFinalProbeRejectsInheritedOutputCollectorBeforeDB(t *testing.T) {

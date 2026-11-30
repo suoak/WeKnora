@@ -107,13 +107,13 @@
     "dynamic_all/binding-mismatch"
   ],
   "protected_foundation_sources": {
-    "internal/application/access/portal_tx_final_probe.go": "a26958b662e27ca0913eedcc9cbb0d1677f81e2dfe67c43e85060896b97cad8d",
-    "internal/application/access/portal_tx_final_probe_test.go": "4472876cf2aabd3602591f04444e13cd5e8d89f593694d886dceabcae0f77319",
+    "internal/application/access/portal_tx_final_probe.go": "319f28ef1de0ad2955b2ca5ddfbab3f544e836f40d204f90af8e6a6f718de88f",
+    "internal/application/access/portal_tx_final_probe_test.go": "a3404373c68470efb7b2ca102265bd9110f2ba35f3ca214eb9d9a02c8ffe53fe",
     "internal/application/service/file/tx_final_probe.go": "1743b0a1937dc15881d854059954fc2ddad1168758e3642b70243e406bf35cdb",
     "internal/application/service/file/tx_final_probe_test.go": "8dc8280ed8c0def40ece4aecd6ac3fd40d2ef13508b23478ff51684fbe5cb1a4",
     "internal/application/service/portal_tx_final_probe.go": "7f4aeeb077bcb482c922296e1e305ebfe7683a8a19ea8b5e697e0dfb9305fe64",
     "internal/application/service/portal_tx_final_probe_postgres_test.go": "745463c4249d327c8cbf554b773286062c2ac29ede9982f161e662b36dbaae5e",
-    "internal/application/service/portal_tx_final_probe_test.go": "94db78a27cb04203cfec05126142c389901728a6faceb6f2e3893d7b680f0882",
+    "internal/application/service/portal_tx_final_probe_test.go": "0180f148f46375354793b8b3129237886a2eb6ca2b606bd6fa41cd5fc0761bab",
     "internal/types/portal_tx_final_probe.go": "f6d605541debfef6341b4435bcf6d3aa53c6422214f7f95af9158481d0f3406c",
     "internal/types/portal_tx_final_probe_test.go": "f7681b5bd9206ce5a9452ebf1be722d031fe03add2f246dd935a4a6b12d300e1"
   },
@@ -124,5 +124,25 @@
       "internal/application/service/portal_tx_final_probe_test.go"
     ],
     "reason": "inherited documentReadOutput collector is UNSUPPORTED; never retain an RR source callback in the caller collector"
+  },
+  "required_gate_subcases": [
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "name": "TestTxFinalRebindRejectsMissingOrUnsupportedOriginalBase/typed_nil_original_base"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalProbeRejectsInheritedExactCallbackBeforeDB/exact_document"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalProbeRejectsInheritedExactCallbackBeforeDB/source_read_guard"
+    }
+  ],
+  "independent_review_repairs": {
+    "R1": "typed-nil original base returns UNSUPPORTED before dereference",
+    "R2": "actual shape-valid factory/sqlmock callback negative; source-read guard uniquely reaches front context gate",
+    "C1": "four corruption families assert original root graph only, not transaction-bound negative proof",
+    "service_gate_mutation_status": "static reasoning only; service test/mutation not executed locally"
   }
 }
