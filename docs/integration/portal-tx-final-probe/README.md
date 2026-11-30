@@ -36,4 +36,5 @@ transaction. The probe rejects this context before DB access; it never clears
 or bypasses the existing collector. A future invocation-owned collector adapter
 needs independent review. Exact de5 Personal MCP uses its own final-target guard
 and does not install this collector by default; the five certified Knowledge/Chunk
-REST routes do. This source inspection is not a claim of complete HTTP DI support.
+REST routes install it when DocumentCoreReadBoundary is enabled. This source
+inspection is not a claim of complete HTTP DI support.
