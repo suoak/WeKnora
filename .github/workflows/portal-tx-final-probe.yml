@@ -59,6 +59,8 @@ jobs:
         env:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
+          export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          python3 -c 'import os,json; print(json.dumps({"workspace_path_matches_expected": os.path.realpath(os.environ["GITHUB_WORKSPACE"]) == os.path.realpath(os.getcwd())}))'
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           git merge-base --is-ancestor de5c031724e0b8679d28dd0af5993a30e8b2e900 HEAD
           git diff --check
@@ -80,6 +82,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
           go test -json -count=1 -timeout=75m \
             -tags 'portal_tx_final_probe,sqlite_fts5,knowhub_tx_final_postgres' \
             ./internal/application/access ./internal/types \
