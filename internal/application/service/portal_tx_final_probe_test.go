@@ -44,6 +44,19 @@ func TestPortalTxFinalProbeRejectsInheritedExactCallbackBeforeDB(t *testing.T) {
 	require.Zero(t, calls, "an old source owner closure must never be executed")
 }
 
+func TestPortalTxFinalProbeRejectsInheritedOutputCollectorBeforeDB(t *testing.T) {
+	ctx := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "synthetic"})
+	ctx = types.WithCaller(ctx, types.Caller{TenantID: 1, UserID: "synthetic", Role: types.TenantRoleViewer})
+	guarded, output, err := access.WithDocumentReadOutput(ctx)
+	require.NoError(t, err)
+	// An unusable DB makes any accidental transaction/query attempt fail.
+	// The collector must be rejected before the adapter touches that DB.
+	probe := &PortalTxFinalProbe{db: &gorm.DB{}, source: &PortalMCPKnowledge{Resolver: &access.PortalMCPResolver{}}}
+	err = probe.Verify(guarded, []*access.PortalKBTarget{nil})
+	require.ErrorIs(t, err, access.ErrTxFinalUnsupported)
+	require.Error(t, output(), "the original empty output fence remains intact; no RR callback was appended")
+}
+
 func TestPortalTxFinalProbeAllActualRepositoryOwnersAreTransactionBound(t *testing.T) {
 	pool, mock, err := sqlmock.New()
 	require.NoError(t, err)

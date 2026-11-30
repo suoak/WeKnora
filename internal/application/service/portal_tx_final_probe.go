@@ -65,6 +65,13 @@ func (p *PortalTxFinalProbe) Verify(ctx context.Context, admitted []*access.Port
 	if !types.PortalTxFinalProbeContextSupported(ctx) {
 		return access.ErrTxFinalUnsupported
 	}
+	if access.HasDocumentReadOutput(ctx) {
+		// Exact source reads register closures in this inherited collector.
+		// Until it has an invocation-owned adapter, never let a closure over
+		// the RR graph escape into a later HTTP output check. Do not clear or
+		// bypass the caller's existing collector/final output restriction.
+		return access.ErrTxFinalUnsupported
+	}
 	if _, _, _, exact := types.ExactDocumentIdentity(ctx); exact {
 		// Never inherit an exact-source callback closing over an older DB graph.
 		return access.ErrTxFinalUnsupported

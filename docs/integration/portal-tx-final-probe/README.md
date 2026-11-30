@@ -8,9 +8,10 @@ accept no DSN argument or credential file: a fixed `/work/pgsocket` connection
 creates uniquely named synthetic databases and drops only those owned fixtures.
 No production/test-host DB, staff identity, DPAPI or external model is used.
 
-`required-tests.json` freezes 17 top-level tests, all ten original G mutation
+`required-tests.json` freezes 18 top-level tests, all ten original G mutation
 scenarios, both source-proof modes and eight receipt/source corruption cases.
-It also freezes the original predicate and M60dd foundation source bytes.
+It also freezes the original predicates and reviewed foundation source bytes,
+including the explicit inherited-output-collector rejection addendum to M60dd.
 `audit.py` requires actual passing events; missing tests, skips, compiler failures
 and failed subcases cannot be counted as successful PG proof.
 
@@ -28,3 +29,11 @@ only validate the completion audit using synthetic events. They do not execute
 the Go protocol or establish any SQL/latency result. Single RR verification still
 cannot replace the original fresh late checks: no all-writer fence exists, and
 filesystem/remote source operations are not atomic with the database snapshot.
+
+An inherited `documentReadOutput` collector is explicitly unsupported. Source
+read registration could otherwise retain a callback closing over a completed RR
+transaction. The probe rejects this context before DB access; it never clears
+or bypasses the existing collector. A future invocation-owned collector adapter
+needs independent review. Exact de5 Personal MCP uses its own final-target guard
+and does not install this collector by default; the five certified Knowledge/Chunk
+REST routes do. This source inspection is not a claim of complete HTTP DI support.
