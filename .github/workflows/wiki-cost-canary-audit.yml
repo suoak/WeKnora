@@ -1,0 +1,54 @@
+name: Build isolated Wiki source cost canary
+on:
+  push:
+    branches: ['audit/wiki-cost-canary-20261130']
+permissions:
+  contents: read
+jobs:
+  build-canary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+      - name: Bind audit-only overlay to the qualified product source
+        run: |
+          test "$(git rev-parse HEAD^)" = 300d5113202708094e7680c4248741ae8b822866
+          git diff --exit-code
+          mkdir -p bundle/dict
+          git rev-parse HEAD > bundle/source-sha.txt
+          git rev-parse HEAD^ > bundle/core-base-sha.txt
+          git diff --name-only HEAD^ HEAD > bundle/audit-overlay.txt
+          test "$(wc -l < bundle/audit-overlay.txt)" -eq 2
+          grep -Fx '.github/workflows/wiki-cost-canary-audit.yml' bundle/audit-overlay.txt
+          grep -Fx 'internal/application/service/wiki_real_source_canary_audit_test.go' bundle/audit-overlay.txt
+          sha256sum internal/application/service/wiki_real_source_canary_audit_test.go > bundle/harness-sha256.txt
+          docker pull golang:1.26.8-alpine
+          docker image inspect golang:1.26.8-alpine --format '{{json .RepoDigests}}' > bundle/build-image.json
+      - name: Build a static test harness without any private data or credentials
+        run: |
+          image=$(docker image inspect golang:1.26.8-alpine --format '{{index .RepoDigests 0}}')
+          docker run --rm -v "$PWD:/src" -w /src -e GOTOOLCHAIN=local -e CGO_ENABLED=1 -e GOOS=linux -e GOARCH=amd64 "$image" sh -eu -c '
+            apk add --no-cache g++ musl-dev git
+            go version | tee bundle/go-version.txt
+            go version | grep -F "go1.26.8 "
+            go test -c -mod=readonly -buildvcs=false -trimpath -ldflags "-linkmode external -extldflags -static" -o bundle/wiki-cost-canary.test ./internal/application/service
+            jieba=$(go list -m -f "{{.Dir}}" github.com/yanyiwu/gojieba)
+            for name in jieba.dict.utf8 hmm_model.utf8 user.dict.utf8 idf.utf8 stop_words.utf8; do
+              cp "$jieba/deps/cppjieba/dict/$name" "bundle/dict/$name"
+            done
+            go version -m bundle/wiki-cost-canary.test > bundle/build-info.txt
+          '
+      - name: Verify static linking and list the gated test without connecting anywhere
+        run: |
+          if readelf -l bundle/wiki-cost-canary.test | grep -q INTERP; then exit 1; fi
+          if readelf -d bundle/wiki-cost-canary.test | grep -q NEEDED; then exit 1; fi
+          test -z "${WIKI_REAL_CANARY_FILE:-}"
+          JIEBA_DICT_DIR="$PWD/bundle/dict" bundle/wiki-cost-canary.test -test.list '^TestWikiRecoveryPrivateRealSourceCanary$' > bundle/test-list.txt
+          grep -Fx TestWikiRecoveryPrivateRealSourceCanary bundle/test-list.txt
+          find bundle -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > bundle/SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wiki-source-cost-canary
+          path: bundle/
