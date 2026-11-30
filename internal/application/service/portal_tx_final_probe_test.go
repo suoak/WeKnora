@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"reflect"
 	"testing"
 
@@ -114,46 +115,97 @@ func TestPortalTxFinalProbeAllActualRepositoryOwnersAreTransactionBound(t *testi
 	probe, err := NewPortalTxFinalProbe(db, original.portal)
 	require.NoError(t, err, "factory must perform zero SQL")
 	mock.ExpectBegin()
-	mock.ExpectRollback()
 	tx := db.Begin()
 	require.NoError(t, tx.Error)
+	owned, ok := tx.Statement.ConnPool.(*sql.Tx)
+	require.True(t, ok)
+	require.NotNil(t, owned)
 	graph, err := probe.bind(tx)
 	require.NoError(t, err)
 	// Inspect actual concrete repository/service owners without unsafe or
-	// substitute collaborators. Every reachable DB pointer must be this tx.
+	// substitute collaborators. Every reachable active connection must be this
+	// exact sql.Tx. NewAuthTokenRepository intentionally creates a distinct GORM
+	// session to discard credential logging; its wrapper identity is not a new
+	// transaction. Keep that privacy behavior and inspect Statement.ConnPool.
 	dbType := reflect.TypeOf((*gorm.DB)(nil))
 	seen := map[uintptr]bool{}
 	owners := 0
-	var walk func(reflect.Value)
-	walk = func(value reflect.Value) {
+	sessions := 0
+	var walk func(reflect.Value, string)
+	walk = func(value reflect.Value, path string) {
 		if !value.IsValid() {
 			return
 		}
 		if value.Type() == dbType {
 			require.False(t, value.IsNil())
-			require.Equal(t, reflect.ValueOf(tx).Pointer(), value.Pointer())
+			require.True(t, txFinalDBValueHasOwnedTransaction(value, owned),
+				"owner %s must use the exact current sql.Tx, never a root pool or another transaction", path)
+			if value.Pointer() != reflect.ValueOf(tx).Pointer() {
+				sessions++
+			}
 			owners++
 			return
 		}
 		switch value.Kind() {
 		case reflect.Interface:
 			if !value.IsNil() {
-				walk(value.Elem())
+				walk(value.Elem(), path)
 			}
 		case reflect.Pointer:
 			if value.IsNil() || seen[value.Pointer()] {
 				return
 			}
 			seen[value.Pointer()] = true
-			walk(value.Elem())
+			walk(value.Elem(), path)
 		case reflect.Struct:
 			for i := 0; i < value.NumField(); i++ {
-				walk(value.Field(i))
+				walk(value.Field(i), path+"."+value.Type().Field(i).Name)
 			}
 		}
 	}
-	walk(reflect.ValueOf(graph))
+	walk(reflect.ValueOf(graph), "graph")
 	require.GreaterOrEqual(t, owners, 20, "cover the real authority graph, not one snapshot repository")
+	require.Positive(t, sessions, "inspect the actual privacy-preserving repository session too")
+	require.NoError(t, mock.ExpectationsWereMet(), "graph binding must perform zero SQL")
+	t.Run("root_pool_rejected", func(t *testing.T) {
+		require.False(t, txFinalDBValueHasOwnedTransaction(reflect.ValueOf(db), owned))
+	})
+	t.Run("same_transaction_session_allowed", func(t *testing.T) {
+		clone := tx.Session(&gorm.Session{Logger: logger.Discard}).WithContext(context.Background())
+		require.NotSame(t, tx, clone)
+		require.Same(t, owned, clone.Statement.ConnPool)
+		require.True(t, txFinalDBValueHasOwnedTransaction(reflect.ValueOf(clone), owned))
+	})
+	mock.ExpectBegin()
+	other := db.Begin()
+	require.NoError(t, other.Error)
+	t.Run("different_transaction_rejected", func(t *testing.T) {
+		require.NotSame(t, owned, other.Statement.ConnPool)
+		require.False(t, txFinalDBValueHasOwnedTransaction(reflect.ValueOf(other), owned))
+	})
+	mock.ExpectRollback()
+	require.NoError(t, other.Rollback().Error)
+	mock.ExpectRollback()
 	require.NoError(t, tx.Rollback().Error)
 	require.NoError(t, mock.ExpectationsWereMet(), "graph binding must perform zero SQL")
+}
+
+// Reflection reads only exported GORM connection fields even when their owner
+// is an unexported repository field. No unsafe, Interface(), wrapper-name
+// allowlist or pointer exception is needed. Unknown/hidden pools fail closed.
+func txFinalDBValueHasOwnedTransaction(value reflect.Value, owned *sql.Tx) bool {
+	if owned == nil || !value.IsValid() || value.Type() != reflect.TypeOf((*gorm.DB)(nil)) || value.IsNil() {
+		return false
+	}
+	statement := value.Elem().FieldByName("Statement")
+	if statement.IsNil() {
+		return false
+	}
+	pool := statement.Elem().FieldByName("ConnPool")
+	if pool.IsNil() {
+		return false
+	}
+	active := pool.Elem()
+	return active.Type() == reflect.TypeOf((*sql.Tx)(nil)) && !active.IsNil() &&
+		active.Pointer() == reflect.ValueOf(owned).Pointer()
 }
