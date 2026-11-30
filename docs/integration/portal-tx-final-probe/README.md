@@ -49,3 +49,27 @@ is a source-level mutation analysis until the service test is actually run; loca
 access/Python results do not substitute for service or PostgreSQL execution.
 Model metadata selection remains unexecuted PG source, and model-policy/settings
 behavior is not positively qualified. Original local-serving policy is unchanged.
+
+
+## Actual transaction connection ownership follow-up
+
+Linux CI 46337862167 executed 18 roots: 17 passed and one ownership-root
+assertion failed. All six PostgreSQL roots passed, including revocation, the
+mandatory original late fence and synthetic persisted source-proof controls.
+This failed run remains a failure, not a full foundation qualification.
+
+The original ownership walk equated the GORM wrapper pointer with transaction
+ownership. NewAuthTokenRepository intentionally creates a different GORM
+session with logger.Discard; removing it would lose credential-log privacy.
+The revised walk retains every reachable repository owner and the original
+minimum owner count, while requiring each active Statement.ConnPool to be the
+exact current *sql.Tx. It records owner field paths on failure. Root pools and
+a distinct real transaction must fail; a logger/context session over the same
+transaction must pass. All three cases are mandatory in the completion audit.
+Unknown and hidden pool types remain rejected. No application predicate,
+transaction lifetime, logging policy or original late check changes.
+
+The revised ownership test is source-prepared, not yet executed. The prior
+service callback regression passed, while its gate-removal mutation remains
+source reasoning only. Model metadata was exercised in the synthetic source
+fixture; model inference and model-policy/settings coverage remain unqualified.
