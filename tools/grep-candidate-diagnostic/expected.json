@@ -1,0 +1,35 @@
+{
+  "roots": {
+    "TestGrepDiagnosticActualSearchPattern": [
+      "stable",
+      "pg_partial",
+      "deadline_partial",
+      "wrong_candidate",
+      "canonical_mismatch",
+      "split_backend_guard"
+    ],
+    "TestGrepDiagnosticNilAndConcurrent": [],
+    "TestGrepDiagnosticDirectErrorsNoCustomMethods": [
+      "custom_stateful",
+      "noncomparable_slice",
+      "wrapped_concrete_pg",
+      "typed_nil_pg",
+      "nil"
+    ],
+    "TestGrepDiagnosticDirectKnownErrorsAndContext": [
+      "deadline",
+      "canceled",
+      "badconn",
+      "pg",
+      "pg_other",
+      "wrapped_deadline",
+      "canceled#01",
+      "deadline#01"
+    ]
+  },
+  "mandatory_roots": 4,
+  "mandatory_subcases": 19,
+  "required_skips": 0,
+  "actual_service_subcases": 6,
+  "expected_package": "github.com/Tencent/WeKnora/internal/application/service"
+}
