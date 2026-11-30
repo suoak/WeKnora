@@ -13,6 +13,7 @@
       "TestControlledSQLDriverObservationCanceledStreamAndReconciliation",
       "TestControlledSQLDriverObservationHookBoundaries",
       "TestControlledSQLDriverObservationRowsAndErrors",
+      "TestControlledSQLDriverStackSamplingPreservesCounts",
       "TestControlledSQLDriverTransactionReturns",
       "TestListKBFinalAuthClosedLabelsAndTermination",
       "TestListKBFinalAuthFlagsRegisterOldMountedConfig",
