@@ -7,7 +7,7 @@ import re
 import subprocess
 from pathlib import Path
 
-FEATURE_SHA = "81f64828166967b66c52e776cf3cb9345351ddca"
+FEATURE_SHA = "d356b8e79bcf9874d90337164a1f7c68cf49599d"
 MANIFEST = "docs/integration/portal-tx-final-probe/required-tests.json"
 
 
