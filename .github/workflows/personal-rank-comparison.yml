@@ -1,48 +1,70 @@
-name: Personal retrieval rank comparison
+name: Credential-free list KB final authorization operator
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    name: Compatible ranking regressions and operator harness
+  listkb-diagnostic-operator:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       GOTOOLCHAIN: local
       CGO_ENABLED: "1"
+      GOMAXPROCS: "2"
+      CONTROLLED_LISTKB_FINAL_AUTH_OPERATOR: "0"
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Check exact sources three overlays and verifier rejection behavior
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          set -o pipefail
+          mkdir -p listkb-diagnostic
+          python -m unittest discover -s tools/listkb_final_auth_operator -p 'test_*.py' -v 2>&1 | tee listkb-diagnostic/python-tests.log
+          python tools/listkb_final_auth_operator/verify_source.py > listkb-diagnostic/source-manifest.json
+          python tools/listkb_final_auth_operator/prepare_overlay.py --worktree "$GITHUB_WORKSPACE" --outdir "$RUNNER_TEMP/listkb-final-auth-overlay"
+          cp "$RUNNER_TEMP/listkb-final-auth-overlay/manifest.json" listkb-diagnostic/overlay-manifest.json
+          git rev-parse HEAD > listkb-diagnostic/operator-source-sha.txt
+          git rev-parse de5c031724e0b8679d28dd0af5993a30e8b2e900 > listkb-diagnostic/compiled-baseline-sha.txt
+      - name: Preserve all SID behavior comparisons without credentials
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          set -o pipefail
+          pushd tools/listkb_final_auth_operator/testdata/behavior
+          GO111MODULE=off go test -race -json -count=1 -timeout=60s . | tee "$GITHUB_WORKSPACE/listkb-diagnostic/behavior-tests.jsonl"
+          popd
+      - name: Require real overlaid entry points context handling and driver regressions
+        run: |
+          set -o pipefail
+          go list -json ./internal/router ./internal/application/service ./internal/application/access > listkb-diagnostic/default-packages.json
+          go test -overlay "$RUNNER_TEMP/listkb-final-auth-overlay/overlay.json" -tags portal_final_auth_operator -race -json -count=1 -timeout=60s ./internal/application/access -run '^TestPhase3FinalAuthOperator' | tee listkb-diagnostic/access-tests.jsonl
+          go test -overlay "$RUNNER_TEMP/listkb-final-auth-overlay/overlay.json" -tags portal_final_auth_operator -race -json -count=1 -timeout=60s ./internal/router -run '^(TestListKBFinalAuth.*|TestControlledSQLDriver.*|TestControlledListKBFinalAuthOperator)$' | tee listkb-diagnostic/router-tests.jsonl
+          python tools/listkb_final_auth_operator/verify_ci.py listkb-diagnostic > listkb-diagnostic/actual-test-verification.json
+      - name: Build exact operator and require default live skip
+        run: |
+          go test -overlay "$RUNNER_TEMP/listkb-final-auth-overlay/overlay.json" -tags portal_final_auth_operator -c -o listkb-diagnostic/router.test ./internal/router
+          listkb-diagnostic/router.test -test.run '^TestControlledListKBFinalAuthOperator$' -test.v -test.timeout=20s > listkb-diagnostic/default-operator-skip.txt
+          python tools/listkb_final_auth_operator/verify_skip.py listkb-diagnostic/default-operator-skip.txt
+          go version > listkb-diagnostic/go-version.txt
+      - name: Hash retained evidence including failed runs
+        if: always()
+        run: |
+          python - <<'PY'
+          import hashlib
+          from pathlib import Path
+          p = Path('listkb-diagnostic')
+          p.mkdir(exist_ok=True)
+          files = sorted(f for f in p.iterdir() if f.is_file() and f.name != 'SHA256SUMS')
+          (p / 'SHA256SUMS').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest() + '  ' + f.name + '\n' for f in files))
+          PY
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: listkb-final-auth-operator-${{ github.sha }}
+          path: listkb-diagnostic/

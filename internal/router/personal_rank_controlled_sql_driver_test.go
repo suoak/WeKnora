@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,13 +33,106 @@ func controlledSQLCategory(sql string) string {
 	return "other"
 }
 
+// These are client-driver inclusive wall times, not server CPU or wire RTT.
+// Only actual QueryEnd hooks contribute duration; transaction-return recovery
+// retains its original count/ack meaning but is not a synthetic QueryEnd sample.
+type controlledDriverObservation struct {
+	TraceEnds                         int64 `json:"trace_ends"`
+	DurationNanos                     int64 `json:"duration_nanos"`
+	MaxDurationNanos                  int64 `json:"max_duration_nanos"`
+	TransactionReturnsWithoutTraceEnd int64 `json:"transaction_returns_without_trace_end"`
+	Errors                            int64 `json:"errors"`
+	CanceledErrors                    int64 `json:"canceled_errors"`
+	DeadlineErrors                    int64 `json:"deadline_errors"`
+	ServerQueryCanceledErrors         int64 `json:"server_query_canceled_errors"`
+	SelectRowAckCalls                 int64 `json:"select_row_ack_calls"`
+	SelectRows                        int64 `json:"select_rows"`
+	OtherRowAckCalls                  int64 `json:"other_row_ack_calls"`
+	OtherRows                         int64 `json:"other_rows"`
+	RowsUnknownCalls                  int64 `json:"rows_unknown_calls"`
+}
+
+// A non-row command's RowsAffected()=0 is not evidence of a known zero.
+// Recognize only bounded numeric row-count tags; never retain the raw tag.
+func controlledCommandRows(tag pgconn.CommandTag) (int64, bool, bool) {
+	parts := strings.Fields(tag.String())
+	if len(parts) < 2 {
+		return 0, false, false
+	}
+	selectRows := false
+	switch parts[0] {
+	case "SELECT":
+		selectRows = true
+	case "UPDATE", "DELETE", "MERGE", "COPY", "FETCH", "MOVE":
+	case "INSERT":
+		if len(parts) != 3 {
+			return 0, false, false
+		}
+		if _, err := strconv.ParseUint(parts[1], 10, 32); err != nil {
+			return 0, false, false
+		}
+	default:
+		return 0, false, false
+	}
+	if parts[0] != "INSERT" && len(parts) != 2 {
+		return 0, false, false
+	}
+	token := parts[len(parts)-1]
+	for _, digit := range token {
+		if digit < '0' || digit > '9' {
+			return 0, false, false
+		}
+	}
+	rows, err := strconv.ParseUint(token, 10, 63)
+	if err != nil {
+		return 0, false, false
+	}
+	return int64(rows), selectRows, true
+}
+
+func (o *controlledDriverObservation) record(started, ended time.Time, actualEnd bool, data pgx.TraceQueryEndData) {
+	if actualEnd {
+		o.TraceEnds++
+		duration := int64(ended.Sub(started))
+		o.DurationNanos += duration
+		o.MaxDurationNanos = max(o.MaxDurationNanos, duration)
+	} else {
+		o.TransactionReturnsWithoutTraceEnd++
+	}
+	if data.Err != nil {
+		o.Errors++
+	}
+	if errors.Is(data.Err, context.Canceled) {
+		o.CanceledErrors++
+	}
+	if errors.Is(data.Err, context.DeadlineExceeded) {
+		o.DeadlineErrors++
+	}
+	var serverError *pgconn.PgError
+	if errors.As(data.Err, &serverError) && serverError.Code == "57014" {
+		o.ServerQueryCanceledErrors++
+	}
+	rows, selected, known := controlledCommandRows(data.CommandTag)
+	switch {
+	case !known:
+		o.RowsUnknownCalls++
+	case selected:
+		o.SelectRowAckCalls++
+		o.SelectRows += rows
+	default:
+		o.OtherRowAckCalls++
+		o.OtherRows += rows
+	}
+}
+
 type controlledDriverCategory struct {
-	Calls                    int `json:"calls"`
-	ServerCommandCompletions int `json:"server_command_completions"`
-	ServerErrorResponses     int `json:"server_error_responses"`
-	UnconfirmedCancellations int `json:"unconfirmed_cancellations"`
-	UnconfirmedClientErrors  int `json:"unconfirmed_client_errors"`
-	NoCommandTagNoError      int `json:"no_command_tag_no_error"`
+	Observation              controlledDriverObservation `json:"observation"`
+	Calls                    int                         `json:"calls"`
+	ServerCommandCompletions int                         `json:"server_command_completions"`
+	ServerErrorResponses     int                         `json:"server_error_responses"`
+	UnconfirmedCancellations int                         `json:"unconfirmed_cancellations"`
+	UnconfirmedClientErrors  int                         `json:"unconfirmed_client_errors"`
+	NoCommandTagNoError      int                         `json:"no_command_tag_no_error"`
 }
 
 type controlledDriverSnapshot struct {
@@ -79,6 +173,7 @@ type controlledDriverSQLCounts struct {
 type (
 	controlledDriverSpan struct {
 		category           string
+		startedAt          time.Time
 		statementSHA256    string
 		callers            []string
 		conn               *pgx.Conn
@@ -92,9 +187,11 @@ type (
 func (c *controlledDriverSQLCounts) TraceQueryStart(
 	ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData,
 ) context.Context {
+	startedAt := time.Now()
 	category := controlledSQLCategory(data.SQL)
 	digest := sha256.Sum256([]byte(data.SQL))
 	span := &controlledDriverSpan{category: category, statementSHA256: hex.EncodeToString(digest[:])}
+	span.startedAt = startedAt
 	span.conn = conn
 	if data.SQL == "rollback" || data.SQL == "commit" {
 		span.transactionCommand = data.SQL
@@ -147,6 +244,14 @@ func (c *controlledDriverSQLCounts) TraceQueryStart(
 func (c *controlledDriverSQLCounts) TraceQueryEnd(
 	ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData,
 ) {
+	// Capture before acquiring the observer mutex; lock contention after the
+	// actual hook boundary must not lengthen this query's recorded duration.
+	c.finishQuery(ctx, data, time.Now(), true)
+}
+
+func (c *controlledDriverSQLCounts) finishQuery(
+	ctx context.Context, data pgx.TraceQueryEndData, ended time.Time, actualEnd bool,
+) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	span, ok := ctx.Value(controlledDriverSpanKey{}).(*controlledDriverSpan)
@@ -158,6 +263,8 @@ func (c *controlledDriverSQLCounts) TraceQueryEnd(
 	c.inFlight--
 	entry := c.categories[span.category]
 	statement := c.statements[span.statementSHA256]
+	entry.Observation.record(span.startedAt, ended, actualEnd, data)
+	statement.Counts.Observation.record(span.startedAt, ended, actualEnd, data)
 	var serverError *pgconn.PgError
 	switch {
 	case data.CommandTag.String() != "":
@@ -247,7 +354,7 @@ func (c *controlledDriverSQLCounts) transactionReturned(conn *pgx.Conn, command 
 	c.mu.Unlock()
 	if pending != nil {
 		ctx := context.WithValue(context.Background(), controlledDriverSpanKey{}, pending)
-		c.TraceQueryEnd(ctx, conn, pgx.TraceQueryEndData{Err: err})
+		c.finishQuery(ctx, pgx.TraceQueryEndData{Err: err}, time.Time{}, false)
 	}
 }
 
@@ -430,5 +537,105 @@ func TestControlledSQLDriverConcurrentCounts(t *testing.T) {
 	}
 	if !c.reset() || len(c.snapshot().Categories) != 0 {
 		t.Fatal("preflight counters were not excluded")
+	}
+}
+
+// Synthetic hook calls only: no connector, SQL execution, network or provider.
+func TestControlledSQLDriverObservationHookBoundaries(t *testing.T) {
+	c := &controlledDriverSQLCounts{stackMode: "none"}
+	ctx := c.TraceQueryStart(context.Background(), nil, pgx.TraceQueryStartData{
+		SQL: "SELECT paradedb.score(id) WHERE content ||| $1", Args: []any{"private"},
+	})
+	span := ctx.Value(controlledDriverSpanKey{}).(*controlledDriverSpan)
+	span.startedAt = time.Now().Add(-20 * time.Millisecond)
+	before := c.snapshot()
+	if before.InFlight != 1 || before.Categories["bm25"].Observation.TraceEnds != 0 || c.reset() {
+		t.Fatal("an open row stream must remain outstanding, not a completed zero-duration query")
+	}
+	c.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{CommandTag: pgconn.NewCommandTag("SELECT 7")})
+	result := c.snapshot()
+	observed := result.Categories["bm25"].Observation
+	if observed.TraceEnds != 1 || observed.DurationNanos < int64(20*time.Millisecond) ||
+		observed.MaxDurationNanos != observed.DurationNanos || observed.SelectRows != 7 ||
+		observed.SelectRowAckCalls != 1 || observed.RowsUnknownCalls != 0 ||
+		result.InFlight != 0 || result.StackCaptures != 0 {
+		t.Fatal("actual hook duration or acknowledged SELECT rows were not recorded")
+	}
+	for _, statement := range result.Statements {
+		if statement.Counts.Observation != observed || len(statement.Callers) != 0 {
+			t.Fatal("statement and category totals differ or none mode captured a stack")
+		}
+	}
+	c.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{Err: context.Canceled})
+	after := c.snapshot()
+	if after.InvalidEnd != 1 || after.Categories["bm25"].Observation != observed {
+		t.Fatal("duplicate End must not change duration, error or row totals")
+	}
+}
+
+func TestControlledSQLDriverObservationRowsAndErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, tag                                               string
+		err                                                     error
+		selectCalls, selectRows, otherCalls, otherRows, unknown int64
+		errors, canceled, deadline, serverCanceled              int64
+	}{
+		{name: "known_select_zero", tag: "SELECT 0", selectCalls: 1},
+		{name: "select", tag: "SELECT 4", selectCalls: 1, selectRows: 4},
+		{name: "update", tag: "UPDATE 2", otherCalls: 1, otherRows: 2},
+		{name: "insert", tag: "INSERT 0 3", otherCalls: 1, otherRows: 3},
+		{name: "copy", tag: "COPY 9", otherCalls: 1, otherRows: 9},
+		{name: "commit_has_no_row_count", tag: "COMMIT", unknown: 1},
+		{name: "empty_success", unknown: 1},
+		{name: "canceled", err: context.Canceled, unknown: 1, errors: 1, canceled: 1},
+		{name: "deadline", err: context.DeadlineExceeded, unknown: 1, errors: 1, deadline: 1},
+		{name: "server_57014", err: &pgconn.PgError{Code: "57014"}, unknown: 1, errors: 1, serverCanceled: 1},
+		{name: "client_error", err: errors.New("synthetic private error"), unknown: 1, errors: 1},
+		{name: "tag_with_error", tag: "SELECT 2", err: context.Canceled,
+			selectCalls: 1, selectRows: 2, errors: 1, canceled: 1},
+		{name: "missing_number", tag: "SELECT", unknown: 1},
+		{name: "negative", tag: "SELECT -1", unknown: 1},
+		{name: "overflow", tag: "SELECT 999999999999999999999999999999", unknown: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &controlledDriverSQLCounts{stackMode: "none"}
+			ctx := c.TraceQueryStart(context.Background(), nil, pgx.TraceQueryStartData{SQL: "SELECT $1"})
+			c.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{CommandTag: pgconn.NewCommandTag(tc.tag), Err: tc.err})
+			entry := c.snapshot().Categories["other"]
+			o := entry.Observation
+			if o.TraceEnds != 1 || o.DurationNanos < 0 || o.SelectRowAckCalls != tc.selectCalls ||
+				o.SelectRows != tc.selectRows || o.OtherRowAckCalls != tc.otherCalls || o.OtherRows != tc.otherRows ||
+				o.RowsUnknownCalls != tc.unknown || o.Errors != tc.errors || o.CanceledErrors != tc.canceled ||
+				o.DeadlineErrors != tc.deadline || o.ServerQueryCanceledErrors != tc.serverCanceled {
+				t.Fatalf("unexpected fixed observation: %+v", o)
+			}
+			if tc.tag != "" && entry.ServerCommandCompletions != 1 {
+				t.Fatal("new measurements must preserve original nonempty-tag acknowledgment precedence")
+			}
+		})
+	}
+}
+
+func TestControlledSQLDriverObservationCanceledStreamAndReconciliation(t *testing.T) {
+	c := &controlledDriverSQLCounts{stackMode: "none"}
+	ctx := c.TraceQueryStart(context.Background(), nil, pgx.TraceQueryStartData{SQL: "SELECT 1"})
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if c.waitForDrain(canceled) || c.snapshot().Categories["other"].Observation.TraceEnds != 0 {
+		t.Fatal("caller cancellation alone is not a driver End or an acknowledged result")
+	}
+	c.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{Err: context.Canceled})
+	conn := &pgx.Conn{}
+	c.TraceQueryStart(context.Background(), conn, pgx.TraceQueryStartData{SQL: "rollback"})
+	c.transactionReturned(conn, "rollback", context.Canceled)
+	result := c.snapshot()
+	o := result.Categories["other"].Observation
+	if result.InFlight != 0 || result.TransactionReturnReconciliations != 1 ||
+		o.TraceEnds != 1 || o.TransactionReturnsWithoutTraceEnd != 1 || o.RowsUnknownCalls != 2 ||
+		o.CanceledErrors != 2 || result.Categories["other"].UnconfirmedCancellations != 2 {
+		t.Fatal("transaction-return reconciliation must not masquerade as a real QueryEnd duration")
+	}
+	if !c.reset() || len(c.snapshot().Categories) != 0 {
+		t.Fatal("drained preflight measurements were not reset")
 	}
 }

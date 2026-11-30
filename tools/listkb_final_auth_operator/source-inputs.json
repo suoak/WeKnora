@@ -1,0 +1,69 @@
+{
+  "base_sha": "de5c031724e0b8679d28dd0af5993a30e8b2e900",
+  "overlays": {
+    "internal/application/access/portal_mcp.go": {
+      "original_lf_sha256": "0a337a78c3c4c9dd4cdd518b340299cf05a6541af82ceb761373b53f5dd50253",
+      "SID_raw_sha256": "30ccf11faf64db2d14cabc4a11231a696ecb4976f89e69a7ae2a3294f615e483",
+      "overlay_lf_sha256": "570e360d8a672142ecf195582ce6f8e11178d38935edd74b8c71012517b916fc"
+    },
+    "internal/application/access/enterprise_public.go": {
+      "original_lf_sha256": "7a1605a7ec5edd8b6f3f91495324729e9afcff1b3e7cf09042e88504f70eacf8",
+      "SID_raw_sha256": "4a0ac89b163d13c004771714c661acf081034efd4a33644787d1bde3017503b3",
+      "overlay_lf_sha256": "7c17db82393fc770e1dfc435f9b6d093a32afd61768e61200f6c7f0712ff5059"
+    },
+    "internal/application/access/portal_candidate_identity.go": {
+      "original_lf_sha256": "475fd1ca965e619df428e9e74553c7359b8dfa5085f09d602b8bab5c09fc2a74",
+      "SID_raw_sha256": "a73948f0f75dd28ed40e8ad769a0b8dde6da7bdbb0d72952923ee3d4f006ae78",
+      "overlay_lf_sha256": "41908be1652388c01b01b01f57330518c80396798ffd1eef51deb5791c42ad65"
+    }
+  },
+  "behavior": {
+    "behavior_test.go": {
+      "SID_raw_sha256": "3ffcb61a03a48ee246a62ab0ecda8bdec4d31e19c4b769ee299c2896fefe38b7",
+      "lf_sha256": "f478e8f74f5bc57a3e65d2c366cef504e70fd2f39f7afe209dbe101ea21dabf8"
+    },
+    "enterprise_types.go": {
+      "SID_raw_sha256": "cdfa562dd66fb2dbeb2a374c3d0db980f043cf99bfc5f18640ba4a270bd3c3a8",
+      "lf_sha256": "45932aecb694ef35ac8dd2448dc1841ec23b2fcc5ad701466a075197466ec2e2"
+    },
+    "exact_methods_and_observer.go": {
+      "SID_raw_sha256": "889ebac92f2ac78ee109272be3731e8e8958eae3b58d84b996815859618e27f1",
+      "lf_sha256": "fbbde7f2e1aa18af1e61cf3390187389d9ce5e8e922c78f0cc26abfaf1fa2543"
+    },
+    "synthetic_dependencies.go": {
+      "SID_raw_sha256": "a24f11daec843a87d852514e8fe8a10382cab7a45afa6488c9234c6428989a4e",
+      "lf_sha256": "deed3a027a8ee4eab055e8c1a3d4047a03850caba8a32193ea5241f0e4f04caa"
+    }
+  },
+  "J_templates": {
+    "internal/application/service/portal_parallelism_readonly_binding.go": "97c1dba6516258698b194fa227fcea6f84f8191bdcd7f48eb4f734a81abbcdf5",
+    "internal/router/portal_batch_parallelism_operator_test.go": "7d973136bb6feeeb4e58655a74c566df3d61e551847b8348e9d696ef65941554",
+    "internal/router/personal_rank_controlled_sql_driver_test.go": "88ec0307339f9bbad9c1e47a0b90f5b5404111236186972afbeea55679fa1817"
+  },
+  "operator_sources": {
+    ".github/workflows/personal-rank-comparison.yml": "f5e323c7edef5dcb3a7f2b28866f4de428febbbf90059176b910afd1c5c427de",
+    "internal/application/service/portal_final_auth_readonly_binding.go": "a61a2390ae43dc72beaa8f44585942c9a3065928db0193c1723e3061dbaca26a",
+    "internal/application/access/phase3_final_auth_operator_test.go": "aa262a002c1f854225bb46e31f2b628f256089e7a5bbf35d8ff1822367eb466c",
+    "internal/router/personal_rank_controlled_sql_driver_test.go": "88ec0307339f9bbad9c1e47a0b90f5b5404111236186972afbeea55679fa1817",
+    "internal/router/listkb_final_auth_operator_test.go": "3633c8bc3f9bcf409070c8d598102d5d3bcd3e2c9229a5e9b697c60484739049",
+    "internal/router/listkb_final_auth_pure_test.go": "d35b734d1bf4fb996739867babb2972e072063e12f586e73052dfa7f9b6097cc",
+    "internal/router/listkb_final_auth_summary_test.go": "bd889b6238767c810998b1cb0bc8c9214464ec554cb7891faa726f1a240a7c8c",
+    "tools/listkb_final_auth_operator/expected.json": "61b3d19c1483122f9d4dfc479e3ce35bf74c71cde399e0543616f744f8044b11",
+    "tools/listkb_final_auth_operator/overlay/enterprise_public.go.overlay": "7c17db82393fc770e1dfc435f9b6d093a32afd61768e61200f6c7f0712ff5059",
+    "tools/listkb_final_auth_operator/overlay/portal_candidate_identity.go.overlay": "41908be1652388c01b01b01f57330518c80396798ffd1eef51deb5791c42ad65",
+    "tools/listkb_final_auth_operator/overlay/portal_mcp.go.overlay": "570e360d8a672142ecf195582ce6f8e11178d38935edd74b8c71012517b916fc",
+    "tools/listkb_final_auth_operator/prepare_overlay.py": "bcec84bcc01db859c1c57d396ec65b39ba4fba7e1fb5fca25fd0f12fa7c9b3f7",
+    "tools/listkb_final_auth_operator/README.md": "4adc556944cfb0d9e21d3c7c306f8305e31715b190189be44f26835dee9c8e5a",
+    "tools/listkb_final_auth_operator/test_prepare_overlay.py": "e829c07b8340f1b64e7398b16c5073861ffa0072aad3ba8129fbb213f5168ba8",
+    "tools/listkb_final_auth_operator/test_verify_ci.py": "2a580d51e493335b3b7fc8d47ae626ddaf4f24773c547160dc8c6557159f646b",
+    "tools/listkb_final_auth_operator/testdata/behavior/behavior_test.go": "f478e8f74f5bc57a3e65d2c366cef504e70fd2f39f7afe209dbe101ea21dabf8",
+    "tools/listkb_final_auth_operator/testdata/behavior/enterprise_types.go": "45932aecb694ef35ac8dd2448dc1841ec23b2fcc5ad701466a075197466ec2e2",
+    "tools/listkb_final_auth_operator/testdata/behavior/exact_methods_and_observer.go": "fbbde7f2e1aa18af1e61cf3390187389d9ce5e8e922c78f0cc26abfaf1fa2543",
+    "tools/listkb_final_auth_operator/testdata/behavior/synthetic_dependencies.go": "deed3a027a8ee4eab055e8c1a3d4047a03850caba8a32193ea5241f0e4f04caa",
+    "tools/listkb_final_auth_operator/verify_ci.py": "b579c9036a4824d2607371c24cb5b78acb893a707159b8ee6c98e46a54a02b80",
+    "tools/listkb_final_auth_operator/verify_skip.py": "65bb39bd9ee4645202f0eaa15bdd0914b20b875baf95f7a7841ec727b40f155d",
+    "tools/listkb_final_auth_operator/verify_source.py": "5eebb2cf2b534ed78e3a70a2f88755f19aa744b93957944fb2b008a6adec52dd"
+  },
+  "J_template_head": "a76ab70c2cedcf6c997f4b9724f0e43eaa5079e8",
+  "SID_delivery_manifest_sha256": "84324fcded1b052c5c8d7dd2dbfd355e1b719f7b5b528fe2c76220d522613312"
+}
