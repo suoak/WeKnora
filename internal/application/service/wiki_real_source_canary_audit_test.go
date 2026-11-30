@@ -17,6 +17,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/types"
+	secutils "github.com/Tencent/WeKnora/internal/utils"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -103,6 +104,7 @@ func TestWikiRecoveryPrivateRealSourceCanary(t *testing.T) {
 	_, offset := time.Now().Zone()
 	require.Equal(t, 8*3600, offset, "match original APP timezone before process startup")
 	t.Setenv("SSRF_WHITELIST", input.SSRFWhitelist)
+	secutils.SetSSRFWhitelistFromRaw(input.SSRFWhitelist)
 	var modelRow types.Model
 	require.NoError(t, json.Unmarshal(input.Model, &modelRow))
 	require.Equal(t, "f3c2beaa-3c50-432b-b3bd-41c929feb086", modelRow.ID)
@@ -122,6 +124,42 @@ func TestWikiRecoveryPrivateRealSourceCanary(t *testing.T) {
 			require.NotEmpty(t, sample.Details)
 			require.LessOrEqual(t, len(sample.Details), 128<<10)
 			f := wikiCheckpointFixture(t)
+			// Export even failed/unknown attempts before the owned fixture is
+			// dropped. The surrounding runner retains its PG volume on a hard
+			// process death, when Go cleanup cannot execute.
+			t.Cleanup(func() {
+				bounded, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				pool, err := f.DB.DB()
+				if err != nil {
+					t.Errorf("cannot capture private canary ledger: %v", err)
+					return
+				}
+				var physical, checkpoints []byte
+				err = pool.QueryRowContext(bounded, `SELECT COALESCE(jsonb_agg(to_jsonb(p)
+ORDER BY request_started_at,physical_call_id),'[]'::jsonb) FROM physical_model_calls p`).Scan(&physical)
+				if err != nil {
+					t.Errorf("cannot retain private physical attempts: %v", err)
+					return
+				}
+				err = pool.QueryRowContext(bounded, `SELECT COALESCE(jsonb_agg(jsonb_build_object(
+'checkpoint_key',checkpoint_key,'state',state,'result_sha256',result_sha256,
+'generation_attempts',generation_attempts,'reuse_attempts',reuse_attempts,'restored',restored,
+'completed_acknowledgements',completed_acknowledgements,'last_error_class',last_error_class)),
+'[]'::jsonb) FROM wiki_generation_checkpoints`).Scan(&checkpoints)
+				if err != nil {
+					t.Errorf("cannot retain private recovery states: %v", err)
+					return
+				}
+				evidence := map[string]any{"kb": sample.KB, "test_failed": t.Failed(), "physical_calls": json.RawMessage(physical), "checkpoint_metadata": json.RawMessage(checkpoints)}
+				encoded, err := json.MarshalIndent(evidence, "", "  ")
+				if err == nil {
+					err = os.WriteFile(os.Getenv("WIKI_REAL_CANARY_REPORT")+"."+sample.KB+".audit.json", encoded, 0600)
+				}
+				if err != nil {
+					t.Errorf("cannot persist private canary evidence: %v", err)
+				}
+			})
 			for _, table := range []string{"tenants", "knowledge_bases", "knowledges", "data_sources", "feishu_legacy_resources", "chunks"} {
 				privateWikiCanaryInsert(t, f.DB, table, sample.Tables[table])
 			}
@@ -132,7 +170,9 @@ func TestWikiRecoveryPrivateRealSourceCanary(t *testing.T) {
 			AttachPhysicalModelRecorder(models, budget)
 			pages := &wikiPageService{repo: repository.NewWikiPageRepository(f.DB)}
 			svc := &wikiIngestService{wikiService: pages, knowledgeSvc: &knowledgeService{repo: repository.NewKnowledgeRepository(f.DB)}, chunkRepo: repository.NewChunkRepository(f.DB), modelService: models}
-			base := types.WithExecutionTenant(context.Background(), sample.Tenant)
+			bounded, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+			defer cancel()
+			base := types.WithExecutionTenant(bounded, sample.Tenant)
 			model, err := models.GetChatModel(base, modelRow.ID)
 			require.NoError(t, err)
 			pageID := uuid.NewString()

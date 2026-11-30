@@ -11,26 +11,26 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2
+          fetch-depth: 3
       - name: Bind audit-only overlay to the qualified product source
         run: |
-          test "$(git rev-parse HEAD^)" = 300d5113202708094e7680c4248741ae8b822866
+          git merge-base --is-ancestor 300d5113202708094e7680c4248741ae8b822866 HEAD
           git diff --exit-code
           mkdir -p bundle/dict
           git rev-parse HEAD > bundle/source-sha.txt
-          git rev-parse HEAD^ > bundle/core-base-sha.txt
-          git diff --name-only HEAD^ HEAD > bundle/audit-overlay.txt
+          echo 300d5113202708094e7680c4248741ae8b822866 > bundle/core-base-sha.txt
+          git diff --name-only 300d5113202708094e7680c4248741ae8b822866 HEAD > bundle/audit-overlay.txt
           test "$(wc -l < bundle/audit-overlay.txt)" -eq 2
           grep -Fx '.github/workflows/wiki-cost-canary-audit.yml' bundle/audit-overlay.txt
           grep -Fx 'internal/application/service/wiki_real_source_canary_audit_test.go' bundle/audit-overlay.txt
           sha256sum internal/application/service/wiki_real_source_canary_audit_test.go > bundle/harness-sha256.txt
-          docker pull golang:1.26.8-alpine
-          docker image inspect golang:1.26.8-alpine --format '{{json .RepoDigests}}' > bundle/build-image.json
+          docker pull golang:1.26.8-trixie
+          docker image inspect golang:1.26.8-trixie --format '{{json .RepoDigests}}' > bundle/build-image.json
       - name: Build a static test harness without any private data or credentials
         run: |
-          image=$(docker image inspect golang:1.26.8-alpine --format '{{index .RepoDigests 0}}')
+          image=$(docker image inspect golang:1.26.8-trixie --format '{{index .RepoDigests 0}}')
           docker run --rm -v "$PWD:/src" -w /src -e GOTOOLCHAIN=local -e CGO_ENABLED=1 -e GOOS=linux -e GOARCH=amd64 "$image" sh -eu -c '
-            apk add --no-cache g++ musl-dev git
+            test -f /usr/lib/x86_64-linux-gnu/libc.a
             go version | tee bundle/go-version.txt
             go version | grep -F "go1.26.8 "
             go test -c -mod=readonly -buildvcs=false -trimpath -ldflags "-linkmode external -extldflags -static" -o bundle/wiki-cost-canary.test ./internal/application/service
