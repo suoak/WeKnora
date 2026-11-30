@@ -28,6 +28,11 @@ class OpsProvenanceTests(unittest.TestCase):
         with self.assertRaises(AssertionError):
             validate_contract(self.manifest)
 
+    def test_lost_transaction_owner_case_is_rejected(self):
+        self.manifest["required_owner_subcases"].pop()
+        with self.assertRaises(AssertionError):
+            validate_contract(self.manifest)
+
     def test_wrong_event_head_rejected_before_manifest_read(self):
         with patch("ops_provenance.git", return_value=b"a" * 40):
             with self.assertRaises(AssertionError):

@@ -7,7 +7,7 @@ import re
 import subprocess
 from pathlib import Path
 
-FEATURE_SHA = "dbc1ce45bd83eea7c3532518ac659f1ddaf20769"
+FEATURE_SHA = "81f64828166967b66c52e776cf3cb9345351ddca"
 MANIFEST = "docs/integration/portal-tx-final-probe/required-tests.json"
 
 
@@ -21,6 +21,7 @@ def validate_contract(manifest):
     assert len(set(manifest["required_g_subcases"])) == 10
     assert len(set(manifest["required_source_subcases"])) == 8
     assert len({(x["package"], x["name"]) for x in manifest["required_gate_subcases"]}) == 3
+    assert len({(x["package"], x["name"]) for x in manifest["required_owner_subcases"]}) == 3
 
 
 def validate_source(expected_sha, event_sha):
@@ -112,6 +113,7 @@ def main():
             "frozen_manifest_sha256": manifest_hash, "required_roots": 18,
             "G_subcases": 10, "source_fault_subcases": 8, "Go_diff_from_feature": False,
             "review_guard_subcases": 3,
+            "transaction_owner_subcases": 3,
             "OPS_OVERRIDE_DO_NOT_MERGE": True,
         }, indent=2) + "\n", encoding="utf-8")
     else:
