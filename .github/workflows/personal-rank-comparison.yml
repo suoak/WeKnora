@@ -37,6 +37,9 @@ jobs:
           --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 30
     env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
       CGO_ENABLED: "1"
       GOTOOLCHAIN: local
       KNOWHUB_TX_FINAL_DISPOSABLE_FIXTURE: synthetic-disposable-only
@@ -58,6 +61,8 @@ jobs:
           EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
           mkdir -p tx-final-results
+          export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          python3 -c 'import os,json; print(json.dumps({"workspace_path_matches_expected": os.path.realpath(os.environ["GITHUB_WORKSPACE"]) == os.path.realpath(os.getcwd())}))'
           git rev-parse HEAD > tx-final-results/head.txt
           go version > tx-final-results/toolchain.txt
           git merge-base --is-ancestor de5c031724e0b8679d28dd0af5993a30e8b2e900 HEAD
@@ -69,12 +74,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
           python3 docs/integration/portal-tx-final-probe/audit_test.py 2>&1 | tee tx-final-results/audit-unit.log
           python3 docs/integration/portal-tx-final-probe/ops_provenance_test.py 2>&1 | tee tx-final-results/provenance-unit.log
       - name: Execute frozen credential-free and isolated PostgreSQL controls
         shell: bash
         run: |
           set -euo pipefail
+          export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
           go test -json -count=1 -timeout=20m \
             -tags 'portal_tx_final_probe,sqlite_fts5,knowhub_tx_final_postgres' \
             ./internal/application/access ./internal/types \
@@ -90,6 +97,7 @@ jobs:
       - name: Seal source and every success or failure artifact
         if: always()
         run: |
+          export GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
           python3 docs/integration/portal-tx-final-probe/ops_provenance.py seal --output tx-final-results
       - uses: actions/upload-artifact@v6
         if: always()
