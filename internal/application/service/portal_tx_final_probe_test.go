@@ -97,7 +97,9 @@ func TestPortalTxFinalProbeAllActualRepositoryOwnersAreTransactionBound(t *testi
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		mock.ExpectClose()
+		mock.ExpectClose() // The two simultaneous transactions own two pool connections.
 		require.NoError(t, pool.Close())
+		require.NoError(t, mock.ExpectationsWereMet())
 	})
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{
 		DisableAutomaticPing: true, Logger: logger.Default.LogMode(logger.Silent),
