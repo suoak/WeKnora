@@ -1,0 +1,116 @@
+{
+  "baseline": "de5c031724e0b8679d28dd0af5993a30e8b2e900",
+  "required_tests": [
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "name": "TestTxFinalRebindRetainsAllGInterleavingDenials"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "name": "TestTxFinalRebindOwnsEvidenceAndLaterConsumerIsFresh"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "name": "TestTxFinalRebindRejectsMissingOrUnsupportedOriginalBase"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "name": "TestTxFinalRebindRejectsSameOptionsDifferentOrigin"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "name": "TestTxFinalPoolOwnershipRejectsUnknownOrHiddenTransactions"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalPostgresOriginalGDenialsAfterFactoryAndFirstFresh"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalPostgresSingleRRIsNotFreshLoopEquivalent"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalPostgresPrivateScopeOwnerAndMemberDenials"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalPostgresMandatoryLateFenceAfterRRFirstSelect"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalPostgresCurrentShareAndOrganizationRevocation"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalProbeUnsupportedCannotBecomeAllow"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalProbeRejectsInheritedExactCallbackBeforeDB"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalProbeAllActualRepositoryOwnersAreTransactionBound"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "name": "TestPortalTxFinalPostgresCompletePublishedSourceProof"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "name": "TestPortalTxFinalContextRejectsOpaqueInheritedOwners"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "name": "TestTxFinalFileRebindingDoesNotRetainOriginalCatalog"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "name": "TestTxFinalUnknownFileAdapterFailsClosed"
+    }
+  ],
+  "required_g_subcases": [
+    "fixed/key-revoke",
+    "fixed/account-disable",
+    "fixed/portal-withdraw",
+    "fixed/source-version",
+    "fixed/document-policy",
+    "dynamic_all/key-revoke",
+    "dynamic_all/account-disable",
+    "dynamic_all/portal-withdraw",
+    "dynamic_all/source-version",
+    "dynamic_all/document-policy"
+  ],
+  "actual_test_execution_before_CI": false,
+  "fixture_contract": "synthetic persisted serving data; no import/parser/model/publisher execution claim",
+  "protected_production_sources": {
+    "internal/application/access/portal_mcp.go": "0a337a78c3c4c9dd4cdd518b340299cf05a6541af82ceb761373b53f5dd50253",
+    "internal/application/access/enterprise_public.go": "7a1605a7ec5edd8b6f3f91495324729e9afcff1b3e7cf09042e88504f70eacf8",
+    "internal/application/access/portal_candidate_identity.go": "475fd1ca965e619df428e9e74553c7359b8dfa5085f09d602b8bab5c09fc2a74",
+    "internal/application/service/feishu_personal_published_snapshot.go": "f8e13d16cb9f60c5e5189b7d8cf1771b0db7367777ef307a07de9b7de742ac32",
+    "internal/application/service/feishu_personal_exact_serving.go": "dfea6420b96258f49dabcd8bae8e6fef27e6a01da051a69abcab024ef97a4902",
+    "internal/application/repository/feishu_personal_exact_published_verify.go": "18bf71bc10de5efce9319589cf1dd608f59ab7a58142b8f426df50b34926bbf9"
+  },
+  "required_source_subcases": [
+    "fixed/receipt-staging",
+    "fixed/generation-mismatch",
+    "fixed/vector-mismatch",
+    "fixed/binding-mismatch",
+    "dynamic_all/receipt-staging",
+    "dynamic_all/generation-mismatch",
+    "dynamic_all/vector-mismatch",
+    "dynamic_all/binding-mismatch"
+  ],
+  "protected_foundation_sources": {
+    "internal/application/access/portal_tx_final_probe.go": "a26958b662e27ca0913eedcc9cbb0d1677f81e2dfe67c43e85060896b97cad8d",
+    "internal/application/access/portal_tx_final_probe_test.go": "4472876cf2aabd3602591f04444e13cd5e8d89f593694d886dceabcae0f77319",
+    "internal/application/service/file/tx_final_probe.go": "1743b0a1937dc15881d854059954fc2ddad1168758e3642b70243e406bf35cdb",
+    "internal/application/service/file/tx_final_probe_test.go": "8dc8280ed8c0def40ece4aecd6ac3fd40d2ef13508b23478ff51684fbe5cb1a4",
+    "internal/application/service/portal_tx_final_probe.go": "1a9ce54e5e9b9a893ac2b8f5ce825200ef488f6c5296f3131549d3d309d15ef6",
+    "internal/application/service/portal_tx_final_probe_postgres_test.go": "745463c4249d327c8cbf554b773286062c2ac29ede9982f161e662b36dbaae5e",
+    "internal/application/service/portal_tx_final_probe_test.go": "0d265da98a6ba779197637bbc9f9ea2a1a25444992aa3a08094367b9eb85d1a8",
+    "internal/types/portal_tx_final_probe.go": "f6d605541debfef6341b4435bcf6d3aa53c6422214f7f95af9158481d0f3406c",
+    "internal/types/portal_tx_final_probe_test.go": "f7681b5bd9206ce5a9452ebf1be722d031fe03add2f246dd935a4a6b12d300e1"
+  }
+}

@@ -1,0 +1,97 @@
+name: Synthetic transaction-owned final authority foundation
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed commit; foundation proof only
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portal-tx-final-${{ inputs.expected_sha }}
+  cancel-in-progress: false
+
+jobs:
+  disposable-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    container:
+      image: ubuntu:24.04
+      volumes:
+        - tx-final-pgsocket:/work/pgsocket
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-disposable-only
+          POSTGRES_DB: postgres
+        volumes:
+          - tx-final-pgsocket:/var/run/postgresql
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      CGO_ENABLED: "1"
+      GOTOOLCHAIN: local
+      KNOWHUB_TX_FINAL_DISPOSABLE_FIXTURE: synthetic-disposable-only
+    steps:
+      - name: Install local compilation dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gcc g++ libsqlite3-dev python3
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.expected_sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
+      - name: Verify exact source and frozen original predicates
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          git merge-base --is-ancestor de5c031724e0b8679d28dd0af5993a30e8b2e900 HEAD
+          git diff --check
+          mkdir -p tx-final-results
+          git rev-parse HEAD > tx-final-results/head.txt
+          go version > tx-final-results/toolchain.txt
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          p = Path('docs/integration/portal-tx-final-probe/required-tests.json')
+          manifest = json.loads(p.read_text())
+          for group in ('protected_production_sources', 'protected_foundation_sources'):
+              for name, expected in manifest[group].items():
+                  assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == expected, name
+          PY
+      - name: Validate audit negative controls
+        run: python3 docs/integration/portal-tx-final-probe/audit_test.py
+      - name: Execute frozen credential-free and isolated PostgreSQL controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -json -count=1 -timeout=75m \
+            -tags 'portal_tx_final_probe,sqlite_fts5,knowhub_tx_final_postgres' \
+            ./internal/application/access ./internal/types \
+            ./internal/application/service/file ./internal/application/service \
+            -run '^(TestTxFinal|TestPortalTxFinal)' \
+            > tx-final-results/events.jsonl 2> tx-final-results/compiler.stderr
+      - name: Audit actual completion without skipped PG proofs
+        if: always()
+        run: |
+          python3 docs/integration/portal-tx-final-probe/audit.py \
+            --manifest docs/integration/portal-tx-final-probe/required-tests.json \
+            --events tx-final-results/events.jsonl --output tx-final-results/audit.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: portal-tx-final-foundation-${{ inputs.expected_sha }}
+          path: tx-final-results
+          retention-days: 14
