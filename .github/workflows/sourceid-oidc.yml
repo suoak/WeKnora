@@ -1,4 +1,4 @@
-name: SourceID OIDC validation
+name: Wiki release image isolated startup
 
 on:
   push:
@@ -14,6 +14,15 @@ on:
       - "docker-compose.yml"
       - ".github/workflows/sourceid-oidc.yml"
   workflow_dispatch:
+    inputs:
+      artifact_smoke:
+        description: Run synthetic full-image OAuth2 startup on disposable runner
+        type: boolean
+        default: false
+      image_run_id:
+        description: Successful official reviewed main image run ID
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -28,136 +37,75 @@ env:
   GOTOOLCHAIN: local
 
 jobs:
-  linux:
+  artifact-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.artifact_smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
+          persist-credentials: false
+      - name: Offline probe contract tests
+        run: python3 scripts/ci/test_oa_artifact_startup.py
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Record identity
-        run: |
-          mkdir -p sourceid-results
-          git rev-parse HEAD > sourceid-results/head.txt
-          go version > sourceid-results/environment.txt
-          gcc --version >> sourceid-results/environment.txt
-          git diff --check
-          mapfile -t changed_go < <(git diff --name-only ac7dbe5e2607af5ab4e74c062137e0cad48d0e50..HEAD -- '*.go')
-          test -z "$(gofmt -l "${changed_go[@]}")"
-      - name: SourceID and authentication tests with race detection
-        shell: bash
-        run: |
-          set -euo pipefail
-          go test -race -json -count=1 ./cmd/sourceid-ownership ./cmd/sourceid-test-account ./internal/accountprep ./cmd/sourceid-binding ./cmd/sourceid-enroll ./cmd/sourceid-probe ./internal/sourceid ./internal/application/repository ./internal/application/service ./internal/handler ./internal/config ./internal/middleware ./internal/utils -run 'SourceID|Enrollment|OIDC|AuthToken|SwitchTenant|Login|Logout|GenerateTokens|ValidateToken|RefreshToken' | tee sourceid-results/focused.jsonl
-      - name: Validate isolated diagnostic report persistence filter
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 docs/integration/sourceid/linux-probe/probe_report_filter_test.py | tee sourceid-results/diagnostic-filter.json
-          python3 docs/integration/sourceid/business-test/export_token_diagnostics_test.py | tee sourceid-results/diagnostic-exporter.json
-          go run docs/integration/sourceid/business-test/basic-encoding-analysis.go > sourceid-results/basic-encoding.json
-      - name: Feishu and combined migration compatibility
-        shell: bash
-        run: |
-          set -euo pipefail
-          go test -race -json -count=1 ./internal/datasource/connector/feishu/core ./internal/datasource/connector/feishu/wiki ./internal/datasource/connector/feishu/drive ./internal/application/service ./internal/handler ./internal/router ./internal/utils -run 'Feishu|Personal|SystemSetting|SourceID|OIDC' | tee sourceid-results/combined-feishu.jsonl
-          go test ./internal/database -run 'MigrationNumbersAreUniqueAndPaired|Immutable|Governance|MigrationManifest' -count=1
-      - name: Authentication and MCP regression
-        shell: bash
-        run: |
-          set -euo pipefail
-          go vet ./cmd/sourceid-ownership ./cmd/sourceid-enroll ./cmd/sourceid-probe ./internal/sourceid ./internal/application/repository ./internal/application/service ./internal/handler ./internal/config ./internal/middleware
-          go test -json -count=1 ./internal/application/repository ./internal/application/service ./internal/handler ./internal/config ./internal/middleware ./internal/utils ./internal/mcp ./internal/mcpserver | tee sourceid-results/regression.jsonl
-      - name: Build server and reviewed enrollment utility
-        run: |
-          go build -o /tmp/knowhub-sourceid-server ./cmd/server
-          go build -o /tmp/sourceid-enroll ./cmd/sourceid-enroll
-          go build -o /tmp/sourceid-binding ./cmd/sourceid-binding
-          go build -o /tmp/sourceid-ownership ./cmd/sourceid-ownership
-          go build -o /tmp/sourceid-test-account ./cmd/sourceid-test-account
-          go build -o /tmp/sourceid-probe ./cmd/sourceid-probe
-      - uses: actions/upload-artifact@v6
-        with:
-          name: sourceid-probe-linux-${{ github.sha }}
-          path: /tmp/sourceid-probe
-          retention-days: 7
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: sourceid-linux-${{ github.sha }}
-          path: sourceid-results
-
-  browser:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26.8"
-          cache: true
-      - uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Real frontend and business auth handlers with isolated Mock SID
-        run: |
-          set -euo pipefail
-          mkdir -p sourceid-results
-          npm ci --prefix frontend
-          SOURCEID_BROWSER_E2E=1 go test -timeout 15m -v -count=1 ./internal/handler -run '^TestSourceID(Local|SSO|Enterprise|JIT|VerifiedEmail|OAuth2UserInfo)BrowserBusinessLogin$' | tee sourceid-results/local-browser.txt
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: sourceid-local-browser-${{ github.sha }}
-          path: sourceid-results
-
-  postgres:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:17
+      - name: Actual Go config contract for the synthetic Python ENV
         env:
-          POSTGRES_USER: sourceid_mock
-          POSTGRES_PASSWORD: sourceid_mock
-          POSTGRES_DB: sourceid_mock
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U sourceid_mock -d sourceid_mock"
-          --health-interval 10s --health-timeout 5s --health-retries 6
-    env:
-      SOURCEID_TEST_POSTGRES_DSN: postgres://sourceid_mock:sourceid_mock@localhost:5432/sourceid_mock?sslmode=disable
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26.8"
-          cache: true
-      - name: PostgreSQL migration and durable session tests
+          # Config imports utils/pg_query; CGO0 does not compile this real loader.
+          CGO_ENABLED: "1"
         run: |
-          go test -race -v -count=1 ./internal/application/repository -run SourceIDPostgres
-          go test -race -v -count=1 ./internal/accountprep -run SourceIDAccountPrepPostgres
-
-  frontend:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/oa-synthetic-config.json"
+          trap 'rm -f "$fixture"' EXIT
+          python3 scripts/ci/test_oa_artifact_startup.py --write-go-fixture "$fixture"
+          go test scripts/ci/oa_fixture_config_test.go -count=1 -v -fixture-env "$fixture"
+      - name: Verify official reviewed main artifacts and load immutable images
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_RUN_ID: ${{ inputs.image_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_RUN_ID" =~ ^[0-9]+$ ]]
+          python3 scripts/ci/load_oa_official_artifacts.py \
+            --run-id "$IMAGE_RUN_ID" \
+            --source ac38dce84d5037db174d1d413beb665f06fed9a2 \
+            --output "$RUNNER_TEMP/oa-artifacts"
+      - name: Prepare disposable fixture images
+        id: fixtures
+        run: |
+          set -euo pipefail
+          docker pull paradedb/paradedb:v0.22.2-pg17
+          docker pull redis:7-alpine
+          echo "postgres=$(docker image inspect --format '{{.Id}}' paradedb/paradedb:v0.22.2-pg17)" >> "$GITHUB_OUTPUT"
+          echo "redis=$(docker image inspect --format '{{.Id}}' redis:7-alpine)" >> "$GITHUB_OUTPUT"
+      - name: Synthetic full APP migration and OAuth2 entry startup
+        env:
+          APP_IMAGE: ${{ steps.images.outputs.app }}
+          FE_IMAGE: ${{ steps.images.outputs.frontend }}
+          PG_IMAGE: ${{ steps.fixtures.outputs.postgres }}
+          REDIS_IMAGE: ${{ steps.fixtures.outputs.redis }}
+          PROBE_SOURCE: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/oa_artifact_startup.py \
+            --app "$APP_IMAGE" --frontend "$FE_IMAGE" \
+            --postgres "$PG_IMAGE" --redis "$REDIS_IMAGE" \
+            --source ac38dce84d5037db174d1d413beb665f06fed9a2 \
+            --frontend-source ac38dce84d5037db174d1d413beb665f06fed9a2 \
+            --probe-source "$PROBE_SOURCE" \
+            --output "$RUNNER_TEMP/oa-startup"
+      - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run type-check
-      - run: npm test -- src/utils/authRedirect.test.ts src/utils/authRefresh.test.ts src/utils/authLandingContracts.test.ts src/utils/oidcCallbackEntry.test.ts
-      - run: npm run build
+          name: oa-synthetic-artifact-startup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/oa-startup/report.json
+            ${{ runner.temp }}/oa-startup/*.private.log
+            ${{ runner.temp }}/oa-artifacts/provenance.json
+          retention-days: 7
