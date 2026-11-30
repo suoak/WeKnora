@@ -1,48 +1,99 @@
-name: Personal retrieval rank comparison
+# OPS-ONLY OVERRIDE: synthetic transaction proof; NOT RANK COMPARISON; DO NOT MERGE.
+name: OPS OVERRIDE - synthetic transaction foundation - DO NOT MERGE
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: Exact reviewed commit; foundation proof only
+        required: true
+        type: string
 
 permissions:
   contents: read
 
+concurrency:
+  group: portal-tx-final-${{ inputs.expected_sha }}
+  cancel-in-progress: false
+
 jobs:
-  build:
-    name: Compatible ranking regressions and operator harness
-    runs-on: ubuntu-22.04
-    timeout-minutes: 25
+  disposable-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container:
+      image: ubuntu:24.04
+      volumes:
+        - tx-final-pgsocket:/work/pgsocket
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-disposable-only
+          POSTGRES_DB: postgres
+        volumes:
+          - tx-final-pgsocket:/var/run/postgresql
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 30
     env:
-      GOTOOLCHAIN: local
       CGO_ENABLED: "1"
+      GOTOOLCHAIN: local
+      KNOWHUB_TX_FINAL_DISPOSABLE_FIXTURE: synthetic-disposable-only
     steps:
+      - name: Install local compilation dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gcc g++ libsqlite3-dev python3
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ inputs.expected_sha }}
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.8"
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Verify exact source and frozen original predicates
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          mkdir -p tx-final-results
+          git rev-parse HEAD > tx-final-results/head.txt
+          go version > tx-final-results/toolchain.txt
+          git merge-base --is-ancestor de5c031724e0b8679d28dd0af5993a30e8b2e900 HEAD
+          git diff --check
+          python3 docs/integration/portal-tx-final-probe/ops_provenance.py prepare \
+            --expected-sha "$EXPECTED_SHA" --event-sha "$GITHUB_SHA" --output tx-final-results \
+            > tx-final-results/source-check.stdout 2> tx-final-results/source-check.stderr
+      - name: Validate audit negative controls
+        shell: bash
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          set -euo pipefail
+          python3 docs/integration/portal-tx-final-probe/audit_test.py 2>&1 | tee tx-final-results/audit-unit.log
+          python3 docs/integration/portal-tx-final-probe/ops_provenance_test.py 2>&1 | tee tx-final-results/provenance-unit.log
+      - name: Execute frozen credential-free and isolated PostgreSQL controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -json -count=1 -timeout=20m \
+            -tags 'portal_tx_final_probe,sqlite_fts5,knowhub_tx_final_postgres' \
+            ./internal/application/access ./internal/types \
+            ./internal/application/service/file ./internal/application/service \
+            -run '^(TestTxFinal|TestPortalTxFinal)' \
+            > tx-final-results/events.jsonl 2> tx-final-results/compiler.stderr
+      - name: Audit actual completion without skipped PG proofs
+        if: always()
+        run: |
+          python3 docs/integration/portal-tx-final-probe/audit.py \
+            --manifest docs/integration/portal-tx-final-probe/required-tests.json \
+            --events tx-final-results/events.jsonl --output tx-final-results/audit.json
+      - name: Seal source and every success or failure artifact
+        if: always()
+        run: |
+          python3 docs/integration/portal-tx-final-probe/ops_provenance.py seal --output tx-final-results
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: portal-tx-final-foundation-${{ inputs.expected_sha }}
+          path: tx-final-results
+          retention-days: 14
