@@ -1,48 +1,74 @@
-name: Personal retrieval rank comparison
-
+name: OPS ONLY DO NOT MERGE - N grep candidate diagnostic fixtures
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "internal/application/service/portal_global_rank*.go"
-      - "internal/router/personal_rank_controlled_ab_test.go"
-      - "internal/router/personal_rank_controlled_sql_driver_test.go"
-      - "internal/config/personal_mcp_ranking*.go"
-      - ".github/workflows/personal-rank-comparison.yml"
   workflow_dispatch:
-
+    inputs:
+      expected_sha:
+        description: Exact reviewed OPS source SHA (not a production activation)
+        required: true
+        type: string
 permissions:
   contents: read
-
 jobs:
-  build:
-    name: Compatible ranking regressions and operator harness
+  fixture:
     runs-on: ubuntu-22.04
     timeout-minutes: 25
     env:
       GOTOOLCHAIN: local
-      CGO_ENABLED: "1"
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '2'
+      EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
+      EVENT_SOURCE_SHA: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          ref: ${{ github.sha }}
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26.8"
+          go-version: '1.26.8'
           cache: true
-      - name: Test comparable ranking and default-disabled controlled harness
+      - name: Source guard and pure verifier
+        shell: bash
         run: |
-          go test -race -count=1 -timeout=1m ./internal/config -run '^TestPersonalMCPCompatibleGlobalRanksEnvironment$'
-          go test -race -count=1 -timeout=3m ./internal/application/service -run 'TestPortalCompatibleRanks|TestPortalRankDomain'
-          go test -race -count=1 -timeout=1m ./internal/router -run '^TestControlled(PersonalRankAB|SQLTraceConcurrentCounts|SQLDriverAcknowledgments|SQLDriverConcurrentCounts|SQLDriverDrain|SQLDriverTransactionReturns)$'
-      - name: Build operator harness without deployment credentials
+          set -euo pipefail
+          mkdir -p n-diagnostic
+          python tools/grep-candidate-diagnostic/source_guard.py 2>&1 | tee n-diagnostic/source-guard.log
+          python tools/grep-candidate-diagnostic/test_source_guard.py 2>&1 | tee n-diagnostic/source-guard-tests.log
+          python tools/grep-candidate-diagnostic/test_packet.py 2>&1 | tee n-diagnostic/python.log
+          python tools/grep-candidate-diagnostic/test_verify_events.py 2>&1 | tee n-diagnostic/verifier.log
+          git diff --exit-code de5c031724e0b8679d28dd0af5993a30e8b2e900 -- internal/application/service/portal_mcp.go internal/application/service/portal_search_batch.go go.mod go.sum
+          go list -json ./internal/application/service > n-diagnostic/default-package.json
+          python tools/grep-candidate-diagnostic/verify_default.py n-diagnostic/default-package.json
+          python tools/grep-candidate-diagnostic/overlay.py
+          cp tools/grep-candidate-diagnostic/generated/manifest.json n-diagnostic/overlay-manifest.json
+          cp tools/grep-candidate-diagnostic/expected.json n-diagnostic/expected.json
+      - name: Actual service and direct helper race fixtures
+        shell: bash
         run: |
-          mkdir -p rank-comparison
-          go test -c -o rank-comparison/router.test ./internal/router
-          git rev-parse HEAD > rank-comparison/source-sha.txt
-          go version > rank-comparison/go-version.txt
-          sha256sum rank-comparison/router.test > rank-comparison/SHA256SUMS
+          set -euo pipefail
+          go test -p=2 -overlay=tools/grep-candidate-diagnostic/generated/overlay.json -tags=portal_grep_candidate_diag -race -count=1 -timeout=60s -json ./internal/application/service -run '^TestGrepDiagnostic' 2> >(tee n-diagnostic/tests.stderr.log >&2) | tee n-diagnostic/tests.jsonl
+          python tools/grep-candidate-diagnostic/verify_events.py n-diagnostic/tests.jsonl tools/grep-candidate-diagnostic/expected.json | tee n-diagnostic/actual-inventory.json
+      - name: Record exact source and build fixture executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -p=2 -c -overlay=tools/grep-candidate-diagnostic/generated/overlay.json -tags=portal_grep_candidate_diag -race -o n-diagnostic/service.test ./internal/application/service
+          git rev-parse HEAD > n-diagnostic/source-sha.txt
+          printf '%s\n' de5c031724e0b8679d28dd0af5993a30e8b2e900 > n-diagnostic/base-sha.txt
+          cp tools/grep-candidate-diagnostic/generated/manifest.json n-diagnostic/overlay-manifest.json
+          go version > n-diagnostic/go-version.txt
+          (cd n-diagnostic && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - name: Seal all retained success or failure artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p n-diagnostic
+          git rev-parse HEAD > n-diagnostic/checkout-sha.txt
+          (cd n-diagnostic && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          (cd n-diagnostic && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          name: personal-rank-comparison-${{ github.event.pull_request.head.sha || github.sha }}
-          path: rank-comparison/
+          name: grep-candidate-N-${{ github.sha }}
+          path: n-diagnostic/
