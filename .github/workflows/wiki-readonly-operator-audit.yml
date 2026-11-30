@@ -1,0 +1,48 @@
+name: Portable read-only Wiki audit operator
+on:
+  push:
+    branches: ['audit/wiki-readonly-operator-20261130']
+permissions:
+  contents: read
+jobs:
+  portable-operator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 4fca6981bf8bcad2971a20cce8df58fe98e3eeb7
+      - name: Verify approved source and fetch build image
+        run: |
+          test "$(git rev-parse HEAD)" = 4fca6981bf8bcad2971a20cce8df58fe98e3eeb7
+          git diff --exit-code
+          mkdir -p bundle/dict
+          git rev-parse HEAD > bundle/source-sha.txt
+          docker pull golang:1.26.8-alpine
+          docker image inspect golang:1.26.8-alpine --format '{{json .RepoDigests}}' > bundle/build-image.json
+      - name: Build static CGO operator with its unchanged dictionaries
+        run: |
+          image=$(docker image inspect golang:1.26.8-alpine --format '{{index .RepoDigests 0}}')
+          docker run --rm -v "$PWD:/src" -w /src -e GOTOOLCHAIN=local -e CGO_ENABLED=1 -e GOOS=linux -e GOARCH=amd64 "$image" sh -eu -c '
+            apk add --no-cache g++ musl-dev git
+            go version | tee bundle/go-version.txt
+            go version | grep -F "go1.26.8 "
+            go build -mod=readonly -buildvcs=false -trimpath -ldflags "-linkmode external -extldflags -static" -o bundle/wiki-regenerate ./cmd/wiki-regenerate
+            jieba=$(go list -m -f "{{.Dir}}" github.com/yanyiwu/gojieba)
+            for name in jieba.dict.utf8 hmm_model.utf8 user.dict.utf8 idf.utf8 stop_words.utf8; do
+              cp "$jieba/deps/cppjieba/dict/$name" "bundle/dict/$name"
+            done
+            go version -m bundle/wiki-regenerate > bundle/build-info.txt
+            apk info -v g++ musl-dev > bundle/native-toolchain.txt
+          '
+      - name: Prove portability and smoke-test help without any database
+        run: |
+          if readelf -l bundle/wiki-regenerate | grep -q INTERP; then exit 1; fi
+          if readelf -d bundle/wiki-regenerate | grep -q NEEDED; then exit 1; fi
+          test -z "${WIKI_REGEN_POSTGRES_DSN:-}"
+          JIEBA_DICT_DIR="$PWD/bundle/dict" bundle/wiki-regenerate -h > bundle/help.txt 2>&1
+          find bundle -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > bundle/SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wiki-readonly-static-4fca6981
+          path: bundle/
