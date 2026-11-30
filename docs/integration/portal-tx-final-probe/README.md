@@ -9,9 +9,12 @@ creates uniquely named synthetic databases and drops only those owned fixtures.
 No production/test-host DB, staff identity, DPAPI or external model is used.
 
 `required-tests.json` freezes 18 top-level tests, all ten original G mutation
-scenarios, both source-proof modes and eight receipt/source corruption cases.
+scenarios, both source-proof modes, eight receipt/source corruption cases and
+three R1/R2 guard subcases. The four corruption families per mode assert the
+original root graph source verifier, not the owned-RR graph. They do not qualify
+transaction-bound negative behavior.
 It also freezes the original predicates and reviewed foundation source bytes,
-including the explicit inherited-output-collector rejection addendum to M60dd.
+including the collector rejection and independent R1/R2 review repairs to M60dd.
 `audit.py` requires actual passing events; missing tests, skips, compiler failures
 and failed subcases cannot be counted as successful PG proof.
 
@@ -38,3 +41,11 @@ needs independent review. Exact de5 Personal MCP uses its own final-target guard
 and does not install this collector by default; the five certified Knowledge/Chunk
 REST routes install it when DocumentCoreReadBoundary is enabled. This source
 inspection is not a claim of complete HTTP DI support.
+
+The R2 service test uses an actual shape-valid factory and sqlmock with no SQL
+expectations. Its opaque source-read guard case would reach an unexpected BEGIN
+and fail the UNSUPPORTED assertion if the front context gate were removed. This
+is a source-level mutation analysis until the service test is actually run; local
+access/Python results do not substitute for service or PostgreSQL execution.
+Model metadata selection remains unexecuted PG source, and model-policy/settings
+behavior is not positively qualified. Original local-serving policy is unchanged.

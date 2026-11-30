@@ -164,6 +164,19 @@ func TestTxFinalRebindRejectsMissingOrUnsupportedOriginalBase(t *testing.T) {
 	}
 	_, err = RebindPortalFinalProbe(admitted, admitted.resolver, admitted.resolver)
 	require.ErrorIs(t, err, ErrTxFinalUnsupported, "never silently drop an extra original verifier")
+	t.Run("typed_nil_original_base", func(t *testing.T) {
+		_, _, original := txFinalProbeFixture(t, false)
+		_, _, replacement := txFinalProbeFixture(t, false)
+		var missing *LiveDocumentBaseVerifier
+		original.resolver.Documents.base = missing
+		var owned *PortalKBTarget
+		var err error
+		require.NotPanics(t, func() {
+			owned, err = RebindPortalFinalProbe(original, original.resolver, replacement.resolver)
+		})
+		require.ErrorIs(t, err, ErrTxFinalUnsupported)
+		require.Nil(t, owned)
+	})
 }
 
 func TestTxFinalRebindRejectsSameOptionsDifferentOrigin(t *testing.T) {

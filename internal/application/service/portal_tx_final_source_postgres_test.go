@@ -193,6 +193,8 @@ func TestPortalTxFinalPostgresCompletePublishedSourceProof(t *testing.T) {
 			// Database faults are committed synthetic mutations, not verifier
 			// replacements. Restoration proves the actual proof becomes valid
 			// again; old admitted targets are deliberately not reused afterwards.
+			// These negatives invoke the original root graph, NOT the owned RR
+			// graph; they do not qualify transaction-bound negative behavior.
 			var stored types.TaskPendingOp
 			require.NoError(t, db.Where("scope=? AND scope_id=?",
 				types.PersonalExactReceiptScope, receipt.KnowledgeID).Take(&stored).Error)

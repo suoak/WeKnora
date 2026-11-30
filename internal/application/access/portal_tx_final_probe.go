@@ -41,7 +41,7 @@ func RebindPortalFinalProbe(
 		return nil, ErrTxFinalUnsupported
 	}
 	oldBase, ok := original.resolver.Documents.base.(*LiveDocumentBaseVerifier)
-	if !ok || oldBase.Files != nil || original.resolver.Public == nil ||
+	if !ok || oldBase == nil || oldBase.Files != nil || original.resolver.Public == nil ||
 		original.resolver.Public.options != resolver.Public.options ||
 		!original.resolver.Documents.enabled || !resolver.Documents.enabled {
 		return nil, ErrTxFinalUnsupported

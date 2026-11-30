@@ -10,6 +10,8 @@ class FrozenProofAuditTests(unittest.TestCase):
         self.manifest = json.loads(Path(__file__).with_name("required-tests.json").read_text())
         self.events = [dict(Action="pass", Package=r["package"], Test=r["name"])
                        for r in self.manifest["required_tests"]]
+        self.events += [dict(Action="pass", Package=r["package"], Test=r["name"])
+                        for r in self.manifest["required_gate_subcases"]]
         self.events += [dict(Action="pass", Package=p)
                         for p in {r["package"] for r in self.manifest["required_tests"]}]
         self.events += [dict(Action="pass", Package="github.com/Tencent/WeKnora/internal/application/access",
@@ -37,6 +39,10 @@ class FrozenProofAuditTests(unittest.TestCase):
 
     def test_missing_source_receipt_negative_control_fails(self):
         events = [e for e in self.events if not e.get("Test", "").endswith("fixed/receipt-staging")]
+        self.assertFalse(audit(self.manifest, events)["passed"])
+
+    def test_missing_typed_nil_guard_case_fails(self):
+        events = [e for e in self.events if not e.get("Test", "").endswith("/typed_nil_original_base")]
         self.assertFalse(audit(self.manifest, events)["passed"])
 
 

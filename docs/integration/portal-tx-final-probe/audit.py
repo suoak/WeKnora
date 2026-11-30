@@ -21,6 +21,10 @@ def audit(manifest, events):
         key = (required["package"], required["name"])
         if status.get(key) != "pass":
             missing.append(key)
+    for required in manifest["required_gate_subcases"]:
+        key = (required["package"], required["name"])
+        if status.get(key) != "pass":
+            missing.append(key)
     package = "github.com/Tencent/WeKnora/internal/application/access"
     parent = "TestTxFinalRebindRetainsAllGInterleavingDenials"
     for subcase in manifest["required_g_subcases"]:
@@ -40,11 +44,14 @@ def audit(manifest, events):
     return {
         "passed": not missing and not failed,
         "required_top_level": len(manifest["required_tests"]),
+        "required_gate_subcases": len(manifest["required_gate_subcases"]),
         "missing_or_not_passed": missing,
         "failures": failed,
         "qualification": "transaction-foundation-only; original fresh fence mandatory",
         "sql_or_performance_qualification": False,
         "publisher_parser_model_execution_claim": False,
+        "source_negative_scope": "original_root_graph_only",
+        "transaction_bound_source_negatives_qualified": False,
     }
 
 
