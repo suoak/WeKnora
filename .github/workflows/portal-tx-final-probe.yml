@@ -36,6 +36,9 @@ jobs:
           --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 5s --health-timeout 5s --health-retries 30
     env:
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: ${{ github.workspace }}
       CGO_ENABLED: "1"
       GOTOOLCHAIN: local
       KNOWHUB_TX_FINAL_DISPOSABLE_FIXTURE: synthetic-disposable-only
