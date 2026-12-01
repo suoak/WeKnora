@@ -1,0 +1,57 @@
+name: Upstream v091 isolated P0 acceptance
+
+on:
+  push:
+    branches: [integration/upstream-v091-p0-candidate]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-v091-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgres-and-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      paradedb:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: upstream_v091
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d upstream_v091"
+          --health-interval 10s --health-timeout 5s --health-retries 12
+    env:
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '2'
+      WEKNORA_UPSTREAM_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/upstream_v091?sslmode=disable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.8'
+          cache: true
+      - name: Check diff and run related package regressions
+        run: |
+          git diff --check
+          go test -tags sqlite_fts5 -p 2 -count=1 ./internal/application/service/metric ./internal/application/access ./internal/mcpserver ./internal/officeguard ./internal/infrastructure/chunker ./internal/sourceloc ./internal/application/repository/retriever/postgres
+      - name: Real ParadeDB and search regressions
+        run: |
+          go test -tags sqlite_fts5 -p 2 -count=1 -v ./internal/application/service -run 'TestUpstreamV091|TestSearchHydrates|TestSearchRejectsChunk|TestIsSearchableChunk|TestHybridSearchWithRerank|TestResolveEmbedding|TestValidateQueryEmbeddingDimension|TestGetQueryEmbedding'
+      - name: Package test binaries for the existing test server
+        run: |
+          mkdir -p artifacts
+          go test -tags sqlite_fts5 -c -o artifacts/service.test ./internal/application/service
+          go test -tags sqlite_fts5 -c -o artifacts/metric.test ./internal/application/service/metric
+          printf '%s\n' "$GITHUB_SHA" > artifacts/source-sha.txt
+          (cd artifacts && sha256sum service.test metric.test source-sha.txt > SHA256SUMS)
+      - uses: actions/upload-artifact@v6
+        with:
+          name: upstream-v091-linux-tests-${{ github.sha }}
+          path: artifacts/
+          retention-days: 7
