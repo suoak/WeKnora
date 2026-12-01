@@ -15,6 +15,7 @@ concurrency:
 jobs:
   postgres-and-linux:
     runs-on: ubuntu-24.04
+    container: golang:1.26-bookworm
     timeout-minutes: 40
     services:
       paradedb:
@@ -29,7 +30,7 @@ jobs:
     env:
       CGO_ENABLED: '1'
       GOMAXPROCS: '2'
-      WEKNORA_UPSTREAM_TEST_POSTGRES_DSN: postgres://postgres@127.0.0.1:5432/upstream_v091?sslmode=disable
+      WEKNORA_UPSTREAM_TEST_POSTGRES_DSN: postgres://postgres@paradedb:5432/upstream_v091?sslmode=disable
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
