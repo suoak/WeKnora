@@ -89,7 +89,7 @@ try:
   '-w','/source/internal/application/service','knowhub-build/golang:1.26-bookworm-ustc']
  run('linux-metric',common+['/artifacts/metric.test','-test.v'],300)
  run('linux-retrieval',common+['/artifacts/service.test','-test.v','-test.run',
-  'TestUpstreamV091|TestSearchHydrates|TestSearchRejectsChunk|TestIsSearchableChunk|TestHybridSearchWithRerank|TestResolveEmbedding|TestValidateQueryEmbeddingDimension|TestGetQueryEmbedding'],600)
+  'TestUpstreamV091|TestSearchHydrates|TestSearchRejectsChunk|TestIsSearchableChunk|TestHybridSearchWithRerank|TestResolveEmbedding|TestValidateQueryEmbeddingDimension|TestGetQueryEmbedding|TestApplyParserRuleOverrides'],600)
  (results/'done.json').write_text(json.dumps({'status':'PASS','source_sha':SHA,'production_changes':False}))
 except Exception as error:
  (results/'done.json').write_text(json.dumps({'status':'FAIL','source_sha':SHA,'error':str(error),'production_changes':False}))
