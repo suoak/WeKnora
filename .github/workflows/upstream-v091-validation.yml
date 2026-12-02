@@ -40,11 +40,12 @@ jobs:
       - name: Check diff and run related package regressions
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          apt-get update && apt-get install -y --no-install-recommends python3-venv
           git diff --check
-          go test -tags sqlite_fts5 -p 2 -count=1 ./internal/application/service/metric ./internal/application/access ./internal/mcpserver ./internal/officeguard ./internal/infrastructure/chunker ./internal/sourceloc ./internal/application/repository/retriever/postgres ./internal/application/service/retriever ./internal/searchutil ./internal/application/service/chat_pipeline ./internal/agent/tools ./internal/handler/session
+          go test -tags sqlite_fts5 -p 2 -count=1 ./internal/application/service/metric ./internal/application/access ./internal/mcpserver ./internal/officeguard ./internal/infrastructure/chunker ./internal/sourceloc ./internal/application/repository/retriever/postgres ./internal/application/service/retriever ./internal/searchutil ./internal/reranking ./internal/application/service/chat_pipeline ./internal/agent/tools ./internal/handler/session
       - name: Real ParadeDB and search regressions
         run: |
-          go test -tags sqlite_fts5 -p 2 -count=1 -v ./internal/application/service -run 'TestUpstreamV091|TestSearchHydrates|TestSearchRejectsChunk|TestIsSearchableChunk|TestHybridSearchWithRerank|TestResolveEmbedding|TestValidateQueryEmbeddingDimension|TestGetQueryEmbedding|TestApplyParserRuleOverrides'
+          go test -tags sqlite_fts5 -p 2 -count=1 -v ./internal/application/service -run 'TestUpstreamV091|TestSearchHydrates|TestSearchRejectsChunk|TestIsSearchableChunk|TestHybridSearchWithRerank|TestResolveEmbedding|TestValidateQueryEmbeddingDimension|TestGetQueryEmbedding|TestApplyParserRuleOverrides|TestEvaluation|TestPortalSearchParentSlots|TestPortalSourceLocators|TestPortalSearchHydrates'
       - name: Package test binaries for the existing test server
         run: |
           mkdir -p artifacts
