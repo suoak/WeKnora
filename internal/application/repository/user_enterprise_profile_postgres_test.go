@@ -38,7 +38,9 @@ func TestEnterpriseProfilePostgresConcurrentAndRollback(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results <- r.SyncEnterpriseProfile(context.Background(), "issuer", "subject", u.ID, map[string]interface{}{"attributes": map[string]interface{}{"XM": "A", "RJXM": "B", "SZDW": "unit"}})
+			results <- r.SyncEnterpriseProfile(context.Background(), "issuer", "subject", u.ID,
+				map[string]interface{}{"attributes": map[string]interface{}{"XM": "A", "RJXM": "B", "SZDW": "unit"}},
+			)
 		}()
 	}
 	wg.Wait()

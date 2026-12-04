@@ -5,7 +5,7 @@ import path from 'node:path'
 // Local synthetic fixture only. No SID calls, credentials or business database.
 const fixture = http.createServer((req,res)=>{
  const query=new URL(req.url,'http://127.0.0.1').searchParams.get('search')||''
- const row={user_id:'synthetic',username:'legacy-account',email:'fixture@example.test',employee_no:'TEST-001',xm_name:'XM-A',rj_name:'RJXM-B',real_name:'',org_unit_id:'raw-unit-A',org_unit_code:'001-A',position_code:'P-01',last_synced_at:'2026-12-04T00:00:00Z'}
+ const row={user_id:'synthetic',username:'legacy-account',email:'fixture@example.test',employee_no:'TEST-001',xm_name:'XM-A',rj_name:'RJXM-B',real_name:'XM-A',org_unit_id:'raw-unit-A',org_unit_code:'001-A',position_code:'P-01',last_synced_at:'2026-12-04T00:00:00Z'}
  const users= !query || Object.values(row).some(v=>v.includes(query))?[row]:[]
  res.setHeader('Content-Type','application/json');res.end(JSON.stringify({users,total:users.length}))
 }).listen(18962,'127.0.0.1')

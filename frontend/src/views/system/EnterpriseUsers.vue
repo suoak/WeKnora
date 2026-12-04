@@ -1,7 +1,7 @@
 <template>
   <section aria-label="企业用户档案" class="enterprise-users">
     <h3>企业用户档案</h3>
-    <p>XM、RJXM 及组织、岗位字段含义待 SID 官方确认。空白档案将在下次 OA 登录时补齐。</p>
+    <p>真实姓名取 XM，公司姓名取 RJXM。组织、岗位编码含义待 SID 确认。空白档案将在下次 OA 登录时补齐。</p>
     <form @submit.prevent="offset = 0; load()">
       <label>查询姓名、工号、部门或登录账号 <input v-model="search" maxlength="256" /></label>
       <button :disabled="loading" type="submit">查询</button>
@@ -9,13 +9,13 @@
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="enterprise-users__scroll" :aria-busy="loading">
       <table>
-        <thead><tr><th>真实姓名</th><th>XM（待确认）</th><th>RJXM（待确认）</th><th>登录账号</th><th>员工工号</th><th>企业邮箱</th><th>所属部门 / SID 原值</th><th>岗位原始编码</th><th>最后同步时间</th></tr></thead>
+        <thead><tr><th>真实姓名</th><th>公司姓名</th><th>登录账号</th><th>员工工号</th><th>企业邮箱</th><th>所属部门 / SID 原值</th><th>岗位原始编码</th><th>最后同步时间</th></tr></thead>
         <tbody><tr v-for="user in users" :key="user.user_id">
-          <td>{{ user.real_name || '待确认' }}</td><td>{{ user.xm_name || '—' }}</td><td>{{ user.rj_name || '—' }}</td>
+          <td>{{ user.real_name || '—' }}</td><td>{{ user.rj_name || '—' }}</td>
           <td>{{ user.username }}</td><td>{{ user.employee_no || '—' }}</td><td>{{ user.email }}</td>
           <td>{{ user.org_unit_name || [user.org_unit_id, user.org_unit_code].filter(Boolean).join(' / ') || '—' }}</td>
           <td>{{ user.position_code || '—' }}</td><td>{{ syncedTime(user.last_synced_at) }}</td>
-        </tr><tr v-if="!loading && !users.length"><td colspan="9">暂无匹配用户</td></tr></tbody>
+        </tr><tr v-if="!loading && !users.length"><td colspan="8">暂无匹配用户</td></tr></tbody>
       </table>
     </div>
     <p>共 {{ total }} 人 <button :disabled="loading || offset === 0" @click="offset -= 25; load()">上一页</button>

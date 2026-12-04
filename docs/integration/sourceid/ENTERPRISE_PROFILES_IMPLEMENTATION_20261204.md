@@ -6,8 +6,8 @@
 
 |SID 属性|持久化字段|状态|
 |---|---|---|
-|XM|xm_name|原值；官方定义待确认，不写 real_name|
-|RJXM|rj_name|独立原值；官方定义待确认|
+|XM|real_name / xm_name|用户于 2026-12-04 确认：真实姓名；同时保留原值|
+|RJXM|rj_name|用户确认：公司内姓名，可带数字区分同名员工；独立保留|
 |SZDW|org_unit_id|原值，未确认是否部门 ID|
 |SZDWCODE|org_unit_code|原值，编码体系待确认|
 |POSITION|position_code|原始编码，字典待确认|
@@ -16,7 +16,7 @@
 |STAFFTYPE|staff_type_code|原始编码，字典待确认|
 |SFLBDM|personnel_category_code|原始编码，字典待确认|
 
-real_name、org_unit_name、org_path 留空，待官方字典及组织接口确认。工号沿用 external_identities.employee_no，邮箱沿用 users.email。本同步不写入这两张表，不修改成员、权限、资产或 MCP Key。TEL、XB、objectId、auth_time、Token 和完整 Claims 不持久化。仅允许上述九个属性，每值最多 1024 字节，无 JSON 扩展包。
+姓名定义以用户提供的业务确认为依据，未声称已取得 SID 官方字典。org_unit_name、org_path 留空，待组织接口确认。工号沿用 external_identities.employee_no，邮箱沿用 users.email。本同步不写入这两张表，不修改成员、权限、资产或 MCP Key。TEL、XB、objectId、auth_time、Token 和完整 Claims 不持久化。仅允许上述九个属性，每值最多 1024 字节，无 JSON 扩展包。
 
 ## 同步及补偿
 

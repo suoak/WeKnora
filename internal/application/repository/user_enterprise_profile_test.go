@@ -55,7 +55,7 @@ func TestEnterpriseProfileSyncAndRollback(t *testing.T) {
 	require.NoError(t, db.First(&profile, "user_id = ?", user.ID).Error)
 	require.Equal(t, "C", profile.XMName)
 	require.Equal(t, "B", profile.RJName)
-	require.Empty(t, profile.RealName)
+	require.Equal(t, "C", profile.RealName)
 	require.Equal(t, "unit", profile.OrgUnitID)
 	require.Equal(t, "001", profile.OrgUnitCode)
 	var count int64

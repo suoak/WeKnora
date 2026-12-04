@@ -14,7 +14,7 @@ type EnterpriseUser struct {
 }
 
 // UserEnterpriseProfile contains descriptive data only; it confers no permissions.
-// XMName and RJName retain distinct SID values pending an official dictionary.
+// XM is the real name; RJXM is the distinct company name (business owner confirmed).
 type UserEnterpriseProfile struct {
 	UserID                string    `gorm:"primaryKey" json:"user_id"`
 	RealName              string    `                  json:"real_name"`
@@ -50,6 +50,9 @@ func EnterpriseProfilePatch(claims map[string]interface{}) map[string]string {
 	for key, column := range EnterpriseProfileFields {
 		if value, ok := attrs[key].(string); ok && strings.TrimSpace(value) != "" && len(value) <= 1024 {
 			values[column] = value
+			if key == "XM" {
+				values["real_name"] = value
+			}
 		}
 	}
 	return values

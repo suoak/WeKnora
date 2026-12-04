@@ -27,9 +27,12 @@ func (r *userRepository) ListEnterpriseUsers(
 	if search != "" {
 		pattern := "%" + strings.ToLower(search) + "%"
 		base = base.Where(`LOWER(u.username) LIKE ? OR LOWER(u.email) LIKE ? OR LOWER(p.real_name) LIKE ?
- OR LOWER(p.xm_name) LIKE ? OR LOWER(p.org_unit_name) LIKE ? OR LOWER(p.org_unit_id) LIKE ?
+ OR LOWER(p.xm_name) LIKE ? OR LOWER(p.rj_name) LIKE ?
+ OR LOWER(p.org_unit_name) LIKE ? OR LOWER(p.org_unit_id) LIKE ?
  OR LOWER(p.org_unit_code) LIKE ? OR EXISTS (SELECT 1 FROM external_identities e
- WHERE e.user_id=u.id AND e.provider='sourceid' AND LOWER(e.employee_no) LIKE ?)`, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern)
+ WHERE e.user_id=u.id AND e.provider='sourceid' AND LOWER(e.employee_no) LIKE ?)`,
+			pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern, pattern,
+		)
 	}
 	var total int64
 	if err := base.Count(&total).Error; err != nil {
@@ -38,7 +41,8 @@ func (r *userRepository) ListEnterpriseUsers(
 	err := base.Select(`p.*, u.id AS user_id, u.username, u.email,
  COALESCE((SELECT e.employee_no FROM external_identities e
  WHERE e.user_id=u.id AND e.provider='sourceid'
- ORDER BY e.last_login_at DESC LIMIT 1),'') AS employee_no`).Order("u.created_at DESC, u.id ASC").Offset(offset).Limit(limit).Scan(&rows).Error
+ ORDER BY e.last_login_at DESC LIMIT 1),'') AS employee_no`).
+		Order("u.created_at DESC, u.id ASC").Offset(offset).Limit(limit).Scan(&rows).Error
 	return rows, total, err
 }
 
@@ -54,7 +58,9 @@ func (r *userRepository) SyncEnterpriseProfile(
 		Session(&gorm.Session{Logger: gormlogger.Discard}).
 		Transaction(func(tx *gorm.DB) error {
 			var identity types.ExternalIdentity
-			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("provider = ? AND issuer = ? AND subject = ? AND user_id = ?", "sourceid", issuer, subject, userID).First(&identity).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("provider = ? AND issuer = ? AND subject = ? AND user_id = ?",
+					"sourceid", issuer, subject, userID).First(&identity).Error; err != nil {
 				return errors.New("enterprise profile identity unavailable")
 			}
 			now := time.Now().UTC()
@@ -63,7 +69,8 @@ func (r *userRepository) SyncEnterpriseProfile(
 				return err
 			}
 			var previous map[string]interface{}
-			if err := tx.Table("user_enterprise_profiles").Clauses(clause.Locking{Strength: "UPDATE"}).Where("user_id = ?", userID).Take(&previous).Error; err != nil {
+			if err := tx.Table("user_enterprise_profiles").Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("user_id = ?", userID).Take(&previous).Error; err != nil {
 				return err
 			}
 			changed := []string{}
@@ -79,7 +86,10 @@ func (r *userRepository) SyncEnterpriseProfile(
 			}
 			if len(changed) > 0 {
 				sort.Strings(changed)
-				if err := tx.Table("user_enterprise_profile_audits").Create(map[string]interface{}{"id": uuid.NewString(), "user_id": userID, "changed_fields": strings.Join(changed, ","), "created_at": now}).Error; err != nil {
+				if err := tx.Table("user_enterprise_profile_audits").Create(map[string]interface{}{
+					"id": uuid.NewString(), "user_id": userID,
+					"changed_fields": strings.Join(changed, ","), "created_at": now,
+				}).Error; err != nil {
 					return err
 				}
 			}
@@ -96,7 +106,13 @@ func (r *userRepository) RecordEnterpriseProfileFailure(ctx context.Context, use
 	return r.db.WithContext(ctx).
 		Session(&gorm.Session{Logger: gormlogger.Discard}).
 		Table("user_enterprise_profile_sync_failures").
-		Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "user_id"}}, DoUpdates: clause.Assignments(map[string]interface{}{"last_failed_at": time.Now().UTC(), "attempts": gorm.Expr("user_enterprise_profile_sync_failures.attempts + 1")})}).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "user_id"}},
+			DoUpdates: clause.Assignments(map[string]interface{}{
+				"last_failed_at": time.Now().UTC(),
+				"attempts":       gorm.Expr("user_enterprise_profile_sync_failures.attempts + 1"),
+			}),
+		}).
 		Create(map[string]interface{}{"user_id": userID, "last_failed_at": time.Now().UTC(), "attempts": 1}).
 		Error
 }
