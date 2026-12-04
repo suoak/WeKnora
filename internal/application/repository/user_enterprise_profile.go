@@ -81,7 +81,8 @@ func (r *userRepository) SyncEnterpriseProfile(
 					changed = append(changed, column)
 				}
 			}
-			if err := tx.Model(&types.UserEnterpriseProfile{}).Where("user_id = ?", userID).Updates(updates).Error; err != nil {
+			if err := tx.Model(&types.UserEnterpriseProfile{}).
+				Where("user_id = ?", userID).Updates(updates).Error; err != nil {
 				return err
 			}
 			if len(changed) > 0 {
