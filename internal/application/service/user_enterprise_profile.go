@@ -2,14 +2,18 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
-	"errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-func (s *userService) ListEnterpriseUsers(ctx context.Context, search string, offset, limit int) ([]types.EnterpriseUser, int64, error) {
+func (s *userService) ListEnterpriseUsers(
+	ctx context.Context,
+	search string,
+	offset, limit int,
+) ([]types.EnterpriseUser, int64, error) {
 	store, ok := s.userRepo.(interface {
 		ListEnterpriseUsers(context.Context, string, int, int) ([]types.EnterpriseUser, int64, error)
 	})
@@ -30,7 +34,11 @@ type enterpriseProfileStore interface {
 	RecordEnterpriseProfileFailure(context.Context, string) error
 }
 
-func (s *userService) syncEnterpriseProfile(ctx context.Context, issuer, subject, userID string, claims map[string]interface{}) {
+func (s *userService) syncEnterpriseProfile(
+	ctx context.Context,
+	issuer, subject, userID string,
+	claims map[string]interface{},
+) {
 	store, ok := s.userRepo.(enterpriseProfileStore)
 	if !ok {
 		return

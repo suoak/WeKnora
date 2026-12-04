@@ -74,7 +74,12 @@ func TestSourceIDMockLoginAndSessionLifecycle(t *testing.T) {
 		claims := baseClaims("https://mock.example", "knowhub")
 		claims["nonce"] = nonce
 		claims["employee"] = "0001"
-		claims["attributes"] = map[string]interface{}{"XM": "mock-XM", "RJXM": "mock-RJXM", "SZDW": "raw-unit", "SZDWCODE": "raw-code"}
+		claims["attributes"] = map[string]interface{}{
+			"XM":       "mock-XM",
+			"RJXM":     "mock-RJXM",
+			"SZDW":     "raw-unit",
+			"SZDWCODE": "raw-code",
+		}
 		claims["session"] = "mock-tgt"
 		claims["status"] = "enabled"
 		switch mode {

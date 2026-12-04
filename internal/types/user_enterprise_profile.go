@@ -7,31 +7,31 @@ import (
 
 // EnterpriseUser is an administrator-only projection, including legacy users.
 type EnterpriseUser struct {
-	UserEnterpriseProfile `gorm:"embedded"`
-	Username              string `json:"username"`
-	Email                 string `json:"email"`
-	EmployeeNo            string `json:"employee_no"`
+	UserEnterpriseProfile `       gorm:"embedded"`
+	Username              string `                json:"username"`
+	Email                 string `                json:"email"`
+	EmployeeNo            string `                json:"employee_no"`
 }
 
 // UserEnterpriseProfile contains descriptive data only; it confers no permissions.
 // XMName and RJName retain distinct SID values pending an official dictionary.
 type UserEnterpriseProfile struct {
 	UserID                string    `gorm:"primaryKey" json:"user_id"`
-	RealName              string    `json:"real_name"`
-	XMName                string    `json:"xm_name"`
-	RJName                string    `json:"rj_name"`
-	OrgUnitID             string    `json:"org_unit_id"`
-	OrgUnitCode           string    `json:"org_unit_code"`
-	OrgUnitName           string    `json:"org_unit_name"`
-	OrgPath               string    `json:"org_path"`
-	PositionCode          string    `json:"position_code"`
-	PositionClassify      string    `json:"position_classify"`
-	HeadcountTypeCode     string    `json:"headcount_type_code"`
-	StaffTypeCode         string    `json:"staff_type_code"`
-	PersonnelCategoryCode string    `json:"personnel_category_code"`
-	LastSyncedAt          time.Time `json:"last_synced_at"`
-	CreatedAt             time.Time `json:"created_at"`
-	UpdatedAt             time.Time `json:"updated_at"`
+	RealName              string    `                  json:"real_name"`
+	XMName                string    `                  json:"xm_name"`
+	RJName                string    `                  json:"rj_name"`
+	OrgUnitID             string    `                  json:"org_unit_id"`
+	OrgUnitCode           string    `                  json:"org_unit_code"`
+	OrgUnitName           string    `                  json:"org_unit_name"`
+	OrgPath               string    `                  json:"org_path"`
+	PositionCode          string    `                  json:"position_code"`
+	PositionClassify      string    `                  json:"position_classify"`
+	HeadcountTypeCode     string    `                  json:"headcount_type_code"`
+	StaffTypeCode         string    `                  json:"staff_type_code"`
+	PersonnelCategoryCode string    `                  json:"personnel_category_code"`
+	LastSyncedAt          time.Time `                  json:"last_synced_at"`
+	CreatedAt             time.Time `                  json:"created_at"`
+	UpdatedAt             time.Time `                  json:"updated_at"`
 }
 
 // EnterpriseProfileFields is the complete persistence allowlist. No raw claims,

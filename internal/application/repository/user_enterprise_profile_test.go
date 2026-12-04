@@ -15,18 +15,42 @@ func TestEnterpriseProfileSyncAndRollback(t *testing.T) {
 	up, err := os.ReadFile("../../../migrations/sqlite/003058_user_enterprise_profiles.up.sql")
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(string(up)).Error)
-	user := types.User{ID: uuid.NewString(), Username: "legacy", Email: "legacy@example.test", IsActive: true, IsSystemAdmin: true}
+	user := types.User{
+		ID:            uuid.NewString(),
+		Username:      "legacy",
+		Email:         "legacy@example.test",
+		IsActive:      true,
+		IsSystemAdmin: true,
+	}
 	require.NoError(t, db.Create(&user).Error)
-	identity := types.ExternalIdentity{ID: uuid.NewString(), Provider: "sourceid", Issuer: "issuer", Subject: "subject", EmployeeNo: "001", UserID: user.ID}
+	identity := types.ExternalIdentity{
+		ID:         uuid.NewString(),
+		Provider:   "sourceid",
+		Issuer:     "issuer",
+		Subject:    "subject",
+		EmployeeNo: "001",
+		UserID:     user.ID,
+	}
 	require.NoError(t, db.Create(&identity).Error)
 	ctx := context.Background()
-	claims := map[string]interface{}{"attributes": map[string]interface{}{"XM": "A", "RJXM": "B", "SZDW": "unit", "SZDWCODE": "001"}}
+	claims := map[string]interface{}{
+		"attributes": map[string]interface{}{"XM": "A", "RJXM": "B", "SZDW": "unit", "SZDWCODE": "001"},
+	}
 	require.Error(t, r.SyncEnterpriseProfile(ctx, "other-issuer", "subject", user.ID, claims))
 	require.NoError(t, r.SyncEnterpriseProfile(ctx, "issuer", "subject", user.ID, claims))
 	require.NoError(t, r.SyncEnterpriseProfile(ctx, "issuer", "subject", user.ID, claims))
 	require.NoError(t, r.RecordEnterpriseProfileFailure(ctx, user.ID))
 	require.NoError(t, r.RecordEnterpriseProfileFailure(ctx, user.ID))
-	require.NoError(t, r.SyncEnterpriseProfile(ctx, "issuer", "subject", user.ID, map[string]interface{}{"attributes": map[string]interface{}{"XM": "C", "SZDW": nil, "SZDWCODE": ""}}))
+	require.NoError(
+		t,
+		r.SyncEnterpriseProfile(
+			ctx,
+			"issuer",
+			"subject",
+			user.ID,
+			map[string]interface{}{"attributes": map[string]interface{}{"XM": "C", "SZDW": nil, "SZDWCODE": ""}},
+		),
+	)
 	var profile types.UserEnterpriseProfile
 	require.NoError(t, db.First(&profile, "user_id = ?", user.ID).Error)
 	require.Equal(t, "C", profile.XMName)

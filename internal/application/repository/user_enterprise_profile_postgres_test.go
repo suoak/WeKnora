@@ -18,8 +18,20 @@ func TestEnterpriseProfilePostgresConcurrentAndRollback(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(string(up)).Error)
 	u := types.User{ID: uuid.NewString(), Username: "enterprise", Email: "fixture@example.test", IsActive: true}
-	require.NoError(t, db.Create(&u).Error)
-	require.NoError(t, db.Create(&types.ExternalIdentity{ID: uuid.NewString(), Provider: "sourceid", Issuer: "issuer", Subject: "subject", EmployeeNo: "001", UserID: u.ID}).Error)
+	require.NoError(t, r.CreateUser(context.Background(), &u))
+	require.NoError(
+		t,
+		db.Create(
+			&types.ExternalIdentity{
+				ID:         uuid.NewString(),
+				Provider:   "sourceid",
+				Issuer:     "issuer",
+				Subject:    "subject",
+				EmployeeNo: "001",
+				UserID:     u.ID,
+			},
+		).Error,
+	)
 	var wg sync.WaitGroup
 	results := make(chan error, 16)
 	for i := 0; i < 16; i++ {
