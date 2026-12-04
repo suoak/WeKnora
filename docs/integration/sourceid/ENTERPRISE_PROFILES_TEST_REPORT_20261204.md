@@ -7,7 +7,7 @@ PR：[#454](https://github.com/suoak/WeKnora/pull/454)。姓名映射最终代�
 - 本地 types、database、repository 专项通过：字段白名单、XM/RJXM 独立保存、组织原值、缺失/null/空值保留历史、重复同步、失败记录与下次成功补偿、SQLite up/down、身份绑定和邮箱保持。
 - 前端类型检查通过；姓名映射更新后再次运行，最终状态以 CI 为准。
 - 修复后专项 Linux race CI 已通过：[05c39eef7](https://github.com/suoak/WeKnora/actions/runs/47246053716)。包含 PostgreSQL 16 路并发创建唯一性、单次字段变更审计、查询、up/down，以及服务层正常登录和档案存储故障不阻断合法登录。
-- 最新姓名映射提交重新验证：[61983348f 专项 CI](https://github.com/suoak/WeKnora/actions/runs/47246471405)。报告写入时尚在执行，不能将前次通过冒充最新提交通过；链接中的最终结果为准。
+- 最终姓名映射代码 [61983348f 专项 CI](https://github.com/suoak/WeKnora/actions/runs/47246471405) 已成功；后续纯文档提交 a056b86cb 的 [专项 CI](https://github.com/suoak/WeKnora/actions/runs/47246844917) 也已成功。完整项目检查状态以 [PR checks](https://github.com/suoak/WeKnora/pull/454/checks) 为准，不将专项通过冒充全部通过。
 - 通过 orca-cli 浏览器操作实际 EnterpriseUsers Vue 组件：独立真实姓名 XM-A、公司姓名 RJXM-B、工号 TEST-001、组织原值 raw-unit-A / 001-A 正确显示；按 TEST-001 查询命中；NO-MATCH 查询显示空表及总数 0。截图见 [browser-enterprise-users-synthetic.png](evidence/enterprise-profiles-20261204/browser-enterprise-users-synthetic.png)。浏览器 transport 为专用本地 fixture，不是生产鉴权或真实 OA 验收。
 
 ## 必测项对应情况
@@ -35,5 +35,7 @@ PR：[#454](https://github.com/suoak/WeKnora/pull/454)。姓名映射最终代�
 2026-12-04 只读请求现有唯一测试入口 `http://172.30.232.42/api/v1/auth/oidc/config` 返回 `success=true, enabled=false, provider_display_name=OIDC`。用户随后明确本轮只是新增现有 OA 返回用户信息，没有专用测试 OA 回调。本轮不新增回调，不将测试 OA 客户端作为发布阻塞：使用合成 UserInfo 和现有登录回归完成测试，真实 OA 验收复用既有登录入口，单独记录，不冒充测试环境真实 OA 登录。
 
 SID 组织接口及只读授权范围尚未取得；无法验证组织详情、父组织、路径、树、调动和批量补齐。XM/RJXM 由用户于 2026-12-04 明确确认业务定义，未冒称已取得官方字典。
+
+2026-12-04T01:52:56Z 按既有 `scripts/ops/upstream_v091_resource_guard.py` 完成非特权只读部署准入检查。CPU、内存、IO 阈值通过；主机存在 Swap，而 Docker `swap_limit=false`，现有规则拒绝 runtime admission：`kernel cannot enforce container swap limits`。见 [原始指标摘要](evidence/enterprise-profiles-20261204/test-host-admission.json)。未绕过规则、调整内核或重启服务，测试部署及其后的真实 OA 验收因此暂未执行。
 
 报告记录时尚未合入 main、部署本变更或写生产数据库。后续按 CI → 测试环境验收 → 合入 → 统一部署 → 现有 OA 登录验收推进。未取得组织接口前只保存原值，组织名称及路径留空。发布状态以 PR 最终记录为准；部署和回滚步骤见实现说明。
