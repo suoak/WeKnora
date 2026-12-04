@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
 env:
-  SOURCE_SHA: ${{ inputs.source_sha || '7d4a36aa0bf0d1f3e9ce469294dcf9f50f120614' }}
+  SOURCE_SHA: ${{ inputs.source_sha || '45fc0db06a8b4e45dc2b16172f5c9a8adb2381b2' }}
 jobs:
   image:
     runs-on: ubuntu-24.04
