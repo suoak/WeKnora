@@ -1,0 +1,48 @@
+name: Platform users pinned DocReader material
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full reviewed candidate SHA; build only, never deploy
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Verify immutable source
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          mkdir -p /tmp/docreader-material
+          git rev-parse HEAD > /tmp/docreader-material/source-sha.txt
+          sha256sum docker/Dockerfile.docreader > /tmp/docreader-material/recipe.sha256
+      - name: Build source-matched DocReader without deployment credentials
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -eu
+          docker build --platform linux/amd64 -f docker/Dockerfile.docreader \
+            --label "org.opencontainers.image.revision=$SOURCE_SHA" \
+            --label "org.opencontainers.image.source=https://github.com/suoak/WeKnora" \
+            -t "knowhub-platform-test/docreader:$SOURCE_SHA" .
+          docker image inspect "knowhub-platform-test/docreader:$SOURCE_SHA" > /tmp/docreader-material/image-inspect.json
+          test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "knowhub-platform-test/docreader:$SOURCE_SHA")" = "$SOURCE_SHA"
+          docker save "knowhub-platform-test/docreader:$SOURCE_SHA" | gzip -1 > /tmp/docreader-material/docreader.tar.gz
+          cd /tmp/docreader-material
+          sha256sum docreader.tar.gz source-sha.txt image-inspect.json > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: platform-users-docreader-${{ inputs.source_sha }}
+          path: /tmp/docreader-material/
+          compression-level: 0
+          retention-days: 7
