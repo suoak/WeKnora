@@ -1,5 +1,7 @@
 name: Platform users pinned DocReader material
 on:
+  push:
+    branches: [ops/platform-users-docreader-material]
   workflow_dispatch:
     inputs:
       source_sha:
@@ -8,6 +10,8 @@ on:
         type: string
 permissions:
   contents: read
+env:
+  SOURCE_SHA: ${{ inputs.source_sha || 'ad3ef955a54a8612c6fe4d15aedbdcbb5f6a3e45' }}
 jobs:
   image:
     runs-on: ubuntu-24.04
@@ -15,11 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.source_sha }}
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - name: Verify immutable source
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           set -eu
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
@@ -27,8 +29,6 @@ jobs:
           git rev-parse HEAD > /tmp/docreader-material/source-sha.txt
           sha256sum docker/Dockerfile.docreader > /tmp/docreader-material/recipe.sha256
       - name: Build source-matched DocReader without deployment credentials
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
         run: |
           set -eu
           docker build --platform linux/amd64 -f docker/Dockerfile.docreader \
@@ -42,7 +42,7 @@ jobs:
           sha256sum docreader.tar.gz source-sha.txt image-inspect.json > SHA256SUMS
       - uses: actions/upload-artifact@v6
         with:
-          name: platform-users-docreader-${{ inputs.source_sha }}
+          name: platform-users-docreader-${{ env.SOURCE_SHA }}
           path: /tmp/docreader-material/
           compression-level: 0
           retention-days: 7
