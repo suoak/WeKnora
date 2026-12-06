@@ -2,7 +2,7 @@
 
 Candidate: **`fefa6157039d22cc9e4eb0e5d3624c2ef07908eb`**, frozen main merge of necessary manual-Wiki fix #532. The previous base was `bb8431d9c906371b325e2e71038877036375663b`. Later unrelated main changes do not change this release.
 
-Production release: **DEPLOYED** at 13:25-13:30 UTC (21:25-21:30 Asia/Shanghai), all four existing APP/Frontend/DocReader/MCP components run frozen `fefa6157039d22cc9e4eb0e5d3624c2ef07908eb`; Schema 3061 clean. Seven existing production services are running, APP/DocReader/PostgreSQL healthy, zero restarts/OOM at the post-release observation. All thirteen release-owned queue pauses were resumed. Real Portal browser/API, Codex knowledge-base listing, Hybrid search and original reading passed; actual SID redirect passed and full OA login/callback remains pending user authentication.
+Production release: **DEPLOYED** at 13:25-13:30 UTC (21:25-21:30 Asia/Shanghai), all four existing APP/Frontend/DocReader/MCP components run frozen `fefa6157039d22cc9e4eb0e5d3624c2ef07908eb`; Schema 3061 clean. Seven existing production services are running, APP/DocReader/PostgreSQL healthy, zero restarts/OOM at the post-release observation. All thirteen release-owned queue pauses were resumed. Real Portal browser/API, Codex knowledge-base listing, Hybrid search and original reading passed; actual SID redirect passed; the user explicitly deferred full OA login/callback acceptance after production deployment.
 
 ## Current gates
 
@@ -16,6 +16,15 @@ Production release: **DEPLOYED** at 13:25-13:30 UTC (21:25-21:30 Asia/Shanghai),
 The frozen source does not change for release tooling. PR #534 merged. Cloud run 47645196444 built/tested the Python MCP image from the frozen main ancestor fefa6157; ZIP/archive/config/all-layer and seven source-file checks passed. All four candidate images are now loaded on production, without switching any service. Existing three large images were reused.
 
 ## Evidence and operation journal
+
+### 13:38 UTC user OA deferral and initial sync follow-up
+
+The user explicitly instructed: temporarily skip complete OA login acceptance. The actual production SID redirect remains passed; callback, account linking, employee/profile and OA-authorized business access remain DEFERRED_NOT_PASSED, not an unanswered release approval or credential request. The separate production OA disposition journal preserves this instruction without changing the original deployment evidence.
+
+At 13:35 UTC all seven services still ran with zero restart/OOM and Schema 3061 clean; post-start physical successes increased from 42 to 144. All queue pauses are absent. The seven approved-sync retries drained to zero. Three recent sync logs completed failed, while six completed successfully. Read-only comparison found all three failures have the exact same error message on the exact same source before this release, with zero created/updated/deleted/failed items; this supports classification as pre-existing source failures, not a new deployment regression. Their precise technical root cause remains a separate diagnostic and no failed source was automatically replayed. Raw errors, source IDs and business content were not published. Existing Wiki/model in-flight outcomes remain retained.
+
+PR #537 merged as 9193250bd024f9d1af7bd720165042d4f794fd7c, containing release evidence/operator tooling only. It does not change production candidate fefa6157. Its final exact-head checks are not silently reported as passed merely because GitHub accepted the merge; workflow results remain independently observable.
+
 
 ### 13:35 UTC frozen candidate deployed to production
 
