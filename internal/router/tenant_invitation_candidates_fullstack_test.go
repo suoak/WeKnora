@@ -203,10 +203,18 @@ func TestTenantInvitationCandidatesFullStackHTTPAndBrowser(t *testing.T) {
 
 	now := time.Now().UTC()
 	require.NoError(t, db.Create(&types.TenantMember{
-		UserID: "owner-1", TenantID: 1, Role: types.TenantRoleOwner, Status: types.TenantMemberStatusActive, JoinedAt: now,
+		UserID:   "owner-1",
+		TenantID: 1,
+		Role:     types.TenantRoleOwner,
+		Status:   types.TenantMemberStatusActive,
+		JoinedAt: now,
 	}).Error)
 	require.NoError(t, db.Create(&types.TenantMember{
-		UserID: "viewer-a", TenantID: 1, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive, JoinedAt: now,
+		UserID:   "viewer-a",
+		TenantID: 1,
+		Role:     types.TenantRoleViewer,
+		Status:   types.TenantMemberStatusActive,
+		JoinedAt: now,
 	}).Error)
 	require.NoError(t, db.Create(&types.TenantMember{
 		UserID:   "cross-owner",
@@ -440,9 +448,14 @@ func TestTenantInvitationCandidatesFullStackHTTPAndBrowser(t *testing.T) {
 	require.NoError(t, err)
 
 	// Portal access request + share link regression (cross-owner in tenant 99 requests access to tenant 1).
-	code, body = httpCall(http.MethodPost, "/api/v1/portal/spaces/1/access-requests", crossTok, "", "99", map[string]any{
-		"reason": "Need read access for integration check",
-	})
+	code, body = httpCall(
+		http.MethodPost,
+		"/api/v1/portal/spaces/1/access-requests",
+		crossTok,
+		"",
+		"99",
+		map[string]any{"reason": "Need read access for integration check"},
+	)
 	require.Equal(t, http.StatusCreated, code, string(body))
 	code, _ = httpCall(http.MethodGet, "/api/v1/tenants/1/access-requests", ownerTok, "", "1", nil)
 	require.Equal(t, http.StatusOK, code)

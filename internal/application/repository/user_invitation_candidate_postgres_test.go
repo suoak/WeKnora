@@ -88,6 +88,7 @@ func TestInvitationCandidatesPostgres_AccuracyAndExpiredReinvite(t *testing.T) {
 	invRepo := NewTenantInvitationRepository(db)
 	ctx := context.Background()
 
+	require.NoError(t, db.Create(&types.Tenant{ID: 1, Name: "Home Workspace", Status: "active"}).Error)
 	require.NoError(t, db.Create(&types.Tenant{ID: 10, Name: "PG Workspace", Status: "active"}).Error)
 
 	seedCandidateUser(t, db, "u-1", "alice.oa", "Alice.Chen@Corp.Test", true, false)
