@@ -24,6 +24,13 @@ func NewKBShareRepository(db *gorm.DB) interfaces.KBShareRepository {
 	return &kbShareRepository{db: db}
 }
 
+// Preserve the association preload scope and its read guards while projecting
+// the same content clocks used by the ordinary knowledge base list.
+func (r *kbShareRepository) preloadKnowledgeBase(db *gorm.DB) *gorm.DB {
+	repo := NewKnowledgeBaseRepository(db).(*knowledgeBaseRepository)
+	return repo.contentClockQuery(db.Statement.Context)
+}
+
 // Create creates a new share record
 func (r *kbShareRepository) Create(ctx context.Context, share *types.KnowledgeBaseShare) error {
 	// Check if share already exists
@@ -45,7 +52,6 @@ func (r *kbShareRepository) GetByID(ctx context.Context, id string) (*types.Know
 	err := r.db.WithContext(ctx).
 		Where("id = ?", id).
 		First(&share).Error
-
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrKBShareNotFound
@@ -61,7 +67,6 @@ func (r *kbShareRepository) GetByKBAndOrg(ctx context.Context, kbID string, orgI
 	err := r.db.WithContext(ctx).
 		Where("knowledge_base_id = ? AND organization_id = ?", kbID, orgID).
 		First(&share).Error
-
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrKBShareNotFound
@@ -118,7 +123,6 @@ func (r *kbShareRepository) ListByKnowledgeBase(ctx context.Context, kbID string
 		Where("knowledge_base_id = ?", kbID).
 		Order("created_at DESC").
 		Find(&shares).Error
-
 	if err != nil {
 		return nil, err
 	}
@@ -132,12 +136,11 @@ func (r *kbShareRepository) ListByOrganization(ctx context.Context, orgID string
 	err := r.db.WithContext(ctx).
 		Joins("JOIN knowledge_bases ON knowledge_bases.id = kb_shares.knowledge_base_id AND knowledge_bases.deleted_at IS NULL").
 		Joins(kbShareSourceMemberJoin).
-		Preload("KnowledgeBase").
+		Preload("KnowledgeBase", r.preloadKnowledgeBase).
 		Preload("Organization").
 		Where("kb_shares.organization_id = ? AND kb_shares.deleted_at IS NULL", orgID).
 		Order("kb_shares.created_at DESC").
 		Find(&shares).Error
-
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +156,7 @@ func (r *kbShareRepository) ListByOrganizations(ctx context.Context, orgIDs []st
 	err := r.db.WithContext(ctx).
 		Joins("JOIN knowledge_bases ON knowledge_bases.id = kb_shares.knowledge_base_id AND knowledge_bases.deleted_at IS NULL").
 		Joins(kbShareSourceMemberJoin).
-		Preload("KnowledgeBase").
+		Preload("KnowledgeBase", r.preloadKnowledgeBase).
 		Preload("Organization").
 		Where("kb_shares.organization_id IN ? AND kb_shares.deleted_at IS NULL", orgIDs).
 		Order("kb_shares.created_at DESC").
@@ -173,7 +176,7 @@ func (r *kbShareRepository) ListSharedKBsForTenant(ctx context.Context, tenantID
 	err := r.db.WithContext(ctx).
 		Joins("JOIN knowledge_bases ON knowledge_bases.id = kb_shares.knowledge_base_id AND knowledge_bases.deleted_at IS NULL").
 		Joins(kbShareSourceMemberJoin).
-		Preload("KnowledgeBase").
+		Preload("KnowledgeBase", r.preloadKnowledgeBase).
 		Preload("Organization").
 		Joins("JOIN organization_tenant_members otm ON otm.organization_id = kb_shares.organization_id").
 		Joins("JOIN organizations ON organizations.id = kb_shares.organization_id AND organizations.deleted_at IS NULL").
@@ -181,7 +184,6 @@ func (r *kbShareRepository) ListSharedKBsForTenant(ctx context.Context, tenantID
 		Where("kb_shares.deleted_at IS NULL").
 		Order("kb_shares.created_at DESC").
 		Find(&shares).Error
-
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +219,6 @@ func (r *kbShareRepository) CountSharesByKnowledgeBaseIDs(ctx context.Context, k
 		Where("knowledge_base_id IN ? AND deleted_at IS NULL", kbIDs).
 		Group("knowledge_base_id").
 		Find(&results).Error
-
 	if err != nil {
 		return nil, err
 	}

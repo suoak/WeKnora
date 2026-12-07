@@ -12,7 +12,7 @@ git config --global --add safe.directory /src
 bash scripts/build-anydoc-lib.sh 2>&1 | tee evidence/native-build.log
 export JIEBA_DICT_DIR="$GOMODCACHE/github.com/yanyiwu/gojieba@v1.4.7/deps/cppjieba/dict"
 go test -tags anydoc,sqlite_fts5 ./internal/application/service ./internal/application/repository ./internal/types \
-  -run 'TestPendingOffice|TestExactPersonal|TestExactStandalone|TestExactWorkbook|TestPersonalRecoveryExact|TestPersonalRecoveryPreflight|TestPersonalCatalogEncrypted' \
+  -run 'TestSharedKBContentClock|TestContentClock|TestPendingOffice|TestExactPersonal|TestExactStandalone|TestExactWorkbook|TestPersonalRecoveryExact|TestPersonalRecoveryPreflight|TestPersonalCatalogEncrypted' \
   -count=1 -timeout=18m -v 2>&1 | tee evidence/regression.log
 go test -race -tags anydoc,sqlite_fts5 ./internal/application/service \
   -run 'TestPendingOffice|TestPersonalRecoveryPreflight|TestPersonalRecoveryExactExecution' \
