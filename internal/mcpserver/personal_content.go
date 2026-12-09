@@ -113,7 +113,7 @@ func ConfigurePersonalContentServer(s *PersonalServer, writer *service.PersonalC
 		),
 		s.observeContent(),
 	)
-	s.externalHandler = server.NewStreamableHTTPServer(m, server.WithStateLess(true))
+	s.externalHandler = s.newCancellationTransport(m)
 	return s
 }
 
