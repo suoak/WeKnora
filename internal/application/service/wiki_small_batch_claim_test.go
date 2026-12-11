@@ -24,8 +24,19 @@ import (
 // against PostgreSQL, with controlled map latency and at most two map workers.
 // No claim or map result alone is allowed to release a document's counter.
 func TestWikiSmallBatchClaimSettlePostgres(t *testing.T) {
-	for _, size := range []int{1, 2} {
-		t.Run(fmt.Sprintf("batch%d-map%d", size, size), func(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		configured int
+		proof      bool
+		want       int
+	}{
+		{"legacy-single", 1, false, 1},
+		{"legacy-parallel", 2, false, 2},
+		{"proof-configured-five", 5, true, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			size := wikiGenerationBatchSize(test.configured, test.proof)
+			require.Equal(t, test.want, size)
 			db := syncdb.Open(t, "postgres")
 			require.NoError(t, db.AutoMigrate(&types.TaskPendingOp{}))
 			require.NoError(t, db.Exec("CREATE TABLE knowledge_bases ("+
@@ -37,6 +48,7 @@ func TestWikiSmallBatchClaimSettlePostgres(t *testing.T) {
 			ctx := types.WithExecutionTenant(context.Background(), 1)
 			repo := repository.NewTaskPendingOpsRepository(db)
 			svc := &wikiIngestService{pendingRepo: repo}
+			var duplicate *types.TaskPendingOp
 			for i := 0; i < 4; i++ {
 				id := fmt.Sprintf("doc-%d", i)
 				payload, err := json.Marshal(WikiPendingOp{KnowledgeID: id, Op: WikiOpIngest, Attempt: 7})
@@ -46,6 +58,13 @@ func TestWikiSmallBatchClaimSettlePostgres(t *testing.T) {
 					TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb, DedupKey: id,
 					Op: WikiOpIngest, Payload: payload,
 				}))
+				if test.proof && i == 0 {
+					duplicate = &types.TaskPendingOp{
+						TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb,
+						DedupKey: id, Op: WikiOpIngest, Payload: payload, FailCount: 2,
+					}
+					require.NoError(t, repo.Enqueue(ctx, duplicate))
+				}
 				require.NoError(t, db.Exec("INSERT INTO knowledges VALUES (?,1,'finalizing')", id).Error)
 			}
 			other := &types.TaskPendingOp{
@@ -76,7 +95,20 @@ func TestWikiSmallBatchClaimSettlePostgres(t *testing.T) {
 						return nil
 					}
 					require.Len(t, ops, size)
-					require.Len(t, claims, size)
+					wantRows := size
+					if test.proof && batches == 0 {
+						// The bound is one document, never one SQL row. A sibling
+						// with historical failures must share the same ownership
+						// and native settlement, without resetting its retry count.
+						wantRows++
+						require.Contains(t, ids, duplicate.ID)
+						var observed types.TaskPendingOp
+						require.NoError(t, db.First(&observed, duplicate.ID).Error)
+						require.Equal(t, 2, observed.FailCount)
+						require.NotNil(t, observed.ClaimedAt)
+					}
+					require.Len(t, ids, wantRows)
+					require.Len(t, claims, wantRows)
 					owner := types.WithWikiClaimOwner(locked, 1, kb, claims)
 					// A second worker cannot enter the same generation, even
 					// though the SQL batch size and map limit were increased.

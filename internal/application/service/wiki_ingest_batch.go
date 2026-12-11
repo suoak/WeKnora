@@ -45,6 +45,18 @@ func followUpTriggerCount(pending, batchSize, activeSlots, maxInflight int) int 
 	return min(batchesNeeded, freeSlots)
 }
 
+// A proof-backed batch holds the KB's generation lease through publication
+// and source settlement. Claim one document per turn so a large collection of
+// page rewrites cannot repeatedly consume the task deadline before any source
+// settles. ClaimBatch still owns every duplicate row for that document.
+// Other generation modes keep the administrator's configured batch size.
+func wikiGenerationBatchSize(configured int, proofBacked bool) int {
+	if proofBacked {
+		return 1
+	}
+	return configured
+}
+
 // scheduleFollowUp replenishes the KB's bounded supply of follow-up tasks.
 // Lite mode and rate-limited completions request only one successor. A 429
 // delays this batch's successor; it does not pause other batches in the KB.
@@ -500,9 +512,11 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// IngestMapParallel / IngestReduceParallel let operators on
 	// 4w-document KBs raise the throughput knob (more docs per batch +
 	// more concurrent LLM calls) without a code deploy. Zero falls back
-	// to the historical defaults so existing KBs see no behaviour
-	// change until they opt in.
-	batchSize := kb.WikiConfig.IngestBatchSizeOrDefault(wikiMaxDocsPerBatch)
+	// to the historical defaults. Proof-backed generations additionally bound
+	// the claimed document count to one so publication can settle each source.
+	batchSize := wikiGenerationBatchSize(
+		kb.WikiConfig.IngestBatchSizeOrDefault(wikiMaxDocsPerBatch), s.personalWikiProofEnabled(),
+	)
 	mapParallel := kb.WikiConfig.IngestMapParallelOrDefault(10)
 	reduceParallel := kb.WikiConfig.IngestReduceParallelOrDefault(10)
 	if payload.RecoveryPlanID != "" {
