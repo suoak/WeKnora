@@ -630,7 +630,7 @@
                 <t-button theme="default" variant="outline" @click="handleCancel">
                   {{ t('uploadConfirm.cancel') }}
                 </t-button>
-                <t-button theme="primary" :disabled="!canConfirm" :loading="checkingOffice" @click="handleConfirm">
+                <t-button theme="primary" :disabled="!canConfirm || confirmPending" :loading="checkingOffice || confirmPending" @click="handleConfirm">
                   {{ confirmButtonText }}
                 </t-button>
               </footer>
@@ -735,6 +735,7 @@ interface UploadUIState {
 
 const props = withDefaults(defineProps<{
   visible: boolean
+  confirmPending?: boolean
   kbInfo: any
   mode?: UploadConfirmMode
   preflight?: UploadPreflight
@@ -752,6 +753,7 @@ const props = withDefaults(defineProps<{
   folderOptions?: FolderOption[]
 }>(), {
   mode: 'file',
+  confirmPending: false,
   files: () => [],
   urls: () => [],
   tagIds: () => [],
@@ -1472,6 +1474,7 @@ watch(
     loadSystemInfo()
     tagCreating.value = false
   },
+  { immediate: true },
 )
 
 watch(isGraphSectionAvailable, (available) => {
@@ -1565,6 +1568,7 @@ const handleCancel = () => {
 }
 
 const handleConfirm = () => {
+  if (props.confirmPending) return
   if (tagCreating.value) return
   if (checkingOffice.value) return
   if (props.mode === 'file' && batchItemCount.value === 0 && rejectedFiles.value.length === 0) {

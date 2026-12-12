@@ -34,11 +34,22 @@ const handleConfirm = async (payload: Parameters<typeof uploadConfirmStore.resol
 const handleCancel = () => {
   uploadConfirmStore.rejectConfirm()
 }
+
+// The dialog emits update:visible(false) immediately after confirm. Keep the
+// current dialog alive while the asynchronous admission check is pending;
+// otherwise its visibility check drops a valid confirmation without settling
+// the caller's promise. Explicit cancellation still rejects it immediately.
+const handleVisibleChange = (visible: boolean) => {
+  if (!visible && checkingPermission.value) return
+  uploadConfirmStore.visible = visible
+}
 </script>
 
 <template>
   <UploadConfirmDialog
-    v-model:visible="uploadConfirmStore.visible"
+    v-if="uploadConfirmStore.kbInfo"
+    :visible="uploadConfirmStore.visible"
+    :confirm-pending="checkingPermission"
     :mode="uploadConfirmStore.mode"
     :kb-info="uploadConfirmStore.kbInfo"
     :files="uploadConfirmStore.files"
@@ -53,5 +64,6 @@ const handleCancel = () => {
     :folder-options="uploadConfirmStore.folderOptions"
     @confirm="handleConfirm"
     @cancel="handleCancel"
+    @update:visible="handleVisibleChange"
   />
 </template>

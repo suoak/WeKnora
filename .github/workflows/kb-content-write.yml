@@ -12,6 +12,10 @@ on:
       - frontend/src/views/platform/index.vue
       - frontend/src/views/platform/fileDrop.test.mjs
       - frontend/src/components/UploadConfirmHost.vue
+      - frontend/src/components/upload-tasks/UploadTaskRow.vue
+      - frontend/src/components/upload-tasks/UploadTasksPanel.vue
+      - frontend/src/views/knowledge/components/UploadConfirmDialog.vue
+      - frontend/tests/upload-reliability/**
       - frontend/src/views/knowledge/KnowledgeBase.vue
       - frontend/src/api/knowledge-base/index.ts
       - .github/workflows/kb-content-write.yml
@@ -46,3 +50,8 @@ jobs:
           npm test -- src/stores/uploadQueue.test.ts src/stores/uploadTasksState.test.ts src/stores/uploadTasksCore.test.ts src/stores/uploadReliability.test.ts src/utils/kbPermission.test.ts
           node --test src/views/platform/fileDrop.test.mjs
           npm run build
+      - name: Browser permission and upload confirmation regression
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test -c tests/upload-reliability/playwright.config.ts --grep 'permission|read-only|upload 403|11 files'
