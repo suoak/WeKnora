@@ -18,3 +18,13 @@ func (s *knowledgeService) ReadKnowledgeSubmitters(
 	}
 	return reader.ReadKnowledgeSubmitters(ctx, tenant, kb, ids)
 }
+
+func (s *knowledgeService) ReadKnowledgeIngestions(ctx context.Context, tenant uint64, kb string, ids []string) (map[string]*types.KnowledgeIngestion, error) {
+	reader, ok := s.repo.(interface {
+		ReadKnowledgeIngestions(context.Context, uint64, string, []string) (map[string]*types.KnowledgeIngestion, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+	return reader.ReadKnowledgeIngestions(ctx, tenant, kb, ids)
+}

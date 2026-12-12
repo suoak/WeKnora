@@ -7175,6 +7175,13 @@ const messages = {
     }
   },
   knowledgeBase: {
+    ingestion: {
+      executor: 'Исполнитель', scheduler: 'Системный планировщик', auto: 'Автоматическая синхронизация', manual: 'Ручная синхронизация', details: 'Происхождение',
+      source: 'Источник данных', owner: 'Владелец источника', method: 'Способ импорта', trigger: 'Запуск синхронизации',
+      initiator: 'Инициатор', authorizedUser: 'Авторизовавший OAuth', time: 'Время импорта',
+      methods: { manual_upload: 'Ручная загрузка', datasource_sync: 'Синхронизация источника', feishu_personal_oauth: 'Личный OAuth Feishu', api_mcp: 'API / MCP', background: 'Восстановление или фоновая задача', unknown: 'Неизвестно (не записано)' },
+      triggers: { manual: 'Запуск пользователем', schedule: 'По расписанию', api: 'API / MCP', system: 'Фоновая задача', document_reparse: 'Повторный разбор', source_reconciliation: 'Сверка источника', unknown: 'Неизвестно (не записано)' },
+    },
     systemSyncSubmitter: 'Автоматическая синхронизация',
     encryptedDocumentReason: 'Документ зашифрован и не может быть обработан',
     encryptedDocumentAction: 'Снимите шифрование и загрузите незашифрованную копию. Автоматические повторные попытки остановлены.',

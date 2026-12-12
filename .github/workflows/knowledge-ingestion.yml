@@ -1,0 +1,79 @@
+name: Knowledge ingestion attribution
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'internal/types/**'
+      - 'internal/application/**'
+      - 'internal/handler/**'
+      - 'internal/datasource/**'
+      - 'internal/database/**'
+      - 'internal/testutil/**'
+      - 'frontend/**'
+      - 'migrations/**'
+      - 'scripts/ops/knowledge_ingestion_coverage.sql'
+      - '.github/workflows/knowledge-ingestion.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: knowledge-ingestion-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ingestion-only
+          POSTGRES_DB: ingestion_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ingestion_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '2'
+      WEKNORA_MIGRATION_TEST_POSTGRES_DSN: postgres://postgres:synthetic-ingestion-only@127.0.0.1:5432/ingestion_test?sslmode=disable
+      SYNC_EXECUTION_POSTGRES_DSN: postgres://postgres:synthetic-ingestion-only@127.0.0.1:5432/ingestion_test?sslmode=disable
+      REQUIRE_SYNC_EXECUTION_POSTGRES: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.11'
+          cache: true
+      - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Attribution, tenant isolation, sync URL, migrations and rollback
+        run: >-
+          go test -race -p 2 -tags sqlite_fts5
+          ./internal/types ./internal/application/repository ./internal/application/service
+          ./internal/handler ./internal/datasource ./internal/database
+          -run 'TestKnowledgeSubmitter|TestKnowledgeIngestion|TestTaskInitiator|TestIngestItem_URL|TestSQLiteMigrationsCreateVersionedSchema|TestMigrationGovernance'
+          -count=1 -timeout=15m
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test -- src/utils/knowledgeSubmitter.test.ts src/i18n/localeKeyAudit.test.ts
+          npm run type-check
+          npm run build
+          npx playwright install --with-deps chromium
+          node tests/knowledge-ingestion/browser.mjs
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: knowledge-ingestion-browser
+          path: /tmp/knowledge-ingestion-browser

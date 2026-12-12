@@ -1,0 +1,37 @@
+import { createApp, h, ref } from 'vue'
+import { createPinia } from 'pinia'
+import { createI18n } from 'vue-i18n'
+import TDesign from 'tdesign-vue-next'
+import 'tdesign-vue-next/dist/tdesign.css'
+import '@/assets/theme/theme.css'
+import zhCN from '@/i18n/locales/zh-CN'
+import DocumentListView from '@/views/knowledge/components/DocumentListView.vue'
+import DocumentCardView from '@/views/knowledge/components/DocumentCardView.vue'
+import { installTDesignIconOfflineGuard } from '@/utils/tdesign-icon-offline'
+
+// Isolated real-component fixture. No production login or backend writes.
+installTDesignIconOfflineGuard()
+const provenance = { datasource_name: '研发飞书云盘', owner: { name: '负责人乙' },
+  method: 'datasource_sync', synced_at: '2026-12-13T00:00:00Z', sync_log_id: 'synthetic-run-001', task_id: 'synthetic-task-001' }
+const common = { parse_status: 'completed', summary_status: 'completed', channel: 'feishu', file_type: 'md',
+  file_size: 1024, updated_at: '2026-12-13T00:00:00Z', created_at: '2026-12-13T00:00:00Z', description: '合成验收数据，不连接生产。' }
+const items = [
+  { ...common, id: 'scheduled', file_name: '自动同步文档.md', ingestion: { ...provenance, trigger: 'schedule' } },
+  { ...common, id: 'manual', file_name: '手动同步文档.md', submitter: { kind: 'user', name: '触发人甲' }, ingestion: { ...provenance, trigger: 'manual', initiator: { kind: 'user', name: '触发人甲' } } },
+  { ...common, id: 'upload', file_name: '手动上传文档.md', channel: 'web', submitter: { kind: 'user', name: '上传人丙' }, ingestion: { method: 'manual_upload', trigger: 'manual' } },
+  { ...common, id: 'oauth', file_name: 'OAuth 导入文档.md', channel: 'feishu_personal', ingestion: { method: 'feishu_personal_oauth', trigger: 'system', authorized_user: { name: '授权人丁' } } },
+  { ...common, id: 'api', file_name: 'API 导入文档.md', channel: 'api', ingestion: { method: 'api_mcp', trigger: 'api' } },
+]
+const app = createApp({ setup() {
+  const view = ref('list')
+  const props = { items, kbId: 'synthetic-kb', selectedIds: new Set<string>(), canEdit: false, canDownload: false,
+    canMutateKnowledge: false, traceVisibleIds: {}, traceAvailableById: {}, batchMode: false,
+    moveMenuMode: 'normal' as const, moveTargetKbs: [], moveTargetsLoading: false, moveSelectedTargetName: '', moveMode: 'reuse_vectors' as const, moveSubmitting: false }
+  return () => h('main', { style: 'max-width:1200px;margin:32px auto;padding:16px;font-family:sans-serif' }, [
+    h('h1', '文档入库溯源验收'), h('p', '实际列表和卡片组件 · 合成数据 · 无生产连接'),
+    h('button', { id: 'list', onClick: () => { view.value = 'list' } }, '列表视图'),
+    h('button', { id: 'card', onClick: () => { view.value = 'card' } }, '卡片视图'),
+    h('div', { id: 'view', 'data-view': view.value, style: 'margin-top:20px' }, [h(view.value === 'list' ? DocumentListView : DocumentCardView, props)]),
+  ])
+} })
+app.use(createPinia()).use(TDesign).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } })).mount('#app')

@@ -64,7 +64,7 @@ func TestTaskInitiatorSnapshotsAPIKeyWithoutRestoringScope(t *testing.T) {
 
 func TestTaskInitiatorKeepsHumanActorAndAPIKey(t *testing.T) {
 	requestCtx := WithTenantAPIKeyScope(context.Background(), TenantAPIKeyScope{
-		KeyID: 3, Name: "bob-mcp",
+		KeyID: 3, Name: "bob-mcp", ScopeType: APIKeyScopeUserMCP,
 	})
 	requestCtx = context.WithValue(requestCtx, UserIDContextKey, "user-1")
 	requestCtx = context.WithValue(requestCtx, TenantRoleContextKey, TenantRoleAdmin)

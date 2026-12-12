@@ -13,6 +13,8 @@ import (
 func TestKnowledgeSubmitterSQLiteUsesVerifiedPeopleAndRejectsTenantKeyActors(t *testing.T) {
 	f := fixture.New(t)
 	db := f.DB
+	// Cross-workspace attribution requires an actual membership in this tenant.
+	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'contributor','active')`).Error)
 	for _, id := range []string{"web-upload", "personal-upload", "tenant-upload", "unknown-key", "wrong-owner"} {
 		require.NoError(t, db.Exec(`INSERT INTO knowledges
  (id,tenant_id,knowledge_base_id,type,title,source,file_name,parse_status,enable_status,channel)

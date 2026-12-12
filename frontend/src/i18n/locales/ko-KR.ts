@@ -7175,6 +7175,13 @@ const messages = {
     }
   },
   knowledgeBase: {
+    ingestion: {
+      executor: '실행 주체', scheduler: '시스템 스케줄러', auto: '자동 동기화', manual: '수동 동기화', details: '수집 이력',
+      source: '데이터 소스', owner: '소스 담당자', method: '가져오기 방식', trigger: '동기화 트리거',
+      initiator: '실제 실행자', authorizedUser: 'OAuth 승인자', time: '수집 시간',
+      methods: { manual_upload: '수동 업로드', datasource_sync: '데이터 소스 동기화', feishu_personal_oauth: 'Feishu 개인 OAuth', api_mcp: 'API / MCP', background: '복구 또는 백그라운드 작업', unknown: '알 수 없음 (기록 없음)' },
+      triggers: { manual: '사용자 실행', schedule: '예약 실행', api: 'API / MCP', system: '백그라운드 작업', document_reparse: '문서 재분석', source_reconciliation: '소스 재확인', unknown: '알 수 없음 (기록 없음)' },
+    },
     systemSyncSubmitter: '자동 동기화',
     encryptedDocumentReason: '문서가 암호화되어 분석할 수 없습니다',
     encryptedDocumentAction: '파일 암호화를 해제한 후 암호화되지 않은 사본을 업로드하세요. 자동 재시도는 중지되었습니다.',
