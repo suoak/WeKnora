@@ -62,6 +62,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
       postgres:
         image: paradedb/paradedb:v0.22.2-pg17
         env:
@@ -110,7 +116,16 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE feishu_atomic_test'
           # Keep the fixture's dedicated-database safety check intact.
           go test -race -count=1 -timeout=8m ./internal/application/service \
-          -run '^TestWikiPublishedSourceRefresh|^TestWikiDocumentRefreshDoesNotAdmitHistoricalWork$'
+          -run '^TestWikiPublishedSourceRefresh|^TestWikiDocumentRefreshDoesNotAdmitHistoricalWork$|^TestWikiSinglePageRefresh|^TestWikiSinglePageEpoch'
+      - name: Verify exact single-page archive continuation on PostgreSQL and Redis
+        env:
+          WIKI_HISTORY_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/physical_call_test?sslmode=disable
+          WIKI_CHECKPOINT_REDIS_ADDR: 127.0.0.1:6379
+          PGPASSWORD: synthetic-wiki-only
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE physical_call_test'
+          go test -race -count=1 -timeout=3m ./cmd/wiki-source-recover \
+          -run '^TestWikiSinglePageArchive|^TestWikiSinglePageRefreshCommand'
       - name: Verify atomic finalize batches on real PostgreSQL
         env:
           WIKI_FINALIZE_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable

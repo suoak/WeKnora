@@ -174,6 +174,11 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 			Where("knowledge_id=?", source).Scan(&out.Attempt).Error; err != nil {
 			return err
 		}
+		epoch, err := singlePageRefreshEpoch(tx, tenant, kb, source)
+		if err != nil {
+			return err
+		}
+		out.Target.SourceEpoch = epoch
 		out.Snapshot = wikiDigest([]any{
 			"wiki-single-page-refresh-v1", tenant, kb, source, proof.Sources, proof.Epochs,
 			wikiDigest(page), out.Attempt, calls, callBudget,
@@ -223,8 +228,11 @@ func bindWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, proof *wikiGene
 	source, planID string, target *WikiSinglePageRefreshTarget,
 ) error {
 	state := preservingGeneration(ctx)
-	if state == nil || proof.Epochs[source] != target.SourceEpoch {
+	if state == nil {
 		return ErrWikiMCPInputsChanged
+	}
+	if err := singlePageRefreshEpochMatches(db.WithContext(ctx), proof, source, target.SourceEpoch); err != nil {
+		return err
 	}
 	if err := rejectUnresolvedPageRefreshCalls(singlePageRefreshCalls(db.WithContext(ctx),
 		proof.Tenant, proof.KB, source, target.PageID, target.Slug)); err != nil {

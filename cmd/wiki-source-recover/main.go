@@ -358,7 +358,7 @@ func run() error {
 	apply := flag.Bool("apply", false, "persist the reviewed plan and enqueue one bounded source delivery")
 	dir := flag.String("output-dir", "", "absolute private backup directory")
 	rearm := flag.String("rearm-archived-task", "",
-		"exact archived source trigger; requires an existing zero-budget plan")
+		"exact archived trigger; zero-budget source plan or an unspent -refresh-page plan")
 	rearmMissing := flag.Bool("rearm-missing-trigger", false,
 		"reconcile an unchanged existing plan with no trigger or physical calls; keeps its existing budget")
 	rebuildKnown := flag.String("rebuild-known-results", "",
@@ -369,11 +369,12 @@ func run() error {
 	if *pageRefresh != "" {
 		if *tenant == 0 || uuid.Validate(*kb) != nil || uuid.Validate(*source) != nil ||
 			uuid.Validate(*pageRefresh) != nil || *callBudget < 0 || *callBudget > 1 ||
-			*rearm != "" || *rearmMissing || *rebuildKnown != "" || *auditPath != "" || *attempt != 0 {
+			*rearmMissing || *rebuildKnown != "" || *auditPath != "" || *attempt != 0 ||
+			*rearm != "" && (*callBudget != 1 || len(*rearm) > 512) {
 			return errors.New("single-page refresh requires exact scope and independent 0..1 cap; " +
 				"no source recovery modes")
 		}
-		return runSinglePageRefresh(*tenant, *kb, *source, *pageRefresh, *callBudget, *expected, *dir, *apply)
+		return runSinglePageRefresh(*tenant, *kb, *source, *pageRefresh, *callBudget, *expected, *dir, *apply, *rearm)
 	}
 	if *tenant == 0 || uuid.Validate(*kb) != nil || uuid.Validate(*source) != nil || *attempt < 0 || *callBudget < 0 ||
 		*callBudget > 16 ||

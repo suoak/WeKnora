@@ -111,4 +111,5 @@ func TestWikiSinglePageRefreshCommandPostgresRedis(t *testing.T) {
 	var after types.Knowledge
 	require.NoError(t, db.First(&after, "id=?", before.ID).Error)
 	require.Equal(t, before, after)
+	exerciseSinglePageArchiveResume(t, db, inspector, options, info, page, before)
 }

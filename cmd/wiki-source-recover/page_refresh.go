@@ -20,7 +20,7 @@ import (
 // This supplemental page delivery owns no parse slot and never recreates a
 // consumed source operation. Its new operation and cap commit atomically.
 func runSinglePageRefresh(
-	tenant uint64, kb, source, page string, callBudget int, expected, dir string, apply bool,
+	tenant uint64, kb, source, page string, callBudget int, expected, dir string, apply bool, archived ...string,
 ) error {
 	if apply && (os.Getenv("KNOWHUB_WIKI_PAGE_RECOVERY") != "1" ||
 		os.Getenv("KNOWHUB_WIKI_PHYSICAL_CALLS") != "1") {
@@ -38,6 +38,15 @@ func runSinglePageRefresh(
 	}
 	defer func() { _ = pool.Close() }()
 	pool.SetMaxOpenConns(1)
+	if len(archived) > 1 {
+		return errors.New("only one exact page delivery may resume")
+	}
+	if len(archived) == 1 && archived[0] != "" {
+		if callBudget != 1 {
+			return errors.New("page resume retains its existing one-call cap")
+		}
+		return resumeSinglePageRefresh(ctx, db, tenant, kb, source, page, archived[0], expected, dir, apply)
+	}
 	preview, err := repository.PrepareWikiSinglePageRefresh(ctx, db, tenant, kb, source, page, callBudget, "", false)
 	if err != nil {
 		return err
