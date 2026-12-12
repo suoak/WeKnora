@@ -19,7 +19,9 @@ import (
 
 // This supplemental page delivery owns no parse slot and never recreates a
 // consumed source operation. Its new operation and cap commit atomically.
-func runSinglePageRefresh(tenant uint64, kb, source, page string, cap int, expected, dir string, apply bool) error {
+func runSinglePageRefresh(
+	tenant uint64, kb, source, page string, callBudget int, expected, dir string, apply bool,
+) error {
 	if apply && (os.Getenv("KNOWHUB_WIKI_PAGE_RECOVERY") != "1" ||
 		os.Getenv("KNOWHUB_WIKI_PHYSICAL_CALLS") != "1") {
 		return errors.New("single-page apply requires the existing durable checkpoint and physical-call controls")
@@ -36,7 +38,7 @@ func runSinglePageRefresh(tenant uint64, kb, source, page string, cap int, expec
 	}
 	defer func() { _ = pool.Close() }()
 	pool.SetMaxOpenConns(1)
-	preview, err := repository.PrepareWikiSinglePageRefresh(ctx, db, tenant, kb, source, page, cap, "", false)
+	preview, err := repository.PrepareWikiSinglePageRefresh(ctx, db, tenant, kb, source, page, callBudget, "", false)
 	if err != nil {
 		return err
 	}
@@ -50,9 +52,11 @@ func runSinglePageRefresh(tenant uint64, kb, source, page string, cap int, expec
 	if err != nil && os.Getenv("REDIS_DB") != "" {
 		return errors.New("invalid Redis database")
 	}
-	options := asynq.RedisClientOpt{Addr: os.Getenv("REDIS_ADDR"), Password: os.Getenv("REDIS_PASSWORD"),
+	options := asynq.RedisClientOpt{
+		Addr: os.Getenv("REDIS_ADDR"), Password: os.Getenv("REDIS_PASSWORD"),
 		Username: os.Getenv("REDIS_USERNAME"), DB: redisDB, DialTimeout: 5 * time.Second,
-		ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second}
+		ReadTimeout: 3 * time.Second, WriteTimeout: 3 * time.Second,
+	}
 	inspector := asynq.NewInspector(options)
 	defer func() { _ = inspector.Close() }()
 	id := "wiki-page-refresh-" + preview.Snapshot
@@ -67,15 +71,18 @@ func runSinglePageRefresh(tenant uint64, kb, source, page string, cap int, expec
 	if err = writePrivate(dir, id+"-intent.json", preview); err != nil {
 		return err
 	}
-	admitted, err := repository.PrepareWikiSinglePageRefresh(ctx, db, tenant, kb, source, page, cap, expected, true)
+	admitted, err := repository.PrepareWikiSinglePageRefresh(ctx, db, tenant, kb, source, page,
+		callBudget, expected, true)
 	if err != nil {
 		return err
 	}
 	if admitted.Plan == nil {
 		return errors.New("page plan admission absent")
 	}
-	payload, err := json.Marshal(sourceTrigger{TenantID: tenant, KnowledgeBaseID: kb, KnowledgeID: source,
-		RecoveryPlanID: admitted.Plan.PlanID, PageRefreshOnly: true, Language: "zh-CN"})
+	payload, err := json.Marshal(sourceTrigger{
+		TenantID: tenant, KnowledgeBaseID: kb, KnowledgeID: source,
+		RecoveryPlanID: admitted.Plan.PlanID, PageRefreshOnly: true, Language: "zh-CN",
+	})
 	if err != nil {
 		return err
 	}

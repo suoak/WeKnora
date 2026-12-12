@@ -30,6 +30,7 @@ func WikiSinglePageRefreshActive(ctx context.Context) bool {
 	return active
 }
 
+// WikiSinglePageRefreshPreview contains scoped admission metadata without historical page bodies.
 type WikiSinglePageRefreshPreview struct {
 	TenantID      uint64                      `json:"tenant_id"`
 	KBID          string                      `json:"knowledge_base_id"`
@@ -107,10 +108,11 @@ func singlePageRefreshIdentity(tx *gorm.DB, tenant uint64, kb, source, pageID st
 // A supplemental operation owns no document parse slot. Missing old provenance
 // cannot become model input; the old row survives until the existing revision CAS.
 func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint64,
-	kb, source, pageID string, cap int, expected string, apply bool,
+	kb, source, pageID string, callBudget int, expected string, apply bool,
 ) (*WikiSinglePageRefreshPreview, error) {
 	if db.Name() != "postgres" || tenant == 0 || kb == "" || source == "" || pageID == "" ||
-		!WikiDocumentSelectionForKB(kb) || cap < 0 || cap > 1 || apply && (expected == "" || cap != 1) {
+		!WikiDocumentSelectionForKB(kb) || callBudget < 0 || callBudget > 1 ||
+		apply && (expected == "" || callBudget != 1) {
 		return nil, errors.New("exact page/source scope required; a fresh page needs exactly one model admission")
 	}
 	var out *WikiSinglePageRefreshPreview
@@ -162,15 +164,20 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 		}
 		out = &WikiSinglePageRefreshPreview{
 			TenantID: tenant, KBID: kb, SourceID: source, SourceVersion: proof.Sources[source],
-			NeedsModel: true, MaxModelCalls: cap, PriorCalls: int64(len(calls)), Target: WikiSinglePageRefreshTarget{
+			NeedsModel: true, MaxModelCalls: callBudget, PriorCalls: int64(len(calls)),
+			Target: WikiSinglePageRefreshTarget{
 				PageID: page.ID, Slug: page.Slug, Version: page.Version, BodyETag: page.BodyDependencyETag(),
-				SourceEpoch: proof.Epochs[source]}}
+				SourceEpoch: proof.Epochs[source],
+			},
+		}
 		if err := tx.Table("knowledge_processing_spans").Select("COALESCE(MAX(attempt),0)").
 			Where("knowledge_id=?", source).Scan(&out.Attempt).Error; err != nil {
 			return err
 		}
-		out.Snapshot = wikiDigest([]any{"wiki-single-page-refresh-v1", tenant, kb, source, proof.Sources, proof.Epochs,
-			wikiDigest(page), out.Attempt, calls, cap})
+		out.Snapshot = wikiDigest([]any{
+			"wiki-single-page-refresh-v1", tenant, kb, source, proof.Sources, proof.Epochs,
+			wikiDigest(page), out.Attempt, calls, callBudget,
+		})
 		if !apply {
 			return nil
 		}
@@ -185,22 +192,29 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 		if previous != 0 {
 			return errors.New("page refresh already admitted; inspect its original task")
 		}
-		raw, _ := json.Marshal(map[string]any{"op": "ingest", "knowledge_id": source, "attempt": out.Attempt,
-			"derived_refresh_only": true, "language": "zh-CN"})
-		op := types.TaskPendingOp{TenantID: tenant, TaskType: "wiki:ingest", Scope: "knowledge_base", ScopeID: kb,
-			Op: "ingest", DedupKey: source, Payload: raw, EnqueuedAt: time.Now().UTC()}
+		raw, _ := json.Marshal(map[string]any{
+			"op": "ingest", "knowledge_id": source, "attempt": out.Attempt,
+			"derived_refresh_only": true, "language": "zh-CN",
+		})
+		op := types.TaskPendingOp{
+			TenantID: tenant, TaskType: "wiki:ingest", Scope: "knowledge_base", ScopeID: kb,
+			Op: "ingest", DedupKey: source, Payload: raw, EnqueuedAt: time.Now().UTC(),
+		}
 		if err := tx.Create(&op).Error; err != nil {
 			return err
 		}
-		out.Plan = &WikiSourceRecoveryPlan{PlanID: out.Snapshot, KnowledgeID: source, Attempt: out.Attempt,
-			OperationID: op.ID, SourceVersion: out.SourceVersion, MaxModelCalls: 1, PageRefresh: &out.Target}
+		out.Plan = &WikiSourceRecoveryPlan{
+			PlanID: out.Snapshot, KnowledgeID: source, Attempt: out.Attempt,
+			OperationID: op.ID, SourceVersion: out.SourceVersion, MaxModelCalls: 1, PageRefresh: &out.Target,
+		}
 		raw, err = json.Marshal(out.Plan)
 		if err != nil {
 			return err
 		}
 		return tx.Create(&types.TaskPendingOp{
 			TenantID: tenant, TaskType: "wiki:source_recovery", Scope: wikiSourceRecoveryScope,
-			ScopeID: kb, Op: "planned", DedupKey: out.Plan.PlanID, Payload: raw, EnqueuedAt: time.Now().UTC()}).Error
+			ScopeID: kb, Op: "planned", DedupKey: out.Plan.PlanID, Payload: raw, EnqueuedAt: time.Now().UTC(),
+		}).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: !apply})
 	return out, err
 }
@@ -262,10 +276,12 @@ func bindWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, proof *wikiGene
 		if state.refresh == nil {
 			state.refresh = map[string]WikiDerivedRefreshTarget{}
 		}
-		state.refresh[current.Slug] = WikiDerivedRefreshTarget{PageID: current.ID, Slug: current.Slug,
+		state.refresh[current.Slug] = WikiDerivedRefreshTarget{
+			PageID: current.ID, Slug: current.Slug,
 			Title: current.Title, PageType: current.PageType, Version: current.Version,
 			SourceRefs: current.SourceRefs, Sources: []string{source}, ChangedSources: []string{source},
-			AlreadyProduced: true}
+			AlreadyProduced: true,
+		}
 		return nil
 	}
 	page, err := singlePageRefreshIdentity(db.WithContext(ctx), proof.Tenant, proof.KB, source, target.PageID)
@@ -283,10 +299,12 @@ func bindWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, proof *wikiGene
 	if state.refresh == nil {
 		state.refresh = map[string]WikiDerivedRefreshTarget{}
 	}
-	state.refresh[page.Slug] = WikiDerivedRefreshTarget{PageID: page.ID, Slug: page.Slug, Title: page.Title,
+	state.refresh[page.Slug] = WikiDerivedRefreshTarget{
+		PageID: page.ID, Slug: page.Slug, Title: page.Title,
 		PageType: page.PageType, Version: page.Version, BodyETag: target.BodyETag, EditSource: page.LastEditSource,
 		SourceRefs: append(types.StringArray(nil), page.SourceRefs...), Sources: []string{source},
 		ChangedSources:          []string{source},
-		FreshFromVerifiedSource: true}
+		FreshFromVerifiedSource: true,
+	}
 	return nil
 }

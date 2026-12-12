@@ -24,8 +24,10 @@ func TestWikiSinglePageRefreshPostgres(t *testing.T) {
 	if os.Getenv("WIKI_SELECTION_NATIVE_TEST") != "true" {
 		t.Skip("requires isolated PostgreSQL")
 	}
-	for _, scenario := range []string{"refresh", "source-changed", "page-changed", "revoked", "foreign-tenant",
-		"existing-operation", "uncertain-call", "existing-proof", "zero-cap"} {
+	for _, scenario := range []string{
+		"refresh", "source-changed", "page-changed", "revoked", "foreign-tenant",
+		"existing-operation", "uncertain-call", "existing-proof", "zero-cap",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			t.Setenv("KNOWHUB_WIKI_PAGE_RECOVERY", "0") // synthetic model; physical budget is tested separately below
 			db, svc, old := wikiPublishedSourceRefreshFixture(t, false)
@@ -37,10 +39,10 @@ func TestWikiSinglePageRefreshPostgres(t *testing.T) {
 			svc.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
 			svc.chunkRepo = repository.NewChunkRepository(db)
 			ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
-			prepare := func(tenant uint64, cap int, expected string, apply bool,
+			prepare := func(tenant uint64, callBudget int, expected string, apply bool,
 			) (*repository.WikiSinglePageRefreshPreview, error) {
 				return repository.PrepareWikiSinglePageRefresh(ctx, db, tenant, "public-two", "public-two-doc",
-					old.ID, cap, expected, apply)
+					old.ID, callBudget, expected, apply)
 			}
 			plan, err := prepare(1, 1, "", false)
 			require.NoError(t, err)
@@ -71,16 +73,22 @@ func TestWikiSinglePageRefreshPostgres(t *testing.T) {
 				}).Error)
 			case "uncertain-call":
 				recorder := repository.NewPhysicalModelRecorder(db)
-				m := physicalcall.Metadata{TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "model",
-					LogicalOperationID: "unresolved", DocumentIDs: []string{"public-two-doc"}, WikiPageSlug: old.Slug}
-				require.NoError(t, recorder.Start(ctx, physicalcall.Started{PhysicalCallID: strings.Repeat("a", 32),
-					Metadata: m, StartedAt: time.Now().UTC()}))
+				m := physicalcall.Metadata{
+					TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "model",
+					LogicalOperationID: "unresolved", DocumentIDs: []string{"public-two-doc"}, WikiPageSlug: old.Slug,
+				}
+				require.NoError(t, recorder.Start(ctx, physicalcall.Started{
+					PhysicalCallID: strings.Repeat("a", 32),
+					Metadata:       m, StartedAt: time.Now().UTC(),
+				}))
 			case "existing-proof":
 				work, err := svc.personalWikiProofContext(ctx, "public-two", "public-two-doc")
 				require.NoError(t, err)
-				candidate := &types.WikiPage{ID: old.ID, TenantID: 1, KnowledgeBaseID: "public-two", Slug: old.Slug,
+				candidate := &types.WikiPage{
+					ID: old.ID, TenantID: 1, KnowledgeBaseID: "public-two", Slug: old.Slug,
 					Title: old.Title, PageType: "concept", Status: "published", Content: "new verified contribution",
-					SourceRefs: types.StringArray{"public-two-doc"}}
+					SourceRefs: types.StringArray{"public-two-doc"},
+				}
 				_, err = svc.wikiService.CreatePage(work, candidate)
 				require.NoError(t, err)
 			case "zero-cap":
@@ -133,11 +141,13 @@ func TestWikiSinglePageRefreshPostgres(t *testing.T) {
 			require.NoError(t, json.Unmarshal([]byte(proof.SourceVersions), &sources))
 			require.Len(t, sources, 1)
 			// Enforce the existing durable cap independently of the synthetic provider.
-			m := physicalcall.Metadata{TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "model",
+			m := physicalcall.Metadata{
+				TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "model",
 				LogicalOperationID: "fresh-page", DocumentIDs: []string{"public-two-doc"}, WikiPageSlug: old.Slug,
 				WikiPageID:     old.ID,
 				RecoveryPlanID: admitted.Plan.PlanID, RecoveryKnowledgeID: "public-two-doc",
-				RecoverySourceVersion: admitted.Plan.SourceVersion}
+				RecoverySourceVersion: admitted.Plan.SourceVersion,
+			}
 			recorder := repository.NewPhysicalModelRecorder(db)
 			paid := physicalcall.Started{
 				PhysicalCallID: strings.Repeat("b", 32), Metadata: m, StartedAt: time.Now().UTC(),
