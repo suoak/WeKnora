@@ -113,7 +113,9 @@ func TestWikiSinglePageEpochProcessChild(t *testing.T) {
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
 	audit, err := repository.AuditWikiRecovery(ctx, db, 1, "public-two")
 	require.NoError(t, err)
-	result := pageEpochProcessResult{Epoch: audit.SourceEpochs["public-two-doc"], Source: audit.SourceVersion["public-two-doc"]}
+	result := pageEpochProcessResult{
+		Epoch: audit.SourceEpochs["public-two-doc"], Source: audit.SourceVersion["public-two-doc"],
+	}
 	plan := os.Getenv("WIKI_PAGE_EPOCH_TEST_PLAN")
 	if plan == "" {
 		preview, err := repository.PrepareWikiSinglePageRefresh(ctx, db, 1, "public-two", "public-two-doc",

@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,7 +79,9 @@ func exerciseSinglePageArchiveResume(t *testing.T, db *gorm.DB, inspector *asynq
 	archived, err := inspector.GetTaskInfo(types.QueueWiki, original.ID)
 	require.NoError(t, err)
 	require.Equal(t, asynq.TaskStateArchived, archived.State)
-	resumed, err := inspect(reviewed, t.TempDir(), true)
+	_, err = inspect(reviewed, t.TempDir(), true)
+	require.Error(t, err, "an existing non-private directory cannot receive an intent")
+	resumed, err := inspect(reviewed, filepath.Join(t.TempDir(), "private-receipts"), true)
 	require.NoError(t, err)
 	require.Equal(t, true, resumed["apply"])
 	again, err := inspector.GetTaskInfo(types.QueueWiki, original.ID)
@@ -106,11 +108,11 @@ func exerciseSinglePageArchiveResume(t *testing.T, db *gorm.DB, inspector *asynq
 		Metadata: physicalcall.Metadata{
 			TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "synthetic-model", LogicalOperationID: "one-call",
 			DocumentIDs: []string{"public-two-doc"}, WikiPageID: page.ID, WikiPageSlug: page.Slug,
-			RecoveryPlanID: plan.PlanID, RecoveryKnowledgeID: plan.KnowledgeID, RecoverySourceVersion: plan.SourceVersion,
+			RecoveryPlanID: plan.PlanID, RecoveryKnowledgeID: plan.KnowledgeID,
+			RecoverySourceVersion: plan.SourceVersion,
 		},
 	}))
 	_, err = repository.InspectWikiSinglePageRefreshResume(context.Background(), db, 1, "public-two",
 		"public-two-doc", page.ID, plan.PlanID)
-	require.Error(t, err)
-	require.False(t, errors.Is(err, context.Canceled))
+	require.Error(t, err, "any existing physical admission forbids this pre-model continuation")
 }

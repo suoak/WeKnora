@@ -81,7 +81,8 @@ func InspectWikiSinglePageRefreshResume(ctx context.Context, db *gorm.DB, tenant
 	if operations != 1 {
 		return nil, errors.New("page resume requires its sole existing source operation")
 	}
-	if err := rejectUnresolvedPageRefreshCalls(singlePageRefreshCalls(tx, tenant, kb, source, pageID, page.Slug)); err != nil {
+	callsForPage := singlePageRefreshCalls(tx, tenant, kb, source, pageID, page.Slug)
+	if err := rejectUnresolvedPageRefreshCalls(callsForPage); err != nil {
 		return nil, err
 	}
 	if err := tx.Table("physical_model_calls").Where("tenant_id=? AND metadata->>'recovery_plan_id'=?",

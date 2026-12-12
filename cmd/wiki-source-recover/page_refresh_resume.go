@@ -97,7 +97,8 @@ func prepareSinglePageRefreshResume(ctx context.Context, db *gorm.DB, tenant uin
 			// prevents claiming until RunTask completes; neither row is changed.
 			var plan types.TaskPendingOp
 			if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where(
-				"tenant_id=? AND scope='wiki_source_recovery_plan' AND scope_id=? AND dedup_key=? AND op='planned' AND claimed_at IS NULL",
+				"tenant_id=? AND scope='wiki_source_recovery_plan' AND scope_id=? AND "+
+					"dedup_key=? AND op='planned' AND claimed_at IS NULL",
 				tenant, kb, payload.RecoveryPlanID).Take(&plan).Error; err != nil {
 				return err
 			}
@@ -106,12 +107,14 @@ func prepareSinglePageRefreshResume(ctx context.Context, db *gorm.DB, tenant uin
 				return errors.New("page plan cannot be decoded")
 			}
 			var operation types.TaskPendingOp
-			if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where(
-				"id=? AND tenant_id=? AND claimed_at IS NULL", stored.OperationID, tenant).Take(&operation).Error; err != nil {
+			if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+				Where("id=? AND tenant_id=? AND claimed_at IS NULL", stored.OperationID, tenant).
+				Take(&operation).Error; err != nil {
 				return err
 			}
 		}
-		preview, err := repository.InspectWikiSinglePageRefreshResume(ctx, tx, tenant, kb, source, page, payload.RecoveryPlanID)
+		preview, err := repository.InspectWikiSinglePageRefreshResume(
+			ctx, tx, tenant, kb, source, page, payload.RecoveryPlanID)
 		if err != nil {
 			return err
 		}
