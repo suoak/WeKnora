@@ -312,9 +312,10 @@ type WikiIngestPayload struct {
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	// KnowledgeID restricts an operator trigger to one existing durable key.
 	// Automatic triggers leave it empty and retain ordinary batch selection.
-	KnowledgeID    string `json:"knowledge_id,omitempty"`
-	RecoveryPlanID string `json:"recovery_plan_id,omitempty"`
-	Language       string `json:"language,omitempty"`
+	KnowledgeID     string `json:"knowledge_id,omitempty"`
+	RecoveryPlanID  string `json:"recovery_plan_id,omitempty"`
+	PageRefreshOnly bool   `json:"page_refresh_only,omitempty"`
+	Language        string `json:"language,omitempty"`
 }
 
 // WikiRetractPayload is the asynq task payload for wiki content retraction
@@ -841,6 +842,12 @@ func (s *wikiIngestService) enqueueFinalize(
 	changes []wikiFinalizeChange, folderIDs []string,
 ) (failed int, retErr error) {
 	defer func() { recordWikiPostError(ctx, retErr) }()
+	if repository.WikiSinglePageRefreshActive(ctx) {
+		// This exact-row repair retains its subject/directory and emits no
+		// Wiki links. Publication is already fenced above. It must not enqueue
+		// KB-wide synthesis outside its one-call budget (including on rollback).
+		return 0, nil
+	}
 	if s.pendingRepo == nil {
 		return 0, errors.New("wiki finalize durable repository unavailable")
 	}
@@ -1297,7 +1304,11 @@ func (s *wikiIngestService) scheduleCappedRetry(ctx context.Context, payload Wik
 	if payload.RecoveryPlanID != "" {
 		langfuse.InjectTracing(ctx, &payload)
 		b, _ := json.Marshal(payload)
-		_, err := s.task.Enqueue(asynq.NewTask(types.TypeWikiIngest, b), asynq.Queue(types.QueueWiki),
+		taskType := types.TypeWikiIngest
+		if payload.PageRefreshOnly {
+			taskType = types.TypeWikiPageRefresh
+		}
+		_, err := s.task.Enqueue(asynq.NewTask(taskType, b), asynq.Queue(types.QueueWiki),
 			asynq.TaskID("wiki-source-recovery-capped-"+payload.RecoveryPlanID), asynq.ProcessIn(wikiInflightBackoff),
 			asynq.MaxRetry(0), asynq.Timeout(60*time.Minute))
 		if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {

@@ -27,12 +27,12 @@ func (s *wikiIngestService) coalesceWikiGenerationWait(
 	var original WikiIngestPayload
 	if json.Unmarshal(task.Payload(), &original) != nil || original.TenantID != payload.TenantID ||
 		original.KnowledgeBaseID != payload.KnowledgeBaseID || original.KnowledgeID != payload.KnowledgeID ||
-		original.RecoveryPlanID != payload.RecoveryPlanID {
+		original.RecoveryPlanID != payload.RecoveryPlanID || original.PageRefreshOnly != payload.PageRefreshOnly {
 		return false
 	}
 	timeout := 60 * time.Minute
 	switch task.Type() {
-	case wikiTaskType:
+	case wikiTaskType, types.TypeWikiPageRefresh:
 	case wikiFinalizeTaskType:
 		timeout = 30 * time.Minute
 	default:
@@ -78,7 +78,8 @@ func (s *wikiIngestService) coalesceWikiGenerationWait(
 	var successor WikiIngestPayload
 	if json.Unmarshal(info.Payload, &successor) != nil ||
 		successor.TenantID != payload.TenantID || successor.KnowledgeBaseID != payload.KnowledgeBaseID ||
-		successor.KnowledgeID != payload.KnowledgeID || successor.RecoveryPlanID != payload.RecoveryPlanID {
+		successor.KnowledgeID != payload.KnowledgeID || successor.RecoveryPlanID != payload.RecoveryPlanID ||
+		successor.PageRefreshOnly != payload.PageRefreshOnly {
 		return false
 	}
 	switch info.State {

@@ -274,14 +274,20 @@ func replacePreservedWikiPage(ctx context.Context, tx *gorm.DB, page *types.Wiki
 	if err != nil {
 		return false, err
 	}
-	if state.refresh[page.Slug].PageID != "" {
+	fresh := state.refresh[page.Slug].FreshFromVerifiedSource
+	if fresh {
+		// Do not promote historical metadata or aliases into the new source
+		// proof. The original body and aliases remain in the revision above.
+		metadata = page.PageMetadata
+	}
+	if target := state.refresh[page.Slug]; target.PageID != "" && !target.FreshFromVerifiedSource {
 		metadata, err = retainWikiDerivedRevisionProof(tx, &previous, revision.ID, metadata)
 		if err != nil {
 			return false, err
 		}
 	}
 	page.PageMetadata = metadata
-	if len(page.Aliases) == 0 {
+	if len(page.Aliases) == 0 && !fresh {
 		page.Aliases = append(types.StringArray(nil), previous.Aliases...)
 	}
 	page.ID, page.Version, page.CreatedAt = previous.ID, previous.Version, previous.CreatedAt

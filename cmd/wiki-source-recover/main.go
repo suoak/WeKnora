@@ -48,6 +48,7 @@ type sourceTrigger struct {
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	KnowledgeID     string `json:"knowledge_id"`
 	RecoveryPlanID  string `json:"recovery_plan_id"`
+	PageRefreshOnly bool   `json:"page_refresh_only,omitempty"`
 	Language        string `json:"language,omitempty"`
 }
 
@@ -362,7 +363,18 @@ func run() error {
 		"reconcile an unchanged existing plan with no trigger or physical calls; keeps its existing budget")
 	rebuildKnown := flag.String("rebuild-known-results", "",
 		"comma-separated complete known-paid Map call IDs whose missing results require explicit bounded regeneration")
+	pageRefresh := flag.String("refresh-page", "",
+		"exact missing-provenance single-source page UUID; supplemental refresh, never source restart")
 	flag.Parse()
+	if *pageRefresh != "" {
+		if *tenant == 0 || uuid.Validate(*kb) != nil || uuid.Validate(*source) != nil ||
+			uuid.Validate(*pageRefresh) != nil || *callBudget < 0 || *callBudget > 1 ||
+			*rearm != "" || *rearmMissing || *rebuildKnown != "" || *auditPath != "" || *attempt != 0 {
+			return errors.New("single-page refresh requires exact scope and independent 0..1 cap; " +
+				"no source recovery modes")
+		}
+		return runSinglePageRefresh(*tenant, *kb, *source, *pageRefresh, *callBudget, *expected, *dir, *apply)
+	}
 	if *tenant == 0 || uuid.Validate(*kb) != nil || uuid.Validate(*source) != nil || *attempt < 0 || *callBudget < 0 ||
 		*callBudget > 16 ||
 		*auditPath == "" ||

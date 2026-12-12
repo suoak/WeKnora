@@ -18,13 +18,14 @@ const wikiSourceRecoveryScope = "wiki_source_recovery_plan"
 // WikiSourceRecoveryPlan is immutable admission evidence. Updating ordinary
 // source/task completion states is exclusively the normal worker's job.
 type WikiSourceRecoveryPlan struct {
-	PlanID              string   `json:"plan_id"`
-	KnowledgeID         string   `json:"knowledge_id"`
-	Attempt             int      `json:"attempt"`
-	OperationID         int64    `json:"operation_id"`
-	SourceVersion       string   `json:"source_version"`
-	MaxModelCalls       int      `json:"max_model_calls"`
-	RebuildKnownResults []string `json:"rebuild_known_results,omitempty"`
+	PlanID              string                       `json:"plan_id"`
+	KnowledgeID         string                       `json:"knowledge_id"`
+	Attempt             int                          `json:"attempt"`
+	OperationID         int64                        `json:"operation_id"`
+	SourceVersion       string                       `json:"source_version"`
+	MaxModelCalls       int                          `json:"max_model_calls"`
+	RebuildKnownResults []string                     `json:"rebuild_known_results,omitempty"`
+	PageRefresh         *WikiSinglePageRefreshTarget `json:"page_refresh,omitempty"`
 }
 
 func readWikiSourceRecoveryPlan(tx *gorm.DB, tenant uint64, kb, id string, lock bool) (*WikiSourceRecoveryPlan, error) {
@@ -87,8 +88,9 @@ func ActivateWikiSourceRecovery(
 		return ctx, err
 	}
 	var identity struct {
-		KnowledgeID string `json:"knowledge_id"`
-		Attempt     int    `json:"attempt"`
+		KnowledgeID        string `json:"knowledge_id"`
+		Attempt            int    `json:"attempt"`
+		DerivedRefreshOnly bool   `json:"derived_refresh_only"`
 	}
 	if json.Unmarshal(op.Payload, &identity) != nil || identity.KnowledgeID != source ||
 		identity.Attempt != plan.Attempt {
@@ -101,6 +103,15 @@ func ActivateWikiSourceRecovery(
 	}
 	if latest > 0 && latest != plan.Attempt {
 		return ctx, ErrWikiMCPInputsChanged
+	}
+	if plan.PageRefresh != nil {
+		if !identity.DerivedRefreshOnly || plan.MaxModelCalls != 1 {
+			return ctx, ErrWikiCheckpointConflict
+		}
+		if err := bindWikiSinglePageRefresh(ctx, r.db, proof, source, plan.PlanID, plan.PageRefresh); err != nil {
+			return ctx, err
+		}
+		ctx = context.WithValue(ctx, wikiSinglePageRefreshKey{}, true)
 	}
 	return physicalcall.WithSourceRecovery(ctx, id, source, plan.SourceVersion), nil
 }
@@ -117,6 +128,10 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 	if plan.KnowledgeID != m.RecoveryKnowledgeID || plan.SourceVersion != m.RecoverySourceVersion {
 		return errors.New("source recovery plan identity mismatch")
 	}
+	if target := plan.PageRefresh; target != nil && (m.WikiPageID != target.PageID ||
+		m.WikiPageSlug != target.Slug || len(m.DocumentIDs) != 1 || m.DocumentIDs[0] != plan.KnowledgeID) {
+		return errors.New("single-page budget cannot admit another page or model stage")
+	}
 	var used int64
 	if err = tx.Table("physical_model_calls").Where("tenant_id=? AND metadata->>'recovery_plan_id'=?",
 		m.TenantID, m.RecoveryPlanID).Count(&used).Error; err != nil {
@@ -126,6 +141,10 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 	// The row lock and insert share this transaction across concurrent workers.
 	if used >= int64(plan.MaxModelCalls) {
 		return physicalcall.ErrRecoveryBudgetExhausted
+	}
+	if target := plan.PageRefresh; target != nil {
+		return rejectUnresolvedPageRefreshCalls(singlePageRefreshCalls(tx, m.TenantID,
+			m.KnowledgeBaseID, plan.KnowledgeID, target.PageID, target.Slug))
 	}
 	return nil
 }

@@ -18,6 +18,8 @@ type WikiDerivedRefreshTarget struct {
 	SourceRefs                    types.StringArray
 	Sources, ChangedSources       []string
 	Version                       int
+	FreshFromVerifiedSource       bool
+	AlreadyProduced               bool
 }
 
 func wikiDerivedRefreshTarget(
@@ -86,7 +88,7 @@ func WikiDerivedRefreshTargets(ctx context.Context, knowledge string) []WikiDeri
 	defer s.mu.Unlock()
 	var out []WikiDerivedRefreshTarget
 	for slug, t := range s.refresh {
-		if s.stale[slug] == "" {
+		if s.stale[slug] == "" && !t.AlreadyProduced {
 			continue
 		}
 		for _, id := range t.ChangedSources {
