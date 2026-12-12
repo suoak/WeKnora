@@ -128,6 +128,10 @@ func TestPersistentKnowledgeFoldersPostgres(t *testing.T) {
 	const fullDocumentProjection = "SELECT to_jsonb(k)::text FROM knowledges k WHERE id=?"
 	var retainedBefore, retainedAfter string
 	require.NoError(t, db.Raw(fullDocumentProjection, retained.ID).Scan(&retainedBefore).Error)
+	// A downgrade past 3065 removes the new provenance column. Export it
+	// separately, as required by the production rollback plan.
+	var provenance string
+	require.NoError(t, db.Raw("SELECT ingestion_record::text FROM knowledges WHERE id=?", retained.ID).Scan(&provenance).Error)
 	var preserved []types.KnowledgeFolder
 	require.NoError(t, db.Find(&preserved).Error)
 	runner, err := migrate.New("file://migrations/versioned", dsn)
@@ -139,6 +143,8 @@ func TestPersistentKnowledgeFoldersPostgres(t *testing.T) {
 	})
 	require.NoError(t, runner.Migrate(3051))
 	require.NoError(t, runner.Migrate(3052))
+	require.NoError(t, runner.Up())
+	require.NoError(t, db.Exec("UPDATE knowledges SET ingestion_record=? WHERE id=?", provenance, retained.ID).Error)
 	require.NoError(t, db.Create(&preserved).Error)
 	require.NoError(t, db.Raw(fullDocumentProjection, retained.ID).Scan(&retainedAfter).Error)
 	require.Equal(t, retainedBefore, retainedAfter, "formal down/up must not change any document field")

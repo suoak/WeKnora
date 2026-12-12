@@ -15,10 +15,13 @@ func TestKnowledgeSubmitterProjectionUsesOriginalEvidenceWithoutChangingDocument
 	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "true")
 	f := prepareWikiSelectionFixture(t)
 	db := f.DB
+	// The historical uploader must have a verified membership in this tenant.
+	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
 	addWikiSelectionDocument(t, db, "audit-upload", "web", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "system-upload", "gitlab", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "unknown-upload", "web", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "tenant-key-upload", "web", "completed", "enabled")
+	require.NoError(t, db.Exec(`UPDATE knowledges SET ingestion_record=NULL WHERE knowledge_base_id='public-two'`).Error)
 	require.NoError(t, db.Create(&types.AuditLog{
 		TenantID: 1, ActorUserID: "B", Action: types.AuditActionKnowledgeCreated,
 		ScopeType: "knowledge_base", ScopeID: "public-two", TargetType: "knowledge",
@@ -51,7 +54,7 @@ func TestKnowledgeSubmitterProjectionUsesOriginalEvidenceWithoutChangingDocument
 	require.Equal(t, "A", rows["public-two-doc"].UserID)
 	require.Equal(t, "A", rows["public-two-doc"].Name)
 	require.Equal(t, "B", rows["audit-upload"].UserID)
-	require.Equal(t, "system_sync", rows["system-upload"].Kind)
+	require.Nil(t, rows["system-upload"], "sync is an ingestion method, never a person")
 	require.Nil(t, rows["unknown-upload"], "the current viewer or KB owner is not an attribution fallback")
 	require.Nil(t, rows["tenant-key-upload"], "legacy API audit actors are compatibility users, not uploaders")
 	wrong, err := reader.ReadKnowledgeSubmitters(context.Background(), 2, "public-two", ids)
@@ -76,9 +79,11 @@ func TestKnowledgeSubmitterRetainsOriginalCreatorAfterMoveAndSourceDeletion(t *t
 	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "true")
 	f := prepareWikiSelectionFixture(t)
 	db := f.DB
+	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
 	for _, id := range []string{"moved-upload", "foreign-origin", "deleted-source", "wrong-source-tenant"} {
 		addWikiSelectionDocument(t, db, id, "web", "completed", "enabled")
 	}
+	require.NoError(t, db.Exec(`UPDATE knowledges SET ingestion_record=NULL WHERE knowledge_base_id='public-two'`).Error)
 	for _, origin := range []*types.KnowledgeBase{
 		{ID: "old-same-tenant", TenantID: 1, Name: "Previous library", Type: "document"},
 		{ID: "old-other-tenant", TenantID: 2, Name: "Foreign library", Type: "document"},
@@ -127,12 +132,7 @@ func TestKnowledgeSubmitterRetainsOriginalCreatorAfterMoveAndSourceDeletion(t *t
 		rows["moved-upload"].UserID,
 		"moving a document preserves its original creator",
 	)
-	require.Equal(
-		t,
-		"system_sync",
-		rows["deleted-source"].Kind,
-		"source deletion does not erase attribution",
-	)
+	require.Nil(t, rows["deleted-source"], "a source does not identify a human submitter")
 	require.Nil(t, rows["foreign-origin"], "a foreign KB cannot attest the creation in this tenant")
 	require.Nil(
 		t,

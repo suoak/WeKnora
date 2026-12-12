@@ -11,7 +11,8 @@ import { shownStall } from '@/utils/knowledgeProcessingStall';
 import { knowledgeExecutionLabel } from '@/utils/knowledgeExecutionLabel';
 import { conciseProcessingError } from '@/utils/knowledgeProcessingPresentation';
 import KnowledgeParseFailureNotice from '@/components/knowledge-parse-failure-notice.vue';
-import { knowledgeSubmitterName, type KnowledgeSubmitterItem } from '@/utils/knowledgeSubmitter';
+import type { KnowledgeSubmitterItem } from '@/utils/knowledgeSubmitter';
+import KnowledgeIngestionInfo from './KnowledgeIngestionInfo.vue';
 
 interface Tag {
   id: string;
@@ -301,7 +302,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
               <span class="meta-sep" aria-hidden="true">·</span>
               <span :title="t('knowledgeBase.columnUpdatedAt')">{{ formatTime(item.updated_at) }}</span>
               <span class="meta-sep" aria-hidden="true">&middot;</span>
-              <span>{{ t('knowledgeBase.submitter') }}: {{ knowledgeSubmitterName(item, t('knowledgeBase.systemSyncSubmitter')) || t('knowledgeBase.unknownSubmitter') }}</span>
+              <KnowledgeIngestionInfo :item="item" />
             </span>
             <KnowledgeParseFailureNotice :item="item" />
             <button v-if="showFolderPath && item.folder_path" type="button" class="row-file-folder"

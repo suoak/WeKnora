@@ -46,7 +46,7 @@ func escapeLikeKeyword(keyword string) string {
 // the column here means Save can never touch it.
 // A background processor may save a struct loaded before a directory move.
 // Folder placement belongs to the explicit folder/column update operations.
-var omitFieldsOnUpdate = []string{"DeletedAt", "PendingSubtasksCount", "FolderPath"}
+var omitFieldsOnUpdate = []string{"DeletedAt", "PendingSubtasksCount", "FolderPath", "IngestionRecord"}
 
 // knowledgeRepository implements knowledge base and knowledge repository interface
 type knowledgeRepository struct {

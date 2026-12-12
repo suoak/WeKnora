@@ -933,7 +933,15 @@ func (s *DataSourceService) manualSyncUsing(
 	}
 
 	// Create sync log
+	trigger := "manual"
+	if documentOnly, _ := ctx.Value(documentReparseRunKey{}).(bool); documentOnly {
+		trigger = "document_reparse"
+	}
+	if feishusynccontrol.ReconciliationPolicy(ctx, ds.ID) != "" {
+		trigger = "source_reconciliation"
+	}
 	syncLog := &types.SyncLog{
+		Trigger:      trigger,
 		DataSourceID: dsID,
 		TenantID:     ds.TenantID,
 		Status:       types.SyncLogStatusRunning,
@@ -1221,6 +1229,9 @@ func (s *DataSourceService) processSyncAttempt(ctx context.Context, task *asynq.
 	if err != nil {
 		logger.Errorf(ctx, "failed to get sync log: %v", err)
 		return err
+	}
+	if syncLog.TenantID != ds.TenantID || syncLog.DataSourceID != ds.ID || payload.TenantID != ds.TenantID {
+		return types.ErrStaleSyncExecution
 	}
 	if datasource.LegacyFeishuSyncSuspended(ds.Type) {
 		// ProcessSync already holds the DB execution fence. Terminally reject old
@@ -2281,6 +2292,27 @@ func (s *DataSourceService) ingestItem(
 	item *types.FetchedItem,
 	tagIDs []string,
 ) (bool, error) {
+	if ds == nil {
+		return false, datasource.ErrDataSourceInvalid
+	}
+	if tenant, ok := types.TenantIDFromContext(ctx); ok && tenant != ds.TenantID {
+		return false, datasource.ErrDataSourceInvalid
+	}
+	i := types.TaskInitiatorFromContext(ctx)
+	r := types.KnowledgeIngestionRecord{TenantID: ds.TenantID, KnowledgeBaseID: ds.KnowledgeBaseID,
+		Method: "datasource_sync", Trigger: kbActivityTrigger(ctx), DataSourceID: ds.ID,
+		DataSourceName: ds.Name, OwnerUserID: ds.OwnerUserID, InitiatorUserID: i.UserID,
+		APIKeyID: i.APIKeyID, APIKeyName: i.APIKeyName}
+	if task, ok := ctx.Value(kbActivityTaskContextKey{}).(kbActivityTaskMetadata); ok {
+		r.TaskID = task.TaskID
+	}
+	if execution, ok := types.SyncExecutionFromContext(ctx); ok {
+		if execution.TenantID != ds.TenantID || execution.DataSourceID != ds.ID {
+			return false, types.ErrStaleSyncExecution
+		}
+		r.SyncLogID = execution.SyncLogID
+	}
+	ctx = types.WithKnowledgeIngestion(ctx, r)
 	if ordinarySyncSource(ds) && getFileType(item.FileName) == "json" {
 		if err := docparser.ValidateJSONContent(item.Content); err != nil {
 			return false, err
@@ -2352,6 +2384,11 @@ func (s *DataSourceService) ingestItem(
 	for k, v := range item.Metadata {
 		metadata[k] = v
 	}
+	// Connector fields cannot replace server-owned source identity.
+	metadata["datasource_id"] = ds.ID
+	metadata["external_id"] = item.ExternalID
+	metadata["source_resource_id"] = item.SourceResourceID
+	delete(metadata, "submitter")
 
 	if isFeishuAdmissionSource(ds.Type) {
 		existing, err := s.knowledgeService.GetRepository().
@@ -2432,7 +2469,17 @@ func (s *DataSourceService) ingestItem(
 		// never find it. Attach the datasource keys on fresh creation only;
 		// the duplicate path reuses an existing row that must not be re-tagged.
 		if created != nil {
-			metadataBytes, mErr := json.Marshal(metadata)
+			merged, mErr := created.Metadata.Map()
+			if mErr != nil {
+				return isUpdate, mErr
+			}
+			if merged == nil {
+				merged = map[string]interface{}{}
+			}
+			for key, value := range metadata {
+				merged[key] = value
+			}
+			metadataBytes, mErr := json.Marshal(merged)
 			if mErr != nil {
 				return isUpdate, fmt.Errorf("marshal datasource metadata: %w", mErr)
 			}

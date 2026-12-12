@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { resolve, join } from 'node:path'
+import { chromium } from '@playwright/test'
+
+const root = resolve(import.meta.dirname, '../..')
+const evidence = process.env.INGESTION_BROWSER_EVIDENCE || join(tmpdir(), 'knowledge-ingestion-browser')
+await mkdir(evidence, { recursive: true })
+const server = spawn(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), '--host', '127.0.0.1', '--port', '5179', '--strictPort'], { cwd: root, stdio: 'inherit' })
+let browser
+try {
+  const url = 'http://127.0.0.1:5179/tests/knowledge-ingestion/index.html'
+  let ready = false
+  for (let i = 0; i < 120; i++) {
+    try { if ((await fetch(url)).ok) { ready = true; break } } catch {}
+    if (server.exitCode !== null) throw new Error('Vite exited')
+    await new Promise(r => setTimeout(r, 500))
+  }
+  assert.ok(ready, 'fixture server did not become ready')
+  browser = await chromium.launch({ headless: true })
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(String(error)))
+  await page.goto(url)
+  await page.locator('.ingestion-info').first().waitFor()
+  let listText
+  for (const view of ['list', 'card']) {
+    await page.locator('#' + view).click()
+    await page.locator(`#view[data-view="${view}"]`).waitFor()
+    const info = page.locator('.ingestion-info')
+    assert.equal(await info.count(), 5)
+    const text = await info.allTextContents()
+    assert.match(text[0], /执行主体: 系统调度器.*系统自动同步.*研发飞书云盘/s)
+    assert.match(text[1], /提交人: 触发人甲.*手动触发同步/s)
+    assert.match(text[2], /提交人: 上传人丙/)
+    assert.match(text[3], /OAuth 授权人: 授权人丁/)
+    assert.match(text[4], /执行主体: API \/ MCP/)
+    assert.ok(text.every(t => !/提交人: 系统同步/.test(t)))
+    if (view === 'list') listText = text
+    else assert.deepEqual(text, listText, 'list and card attribution must match')
+    await info.nth(1).getByRole('button', { name: '入库溯源' }).click()
+    const details = page.locator('.provenance-details:visible')
+    await details.waitFor()
+    for (const expected of ['负责人乙', '触发人甲', 'synthetic-run-001', 'synthetic-task-001']) {
+      assert.ok((await details.innerText()).includes(expected), expected)
+    }
+    await page.screenshot({ path: join(evidence, view + '.png'), fullPage: true })
+    await page.locator('h1').click()
+  }
+  assert.deepEqual(errors, [])
+  console.log(JSON.stringify({ passed: true, views: ['list', 'card'], scenarios: 5, evidence }))
+} finally {
+  await browser?.close()
+  server.kill()
+}

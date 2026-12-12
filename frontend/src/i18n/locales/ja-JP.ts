@@ -496,6 +496,13 @@ const messages = {
     sharedTooltip: '共有スペース経由で外部ワークスペースからアクセス'
   },
   knowledgeBase: {
+    ingestion: {
+      executor: '実行主体', scheduler: 'システムスケジューラ', auto: '自動同期', manual: '手動同期', details: '取り込み履歴',
+      source: 'データソース', owner: 'ソース責任者', method: '取り込み方法', trigger: '同期トリガー',
+      initiator: '実際の実行者', authorizedUser: 'OAuth 認可者', time: '取り込み日時',
+      methods: { manual_upload: '手動アップロード', datasource_sync: 'データソース同期', feishu_personal_oauth: 'Feishu 個人 OAuth', api_mcp: 'API / MCP', background: '復旧・バックグラウンド処理', unknown: '不明（記録なし）' },
+      triggers: { manual: '手動実行', schedule: '定期実行', api: 'API / MCP', system: 'バックグラウンド処理', document_reparse: '文書の再解析', source_reconciliation: 'ソース再確認', unknown: '不明（記録なし）' },
+    },
     systemSyncSubmitter: '自動同期',
     encryptedDocumentReason: '文書が暗号化されているため解析できません',
     encryptedDocumentAction: '暗号化を解除してから、暗号化されていないファイルをアップロードしてください。自動再試行は停止しています。',

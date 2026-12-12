@@ -69,7 +69,8 @@ const (
 
 // DataSource represents a configured external data source for synchronization
 type DataSource struct {
-	SyncHealth *DataSourceSyncHealth `json:"sync_health,omitempty" gorm:"-"`
+	OwnerUserID string                `json:"owner_user_id" gorm:"type:varchar(36);not null;default:''"`
+	SyncHealth  *DataSourceSyncHealth `json:"sync_health,omitempty" gorm:"-"`
 	// Server-owned document policy. Generic edits must not replace it or change ACLs.
 	DocumentDeferrals JSON `json:"-"                     gorm:"type:jsonb;not null;default:'[]'"`
 	// Source-local access quarantine, independent from scheduler status.
@@ -147,6 +148,10 @@ func (d *DataSource) TableName() string {
 
 // BeforeCreate hook to generate UUID
 func (d *DataSource) BeforeCreate(tx *gorm.DB) error {
+	d.OwnerUserID = ""
+	if tx != nil && tx.Statement != nil && tx.Statement.Context != nil {
+		d.OwnerUserID = TaskInitiatorFromContext(tx.Statement.Context).UserID
+	}
 	if d.ID == "" {
 		d.ID = uuid.New().String()
 	}
@@ -164,6 +169,10 @@ func (d *DataSource) AutoSyncEnabled() bool {
 
 // SyncLog records the execution of a sync task
 type SyncLog struct {
+	Trigger         string `json:"trigger" gorm:"not null;default:''"`
+	InitiatorUserID string `json:"initiator_user_id,omitempty" gorm:"not null;default:''"`
+	APIKeyID        uint64 `json:"api_key_id,omitempty" gorm:"not null;default:0"`
+	APIKeyName      string `json:"api_key_name,omitempty" gorm:"not null;default:''"`
 	// Unique identifier
 	ID string `json:"id" gorm:"type:varchar(36);primaryKey"`
 
@@ -225,6 +234,21 @@ func (s *SyncLog) TableName() string {
 
 // BeforeCreate hook to generate UUID
 func (s *SyncLog) BeforeCreate(tx *gorm.DB) error {
+	if tx != nil && tx.Statement != nil && tx.Statement.Context != nil {
+		i := TaskInitiatorFromContext(tx.Statement.Context)
+		s.InitiatorUserID, s.APIKeyID, s.APIKeyName = i.UserID, i.APIKeyID, i.APIKeyName
+	}
+	if s.Trigger == "" {
+		s.Trigger = "system"
+		if s.InitiatorUserID != "" {
+			s.Trigger = "manual"
+		} else if s.APIKeyID != 0 {
+			s.Trigger = "api"
+		}
+	}
+	if s.Trigger == "schedule" {
+		s.InitiatorUserID = ""
+	}
 	if s.ID == "" {
 		s.ID = uuid.New().String()
 	}

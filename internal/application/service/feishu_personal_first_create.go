@@ -231,7 +231,19 @@ func (p *PersonalRecovery) bridgeFirstCreate(
 			current.CandidateVersionID == k.ID {
 			return repository.ErrPersonalIdentity
 		}
-		if err := tx.Create(k).Error; err != nil {
+		// Reauthorization restores the OAuth owner for access, not evidence of
+		// who initiated this background recovery. Do not impersonate that owner.
+		method := "background"
+		if types.FeishuAuthMode(m.AuthMode) == types.FeishuUserOAuth {
+			method = "feishu_personal_oauth"
+		}
+		taskID, _ := asynq.GetTaskID(ctx)
+		provenance := types.KnowledgeIngestionRecord{TenantID: k.TenantID, KnowledgeBaseID: k.KnowledgeBaseID,
+			Method: method, Trigger: "system", TaskID: taskID}
+		if method == "feishu_personal_oauth" {
+			provenance.AuthorizedUserID = m.UserID
+		}
+		if err := tx.WithContext(types.WithKnowledgeIngestion(tx.Statement.Context, provenance)).Create(k).Error; err != nil {
 			return err
 		}
 		if err := tx.Create(op).Error; err != nil {

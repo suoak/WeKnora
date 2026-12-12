@@ -257,6 +257,7 @@ func (s *Scheduler) triggerSyncContext(ctx context.Context, dataSourceID string,
 	}
 
 	syncLog := &types.SyncLog{
+		Trigger:      "schedule",
 		DataSourceID: dataSourceID,
 		TenantID:     tenantID,
 		Status:       types.SyncLogStatusRunning,

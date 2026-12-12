@@ -18,17 +18,22 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
 	}
 	var rows []struct{ ID, Kind, UserID, Name string }
 	err := r.db.WithContext(ctx).Raw(`WITH allowed AS (
- SELECT id,tenant_id,knowledge_base_id,channel,
+ SELECT id,tenant_id,knowledge_base_id,channel,ingestion_record,
  metadata->'submitter'->>'user_id' AS stored_submitter_user_id,
  metadata->>'datasource_id' AS datasource_id FROM knowledges
  WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL
 ), people AS (
+ SELECT k.id,k.ingestion_record->>'initiator_user_id' AS user_id,-1 AS priority FROM allowed k
+ WHERE coalesce(k.ingestion_record->>'initiator_user_id','')<>''
+ AND CAST(k.ingestion_record->>'tenant_id' AS TEXT)=CAST(k.tenant_id AS TEXT)
+ AND coalesce(k.ingestion_record->>'trigger','')<>'schedule'
+ UNION ALL
  SELECT k.id,k.stored_submitter_user_id AS user_id,0 AS priority FROM allowed k
- WHERE coalesce(k.stored_submitter_user_id,'')<>''
+ WHERE coalesce(k.stored_submitter_user_id,'')<>'' AND k.ingestion_record IS NULL
  UNION ALL
  SELECT k.id,m.user_id,1 AS priority FROM allowed k
  JOIN feishu_personal_imports m ON m.knowledge_id=k.id AND m.kb_id=k.knowledge_base_id
- WHERE m.user_id<>''
+ WHERE m.user_id<>'' AND m.auth_mode='user_oauth' AND k.ingestion_record IS NULL
  UNION ALL
  SELECT k.id,a.actor_user_id,2 AS priority FROM allowed k
  JOIN audit_logs a ON a.tenant_id=k.tenant_id AND a.scope_type='knowledge_base'
@@ -36,10 +41,12 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
  WHERE origin.id=a.scope_id AND origin.tenant_id=k.tenant_id))
  AND a.target_type='knowledge' AND a.target_id=k.id
  AND a.action='knowledge.created' AND a.outcome IN ('accepted','success')
- WHERE a.actor_user_id<>''
- AND (coalesce(a.details->>'api_key_id','')='' OR EXISTS (
+ WHERE a.actor_user_id<>'' AND k.ingestion_record IS NULL
+ AND ((coalesce(a.details->>'api_key_id','')='' AND coalesce(a.details->>'api_key_name','')='') OR EXISTS (
  SELECT 1 FROM tenant_api_keys credential
  WHERE CAST(credential.id AS TEXT)=a.details->>'api_key_id'
+ AND (credential.tenant_id=k.tenant_id OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope
+ WHERE scope.api_key_id=credential.id AND scope.tenant_id=k.tenant_id))
  AND credential.scope_type='user_mcp' AND credential.owner_user_id=a.actor_user_id))
 ), best AS (SELECT id,MIN(priority) AS priority FROM people GROUP BY id), chosen AS (
  SELECT p.id,MIN(p.user_id) AS user_id FROM people p
@@ -47,22 +54,20 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
  GROUP BY p.id HAVING COUNT(DISTINCT p.user_id)=1
 ), resolved AS (
  SELECT p.id,u.id AS user_id,u.username AS name FROM chosen p
+ JOIN allowed k ON k.id=p.id
  JOIN users u ON u.id=p.user_id AND u.deleted_at IS NULL AND trim(u.username)<>''
+ AND (u.tenant_id=k.tenant_id OR EXISTS(SELECT 1 FROM tenant_members tm
+ WHERE tm.user_id=u.id AND tm.tenant_id=k.tenant_id AND tm.status='active' AND tm.deleted_at IS NULL))
 )
 SELECT k.id,coalesce(r.user_id,'') AS user_id,coalesce(r.name,'') AS name,
  CASE WHEN r.user_id IS NOT NULL THEN 'user'
- WHEN EXISTS(SELECT 1 FROM people p WHERE p.id=k.id) THEN ''
- WHEN EXISTS(SELECT 1 FROM data_sources d WHERE d.id=k.datasource_id
- AND d.tenant_id=k.tenant_id AND d.knowledge_base_id=k.knowledge_base_id
- AND d.type=k.channel) THEN 'system_sync' ELSE '' END AS kind
+ ELSE '' END AS kind
 FROM allowed k LEFT JOIN resolved r ON r.id=k.id`, tenant, kb, ids).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
-		if row.Kind == "system_sync" {
-			out[row.ID] = &types.KnowledgeSubmitter{Kind: row.Kind}
-		} else if row.Kind == "user" && !types.IsSyntheticUserID(row.UserID) && strings.TrimSpace(row.Name) != "" {
+		if row.Kind == "user" && !types.IsSyntheticUserID(row.UserID) && strings.TrimSpace(row.Name) != "" {
 			out[row.ID] = &types.KnowledgeSubmitter{Kind: row.Kind, UserID: row.UserID, Name: row.Name}
 		}
 	}
