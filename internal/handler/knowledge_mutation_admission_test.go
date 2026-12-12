@@ -81,8 +81,11 @@ func (s *mutationAdmissionKnowledge) RegenerateKnowledgeSummary(context.Context,
 	return nil, s.err
 }
 
-func (s *mutationAdmissionKnowledge) UpdateKnowledgeTagBatch(context.Context, string, map[string][]string) error {
+func (s *mutationAdmissionKnowledge) UpdateKnowledgeTagBatch(
+	ctx context.Context, _ string, _ map[string][]string,
+) error {
 	s.tagsCalled = true
+	s.writeGrant = access.RequireKBWrite(ctx, &types.KnowledgeBase{ID: "kb", TenantID: 7}) == nil
 	return s.err
 }
 
@@ -144,7 +147,7 @@ func TestMovingDocumentAdmissionRejectsBeforeEnqueue(t *testing.T) {
 	}
 }
 
-func TestBatchMutationRequiresCreatorOrAdminAndWriteGrant(t *testing.T) {
+func TestBatchContributionRequiresContributorAndWriteGrant(t *testing.T) {
 	for _, route := range []string{"reparse", "tags explicit", "tags inferred"} {
 		for _, creator := range []string{"user", "colleague"} {
 			t.Run(route+creator, func(t *testing.T) {
@@ -169,21 +172,49 @@ func TestBatchMutationRequiresCreatorOrAdminAndWriteGrant(t *testing.T) {
 					}
 				}
 				w := mutationRequest(r, method, "/batch", body)
-				if creator == "user" {
-					require.Equal(t, 200, w.Code, w.Body.String())
-					if route == "reparse" {
-						require.True(t, kg.writeGrant)
-						require.NotNil(t, queue.task)
-					} else {
-						require.True(t, kg.tagsCalled)
-					}
+				require.Equal(t, 200, w.Code, w.Body.String())
+				require.True(t, kg.writeGrant)
+				if route == "reparse" {
+					require.NotNil(t, queue.task)
 				} else {
-					require.Equal(t, 403, w.Code, w.Body.String())
-					require.Nil(t, queue.task)
-					require.False(t, kg.tagsCalled)
+					require.True(t, kg.tagsCalled)
 				}
 			})
 		}
+	}
+}
+
+func TestBatchContributionRejectsViewerBeforeSideEffects(t *testing.T) {
+	for _, operation := range []string{"reparse", "tags explicit", "tags inferred"} {
+		t.Run(operation, func(t *testing.T) {
+			kg := &mutationAdmissionKnowledge{rows: []*types.Knowledge{admissionKnowledge(false)}}
+			queue := &documentDeleteEnqueuer{}
+			h := &KnowledgeHandler{
+				cfg: transferHandlerConfig(), kbService: admissionKB("user"), kgService: kg, asynqClient: queue,
+			}
+			r := transferHandlerRouter(nil)
+			r.POST("/batch", func(c *gin.Context) {
+				caller := types.CallerFromContext(c.Request.Context())
+				caller.Role = types.TenantRoleViewer
+				c.Request = c.Request.WithContext(types.WithCaller(c.Request.Context(), caller))
+				if operation == "reparse" {
+					h.BatchReparseKnowledge(c)
+				} else {
+					h.UpdateKnowledgeTagBatch(c)
+				}
+			})
+			body := `{"kb_id":"kb","ids":["doc"]}`
+			switch operation {
+			case "tags explicit":
+				body = `{"kb_id":"kb","updates":{"doc":["tag"]}}`
+			case "tags inferred":
+				body = `{"updates":{"doc":["tag"]}}`
+			}
+			w := mutationRequest(r, http.MethodPost, "/batch", body)
+			require.Equal(t, 403, w.Code, w.Body.String())
+			require.Nil(t, queue.task)
+			require.False(t, kg.tagsCalled)
+		})
 	}
 }
 

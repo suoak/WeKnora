@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { useUploadTasksStore, type UploadBatch } from '@/stores/uploadTasks'
+import { useUIStore } from '@/stores/ui'
 import {
   estimateRate,
   estimateRemainingSeconds,
@@ -23,7 +24,17 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const store = useUploadTasksStore()
+const ui = useUIStore()
 const { items, batches, summary, visible, collapsed } = storeToRefs(store)
+const canWriteItem = (item: UploadItem) => {
+  const kbId = store.batchById.get(item.batchId)?.kbId
+  return !!kbId && ui.contentWriteKbId === kbId && ui.contentWriteAllowed
+}
+const writableRetries = computed(() => items.value.filter(item =>
+  canWriteItem(item) && (item.transfer === 'failed' || item.transfer === 'cancelled')))
+const retryWritableFailures = () => {
+  for (const item of writableRetries.value) void store.retryItem(item.id)
+}
 
 const hovering = ref(false)
 const filter = ref<'all' | 'issues'>('all')
@@ -334,6 +345,7 @@ onBeforeUnmount(() => {
               v-for="item in group.items"
               :key="item.id"
               :item="item"
+              :content-write-allowed="canWriteItem(item)"
               @cancel="store.cancelItem"
               @retry="store.retryItem"
               @open="openItem"
@@ -342,20 +354,20 @@ onBeforeUnmount(() => {
           </template>
         </div>
 
-        <footer v-if="isUploading || summary.retryable > 0" class="panel-footer">
+        <footer v-if="isUploading || writableRetries.length > 0" class="panel-footer">
           <t-button v-if="isUploading" variant="text" size="small" @click="store.cancelAll()">
             {{ t('uploadTasks.cancelAll') }}
           </t-button>
           <t-button
-            v-if="summary.retryable > 0"
+            v-if="writableRetries.length > 0"
             class="panel-footer-retry"
             theme="primary"
             variant="text"
             size="small"
-            @click="store.retryFailed()"
+            @click="retryWritableFailures"
           >
             <template #icon><t-icon name="refresh" /></template>
-            {{ t('uploadTasks.retryFailed', { count: summary.retryable }) }}
+            {{ t('uploadTasks.retryFailed', { count: writableRetries.length }) }}
           </t-button>
         </footer>
       </div>

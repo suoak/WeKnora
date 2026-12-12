@@ -1,7 +1,18 @@
 import { test, expect, type Page } from '@playwright/test'
 import { fixtureApi, testAgent } from '../agent-editor/fixtures'
 
-async function setup(page: Page, options: { engineFailure?: boolean; parseFailure?: boolean; failOnce?: boolean; uploadGate?: Promise<void>; faults?: Record<string, number | 'offline' | 'duplicate'> } = {}) {
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return
+  const state = await page.evaluate(() => {
+    const pinia = (document.querySelector('#app') as any)?.__vue_app__?.config.globalProperties.$pinia
+    const confirm = pinia?._s.get('uploadConfirm')
+    const ui = pinia?._s.get('ui')
+    return { visible: confirm?.visible, kbId: confirm?.kbInfo?.id, pending: !!confirm?.pendingResolve, files: confirm?.files?.length, contentWriteKbId: ui?.contentWriteKbId, contentWriteAllowed: ui?.contentWriteAllowed }
+  })
+  await info.attach('permission-state', { body: JSON.stringify(state), contentType: 'application/json' })
+})
+
+async function setup(page: Page, options: { engineFailure?: boolean; parseFailure?: boolean; failOnce?: boolean; uploadGate?: Promise<void>; permissionGate?: Promise<void>; canWrite?: boolean; faults?: Record<string, number | 'offline' | 'duplicate'> } = {}) {
   const api = await fixtureApi(page)
   const kb = { id: 'local-kb', tenant_id: 1, creator_id: testAgent.creator_id, name: 'Upload acceptance KB', type: 'document', storage_backend_id: 'local', embedding_model_id: 'embedding', summary_model_id: 'local-chat-model', chunking_config: {}, indexing_strategy: {}, capabilities: { vector: true, keyword: true, wiki: false } }
   const doc = (name: string) => ({ id: name, knowledge_base_id: kb.id, file_name: name, title: name, file_type: 'txt', type: 'file', file_size: 100, folder_path: '', parse_status: 'completed', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z', tags: [] })
@@ -9,6 +20,7 @@ async function setup(page: Page, options: { engineFailure?: boolean; parseFailur
   let uploads = 0, listReads = 0, reparses = 0
   const events: any[] = []
   const failedNames = new Set<string>()
+  let canWrite = options.canWrite ?? true
   await page.addInitScript(() => {
     localStorage.setItem('weknora.kb.docs.viewMode', 'list')
     Object.assign(window, { uploadRefreshEvents: [] })
@@ -16,6 +28,12 @@ async function setup(page: Page, options: { engineFailure?: boolean; parseFailur
   })
   await page.route('**/api/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname
+    if (path.endsWith('/knowledge/content-write-access') && request.method() === 'POST') {
+      if (options.permissionGate) await options.permissionGate
+      return route.fulfill({ status: canWrite ? 200 : 403, json: canWrite
+        ? { success: true, data: { content_write: true } }
+        : { success: false, error: { message: '当前知识库没有上传权限' } } })
+    }
     if (path.endsWith('/system/parser-engines')) return route.fulfill({ status: options.engineFailure ? 500 : 200, json: options.engineFailure ? { success: false } : { data: [{ Name: 'builtin', Available: true, FileTypes: ['txt'] }] } })
     if (path.endsWith('/knowledge/file') && request.method() === 'POST') {
       uploads++
@@ -51,7 +69,7 @@ async function setup(page: Page, options: { engineFailure?: boolean; parseFailur
   })
   await page.goto('/platform/knowledge-bases/local-kb', { waitUntil: 'domcontentloaded' })
   await expect(page.locator('.doc-filter-toggle')).toBeVisible({ timeout: 30000 })
-  return { api, get uploads() { return uploads }, get listReads() { return listReads }, get reparses() { return reparses }, docs, events }
+  return { api, get uploads() { return uploads }, get listReads() { return listReads }, get reparses() { return reparses }, setCanWrite(value: boolean) { canWrite = value }, docs, events }
 }
 
 function files(total: number, good = total, skipped = 0) {
@@ -68,6 +86,57 @@ async function confirm(page: Page) {
   await page.locator('.upload-confirm-modal .modal-footer .t-button--theme-primary').click()
   await expect(page.locator('.upload-tasks-panel')).toBeVisible()
 }
+
+test('unresolved permission hides upload actions until the server admits the user', async ({ page }) => {
+  let release!: () => void
+  const permissionGate = new Promise<void>(resolve => { release = resolve })
+  const state = await setup(page, { permissionGate })
+  try {
+    await expect(page.locator('.kb-upload-source-dropdown')).toBeHidden()
+  } finally {
+    release()
+  }
+  await expect(page.locator('.kb-upload-source-dropdown')).toBeVisible()
+  expect(state.uploads).toBe(0)
+})
+
+test('read-only admission hides upload actions', async ({ page }) => {
+  const state = await setup(page, { canWrite: false })
+  await expect(page.locator('.kb-upload-source-dropdown')).toBeHidden()
+  expect(state.uploads).toBe(0)
+})
+
+test('revoked permission at confirmation sends no file body', async ({ page }) => {
+  const state = await setup(page)
+  await select(page, files(2))
+  state.setCanWrite(false)
+  await page.locator('.upload-confirm-modal .modal-footer .t-button--theme-primary').click()
+  await expect(page.locator('.upload-confirm-modal')).toBeHidden({ timeout: 20000 })
+  await expect(page.locator('.kb-upload-source-dropdown')).toBeHidden()
+  expect(state.uploads).toBe(0)
+})
+
+test('upload 403 stops queued files and hides retry and reparse controls', async ({ page }) => {
+  let release!: () => void
+  const uploadGate = new Promise<void>(resolve => { release = resolve })
+  const selection = files(11)
+  const state = await setup(page, { uploadGate, faults: Object.fromEntries(selection.map(file => [file.name, 403])) })
+  try {
+    await select(page, selection)
+    await confirm(page)
+    await expect.poll(() => state.uploads).toBeGreaterThan(0)
+    state.setCanWrite(false)
+    release()
+    await expect(page.locator('.upload-task-row.is-upload_failed')).toHaveCount(11, { timeout: 20000 })
+    await expect(page.locator('.kb-upload-source-dropdown')).toBeHidden()
+    await expect(page.locator('.panel-footer-retry')).toBeHidden()
+    await expect(page.locator('.upload-task-row .row-action')).toHaveCount(0)
+    await expect(page.locator('.reparse-action')).toHaveCount(0)
+    expect(state.uploads).toBeLessThan(11)
+  } finally {
+    release()
+  }
+})
 
 for (const [total, good] of [[11, 10], [67, 66], [67, 5]]) {
   test(`${total} files: ${good} succeed and ${total - good} failures are fully visible without reload`, async ({ page }, info) => {

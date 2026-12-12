@@ -32,7 +32,7 @@ import { useAuthStore } from '@/stores/auth'
 import { clearPortalIntent, consumePortalIntent, readPortalIntent } from '@/utils/portalIntent'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { useUIStore } from '@/stores/ui'
-import { getKnowledgeBaseById } from '@/api/knowledge-base/index'
+import { getKnowledgeBaseById, requireKBContentWrite } from '@/api/knowledge-base/index'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { useI18n } from 'vue-i18n'
 import { collectDroppedFiles } from './collectDroppedFiles'
@@ -132,7 +132,8 @@ const shouldHandleGlobalFileDrag = (event: DragEvent): boolean => {
     // Settings and its teleported skill drawers own their uploads. This runs
     // in document capture, before a local drop handler can stop propagation.
     const enabled = !uiStore.showSettingsModal && (
-        isChatDropRoute() || (route.name === 'knowledgeBaseDetail' && !!getCurrentKbId())
+        isChatDropRoute() || (route.name === 'knowledgeBaseDetail' && !!getCurrentKbId()
+            && uiStore.contentWriteKbId === getCurrentKbId() && uiStore.contentWriteAllowed)
     );
     if (!enabled) {
         dragCounter = 0;
@@ -185,13 +186,23 @@ const handleGlobalDrop = async (event: DragEvent) => {
         return;
     }
     
+    const targetKbId = getCurrentKbId();
+    try {
+        await requireKBContentWrite(targetKbId!);
+    } catch {
+        uiStore.contentWriteAllowed = false;
+        MessagePlugin.warning('当前账号没有此知识库的上传或编辑权限，请联系空间管理员');
+        window.dispatchEvent(new CustomEvent('kbContentPermissionChanged', { detail: { kbId: targetKbId } }));
+        return;
+    }
     const isInitialized = await checkKnowledgeBaseInitialization();
     if (!isInitialized) {
         return;
     }
+    if (targetKbId !== getCurrentKbId() || !uiStore.contentWriteAllowed) return;
 
     window.dispatchEvent(new CustomEvent('weknora:knowledge-file-drop', {
-        detail: { kbId: getCurrentKbId(), files: droppedFiles }
+        detail: { kbId: targetKbId, files: droppedFiles }
     }));
 }
 
