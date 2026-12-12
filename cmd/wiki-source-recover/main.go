@@ -369,7 +369,8 @@ func run() error {
 		if *tenant == 0 || uuid.Validate(*kb) != nil || uuid.Validate(*source) != nil ||
 			uuid.Validate(*pageRefresh) != nil || *callBudget < 0 || *callBudget > 1 ||
 			*rearm != "" || *rearmMissing || *rebuildKnown != "" || *auditPath != "" || *attempt != 0 {
-			return errors.New("single-page refresh requires exact scope and independent 0..1 cap; no source recovery modes")
+			return errors.New("single-page refresh requires exact scope and independent 0..1 cap; " +
+				"no source recovery modes")
 		}
 		return runSinglePageRefresh(*tenant, *kb, *source, *pageRefresh, *callBudget, *expected, *dir, *apply)
 	}

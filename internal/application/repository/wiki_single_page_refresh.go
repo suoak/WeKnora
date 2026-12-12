@@ -56,9 +56,13 @@ func singlePageRefreshIdentity(tx *gorm.DB, tenant uint64, kb, source, pageID st
 		return nil, err
 	}
 	refs := page.SourceKnowledgeIDs()
+	var metadata map[string]json.RawMessage
+	if len(page.PageMetadata) > 0 && json.Unmarshal(page.PageMetadata, &metadata) != nil {
+		return nil, errors.New("page metadata is invalid")
+	}
 	if page.Status != types.WikiPageStatusPublished || page.PageType == types.WikiPageTypeIndex ||
 		page.LastEditSource != types.WikiEditSourcePipeline || page.LastEditorID != "" ||
-		len(refs) != 1 || refs[0] != source {
+		len(refs) != 1 || refs[0] != source || len(metadata) != 0 {
 		return nil, errors.New("page is not an unchanged single-source pipeline publication")
 	}
 	var seal WikiMCPProvenance
@@ -79,7 +83,7 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 	kb, source, pageID string, cap int, expected string, apply bool,
 ) (*WikiSinglePageRefreshPreview, error) {
 	if db.Name() != "postgres" || tenant == 0 || kb == "" || source == "" || pageID == "" ||
-		cap < 0 || cap > 1 || apply && (expected == "" || cap != 1) {
+		!WikiDocumentSelectionForKB(kb) || cap < 0 || cap > 1 || apply && (expected == "" || cap != 1) {
 		return nil, errors.New("exact page/source scope required; a fresh page needs exactly one model admission")
 	}
 	var out *WikiSinglePageRefreshPreview
@@ -119,7 +123,8 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 			ResponseReceivedAt      *time.Time
 		}
 		q := tx.Table("physical_model_calls").Where("tenant_id=? AND metadata->>'knowledge_base_id'=? AND "+
-			"(jsonb_exists(metadata->'document_ids',?) OR metadata->>'wiki_page_id'=? OR metadata->>'wiki_page_slug'=?)",
+			"(jsonb_exists(metadata->'document_ids',?) OR metadata->>'wiki_page_id'=? OR "+
+			"metadata->>'wiki_page_slug'=?)",
 			tenant, kb, source, page.ID, page.Slug)
 		var unresolved int64
 		if err := q.Session(&gorm.Session{}).Where("NOT ((outcome='http_success' AND body_complete=true " +
@@ -137,7 +142,8 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 		if len(calls) > 4096 {
 			return errors.New("single-page physical-call bound exceeded")
 		}
-		out = &WikiSinglePageRefreshPreview{TenantID: tenant, KBID: kb, SourceID: source, SourceVersion: proof.Sources[source],
+		out = &WikiSinglePageRefreshPreview{
+			TenantID: tenant, KBID: kb, SourceID: source, SourceVersion: proof.Sources[source],
 			NeedsModel: true, MaxModelCalls: cap, PriorCalls: int64(len(calls)), Target: WikiSinglePageRefreshTarget{
 				PageID: page.ID, Slug: page.Slug, Version: page.Version, BodyETag: page.BodyDependencyETag(),
 				SourceEpoch: proof.Epochs[source]}}
@@ -174,7 +180,8 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 		if err != nil {
 			return err
 		}
-		return tx.Create(&types.TaskPendingOp{TenantID: tenant, TaskType: "wiki:source_recovery", Scope: wikiSourceRecoveryScope,
+		return tx.Create(&types.TaskPendingOp{
+			TenantID: tenant, TaskType: "wiki:source_recovery", Scope: wikiSourceRecoveryScope,
 			ScopeID: kb, Op: "planned", DedupKey: out.Plan.PlanID, Payload: raw, EnqueuedAt: time.Now().UTC()}).Error
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: !apply})
 	return out, err
@@ -204,7 +211,8 @@ func bindWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, proof *wikiGene
 	}
 	state.refresh[page.Slug] = WikiDerivedRefreshTarget{PageID: page.ID, Slug: page.Slug, Title: page.Title,
 		PageType: page.PageType, Version: page.Version, BodyETag: target.BodyETag, EditSource: page.LastEditSource,
-		SourceRefs: append(types.StringArray(nil), page.SourceRefs...), Sources: []string{source}, ChangedSources: []string{source},
+		SourceRefs: append(types.StringArray(nil), page.SourceRefs...), Sources: []string{source},
+		ChangedSources:          []string{source},
 		FreshFromVerifiedSource: true}
 	return nil
 }

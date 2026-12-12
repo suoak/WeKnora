@@ -276,8 +276,8 @@ func replacePreservedWikiPage(ctx context.Context, tx *gorm.DB, page *types.Wiki
 	}
 	fresh := state.refresh[page.Slug].FreshFromVerifiedSource
 	if fresh {
-		// Unknown historical metadata/aliases are retained in history, not
-		// promoted into the new contribution's current source proof.
+		// Do not promote historical metadata or aliases into the new source
+		// proof. The original body and aliases remain in the revision above.
 		metadata = page.PageMetadata
 	}
 	if target := state.refresh[page.Slug]; target.PageID != "" && !target.FreshFromVerifiedSource {
