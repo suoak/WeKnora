@@ -18,13 +18,14 @@ const wikiSourceRecoveryScope = "wiki_source_recovery_plan"
 // WikiSourceRecoveryPlan is immutable admission evidence. Updating ordinary
 // source/task completion states is exclusively the normal worker's job.
 type WikiSourceRecoveryPlan struct {
-	PlanID              string   `json:"plan_id"`
-	KnowledgeID         string   `json:"knowledge_id"`
-	Attempt             int      `json:"attempt"`
-	OperationID         int64    `json:"operation_id"`
-	SourceVersion       string   `json:"source_version"`
-	MaxModelCalls       int      `json:"max_model_calls"`
-	RebuildKnownResults []string `json:"rebuild_known_results,omitempty"`
+	PlanID              string                       `json:"plan_id"`
+	KnowledgeID         string                       `json:"knowledge_id"`
+	Attempt             int                          `json:"attempt"`
+	OperationID         int64                        `json:"operation_id"`
+	SourceVersion       string                       `json:"source_version"`
+	MaxModelCalls       int                          `json:"max_model_calls"`
+	RebuildKnownResults []string                     `json:"rebuild_known_results,omitempty"`
+	PageRefresh         *WikiSinglePageRefreshTarget `json:"page_refresh,omitempty"`
 }
 
 func readWikiSourceRecoveryPlan(tx *gorm.DB, tenant uint64, kb, id string, lock bool) (*WikiSourceRecoveryPlan, error) {
@@ -87,8 +88,9 @@ func ActivateWikiSourceRecovery(
 		return ctx, err
 	}
 	var identity struct {
-		KnowledgeID string `json:"knowledge_id"`
-		Attempt     int    `json:"attempt"`
+		KnowledgeID        string `json:"knowledge_id"`
+		Attempt            int    `json:"attempt"`
+		DerivedRefreshOnly bool   `json:"derived_refresh_only"`
 	}
 	if json.Unmarshal(op.Payload, &identity) != nil || identity.KnowledgeID != source ||
 		identity.Attempt != plan.Attempt {
@@ -101,6 +103,14 @@ func ActivateWikiSourceRecovery(
 	}
 	if latest > 0 && latest != plan.Attempt {
 		return ctx, ErrWikiMCPInputsChanged
+	}
+	if plan.PageRefresh != nil {
+		if !identity.DerivedRefreshOnly || plan.MaxModelCalls != 1 {
+			return ctx, ErrWikiCheckpointConflict
+		}
+		if err := bindWikiSinglePageRefresh(ctx, r.db, proof, source, plan.PageRefresh); err != nil {
+			return ctx, err
+		}
 	}
 	return physicalcall.WithSourceRecovery(ctx, id, source, plan.SourceVersion), nil
 }

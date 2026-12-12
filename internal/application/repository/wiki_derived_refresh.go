@@ -18,6 +18,7 @@ type WikiDerivedRefreshTarget struct {
 	SourceRefs                    types.StringArray
 	Sources, ChangedSources       []string
 	Version                       int
+	FreshFromVerifiedSource       bool
 }
 
 func wikiDerivedRefreshTarget(

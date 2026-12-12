@@ -1,0 +1,127 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWikiSinglePageRefreshPostgres(t *testing.T) {
+	if os.Getenv("WIKI_SELECTION_NATIVE_TEST") != "true" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	for _, scenario := range []string{"refresh", "source-changed", "page-changed", "revoked", "foreign-tenant",
+		"existing-operation", "uncertain-call", "existing-proof", "zero-cap"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Setenv("KNOWHUB_WIKI_PAGE_RECOVERY", "0") // synthetic model; physical budget is tested separately below
+			db, svc, old := wikiPublishedSourceRefreshFixture(t, false)
+			require.NoError(t, db.Model(&types.WikiPage{}).Where("id=?", old.ID).
+				Updates(map[string]any{"last_edit_source": "pipeline", "last_editor_id": ""}).Error)
+			require.NoError(t, db.Where("page_id=?", old.ID).Delete(&repository.WikiMCPProvenance{}).Error)
+			svc.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
+			svc.chunkRepo = repository.NewChunkRepository(db)
+			ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
+			plan, err := repository.PrepareWikiSinglePageRefresh(ctx, db, 1, "public-two", "public-two-doc", old.ID, 1, "", false)
+			require.NoError(t, err)
+			require.Nil(t, plan.Plan)
+			var ops int64
+			require.NoError(t, db.Model(&types.TaskPendingOp{}).Count(&ops).Error)
+			require.Zero(t, ops, "preview cannot create source or repair work")
+			var sourceBefore types.Knowledge
+			require.NoError(t, db.First(&sourceBefore, "id=?", "public-two-doc").Error)
+			switch scenario {
+			case "source-changed":
+				require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", "public-two-doc").
+					Update("title", "a different source revision").Error)
+			case "page-changed":
+				require.NoError(t, db.Model(&types.WikiPage{}).Where("id=?", old.ID).Update("title", "another subject").Error)
+			case "revoked":
+				require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", "public-two-doc").
+					Update("enable_status", "disabled").Error)
+			case "foreign-tenant":
+				_, err = repository.PrepareWikiSinglePageRefresh(ctx, db, 2, "public-two", "public-two-doc", old.ID, 1, plan.Snapshot, true)
+				require.Error(t, err)
+				return
+			case "existing-operation":
+				require.NoError(t, db.Create(&types.TaskPendingOp{TenantID: 1, Scope: "knowledge_base", ScopeID: "public-two",
+					TaskType: "wiki:ingest", Op: "ingest", DedupKey: "public-two-doc", Payload: json.RawMessage(`{}`)}).Error)
+			case "uncertain-call":
+				recorder := repository.NewPhysicalModelRecorder(db)
+				m := physicalcall.Metadata{TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "model",
+					LogicalOperationID: "unresolved", DocumentIDs: []string{"public-two-doc"}, WikiPageSlug: old.Slug}
+				require.NoError(t, recorder.Start(ctx, physicalcall.Started{PhysicalCallID: strings.Repeat("a", 32),
+					Metadata: m, StartedAt: time.Now().UTC()}))
+			case "existing-proof":
+				work, err := svc.personalWikiProofContext(ctx, "public-two", "public-two-doc")
+				require.NoError(t, err)
+				candidate := &types.WikiPage{ID: old.ID, TenantID: 1, KnowledgeBaseID: "public-two", Slug: old.Slug,
+					Title: old.Title, PageType: "concept", Status: "published", Content: "new verified contribution",
+					SourceRefs: types.StringArray{"public-two-doc"}}
+				_, err = svc.wikiService.CreatePage(work, candidate)
+				require.NoError(t, err)
+			case "zero-cap":
+				_, err = repository.PrepareWikiSinglePageRefresh(ctx, db, 1, "public-two", "public-two-doc", old.ID, 0, plan.Snapshot, true)
+				require.Error(t, err)
+				return
+			}
+			admitted, err := repository.PrepareWikiSinglePageRefresh(ctx, db, 1, "public-two", "public-two-doc", old.ID, 1, plan.Snapshot, true)
+			if scenario != "refresh" {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, admitted.Plan)
+			_, err = repository.PrepareWikiSinglePageRefresh(ctx, db, 1, "public-two", "public-two-doc", old.ID, 1, plan.Snapshot, true)
+			require.Error(t, err, "duplicate apply cannot mint another operation or cap")
+			work, err := svc.personalWikiProofContext(ctx, "public-two", "public-two-doc")
+			require.NoError(t, err)
+			repo := svc.wikiService.(*wikiPageService).repo
+			work, err = repository.ActivateWikiSourceRecovery(work, repo, admitted.Plan.PlanID, "public-two-doc", admitted.Plan.OperationID)
+			require.NoError(t, err)
+			_, err = repo.GetBySlug(work, "public-two", old.Slug)
+			require.ErrorIs(t, err, repository.ErrWikiPageNotFound, "historical body stays outside generation reads")
+			updates := reconcileWikiDerivedRefresh(work, WikiPendingOp{KnowledgeID: "public-two-doc", DerivedRefreshOnly: true}, nil)
+			require.Len(t, updates, 1)
+			require.Empty(t, collectTaxonomyItems(map[string][]SlugUpdate{old.Slug: updates}))
+			model := &derivedRefreshModel{answer: `{"supported":true,"summary":"Current facts","markdown":"# Before\nOnly current verified facts."}`}
+			changed, _, _, err := svc.reduceSlugUpdates(work, model, "public-two", old.Slug, updates, 1, &WikiBatchContext{}, nil)
+			require.NoError(t, err)
+			require.True(t, changed)
+			require.Equal(t, 1, model.calls)
+			require.NotContains(t, model.messages[0].Content, old.Content)
+			var current types.WikiPage
+			require.NoError(t, db.First(&current, "id=?", old.ID).Error)
+			require.Equal(t, old.Slug, current.Slug)
+			require.Equal(t, old.Version+1, current.Version)
+			var revision types.WikiPageRevision
+			require.NoError(t, db.First(&revision, "page_id=? AND version=?", old.ID, old.Version).Error)
+			require.Equal(t, old.Content, revision.Content)
+			var sourceAfter types.Knowledge
+			require.NoError(t, db.First(&sourceAfter, "id=?", sourceBefore.ID).Error)
+			require.Equal(t, sourceBefore, sourceAfter, "refresh owns no document state, slot or attempt")
+			var proof repository.WikiMCPProvenance
+			require.NoError(t, db.Where("page_id=?", old.ID).Take(&proof).Error)
+			var sources map[string]string
+			require.NoError(t, json.Unmarshal([]byte(proof.SourceVersions), &sources))
+			require.Len(t, sources, 1)
+			// Enforce the existing durable cap independently of the synthetic provider.
+			m := physicalcall.Metadata{TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "model",
+				LogicalOperationID: "fresh-page", DocumentIDs: []string{"public-two-doc"}, WikiPageSlug: old.Slug,
+				RecoveryPlanID: admitted.Plan.PlanID, RecoveryKnowledgeID: "public-two-doc",
+				RecoverySourceVersion: admitted.Plan.SourceVersion}
+			recorder := repository.NewPhysicalModelRecorder(db)
+			require.NoError(t, recorder.Start(ctx, physicalcall.Started{PhysicalCallID: strings.Repeat("b", 32), Metadata: m, StartedAt: time.Now().UTC()}))
+			m.LogicalOperationID = "second-call"
+			require.ErrorIs(t, recorder.Start(ctx, physicalcall.Started{PhysicalCallID: strings.Repeat("c", 32), Metadata: m, StartedAt: time.Now().UTC()}),
+				physicalcall.ErrRecoveryBudgetExhausted)
+		})
+	}
+}
