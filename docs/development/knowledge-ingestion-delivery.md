@@ -32,6 +32,8 @@
 - SQLite repository 提交人、删除来源、移动、冲突审计、多租户和 Channel 差异测试通过；后续源码变化继续运行同组检查。
 - Orca 真实浏览器使用实际 DocumentListView / DocumentCardView 与合成数据验收：5 种来源、两视图文本一致，手动/自动标签、调度主体、OAuth 授权人、来源和弹层负责人/批次/任务均可见。该验收不代表生产端到端导入已执行。
 
+浏览器证据：[列表与定时同步详情](evidence/knowledge-ingestion/list.png)、[卡片与手动同步详情](evidence/knowledge-ingestion/card.png)。评审 PR：[#612](https://github.com/suoak/WeKnora/pull/612)，生产基线与覆盖率待核实期间保留草稿。
+
 Windows 本机执行 Go 时遇到 GOSUMDB 配置、sqlite3.h 与 MinGW 缺少 RstrtMgr 导入库；仅在命令环境/临时目录修正测试工具链，不改项目依赖。修正后 types、repository、database 目标测试通过，SQLite 3065 迁移 up/down/up 和治理通过；PostgreSQL 因本地未配置隔离 DSN 跳过。服务包仍被现有 DuckDB 静态库与本机 MinGW 的 C++ 异常处理 ABI 链接不兼容拦住（`__gxx_personality_seh0` / `_Unwind_Resume`），尚未在本机执行该包测试。Linux CI 必须补齐服务和 PostgreSQL 验证，不将未运行/跳过项记为成功。
 
 新增 CI `knowledge-ingestion.yml`：Linux race 测试、隔离 PostgreSQL 投影与迁移 up/down/up、SQLite 真实迁移、前端类型/构建/多语言、Playwright 实际组件验收。PostgreSQL 使用随机隔离 schema 与合成数据，不使用生产连接。浏览器测试入口在 tests 目录，不作为生产构建入口。
