@@ -91,7 +91,7 @@ func TestKnowledgeContentWriteHTTPMatrix(t *testing.T) {
 			RegisterKnowledgeRoutes(r.Group("/api/v1"), h, g)
 			probe := httptest.NewRecorder()
 			basePath := "/api/v1/knowledge-bases/kb/knowledge"
-			r.ServeHTTP(probe, httptest.NewRequest("GET", basePath+"/content-write-access", nil))
+			r.ServeHTTP(probe, httptest.NewRequest("POST", basePath+"/content-write-access", nil))
 			require.Equal(t, tt.want, probe.Code, probe.Body.String())
 			for _, name := range []string{"sample.pdf", "sample.docx", "sample.md", "sample.xlsx"} {
 				for _, folder := range []string{"", "business/nested/"} {

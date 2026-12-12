@@ -115,10 +115,11 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 	// ingest 能力才能写内容，且仍受 KB 范围限制；清空 KB 只允许 full-access key。
 	kb := g.apiKeyGroup(r.Group("/knowledge-bases/:id/knowledge"), apiKeyIngest(apiKeyFullAccess()))
 	kbRead := kb.With(apiKeyRetrieve(apiKeyFullAccess()))
-	// Read-only admission probe using exactly the upload authorization chain.
+	// Side-effect-free admission probe using the upload authorization chain.
+	// POST also subjects it to ingress write restrictions (including 8443).
 	// Machine principals still require ingest, and Personal MCP's route gate
 	// and the read-only entry remain authoritative before reaching this route.
-	kb.GET("/content-write-access", g.Contributor(), g.KBAccessWrite("id"), func(c *gin.Context) {
+	kb.POST("/content-write-access", g.Contributor(), g.KBAccessWrite("id"), func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"content_write": true}})
 	})
 	{

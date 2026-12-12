@@ -859,7 +859,7 @@ export function deleteEmptyKnowledgeFolder(kbId: string, path: string) {
 
 /** Fresh admission check; runs the same role and target-KB guards as uploads. */
 export async function requireKBContentWrite(id: string): Promise<void> {
-  const response: any = await get(`/api/v1/knowledge-bases/${encodeURIComponent(id)}/knowledge/content-write-access`);
+  const response: any = await post(`/api/v1/knowledge-bases/${encodeURIComponent(id)}/knowledge/content-write-access`, {});
   if (response?.success !== true || response?.data?.content_write !== true) {
     throw { status: 403, message: '当前账号没有此知识库的上传或编辑权限，请联系空间管理员' };
   }
