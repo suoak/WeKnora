@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -287,4 +288,50 @@ func TestWikiSinglePageRefreshOlderWorkerRejectsDelivery(t *testing.T) {
 		[]byte(`{"page_refresh_only":true}`)))
 	require.Error(t, err)
 	require.False(t, called, "rollback must preserve the new plan instead of treating it as ordinary ingestion")
+}
+
+type pageRefreshUnavailablePending struct {
+	wikiKBGuardPendingRepo
+	drained bool
+}
+
+func (r *pageRefreshUnavailablePending) DrainUnclaimedAndRelease(
+	context.Context, string, string, string, string, time.Time,
+) ([]string, error) {
+	r.drained = true
+	return nil, nil
+}
+
+func TestWikiSinglePageRefreshUnavailableRetainsAllWork(t *testing.T) {
+	for _, scenario := range []string{"kb-deleted", "wiki-disabled", "no-model", "model-deleted", "model-error"} {
+		t.Run(scenario, func(t *testing.T) {
+			kb := &types.KnowledgeBase{ID: "kb", IndexingStrategy: types.IndexingStrategy{WikiEnabled: true}}
+			base := &wikiGuardKBService{kb: kb}
+			model := &wikiUnavailableModelService{}
+			switch scenario {
+			case "kb-deleted":
+				base.kb, base.err = nil, repository.ErrKnowledgeBaseNotFound
+			case "wiki-disabled":
+				kb.IndexingStrategy.WikiEnabled = false
+			case "model-deleted", "model-error":
+				kb.SummaryModelID = "model"
+				model.err = ErrModelNotFound
+				if scenario == "model-error" {
+					model.err = errors.New("model configuration unavailable")
+				}
+			}
+			pending := &pageRefreshUnavailablePending{}
+			svc := &wikiIngestService{kbService: base, modelService: model, pendingRepo: pending}
+			payload, err := json.Marshal(WikiIngestPayload{
+				TenantID: 1, KnowledgeBaseID: "kb",
+				KnowledgeID: "11111111-1111-4111-8111-111111111111", RecoveryPlanID: strings.Repeat("a", 64),
+				PageRefreshOnly: true,
+			})
+			require.NoError(t, err)
+			err = svc.Handle(context.Background(), asynq.NewTask(types.TypeWikiPageRefresh, payload))
+			require.ErrorContains(t, err, "work retained")
+			require.False(t, pending.drained, "a bounded recovery cannot drain other source operations")
+			require.Empty(t, pending.deletedKBs, "recovery does not own KB deletion cleanup")
+		})
+	}
 }
