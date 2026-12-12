@@ -1529,19 +1529,23 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	var freshRefs []linkRef
 	var folderPruneIDs []string
 	var changeDesc strings.Builder
+	metadataOnlyFinalize := len(rows) > 0
 	for _, r := range rows {
 		ids = append(ids, r.ID)
 		if r.Op == wikiFinalizeOpFolderPrune {
 			pruneRowIDs = append(pruneRowIDs, r.ID)
 		}
 		if len(r.Payload) == 0 {
+			metadataOnlyFinalize = false
 			continue
 		}
 		var row wikiFinalizeRow
 		if err := json.Unmarshal(r.Payload, &row); err != nil {
+			metadataOnlyFinalize = false
 			logger.Warnf(ctx, "wiki finalize: unmarshal row id=%d failed: %v", r.ID, err)
 			continue
 		}
+		metadataOnlyFinalize = metadataOnlyFinalize && row.MetadataOnly
 		if r.Op == wikiFinalizeOpFolderPrune {
 			folderPruneIDs = append(folderPruneIDs, row.FolderIDs...)
 			continue
@@ -1607,7 +1611,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	if synthesisModelID == "" {
 		synthesisModelID = kb.SummaryModelID
 	}
-	if synthesisModelID == "" {
+	if synthesisModelID == "" && !metadataOnlyFinalize {
 		if firstAddFinalize || changeDesc.Len() > 0 || s.personalWikiProofEnabled() {
 			return errors.New("wiki first-add synthesis model unavailable")
 		}
@@ -1642,7 +1646,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	freshRefs = verifiedRefs
 
 	indexRebuilt := false
-	if changeDesc.Len() > 0 && synthesisModelID != "" {
+	if !metadataOnlyFinalize && changeDesc.Len() > 0 && synthesisModelID != "" {
 		chatModel, mErr := s.modelService.GetChatModel(ctx, synthesisModelID)
 		if mErr != nil {
 			return fmt.Errorf("wiki finalize: synthesis model unavailable: %w", mErr)

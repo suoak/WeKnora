@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
 )
 
@@ -242,4 +244,31 @@ func TestWikiSinglePageRefreshPostgresRecordedGeneration(t *testing.T) {
 	require.NoError(t, f.DB.Table("wiki_generation_checkpoints").Where("page_slug=? AND state='persisted'",
 		old.Slug).Count(&persisted).Error)
 	require.EqualValues(t, 1, persisted)
+	// Deferred convergence stays durable and proof-checked, but a one-page
+	// refresh must not admit an unbudgeted knowledge-base synthesis call.
+	svc.knowledgeSvc.(*knowledgeService).config = &config.Config{
+		PersonalMCP: &config.PersonalMCPConfig{Enabled: true},
+	}
+	svc.knowledgeRepo = repository.NewKnowledgeRepository(f.DB)
+	svc.pendingRepo = repository.NewTaskPendingOpsRepository(f.DB)
+	svc.kbService = &wikiGuardKBService{kb: &types.KnowledgeBase{
+		ID: "public-two", TenantID: 1, SummaryModelID: "must-not-be-loaded",
+		IndexingStrategy: types.IndexingStrategy{WikiEnabled: true},
+	}}
+	svc.task = &wikiGuardTaskQueue{}
+	_, err = svc.enqueueFinalize(work, WikiIngestPayload{
+		TenantID: 1, KnowledgeBaseID: "public-two", RecoveryPlanID: admitted.Plan.PlanID,
+	}, []string{old.Slug}, nil, []wikiFinalizeChange{{Action: wikiFinalizeAdded}}, nil)
+	require.NoError(t, err)
+	var rows []types.TaskPendingOp
+	require.NoError(t, f.DB.Where("task_type=?", wikiFinalizeTaskType).Find(&rows).Error)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		var payload wikiFinalizeRow
+		require.NoError(t, json.Unmarshal(row.Payload, &payload))
+		require.True(t, payload.MetadataOnly, "the no-extra-model property survives queue handoff")
+	}
+	require.NoError(t, svc.ProcessWikiFinalize(context.Background(), asynq.NewTask(types.TypeWikiFinalize,
+		[]byte(`{"tenant_id":1,"knowledge_base_id":"public-two"}`))))
+	require.EqualValues(t, 1, calls.Load())
 }

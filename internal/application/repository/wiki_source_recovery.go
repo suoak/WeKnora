@@ -111,6 +111,7 @@ func ActivateWikiSourceRecovery(
 		if err := bindWikiSinglePageRefresh(ctx, r.db, proof, source, plan.PlanID, plan.PageRefresh); err != nil {
 			return ctx, err
 		}
+		ctx = context.WithValue(ctx, wikiSinglePageRefreshKey{}, true)
 	}
 	return physicalcall.WithSourceRecovery(ctx, id, source, plan.SourceVersion), nil
 }

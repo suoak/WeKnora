@@ -287,10 +287,11 @@ type wikiFinalizeChange struct {
 // finalize lane. Exactly one of {Slug, Change, FolderIDs} is set,
 // distinguished by the row's Op column.
 type wikiFinalizeRow struct {
-	Slug      string              `json:"slug,omitempty"`
-	Title     string              `json:"title,omitempty"`
-	Change    *wikiFinalizeChange `json:"change,omitempty"`
-	FolderIDs []string            `json:"folder_ids,omitempty"`
+	MetadataOnly bool                `json:"metadata_only,omitempty"`
+	Slug         string              `json:"slug,omitempty"`
+	Title        string              `json:"title,omitempty"`
+	Change       *wikiFinalizeChange `json:"change,omitempty"`
+	FolderIDs    []string            `json:"folder_ids,omitempty"`
 }
 
 // WikiDeletedTombstoneKey returns the Redis key used to mark a knowledge as
@@ -846,6 +847,7 @@ func (s *wikiIngestService) enqueueFinalize(
 	}
 	rows := make([]*types.TaskPendingOp, 0, len(affectedSlugs)+len(changes)+1)
 	appendRow := func(op, key string, row wikiFinalizeRow) error {
+		row.MetadataOnly = apprepo.WikiSinglePageRefreshActive(ctx)
 		b, err := json.Marshal(row)
 		if err != nil {
 			return err

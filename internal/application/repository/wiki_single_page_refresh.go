@@ -22,6 +22,14 @@ type WikiSinglePageRefreshTarget struct {
 	SourceEpoch string `json:"source_epoch"`
 }
 
+type wikiSinglePageRefreshKey struct{}
+
+// WikiSinglePageRefreshActive marks only a server-activated immutable page plan.
+func WikiSinglePageRefreshActive(ctx context.Context) bool {
+	active, _ := ctx.Value(wikiSinglePageRefreshKey{}).(bool)
+	return active
+}
+
 type WikiSinglePageRefreshPreview struct {
 	TenantID      uint64                      `json:"tenant_id"`
 	KBID          string                      `json:"knowledge_base_id"`
