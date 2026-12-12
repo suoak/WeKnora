@@ -180,6 +180,17 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 	if target == nil {
 		return false, "", false, nil
 	} // already valid; never call a model again
+	if target.AlreadyProduced {
+		page, err := s.wikiService.GetPageBySlug(ctx, kb, slug)
+		if err != nil {
+			return false, "", false, err
+		}
+		*result = page
+		if page.Status == types.WikiPageStatusDraft {
+			return true, "ingest", false, nil
+		}
+		return false, "reuse", false, nil
+	}
 	ctx, _ = repository.StartWikiInputTrace(ctx, target.Sources...)
 	var sources strings.Builder
 	var chunkIDs types.StringArray

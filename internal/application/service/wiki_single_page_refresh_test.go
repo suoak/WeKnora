@@ -27,6 +27,7 @@ func TestWikiSinglePageRefreshPostgres(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			t.Setenv("KNOWHUB_WIKI_PAGE_RECOVERY", "0") // synthetic model; physical budget is tested separately below
 			db, svc, old := wikiPublishedSourceRefreshFixture(t, false)
+			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
 			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
 			require.NoError(t, db.Model(&types.WikiPage{}).Where("id=?", old.ID).
 				Updates(map[string]any{"last_edit_source": "pipeline", "last_editor_id": ""}).Error)
@@ -132,6 +133,7 @@ func TestWikiSinglePageRefreshPostgres(t *testing.T) {
 			// Enforce the existing durable cap independently of the synthetic provider.
 			m := physicalcall.Metadata{TenantID: 1, KnowledgeBaseID: "public-two", ModelID: "model",
 				LogicalOperationID: "fresh-page", DocumentIDs: []string{"public-two-doc"}, WikiPageSlug: old.Slug,
+				WikiPageID:     old.ID,
 				RecoveryPlanID: admitted.Plan.PlanID, RecoveryKnowledgeID: "public-two-doc",
 				RecoverySourceVersion: admitted.Plan.SourceVersion}
 			recorder := repository.NewPhysicalModelRecorder(db)
@@ -153,7 +155,8 @@ func TestWikiSinglePageRefreshPostgresRecordedGeneration(t *testing.T) {
 	t.Setenv("KNOWHUB_WIKI_PAGE_RECOVERY", "1")
 	t.Setenv("KNOWHUB_WIKI_PHYSICAL_CALLS", "1")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
-	f := wikiCheckpointFixture(t)
+	f := prepareWikiSelectionFixture(t)
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
 	var calls atomic.Int64
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		raw, err := io.ReadAll(req.Body)
@@ -200,12 +203,36 @@ func TestWikiSinglePageRefreshPostgresRecordedGeneration(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.EqualValues(t, 1, calls.Load())
+	// A new worker resumes its own proved draft rather than spending another cap.
+	work, _, err = repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-two", "public-two-doc")
+	require.NoError(t, err)
+	work = repository.WithWikiRecoveryBatch(work)
+	work, err = repository.ActivateWikiSourceRecovery(work, repo, admitted.Plan.PlanID,
+		"public-two-doc", admitted.Plan.OperationID)
+	require.NoError(t, err)
+	updates = reconcileWikiDerivedRefresh(work, WikiPendingOp{
+		KnowledgeID: "public-two-doc", DerivedRefreshOnly: true, dbID: admitted.Plan.OperationID,
+	}, nil)
+	changed, _, _, err = svc.reduceSlugUpdates(work, model, "public-two", old.Slug,
+		updates, 1, &WikiBatchContext{}, nil)
+	require.NoError(t, err)
+	require.True(t, changed)
+	require.EqualValues(t, 1, calls.Load())
 	require.NoError(t, svc.publishDraftPages(work, "public-two", []string{old.Slug}))
 	store := repository.PersonalWikiStore{DB: f.DB}
 	visible, _, err := store.VerifiedPages(ctx, 1, "public-two", []string{"public-two-doc"})
 	require.NoError(t, err)
 	require.Len(t, visible, 1)
 	require.Equal(t, old.ID, visible[0].ID)
+	work, _, err = repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-two", "public-two-doc")
+	require.NoError(t, err)
+	work = repository.WithWikiRecoveryBatch(work)
+	work, err = repository.ActivateWikiSourceRecovery(work, repo, admitted.Plan.PlanID,
+		"public-two-doc", admitted.Plan.OperationID)
+	require.NoError(t, err)
+	updates = reconcileWikiDerivedRefresh(work, WikiPendingOp{
+		KnowledgeID: "public-two-doc", DerivedRefreshOnly: true, dbID: admitted.Plan.OperationID,
+	}, nil)
 	changed, _, _, err = svc.reduceSlugUpdates(work, model, "public-two", old.Slug,
 		updates, 1, &WikiBatchContext{}, nil)
 	require.NoError(t, err)

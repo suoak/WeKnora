@@ -108,7 +108,7 @@ func ActivateWikiSourceRecovery(
 		if !identity.DerivedRefreshOnly || plan.MaxModelCalls != 1 {
 			return ctx, ErrWikiCheckpointConflict
 		}
-		if err := bindWikiSinglePageRefresh(ctx, r.db, proof, source, plan.PageRefresh); err != nil {
+		if err := bindWikiSinglePageRefresh(ctx, r.db, proof, source, plan.PlanID, plan.PageRefresh); err != nil {
 			return ctx, err
 		}
 	}
@@ -127,6 +127,10 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 	if plan.KnowledgeID != m.RecoveryKnowledgeID || plan.SourceVersion != m.RecoverySourceVersion {
 		return errors.New("source recovery plan identity mismatch")
 	}
+	if target := plan.PageRefresh; target != nil && (m.WikiPageID != target.PageID ||
+		m.WikiPageSlug != target.Slug || len(m.DocumentIDs) != 1 || m.DocumentIDs[0] != plan.KnowledgeID) {
+		return errors.New("single-page budget cannot admit another page or model stage")
+	}
 	var used int64
 	if err = tx.Table("physical_model_calls").Where("tenant_id=? AND metadata->>'recovery_plan_id'=?",
 		m.TenantID, m.RecoveryPlanID).Count(&used).Error; err != nil {
@@ -136,6 +140,10 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 	// The row lock and insert share this transaction across concurrent workers.
 	if used >= int64(plan.MaxModelCalls) {
 		return physicalcall.ErrRecoveryBudgetExhausted
+	}
+	if target := plan.PageRefresh; target != nil {
+		return rejectUnresolvedPageRefreshCalls(singlePageRefreshCalls(tx, m.TenantID,
+			m.KnowledgeBaseID, plan.KnowledgeID, target.PageID, target.Slug))
 	}
 	return nil
 }

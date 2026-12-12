@@ -20,6 +20,10 @@ import (
 // This supplemental page delivery owns no parse slot and never recreates a
 // consumed source operation. Its new operation and cap commit atomically.
 func runSinglePageRefresh(tenant uint64, kb, source, page string, cap int, expected, dir string, apply bool) error {
+	if apply && (os.Getenv("KNOWHUB_WIKI_PAGE_RECOVERY") != "1" ||
+		os.Getenv("KNOWHUB_WIKI_PHYSICAL_CALLS") != "1") {
+		return errors.New("single-page apply requires the existing durable checkpoint and physical-call controls")
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	db, err := gorm.Open(postgres.Open(os.Getenv("WIKI_REGEN_POSTGRES_DSN")), &gorm.Config{Logger: logger.Discard})

@@ -36,6 +36,25 @@ type WikiSinglePageRefreshPreview struct {
 	Plan          *WikiSourceRecoveryPlan     `json:"plan,omitempty"`
 }
 
+func singlePageRefreshCalls(tx *gorm.DB, tenant uint64, kb, source, page, slug string) *gorm.DB {
+	return tx.Table("physical_model_calls").Where("tenant_id=? AND metadata->>'knowledge_base_id'=? AND "+
+		"(jsonb_exists(metadata->'document_ids',?) OR metadata->>'wiki_page_id'=? OR "+
+		"metadata->>'wiki_page_slug'=?)", tenant, kb, source, page, slug)
+}
+
+func rejectUnresolvedPageRefreshCalls(q *gorm.DB) error {
+	var unresolved int64
+	if err := q.Session(&gorm.Session{}).Where("NOT ((outcome='http_success' AND body_complete=true " +
+		"AND response_received_at IS NOT NULL) OR (" + physicalRetrySafeSQL + "))").
+		Count(&unresolved).Error; err != nil {
+		return err
+	}
+	if unresolved != 0 {
+		return errors.New("source or page has unresolved physical calls; original evidence retained")
+	}
+	return nil
+}
+
 func singlePageRefreshIdentity(tx *gorm.DB, tenant uint64, kb, source, pageID string) (*types.WikiPage, error) {
 	var sourceRow struct {
 		ParseStatus          string
@@ -122,18 +141,9 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 			PhysicalCallID, Outcome string
 			ResponseReceivedAt      *time.Time
 		}
-		q := tx.Table("physical_model_calls").Where("tenant_id=? AND metadata->>'knowledge_base_id'=? AND "+
-			"(jsonb_exists(metadata->'document_ids',?) OR metadata->>'wiki_page_id'=? OR "+
-			"metadata->>'wiki_page_slug'=?)",
-			tenant, kb, source, page.ID, page.Slug)
-		var unresolved int64
-		if err := q.Session(&gorm.Session{}).Where("NOT ((outcome='http_success' AND body_complete=true " +
-			"AND response_received_at IS NOT NULL) OR (" + physicalRetrySafeSQL + "))").
-			Count(&unresolved).Error; err != nil {
+		q := singlePageRefreshCalls(tx, tenant, kb, source, page.ID, page.Slug)
+		if err := rejectUnresolvedPageRefreshCalls(q); err != nil {
 			return err
-		}
-		if unresolved != 0 {
-			return errors.New("source or page has unresolved physical calls; original evidence retained")
 		}
 		if err := q.Select("physical_call_id,outcome,response_received_at").Order("physical_call_id").
 			Limit(4097).Find(&calls).Error; err != nil {
@@ -188,11 +198,67 @@ func PrepareWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, tenant uint6
 }
 
 func bindWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, proof *wikiGenerationProof,
-	source string, target *WikiSinglePageRefreshTarget,
+	source, planID string, target *WikiSinglePageRefreshTarget,
 ) error {
 	state := preservingGeneration(ctx)
 	if state == nil || proof.Epochs[source] != target.SourceEpoch {
 		return ErrWikiMCPInputsChanged
+	}
+	if err := rejectUnresolvedPageRefreshCalls(singlePageRefreshCalls(db.WithContext(ctx),
+		proof.Tenant, proof.KB, source, target.PageID, target.Slug)); err != nil {
+		return err
+	}
+	// A worker can stop after its new page commits but before publication or
+	// operation settlement. Resume only THIS plan's exact, currently proved
+	// committed result; the old unproved body never qualifies for this path.
+	var current types.WikiPage
+	if err := db.WithContext(ctx).Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS page_refresh_resume").
+		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL", target.PageID,
+			proof.Tenant, proof.KB).Take(&current).Error; err != nil {
+		return err
+	}
+	if current.Version > target.Version && current.Slug == target.Slug &&
+		current.LastEditSource == types.WikiEditSourcePipeline && current.LastEditorID == "" &&
+		(current.Status == types.WikiPageStatusDraft || current.Status == types.WikiPageStatusPublished ||
+			isWikiDerivedHistory(&current)) {
+		if err := verifyWikiProof(db.WithContext(ctx), &current, proof, false, nil); err != nil {
+			return err
+		}
+		var receipts int64
+		etags := []string{current.BodyDependencyETag()}
+		if current.Status == types.WikiPageStatusPublished {
+			// The existing atomic publisher changes only status/updated_at.
+			// A crash after publishing may leave this plan's receipt at draft.
+			// Match every other signed byte; never extend this to old unsigned rows.
+			draft := current
+			draft.Status = types.WikiPageStatusDraft
+			etags = append(etags, draft.BodyDependencyETag())
+		}
+		if err := db.WithContext(ctx).Table("wiki_generation_checkpoints c").
+			Joins("JOIN physical_model_calls p ON p.metadata->>'generation_id'=c.checkpoint_key "+
+				"AND p.tenant_id=c.tenant_id AND p.metadata->>'generation_owner'=c.owner_token").
+			Where("c.tenant_id=? AND c.knowledge_base_id=? AND c.state='persisted' AND c.persisted_page_id=? "+
+				"AND c.persisted_page_etag IN ? AND p.metadata->>'recovery_plan_id'=? "+
+				"AND p.outcome='http_success' AND p.body_complete=true AND p.response_received_at IS NOT NULL",
+				proof.Tenant, proof.KB, target.PageID, etags, planID).Count(&receipts).Error; err != nil {
+			return err
+		}
+		if receipts != 1 {
+			return ErrWikiCheckpointConflict
+		}
+		state.mu.Lock()
+		defer state.mu.Unlock()
+		if !state.readable[current.ID] {
+			return ErrWikiMCPUnverified
+		}
+		if state.refresh == nil {
+			state.refresh = map[string]WikiDerivedRefreshTarget{}
+		}
+		state.refresh[current.Slug] = WikiDerivedRefreshTarget{PageID: current.ID, Slug: current.Slug,
+			Title: current.Title, PageType: current.PageType, Version: current.Version,
+			SourceRefs: current.SourceRefs, Sources: []string{source}, ChangedSources: []string{source},
+			AlreadyProduced: true}
+		return nil
 	}
 	page, err := singlePageRefreshIdentity(db.WithContext(ctx), proof.Tenant, proof.KB, source, target.PageID)
 	if err != nil {
