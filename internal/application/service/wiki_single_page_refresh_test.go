@@ -323,7 +323,8 @@ func TestWikiSinglePageRefreshUnavailableRetainsAllWork(t *testing.T) {
 				}
 			}
 			pending := &pageRefreshUnavailablePending{}
-			svc := &wikiIngestService{kbService: base, modelService: model, pendingRepo: pending,
+			svc := &wikiIngestService{
+				kbService: base, modelService: model, pendingRepo: pending,
 				knowledgeSvc: &knowledgeService{config: &config.Config{
 					PersonalMCP: &config.PersonalMCPConfig{Enabled: true},
 				}},
