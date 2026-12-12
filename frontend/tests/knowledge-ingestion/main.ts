@@ -25,13 +25,14 @@ const items = [
 const app = createApp({ setup() {
   const view = ref('list')
   const props = { items, kbId: 'synthetic-kb', selectedIds: new Set<string>(), canEdit: false, canDownload: false,
-    canMutateKnowledge: false, traceVisibleIds: {}, traceAvailableById: {}, batchMode: false,
+    canMutateKnowledge: false,
     moveMenuMode: 'normal' as const, moveTargetKbs: [], moveTargetsLoading: false, moveSelectedTargetName: '', moveMode: 'reuse_vectors' as const, moveSubmitting: false }
   return () => h('main', { style: 'max-width:1200px;margin:32px auto;padding:16px;font-family:sans-serif' }, [
     h('h1', '文档入库溯源验收'), h('p', '实际列表和卡片组件 · 合成数据 · 无生产连接'),
     h('button', { id: 'list', onClick: () => { view.value = 'list' } }, '列表视图'),
     h('button', { id: 'card', onClick: () => { view.value = 'card' } }, '卡片视图'),
-    h('div', { id: 'view', 'data-view': view.value, style: 'margin-top:20px' }, [h(view.value === 'list' ? DocumentListView : DocumentCardView, props)]),
+    h('div', { id: 'view', 'data-view': view.value, style: 'margin-top:20px' }, [h(view.value === 'list' ? DocumentListView : DocumentCardView,
+      { ...props, ...(view.value === 'list' ? { traceVisibleIds: {} } : { traceAvailableById: {}, batchMode: false }) })]),
   ])
 } })
 app.use(createPinia()).use(TDesign).use(createI18n({ legacy: false, locale: 'zh-CN', messages: { 'zh-CN': zhCN } })).mount('#app')

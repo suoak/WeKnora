@@ -10,7 +10,7 @@ WITH documents AS (
  FROM documents k WHERE coalesce(k.metadata->'submitter'->>'user_id','')<>''
  UNION ALL
  SELECT k.id,k.tenant_id,m.user_id,1 FROM documents k JOIN feishu_personal_imports m
- ON m.knowledge_id=k.id AND m.kb_id=k.knowledge_base_id WHERE m.user_id<>''
+ ON m.knowledge_id=k.id AND m.kb_id=k.knowledge_base_id WHERE m.user_id<>'' AND m.auth_mode='user_oauth'
  UNION ALL
  SELECT k.id,k.tenant_id,a.actor_user_id,2 FROM documents k JOIN audit_logs a
  ON a.tenant_id=k.tenant_id AND a.scope_type='knowledge_base'
@@ -18,7 +18,7 @@ WITH documents AS (
  WHERE origin.id=a.scope_id AND origin.tenant_id=k.tenant_id))
  AND a.target_type='knowledge' AND a.target_id=k.id AND a.action='knowledge.created'
  AND a.outcome IN ('accepted','success') WHERE a.actor_user_id<>''
- AND (coalesce(a.details->>'api_key_id','')='' OR EXISTS(SELECT 1 FROM tenant_api_keys key
+ AND ((coalesce(a.details->>'api_key_id','')='' AND coalesce(a.details->>'api_key_name','')='') OR EXISTS(SELECT 1 FROM tenant_api_keys key
  WHERE CAST(key.id AS TEXT)=a.details->>'api_key_id'
  AND (key.tenant_id=k.tenant_id OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope
  WHERE scope.api_key_id=key.id AND scope.tenant_id=k.tenant_id))
@@ -47,7 +47,7 @@ WITH evidence AS (
  ON a.tenant_id=d.tenant_id AND a.scope_type='knowledge_base' AND a.scope_id=d.knowledge_base_id
  AND a.target_type='data_source' AND a.target_id=d.id AND a.action='datasource.created'
  AND a.outcome IN ('accepted','success') WHERE a.actor_user_id<>''
- AND (coalesce(a.details->>'api_key_id','')='' OR EXISTS(SELECT 1 FROM tenant_api_keys key
+ AND ((coalesce(a.details->>'api_key_id','')='' AND coalesce(a.details->>'api_key_name','')='') OR EXISTS(SELECT 1 FROM tenant_api_keys key
  WHERE CAST(key.id AS TEXT)=a.details->>'api_key_id'
  AND (key.tenant_id=d.tenant_id OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope
  WHERE scope.api_key_id=key.id AND scope.tenant_id=d.tenant_id))

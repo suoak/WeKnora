@@ -33,7 +33,7 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
  UNION ALL
  SELECT k.id,m.user_id,1 AS priority FROM allowed k
  JOIN feishu_personal_imports m ON m.knowledge_id=k.id AND m.kb_id=k.knowledge_base_id
- WHERE m.user_id<>'' AND k.ingestion_record IS NULL
+ WHERE m.user_id<>'' AND m.auth_mode='user_oauth' AND k.ingestion_record IS NULL
  UNION ALL
  SELECT k.id,a.actor_user_id,2 AS priority FROM allowed k
  JOIN audit_logs a ON a.tenant_id=k.tenant_id AND a.scope_type='knowledge_base'
@@ -42,7 +42,7 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
  AND a.target_type='knowledge' AND a.target_id=k.id
  AND a.action='knowledge.created' AND a.outcome IN ('accepted','success')
  WHERE a.actor_user_id<>'' AND k.ingestion_record IS NULL
- AND (coalesce(a.details->>'api_key_id','')='' OR EXISTS (
+ AND ((coalesce(a.details->>'api_key_id','')='' AND coalesce(a.details->>'api_key_name','')='') OR EXISTS (
  SELECT 1 FROM tenant_api_keys credential
  WHERE CAST(credential.id AS TEXT)=a.details->>'api_key_id'
  AND (credential.tenant_id=k.tenant_id OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope

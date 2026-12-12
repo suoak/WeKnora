@@ -61,7 +61,7 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenan
  WHERE a.tenant_id=? AND a.scope_type='knowledge_base' AND a.scope_id IN ? AND a.target_id IN ?
  AND a.target_type='data_source' AND a.action='datasource.created'
  AND a.outcome IN ('accepted','success') AND a.actor_user_id<>''
- AND (coalesce(a.details->>'api_key_id','')='' OR EXISTS (
+ AND ((coalesce(a.details->>'api_key_id','')='' AND coalesce(a.details->>'api_key_name','')='') OR EXISTS (
  SELECT 1 FROM tenant_api_keys key WHERE CAST(key.id AS TEXT)=a.details->>'api_key_id'
  AND (key.tenant_id=a.tenant_id OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope
  WHERE scope.api_key_id=key.id AND scope.tenant_id=a.tenant_id))

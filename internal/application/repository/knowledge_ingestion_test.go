@@ -112,3 +112,35 @@ func TestKnowledgeIngestionTenantIsolationAndConflictingAudit(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, rows["drive-channel"].DataSourceID)
 }
+
+func TestKnowledgeIngestionRecoversDeletedOwnerAuditWithoutGuessingOAuthInitiator(t *testing.T) {
+	f := fixture.New(t)
+	ctx := types.WithKnowledgeIngestion(context.Background(), types.KnowledgeIngestionRecord{
+		TenantID: 99, KnowledgeBaseID: "public-kb", DataSourceID: "removed-source", DataSourceName: "Retained source", Method: "datasource_sync", Trigger: "schedule",
+	})
+	require.NoError(t, f.DB.WithContext(ctx).Create(&types.Knowledge{ID: "owner-audit", TenantID: 99, KnowledgeBaseID: "public-kb"}).Error)
+	require.NoError(t, f.DB.Exec(`UPDATE knowledges SET knowledge_base_id='private-kb' WHERE id='owner-audit'`).Error)
+	createAudit := func(actor string) {
+		require.NoError(t, f.DB.Create(&types.AuditLog{TenantID: 99, ScopeType: "knowledge_base", ScopeID: "public-kb", TargetType: "data_source",
+			TargetID: "removed-source", Action: types.AuditActionDataSourceCreated, ActorUserID: actor, Outcome: types.AuditOutcomeSuccess}).Error)
+	}
+	createAudit("B")
+	reader := repository.NewKnowledgeRepository(f.DB).(interface {
+		ReadKnowledgeIngestions(context.Context, uint64, string, []string) (map[string]*types.KnowledgeIngestion, error)
+	})
+	rows, err := reader.ReadKnowledgeIngestions(context.Background(), 99, "private-kb", []string{"owner-audit"})
+	require.NoError(t, err)
+	require.Equal(t, "B", rows["owner-audit"].Owner.UserID)
+	createAudit("C")
+	rows, err = reader.ReadKnowledgeIngestions(context.Background(), 99, "private-kb", []string{"owner-audit"})
+	require.NoError(t, err)
+	require.Nil(t, rows["owner-audit"].Owner, "conflicting source creation actors remain unknown")
+	ctx = types.WithKnowledgeIngestion(context.Background(), types.KnowledgeIngestionRecord{
+		TenantID: 99, KnowledgeBaseID: "public-kb", Method: "feishu_personal_oauth", Trigger: "system", AuthorizedUserID: "B",
+	})
+	require.NoError(t, f.DB.WithContext(ctx).Create(&types.Knowledge{ID: "oauth-authorizer", TenantID: 99, KnowledgeBaseID: "public-kb"}).Error)
+	rows, err = reader.ReadKnowledgeIngestions(context.Background(), 99, "public-kb", []string{"oauth-authorizer"})
+	require.NoError(t, err)
+	require.Equal(t, "B", rows["oauth-authorizer"].AuthorizedUser.UserID)
+	require.Nil(t, rows["oauth-authorizer"].Initiator)
+}

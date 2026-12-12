@@ -15,7 +15,7 @@ func TestKnowledgeSubmitterSQLiteUsesVerifiedPeopleAndRejectsTenantKeyActors(t *
 	db := f.DB
 	// Cross-workspace attribution requires an actual membership in this tenant.
 	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'contributor','active')`).Error)
-	for _, id := range []string{"web-upload", "personal-upload", "tenant-upload", "unknown-key", "wrong-owner"} {
+	for _, id := range []string{"web-upload", "personal-upload", "tenant-upload", "unknown-key", "wrong-owner", "named-key-only"} {
 		require.NoError(t, db.Exec(`INSERT INTO knowledges
  (id,tenant_id,knowledge_base_id,type,title,source,file_name,parse_status,enable_status,channel)
  VALUES(?,99,'public-kb','file',?,'synthetic',?,'completed','enabled','web')`, id, id, id+".txt").Error)
@@ -32,6 +32,7 @@ func TestKnowledgeSubmitterSQLiteUsesVerifiedPeopleAndRejectsTenantKeyActors(t *
 		{"tenant-upload", "D", `{"api_key_id":100}`},
 		{"unknown-key", "D", `{"api_key_id":101}`},
 		{"wrong-owner", "D", `{"api_key_id":6}`},
+		{"named-key-only", "D", `{"api_key_name":"unverifiable credential"}`},
 	} {
 		require.NoError(t, db.Create(&types.AuditLog{
 			TenantID: 99, ActorUserID: entry.actor, Action: types.AuditActionKnowledgeCreated,
@@ -45,13 +46,13 @@ func TestKnowledgeSubmitterSQLiteUsesVerifiedPeopleAndRejectsTenantKeyActors(t *
 	reader := repository.NewKnowledgeRepository(db).(interface {
 		ReadKnowledgeSubmitters(context.Context, uint64, string, []string) (map[string]*types.KnowledgeSubmitter, error)
 	})
-	ids := []string{"public-doc", "web-upload", "personal-upload", "tenant-upload", "unknown-key", "wrong-owner"}
+	ids := []string{"public-doc", "web-upload", "personal-upload", "tenant-upload", "unknown-key", "wrong-owner", "named-key-only"}
 	rows, err := reader.ReadKnowledgeSubmitters(context.Background(), 99, "public-kb", ids)
 	require.NoError(t, err)
 	require.Equal(t, "A", rows["public-doc"].Name, "resolve the current account instead of a stale metadata name")
 	require.Equal(t, "A", rows["web-upload"].UserID)
 	require.Equal(t, "B", rows["personal-upload"].UserID)
-	for _, id := range []string{"tenant-upload", "unknown-key", "wrong-owner"} {
+	for _, id := range []string{"tenant-upload", "unknown-key", "wrong-owner", "named-key-only"} {
 		require.Nil(t, rows[id], id+" must not be attributed to a compatibility user")
 	}
 	foreign, err := reader.ReadKnowledgeSubmitters(context.Background(), 1, "public-kb", ids)
