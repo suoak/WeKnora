@@ -21,6 +21,7 @@ const items = [
   { ...common, id: 'upload', file_name: '手动上传文档.md', channel: 'web', submitter: { kind: 'user', name: '上传人丙' }, ingestion: { method: 'manual_upload', trigger: 'manual', initiator: { kind: 'user', name: '上传人丙' } } },
   { ...common, id: 'oauth', file_name: 'OAuth 导入文档.md', channel: 'feishu_personal', ingestion: { method: 'feishu_personal_oauth', trigger: 'system', authorized_user: { name: '授权人丁' } } },
   { ...common, id: 'api', file_name: 'API 导入文档.md', channel: 'api', ingestion: { method: 'api_mcp', trigger: 'api' } },
+  { ...common, id: 'legacy-oauth', file_name: '历史 OAuth 归属文档.md', channel: 'feishu_personal', ingestion: { method: 'feishu_personal_oauth', trigger: 'unknown', authorized_user: { name: '历史授权人己' } } },
 ]
 const app = createApp({ setup() {
   const view = ref('list')

@@ -291,3 +291,36 @@ func TestKnowledgeIngestionLatestSyncDoesNotReplaceOriginalSubmitter(t *testing.
 	require.NoError(t, err)
 	require.Equal(t, "B", people[legacy.ID].UserID)
 }
+
+func TestKnowledgeIngestionHistoricalOAuthOwnerIsNotSubmissionEvidence(t *testing.T) {
+	f := fixture.New(t)
+	for _, id := range []string{"oauth-owner-only", "oauth-with-creator"} {
+		k := &types.Knowledge{ID: id, TenantID: 99, KnowledgeBaseID: "public-kb"}
+		require.NoError(t, f.DB.Omit("IngestionRecord").Create(k).Error)
+		require.NoError(t, f.DB.Create(&types.FeishuPersonalImport{
+			ID: id + "-import", UserID: "B", AppID: "synthetic-app", OpenID: id,
+			KBID: "public-kb", KnowledgeID: id, AuthMode: "user_oauth",
+			ResourceType: "docx", DocumentToken: id,
+		}).Error)
+	}
+	require.NoError(t, f.DB.Create(&types.AuditLog{
+		TenantID: 99, ScopeType: "knowledge_base", ScopeID: "public-kb",
+		Action: types.AuditActionKnowledgeCreated, TargetType: "knowledge", TargetID: "oauth-with-creator",
+		ActorUserID: "C", Outcome: types.AuditOutcomeSuccess,
+	}).Error)
+	reader := repository.NewKnowledgeRepository(f.DB).(interface {
+		ReadKnowledgeSubmitters(context.Context, uint64, string, []string) (map[string]*types.KnowledgeSubmitter, error)
+		ReadKnowledgeIngestions(context.Context, uint64, string, []string) (map[string]*types.KnowledgeIngestion, error)
+	})
+	ids := []string{"oauth-owner-only", "oauth-with-creator"}
+	people, err := reader.ReadKnowledgeSubmitters(context.Background(), 99, "public-kb", ids)
+	require.NoError(t, err)
+	require.Nil(t, people[ids[0]], "authorization alone cannot identify the original submitter")
+	require.Equal(t, "C", people[ids[1]].UserID, "creation evidence is independent of the OAuth owner")
+	rows, err := reader.ReadKnowledgeIngestions(context.Background(), 99, "public-kb", ids)
+	require.NoError(t, err)
+	for _, id := range ids {
+		require.Equal(t, "B", rows[id].AuthorizedUser.UserID)
+		require.Nil(t, rows[id].Initiator, "historical ownership does not identify a sync initiator")
+	}
+}

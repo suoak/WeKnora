@@ -49,12 +49,16 @@ func TestKnowledgeSubmitterProjectionUsesOriginalEvidenceWithoutChangingDocument
  FROM knowledges k WHERE knowledge_base_id='public-two'`).Scan(&before).Error)
 	reader := repository.NewKnowledgeRepository(db).(interface {
 		ReadKnowledgeSubmitters(context.Context, uint64, string, []string) (map[string]*types.KnowledgeSubmitter, error)
+		ReadKnowledgeIngestions(context.Context, uint64, string, []string) (map[string]*types.KnowledgeIngestion, error)
 	})
 	ids := []string{"public-two-doc", "audit-upload", "system-upload", "unknown-upload", "tenant-key-upload"}
 	rows, err := reader.ReadKnowledgeSubmitters(context.Background(), 1, "public-two", ids)
 	require.NoError(t, err)
-	require.Equal(t, "A", rows["public-two-doc"].UserID)
-	require.Equal(t, "A", rows["public-two-doc"].Name)
+	require.Nil(t, rows["public-two-doc"], "OAuth ownership alone does not prove submission")
+	ingestions, err := reader.ReadKnowledgeIngestions(context.Background(), 1, "public-two", ids)
+	require.NoError(t, err)
+	require.Equal(t, "A", ingestions["public-two-doc"].AuthorizedUser.UserID)
+	require.Nil(t, ingestions["public-two-doc"].Initiator)
 	require.Equal(t, "B", rows["audit-upload"].UserID)
 	require.Nil(t, rows["system-upload"], "sync is an ingestion method, never a person")
 	require.Nil(t, rows["unknown-upload"], "the current viewer or KB owner is not an attribution fallback")

@@ -10,11 +10,13 @@
 
 数据源入库验证执行 tenant/source，Knowledge hook 验证目标 tenant/KB；同步 worker 验证 payload、源和 SyncLog。连接器 metadata 不能覆盖服务端 datasource_id / external_id / source_resource_id。URL 合并保留服务端原 submitter。来源关联不再依赖 connector type 等于 channel。
 
-历史解析只读：metadata、个人导入、knowledge.created 按原有证据优先级解析，最高级冲突保持未知。人员必须属于目标租户或具备该租户有效成员关系。个人 MCP 审计还验证其租户 scope，兼容 NULL tenant_id 的个人 Key。历史 datasource.created 仅在同租户、同源、原始 KB、单一人工 actor 时用于负责人解析。OAuth 授权人单独展示，后台重新授权不等于人工触发。
+历史解析只读：metadata 与 knowledge.created 用于确认提交人，个人 OAuth 导入记录只恢复授权归属；同类最高级证据冲突保持未知。人员必须属于目标租户或具备该租户有效成员关系。个人 MCP 审计还验证其租户 scope，兼容 NULL tenant_id 的个人 Key。历史 datasource.created 仅在同租户、同源、原始 KB、单一人工 actor 时用于负责人解析。OAuth 授权人单独展示，后台重新授权不等于人工触发。
 
 列表/卡片共用 `KnowledgeIngestionInfo.vue`。定时任务使用“执行主体：系统调度器”、独立自动同步标签；手动同步展示真实触发人和独立手动标签。详情弹层展示来源、负责人、方式、trigger、实际触发人、OAuth 授权人（适用时）、时间、批次与任务；API Key 仅显示 ID/名称，无密钥。
 
 已有飞书文档在原 ID 上发布新版本时，归属记录分别保留首次提交与当前已发布版本的同步快照；当前快照与正文发布在同一事务内提交。原始提交人不会被后续同步操作者覆盖，普通编辑和移动不刷新同步记录。首次升级后同步历史文档时，原始快照标为未知，并继续只读解析既有身份凭据，不把本次操作者倒填为历史提交人。每次同步仍使用现有 SyncLog，不增加第二套审计系统。
+
+历史 OAuth 授权记录单独映射到 `ingestion.authorized_user`，不作为 `submitter` 的兜底。真实提交人仍由可信首次入库记录、既有 metadata 或唯一创建审计确认；授权人与实际创建人不同的情况也分别保留。覆盖率 SQL 同时输出人员归属证据和严格提交人覆盖率，避免把 OAuth 归属统计当作真实提交人统计。
 
 ## 历史覆盖率
 

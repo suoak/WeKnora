@@ -30,7 +30,7 @@ try {
     await page.locator('#' + view).click()
     await page.locator(`#view[data-view="${view}"]`).waitFor()
     const info = page.locator('.ingestion-info')
-    assert.equal(await info.count(), 5)
+    assert.equal(await info.count(), 6)
     const text = await info.allTextContents()
     assert.match(text[0], /执行主体: 系统调度器.*系统自动同步.*研发飞书云盘/s)
     assert.match(text[1], /实际触发人: 触发人甲.*手动触发同步/s)
@@ -38,6 +38,7 @@ try {
     assert.match(text[2], /提交人: 上传人丙/)
     assert.match(text[3], /OAuth 授权人: 授权人丁/)
     assert.match(text[4], /执行主体: API \/ MCP/)
+    assert.match(text[5], /提交人: 未知.*OAuth 授权人: 历史授权人己/s)
     assert.ok(text.every(t => !/提交人: 系统同步/.test(t)))
     if (view === 'list') listText = text
     else assert.deepEqual(text, listText, 'list and card attribution must match')
@@ -51,7 +52,7 @@ try {
     await page.locator('h1').click()
   }
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ passed: true, views: ['list', 'card'], scenarios: 5, evidence }))
+  console.log(JSON.stringify({ passed: true, views: ['list', 'card'], scenarios: 6, evidence }))
 } finally {
   await browser?.close()
   server.kill()

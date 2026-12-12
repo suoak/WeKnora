@@ -1,6 +1,8 @@
 -- Run with a read-only production credential, before any migration/backfill.
 -- psql "$READONLY_DSN" -X -v ON_ERROR_STOP=1 -f scripts/ops/knowledge_ingestion_coverage.sql
 -- Aggregate counts only. No person names, document bodies or source credentials.
+-- resolved_documents counts identity/ownership evidence; confirmed_submitter_documents
+-- excludes OAuth-only ownership and uses only submission evidence.
 BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SET LOCAL statement_timeout = '60s';
 WITH documents AS (
@@ -36,14 +38,26 @@ WITH documents AS (
  WHERE tm.user_id=u.id AND tm.tenant_id=e.tenant_id AND tm.status='active' AND tm.deleted_at IS NULL))
 ), resolved AS (
  SELECT c.id,c.tenant_id FROM chosen c JOIN verified v ON v.id=c.id AND v.user_id=c.user_id GROUP BY c.id,c.tenant_id
+), submitter_best AS (
+ SELECT id,MIN(priority) AS priority FROM evidence WHERE priority<>1 GROUP BY id
+), submitter_chosen AS (
+ SELECT e.id,e.tenant_id,MIN(e.user_id) AS user_id FROM evidence e
+ JOIN submitter_best b ON b.id=e.id AND b.priority=e.priority
+ GROUP BY e.id,e.tenant_id HAVING COUNT(DISTINCT e.user_id)=1
+), submitters AS (
+ SELECT c.id,c.tenant_id FROM submitter_chosen c
+ JOIN verified v ON v.id=c.id AND v.user_id=c.user_id AND v.priority<>1 GROUP BY c.id,c.tenant_id
 )
 SELECT k.tenant_id,COUNT(*) AS total_documents,
  COUNT(*) FILTER(WHERE EXISTS(SELECT 1 FROM verified v WHERE v.id=k.id AND v.priority=0)) AS metadata_recoverable,
  COUNT(*) FILTER(WHERE EXISTS(SELECT 1 FROM verified v WHERE v.id=k.id AND v.priority=1)) AS personal_oauth_recoverable,
  COUNT(*) FILTER(WHERE EXISTS(SELECT 1 FROM verified v WHERE v.id=k.id AND v.priority=2)) AS knowledge_created_recoverable,
  COUNT(r.id) AS resolved_documents,COUNT(*)-COUNT(r.id) AS unconfirmed_documents,
- ROUND(100.0*COUNT(r.id)/NULLIF(COUNT(*),0),2) AS coverage_percent
-FROM documents k LEFT JOIN resolved r ON r.id=k.id GROUP BY k.tenant_id ORDER BY k.tenant_id;
+ ROUND(100.0*COUNT(r.id)/NULLIF(COUNT(*),0),2) AS coverage_percent,
+ COUNT(s.id) AS confirmed_submitter_documents,COUNT(*)-COUNT(s.id) AS unconfirmed_submitter_documents,
+ ROUND(100.0*COUNT(s.id)/NULLIF(COUNT(*),0),2) AS submitter_coverage_percent
+FROM documents k LEFT JOIN resolved r ON r.id=k.id LEFT JOIN submitters s ON s.id=k.id
+GROUP BY k.tenant_id ORDER BY k.tenant_id;
 
 WITH evidence AS (
  SELECT d.id,d.tenant_id,a.actor_user_id FROM data_sources d JOIN audit_logs a

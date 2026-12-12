@@ -9,6 +9,7 @@ import (
 
 // ReadKnowledgeSubmitters projects attribution for an already authorized page.
 // It does not rewrite historical rows, source receipts or publication digests.
+// OAuth authorization alone belongs to ingestion.authorized_user, not submitter.
 func (r *knowledgeRepository) ReadKnowledgeSubmitters(
 	ctx context.Context, tenant uint64, kb string, ids []string,
 ) (map[string]*types.KnowledgeSubmitter, error) {
@@ -40,10 +41,6 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
  UNION ALL
  SELECT k.id,k.stored_submitter_user_id AS user_id,0 AS priority FROM allowed k
  WHERE coalesce(k.stored_submitter_user_id,'')<>'' AND k.legacy_origin=1
- UNION ALL
- SELECT k.id,m.user_id,1 AS priority FROM allowed k
- JOIN feishu_personal_imports m ON m.knowledge_id=k.id AND m.kb_id=k.knowledge_base_id
- WHERE m.user_id<>'' AND m.auth_mode='user_oauth' AND k.legacy_origin=1
  UNION ALL
  SELECT k.id,a.actor_user_id,2 AS priority FROM allowed k
  JOIN audit_logs a ON a.tenant_id=k.tenant_id AND a.scope_type='knowledge_base'
