@@ -80,7 +80,7 @@ func TestWikiSinglePageRefreshCommandPostgresRedis(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, inspector.Close()) })
 	id := "wiki-page-refresh-" + preview.Snapshot
 	t.Cleanup(func() { require.NoError(t, inspector.DeleteTask(types.QueueWiki, id)) })
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "private-receipts")
 	require.NoError(t, runSinglePageRefresh(1, "public-two", "public-two-doc", page.ID,
 		1, preview.Snapshot, dir, true))
 	info, err := inspector.GetTaskInfo(types.QueueWiki, id)
