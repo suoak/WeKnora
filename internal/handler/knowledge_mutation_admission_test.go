@@ -204,9 +204,10 @@ func TestBatchContributionRejectsViewerBeforeSideEffects(t *testing.T) {
 				}
 			})
 			body := `{"kb_id":"kb","ids":["doc"]}`
-			if operation == "tags explicit" {
+			switch operation {
+			case "tags explicit":
 				body = `{"kb_id":"kb","updates":{"doc":["tag"]}}`
-			} else if operation == "tags inferred" {
+			case "tags inferred":
 				body = `{"updates":{"doc":["tag"]}}`
 			}
 			w := mutationRequest(r, http.MethodPost, "/batch", body)
