@@ -303,6 +303,8 @@ func (r *pageRefreshUnavailablePending) DrainUnclaimedAndRelease(
 }
 
 func TestWikiSinglePageRefreshUnavailableRetainsAllWork(t *testing.T) {
+	t.Setenv("KNOWHUB_WIKI_PAGE_RECOVERY", "1")
+	t.Setenv("KNOWHUB_WIKI_PHYSICAL_CALLS", "1")
 	for _, scenario := range []string{"kb-deleted", "wiki-disabled", "no-model", "model-deleted", "model-error"} {
 		t.Run(scenario, func(t *testing.T) {
 			kb := &types.KnowledgeBase{ID: "kb", IndexingStrategy: types.IndexingStrategy{WikiEnabled: true}}
@@ -321,7 +323,11 @@ func TestWikiSinglePageRefreshUnavailableRetainsAllWork(t *testing.T) {
 				}
 			}
 			pending := &pageRefreshUnavailablePending{}
-			svc := &wikiIngestService{kbService: base, modelService: model, pendingRepo: pending}
+			svc := &wikiIngestService{kbService: base, modelService: model, pendingRepo: pending,
+				knowledgeSvc: &knowledgeService{config: &config.Config{
+					PersonalMCP: &config.PersonalMCPConfig{Enabled: true},
+				}},
+			}
 			payload, err := json.Marshal(WikiIngestPayload{
 				TenantID: 1, KnowledgeBaseID: "kb",
 				KnowledgeID: "11111111-1111-4111-8111-111111111111", RecoveryPlanID: strings.Repeat("a", 64),
