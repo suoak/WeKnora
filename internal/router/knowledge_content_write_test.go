@@ -40,6 +40,7 @@ func (s *contentWriteKnowledge) CreateKnowledgeFromFile(ctx context.Context, kbI
 ) (*types.Knowledge, error) {
 	require.NoError(s.t, access.RequireKBWrite(ctx, s.kb))
 	require.Equal(s.t, s.kb.ID, kbID)
+	require.Contains(s.t, name, file.Filename)
 	s.actors = append(s.actors, types.CallerFromContext(ctx).UserID)
 	return &types.Knowledge{ID: "uploaded", KnowledgeBaseID: kbID, FileName: file.Filename}, nil
 }
@@ -68,14 +69,17 @@ func TestKnowledgeContentWriteHTTPMatrix(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			on := true
 			cfg := &config.Config{Tenant: &config.TenantConfig{EnableRBAC: &on}}
-			kb := &contentWriteKB{kb: &types.KnowledgeBase{ID: "kb", TenantID: tt.tenant, CreatorID: tt.creator, PrivateOwnerID: tt.private}}
+			kb := &contentWriteKB{kb: &types.KnowledgeBase{
+				ID: "kb", TenantID: tt.tenant, CreatorID: tt.creator, PrivateOwnerID: tt.private,
+			}}
 			kg := &contentWriteKnowledge{t: t, kb: kb.kb}
 			var shares interfaces.KBShareService
 			if tt.share != "" {
 				shares = &downloadKBShareStub{permission: tt.share, source: tt.tenant}
 			}
 			h := handler.NewKnowledgeHandler(cfg, kg, kb, shares, nil, nil, nil, nil, nil, nil, nil)
-			g := &rbacGuards{cfg: cfg, kbService: kb, kbShareService: shares,
+			g := &rbacGuards{
+				cfg: cfg, kbService: kb, kbShareService: shares,
 				kbCreator: func(*gin.Context) (string, error) { return kb.kb.CreatorID, nil },
 			}
 			r := gin.New()
@@ -86,7 +90,8 @@ func TestKnowledgeContentWriteHTTPMatrix(t *testing.T) {
 			})
 			RegisterKnowledgeRoutes(r.Group("/api/v1"), h, g)
 			probe := httptest.NewRecorder()
-			r.ServeHTTP(probe, httptest.NewRequest("GET", "/api/v1/knowledge-bases/kb/knowledge/content-write-access", nil))
+			basePath := "/api/v1/knowledge-bases/kb/knowledge"
+			r.ServeHTTP(probe, httptest.NewRequest("GET", basePath+"/content-write-access", nil))
 			require.Equal(t, tt.want, probe.Code, probe.Body.String())
 			for _, name := range []string{"sample.pdf", "sample.docx", "sample.md", "sample.xlsx"} {
 				for _, folder := range []string{"", "business/nested/"} {
@@ -106,11 +111,14 @@ func TestKnowledgeContentWriteHTTPMatrix(t *testing.T) {
 				}
 			}
 			if tt.want == 200 {
-				require.Equal(t, []string{"actor", "actor", "actor", "actor", "actor", "actor", "actor", "actor"}, kg.actors)
+				require.Len(t, kg.actors, 8)
+				for _, actor := range kg.actors {
+					require.Equal(t, "actor", actor)
+				}
 				if tt.creator != "actor" && tt.role == types.TenantRoleContributor {
 					// Content admission does not authorize the retained folder deletion policy.
 					denied := httptest.NewRecorder()
-					r.ServeHTTP(denied, httptest.NewRequest("DELETE", "/api/v1/knowledge-bases/kb/knowledge/folders/empty", nil))
+					r.ServeHTTP(denied, httptest.NewRequest("DELETE", basePath+"/folders/empty", nil))
 					require.Equal(t, 403, denied.Code, denied.Body.String())
 				}
 				// A previously admitted page/queue does not carry a durable write grant.

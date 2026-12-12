@@ -140,7 +140,8 @@ func (h *KnowledgeHandler) requireKBContributor(c *gin.Context) error {
 		return nil // Capability and scope are enforced by the API-key route gate.
 	}
 	if types.CallerFromContext(ctx).Role.HasPermission(types.TenantRoleContributor) ||
-		middleware.IsCrossTenantSuperuser(ctx, h.cfg) || (h.cfg != nil && h.cfg.Tenant != nil && !h.cfg.Tenant.IsRBACEnforced()) {
+		middleware.IsCrossTenantSuperuser(ctx, h.cfg) ||
+		(h.cfg != nil && h.cfg.Tenant != nil && !h.cfg.Tenant.IsRBACEnforced()) {
 		return nil
 	}
 	return errors.NewForbiddenError("当前账号没有知识贡献权限，请联系空间管理员")
@@ -170,7 +171,9 @@ func (h *KnowledgeHandler) validateKnowledgeBaseAccessWithKBID(
 
 // validateKBContentWriteWithKBID combines the contribution role floor with
 // a target-specific Editor grant. Destructive operations retain their policy.
-func (h *KnowledgeHandler) validateKBContentWriteWithKBID(c *gin.Context, kbID string) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
+func (h *KnowledgeHandler) validateKBContentWriteWithKBID(
+	c *gin.Context, kbID string,
+) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
 	if err := h.requireKBContributor(c); err != nil {
 		return nil, kbID, 0, "", err
 	}
