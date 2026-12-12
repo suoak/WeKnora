@@ -42,6 +42,14 @@ try {
     assert.ok(text.every(t => !/提交人: 系统同步/.test(t)))
     if (view === 'list') listText = text
     else assert.deepEqual(text, listText, 'list and card attribution must match')
+    if (view === 'card') {
+      const overlaps = await page.locator('.knowledge-card').evaluateAll(cards => cards.flatMap(card => {
+        const summary = card.querySelector('.card-content-txt')?.getBoundingClientRect()
+        const attribution = card.querySelector('.card-submitter')?.getBoundingClientRect()
+        return summary && attribution && summary.bottom > attribution.top + 1 ? [summary.bottom - attribution.top] : []
+      }))
+      assert.deepEqual(overlaps, [], 'wrapping provenance must not overlap the document summary')
+    }
     await info.nth(1).getByRole('button', { name: '入库溯源' }).click()
     const details = page.locator('.provenance-details:visible')
     await details.waitFor()

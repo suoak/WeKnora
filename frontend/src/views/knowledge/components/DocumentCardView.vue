@@ -1180,7 +1180,8 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
 }
 
 .knowledge-card {
-  height: 172px;
+  min-height: 172px;
+  height: auto;
 
   .card-content {
     padding: 13px 16px 10px;
