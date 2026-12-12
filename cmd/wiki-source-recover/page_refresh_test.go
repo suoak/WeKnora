@@ -85,10 +85,11 @@ func TestWikiSinglePageRefreshCommandPostgresRedis(t *testing.T) {
 		1, preview.Snapshot, dir, true))
 	info, err := inspector.GetTaskInfo(types.QueueWiki, id)
 	require.NoError(t, err)
-	require.Equal(t, types.TypeWikiIngest, info.Type)
+	require.Equal(t, types.TypeWikiPageRefresh, info.Type)
 	require.Zero(t, info.MaxRetry)
 	var trigger sourceTrigger
 	require.NoError(t, json.Unmarshal(info.Payload, &trigger))
+	require.True(t, trigger.PageRefreshOnly)
 	require.Equal(t, preview.Snapshot, trigger.RecoveryPlanID)
 	require.Equal(t, "public-two-doc", trigger.KnowledgeID)
 	var op types.TaskPendingOp

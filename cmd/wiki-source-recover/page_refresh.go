@@ -75,13 +75,13 @@ func runSinglePageRefresh(tenant uint64, kb, source, page string, cap int, expec
 		return errors.New("page plan admission absent")
 	}
 	payload, err := json.Marshal(sourceTrigger{TenantID: tenant, KnowledgeBaseID: kb, KnowledgeID: source,
-		RecoveryPlanID: admitted.Plan.PlanID, Language: "zh-CN"})
+		RecoveryPlanID: admitted.Plan.PlanID, PageRefreshOnly: true, Language: "zh-CN"})
 	if err != nil {
 		return err
 	}
 	client := asynq.NewClient(options)
 	defer func() { _ = client.Close() }()
-	_, err = client.EnqueueContext(ctx, asynq.NewTask(types.TypeWikiIngest, payload), asynq.Queue(types.QueueWiki),
+	_, err = client.EnqueueContext(ctx, asynq.NewTask(types.TypeWikiPageRefresh, payload), asynq.Queue(types.QueueWiki),
 		asynq.TaskID(id), asynq.MaxRetry(0), asynq.Timeout(60*time.Minute))
 	if err != nil {
 		return errors.New("enqueue acknowledgement unavailable; inspect admitted SQL plan and exact task ID")

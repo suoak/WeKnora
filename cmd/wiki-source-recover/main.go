@@ -48,6 +48,7 @@ type sourceTrigger struct {
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	KnowledgeID     string `json:"knowledge_id"`
 	RecoveryPlanID  string `json:"recovery_plan_id"`
+	PageRefreshOnly bool   `json:"page_refresh_only,omitempty"`
 	Language        string `json:"language,omitempty"`
 }
 

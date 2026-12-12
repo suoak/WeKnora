@@ -244,8 +244,8 @@ func TestWikiSinglePageRefreshPostgresRecordedGeneration(t *testing.T) {
 	require.NoError(t, f.DB.Table("wiki_generation_checkpoints").Where("page_slug=? AND state='persisted'",
 		old.Slug).Count(&persisted).Error)
 	require.EqualValues(t, 1, persisted)
-	// Deferred convergence stays durable and proof-checked, but a one-page
-	// refresh must not admit an unbudgeted knowledge-base synthesis call.
+	// Publication is complete. Do not enqueue KB-wide synthesis outside the
+	// reviewed page budget, including if the application is later rolled back.
 	svc.knowledgeSvc.(*knowledgeService).config = &config.Config{
 		PersonalMCP: &config.PersonalMCPConfig{Enabled: true},
 	}
@@ -262,13 +262,19 @@ func TestWikiSinglePageRefreshPostgresRecordedGeneration(t *testing.T) {
 	require.NoError(t, err)
 	var rows []types.TaskPendingOp
 	require.NoError(t, f.DB.Where("task_type=?", wikiFinalizeTaskType).Find(&rows).Error)
-	require.Len(t, rows, 2)
-	for _, row := range rows {
-		var payload wikiFinalizeRow
-		require.NoError(t, json.Unmarshal(row.Payload, &payload))
-		require.True(t, payload.MetadataOnly, "the no-extra-model property survives queue handoff")
-	}
-	require.NoError(t, svc.ProcessWikiFinalize(context.Background(), asynq.NewTask(types.TypeWikiFinalize,
-		[]byte(`{"tenant_id":1,"knowledge_base_id":"public-two"}`))))
+	require.Empty(t, rows, "exact-page repair must not trigger global synthesis")
 	require.EqualValues(t, 1, calls.Load())
+}
+
+func TestWikiSinglePageRefreshOlderWorkerRejectsDelivery(t *testing.T) {
+	oldMux := asynq.NewServeMux()
+	called := false
+	oldMux.HandleFunc(types.TypeWikiIngest, func(context.Context, *asynq.Task) error {
+		called = true
+		return nil
+	})
+	err := oldMux.ProcessTask(context.Background(), asynq.NewTask(types.TypeWikiPageRefresh,
+		[]byte(`{"page_refresh_only":true}`)))
+	require.Error(t, err)
+	require.False(t, called, "rollback must preserve the new plan instead of treating it as ordinary ingestion")
 }

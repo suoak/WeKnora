@@ -68,6 +68,7 @@ func RegisterSyncHandlers(params SyncTaskParams) {
 	register(types.TypeKnowledgeBaseProfile, params.KnowledgeBaseProfile.Handle)
 	register(types.TypeDataSourceSync, params.DataSourceService.ProcessSync)
 	register(types.TypeWikiIngest, params.WikiIngest.Handle)
+	register(types.TypeWikiPageRefresh, params.WikiIngest.Handle)
 	register(types.TypeWikiFinalize, params.WikiIngest.Handle)
 	register(types.TypeMemoryExtract, params.MemoryService.Handle)
 	logger.Infof(context.Background(), "[SyncTask] All task handlers registered (Lite mode, no Redis)")
