@@ -183,7 +183,9 @@ func (r *DataSourceRepository) Update(ctx context.Context, ds *types.DataSource)
 			}
 			ds.LegacyAccessState = old.LegacyAccessState
 		}
-		if err := tx.Model(ds).Omit("LegacyAccessState", "DocumentDeferrals", "OwnerUserID").Updates(ds).Error; err != nil {
+		if err := tx.Model(ds).
+			Omit("LegacyAccessState", "DocumentDeferrals", "OwnerUserID").
+			Updates(ds).Error; err != nil {
 			return err
 		}
 		// GORM Updates(struct) deliberately skips zero values, which would make

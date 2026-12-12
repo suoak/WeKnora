@@ -16,12 +16,14 @@ func TestKnowledgeSubmitterProjectionUsesOriginalEvidenceWithoutChangingDocument
 	f := prepareWikiSelectionFixture(t)
 	db := f.DB
 	// The historical uploader must have a verified membership in this tenant.
-	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status)
+ VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
 	addWikiSelectionDocument(t, db, "audit-upload", "web", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "system-upload", "gitlab", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "unknown-upload", "web", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "tenant-key-upload", "web", "completed", "enabled")
-	require.NoError(t, db.Exec(`UPDATE knowledges SET ingestion_record=NULL WHERE knowledge_base_id='public-two'`).Error)
+	require.NoError(t, db.Exec(`UPDATE knowledges SET ingestion_record=NULL
+ WHERE knowledge_base_id='public-two'`).Error)
 	require.NoError(t, db.Create(&types.AuditLog{
 		TenantID: 1, ActorUserID: "B", Action: types.AuditActionKnowledgeCreated,
 		ScopeType: "knowledge_base", ScopeID: "public-two", TargetType: "knowledge",
@@ -79,11 +81,13 @@ func TestKnowledgeSubmitterRetainsOriginalCreatorAfterMoveAndSourceDeletion(t *t
 	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "true")
 	f := prepareWikiSelectionFixture(t)
 	db := f.DB
-	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status)
+ VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
 	for _, id := range []string{"moved-upload", "foreign-origin", "deleted-source", "wrong-source-tenant"} {
 		addWikiSelectionDocument(t, db, id, "web", "completed", "enabled")
 	}
-	require.NoError(t, db.Exec(`UPDATE knowledges SET ingestion_record=NULL WHERE knowledge_base_id='public-two'`).Error)
+	require.NoError(t, db.Exec(`UPDATE knowledges SET ingestion_record=NULL
+ WHERE knowledge_base_id='public-two'`).Error)
 	for _, origin := range []*types.KnowledgeBase{
 		{ID: "old-same-tenant", TenantID: 1, Name: "Previous library", Type: "document"},
 		{ID: "old-other-tenant", TenantID: 2, Name: "Foreign library", Type: "document"},

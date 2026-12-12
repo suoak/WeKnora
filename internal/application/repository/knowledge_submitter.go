@@ -19,21 +19,31 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
 	var rows []struct{ ID, Kind, UserID, Name string }
 	err := r.db.WithContext(ctx).Raw(`WITH allowed AS (
  SELECT id,tenant_id,knowledge_base_id,channel,ingestion_record,
+ CASE WHEN ingestion_record IS NULL OR CAST(ingestion_record->>'legacy_origin' AS TEXT) IN ('true','1')
+ THEN 1 ELSE 0 END AS legacy_origin,
  metadata->'submitter'->>'user_id' AS stored_submitter_user_id,
  metadata->>'datasource_id' AS datasource_id FROM knowledges
  WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL
 ), people AS (
  SELECT k.id,k.ingestion_record->>'initiator_user_id' AS user_id,-1 AS priority FROM allowed k
- WHERE coalesce(k.ingestion_record->>'initiator_user_id','')<>''
+ WHERE coalesce(k.ingestion_record->>'initiator_user_id','')<>'' AND k.legacy_origin=0
  AND CAST(k.ingestion_record->>'tenant_id' AS TEXT)=CAST(k.tenant_id AS TEXT)
  AND coalesce(k.ingestion_record->>'trigger','')<>'schedule'
+ AND ((coalesce(k.ingestion_record->>'api_key_id','0') IN ('0','')
+ AND coalesce(k.ingestion_record->>'api_key_name','')='') OR EXISTS (
+ SELECT 1 FROM tenant_api_keys credential
+ WHERE CAST(credential.id AS TEXT)=k.ingestion_record->>'api_key_id'
+ AND credential.scope_type='user_mcp'
+ AND credential.owner_user_id=k.ingestion_record->>'initiator_user_id'
+ AND (credential.tenant_id=k.tenant_id OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope
+ WHERE scope.api_key_id=credential.id AND scope.tenant_id=k.tenant_id))))
  UNION ALL
  SELECT k.id,k.stored_submitter_user_id AS user_id,0 AS priority FROM allowed k
- WHERE coalesce(k.stored_submitter_user_id,'')<>'' AND k.ingestion_record IS NULL
+ WHERE coalesce(k.stored_submitter_user_id,'')<>'' AND k.legacy_origin=1
  UNION ALL
  SELECT k.id,m.user_id,1 AS priority FROM allowed k
  JOIN feishu_personal_imports m ON m.knowledge_id=k.id AND m.kb_id=k.knowledge_base_id
- WHERE m.user_id<>'' AND m.auth_mode='user_oauth' AND k.ingestion_record IS NULL
+ WHERE m.user_id<>'' AND m.auth_mode='user_oauth' AND k.legacy_origin=1
  UNION ALL
  SELECT k.id,a.actor_user_id,2 AS priority FROM allowed k
  JOIN audit_logs a ON a.tenant_id=k.tenant_id AND a.scope_type='knowledge_base'
@@ -41,7 +51,7 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
  WHERE origin.id=a.scope_id AND origin.tenant_id=k.tenant_id))
  AND a.target_type='knowledge' AND a.target_id=k.id
  AND a.action='knowledge.created' AND a.outcome IN ('accepted','success')
- WHERE a.actor_user_id<>'' AND k.ingestion_record IS NULL
+ WHERE a.actor_user_id<>'' AND k.legacy_origin=1
  AND ((coalesce(a.details->>'api_key_id','')='' AND coalesce(a.details->>'api_key_name','')='') OR EXISTS (
  SELECT 1 FROM tenant_api_keys credential
  WHERE CAST(credential.id AS TEXT)=a.details->>'api_key_id'

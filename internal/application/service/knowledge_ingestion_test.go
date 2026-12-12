@@ -14,8 +14,14 @@ func TestKnowledgeIngestionOrdinaryURLRetainsCallerAndReservedSource(t *testing.
 	f.ds.OwnerUserID = "owner"
 	ctx := (types.TaskInitiator{UserID: "manual-caller", APIKeyID: 8, APIKeyName: "personal MCP"}).Apply(f.ctx)
 	ctx = withKBActivityTask(ctx, "sync-task", "manual")
-	item := &types.FetchedItem{ExternalID: "url:1", URL: "https://example.invalid/doc", FileName: "doc.html",
-		Metadata: map[string]string{"datasource_id": "forged-source", "external_id": "forged-item", "submitter": "forged-person"}}
+	item := &types.FetchedItem{
+		ExternalID: "url:1", URL: "https://example.invalid/doc", FileName: "doc.html",
+		Metadata: map[string]string{
+			"datasource_id": "forged-source",
+			"external_id":   "forged-item",
+			"submitter":     "forged-person",
+		},
+	}
 	_, err := f.svc.ingestItem(ctx, f.ds, item, nil)
 	require.NoError(t, err)
 	receipt := sinkReceipt(t, f)

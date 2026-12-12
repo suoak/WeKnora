@@ -26,8 +26,11 @@ WITH documents AS (
 ), best AS (SELECT id,MIN(priority) AS priority FROM evidence GROUP BY id), chosen AS (
  SELECT e.id,e.tenant_id,MIN(e.user_id) AS user_id FROM evidence e JOIN best b ON b.id=e.id AND b.priority=e.priority
  GROUP BY e.id,e.tenant_id HAVING COUNT(DISTINCT e.user_id)=1
+), unique_evidence AS (
+ SELECT id,tenant_id,priority,MIN(user_id) AS user_id FROM evidence
+ GROUP BY id,tenant_id,priority HAVING COUNT(DISTINCT user_id)=1
 ), verified AS (
- SELECT e.* FROM evidence e JOIN users u ON u.id=e.user_id AND u.deleted_at IS NULL
+ SELECT e.* FROM unique_evidence e JOIN users u ON u.id=e.user_id AND u.deleted_at IS NULL
  AND trim(u.username)<>'' AND u.id !~ '^system-[0-9]+$'
  AND (u.tenant_id=e.tenant_id OR EXISTS(SELECT 1 FROM tenant_members tm
  WHERE tm.user_id=u.id AND tm.tenant_id=e.tenant_id AND tm.status='active' AND tm.deleted_at IS NULL))

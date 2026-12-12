@@ -9,13 +9,19 @@ import (
 
 // ReadKnowledgeIngestions projects only the authorized page. No historical
 // metadata, publication receipts or content is updated by this read path.
-func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenant uint64, kb string, ids []string) (map[string]*types.KnowledgeIngestion, error) {
+func (r *knowledgeRepository) ReadKnowledgeIngestions(
+	ctx context.Context,
+	tenant uint64,
+	kb string,
+	ids []string,
+) (map[string]*types.KnowledgeIngestion, error) {
 	out := map[string]*types.KnowledgeIngestion{}
 	if tenant == 0 || kb == "" || len(ids) == 0 || len(ids) > 1000 {
 		return out, nil
 	}
 	var rows []*types.Knowledge
-	if err := r.db.WithContext(ctx).Select("id", "tenant_id", "knowledge_base_id", "metadata", "ingestion_record", "created_at").
+	if err := r.db.WithContext(ctx).
+		Select("id", "tenant_id", "knowledge_base_id", "metadata", "ingestion_record", "created_at").
 		Where("tenant_id=? AND knowledge_base_id=? AND id IN ?", tenant, kb, ids).Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -29,11 +35,16 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenan
 		if row.IngestionRecord != nil && row.IngestionRecord.TenantID == tenant {
 			sourceIDs = append(sourceIDs, row.IngestionRecord.DataSourceID)
 			originKBs = append(originKBs, row.IngestionRecord.KnowledgeBaseID)
+			if latest := row.IngestionRecord.Latest; latest != nil && latest.TenantID == tenant {
+				sourceIDs = append(sourceIDs, latest.DataSourceID)
+				originKBs = append(originKBs, latest.KnowledgeBaseID)
+			}
 		}
 	}
 	var ds []types.DataSource
 	// Include deleted sources: they remain evidence, never new access authority.
-	if err := r.db.WithContext(ctx).Unscoped().Where("tenant_id=? AND knowledge_base_id=? AND id IN ?", tenant, kb, sourceIDs).
+	if err := r.db.WithContext(ctx).Unscoped().
+		Where("tenant_id=? AND knowledge_base_id=? AND id IN ?", tenant, kb, sourceIDs).
 		Select("id", "tenant_id", "knowledge_base_id", "name", "owner_user_id").Find(&ds).Error; err != nil {
 		return nil, err
 	}
@@ -65,7 +76,8 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenan
  SELECT 1 FROM tenant_api_keys key WHERE CAST(key.id AS TEXT)=a.details->>'api_key_id'
  AND (key.tenant_id=a.tenant_id OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope
  WHERE scope.api_key_id=key.id AND scope.tenant_id=a.tenant_id))
- AND key.scope_type='user_mcp' AND key.owner_user_id=a.actor_user_id))`, tenant, originKBs, sourceIDs).Scan(&owners).Error; err != nil {
+ AND key.scope_type='user_mcp' AND key.owner_user_id=a.actor_user_id))
+`, tenant, originKBs, sourceIDs).Scan(&owners).Error; err != nil {
 		return nil, err
 	}
 	ownerCandidates := map[string]map[string]bool{}
@@ -77,23 +89,39 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenan
 		ownerCandidates[key][p.ActorUserID] = true
 	}
 	for _, row := range rows {
-		record := types.KnowledgeIngestionRecord{TenantID: tenant, KnowledgeBaseID: kb, Method: "unknown", Trigger: "unknown", SyncedAt: row.CreatedAt}
+		record := types.KnowledgeIngestionRecord{
+			TenantID:        tenant,
+			KnowledgeBaseID: kb,
+			Method:          "unknown",
+			Trigger:         "unknown",
+			SyncedAt:        row.CreatedAt,
+		}
 		if row.IngestionRecord != nil {
 			if row.IngestionRecord.TenantID != tenant {
 				continue
 			}
 			record = *row.IngestionRecord // origin KB survives a same-tenant move
+			if latest := record.Latest; latest != nil {
+				if latest.TenantID != tenant {
+					continue
+				}
+				record = *latest
+			}
 		} else {
 			metadata, _ := row.Metadata.Map()
 			sourceID, _ := metadata["datasource_id"].(string)
 			if source, ok := sources[sourceID]; ok {
 				record.Method = "datasource_sync"
-				record.DataSourceID, record.DataSourceName, record.OwnerUserID = source.ID, source.Name, source.OwnerUserID
+				record.DataSourceID = source.ID
+				record.DataSourceName = source.Name
+				record.OwnerUserID = source.OwnerUserID
 			}
 		}
 		if record.Trigger == "schedule" {
 			record.InitiatorUserID = ""
 		}
+		record.Latest = nil
+		record.LegacyOrigin = false
 		if record.OwnerUserID == "" {
 			if source, ok := sources[record.DataSourceID]; ok && source.KnowledgeBaseID == record.KnowledgeBaseID {
 				record.OwnerUserID = source.OwnerUserID
@@ -109,13 +137,41 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenan
 	}
 	var users []types.User
 	userIDs := []string{}
+	keyIDs := []uint64{}
 	for id, record := range out {
 		userIDs = append(userIDs, record.InitiatorUserID, record.OwnerUserID, record.AuthorizedUserID)
+		if record.APIKeyID != 0 {
+			keyIDs = append(keyIDs, record.APIKeyID)
+		}
 		for user := range authorized[id] {
 			userIDs = append(userIDs, user)
 		}
 	}
-	if err := r.db.WithContext(ctx).Where("id IN ?", userIDs).Where(`(tenant_id=? OR id IN (SELECT user_id FROM tenant_members WHERE tenant_id=? AND status='active' AND deleted_at IS NULL))`, tenant, tenant).
+	// Old queued tasks can contain compatibility actors captured before the
+	// TaskInitiator guard. Verify personal-key ownership again when projecting.
+	var personalKeys []struct {
+		ID          uint64
+		OwnerUserID string
+	}
+	if len(keyIDs) > 0 {
+		err := r.db.WithContext(ctx).Table("tenant_api_keys credential").
+			Select("credential.id,credential.owner_user_id").
+			Where("credential.id IN ? AND credential.scope_type='user_mcp'", keyIDs).
+			Where(`(credential.tenant_id=? OR EXISTS(SELECT 1 FROM api_key_tenant_scopes scope
+ WHERE scope.api_key_id=credential.id AND scope.tenant_id=?))`, tenant, tenant).
+			Scan(&personalKeys).Error
+		if err != nil {
+			return nil, err
+		}
+	}
+	keyOwners := map[uint64]string{}
+	for _, key := range personalKeys {
+		keyOwners[key.ID] = key.OwnerUserID
+	}
+	const tenantPeople = `(tenant_id=? OR id IN (
+ SELECT user_id FROM tenant_members WHERE tenant_id=? AND status='active' AND deleted_at IS NULL))`
+	if err := r.db.WithContext(ctx).Where("id IN ?", userIDs).
+		Where(tenantPeople, tenant, tenant).
 		Select("id", "username").Find(&users).Error; err != nil {
 		return nil, err
 	}
@@ -127,6 +183,12 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenan
 	}
 	for id, value := range out {
 		value.Initiator = people[value.InitiatorUserID]
+		if value.APIKeyID != 0 && keyOwners[value.APIKeyID] != value.InitiatorUserID {
+			value.Initiator = nil
+		}
+		if value.APIKeyID == 0 && value.APIKeyName != "" {
+			value.Initiator = nil
+		}
 		value.Owner = people[value.OwnerUserID]
 		value.AuthorizedUser = people[value.AuthorizedUserID]
 		if value.Initiator == nil {

@@ -497,6 +497,7 @@ const messages = {
   },
   knowledgeBase: {
     ingestion: {
+      noHuman: 'なし（システムまたは認証情報による実行）',
       executor: '実行主体', scheduler: 'システムスケジューラ', auto: '自動同期', manual: '手動同期', details: '取り込み履歴',
       source: 'データソース', owner: 'ソース責任者', method: '取り込み方法', trigger: '同期トリガー',
       initiator: '実際の実行者', authorizedUser: 'OAuth 認可者', time: '取り込み日時',

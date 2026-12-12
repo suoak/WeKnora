@@ -599,6 +599,7 @@ export default {
     submitter: 'Submitted by',
     unknownSubmitter: 'Unknown (not recorded)',
     ingestion: {
+      noHuman: 'None (system or credential execution)',
       executor: 'Executed by',
       scheduler: 'System scheduler', auto: 'Automatic sync', manual: 'Manually triggered sync', details: 'Provenance',
       source: 'Data source', owner: 'Source owner', method: 'Import method', trigger: 'Sync trigger',

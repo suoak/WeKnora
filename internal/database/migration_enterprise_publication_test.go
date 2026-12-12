@@ -137,6 +137,10 @@ func sqliteEnterpriseRowsDigest(t *testing.T, db *sql.DB, table string) [32]byte
 		require.NoError(t, rows.Scan(pointers...))
 		original := make([]any, 0, len(values))
 		for i, column := range columns {
+			if table == "knowledges" && column == "ingestion_record" {
+				require.Nil(t, values[i], "migration must not backfill historical ingestion provenance")
+				continue
+			}
 			if table == "tenants" && column == "default_settings" {
 				// The additive defaults column must leave historical tenants
 				// inheriting the enterprise policy. Hash every original column.

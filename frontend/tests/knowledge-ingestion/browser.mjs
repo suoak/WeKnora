@@ -33,7 +33,8 @@ try {
     assert.equal(await info.count(), 5)
     const text = await info.allTextContents()
     assert.match(text[0], /执行主体: 系统调度器.*系统自动同步.*研发飞书云盘/s)
-    assert.match(text[1], /提交人: 触发人甲.*手动触发同步/s)
+    assert.match(text[1], /实际触发人: 触发人甲.*手动触发同步/s)
+    assert.ok(!text[1].includes('原提交人戊'), 'the original submitter is not the current sync initiator')
     assert.match(text[2], /提交人: 上传人丙/)
     assert.match(text[3], /OAuth 授权人: 授权人丁/)
     assert.match(text[4], /执行主体: API \/ MCP/)
@@ -43,7 +44,7 @@ try {
     await info.nth(1).getByRole('button', { name: '入库溯源' }).click()
     const details = page.locator('.provenance-details:visible')
     await details.waitFor()
-    for (const expected of ['负责人乙', '触发人甲', 'synthetic-run-001', 'synthetic-task-001']) {
+    for (const expected of ['负责人乙', '触发人甲', '原提交人戊', 'synthetic-run-001', 'synthetic-task-001']) {
       assert.ok((await details.innerText()).includes(expected), expected)
     }
     await page.screenshot({ path: join(evidence, view + '.png'), fullPage: true })

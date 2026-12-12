@@ -14,7 +14,8 @@ func TestKnowledgeIngestionSeparatesScheduleFromPeople(t *testing.T) {
 		t.Run(trigger, func(t *testing.T) {
 			ctx := WithKnowledgeIngestion(context.Background(), KnowledgeIngestionRecord{
 				TenantID: 7, KnowledgeBaseID: "kb", Method: "datasource_sync", Trigger: trigger,
-				InitiatorUserID: "real-user", OwnerUserID: "owner", DataSourceID: "source", SyncLogID: "run", TaskID: "task",
+				InitiatorUserID: "real-user", OwnerUserID: "owner", DataSourceID: "source",
+				SyncLogID: "run", TaskID: "task",
 			})
 			k := &Knowledge{TenantID: 7, KnowledgeBaseID: "kb", Metadata: JSON(`{"submitter":{"user_id":"forged"}}`)}
 			require.NoError(t, k.BeforeCreate(&gorm.DB{Statement: &gorm.Statement{Context: ctx}}))
@@ -41,7 +42,10 @@ func TestKnowledgeIngestionRejectsScopeAndUntrustedIdentity(t *testing.T) {
 		tenant uint64
 		kb     string
 	}{{8, "kb"}, {7, "foreign"}} {
-		ctx := WithKnowledgeIngestion(context.Background(), KnowledgeIngestionRecord{TenantID: tc.tenant, KnowledgeBaseID: tc.kb})
+		ctx := WithKnowledgeIngestion(
+			context.Background(),
+			KnowledgeIngestionRecord{TenantID: tc.tenant, KnowledgeBaseID: tc.kb},
+		)
 		k := &Knowledge{TenantID: 7, KnowledgeBaseID: "kb"}
 		require.Error(t, k.BeforeCreate(&gorm.DB{Statement: &gorm.Statement{Context: ctx}}))
 	}
@@ -60,4 +64,26 @@ func TestKnowledgeIngestionRejectsScopeAndUntrustedIdentity(t *testing.T) {
 	log := &SyncLog{Trigger: "schedule", InitiatorUserID: "forged"}
 	require.NoError(t, log.BeforeCreate(&gorm.DB{Statement: &gorm.Statement{Context: ctx}}))
 	require.Empty(t, log.InitiatorUserID)
+}
+
+func TestKnowledgeIngestionRefreshKeepsOriginalAndCurrentBatchSeparate(t *testing.T) {
+	original := &KnowledgeIngestionRecord{
+		TenantID: 7, KnowledgeBaseID: "original-kb", Method: "datasource_sync", Trigger: "manual",
+		InitiatorUserID: "original-user", DataSourceID: "source", SyncLogID: "first-batch",
+	}
+	ctx := WithKnowledgeIngestion(context.Background(), KnowledgeIngestionRecord{
+		TenantID: 7, KnowledgeBaseID: "target-kb", Method: "datasource_sync", Trigger: "schedule",
+		InitiatorUserID: "must-not-be-a-scheduler-person", DataSourceID: "source", SyncLogID: "new-batch",
+	})
+	k := &Knowledge{TenantID: 7, KnowledgeBaseID: "target-kb"}
+	require.NoError(t, k.RefreshIngestion(ctx, original))
+	require.Equal(t, "original-user", k.IngestionRecord.InitiatorUserID)
+	require.Equal(t, "first-batch", k.IngestionRecord.SyncLogID)
+	require.Equal(t, "original-kb", k.IngestionRecord.KnowledgeBaseID)
+	require.Equal(t, "new-batch", k.IngestionRecord.Latest.SyncLogID)
+	require.Empty(t, k.IngestionRecord.Latest.InitiatorUserID)
+	require.Nil(t, original.Latest, "refresh must not mutate the original snapshot")
+	require.NoError(t, k.RefreshIngestion(ctx, nil))
+	require.True(t, k.IngestionRecord.LegacyOrigin)
+	require.Empty(t, k.IngestionRecord.InitiatorUserID, "a new sync cannot invent a historical creator")
 }

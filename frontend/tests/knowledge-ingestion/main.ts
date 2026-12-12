@@ -17,8 +17,8 @@ const common = { parse_status: 'completed', summary_status: 'completed', channel
   file_size: 1024, updated_at: '2026-12-13T00:00:00Z', created_at: '2026-12-13T00:00:00Z', description: '合成验收数据，不连接生产。' }
 const items = [
   { ...common, id: 'scheduled', file_name: '自动同步文档.md', ingestion: { ...provenance, trigger: 'schedule' } },
-  { ...common, id: 'manual', file_name: '手动同步文档.md', submitter: { kind: 'user', name: '触发人甲' }, ingestion: { ...provenance, trigger: 'manual', initiator: { kind: 'user', name: '触发人甲' } } },
-  { ...common, id: 'upload', file_name: '手动上传文档.md', channel: 'web', submitter: { kind: 'user', name: '上传人丙' }, ingestion: { method: 'manual_upload', trigger: 'manual' } },
+  { ...common, id: 'manual', file_name: '手动同步文档.md', submitter: { kind: 'user', name: '原提交人戊' }, ingestion: { ...provenance, trigger: 'manual', initiator: { kind: 'user', name: '触发人甲' } } },
+  { ...common, id: 'upload', file_name: '手动上传文档.md', channel: 'web', submitter: { kind: 'user', name: '上传人丙' }, ingestion: { method: 'manual_upload', trigger: 'manual', initiator: { kind: 'user', name: '上传人丙' } } },
   { ...common, id: 'oauth', file_name: 'OAuth 导入文档.md', channel: 'feishu_personal', ingestion: { method: 'feishu_personal_oauth', trigger: 'system', authorized_user: { name: '授权人丁' } } },
   { ...common, id: 'api', file_name: 'API 导入文档.md', channel: 'api', ingestion: { method: 'api_mcp', trigger: 'api' } },
 ]

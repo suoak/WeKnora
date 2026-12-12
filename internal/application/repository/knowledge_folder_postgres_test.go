@@ -131,7 +131,8 @@ func TestPersistentKnowledgeFoldersPostgres(t *testing.T) {
 	// A downgrade past 3065 removes the new provenance column. Export it
 	// separately, as required by the production rollback plan.
 	var provenance string
-	require.NoError(t, db.Raw("SELECT ingestion_record::text FROM knowledges WHERE id=?", retained.ID).Scan(&provenance).Error)
+	require.NoError(t, db.Raw("SELECT ingestion_record::text FROM knowledges WHERE id=?", retained.ID).
+		Scan(&provenance).Error)
 	var preserved []types.KnowledgeFolder
 	require.NoError(t, db.Find(&preserved).Error)
 	runner, err := migrate.New("file://migrations/versioned", dsn)

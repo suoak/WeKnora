@@ -2299,10 +2299,12 @@ func (s *DataSourceService) ingestItem(
 		return false, datasource.ErrDataSourceInvalid
 	}
 	i := types.TaskInitiatorFromContext(ctx)
-	r := types.KnowledgeIngestionRecord{TenantID: ds.TenantID, KnowledgeBaseID: ds.KnowledgeBaseID,
+	r := types.KnowledgeIngestionRecord{
+		TenantID: ds.TenantID, KnowledgeBaseID: ds.KnowledgeBaseID,
 		Method: "datasource_sync", Trigger: kbActivityTrigger(ctx), DataSourceID: ds.ID,
 		DataSourceName: ds.Name, OwnerUserID: ds.OwnerUserID, InitiatorUserID: i.UserID,
-		APIKeyID: i.APIKeyID, APIKeyName: i.APIKeyName}
+		APIKeyID: i.APIKeyID, APIKeyName: i.APIKeyName,
+	}
 	if task, ok := ctx.Value(kbActivityTaskContextKey{}).(kbActivityTaskMetadata); ok {
 		r.TaskID = task.TaskID
 	}

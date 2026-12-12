@@ -7268,6 +7268,7 @@ export default {
     submitter: '提交人',
     unknownSubmitter: '未知（历史记录未留存）',
     ingestion: {
+      noHuman: '无（系统或凭据执行）',
       executor: '执行主体',
       scheduler: '系统调度器', auto: '系统自动同步', manual: '手动触发同步', details: '入库溯源',
       source: '数据源', owner: '数据源负责人', method: '导入方式', trigger: '同步触发方式',

@@ -14,9 +14,13 @@
 
 列表/卡片共用 `KnowledgeIngestionInfo.vue`。定时任务使用“执行主体：系统调度器”、独立自动同步标签；手动同步展示真实触发人和独立手动标签。详情弹层展示来源、负责人、方式、trigger、实际触发人、OAuth 授权人（适用时）、时间、批次与任务；API Key 仅显示 ID/名称，无密钥。
 
+已有飞书文档在原 ID 上发布新版本时，归属记录分别保留首次提交与当前已发布版本的同步快照；当前快照与正文发布在同一事务内提交。原始提交人不会被后续同步操作者覆盖，普通编辑和移动不刷新同步记录。首次升级后同步历史文档时，原始快照标为未知，并继续只读解析既有身份凭据，不把本次操作者倒填为历史提交人。每次同步仍使用现有 SyncLog，不增加第二套审计系统。
+
 ## 历史覆盖率
 
-**尚未获取生产统计，不能给出覆盖率或未知文档数量。** 已知生产 SSH 入口连接超时；旧 runtime manifest 不足以证明当前 SHA。已向用户请求可用的只读入口。
+已通过用户确认的 `10.51.134.114` 和现有 DPAPI 凭据完成生产只读统计，固定主机公钥校验保持开启。APP/Frontend 镜像 revision 均为 `0b4251f77e2efd3bcd9f0d693f4a982608871b8a`；数据库为 3064、dirty=false。统计使用真实生产快照，未执行回填、迁移或部署。
+
+包含总量、各来源唯一可恢复数量、未知数量及逐租户覆盖率的报告和原始证据位于仓库外私有目录 `C:/Users/admin/.codex/tmp/knowledge-ingestion-evidence/`；不将租户业务统计上传到 PR。各来源也要求单一人员证据后再验证租户归属，不能把冲突候选计为可恢复。
 
 已交付 [只读统计 SQL](../../scripts/ops/knowledge_ingestion_coverage.sql)，在 REPEATABLE READ / READ ONLY 事务下执行并 ROLLBACK，限制 60 秒；无需 3065 迁移即可运行。按 tenant 输出：总文档、metadata 可恢复、FeishuPersonalImport 可恢复、knowledge.created 可恢复、最终唯一确认数、无法确认数、覆盖率，以及 datasource.created 可恢复负责人数量。各证据来源计数可重叠，不可相加当覆盖率。OAuth 用户计数是授权归属证据，不能据此反推每次同步操作者。输出只有聚合数字。
 
@@ -26,13 +30,13 @@
 
 已执行的本地验证：
 
-- 前端提交人和国际化回归：17/17 通过。
+- 前端提交人、国际化和样式约束回归：27/27 通过。
 - Vue 类型检查与生产构建通过；构建有项目现有的大 chunk 提示。
 - Go types 身份、防伪、scope、调度与 API Key 单元测试通过。
 - SQLite repository 提交人、删除来源、移动、冲突审计、多租户和 Channel 差异测试通过；后续源码变化继续运行同组检查。
 - Orca 真实浏览器使用实际 DocumentListView / DocumentCardView 与合成数据验收：5 种来源、两视图文本一致，手动/自动标签、调度主体、OAuth 授权人、来源和弹层负责人/批次/任务均可见。该验收不代表生产端到端导入已执行。
 
-浏览器证据：[列表与定时同步详情](evidence/knowledge-ingestion/list.png)、[卡片与手动同步详情](evidence/knowledge-ingestion/card.png)。评审 PR：[#612](https://github.com/suoak/WeKnora/pull/612)，生产基线与覆盖率待核实期间保留草稿。
+浏览器证据：[列表与定时同步详情](evidence/knowledge-ingestion/list.png)、[卡片与手动同步详情](evidence/knowledge-ingestion/card.png)。评审 PR：[#612](https://github.com/suoak/WeKnora/pull/612)，适用 CI 全部通过之前保留草稿。
 
 Windows 本机执行 Go 时遇到 GOSUMDB 配置、sqlite3.h 与 MinGW 缺少 RstrtMgr 导入库；仅在命令环境/临时目录修正测试工具链，不改项目依赖。修正后 types、repository、database 目标测试通过，SQLite 3065 迁移 up/down/up 和治理通过；PostgreSQL 因本地未配置隔离 DSN 跳过。服务包仍被现有 DuckDB 静态库与本机 MinGW 的 C++ 异常处理 ABI 链接不兼容拦住（`__gxx_personality_seh0` / `_Unwind_Resume`），尚未在本机执行该包测试。Linux CI 必须补齐服务和 PostgreSQL 验证，不将未运行/跳过项记为成功。
 
@@ -70,4 +74,4 @@ Windows 本机执行 Go 时遇到 GOSUMDB 配置、sqlite3.h 与 MinGW 缺少 Rs
 
 ## 剩余限制
 
-生产 SHA、覆盖率和真实外部飞书/API 端到端验收需要可用的只读生产入口及隔离预发布环境。历史不完整或冲突身份保持未知；被删除/移出租户的账号不再投影姓名。当前新增记录保存文档本次入库的源/负责人/批次快照，不重建过去每次同步的历史。历史源如已硬删、无快照且审计缺失，则无法可靠恢复。上线前应对规模较大的知识库验证列表投影查询计划。
+生产 SHA 与覆盖率已完成只读核实；真实外部飞书/API 端到端验收仍需隔离预发布环境，本轮未触发生产导入。历史不完整或冲突身份保持未知；被删除/移出租户的账号不再投影姓名。当前新增记录保存文档本次入库的源/负责人/批次快照，不重建过去每次同步的历史。历史源如已硬删、无快照且审计缺失，则无法可靠恢复。上线前应对规模较大的知识库验证列表投影查询计划。

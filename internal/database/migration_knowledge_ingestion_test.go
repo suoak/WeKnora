@@ -27,18 +27,30 @@ func TestKnowledgeIngestionMigrationRoundTrip(t *testing.T) {
 			for _, stmt := range []string{
 				`CREATE TABLE knowledges(id TEXT PRIMARY KEY,metadata TEXT,body TEXT,proof TEXT)`,
 				`CREATE TABLE data_sources(id TEXT PRIMARY KEY)`, `CREATE TABLE sync_logs(id TEXT PRIMARY KEY)`,
-				`INSERT INTO knowledges VALUES('old','{"submitter":{"user_id":"original"}}','original body','original publication proof')`,
+				`INSERT INTO knowledges
+ VALUES('old','{"submitter":{"user_id":"original"}}','original body','original publication proof')`,
 			} {
 				_, err := db.Exec(stmt)
 				require.NoError(t, err)
 			}
 			for _, direction := range []string{"up", "down", "up"} {
-				body, err := os.ReadFile(filepath.Join(sqliteRepoRoot(t), "migrations", dialect, "003065_knowledge_ingestion."+direction+".sql"))
+				body, err := os.ReadFile(
+					filepath.Join(
+						sqliteRepoRoot(t),
+						"migrations",
+						dialect,
+						"003065_knowledge_ingestion."+direction+".sql",
+					),
+				)
 				require.NoError(t, err)
 				_, err = db.Exec(string(body))
 				require.NoError(t, err)
 				var metadata, content, proof string
-				require.NoError(t, db.QueryRow(`SELECT metadata,body,proof FROM knowledges WHERE id='old'`).Scan(&metadata, &content, &proof))
+				require.NoError(
+					t,
+					db.QueryRow(`SELECT metadata,body,proof FROM knowledges WHERE id='old'`).
+						Scan(&metadata, &content, &proof),
+				)
 				require.Equal(t, `{"submitter":{"user_id":"original"}}`, metadata)
 				require.Equal(t, "original body", content)
 				require.Equal(t, "original publication proof", proof)

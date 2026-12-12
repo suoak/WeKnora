@@ -7176,6 +7176,7 @@ const messages = {
   },
   knowledgeBase: {
     ingestion: {
+      noHuman: '없음 (시스템 또는 자격 증명 실행)',
       executor: '실행 주체', scheduler: '시스템 스케줄러', auto: '자동 동기화', manual: '수동 동기화', details: '수집 이력',
       source: '데이터 소스', owner: '소스 담당자', method: '가져오기 방식', trigger: '동기화 트리거',
       initiator: '실제 실행자', authorizedUser: 'OAuth 승인자', time: '수집 시간',

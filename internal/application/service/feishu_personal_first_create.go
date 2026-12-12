@@ -238,12 +238,15 @@ func (p *PersonalRecovery) bridgeFirstCreate(
 			method = "feishu_personal_oauth"
 		}
 		taskID, _ := asynq.GetTaskID(ctx)
-		provenance := types.KnowledgeIngestionRecord{TenantID: k.TenantID, KnowledgeBaseID: k.KnowledgeBaseID,
-			Method: method, Trigger: "system", TaskID: taskID}
+		provenance := types.KnowledgeIngestionRecord{
+			TenantID: k.TenantID, KnowledgeBaseID: k.KnowledgeBaseID,
+			Method: method, Trigger: "system", TaskID: taskID,
+		}
 		if method == "feishu_personal_oauth" {
 			provenance.AuthorizedUserID = m.UserID
 		}
-		if err := tx.WithContext(types.WithKnowledgeIngestion(tx.Statement.Context, provenance)).Create(k).Error; err != nil {
+		createContext := types.WithKnowledgeIngestion(tx.Statement.Context, provenance)
+		if err := tx.WithContext(createContext).Create(k).Error; err != nil {
 			return err
 		}
 		if err := tx.Create(op).Error; err != nil {
