@@ -81,7 +81,9 @@ func (s *mutationAdmissionKnowledge) RegenerateKnowledgeSummary(context.Context,
 	return nil, s.err
 }
 
-func (s *mutationAdmissionKnowledge) UpdateKnowledgeTagBatch(ctx context.Context, _ string, _ map[string][]string) error {
+func (s *mutationAdmissionKnowledge) UpdateKnowledgeTagBatch(
+	ctx context.Context, _ string, _ map[string][]string,
+) error {
 	s.tagsCalled = true
 	s.writeGrant = access.RequireKBWrite(ctx, &types.KnowledgeBase{ID: "kb", TenantID: 7}) == nil
 	return s.err
