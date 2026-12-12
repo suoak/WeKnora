@@ -373,6 +373,16 @@ const canEditManagedContent = computed(() => {
 });
 
 const canEdit = computed(() => isFAQ.value ? canEditManagedContent.value : contentWriteAllowed.value);
+watch([kbId, canEdit, isFAQ], ([id, allowed, faq]) => {
+  uiStore.contentWriteKbId = id;
+  uiStore.contentWriteAllowed = allowed && !faq;
+}, { immediate: true, flush: 'sync' });
+onUnmounted(() => {
+  if (uiStore.contentWriteKbId === kbId.value) {
+    uiStore.contentWriteKbId = '';
+    uiStore.contentWriteAllowed = false;
+  }
+});
 
 // Can manage (delete, settings, etc.): same permission-first rule. For
 // shared KBs only an 'admin' share grant qualifies — editor/viewer (and

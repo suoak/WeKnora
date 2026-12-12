@@ -8,6 +8,9 @@ on:
       - internal/router/knowledge_content_write_test.go
       - internal/handler/knowledge.go
       - frontend/src/stores/upload*
+      - frontend/src/stores/ui.ts
+      - frontend/src/views/platform/index.vue
+      - frontend/src/views/platform/fileDrop.test.mjs
       - frontend/src/components/UploadConfirmHost.vue
       - frontend/src/views/knowledge/KnowledgeBase.vue
       - frontend/src/api/knowledge-base/index.ts
@@ -41,4 +44,5 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm test -- src/stores/uploadQueue.test.ts src/stores/uploadTasksState.test.ts src/stores/uploadTasksCore.test.ts src/stores/uploadReliability.test.ts src/utils/kbPermission.test.ts
+          node --test src/views/platform/fileDrop.test.mjs
           npm run build
