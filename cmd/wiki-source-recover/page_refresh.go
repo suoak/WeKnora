@@ -56,8 +56,11 @@ func runSinglePageRefresh(tenant uint64, kb, source, page string, cap int, expec
 	inspector := asynq.NewInspector(options)
 	defer func() { _ = inspector.Close() }()
 	id := "wiki-page-refresh-" + preview.Snapshot
-	if _, err = inspector.GetTaskInfo(types.QueueWiki, id); !errors.Is(err, asynq.ErrTaskNotFound) {
-		return errors.New("page trigger exists or cannot be inspected; do not repeat admission")
+	if _, err = inspector.GetTaskInfo(types.QueueWiki, id); err == nil {
+		return errors.New("page trigger already exists; do not repeat admission")
+	}
+	if !errors.Is(err, asynq.ErrTaskNotFound) && !errors.Is(err, asynq.ErrQueueNotFound) {
+		return errors.New("page trigger inspection unavailable; no plan admitted")
 	}
 	// Capture metadata only. The existing atomic page replacement keeps the
 	// old body in revision history; no full-database backup or body SQL read.
