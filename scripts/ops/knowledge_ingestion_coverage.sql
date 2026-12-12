@@ -30,7 +30,7 @@ WITH documents AS (
  SELECT e.* FROM evidence e JOIN users u ON u.id=e.user_id AND u.deleted_at IS NULL
  AND trim(u.username)<>'' AND u.id !~ '^system-[0-9]+$'
  AND (u.tenant_id=e.tenant_id OR EXISTS(SELECT 1 FROM tenant_members tm
- WHERE tm.user_id=u.id AND tm.tenant_id=e.tenant_id AND tm.status='active'))
+ WHERE tm.user_id=u.id AND tm.tenant_id=e.tenant_id AND tm.status='active' AND tm.deleted_at IS NULL))
 ), resolved AS (
  SELECT c.id,c.tenant_id FROM chosen c JOIN verified v ON v.id=c.id AND v.user_id=c.user_id GROUP BY c.id,c.tenant_id
 )
@@ -58,7 +58,7 @@ WITH evidence AS (
  SELECT c.id FROM chosen c JOIN users u ON u.id=c.user_id AND u.deleted_at IS NULL
  AND trim(u.username)<>'' AND u.id !~ '^system-[0-9]+$'
  AND (u.tenant_id=c.tenant_id OR EXISTS(SELECT 1 FROM tenant_members tm
- WHERE tm.user_id=u.id AND tm.tenant_id=c.tenant_id AND tm.status='active'))
+ WHERE tm.user_id=u.id AND tm.tenant_id=c.tenant_id AND tm.status='active' AND tm.deleted_at IS NULL))
 )
 SELECT d.tenant_id,COUNT(*) AS total_sources,COUNT(v.id) AS datasource_created_owner_recoverable,
  COUNT(*)-COUNT(v.id) AS unconfirmed_source_owners

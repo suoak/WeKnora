@@ -57,7 +57,7 @@ func (r *knowledgeRepository) ReadKnowledgeSubmitters(
  JOIN allowed k ON k.id=p.id
  JOIN users u ON u.id=p.user_id AND u.deleted_at IS NULL AND trim(u.username)<>''
  AND (u.tenant_id=k.tenant_id OR EXISTS(SELECT 1 FROM tenant_members tm
- WHERE tm.user_id=u.id AND tm.tenant_id=k.tenant_id AND tm.status='active'))
+ WHERE tm.user_id=u.id AND tm.tenant_id=k.tenant_id AND tm.status='active' AND tm.deleted_at IS NULL))
 )
 SELECT k.id,coalesce(r.user_id,'') AS user_id,coalesce(r.name,'') AS name,
  CASE WHEN r.user_id IS NOT NULL THEN 'user'

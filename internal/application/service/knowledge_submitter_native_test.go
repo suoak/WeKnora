@@ -15,6 +15,8 @@ func TestKnowledgeSubmitterProjectionUsesOriginalEvidenceWithoutChangingDocument
 	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "true")
 	f := prepareWikiSelectionFixture(t)
 	db := f.DB
+	// The historical uploader must have a verified membership in this tenant.
+	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
 	addWikiSelectionDocument(t, db, "audit-upload", "web", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "system-upload", "gitlab", "completed", "enabled")
 	addWikiSelectionDocument(t, db, "unknown-upload", "web", "completed", "enabled")
@@ -77,6 +79,7 @@ func TestKnowledgeSubmitterRetainsOriginalCreatorAfterMoveAndSourceDeletion(t *t
 	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "true")
 	f := prepareWikiSelectionFixture(t)
 	db := f.DB
+	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active') ON CONFLICT DO NOTHING`).Error)
 	for _, id := range []string{"moved-upload", "foreign-origin", "deleted-source", "wrong-source-tenant"} {
 		addWikiSelectionDocument(t, db, id, "web", "completed", "enabled")
 	}

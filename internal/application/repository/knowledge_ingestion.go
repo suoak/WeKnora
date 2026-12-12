@@ -115,7 +115,7 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(ctx context.Context, tenan
 			userIDs = append(userIDs, user)
 		}
 	}
-	if err := r.db.WithContext(ctx).Where("id IN ?", userIDs).Where(`(tenant_id=? OR id IN (SELECT user_id FROM tenant_members WHERE tenant_id=? AND status='active'))`, tenant, tenant).
+	if err := r.db.WithContext(ctx).Where("id IN ?", userIDs).Where(`(tenant_id=? OR id IN (SELECT user_id FROM tenant_members WHERE tenant_id=? AND status='active' AND deleted_at IS NULL))`, tenant, tenant).
 		Select("id", "username").Find(&users).Error; err != nil {
 		return nil, err
 	}

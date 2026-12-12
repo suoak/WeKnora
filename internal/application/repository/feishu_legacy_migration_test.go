@@ -55,6 +55,11 @@ func TestFeishuLegacyFormalMigrationChain(t *testing.T) {
 				db, e = gorm.Open(sqlite.Open(path), &gorm.Config{})
 				require.NoError(t, e)
 			}
+			defer func() {
+				pool, err := db.DB()
+				require.NoError(t, err)
+				require.NoError(t, pool.Close())
+			}()
 			m, e := migrate.New(source, dsn)
 			require.NoError(t, e)
 			defer m.Close()

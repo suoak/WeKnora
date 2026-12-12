@@ -82,6 +82,8 @@ func TestKnowledgeIngestionTenantIsolationAndConflictingAudit(t *testing.T) {
  VALUES(?,99,'public-kb','file','synthetic','synthetic','synthetic.md','completed','enabled','feishu','{}')`, id).Error)
 	}
 	require.NoError(t, f.DB.Exec(`UPDATE knowledges SET metadata='{"submitter":{"user_id":"A"}}' WHERE id='cross-tenant'`).Error)
+	// A soft-deleted foreign membership is not current tenant attribution.
+	require.NoError(t, f.DB.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status,deleted_at) VALUES('A',99,'contributor','active',CURRENT_TIMESTAMP)`).Error)
 	for _, actor := range []string{"B", "C"} {
 		require.NoError(t, f.DB.Create(&types.AuditLog{TenantID: 99, ScopeType: "knowledge_base", ScopeID: "public-kb",
 			Action: types.AuditActionKnowledgeCreated, TargetType: "knowledge", TargetID: "conflict", ActorUserID: actor, Outcome: types.AuditOutcomeSuccess}).Error)
