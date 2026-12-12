@@ -53,6 +53,21 @@ type backlogProbe interface {
 // the frontend.
 const stallHintAfter = 20 * time.Minute
 
+// A fresh service-level access denial is an authorization failure, including
+// a grant revoked after the route check; it must never become a retryable 500.
+func knowledgeContentCreateError(err error) error {
+	switch {
+	case goerrors.Is(err, access.ErrForbidden):
+		return errors.NewForbiddenError("No permission to create knowledge")
+	case goerrors.Is(err, access.ErrUnauthorized):
+		return errors.NewUnauthorizedError("Unauthorized")
+	case goerrors.Is(err, access.ErrNotFound):
+		return errors.NewNotFoundError("Knowledge base not found")
+	default:
+		return err
+	}
+}
+
 // stallVerdicts probes ids (all quiet past stallHintAfter) and returns each
 // one's StallState. Nil when the probe is unavailable or failed: an unknown
 // row gets no verdict rather than being called stuck.
@@ -473,6 +488,7 @@ func (h *KnowledgeHandler) CreateKnowledgeFromFile(c *gin.Context) {
 
 	// Create knowledge entry from the file
 	knowledge, err := h.kgService.CreateKnowledgeFromFile(ctx, kbID, file, metadata, enableMultimodel, customFileName, tagIDs, channel, processOverrides)
+	err = knowledgeContentCreateError(err)
 	// Check for duplicate knowledge error
 	if err != nil {
 		if h.handleDuplicateKnowledgeError(c, err, knowledge, "file") {
@@ -575,6 +591,7 @@ func (h *KnowledgeHandler) CreateKnowledgeFromURL(c *gin.Context) {
 	knowledge, err := h.kgService.CreateKnowledgeFromURL(
 		ctx, kbID, req.URL, req.FileName, req.FileType, req.EnableMultimodel, req.Title, req.TagIDs, req.Channel, req.ProcessConfig,
 	)
+	err = knowledgeContentCreateError(err)
 	// Check for duplicate knowledge error
 	if err != nil {
 		if h.handleDuplicateKnowledgeError(c, err, knowledge, "url") {
@@ -640,6 +657,7 @@ func (h *KnowledgeHandler) CreateManualKnowledge(c *gin.Context) {
 	}
 
 	knowledge, err := h.kgService.CreateKnowledgeFromManual(ctx, kbID, &req, req.Channel)
+	err = knowledgeContentCreateError(err)
 	if err != nil {
 		if appErr, ok := errors.IsAppError(err); ok {
 			c.Error(appErr)

@@ -2,6 +2,14 @@
 
 状态：源码修复与验收进行中。未通过全部验收前不应作为生产发布证明。
 
+2026-12-13 最新进展：按用户追加授权，已删除测试机一份约 46 天前的恢复备份和五个旧 APP 归档，回收 25,504,157,480 字节。容器、运行服务、数据卷和所有现有镜像核对保留；无标签镜像因有子镜像依赖而跳过，未强删。磁盘恢复至约 26.8 GiB 可用。测试 APP/Frontend 已统一切到 329664274 做真实验收，schema 3064 未变，队列暂停全部释放。
+
+**329664274 也不能作为生产候选。** 真实 HTTP 权限矩阵 19 项通过后，multipart 上传暴露 Service 层的第二道所有权限制：`RequireKBContentCreate` 对普通 Web 用户仍调用创建者/管理员规则，返回 `access.ErrForbidden`，HTTP handler 将其包装为 500。受控请求 `515183ac-dc47-4f03-b49f-4b98b88c9413` 的 APP 日志为 `knowledge.go:489[CreateKnowledgeFromFile] error=kb_access: forbidden`。这不是最初生产 403 的原始 Request ID，而是路由修复后捕获的 Service 拒绝证据。
+
+本轮修复让普通人类请求在 Service 层同时满足 Contributor 和精确 KB Editor 写 grant；继续检查新加载目标的私人绑定、删除状态和文档类型。Personal MCP 的 `CheckKBContentCreate` 所有权规则、`add_content` 能力和 KB 范围保持不变，租户 Key 与已授权后台任务也保留原边界。原始 access 拒绝映射为 403/401/404，避免被当作普通 500 重试。新增真实 Service 文件创建测试，核对非创建者编辑进入存储/持久化/排队，而只读、无 grant、read grant、私人绑定变化和 Personal MCP 非所有者均在副作用前拒绝；HTTP 回归也消耗真实的最终创建授权检查。
+
+期间 main/生产已更新至 `0b4251f77e2efd3bcd9f0d693f4a982608871b8a`（Wiki 页计划时区修复），本分支已合入，最终镜像将重建并重新验收。原 329664274 的 37 项 CI 通过、3 项条件跳过仅是历史记录，不能替代新增 Service 修复的验证。测试库模型配置现已通过所属空间 Owner 的正式初始化 API 核验，未放宽 Contributor 的模型管理权限。
+
 ## 生产只读诊断
 
 2026-12-13 北京时间观察：APP/Frontend 为 `a02392fb7a6f946d13bc28d20f0b0fa23c3b1638`；DocReader 为 `0f70d32892921bede84b69eb14df189ab5a6d91b`；MCP 为 `84c99adc87447d6abdc6e004b47a6dcbb98d396b`。本次开始时 origin/main 为 `b872c0d3968d0bdb724143d9a22b64b2d9af56c3`。生产与 main 并非同一版本；两版文件上传、URL、manual 路由都组合了 `OwnedKBOrAdmin` 和 `KBAccessWrite`。
@@ -63,15 +71,15 @@ Windows 原生 Go 初次链接失败：pg_query_go 的 `__stack_chk_fail`。追�
 
 基线真实 Personal MCP 验证：普通入口 14 个工具，8443 只读入口 10 个工具，两者读取库列表均成功且只包含专用 Key 选定的受控库。尚需在新版本部署后重复验证。8443 的原有默认 REST 拦截及 Go Personal MCP 路由不改动；权限探测使用 POST，避免绕过入口写限制。
 
-当前未完成的发布条件：测试主机 `/proc/pressure/io` 的 `full avg10` 持续约 22–38%，超过现有资源守卫 10% 阈值，镜像加载准入被拒绝。没有降低阈值或切换运行服务。完整 CI 的上传浏览器夹具原先未模拟新增探测端点，已补齐并增加未加载/只读/确认前撤权用例，需等待该版 CI 结果。新版本真实角色上传、浏览器撤权排队、解析/Chunk/向量/Wiki 验收均未完成；因此尚未合入 main 或发布本专项到生产。main 和生产最后只读观察均为 fab8e112。不能将基线或管理员成功上传作为本专项验收。
+此前发布曾被测试机 I/O 22–38% 和磁盘不足拦截；未降低资源守卫阈值。用户追加清理授权后已恢复容量并统一测试部署，详见顶部最新进展。完整 CI 的旧上传浏览器夹具也已补齐能力探测响应并通过。当前仍需验证新增 Service 修复后的真实角色上传、撤权排队、解析/Chunk/向量/Wiki；尚未合入 main 或发布本专项到生产。不能将基线、管理员成功上传或只通过路由探测作为本专项验收。
 
 测试数据均为独立受控账号/新库。私有隔离夹具因当前测试模式没有启用私人库创建 API，只为新建空测试库插入私有绑定标记；没有更改历史数据或创建者，这不构成生产修复。普通解析和有界 Wiki 夹具已准备，尚无成功贡献记录，不能记为解析通过。未执行数据库迁移、全库重建索引、全量 Wiki 重跑或与本专项无关的数据库备份。
 
 ## 修改文件
 
-- 后端运行时：`internal/router/routes_knowledge.go`、`internal/router/rbac.go`（注释）、`internal/handler/knowledge.go`。
+- 后端运行时：`internal/router/routes_knowledge.go`、`internal/router/rbac.go`（注释）、`internal/handler/knowledge.go`、`internal/application/access/content_create.go`。
 - 前端运行时：`frontend/src/api/knowledge-base/index.ts`、`frontend/src/components/UploadConfirmHost.vue`、`frontend/src/components/upload-tasks/UploadTaskRow.vue`、`frontend/src/components/upload-tasks/UploadTasksPanel.vue`、`frontend/src/stores/ui.ts`、`frontend/src/stores/uploadQueue.ts`、`frontend/src/stores/uploadTasks.ts`、`frontend/src/stores/uploadTasksState.ts`、`frontend/src/views/knowledge/KnowledgeBase.vue`、`frontend/src/views/knowledge/components/KbFolderTree.vue`、`frontend/src/views/knowledge/components/UploadConfirmDialog.vue`、`frontend/src/views/platform/index.vue`。
-- 测试：`internal/router/knowledge_content_write_test.go`、`internal/handler/knowledge_mutation_admission_test.go`、`internal/handler/knowledge_move_gate_test.go`、`frontend/src/stores/uploadQueue.test.ts`、`frontend/src/views/platform/fileDrop.test.mjs`、`frontend/tests/knowledge-folders/main.ts`、`frontend/tests/upload-reliability/batch.spec.ts`。
+- 测试：`internal/router/knowledge_content_write_test.go`、`internal/application/access/content_create_test.go`、`internal/application/service/knowledge_create_test.go`、`internal/handler/knowledge_mutation_admission_test.go`、`internal/handler/knowledge_move_gate_test.go`、`frontend/src/stores/uploadQueue.test.ts`、`frontend/src/views/platform/fileDrop.test.mjs`、`frontend/tests/knowledge-folders/main.ts`、`frontend/tests/upload-reliability/batch.spec.ts`。
 - CI 与报告：`.github/workflows/kb-content-write.yml`、本文。
 
 `internal/middleware/rbac.go`、`internal/middleware/kb_access.go`、`internal/application/access/ownership.go`、`internal/application/access/knowledgebase.go`、`internal/handler/rbac_lookups.go` 经核查复用既有实现，没有全局放宽 OwnedKBOrAdmin。Office DRM、文件大小、上传幂等和提交人写入链路均未改动。

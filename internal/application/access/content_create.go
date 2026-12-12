@@ -6,9 +6,10 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-// CheckKBContentCreate complements ResolveKB: a same-workspace access grant
-// describes reach, not ownership. Callers must supply a freshly loaded KB and
-// a live membership role. Cross-workspace editors use the existing share cap.
+// CheckKBContentCreate retains Personal MCP's ownership policy. It must not
+// substitute for ordinary human contribution, which uses RequireKBContentCreate
+// with a fresh Editor grant and Contributor floor. Cross-workspace Personal MCP
+// editors continue to use the existing share cap.
 func CheckKBContentCreate(ctx context.Context, kb *types.KnowledgeBase, shares KBShareLookup) error {
 	caller := types.CallerFromContext(ctx).Normalize()
 	if kb == nil || kb.ID == "" || kb.TenantID == 0 || kb.DeletedAt.Valid || kb.IsTemporary ||
@@ -41,8 +42,9 @@ func CheckKBContentCreate(ctx context.Context, kb *types.KnowledgeBase, shares K
 	return nil
 }
 
-// RequireKBContentCreate consumes an ordinary write grant plus the human
-// ownership rule. Task grants continue an already admitted operation.
+// RequireKBContentCreate consumes a write grant plus the Contributor floor for
+// ordinary human contribution. Personal MCP retains its independent ownership
+// and add_content boundary. Task grants continue an already admitted operation.
 func RequireKBContentCreate(ctx context.Context, kb *types.KnowledgeBase) error {
 	if kb == nil {
 		return ErrNotFound
@@ -70,6 +72,17 @@ func RequireKBContentCreate(ctx context.Context, kb *types.KnowledgeBase) error 
 		if g.task && g.kbID == kb.ID && g.tenantID == kb.TenantID && g.caller == types.CallerFromContext(ctx) {
 			return nil
 		}
+	}
+	if !keyed {
+		caller := types.CallerFromContext(ctx)
+		if !caller.Role.HasPermission(types.TenantRoleContributor) || kb.DeletedAt.Valid || kb.IsTemporary ||
+			kb.Type != types.KnowledgeBaseTypeDocument {
+			return ErrForbidden
+		}
+		// RequireKBWrite above binds this fresh target to the original caller,
+		// private owner, API scope and an explicit Editor grant. Creation of an
+		// ordinary document does not additionally require ownership of its KB.
+		return nil
 	}
 	if types.CallerFromContext(ctx).TenantID == kb.TenantID {
 		return CheckKBContentCreate(ctx, kb, nil)

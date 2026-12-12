@@ -29,16 +29,20 @@ func (s *contentWriteKB) GetKnowledgeBaseByID(context.Context, string) (*types.K
 
 type contentWriteKnowledge struct {
 	interfaces.KnowledgeService
-	t      *testing.T
-	kb     *types.KnowledgeBase
-	actors []string
+	t         *testing.T
+	kb        *types.KnowledgeBase
+	actors    []string
+	createErr error
 }
 
 func (s *contentWriteKnowledge) CreateKnowledgeFromFile(ctx context.Context, kbID string,
 	file *multipart.FileHeader, _ map[string]string, _ *bool, name string, _ []string,
 	_ string, _ *types.KnowledgeProcessOverrides,
 ) (*types.Knowledge, error) {
-	require.NoError(s.t, access.RequireKBWrite(ctx, s.kb))
+	require.NoError(s.t, access.RequireKBContentCreate(ctx, s.kb))
+	if s.createErr != nil {
+		return nil, s.createErr
+	}
 	require.Equal(s.t, s.kb.ID, kbID)
 	require.Contains(s.t, name, file.Filename)
 	s.actors = append(s.actors, types.CallerFromContext(ctx).UserID)
@@ -70,7 +74,7 @@ func TestKnowledgeContentWriteHTTPMatrix(t *testing.T) {
 			on := true
 			cfg := &config.Config{Tenant: &config.TenantConfig{EnableRBAC: &on}}
 			kb := &contentWriteKB{kb: &types.KnowledgeBase{
-				ID: "kb", TenantID: tt.tenant, CreatorID: tt.creator, PrivateOwnerID: tt.private,
+				ID: "kb", TenantID: tt.tenant, Type: "document", CreatorID: tt.creator, PrivateOwnerID: tt.private,
 			}}
 			kg := &contentWriteKnowledge{t: t, kb: kb.kb}
 			var shares interfaces.KBShareService
@@ -115,6 +119,21 @@ func TestKnowledgeContentWriteHTTPMatrix(t *testing.T) {
 				for _, actor := range kg.actors {
 					require.Equal(t, "actor", actor)
 				}
+				kg.createErr = access.ErrForbidden
+				var deniedBody bytes.Buffer
+				writer := multipart.NewWriter(&deniedBody)
+				part, err := writer.CreateFormFile("file", "revoked.md")
+				require.NoError(t, err)
+				_, err = part.Write([]byte("revoked"))
+				require.NoError(t, err)
+				require.NoError(t, writer.WriteField("fileName", "revoked.md"))
+				require.NoError(t, writer.Close())
+				req := httptest.NewRequest(http.MethodPost, basePath+"/file", &deniedBody)
+				req.Header.Set("Content-Type", writer.FormDataContentType())
+				serviceDenied := httptest.NewRecorder()
+				r.ServeHTTP(serviceDenied, req)
+				require.Equal(t, http.StatusForbidden, serviceDenied.Code, serviceDenied.Body.String())
+				kg.createErr = nil
 				if tt.creator != "actor" && tt.role == types.TenantRoleContributor {
 					// Content admission does not authorize the retained folder deletion policy.
 					denied := httptest.NewRecorder()

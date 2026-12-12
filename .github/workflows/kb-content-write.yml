@@ -7,6 +7,8 @@ on:
       - internal/router/rbac.go
       - internal/router/knowledge_content_write_test.go
       - internal/handler/knowledge.go
+      - internal/application/access/content_create*.go
+      - internal/application/service/knowledge_create*.go
       - frontend/src/stores/upload*
       - frontend/src/stores/ui.ts
       - frontend/src/views/platform/index.vue
@@ -36,7 +38,7 @@ jobs:
           cache: true
       - name: Content and security regression
         run: |
-          go test -tags sqlite_fts5 -count=1 -timeout=10m ./internal/application/access ./internal/middleware ./internal/handler ./internal/router -run 'TestKnowledgeContentWrite|TestBodyKBOwnership|TestRequireRole|Test.*KBAccess|Test.*APIKey|Test.*Personal.*(Admission|Route|Scope)|TestKnowledgeDeletionMetadata|Test.*Knowledge.*(Folder|Tag|Reparse|Ownership)'
+          go test -tags sqlite_fts5 -count=1 -timeout=10m ./internal/application/access ./internal/middleware ./internal/handler ./internal/router -run 'TestContentCreate|TestKnowledgeContentWrite|TestBodyKBOwnership|TestRequireRole|Test.*KBAccess|Test.*APIKey|Test.*Personal.*(Admission|Route|Scope)|TestKnowledgeDeletionMetadata|Test.*Knowledge.*(Folder|Tag|Reparse|Ownership)'
           go test -tags sqlite_fts5 -count=1 -timeout=5m ./internal/application/service -run 'TestCreateKnowledgeFromFile|TestKnowledgeSubmitter|TestMergeKnowledgeMetadataPreservesSubmitter'
       - uses: actions/setup-node@v6
         with:
