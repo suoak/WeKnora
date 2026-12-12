@@ -355,6 +355,7 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 	// Both route to the same dispatch (WikiIngest.Handle switches on task type)
 	// and both land on QueueWiki, so the dedicated wiki pool serves them.
 	mux.HandleFunc(types.TypeWikiIngest, params.WikiIngest.Handle)
+	mux.HandleFunc(types.TypeWikiPageRefresh, params.WikiIngest.Handle)
 	mux.HandleFunc(types.TypeWikiFinalize, params.WikiIngest.Handle)
 
 	// Register long-term memory distillation handler

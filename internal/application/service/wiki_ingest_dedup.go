@@ -718,7 +718,7 @@ func (s *wikiIngestService) remapSlugUpdatesByIdentity(
 	claimedByIdentity := make(map[string]string, len(slugUpdates))
 	for _, updates := range slugUpdates {
 		for _, u := range updates {
-			if u.Type == types.WikiPageTypeEntity || u.Type == types.WikiPageTypeConcept {
+			if !u.DerivedRefresh && (u.Type == types.WikiPageTypeEntity || u.Type == types.WikiPageTypeConcept) {
 				title := u.Item.Name
 				if title == "" {
 					title = u.Slug

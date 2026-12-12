@@ -249,6 +249,11 @@ func collectTaxonomyItems(slugUpdates map[string][]SlugUpdate) []wikiTaxonomyIte
 	items := make([]wikiTaxonomyItem, 0, len(slugs))
 	for _, slug := range slugs {
 		for _, u := range slugUpdates[slug] {
+			if u.DerivedRefresh {
+				// Exact-row refresh retains its directory identity. Classifying
+				// it again wastes a model admission and cannot change that path.
+				continue
+			}
 			if u.Type != types.WikiPageTypeEntity && u.Type != types.WikiPageTypeConcept {
 				continue
 			}

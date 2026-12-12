@@ -367,6 +367,10 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		exitStatus = "invalid_payload"
 		return fmt.Errorf("wiki ingest: unmarshal payload: %w", err)
 	}
+	if payload.PageRefreshOnly != (t.Type() == types.TypeWikiPageRefresh) ||
+		payload.PageRefreshOnly && (payload.RecoveryPlanID == "" || payload.KnowledgeID == "") {
+		return errors.New("single-page refresh requires its versioned task type and exact plan")
+	}
 	if !validWikiStartKnowledgeID(payload.KnowledgeID) {
 		exitStatus = "invalid_payload"
 		return errors.New("wiki ingest: invalid selected knowledge ID")
@@ -443,6 +447,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		types.WithLegacyKBAdminMetadata(ctx, payload.KnowledgeBaseID), payload.KnowledgeBaseID,
 	)
 	if errors.Is(err, apprepo.ErrKnowledgeBaseNotFound) || (err == nil && kb == nil) {
+		if payload.RecoveryPlanID != "" {
+			return errors.New("source recovery KB is no longer active; work retained")
+		}
 		exitStatus = "kb_deleted"
 		if cleanupErr := s.clearDeletedKnowledgeBasePendingOps(ctx, payload.KnowledgeBaseID); cleanupErr != nil {
 			return fmt.Errorf("wiki ingest: clear deleted KB queue: %w", cleanupErr)
@@ -453,9 +460,15 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		exitStatus = "get_kb_failed"
 		return fmt.Errorf("wiki ingest: get KB: %w", err)
 	}
+	releaseUnavailable := func(reason string) error {
+		if payload.RecoveryPlanID != "" {
+			return fmt.Errorf("source recovery unavailable (%s); work retained", reason)
+		}
+		return s.releaseIngestForUnavailableWiki(ctx, kb.ID, reason)
+	}
 	if !kb.IsWikiEnabled() {
 		exitStatus = "kb_not_wiki_enabled"
-		return s.releaseIngestForUnavailableWiki(ctx, kb.ID, "wiki disabled")
+		return releaseUnavailable("wiki disabled")
 	}
 
 	if !kb.WikiConfig.ValidTableProtection() {
@@ -474,15 +487,18 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	}
 	if synthesisModelID == "" {
 		exitStatus = "missing_synthesis_model"
-		return s.releaseIngestForUnavailableWiki(ctx, kb.ID, "no synthesis model configured")
+		return releaseUnavailable("no synthesis model configured")
 	}
 	chatModel, err := s.modelService.GetChatModel(ctx, synthesisModelID)
 	if errors.Is(err, ErrModelNotFound) {
 		exitStatus = "synthesis_model_not_found"
-		return s.releaseIngestForUnavailableWiki(ctx, kb.ID, "synthesis model "+synthesisModelID+" not found")
+		return releaseUnavailable("synthesis model " + synthesisModelID + " not found")
 	}
 	if err != nil {
 		exitStatus = "get_chat_model_failed"
+		if payload.RecoveryPlanID != "" {
+			return fmt.Errorf("source recovery model unavailable; work retained: %w", err)
+		}
 		if isFinalAsynqAttempt(ctx) {
 			// The model row exists but cannot be built (a base URL the SSRF
 			// guard rejects, an unknown provider, ...). That fails the same
@@ -490,8 +506,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			// ever spends its fail_count budget: without this the KB's
 			// documents stayed in "finalizing" forever while housekeeping
 			// kept re-arming the trigger.
-			return s.releaseIngestForUnavailableWiki(ctx, kb.ID,
-				"synthesis model "+synthesisModelID+" unusable: "+err.Error())
+			return releaseUnavailable("synthesis model " + synthesisModelID + " unusable: " + err.Error())
 		}
 		return fmt.Errorf("wiki ingest: get chat model: %w", err)
 	}
@@ -690,6 +705,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		)
 		if err != nil {
 			return err
+		}
+		if payload.PageRefreshOnly != apprepo.WikiSinglePageRefreshActive(ctx) {
+			return apprepo.ErrWikiCheckpointConflict
 		}
 		defer func() {
 			attemptCtx, stop := wikiIngestCleanupContext(ctx)
