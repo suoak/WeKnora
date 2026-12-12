@@ -103,6 +103,11 @@ test('unresolved permission hides upload actions until the server admits the use
 test('read-only admission hides upload actions', async ({ page }) => {
   const state = await setup(page, { canWrite: false })
   await expect(page.locator('.kb-upload-source-dropdown')).toBeHidden()
+  await expect(page.locator('.row-tag-add')).toHaveCount(0)
+  await page.locator('.row-more-btn').first().click()
+  await expect(page.locator('.row-tag-menu-action')).toHaveCount(0)
+  // Existing organization-asset deletion policy must not grant content editing.
+  await expect(page.locator('.doc-action-menu-item.danger')).toBeVisible()
   expect(state.uploads).toBe(0)
 })
 
@@ -113,6 +118,17 @@ test('revoked permission at confirmation sends no file body', async ({ page }) =
   await page.locator('.upload-confirm-modal .modal-footer .t-button--theme-primary').click()
   await expect(page.locator('.upload-confirm-modal')).toBeHidden({ timeout: 20000 })
   await expect(page.locator('.kb-upload-source-dropdown')).toBeHidden()
+  expect(state.uploads).toBe(0)
+})
+
+test('revoked permission closes an open document tag editor', async ({ page }) => {
+  const state = await setup(page)
+  await page.locator('.row-tag-add').first().click()
+  await expect(page.locator('.tag-popover-panel')).toBeVisible()
+  state.setCanWrite(false)
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('kbContentPermissionChanged', { detail: { kbId: 'local-kb' } })))
+  await expect(page.locator('.tag-popover-panel')).toHaveCount(0)
+  await expect(page.locator('.row-tag-add')).toHaveCount(0)
   expect(state.uploads).toBe(0)
 })
 

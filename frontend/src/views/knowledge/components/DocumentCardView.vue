@@ -323,6 +323,7 @@ const onFolderPicked = (item: KnowledgeCard, path: string) => {
 };
 
 const editTags = (item: KnowledgeCard) => {
+  if (!props.canEdit) return;
   dismissCardPopover();
   activeMenuIndex.value = -1;
   item.isMore = false;
@@ -409,7 +410,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
 
               <!-- Normal menu -->
               <div v-else-if="moveMenuMode === 'normal'" class="card-menu">
-                <button type="button" class="card-menu-item card-tag-menu-action" @click.stop="editTags(item)">
+                <button v-if="canEdit" type="button" class="card-menu-item card-tag-menu-action" @click.stop="editTags(item)">
                   <t-icon class="icon" name="tag" />
                   <span>{{ t('knowledgeBase.tagEditDialogHeading') }}</span>
                 </button>

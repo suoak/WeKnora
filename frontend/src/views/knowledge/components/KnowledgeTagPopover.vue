@@ -1,11 +1,11 @@
 <template>
   <div class="knowledge-tag-anchor" @click.stop @mousedown.stop>
-    <t-popup :visible="visible" :disabled="disabled" trigger="click" placement="bottom-left" attach="body"
+    <t-popup :visible="visible && !disabled" :disabled="disabled" trigger="click" placement="bottom-left" attach="body"
       destroy-on-close overlay-class-name="knowledge-tag-popover" :overlay-inner-style="{ padding: '12px' }"
       @visible-change="changeVisible">
       <slot />
       <template #content>
-        <section v-if="visible" class="tag-popover-panel" :aria-label="$t('knowledgeBase.tagEditDialogHeading')">
+        <section v-if="visible && !disabled" class="tag-popover-panel" :aria-label="$t('knowledgeBase.tagEditDialogHeading')">
           <KnowledgeTagPicker :kb-id="kbId" :selected-ids="selectedIds" @update:selected-ids="selectedIds = $event"
             @busy-change="busy = $event" @changed="emit('changed', $event)" />
           <footer class="tag-popover-footer">
@@ -48,7 +48,7 @@ function changeVisible(visible: boolean) {
   emit('update:visible', visible);
 }
 async function save() {
-  if (busy.value || saving.value) return;
+  if (props.disabled || busy.value || saving.value) return;
   saving.value = true;
   try {
     await updateKnowledgeTagBatch({ updates: { [props.knowledgeId]: [...selectedIds.value] } });

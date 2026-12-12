@@ -324,7 +324,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
                 <button v-if="item.tags.length > 5" type="button" class="row-tag row-tag--overflow"
                   :disabled="!canEdit" :title="item.tags.slice(5).map(tag => tag.name).join(', ')">+{{ item.tags.length - 5 }}</button>
               </div>
-              <button v-else-if="canEdit || canDeleteKnowledge" type="button" class="row-tag-add">
+              <button v-else-if="canEdit" type="button" class="row-tag-add">
                 <t-icon name="add" size="12px" />
                 {{ t('knowledgeBase.tagAddAction') }}
               </button>
@@ -368,7 +368,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
 
               <!-- Normal menu -->
               <div v-else-if="moveMenuMode === 'normal'" class="card-menu">
-                <button type="button" class="card-menu-item row-tag-menu-action" @click.stop="moreOpen = null; tagEditorId = item.id">
+                <button v-if="canEdit" type="button" class="card-menu-item row-tag-menu-action" @click.stop="moreOpen = null; tagEditorId = item.id">
                   <t-icon name="discount" class="icon" />
                   <span>{{ t('knowledgeBase.tagEditDialogHeading') }}</span>
                 </button>

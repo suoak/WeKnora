@@ -17,6 +17,9 @@ on:
       - frontend/src/components/upload-tasks/UploadTaskRow.vue
       - frontend/src/components/upload-tasks/UploadTasksPanel.vue
       - frontend/src/views/knowledge/components/UploadConfirmDialog.vue
+      - frontend/src/views/knowledge/components/DocumentListView.vue
+      - frontend/src/views/knowledge/components/DocumentCardView.vue
+      - frontend/src/views/knowledge/components/KnowledgeTagPopover.vue
       - frontend/tests/upload-reliability/**
       - frontend/src/views/knowledge/KnowledgeBase.vue
       - frontend/src/api/knowledge-base/index.ts
