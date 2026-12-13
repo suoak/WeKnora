@@ -14,7 +14,8 @@ func TestKnowledgeIngestionHistoricalEvidenceRequiresExactScopeAndAuthenticatedC
 	now := time.Now().UTC()
 	h := &types.KnowledgeHistoricalAttribution{
 		TenantID: 99, KnowledgeID: "doc", UserID: "former", Role: "historical_owner", Basis: "kb_creation_audit",
-		OriginKnowledgeBaseID: "original-kb", Inferred: true, BatchID: "batch", RecordedAt: now, SourceAuditIDs: []uint64{7},
+		OriginKnowledgeBaseID: "original-kb", Inferred: true, BatchID: "batch", RecordedAt: now,
+		SourceAuditIDs: []uint64{7},
 	}
 	a := types.AuditLog{
 		ID: 7, TenantID: 99, ActorUserID: "former", Action: types.AuditActionKBCreated,

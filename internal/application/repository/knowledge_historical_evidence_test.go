@@ -28,7 +28,8 @@ func TestKnowledgeIngestionHistoricalEvidencePreservesAffiliationWithoutMembersh
 			audit := types.AuditLog{
 				ID: 7001, TenantID: 99, ActorUserID: "A", Action: types.AuditActionKBCreated,
 				ScopeType: "knowledge_base", ScopeID: "public-kb", TargetType: "knowledge_base",
-				TargetID: "public-kb", Outcome: types.AuditOutcomeSuccess, CreatedAt: original.CreatedAt.Add(-time.Hour),
+				TargetID: "public-kb", Outcome: types.AuditOutcomeSuccess,
+				CreatedAt: original.CreatedAt.Add(-time.Hour),
 			}
 			encoded, err := json.Marshal(audit)
 			require.NoError(t, err)
@@ -54,7 +55,8 @@ func TestKnowledgeIngestionHistoricalEvidencePreservesAffiliationWithoutMembersh
 			require.Equal(t, "Historical creator", rows[original.ID].HistoricalOwner.Name)
 			require.Equal(t, kind, rows[original.ID].HistoricalOwner.Kind)
 			require.Nil(t, rows[original.ID].Initiator)
-			submitters, err := reader.ReadKnowledgeSubmitters(context.Background(), 99, "public-kb", []string{original.ID})
+			submitters, err := reader.ReadKnowledgeSubmitters(
+				context.Background(), 99, "public-kb", []string{original.ID})
 			require.NoError(t, err)
 			require.Nil(t, submitters[original.ID])
 			var memberships int64
