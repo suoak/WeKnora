@@ -178,3 +178,39 @@ func TestResourceGovernanceNeverGrantsSensitiveContent(t *testing.T) {
 	_, err = auth.AuthorizeBatch(ctx, types.ResourceDownload, refs)
 	require.ErrorIs(t, err, ErrForbidden)
 }
+
+func TestResourceAuthorizationTransferRequiresBoundDestination(t *testing.T) {
+	for _, op := range []types.ResourceOperation{types.ResourceMove, types.ResourceCopy} {
+		t.Run(string(op), func(t *testing.T) {
+			ctx, auth, f, refs := resourceAuthorizationFixture()
+			_, err := auth.AuthorizeBatch(ctx, op, refs)
+			require.ErrorIs(t, err, ErrForbidden, "source authority cannot authorize a destination")
+			refs[0].Destination = ResourceDestination{OrganizationID: "org", TenantID: 8, KBID: "destination"}
+			fact := &f.batch.Facts[0]
+			fact.ResourceRef = refs[0]
+			fact.DestinationAllowed = true
+			fact.AudiencePreserved = true
+			fact.ProtectionPreserved = true
+			fact.Versions.Destination = "destination-policy-1"
+			grant, err := auth.AuthorizeBatch(ctx, op, refs)
+			require.NoError(t, err)
+			require.NoError(t, grant.Require(ctx, op, refs))
+			for _, field := range []*bool{
+				&fact.DestinationAllowed, &fact.AudiencePreserved, &fact.ProtectionPreserved,
+			} {
+				*field = false
+				require.ErrorIs(t, grant.Require(ctx, op, refs), ErrForbidden)
+				*field = true
+			}
+			fact.Versions.Destination = "destination-policy-2"
+			require.ErrorIs(t, grant.Require(ctx, op, refs), ErrResourceAuthorizationChanged)
+			fact.Versions.Destination = "destination-policy-1"
+			changed := append([]ResourceRef(nil), refs...)
+			changed[0].Destination.KBID = "wider-audience"
+			require.ErrorIs(t, grant.Require(ctx, op, changed), ErrForbidden)
+			fact.Lifecycle = assetlifecycle.Trashed
+			_, err = auth.AuthorizeBatch(ctx, types.ResourceRestore, refs)
+			require.ErrorIs(t, err, ErrForbidden, "P0 restore cannot override the original location")
+		})
+	}
+}

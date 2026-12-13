@@ -12,6 +12,7 @@ const (
 	ResourceEdit             ResourceOperation = "edit"
 	ResourceReparse          ResourceOperation = "reparse"
 	ResourceMove             ResourceOperation = "move"
+	ResourceCopy             ResourceOperation = "copy"
 	ResourceShare            ResourceOperation = "share"
 	ResourceArchive          ResourceOperation = "archive"
 	ResourceTrash            ResourceOperation = "trash"
@@ -26,7 +27,7 @@ const (
 func (o ResourceOperation) Valid() bool {
 	switch o {
 	case ResourceRead, ResourceDownload, ResourceRetrieve, ResourceEdit, ResourceReparse,
-		ResourceMove, ResourceShare, ResourceArchive, ResourceTrash, ResourceRestore,
+		ResourceMove, ResourceCopy, ResourceShare, ResourceArchive, ResourceTrash, ResourceRestore,
 		ResourceManageACL, ResourceManageProtection, ResourcePurge, ResourceInspectAsset:
 		return true
 	}

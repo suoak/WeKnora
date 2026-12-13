@@ -5,7 +5,7 @@ import "testing"
 func TestResourceOperationsPreserveReadOnlyAdapter(t *testing.T) {
 	for _, op := range []ResourceOperation{
 		ResourceRead, ResourceDownload, ResourceRetrieve, ResourceEdit, ResourceReparse,
-		ResourceMove, ResourceShare, ResourceArchive, ResourceTrash, ResourceRestore,
+		ResourceMove, ResourceCopy, ResourceShare, ResourceArchive, ResourceTrash, ResourceRestore,
 		ResourceManageACL, ResourceManageProtection, ResourcePurge, ResourceInspectAsset,
 	} {
 		if !op.Valid() {

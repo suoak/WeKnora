@@ -26,30 +26,43 @@ type ResourceRef struct {
 	TenantID       uint64
 	KBID           string
 	KnowledgeID    string
+	Destination    ResourceDestination
+}
+
+// ResourceDestination binds transfer authority to a persisted destination.
+// A source-only grant cannot authorize moving or copying into another audience.
+type ResourceDestination struct {
+	OrganizationID string
+	TenantID       uint64
+	KBID           string
 }
 
 // ResourceAccessVersions is a complete authorization dependency vector.
 type ResourceAccessVersions struct {
 	Identity, Credential, Membership, ACL, Source, Lifecycle, Protection int64
 	Content                                                              string
+	Destination                                                          string
 }
 
 // ResourceAccessFacts contains operation-specific server decisions. A fact loader
 // reuses existing identity/KB/ACL/source policies; request bodies cannot supply it.
 type ResourceAccessFacts struct {
 	ResourceRef
-	Versions           ResourceAccessVersions
-	ACLMode            string
-	BoundaryAllowed    bool
-	BaseAllowed        bool
-	DocumentAllowed    bool
-	ExplicitDeny       bool
-	IndependentAllowed bool
-	SourceAllowed      bool
-	ProtectionAllowed  bool
-	Lifecycle          assetlifecycle.State
-	RetrievalEnabled   bool
-	ValidUntil         time.Time
+	Versions            ResourceAccessVersions
+	ACLMode             string
+	BoundaryAllowed     bool
+	BaseAllowed         bool
+	DocumentAllowed     bool
+	ExplicitDeny        bool
+	IndependentAllowed  bool
+	SourceAllowed       bool
+	ProtectionAllowed   bool
+	DestinationAllowed  bool
+	AudiencePreserved   bool
+	ProtectionPreserved bool
+	Lifecycle           assetlifecycle.State
+	RetrievalEnabled    bool
+	ValidUntil          time.Time
 }
 
 // ResourceAccessBatch binds one fresh fact read to the real principal/credential.
@@ -113,6 +126,14 @@ func (a *ResourceAuthorizer) AuthorizeBatch(
 	for i, ref := range selected {
 		if ref.TenantID == 0 || ref.KBID == "" || ref.KnowledgeID == "" ||
 			(i > 0 && selected[i-1].KnowledgeID == ref.KnowledgeID) {
+			return nil, ErrForbidden
+		}
+		if op == types.ResourceMove || op == types.ResourceCopy {
+			if ref.Destination.TenantID == 0 || ref.Destination.KBID == "" {
+				return nil, ErrForbidden
+			}
+		} else if ref.Destination != (ResourceDestination{}) {
+			// P0 restore is restricted to the original location.
 			return nil, ErrForbidden
 		}
 	}
@@ -188,6 +209,9 @@ func resourceOperationAllowed(op types.ResourceOperation, f ResourceAccessFacts,
 		return false
 	}
 	switch op {
+	case types.ResourceMove, types.ResourceCopy:
+		return f.Lifecycle == assetlifecycle.Active && f.DestinationAllowed &&
+			f.AudiencePreserved && f.ProtectionPreserved && f.Versions.Destination != ""
 	case types.ResourceInspectAsset, types.ResourceManageACL, types.ResourceManageProtection:
 		return f.Lifecycle == assetlifecycle.Active || f.Lifecycle == assetlifecycle.Trashed ||
 			f.Lifecycle == assetlifecycle.Restoring || f.Lifecycle == assetlifecycle.Archived ||
