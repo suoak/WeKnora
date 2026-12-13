@@ -7,8 +7,8 @@ BEGIN
   IF OLD.owner_type='knowledge_asset' THEN RAISE EXCEPTION 'knowledge asset retention cannot be released'; END IF;
   IF OLD.owner_type='knowledge' THEN old_owner:=OLD.owner_id; old_tenant:=OLD.tenant_id; END IF;
  END IF;
- IF TG_OP<>'DELETE' AND NEW.owner_type='knowledge' THEN
-  new_owner:=NEW.owner_id; new_tenant:=NEW.tenant_id;
+ IF TG_OP<>'DELETE' THEN
+  IF NEW.owner_type='knowledge' THEN new_owner:=NEW.owner_id; new_tenant:=NEW.tenant_id; END IF;
  END IF;
  -- The same row lock is acquired by Trash before inspecting the full manifest.
  PERFORM 1 FROM knowledges k
