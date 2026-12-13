@@ -106,7 +106,7 @@ func AssetLifecycleGuardsEnabled(db *gorm.DB) bool {
 	if db == nil || db.Config == nil {
 		return false
 	}
-	_, enabled := db.Config.Plugins[assetLifecyclePluginName]
+	_, enabled := db.Plugins[assetLifecyclePluginName]
 	return enabled
 }
 

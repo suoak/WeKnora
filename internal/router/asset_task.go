@@ -1,3 +1,4 @@
+// Package router wires HTTP endpoints and asynchronous task handlers.
 package router
 
 import (
