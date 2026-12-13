@@ -324,10 +324,10 @@ func retainResources(tx *gorm.DB, tenant uint64, item Selection) (string, error)
 			Take(&row).Error; err != nil {
 			return "", err
 		}
-		if row.Size > 0 && row.Size != r.Size {
+		if row.Size < 0 || (row.Size > 0 && row.Size != r.Size) {
 			return "", ErrIncomplete
 		}
-		if len(row.ContentHash) == 64 && !strings.EqualFold(row.ContentHash, r.SHA256) {
+		if row.ContentHash != "" && !strings.EqualFold(row.ContentHash, r.SHA256) {
 			return "", ErrIncomplete
 		}
 	}
@@ -340,6 +340,12 @@ func retainResources(tx *gorm.DB, tenant uint64, item Selection) (string, error)
 		if !ids[r.ResourceID] {
 			return "", ErrIncomplete
 		}
+	}
+	// A same-tenant object is not necessarily this document's resource. Reject
+	// surplus receipts instead of silently retaining another document's bytes.
+	// Legacy unbound originals must be enrolled before requesting trash.
+	if len(bound) != len(ids) {
+		return "", ErrIncomplete
 	}
 	encoded, err := json.Marshal(item.Resources)
 	return string(encoded), err
