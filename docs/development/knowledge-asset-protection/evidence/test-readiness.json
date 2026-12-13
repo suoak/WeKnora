@@ -1,0 +1,106 @@
+{
+  "schema": [
+    {
+      "version": 3064,
+      "dirty": false
+    }
+  ],
+  "sources": [
+    {
+      "type": "feishu",
+      "count": 23
+    },
+    {
+      "type": "feishu_drive",
+      "count": 3
+    }
+  ],
+  "oauth": {
+    "connections": 2,
+    "access_valid": 0,
+    "refresh_valid": 2
+  },
+  "documents": [
+    {
+      "file_type": "",
+      "parse_status": "completed",
+      "count": 2
+    },
+    {
+      "file_type": "manual",
+      "parse_status": "completed",
+      "count": 8
+    },
+    {
+      "file_type": "md",
+      "parse_status": "completed",
+      "count": 17
+    },
+    {
+      "file_type": "html",
+      "parse_status": "failed",
+      "count": 1
+    },
+    {
+      "file_type": "csv",
+      "parse_status": "completed",
+      "count": 4
+    },
+    {
+      "file_type": "pdf",
+      "parse_status": "completed",
+      "count": 5
+    },
+    {
+      "file_type": "html",
+      "parse_status": "completed",
+      "count": 3
+    },
+    {
+      "file_type": "manual",
+      "parse_status": "draft",
+      "count": 1
+    },
+    {
+      "file_type": "xlsx",
+      "parse_status": "completed",
+      "count": 16
+    },
+    {
+      "file_type": "txt",
+      "parse_status": "completed",
+      "count": 1
+    },
+    {
+      "file_type": "md",
+      "parse_status": "cancelled",
+      "count": 1
+    },
+    {
+      "file_type": "csv",
+      "parse_status": "failed",
+      "count": 1
+    },
+    {
+      "file_type": "docx",
+      "parse_status": "completed",
+      "count": 26
+    },
+    {
+      "file_type": "json",
+      "parse_status": "completed",
+      "count": 1
+    }
+  ],
+  "resources": [
+    {
+      "provider": "local",
+      "state": "active",
+      "count": 200
+    }
+  ],
+  "mode": "READ_ONLY",
+  "target_application": "knowhub-feishu-single-app-20261211",
+  "target_database": "feishu_reliability_main_retry1_20261211",
+  "observed_utc": "2026-12-13T17:06:14.125884+00:00"
+}
