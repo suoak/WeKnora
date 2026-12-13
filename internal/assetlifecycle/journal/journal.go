@@ -134,6 +134,15 @@ func (r *Repository) Commit(ctx context.Context, c Command) (*Event, error) {
 		return nil
 	})
 	if err != nil {
+		// Two deliveries can both miss the initial event read. Resolve the
+		// winner's committed receipt after a lost CAS or operation-key race.
+		var previous Event
+		if lookupErr := r.db.WithContext(ctx).Where("tenant_id = ? AND operation_id = ?", c.TenantID, c.OperationID).First(&previous).Error; lookupErr == nil {
+			if previous.RequestHash != hash {
+				return nil, ErrReplayMismatch
+			}
+			return &previous, nil
+		}
 		return nil, err
 	}
 	return &event, nil

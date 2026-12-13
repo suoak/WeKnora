@@ -61,6 +61,9 @@ func fixture(t *testing.T, backend string) *gorm.DB {
 		t.Fatal(err)
 	}
 	sqlDB.SetMaxOpenConns(1)
+	if backend == "postgres" {
+		sqlDB.SetMaxOpenConns(8)
+	}
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.Exec(migration(t, backend, "up")).Error; err != nil {
 		t.Fatal(err)
@@ -223,6 +226,30 @@ func TestJournalMigrationRollbackPreservesNonemptyHistory(t *testing.T) {
 			if err := db.Exec(migration(t, backend, "down")).Error; err == nil {
 				t.Fatal("nonempty lifecycle was dropped")
 			}
+			checkCount(t, db, &Record{}, 1)
+			checkCount(t, db, &Event{}, 1)
+		})
+	}
+}
+
+func TestJournalConcurrentExactReplayReturnsSameReceipt(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := fixture(t, backend)
+			var wg sync.WaitGroup
+			for n := 0; n < 8; n++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					event, err := New(db).Commit(context.Background(), command())
+					if err != nil {
+						t.Error(err)
+					} else if event.ToVersion != 1 || event.OperationID != command().OperationID {
+						t.Error("different receipt", event)
+					}
+				}()
+			}
+			wg.Wait()
 			checkCount(t, db, &Record{}, 1)
 			checkCount(t, db, &Event{}, 1)
 		})
