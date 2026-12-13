@@ -16,7 +16,7 @@ func TestKnowledgeIngestionPostgresProjection(t *testing.T) {
 	db := syncdb.Open(t, "postgres")
 	require.NoError(t, db.AutoMigrate(&types.User{}, &types.TenantMember{}, &types.KnowledgeBase{}, &types.Knowledge{},
 		&types.FeishuPersonalImport{}, &types.AuditLog{}, &types.TenantAPIKey{}, &types.APIKeyTenantScope{},
-		&types.KnowledgeHistoricalAttribution{}))
+		&types.KnowledgeHistoricalAttribution{}, &types.KnowledgeHistoricalPersonEvidence{}))
 	require.NoError(t, db.Create(&types.Tenant{ID: 7, Name: "synthetic ingestion tenant", Status: "active"}).Error)
 	require.NoError(
 		t,

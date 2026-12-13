@@ -30,7 +30,7 @@ try {
     await page.locator('#' + view).click()
     await page.locator(`#view[data-view="${view}"]`).waitFor()
     const info = page.locator('.ingestion-info')
-    assert.equal(await info.count(), 10)
+    assert.equal(await info.count(), 11)
     const text = await info.allTextContents()
     assert.match(text[0], /执行主体: 系统调度器.*系统自动同步.*研发飞书云盘/s)
     assert.match(text[1], /实际触发人: 触发人甲.*手动触发同步/s)
@@ -45,6 +45,8 @@ try {
     assert.ok(!text[8].includes('提交人:'), 'a historical record label is not a person')
     assert.match(text[9], /提交人: Verified person/)
     assert.ok(!text[9].includes('历史归属:'), 'verified submitters keep priority')
+    assert.match(text[10], /历史归属: Recorded QA account.*验收账号/s)
+    assert.ok(!text[10].includes('提交人:'), 'acceptance accounts are not employee submitters')
     assert.ok(text.every(t => !t.includes('未知')))
     assert.ok(text.every(t => !/提交人: 系统同步/.test(t)))
     if (view === 'list') listText = text
@@ -76,7 +78,7 @@ try {
     await details.waitFor({ state: 'hidden' })
   }
   assert.deepEqual(errors, [])
-  console.log(JSON.stringify({ passed: true, views: ['list', 'card'], scenarios: 10, evidence }))
+  console.log(JSON.stringify({ passed: true, views: ['list', 'card'], scenarios: 11, evidence }))
 } finally {
   await browser?.close()
   server.kill()

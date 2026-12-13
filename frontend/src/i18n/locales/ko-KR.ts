@@ -7191,6 +7191,7 @@ const messages = {
     submitter: '제출자',
     unknownSubmitter: '알 수 없음',
     historicalAttribution: {
+      testAccount: '검증 계정',
       owner: '이력 귀속자',
       record: '과거 기록',
       personNotRecorded: '인물 정보 미기록',

@@ -13,6 +13,7 @@ on:
       - 'migrations/**'
       - 'scripts/ops/knowledge_ingestion_coverage.sql'
       - 'scripts/ops/knowledge_historical_attribution*.py'
+      - 'scripts/ops/knowledge_historical_evidence*.py'
       - '.github/workflows/knowledge-ingestion.yml'
   workflow_dispatch:
 permissions:
@@ -58,6 +59,7 @@ jobs:
         run: |
           createdb synthetic_history_test
           python3 scripts/ops/knowledge_historical_attribution_test.py
+          python3 scripts/ops/knowledge_historical_evidence_test.py
       - name: Attribution, tenant isolation, sync URL, migrations and rollback
         run: >-
           go test -race -p 2 -tags sqlite_fts5

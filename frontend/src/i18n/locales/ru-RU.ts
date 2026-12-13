@@ -7191,6 +7191,7 @@ const messages = {
     submitter: 'Автор загрузки',
     unknownSubmitter: 'Неизвестно',
     historicalAttribution: {
+      testAccount: 'Тестовый аккаунт',
       owner: 'Исторический владелец',
       record: 'Историческая запись',
       personNotRecorded: 'Сведения о лице не сохранены',

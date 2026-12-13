@@ -43,6 +43,10 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(
 			historical[supplements[i].KnowledgeID] = &supplements[i]
 		}
 	}
+	historicalNames, err := r.historicalPeople(ctx, tenant, rows, historical)
+	if err != nil {
+		return nil, err
+	}
 	sources := map[string]types.DataSource{}
 	sourceIDs, originKBs := []string{}, []string{kb}
 	for _, row := range rows {
@@ -209,6 +213,9 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(
 	for id, value := range out {
 		if value.HistoricalAttribution != nil {
 			value.HistoricalOwner = people[value.HistoricalAttribution.UserID]
+			if historicalNames[id] != nil {
+				value.HistoricalOwner = historicalNames[id]
+			}
 			if value.HistoricalOwner == nil {
 				value.HistoricalAttribution = nil
 			}
