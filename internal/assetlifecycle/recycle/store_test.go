@@ -83,7 +83,9 @@ owner_id TEXT,relation TEXT,created_at ` + timeType + `)`,
 	if backend == "postgres" {
 		directory = "versioned"
 	}
-	for _, name := range []string{"003068_knowledge_asset_journal", "003069_knowledge_asset_retention"} {
+	for _, name := range []string{
+		"003068_knowledge_asset_journal", "003069_knowledge_asset_retention", "003070_knowledge_asset_binding_guard",
+	} {
 		data, err := os.ReadFile(filepath.Join("../../..", "migrations", directory, name+".up.sql"))
 		must(t, err)
 		must(t, db.Exec(string(data)).Error)
@@ -237,6 +239,150 @@ func TestTrashRollsBackEntireBatchOnMissingResource(t *testing.T) {
 				t.Fatal(live)
 			}
 		})
+	}
+}
+
+func TestTrashRejectsUnboundOrCorruptResourceReceipts(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		for _, scenario := range []string{"unrelated", "unbound", "invalid_hash", "negative_size"} {
+			t.Run(backend+"/"+scenario, func(t *testing.T) {
+				db, c, file := fixture(t, backend)
+				switch scenario {
+				case "unrelated":
+					receipt := c.Items[0].Resources[0]
+					receipt.ID = "doc2"
+					c.Items[0].Resources = append(c.Items[0].Resources, receipt)
+				case "unbound":
+					must(t, db.Exec("DELETE FROM resource_bindings WHERE owner_id='doc'").Error)
+				case "invalid_hash":
+					must(t, db.Exec("UPDATE resources SET content_hash='invalid' WHERE id='doc'").Error)
+				case "negative_size":
+					must(t, db.Exec("UPDATE resources SET size=-1 WHERE id='doc'").Error)
+				}
+				before, err := os.ReadFile(file)
+				must(t, err)
+				_, err = New(db).Trash(context.Background(), c)
+				if !errors.Is(err, ErrIncomplete) {
+					t.Fatal("invalid retention manifest accepted", err)
+				}
+				for _, table := range []string{
+					"knowledge_trash_records", "knowledge_asset_lifecycles", "knowledge_asset_events",
+					"knowledge_sync_suppressions",
+				} {
+					var count int64
+					must(t, db.Table(table).Count(&count).Error)
+					if count != 0 {
+						t.Fatal("partial mutation", table, count)
+					}
+				}
+				var live, holds, revoked int64
+				must(t, db.Table("knowledges").Where("deleted_at IS NULL").Count(&live).Error)
+				must(t, db.Table("resource_bindings").Where("owner_type='knowledge_asset'").Count(&holds).Error)
+				must(t, db.Table("resource_access_grants").Where("revoked_at IS NOT NULL").Count(&revoked).Error)
+				after, err := os.ReadFile(file)
+				must(t, err)
+				if live != 2 || holds != 0 || revoked != 0 || string(before) != string(after) {
+					t.Fatal("rejected trash changed visible assets, links or original bytes")
+				}
+			})
+		}
+	}
+}
+
+func TestTrashFreezesOriginalResourceRelationships(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			_, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			for _, sql := range []string{
+				`DELETE FROM resource_bindings WHERE owner_type='knowledge' AND owner_id='doc'`,
+				`UPDATE resource_bindings SET relation='artifact' WHERE id='doc'`,
+				`UPDATE resource_bindings SET owner_id='doc2' WHERE id='doc'`,
+				`UPDATE resource_bindings SET owner_id='doc' WHERE id='doc2'`,
+				`INSERT INTO resource_bindings(id,resource_id,tenant_id,owner_type,owner_id,relation)
+VALUES('late','doc2',7,'knowledge','doc','attachment')`,
+			} {
+				if db.Exec(sql).Error == nil {
+					t.Fatal("mutated retained relationship", sql)
+				}
+			}
+			var retained int64
+			must(t, db.Table("resource_bindings").
+				Where("id='doc' AND owner_id='doc' AND relation='source_file'").Count(&retained).Error)
+			if retained != 1 {
+				t.Fatal("original binding disappeared")
+			}
+			// Unrelated live documents keep normal attachment maintenance.
+			must(t, db.Exec(`UPDATE resource_bindings SET relation='attachment' WHERE id='doc2'`).Error)
+			must(t, db.Exec(`INSERT INTO resource_bindings(id,resource_id,tenant_id,owner_type,owner_id,relation)
+VALUES('live','doc2',7,'knowledge','doc2','artifact')`).Error)
+			must(t, db.Exec(`DELETE FROM resource_bindings WHERE id='live'`).Error)
+		})
+	}
+}
+
+func TestBindingGuardMigrationRollback(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			directory := "sqlite"
+			if backend == "postgres" {
+				directory = "versioned"
+			}
+			migration := filepath.Join("../../..", "migrations", directory, "003070_knowledge_asset_binding_guard")
+			down, err := os.ReadFile(migration + ".down.sql")
+			must(t, err)
+			up, err := os.ReadFile(migration + ".up.sql")
+			must(t, err)
+			must(t, db.Transaction(func(tx *gorm.DB) error { return tx.Exec(string(down)).Error }))
+			must(t, db.Transaction(func(tx *gorm.DB) error { return tx.Exec(string(up)).Error }))
+			_, err = New(db).Trash(context.Background(), c)
+			must(t, err)
+			if db.Transaction(func(tx *gorm.DB) error { return tx.Exec(string(down)).Error }) == nil {
+				t.Fatal("downgrade removed retained relationship protection")
+			}
+			if db.Exec(`DELETE FROM resource_bindings WHERE id='doc'`).Error == nil {
+				t.Fatal("rejected downgrade disabled the guard")
+			}
+		})
+	}
+}
+
+func TestConcurrentTrashSerializesResourceBindingWrites(t *testing.T) {
+	db, c, _ := fixture(t, "postgres")
+	sqlDB, err := db.DB()
+	must(t, err)
+	sqlDB.SetMaxOpenConns(3)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	trash := db.WithContext(ctx).Begin()
+	must(t, trash.Error)
+	t.Cleanup(func() { _ = trash.Rollback().Error })
+	_, err = New(trash).Trash(ctx, c)
+	must(t, err)
+	insert := `INSERT INTO resource_bindings(id,resource_id,tenant_id,owner_type,owner_id,relation)
+VALUES('late','doc2',7,'knowledge','doc','attachment')`
+	// A binding writer must wait on the enrolled document instead of adding
+	// an unprotected attachment while the trash transaction is still open.
+	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SET LOCAL lock_timeout='150ms'").Error; err != nil {
+			return err
+		}
+		return tx.Exec(insert).Error
+	})
+	var state interface{ SQLState() string }
+	if !errors.As(err, &state) || state.SQLState() != "55P03" {
+		t.Fatal("binding write was not serialized on the trash row lock", err)
+	}
+	must(t, trash.Commit().Error)
+	if db.WithContext(ctx).Exec(insert).Error == nil {
+		t.Fatal("binding writer bypassed the committed trash state")
+	}
+	var count int64
+	must(t, db.Table("resource_bindings").Where("id='late'").Count(&count).Error)
+	if count != 0 {
+		t.Fatal("late unprotected attachment survived")
 	}
 }
 
