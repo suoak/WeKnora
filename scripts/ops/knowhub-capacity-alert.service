@@ -1,0 +1,20 @@
+[Unit]
+Description=Send KnowHub disk capacity alerts to the approved Feishu group
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/knowhub-retention/knowhub_capacity_alert.py watch
+StateDirectory=knowhub-capacity-alert
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=120
+Nice=15
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/knowhub-capacity-alert
+PrivateTmp=yes
+StandardOutput=journal
+StandardError=journal

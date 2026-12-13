@@ -1,0 +1,12 @@
+[Unit]
+Description=Check retention health and retry alerts every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Persistent=true
+Unit=knowhub-retention-watch.service
+
+[Install]
+WantedBy=timers.target

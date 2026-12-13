@@ -1,0 +1,16 @@
+{
+  "rollback_groups": 2,
+  "backup_days": 30,
+  "staging_grace_hours": 48,
+  "scan_roots": ["/home/aqyfzx", "/mnt/sata0"],
+  "managed_directory_hints": ["release", "backup", "recovery", "archive", "snapshot", "upgrade", "transfer", "stage", "delivery", "before", "closeout"],
+  "max_depth": 6,
+  "max_scan_directories": 40000,
+  "max_delete_files": 500,
+  "max_delete_archive_bytes": 274877906944,
+  "max_delete_images": 50,
+  "extra_protected_images": [],
+  "initial_component_history": {"docreader": [], "mcp": []},
+  "required_containers": ["WeKnora-app", "WeKnora-frontend", "WeKnora-docreader", "WeKnora-mcp", "WeKnora-postgres", "WeKnora-redis", "WeKnora-neo4j"],
+  "health_url": "http://127.0.0.1/health"
+}
