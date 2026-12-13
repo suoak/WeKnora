@@ -1,0 +1,197 @@
+import importlib.util
+from pathlib import Path
+import tempfile
+import time
+import unittest
+import json
+import os
+import subprocess
+from contextlib import ExitStack
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('retention', Path(__file__).with_name('knowhub_retention.py'))
+retention = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(retention)
+
+
+class RetentionTests(unittest.TestCase):
+    def fixture(self):
+        images, records, pairs = {}, [], []
+        for n in range(5):
+            sha = str(n) * 40
+            pair = {c: 'sha256:' + str(n) * 63 + suffix for c, suffix in [('app', 'a'), ('frontend', 'f')]}
+            images.update({i: {'Config': {'Labels': {retention.REVISION: sha}}} for i in pair.values()})
+            records.append({'path': '/releases/' + sha + '/deploy-status.json', 'data': {'passed': True, 'source_sha': sha, 'finished': n + 1, 'runtime': {c: {'image': i} for c, i in pair.items()}}})
+            pairs.append(pair)
+        return images, records, pairs
+
+    def test_two_complete_pairs_by_deployment_time(self):
+        images, records, pairs = self.fixture()
+        selected, _ = retention.choose_groups(records, images, pairs[-1], 2)
+        self.assertEqual([g['images'] for g in selected], pairs[-1:1:-1])
+
+    def test_failed_new_build_does_not_evict_rollback(self):
+        images, records, pairs = self.fixture()
+        records[-1]['data']['passed'] = False
+        selected, _ = retention.choose_groups(records, images, pairs[-2], 2)
+        self.assertEqual([g['images'] for g in selected], [pairs[3], pairs[2], pairs[1]])
+
+    def test_auto_rollback_receipt_not_successful_pair(self):
+        images, records, pairs = self.fixture()
+        records[-1]['data']['automatic_rollback'] = True
+        selected, _ = retention.choose_groups(records, images, pairs[-2], 2)
+        self.assertNotIn(pairs[-1], [g['images'] for g in selected])
+
+    def test_missing_current_receipt_fails_closed(self):
+        images, records, pairs = self.fixture()
+        with self.assertRaises(ValueError):
+            retention.choose_groups(records[:-1], images, pairs[-1], 2)
+
+    def test_partial_pair_cannot_be_rollback(self):
+        images, records, pairs = self.fixture()
+        del images[pairs[3]['frontend']]
+        selected, _ = retention.choose_groups(records, images, pairs[-1], 2)
+        self.assertEqual([g['images'] for g in selected[1:]], [pairs[2], pairs[1]])
+
+    def test_changed_revision_cannot_qualify(self):
+        images, records, pairs = self.fixture()
+        images[pairs[3]['app']]['Config']['Labels'][retention.REVISION] = 'a' * 40
+        selected, _ = retention.choose_groups(records, images, pairs[-1], 2)
+        self.assertNotIn(pairs[3], [g['images'] for g in selected])
+
+    def test_unknown_component_builds_not_retired(self):
+        selected, retired, state = retention.component_retention({'mcp': 'new'}, {'mcp': ['old1', 'old2', 'old3']}, {i: {} for i in ['new', 'old1', 'old2', 'old3', 'unknown']}, 2)
+        self.assertEqual(selected['mcp'], ['new', 'old1', 'old2'])
+        self.assertEqual(retired, {'old3'})
+        self.assertNotIn('unknown', state['mcp'])
+
+    def check_archive(self, content=b'PGDMP' + b'x' * 100, **overrides):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        path = Path(temporary.name).resolve() / 'old.dump'
+        path.write_bytes(content)
+        now = time.time()
+        # Future evaluation time exercises real file stat/signature without changing ctime.
+        args = {'path': path, 'config': {'backup_days': 30, 'staging_grace_hours': 48}, 'now': now + 40 * retention.DAY, 'protected_dirs': [], 'protected_shas': [], 'mounts': [], 'open_inodes': set(), 'arguments': [], 'references': []}
+        args.update(overrides)
+        return path, args
+
+    def test_old_backup_admitted_but_recent_30days_retained(self):
+        path, args = self.check_archive()
+        self.assertEqual(retention.archive_candidate(**args)['path'], str(path))
+        args['now'] = time.time() + 29 * retention.DAY
+        self.assertIsNone(retention.archive_candidate(**args))
+
+    def test_old_current_or_rollback_archive_retained(self):
+        path, args = self.check_archive()
+        args['protected_dirs'] = [path.parent]
+        self.assertIsNone(retention.archive_candidate(**args))
+
+    def test_mounted_or_open_backup_retained(self):
+        path, args = self.check_archive()
+        args['mounts'] = [path.parent]
+        self.assertIsNone(retention.archive_candidate(**args))
+        args['mounts'] = []
+        st = path.stat()
+        args['open_inodes'] = {(st.st_dev, st.st_ino)}
+        self.assertIsNone(retention.archive_candidate(**args))
+
+    def test_process_or_config_referenced_backup_retained(self):
+        path, args = self.check_archive()
+        args['arguments'] = [str(path).encode()]
+        self.assertIsNone(retention.archive_candidate(**args))
+        args['arguments'] = []
+        args['references'] = ['restore_input=' + str(path)]
+        self.assertIsNone(retention.archive_candidate(**args))
+
+    def test_wrong_signature_not_deleted(self):
+        _, args = self.check_archive(content=b'ordinary business content')
+        self.assertIsNone(retention.archive_candidate(**args))
+
+    def test_symlink_outside_scan_tree_retained(self):
+        path, args = self.check_archive()
+        link = path.with_name('link.dump')
+        try:
+            link.symlink_to(path)
+        except OSError:
+            self.skipTest('symlinks unavailable')
+        args['path'] = link
+        self.assertIsNone(retention.archive_candidate(**args))
+
+    def execution_fixture(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        images, records, pairs = self.fixture()
+        for im in images.values():
+            im.update(Created='2020-01-01T00:00:00Z', RepoTags=[])
+        for ident in ['reader', 'mcp']:
+            images[ident] = {'Config': {'Labels': {}}, 'Created': '2020-01-01T00:00:00Z', 'RepoTags': []}
+        containers = [{'Id': c, 'Name': '/WeKnora-' + c, 'Image': i, 'Config': {'Labels': {}}, 'State': {'Running': True}, 'Mounts': []} for c, i in {**pairs[-1], 'docreader': 'reader', 'mcp': 'mcp'}.items()]
+        files = []
+        for n, record in enumerate(records):
+            folder = root / ('release-' + str(n))
+            folder.mkdir()
+            path = folder / 'deploy-status.json'
+            path.write_text(json.dumps(record['data']))
+            files.append(path)
+        old = root / 'obsolete.dump'
+        recent = root / 'recent.dump'
+        rollback = root / 'release-3' / 'rollback.dump'
+        for path in [old, recent, rollback]:
+            path.write_bytes(b'PGDMP' + b'x' * 100)
+            files.append(path)
+        now = time.time() + 40 * retention.DAY
+        os.utime(recent, (now, now))
+        calls = []
+        def run(*args, **kwargs):
+            if args[:4] == ('docker', 'volume', 'ls', '-q'):
+                return b'volume\n'
+            self.assertEqual(args[:3], ('docker', 'image', 'inspect'))
+            return json.dumps([{'Id': args[3], **images[args[3]]}]).encode()
+        def docker(args, **kwargs):
+            calls.append(args)
+            if args[:3] == ['docker', 'image', 'rm']:
+                self.assertEqual(args[3], '--no-prune')
+                self.assertNotIn('--force', args)
+                images.pop(args[4])
+                return subprocess.CompletedProcess(args, 0, b'', b'')
+            self.assertEqual(args[:3], ['docker', 'image', 'inspect'])
+            exists = args[3] in images
+            return subprocess.CompletedProcess(args, 0 if exists else 1, json.dumps([{'Id': args[3], **images[args[3]]}]).encode() if exists else b'', b'')
+        config = {'rollback_groups': 2, 'initial_component_history': {}, 'extra_protected_images': [], 'backup_days': 30, 'staging_grace_hours': 48, 'max_delete_files': 100, 'max_delete_archive_bytes': 1024**3, 'max_delete_images': 20}
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        for name, value in [('docker_containers', lambda: containers), ('docker_images', lambda: images), ('healthy', lambda *a: None), ('walk_managed', lambda *a: iter(files)), ('process_usage', lambda: (set(), [])), ('storage', lambda *a: []), ('run', run)]:
+            stack.enter_context(patch.object(retention, name, value))
+        stack.enter_context(patch.object(retention.subprocess, 'run', docker))
+        stack.enter_context(patch.object(retention.time, 'time', lambda: now))
+        return root, config, old, recent, rollback, calls, containers
+
+    def test_apply_unlinks_old_backup_and_only_retires_superseded_pairs(self):
+        root, config, old, recent, rollback, calls, _ = self.execution_fixture()
+        report = retention.execute(config, root / 'state', apply=True)
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists() and rollback.exists())
+        self.assertEqual(len(report['images_removed']), 4)
+        self.assertEqual(len(report['archives_deleted']), 1)
+        self.assertTrue(report['passed'])
+        self.assertTrue(calls)
+
+    def test_dry_run_keeps_real_files_and_performs_no_docker_mutation(self):
+        root, config, old, recent, rollback, calls, _ = self.execution_fixture()
+        report = retention.execute(config, root / 'state')
+        self.assertTrue(old.exists() and recent.exists() and rollback.exists())
+        self.assertEqual(calls, [])
+        self.assertEqual(report['archives_deleted'], [])
+
+    def test_deployment_change_stops_before_unlink(self):
+        root, config, old, _, _, _, containers = self.execution_fixture()
+        with patch.object(retention, 'docker_containers', side_effect=[containers, []]):
+            with self.assertRaisesRegex(ValueError, 'state changed'):
+                retention.execute(config, root / 'state', apply=True)
+        self.assertTrue(old.exists())
+
+
+if __name__ == '__main__':
+    unittest.main()

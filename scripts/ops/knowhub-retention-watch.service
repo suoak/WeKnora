@@ -1,0 +1,19 @@
+[Unit]
+Description=Retry retention alerts and detect missed cleanup runs
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/knowhub-retention/knowhub_retention_alert.py watch
+StateDirectory=knowhub-retention-alert
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=60
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/knowhub-retention-alert
+PrivateTmp=yes
+StandardOutput=journal
+StandardError=journal

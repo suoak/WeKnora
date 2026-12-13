@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily KnowHub retention at03:30 Asia/Shanghai
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Shanghai
+RandomizedDelaySec=10min
+AccuracySec=1min
+Persistent=true
+Unit=knowhub-retention.service
+
+[Install]
+WantedBy=timers.target

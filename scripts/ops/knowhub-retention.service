@@ -1,0 +1,23 @@
+[Unit]
+Description=KnowHub backup and successful release retention
+After=docker.service
+Requires=docker.service
+OnFailure=knowhub-retention-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/knowhub-retention/knowhub_retention.py --apply
+StateDirectory=knowhub-retention
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=15min
+Nice=19
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/knowhub-retention /home/aqyfzx /mnt/sata0
+PrivateTmp=yes
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=knowhub-retention

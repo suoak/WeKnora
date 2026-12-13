@@ -1,0 +1,7 @@
+{
+  "provider": "feishu_app",
+  "app_id": "cli_REPLACE_ME",
+  "app_secret": "REPLACE_WITH_PRIVATE_APP_SECRET",
+  "receive_id_type": "chat_id",
+  "receive_id": "oc_REPLACE_WITH_APPROVED_GROUP"
+}
