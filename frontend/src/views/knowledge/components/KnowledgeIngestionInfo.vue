@@ -25,6 +25,7 @@ const personLabel = computed(() => {
   if (legacy.value && !ingestion.value?.initiator?.name && !originalSubmitter.value) {
     if (ingestion.value?.authorized_user?.name) return 'knowledgeBase.ingestion.authorizedUser'
     if (historicalOwner.value) return 'knowledgeBase.historicalAttribution.owner'
+    return 'knowledgeBase.historicalAttribution.record'
   }
   return ingestion.value?.method === 'datasource_sync' && ingestion.value?.trigger !== 'unknown'
     ? 'knowledgeBase.ingestion.initiator' : 'knowledgeBase.submitter'
@@ -65,7 +66,8 @@ const details = computed(() => [
 
 <template>
   <span class="ingestion-info" @click.stop>
-    <span>{{ t(personLabel) }}: {{ person }}</span>
+    <span v-if="personLabel === 'knowledgeBase.historicalAttribution.record'">{{ person }}</span>
+    <span v-else>{{ t(personLabel) }}: {{ person }}</span>
     <t-tag v-if="ingestion?.trigger === 'schedule'" size="small" variant="light">{{ t('knowledgeBase.ingestion.auto') }}</t-tag>
     <t-tag v-else-if="ingestion?.method === 'datasource_sync' && ingestion?.trigger === 'manual'" size="small" variant="light">{{ t('knowledgeBase.ingestion.manual') }}</t-tag>
     <span v-if="ingestion?.datasource_name" class="source-name" :title="ingestion.datasource_name">{{ ingestion.datasource_name }}</span>

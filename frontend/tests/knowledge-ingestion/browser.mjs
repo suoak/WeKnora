@@ -42,6 +42,7 @@ try {
     assert.match(text[6], /历史归属: Historical owner.*历史补充/s)
     assert.match(text[7], /历史归属: Registered owner.*历史补充/s)
     assert.match(text[8], /历史记录/)
+    assert.ok(!text[8].includes('提交人:'), 'a historical record label is not a person')
     assert.match(text[9], /提交人: Verified person/)
     assert.ok(!text[9].includes('历史归属:'), 'verified submitters keep priority')
     assert.ok(text.every(t => !t.includes('未知')))
