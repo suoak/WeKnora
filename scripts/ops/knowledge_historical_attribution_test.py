@@ -106,6 +106,14 @@ SELECT to_json(true);''')
         with self.assertRaisesRegex(ValueError, 'wrong target'):
             op.validate_plan(self.db,value,value['sha256'])
 
+    def test_plan_covers_multiple_native_reader_pages(self):
+        self.db.query("INSERT INTO knowledges(id,tenant_id,knowledge_base_id,body,proof) "
+                      "SELECT 'page-'||n,1,'kb','unchanged body','unchanged proof' FROM generate_series(1,201) n; SELECT to_json(true);")
+        value = self.make_plan()
+        self.assertEqual(len(value['rows']),202)
+        self.assertEqual(len({r['id'] for r in value['rows']}),202)
+        self.assertTrue(all(r['basis']=='kb_creation_audit' for r in value['rows']))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

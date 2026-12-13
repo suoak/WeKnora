@@ -140,8 +140,19 @@ def write_private(path, value):
 
 
 def plan(runner, before):
-    query = candidate_sql(before, runner.sidecar_exists())
-    rows = runner.readonly("SELECT coalesce(json_agg(p ORDER BY tenant_id,id),'[]') FROM (" + query + ") p")
+    # The native reader is designed for a bounded page. Preserve that bound when
+    # planning a whole historical library; bad legacy JSON selectivity estimates
+    # must not turn a production read-only report into a quadratic join.
+    candidate_sql(before, False)  # validate cutoff before querying the database
+    ids = runner.readonly("SELECT coalesce(json_agg(id ORDER BY id),'[]') FROM knowledges "
+                          "WHERE deleted_at IS NULL AND created_at<"+literal(before)+"::timestamptz "
+                          "AND (ingestion_record IS NULL OR ingestion_record->>'legacy_origin' IN ('true','1'))")
+    sidecar_exists = runner.sidecar_exists()
+    rows = []
+    for offset in range(0,len(ids),200):
+        query = candidate_sql(before,sidecar_exists,ids[offset:offset+200])
+        rows.extend(runner.readonly("SELECT coalesce(json_agg(p ORDER BY tenant_id,id),'[]') FROM ("+query+") p"))
+    rows.sort(key=lambda r:(r['tenant_id'],r['id']))
     result = {"policy": POLICY, "batch_id": str(uuid.uuid4()), "before": before,
               "target": runner.identity(), "native_submitter_sql_sha256": digest(native_submitter_sql()),
               "rows": rows, "role": "historical_owner", "inferred": True}
