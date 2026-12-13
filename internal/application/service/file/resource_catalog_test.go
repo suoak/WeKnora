@@ -16,7 +16,10 @@ import (
 type catalogStub struct {
 	resource *types.StoredResource
 	ref      string
+	readErr  error
 }
+
+func (c *catalogStub) CheckAssetResourceRead(context.Context, string) error { return c.readErr }
 
 func (c *catalogStub) Register(
 	_ context.Context,
@@ -51,6 +54,7 @@ func (c *catalogStub) MarkDeleted(context.Context, string) error                
 func (c *catalogStub) Release(context.Context, string, string, string) (int64, error) {
 	return 0, nil
 }
+
 func (c *catalogStub) CreateAccessGrant(context.Context, string, time.Duration) (string, error) {
 	return "GrantTokenAbCdEfGhIjKl", nil
 }
@@ -81,6 +85,29 @@ func (s *physicalFileStub) GetFileURL(context.Context, string) (string, error) {
 func (s *physicalFileStub) DeleteFile(context.Context, string) error           { return nil }
 func (s *physicalFileStub) CopyFile(context.Context, string, uint64, string) (string, error) {
 	return "", nil
+}
+
+func TestAssetResourceReadsStopAfterTrash(t *testing.T) {
+	inner := &physicalFileStub{savedPath: "local://7/exports/a.png"}
+	catalog := &catalogStub{}
+	svc := NewResourceCatalogFileService(inner, catalog)
+	ref, err := svc.SaveBytes(context.Background(), []byte("image"), 7, "a.png", false)
+	require.NoError(t, err)
+	reader, err := svc.GetFile(context.Background(), ref)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
+	catalog.readErr = types.ErrAssetNotVisible
+	n, err := reader.Read(make([]byte, 32))
+	require.Zero(t, n)
+	require.ErrorIs(t, err, types.ErrAssetNotVisible)
+	for _, path := range []string{ref, inner.savedPath} {
+		_, err = svc.GetFile(context.Background(), path)
+		require.ErrorIs(t, err, types.ErrAssetNotVisible)
+		_, err = svc.GetFileURL(context.Background(), path)
+		require.ErrorIs(t, err, types.ErrAssetNotVisible)
+		_, err = svc.CopyFile(context.Background(), path, 7, "copy")
+		require.ErrorIs(t, err, types.ErrAssetNotVisible)
+	}
 }
 
 func TestResourceCatalogFileServiceReturnsReferenceAndResolvesReads(t *testing.T) {

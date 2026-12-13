@@ -41,17 +41,17 @@ func (r *knowledgeRepository) AssetTaskContext(
 	if !types.AssetLifecycleGuardsEnabled(r.db) {
 		return ctx, false, nil
 	}
-	if id == "" && chunk != "" {
+	if chunk != "" {
 		var parent struct{ KnowledgeID string }
 		if err := r.db.WithContext(ctx).
 			Raw("SELECT knowledge_id FROM chunks WHERE tenant_id=? AND id=?", tenant, chunk).
 			Scan(&parent).Error; err != nil {
 			return ctx, true, err
 		}
-		id = parent.KnowledgeID
-		if id == "" {
+		if parent.KnowledgeID == "" || (id != "" && id != parent.KnowledgeID) {
 			return ctx, true, types.ErrAssetNotVisible
 		}
+		id = parent.KnowledgeID
 	}
 	if id == "" {
 		return types.WithLegacyReadScope(ctx), true, nil

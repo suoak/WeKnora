@@ -40,8 +40,9 @@ func (r *resourceRepository) DeleteAssetResource(
 			}
 		}
 		for _, resource := range resources {
+			changes := map[string]any{"state": types.ResourceStateDeleted, "deleted_at": time.Now().UTC()}
 			if err := tx.Unscoped().Model(&types.StoredResource{}).Where("id=?", resource.ID).
-				Updates(map[string]any{"state": types.ResourceStateDeleted, "deleted_at": time.Now().UTC()}).Error; err != nil {
+				Updates(changes).Error; err != nil {
 				return err
 			}
 		}

@@ -325,7 +325,8 @@ func (k *Knowledge) BeforeCreate(tx *gorm.DB) (err error) {
 		if metadata["sink_protocol"] == "ordinary-v1" {
 			external = metadata["sink_external_id"]
 		}
-		if err := CheckAssetSourceWrite(tx, k.TenantID, k.KnowledgeBaseID, metadata["datasource_id"], external); err != nil {
+		err := CheckAssetSourceWrite(tx, k.TenantID, k.KnowledgeBaseID, metadata["datasource_id"], external)
+		if err != nil {
 			return err
 		}
 	}

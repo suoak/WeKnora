@@ -1,0 +1,120 @@
+{
+  "mode": "READ_ONLY",
+  "observed_utc": "2026-12-13T16:43:07.258745+00:00",
+  "services": [
+    {
+      "name": "knowhub-feishu-single-app-20261211",
+      "running": true,
+      "health": null,
+      "ports": {
+        "8080/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "28480"
+          }
+        ]
+      },
+      "networks": [
+        "knowhub-feishu-single-20261211",
+        "knowhub-feishu-v2-d6e99d894d3a-network"
+      ],
+      "image": "sha256:a2121206cb374c0f72af8e34c71c5a5dc9ae1d8df2c2428975999daaadff2a74"
+    },
+    {
+      "name": "knowhub-feishu-v2-d6e99d894d3a-frontend-1",
+      "running": true,
+      "health": null,
+      "ports": {
+        "80/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "28481"
+          }
+        ]
+      },
+      "networks": [
+        "knowhub-feishu-v2-d6e99d894d3a-network"
+      ],
+      "image": "sha256:dcfe0aa4938036cb7629f47271fb890180fa1ca2713075e165f7f76e0277c660"
+    },
+    {
+      "name": "knowhub-feishu-v2-d6e99d894d3a-postgres-1",
+      "running": true,
+      "health": "healthy",
+      "ports": {
+        "5432/tcp": null
+      },
+      "networks": [
+        "knowhub-feishu-clean-20261211",
+        "knowhub-feishu-single-20261211",
+        "knowhub-feishu-v2-d6e99d894d3a-network",
+        "wiki-explicit-6408f529c5cd-net"
+      ],
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4"
+    },
+    {
+      "name": "knowhub-ingestion-d72f173c5-app",
+      "running": true,
+      "health": null,
+      "ports": {
+        "8080/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "28593"
+          }
+        ]
+      },
+      "networks": [
+        "knowhub-ingestion-d72f173c5"
+      ],
+      "image": "sha256:837b0b7e548dc822667db801da684f0920e9d2f9736d89877c5890e0f9537143"
+    },
+    {
+      "name": "knowhub-ingestion-d72f173c5-frontend",
+      "running": true,
+      "health": null,
+      "ports": {
+        "80/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "28592"
+          }
+        ]
+      },
+      "networks": [
+        "knowhub-ingestion-d72f173c5"
+      ],
+      "image": "sha256:ce49120aaef47804e01aa4a2a7cadeabe3e327ab6efc3ad690746471052025c6"
+    },
+    {
+      "name": "knowhub-ingestion-d72f173c5-postgres",
+      "running": true,
+      "health": null,
+      "ports": {
+        "5432/tcp": null
+      },
+      "networks": [
+        "knowhub-ingestion-d72f173c5"
+      ],
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4"
+    }
+  ],
+  "resource_admission": {
+    "snapshot": {
+      "observed_utc": "2026-12-13T16:43:08.271267+00:00",
+      "available_memory": 17634889728,
+      "swap_total": 8589930496,
+      "swap_free": 4836814848,
+      "available_disk": 68105248768,
+      "cpu_count": 16,
+      "load1": 0.97,
+      "io_full_avg10": 1.42,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "stage_reasons": []
+  }
+}

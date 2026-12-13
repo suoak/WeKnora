@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -245,6 +246,63 @@ VALUES(7,'kb',?,TRUE)`, string(settings)).Error)
 	must(t, db.Table("knowledge_trash_records").Count(&n).Error)
 	if n != 0 {
 		t.Fatal(n)
+	}
+}
+
+func TestConcurrentTrashSerializesEmployeeRiskAcrossKnowledgeBases(t *testing.T) {
+	db, c, _ := fixture(t, "postgres")
+	sqlDB, err := db.DB()
+	must(t, err)
+	sqlDB.SetMaxOpenConns(4)
+	must(t, db.Exec(`UPDATE knowledges SET knowledge_base_id='other' WHERE id='doc2'`).Error)
+	p := assetlifecycle.DefaultPolicy()
+	p.DailyDeleteThreshold = 2
+	settings, err := json.Marshal(p)
+	must(t, err)
+	for _, kb := range []string{"kb", "other"} {
+		must(t, db.Exec(`INSERT INTO knowledge_asset_policies(tenant_id,knowledge_base_id,settings)
+VALUES(7,?,?)`, kb, string(settings)).Error)
+	}
+	second := c
+	second.KBID = "other"
+	second.OperationID = "request-other"
+	second.Items = []Selection{{
+		ID: "doc2", UpdatedAt: c.Items[0].UpdatedAt,
+		Resources: []ResourceReceipt{{
+			ID: "doc2", SHA256: c.Items[0].Resources[0].SHA256,
+			Size: c.Items[0].Resources[0].Size,
+		}},
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	var workers sync.WaitGroup
+	for _, command := range []TrashCommand{c, second} {
+		workers.Add(1)
+		go func(command TrashCommand) {
+			defer workers.Done()
+			<-start
+			_, err := New(db).Trash(ctx, command)
+			results <- err
+		}(command)
+	}
+	close(start)
+	workers.Wait()
+	close(results)
+	accepted, blocked := 0, 0
+	for err := range results {
+		switch {
+		case err == nil:
+			accepted++
+		case errors.Is(err, assetlifecycle.ErrApprovalRequired):
+			blocked++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if accepted != 1 || blocked != 1 {
+		t.Fatal("employee risk was bypassed by concurrent KB requests", accepted, blocked)
 	}
 }
 

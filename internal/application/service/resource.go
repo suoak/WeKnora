@@ -24,6 +24,16 @@ type resourceCatalog struct {
 	repo interfaces.ResourceRepository
 }
 
+// CheckAssetResourceRead checks lifecycle before any storage read or URL mint.
+func (s *resourceCatalog) CheckAssetResourceRead(ctx context.Context, reference string) error {
+	if gate, ok := s.repo.(interface {
+		CheckAssetResourceRead(context.Context, string) error
+	}); ok {
+		return gate.CheckAssetResourceRead(ctx, reference)
+	}
+	return nil
+}
+
 // DeleteAssetResource applies the repository retention lock before physical I/O.
 func (s *resourceCatalog) DeleteAssetResource(
 	ctx context.Context,
