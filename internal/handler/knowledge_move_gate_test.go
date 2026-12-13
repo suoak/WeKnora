@@ -52,6 +52,9 @@ func newMoveGateRouter(kb interfaces.KnowledgeBaseService, kg interfaces.Knowled
 	r := gin.New()
 	r.Use(middleware.ErrorHandler())
 	r.Use(func(c *gin.Context) {
+		c.Request = c.Request.WithContext(types.WithCaller(c.Request.Context(), types.Caller{
+			TenantID: 1, UserID: "u-test", Role: types.TenantRoleContributor,
+		}))
 		c.Set(types.TenantIDContextKey.String(), uint64(1))
 		c.Set(types.UserIDContextKey.String(), "u-test")
 		c.Next()

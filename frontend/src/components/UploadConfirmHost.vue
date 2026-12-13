@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { watch } from 'vue'
+import { ref, watch } from 'vue'
+import { requireKBContentWrite } from '@/api/knowledge-base/index'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import UploadConfirmDialog from '@/views/knowledge/components/UploadConfirmDialog.vue'
 import { useUploadConfirmStore } from '@/stores/uploadConfirm'
@@ -10,18 +12,44 @@ watch([() => auth.user?.id, () => auth.effectiveTenantId], () => {
   if (uploadConfirmStore.visible) uploadConfirmStore.rejectConfirm()
 }, { flush: 'sync' })
 
-const handleConfirm = (payload: Parameters<typeof uploadConfirmStore.resolveConfirm>[0]) => {
-  uploadConfirmStore.resolveConfirm(payload)
+const checkingPermission = ref(false)
+const handleConfirm = async (payload: Parameters<typeof uploadConfirmStore.resolveConfirm>[0]) => {
+  if (checkingPermission.value) return
+  checkingPermission.value = true
+  const kb = uploadConfirmStore.kbInfo
+  const owner = `${auth.user?.id}:${auth.effectiveTenantId}`
+  try {
+    await requireKBContentWrite(kb?.id || payload.manual?.kbId || '')
+    if (!uploadConfirmStore.visible || uploadConfirmStore.kbInfo !== kb || owner !== `${auth.user?.id}:${auth.effectiveTenantId}`) return
+    uploadConfirmStore.resolveConfirm(payload)
+  } catch {
+    MessagePlugin.warning('当前账号没有此知识库的上传或编辑权限，请联系空间管理员')
+    if (uploadConfirmStore.kbInfo === kb) uploadConfirmStore.rejectConfirm()
+    window.dispatchEvent(new CustomEvent('kbContentPermissionChanged', { detail: { kbId: kb?.id } }))
+  } finally {
+    checkingPermission.value = false
+  }
 }
 
 const handleCancel = () => {
   uploadConfirmStore.rejectConfirm()
 }
+
+// The dialog emits update:visible(false) immediately after confirm. Keep the
+// current dialog alive while the asynchronous admission check is pending;
+// otherwise its visibility check drops a valid confirmation without settling
+// the caller's promise. Explicit cancellation still rejects it immediately.
+const handleVisibleChange = (visible: boolean) => {
+  if (!visible && checkingPermission.value) return
+  uploadConfirmStore.visible = visible
+}
 </script>
 
 <template>
   <UploadConfirmDialog
-    v-model:visible="uploadConfirmStore.visible"
+    v-if="uploadConfirmStore.kbInfo"
+    :visible="uploadConfirmStore.visible"
+    :confirm-pending="checkingPermission"
     :mode="uploadConfirmStore.mode"
     :kb-info="uploadConfirmStore.kbInfo"
     :files="uploadConfirmStore.files"
@@ -36,5 +64,6 @@ const handleCancel = () => {
     :folder-options="uploadConfirmStore.folderOptions"
     @confirm="handleConfirm"
     @cancel="handleCancel"
+    @update:visible="handleVisibleChange"
   />
 </template>

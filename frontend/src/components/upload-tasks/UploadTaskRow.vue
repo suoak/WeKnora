@@ -5,7 +5,7 @@ import { formatFileSize, getFileIcon } from '@/utils/files'
 import { itemPhase, type UploadItem } from '@/stores/uploadTasksState'
 import ProgressRing from './ProgressRing.vue'
 
-const props = defineProps<{ item: UploadItem }>()
+const props = defineProps<{ item: UploadItem; contentWriteAllowed?: boolean }>()
 const emit = defineEmits<{
   cancel: [id: string]
   retry: [id: string]
@@ -34,7 +34,7 @@ const action = computed<RowAction | null>(() => {
     case 'upload_failed':
     case 'parse_failed':
     case 'cancelled':
-      if (item.transfer === 'failed' || item.transfer === 'cancelled') return 'retry'
+      if (item.transfer === 'failed' || item.transfer === 'cancelled') return props.contentWriteAllowed ? 'retry' : null
       return item.knowledgeId && item.parseStatus !== 'deleted' ? 'open' : null
     default:
       return item.knowledgeId ? 'open' : null
@@ -110,7 +110,7 @@ const handleRowClick = () => {
       <span v-if="(phase === 'upload_failed' || phase === 'parse_failed') && (item.httpStatus || item.businessCode || item.requestId)" class="row-meta row-diagnostics">HTTP {{ item.httpStatus ?? '—' }} · Code {{ item.businessCode ?? '—' }} · Request ID {{ item.requestId || '—' }}</span>
       <span v-if="item.statusError" class="row-meta">{{ item.statusError }}</span>
       <span v-if="item.retryError" class="row-meta">{{ item.retryError }}</span>
-      <button v-if="phase === 'parse_failed'" type="button" class="reparse-action" @click.stop="emit('reparse', item.id)">重新解析</button>
+      <button v-if="phase === 'parse_failed' && contentWriteAllowed" type="button" class="reparse-action" @click.stop="emit('reparse', item.id)">重新解析</button>
     </span>
     <span class="row-end">
       <span class="row-status" :class="{ 'has-action': !!action }" aria-hidden="true">

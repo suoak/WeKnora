@@ -11,9 +11,9 @@ const handlers = ts.transpile(source.slice(
   source.indexOf('// 组件挂载时添加全局事件监听器'),
 ))
 
-function fixture(name, { kbId, settingsOpen = false } = {}) {
+function fixture(name, { kbId, settingsOpen = false, canWrite = true, writeDenied = false } = {}) {
   const route = { name, params: { kbId } }
-  const uiStore = { showSettingsModal: settingsOpen }
+  const uiStore = { showSettingsModal: settingsOpen, contentWriteKbId: kbId, contentWriteAllowed: canWrite }
   const ismask = ref(false)
   const messages = []
   const requests = []
@@ -29,6 +29,7 @@ function fixture(name, { kbId, settingsOpen = false } = {}) {
       warning: message => messages.push(message),
     },
     collectDroppedFiles: async event => { collected++; return event.dataTransfer.files },
+    requireKBContentWrite: async () => { if (writeDenied) throw { status: 403 } },
     getKnowledgeBaseById: async id => {
       requests.push(id)
       return { data: { summary_model_id: 'chat-model', embedding_model_id: 'embedding-model' } }
@@ -104,6 +105,26 @@ test('knowledge file drops still validate initialization and reach the knowledge
   assert.equal(f.dispatched[0].type, 'weknora:knowledge-file-drop')
   assert.equal(f.dispatched[0].detail.kbId, 'kb-1')
   assert.equal(f.dispatched[0].detail.files, event.dataTransfer.files)
+})
+
+test('unresolved or denied contribution permission never opens a KB drop target', async () => {
+  const f = fixture('knowledgeBaseDetail', { kbId: 'kb-1', canWrite: false })
+  f.handleGlobalDragEnter(fileDrag())
+  await f.handleGlobalDrop(fileDrag())
+  assert.equal(f.ismask.value, false)
+  assert.equal(f.collected(), 0)
+  assert.deepEqual(f.dispatched, [])
+})
+
+test('permission revoked after the drag started prevents dispatch', async () => {
+  const f = fixture('knowledgeBaseDetail', { kbId: 'kb-1', writeDenied: true })
+  f.handleGlobalDragEnter(fileDrag())
+  assert.equal(f.ismask.value, true)
+  await f.handleGlobalDrop(fileDrag())
+  assert.equal(f.ismask.value, false)
+  assert.equal(f.uiStore.contentWriteAllowed, false)
+  assert.equal(f.messages.length, 1)
+  assert.ok(f.dispatched.every(event => event.type !== 'weknora:knowledge-file-drop'))
 })
 
 test('chat file drops still dispatch attachments without knowledge initialization', async () => {

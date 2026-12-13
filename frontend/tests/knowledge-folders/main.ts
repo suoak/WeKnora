@@ -38,7 +38,7 @@ createApp({
    h('h1', 'KnowHub 多级空目录验收'),
    h('p', '实际目录 API · 磁盘持久化 · 无占位文档'),
    h('div', { style: 'display:flex;gap:24px;min-height:420px' }, [
-    h(KbFolderTree, { tree:tree.value, selectedPath:selected.value, rootLabel:'空知识库', canEdit:!viewer,
+    h(KbFolderTree, { tree:tree.value, selectedPath:selected.value, rootLabel:'空知识库', canEdit:!viewer, canDelete:!viewer,
      onSelect:(p:string)=>selected.value=p,
      onCreate:(p:string)=>{parent.value=p;visible.value=true},
      onRename:async ({from,to}:{from:string;to:string})=>{await renameKnowledgeFolder('kb-1',from,to);await refresh()},

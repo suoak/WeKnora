@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/hibiken/asynq"
@@ -23,6 +24,7 @@ type createKnowledgeFileRepoStub struct {
 	createErr        error
 	createdKnowledge *types.Knowledge
 	updatedKnowledge *types.Knowledge
+	createCaller     types.Caller
 }
 
 func (r *createKnowledgeFileRepoStub) CheckKnowledgeExists(
@@ -36,6 +38,7 @@ func (r *createKnowledgeFileRepoStub) CheckKnowledgeExists(
 
 func (r *createKnowledgeFileRepoStub) CreateKnowledge(ctx context.Context, knowledge *types.Knowledge) error {
 	r.createCalls++
+	r.createCaller = types.CallerFromContext(ctx)
 	copied := *knowledge
 	r.createdKnowledge = &copied
 	return r.createErr
@@ -448,6 +451,66 @@ func newCreateKnowledgeFileContext() context.Context {
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
 	ctx = context.WithValue(ctx, types.TenantInfoContextKey, &types.Tenant{})
 	return ctx
+}
+
+func TestCreateKnowledgeFromFileContributorWriteGrant(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		role     types.TenantRole
+		grant    types.OrgMemberRole
+		personal bool
+		private  bool
+		allowed  bool
+	}{
+		{"noncreator contributor", types.TenantRoleContributor, types.OrgRoleEditor, false, false, true},
+		{"no grant", types.TenantRoleContributor, "", false, false, false},
+		{"read grant", types.TenantRoleContributor, types.OrgRoleViewer, false, false, false},
+		{"viewer", types.TenantRoleViewer, types.OrgRoleEditor, false, false, false},
+		{"changed private binding", types.TenantRoleAdmin, types.OrgRoleEditor, false, true, false},
+		{"personal MCP nonowner", types.TenantRoleContributor, types.OrgRoleEditor, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kb := &types.KnowledgeBase{ID: "kb-1", TenantID: 1, Type: "document", CreatorID: "someone-else"}
+			caller := types.Caller{TenantID: 1, UserID: "contributor", Role: tc.role}
+			ctx := types.WithCaller(newCreateKnowledgeFileContext(), caller)
+			if tc.grant.IsValid() {
+				grant, err := access.ResolveKB(ctx, access.KBRequest{Caller: caller}, kb, tc.grant, nil, nil)
+				require.NoError(t, err)
+				ctx = grant.Context(ctx)
+			}
+			if tc.private {
+				kb.PrivateOwnerID = "someone-else"
+			}
+			if tc.personal {
+				ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
+					ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "add_content"},
+				})
+			}
+			repo := &createKnowledgeFileRepoStub{}
+			files := &createKnowledgeFileServiceStub{}
+			queue := &createKnowledgeTaskEnqueuerStub{}
+			svc := &knowledgeService{
+				repo: repo, kbService: &createKnowledgeFileKBServiceStub{kb: kb}, fileSvc: files, task: queue,
+			}
+			row, err := svc.CreateKnowledgeFromFile(
+				ctx, kb.ID, newMultipartFileHeader(t, "contribution.md", "# Contribution"),
+				nil, nil, "", nil, types.ChannelWeb, nil)
+			if tc.allowed {
+				require.NoError(t, err)
+				require.NotNil(t, row)
+				require.Equal(t, 1, files.saveCalls)
+				require.Equal(t, 1, repo.createCalls)
+				require.Equal(t, 1, queue.calls)
+				require.Equal(t, caller, repo.createCaller)
+			} else {
+				require.ErrorIs(t, err, access.ErrForbidden)
+				require.Nil(t, row)
+				require.Zero(t, files.saveCalls)
+				require.Zero(t, repo.createCalls)
+				require.Zero(t, queue.calls)
+			}
+		})
+	}
 }
 
 func newMultipartFileHeader(t *testing.T, filename string, content string) *multipart.FileHeader {

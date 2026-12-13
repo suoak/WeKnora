@@ -53,6 +53,21 @@ type backlogProbe interface {
 // the frontend.
 const stallHintAfter = 20 * time.Minute
 
+// A fresh service-level access denial is an authorization failure, including
+// a grant revoked after the route check; it must never become a retryable 500.
+func knowledgeContentCreateError(err error) error {
+	switch {
+	case goerrors.Is(err, access.ErrForbidden):
+		return errors.NewForbiddenError("No permission to create knowledge")
+	case goerrors.Is(err, access.ErrUnauthorized):
+		return errors.NewUnauthorizedError("Unauthorized")
+	case goerrors.Is(err, access.ErrNotFound):
+		return errors.NewNotFoundError("Knowledge base not found")
+	default:
+		return err
+	}
+}
+
 // stallVerdicts probes ids (all quiet past stallHintAfter) and returns each
 // one's StallState. Nil when the probe is unavailable or failed: an unknown
 // row gets no verdict rather than being called stuck.
@@ -132,6 +147,21 @@ func (h *KnowledgeHandler) requireKBOwnershipOrAdmin(c *gin.Context, kbID string
 	return errors.NewInternalServerError("cannot verify knowledge base ownership")
 }
 
+// requireKBContributor applies the ordinary content role floor without an
+// ownership lookup. Target-KB Editor grants are checked separately below.
+func (h *KnowledgeHandler) requireKBContributor(c *gin.Context) error {
+	ctx := c.Request.Context()
+	if _, ok := types.TenantAPIKeyScopeFromContext(ctx); ok {
+		return nil // Capability and scope are enforced by the API-key route gate.
+	}
+	if types.CallerFromContext(ctx).Role.HasPermission(types.TenantRoleContributor) ||
+		middleware.IsCrossTenantSuperuser(ctx, h.cfg) ||
+		(h.cfg != nil && h.cfg.Tenant != nil && !h.cfg.Tenant.IsRBACEnforced()) {
+		return nil
+	}
+	return errors.NewForbiddenError("当前账号没有知识贡献权限，请联系空间管理员")
+}
+
 // validateKnowledgeBaseAccess validates access permissions to a knowledge base
 // using the ":id" URL path parameter. It delegates to validateKnowledgeBaseAccessWithKBID.
 func (h *KnowledgeHandler) validateKnowledgeBaseAccess(c *gin.Context) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
@@ -152,6 +182,17 @@ func (h *KnowledgeHandler) validateKnowledgeBaseAccessWithKBID(
 		return nil, kbID, 0, "", err
 	}
 	return grant.KnowledgeBase, kbID, grant.EffectiveTenantID, grant.Permission, nil
+}
+
+// validateKBContentWriteWithKBID combines the contribution role floor with
+// a target-specific Editor grant. Destructive operations retain their policy.
+func (h *KnowledgeHandler) validateKBContentWriteWithKBID(
+	c *gin.Context, kbID string,
+) (*types.KnowledgeBase, string, uint64, types.OrgMemberRole, error) {
+	if err := h.requireKBContributor(c); err != nil {
+		return nil, kbID, 0, "", err
+	}
+	return h.validateKnowledgeBaseWriteAccessWithKBID(c, kbID)
 }
 
 func (h *KnowledgeHandler) validateKnowledgeBaseWriteAccessWithKBID(
@@ -328,7 +369,7 @@ func (h *KnowledgeHandler) CreateKnowledgeFromFile(c *gin.Context) {
 	logger.Info(ctx, "Start creating knowledge from file")
 
 	// Validate access to the knowledge base (only owner or admin/editor can create)
-	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseAccess(c)
+	_, kbID, effectiveTenantID, permission, err := h.validateKBContentWriteWithKBID(c, c.Param("id"))
 	if err != nil {
 		c.Error(err)
 		return
@@ -447,6 +488,7 @@ func (h *KnowledgeHandler) CreateKnowledgeFromFile(c *gin.Context) {
 
 	// Create knowledge entry from the file
 	knowledge, err := h.kgService.CreateKnowledgeFromFile(ctx, kbID, file, metadata, enableMultimodel, customFileName, tagIDs, channel, processOverrides)
+	err = knowledgeContentCreateError(err)
 	// Check for duplicate knowledge error
 	if err != nil {
 		if h.handleDuplicateKnowledgeError(c, err, knowledge, "file") {
@@ -496,7 +538,7 @@ func (h *KnowledgeHandler) CreateKnowledgeFromURL(c *gin.Context) {
 	logger.Info(ctx, "Start creating knowledge from URL")
 
 	// Validate access to the knowledge base (only owner or admin/editor can create)
-	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseAccess(c)
+	_, kbID, effectiveTenantID, permission, err := h.validateKBContentWriteWithKBID(c, c.Param("id"))
 	if err != nil {
 		c.Error(err)
 		return
@@ -549,6 +591,7 @@ func (h *KnowledgeHandler) CreateKnowledgeFromURL(c *gin.Context) {
 	knowledge, err := h.kgService.CreateKnowledgeFromURL(
 		ctx, kbID, req.URL, req.FileName, req.FileType, req.EnableMultimodel, req.Title, req.TagIDs, req.Channel, req.ProcessConfig,
 	)
+	err = knowledgeContentCreateError(err)
 	// Check for duplicate knowledge error
 	if err != nil {
 		if h.handleDuplicateKnowledgeError(c, err, knowledge, "url") {
@@ -593,7 +636,7 @@ func (h *KnowledgeHandler) CreateManualKnowledge(c *gin.Context) {
 	logger.Info(ctx, "Start creating manual knowledge")
 
 	// Validate access to the knowledge base (only owner or admin/editor can create)
-	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseAccess(c)
+	_, kbID, effectiveTenantID, permission, err := h.validateKBContentWriteWithKBID(c, c.Param("id"))
 	if err != nil {
 		c.Error(err)
 		return
@@ -614,6 +657,7 @@ func (h *KnowledgeHandler) CreateManualKnowledge(c *gin.Context) {
 	}
 
 	knowledge, err := h.kgService.CreateKnowledgeFromManual(ctx, kbID, &req, req.Channel)
+	err = knowledgeContentCreateError(err)
 	if err != nil {
 		if appErr, ok := errors.IsAppError(err); ok {
 			c.Error(appErr)
@@ -1588,17 +1632,13 @@ func (h *KnowledgeHandler) RenameKnowledgeFolder(c *gin.Context) {
 		return
 	}
 
-	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, c.Param("id"))
+	_, kbID, effectiveTenantID, permission, err := h.validateKBContentWriteWithKBID(c, c.Param("id"))
 	if err != nil {
 		c.Error(err)
 		return
 	}
 	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		c.Error(errors.NewForbiddenError("No permission to modify knowledge"))
-		return
-	}
-	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
-		c.Error(err)
 		return
 	}
 	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
@@ -1643,20 +1683,17 @@ func dedupeKnowledgeIDs(raw []string) []string {
 }
 
 // requireKnowledgeWriteAccess resolves a knowledge base from a request body and
-// enforces the editor-or-admin plus ownership gate shared by the batch routes.
+// enforces the explicit Editor operation grant shared by contribution routes.
 func (h *KnowledgeHandler) requireKnowledgeWriteAccess(
 	c *gin.Context,
 	requestedKBID string,
 ) (string, uint64, error) {
-	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, requestedKBID)
+	_, kbID, effectiveTenantID, permission, err := h.validateKBContentWriteWithKBID(c, requestedKBID)
 	if err != nil {
 		return "", 0, err
 	}
 	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		return "", 0, errors.NewForbiddenError("No permission to modify knowledge")
-	}
-	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
-		return "", 0, err
 	}
 	return kbID, effectiveTenantID, nil
 }
@@ -2604,6 +2641,10 @@ type knowledgeTagBatchRequest struct {
 // @Security     ApiKeyAuth
 // @Router       /knowledge/tags [put]
 func (h *KnowledgeHandler) UpdateKnowledgeTagBatch(c *gin.Context) {
+	if err := h.requireKBContributor(c); err != nil {
+		_ = c.Error(err)
+		return
+	}
 	ctx := c.Request.Context()
 
 	// Ensure tenant ID is in context (service reads it; may be missing if request context was not set by auth)
@@ -2623,7 +2664,7 @@ func (h *KnowledgeHandler) UpdateKnowledgeTagBatch(c *gin.Context) {
 	// Resolve effective tenant and the authorized KB scope.
 	var authorizedKBID string
 	if kbID := secutils.SanitizeForLog(req.KBID); kbID != "" {
-		_, _, effID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, kbID)
+		_, _, effID, permission, err := h.validateKBContentWriteWithKBID(c, kbID)
 		if err != nil {
 			c.Error(err)
 			return
@@ -2650,10 +2691,6 @@ func (h *KnowledgeHandler) UpdateKnowledgeTagBatch(c *gin.Context) {
 			authorizedKBID = knowledge.KnowledgeBaseID
 			ctx = effCtx
 		}
-	}
-	if err := h.requireKBOwnershipOrAdmin(c, authorizedKBID); err != nil {
-		_ = c.Error(err)
-		return
 	}
 
 	if err := h.kgService.UpdateKnowledgeTagBatch(ctx, authorizedKBID, req.Updates); err != nil {
@@ -2946,6 +2983,10 @@ type MoveKnowledgeResponse struct {
 // @Security     ApiKeyAuth
 // @Router       /knowledge/move [post]
 func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
+	if err := h.requireKBContributor(c); err != nil {
+		_ = c.Error(err)
+		return
+	}
 	ctx := c.Request.Context()
 
 	var req MoveKnowledgeRequest
@@ -2985,10 +3026,6 @@ func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
 		c.Error(errors.NewForbiddenError("No permission to access source knowledge base"))
 		return
 	}
-	if err := h.requireKBOwnershipOrAdmin(c, req.SourceKBID); err != nil {
-		c.Error(err)
-		return
-	}
 
 	// Validate target KB
 	targetKB, err := h.kbService.GetKnowledgeBaseByID(ctx, req.TargetKBID)
@@ -3002,10 +3039,6 @@ func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
 	}
 	if targetKB.TenantID != tenantID.(uint64) {
 		c.Error(errors.NewForbiddenError("No permission to access target knowledge base"))
-		return
-	}
-	if err := h.requireKBOwnershipOrAdmin(c, req.TargetKBID); err != nil {
-		c.Error(err)
 		return
 	}
 
@@ -3260,17 +3293,13 @@ func (h *KnowledgeHandler) BatchReparseKnowledge(c *gin.Context) {
 		return
 	}
 
-	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, req.KBID)
+	_, kbID, effectiveTenantID, permission, err := h.validateKBContentWriteWithKBID(c, req.KBID)
 	if err != nil {
 		c.Error(err)
 		return
 	}
 	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
 		c.Error(errors.NewForbiddenError("no permission to reparse knowledge in this kb"))
-		return
-	}
-	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
-		_ = c.Error(err)
 		return
 	}
 	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)

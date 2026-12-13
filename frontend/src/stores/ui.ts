@@ -4,6 +4,9 @@ import { clampSidebarWidth, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_COLLAPSE_THRESHOLD 
 export const useUIStore = defineStore('ui', {
   state: () => ({
     showSettingsModal: false,
+    // Current KB page's resolved contribution capability, never persisted.
+    contentWriteKbId: '',
+    contentWriteAllowed: false,
     showKBEditorModal: false,
     kbEditorMode: 'create' as 'create' | 'edit',
     currentKBId: null as string | null,
