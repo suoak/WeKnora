@@ -1,0 +1,215 @@
+{
+  "source_sha": "699cce8008cddbf25bae795710fb49271e8411b8",
+  "passed_test_events": 52,
+  "failed": [],
+  "cases": [
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ordinary"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/below_single"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/single_inclusive"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/daily_below"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/daily_inclusive"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ratio_minimum"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ratio_below"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ratio_inclusive"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/core"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/container"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestConfiguredPolicyAndInvalidSnapshots"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestLifecycleDoesNotExposeRestoringOrAuthorizePurge"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestRestoreWindowBoundariesAndTimezones"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalAtomicCASReplayAndTenantIsolation/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalAtomicCASReplayAndTenantIsolation/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalAtomicCASReplayAndTenantIsolation"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalRollsBackOnLostEventAndOuterFailure/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalRollsBackOnLostEventAndOuterFailure/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalRollsBackOnLostEventAndOuterFailure"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalCompetingOperationsHaveOneWinner/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashPreservesBytesChunksAndIdentity/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalCompetingOperationsHaveOneWinner/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalCompetingOperationsHaveOneWinner"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalMigrationRollbackPreservesNonemptyHistory/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalMigrationRollbackPreservesNonemptyHistory/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalMigrationRollbackPreservesNonemptyHistory"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashPreservesBytesChunksAndIdentity/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashPreservesBytesChunksAndIdentity"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalConcurrentExactReplayReturnsSameReceipt/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashBlocksLegacyDestructionAndWorkerWrites/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalConcurrentExactReplayReturnsSameReceipt/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalConcurrentExactReplayReturnsSameReceipt"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashBlocksLegacyDestructionAndWorkerWrites/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashBlocksLegacyDestructionAndWorkerWrites"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashRollsBackEntireBatchOnMissingResource/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashRollsBackEntireBatchOnMissingResource/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashRollsBackEntireBatchOnMissingResource"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashRiskPolicyIsAppliedBeforeAnyMutation"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRetentionMigrationRollbackRefusesLiveAssets/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRetentionMigrationRollbackRefusesLiveAssets/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRetentionMigrationRollbackRefusesLiveAssets"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestConcurrentTrashSerializesEmployeeRiskAcrossKnowledgeBases"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashSuppressesStableSourceIdentity/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashSuppressesStableSourceIdentity/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashSuppressesStableSourceIdentity"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRestoreRechecksAuthorityAtPublication/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRestoreRechecksAuthorityAtPublication/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRestoreRechecksAuthorityAtPublication"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRestoreRemainsHiddenUntilAtomicPublication/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRestoreRemainsHiddenUntilAtomicPublication/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestRestoreRemainsHiddenUntilAtomicPublication"
+    }
+  ]
+}

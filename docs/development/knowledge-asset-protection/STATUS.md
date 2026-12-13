@@ -24,12 +24,20 @@ service test binary cannot link the existing DuckDB dependency with this MinGW
 toolchain (`-lrstrtmgr` missing); Linux CI executes the real service regressions.
 No checks were disabled to bypass that local limitation.
 
-On commit `6c60f7946`, the dedicated PostgreSQL/Linux race job passed all steps,
+On commit `7d0868b93`, the dedicated PostgreSQL/Linux race job passed all steps,
 including the cross-KB concurrent employee risk, recovery rollback guard and
-resource/Worker isolation tests. Subsequent profile changes on `cee39275d` need
-their own completed CI receipt. Earlier runner package installation failed on a
+resource/Worker isolation tests. Static-check findings were corrected on
+`2ecd15c79`; full CI then found an unsupported ingest adapter panic. On
+`699cce800`, suppression queries use the data source repository directly; its
+local repository regression and service vet pass, and CI is rerunning.
+Earlier runner package installation failed on a
 Microsoft Ubuntu repository HTTP 403; later native dependency installation and
 the dedicated test job succeeded without weakening signature checks.
+
+The test host independently passed the retention PostgreSQL/SQLite/Linux race
+suite on `699cce800`, using an internal Docker network and a new synthetic DB.
+See [runner and evidence](TEST_HOST_RUNNER.md). This is a foundation integration
+test, not unified application deployment or the requested real-client E2E.
 
 ## Test environment
 

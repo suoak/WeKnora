@@ -1,0 +1,159 @@
+{
+  "attempts": [
+    {
+      "source_sha": "2ecd15c79d9e58d4463cd36e114aeaad933d764b",
+      "scope": "isolated test-host PostgreSQL/SQLite retention integration; not application E2E",
+      "admission": {
+        "status": "ADMITTED",
+        "action": "start",
+        "snapshot": {
+          "observed_utc": "2026-12-13T17:18:27.903329+00:00",
+          "available_memory": 17702342656,
+          "swap_total": 8589930496,
+          "swap_free": 4708347904,
+          "available_disk": 67132760064,
+          "cpu_count": 16,
+          "load1": 1.14,
+          "io_full_avg10": 2.08,
+          "memory_full_avg10": 0.0,
+          "docker_available": true,
+          "memory_limit": true,
+          "swap_limit": true,
+          "active_task_containers": 0
+        },
+        "planned_disk_bytes": 3221225472,
+        "peak_memory_bytes": 3221225472
+      },
+      "started_utc": "2026-12-13T17:18:27.881166+00:00",
+      "status": "FAIL",
+      "created_containers": [],
+      "error_type": "AttributeError",
+      "stopped": [],
+      "finished_utc": "2026-12-13T17:18:28.172999+00:00",
+      "test_log_available": false
+    },
+    {
+      "source_sha": "2ecd15c79d9e58d4463cd36e114aeaad933d764b",
+      "scope": "isolated test-host PostgreSQL/SQLite retention integration; not application E2E",
+      "admission": {
+        "status": "ADMITTED",
+        "action": "start",
+        "snapshot": {
+          "observed_utc": "2026-12-13T17:19:13.756153+00:00",
+          "available_memory": 17697853440,
+          "swap_total": 8589930496,
+          "swap_free": 4708347904,
+          "available_disk": 67130028032,
+          "cpu_count": 16,
+          "load1": 0.78,
+          "io_full_avg10": 0.02,
+          "memory_full_avg10": 0.0,
+          "docker_available": true,
+          "memory_limit": true,
+          "swap_limit": true,
+          "active_task_containers": 0
+        },
+        "planned_disk_bytes": 3221225472,
+        "peak_memory_bytes": 3221225472
+      },
+      "started_utc": "2026-12-13T17:19:13.755574+00:00",
+      "status": "FAIL",
+      "created_containers": [
+        "knowhub-asset-retention-2ecd15c79d9e-1-pg",
+        "knowhub-asset-retention-2ecd15c79d9e-1-go"
+      ],
+      "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
+      "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "test_exit_code": 2,
+      "test_log_sha256": "9a99f99e01206e7e1fd39676df2d4ccd9dc583b3cfb1312622b3f9621c80a9be",
+      "stopped": [
+        "knowhub-asset-retention-2ecd15c79d9e-1-go",
+        "knowhub-asset-retention-2ecd15c79d9e-1-pg"
+      ],
+      "finished_utc": "2026-12-13T17:25:49.184155+00:00"
+    },
+    {
+      "source_sha": "2ecd15c79d9e58d4463cd36e114aeaad933d764b",
+      "scope": "isolated test-host PostgreSQL/SQLite retention integration; not application E2E",
+      "admission": {
+        "status": "ADMITTED",
+        "action": "start",
+        "snapshot": {
+          "observed_utc": "2026-12-13T17:26:29.190145+00:00",
+          "available_memory": 17762803712,
+          "swap_total": 8589930496,
+          "swap_free": 4706004992,
+          "available_disk": 66968072192,
+          "cpu_count": 16,
+          "load1": 0.19,
+          "io_full_avg10": 0.0,
+          "memory_full_avg10": 0.0,
+          "docker_available": true,
+          "memory_limit": true,
+          "swap_limit": true,
+          "active_task_containers": 0
+        },
+        "planned_disk_bytes": 3221225472,
+        "peak_memory_bytes": 3221225472
+      },
+      "started_utc": "2026-12-13T17:26:29.189540+00:00",
+      "status": "PASS",
+      "created_containers": [
+        "knowhub-asset-retention-2ecd15c79d9e-2-pg",
+        "knowhub-asset-retention-2ecd15c79d9e-2-go"
+      ],
+      "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
+      "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "module_cache_source_image": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb",
+      "test_exit_code": 0,
+      "test_log_sha256": "0d98722045f5d177599f88589061e422597103fbe39edab1c62d0a32e97a1d8c",
+      "stopped": [
+        "knowhub-asset-retention-2ecd15c79d9e-2-go",
+        "knowhub-asset-retention-2ecd15c79d9e-2-pg"
+      ],
+      "finished_utc": "2026-12-13T17:28:17.802617+00:00"
+    },
+    {
+      "source_sha": "699cce8008cddbf25bae795710fb49271e8411b8",
+      "scope": "isolated test-host PostgreSQL/SQLite retention integration; not application E2E",
+      "admission": {
+        "status": "ADMITTED",
+        "action": "start",
+        "snapshot": {
+          "observed_utc": "2026-12-13T17:31:01.551026+00:00",
+          "available_memory": 17708924928,
+          "swap_total": 8589930496,
+          "swap_free": 4700712960,
+          "available_disk": 66551377920,
+          "cpu_count": 16,
+          "load1": 0.46,
+          "io_full_avg10": 0.0,
+          "memory_full_avg10": 0.0,
+          "docker_available": true,
+          "memory_limit": true,
+          "swap_limit": true,
+          "active_task_containers": 0
+        },
+        "planned_disk_bytes": 3221225472,
+        "peak_memory_bytes": 3221225472
+      },
+      "started_utc": "2026-12-13T17:31:01.528195+00:00",
+      "status": "PASS",
+      "created_containers": [
+        "knowhub-asset-retention-699cce8008cd-3-pg",
+        "knowhub-asset-retention-699cce8008cd-3-go"
+      ],
+      "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
+      "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "module_cache_source_image": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb",
+      "network_internal": true,
+      "test_exit_code": 0,
+      "test_log_sha256": "b693a2cbc42eafc95b4c4e5bfd0c352a2d10e69d548c7098a8f6a5fbeaae0c88",
+      "stopped": [
+        "knowhub-asset-retention-699cce8008cd-3-go",
+        "knowhub-asset-retention-699cce8008cd-3-pg"
+      ],
+      "finished_utc": "2026-12-13T17:32:46.427090+00:00"
+    }
+  ]
+}
