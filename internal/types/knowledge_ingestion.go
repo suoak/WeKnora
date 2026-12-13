@@ -30,9 +30,37 @@ type KnowledgeIngestionRecord struct {
 // KnowledgeIngestion is the authorized response projection of ingestion provenance.
 type KnowledgeIngestion struct {
 	KnowledgeIngestionRecord
-	Initiator      *KnowledgeSubmitter `json:"initiator,omitempty"`
-	Owner          *KnowledgeSubmitter `json:"owner,omitempty"`
-	AuthorizedUser *KnowledgeSubmitter `json:"authorized_user,omitempty"`
+	Initiator             *KnowledgeSubmitter             `json:"initiator,omitempty"`
+	Owner                 *KnowledgeSubmitter             `json:"owner,omitempty"`
+	AuthorizedUser        *KnowledgeSubmitter             `json:"authorized_user,omitempty"`
+	HistoricalAttribution *KnowledgeHistoricalAttribution `json:"historical_attribution,omitempty"`
+	HistoricalOwner       *KnowledgeSubmitter             `json:"historical_owner,omitempty"`
+}
+
+// KnowledgeHistoricalAttribution assigns responsibility for legacy records.
+// It never supplies submitter/initiator identity or an admission permission.
+type KnowledgeHistoricalAttribution struct {
+	TenantID              uint64    `json:"tenant_id" gorm:"primaryKey;autoIncrement:false"`
+	KnowledgeID           string    `json:"knowledge_id" gorm:"primaryKey;type:varchar(36)"`
+	UserID                string    `json:"user_id" gorm:"type:varchar(36);not null"`
+	Role                  string    `json:"role"`
+	Basis                 string    `json:"basis"`
+	OriginKnowledgeBaseID string    `json:"origin_knowledge_base_id"`
+	Inferred              bool      `json:"inferred"`
+	BatchID               string    `json:"batch_id"`
+	RecordedAt            time.Time `json:"recorded_at"`
+	SourceAuditIDs        []uint64  `json:"source_audit_ids,omitempty" gorm:"serializer:json;type:json;default:'[]'"`
+}
+
+// TableName keeps historical supplements outside the original knowledge row.
+func (KnowledgeHistoricalAttribution) TableName() string { return "knowledge_historical_attributions" }
+
+// ValidFor rejects ambiguous roles and supplements belonging to another tenant.
+func (a *KnowledgeHistoricalAttribution) ValidFor(tenant uint64) bool {
+	return a != nil && tenant != 0 && a.TenantID == tenant && a.KnowledgeID != "" && a.Inferred &&
+		a.Role == "historical_owner" && a.UserID != "" && !IsSyntheticUserID(a.UserID) &&
+		a.OriginKnowledgeBaseID != "" && a.BatchID != "" && !a.RecordedAt.IsZero() &&
+		((a.Basis == "kb_creation_audit" && len(a.SourceAuditIDs) > 0) || a.Basis == "kb_creator_record")
 }
 
 type ingestionContextKey struct{}

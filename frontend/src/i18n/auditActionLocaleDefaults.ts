@@ -48,6 +48,8 @@ const KB_ACTIVITY_ACTION_LABELS_EN: Record<string, string> = {
   'kb.clone_completed': 'Clone completed',
   'kb.clone_failed': 'Clone failed',
   'knowledge.created': 'Knowledge added',
+  'knowledge.historical_attribution_supplemented': 'Historical attribution supplemented',
+  'knowledge.historical_attribution_reverted': 'Historical attribution reverted',
   'knowledge.updated': 'Knowledge updated',
   'knowledge.deleted': 'Knowledge deleted',
   'knowledge.batch_deleted': 'Knowledge batch deleted',

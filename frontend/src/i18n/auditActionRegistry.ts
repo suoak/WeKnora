@@ -56,6 +56,8 @@ export const KB_ACTIVITY_ACTIONS = [
   'kb.clone_completed',
   'kb.clone_failed',
   'knowledge.created',
+  'knowledge.historical_attribution_supplemented',
+  'knowledge.historical_attribution_reverted',
   'knowledge.updated',
   'knowledge.deleted',
   'knowledge.batch_deleted',
