@@ -195,6 +195,7 @@ func TestTrashBlocksLegacyDestructionAndWorkerWrites(t *testing.T) {
 				`UPDATE chunks SET knowledge_id='doc2' WHERE knowledge_id='doc'`,
 				`DELETE FROM resources WHERE id='doc'`,
 				`UPDATE resources SET state='deleted' WHERE id='doc'`,
+				`UPDATE resources SET id='rebound-resource' WHERE id='doc'`,
 				`UPDATE resources SET physical_path='replaced-object' WHERE id='doc'`,
 				`UPDATE resources SET storage_backend_id='other-backend' WHERE id='doc'`,
 				`UPDATE resources SET lifecycle='temporary' WHERE id='doc'`,
@@ -453,6 +454,14 @@ func TestRestoreRemainsHiddenUntilAtomicPublication(t *testing.T) {
 			}
 			if db.Exec(`UPDATE knowledges SET deleted_at=? WHERE id='doc'`, time.Now().UTC()).Error == nil {
 				t.Fatal("legacy soft deletion bypassed the recovery record")
+			}
+			for _, sql := range []string{
+				`UPDATE knowledges SET id='rebound-document' WHERE id='doc'`,
+				`UPDATE knowledges SET tenant_id=8 WHERE id='doc'`,
+			} {
+				if db.Exec(sql).Error == nil {
+					t.Fatal("restored asset identity could bypass retention", sql)
+				}
 			}
 			// A later authorized trash creates its own recovery record and can
 			// retain the same immutable bytes without a second physical copy.

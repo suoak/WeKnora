@@ -30,7 +30,8 @@ CREATE TABLE knowledge_asset_policies (
 );
 CREATE TRIGGER knowledge_asset_row_update BEFORE UPDATE ON knowledges
  WHEN EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=OLD.tenant_id AND a.knowledge_id=OLD.id
- AND (a.state<>'active' OR (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
+ AND (a.state<>'active' OR NEW.id IS NOT OLD.id OR NEW.tenant_id IS NOT OLD.tenant_id
+ OR (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
  AND NOT EXISTS(SELECT 1 FROM knowledge_trash_records tr WHERE tr.tenant_id=OLD.tenant_id
  AND tr.knowledge_id=OLD.id AND tr.restored_at IS NULL AND tr.trashed_at=NEW.deleted_at))))
  BEGIN SELECT RAISE(ABORT,'knowledge asset is retained'); END;
@@ -52,7 +53,7 @@ CREATE TRIGGER knowledge_asset_resource_delete BEFORE DELETE ON resources
 
 CREATE TRIGGER knowledge_asset_resource_update BEFORE UPDATE ON resources
  WHEN (NEW.deleted_at IS NOT NULL OR NEW.state<>'active' OR NEW.lifecycle<>'persistent' OR NEW.expires_at IS NOT NULL
- OR NEW.tenant_id IS NOT OLD.tenant_id OR NEW.handle IS NOT OLD.handle
+ OR NEW.id IS NOT OLD.id OR NEW.tenant_id IS NOT OLD.tenant_id OR NEW.handle IS NOT OLD.handle
  OR NEW.storage_backend_id IS NOT OLD.storage_backend_id OR NEW.provider IS NOT OLD.provider
  OR NEW.physical_path IS NOT OLD.physical_path OR NEW.location_hash IS NOT OLD.location_hash
  OR NEW.content_hash IS NOT OLD.content_hash OR NEW.size IS NOT OLD.size)

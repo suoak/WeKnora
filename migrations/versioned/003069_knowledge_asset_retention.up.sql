@@ -30,8 +30,15 @@ CREATE TABLE knowledge_asset_policies (
 );
 CREATE FUNCTION protect_knowledge_asset_row() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+ IF TG_OP='DELETE' THEN
+  IF EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=OLD.tenant_id AND a.knowledge_id=OLD.id) THEN
+   RAISE EXCEPTION 'knowledge asset is retained';
+  END IF;
+  RETURN OLD;
+ END IF;
  IF EXISTS (SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=OLD.tenant_id AND a.knowledge_id=OLD.id
-  AND (TG_OP='DELETE' OR a.state<>'active')) THEN
+  AND (a.state<>'active'
+   OR NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id)) THEN
   RAISE EXCEPTION 'knowledge asset is retained';
  END IF;
  IF TG_OP='UPDATE' AND OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
@@ -40,7 +47,6 @@ BEGIN
    AND tr.knowledge_id=OLD.id AND tr.restored_at IS NULL AND tr.trashed_at=NEW.deleted_at) THEN
   RAISE EXCEPTION 'retained asset deletion requires a recovery record';
  END IF;
- IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER knowledge_asset_row_guard BEFORE UPDATE OR DELETE ON knowledges
@@ -69,7 +75,8 @@ BEGIN
  IF EXISTS(SELECT 1 FROM resource_bindings b WHERE b.resource_id=OLD.id AND b.owner_type='knowledge_asset') THEN
   IF TG_OP='DELETE' THEN RAISE EXCEPTION 'knowledge asset resource is retained'; END IF;
   IF NEW.deleted_at IS NOT NULL OR NEW.state<>'active' OR NEW.lifecycle<>'persistent' OR NEW.expires_at IS NOT NULL
-   OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.handle IS DISTINCT FROM OLD.handle
+   OR NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+   OR NEW.handle IS DISTINCT FROM OLD.handle
    OR NEW.storage_backend_id IS DISTINCT FROM OLD.storage_backend_id OR NEW.provider IS DISTINCT FROM OLD.provider
    OR NEW.physical_path IS DISTINCT FROM OLD.physical_path OR NEW.location_hash IS DISTINCT FROM OLD.location_hash
    OR NEW.content_hash IS DISTINCT FROM OLD.content_hash OR NEW.size IS DISTINCT FROM OLD.size THEN
