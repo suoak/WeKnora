@@ -1,0 +1,6 @@
+ALTER TABLE knowledges ADD COLUMN ingestion_record TEXT;
+ALTER TABLE data_sources ADD COLUMN owner_user_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE sync_logs ADD COLUMN trigger TEXT NOT NULL DEFAULT '';
+ALTER TABLE sync_logs ADD COLUMN initiator_user_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE sync_logs ADD COLUMN api_key_id INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sync_logs ADD COLUMN api_key_name TEXT NOT NULL DEFAULT '';

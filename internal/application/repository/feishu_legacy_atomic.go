@@ -1025,9 +1025,35 @@ func (s *FeishuLegacyStore) Publish(
 		k.PendingSubtasksCount = 0
 		k.UpdatedAt = time.Now().UTC()
 		k.ProcessedAt = &k.UpdatedAt
+		ingestion, hasIngestion := types.KnowledgeIngestionFromContext(ctx)
+		execution, _ := types.SyncExecutionFromContext(ctx)
+		if !hasIngestion {
+			var run types.SyncLog
+			if e = tx.Where("id=? AND tenant_id=? AND data_source_id=?",
+				execution.SyncLogID, ds.TenantID, ds.ID).First(&run).Error; e != nil {
+				return e
+			}
+			ingestion = types.KnowledgeIngestionRecord{
+				TenantID: ds.TenantID, KnowledgeBaseID: ds.KnowledgeBaseID,
+				Method: "datasource_sync", Trigger: run.Trigger, SyncLogID: run.ID,
+				DataSourceID: ds.ID, DataSourceName: ds.Name, OwnerUserID: ds.OwnerUserID,
+				InitiatorUserID: run.InitiatorUserID, APIKeyID: run.APIKeyID, APIKeyName: run.APIKeyName,
+			}
+			if ingestion.Trigger == "" {
+				ingestion.Trigger = "unknown"
+			}
+		}
+		if ingestion.TenantID != k.TenantID || ingestion.KnowledgeBaseID != k.KnowledgeBaseID ||
+			ingestion.DataSourceID != ds.ID || ingestion.SyncLogID != execution.SyncLogID {
+			return legacyFence("ingestion_scope_changed")
+		}
+		tx = tx.WithContext(types.WithKnowledgeIngestion(ctx, ingestion))
 		if old.ID == "" {
 			e = tx.Create(&k).Error
 		} else {
+			if e = k.RefreshIngestion(tx.Statement.Context, old.IngestionRecord); e != nil {
+				return e
+			}
 			e = tx.Model(&types.Knowledge{}).Where("id=? AND tenant_id=?",
 				k.ID,
 				k.TenantID).Select("title",
@@ -1040,6 +1066,7 @@ func (s *FeishuLegacyStore) Publish(
 				"file_type",
 				"storage_size",
 				"metadata",
+				"ingestion_record",
 				"parse_status",
 				"enable_status",
 				"embedding_model_id",

@@ -11,7 +11,8 @@ import KnowledgeProcessingTimeline from '@/components/knowledge-processing-timel
 import { conciseProcessingError } from '@/utils/knowledgeProcessingPresentation';
 import { isEncryptedParseFailure, parseFailureProgress } from '@/utils/knowledgeParseFailure';
 import KnowledgeParseFailureNotice from '@/components/knowledge-parse-failure-notice.vue';
-import { knowledgeSubmitterName, type KnowledgeSubmitterItem } from '@/utils/knowledgeSubmitter';
+import type { KnowledgeSubmitterItem } from '@/utils/knowledgeSubmitter';
+import KnowledgeIngestionInfo from './KnowledgeIngestionInfo.vue';
 import { sourceReparseFailureAction, type SourceDocumentReparseStatus } from '../sourceReparse';
 import { shownStall } from '@/utils/knowledgeProcessingStall';
 import { knowledgeExecutionLabel } from '@/utils/knowledgeExecutionLabel';
@@ -603,7 +604,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
         </div>
       </div>
 
-        <span class="card-submitter" :title="t('knowledgeBase.submitter')">{{ t('knowledgeBase.submitter') }}: {{ knowledgeSubmitterName(item, t('knowledgeBase.systemSyncSubmitter')) || t('knowledgeBase.unknownSubmitter') }}</span>
+        <div class="card-submitter"><KnowledgeIngestionInfo :item="item" /></div>
       <div class="card-bottom">
         <KnowledgeTagPopover v-if="canEdit || item.tags?.length" class="card-tags-anchor"
           :kb-id="kbId" :knowledge-id="item.id" :tags="item.tags || []" :disabled="!canEdit"
@@ -1180,7 +1181,8 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
 }
 
 .knowledge-card {
-  height: 172px;
+  min-height: 172px;
+  height: auto;
 
   .card-content {
     padding: 13px 16px 10px;

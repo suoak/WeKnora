@@ -298,6 +298,8 @@ func (s *knowledgeService) stageFeishuLegacyItem(
 	}
 	var overrides *types.KnowledgeProcessOverrides
 	meta := map[string]string{}
+	var originalSubmitter interface{}
+	hasOriginalSubmitter := false
 	existing, loadErr := s.repo.GetKnowledgeByID(ctx, ds.TenantID, resource.KnowledgeID)
 	if resource.State == "hold" && len(resource.QuarantineSnapshot) > 2 {
 		var private struct {
@@ -312,6 +314,11 @@ func (s *knowledgeService) stageFeishuLegacyItem(
 		}
 	}
 	if loadErr == nil {
+		storedMetadata, metadataErr := existing.Metadata.Map()
+		if metadataErr != nil {
+			return nil, metadataErr
+		}
+		originalSubmitter, hasOriginalSubmitter = storedMetadata["submitter"]
 		if !s.legacyPreviousFileIsControlled(ctx, kb, existing.FilePath) {
 			if denyErr := store.SetSourceUncertain(ctx, ds, true); denyErr != nil {
 				return nil, denyErr
@@ -642,7 +649,16 @@ func (s *knowledgeService) stageFeishuLegacyItem(
 	meta["source_resource_id"] = item.SourceResourceID
 	meta["source_updated_at"] = item.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	meta["feishu_legacy_attempt"] = attempt.ID
-	b, err := json.Marshal(meta)
+	metadataValues := make(map[string]interface{}, len(meta))
+	for key, value := range meta {
+		if key != "submitter" {
+			metadataValues[key] = value
+		}
+	}
+	if hasOriginalSubmitter {
+		metadataValues["submitter"] = originalSubmitter
+	}
+	b, err := json.Marshal(metadataValues)
 	if err != nil {
 		return nil, err
 	}

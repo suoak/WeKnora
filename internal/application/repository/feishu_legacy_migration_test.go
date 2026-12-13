@@ -25,7 +25,7 @@ func TestFeishuLegacyFormalMigrationChain(t *testing.T) {
 	t.Chdir(root)
 	for _, dialect := range []string{"postgres", "sqlite"} {
 		t.Run(dialect, func(t *testing.T) {
-			expectedVersion := 3064
+			expectedVersion := 3065
 			var dsn, source string
 			var db *gorm.DB
 			if dialect == "postgres" {
@@ -55,6 +55,11 @@ func TestFeishuLegacyFormalMigrationChain(t *testing.T) {
 				db, e = gorm.Open(sqlite.Open(path), &gorm.Config{})
 				require.NoError(t, e)
 			}
+			defer func() {
+				pool, err := db.DB()
+				require.NoError(t, err)
+				require.NoError(t, pool.Close())
+			}()
 			m, e := migrate.New(source, dsn)
 			require.NoError(t, e)
 			defer m.Close()
@@ -70,7 +75,8 @@ func TestFeishuLegacyFormalMigrationChain(t *testing.T) {
 			portal := &types.TenantPortalConfig{TenantID: tenant.ID, Status: types.PortalStatusPublished, DisplayName: "synthetic", CreatedBy: "fixture", UpdatedBy: "fixture"}
 			require.NoError(t, db.Create(portal).Error)
 			k := &types.Knowledge{ID: uuid.NewString(), TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Title: "historical", Type: "file", ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled"}
-			require.NoError(t, db.Create(k).Error)
+			// Seed the historical 3033 shape before the new attribution column exists.
+			require.NoError(t, db.Omit("IngestionRecord").Create(k).Error)
 			// Real 3033 databases can have several Wiki pages per KB. Random
 			// incarnation values must be generated after deduplicating KB IDs;
 			// DISTINCT over (KB, random value) does not deduplicate anything.

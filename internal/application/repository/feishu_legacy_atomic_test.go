@@ -144,7 +144,7 @@ func TestFeishuLegacyAtomicPostgres(t *testing.T) {
 		ParseStatus:     types.ParseStatusCompleted,
 		EnableStatus:    "enabled",
 	}
-	require.NoError(t, db.Create(baseline).Error)
+	require.NoError(t, db.Omit("IngestionRecord").Create(baseline).Error)
 	baselineChunk := uuid.NewString()
 	require.NoError(
 		t,
@@ -232,6 +232,16 @@ func TestFeishuLegacyAtomicPostgres(t *testing.T) {
 		return n
 	}
 	r, a, m := makeVersion("oldcanary", 1)
+	operator := &types.User{
+		ID: uuid.NewString(), Username: "synthetic-ingestion-operator", Email: "operator@synthetic.invalid",
+		PasswordHash: "not-a-password", TenantID: tenant.ID, IsActive: true,
+	}
+	require.NoError(t, db.Create(operator).Error)
+	manualIngestion := types.WithKnowledgeIngestion(ctx, types.KnowledgeIngestionRecord{
+		TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Method: "datasource_sync", Trigger: "manual",
+		InitiatorUserID: operator.ID, DataSourceID: ds.ID, DataSourceName: ds.Name,
+		SyncLogID: log.ID, TaskID: "synthetic-manual-sync",
+	})
 	require.NoError(t, store.Prepare(ctx, ds, a, m, [][]float32{{1, 0, 0}}))
 	require.Zero(t, visible("oldcanary"), "private candidate leaked into public BM25")
 	require.EqualValues(
@@ -255,14 +265,20 @@ func TestFeishuLegacyAtomicPostgres(t *testing.T) {
  LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic Wiki enqueue failure'; END $$;
  CREATE TRIGGER feishu_test_wiki_enqueue_fault BEFORE INSERT ON task_pending_ops
  FOR EACH ROW EXECUTE FUNCTION feishu_test_wiki_enqueue_fault()`).Error)
-	_, err = store.Publish(ctx, ds, a)
+	_, err = store.Publish(manualIngestion, ds, a)
 	require.Error(t, err)
 	require.Zero(t, visible("oldcanary"))
 	require.EqualValues(t, 1, visible("rc3baselinecanary"))
 	require.NoError(t, db.Exec(`DROP TRIGGER feishu_test_wiki_enqueue_fault ON task_pending_ops;
  DROP FUNCTION feishu_test_wiki_enqueue_fault()`).Error)
-	receipt, err := store.Publish(ctx, ds, a)
+	receipt, err := store.Publish(manualIngestion, ds, a)
 	require.NoError(t, err)
+	var attributed types.Knowledge
+	require.NoError(t, db.First(&attributed, "id=?", kid).Error)
+	require.True(t, attributed.IngestionRecord.LegacyOrigin)
+	require.Empty(t, attributed.IngestionRecord.InitiatorUserID)
+	require.Equal(t, operator.ID, attributed.IngestionRecord.Latest.InitiatorUserID)
+	require.Equal(t, log.ID, attributed.IngestionRecord.Latest.SyncLogID)
 	require.EqualValues(t, 1, receipt.Chunks)
 	require.EqualValues(t, 1, visible("oldcanary"))
 	require.Zero(
@@ -1284,8 +1300,17 @@ FOR EACH ROW EXECUTE FUNCTION feishu_test_fail_insert();`,
 				Scan(&body),
 		)
 		require.Equal(t, "oldcanary", body)
-		_, e = store.Publish(ctx, ds, next)
+		scheduled := types.WithKnowledgeIngestion(ctx, types.KnowledgeIngestionRecord{
+			TenantID: tenant.ID, KnowledgeBaseID: kb.ID, Method: "datasource_sync", Trigger: "schedule",
+			DataSourceID: ds.ID, DataSourceName: ds.Name, SyncLogID: log.ID, TaskID: "synthetic-scheduled-sync",
+		})
+		_, e = store.Publish(scheduled, ds, next)
 		require.NoError(t, e)
+		var latest types.Knowledge
+		require.NoError(t, db.First(&latest, "id=?", kid).Error)
+		require.Equal(t, "schedule", latest.IngestionRecord.Latest.Trigger)
+		require.Empty(t, latest.IngestionRecord.Latest.InitiatorUserID)
+		require.Equal(t, "synthetic-scheduled-sync", latest.IngestionRecord.Latest.TaskID)
 		require.NoError(
 			t,
 			reader.QueryRow("SELECT content FROM embeddings WHERE knowledge_id=$1", kid).

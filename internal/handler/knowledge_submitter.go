@@ -34,4 +34,18 @@ func (h *KnowledgeHandler) decorateKnowledgeSubmitters(
 			row.Submitter = values[row.ID]
 		}
 	}
+	if ingestionReader, ok := h.kgService.(interface {
+		ReadKnowledgeIngestions(context.Context, uint64, string, []string) (map[string]*types.KnowledgeIngestion, error)
+	}); ok {
+		ingestions, err := ingestionReader.ReadKnowledgeIngestions(ctx, tenant, kb, ids)
+		if err != nil {
+			logger.Warnf(ctx, "Document ingestion projection unavailable")
+			return
+		}
+		for _, row := range rows {
+			if row != nil && row.TenantID == tenant && row.KnowledgeBaseID == kb {
+				row.Ingestion = ingestions[row.ID]
+			}
+		}
+	}
 }

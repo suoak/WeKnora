@@ -1265,6 +1265,12 @@ func (s *FeishuPersonalService) Import(
 		"feishu_synced_at":       time.Now().UTC().Format(time.RFC3339),
 	}
 	var knowledge *types.Knowledge
+	i := types.TaskInitiatorFromContext(ctx)
+	ctx = types.WithKnowledgeIngestion(ctx, types.KnowledgeIngestionRecord{
+		TenantID: kb.TenantID, KnowledgeBaseID: kbID, Method: "feishu_personal_oauth",
+		Trigger: "manual", InitiatorUserID: i.UserID, APIKeyID: i.APIKeyID, APIKeyName: i.APIKeyName,
+		AuthorizedUserID: user,
+	})
 	knowledge, err = s.knowledge.CreateKnowledgeFromFile(
 		ctx,
 		kbID,

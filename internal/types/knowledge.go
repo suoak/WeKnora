@@ -254,7 +254,9 @@ type Knowledge struct {
 	// The current published document keeps its own serving/parse state.
 	SourceDocumentReparse *FeishuDocumentReparseStatus `json:"source_document_reparse,omitempty" gorm:"-"`
 	// Response-only attribution; never part of a stored publication fingerprint.
-	Submitter *KnowledgeSubmitter `json:"submitter,omitempty" gorm:"-"`
+	Submitter       *KnowledgeSubmitter       `json:"submitter,omitempty" gorm:"-"`
+	Ingestion       *KnowledgeIngestion       `json:"ingestion,omitempty" gorm:"-"`
+	IngestionRecord *KnowledgeIngestionRecord `json:"-" gorm:"serializer:json;type:json"`
 }
 
 // KnowledgeSubmitter is display attribution for an authorized catalog response.
@@ -355,7 +357,12 @@ func (k *Knowledge) BeforeCreate(tx *gorm.DB) (err error) {
 	}
 	if len(fields) > 0 || len(k.Metadata) > 0 {
 		k.Metadata, err = json.Marshal(fields)
-		return err
+		if err != nil {
+			return err
+		}
+	}
+	if tx != nil && tx.Statement != nil && tx.Statement.Context != nil {
+		return k.captureIngestion(tx.Statement.Context)
 	}
 	return nil
 }

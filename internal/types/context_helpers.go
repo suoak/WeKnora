@@ -149,6 +149,15 @@ func TaskInitiatorFromContext(ctx context.Context) TaskInitiator {
 	if !ok || IsSyntheticUserID(userID) {
 		return initiator
 	}
+	// Tenant/platform keys may attach a real-looking compatibility account.
+	// Only personal MCP keys can provide a human identity.
+	if scope, machine := TenantAPIKeyScopeFromContext(ctx); machine && scope.ScopeType != APIKeyScopeUserMCP {
+		return initiator
+	}
+	if principal, ok := PrincipalFromContext(ctx); ok &&
+		(principal.Type != PrincipalWebUser || principal.ID != userID) {
+		return initiator
+	}
 	initiator.UserID = userID
 	initiator.Role = TenantRoleFromContext(ctx)
 	return initiator
