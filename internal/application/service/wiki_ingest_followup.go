@@ -127,6 +127,7 @@ func (s *wikiIngestService) releaseFollowUpTask(ctx context.Context, kbID string
 // most two probes per KB, independent of the backlog size.
 func (s *wikiIngestService) scheduleFollowUpRecheck(ctx context.Context, payload WikiIngestPayload) bool {
 	payload.KnowledgeID = ""
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	b, _ := json.Marshal(payload)
 	id := "wiki-followup-recheck-" + payload.KnowledgeBaseID

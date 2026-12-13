@@ -117,6 +117,9 @@ func LegacyReadGuardsEnabled(db *gorm.DB) bool {
 // Until derived provenance and mixed document ACLs are reliable, an uncertain
 // legacy source closes the whole affected KB. No body is released then filtered.
 func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) error {
+	if err := CheckAssetDocumentRead(db, knowledgeID, kbID); err != nil {
+		return err
+	}
 	if err := CheckPrivateKBRead(db, knowledgeID, kbID); err != nil {
 		return err
 	}

@@ -548,6 +548,7 @@ func (s *KnowledgePostProcessService) enqueueAutoTagTask(
 		Language:        payload.Language,
 		Attempt:         attempt,
 	}
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	payloadBytes, err := json.Marshal(taskPayload)
 	if err != nil {
@@ -585,6 +586,7 @@ func (s *KnowledgePostProcessService) enqueueSummaryGenerationTask(ctx context.C
 		Attempt:         attempt,
 		SourceVersion:   version,
 	}
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	payloadBytes, err := json.Marshal(taskPayload)
 	if err != nil {
@@ -681,6 +683,7 @@ func (s *KnowledgePostProcessService) enqueueQuestionGenerationTasks(
 		}
 		batchIndex++
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {

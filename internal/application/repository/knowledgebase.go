@@ -8,6 +8,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 var ErrKnowledgeBaseNotFound = errors.New("knowledge base not found")
@@ -290,12 +291,18 @@ func (r *knowledgeBaseRepository) UpdateKnowledgeBaseGeneratedProfile(
 	if profile != nil {
 		value = *profile
 	}
-	return r.db.WithContext(ctx).Model(&types.KnowledgeBase{}).
-		Where("id = ?", id).
-		Updates(map[string]interface{}{
-			"generated_profile": value,
-			"updated_at":        time.Now(),
-		}).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var kb struct{ ID string }
+		if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id").Where("id=? AND deleted_at IS NULL", id).Take(&kb).Error; err != nil {
+			return err
+		}
+		if err := types.CheckAssetObservedVersions(tx); err != nil {
+			return err
+		}
+		return tx.Model(&types.KnowledgeBase{}).Where("id=?", id).
+			Updates(map[string]interface{}{"generated_profile": value, "updated_at": time.Now()}).Error
+	})
 }
 
 // DeleteKnowledgeBase deletes a knowledge base

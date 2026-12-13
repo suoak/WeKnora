@@ -11,12 +11,13 @@ const legacyReadScopeContextKey ContextKey = "feishu_legacy_read_scope"
 
 type (
 	legacyReadScope struct {
-		mu        sync.Mutex
-		kb        map[string]bool
-		metadata  map[string]bool
-		handoffs  map[string]string
-		documents map[string]string
-		excluded  bool
+		mu            sync.Mutex
+		kb            map[string]bool
+		metadata      map[string]bool
+		handoffs      map[string]string
+		documents     map[string]string
+		assetVersions map[string]int64
+		excluded      bool
 	}
 )
 
@@ -48,6 +49,7 @@ func DiscardLegacyReadAttempt(ctx context.Context) {
 		scope.metadata = map[string]bool{}
 		scope.handoffs = map[string]string{}
 		scope.documents = map[string]string{}
+		scope.assetVersions = map[string]int64{}
 		scope.excluded = true
 		scope.mu.Unlock()
 	}
@@ -160,7 +162,10 @@ func legacyReadKBs(ctx context.Context) []string {
 // Recheck every source KB actually used by this request, including public KBs
 // owned by another tenant. This never widens the original read authorization.
 func CheckLegacyReadScope(db *gorm.DB) error {
-	if !LegacyReadGuardsEnabled(db) && !PrivateKBGuardsEnabled(db) {
+	if err := CheckAssetObservedVersions(db); err != nil {
+		return err
+	}
+	if !LegacyReadGuardsEnabled(db) && !PrivateKBGuardsEnabled(db) && !AssetLifecycleGuardsEnabled(db) {
 		return nil
 	}
 	if scope, ok := db.Statement.Context.Value(legacyReadScopeContextKey).(*legacyReadScope); ok {

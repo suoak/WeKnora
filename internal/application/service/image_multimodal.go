@@ -929,6 +929,7 @@ func (s *ImageMultimodalService) enqueueKnowledgePostProcessTask(
 		// Lets post-process skip itself when a reparse superseded the run.
 		Attempt: payload.Attempt,
 	}
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	payloadBytes, err := json.Marshal(taskPayload)
 	if err != nil {

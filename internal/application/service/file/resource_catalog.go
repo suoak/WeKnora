@@ -128,14 +128,43 @@ func (s *resourceCatalogFileService) resolve(ctx context.Context, value string) 
 }
 
 func (s *resourceCatalogFileService) GetFile(ctx context.Context, filePath string) (io.ReadCloser, error) {
+	if err := s.checkAssetRead(ctx, filePath); err != nil {
+		return nil, err
+	}
 	physical, _, err := s.resolve(ctx, filePath)
 	if err != nil {
 		return nil, err
 	}
-	return s.inner.GetFile(ctx, physical)
+	reader, err := s.inner.GetFile(ctx, physical)
+	if err != nil {
+		return nil, err
+	}
+	return &assetResourceReader{ReadCloser: reader, check: func() error {
+		return s.checkAssetRead(ctx, filePath)
+	}}, nil
+}
+
+type assetResourceReader struct {
+	io.ReadCloser
+	check func() error
+}
+
+func (r *assetResourceReader) Read(p []byte) (int, error) {
+	if err := r.check(); err != nil {
+		return 0, err
+	}
+	n, err := r.ReadCloser.Read(p)
+	if denied := r.check(); denied != nil {
+		clear(p[:n])
+		return 0, denied
+	}
+	return n, err
 }
 
 func (s *resourceCatalogFileService) GetFileURL(ctx context.Context, filePath string) (string, error) {
+	if err := s.checkAssetRead(ctx, filePath); err != nil {
+		return "", err
+	}
 	physical, isResource, err := s.resolve(ctx, filePath)
 	if err != nil {
 		return "", err
@@ -150,7 +179,30 @@ func (s *resourceCatalogFileService) GetFileURL(ctx context.Context, filePath st
 	return s.inner.GetFileURL(ctx, physical)
 }
 
+func (s *resourceCatalogFileService) checkAssetRead(ctx context.Context, path string) error {
+	if guard, ok := s.catalog.(interface {
+		CheckAssetResourceRead(context.Context, string) error
+	}); ok {
+		return guard.CheckAssetResourceRead(ctx, path)
+	}
+	return nil
+}
+
 func (s *resourceCatalogFileService) DeleteFile(ctx context.Context, filePath string) error {
+	if guard, ok := s.catalog.(interface {
+		DeleteAssetResource(context.Context, string, func(context.Context, string) error) (bool, error)
+	}); ok {
+		if handled, err := guard.DeleteAssetResource(ctx, filePath, s.inner.DeleteFile); handled || err != nil {
+			return err
+		}
+	}
+	if guard, ok := s.catalog.(interface {
+		CheckAssetResourceDeletion(context.Context, string) error
+	}); ok {
+		if err := guard.CheckAssetResourceDeletion(ctx, filePath); err != nil {
+			return err
+		}
+	}
 	physical, isResource, err := s.resolve(ctx, filePath)
 	if err != nil {
 		return err
@@ -170,6 +222,9 @@ func (s *resourceCatalogFileService) CopyFile(
 	tenantID uint64,
 	knowledgeID string,
 ) (string, error) {
+	if err := s.checkAssetRead(ctx, filePath); err != nil {
+		return "", err
+	}
 	physical, _, err := s.resolve(ctx, filePath)
 	if err != nil {
 		return "", err

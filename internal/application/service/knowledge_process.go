@@ -3235,6 +3235,7 @@ func (s *knowledgeService) reparseKnowledge(
 			Attempt:                  reparseAttempt,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {
@@ -3304,6 +3305,7 @@ func (s *knowledgeService) reparseKnowledge(
 			Attempt:                  reparseAttempt,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {
@@ -3370,6 +3372,7 @@ func (s *knowledgeService) reparseKnowledge(
 			Attempt:                  reparseAttempt,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {
@@ -5111,6 +5114,7 @@ func (s *knowledgeService) enqueueImageMultimodalTasks(
 			SourceLocators:    img.SourceLocators,
 		}
 
+		types.StampAssetTask(ctx, &payload)
 		langfuse.InjectTracing(ctx, &payload)
 		payloadBytes, err := json.Marshal(payload)
 		if err != nil {
@@ -5302,6 +5306,7 @@ func (s *knowledgeService) enqueueKnowledgePostProcessTask(
 		Language:        types.LanguageFromContextOrDefault(ctx),
 		Attempt:         attemptFromCtx(ctx),
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {

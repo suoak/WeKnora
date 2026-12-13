@@ -505,6 +505,8 @@ func (s *knowledgeService) isKnowledgeAborted(
 ) (bool, string) {
 	knowledge, err := s.repo.GetKnowledgeByID(ctx, tenantID, knowledgeID)
 	switch {
+	case errors.Is(err, types.ErrAssetTaskSuperseded), errors.Is(err, types.ErrAssetNotVisible):
+		return true, types.ParseStatusCancelled
 	case err == nil && knowledge == nil, errors.Is(err, repository.ErrKnowledgeNotFound):
 		return true, types.ParseStatusDeleting
 	case err != nil && ctx.Err() != nil:
@@ -529,6 +531,9 @@ func (s *knowledgeService) isKnowledgeSourceReplaced(ctx context.Context, knowle
 		return false
 	}
 	current, err := s.repo.GetKnowledgeByID(ctx, knowledge.TenantID, knowledge.ID)
+	if errors.Is(err, types.ErrAssetTaskSuperseded) || errors.Is(err, types.ErrAssetNotVisible) {
+		return true
+	}
 	if err != nil || current == nil {
 		return false
 	}

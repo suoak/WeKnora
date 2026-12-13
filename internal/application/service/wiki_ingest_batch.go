@@ -116,6 +116,7 @@ func (s *wikiIngestService) scheduleFollowUp(
 	logger.Infof(ctx, "wiki ingest: %d claimable documents for KB %s, scheduling %d follow-up(s) in %s",
 		count, payload.KnowledgeBaseID, n, delay)
 
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, _ := json.Marshal(payload)
 	scheduled := false
