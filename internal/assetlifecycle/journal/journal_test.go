@@ -77,7 +77,8 @@ func migration(t *testing.T, backend, direction string) string {
 	if backend == "sqlite" {
 		directory = "sqlite"
 	}
-	data, err := os.ReadFile(filepath.Join("../../..", "migrations", directory, "003068_knowledge_asset_journal."+direction+".sql"))
+	path := filepath.Join("../../..", "migrations", directory, "003068_knowledge_asset_journal."+direction+".sql")
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,9 +86,11 @@ func migration(t *testing.T, backend, direction string) string {
 }
 
 func command() Command {
-	return Command{TenantID: 7, KnowledgeID: "synthetic-doc", OperationID: "op-1", ActorID: "verified-employee",
+	return Command{
+		TenantID: 7, KnowledgeID: "synthetic-doc", OperationID: "op-1", ActorID: "verified-employee",
 		From: assetlifecycle.Active, To: assetlifecycle.Trashed, Cause: assetlifecycle.UserTrash,
-		EvidenceDigest: strings.Repeat("a", 64)}
+		EvidenceDigest: strings.Repeat("a", 64),
+	}
 }
 
 func checkCount(t *testing.T, db *gorm.DB, model any, want int64) {
@@ -110,7 +113,8 @@ func TestJournalAtomicCASReplayAndTenantIsolation(t *testing.T) {
 				t.Fatalf("event=%+v err=%v", first, err)
 			}
 			replayed, err := repo.Commit(ctx, c)
-			if err != nil || replayed.RequestHash != first.RequestHash || replayed.ToVersion != first.ToVersion || !replayed.CreatedAt.Equal(first.CreatedAt) {
+			if err != nil || replayed.RequestHash != first.RequestHash ||
+				replayed.ToVersion != first.ToVersion || !replayed.CreatedAt.Equal(first.CreatedAt) {
 				t.Fatalf("replay=%+v err=%v", replayed, err)
 			}
 			altered := c

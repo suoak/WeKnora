@@ -18,11 +18,13 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// Journal conflicts distinguish stale versions from changed idempotent commands.
 var (
 	ErrConflict       = errors.New("asset lifecycle version conflict")
 	ErrReplayMismatch = errors.New("asset lifecycle idempotency key reused for another request")
 )
 
+// Record is the current asset state and optimistic concurrency version.
 type Record struct {
 	TenantID    uint64               `gorm:"primaryKey;autoIncrement:false"`
 	KnowledgeID string               `gorm:"primaryKey;size:36"`
@@ -31,8 +33,10 @@ type Record struct {
 	UpdatedAt   time.Time
 }
 
+// TableName pins the lifecycle table name.
 func (Record) TableName() string { return "knowledge_asset_lifecycles" }
 
+// Event is the committed immutable receipt for one asset state transition.
 type Event struct {
 	TenantID    uint64               `gorm:"primaryKey;autoIncrement:false"`
 	OperationID string               `gorm:"primaryKey;size:64"`
@@ -47,9 +51,11 @@ type Event struct {
 	CreatedAt   time.Time
 }
 
+// TableName pins the lifecycle event table name.
 func (Event) TableName() string { return "knowledge_asset_events" }
 
-// OperationID is per asset operation; a multi-asset API request must allocate
+// Command binds one asset transition to its actor and evidence. OperationID is
+// per asset operation; a multi-asset API request must allocate
 // deterministic child operation IDs and wrap all commits in one transaction.
 type Command struct {
 	TenantID        uint64
@@ -65,8 +71,10 @@ type Command struct {
 	EvidenceDigest string
 }
 
+// Repository commits lifecycle state and receipts in the same transaction.
 type Repository struct{ db *gorm.DB }
 
+// New uses a database or an existing outer resource-protection transaction.
 func New(db *gorm.DB) *Repository { return &Repository{db: db} }
 
 // Commit supports optimistic concurrency and exact replay. A failed event
@@ -125,9 +133,11 @@ func (r *Repository) Commit(ctx context.Context, c Command) (*Event, error) {
 		if updated.RowsAffected != 1 {
 			return ErrConflict
 		}
-		event = Event{TenantID: c.TenantID, OperationID: c.OperationID, KnowledgeID: c.KnowledgeID,
+		event = Event{
+			TenantID: c.TenantID, OperationID: c.OperationID, KnowledgeID: c.KnowledgeID,
 			ActorID: c.ActorID, RequestHash: hash, FromState: c.From, ToState: c.To,
-			FromVersion: c.ExpectedVersion, ToVersion: c.ExpectedVersion + 1, Cause: c.Cause, CreatedAt: now}
+			FromVersion: c.ExpectedVersion, ToVersion: c.ExpectedVersion + 1, Cause: c.Cause, CreatedAt: now,
+		}
 		if err := tx.Create(&event).Error; err != nil {
 			return fmt.Errorf("record asset lifecycle event: %w", err)
 		}
@@ -137,7 +147,9 @@ func (r *Repository) Commit(ctx context.Context, c Command) (*Event, error) {
 		// Two deliveries can both miss the initial event read. Resolve the
 		// winner's committed receipt after a lost CAS or operation-key race.
 		var previous Event
-		if lookupErr := r.db.WithContext(ctx).Where("tenant_id = ? AND operation_id = ?", c.TenantID, c.OperationID).First(&previous).Error; lookupErr == nil {
+		lookupErr := r.db.WithContext(ctx).
+			Where("tenant_id = ? AND operation_id = ?", c.TenantID, c.OperationID).First(&previous).Error
+		if lookupErr == nil {
 			if previous.RequestHash != hash {
 				return nil, ErrReplayMismatch
 			}
