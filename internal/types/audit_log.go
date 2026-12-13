@@ -10,6 +10,7 @@ import (
 // RBAC events PR 6 ships.
 type AuditAction string
 
+// Historical attribution actions audit operator-owned supplements and reversals.
 const (
 	AuditActionHistoricalAttributionSupplemented AuditAction = "knowledge.historical_attribution_supplemented"
 	AuditActionHistoricalAttributionReverted     AuditAction = "knowledge.historical_attribution_reverted"

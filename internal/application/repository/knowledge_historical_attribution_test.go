@@ -88,7 +88,9 @@ func TestKnowledgeIngestionHistoricalOwnerRejectsForeignDeletedAndSyntheticPeopl
 				BatchID: "synthetic-reviewed-batch", RecordedAt: time.Now().UTC(),
 			}).Error)
 			reader := repository.NewKnowledgeRepository(f.DB).(interface {
-				ReadKnowledgeIngestions(context.Context, uint64, string, []string) (map[string]*types.KnowledgeIngestion, error)
+				ReadKnowledgeIngestions(
+					context.Context, uint64, string, []string,
+				) (map[string]*types.KnowledgeIngestion, error)
 			})
 			rows, err := reader.ReadKnowledgeIngestions(context.Background(), 99, "public-kb", []string{"public-doc"})
 			require.NoError(t, err)

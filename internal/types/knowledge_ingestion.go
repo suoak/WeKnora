@@ -52,8 +52,10 @@ type KnowledgeHistoricalAttribution struct {
 	SourceAuditIDs        []uint64  `json:"source_audit_ids,omitempty" gorm:"serializer:json;type:json;default:'[]'"`
 }
 
+// TableName keeps historical supplements outside the original knowledge row.
 func (KnowledgeHistoricalAttribution) TableName() string { return "knowledge_historical_attributions" }
 
+// ValidFor rejects ambiguous roles and supplements belonging to another tenant.
 func (a *KnowledgeHistoricalAttribution) ValidFor(tenant uint64) bool {
 	return a != nil && tenant != 0 && a.TenantID == tenant && a.KnowledgeID != "" && a.Inferred &&
 		a.Role == "historical_owner" && a.UserID != "" && !IsSyntheticUserID(a.UserID) &&
