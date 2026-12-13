@@ -71,7 +71,7 @@ const details = computed(() => [
     <t-tag v-if="ingestion?.trigger === 'schedule'" size="small" variant="light">{{ t('knowledgeBase.ingestion.auto') }}</t-tag>
     <t-tag v-else-if="ingestion?.method === 'datasource_sync' && ingestion?.trigger === 'manual'" size="small" variant="light">{{ t('knowledgeBase.ingestion.manual') }}</t-tag>
     <span v-if="ingestion?.datasource_name" class="source-name" :title="ingestion.datasource_name">{{ ingestion.datasource_name }}</span>
-    <t-tag v-if="personLabel === 'knowledgeBase.historicalAttribution.owner'" size="small" variant="light">{{ t('knowledgeBase.historicalAttribution.supplement') }}</t-tag>
+    <t-tag v-if="personLabel === 'knowledgeBase.historicalAttribution.owner' && ingestion?.historical_owner?.kind !== 'test_account'" size="small" variant="light">{{ t('knowledgeBase.historicalAttribution.supplement') }}</t-tag>
     <t-tag v-if="ingestion?.historical_owner?.kind === 'test_account'" size="small" variant="light">{{ t('knowledgeBase.historicalAttribution.testAccount') }}</t-tag>
     <span v-if="ingestion?.authorized_user?.name && personLabel !== 'knowledgeBase.ingestion.authorizedUser'">{{ t('knowledgeBase.ingestion.authorizedUser') }}: {{ ingestion.authorized_user.name }}</span>
     <t-popup trigger="click" placement="bottom" :show-arrow="true">

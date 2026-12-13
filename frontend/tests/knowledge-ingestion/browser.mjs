@@ -77,6 +77,19 @@ try {
     await page.locator('h1').click()
     await details.waitFor({ state: 'hidden' })
   }
+  // Match the list's available width beside the navigation and folder panels.
+  await page.locator('#list').click()
+  await page.locator('#view[data-view="list"]').waitFor()
+  await page.locator('#view').evaluate(e => { e.style.width = '750px' })
+  const qaSource = page.locator('.ingestion-info').nth(10).getByRole('button', { name: '入库溯源' })
+  await qaSource.scrollIntoViewIfNeeded()
+  const receivesClick = await qaSource.evaluate(b => {
+    const r = b.getBoundingClientRect()
+    return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  })
+  assert.ok(receivesClick, 'narrow list provenance control must not be clipped into the document row')
+  await qaSource.click()
+  await page.locator('.provenance-details:visible').filter({ hasText: 'Recorded QA account' }).waitFor()
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ passed: true, views: ['list', 'card'], scenarios: 11, evidence }))
 } finally {
