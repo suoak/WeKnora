@@ -1,0 +1,223 @@
+"""Run source-pinned retention tests in owned, isolated Linux/PG containers.
+
+Never connects to an existing database or removes existing containers/tasks.
+The new containers are stopped after testing and retained for inspection.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("test_host", ROOT / "scripts/ops/upstream_v091_test_host.py")
+host = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(host)
+
+WORKER = r'''
+import datetime,hashlib,json,os,pathlib,re,shutil,socket,subprocess,tarfile,time
+assert socket.gethostname()=='aqyfzx10' and os.geteuid()==1000
+root=pathlib.Path(ROOT)
+assert root.resolve()==root and root.stat().st_uid==os.geteuid()
+namespace={'__name__':'asset_resource_guard'}
+exec(GUARD,namespace)
+label='knowhub.asset-retention-test'
+prefix='knowhub-asset-retention-'+SHA[:12]+'-'+ATTEMPT
+pg=prefix+'-pg';runner=prefix+'-go';network=prefix+'-net'
+result={'source_sha':SHA,'scope':'isolated test-host PostgreSQL/SQLite retention integration; not application E2E',
+ 'admission':None,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
+ 'status':'RUNNING','created_containers':[]}
+def save():
+ temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
+def run(argv,timeout=30):
+ p=subprocess.run(argv,capture_output=True,text=True,timeout=timeout)
+ if p.returncode:raise RuntimeError('owned test command failed: '+argv[1]+' exit='+str(p.returncode))
+ return p.stdout.strip()
+def image(tag):
+ rows=json.loads(run(['docker','image','inspect',tag]))
+ return rows[0]['Id']
+def assert_owned(name):
+ row=json.loads(run(['docker','inspect',name]))[0]
+ assert row['Config']['Labels'].get(label)==SHA
+ return row
+save()
+created=[]
+try:
+ lease=namespace['acquire_execution_lease'](PARENT)
+ result['admission']=namespace['require_admission']('start',3*1024**3,3*1024**3)
+ if run(['docker','ps','-q','--filter','label='+label]):
+  raise RuntimeError('another isolated retention test is active')
+ save()
+ archive=root/'source.tar'
+ assert hashlib.sha256(archive.read_bytes()).hexdigest()==ARCHIVE_SHA
+ source=root/'source';source.mkdir()
+ with tarfile.open(archive) as package:
+  for entry in package.getmembers():
+   assert entry.isfile() or entry.isdir()
+   assert not entry.name.startswith('/') and '..' not in pathlib.PurePosixPath(entry.name).parts
+   assert os.path.commonpath([str(source),str((source/entry.name).resolve())])==str(source)
+  # Copy only prevalidated bytes, never tar links, modes or device metadata.
+  for entry in package.getmembers():
+   destination=source/entry.name
+   if entry.isdir():destination.mkdir(parents=True,exist_ok=True)
+   else:
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    with package.extractfile(entry) as content,destination.open('xb') as output:
+     shutil.copyfileobj(content,output)
+ go_image=image('golang:1.26-bookworm');pg_image=image('paradedb/paradedb:v0.22.2-pg17')
+ result.update(go_image=go_image,postgres_image=pg_image)
+ # Read public module archives from a stopped SDK container, never execute it.
+ # The new Go process still verifies archives against the pinned go.sum.
+ donor='knowhub-ingestion-d72f173c5-build-retry1'
+ donor_info=json.loads(run(['docker','inspect',donor]))[0]
+ assert not donor_info['State']['Running']
+ assert donor_info['Image']=='sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb'
+ result['module_cache_source_image']=donor_info['Image']
+ versions=dict(re.findall(r'^\s*([a-z0-9./-]+)\s+(v[0-9][a-zA-Z0-9.+-]*)',
+  (source/'go.mod').read_text(),re.M))
+ modules=['gorm.io/gorm','gorm.io/driver/postgres','gorm.io/driver/sqlite','github.com/google/uuid',
+  'github.com/jackc/pgx/v5','github.com/jackc/pgpassfile','github.com/jackc/pgservicefile',
+  'github.com/jackc/puddle/v2','github.com/jinzhu/inflection','github.com/jinzhu/now',
+  'github.com/mattn/go-sqlite3','golang.org/x/crypto','golang.org/x/sync','golang.org/x/text',
+  'golang.org/x/sys','github.com/stretchr/testify','github.com/davecgh/go-spew',
+  'github.com/pmezard/go-difflib','gopkg.in/yaml.v3']
+ proxy=root/'module-proxy';proxy.mkdir()
+ for module in modules:
+  version=versions[module]
+  destination=proxy/module/'@v';destination.mkdir(parents=True,exist_ok=True)
+  for extension in ['.mod','.info','.zip']:
+   name=version+extension
+   run(['docker','cp',donor+':/go/pkg/mod/cache/download/'+module+'/@v/'+name,str(destination/name)],30)
+ run(['docker','network','create','--internal','--label',label+'='+SHA,network])
+ result['network_internal']=json.loads(run(['docker','network','inspect',network]))[0]['Internal']
+ assert result['network_internal']
+ run(['docker','run','-d','--name',pg,'--label',label+'='+SHA,'--network',network,
+  '--memory','512m','--memory-swap','512m','--cpus','1','--pids-limit','256',
+  '-e','POSTGRES_USER=asset_test','-e','POSTGRES_PASSWORD=synthetic-test-password',
+  '-e','POSTGRES_DB=asset_journal_test',pg_image])
+ created.append(pg);result['created_containers']=created[:];save()
+ for attempt in range(30):
+  check=subprocess.run(['docker','exec',pg,'pg_isready','-U','asset_test','-d','asset_journal_test'],
+   capture_output=True,timeout=5)
+  if check.returncode==0:break
+  time.sleep(1)
+ else:raise RuntimeError('isolated postgres readiness failed')
+ (root/'go-cache').mkdir();(root/'go-mod').mkdir()
+ command=['docker','run','--name',runner,'--label',label+'='+SHA,'--network',network,
+  '--memory','2g','--memory-swap','2g','--cpus','2','--pids-limit','512',
+  '-e','GOMAXPROCS=2','-e','GOTOOLCHAIN=local','-e','GOSUMDB=sum.golang.org',
+  '-e','GOPROXY=file:///module-proxy',
+  '-e','KNOWHUB_ASSET_JOURNAL_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
+   ':5432/asset_journal_test?sslmode=disable',
+  '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
+  '-v',str(root/'go-cache')+':/root/.cache/go-build',
+  '-v',str(root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
+  'go','test','-json','-race','-p=2','-count=1','-timeout=5m','./internal/assetlifecycle/...']
+ created.append(runner);result['created_containers']=created[:];save()
+ with (root/'tests.jsonl').open('xb') as log:
+  completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
+ result['test_exit_code']=completed.returncode
+ result['test_log_sha256']=hashlib.sha256((root/'tests.jsonl').read_bytes()).hexdigest()
+ result['status']='PASS' if completed.returncode==0 else 'FAIL'
+except BaseException as error:
+ result['status']='FAIL';result['error_type']=type(error).__name__
+finally:
+ result['stopped']=[]
+ for name in reversed(created):
+  try:
+   row=assert_owned(name)
+   if row['State']['Running']:run(['docker','stop','--time','15',name],30)
+   result['stopped'].append(name)
+  except Exception as error:
+   result.setdefault('stop_errors',[]).append({'name':name,'error_type':type(error).__name__})
+ if result.get('stop_errors'):result['status']='FAIL'
+ result['finished_utc']=datetime.datetime.now(datetime.timezone.utc).isoformat();save()
+'''
+
+
+def target(sha, attempt):
+    if len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
+        raise ValueError("exact source SHA required")
+    if not attempt.isdecimal() or not 1 <= int(attempt) <= 999:
+        raise ValueError("bounded numeric attempt required")
+    return host.PARENT + "/asset-retention-" + sha[:12] + "-attempt-" + attempt
+
+
+def start(sha, attempt):
+    remote = target(sha, attempt)
+    local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
+    local.mkdir(exist_ok=True, parents=True)
+    archive = local / ("retention-" + sha + ".tar")
+    subprocess.run(["git", "archive", "--format=tar", "--output=" + str(archive), sha,
+                    "go.mod", "go.sum", "internal/assetlifecycle", "migrations", "third_party/anydoc-go"],
+                   cwd=ROOT, check=True)
+    archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
+    worker = ("ROOT=" + repr(remote) + "\nSHA=" + repr(sha) + "\nATTEMPT=" + repr(attempt)
+              + "\nPARENT=" + repr(host.PARENT)
+              + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
+              + "\n" + WORKER)
+    with host.connect() as client:
+        preflight = ("import json,os,socket\n"
+                     + "assert socket.gethostname()=='aqyfzx10' and os.geteuid()==1000\n"
+                     + "n={'__name__':'asset_admission'}\n"
+                     + f"exec({host.resource_guard_source()!r},n)\n"
+                     + "s=n['read_snapshot']()\n"
+                     + "print(json.dumps({'snapshot':s,'reasons':"
+                     + "n['admission_reasons'](s,'stage',3*1024**3,3*1024**3)}))\n")
+        admission = json.loads(host.execute(client, preflight, 30))
+        admission.update(source_sha=sha, status="BLOCKED" if admission["reasons"] else "ADMITTED")
+        (local.parent / "retention-test-host-admission.json").write_text(
+            json.dumps(admission, indent=2) + "\n", encoding="utf8")
+        if admission["reasons"]:
+            print(json.dumps(admission))
+            raise SystemExit(2)
+        host.execute(client, "import pathlib,os\np=pathlib.Path(" + repr(remote) + ")\n"
+                     + "assert p.parent.resolve()==pathlib.Path(" + repr(host.PARENT) + ")\n"
+                     + "assert p.parent.stat().st_uid==os.geteuid()\np.mkdir(mode=0o700)\n", 15)
+        with client.open_sftp() as transfer:
+            transfer.put(str(archive), remote + "/source.tar")
+            with transfer.open(remote + "/worker.py", "wx") as stream:
+                stream.write(worker)
+        # The background worker holds the host lease and repeats admission.
+        launch = ("import subprocess,pathlib\np=pathlib.Path(" + repr(remote) + ")\n"
+                  + "with (p/'launcher.log').open('xb') as log:\n"
+                  + " child=subprocess.Popen(['python3',str(p/'worker.py')],stdout=log,stderr=log,"
+                  + "start_new_session=True)\nprint(child.pid)\n")
+        print(json.dumps({"source_sha": sha, "remote": remote,
+                          "launcher_pid": host.execute(client, launch, 15).strip()}))
+
+
+def status(sha, attempt):
+    remote = target(sha, attempt)
+    code = ("import pathlib,json\np=pathlib.Path(" + repr(remote) + ")\n"
+            + "r=p/'result.json'\nprint(r.read_text() if r.exists() else "
+            + "json.dumps({'status':'STARTING','launcher_log_present':(p/'launcher.log').exists()}))\n")
+    with host.connect() as client:
+        result = json.loads(host.execute(client, code, 15))
+        if result.get("status") in {"PASS", "FAIL"}:
+            local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
+            with client.open_sftp() as transfer:
+                try:
+                    transfer.get(remote + "/tests.jsonl", str(local / ("retention-" + sha + ".jsonl")))
+                except FileNotFoundError:
+                    result["test_log_available"] = False
+            destination = local.parent / "retention-test-host.json"
+            destination.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
+            (local / ("retention-" + sha + "-attempt-" + attempt + ".json")).write_text(
+                json.dumps(result, indent=2) + "\n", encoding="utf8")
+    print(json.dumps(result))
+    if result.get("status") == "FAIL":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["start", "status"])
+    parser.add_argument("sha")
+    parser.add_argument("--attempt", default="1")
+    args = parser.parse_args()
+    if args.action == "start":
+        start(args.sha, args.attempt)
+    else:
+        status(args.sha, args.attempt)
