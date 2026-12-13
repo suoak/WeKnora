@@ -9,8 +9,8 @@
 - 分支 `feat/knowledge-asset-lifecycle-p0` 从最新 suoak/main 创建，无无差别上游合并。
 - 生产只读探测：APP/Frontend `df0d253ad5fb8c84a0dceea238c9efac5d49e122`；DocReader `0f70d32892921bede84b69eb14df189ab5a6d91b`；独立 MCP `84c99adc87447d6abdc6e004b47a6dcbb98d396b`；Schema 3067、dirty=false。组件并非同一提交。
 - [生产现场证据](evidence/production-runtime.json)包含实际镜像和运行状态。仅运行容器元数据查询和只读 Schema SQL。
-- [测试宿主机证据](evidence/test-host-inventory.json)：存在 df0d253ad、7a055a42、0b4251f7 等多个实例；共享 PostgreSQL unhealthy，Schema 查询失败；数据盘可用空间 0。不得把某个历史测试报告当成本次统一环境验收。
-- 最新源码迁移为 003067。测试 Schema 当前未确认；生产旧异步任务负载及各组件物理存储路径尚未核实。
+- [测试初始证据](evidence/test-host-inventory.json)：存在 df0d253ad、7a055a42、0b4251f7 等多个实例；最初共享 PostgreSQL unhealthy，Schema查询失败，数据盘可用空间0。后续按用户授权[清理旧镜像和冗余镜像备份](CLEANUP.md)，恢复约69GB可用空间，数据库自动healthy，确认测试Schema为3064、dirty=false。不得把历史报告或此次健康恢复当成统一环境端到端验收。
+- 最新基线迁移为003067；第二批PR新增尚未部署的003068，见[JOURNAL.md](JOURNAL.md)。生产旧异步任务负载及各组件物理存储路径尚未核实。
 
 ## 2. 产品规则
 
@@ -123,7 +123,7 @@ USER_TRASH 同事务创建抑制记录；正常增量/全量重扫/换游标均�
 | Wiki | 多来源失效无旧正文、其他有效来源保留、单页恢复 | 未执行 |
 | 外部同步 | 飞书四种来源、GitLab/Confluence、临时403、删/撤权、防复活 | 未执行 |
 | 并发和异步 | finalizing删除、旧任务写入、CAS、重试、重启、幂等 | 仅预修复本地测试，非全链验收 |
-| 部署/迁移 | Schema往返、发布回滚、统一源版本、统计容量 | 测试宿主机容量/健康阻塞 |
+| 部署/迁移 | Schema往返、发布回滚、统一源版本、统计容量 | 容量/健康已恢复；SQLite基础迁移已测，完整部署/验收未执行 |
 
 已完成：最新基线获取、生产/测试只读盘点、上游指定PR状态和补丁调查、初步调用链/差异设计、安全预修复代码；独立策略/状态模型及边界测试（尚未接入服务，不代表线上入口已受保护）。
 
