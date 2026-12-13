@@ -63,7 +63,7 @@ jobs:
       - name: Lifecycle read and worker isolation
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/repository ./internal/router -run '^TestAsset' | tee asset-protection-evidence/isolation.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/repository ./internal/router ./internal/application/service/file -run '^TestAsset' | tee asset-protection-evidence/isolation.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

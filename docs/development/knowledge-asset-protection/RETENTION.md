@@ -32,7 +32,16 @@ first use, use a forward application rollback retaining this schema and guards.
 The installed GORM plugin filters knowledge, chunk and Wiki queries before limits.
 Retrieval sends inactive IDs to existing engine exclusions before candidate TopK.
 Direct reads and final response scopes recheck lifecycle versions. Resource grant
-creation/resolution and file reads use the current document lifecycle.
+creation/resolution and file reads use the current document lifecycle. Open file
+streams recheck before and after reads; inactive content cannot mint download
+URLs or be copied through the catalog file adapter.
+
+For registered objects, physical cleanup locks resource rows in a deterministic
+order against retention, checks all matching identities for holds, commits a
+deletion tombstone, then performs storage I/O. A failed storage request can retry
+through the same stable handle. It cannot leave an active catalog row after a
+crash following physical deletion. Enrollment of previously unregistered paths
+still needs an equivalent serialization contract in the lifecycle service.
 
 Tasks carry lifecycle versions; Worker admission and write callbacks reject stale
 versions, including trash/restore cycles. Old destructive batch/KB tasks refuse
@@ -42,7 +51,7 @@ must stop old application/Worker versions before enabling user trash.
 ## Required follow-up before acceptance
 
 - Wire an authorized lifecycle service that verifies bound storage bytes and all
-  necessary attachments, and serializes physical deletion against retention.
+  necessary attachments, including safe enrollment of unregistered paths.
 - Add user APIs/UI, recovery orchestration, real operator audit integration and
   high-risk destructive entry protection.
 - Complete source-specific publication and revocation handling, raw SQL/direct
@@ -53,5 +62,8 @@ must stop old application/Worker versions before enabling user trash.
 
 Local SQLite transaction tests cover retained bytes/identity, atomic rollback,
 legacy destruction, stable source suppression and recovery authority expiry.
+Repository/router tests cover stale Worker rejection, tenant/chunk ownership,
+retention tombstones and storage retry. File adapter tests cover read withdrawal.
+PostgreSQL tests also exercise concurrent employee admission across KBs.
 PostgreSQL variants require the dedicated `asset_journal_test` database and run
 in CI. These are integration tests, not the required real environment acceptance.

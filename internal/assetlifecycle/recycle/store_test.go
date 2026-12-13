@@ -249,6 +249,40 @@ VALUES(7,'kb',?,TRUE)`, string(settings)).Error)
 	}
 }
 
+func TestRetentionMigrationRollbackRefusesLiveAssets(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, command, file := fixture(t, backend)
+			directory := "sqlite"
+			if backend == "postgres" {
+				directory = "versioned"
+			}
+			data, err := os.ReadFile(filepath.Join("../../..", "migrations", directory,
+				"003069_knowledge_asset_retention.down.sql"))
+			must(t, err)
+			_, err = New(db).Trash(context.Background(), command)
+			must(t, err)
+			if db.Exec(string(data)).Error == nil {
+				t.Fatal("rollback discarded retained asset protection")
+			}
+			var records int64
+			must(t, db.Table("knowledge_trash_records").Count(&records).Error)
+			if records != 1 {
+				t.Fatal("recovery record disappeared", records)
+			}
+			if db.Exec(`DELETE FROM resources WHERE id='doc'`).Error == nil {
+				t.Fatal("rollback removed physical resource guard")
+			}
+			bytes, err := os.ReadFile(file)
+			must(t, err)
+			sum := sha256.Sum256(bytes)
+			if hex.EncodeToString(sum[:]) != command.Items[0].Resources[0].SHA256 {
+				t.Fatal("rollback changed original bytes")
+			}
+		})
+	}
+}
+
 func TestConcurrentTrashSerializesEmployeeRiskAcrossKnowledgeBases(t *testing.T) {
 	db, c, _ := fixture(t, "postgres")
 	sqlDB, err := db.DB()
@@ -406,6 +440,15 @@ func TestRestoreRemainsHiddenUntilAtomicPublication(t *testing.T) {
 			if db.Exec(`DELETE FROM knowledges WHERE id='doc'`).Error == nil {
 				t.Fatal("restored asset could be hard deleted")
 			}
+			if db.Exec(`UPDATE knowledges SET deleted_at=? WHERE id='doc'`, time.Now().UTC()).Error == nil {
+				t.Fatal("legacy soft deletion bypassed the recovery record")
+			}
+			// A later authorized trash creates its own recovery record and can
+			// retain the same immutable bytes without a second physical copy.
+			command.OperationID = "second-trash"
+			command.Items[0].Version = 3
+			_, err = store.Trash(context.Background(), command)
+			must(t, err)
 		})
 	}
 }

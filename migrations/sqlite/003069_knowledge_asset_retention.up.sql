@@ -29,7 +29,11 @@ CREATE TABLE knowledge_asset_policies (
  version BIGINT NOT NULL DEFAULT 1 CHECK(version>0), PRIMARY KEY(tenant_id,knowledge_base_id)
 );
 CREATE TRIGGER knowledge_asset_row_update BEFORE UPDATE ON knowledges
- WHEN EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=OLD.tenant_id AND a.knowledge_id=OLD.id AND a.state<>'active') BEGIN SELECT RAISE(ABORT,'knowledge asset is retained'); END;
+ WHEN EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=OLD.tenant_id AND a.knowledge_id=OLD.id
+ AND (a.state<>'active' OR (OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM knowledge_trash_records tr WHERE tr.tenant_id=OLD.tenant_id
+ AND tr.knowledge_id=OLD.id AND tr.restored_at IS NULL AND tr.trashed_at=NEW.deleted_at))))
+ BEGIN SELECT RAISE(ABORT,'knowledge asset is retained'); END;
 
 CREATE TRIGGER knowledge_asset_row_delete BEFORE DELETE ON knowledges
  WHEN EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=OLD.tenant_id AND a.knowledge_id=OLD.id) BEGIN SELECT RAISE(ABORT,'knowledge asset is retained'); END;

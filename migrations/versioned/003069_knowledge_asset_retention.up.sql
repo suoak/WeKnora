@@ -34,6 +34,12 @@ BEGIN
   AND (TG_OP='DELETE' OR a.state<>'active')) THEN
   RAISE EXCEPTION 'knowledge asset is retained';
  END IF;
+ IF TG_OP='UPDATE' AND OLD.deleted_at IS NULL AND NEW.deleted_at IS NOT NULL
+  AND EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=OLD.tenant_id AND a.knowledge_id=OLD.id)
+  AND NOT EXISTS(SELECT 1 FROM knowledge_trash_records tr WHERE tr.tenant_id=OLD.tenant_id
+   AND tr.knowledge_id=OLD.id AND tr.restored_at IS NULL AND tr.trashed_at=NEW.deleted_at) THEN
+  RAISE EXCEPTION 'retained asset deletion requires a recovery record';
+ END IF;
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
 END $$;
