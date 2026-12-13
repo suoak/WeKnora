@@ -151,7 +151,7 @@ func TestJournalRollsBackOnLostEventAndOuterFailure(t *testing.T) {
 			callback := "asset-test:event-failure"
 			if err := db.Callback().Create().Before("gorm:create").Register(callback, func(tx *gorm.DB) {
 				if tx.Statement.Table == "knowledge_asset_events" {
-					tx.AddError(errors.New("event unavailable"))
+					_ = tx.AddError(errors.New("event unavailable"))
 				}
 			}); err != nil {
 				t.Fatal(err)
