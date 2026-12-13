@@ -1,0 +1,49 @@
+{
+  "observed_main": {
+    "knowhub": "a585286721cdc29b5a33369beb85165eb0e2271f",
+    "upstream": "d167127197930233527b55cdfe77db3544a826d8"
+  },
+  "issues": [
+    {
+      "number": 2024,
+      "title": "[Feature]: Document-level ACL and retrieval filtering based on metadata",
+      "state": "open",
+      "type": "issue",
+      "url": "https://github.com/Tencent/WeKnora/issues/2024"
+    },
+    {
+      "number": 4216,
+      "title": "[Feature]: 空间RBAC支持自定义角色，并按照知识库粒度授权访问范围",
+      "state": "open",
+      "type": "issue",
+      "url": "https://github.com/Tencent/WeKnora/issues/4216"
+    },
+    {
+      "number": 5807,
+      "title": "[Feature]: 企业文档协作与发布管理：正文批注、完整版本 diff、审批发布及读者通知",
+      "state": "open",
+      "type": "issue",
+      "url": "https://github.com/Tencent/WeKnora/issues/5807"
+    }
+  ],
+  "prs": [
+    {
+      "number": 6813,
+      "title": "feat: add document-level ACL and retrieval filtering",
+      "state": "open",
+      "merged": false,
+      "head": "5d3a80412d7c601ab7bef0196de8b2fa7cd011c8",
+      "files": 260,
+      "url": "https://github.com/Tencent/WeKnora/pull/6813"
+    },
+    {
+      "number": 6941,
+      "title": "feat(kb-acl): 同租户知识库级访问控制（KB membership）",
+      "state": "open",
+      "merged": false,
+      "head": "61550e75a7d45b90e537c4af509a1485102fa2fe",
+      "files": 143,
+      "url": "https://github.com/Tencent/WeKnora/pull/6941"
+    }
+  ]
+}

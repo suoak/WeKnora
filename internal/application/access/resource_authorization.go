@@ -1,0 +1,226 @@
+package access
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"sort"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/assetlifecycle"
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// MaxResourceAuthorizationBatch bounds explicit operations, not whole-library queries.
+const MaxResourceAuthorizationBatch = 200
+
+// ErrResourceAuthorizationChanged rejects stale authority rather than refreshing it silently.
+var ErrResourceAuthorizationChanged = errors.New("resource authorization changed")
+
+// ResourceRef pins the persisted ownership boundary. OrganizationID may be empty
+// for a workspace not enrolled in an organization; it is never inferred from a SID.
+type ResourceRef struct {
+	OrganizationID string
+	TenantID       uint64
+	KBID           string
+	KnowledgeID    string
+}
+
+// ResourceAccessVersions is a complete authorization dependency vector.
+type ResourceAccessVersions struct {
+	Identity, Credential, Membership, ACL, Source, Lifecycle, Protection int64
+	Content                                                              string
+}
+
+// ResourceAccessFacts contains operation-specific server decisions. A fact loader
+// reuses existing identity/KB/ACL/source policies; request bodies cannot supply it.
+type ResourceAccessFacts struct {
+	ResourceRef
+	Versions           ResourceAccessVersions
+	ACLMode            string
+	BoundaryAllowed    bool
+	BaseAllowed        bool
+	DocumentAllowed    bool
+	ExplicitDeny       bool
+	IndependentAllowed bool
+	SourceAllowed      bool
+	ProtectionAllowed  bool
+	Lifecycle          assetlifecycle.State
+	RetrievalEnabled   bool
+	ValidUntil         time.Time
+}
+
+// ResourceAccessBatch binds one fresh fact read to the real principal/credential.
+type ResourceAccessBatch struct {
+	Caller    types.Caller
+	Principal types.Principal
+	Facts     []ResourceAccessFacts
+}
+
+// ResourceAccessLoader batch-loads current effective facts, never old Context
+// grants or user-editable Metadata. Missing rows/errors cannot mean inheritance.
+// Implementations must check credential/identity liveness and source permissions.
+type ResourceAccessLoader interface {
+	LoadResourceAccessBatch(context.Context, types.ResourceOperation, []ResourceRef) (*ResourceAccessBatch, error)
+}
+
+// ResourceAuthorizer composes existing policy decisions for all consumers.
+// It owns no competing role, identity, ACL or resource database.
+type ResourceAuthorizer struct{ loader ResourceAccessLoader }
+
+// NewResourceAuthorizer requires a current server-side fact adapter.
+func NewResourceAuthorizer(loader ResourceAccessLoader) *ResourceAuthorizer {
+	return &ResourceAuthorizer{loader: loader}
+}
+
+// ResourceAuthorizationAudit is historical evidence, never a reusable grant.
+// It deliberately omits names, titles, groups, source locators and document text.
+type ResourceAuthorizationAudit struct {
+	ResourceRef
+	Operation types.ResourceOperation
+	Actor     types.Principal
+	Versions  ResourceAccessVersions
+	Digest    string
+}
+
+// ResourceGrant is opaque and exact-operation scoped. It cannot mint KB membership.
+type ResourceGrant struct {
+	authorizer *ResourceAuthorizer
+	operation  types.ResourceOperation
+	refs       []ResourceRef
+	digest     string
+	audit      []ResourceAuthorizationAudit
+}
+
+// AuthorizeBatch admits all resources or none; it discloses no denied resource metadata.
+func (a *ResourceAuthorizer) AuthorizeBatch(
+	ctx context.Context, op types.ResourceOperation, refs []ResourceRef,
+) (*ResourceGrant, error) {
+	if a == nil || a.loader == nil || !op.Valid() || op == types.ResourcePurge ||
+		len(refs) == 0 || len(refs) > MaxResourceAuthorizationBatch {
+		return nil, ErrForbidden
+	}
+	principal, ok := types.PrincipalFromContext(ctx)
+	caller := types.CallerFromContext(ctx)
+	if !ok || !principal.Valid() || caller.TenantID == 0 ||
+		(principal.Type == types.PrincipalWebUser && principal.ID != caller.UserID) {
+		return nil, ErrUnauthorized
+	}
+	selected := append([]ResourceRef(nil), refs...)
+	sort.Slice(selected, func(i, j int) bool { return selected[i].KnowledgeID < selected[j].KnowledgeID })
+	for i, ref := range selected {
+		if ref.TenantID == 0 || ref.KBID == "" || ref.KnowledgeID == "" ||
+			(i > 0 && selected[i-1].KnowledgeID == ref.KnowledgeID) {
+			return nil, ErrForbidden
+		}
+	}
+	// Give the adapter its own slice; it cannot change the requested target set.
+	batch, err := a.loader.LoadResourceAccessBatch(ctx, op, append([]ResourceRef(nil), selected...))
+	if err != nil {
+		return nil, err
+	}
+	if batch == nil || batch.Caller != caller || batch.Principal != principal || len(batch.Facts) != len(selected) {
+		return nil, ErrForbidden
+	}
+	facts := append([]ResourceAccessFacts(nil), batch.Facts...)
+	sort.Slice(facts, func(i, j int) bool { return facts[i].KnowledgeID < facts[j].KnowledgeID })
+	now := time.Now().UTC()
+	for i, fact := range facts {
+		if fact.ResourceRef != selected[i] || !resourceOperationAllowed(op, fact, now) {
+			return nil, ErrForbidden
+		}
+		// Expiry limits freshness; extending a fresh read's short lease does not
+		// change its identity/content/policy evidence on every revalidation.
+		facts[i].ValidUntil = time.Time{}
+	}
+	key, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+	encoded, err := json.Marshal(struct {
+		Caller    types.Caller
+		Principal types.Principal
+		Operation types.ResourceOperation
+		Keyed     bool
+		Key       types.TenantAPIKeyScope
+		Facts     []ResourceAccessFacts
+	}{caller, principal, op, keyed, key.Normalize(), facts})
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(encoded)
+	digest := hex.EncodeToString(sum[:])
+	grant := &ResourceGrant{authorizer: a, operation: op, refs: selected, digest: digest}
+	for _, fact := range facts {
+		grant.audit = append(grant.audit, ResourceAuthorizationAudit{
+			ResourceRef: fact.ResourceRef, Operation: op, Actor: principal, Versions: fact.Versions, Digest: digest,
+		})
+	}
+	return grant, nil
+}
+
+func resourceOperationAllowed(op types.ResourceOperation, f ResourceAccessFacts, now time.Time) bool {
+	if !f.BoundaryAllowed || !f.SourceAllowed || !f.ProtectionAllowed || f.ExplicitDeny ||
+		f.ValidUntil.IsZero() || !now.Before(f.ValidUntil) || f.Versions.Content == "" {
+		return false
+	}
+	for _, v := range []int64{
+		f.Versions.Identity, f.Versions.Credential, f.Versions.Membership,
+		f.Versions.ACL, f.Versions.Source, f.Versions.Lifecycle, f.Versions.Protection,
+	} {
+		if v < 0 {
+			return false
+		}
+	}
+	switch f.ACLMode {
+	case "inherit":
+		if !f.BaseAllowed {
+			return false
+		}
+	case "restrict":
+		if !f.BaseAllowed || !f.DocumentAllowed {
+			return false
+		}
+	case "independent":
+		if !f.IndependentAllowed || !f.DocumentAllowed {
+			return false
+		}
+	default:
+		return false
+	}
+	switch op {
+	case types.ResourceInspectAsset, types.ResourceManageACL, types.ResourceManageProtection:
+		return f.Lifecycle == assetlifecycle.Active || f.Lifecycle == assetlifecycle.Trashed ||
+			f.Lifecycle == assetlifecycle.Restoring || f.Lifecycle == assetlifecycle.Archived ||
+			f.Lifecycle == assetlifecycle.Revoked
+	case types.ResourceRestore:
+		return f.Lifecycle == assetlifecycle.Trashed || f.Lifecycle == assetlifecycle.Restoring
+	case types.ResourceRetrieve:
+		return f.Lifecycle == assetlifecycle.Active && f.RetrievalEnabled
+	default:
+		return op != types.ResourcePurge && f.Lifecycle == assetlifecycle.Active
+	}
+}
+
+// Require rechecks the same subject, operation and target set before consumption.
+// It grants no extra operation even when that operation would also be allowed.
+func (g *ResourceGrant) Require(ctx context.Context, op types.ResourceOperation, refs []ResourceRef) error {
+	if g == nil || g.authorizer == nil || op != g.operation || len(refs) != len(g.refs) {
+		return ErrForbidden
+	}
+	fresh, err := g.authorizer.AuthorizeBatch(ctx, op, refs)
+	if err != nil {
+		return err
+	}
+	if fresh.digest != g.digest {
+		return ErrResourceAuthorizationChanged
+	}
+	return nil
+}
+
+// AuditSnapshot returns detached evidence; restoring it cannot restore authority.
+func (g *ResourceGrant) AuditSnapshot() []ResourceAuthorizationAudit {
+	if g == nil {
+		return nil
+	}
+	return append([]ResourceAuthorizationAudit(nil), g.audit...)
+}

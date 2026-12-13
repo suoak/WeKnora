@@ -411,6 +411,45 @@ func TestRestoreRechecksAuthorityAtPublication(t *testing.T) {
 	}
 }
 
+func TestPermissionSnapshotIsAuditOnlyAcrossRestore(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, command, _ := fixture(t, backend)
+			must(t, db.Exec(`CREATE TABLE document_subject_grants(
+knowledge_id TEXT,user_id TEXT,state TEXT,revision BIGINT);
+INSERT INTO document_subject_grants VALUES('doc','employee','revoked',8)`).Error)
+			command.Items[0].PermissionSnapshot = json.RawMessage(
+				`{"operation":"trash","acl_version":7,"state":"approved","evidence":"private-audit-only"}`)
+			store := New(db)
+			records, err := store.Trash(context.Background(), command)
+			must(t, err)
+			if !strings.Contains(records[0].Snapshot, "private-audit-only") {
+				t.Fatal("permission evidence was not retained")
+			}
+			public, err := json.Marshal(records[0])
+			must(t, err)
+			if strings.Contains(string(public), "private-audit-only") {
+				t.Fatal("recycle metadata response leaked authorization snapshot")
+			}
+			c := RestoreCommand{
+				TenantID: 7, KBID: "kb", ActorID: command.ActorID,
+				RecordID: records[0].ID, OperationID: "restore-audited", ExpectedVersion: 1,
+			}
+			_, err = store.BeginRestore(context.Background(), c)
+			must(t, err)
+			digest := sha256.Sum256([]byte(records[0].Manifest))
+			c.ManifestDigest, c.IndexesVerified, c.ExpectedVersion = hex.EncodeToString(digest[:]), true, 2
+			_, err = store.FinishRestore(context.Background(), c)
+			must(t, err)
+			var state string
+			must(t, db.Table("document_subject_grants").Select("state").Where("knowledge_id='doc'").Scan(&state).Error)
+			if state != "revoked" {
+				t.Fatal("restore reapplied historical access", state)
+			}
+		})
+	}
+}
+
 func TestRestoreRemainsHiddenUntilAtomicPublication(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {

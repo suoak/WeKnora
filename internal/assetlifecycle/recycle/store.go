@@ -37,6 +37,8 @@ type Selection struct {
 	Version   int64
 	UpdatedAt time.Time
 	Resources []ResourceReceipt
+	// PermissionSnapshot is server-produced audit evidence, never authority.
+	PermissionSnapshot json.RawMessage `json:"permission_snapshot,omitempty"`
 }
 
 // TrashCommand is internal service input, never decoded from an HTTP body.
@@ -75,14 +77,15 @@ type Store struct{ db *gorm.DB }
 func New(db *gorm.DB) *Store { return &Store{db: db} }
 
 type knowledge struct {
-	ID              string
-	TenantID        uint64
-	KnowledgeBaseID string
-	FilePath        string
-	EnableStatus    string
-	ParseStatus     string
-	Metadata        string `json:"-"`
-	UpdatedAt       time.Time
+	ID                 string
+	TenantID           uint64
+	KnowledgeBaseID    string
+	FilePath           string
+	EnableStatus       string
+	ParseStatus        string
+	Metadata           string `json:"-"`
+	UpdatedAt          time.Time
+	PermissionSnapshot json.RawMessage `gorm:"-" json:"permission_snapshot,omitempty"`
 }
 
 func operationID(request, knowledgeID string) string {
@@ -105,6 +108,11 @@ func (s *Store) Trash(ctx context.Context, c TrashCommand) ([]TrashRecord, error
 			return nil, errors.New("invalid trash selection")
 		}
 		items[n].UpdatedAt = item.UpdatedAt.UTC()
+		if len(item.PermissionSnapshot) > 16384 ||
+			(len(item.PermissionSnapshot) > 0 && !json.Valid(item.PermissionSnapshot)) {
+			return nil, errors.New("invalid permission audit snapshot")
+		}
+		items[n].PermissionSnapshot = append(json.RawMessage(nil), item.PermissionSnapshot...)
 		items[n].Resources = append([]ResourceReceipt(nil), item.Resources...)
 		sort.Slice(items[n].Resources, func(i, j int) bool {
 			return items[n].Resources[i].ID < items[n].Resources[j].ID
@@ -228,6 +236,7 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 					return ErrIncomplete
 				}
 			}
+			row.PermissionSnapshot = item.PermissionSnapshot
 			snapshot, err := json.Marshal(row)
 			if err != nil {
 				return err
