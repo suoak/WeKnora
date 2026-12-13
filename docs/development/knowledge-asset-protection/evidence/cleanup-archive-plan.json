@@ -1,0 +1,64 @@
+{
+  "retained": [
+    "/mnt/sata0/knowhub-feishu-main-release-20261024/080f7bb6a01f/image.tar.gz",
+    "/mnt/sata0/knowhub-feishu-main-release-20261024/089e89c8ec28/image.tar.gz"
+  ],
+  "remove": [
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/ce699bb5065e/image.tar.gz",
+      "directory": false,
+      "symlink": false,
+      "bytes": 2656929898,
+      "mtime": 1792895272.257101
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/52e9868fd370/image.tar.gz",
+      "directory": false,
+      "symlink": false,
+      "bytes": 2656904102,
+      "mtime": 1792889329.0338907
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/ccd27c2fc1d6/image.tar.gz",
+      "directory": false,
+      "symlink": false,
+      "bytes": 2656546056,
+      "mtime": 1792852453.2366064
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/a03fd52205b4/image.tar.gz",
+      "directory": false,
+      "symlink": false,
+      "bytes": 2656579929,
+      "mtime": 1792845617.9056756
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/75e4bcc6ea47/image.tar.gz",
+      "directory": false,
+      "symlink": false,
+      "bytes": 2656483847,
+      "mtime": 1792806626.4136922
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/6e168beac29e/image.tar.gz",
+      "directory": false,
+      "symlink": false,
+      "bytes": 2656471533,
+      "mtime": 1792801188.28042
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/f8d7c580ac5b/image.tar.gz",
+      "directory": false,
+      "symlink": false,
+      "bytes": 2656435486,
+      "mtime": 1792776020.183025
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/delta-validation-20261024/candidate-reconstructed.tar",
+      "directory": false,
+      "symlink": false,
+      "bytes": 7333928960,
+      "mtime": 1792809097.9822326
+    }
+  ]
+}

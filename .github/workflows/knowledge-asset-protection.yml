@@ -8,6 +8,8 @@ on:
       - internal/application/service/knowledge_process.go
       - internal/application/service/knowledge_reparse_preflight.go
       - internal/application/service/knowledge_asset_safety_test.go
+      - migrations/versioned/003068_knowledge_asset_journal.*.sql
+      - migrations/sqlite/003068_knowledge_asset_journal.*.sql
       - .github/workflows/knowledge-asset-protection.yml
   workflow_dispatch:
 
@@ -18,6 +20,20 @@ jobs:
   safety:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: asset_test
+          POSTGRES_PASSWORD: synthetic-test-password
+          POSTGRES_DB: asset_journal_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U asset_test -d asset_journal_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      KNOWHUB_ASSET_JOURNAL_TEST_DSN: postgres://asset_test:synthetic-test-password@localhost:5432/asset_journal_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -34,7 +50,7 @@ jobs:
         run: |
           mkdir -p asset-protection-evidence
           set -o pipefail
-          go test -json -race -count=1 ./internal/assetlifecycle | tee asset-protection-evidence/policy.jsonl
+          go test -json -race -count=1 ./internal/assetlifecycle/... | tee asset-protection-evidence/policy.jsonl
       - name: Real service deletion and reparse regressions
         run: |
           set -o pipefail
