@@ -20,7 +20,8 @@ func withAssetTaskFence(
 			types.TypeDataTableSummary, types.TypeImageMultimodal, types.TypeKnowledgePostProcess,
 			types.TypeKnowledgeAutoTag, types.TypeKnowledgeListDelete, types.TypeKBDelete,
 			types.TypeKnowledgeListReparse, types.TypeKnowledgeMove, types.TypeWikiIngest,
-			types.TypeWikiPageRefresh, types.TypeWikiFinalize, types.TypeDataSourceSync, types.TypeFAQImport:
+			types.TypeWikiPageRefresh, types.TypeWikiFinalize, types.TypeDataSourceSync, types.TypeFAQImport,
+			types.TypeKnowledgeBaseProfile:
 		default:
 			return next(ctx, task)
 		}

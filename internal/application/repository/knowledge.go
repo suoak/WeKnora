@@ -124,6 +124,11 @@ func (r *knowledgeRepository) ListKnowledgeProfileRows(
 	if err != nil {
 		return nil, err
 	}
+	for _, row := range rows {
+		if err := types.CheckAssetDocumentRead(r.db.WithContext(ctx), row.ID, kbID); err != nil {
+			return nil, err
+		}
+	}
 	return rows, nil
 }
 

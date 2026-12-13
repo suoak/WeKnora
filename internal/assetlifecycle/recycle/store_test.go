@@ -64,7 +64,8 @@ func fixture(t *testing.T, backend string) (*gorm.DB, TrashCommand, string) {
 		timeType = "TIMESTAMPTZ"
 	}
 	for _, sql := range []string{
-		`CREATE TABLE knowledge_bases(id TEXT PRIMARY KEY,tenant_id BIGINT,deleted_at ` + timeType + `)`,
+		`CREATE TABLE knowledge_bases(id TEXT PRIMARY KEY,tenant_id BIGINT,generated_profile TEXT,
+description TEXT,deleted_at ` + timeType + `)`,
 		`CREATE TABLE knowledges(id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_base_id TEXT,file_path TEXT,
 enable_status TEXT,parse_status TEXT,metadata TEXT,updated_at ` + timeType + `,deleted_at ` + timeType + `)`,
 		`CREATE TABLE chunks(id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_id TEXT,content TEXT)`,
@@ -127,6 +128,8 @@ func TestTrashPreservesBytesChunksAndIdentity(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			db, c, file := fixture(t, backend)
+			must(t, db.Exec(`UPDATE knowledge_bases SET generated_profile='derived text',description='authored text'
+WHERE id='kb'`).Error)
 			before, err := os.ReadFile(file)
 			must(t, err)
 			rows, err := New(db).Trash(context.Background(), c)
@@ -148,6 +151,14 @@ func TestTrashPreservesBytesChunksAndIdentity(t *testing.T) {
 				Where("external_id='doc' AND released_at IS NULL").Count(&blocked).Error)
 			if chunks != 1 || live != 0 || holds != 1 || blocked != 1 {
 				t.Fatal(chunks, live, holds, blocked)
+			}
+			var kb struct {
+				GeneratedProfile *string
+				Description      string
+			}
+			must(t, db.Table("knowledge_bases").Where("id='kb'").Take(&kb).Error)
+			if kb.GeneratedProfile != nil || kb.Description != "authored text" {
+				t.Fatal("derived profile survived trash or user description changed", kb)
 			}
 			again, err := New(db).Trash(context.Background(), c)
 			must(t, err)

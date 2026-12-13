@@ -271,7 +271,10 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			}
 			records = append(records, record)
 		}
-		return nil
+		// Machine-generated KB text can contain the removed contribution.
+		// Keep the user's description; rebuild only the derived profile later.
+		return tx.Table("knowledge_bases").Where("id=? AND tenant_id=?", c.KBID, c.TenantID).
+			Update("generated_profile", nil).Error
 	})
 	if err != nil {
 		return nil, err

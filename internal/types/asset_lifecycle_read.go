@@ -1,6 +1,7 @@
 package types
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -13,6 +14,15 @@ import (
 var ErrAssetNotVisible = errors.New("knowledge asset is not active")
 
 const assetLifecyclePluginName = "knowhub.asset_lifecycle_read"
+
+// WithAssetReadScope preserves an existing response/worker ledger or creates
+// one for direct service calls. It records provenance and grants no authority.
+func WithAssetReadScope(ctx context.Context) context.Context {
+	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok && scope != nil {
+		return ctx
+	}
+	return WithLegacyReadScope(ctx)
+}
 
 type assetLifecyclePlugin struct{}
 

@@ -36,6 +36,12 @@ creation/resolution and file reads use the current document lifecycle. Open file
 streams recheck before and after reads; inactive content cannot mint download
 URLs or be copied through the catalog file adapter.
 
+Trash also clears the derived KB profile while preserving authored description.
+Profile aggregation records each input lifecycle version. Publication locks the
+KB against trash and rejects changed inputs, including the error path that would
+otherwise restore a previous generated description after a failed model call.
+Other cached and derived content still needs the remaining acceptance audit.
+
 For registered objects, physical cleanup locks resource rows in a deterministic
 order against retention, checks all matching identities for holds, commits a
 deletion tombstone, then performs storage I/O. A failed storage request can retry
