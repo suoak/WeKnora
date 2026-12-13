@@ -34,6 +34,9 @@ items.push(
   { ...common, id: 'historical-verified', file_name: 'Verified submitter.md', submitter: { kind: 'user', name: 'Verified person' },
     ingestion: { method: 'unknown', trigger: 'unknown', historical_owner: { name: 'Historical owner' }, historical_attribution: history } } as any,
 )
+items.push({ ...common, id: 'historical-test-account', file_name: 'Historical acceptance account.md',
+  ingestion: { method: 'unknown', trigger: 'unknown', historical_owner: { name: 'Recorded QA account', kind: 'test_account' },
+    historical_attribution: history } } as any)
 const app = createApp({ setup() {
   const view = ref('list')
   const props = { items, kbId: 'synthetic-kb', selectedIds: new Set<string>(), canEdit: false, canDownload: false,

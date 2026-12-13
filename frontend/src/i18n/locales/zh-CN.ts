@@ -7270,6 +7270,7 @@ export default {
     submitter: '提交人',
     unknownSubmitter: '未知（历史记录未留存）',
     historicalAttribution: {
+      testAccount: '验收账号',
       owner: '历史归属',
       record: '历史记录',
       personNotRecorded: '人员信息未留存',

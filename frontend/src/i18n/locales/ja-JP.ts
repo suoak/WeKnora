@@ -510,6 +510,7 @@ const messages = {
     submitter: '投稿者',
     unknownSubmitter: '不明（記録なし）',
     historicalAttribution: {
+      testAccount: '検証アカウント',
       owner: '履歴の帰属先',
       record: '過去の記録',
       personNotRecorded: '担当者の記録なし',

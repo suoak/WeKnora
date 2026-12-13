@@ -599,6 +599,7 @@ export default {
     submitter: 'Submitted by',
     unknownSubmitter: 'Unknown (not recorded)',
     historicalAttribution: {
+      testAccount: 'Test account',
       owner: 'Historical owner',
       record: 'Historical record',
       personNotRecorded: 'Person not recorded',
