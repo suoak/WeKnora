@@ -20,11 +20,14 @@ func (i *assetDeleteInspector) CancelTasksForKnowledge(_ context.Context, id str
 }
 
 func TestAssetDeleteCancelsEveryInFlightPhase(t *testing.T) {
-	for _, status := range []string{types.ParseStatusPending, types.ParseStatusProcessing,
-		types.ParseStatusFinalizing, types.ParseStatusCompleted, types.ParseStatusFailed} {
+	for _, status := range []string{
+		types.ParseStatusPending, types.ParseStatusProcessing,
+		types.ParseStatusFinalizing, types.ParseStatusCompleted, types.ParseStatusFailed,
+	} {
 		t.Run(status, func(t *testing.T) {
 			f := newDocumentWriteFixture(t)
-			require.NoError(t, f.db.Model(&types.Knowledge{}).Where("id = ?", "doc").Update("parse_status", status).Error)
+			require.NoError(t, f.db.Model(&types.Knowledge{}).
+				Where("id = ?", "doc").Update("parse_status", status).Error)
 			inspector := &assetDeleteInspector{}
 			f.svc.taskInspector = inspector
 			require.NoError(t, f.svc.DeleteKnowledge(f.ctx, "doc"))
