@@ -42,7 +42,8 @@ func (s *knowledgeService) preflightReparseEngine(
 		engine = eff.ChunkingConfig.ResolveParserEngine("url")
 	}
 	if s.resolveDocReader(ctx, engine, fileType, isURL, overrides) == nil {
-		return apperrors.NewBadRequestError(fmt.Sprintf("Parser engine %q is not available; existing content is kept", engine))
+		return apperrors.NewBadRequestError(fmt.Sprintf(
+			"Parser engine %q is not available; existing content is kept", engine))
 	}
 	return nil
 }

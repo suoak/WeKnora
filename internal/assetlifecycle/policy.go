@@ -9,8 +9,10 @@ import (
 	"time"
 )
 
+// State is an asset lifecycle state, independent of parsing and indexing.
 type State string
 
+// Supported lifecycle states. Purge states are reserved and cannot be entered in P0.
 const (
 	Active       State = "active"
 	Trashed      State = "trashed"
@@ -21,8 +23,10 @@ const (
 	Purged       State = "purged"
 )
 
+// Cause records the business reason for a lifecycle or cleanup operation.
 type Cause string
 
+// Supported operation causes; none grants internal cleanup authority.
 const (
 	UserTrash           Cause = "USER_TRASH"
 	SourceDeleted       Cause = "SOURCE_DELETED"
@@ -33,7 +37,7 @@ const (
 	ApprovedPurge       Cause = "APPROVED_PURGE"
 )
 
-// Cause is evidence, never a capability. In particular, accepting this value
+// Valid checks known evidence labels, never capabilities. Accepting this value
 // from a request cannot authorize internal cleanup or permanent destruction.
 func (c Cause) Valid() bool {
 	switch c {
@@ -66,6 +70,7 @@ func ContentVisible(state State, enableStatus string) bool {
 	return state == Active && enableStatus == "enabled"
 }
 
+// Policy contains configurable deletion and restore thresholds.
 type Policy struct {
 	SingleDeleteThreshold int `json:"single_delete_threshold"`
 	DailyDeleteThreshold  int `json:"daily_delete_threshold"`
@@ -75,10 +80,12 @@ type Policy struct {
 	AdminRestoreDays      int `json:"admin_restore_days"`
 }
 
+// DefaultPolicy returns the initial enterprise asset policy.
 func DefaultPolicy() Policy {
 	return Policy{20, 50, 30, 5, 30, 90}
 }
 
+// Validate rejects unsafe or nonsensical policy thresholds.
 func (p Policy) Validate() error {
 	if p.SingleDeleteThreshold < 1 || p.DailyDeleteThreshold < 1 ||
 		p.RatioPercent < 1 || p.RatioPercent > 100 || p.RatioMinimum < 1 ||
@@ -89,6 +96,7 @@ func (p Policy) Validate() error {
 	return nil
 }
 
+// RiskBasis is the server-derived snapshot for one employee deletion decision.
 type RiskBasis struct {
 	// Counts must come from an authorized, deduplicated, locked server snapshot.
 	// PreviouslyDeleted excludes this operation and counts the same verified
@@ -100,6 +108,7 @@ type RiskBasis struct {
 	WholeContainer    bool
 }
 
+// DeleteDecision describes approval and reason requirements without granting access.
 type DeleteDecision struct {
 	ApprovalRequired bool
 	ReasonRequired   bool
@@ -141,6 +150,7 @@ func (p Policy) EmployeeDeleteRisk(b RiskBasis) (DeleteDecision, error) {
 	return DeleteDecision{len(triggers) > 0, len(triggers) > 0, triggers}, nil
 }
 
+// ErrApprovalRequired blocks high-risk operations while approvals are unavailable.
 var ErrApprovalRequired = errors.New("asset approval required")
 
 // AdmitP0 rejects all high-risk employee operations until approval is wired.
@@ -155,8 +165,10 @@ func (d DeleteDecision) AdmitP0(reason string) error {
 	return nil
 }
 
+// RestoreWindow identifies the required restore authority tier.
 type RestoreWindow string
 
+// Restore authority tiers, each still subject to current asset and source permissions.
 const (
 	EmployeeWindow RestoreWindow = "employee"
 	AdminWindow    RestoreWindow = "enterprise_admin"

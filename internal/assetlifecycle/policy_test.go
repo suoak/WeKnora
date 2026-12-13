@@ -46,7 +46,9 @@ func TestConfiguredPolicyAndInvalidSnapshots(t *testing.T) {
 	if err != nil || !d.ApprovalRequired {
 		t.Fatal(d, err)
 	}
-	for _, b := range []RiskBasis{{}, {Selected: 2, ActiveInKB: 1}, {Selected: 1, ActiveInKB: 2, PreviouslyDeleted: -1}} {
+	for _, b := range []RiskBasis{
+		{}, {Selected: 2, ActiveInKB: 1}, {Selected: 1, ActiveInKB: 2, PreviouslyDeleted: -1},
+	} {
 		if _, err := p.EmployeeDeleteRisk(b); err == nil {
 			t.Fatal("accepted invalid snapshot", b)
 		}
@@ -66,7 +68,8 @@ func TestLifecycleDoesNotExposeRestoringOrAuthorizePurge(t *testing.T) {
 			t.Fatal("P0 allowed permanent destruction", state)
 		}
 	}
-	if TransitionAllowed(Trashed, Active) || TransitionAllowed(Revoked, Active) || TransitionAllowed(Purged, Restoring) {
+	if TransitionAllowed(Trashed, Active) || TransitionAllowed(Revoked, Active) ||
+		TransitionAllowed(Purged, Restoring) {
 		t.Fatal("restore must pass a guarded restoring phase")
 	}
 	if !TransitionAllowed(Trashed, Restoring) || !TransitionAllowed(Restoring, Active) {
@@ -81,8 +84,10 @@ func TestRestoreWindowBoundariesAndTimezones(t *testing.T) {
 		age  time.Duration
 		want RestoreWindow
 	}{
-		{0, EmployeeWindow}, {30 * 24 * time.Hour, EmployeeWindow},
-		{30*24*time.Hour + time.Nanosecond, AdminWindow}, {90 * 24 * time.Hour, AdminWindow},
+		{0, EmployeeWindow},
+		{30 * 24 * time.Hour, EmployeeWindow},
+		{30*24*time.Hour + time.Nanosecond, AdminWindow},
+		{90 * 24 * time.Hour, AdminWindow},
 		{90*24*time.Hour + time.Nanosecond, Disposition},
 	} {
 		got, err := p.RestoreWindowAt(start.In(time.FixedZone("CST", 8*3600)), start.Add(tc.age))
