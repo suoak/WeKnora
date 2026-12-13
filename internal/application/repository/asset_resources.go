@@ -3,9 +3,64 @@ package repository
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// DeleteAssetResource serializes registered object deletion against retention.
+// It commits a tombstone before physical I/O so a crash cannot leave an active
+// catalog identity for bytes that may already be gone. Retries use that same
+// tombstone and never require an active resource lookup.
+func (r *resourceRepository) DeleteAssetResource(
+	ctx context.Context,
+	reference string,
+	remove func(context.Context, string) error,
+) (bool, error) {
+	if !types.AssetLifecycleGuardsEnabled(r.db) {
+		return false, nil
+	}
+	var resources []types.StoredResource
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id=? OR physical_path=? OR ('resource://' || handle)=?", reference, reference, reference).
+			Order("id").Find(&resources).Error; err != nil {
+			return err
+		}
+		for _, resource := range resources {
+			var holds int64
+			if err := tx.Table("resource_bindings").
+				Where("resource_id=? AND owner_type='knowledge_asset'", resource.ID).Count(&holds).Error; err != nil {
+				return err
+			}
+			if holds != 0 {
+				return errors.New("knowledge asset bytes are retained; permanent deletion is disabled")
+			}
+		}
+		for _, resource := range resources {
+			if err := tx.Unscoped().Model(&types.StoredResource{}).Where("id=?", resource.ID).
+				Updates(map[string]any{"state": types.ResourceStateDeleted, "deleted_at": time.Now().UTC()}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return true, err
+	}
+	seen := map[string]bool{}
+	for _, resource := range resources {
+		if !seen[resource.PhysicalPath] {
+			if err := remove(ctx, resource.PhysicalPath); err != nil {
+				return true, err
+			}
+			seen[resource.PhysicalPath] = true
+		}
+	}
+	return len(resources) > 0, nil
+}
 
 // CheckAssetResourceDeletion is applied before the physical storage driver.
 // Retention remains effective after a restore; P0 has no purge capability.

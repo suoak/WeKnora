@@ -152,6 +152,13 @@ func (s *resourceCatalogFileService) GetFileURL(ctx context.Context, filePath st
 
 func (s *resourceCatalogFileService) DeleteFile(ctx context.Context, filePath string) error {
 	if guard, ok := s.catalog.(interface {
+		DeleteAssetResource(context.Context, string, func(context.Context, string) error) (bool, error)
+	}); ok {
+		if handled, err := guard.DeleteAssetResource(ctx, filePath, s.inner.DeleteFile); handled || err != nil {
+			return err
+		}
+	}
+	if guard, ok := s.catalog.(interface {
 		CheckAssetResourceDeletion(context.Context, string) error
 	}); ok {
 		if err := guard.CheckAssetResourceDeletion(ctx, filePath); err != nil {

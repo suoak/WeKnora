@@ -24,6 +24,20 @@ type resourceCatalog struct {
 	repo interfaces.ResourceRepository
 }
 
+// DeleteAssetResource applies the repository retention lock before physical I/O.
+func (s *resourceCatalog) DeleteAssetResource(
+	ctx context.Context,
+	reference string,
+	remove func(context.Context, string) error,
+) (bool, error) {
+	if gate, ok := s.repo.(interface {
+		DeleteAssetResource(context.Context, string, func(context.Context, string) error) (bool, error)
+	}); ok {
+		return gate.DeleteAssetResource(ctx, reference, remove)
+	}
+	return false, nil
+}
+
 func (s *resourceCatalog) CheckLegacyFileRead(ctx context.Context, tenant uint64, path string) (bool, error) {
 	if gate, ok := s.repo.(interface {
 		CheckLegacyFileRead(context.Context, uint64, string) (bool, error)
