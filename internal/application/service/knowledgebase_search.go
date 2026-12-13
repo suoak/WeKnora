@@ -243,6 +243,14 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	if err := s.authorizeKBAccess(ctx, kbs); err != nil {
 		return nil, err
 	}
+	if guard, ok := s.kgRepo.(interface {
+		LifecycleSearchExclusions(context.Context, []string) ([]string, error)
+	}); ok {
+		params.LifecycleExcludeIDs, err = guard.LifecycleSearchExclusions(ctx, searchKBIDs)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, kb := range kbs {
 		types.ObserveMCPKnowledgeBase(ctx, kb.ID)
 	}
@@ -541,6 +549,7 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 				Threshold:                     params.VectorThreshold,
 				RetrieverType:                 types.VectorRetrieverType,
 				KnowledgeIDs:                  params.KnowledgeIDs,
+				ExcludeKnowledgeIDs:           params.LifecycleExcludeIDs,
 				TagIDs:                        params.TagIDs,
 				KnowledgeType:                 knowledgeType,
 				ExcludeGeneratedQuestionKBIDs: generatedQuestionKBIDs(kbIDs, questionOffKBIDs),
@@ -571,6 +580,7 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 			Threshold:                     params.KeywordThreshold,
 			RetrieverType:                 types.KeywordsRetrieverType,
 			KnowledgeIDs:                  params.KnowledgeIDs,
+			ExcludeKnowledgeIDs:           params.LifecycleExcludeIDs,
 			TagIDs:                        params.TagIDs,
 			ExcludeGeneratedQuestionKBIDs: generatedQuestionKBIDs(docKeywordKBIDs, questionOffKBIDs),
 		})

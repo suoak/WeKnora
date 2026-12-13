@@ -203,6 +203,11 @@ func checkOrdinarySink(tx *gorm.DB, receipt *types.OrdinarySinkReceipt) error {
 	if ds.KnowledgeBaseID != receipt.KnowledgeBaseID || types.FeishuConnectorType(ds.Type) {
 		return errors.New("ordinary source binding changed")
 	}
+	// Keep the existing source -> knowledge base lock order used by dispatch.
+	if err := types.CheckAssetSourceWrite(tx, receipt.TenantID, receipt.KnowledgeBaseID,
+		receipt.DataSourceID, receipt.ExternalID); err != nil {
+		return err
+	}
 	var op types.TaskPendingOp
 	if err := sinkReceiptQuery(tx, receipt).First(&op).Error; err != nil {
 		return err

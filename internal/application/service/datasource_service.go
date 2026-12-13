@@ -989,6 +989,7 @@ func (s *DataSourceService) manualSyncUsing(
 		payload.ForceFull = true
 		payload.Trigger = "source_reconciliation"
 	}
+	types.StampAssetTask(ctx, payload)
 	langfuse.InjectTracing(ctx, payload)
 
 	payloadJSON, _ := json.Marshal(payload)
@@ -1569,6 +1570,21 @@ func (s *DataSourceService) applyFetchedItem(
 	ctx context.Context, ds *types.DataSource, item *types.FetchedItem,
 	tagIDs []string, result *types.SyncResult,
 ) error {
+	if s.knowledgeService != nil {
+		guard, ok := s.knowledgeService.GetRepository().(interface {
+			IsAssetSourceSuppressed(context.Context, uint64, string, string) (bool, error)
+		})
+		if ok {
+			suppressed, err := guard.IsAssetSourceSuppressed(ctx, ds.TenantID, ds.ID, item.ExternalID)
+			if err != nil {
+				return err
+			}
+			if suppressed {
+				result.Skipped++
+				return nil
+			}
+		}
+	}
 	if item.Metadata["failure_stage"] == "fetch_document" &&
 		item.Metadata["feishu_error_category"] == "content_refused" &&
 		item.Metadata["error_reason_code"] == "office_encrypted" {

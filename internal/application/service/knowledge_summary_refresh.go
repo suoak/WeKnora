@@ -170,6 +170,7 @@ func enqueueSummaryRefresh(
 		Refresh:         true,
 		SourceVersion:   version,
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {

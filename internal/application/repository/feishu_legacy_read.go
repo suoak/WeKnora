@@ -47,7 +47,7 @@ func (r *resourceRepository) CheckLegacyFileRead(
 
 // File paths of enrolled versions are a revocable reference, including links
 // signed before an update/withdrawal. It never grants access to a new path.
-func (r *tenantRepository) CheckLegacyFileRead(
+func (r *tenantRepository) checkLegacySourceFileRead(
 	ctx context.Context,
 	tenant uint64,
 	path string,

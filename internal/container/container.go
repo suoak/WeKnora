@@ -1042,6 +1042,13 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 	if db.Migrator().HasTable("feishu_private_kbs") {
 		db = types.EnablePrivateKBGuards(db)
 	}
+	if db.Migrator().HasTable("knowledge_trash_records") {
+		var err error
+		db, err = types.EnableAssetLifecycleGuards(db)
+		if err != nil {
+			return nil, err
+		}
+	}
 	return types.EnableEvaluationCorpusGuards(db)
 }
 

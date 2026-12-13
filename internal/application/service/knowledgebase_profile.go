@@ -108,6 +108,7 @@ func requestKnowledgeBaseProfileRefresh(
 		Language:        types.LanguageFromContextOrDefault(ctx),
 		Force:           force,
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	body, err := json.Marshal(payload)
 	if err != nil {

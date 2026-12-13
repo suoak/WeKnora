@@ -313,6 +313,7 @@ func (s *knowledgeTagService) DeleteTag(ctx context.Context, id string, force bo
 			KnowledgeIDs:    knowledgeIDs,
 			Initiator:       types.TaskInitiatorFromContext(ctx),
 		}
+		types.StampAssetTask(ctx, &payload)
 		langfuse.InjectTracing(ctx, &payload)
 		payloadBytes, err := json.Marshal(payload)
 		if err != nil {
@@ -402,6 +403,7 @@ func (s *knowledgeTagService) enqueueIndexDeleteTask(ctx context.Context,
 		EffectiveEngines: effectiveEngines,
 		VectorStoreID:    vectorStoreID,
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {

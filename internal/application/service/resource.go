@@ -240,7 +240,29 @@ func (s *resourceCatalog) MarkDeleted(ctx context.Context, reference string) err
 	return s.repo.MarkDeleted(ctx, resource.ID)
 }
 
+// CheckAssetResourceDeletion is a storage-layer extension to the catalog.
+func (s *resourceCatalog) CheckAssetResourceDeletion(ctx context.Context, reference string) error {
+	if guard, ok := s.repo.(interface {
+		CheckAssetResourceDeletion(context.Context, string) error
+	}); ok {
+		return guard.CheckAssetResourceDeletion(ctx, reference)
+	}
+	return nil
+}
+
+func (s *resourceCatalog) checkAssetResourceRead(ctx context.Context, reference string) error {
+	if guard, ok := s.repo.(interface {
+		CheckAssetResourceRead(context.Context, string) error
+	}); ok {
+		return guard.CheckAssetResourceRead(ctx, reference)
+	}
+	return nil
+}
+
 func (s *resourceCatalog) CreateAccessGrant(ctx context.Context, reference string, ttl time.Duration) (string, error) {
+	if err := s.checkAssetResourceRead(ctx, reference); err != nil {
+		return "", err
+	}
 	resource, err := s.Resolve(ctx, reference)
 	if err != nil {
 		return "", err
@@ -389,6 +411,9 @@ func (s *resourceCatalog) ResolveAccessGrant(ctx context.Context, token string) 
 	}
 	if resource == nil {
 		return nil, fmt.Errorf("resource not found")
+	}
+	if err := s.checkAssetResourceRead(ctx, resource.ID); err != nil {
+		return nil, err
 	}
 	return resource, nil
 }

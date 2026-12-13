@@ -4,12 +4,17 @@ on:
   pull_request:
     paths:
       - internal/assetlifecycle/**
+      - internal/types/asset*.go
+      - internal/router/asset*.go
+      - internal/application/repository/asset*.go
       - internal/application/service/knowledge_delete.go
       - internal/application/service/knowledge_process.go
       - internal/application/service/knowledge_reparse_preflight.go
       - internal/application/service/knowledge_asset_safety_test.go
       - migrations/versioned/003068_knowledge_asset_journal.*.sql
       - migrations/sqlite/003068_knowledge_asset_journal.*.sql
+      - migrations/versioned/003069_knowledge_asset_retention.*.sql
+      - migrations/sqlite/003069_knowledge_asset_retention.*.sql
       - .github/workflows/knowledge-asset-protection.yml
   workflow_dispatch:
 
@@ -55,6 +60,10 @@ jobs:
         run: |
           set -o pipefail
           go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
+      - name: Lifecycle read and worker isolation
+        run: |
+          set -o pipefail
+          go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/repository ./internal/router -run '^TestAsset' | tee asset-protection-evidence/isolation.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

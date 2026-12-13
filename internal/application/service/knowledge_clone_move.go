@@ -1502,6 +1502,7 @@ func (s *knowledgeService) enqueueMovedKnowledge(
 			Language:                 lang,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {

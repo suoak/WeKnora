@@ -1,0 +1,353 @@
+package recycle
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/assetlifecycle"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
+	"github.com/google/uuid"
+	"gorm.io/driver/postgres"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func fixture(t *testing.T, backend string) (*gorm.DB, TrashCommand, string) {
+	t.Helper()
+	var dialect gorm.Dialector
+	if backend == "postgres" {
+		dsn := os.Getenv("KNOWHUB_ASSET_JOURNAL_TEST_DSN")
+		if dsn == "" {
+			t.Skip("requires disposable asset_journal_test PostgreSQL")
+		}
+		u, err := url.Parse(dsn)
+		if err != nil || u.Path != "/asset_journal_test" {
+			t.Fatal("dedicated test database required")
+		}
+		admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		namespace := "asset_recycle_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+		must(t, admin.Exec("CREATE SCHEMA "+namespace).Error)
+		t.Cleanup(func() {
+			must(t, admin.Exec("DROP SCHEMA "+namespace+" CASCADE").Error)
+			sqlDB, _ := admin.DB()
+			_ = sqlDB.Close()
+		})
+		q := u.Query()
+		q.Set("search_path", namespace)
+		u.RawQuery = q.Encode()
+		dialect = postgres.Open(u.String())
+	} else {
+		dialect = sqlite.Open(filepath.Join(t.TempDir(), "recycle.db") + "?_foreign_keys=on&_busy_timeout=5000")
+	}
+	db, err := gorm.Open(dialect, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	must(t, err)
+	sqlDB, err := db.DB()
+	must(t, err)
+	sqlDB.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	timeType := "DATETIME"
+	if backend == "postgres" {
+		timeType = "TIMESTAMPTZ"
+	}
+	for _, sql := range []string{
+		`CREATE TABLE knowledge_bases(id TEXT PRIMARY KEY,tenant_id BIGINT,deleted_at ` + timeType + `)`,
+		`CREATE TABLE knowledges(id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_base_id TEXT,file_path TEXT,
+enable_status TEXT,parse_status TEXT,metadata TEXT,updated_at ` + timeType + `,deleted_at ` + timeType + `)`,
+		`CREATE TABLE chunks(id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_id TEXT,content TEXT)`,
+		`CREATE TABLE wiki_pages(id TEXT PRIMARY KEY,tenant_id BIGINT,version INTEGER,source_refs TEXT)`,
+		`CREATE TABLE resources(id TEXT PRIMARY KEY,handle TEXT,tenant_id BIGINT,size BIGINT,content_hash TEXT,
+physical_path TEXT,storage_backend_id TEXT,provider TEXT,location_hash TEXT,
+state TEXT,deleted_at ` + timeType + `,lifecycle TEXT,expires_at ` + timeType + `)`,
+		`CREATE TABLE resource_bindings(id TEXT PRIMARY KEY,resource_id TEXT,tenant_id BIGINT,owner_type TEXT,
+owner_id TEXT,relation TEXT,created_at ` + timeType + `)`,
+		`CREATE TABLE resource_access_grants(id TEXT PRIMARY KEY,resource_id TEXT,revoked_at ` + timeType + `)`,
+	} {
+		must(t, db.Exec(sql).Error)
+	}
+	directory := "sqlite"
+	if backend == "postgres" {
+		directory = "versioned"
+	}
+	for _, name := range []string{"003068_knowledge_asset_journal", "003069_knowledge_asset_retention"} {
+		data, err := os.ReadFile(filepath.Join("../../..", "migrations", directory, name+".up.sql"))
+		must(t, err)
+		must(t, db.Exec(string(data)).Error)
+	}
+	file := filepath.Join(t.TempDir(), "original.md")
+	content := []byte("# retained original\n00123 | rate 12.50%\n")
+	must(t, os.WriteFile(file, content, 0o600))
+	sum := sha256.Sum256(content)
+	hash := hex.EncodeToString(sum[:])
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	must(t, db.Exec(`INSERT INTO knowledge_bases(id,tenant_id) VALUES('kb',7),('other',7)`).Error)
+	for _, id := range []string{"doc", "doc2"} {
+		metadata := `{"datasource_id":"source","external_id":"` + id + `"}`
+		must(t, db.Exec(`INSERT INTO knowledges
+(id,tenant_id,knowledge_base_id,file_path,enable_status,parse_status,metadata,updated_at)
+VALUES(?,7,'kb',?,'enabled','completed',?,?)`, id, "resource://"+id, metadata, now).Error)
+		must(t, db.Exec(`INSERT INTO resources(id,handle,tenant_id,size,content_hash,physical_path,state,lifecycle)
+VALUES(?,?,7,?,?,?,'active','persistent')`, id, id, len(content), hash, file).Error)
+		must(t, db.Exec(`INSERT INTO resource_bindings(id,resource_id,tenant_id,owner_type,owner_id,relation)
+VALUES(?,?,7,'knowledge',?,'source_file')`, id, id, id).Error)
+		must(t, db.Exec(`INSERT INTO chunks(id,tenant_id,knowledge_id,content)
+VALUES(?,7,?,'retained chunk')`, id, id).Error)
+		must(t, db.Exec(`INSERT INTO resource_access_grants(id,resource_id) VALUES(?,?)`, id, id).Error)
+	}
+	return db, TrashCommand{
+		TenantID: 7, KBID: "kb", ActorID: "employee", OperationID: "request",
+		Items: []Selection{{
+			ID: "doc", UpdatedAt: now,
+			Resources: []ResourceReceipt{{ID: "doc", SHA256: hash, Size: int64(len(content))}},
+		}},
+	}, file
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTrashPreservesBytesChunksAndIdentity(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, file := fixture(t, backend)
+			before, err := os.ReadFile(file)
+			must(t, err)
+			rows, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			if len(rows) != 1 {
+				t.Fatal(rows)
+			}
+			after, err := os.ReadFile(file)
+			must(t, err)
+			if string(before) != string(after) {
+				t.Fatal("original bytes changed")
+			}
+			var chunks, live, holds, blocked int64
+			must(t, db.Table("chunks").Where("knowledge_id='doc'").Count(&chunks).Error)
+			must(t, db.Table("knowledges").Where("id='doc' AND deleted_at IS NULL").Count(&live).Error)
+			must(t, db.Table("resource_bindings").
+				Where("resource_id='doc' AND owner_type='knowledge_asset'").Count(&holds).Error)
+			must(t, db.Table("knowledge_sync_suppressions").
+				Where("external_id='doc' AND released_at IS NULL").Count(&blocked).Error)
+			if chunks != 1 || live != 0 || holds != 1 || blocked != 1 {
+				t.Fatal(chunks, live, holds, blocked)
+			}
+			again, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			if again[0].ID != rows[0].ID {
+				t.Fatal("replay created new record")
+			}
+			changed := c
+			changed.Items = append([]Selection(nil), c.Items...)
+			changed.Items[0].Version = 5
+			if _, err := New(db).Trash(context.Background(), changed); !errors.Is(err, journal.ErrReplayMismatch) {
+				t.Fatal(err)
+			}
+			public, err := json.Marshal(rows[0])
+			must(t, err)
+			if strings.Contains(string(public), "Manifest") || strings.Contains(string(public), "datasource_id") {
+				t.Fatal("private snapshot exposed")
+			}
+		})
+	}
+}
+
+func TestTrashBlocksLegacyDestructionAndWorkerWrites(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			_, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			for _, sql := range []string{
+				`DELETE FROM knowledges WHERE id='doc'`,
+				`UPDATE knowledges SET deleted_at=NULL WHERE id='doc'`,
+				`DELETE FROM chunks WHERE knowledge_id='doc'`,
+				`UPDATE chunks SET content='late worker' WHERE knowledge_id='doc'`,
+				`INSERT INTO chunks(id,tenant_id,knowledge_id,content) VALUES('late',7,'doc','late worker')`,
+				`UPDATE chunks SET knowledge_id='doc2' WHERE knowledge_id='doc'`,
+				`DELETE FROM resources WHERE id='doc'`,
+				`UPDATE resources SET state='deleted' WHERE id='doc'`,
+				`UPDATE resources SET physical_path='replaced-object' WHERE id='doc'`,
+				`UPDATE resources SET storage_backend_id='other-backend' WHERE id='doc'`,
+				`UPDATE resources SET lifecycle='temporary' WHERE id='doc'`,
+				`UPDATE resources SET content_hash='replaced-hash' WHERE id='doc'`,
+				`UPDATE resources SET size=0 WHERE id='doc'`,
+				`DELETE FROM resource_bindings WHERE owner_type='knowledge_asset'`,
+			} {
+				if err := db.Exec(sql).Error; err == nil {
+					t.Fatal("destruction accepted", sql)
+				}
+			}
+			// Independent live assets retain ordinary write behavior.
+			must(t, db.Exec(`UPDATE chunks SET content='live update' WHERE knowledge_id='doc2'`).Error)
+		})
+	}
+}
+
+func TestTrashRollsBackEntireBatchOnMissingResource(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			c.Items = append(c.Items, Selection{ID: "doc2", UpdatedAt: c.Items[0].UpdatedAt})
+			if _, err := New(db).Trash(context.Background(), c); !errors.Is(err, ErrIncomplete) {
+				t.Fatal(err)
+			}
+			for _, table := range []string{
+				"knowledge_trash_records", "knowledge_asset_lifecycles", "knowledge_asset_events",
+				"knowledge_sync_suppressions",
+			} {
+				var n int64
+				must(t, db.Table(table).Count(&n).Error)
+				if n != 0 {
+					t.Fatal(table, n)
+				}
+			}
+			var live int64
+			must(t, db.Table("knowledges").Where("deleted_at IS NULL").Count(&live).Error)
+			if live != 2 {
+				t.Fatal(live)
+			}
+		})
+	}
+}
+
+func TestTrashRiskPolicyIsAppliedBeforeAnyMutation(t *testing.T) {
+	db, c, _ := fixture(t, "sqlite")
+	p := assetlifecycle.DefaultPolicy()
+	settings, err := json.Marshal(p)
+	must(t, err)
+	must(t, db.Exec(`INSERT INTO knowledge_asset_policies(tenant_id,knowledge_base_id,settings,core_protected)
+VALUES(7,'kb',?,TRUE)`, string(settings)).Error)
+	if _, err := New(db).Trash(context.Background(), c); !errors.Is(err, assetlifecycle.ErrApprovalRequired) {
+		t.Fatal(err)
+	}
+	c.Reason = "core cleanup"
+	if _, err := New(db).Trash(context.Background(), c); !errors.Is(err, assetlifecycle.ErrApprovalRequired) {
+		t.Fatal(err)
+	}
+	var n int64
+	must(t, db.Table("knowledge_trash_records").Count(&n).Error)
+	if n != 0 {
+		t.Fatal(n)
+	}
+}
+
+func TestTrashSuppressesStableSourceIdentity(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			metadata := `{"datasource_id":"source","external_id":"ordinary-candidate:123","sink_external_id":"stable"}`
+			must(t, db.Exec(`UPDATE knowledges SET metadata=? WHERE id='doc'`, metadata).Error)
+			_, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			var key string
+			must(t, db.Table("knowledge_sync_suppressions").Select("external_id").Scan(&key).Error)
+			if key != "stable" {
+				t.Fatal("candidate identity used for suppression", key)
+			}
+			// A later generation has a different candidate ID but the same source.
+			metadata = `{"datasource_id":"source","external_id":"ordinary-candidate:456","sink_external_id":"stable"}`
+			if db.Exec(`UPDATE knowledges SET metadata=? WHERE id='doc2'`, metadata).Error == nil {
+				t.Fatal("new sync generation bypassed user suppression")
+			}
+			// Other sources remain writable.
+			metadata = `{"datasource_id":"other-source","external_id":"stable"}`
+			must(t, db.Exec(`UPDATE knowledges SET metadata=? WHERE id='doc2'`, metadata).Error)
+		})
+	}
+}
+
+func TestRestoreRechecksAuthorityAtPublication(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, trash, _ := fixture(t, backend)
+			store := New(db)
+			records, err := store.Trash(context.Background(), trash)
+			must(t, err)
+			c := RestoreCommand{
+				TenantID: 7, KBID: "kb", ActorID: "other-employee",
+				RecordID: records[0].ID, OperationID: "restore", ExpectedVersion: 1,
+			}
+			if _, err = store.BeginRestore(context.Background(), c); err == nil {
+				t.Fatal("another employee restored someone else's trash")
+			}
+			c.ActorID = trash.ActorID
+			_, err = store.BeginRestore(context.Background(), c)
+			must(t, err)
+			c.ExpectedVersion = 2
+			c.IndexesVerified = true
+			digest := sha256.Sum256([]byte(records[0].Manifest))
+			c.ManifestDigest = hex.EncodeToString(digest[:])
+			// The verification job crossed the fast recovery window.
+			must(t, db.Table("knowledge_trash_records").Where("id=?", c.RecordID).
+				Update("trashed_at", time.Now().UTC().Add(-31*24*time.Hour)).Error)
+			if _, err = store.FinishRestore(context.Background(), c); err == nil {
+				t.Fatal("expired employee authority published restored content")
+			}
+			c.EnterpriseRestoreAdministrator = true
+			_, err = store.FinishRestore(context.Background(), c)
+			must(t, err)
+		})
+	}
+}
+
+func TestRestoreRemainsHiddenUntilAtomicPublication(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, command, file := fixture(t, backend)
+			store := New(db)
+			records, err := store.Trash(context.Background(), command)
+			must(t, err)
+			c := RestoreCommand{
+				TenantID: 7, KBID: "kb", ActorID: command.ActorID,
+				RecordID: records[0].ID, OperationID: "restore-request", ExpectedVersion: 1,
+			}
+			_, err = store.BeginRestore(context.Background(), c)
+			must(t, err)
+			var live int64
+			must(t, db.Table("knowledges").Where("id='doc' AND deleted_at IS NULL").Count(&live).Error)
+			if live != 0 {
+				t.Fatal("restoring document became visible")
+			}
+			c.ExpectedVersion = 2
+			if _, err := store.FinishRestore(context.Background(), c); !errors.Is(err, ErrRebuildRequired) {
+				t.Fatal(err)
+			}
+			c.IndexesVerified = true
+			digest := sha256.Sum256([]byte(records[0].Manifest))
+			c.ManifestDigest = hex.EncodeToString(digest[:])
+			_, err = store.FinishRestore(context.Background(), c)
+			must(t, err)
+			_, err = store.FinishRestore(context.Background(), c)
+			must(t, err)
+			must(t, db.Table("knowledges").Where("id='doc' AND deleted_at IS NULL").Count(&live).Error)
+			if live != 1 {
+				t.Fatal("same knowledge identity was not restored")
+			}
+			content, err := os.ReadFile(file)
+			must(t, err)
+			if !strings.Contains(string(content), "00123 | rate 12.50%") {
+				t.Fatal("original content changed")
+			}
+			if db.Exec(`DELETE FROM knowledges WHERE id='doc'`).Error == nil {
+				t.Fatal("restored asset could be hard deleted")
+			}
+		})
+	}
+}

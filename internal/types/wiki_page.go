@@ -314,6 +314,9 @@ func (p *WikiPage) BodyDependencyETag() string {
 
 // AfterFind provides the after find operation.
 func (p *WikiPage) AfterFind(tx *gorm.DB) error {
+	if err := CheckAssetWikiPageRead(tx, p); err != nil {
+		return err
+	}
 	if err := CheckLegacySourceRead(tx, "", p.KnowledgeBaseID); err != nil {
 		return err
 	}
