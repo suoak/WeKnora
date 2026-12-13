@@ -1570,19 +1570,16 @@ func (s *DataSourceService) applyFetchedItem(
 	ctx context.Context, ds *types.DataSource, item *types.FetchedItem,
 	tagIDs []string, result *types.SyncResult,
 ) error {
-	if s.knowledgeService != nil {
-		guard, ok := s.knowledgeService.GetRepository().(interface {
-			IsAssetSourceSuppressed(context.Context, uint64, string, string) (bool, error)
-		})
-		if ok {
-			suppressed, err := guard.IsAssetSourceSuppressed(ctx, ds.TenantID, ds.ID, item.ExternalID)
-			if err != nil {
-				return err
-			}
-			if suppressed {
-				result.Skipped++
-				return nil
-			}
+	if guard, ok := s.dsRepo.(interface {
+		IsAssetSourceSuppressed(context.Context, uint64, string, string) (bool, error)
+	}); ok {
+		suppressed, err := guard.IsAssetSourceSuppressed(ctx, ds.TenantID, ds.ID, item.ExternalID)
+		if err != nil {
+			return err
+		}
+		if suppressed {
+			result.Skipped++
+			return nil
 		}
 	}
 	if item.Metadata["failure_stage"] == "fetch_document" &&

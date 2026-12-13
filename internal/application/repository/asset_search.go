@@ -20,7 +20,7 @@ func (r *knowledgeRepository) LifecycleSearchExclusions(ctx context.Context, kbI
 }
 
 // IsAssetSourceSuppressed checks stable source identity independently of cursor.
-func (r *knowledgeRepository) IsAssetSourceSuppressed(
+func (r *DataSourceRepository) IsAssetSourceSuppressed(
 	ctx context.Context, tenant uint64, source, external string,
 ) (bool, error) {
 	if !types.AssetLifecycleGuardsEnabled(r.db) {
