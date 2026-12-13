@@ -11,6 +11,11 @@ import (
 type AuditAction string
 
 const (
+	AuditActionHistoricalAttributionSupplemented AuditAction = "knowledge.historical_attribution_supplemented"
+	AuditActionHistoricalAttributionReverted     AuditAction = "knowledge.historical_attribution_reverted"
+)
+
+const (
 	// AuditActionMemberAdded fires when a tenant Owner / Admin adds a
 	// new tenant_members row. The actor is the inviter; the target is
 	// the invited user.

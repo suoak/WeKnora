@@ -23,6 +23,17 @@ const items = [
   { ...common, id: 'api', file_name: 'API 导入文档.md', channel: 'api', ingestion: { method: 'api_mcp', trigger: 'api' } },
   { ...common, id: 'legacy-oauth', file_name: '历史 OAuth 归属文档.md', channel: 'feishu_personal', ingestion: { method: 'feishu_personal_oauth', trigger: 'unknown', authorized_user: { name: '历史授权人己' } } },
 ]
+const history = { role: 'historical_owner', inferred: true, basis: 'kb_creation_audit',
+  batch_id: 'synthetic-history-batch', origin_knowledge_base_id: 'original-kb', recorded_at: '2026-12-13T00:00:00Z' }
+items.push(
+  { ...common, id: 'historical-audit', file_name: 'Historical audit.md', ingestion: { method: 'unknown', trigger: 'unknown',
+    historical_owner: { name: 'Historical owner' }, historical_attribution: history } } as any,
+  { ...common, id: 'historical-register', file_name: 'Historical register.md', ingestion: { method: 'unknown', trigger: 'unknown',
+    historical_owner: { name: 'Registered owner' }, historical_attribution: { ...history, basis: 'kb_creator_record' } } } as any,
+  { ...common, id: 'historical-empty', file_name: 'Historical record.md' } as any,
+  { ...common, id: 'historical-verified', file_name: 'Verified submitter.md', submitter: { kind: 'user', name: 'Verified person' },
+    ingestion: { method: 'unknown', trigger: 'unknown', historical_owner: { name: 'Historical owner' }, historical_attribution: history } } as any,
+)
 const app = createApp({ setup() {
   const view = ref('list')
   const props = { items, kbId: 'synthetic-kb', selectedIds: new Set<string>(), canEdit: false, canDownload: false,

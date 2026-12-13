@@ -25,6 +25,24 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(
 		Where("tenant_id=? AND knowledge_base_id=? AND id IN ?", tenant, kb, ids).Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	if len(rows) == 0 {
+		return out, nil
+	}
+	allowedIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		allowedIDs = append(allowedIDs, row.ID)
+	}
+	var supplements []types.KnowledgeHistoricalAttribution
+	if err := r.db.WithContext(ctx).Where("tenant_id=? AND knowledge_id IN ?", tenant, allowedIDs).
+		Find(&supplements).Error; err != nil {
+		return nil, err
+	}
+	historical := map[string]*types.KnowledgeHistoricalAttribution{}
+	for i := range supplements {
+		if supplements[i].ValidFor(tenant) {
+			historical[supplements[i].KnowledgeID] = &supplements[i]
+		}
+	}
 	sources := map[string]types.DataSource{}
 	sourceIDs, originKBs := []string{}, []string{kb}
 	for _, row := range rows {
@@ -134,12 +152,19 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(
 			}
 		}
 		out[row.ID] = &types.KnowledgeIngestion{KnowledgeIngestionRecord: record}
+		if historical[row.ID] != nil {
+			snapshot := *historical[row.ID]
+			out[row.ID].HistoricalAttribution = &snapshot
+		}
 	}
 	var users []types.User
 	userIDs := []string{}
 	keyIDs := []uint64{}
 	for id, record := range out {
 		userIDs = append(userIDs, record.InitiatorUserID, record.OwnerUserID, record.AuthorizedUserID)
+		if record.HistoricalAttribution != nil {
+			userIDs = append(userIDs, record.HistoricalAttribution.UserID)
+		}
 		if record.APIKeyID != 0 {
 			keyIDs = append(keyIDs, record.APIKeyID)
 		}
@@ -182,6 +207,12 @@ func (r *knowledgeRepository) ReadKnowledgeIngestions(
 		}
 	}
 	for id, value := range out {
+		if value.HistoricalAttribution != nil {
+			value.HistoricalOwner = people[value.HistoricalAttribution.UserID]
+			if value.HistoricalOwner == nil {
+				value.HistoricalAttribution = nil
+			}
+		}
 		value.Initiator = people[value.InitiatorUserID]
 		if value.APIKeyID != 0 && keyOwners[value.APIKeyID] != value.InitiatorUserID {
 			value.Initiator = nil

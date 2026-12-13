@@ -12,6 +12,7 @@ on:
       - 'frontend/**'
       - 'migrations/**'
       - 'scripts/ops/knowledge_ingestion_coverage.sql'
+      - 'scripts/ops/knowledge_historical_attribution*.py'
       - '.github/workflows/knowledge-ingestion.yml'
   workflow_dispatch:
 permissions:
@@ -47,6 +48,16 @@ jobs:
           go-version: '1.26.11'
           cache: true
       - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+      - name: Native historical ownership plan, apply and revert
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: synthetic-ingestion-only
+          PGDATABASE: synthetic_history_test
+          HISTORICAL_ATTRIBUTION_TEST_DATABASE: synthetic_history_test
+        run: |
+          createdb synthetic_history_test
+          python3 scripts/ops/knowledge_historical_attribution_test.py
       - name: Attribution, tenant isolation, sync URL, migrations and rollback
         run: >-
           go test -race -p 2 -tags sqlite_fts5
