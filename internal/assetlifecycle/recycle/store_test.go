@@ -322,6 +322,26 @@ VALUES('live','doc2',7,'knowledge','doc2','artifact')`).Error)
 	}
 }
 
+func TestTrashProtectsWikiPagesWithLegacyDecoratedSources(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			refs, err := json.Marshal([]string{"\u3000doc \t|private title|suffix", "doc2"})
+			must(t, err)
+			must(t, db.Exec("INSERT INTO wiki_pages(id,tenant_id,version,source_refs) VALUES('page',7,4,?)",
+				string(refs)).Error)
+			_, err = New(db).Trash(context.Background(), c)
+			must(t, err)
+			var holds int64
+			must(t, db.Table("knowledge_asset_wiki_holds").
+				Where("tenant_id=7 AND page_id='page' AND knowledge_id='doc' AND page_version=4").Count(&holds).Error)
+			if holds != 1 {
+				t.Fatal("legacy source identity bypassed the Wiki retention hold", holds)
+			}
+		})
+	}
+}
+
 func TestBindingGuardMigrationRollback(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {

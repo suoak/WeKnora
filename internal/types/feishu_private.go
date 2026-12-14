@@ -82,15 +82,10 @@ func (p privateKBPlugin) Initialize(db *gorm.DB) error {
 			return
 		}
 		if p.private {
-			user := PrivateKBReadUser(tx.Statement.Context)
 			tx.Statement.AddClause(
 				clause.Where{
 					Exprs: []clause.Expression{
-						clause.Expr{
-							SQL: "NOT EXISTS (SELECT 1 FROM feishu_private_kbs fp " +
-								"WHERE fp.kb_id = ? AND fp.owner_id <> ?)",
-							Vars: []any{clause.Column{Table: table, Name: column}, user},
-						},
+						privateKBReadExpression(tx.Statement.Context, clause.Column{Table: table, Name: column}),
 					},
 				},
 			)
@@ -106,6 +101,17 @@ func (p privateKBPlugin) Initialize(db *gorm.DB) error {
 		return err
 	}
 	return db.Callback().Row().Before("gorm:row").Register(privateKBGuard, filter)
+}
+
+// privateKBReadExpression shares the persisted owner decision with derived
+// source queries; source KBs must not inherit a page KB's broader permission.
+func privateKBReadExpression(ctx context.Context, column clause.Column) clause.Expr {
+	alias := assetPredicatePrefix(column.Table) + "private"
+	return clause.Expr{
+		SQL: "NOT EXISTS (SELECT 1 FROM feishu_private_kbs " + alias +
+			" WHERE " + alias + ".kb_id = ? AND " + alias + ".owner_id <> ?)",
+		Vars: []any{column, PrivateKBReadUser(ctx)},
+	}
 }
 
 // EnablePrivateKBGuards installs privacy checks that remain active with V2 disabled.
