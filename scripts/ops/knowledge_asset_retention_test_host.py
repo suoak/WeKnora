@@ -142,6 +142,8 @@ try:
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_HISTORY_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
+  '-e','SYNC_EXECUTION_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
+   ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_SELECTION_NATIVE_TEST='+('true' if APPLICATION else 'false'),
   '-e','FEISHU_LEGACY_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/feishu_atomic_test?sslmode=disable',
@@ -159,9 +161,16 @@ try:
   completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
  result['test_exit_code']=completed.returncode
  result['test_log_sha256']=hashlib.sha256((root/'tests.jsonl').read_bytes()).hexdigest()
- result['tests_status']='PASS' if completed.returncode==0 else 'FAIL'
- result['status']=('RUNNING' if BUILD_APP else 'PASS') if completed.returncode==0 else 'FAIL'
- if BUILD_APP and completed.returncode==0:
+ events=[]
+ for line in (root/'tests.jsonl').read_text().splitlines():
+  try:event=json.loads(line)
+  except ValueError:continue
+  if event.get('Test') and event.get('Action') in ['pass','fail','skip']:events.append(event)
+ result['test_event_counts']={action:sum(e['Action']==action for e in events) for action in ['pass','fail','skip']}
+ result['skipped_tests']=[e['Test'] for e in events if e['Action']=='skip']
+ result['tests_status']=('PARTIAL' if result['skipped_tests'] else 'PASS') if completed.returncode==0 else 'FAIL'
+ result['status']='RUNNING' if BUILD_APP and result['tests_status']=='PASS' else result['tests_status']
+ if BUILD_APP and result['tests_status']=='PASS':
   # Copy only the public parser implementation from the stopped SDK donor.
   # The native archive is usable only when every bridge/header/Rust source
   # matches this source-pinned checkout; do not drop the AnyDoc build tag.
@@ -294,7 +303,7 @@ def status(sha, attempt, application=False):
         if application:
             receipt = ROOT / "docs/development/knowledge-asset-protection/evidence/application-test-host.json"
             receipt.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
-        if result.get("status") in {"PASS", "FAIL"}:
+        if result.get("status") in {"PASS", "FAIL", "PARTIAL"}:
             local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
             with client.open_sftp() as transfer:
                 try:
@@ -306,7 +315,7 @@ def status(sha, attempt, application=False):
             (local / ("retention-" + sha + "-attempt-" + attempt + ".json")).write_text(
                 json.dumps(result, indent=2) + "\n", encoding="utf8")
     print(json.dumps(result))
-    if result.get("status") == "FAIL":
+    if result.get("status") in {"FAIL", "PARTIAL"}:
         raise SystemExit(1)
 
 

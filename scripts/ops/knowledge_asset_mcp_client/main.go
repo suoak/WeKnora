@@ -6,6 +6,8 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +26,16 @@ type command struct {
 	Arguments map[string]any `json:"arguments"`
 }
 
+type testGatewayTransport struct{ inner http.RoundTripper }
+
+func (t testGatewayTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	// Reach only the pinned loopback SSH forward while satisfying the existing
+	// gateway's exact Host/SNI policy. This performs no production DNS lookup.
+	forwarded := request.Clone(request.Context())
+	forwarded.Host = "knowhub.ruijie.com.cn"
+	return t.inner.RoundTrip(forwarded)
+}
+
 func main() {
 	if err := run(); err != nil {
 		message := err.Error()
@@ -37,7 +49,9 @@ func main() {
 
 func run() (err error) {
 	endpoint := os.Getenv("KNOWHUB_ASSET_MCP_URL")
-	if endpoint != "http://172.30.232.42:8080/api/v1/mcp/personal" {
+	const direct = "http://172.30.232.42:8080/api/v1/mcp/personal"
+	const forwardedTLS = "https://127.0.0.1:38443/api/v1/mcp/personal"
+	if endpoint != direct && endpoint != forwardedTLS {
 		return fmt.Errorf("acceptance client only permits the pinned test Personal MCP endpoint")
 	}
 	token := os.Getenv("KNOWHUB_ASSET_MCP_TOKEN")
@@ -46,7 +60,27 @@ func run() (err error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	httpClient := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 2 * time.Minute}
+	connection := &http.Transport{Proxy: nil, TLSHandshakeTimeout: 15 * time.Second}
+	if endpoint == forwardedTLS {
+		// The operator forwards only the pinned test host's loopback 8443 proxy.
+		// Trust its dedicated test CA for this client, without changing OS trust
+		// or disabling certificate, hostname or expiry verification.
+		pem, err := os.ReadFile(os.Getenv("KNOWHUB_ASSET_MCP_TEST_CA"))
+		if err != nil {
+			return fmt.Errorf("read isolated test CA: %w", err)
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(pem) {
+			return fmt.Errorf("invalid isolated test CA")
+		}
+		connection.TLSClientConfig = &tls.Config{
+			MinVersion: tls.VersionTLS12, RootCAs: roots, ServerName: "knowhub.ruijie.com.cn",
+		}
+	}
+	httpClient := &http.Client{Transport: connection, Timeout: 2 * time.Minute}
+	if endpoint == forwardedTLS {
+		httpClient.Transport = testGatewayTransport{inner: connection}
+	}
 	c, err := client.NewStreamableHttpClient(endpoint,
 		transport.WithHTTPBasicClient(httpClient),
 		transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer " + token}))

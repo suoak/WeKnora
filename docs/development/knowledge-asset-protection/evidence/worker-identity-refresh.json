@@ -1,0 +1,35 @@
+{
+  "source_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
+  "status": "PASS",
+  "scope": "test APP automatic consumer identity only",
+  "started_utc": "2026-12-14T07:03:59.702834+00:00",
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-14T07:03:59.704406+00:00",
+      "available_memory": 21566623744,
+      "swap_total": 8589930496,
+      "swap_free": 8385982464,
+      "available_disk": 160658210816,
+      "cpu_count": 16,
+      "load1": 0.42,
+      "io_full_avg10": 0.09,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 1073741824,
+    "peak_memory_bytes": 1073741824
+  },
+  "old_app_id": "68408e4f1244993f4d8f1291952cf2ee2f917ae6dd052cb9e97acde84b6911cf",
+  "image": "sha256:128ffc8e974b8c7e5c24d82c10abaed71be4df15239380609b3a8496557f646b",
+  "redis_db": 15,
+  "mysql_pid_before": "1518",
+  "new_app_id": "0f9356ebfdab46b27b70bdcac5b0eec6fa69092ad37c94ed67074ebe8af24c0b",
+  "mysql_pid_after": "1518",
+  "runtime_hostname": "0f9356ebfdab",
+  "finished_utc": "2026-12-14T07:04:08.002907+00:00"
+}

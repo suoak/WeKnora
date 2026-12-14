@@ -1,6 +1,6 @@
 ﻿# P0 交付状态（2026-12-14）
 
-P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `7f439aabe0da0fe1f5335299724eb1918c4ec5e5`，数据库为 3071；真实 REST 四格式批量删除恢复、浏览器单文档删除恢复、原始资源保留及新回收站入口已通过。真实 Go MCP 删除隔离及 Codex 恢复后读取已有实际调用证据。完整端到端验收仍未完成，不能由这些场景替代。
+P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `fecf42d95631e6020bc64ba6770536edf56488c5`，数据库为 3071；真实 REST 四格式批量删除恢复、浏览器单文档删除恢复、原始资源保留及新回收站入口已通过。私人知识隔离、MCP 新增与 8443 只读客户端新增实际通过证据。完整端到端验收仍未完成，不能由这些场景替代。
 
 用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。用户同时要求回收站不占用侧边栏：已将普通入口调整至空间知识库页面“更多”菜单，企业入口保留在“企业知识资产”内，已在 `7f439aa` 实际浏览器点击验收，见 `evidence/ui-recycle-entry.json` 及截图。
 
@@ -12,13 +12,13 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 | 当前集成验证 | 结果 | 证据与边界 |
 | --- | --- | --- |
-| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `7f439aa` 第 2 次运行，250 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED，包括真实 PostgreSQL Wiki 选择、单页恢复、Map、生产 DI、模型指纹和治理恢复权限。第 1 次运行 239 PASS、2 SKIPPED，不算单页恢复通过；其原生 AnyDoc 构建 PASS。见 `evidence/application-test-host.json`，两次原始记录保留在测试机各自 attempt 目录 |
+| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `fecf42d` 第 2 次运行，251 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED，包含过期 OAuth 回调下本地私人 KB 创建及原有真实 PostgreSQL Wiki、DI、权限用例。第 1 次 250 PASS、1 SKIP，不算新用例通过；原生 AnyDoc 构建 PASS。运行器现显式检查 SKIP，不再将跳过用例计为完整通过。见 `evidence/application-test-host.json` |
 | Wiki 完整来源恢复及变化后继续隔离 | PASS | 本地正式 SQLite 迁移，2 个场景；保留原页面正文并核验完整来源签名，不通过恢复文档直接开放旧正文 |
 | 资源完整性与生命周期包 | PASS | 新增旧物理 URL 必须绑定明确后端的用例；SQLite 历史时间戳比较保持精确 CAS；后续提交须重跑 Linux |
 | 前端类型、生产构建与国际化 | PASS | vue-tsc、Vite 构建、16 项国际化检查 |
 | 前端全量本地测试 | PASS | `5512ac3`：2174 PASS、0 FAIL、1 SKIPPED；类型检查及生产构建 PASS。后续菜单调整另执行导航测试和类型检查 |
-| #633 CI | PARTIAL | `5512ac3` 多项业务回归已通过；lint 47 项及 Wiki 单页恢复失败正在修复。评估中心因微软软件源 403 失败，保留签名校验重跑；其余仍有运行中检查，尚无全绿结论 |
-| 统一应用部署及运行身份 | PASS | `7f439aa`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；DocReader healthy，API 实际 SHA 及 Schema 核验 PASS；`evidence/application-deployment-verification.json`。旧组件停止且 restart=no，旧 Redis DB 0 保留，新队列 DB 15 沿用；MySQL PID 1518 未变 |
+| #633 CI | PARTIAL | `fecf42d` 最近快照 77 SUCCESS、1 FAILURE、2 IN_PROGRESS、3 SKIPPED。当前失败为成员邀请浏览器用例把两个表匹配为同一定位器，已精确绑定成员表，等待修复提交重跑。先前 lint 与 Wiki 单页恢复已修复，不能将本次运行中检查写为通过 |
+| 统一应用部署及运行身份 | PASS | `fecf42d`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；API 实际 SHA、Schema 与二进制 Hash 核验 PASS。测试 APP 同镜像修正自动 Worker 身份配置，保留前容器；`evidence/worker-identity-refresh.json`、`evidence/application-deployment-verification.json`。旧组件 restart=no，DB 0 与 DB 15 任务保留，MySQL PID 1518 未变 |
 | 真实 REST 上传/解析及原件 Hash 基线 | PASS | 新建专用测试 KB，Word/PDF/XLSX/Markdown 全部 completed；上传与下载 SHA256 全部一致；`evidence/rest-upload-baseline.json`、`evidence/rest-before-p0.json` |
 | 真实 REST Word 删除/恢复 | PASS | 删除后的文档、下载、Chunk 列表及 Chunk ID 均 404；三种检索隔离且有效兄弟文档召回完整；恢复原 ID、目录、标签、元数据、创建时间及 Chunk ID，文件 SHA256 一致；`evidence/rest-delete.json`、`evidence/rest-restore.json` |
 | 真实 REST PDF/XLSX/Markdown 批量删除恢复 | PASS | `5512ac3` 三份一批，逐资源下载及 Chunk ID 404，三种检索排除该批并保留正常 Word；恢复原身份、目录、标签、元数据及 Chunk ID，各文件 Hash 与上传一致；`evidence/rest-batch-formats.json` |
@@ -26,10 +26,16 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 | 真实浏览器普通删除及恢复 | PASS | `5512ac3` 实际点击文档菜单删除、回收站恢复及确认；原 ID、目录、标签、元数据和文件 Hash 一致。`evidence/ui-delete-restore.json`、`evidence/ui-recycle-bin-5512ac3.png`。先前 HTTP UUID 失败证据保留；本次仅单 Word 场景 |
 | 真实 Personal Go MCP / Codex | PARTIAL | Go SDK 三种检索和 grep 在删除后排除 Word、保留三份兄弟文档，按 ID 读取拒绝；真实 Codex 检索恢复后的四份文档并读取 Word。`evidence/mcp_browser_trashed_sdk.json`、`evidence/codex-restored.json`；完整权限、并发及新增能力回归尚未完成 |
 | 真实角色与撤权 | PASS | `7f439aa` 新建读者、Editor、空间管理员，经真实 API 验证 Editor 删除他人普通团队文档、读者拒绝删除、回收站角色边界、删除人撤权后旧 JWT 拒绝恢复/搜索、当前管理员恢复且不恢复旧授权，原件 Hash 一致；`evidence/rest-role-revocation.json`。私人、跨空间及 Personal Key 撤权尚未纳入这条通过结论 |
+| 私人知识及治理权限隔离 | PASS | `fecf42d` 17 项真实 REST 检查：系统管理员/同空间读者不能读私人正文、附件、Chunk；混合批量删除整体拒绝且公共兄弟文档保持有效；企业回收记录敏感元数据脱敏，当前私人所有者原位置恢复。`evidence/rest-private-isolation.json` |
+| MCP 新增与幂等 | PASS | 实际 Go SDK 新增同一请求两次返回同一知识 ID，完成解析后读取及三种检索成功。`evidence/mcp-add-content.json`。本次未捕获 finalizing 删除，不据此宣称并发场景通过 |
+| 8443 真实 TLS / Go MCP 只读 | PASS | `fecf42d` 实际 SDK 发现 10 个只读工具、检索四份文件、读取 Word；写请求 HTTP 400 拒绝。测试专用 CA 仅此客户端信任、校验原有 Host/SNI，未跳过证书校验，Nginx 路由配置字节不变。SDK 在预期写拒绝时 exit=1 已在证据单独标明；`evidence/mcp-8443-readonly.json`、`evidence/test-tls-renewal.json` |
+| Word 内嵌图片保留 | PASS | 删除前及恢复后 ZIP 中 image1.png 的 70 字节及 SHA256 相同；`evidence/word-embedded-media.json`。不代表独立附件全部通过 |
 | GitLab / Confluence 真实数据源 | NOT_RUN | 按用户明确要求延至生产阶段验证；不将既有单元测试当成提供方真实验收 |
-| 飞书及完整业务回归 | NOT_RUN | 尚未完成完整端到端场景 |
+| 飞书完整同步 | BLOCKED | 企业应用连接及明确 Sheet/Wiki 节点 resolve 成功，实际任务已创建但未执行；修正 Worker 物理身份后发现旧数据库自动服务凭据绑定旧 Redis 状态，隔离队列缺少对应证明，安全控制器拒绝授权。保留任务及历史凭据，未复制证明或清队列。`evidence/feishu-sync-admission.json`；其余 Docx/Bitable/撤权场景 NOT_RUN |
 
-飞书现场核查：旧测试应用与 `7f439aa` 的相关功能开关一致，原 HTTP 回调临时授权于 2026-12-12 到期；加密应用配置仍启用个人与企业身份，但当前运行状态两种能力均不可用。未延长例外、未关闭回调校验，也未修改生产配置。用户说明只有正式环境回调可用；优先修正“创建空私人知识库”错误依赖 OAuth 回调的问题，该操作不进行任何 OAuth、源读取或令牌交换。新授权的回调安全校验保持原样，已授权连接与回调的运行依赖还需单独审查。私人知识真实验收目前 BLOCKED，不能以配置存在或旧连接存在记为通过。
+飞书现场核查：HTTP 回调临时授权于 2026-12-12 到期；用户确认暂无其他回调。`fecf42d` 已将本地私人 KB 创建与 OAuth 回调分离，真实私人权限验收 PASS；企业应用数据源连接也真实成功，不依赖新个人 OAuth。个人 OAuth 新授权仍 NOT_RUN，不延长例外或修改生产配置。当前同步 BLOCKED 原因是隔离队列与既存控制器凭据不匹配，不能再归因为回调。不存在清空队列、删凭据或关闭校验的修复授权。
+
+同镜像 Worker 重建后再次执行私人文档完整删除/恢复和 8443 Go SDK，分别 17 项及 5 项 PASS。私人脚本最初复用了已恢复记录，导致“回收站应有 1 条”的检查失败；失败证据保存在 `evidence/rest-private-isolation-resume-failure.json`。现新增显式 `--new-run`，旧运行状态加密归档，新运行重新真实删除恢复；FAIL 返回非零退出码，不隐去失败或以旧结果代替复验。
 
 索引失效后的隐藏恢复加工、后台补偿消费、Wiki 多来源定向重算、部分来源清理编排、历史下载链接的当前权限、统一读取权限完整接入仍待完成。当前工作区还在验证回收站元数据权限、治理恢复与正文权限分离、模型指纹跨 Worker 重启及 SQL 数量度量。不得将这些尚未验证的修改或原有底层测试当作 P0 完整验收通过。
 
@@ -55,7 +61,7 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 这些 PR 是有依赖的草稿，不代表任一独立启用后已经具备完整 P0。#625 曾发现三处 staticcheck 问题，已在 96603525b 修复，全部 13 项 CI 已通过；#626 与 #627 各 11 项 CI 已通过。其余新增 PR 仍有完整构建检查运行中，见 evidence/ci-snapshot-20261214.json。#630 的软件源 403 失败作业已在保留签名验证的前提下单独重跑。不能将运行中检查写成通过。
 
-最新重新获取基线：suoak/main 为 b8ce9d2f4bd36825b22fafec3bfed649a5e405e1；Tencent/main 为 a67ae905fea9e95b9068ead3334a2ddebcfd344d。已正常合并最新主仓库 main 到集成分支，保留其提交人 UI 精简和运维修复；尚未部署这次 main 合并提交。上游文档 ACL 调研与操作授权架构见 RESOURCE_AUTHORIZATION.md；#2024、#4216、#5807 是 issue，不能当成可直接移植的 PR。
+最新重新获取基线：suoak/main 为 b8ce9d2f4bd36825b22fafec3bfed649a5e405e1；Tencent/main 为 a67ae905fea9e95b9068ead3334a2ddebcfd344d。已正常合并最新主仓库 main 到集成分支，保留其提交人 UI 精简和运维修复，后继集成提交 `fecf42d` 已部署。上游文档 ACL 调研与操作授权架构见 RESOURCE_AUTHORIZATION.md；#2024、#4216、#5807 是 issue，不能当成可直接移植的 PR。
 
 原 #628→#629→#630→#632 的 Wiki 查询/恢复 CI 修复已按正常合并传播，保留原提交及依赖；验证后只移入三份相关文件，未复制整条业务开发分支，见 `evidence/wiki-ci-chain-repair-phase2.json`。集成分支已再次正常合入更新后的 #632；各草稿仍未合入 main，CI 仍须等待实际结果。
 

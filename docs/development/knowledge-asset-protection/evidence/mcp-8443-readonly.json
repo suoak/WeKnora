@@ -1,0 +1,45 @@
+{
+  "source_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
+  "scope": "real Go SDK, pinned SSH forward, unchanged readonly 8443 test proxy",
+  "status": "PASS",
+  "checks": [
+    {
+      "check": "Go SDK verified TLS initialization",
+      "status": "PASS"
+    },
+    {
+      "check": "readonly tool discovery excludes content mutation and purge",
+      "status": "PASS",
+      "tools": [
+        "get_knowledge_base",
+        "grep_chunks",
+        "list_documents",
+        "list_knowledge_bases",
+        "read_document",
+        "search_documents",
+        "search_knowledge",
+        "wiki_index",
+        "wiki_read_page",
+        "wiki_search"
+      ]
+    },
+    {
+      "check": "real readonly retrieval preserves all four active fixtures",
+      "status": "PASS"
+    },
+    {
+      "check": "real readonly document read",
+      "status": "PASS"
+    },
+    {
+      "check": "write-capable Personal Key cannot add through readonly gateway",
+      "status": "PASS",
+      "http_status": 400
+    }
+  ],
+  "ca_sha256": "ee2a4c0256c4d74826d475399e5e5f217b452c852e86dfd5c231fe8f7b27e012",
+  "client_binary_sha256": "66765ed1065f81709faf05b9d18410936ce07283fbe941d6b212869850afcb69",
+  "sdk_exit_code": 1,
+  "expected_negative_test_exit": true,
+  "tls_verification": "dedicated test CA, existing exact Host/SNI, valid expiry; no verification bypass"
+}

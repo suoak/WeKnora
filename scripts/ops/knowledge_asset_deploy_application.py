@@ -128,8 +128,11 @@ try:
   values=dict(item.split('=',1) for item in config.get('Env',[]) if '=' in item)
   values['KNOWHUB_SOURCE_SHA']=SHA
   if key=='app':
-   values.update(REDIS_DB=str(new_db),FEISHU_SYNC_SOURCE_SHA=SHA,
-    FEISHU_SYNC_WORKER_ID='asset-p0-'+SHA[:12],FEISHU_SYNC_EXPECTED_WORKERS='asset-p0-'+SHA[:12])
+   values.update(REDIS_DB=str(new_db),FEISHU_SYNC_SOURCE_SHA=SHA)
+   if values.get('FEISHU_SYNC_SAFETY_MODE','automatic') in ('','automatic'):
+    # Automatic admission compares the real Asynq host:PID identity. A source
+    # revision is an image identity, never a replacement for a live consumer.
+    values.update(FEISHU_SYNC_WORKER_ID='',FEISHU_SYNC_EXPECTED_WORKERS='')
    if not REPLACE_SHA:
     values.update(REDIS_PREFIX='asset-p0-'+SHA[:12]+':',WEKNORA_REDIS_NAMESPACE='asset-p0-'+SHA[:12])
   if key=='frontend':values.update(APP_HOST=new_names['app'],APP_PORT='8080')
@@ -243,7 +246,20 @@ def verify(sha, attempt):
 import subprocess,json,pathlib
 root=pathlib.Path(ROOT);r=json.loads((root/'deployment.json').read_text())
 rows=[]
+refresh_path=root.parent/('asset-worker-identity-'+r['source_sha'][:12])/'receipt.json'
+refresh=json.loads(refresh_path.read_text()) if refresh_path.exists() else None
 for key,c in r['components'].items():
+ if key=='app' and refresh:
+  assert refresh['status']=='PASS' and refresh['source_sha']==r['source_sha']
+  assert refresh['old_app_id']==c['id'] and refresh['image']==c['image']
+  prior=json.loads(subprocess.check_output(['docker','inspect',c['id']]))[0]
+  current=json.loads(subprocess.check_output(['docker','inspect',refresh['new_app_id']]))[0]
+  before=dict(v.split('=',1) for v in prior['Config']['Env'] if '=' in v)
+  after=dict(v.split('=',1) for v in current['Config']['Env'] if '=' in v)
+  before.update(FEISHU_SYNC_WORKER_ID='',FEISHU_SYNC_EXPECTED_WORKERS='')
+  assert before==after and prior['Image']==current['Image']
+  assert not prior['State']['Running'] and prior['HostConfig']['RestartPolicy']['Name']=='no'
+  c=dict(c,id=refresh['new_app_id'])
  x=json.loads(subprocess.check_output(['docker','inspect',c['id']]))[0]
  row={'component':key,'container_id':x['Id'],'image':x['Image'],'running':x['State']['Running'],
   'health':x['State'].get('Health',{}).get('Status'),'source_sha':x['Config']['Labels']['org.opencontainers.image.revision']}
@@ -255,6 +271,9 @@ old=[]
 for c in r['stopped_legacy_workers']:
  x=json.loads(subprocess.check_output(['docker','inspect',c['id']]))[0]
  old.append({'id':c['id'],'running':x['State']['Running'],'restart_policy':x['HostConfig']['RestartPolicy']['Name']})
+if refresh:
+ old.append({'id':prior['Id'],'running':prior['State']['Running'],
+  'restart_policy':prior['HostConfig']['RestartPolicy']['Name']})
 print(json.dumps({'components':rows,'old_components':old,'mysql_pid_before':r['mysql_pid_before'],
  'mysql_pid':subprocess.check_output(['systemctl','show','mysql.service','--property=MainPID','--value'],text=True).strip()}))
 '''

@@ -1,18 +1,18 @@
 {
-  "source_sha": "7f439aabe0da0fe1f5335299724eb1918c4ec5e5",
+  "source_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
   "scope": "isolated application-service business integration; not application E2E",
   "admission": {
     "status": "ADMITTED",
     "action": "start",
     "snapshot": {
-      "observed_utc": "2026-12-14T06:07:03.967754+00:00",
-      "available_memory": 21563179008,
+      "observed_utc": "2026-12-14T06:33:43.594866+00:00",
+      "available_memory": 21562617856,
       "swap_total": 8589930496,
-      "swap_free": 8388603904,
-      "available_disk": 166049046528,
+      "swap_free": 8384409600,
+      "available_disk": 163406614528,
       "cpu_count": 16,
-      "load1": 0.47,
-      "io_full_avg10": 0.0,
+      "load1": 0.33,
+      "io_full_avg10": 2.06,
       "memory_full_avg10": 0.0,
       "docker_available": true,
       "memory_limit": true,
@@ -22,11 +22,11 @@
     "planned_disk_bytes": 12884901888,
     "peak_memory_bytes": 5368709120
   },
-  "started_utc": "2026-12-14T06:07:03.967204+00:00",
+  "started_utc": "2026-12-14T06:33:43.594312+00:00",
   "status": "PASS",
   "created_containers": [
-    "knowhub-asset-application-7f439aabe0da-2-pg",
-    "knowhub-asset-application-7f439aabe0da-2-go"
+    "knowhub-asset-application-fecf42d95631-2-pg",
+    "knowhub-asset-application-fecf42d95631-2-go"
   ],
   "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
   "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
@@ -35,11 +35,17 @@
   "network_internal": true,
   "wiki_selection_native": true,
   "test_exit_code": 0,
-  "test_log_sha256": "f766ebe1eddad87802fbb7789eaacd915d1560646cd8819187bb9608699051af",
+  "test_log_sha256": "9c4826ab6d8f34f6c6e97ce9669800245e97bd98d4d5659ef6eb1a189039be76",
+  "test_event_counts": {
+    "pass": 251,
+    "fail": 0,
+    "skip": 0
+  },
+  "skipped_tests": [],
   "tests_status": "PASS",
   "stopped": [
-    "knowhub-asset-application-7f439aabe0da-2-go",
-    "knowhub-asset-application-7f439aabe0da-2-pg"
+    "knowhub-asset-application-fecf42d95631-2-go",
+    "knowhub-asset-application-fecf42d95631-2-pg"
   ],
-  "finished_utc": "2026-12-14T06:09:13.023270+00:00"
+  "finished_utc": "2026-12-14T06:35:39.071932+00:00"
 }

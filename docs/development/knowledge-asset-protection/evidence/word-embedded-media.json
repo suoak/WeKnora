@@ -1,0 +1,18 @@
+{
+  "source_sha": "7f439aabe0da0fe1f5335299724eb1918c4ec5e5",
+  "scope": "unaltered original Word embedded image payloads after actual delete/restore; not independent attachment/catalog-image acceptance",
+  "status": "PASS",
+  "before": {
+    "word/media/image1.png": {
+      "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+      "size": 70
+    }
+  },
+  "after": {
+    "word/media/image1.png": {
+      "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+      "size": 70
+    }
+  },
+  "separate_attachments": "NOT_RUN"
+}
