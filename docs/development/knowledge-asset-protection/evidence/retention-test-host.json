@@ -1,18 +1,18 @@
 {
-  "source_sha": "699cce8008cddbf25bae795710fb49271e8411b8",
+  "source_sha": "a1fea5eea789533622befba15f2a46109b1cb061",
   "scope": "isolated test-host PostgreSQL/SQLite retention integration; not application E2E",
   "admission": {
     "status": "ADMITTED",
     "action": "start",
     "snapshot": {
-      "observed_utc": "2026-12-13T17:31:01.551026+00:00",
-      "available_memory": 17708924928,
+      "observed_utc": "2026-12-14T01:53:39.711322+00:00",
+      "available_memory": 21816209408,
       "swap_total": 8589930496,
-      "swap_free": 4700712960,
-      "available_disk": 66551377920,
+      "swap_free": 8188588032,
+      "available_disk": 200050921472,
       "cpu_count": 16,
-      "load1": 0.46,
-      "io_full_avg10": 0.0,
+      "load1": 0.11,
+      "io_full_avg10": 0.01,
       "memory_full_avg10": 0.0,
       "docker_available": true,
       "memory_limit": true,
@@ -22,21 +22,21 @@
     "planned_disk_bytes": 3221225472,
     "peak_memory_bytes": 3221225472
   },
-  "started_utc": "2026-12-13T17:31:01.528195+00:00",
+  "started_utc": "2026-12-14T01:53:39.710762+00:00",
   "status": "PASS",
   "created_containers": [
-    "knowhub-asset-retention-699cce8008cd-3-pg",
-    "knowhub-asset-retention-699cce8008cd-3-go"
+    "knowhub-asset-retention-a1fea5eea789-1-pg",
+    "knowhub-asset-retention-a1fea5eea789-1-go"
   ],
   "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
   "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
   "module_cache_source_image": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb",
   "network_internal": true,
   "test_exit_code": 0,
-  "test_log_sha256": "b693a2cbc42eafc95b4c4e5bfd0c352a2d10e69d548c7098a8f6a5fbeaae0c88",
+  "test_log_sha256": "a3e1589204f812dfdc8fce2dfc23ab330ce17ac1d05d38aad3a47c4b0c09faaa",
   "stopped": [
-    "knowhub-asset-retention-699cce8008cd-3-go",
-    "knowhub-asset-retention-699cce8008cd-3-pg"
+    "knowhub-asset-retention-a1fea5eea789-1-go",
+    "knowhub-asset-retention-a1fea5eea789-1-pg"
   ],
-  "finished_utc": "2026-12-13T17:32:46.427090+00:00"
+  "finished_utc": "2026-12-14T01:55:23.822845+00:00"
 }
