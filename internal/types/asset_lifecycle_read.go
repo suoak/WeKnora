@@ -16,6 +16,14 @@ var ErrAssetNotVisible = errors.New("knowledge asset is not active")
 
 const assetLifecyclePluginName = "knowhub.asset_lifecycle_read"
 
+// Ownership is part of observed authority even when the numeric lifecycle
+// version is unchanged. Knowledge IDs alone cannot carry a previous KB grant.
+type assetReadVersion struct {
+	TenantID uint64
+	KBID     string
+	Version  int64
+}
+
 // WithAssetReadScope preserves an existing response/worker ledger or creates
 // one for direct service calls. It records provenance and grants no authority.
 func WithAssetReadScope(ctx context.Context) context.Context {
@@ -137,7 +145,7 @@ func CheckAssetObservedVersions(db *gorm.DB) error {
 		scope.mu.Unlock()
 		return ErrAssetTaskSuperseded
 	}
-	observed := make(map[string]int64, len(scope.assetVersions))
+	observed := make(map[string]assetReadVersion, len(scope.assetVersions))
 	for id, version := range scope.assetVersions {
 		observed[id] = version
 	}
@@ -150,19 +158,22 @@ func CheckAssetObservedVersions(db *gorm.DB) error {
 		ids = append(ids, id)
 	}
 	var rows []struct {
-		KnowledgeID string
-		Version     int64
+		ID       string
+		TenantID uint64
+		KBID     string
+		Version  int64
 	}
-	if err := db.Table("knowledge_asset_lifecycles").Select("knowledge_id,version").
-		Where("knowledge_id IN ?", ids).Find(&rows).Error; err != nil {
+	if err := db.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
+FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
+WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'`, ids).Scan(&rows).Error; err != nil {
 		return err
 	}
-	current := make(map[string]int64, len(rows))
+	current := make(map[string]assetReadVersion, len(rows))
 	for _, row := range rows {
-		current[row.KnowledgeID] = row.Version
+		current[row.ID] = assetReadVersion{TenantID: row.TenantID, KBID: row.KBID, Version: row.Version}
 	}
 	for id, version := range observed {
-		if current[id] != version {
+		if value, exists := current[id]; !exists || value != version {
 			return ErrAssetTaskSuperseded
 		}
 	}
@@ -175,25 +186,21 @@ func CheckAssetDocumentRead(db *gorm.DB, id, kb string) error {
 	if !AssetLifecycleGuardsEnabled(db) || id == "" {
 		return nil
 	}
-	var visible bool
-	err := db.Raw(`SELECT EXISTS(SELECT 1 FROM knowledges k WHERE k.id=? AND k.deleted_at IS NULL
-AND NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=k.tenant_id
-AND a.knowledge_id=k.id AND a.state<>'active'))`, id).Scan(&visible).Error
+	var current assetReadVersion
+	err := db.Raw(`SELECT k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
+FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
+WHERE k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'`, id).Scan(&current).Error
 	if err != nil {
 		return err
 	}
-	if !visible {
+	if current.TenantID == 0 || current.KBID == "" || (kb != "" && kb != current.KBID) {
 		return ErrAssetNotVisible
 	}
-	var version int64
-	if err := db.Raw(`SELECT COALESCE((SELECT version FROM knowledge_asset_lifecycles WHERE knowledge_id=?),0)`,
-		id).Scan(&version).Error; err != nil {
-		return err
-	}
-	return recordAssetDocumentVersion(db, id, kb, version)
+	return recordAssetDocumentVersion(db, id, current)
 }
 
-func recordAssetDocumentVersion(db *gorm.DB, id, kb string, version int64) error {
+func recordAssetDocumentVersion(db *gorm.DB, id string, value assetReadVersion) error {
+	version := value.Version
 	if taskID, expected, task := AssetTaskFence(db.Statement.Context); task && (taskID != id || expected != version) {
 		if taskID == id || version != 0 {
 			return ErrAssetTaskSuperseded
@@ -202,18 +209,20 @@ func recordAssetDocumentVersion(db *gorm.DB, id, kb string, version int64) error
 	if scope, ok := db.Statement.Context.Value(legacyReadScopeContextKey).(*legacyReadScope); ok {
 		scope.mu.Lock()
 		if scope.assetVersions == nil {
-			scope.assetVersions = map[string]int64{}
+			scope.assetVersions = map[string]assetReadVersion{}
 		}
 		previous, observed := scope.assetVersions[id]
 		if !observed {
-			scope.assetVersions[id] = version
+			scope.assetVersions[id] = value
+		} else if previous != value {
+			scope.assetConflict = true
 		}
 		scope.mu.Unlock()
-		if observed && previous != version {
+		if observed && previous != value {
 			return ErrAssetTaskSuperseded
 		}
 	}
-	recordLegacyDocumentRead(db.Statement.Context, id, kb)
+	recordLegacyDocumentRead(db.Statement.Context, id, value.KBID)
 	return nil
 }
 
@@ -317,7 +326,8 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		return fmt.Errorf("wiki contribution missing or deleted: %w", ErrAssetNotVisible)
 	}
 	for _, source := range known {
-		if err := recordAssetDocumentVersion(db, source.ID, source.KnowledgeBaseID, source.Version); err != nil {
+		value := assetReadVersion{TenantID: page.TenantID, KBID: source.KnowledgeBaseID, Version: source.Version}
+		if err := recordAssetDocumentVersion(db, source.ID, value); err != nil {
 			return err
 		}
 	}
