@@ -1,0 +1,87 @@
+{
+  "source_sha": "7f439aabe0da0fe1f5335299724eb1918c4ec5e5",
+  "scope": "real REST new reader/Editor/space-admin and live old JWT revocation",
+  "status": "PASS",
+  "checks": [
+    {
+      "check": "viewer ordinary team document read",
+      "status": "PASS",
+      "http_status": 200
+    },
+    {
+      "check": "contributor ordinary team document read",
+      "status": "PASS",
+      "http_status": 200
+    },
+    {
+      "check": "admin ordinary team document read",
+      "status": "PASS",
+      "http_status": 200
+    },
+    {
+      "check": "reader cannot trash",
+      "status": "PASS",
+      "http_status": 403
+    },
+    {
+      "check": "Editor may trash another uploader team document without approval",
+      "status": "PASS"
+    },
+    {
+      "check": "Editor sees own recycle record",
+      "status": "PASS"
+    },
+    {
+      "check": "reader denied space governance",
+      "status": "PASS",
+      "http_status": 403
+    },
+    {
+      "check": "reader denied enterprise governance",
+      "status": "PASS",
+      "http_status": 403
+    },
+    {
+      "check": "reader own recycle list leaks no other actor record",
+      "status": "PASS"
+    },
+    {
+      "check": "current space admin sees restorable space record",
+      "status": "PASS"
+    },
+    {
+      "check": "revoked Editor cannot restore using live old JWT",
+      "status": "PASS",
+      "http_status": 401
+    },
+    {
+      "check": "revoked actor recycle search and count reveal no former asset",
+      "status": "PASS"
+    },
+    {
+      "check": "current space admin restores original asset after actor revocation",
+      "status": "PASS"
+    },
+    {
+      "check": "restore does not reinstate revoked membership",
+      "status": "PASS",
+      "http_status": 401
+    },
+    {
+      "check": "remaining reader keeps ordinary restored access",
+      "status": "PASS"
+    },
+    {
+      "check": "original bytes preserved across role revocation restore",
+      "status": "PASS"
+    }
+  ],
+  "private_document_isolation": "NOT_RUN",
+  "cross_space": "NOT_RUN",
+  "personal_key": "NOT_RUN",
+  "fixture_users": {
+    "viewer": "ac0ddbe3-9cc5-4040-9065-88ae0f6c6374",
+    "contributor": "7dbad07f-e19e-44d8-b9ee-9007d5bb2a1f",
+    "admin": "8a6a6e7c-5eea-4762-b454-cd7e9eecb6c9"
+  }
+}
