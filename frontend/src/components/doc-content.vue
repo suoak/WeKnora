@@ -23,6 +23,8 @@ import { diffWikiLines, type WikiDiffLine } from '@/utils/wikiLineDiff';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '@/stores/auth';
 import DocumentPreview from '@/components/document-preview.vue';
+import KnowledgeIngestionInfo from '@/views/knowledge/components/KnowledgeIngestionInfo.vue';
+import { knowledgePersonSummary } from '@/utils/knowledgeSubmitter';
 import DocumentFileIcon from '@/views/knowledge/components/DocumentFileIcon.vue';
 import KnowledgeProcessingTimeline from '@/components/knowledge-processing-timeline.vue';
 import KnowledgeParseFailureNotice from '@/components/knowledge-parse-failure-notice.vue';
@@ -1622,9 +1624,9 @@ const handleChunkPageChange = (pageInfo: { current: number }) => {
         <section v-if="details.id" class="setting-drawer__section">
           <h4 class="setting-drawer__section-title">{{ $t('knowledgeBase.detailSectionMeta') }}</h4>
           <div class="doc-detail-rows">
-            <div class="doc-detail-row">
-              <span class="doc-detail-label">{{ $t('knowledgeBase.submitter') }}</span>
-              <span class="doc-detail-value">{{ details.submitter_name || $t('knowledgeBase.unknownSubmitter') }}</span>
+            <div v-if="knowledgePersonSummary(details.attribution).name || knowledgePersonSummary(details.attribution).sync" class="doc-detail-row">
+              <span class="doc-detail-label">{{ $t(knowledgePersonSummary(details.attribution).role === 'submitter' ? 'knowledgeBase.submitter' : `knowledgeBase.personSummary.${knowledgePersonSummary(details.attribution).role}`) }}</span>
+              <span class="doc-detail-value"><KnowledgeIngestionInfo :item="details.attribution || {}" :show-label="false" /></span>
             </div>
             <div v-if="details.time" class="doc-detail-row">
               <span class="doc-detail-label">{{ getTimeLabel() }}</span>

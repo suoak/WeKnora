@@ -80,7 +80,7 @@ jobs:
       - working-directory: frontend
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm run test -- src/utils/knowledgeSubmitter.test.ts src/i18n/localeKeyAudit.test.ts
+          npm run test -- src/utils/knowledgeSubmitter.test.ts src/utils/knowledgeSource.test.ts src/hooks/useKnowledgeBase.test.mjs src/i18n/localeKeyAudit.test.ts
           npm run type-check
           npm run build
           npx playwright install --with-deps chromium

@@ -20,3 +20,22 @@ export function knowledgeSubmitterName(item: KnowledgeSubmitterItem, _systemSync
   // Historical metadata is evidence for the server to validate, not a display fallback.
   return ''
 }
+
+/** Uses only the server's authorized projection; metadata is never an identity. */
+export function knowledgePersonSummary(item: KnowledgeSubmitterItem = {}) {
+  const ingestion = item.ingestion
+  const sync = ingestion?.trigger === 'schedule' ? 'auto'
+    : ingestion?.method === 'datasource_sync' && ingestion.trigger === 'manual' ? 'manual' : undefined
+  const initiator = ingestion?.initiator
+  const actualName = initiator?.kind === 'user' && ingestion?.method === 'datasource_sync'
+    && ingestion.trigger === 'manual' ? initiator.name?.trim() : ''
+  const submitter = actualName || knowledgeSubmitterName(item, '')
+    || (initiator?.kind === 'user' && ['manual', 'api'].includes(ingestion?.trigger || '') ? initiator.name?.trim() : '')
+  if (submitter) return { name: submitter, role: 'submitter', sync } as const
+  // Authorization and responsibility do not prove who triggered an execution.
+  const authorized = ingestion?.authorized_user?.name?.trim()
+  if (authorized) return { name: authorized, role: 'authorizer', sync } as const
+  const owner = ingestion?.owner?.name?.trim() || ingestion?.historical_owner?.name?.trim()
+  if (owner) return { name: owner, role: 'owner', sync } as const
+  return { name: '', role: 'submitter', sync } as const
+}
