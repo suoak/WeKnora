@@ -10,6 +10,8 @@ on:
       - internal/router/asset*.go
       - internal/application/repository/asset*.go
       - internal/application/service/knowledge_delete.go
+      - internal/application/service/file/resource_integrity*.go
+      - internal/application/service/resource_integrity.go
       - internal/application/service/knowledge_process.go
       - internal/application/service/knowledge_reparse_preflight.go
       - internal/application/service/knowledge_asset_safety_test.go

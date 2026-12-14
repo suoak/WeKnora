@@ -241,6 +241,20 @@ func (g *ResourceGrant) Require(ctx context.Context, op types.ResourceOperation,
 	return nil
 }
 
+// RequireResource consumes one member without widening a batch grant. The
+// complete admitted set is revalidated, preserving its all-or-none semantics.
+func (g *ResourceGrant) RequireResource(ctx context.Context, op types.ResourceOperation, ref ResourceRef) error {
+	if g == nil || op != g.operation {
+		return ErrForbidden
+	}
+	for _, selected := range g.refs {
+		if selected == ref {
+			return g.Require(ctx, op, g.refs)
+		}
+	}
+	return ErrForbidden
+}
+
 // AuditSnapshot returns detached evidence; restoring it cannot restore authority.
 func (g *ResourceGrant) AuditSnapshot() []ResourceAuthorizationAudit {
 	if g == nil {
