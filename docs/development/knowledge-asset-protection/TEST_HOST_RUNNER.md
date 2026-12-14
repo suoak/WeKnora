@@ -44,6 +44,11 @@ The next offline-cache attempt passed. Source
 `699cce8008cddbf25bae795710fb49271e8411b8` then passed on the internal network,
 with 52 passing test/subtest events and no failed test events. Its PostgreSQL and
 Go containers were stopped and retained.
+After the authorized host consolidation, source
+`cbdf54e57cc538ce28e590bb3b457a7f24429ab8` passed 71 test/subtest events with no
+failures, including exact manifests, retained binding concurrency, permission
+snapshot preservation and migration 3070 rollback. Its task containers stopped
+normally. See [consolidation and MySQL isolation](TEST_CONSOLIDATION.md).
 See [host receipt](evidence/retention-test-host.json),
 [case list](evidence/retention-test-cases.json), and
 [all attempt receipts](evidence/retention-test-attempts.json).
