@@ -1,7 +1,9 @@
+import { assetMessagesEn } from '../assetMessages'
 import { notificationsEn } from '../notificationMessages'
 import { branding } from '../../config/branding'
 
 export default {
+  assets: assetMessagesEn,
   wikiTableReview: {
     open: "View retained review metadata",
     boundary: "Viewing metadata makes no model call. Resuming scheduling does not adopt a candidate. Changed inputs may incur another model charge.",

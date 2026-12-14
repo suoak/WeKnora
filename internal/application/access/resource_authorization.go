@@ -262,3 +262,48 @@ func (g *ResourceGrant) AuditSnapshot() []ResourceAuthorizationAudit {
 	}
 	return append([]ResourceAuthorizationAudit(nil), g.audit...)
 }
+
+// AllowedBatch evaluates a listing/action projection with one live fact load.
+// Decisions are not grants: mutations and file reads still require AuthorizeBatch.
+func (a *ResourceAuthorizer) AllowedBatch(ctx context.Context, op types.ResourceOperation,
+	refs []ResourceRef,
+) (map[string]bool, error) {
+	if a == nil || a.loader == nil || !op.Valid() || op == types.ResourcePurge || len(refs) == 0 ||
+		len(refs) > MaxResourceAuthorizationBatch {
+		return nil, ErrForbidden
+	}
+	principal, ok := types.PrincipalFromContext(ctx)
+	if !ok || !principal.Valid() {
+		return nil, ErrUnauthorized
+	}
+	batch, err := a.loader.LoadResourceAccessBatch(ctx, op, append([]ResourceRef(nil), refs...))
+	if err != nil {
+		return nil, err
+	}
+	if batch == nil || batch.Caller != types.CallerFromContext(ctx) || batch.Principal != principal ||
+		len(batch.Facts) != len(refs) {
+		return nil, ErrForbidden
+	}
+	wanted := make(map[string]ResourceRef, len(refs))
+	for _, ref := range refs {
+		if ref.KnowledgeID == "" || ref.KBID == "" || ref.TenantID == 0 || ref.Destination != (ResourceDestination{}) {
+			return nil, ErrForbidden
+		}
+		if _, exists := wanted[ref.KnowledgeID]; exists {
+			return nil, ErrForbidden
+		}
+		wanted[ref.KnowledgeID] = ref
+	}
+	allowed := make(map[string]bool, len(refs))
+	for _, fact := range batch.Facts {
+		ref, found := wanted[fact.KnowledgeID]
+		if !found || ref != fact.ResourceRef {
+			return nil, ErrForbidden
+		}
+		if _, duplicate := allowed[fact.KnowledgeID]; duplicate {
+			return nil, ErrForbidden
+		}
+		allowed[fact.KnowledgeID] = resourceOperationAllowed(op, fact, time.Now().UTC())
+	}
+	return allowed, nil
+}

@@ -40,6 +40,7 @@ type Selection struct {
 	Resources []ResourceReceipt
 	// PermissionSnapshot is server-produced audit evidence, never authority.
 	PermissionSnapshot json.RawMessage `json:"permission_snapshot,omitempty"`
+	RecoveryMetadata   json.RawMessage `json:"recovery_metadata,omitempty"`
 }
 
 // TrashCommand is internal service input, never decoded from an HTTP body.
@@ -87,6 +88,7 @@ type knowledge struct {
 	Metadata           string `json:"-"`
 	UpdatedAt          time.Time
 	PermissionSnapshot json.RawMessage `gorm:"-" json:"permission_snapshot,omitempty"`
+	RecoveryMetadata   json.RawMessage `gorm:"-" json:"recovery_metadata,omitempty"`
 }
 
 func operationID(request, knowledgeID string) string {
@@ -114,6 +116,11 @@ func (s *Store) Trash(ctx context.Context, c TrashCommand) ([]TrashRecord, error
 			return nil, errors.New("invalid permission audit snapshot")
 		}
 		items[n].PermissionSnapshot = append(json.RawMessage(nil), item.PermissionSnapshot...)
+		if len(item.RecoveryMetadata) > 1<<20 ||
+			(len(item.RecoveryMetadata) > 0 && !json.Valid(item.RecoveryMetadata)) {
+			return nil, errors.New("invalid recovery metadata")
+		}
+		items[n].RecoveryMetadata = append(json.RawMessage(nil), item.RecoveryMetadata...)
 		items[n].Resources = append([]ResourceReceipt(nil), item.Resources...)
 		sort.Slice(items[n].Resources, func(i, j int) bool {
 			return items[n].Resources[i].ID < items[n].Resources[j].ID
@@ -238,6 +245,7 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 				}
 			}
 			row.PermissionSnapshot = item.PermissionSnapshot
+			row.RecoveryMetadata = item.RecoveryMetadata
 			snapshot, err := json.Marshal(row)
 			if err != nil {
 				return err

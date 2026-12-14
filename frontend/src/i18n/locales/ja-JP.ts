@@ -1,6 +1,8 @@
+import { assetMessagesEn } from '../assetMessages'
 import enUS from './en-US'
 
 const messages = {
+  assets: assetMessagesEn,
   wikiTableReview: {
     open: "保持された確認用メタデータを表示",
     boundary: "メタデータの表示ではモデルを呼び出しません。処理の再開は候補の採用ではありません。入力が変わると、新たなモデル料金が発生する場合があります。",

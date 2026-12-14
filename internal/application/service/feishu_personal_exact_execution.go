@@ -87,7 +87,8 @@ func (p *PersonalRecovery) commitExactPersonalDocument(tx *gorm.DB, proof *perso
 			return errPersonalExactDocument
 		}
 		var bindings []types.ResourceBinding
-		if err = locked.Clauses(clause.Locking{Strength: "SHARE"}).Where("resource_id=?", resource.ID).
+		if err = types.KnowledgeResourceOrigins(locked, proof.tenant, proof.knowledge).
+			Clauses(clause.Locking{Strength: "SHARE"}).Where("resource_id=?", resource.ID).
 			Limit(2).Find(&bindings).Error; err != nil {
 			return err
 		}

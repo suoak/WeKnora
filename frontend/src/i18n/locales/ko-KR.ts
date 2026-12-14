@@ -1,7 +1,9 @@
+import { assetMessagesEn } from '../assetMessages'
 import { branding } from '../../config/branding'
 import enUS from './en-US'
 
 const messages = {
+  assets: assetMessagesEn,
   wikiTableReview: {
     open: "보관된 검토 메타데이터 보기",
     boundary: "메타데이터를 볼 때 모델을 호출하지 않습니다. 처리 재개는 후보 적용을 뜻하지 않습니다. 입력이 바뀌면 새 모델 비용이 발생할 수 있습니다.",

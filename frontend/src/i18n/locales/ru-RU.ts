@@ -1,7 +1,9 @@
+import { assetMessagesEn } from '../assetMessages'
 import { branding } from '../../config/branding'
 import enUS from './en-US'
 
 const messages = {
+  assets: assetMessagesEn,
   wikiTableReview: {
     open: "Показать сохранённые метаданные проверки",
     boundary: "Просмотр метаданных не вызывает модель. Возобновление обработки не означает принятие кандидата. При изменении входных данных возможны новые расходы на модель.",

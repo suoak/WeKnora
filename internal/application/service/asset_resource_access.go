@@ -1,0 +1,335 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"gorm.io/gorm"
+)
+
+// AssetResourceAccessLoader adapts live application identities, memberships,
+// shares, Personal Key scopes and source/document policies. It owns no ACL DB.
+type AssetResourceAccessLoader struct {
+	db       *gorm.DB
+	keys     interfaces.TenantAPIKeyRepository
+	shares   interfaces.KBShareService
+	agents   interfaces.AgentShareService
+	document *DocumentReadPolicy
+	portal   *PortalMCPKnowledge
+}
+
+func NewAssetResourceAccessLoader(db *gorm.DB, keys interfaces.TenantAPIKeyRepository,
+	shares interfaces.KBShareService, agents interfaces.AgentShareService,
+	document *DocumentReadPolicy, portal *PortalMCPKnowledge,
+) *AssetResourceAccessLoader {
+	return &AssetResourceAccessLoader{
+		db: db, keys: keys, shares: shares,
+		agents: agents, document: document, portal: portal,
+	}
+}
+
+type assetAccessDocument struct {
+	ID, KnowledgeBaseID, FileHash, ParseStatus, EnableStatus, EmbeddingModelID, Metadata string
+	TenantID                                                                             uint64
+	UpdatedAt                                                                            time.Time
+	DeletedAt                                                                            *time.Time
+	AssetState                                                                           assetlifecycle.State
+	AssetVersion                                                                         int64
+}
+
+type assetAccessKB struct {
+	ID, PrivateOwnerID, EmbeddingModelID string
+	TenantID                             uint64
+	IsTemporary                          bool
+	UpdatedAt                            time.Time
+}
+
+type assetAccessIdentity struct {
+	ID            string
+	IsActive      bool
+	IsSystemAdmin bool
+	UpdatedAt     time.Time
+}
+
+// LoadResourceAccessBatch never reads title/body/file URLs for authorization.
+// Every call starts a fresh policy phase, including grant revalidation.
+func (l *AssetResourceAccessLoader) LoadResourceAccessBatch(ctx context.Context,
+	op types.ResourceOperation, refs []access.ResourceRef,
+) (*access.ResourceAccessBatch, error) {
+	if l == nil || l.db == nil || !op.Valid() || op == types.ResourcePurge || len(refs) == 0 ||
+		len(refs) > access.MaxResourceAuthorizationBatch {
+		return nil, access.ErrForbidden
+	}
+	caller := types.CallerFromContext(ctx)
+	principal, ok := types.PrincipalFromContext(ctx)
+	if !ok || principal.Type != types.PrincipalWebUser || principal.ID != caller.UserID ||
+		principal.ID == "" || types.IsSyntheticUserID(principal.ID) {
+		return nil, access.ErrUnauthorized
+	}
+	// Preserve cancellation/identity, discard previous read authority caches and
+	// keep operation preflight reads out of the eventual HTTP body-read ledger.
+	fresh := types.WithPrivateKBOwnerReadFactLoader(types.WithLegacyReadScope(ctx), nil)
+	fresh = access.WithoutPortalReadFactReuse(access.WithoutPortalSnapshotReads(fresh))
+	db := l.db.WithContext(fresh)
+	var identity assetAccessIdentity
+	if err := db.Table("users").Select("id,is_active,is_system_admin,updated_at").
+		Where("id=? AND deleted_at IS NULL", principal.ID).Take(&identity).Error; err != nil {
+		return nil, err
+	}
+	if !identity.IsActive {
+		return nil, access.ErrUnauthorized
+	}
+	var member types.TenantMember
+	err := db.Table("tenant_members").Where("user_id=? AND tenant_id=? AND deleted_at IS NULL",
+		principal.ID, caller.TenantID).Take(&member).Error
+	memberActive := err == nil && member.Status == types.TenantMemberStatusActive && member.Role.IsValid()
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	liveCaller := caller
+	if memberActive {
+		liveCaller.Role = member.Role
+	} else {
+		liveCaller.Role = types.TenantRoleViewer
+	}
+	fresh = types.WithCaller(fresh, liveCaller)
+	keyVersion, keyCtx, err := l.liveAssetCredential(fresh, op)
+	if err != nil {
+		return nil, err
+	}
+	fresh, db = keyCtx, l.db.WithContext(keyCtx)
+	ids, kbIDs := make([]string, 0, len(refs)), make([]string, 0, len(refs))
+	for _, ref := range refs {
+		ids, kbIDs = append(ids, ref.KnowledgeID), append(kbIDs, ref.KBID)
+	}
+	var documents []assetAccessDocument
+	if err := db.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id,k.updated_at,k.file_hash,
+k.parse_status,k.enable_status,k.embedding_model_id,k.metadata,k.deleted_at,
+COALESCE(a.state,'active') AS asset_state,COALESCE(a.version,0) AS asset_version
+FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
+WHERE k.id IN ?`, ids).Scan(&documents).Error; err != nil {
+		return nil, err
+	}
+	if len(documents) != len(refs) {
+		return nil, access.ErrForbidden
+	}
+	var kbRows []assetAccessKB
+	if err := db.Raw(`SELECT kb.id,kb.tenant_id,kb.embedding_model_id,kb.is_temporary,kb.updated_at,
+COALESCE(p.owner_id,'') AS private_owner_id FROM knowledge_bases kb
+JOIN tenants t ON t.id=kb.tenant_id AND t.status='active' AND t.deleted_at IS NULL
+LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_at IS NULL`, kbIDs).
+		Scan(&kbRows).Error; err != nil {
+		return nil, err
+	}
+	kbs := make(map[string]assetAccessKB, len(kbRows))
+	for _, kb := range kbRows {
+		kbs[kb.ID] = kb
+	}
+	byID := make(map[string]assetAccessDocument, len(documents))
+	for _, doc := range documents {
+		byID[doc.ID] = doc
+	}
+	// These are existing live authorization facts, not new policy tables.
+	var sources []struct {
+		ID, KnowledgeBaseID, LegacyAccessState string
+		UpdatedAt                              time.Time
+		DeletedAt                              *time.Time
+	}
+	if err := db.Table("data_sources").Select("id,knowledge_base_id,legacy_access_state,deleted_at").
+		Where("knowledge_base_id IN ?", kbIDs).Order("id").Find(&sources).Error; err != nil {
+		return nil, err
+	}
+	var legacy []struct {
+		ID, KnowledgeID, State, SourceRevision string
+		Generation                             int64
+		UpdatedAt                              time.Time
+	}
+	if err := db.Table("feishu_legacy_resources").
+		Select("id,knowledge_id,state,source_revision,generation,updated_at").
+		Where("knowledge_id IN ?", ids).Order("id").Find(&legacy).Error; err != nil {
+		return nil, err
+	}
+	var shares []struct {
+		ID, OrganizationID, KnowledgeBaseID, Permission string
+		UpdatedAt                                       time.Time
+		DeletedAt                                       *time.Time
+	}
+	if err := db.Table("kb_shares").Select("id,organization_id,knowledge_base_id,permission,updated_at,deleted_at").
+		Where("knowledge_base_id IN ?", kbIDs).Order("id").Find(&shares).Error; err != nil {
+		return nil, err
+	}
+	portalDocuments := map[string]bool{}
+	_, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+	if assetReadOperation(op) && op != types.ResourceDownload && keyed && l.portal != nil && l.portal.Resolver != nil {
+		if targets, resolveErr := l.portal.Resolver.Resolve(fresh, kbIDs); resolveErr == nil {
+			for _, target := range targets {
+				if err := target.Revalidate(fresh); err != nil {
+					return nil, err
+				}
+				for _, id := range target.DocumentIDs() {
+					portalDocuments[id] = true
+				}
+			}
+		}
+	}
+	batch := &access.ResourceAccessBatch{Caller: caller, Principal: principal}
+	for _, ref := range refs {
+		doc, found := byID[ref.KnowledgeID]
+		kb, kbFound := kbs[ref.KBID]
+		if !found || !kbFound || doc.TenantID != ref.TenantID || doc.KnowledgeBaseID != ref.KBID ||
+			kb.TenantID != ref.TenantID || kb.IsTemporary || (doc.DeletedAt != nil && doc.AssetVersion == 0) {
+			return nil, access.ErrForbidden
+		}
+		if ref.OrganizationID != "" {
+			var count int64
+			if err := db.Table("organization_tenant_members").Where("organization_id=? AND tenant_id=?",
+				ref.OrganizationID, ref.TenantID).Count(&count).Error; err != nil || count != 1 {
+				return nil, access.ErrForbidden
+			}
+		}
+		parent := &types.KnowledgeBase{ID: kb.ID, TenantID: kb.TenantID, PrivateOwnerID: kb.PrivateOwnerID}
+		required := types.OrgRoleEditor
+		if assetReadOperation(op) && op != types.ResourceDownload {
+			required = types.OrgRoleViewer
+		}
+		resolved, resolveErr := access.ResolveKB(fresh, access.KBRequest{Caller: liveCaller}, parent,
+			required, l.shares, l.agents)
+		baseAllowed := memberActive && resolveErr == nil
+		if (!assetReadOperation(op) || op == types.ResourceDownload) &&
+			op != types.ResourceInspectAsset && kb.TenantID == caller.TenantID {
+			baseAllowed = baseAllowed && member.Role.HasPermission(types.TenantRoleContributor)
+		}
+		if resolved != nil && !assetReadOperation(op) {
+			baseAllowed = baseAllowed && access.RequireKBWrite(resolved.Context(fresh), parent) == nil
+		}
+		if op == types.ResourceInspectAsset {
+			baseAllowed = identity.IsSystemAdmin || (memberActive && caller.TenantID == ref.TenantID &&
+				member.Role.HasPermission(types.TenantRoleAdmin)) || (baseAllowed && kb.PrivateOwnerID == principal.ID)
+			// A member may inspect their own deleted records; list ownership is
+			// additionally checked against the server-loaded trash record.
+			baseAllowed = baseAllowed || (memberActive && resolveErr == nil)
+		}
+		baseAllowed = baseAllowed || (assetReadOperation(op) && portalDocuments[doc.ID])
+		sourceAllowed := true
+		if op != types.ResourceTrash && op != types.ResourceInspectAsset {
+			sourceAllowed = types.CheckKnowledgeSourceAuthority(db, doc.ID, ref.KBID) == nil
+		}
+		documentAllowed := true
+		if l.document != nil && l.document.enabled && op != types.ResourceInspectAsset {
+			documentAllowed = false
+			if l.document.reader != nil && doc.AssetState == assetlifecycle.Active {
+				readOp := types.DocumentRead
+				if mapped, ok := op.DocumentReadOperation(); ok {
+					readOp = mapped
+				}
+				_, err := l.document.reader.Authorize(fresh, kb.ID, doc.ID, readOp)
+				documentAllowed = err == nil
+			}
+		}
+		mode := "inherit"
+		if l.document != nil && l.document.enabled {
+			mode = "restrict"
+		}
+		var protection struct {
+			Version       int64
+			CoreProtected bool
+			Settings      string
+		}
+		if err := db.Table("knowledge_asset_policies").Where("tenant_id=? AND knowledge_base_id=?",
+			ref.TenantID, ref.KBID).Take(&protection).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		batch.Facts = append(batch.Facts, access.ResourceAccessFacts{
+			ResourceRef: ref, ACLMode: mode, BoundaryAllowed: true, BaseAllowed: baseAllowed,
+			DocumentAllowed: documentAllowed, SourceAllowed: sourceAllowed, ProtectionAllowed: true,
+			Lifecycle: doc.AssetState, RetrievalEnabled: doc.EnableStatus == "enabled",
+			ValidUntil: time.Now().UTC().Add(30 * time.Second),
+			Versions: access.ResourceAccessVersions{
+				Identity: assetFactVersion(identity), Credential: keyVersion, Membership: assetFactVersion(member),
+				ACL: assetFactVersion([]any{kb, shares}), Source: assetFactVersion([]any{doc.Metadata, sources, legacy}),
+				Lifecycle: doc.AssetVersion, Protection: assetFactVersion(protection),
+				Content: assetFactDigest([]any{doc.UpdatedAt, doc.FileHash, doc.EmbeddingModelID, kb.EmbeddingModelID}),
+			},
+		})
+	}
+	return batch, nil
+}
+
+func assetReadOperation(op types.ResourceOperation) bool {
+	return op == types.ResourceRead || op == types.ResourceRetrieve || op == types.ResourceDownload
+}
+
+func assetFactDigest(value any) string {
+	encoded, _ := json.Marshal(value)
+	digest := sha256.Sum256(encoded)
+	return hex.EncodeToString(digest[:])
+}
+
+func assetFactVersion(value any) int64 {
+	encoded, _ := json.Marshal(value)
+	digest := sha256.Sum256(encoded)
+	return int64(binary.BigEndian.Uint64(digest[:8]) & uint64(0x7fffffffffffffff))
+}
+
+func (l *AssetResourceAccessLoader) liveAssetCredential(ctx context.Context,
+	op types.ResourceOperation,
+) (int64, context.Context, error) {
+	scope, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+	if !keyed {
+		return 0, ctx, nil
+	}
+	var key struct {
+		ID                             uint64
+		OwnerUserID                    *string
+		ScopeType                      types.APIKeyScopeType
+		Capabilities, KnowledgeBaseIDs string
+		FullAccess                     bool
+		RevokedAt, ExpiresAt           *time.Time
+		UpdatedAt                      time.Time
+	}
+	if err := l.db.WithContext(ctx).Table("tenant_api_keys").Select(
+		"id,owner_user_id,scope_type,capabilities,knowledge_base_ids,full_access,revoked_at,expires_at,updated_at").
+		Where("id=?", scope.KeyID).Take(&key).Error; err != nil {
+		return 0, ctx, err
+	}
+	if key.ScopeType != types.APIKeyScopeUserMCP || key.OwnerUserID == nil ||
+		*key.OwnerUserID != types.CallerFromContext(ctx).UserID || key.RevokedAt != nil ||
+		key.ExpiresAt != nil && !time.Now().Before(*key.ExpiresAt) {
+		return 0, ctx, access.ErrUnauthorized
+	}
+	live := scope
+	live.FullAccess = key.FullAccess
+	if err := json.Unmarshal([]byte(key.Capabilities), &live.Capabilities); err != nil {
+		return 0, ctx, err
+	}
+	capability := types.APIKeyCapabilityIngest
+	if assetReadOperation(op) {
+		capability = types.APIKeyCapabilityRetrieve
+	}
+	if !live.HasCapability(capability) || !scope.HasCapability(capability) {
+		return 0, ctx, access.ErrForbidden
+	}
+	lookup, ok := l.keys.(interfaces.UserMCPAPIKeyRepository)
+	if !ok {
+		return 0, ctx, access.ErrForbidden
+	}
+	current, err := lookup.GetUserMCPTenantScope(ctx, key.ID, types.CallerFromContext(ctx).TenantID)
+	if err != nil || current == nil {
+		return 0, ctx, access.ErrForbidden
+	}
+	live.KnowledgeBaseRestricted = current.KBScopeMode == types.APIKeyKBScopeSelected
+	live.KnowledgeBaseIDs = types.StringArray{}
+	for _, kb := range current.KnowledgeBases {
+		live.KnowledgeBaseIDs = append(live.KnowledgeBaseIDs, kb.KnowledgeBaseID)
+	}
+	return assetFactVersion([]any{key, current}), types.WithTenantAPIKeyScope(ctx, live), nil
+}

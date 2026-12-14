@@ -86,7 +86,8 @@ func (p *PersonalRecovery) prepareExactPublishedSnapshot(
 		return nil, errPersonalExactDocument
 	}
 	var bindings []types.ResourceBinding
-	if err = p.service.db.WithContext(ctx).Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
+	if err = types.KnowledgeResourceOrigins(p.service.db.WithContext(ctx), receipt.TenantID, m.KnowledgeID).
+		Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
 		return nil, err
 	}
 	if len(bindings) != 1 || bindings[0].ID != receipt.BindingID ||
@@ -140,7 +141,8 @@ func (p *PersonalRecovery) prepareExactPublishedSnapshot(
 	if err = p.service.db.WithContext(ctx).Where("id=?", file.ID).Take(&currentFile).Error; err != nil {
 		return nil, err
 	}
-	if err = p.service.db.WithContext(ctx).Where("resource_id=?", file.ID).
+	if err = types.KnowledgeResourceOrigins(p.service.db.WithContext(ctx), receipt.TenantID, m.KnowledgeID).
+		Where("resource_id=?", file.ID).
 		Limit(2).Find(&currentBindings).Error; err != nil {
 		return nil, err
 	}

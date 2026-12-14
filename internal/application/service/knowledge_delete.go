@@ -121,6 +121,9 @@ func deleteExtractedImages(
 
 // DeleteKnowledge deletes a knowledge entry and all related resources
 func (s *knowledgeService) DeleteKnowledge(ctx context.Context, id string) error {
+	if handled, err := s.assetAwareDelete(ctx, []string{id}); handled {
+		return err
+	}
 	plan, err := s.planKnowledgeDelete(ctx, []string{id})
 	if err != nil {
 		return err
@@ -433,6 +436,9 @@ func buildKnowledgeVectorDeleteGroups(
 
 // DeleteKnowledgeList deletes a knowledge entry and all related resources
 func (s *knowledgeService) DeleteKnowledgeList(ctx context.Context, ids []string) error {
+	if handled, err := s.assetAwareDelete(ctx, ids); handled {
+		return err
+	}
 	plan, err := s.planKnowledgeDelete(ctx, ids)
 	if err != nil {
 		return err
@@ -728,6 +734,9 @@ func (s *knowledgeService) cleanupKnowledgeResources(ctx context.Context, knowle
 
 // ProcessKnowledgeListDelete handles Asynq knowledge list delete tasks
 func (s *knowledgeService) ProcessKnowledgeListDelete(ctx context.Context, t *asynq.Task) error {
+	if s.assets != nil {
+		return s.assets.IsolateLegacyDelete(ctx, t)
+	}
 	var payload types.KnowledgeListDeletePayload
 	if err := json.Unmarshal(t.Payload(), &payload); err != nil {
 		logger.Errorf(ctx, "Failed to unmarshal knowledge list delete payload: %v", err)

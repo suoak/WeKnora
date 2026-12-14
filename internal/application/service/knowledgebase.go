@@ -31,6 +31,7 @@ const kbTaskCleanupTimeout = 5 * time.Second
 
 // knowledgeBaseService implements the knowledge base service interface
 type knowledgeBaseService struct {
+	assetsGoverned   bool
 	personalRecovery *PersonalRecovery
 	documentACL      *DocumentReadPolicy
 	repo             interfaces.KnowledgeBaseRepository
@@ -757,6 +758,9 @@ func (s *knowledgeBaseService) applyUserKBPins(
 // This method marks the knowledge base as deleted and enqueues an async task
 // to handle the heavy cleanup operations (embeddings, chunks, files, graph data)
 func (s *knowledgeBaseService) DeleteKnowledgeBase(ctx context.Context, id string) error {
+	if s.assetsGoverned {
+		return assetDestructiveOperationUnavailable()
+	}
 	if id == "" {
 		logger.Error(ctx, "Knowledge base ID is empty")
 		return errors.New("knowledge base ID cannot be empty")

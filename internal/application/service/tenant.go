@@ -21,8 +21,9 @@ type ListTenantsParams struct {
 
 // tenantService implements the TenantService interface
 type tenantService struct {
-	repo        interfaces.TenantRepository // Repository for tenant data operations
-	storageRepo interfaces.StorageBackendRepository
+	assetsGoverned bool
+	repo           interfaces.TenantRepository // Repository for tenant data operations
+	storageRepo    interfaces.StorageBackendRepository
 }
 
 func (s *tenantService) CheckLegacyReadScope(ctx context.Context) error {
@@ -182,6 +183,9 @@ func (s *tenantService) UpdateTenant(ctx context.Context, tenant *types.Tenant) 
 
 // DeleteTenant removes a tenant by their ID
 func (s *tenantService) DeleteTenant(ctx context.Context, id uint64) error {
+	if s.assetsGoverned {
+		return assetDestructiveOperationUnavailable()
+	}
 	logger.Info(ctx, "Start deleting tenant")
 
 	if id == 0 {

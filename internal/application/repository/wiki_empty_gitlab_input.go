@@ -70,7 +70,8 @@ func emptyGitLabWikiInputVersion(db *gorm.DB, tenant uint64, kb, id string) (str
 		return "", ErrWikiMCPUnverified
 	}
 	var bindings []types.ResourceBinding
-	if err := db.Where("resource_id=?", resource.ID).Limit(2).Find(&bindings).Error; err != nil {
+	if err := types.KnowledgeResourceOrigins(db, tenant, id).
+		Where("resource_id=?", resource.ID).Limit(2).Find(&bindings).Error; err != nil {
 		return "", err
 	}
 	if len(bindings) != 1 || bindings[0].TenantID != tenant || bindings[0].OwnerID != id ||

@@ -77,7 +77,8 @@ AND t.status='active' AND t.deleted_at IS NULL`+suffix,
 		return false, ErrPersonalIdentity
 	}
 	var bindings []types.ResourceBinding
-	if err := query().Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
+	if err := types.KnowledgeResourceOrigins(query(), a.CallerTenantID, m.KnowledgeID).
+		Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
 		return false, err
 	}
 	if len(bindings) != 1 || bindings[0].TenantID != a.CallerTenantID ||

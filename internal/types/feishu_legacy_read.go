@@ -145,6 +145,14 @@ func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) error {
 	if err := CheckAssetDocumentRead(db, knowledgeID, kbID); err != nil {
 		return err
 	}
+	return CheckKnowledgeSourceAuthority(db, knowledgeID, kbID)
+}
+
+// CheckKnowledgeSourceAuthority checks the existing private/source policy only.
+// It grants no document read or lifecycle exemption. Lifecycle orchestration
+// uses it for retained identities; every body reader must still call
+// CheckLegacySourceRead. The caller must load the persisted KB/tenant binding.
+func CheckKnowledgeSourceAuthority(db *gorm.DB, knowledgeID, kbID string) error {
 	if err := CheckPrivateKBRead(db, knowledgeID, kbID); err != nil {
 		return err
 	}

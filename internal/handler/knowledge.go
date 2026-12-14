@@ -13,6 +13,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/filetransport"
@@ -29,6 +30,7 @@ import (
 
 // KnowledgeHandler processes HTTP requests related to knowledge resources
 type KnowledgeHandler struct {
+	assets            *service.AssetLifecycleService
 	cfg               *config.Config
 	kgService         interfaces.KnowledgeService
 	kbService         interfaces.KnowledgeBaseService
@@ -1738,6 +1740,19 @@ func (h *KnowledgeHandler) requireKnowledgeInKB(
 // @Security     ApiKeyAuth
 // @Router       /knowledge/{id} [delete]
 func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {
+	if h.assets != nil {
+		var request struct {
+			Reason string `json:"reason"`
+		}
+		if c.Request.ContentLength > 0 {
+			if err := c.ShouldBindJSON(&request); err != nil {
+				_ = c.Error(errors.NewBadRequestError("无效的删除请求"))
+				return
+			}
+		}
+		h.trashKnownKnowledge(c, []string{c.Param("id")}, request.Reason)
+		return
+	}
 	ctx := c.Request.Context()
 
 	logger.Info(ctx, "Start deleting knowledge")
@@ -1790,8 +1805,9 @@ func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {
 
 // BatchDeleteKnowledgeRequest is the body schema for POST /knowledge/batch-delete.
 type BatchDeleteKnowledgeRequest struct {
-	KBID string   `json:"kb_id" binding:"required"`
-	IDs  []string `json:"ids"  binding:"required"`
+	KBID   string   `json:"kb_id" binding:"required"`
+	IDs    []string `json:"ids"  binding:"required"`
+	Reason string   `json:"reason"`
 }
 
 // BatchDeleteKnowledge godoc
@@ -1817,6 +1833,10 @@ func (h *KnowledgeHandler) BatchDeleteKnowledge(c *gin.Context) {
 	}
 
 	ids := dedupeKnowledgeIDs(req.IDs)
+	if h.assets != nil {
+		h.trashKnownKnowledge(c, ids, req.Reason)
+		return
+	}
 	if len(ids) == 0 {
 		c.Error(errors.NewBadRequestError("ids cannot be empty"))
 		return
@@ -1898,6 +1918,10 @@ func (h *KnowledgeHandler) BatchDeleteKnowledge(c *gin.Context) {
 // @Security     ApiKeyAuth
 // @Router       /knowledge-bases/{id}/knowledge [delete]
 func (h *KnowledgeHandler) ClearKnowledgeBaseContents(c *gin.Context) {
+	if h.assets != nil {
+		_ = c.Error(knowledgeAssetError(assetlifecycle.ErrApprovalRequired))
+		return
+	}
 	ctx := c.Request.Context()
 	logger.Info(ctx, "Start clearing knowledge base contents")
 

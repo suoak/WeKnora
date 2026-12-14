@@ -105,9 +105,14 @@ CASE WHEN COALESCE(k.id,tr.knowledge_id) IS NOT NULL AND NOT EXISTS(
  SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=r.tenant_id
  AND a.knowledge_id=COALESCE(k.id,tr.knowledge_id) AND a.state<>'active')
  AND EXISTS(SELECT 1 FROM knowledges live WHERE live.id=COALESCE(k.id,tr.knowledge_id) AND live.deleted_at IS NULL)
+ AND EXISTS(SELECT 1 FROM resource_bindings current_binding WHERE current_binding.resource_id=r.id
+ AND current_binding.owner_type='knowledge' AND current_binding.owner_id=COALESCE(k.id,tr.knowledge_id)
+ AND current_binding.tenant_id=r.tenant_id)
  THEN TRUE ELSE FALSE END AS active
 FROM resources r JOIN resource_bindings b ON b.resource_id=r.id
-LEFT JOIN knowledges k ON b.owner_type='knowledge' AND k.id=b.owner_id AND k.tenant_id=r.tenant_id
+LEFT JOIN knowledges k ON k.tenant_id=r.tenant_id AND
+((b.owner_type='knowledge' AND k.id=b.owner_id) OR
+ (b.owner_type='knowledge_asset' AND b.owner_id=('active:' || k.id)))
 LEFT JOIN knowledge_trash_records tr ON b.owner_type='knowledge_asset' AND tr.id=b.owner_id AND tr.tenant_id=r.tenant_id
 WHERE (r.id=? OR r.physical_path=? OR ('resource://' || r.handle)=?) AND (?=0 OR r.tenant_id=?)
 AND b.owner_type IN ('knowledge','knowledge_asset')`, path, path, path, tenant, tenant).Scan(&bindings).Error
@@ -116,13 +121,17 @@ AND b.owner_type IN ('knowledge','knowledge_asset')`, path, path, path, tenant, 
 	}
 	for _, binding := range bindings {
 		if !binding.Active {
-			return true, types.ErrAssetNotVisible
+			continue
 		}
 		if err := types.CheckLegacySourceRead(r.db.WithContext(ctx), binding.KnowledgeID, binding.KBID); err != nil {
-			return true, err
+			continue
 		}
+		return true, nil
 	}
-	return len(bindings) > 0, nil
+	if len(bindings) > 0 {
+		return true, types.ErrAssetNotVisible
+	}
+	return false, nil
 }
 
 // CheckLegacyFileRead composes lifecycle and existing source/owner checks.

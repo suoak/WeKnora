@@ -61,8 +61,13 @@ func (s *resourceCatalogFileService) VerifyAssetResource(
 	}
 	backend, ok := s.inner.(*backendScopedFileService)
 	backendID, innerPath, scoped := types.ParseStorageBackendPath(resource.PhysicalPath)
+	if !scoped {
+		// Protected legacy enrollment pins the original backend in the catalog
+		// without rewriting old physical URLs. No default backend is consulted.
+		innerPath = resource.PhysicalPath
+	}
 	if !ok || backend == nil || backend.inner == nil || resource.StorageBackendID == "" ||
-		backend.backendID != resource.StorageBackendID || !scoped || backendID != resource.StorageBackendID ||
+		backend.backendID != resource.StorageBackendID || (scoped && backendID != resource.StorageBackendID) ||
 		types.ParseProviderScheme(innerPath) != resource.Provider || resource.Provider == "dummy" {
 		return empty, recycle.ErrIncomplete
 	}

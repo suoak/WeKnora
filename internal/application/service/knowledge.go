@@ -50,6 +50,7 @@ var (
 // knowledgeService implements the knowledge service interface
 // service 实现知识服务接口
 type knowledgeService struct {
+	assets              *AssetLifecycleService
 	derivedSourceBinder func(context.Context, *types.DataSource) (context.Context, error)
 	documentACL         *DocumentReadPolicy
 	personalRecovery    personalDispatchRunner

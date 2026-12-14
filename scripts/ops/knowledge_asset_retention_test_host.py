@@ -23,9 +23,9 @@ assert root.resolve()==root and root.stat().st_uid==os.geteuid()
 namespace={'__name__':'asset_resource_guard'}
 exec(GUARD,namespace)
 label='knowhub.asset-retention-test'
-prefix='knowhub-asset-retention-'+SHA[:12]+'-'+ATTEMPT
+prefix=('knowhub-asset-application-' if APPLICATION else 'knowhub-asset-retention-')+SHA[:12]+'-'+ATTEMPT
 pg=prefix+'-pg';runner=prefix+'-go';network=prefix+'-net'
-result={'source_sha':SHA,'scope':'isolated test-host PostgreSQL/SQLite retention integration; not application E2E',
+result={'source_sha':SHA,'scope':('isolated application-service business integration; not application E2E' if APPLICATION else 'isolated test-host PostgreSQL/SQLite retention integration; not application E2E'),
  'admission':None,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
  'status':'RUNNING','created_containers':[]}
 def save():
@@ -45,7 +45,7 @@ save()
 created=[]
 try:
  lease=namespace['acquire_execution_lease'](PARENT)
- result['admission']=namespace['require_admission']('start',3*1024**3,3*1024**3)
+ result['admission']=namespace['require_admission']('start',12*1024**3 if APPLICATION else 3*1024**3,5*1024**3 if APPLICATION else 3*1024**3)
  if run(['docker','ps','-q','--filter','label='+label]):
   raise RuntimeError('another isolated retention test is active')
  save()
@@ -83,7 +83,9 @@ try:
   'golang.org/x/sys','github.com/stretchr/testify','github.com/davecgh/go-spew',
   'github.com/pmezard/go-difflib','gopkg.in/yaml.v3']
  proxy=root/'module-proxy';proxy.mkdir()
- for module in modules:
+ if APPLICATION:
+  run(['docker','cp',donor+':/go/pkg/mod/cache/download/.',str(proxy)],300)
+ for module in ([] if APPLICATION else modules):
   version=versions[module]
   destination=proxy/module/'@v';destination.mkdir(parents=True,exist_ok=True)
   for extension in ['.mod','.info','.zip']:
@@ -104,16 +106,30 @@ try:
   time.sleep(1)
  else:raise RuntimeError('isolated postgres readiness failed')
  (root/'go-cache').mkdir();(root/'go-mod').mkdir()
+ include=root/'ci-includes';include.mkdir()
+ if APPLICATION:
+  import zipfile
+  archive=proxy/'github.com/mattn/go-sqlite3/@v'/(versions['github.com/mattn/go-sqlite3']+'.zip')
+  with zipfile.ZipFile(archive) as z:
+   for basename in ['sqlite3-binding.h','sqlite3ext.h']:
+    entries=[n for n in z.namelist() if n.endswith('/'+basename)]
+    assert len(entries)==1
+    (include/('sqlite3.h' if basename=='sqlite3-binding.h' else basename)).write_bytes(z.read(entries[0]))
  command=['docker','run','--name',runner,'--label',label+'='+SHA,'--network',network,
-  '--memory','2g','--memory-swap','2g','--cpus','2','--pids-limit','512',
+  '--memory',('4g' if APPLICATION else '2g'),'--memory-swap',('4g' if APPLICATION else '2g'),'--cpus','2','--pids-limit','512',
   '-e','GOMAXPROCS=2','-e','GOTOOLCHAIN=local','-e','GOSUMDB=sum.golang.org',
-  '-e','GOPROXY=file:///module-proxy',
+  '-e','GOPROXY=file:///module-proxy','-e','CGO_CFLAGS=-I/ci-includes',
+  '-v',str(include)+':/ci-includes:ro',
   '-e','KNOWHUB_ASSET_JOURNAL_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
   '-v',str(root/'go-cache')+':/root/.cache/go-build',
   '-v',str(root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
-  'go','test','-json','-race','-p=2','-count=1','-timeout=5m','./internal/assetlifecycle/...']
+  'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
+ if APPLICATION:
+  command+=['-run','^TestAssetBusiness','./internal/application/service']
+ else:
+  command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()
  with (root/'tests.jsonl').open('xb') as log:
   completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
@@ -136,25 +152,26 @@ finally:
 '''
 
 
-def target(sha, attempt):
+def target(sha, attempt, application=False):
     if len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
         raise ValueError("exact source SHA required")
     if not attempt.isdecimal() or not 1 <= int(attempt) <= 999:
         raise ValueError("bounded numeric attempt required")
-    return host.PARENT + "/asset-retention-" + sha[:12] + "-attempt-" + attempt
+    return host.PARENT + ("/asset-application-" if application else "/asset-retention-") + sha[:12] + "-attempt-" + attempt
 
 
-def start(sha, attempt):
-    remote = target(sha, attempt)
+def start(sha, attempt, application=False):
+    remote = target(sha, attempt, application)
     local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
     local.mkdir(exist_ok=True, parents=True)
     archive = local / ("retention-" + sha + ".tar")
     subprocess.run(["git", "archive", "--format=tar", "--output=" + str(archive), sha,
-                    "go.mod", "go.sum", "internal/assetlifecycle", "migrations", "third_party/anydoc-go"],
+                    * ([] if application else ["go.mod", "go.sum", "internal/assetlifecycle", "migrations", "third_party/anydoc-go"])],
                    cwd=ROOT, check=True)
     archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
     worker = ("ROOT=" + repr(remote) + "\nSHA=" + repr(sha) + "\nATTEMPT=" + repr(attempt)
               + "\nPARENT=" + repr(host.PARENT)
+              + "\nAPPLICATION=" + repr(application)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
               + "\n" + WORKER)
     with host.connect() as client:
@@ -188,8 +205,8 @@ def start(sha, attempt):
                           "launcher_pid": host.execute(client, launch, 15).strip()}))
 
 
-def status(sha, attempt):
-    remote = target(sha, attempt)
+def status(sha, attempt, application=False):
+    remote = target(sha, attempt, application)
     code = ("import pathlib,json\np=pathlib.Path(" + repr(remote) + ")\n"
             + "r=p/'result.json'\nprint(r.read_text() if r.exists() else "
             + "json.dumps({'status':'STARTING','launcher_log_present':(p/'launcher.log').exists()}))\n")
@@ -202,7 +219,7 @@ def status(sha, attempt):
                     transfer.get(remote + "/tests.jsonl", str(local / ("retention-" + sha + ".jsonl")))
                 except FileNotFoundError:
                     result["test_log_available"] = False
-            destination = local.parent / "retention-test-host.json"
+            destination = local.parent / ("application-test-host.json" if application else "retention-test-host.json")
             destination.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
             (local / ("retention-" + sha + "-attempt-" + attempt + ".json")).write_text(
                 json.dumps(result, indent=2) + "\n", encoding="utf8")
@@ -216,8 +233,9 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["start", "status"])
     parser.add_argument("sha")
     parser.add_argument("--attempt", default="1")
+    parser.add_argument("--application", action="store_true")
     args = parser.parse_args()
     if args.action == "start":
-        start(args.sha, args.attempt)
+        start(args.sha, args.attempt, args.application)
     else:
-        status(args.sha, args.attempt)
+        status(args.sha, args.attempt, args.application)

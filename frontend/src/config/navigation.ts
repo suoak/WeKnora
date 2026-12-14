@@ -14,6 +14,7 @@ export interface NavigationEntry {
   requiredAnyCapabilities?: DeploymentCapabilityKey[]
   minimumRole?: NavigationRole
   visibility?: 'all' | 'management'
+  systemAdminOnly?: boolean
   order: number
   settingsSection?: string
 }
@@ -31,6 +32,8 @@ export interface NavigationContext {
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   { id: 'portal', labelKey: 'navigation.portalHome', icon: 'home', route: '/portal', group: 'global', order: 10 },
   { id: 'knowledge-bases', labelKey: 'navigation.knowledgeBases', icon: 'knowledge-base', route: '/platform/knowledge-bases', group: 'workspace', order: 20 },
+  { id: 'knowledge-recycle-bin', labelKey: 'assets.recycle', icon: 'delete', route: '/platform/knowledge-assets', group: 'workspace', order: 21 },
+  { id: 'enterprise-assets', labelKey: 'assets.enterpriseAssets', icon: 'secured', route: '/platform/knowledge-assets?scope=enterprise', group: 'management', systemAdminOnly: true, order: 51 },
   { id: 'agents', labelKey: 'navigation.agents', icon: 'robot', route: '/platform/agents', group: 'workspace', requiredCapabilities: ['agents'], order: 30 },
   // User-scoped multi-space credentials: visibility and data scope must never
   // depend on the currently selected workspace.
@@ -46,6 +49,7 @@ const ROLE_LEVEL: Record<string, number> = { viewer: 10, contributor: 20, admin:
 export function visibleNavigationEntries(context: NavigationContext): NavigationEntry[] {
   return NAVIGATION_REGISTRY.filter((entry) => {
     if (context.isLiteMode && (entry.id === 'portal' || entry.group === 'workspace' || entry.group === 'management')) return false
+    if (entry.systemAdminOnly && !context.isSystemAdmin) return false
     if (entry.visibility === 'management' && !context.isSystemAdmin && (ROLE_LEVEL[context.role] || 0) < ROLE_LEVEL.admin) return false
     if (entry.minimumRole && (ROLE_LEVEL[context.role] || 0) < ROLE_LEVEL[entry.minimumRole]) return false
     if (!(entry.requiredCapabilities || []).every(context.supports)) return false
