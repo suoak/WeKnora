@@ -2,7 +2,7 @@
 
 P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `fecf42d95631e6020bc64ba6770536edf56488c5`，数据库为 3071；真实 REST 四格式批量删除恢复、浏览器单文档删除恢复、原始资源保留及新回收站入口已通过。私人知识隔离、MCP 新增与 8443 只读客户端新增实际通过证据。完整端到端验收仍未完成，不能由这些场景替代。
 
-用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。用户同时要求回收站不占用侧边栏：已将普通入口调整至空间知识库页面“更多”菜单，企业入口保留在“企业知识资产”内，已在 `7f439aa` 实际浏览器点击验收，见 `evidence/ui-recycle-entry.json` 及截图。
+用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。回收站入口第一次调整不完整：普通入口移入“更多”，但侧边栏“企业知识资产”仍指向同一回收站。用户再次指出后，已移除此侧边栏入口，普通与企业入口均放入空间知识库“更多”，企业项仅系统管理员可见；6 项导航检查 PASS，实际部署及浏览器复验待完成，不能沿用旧截图宣称本次调整通过。
 
 ## 当前统一集成开发
 
@@ -12,18 +12,19 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 | 当前集成验证 | 结果 | 证据与边界 |
 | --- | --- | --- |
-| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `fecf42d` 第 2 次运行，251 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED，包含过期 OAuth 回调下本地私人 KB 创建及原有真实 PostgreSQL Wiki、DI、权限用例。第 1 次 250 PASS、1 SKIP，不算新用例通过；原生 AnyDoc 构建 PASS。运行器现显式检查 SKIP，不再将跳过用例计为完整通过。见 `evidence/application-test-host.json` |
+| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `195509845` 第 2 次运行，257 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED；新增 5 个未完成解析恢复隔离场景及父事件，原生 AnyDoc 构建 PASS。该提交仅完成镜像构建，尚未替换实际应用。首轮网络创建失败、未执行测试，记录保留；第二轮在执行租约下复用经核验的既有内部合成测试网络，未清理历史实例或网络。见 `evidence/application-test-host.json` |
 | Wiki 完整来源恢复及变化后继续隔离 | PASS | 本地正式 SQLite 迁移，2 个场景；保留原页面正文并核验完整来源签名，不通过恢复文档直接开放旧正文 |
 | 资源完整性与生命周期包 | PASS | 新增旧物理 URL 必须绑定明确后端的用例；SQLite 历史时间戳比较保持精确 CAS；后续提交须重跑 Linux |
 | 前端类型、生产构建与国际化 | PASS | vue-tsc、Vite 构建、16 项国际化检查 |
 | 前端全量本地测试 | PASS | `5512ac3`：2174 PASS、0 FAIL、1 SKIPPED；类型检查及生产构建 PASS。后续菜单调整另执行导航测试和类型检查 |
-| #633 CI | PARTIAL | `fecf42d` 最近快照 77 SUCCESS、1 FAILURE、2 IN_PROGRESS、3 SKIPPED。当前失败为成员邀请浏览器用例把两个表匹配为同一定位器，已精确绑定成员表，等待修复提交重跑。先前 lint 与 Wiki 单页恢复已修复，不能将本次运行中检查写为通过 |
+| #633 CI | PARTIAL | `195509845` 最近快照 78 SUCCESS、2 IN_PROGRESS、3 SKIPPED、0 FAILURE；成员邀请完整 PostgreSQL/浏览器 CI 已实际通过，原定位器问题已解决。后继侧边栏修复还需对应提交的 CI，不能沿用旧提交检查；`evidence/ci-195509845.json` |
 | 统一应用部署及运行身份 | PASS | `fecf42d`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；API 实际 SHA、Schema 与二进制 Hash 核验 PASS。测试 APP 同镜像修正自动 Worker 身份配置，保留前容器；`evidence/worker-identity-refresh.json`、`evidence/application-deployment-verification.json`。旧组件 restart=no，DB 0 与 DB 15 任务保留，MySQL PID 1518 未变 |
 | 真实 REST 上传/解析及原件 Hash 基线 | PASS | 新建专用测试 KB，Word/PDF/XLSX/Markdown 全部 completed；上传与下载 SHA256 全部一致；`evidence/rest-upload-baseline.json`、`evidence/rest-before-p0.json` |
 | 真实 REST Word 删除/恢复 | PASS | 删除后的文档、下载、Chunk 列表及 Chunk ID 均 404；三种检索隔离且有效兄弟文档召回完整；恢复原 ID、目录、标签、元数据、创建时间及 Chunk ID，文件 SHA256 一致；`evidence/rest-delete.json`、`evidence/rest-restore.json` |
 | 真实 REST PDF/XLSX/Markdown 批量删除恢复 | PASS | `5512ac3` 三份一批，逐资源下载及 Chunk ID 404，三种检索排除该批并保留正常 Word；恢复原身份、目录、标签、元数据及 Chunk ID，各文件 Hash 与上传一致；`evidence/rest-batch-formats.json` |
 | 磁盘原始资源保留 | PASS | `5512ac3` 四份新建测试文件，删除前、回收期间、恢复后资源 ID、绑定、存储后端、大小及 SHA256 完全一致；期间普通下载拒绝。只读操作员探针只读本专项文件；`evidence/physical-resource-retention.json`。独立附件尚未验收，不能以此替代 |
 | 真实浏览器普通删除及恢复 | PASS | `5512ac3` 实际点击文档菜单删除、回收站恢复及确认；原 ID、目录、标签、元数据和文件 Hash 一致。`evidence/ui-delete-restore.json`、`evidence/ui-recycle-bin-5512ac3.png`。先前 HTTP UUID 失败证据保留；本次仅单 Word 场景 |
+| 真实浏览器批量恢复 | PASS | `fecf42d` 实际勾选 PDF/Markdown 两份记录、点击批量恢复并确认；REST 核验原文档 ID、KB、目录、Chunk ID、文件 Hash 全部一致。`evidence/ui-batch-restore.json`、`evidence/ui-batch-restore-fecf42d.png`；截图仍显示当时尚未移除的企业侧边栏入口，不当作新菜单验收证据 |
 | 真实 Personal Go MCP / Codex | PARTIAL | Go SDK 三种检索和 grep 在删除后排除 Word、保留三份兄弟文档，按 ID 读取拒绝；真实 Codex 检索恢复后的四份文档并读取 Word。`evidence/mcp_browser_trashed_sdk.json`、`evidence/codex-restored.json`；完整权限、并发及新增能力回归尚未完成 |
 | 真实角色与撤权 | PASS | `7f439aa` 新建读者、Editor、空间管理员，经真实 API 验证 Editor 删除他人普通团队文档、读者拒绝删除、回收站角色边界、删除人撤权后旧 JWT 拒绝恢复/搜索、当前管理员恢复且不恢复旧授权，原件 Hash 一致；`evidence/rest-role-revocation.json`。私人、跨空间及 Personal Key 撤权尚未纳入这条通过结论 |
 | 私人知识及治理权限隔离 | PASS | `fecf42d` 17 项真实 REST 检查：系统管理员/同空间读者不能读私人正文、附件、Chunk；混合批量删除整体拒绝且公共兄弟文档保持有效；企业回收记录敏感元数据脱敏，当前私人所有者原位置恢复。`evidence/rest-private-isolation.json` |
@@ -39,7 +40,9 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 同镜像 Worker 重建后再次执行私人文档完整删除/恢复和 8443 Go SDK，分别 17 项及 5 项 PASS。私人脚本最初复用了已恢复记录，导致“回收站应有 1 条”的检查失败；失败证据保存在 `evidence/rest-private-isolation-resume-failure.json`。现新增显式 `--new-run`，旧运行状态加密归档，新运行重新真实删除恢复；FAIL 返回非零退出码，不隐去失败或以旧结果代替复验。
 
-恢复编排复查发现：finalizing 文档已有 Chunk 时，旧条件可能把未完成的派生数据重新发布。已改为旧快照与当前解析都必须 completed、待处理子任务均为 0 才能复用；五个处理中/失败/未完成子任务场景补充重试隔离用例。该新修复尚待 Linux 扩展测试及统一构建部署，不将 `fecf42d` 的通过证据用于证明新修改已验收。隐藏恢复加工路径仍是未完成事项。
+恢复编排复查发现：finalizing 文档已有 Chunk 时，旧条件可能把未完成的派生数据重新发布。已改为旧快照与当前解析都必须 completed、待处理子任务均为 0 才能复用；五个处理中/失败/未完成子任务场景及安全重试已在上述 257 个 Linux 测试事件中通过。实际应用仍为 `fecf42d`，该修复尚待统一部署。隐藏恢复加工路径仍是未完成事项。
+
+当前 MCP 分段抽样：keyword/semantic/hybrid 分别执行 547/696/716 次 SQL，存在重复权限查询的优化需求；混合样本嵌入服务占 5363ms，总计 5732ms。详见 `evidence/mcp-current-query-profile.json`，仅三次单样本，不是 SQL 前后回归通过结论。REST 耗时对照期间 KB 已增加 MCP 合成文档及暂停的来源夹具，不能将耗时变化仅归因于代码版本。
 
 索引失效后的隐藏恢复加工、后台补偿消费、Wiki 多来源定向重算、部分来源清理编排、历史下载链接的当前权限、统一读取权限完整接入仍待完成。当前工作区还在验证回收站元数据权限、治理恢复与正文权限分离、模型指纹跨 Worker 重启及 SQL 数量度量。不得将这些尚未验证的修改或原有底层测试当作 P0 完整验收通过。
 

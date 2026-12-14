@@ -25,7 +25,7 @@ test('management center is visible to workspace admins and system admins', () =>
   assert.deepEqual(admin.map((entry) => entry.id), ['portal', 'knowledge-bases', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
 
   const systemAdmin = visibleNavigationEntries({ role: 'viewer', isSystemAdmin: true, supports: supported })
-  assert.deepEqual(systemAdmin.map((entry) => entry.id), ['portal', 'knowledge-bases', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center', 'enterprise-assets'])
+  assert.deepEqual(systemAdmin.map((entry) => entry.id), ['portal', 'knowledge-bases', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
   assert.ok(!admin.some((entry) => entry.id === 'enterprise-assets'))
 })
 
@@ -35,7 +35,7 @@ test('capabilities and active settings section are respected', () => {
   const management = NAVIGATION_REGISTRY.find((entry) => entry.id === 'management-center')!
   assert.equal(isNavigationEntryActive(management, '/platform/settings', 'usage-analytics'), true)
   assert.equal(isNavigationEntryActive(management, '/platform/knowledge-bases'), false)
-  assert.deepEqual(NAVIGATION_REGISTRY.map((entry) => entry.id), ['portal', 'knowledge-bases', 'enterprise-assets', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
+  assert.deepEqual(NAVIGATION_REGISTRY.map((entry) => entry.id), ['portal', 'knowledge-bases', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
 })
 
 test('feedback is a role-independent external destination and never becomes active', () => {
@@ -54,10 +54,10 @@ test('feedback is a role-independent external destination and never becomes acti
 })
 
 
-test('workspace recycle bin remains under knowledge bases without a sidebar entry', () => {
+test('all recycle views remain under knowledge bases without a sidebar entry', () => {
   assert.ok(!NAVIGATION_REGISTRY.some((entry) => entry.id === 'knowledge-recycle-bin'))
   const knowledge = NAVIGATION_REGISTRY.find((entry) => entry.id === 'knowledge-bases')!
   assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets'), true)
   assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'space'), true)
-  assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'enterprise'), false)
+  assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'enterprise'), true)
 })

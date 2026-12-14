@@ -1,0 +1,50 @@
+{
+  "source_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
+  "status": "PARTIAL",
+  "scope": "three actual sequential Go MCP searches; bounded anonymous server metrics, matched by order and elapsed time",
+  "measurements": [
+    {
+      "mode": "keyword",
+      "server_request_id": "4d1b7ada4b53564d1708d244b681b4e2",
+      "total_ms": 498.021,
+      "client_elapsed_ms": 505.942,
+      "sql_count": 547,
+      "sql_inclusive_ms": 520.409,
+      "embedding_ms": 0,
+      "bm25_sql_ms": 307.463,
+      "vector_sql_ms": 0
+    },
+    {
+      "mode": "semantic",
+      "server_request_id": "7a001248ce5604b1d18243af58dacc07",
+      "total_ms": 611.275,
+      "client_elapsed_ms": 655.152,
+      "sql_count": 696,
+      "sql_inclusive_ms": 229.669,
+      "embedding_ms": 395.764,
+      "bm25_sql_ms": 0,
+      "vector_sql_ms": 5.98
+    },
+    {
+      "mode": "hybrid",
+      "server_request_id": "0bbe9b1f878b3696266630f2145e1bbe",
+      "total_ms": 5732.001,
+      "client_elapsed_ms": 5740.814,
+      "sql_count": 716,
+      "sql_inclusive_ms": 389.78,
+      "embedding_ms": 5362.607,
+      "bm25_sql_ms": 183.411,
+      "vector_sql_ms": 4.642
+    }
+  ],
+  "before_sql_count": "NOT_RUN",
+  "limitations": [
+    "one current sample per mode, not P95",
+    "no old SQL baseline; no claim of a passed query-count regression budget",
+    "SQL durations include nested work and must not be added to other inclusive stages"
+  ],
+  "findings": [
+    "current small-fixture requests execute hundreds of SQL statements",
+    "hybrid sample spent 5362.607ms in embedding and 5732.001ms total; this does not explain every REST P95 sample"
+  ]
+}

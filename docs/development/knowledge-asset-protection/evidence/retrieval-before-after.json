@@ -110,6 +110,7 @@
   "limitations": [
     "small synthetic KB only; not a corpus-scale capacity benchmark",
     "external embedding gateway and host load can affect timing",
-    "no agreed performance threshold; ratios are measurements, not an SLA acceptance"
+    "no agreed performance threshold; ratios are measurements, not an SLA acceptance",
+    "current KB also contains the later synthetic MCP-added document and paused connector fixtures; observations do not isolate code revision as the cause of a timing change"
   ]
 }

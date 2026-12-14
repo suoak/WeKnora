@@ -27,7 +27,8 @@ prefix=('knowhub-asset-application-' if APPLICATION else 'knowhub-asset-retentio
 pg=prefix+'-pg';runner=prefix+'-go';network=prefix+'-net'
 result={'source_sha':SHA,'scope':('isolated application-service business integration; not application E2E' if APPLICATION else 'isolated test-host PostgreSQL/SQLite retention integration; not application E2E'),
  'admission':None,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
- 'status':'RUNNING','created_containers':[]}
+ 'status':'RUNNING','created_containers':[],
+ 'runner_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()}
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
 def run(argv,timeout=30):
@@ -103,7 +104,22 @@ try:
   for extension in ['.mod','.info','.zip']:
    name=version+extension
    run(['docker','cp',donor+':/go/pkg/mod/cache/download/'+module+'/@v/'+name,str(destination/name)],30)
- run(['docker','network','create','--internal','--label',label+'='+SHA,network])
+ if NETWORK_FROM:
+  assert APPLICATION and NETWORK_FROM==CACHE_FROM
+  network='knowhub-asset-application-'+NETWORK_FROM[:12]+'-1-net'
+  retained=json.loads(run(['docker','network','inspect',network]))[0]
+  assert retained['Internal'] and retained['Labels'].get(label)==NETWORK_FROM
+  # Reuse only a prior owned synthetic-test network. The execution lease
+  # prevents concurrent runners; no historical container, queue or volume is
+  # removed to make room in Docker's finite default address pool.
+  for identifier in retained.get('Containers',{}):
+   attached=json.loads(run(['docker','inspect',identifier]))[0]
+   assert attached['Config']['Labels'].get(label)==NETWORK_FROM
+   assert not attached['State']['Running'] and attached['HostConfig']['RestartPolicy']['Name']=='no'
+  result['network_reused_from_sha']=NETWORK_FROM
+ else:
+  run(['docker','network','create','--internal','--label',label+'='+SHA,network])
+ result['network_name']=network
  result['network_internal']=json.loads(run(['docker','network','inspect',network]))[0]['Internal']
  assert result['network_internal']
  run(['docker','run','-d','--name',pg,'--label',label+'='+SHA,'--network',network,
@@ -214,6 +230,7 @@ try:
 
 except BaseException as error:
  result['status']='FAIL';result['error_type']=type(error).__name__
+ if isinstance(error,RuntimeError):result['reason']=str(error)
 finally:
  result['stopped']=[]
  for name in reversed(created):
@@ -236,13 +253,15 @@ def target(sha, attempt, application=False):
     return host.PARENT + ("/asset-application-" if application else "/asset-retention-") + sha[:12] + "-attempt-" + attempt
 
 
-def start(sha, attempt, application=False, cache_from="", build_app=False):
+def start(sha, attempt, application=False, cache_from="", build_app=False, network_from=""):
     if build_app and not application:
         raise ValueError("application build requires application tests")
     if cache_from:
         target(cache_from, "1", True)
         if not application:
             raise ValueError("application build cache only")
+    if network_from and (not application or network_from != cache_from):
+        raise ValueError("network reuse requires the same verified owned application cache SHA")
     remote = target(sha, attempt, application)
     local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
     local.mkdir(exist_ok=True, parents=True)
@@ -255,6 +274,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False):
               + "\nPARENT=" + repr(host.PARENT)
               + "\nAPPLICATION=" + repr(application) + "\nCACHE_FROM=" + repr(cache_from)
               + "\nBUILD_APP=" + repr(build_app)
+              + "\nNETWORK_FROM=" + repr(network_from)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
               + "\n" + WORKER)
     with host.connect() as client:
@@ -327,8 +347,9 @@ if __name__ == "__main__":
     parser.add_argument("--application", action="store_true")
     parser.add_argument("--cache-from", default="")
     parser.add_argument("--build-app", action="store_true")
+    parser.add_argument("--network-from", default="")
     args = parser.parse_args()
     if args.action == "start":
-        start(args.sha, args.attempt, args.application, args.cache_from, args.build_app)
+        start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from)
     else:
         status(args.sha, args.attempt, args.application)
