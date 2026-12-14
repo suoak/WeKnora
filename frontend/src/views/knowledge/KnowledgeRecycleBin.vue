@@ -172,6 +172,6 @@ th { font-weight: 500; background: var(--td-bg-color-container-hover); }
 .document-name { max-width: 400px; overflow-wrap: anywhere; }
 .empty { text-align: center; padding: 60px 20px; color: var(--td-text-color-placeholder); }
 .recycle-error { margin-bottom: 16px; }
-.retention-note { font-size: 12px; margin-top: 20px; }
+.retention-note { font-size: var(--app-text-xs); margin-top: 20px; }
 @media (max-width: 700px) { .knowledge-recycle-bin { padding: 16px; } .recycle-heading { align-items: flex-start; } }
 </style>

@@ -117,7 +117,10 @@ func (a *ResourceAuthorizer) AuthorizeBatch(
 	}
 	principal, ok := types.PrincipalFromContext(ctx)
 	caller := types.CallerFromContext(ctx)
-	if !ok || !principal.Valid() || caller.TenantID == 0 ||
+	key, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+	userGlobalRead := keyed && key.KeyID != 0 && key.ScopeType == types.APIKeyScopeUserMCP &&
+		principal.Type == types.PrincipalWebUser && (op == types.ResourceRead || op == types.ResourceRetrieve)
+	if !ok || !principal.Valid() || (caller.TenantID == 0 && !userGlobalRead) ||
 		(principal.Type == types.PrincipalWebUser && principal.ID != caller.UserID) {
 		return nil, ErrUnauthorized
 	}
@@ -156,7 +159,6 @@ func (a *ResourceAuthorizer) AuthorizeBatch(
 		// change its identity/content/policy evidence on every revalidation.
 		facts[i].ValidUntil = time.Time{}
 	}
-	key, keyed := types.TenantAPIKeyScopeFromContext(ctx)
 	encoded, err := json.Marshal(struct {
 		Caller    types.Caller
 		Principal types.Principal

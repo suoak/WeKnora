@@ -143,6 +143,24 @@ func TestAssetBusinessBatchAuthorizationDoesNotPartiallyTrash(t *testing.T) {
 	require.NoError(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID))
 }
 
+func TestAssetBusinessPersonalKeyUsesLiveCredentialAndCurrentOwner(t *testing.T) {
+	s, ctx, _, _, original := assetBusinessFixture(t)
+	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
+		KeyID: 1, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve"},
+	})
+	ref := access.ResourceRef{TenantID: 1, KBID: original.KnowledgeBaseID, KnowledgeID: original.ID}
+	grant, err := access.NewResourceAuthorizer(s.access).AuthorizeBatch(ctx, types.ResourceRead, []access.ResourceRef{ref})
+	require.NoError(t, err)
+	require.Error(t, grant.RequireResource(ctx, types.ResourceRestore, ref), "read cannot become restore authority")
+	require.NoError(t, s.db.Exec("UPDATE tenant_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=1").Error)
+	require.Error(t, grant.Require(ctx, types.ResourceRead, []access.ResourceRef{ref}))
+	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
+		KeyID: 2, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve"},
+	})
+	_, err = access.NewResourceAuthorizer(s.access).AuthorizeBatch(ctx, types.ResourceRead, []access.ResourceRef{ref})
+	require.ErrorIs(t, err, access.ErrUnauthorized, "another user's key cannot authorize the current actor")
+}
+
 func TestAssetBusinessLiveLoaderIgnoresStaleRoleAndNeverTurnsGovernanceIntoBodyRead(t *testing.T) {
 	s, ctx, _, _, original := assetBusinessFixture(t)
 	ref := access.ResourceRef{TenantID: 1, KBID: original.KnowledgeBaseID, KnowledgeID: original.ID}

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -49,7 +50,7 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 		query.PageSize = 20
 	}
 	if query.Page > 1000000 || len(query.Search) > 200 {
-		return nil, errors.New("invalid recycle query")
+		return nil, ErrInvalidAssetRequest
 	}
 	caller := types.CallerFromContext(ctx)
 	principal, ok := types.PrincipalFromContext(ctx)
@@ -74,7 +75,7 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 		query.Scope = "mine"
 	}
 	if query.Scope != "mine" && query.Scope != "space" && query.Scope != "enterprise" {
-		return nil, errors.New("invalid recycle scope")
+		return nil, ErrInvalidAssetRequest
 	}
 	if query.Scope == "enterprise" && !user.IsSystemAdmin {
 		return nil, access.ErrForbidden
@@ -184,12 +185,36 @@ NOT (` + metadataAllowed + `) AS metadata_redacted`
 		if err != nil {
 			return nil, err
 		}
+		var configured []struct{ KnowledgeBaseID, Settings string }
+		if err := s.db.WithContext(ctx).Table("knowledge_asset_policies").
+			Select("knowledge_base_id,settings").Where("knowledge_base_id IN ?", allowed).Scan(&configured).Error; err != nil {
+			return nil, err
+		}
+		policies := map[string]assetlifecycle.Policy{}
+		for _, row := range configured {
+			policy := assetlifecycle.DefaultPolicy()
+			if err := json.Unmarshal([]byte(row.Settings), &policy); err != nil {
+				return nil, err
+			}
+			if err := policy.Validate(); err != nil {
+				return nil, err
+			}
+			policies[row.KnowledgeBaseID] = policy
+		}
 		for i := range page.Items {
 			item := &page.Items[i]
-			age := time.Since(item.TrashedAt)
+			policy, configured := policies[item.KnowledgeBaseID]
+			if !configured {
+				policy = assetlifecycle.DefaultPolicy()
+			}
+			window, err := policy.RestoreWindowAt(item.TrashedAt, time.Now().UTC())
+			if err != nil {
+				return nil, err
+			}
+			ownsSpace := spaceAdmin && caller.TenantID == item.TenantID
 			item.CanRestore = decisions[item.KnowledgeID] &&
-				(age <= 30*24*time.Hour && (item.ActorID == caller.UserID || spaceAdmin || user.IsSystemAdmin) ||
-					age > 30*24*time.Hour && age <= 90*24*time.Hour && user.IsSystemAdmin)
+				(window == assetlifecycle.EmployeeWindow && (item.ActorID == caller.UserID || ownsSpace || user.IsSystemAdmin) ||
+					window == assetlifecycle.AdminWindow && user.IsSystemAdmin)
 		}
 	}
 	return page, nil

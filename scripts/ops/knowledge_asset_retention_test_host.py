@@ -140,7 +140,7 @@ try:
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
   'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
  if APPLICATION:
-  command+=['-run','^TestAssetBusiness','./internal/application/service']
+  command+=['-run','^(TestAssetBusiness|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiDocumentSelectionBrowserKeeps)','./internal/application/service']
  else:
   command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()

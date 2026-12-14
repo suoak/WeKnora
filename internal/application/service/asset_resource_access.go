@@ -198,13 +198,13 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 		}
 		parent := &types.KnowledgeBase{ID: kb.ID, TenantID: kb.TenantID, PrivateOwnerID: kb.PrivateOwnerID}
 		required := types.OrgRoleEditor
-		if assetReadOperation(op) && op != types.ResourceDownload {
+		if assetReadOperation(op) {
 			required = types.OrgRoleViewer
 		}
 		resolved, resolveErr := access.ResolveKB(fresh, access.KBRequest{Caller: liveCaller}, parent,
 			required, l.shares, l.agents)
 		baseAllowed := memberActive && resolveErr == nil
-		if (!assetReadOperation(op) || op == types.ResourceDownload) &&
+		if !assetReadOperation(op) &&
 			op != types.ResourceInspectAsset && kb.TenantID == caller.TenantID {
 			baseAllowed = baseAllowed && member.Role.HasPermission(types.TenantRoleContributor)
 		}
@@ -317,6 +317,15 @@ func (l *AssetResourceAccessLoader) liveAssetCredential(ctx context.Context,
 	}
 	if !live.HasCapability(capability) || !scope.HasCapability(capability) {
 		return 0, ctx, access.ErrForbidden
+	}
+	if types.CallerFromContext(ctx).TenantID == 0 {
+		if op != types.ResourceRead && op != types.ResourceRetrieve {
+			return 0, ctx, access.ErrForbidden
+		}
+		// The existing Portal resolver verifies each target's live user-key
+		// scope independently. A global read has no selected execution tenant;
+		// it cannot borrow a synthetic tenant-zero scope or mutation authority.
+		return assetFactVersion(key), types.WithTenantAPIKeyScope(ctx, live), nil
 	}
 	lookup, ok := l.keys.(interfaces.UserMCPAPIKeyRepository)
 	if !ok {

@@ -24,7 +24,7 @@ func ConfigureKnowledgeAssetHandler(h *KnowledgeHandler, assets *service.AssetLi
 func knowledgeAssetError(err error) error {
 	switch {
 	case errors.Is(err, service.ErrInvalidAssetRequest):
-		return apperrors.NewBadRequestError("???????????")
+		return apperrors.NewBadRequestError("无效的知识资产操作请求")
 	case errors.Is(err, access.ErrUnauthorized):
 		return apperrors.NewUnauthorizedError("登录或凭据已失效")
 	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrNotFound), errors.Is(err, gorm.ErrRecordNotFound):
@@ -107,15 +107,9 @@ func (h *KnowledgeHandler) ListKnowledgeAssets(c *gin.Context) {
 		_ = c.Error(knowledgeAssetError(err))
 		return
 	}
-	// Repeat the exact effective projection immediately before serialization.
-	// Revocation/metadata redaction cannot be replaced by an earlier page cache.
-	fresh, err := h.assets.List(c.Request.Context(), query)
-	if err != nil {
-		_ = c.Error(knowledgeAssetError(err))
-		return
-	}
-	_ = result
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": fresh})
+	// List computes the live permission/redaction projection without a page
+	// cache. Serialize it immediately; a second identical query adds no fence.
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
 
 // Deletion preflight metadata is intentionally discarded before lifecycle
