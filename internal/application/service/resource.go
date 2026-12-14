@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -411,13 +412,14 @@ func (s *resourceCatalog) reuseOrCreateDerivedGrant(
 		return "", err
 	}
 	if existing != nil {
-		// A hash collision across resources or issuers is practically impossible,
-		// but reusing it would hand out access to the wrong file or actor.
-		if existing.ResourceID != resourceID || existing.IssuerPrincipalID != authority.PrincipalID ||
-			existing.IssuerPrincipalType != authority.PrincipalType {
+		// Reuse only when the persisted row records exactly the authority this
+		// issuance just derived AND that authority still passes live policy.
+		// Comparing the issuer alone would hand a token minted under another
+		// credential, owner or content version to the caller who asked now.
+		if !grantMatchesAuthority(existing, resourceID, authority) {
 			return "", nil
 		}
-		if existing.AuthorityVersion != types.ResourceGrantAuthorityVersion {
+		if s.revalidator == nil || s.revalidator.RevalidateIssuedGrant(ctx, existing) != nil {
 			return "", nil
 		}
 		return token, nil
@@ -434,13 +436,15 @@ func (s *resourceCatalog) reuseOrCreateDerivedGrant(
 		return token, nil
 	case isUniqueViolation(err):
 		// Another request may have won the race; a revoked row blocks re-insert.
+		// The winner is only reusable when it records this exact authority and
+		// still passes live revalidation — the unique index proves identity of
+		// the token, not of the capability.
 		winner, lookupErr := s.repo.GetValidGrant(ctx, tokenHash, now)
 		if lookupErr != nil {
 			return "", lookupErr
 		}
-		if winner != nil && winner.ResourceID == resourceID &&
-			winner.IssuerPrincipalID == authority.PrincipalID &&
-			winner.IssuerPrincipalType == authority.PrincipalType {
+		if winner != nil && grantMatchesAuthority(winner, resourceID, authority) &&
+			s.revalidator != nil && s.revalidator.RevalidateIssuedGrant(ctx, winner) == nil {
 			return token, nil
 		}
 		return "", nil
@@ -466,14 +470,58 @@ func derivedGrantToken(
 	}
 	windowStart := time.Now().UTC().Truncate(window)
 	mac := hmac.New(sha256.New, key)
-	// The full bound authority identity is part of the derivation: a token
-	// minted for one principal, tenant, operation or resource cannot be
-	// replayed for another, and per-issuer revocation is enforceable.
-	fmt.Fprintf(mac, "%s:%s:%s:%s:%d:%s:%d",
-		grantAuthorityKey, resourceID, authority.PrincipalType, authority.PrincipalID,
-		authority.TenantID, authority.Operation, windowStart.Unix())
+	// The complete bound authority identity is part of the derivation, encoded
+	// canonically (length-prefixed, no delimiter ambiguity): a token minted for
+	// one principal, credential, owner, document version, content, tenant or
+	// operation cannot be replayed for another, and per-issuer revocation is
+	// enforceable. Leaving any part out would let the same resource hand one
+	// actor's token to another whenever their unhashed fields differed.
+	//
+	// The window start is appended last so the same authority re-derives to the
+	// same token across the reuse window.
+	fields := []string{
+		grantAuthorityKey, resourceID,
+		string(authority.PrincipalType), authority.PrincipalID, authority.UserID,
+		strconv.FormatUint(authority.TenantID, 10),
+		strconv.FormatUint(authority.CredentialKeyID, 10),
+		authority.OwnerType, authority.OwnerID,
+		authority.KnowledgeBaseID, authority.KnowledgeID,
+		strconv.FormatInt(authority.DocumentVersion, 10), authority.ContentHash,
+		string(authority.Operation),
+		strconv.FormatInt(windowStart.Unix(), 10),
+	}
+	for _, field := range fields {
+		fmt.Fprintf(mac, "%d:%s|", len(field), field)
+	}
 	token := base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
 	return token, windowStart.Add(ttl), true
+}
+
+// grantMatchesAuthority reports whether a persisted grant records exactly the
+// server-owned authority an issuance just derived. The token derivation covers
+// the same fields; this comparison keeps a reused row from being handed out
+// when its stored evidence differs, so a matching hash can never stand in for
+// a matching capability.
+func grantMatchesAuthority(
+	grant *types.ResourceAccessGrant, resourceID string, authority access.GrantAuthority,
+) bool {
+	if grant == nil {
+		return false
+	}
+	return grant.ResourceID == resourceID &&
+		grant.AuthorityVersion == types.ResourceGrantAuthorityVersion &&
+		grant.IssuerPrincipalType == authority.PrincipalType &&
+		grant.IssuerPrincipalID == authority.PrincipalID &&
+		grant.IssuerUserID == authority.UserID &&
+		grant.IssuerTenantID == authority.TenantID &&
+		grant.CredentialKeyID == authority.CredentialKeyID &&
+		grant.OwnerType == authority.OwnerType && grant.OwnerID == authority.OwnerID &&
+		grant.KnowledgeBaseID == authority.KnowledgeBaseID &&
+		grant.KnowledgeID == authority.KnowledgeID &&
+		grant.DocumentVersion == authority.DocumentVersion &&
+		grant.ContentHash == authority.ContentHash &&
+		grant.Operation == string(authority.Operation) &&
+		grant.AccessScope == string(authority.Operation)
 }
 
 // isUniqueViolation reports whether err is a duplicate-key error. Prefer
