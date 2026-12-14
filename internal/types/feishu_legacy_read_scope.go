@@ -17,6 +17,7 @@ type (
 		handoffs      map[string]string
 		documents     map[string]string
 		assetVersions map[string]int64
+		assetConflict bool
 		excluded      bool
 	}
 )
@@ -50,6 +51,7 @@ func DiscardLegacyReadAttempt(ctx context.Context) {
 		scope.handoffs = map[string]string{}
 		scope.documents = map[string]string{}
 		scope.assetVersions = map[string]int64{}
+		scope.assetConflict = false
 		scope.excluded = true
 		scope.mu.Unlock()
 	}
@@ -138,6 +140,19 @@ func MergeLegacyReadScope(dst, src context.Context) {
 	for id, kb := range from.documents {
 		to.documents[id] = kb
 	}
+	if to.assetVersions == nil {
+		to.assetVersions = map[string]int64{}
+	}
+	for id, version := range from.assetVersions {
+		if previous, exists := to.assetVersions[id]; exists && previous != version {
+			// A merged response used two versions of one asset. Keeping either
+			// version alone could make stale content appear currently authorized.
+			to.assetConflict = true
+		} else {
+			to.assetVersions[id] = version
+		}
+	}
+	to.assetConflict = to.assetConflict || from.assetConflict
 	to.excluded = to.excluded || from.excluded
 }
 

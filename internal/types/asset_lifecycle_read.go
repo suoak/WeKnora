@@ -133,18 +133,36 @@ func CheckAssetObservedVersions(db *gorm.DB) error {
 		return nil
 	}
 	scope.mu.Lock()
+	if scope.assetConflict {
+		scope.mu.Unlock()
+		return ErrAssetTaskSuperseded
+	}
 	observed := make(map[string]int64, len(scope.assetVersions))
 	for id, version := range scope.assetVersions {
 		observed[id] = version
 	}
 	scope.mu.Unlock()
+	if len(observed) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(observed))
+	for id := range observed {
+		ids = append(ids, id)
+	}
+	var rows []struct {
+		KnowledgeID string
+		Version     int64
+	}
+	if err := db.Table("knowledge_asset_lifecycles").Select("knowledge_id,version").
+		Where("knowledge_id IN ?", ids).Find(&rows).Error; err != nil {
+		return err
+	}
+	current := make(map[string]int64, len(rows))
+	for _, row := range rows {
+		current[row.KnowledgeID] = row.Version
+	}
 	for id, version := range observed {
-		var current int64
-		if err := db.Raw(`SELECT COALESCE((SELECT version FROM knowledge_asset_lifecycles WHERE knowledge_id=?),0)`,
-			id).Scan(&current).Error; err != nil {
-			return err
-		}
-		if current != version {
+		if current[id] != version {
 			return ErrAssetTaskSuperseded
 		}
 	}
@@ -172,6 +190,10 @@ AND a.knowledge_id=k.id AND a.state<>'active'))`, id).Scan(&visible).Error
 		id).Scan(&version).Error; err != nil {
 		return err
 	}
+	return recordAssetDocumentVersion(db, id, kb, version)
+}
+
+func recordAssetDocumentVersion(db *gorm.DB, id, kb string, version int64) error {
 	if taskID, expected, task := AssetTaskFence(db.Statement.Context); task && (taskID != id || expected != version) {
 		if taskID == id || version != 0 {
 			return ErrAssetTaskSuperseded
@@ -268,9 +290,11 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 	var known []struct {
 		ID              string
 		KnowledgeBaseID string
+		Version         int64
 	}
-	if err := db.Table("knowledges k").Select("k.id,k.knowledge_base_id").
+	if err := db.Table("knowledges k").Select("k.id,k.knowledge_base_id,COALESCE(al.version,0) AS version").
 		Joins("JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id").
+		Joins("LEFT JOIN knowledge_asset_lifecycles al ON al.knowledge_id=k.id AND al.tenant_id=k.tenant_id").
 		Where("k.tenant_id=? AND k.id IN ? AND k.deleted_at IS NULL AND kb.deleted_at IS NULL",
 			page.TenantID, ids).Find(&known).Error; err != nil {
 		return err
@@ -279,7 +303,9 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		return fmt.Errorf("wiki contribution missing or deleted: %w", ErrAssetNotVisible)
 	}
 	for _, source := range known {
-		recordLegacyDocumentRead(db.Statement.Context, source.ID, source.KnowledgeBaseID)
+		if err := recordAssetDocumentVersion(db, source.ID, source.KnowledgeBaseID, source.Version); err != nil {
+			return err
+		}
 	}
 	return nil
 }
