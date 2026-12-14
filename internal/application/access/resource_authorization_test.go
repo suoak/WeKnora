@@ -164,6 +164,25 @@ func TestResourceAuthorizationFailsClosedAndKeepsIdentity(t *testing.T) {
 	require.ErrorIs(t, forged.Require(ctx, types.ResourceDownload, refs), ErrForbidden)
 }
 
+func TestResourceAuthorizationMemberConsumptionRechecksWholeBatch(t *testing.T) {
+	ctx, auth, f, refs := resourceAuthorizationFixture()
+	second := f.batch.Facts[0]
+	second.KnowledgeID = "second"
+	f.batch.Facts = append(f.batch.Facts, second)
+	refs = append(refs, second.ResourceRef)
+	grant, err := auth.AuthorizeBatch(ctx, types.ResourceTrash, refs)
+	require.NoError(t, err)
+	require.NoError(t, grant.RequireResource(ctx, types.ResourceTrash, refs[0]))
+	f.batch.Facts[1].ExplicitDeny = true
+	require.ErrorIs(t, grant.RequireResource(ctx, types.ResourceTrash, refs[0]), ErrForbidden)
+	unknown := refs[0]
+	unknown.KnowledgeID = "unrelated"
+	calls := f.calls
+	require.ErrorIs(t, grant.RequireResource(ctx, types.ResourceTrash, unknown), ErrForbidden)
+	require.ErrorIs(t, grant.RequireResource(ctx, types.ResourceDownload, refs[0]), ErrForbidden)
+	require.Equal(t, calls, f.calls, "unknown members and operations fail before the fact loader")
+}
+
 func TestResourceGovernanceNeverGrantsSensitiveContent(t *testing.T) {
 	ctx, auth, f, refs := resourceAuthorizationFixture()
 	f.deny = map[types.ResourceOperation]bool{types.ResourceRead: true, types.ResourceDownload: true}
