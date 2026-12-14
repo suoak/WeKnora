@@ -28,6 +28,10 @@ const (
 	ResourceOwnerKnowledge         = "knowledge"
 	ResourceOwnerMessage           = "message"
 	ResourceOwnerTemporaryDocument = "temporary_document"
+	// ResourceOwnerSystemTask marks a worker-rendered object that no document
+	// or message claims. The recorded owner id is the resource itself, so the
+	// capability is attributable to one unbound temporary object only.
+	ResourceOwnerSystemTask = "system_task"
 )
 
 // Resource binding relations describe why an owner claims a resource.
@@ -37,6 +41,11 @@ const (
 	ResourceRelationArtifact       = "artifact"
 	ResourceRelationAttachment     = "attachment"
 )
+
+// ResourceGrantAuthorityVersion is the only issuance contract redemption
+// accepts. Bump it (and the derived-token prefix) when the bound authority
+// identity changes so older tokens stop resolving.
+const ResourceGrantAuthorityVersion = 1
 
 // StoredResource is the stable application identity of one stored object. PhysicalPath
 // is deliberately internal: API responses, persisted rich text and LLM prompts
@@ -112,14 +121,48 @@ func (b *ResourceBinding) BeforeCreate(_ *gorm.DB) error {
 }
 
 // ResourceAccessGrant is a revocable, expiring read capability.
+//
+// The token is transport only: authority lives in the persisted issuer columns
+// below, which are written exclusively by the server at issuance and rechecked
+// against live policies on every redemption. AuthorityVersion 0 marks a row
+// created before this authority existed (or by an older binary during a
+// mixed-version rollout) and must be denied — it proves nothing.
 type ResourceAccessGrant struct {
-	ID          string     `json:"id" gorm:"type:varchar(36);primaryKey"`
-	TokenHash   string     `json:"-" gorm:"type:varchar(64);not null;uniqueIndex"`
-	ResourceID  string     `json:"resource_id" gorm:"type:varchar(36);not null;index"`
+	ID        string `json:"id" gorm:"type:varchar(36);primaryKey"`
+	TokenHash string `json:"-" gorm:"type:varchar(64);not null;uniqueIndex"`
+	// ResourceID is the exact stored object the capability was issued for.
+	ResourceID string `json:"resource_id" gorm:"type:varchar(36);not null;index"`
+	// AccessScope is the operation vocabulary value; always read for file reads.
 	AccessScope string     `json:"access_scope" gorm:"type:varchar(16);not null;default:'read'"`
 	ExpiresAt   time.Time  `json:"expires_at" gorm:"not null;index"`
 	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
+
+	// AuthorityVersion is the issuance contract. Only the current version is
+	// redeemable; any other value is denied without interpreting the rest.
+	AuthorityVersion int `json:"authority_version" gorm:"not null;default:0"`
+	// Issuer identities. Type/ID are the principal; UserID is the caller's
+	// account (empty for machine principals). CredentialKeyID pins the Personal
+	// MCP key used at issuance, rechecked live by id at redemption.
+	IssuerPrincipalType string `json:"issuer_principal_type" gorm:"type:varchar(32);not null;default:''"`
+	IssuerPrincipalID   string `json:"issuer_principal_id" gorm:"type:varchar(255);not null;default:''"`
+	IssuerUserID        string `json:"issuer_user_id" gorm:"type:varchar(512);not null;default:''"`
+	IssuerTenantID      uint64 `json:"issuer_tenant_id" gorm:"not null;default:0"`
+	CredentialKeyID     uint64 `json:"credential_key_id" gorm:"not null;default:0"`
+	// OwnerType/OwnerID pin the exact binding the grant was issued through
+	// (knowledge, message, temporary_document). Redemption requires that
+	// binding to still exist; revocation narrows to it.
+	OwnerType string `json:"owner_type" gorm:"type:varchar(32);not null;default:''"`
+	OwnerID   string `json:"owner_id" gorm:"type:varchar(64);not null;default:''"`
+	// Document evidence: the knowledge/KB the bytes were claimed by and the
+	// content version observed at issuance. Redemption denies on drift.
+	KnowledgeBaseID string `json:"knowledge_base_id" gorm:"type:varchar(36);not null;default:''"`
+	KnowledgeID     string `json:"knowledge_id" gorm:"type:varchar(36);not null;default:''"`
+	DocumentVersion int64  `json:"document_version" gorm:"not null;default:0"`
+	ContentHash     string `json:"content_hash" gorm:"type:varchar(64);not null;default:''"`
+	// Operation is the exact capability; a body-read grant never authorizes a
+	// download or any mutation.
+	Operation string `json:"operation" gorm:"type:varchar(32);not null;default:''"`
 }
 
 // TableName returns the resource access grant table name.

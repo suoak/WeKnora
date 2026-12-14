@@ -79,6 +79,68 @@ type ResourceAccessLoader interface {
 	LoadResourceAccessBatch(context.Context, types.ResourceOperation, []ResourceRef) (*ResourceAccessBatch, error)
 }
 
+// GrantAuthority is the server-produced issuance evidence for one capability.
+// It is never decoded from a request body: the adapter derives it from the
+// authenticated caller and the live policies that let that caller read the
+// bytes. The catalog copies it onto the row, and redemption replays every part
+// of it against current state.
+type GrantAuthority struct {
+	PrincipalType   string
+	PrincipalID     string
+	UserID          string
+	TenantID        uint64
+	CredentialKeyID uint64
+	// OwnerType/OwnerID pin the exact binding the reference was read through.
+	OwnerType string
+	OwnerID   string
+	// KnowledgeBaseID/KnowledgeID/DocumentVersion/ContentHash pin the document
+	// whose policy authorized the read and the content version observed then.
+	KnowledgeBaseID string
+	KnowledgeID     string
+	DocumentVersion int64
+	ContentHash     string
+	Operation       types.ResourceOperation
+}
+
+// GrantAuthorityIssuer derives the issuance evidence for a stored resource.
+// Returning an error denies issuance; the caller must not fall back to a
+// looser authority.
+type GrantAuthorityIssuer interface {
+	IssueGrantAuthority(ctx context.Context, resource *types.StoredResource) (GrantAuthority, error)
+}
+
+// IssuedGrantRevalidator re-derives the current facts for a persisted
+// capability from its recorded issuer. It is the redemption half of issuance:
+// the row supplies who was authorized, and the adapter re-runs every live
+// identity, membership, share, credential, source and document check.
+type IssuedGrantRevalidator interface {
+	RevalidateIssuedGrant(ctx context.Context, grant *types.ResourceAccessGrant) error
+}
+
+// TaskKBGrant returns the single server-issued worker scope carried by ctx.
+// It exists only because WithKBTaskWrite created it inside an already admitted
+// operation; a request cannot produce it. Callers use it to attribute narrow
+// system-task provenance instead of inventing a human identity.
+func TaskKBGrant(ctx context.Context) (kbID string, tenantID uint64, ok bool) {
+	grants, _ := ctx.Value(types.KBGrantsContextKey).([]kbGrant)
+	for _, grant := range grants {
+		if grant.task && grant.kbID != "" && grant.tenantID != 0 {
+			return grant.kbID, grant.tenantID, true
+		}
+	}
+	return "", 0, false
+}
+
+// ResourceRefFromGrant returns the persisted authorization boundary. It is
+// only a lookup key; the revalidator supplies the current decision.
+func ResourceRefFromGrant(grant *types.ResourceAccessGrant) ResourceRef {
+	return ResourceRef{
+		TenantID:    grant.IssuerTenantID,
+		KBID:        grant.KnowledgeBaseID,
+		KnowledgeID: grant.KnowledgeID,
+	}
+}
+
 // ResourceAuthorizer composes existing policy decisions for all consumers.
 // It owns no competing role, identity, ACL or resource database.
 type ResourceAuthorizer struct{ loader ResourceAccessLoader }
@@ -182,6 +244,12 @@ func (a *ResourceAuthorizer) AuthorizeBatch(
 }
 
 func resourceOperationAllowed(op types.ResourceOperation, f ResourceAccessFacts, now time.Time) bool {
+	return ResourceOperationAllowed(op, f, now)
+}
+
+// ResourceOperationAllowed exposes the exact per-fact decision so persisted
+// capability revalidation composes the same policy instead of a parallel one.
+func ResourceOperationAllowed(op types.ResourceOperation, f ResourceAccessFacts, now time.Time) bool {
 	if !f.BoundaryAllowed || !f.SourceAllowed || !f.ProtectionAllowed || f.ExplicitDeny ||
 		f.ValidUntil.IsZero() || !now.Before(f.ValidUntil) || f.Versions.Content == "" {
 		return false
