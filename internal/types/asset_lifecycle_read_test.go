@@ -54,7 +54,7 @@ func assetReadFixtureBackend(t *testing.T, backend string) *gorm.DB {
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&Knowledge{}, &Chunk{}, &WikiPage{}, &journal.Record{}))
+	require.NoError(t, db.AutoMigrate(&Knowledge{}, &Chunk{}, &WikiPage{}, &WikiPageRevision{}, &journal.Record{}))
 	timeType := "DATETIME"
 	if backend == "postgres" {
 		timeType = "TIMESTAMPTZ"
@@ -392,4 +392,46 @@ func TestAssetOldTaskCannotWriteAfterRestore(t *testing.T) {
 	var saved Chunk
 	require.NoError(t, db.First(&saved, "id='live'").Error)
 	require.Equal(t, "current worker", saved.Content)
+}
+
+func TestAssetWikiRestoreDoesNotResolveContributionHolds(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			page := &WikiPage{
+				ID: "held", TenantID: 1, KnowledgeBaseID: "kb", Slug: "held",
+				Version: 4, SourceRefs: StringArray{"live"}, Content: "unverified prior contribution",
+			}
+			require.NoError(t, db.Create(page).Error)
+			require.NoError(t, db.Create(&WikiPage{
+				ID: "safe", TenantID: 1,
+				KnowledgeBaseID: "kb", Slug: "safe", SourceRefs: StringArray{"trash"},
+			}).Error)
+			for _, version := range []int{3, 4, 5} {
+				require.NoError(t, db.Create(&WikiPageRevision{
+					ID: uuid.NewString(), TenantID: 1, KnowledgeBaseID: "kb", PageID: page.ID,
+					Version: version, Content: "historical contribution without per-version proof",
+				}).Error)
+			}
+			require.NoError(t, db.Create(&journal.Record{
+				TenantID: 1, KnowledgeID: "live", State: assetlifecycle.Active, Version: 3,
+			}).Error)
+			require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
+(tenant_id,page_id,trash_record_id,knowledge_id,page_version) VALUES(1,'held','record','live',4)`).Error)
+			var pages []*WikiPage
+			require.NoError(t, db.Table("wiki_pages AS p").Order("p.id").Limit(1).Find(&pages).Error)
+			require.Len(t, pages, 1)
+			require.Equal(t, "safe", pages[0].ID, "document restore cannot release a Wiki hold")
+			require.ErrorIs(t, CheckAssetWikiPageRead(db, page), ErrAssetNotVisible)
+			withoutRefs := *page
+			withoutRefs.SourceRefs = nil
+			require.ErrorIs(t, CheckAssetWikiPageRead(db, &withoutRefs), ErrAssetNotVisible)
+			var revisions []*WikiPageRevision
+			require.NoError(t, db.Table("wiki_page_revisions AS r").Find(&revisions).Error)
+			require.Empty(t, revisions, "missing revision provenance cannot be inferred from a restored document")
+			var retained int64
+			require.NoError(t, db.Raw("SELECT COUNT(*) FROM wiki_page_revisions").Scan(&retained).Error)
+			require.EqualValues(t, 3, retained, "deny visibility without destroying retained history")
+		})
+	}
 }

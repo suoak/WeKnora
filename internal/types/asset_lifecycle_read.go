@@ -56,16 +56,15 @@ AND %[2]sa.knowledge_id=%[1]s.knowledge_id AND %[2]sa.state<>'active')`, qualifi
 			}
 			arguments = args
 			predicate = visible + fmt.Sprintf(` AND NOT EXISTS(
-SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh JOIN knowledge_asset_lifecycles %[2]sa
-ON %[2]sa.tenant_id=%[2]sh.tenant_id AND %[2]sa.knowledge_id=%[2]sh.knowledge_id
+SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
 WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.id
-AND %[2]sh.resolved_at IS NULL AND %[2]sa.state<>'active')`, qualifier, prefix)
+AND %[2]sh.resolved_at IS NULL)`, qualifier, prefix)
 		case "wiki_page_revisions":
+			// Legacy revisions carry no source refs. Neither a document restore
+			// nor a proof for the current page proves any historical body safe.
 			predicate = fmt.Sprintf(`NOT EXISTS(
-SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh JOIN knowledge_asset_lifecycles %[2]sa
-ON %[2]sa.tenant_id=%[2]sh.tenant_id AND %[2]sa.knowledge_id=%[2]sh.knowledge_id
-WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.page_id
-AND %[2]sh.page_version>=%[1]s.version AND %[2]sa.state<>'active')`, qualifier, prefix)
+SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
+WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.page_id)`, qualifier, prefix)
 		default:
 			return
 		}
@@ -228,7 +227,21 @@ OR %[4]sb.id IS NULL OR %[4]sb.deleted_at IS NOT NULL OR %[4]sa.state<>'active'%
 // CheckAssetWikiPageRead refuses the entire stale body if any contribution is
 // inactive. The surviving source records and page identity remain intact.
 func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
-	if !AssetLifecycleGuardsEnabled(db) || page == nil || len(page.SourceRefs) == 0 {
+	if !AssetLifecycleGuardsEnabled(db) || page == nil {
+		return nil
+	}
+	// Holds outlive the document's lifecycle transition. Only verified targeted
+	// page reconciliation can release them; request-supplied source refs cannot.
+	var held int64
+	if err := db.Table("knowledge_asset_wiki_holds").
+		Where("tenant_id=? AND page_id=? AND resolved_at IS NULL", page.TenantID, page.ID).
+		Count(&held).Error; err != nil {
+		return err
+	}
+	if held != 0 {
+		return fmt.Errorf("wiki contribution reconciliation required: %w", ErrAssetNotVisible)
+	}
+	if len(page.SourceRefs) == 0 {
 		return nil
 	}
 	unique := make(map[string]struct{}, len(page.SourceRefs))
