@@ -25,7 +25,7 @@ func (s *resourceCatalogFileService) VerifyAssetResource(
 	ref access.ResourceRef, reference string, expected *recycle.ResourceReceipt,
 ) (recycle.ResourceReceipt, error) {
 	var empty recycle.ResourceReceipt
-	if op != types.ResourceTrash && op != types.ResourceRestore {
+	if op != types.ResourceTrash && op != types.ResourceRestore && op != types.ResourceArchive {
 		return empty, access.ErrForbidden
 	}
 	if op == types.ResourceRestore && expected == nil {

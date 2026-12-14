@@ -292,7 +292,7 @@ func (s *AssetLifecycleService) protectAssetManifest(ctx context.Context, tx *go
 	}
 	ctx = types.WithExecutionTenant(ctx, ref.TenantID)
 	ctx = context.WithValue(ctx, types.TenantInfoContextKey, tenant)
-	if op == types.ResourceTrash && row.FilePath != "" {
+	if op != types.ResourceRestore && row.FilePath != "" {
 		reference := row.FilePath
 		if _, registered := types.ParseResourcePath(reference); !registered {
 			reference, err = catalog.Register(ctx, ref.TenantID, row.FilePath,
@@ -321,7 +321,7 @@ WHERE b.tenant_id=? AND b.owner_type='knowledge' AND b.owner_id=? ORDER BY r.id`
 	}
 	var receipts []recycle.ResourceReceipt
 	for _, resource := range resources {
-		if resource.StorageBackendID == "" && op == types.ResourceTrash {
+		if resource.StorageBackendID == "" && op != types.ResourceRestore {
 			provider := resource.Provider
 			if backend, err := storage.ResolveBackend(ctx, tenant, "", provider); err != nil || backend == nil {
 				return nil, recycle.ErrIncomplete

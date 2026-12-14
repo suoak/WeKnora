@@ -14,6 +14,9 @@ import (
 // ErrAssetNotVisible is a lifecycle denial, independent of source and document ACL.
 var ErrAssetNotVisible = errors.New("knowledge asset is not active")
 
+// P0 has no approved permanent-destruction protocol for formal knowledge rows.
+var ErrAssetPurgeDisabled = errors.New("permanent knowledge asset destruction is disabled")
+
 const assetLifecyclePluginName = "knowhub.asset_lifecycle_read"
 
 // Ownership is part of observed authority even when the numeric lifecycle

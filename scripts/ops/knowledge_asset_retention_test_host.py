@@ -140,7 +140,7 @@ try:
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
   'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
  if APPLICATION:
-  command+=['-run','^(TestAssetBusiness|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiDocumentSelectionBrowserKeeps)','./internal/application/service']
+  command+=['-run','^(TestAsset(Business|System)|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiDocumentSelectionBrowserKeeps)','./internal/application/service','./internal/assetlifecycle/...']
  else:
   command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()
@@ -165,6 +165,9 @@ try:
   run(['docker','cp',donor+':/source/third_party/anydoc-go/lib/linux_amd64_gnu/libanydoc_go.a',str(library)],120)
   assert library.is_file() and library.stat().st_size>1024**2
   result['anydoc_archive_sha256']=hashlib.sha256(library.read_bytes()).hexdigest()
+  # Prepare only the empty overlay mountpoint in this owned extraction before
+  # binding the checkout read-only; tracked source bytes remain unchanged.
+  (source/'third_party/anydoc-go/lib').mkdir(parents=True,exist_ok=True)
   output=root/'application-build';output.mkdir()
   build=prefix+'-build'
   build_command=['docker','run','--name',build,'--label',label+'='+SHA,'--network',network,

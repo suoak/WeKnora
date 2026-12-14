@@ -50,7 +50,10 @@ type TrashCommand struct {
 	ActorID     string
 	OperationID string
 	Reason      string
-	Items       []Selection
+	// Cause is server-produced. HTTP lifecycle DTOs never contain this field.
+	// Non-user causes require the caller's persisted source-operation proof.
+	Cause assetlifecycle.Cause
+	Items []Selection
 }
 
 // TrashRecord supplies governance metadata; private recovery material is omitted.
@@ -100,6 +103,19 @@ func operationID(request, knowledgeID string) string {
 // first, then commits soft visibility and lifecycle/audit events atomically.
 // It does not call any destructive deletion service or adjust physical quota.
 func (s *Store) Trash(ctx context.Context, c TrashCommand) ([]TrashRecord, error) {
+	if c.Cause == "" {
+		c.Cause = assetlifecycle.UserTrash
+	}
+	target := assetlifecycle.Trashed
+	switch c.Cause {
+	case assetlifecycle.UserTrash, assetlifecycle.SourceDeleted:
+	case assetlifecycle.RevisionReplaced:
+		target = assetlifecycle.Archived
+	case assetlifecycle.SourceRevoked:
+		target = assetlifecycle.Revoked
+	default:
+		return nil, errors.New("invalid retained asset cause")
+	}
 	if c.TenantID == 0 || c.KBID == "" || c.ActorID == "" || c.OperationID == "" || len(c.OperationID) > 64 ||
 		len(c.Items) == 0 || len(c.Items) > 200 {
 		return nil, errors.New("invalid trash command")
@@ -214,8 +230,10 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 		if err != nil {
 			return err
 		}
-		if err = decision.AdmitP0(c.Reason); err != nil {
-			return err
+		if c.Cause == assetlifecycle.UserTrash {
+			if err = decision.AdmitP0(c.Reason); err != nil {
+				return err
+			}
 		}
 		for _, item := range items {
 			row, err := loadKnowledge(tx, c.TenantID, c.KBID, item)
@@ -266,8 +284,10 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			if err := retainWikiContributions(tx, c.TenantID, item.ID, record.ID); err != nil {
 				return err
 			}
-			if err := suppress(tx, row, record.ID); err != nil {
-				return err
+			if c.Cause == assetlifecycle.UserTrash {
+				if err := suppress(tx, row, record.ID); err != nil {
+					return err
+				}
 			}
 			stamp, err := knowledgeTimestampCAS(tx, c.TenantID, item.ID, item.UpdatedAt)
 			if err != nil {
@@ -285,7 +305,7 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			_, err = journal.New(tx).Commit(ctx, journal.Command{
 				TenantID: c.TenantID, KnowledgeID: item.ID,
 				OperationID: operationID(c.OperationID, item.ID), ActorID: c.ActorID, ExpectedVersion: item.Version,
-				From: assetlifecycle.Active, To: assetlifecycle.Trashed, Cause: assetlifecycle.UserTrash,
+				From: assetlifecycle.Active, To: target, Cause: c.Cause,
 				EvidenceDigest: hex.EncodeToString(digest[:]),
 			})
 			if err != nil {

@@ -44,6 +44,7 @@ type assetAccessDocument struct {
 	DeletedAt                                                                            *time.Time
 	AssetState                                                                           assetlifecycle.State
 	AssetVersion                                                                         int64
+	AssetCause                                                                           assetlifecycle.Cause
 }
 
 type assetAccessKB struct {
@@ -70,6 +71,9 @@ func (l *AssetResourceAccessLoader) LoadResourceAccessBatch(ctx context.Context,
 		return nil, access.ErrForbidden
 	}
 	caller := types.CallerFromContext(ctx)
+	if proof, ok := ctx.Value(assetSourceMaintenanceKey{}).(*assetSourceMaintenance); ok {
+		return l.loadSourceMaintenance(ctx, op, refs, proof)
+	}
 	principal, ok := types.PrincipalFromContext(ctx)
 	if !ok || principal.Type != types.PrincipalWebUser || principal.ID != caller.UserID ||
 		principal.ID == "" || types.IsSyntheticUserID(principal.ID) {
@@ -114,7 +118,9 @@ func (l *AssetResourceAccessLoader) LoadResourceAccessBatch(ctx context.Context,
 	var documents []assetAccessDocument
 	if err := db.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id,k.updated_at,k.file_hash,
 k.parse_status,k.enable_status,k.embedding_model_id,k.metadata,k.deleted_at,
-COALESCE(a.state,'active') AS asset_state,COALESCE(a.version,0) AS asset_version
+COALESCE(a.state,'active') AS asset_state,COALESCE(a.version,0) AS asset_version,
+COALESCE((SELECT e.cause FROM knowledge_asset_events e WHERE e.tenant_id=k.tenant_id
+AND e.knowledge_id=k.id ORDER BY e.to_version DESC LIMIT 1),'') AS asset_cause
 FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
 WHERE k.id IN ?`, ids).Scan(&documents).Error; err != nil {
 		return nil, err
@@ -221,6 +227,12 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 		sourceAllowed := true
 		if op != types.ResourceTrash && op != types.ResourceInspectAsset {
 			sourceAllowed = types.CheckKnowledgeSourceAuthority(db, doc.ID, ref.KBID) == nil
+		}
+		if op == types.ResourceRestore && (doc.AssetCause == assetlifecycle.SourceDeleted ||
+			doc.AssetCause == assetlifecycle.SourceRevoked) {
+			// A retained source tombstone is not evidence of renewed external
+			// authorization. Only a future verified source recovery can release it.
+			sourceAllowed = false
 		}
 		documentAllowed := true
 		if l.document != nil && l.document.enabled && op != types.ResourceInspectAsset {
