@@ -16,7 +16,7 @@ type (
 		metadata      map[string]bool
 		handoffs      map[string]string
 		documents     map[string]string
-		assetVersions map[string]int64
+		assetVersions map[string]assetReadVersion
 		assetConflict bool
 		excluded      bool
 	}
@@ -50,7 +50,7 @@ func DiscardLegacyReadAttempt(ctx context.Context) {
 		scope.metadata = map[string]bool{}
 		scope.handoffs = map[string]string{}
 		scope.documents = map[string]string{}
-		scope.assetVersions = map[string]int64{}
+		scope.assetVersions = map[string]assetReadVersion{}
 		scope.assetConflict = false
 		scope.excluded = true
 		scope.mu.Unlock()
@@ -141,7 +141,7 @@ func MergeLegacyReadScope(dst, src context.Context) {
 		to.documents[id] = kb
 	}
 	if to.assetVersions == nil {
-		to.assetVersions = map[string]int64{}
+		to.assetVersions = map[string]assetReadVersion{}
 	}
 	for id, version := range from.assetVersions {
 		if previous, exists := to.assetVersions[id]; exists && previous != version {

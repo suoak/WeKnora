@@ -66,6 +66,6 @@ func StampAssetTask(ctx context.Context, payload any) {
 		scope.mu.Lock()
 		version := scope.assetVersions[id.String()]
 		scope.mu.Unlock()
-		carrier.SetAssetTaskVersion(version)
+		carrier.SetAssetTaskVersion(version.Version)
 	}
 }

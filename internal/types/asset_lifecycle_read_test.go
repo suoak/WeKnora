@@ -523,3 +523,37 @@ func TestAssetResponseScopeMergePreservesObservedVersions(t *testing.T) {
 			})
 	}
 }
+
+func TestAssetReadVersionIsBoundToPersistedOwnership(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			// A historical tenant's lifecycle row is not the current resource.
+			require.NoError(t, db.Create(&journal.Record{
+				TenantID: 2, KnowledgeID: "live", State: assetlifecycle.Archived, Version: 99,
+			}).Error)
+			ctx := WithAssetReadScope(WithAssetTaskFence(context.Background(), "live", 0))
+			require.NoError(t, CheckAssetDocumentRead(db.WithContext(ctx), "live", "kb"))
+			require.NoError(t, CheckLegacyReadScope(db.WithContext(ctx)))
+			payload := &QuestionGenerationPayload{KnowledgeID: "live"}
+			StampAssetTask(ctx, payload)
+			require.Zero(t, payload.LifecycleVersion, "old tenant versions cannot stamp a current task")
+		})
+	}
+}
+
+func TestAssetFinalResponseRejectsMovedKnowledgeWithSameLifecycleVersion(t *testing.T) {
+	for _, tenant := range []int{1, 2} {
+		t.Run(map[int]string{1: "knowledge_base", 2: "space"}[tenant], func(t *testing.T) {
+			db := assetReadFixture(t)
+			ctx := WithAssetReadScope(context.Background())
+			require.NoError(t, CheckAssetDocumentRead(db.WithContext(ctx), "live", "kb"))
+			require.NoError(t, db.Exec(`INSERT INTO knowledge_bases(id,tenant_id)
+VALUES('destination',?)`, tenant).Error)
+			require.NoError(t, db.Exec(`UPDATE knowledges SET tenant_id=?,knowledge_base_id='destination'
+WHERE id='live'`, tenant).Error)
+			require.ErrorIs(t, CheckAssetDocumentRead(db, "live", "kb"), ErrAssetNotVisible)
+			require.ErrorIs(t, CheckLegacyReadScope(db.WithContext(ctx)), ErrAssetTaskSuperseded)
+		})
+	}
+}
