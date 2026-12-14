@@ -111,7 +111,29 @@ func (l *AssetResourceAccessLoader) LoadResourceAccessBatch(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	fresh, db = keyCtx, l.db.WithContext(keyCtx)
+	batch, err := l.loadFacts(keyCtx, op, refs, liveCaller, member, memberActive, identity, keyVersion)
+	if err != nil {
+		return nil, err
+	}
+	batch.Caller = caller
+	batch.Principal = principal
+	return batch, nil
+}
+
+// loadFacts composes the live KB/share/agent/portal/source/document policy for
+// one already-authenticated subject. It is shared by the request entry point
+// and by persisted-capability revalidation so both observe the same decisions.
+func (l *AssetResourceAccessLoader) loadFacts(
+	fresh context.Context,
+	op types.ResourceOperation,
+	refs []access.ResourceRef,
+	liveCaller types.Caller,
+	member types.TenantMember,
+	memberActive bool,
+	identity assetAccessIdentity,
+	keyVersion int64,
+) (*access.ResourceAccessBatch, error) {
+	db := l.db.WithContext(fresh)
 	ids, kbIDs := make([]string, 0, len(refs)), make([]string, 0, len(refs))
 	for _, ref := range refs {
 		ids, kbIDs = append(ids, ref.KnowledgeID), append(kbIDs, ref.KBID)
@@ -175,7 +197,7 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 		return nil, err
 	}
 	portalDocuments := map[string]bool{}
-	_, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+	_, keyed := types.TenantAPIKeyScopeFromContext(fresh)
 	if assetReadOperation(op) && op != types.ResourceDownload && keyed && l.portal != nil && l.portal.Resolver != nil {
 		if targets, resolveErr := l.portal.Resolver.Resolve(fresh, kbIDs); resolveErr == nil {
 			for _, target := range targets {
@@ -188,7 +210,7 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 			}
 		}
 	}
-	batch := &access.ResourceAccessBatch{Caller: caller, Principal: principal}
+	batch := &access.ResourceAccessBatch{}
 	for _, ref := range refs {
 		doc, found := byID[ref.KnowledgeID]
 		kb, kbFound := kbs[ref.KBID]
@@ -214,7 +236,7 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 			required, l.shares, l.agents)
 		baseAllowed := memberActive && resolveErr == nil
 		if (!assetReadOperation(op) || op == types.ResourceDownload) &&
-			kb.TenantID == caller.TenantID {
+			kb.TenantID == liveCaller.TenantID {
 			baseAllowed = baseAllowed && member.Role.HasPermission(types.TenantRoleContributor)
 		}
 		if resolved != nil && !assetReadOperation(op) {
@@ -224,7 +246,7 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 			// Governance can restore the same retained asset in place without
 			// obtaining a read/download grant. Source and document policies
 			// below still apply; no historical audience is restored.
-			baseAllowed = identity.IsSystemAdmin || (memberActive && caller.TenantID == ref.TenantID &&
+			baseAllowed = identity.IsSystemAdmin || (memberActive && liveCaller.TenantID == ref.TenantID &&
 				member.Role.HasPermission(types.TenantRoleAdmin)) || baseAllowed
 		}
 		baseAllowed = baseAllowed || (assetReadOperation(op) && portalDocuments[doc.ID])
@@ -303,6 +325,18 @@ func (l *AssetResourceAccessLoader) liveAssetCredential(ctx context.Context,
 	if !keyed {
 		return 0, ctx, nil
 	}
+	return l.liveCredentialFor(ctx, op, scope, types.CallerFromContext(ctx).UserID,
+		types.CallerFromContext(ctx).TenantID)
+}
+
+// liveCredentialFor re-reads the credential row for a known key id. Callers
+// either project the request's keyed scope (request path) or a persisted
+// issuance credential (redemption); both observe the same live row. The
+// expected owner and execution tenant come from the caller being authorized,
+// never from the request alone.
+func (l *AssetResourceAccessLoader) liveCredentialFor(ctx context.Context,
+	op types.ResourceOperation, scope types.TenantAPIKeyScope, ownerUserID string, tenantID uint64,
+) (int64, context.Context, error) {
 	var key struct {
 		ID                             uint64
 		OwnerUserID                    *string
@@ -318,7 +352,7 @@ func (l *AssetResourceAccessLoader) liveAssetCredential(ctx context.Context,
 		return 0, ctx, err
 	}
 	if key.ScopeType != types.APIKeyScopeUserMCP || key.OwnerUserID == nil ||
-		*key.OwnerUserID != types.CallerFromContext(ctx).UserID || key.RevokedAt != nil ||
+		*key.OwnerUserID != ownerUserID || key.RevokedAt != nil ||
 		key.ExpiresAt != nil && !time.Now().Before(*key.ExpiresAt) {
 		return 0, ctx, access.ErrUnauthorized
 	}
@@ -334,7 +368,7 @@ func (l *AssetResourceAccessLoader) liveAssetCredential(ctx context.Context,
 	if !live.HasCapability(capability) || !scope.HasCapability(capability) {
 		return 0, ctx, access.ErrForbidden
 	}
-	if types.CallerFromContext(ctx).TenantID == 0 {
+	if tenantID == 0 {
 		if op != types.ResourceRead && op != types.ResourceRetrieve {
 			return 0, ctx, access.ErrForbidden
 		}
@@ -347,7 +381,7 @@ func (l *AssetResourceAccessLoader) liveAssetCredential(ctx context.Context,
 	if !ok {
 		return 0, ctx, access.ErrForbidden
 	}
-	current, err := lookup.GetUserMCPTenantScope(ctx, key.ID, types.CallerFromContext(ctx).TenantID)
+	current, err := lookup.GetUserMCPTenantScope(ctx, key.ID, tenantID)
 	if err != nil || current == nil {
 		return 0, ctx, access.ErrForbidden
 	}

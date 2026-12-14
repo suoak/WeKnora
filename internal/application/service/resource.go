@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
@@ -20,8 +21,30 @@ import (
 
 const defaultResourceGrantTTL = 2 * time.Hour
 
+// grantAuthorityKey separates the derived-token HMAC domain from the v1 tokens
+// minted before capability rows carried a server-owned issuer. A v1 token can
+// therefore never collide with a v2 row, and both stop resolving: v1 rows have
+// authority_version = 0 and are denied at redemption.
+const grantAuthorityKey = "resource_grant:v2"
+
 type resourceCatalog struct {
 	repo interfaces.ResourceRepository
+	// authority and revalidator are the production grant-authority adapter. They
+	// are injected after construction because the catalog is also built directly
+	// in tests and worker code; a nil adapter fails closed (issuance and
+	// redemption both deny) rather than minting an unattributable capability.
+	authority   access.GrantAuthorityIssuer
+	revalidator access.IssuedGrantRevalidator
+}
+
+// SetGrantAuthority wires the live grant-authority adapter into the catalog.
+// The container invokes it once; a catalog without it denies every issuance and
+// redemption instead of writing a row no one can revalidate.
+func (s *resourceCatalog) SetGrantAuthority(
+	issuer access.GrantAuthorityIssuer, revalidator access.IssuedGrantRevalidator,
+) {
+	s.authority = issuer
+	s.revalidator = revalidator
 }
 
 // CheckAssetResourceRead checks lifecycle before any storage read or URL mint.
@@ -291,6 +314,16 @@ func (s *resourceCatalog) CreateAccessGrant(ctx context.Context, reference strin
 	if err != nil {
 		return "", err
 	}
+	// A capability is only as good as the server-owned issuer recorded on it.
+	// Without a live adapter there is no one to revalidate at redemption, so
+	// issuance fails closed instead of minting an unattributable row.
+	if s.authority == nil {
+		return "", access.ErrForbidden
+	}
+	authority, err := s.authority.IssueGrantAuthority(ctx, resource)
+	if err != nil {
+		return "", err
+	}
 	if ttl <= 0 {
 		ttl = defaultResourceGrantTTL
 	}
@@ -298,10 +331,11 @@ func (s *resourceCatalog) CreateAccessGrant(ctx context.Context, reference strin
 	// expired capability rows; failure is non-fatal to the current grant.
 	_ = s.repo.DeleteExpiredGrants(ctx, time.Now().UTC())
 
-	// Prefer reusing this resource's live grant. Rendering an answer or
-	// re-reading a message history would otherwise insert one row per image per
-	// request, which turns a read endpoint into a write-heavy one.
-	token, err := s.reuseOrCreateDerivedGrant(ctx, resource.ID, ttl)
+	// Prefer reusing this resource's live grant for the same issuer. Rendering
+	// an answer or re-reading a message history would otherwise insert one row
+	// per image per request, which turns a read endpoint into a write-heavy one;
+	// keying by issuer keeps revocation per-actor instead of per-object.
+	token, err := s.reuseOrCreateDerivedGrant(ctx, resource.ID, authority, ttl)
 	if err != nil {
 		return "", err
 	}
@@ -316,12 +350,8 @@ func (s *resourceCatalog) CreateAccessGrant(ctx context.Context, reference strin
 		if tokenErr != nil {
 			return "", tokenErr
 		}
-		grant := &types.ResourceAccessGrant{
-			TokenHash:   resourceLocationHash(token),
-			ResourceID:  resource.ID,
-			AccessScope: "read",
-			ExpiresAt:   time.Now().UTC().Add(ttl),
-		}
+		grant := newResourceAccessGrant(resource.ID, authority, time.Now().UTC().Add(ttl))
+		grant.TokenHash = resourceLocationHash(token)
 		if err := s.repo.CreateGrant(ctx, grant); err == nil {
 			return token, nil
 		} else if !isUniqueViolation(err) {
@@ -331,9 +361,35 @@ func (s *resourceCatalog) CreateAccessGrant(ctx context.Context, reference strin
 	return "", fmt.Errorf("failed to allocate unique resource access token")
 }
 
-// reuseOrCreateDerivedGrant returns the token of a live grant for resourceID,
-// creating the row on first use within the current window. It returns ("", nil)
-// when the caller must fall back to a random token.
+// newResourceAccessGrant copies the server-produced issuance evidence onto the
+// row. HTTP request bodies never reach this function, so no client can populate
+// the issuer, operation or document evidence.
+func newResourceAccessGrant(
+	resourceID string, authority access.GrantAuthority, expiresAt time.Time,
+) *types.ResourceAccessGrant {
+	return &types.ResourceAccessGrant{
+		ResourceID:          resourceID,
+		AccessScope:         string(authority.Operation),
+		ExpiresAt:           expiresAt,
+		AuthorityVersion:    types.ResourceGrantAuthorityVersion,
+		IssuerPrincipalType: authority.PrincipalType,
+		IssuerPrincipalID:   authority.PrincipalID,
+		IssuerUserID:        authority.UserID,
+		IssuerTenantID:      authority.TenantID,
+		CredentialKeyID:     authority.CredentialKeyID,
+		OwnerType:           authority.OwnerType,
+		OwnerID:             authority.OwnerID,
+		KnowledgeBaseID:     authority.KnowledgeBaseID,
+		KnowledgeID:         authority.KnowledgeID,
+		DocumentVersion:     authority.DocumentVersion,
+		ContentHash:         authority.ContentHash,
+		Operation:           string(authority.Operation),
+	}
+}
+
+// reuseOrCreateDerivedGrant returns the token of a live grant for
+// (resourceID, issuer) in the current window, creating the row on first use.
+// It returns ("", nil) when the caller must fall back to a random token.
 //
 // The token is derived rather than random so it can be recomputed without ever
 // storing it: the table holds only the hash, as before, and the plaintext token
@@ -341,9 +397,9 @@ func (s *resourceCatalog) CreateAccessGrant(ctx context.Context, reference strin
 // Authorization still lives entirely in the row — a revoked or expired grant
 // stops resolving even though the token derives to the same value.
 func (s *resourceCatalog) reuseOrCreateDerivedGrant(
-	ctx context.Context, resourceID string, ttl time.Duration,
+	ctx context.Context, resourceID string, authority access.GrantAuthority, ttl time.Duration,
 ) (string, error) {
-	token, expiresAt, ok := derivedGrantToken(resourceID, ttl)
+	token, expiresAt, ok := derivedGrantToken(resourceID, authority, ttl)
 	if !ok {
 		return "", nil
 	}
@@ -355,20 +411,24 @@ func (s *resourceCatalog) reuseOrCreateDerivedGrant(
 		return "", err
 	}
 	if existing != nil {
-		if existing.ResourceID != resourceID {
-			// A hash collision across resources is practically impossible, but
-			// reusing it would hand out access to the wrong file.
+		// A hash collision across resources or issuers is practically impossible,
+		// but reusing it would hand out access to the wrong file or actor.
+		if existing.ResourceID != resourceID || existing.IssuerPrincipalID != authority.PrincipalID ||
+			existing.IssuerPrincipalType != authority.PrincipalType {
+			return "", nil
+		}
+		if existing.AuthorityVersion != types.ResourceGrantAuthorityVersion {
 			return "", nil
 		}
 		return token, nil
 	}
 
-	err = s.repo.CreateGrant(ctx, &types.ResourceAccessGrant{
-		TokenHash:   tokenHash,
-		ResourceID:  resourceID,
-		AccessScope: "read",
-		ExpiresAt:   expiresAt,
-	})
+	grant := newResourceAccessGrant(resourceID, authority, expiresAt)
+	// The row stores only the hash; redemption recomputes it from the presented
+	// token. Omitting it would create a row that can never resolve and would
+	// collide with the next insert on the unique token_hash index.
+	grant.TokenHash = tokenHash
+	err = s.repo.CreateGrant(ctx, grant)
 	switch {
 	case err == nil:
 		return token, nil
@@ -378,7 +438,9 @@ func (s *resourceCatalog) reuseOrCreateDerivedGrant(
 		if lookupErr != nil {
 			return "", lookupErr
 		}
-		if winner != nil && winner.ResourceID == resourceID {
+		if winner != nil && winner.ResourceID == resourceID &&
+			winner.IssuerPrincipalID == authority.PrincipalID &&
+			winner.IssuerPrincipalType == authority.PrincipalType {
 			return token, nil
 		}
 		return "", nil
@@ -387,22 +449,29 @@ func (s *resourceCatalog) reuseOrCreateDerivedGrant(
 	}
 }
 
-// derivedGrantToken computes the token for resourceID in the current time
-// window, together with the expiry a newly created row must carry. The window is
-// half the TTL, so a reused grant always has at least ttl/2 of life left and one
-// row covers every request in that window.
+// derivedGrantToken computes the token for (resourceID, issuer) in the current
+// time window, together with the expiry a newly created row must carry. The
+// window is half the TTL, so a reused grant always has at least ttl/2 of life
+// left and one row covers every request in that window.
 //
 // Returns ok=false when SYSTEM_AES_KEY is not configured, in which case grants
 // stay random and per-request as they were.
-func derivedGrantToken(resourceID string, ttl time.Duration) (string, time.Time, bool) {
+func derivedGrantToken(
+	resourceID string, authority access.GrantAuthority, ttl time.Duration,
+) (string, time.Time, bool) {
 	key := secutils.SystemHMACKey()
 	window := ttl / 2
-	if key == nil || window <= 0 || resourceID == "" {
+	if key == nil || window <= 0 || resourceID == "" || authority.PrincipalID == "" {
 		return "", time.Time{}, false
 	}
 	windowStart := time.Now().UTC().Truncate(window)
 	mac := hmac.New(sha256.New, key)
-	fmt.Fprintf(mac, "resource_grant:v1:%s:%d", resourceID, windowStart.Unix())
+	// The full bound authority identity is part of the derivation: a token
+	// minted for one principal, tenant, operation or resource cannot be
+	// replayed for another, and per-issuer revocation is enforceable.
+	fmt.Fprintf(mac, "%s:%s:%s:%s:%d:%s:%d",
+		grantAuthorityKey, resourceID, authority.PrincipalType, authority.PrincipalID,
+		authority.TenantID, authority.Operation, windowStart.Unix())
 	token := base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
 	return token, windowStart.Add(ttl), true
 }
@@ -427,6 +496,15 @@ func (s *resourceCatalog) ResolveAccessGrant(ctx context.Context, token string) 
 		return nil, err
 	}
 	if grant == nil {
+		return nil, fmt.Errorf("resource access grant is invalid or expired")
+	}
+	// The token is transport only. Re-derive every live authorization fact for
+	// the persisted issuer before any storage read; a missing adapter or a
+	// legacy/foreign row denies rather than falling back to the row's existence.
+	if s.revalidator == nil {
+		return nil, fmt.Errorf("resource access grant is invalid or expired")
+	}
+	if err := s.revalidator.RevalidateIssuedGrant(ctx, grant); err != nil {
 		return nil, fmt.Errorf("resource access grant is invalid or expired")
 	}
 	resource, err := s.repo.GetByID(ctx, grant.ResourceID)
