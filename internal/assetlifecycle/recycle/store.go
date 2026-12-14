@@ -278,7 +278,7 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			if err := tx.Create(&record).Error; err != nil {
 				return err
 			}
-			if err := protectBindings(tx, c.TenantID, record.ID, item.Resources); err != nil {
+			if err := protectBindings(tx, c.TenantID, record.ID, item.ID, item.Resources); err != nil {
 				return err
 			}
 			if err := retainWikiContributions(tx, c.TenantID, item.ID, record.ID); err != nil {
@@ -406,7 +406,8 @@ func retainResources(tx *gorm.DB, tenant uint64, item Selection) (string, error)
 	return string(encoded), err
 }
 
-func protectBindings(tx *gorm.DB, tenant uint64, record string, receipts []ResourceReceipt) error {
+func protectBindings(tx *gorm.DB, tenant uint64, record, knowledgeID string,
+	receipts []ResourceReceipt) error {
 	for _, r := range receipts {
 		if err := tx.Exec(`INSERT INTO resource_bindings
 (id,resource_id,tenant_id,owner_type,owner_id,relation,created_at)
@@ -418,12 +419,54 @@ VALUES(?,?,?,'knowledge_asset',?,'retained',?)`,
 			Updates(map[string]any{"lifecycle": "persistent", "expires_at": nil}).Error; err != nil {
 			return err
 		}
-		if err := tx.Table("resource_access_grants").Where("resource_id=? AND revoked_at IS NULL", r.ID).
-			Update("revoked_at", time.Now().UTC()).Error; err != nil {
+		if err := revokeTrashedGrants(tx, tenant, knowledgeID, r.ID); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// revokeTrashedGrants retires the capabilities minted through the document being
+// trashed. It is scoped to the recorded origin, not the whole resource: bytes can
+// be shared by several documents, and a grant recorded for another live document
+// is still revalidated against that document's own current state, so revoking it
+// here would only break a legitimate reader.
+//
+// Live redemption revalidation is the primary gate; this revocation is the
+// durable half so a trashed origin stays denied even if a later restore, rename
+// or binding change would otherwise make an old row match again.
+//
+// Rows with no recorded origin (legacy authority_version=0 capabilities) cannot
+// be attributed to any document and are retired too — no redemption may honor
+// them regardless, and leaving them live would leave an unattributable row for a
+// resource whose origin was just trashed.
+//
+// Only when nothing else still claims the resource does it fall back to resource
+// -wide revocation. Restore never un-revokes: a restored document re-renders and
+// mints fresh authority.
+func revokeTrashedGrants(tx *gorm.DB, tenant uint64, knowledgeID, resourceID string) error {
+	now := time.Now().UTC()
+	err := tx.Table("resource_access_grants").
+		Where("resource_id=? AND revoked_at IS NULL", resourceID).
+		Where("(owner_type='knowledge' AND owner_id=?) OR owner_type='' OR owner_id=''", knowledgeID).
+		Update("revoked_at", now).Error
+	if err != nil {
+		return err
+	}
+	var live int64
+	err = tx.Table("resource_bindings").
+		Where("resource_id=? AND tenant_id=? AND owner_type<>'knowledge_asset'", resourceID, tenant).
+		Where("owner_type<>'knowledge' OR owner_id<>?", knowledgeID).
+		Count(&live).Error
+	if err != nil {
+		return err
+	}
+	if live > 0 {
+		return nil
+	}
+	return tx.Table("resource_access_grants").
+		Where("resource_id=? AND revoked_at IS NULL", resourceID).
+		Update("revoked_at", now).Error
 }
 
 func suppress(tx *gorm.DB, row *knowledge, record string) error {

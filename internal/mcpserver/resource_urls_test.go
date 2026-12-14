@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	filesvc "github.com/Tencent/WeKnora/internal/application/service/file"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
@@ -78,6 +80,27 @@ func (f *resourceURLFixture) catalogWrapped() interfaces.FileService {
 	return filesvc.NewResourceCatalogFileService(f.files, f.srv.resourceCatalog)
 }
 
+// catalogWithGrantAuthority builds the production pair: the catalog plus the
+// live AssetResourceAccessLoader adapter. A catalog without it fails closed, so
+// these tests must exercise the real issuance/revalidation path. shares is the
+// same lookup the server authorizes with, so withdrawing a share stops both the
+// request-time grant and the persisted capability.
+func catalogWithGrantAuthority(
+	db *gorm.DB, shares *stubKBShareService,
+) (interfaces.ResourceCatalog, error) {
+	catalog := service.NewResourceCatalog(repository.NewResourceRepository(db))
+	setter, ok := catalog.(interface {
+		SetGrantAuthority(access.GrantAuthorityIssuer, access.IssuedGrantRevalidator)
+	})
+	if !ok {
+		return nil, errors.New("catalog does not accept a grant authority adapter")
+	}
+	loader := service.NewAssetResourceAccessLoader(db, repository.NewTenantAPIKeyRepository(db),
+		shares, nil, service.NewDocumentReadPolicy(false, nil), nil)
+	setter.SetGrantAuthority(loader, loader)
+	return catalog, nil
+}
+
 // The real binding repository distinguishes extracted images from unowned
 // references and verifies that both the document and KB are still live.
 func newResourceURLFixture(t *testing.T) *resourceURLFixture {
@@ -93,13 +116,23 @@ func newResourceURLFixture(t *testing.T) *resourceURLFixture {
 	require.NoError(t, db.AutoMigrate(
 		&types.StoredResource{}, &types.ResourceBinding{}, &types.ResourceAccessGrant{},
 		&types.Knowledge{}, &types.KnowledgeBase{}, &types.Chunk{}, &types.StorageBackend{},
+		// Issuance/revalidation compose the live lifecycle state exactly as the
+		// application does; the migration-managed table must exist here too.
+		&journal.Record{}, &journal.Event{},
 	))
+	// The grant authority adapter composes live identities; the rows it reads
+	// must exist in this fixture exactly as production middleware writes them.
+	require.NoError(t, db.AutoMigrate(&types.Tenant{}, &types.MCPEndpoint{}))
+	require.NoError(t, db.Create(&types.Tenant{ID: 1, Status: "active"}).Error)
+	require.NoError(t, db.Create(&types.Tenant{ID: 2, Status: "active"}).Error)
 	kb := &types.KnowledgeBase{ID: "kb-1", TenantID: 2, Name: "Shared"}
 	require.NoError(t, db.Create(kb).Error)
 	require.NoError(t, db.Create(&types.Knowledge{
 		ID: "doc-1", TenantID: 2, KnowledgeBaseID: kb.ID, Type: "file",
 	}).Error)
-	catalog := service.NewResourceCatalog(repository.NewResourceRepository(db))
+	shares := &stubKBShareService{shared: map[string]types.OrgMemberRole{kb.ID: types.OrgRoleViewer}}
+	catalog, err := catalogWithGrantAuthority(db, shares)
+	require.NoError(t, err)
 	path := "local://2/exports/figure.png"
 	ref, err := catalog.Register(context.Background(), 2, path, interfaces.ResourceRegistration{
 		Kind: "image", MimeType: "image/png", OriginalName: "figure.png",
@@ -112,14 +145,15 @@ func newResourceURLFixture(t *testing.T) *resourceURLFixture {
 	storage := &resourceURLStorage{files: files, catalog: catalog}
 	srv := &Server{
 		kbService:       &stubKBService{kbs: map[string]*types.KnowledgeBase{kb.ID: kb}},
-		kbShareService:  &stubKBShareService{shared: map[string]types.OrgMemberRole{kb.ID: types.OrgRoleViewer}},
+		kbShareService:  shares,
 		tenantService:   &stubTenantService{tenants: map[uint64]*types.Tenant{2: {ID: 2}}},
 		resourceCatalog: catalog, storageResolver: storage,
 	}
 	ep := &types.MCPEndpoint{
-		ID: "ep", TenantID: 1, KnowledgeBaseIDs: types.StringArray{kb.ID},
+		ID: "ep", TenantID: 1, KnowledgeBaseIDs: types.StringArray{kb.ID}, Enabled: true,
 		Tools: types.StringArray{types.MCPEndpointToolReadDocument, types.MCPEndpointToolAsk},
 	}
+	require.NoError(t, db.Create(ep).Error, "redemption re-reads the live endpoint row")
 	ctx := context.WithValue(mcpCallContext(1, ep), types.TenantInfoContextKey, &types.Tenant{ID: 1})
 	return &resourceURLFixture{
 		srv: srv, ctx: ctx, ep: ep, db: db, ref: ref, path: path, files: files, storage: storage,

@@ -38,6 +38,7 @@ import (
 	gormlog "gorm.io/gorm/logger"
 
 	"github.com/Tencent/WeKnora/internal/agent/approval"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	dorisRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/doris"
 	elasticsearchRepoV7 "github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v7"
@@ -334,6 +335,22 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewResourceRepository))
 	must(container.Provide(repository.NewTemporaryDocumentRepository))
 	must(container.Provide(service.NewResourceCatalog))
+	// The catalog mints and redeems resource capability URLs. Its authority
+	// adapter is the production AssetResourceAccessLoader, wired here (not in the
+	// constructor) so the many direct NewResourceCatalog test/worker call sites
+	// keep working and a catalog without an adapter fails closed.
+	must(container.Invoke(func(
+		catalog interfaces.ResourceCatalog,
+		loader *service.AssetResourceAccessLoader,
+	) {
+		setter, ok := catalog.(interface {
+			SetGrantAuthority(access.GrantAuthorityIssuer, access.IssuedGrantRevalidator)
+		})
+		if !ok {
+			panic(fmt.Errorf("resource catalog does not accept a grant authority adapter"))
+		}
+		setter.SetGrantAuthority(loader, loader)
+	}))
 	// TenantStoreOwnership adapter used by the retriever factory functions
 	// to verify that a resolved VectorStore belongs to the caller's tenant.
 	must(container.Provide(retriever.NewVectorStoreRepoOwnership))

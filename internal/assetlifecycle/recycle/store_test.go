@@ -77,7 +77,8 @@ physical_path TEXT,storage_backend_id TEXT,provider TEXT,location_hash TEXT,
 state TEXT,deleted_at ` + timeType + `,lifecycle TEXT,expires_at ` + timeType + `)`,
 		`CREATE TABLE resource_bindings(id TEXT PRIMARY KEY,resource_id TEXT,tenant_id BIGINT,owner_type TEXT,
 owner_id TEXT,relation TEXT,created_at ` + timeType + `)`,
-		`CREATE TABLE resource_access_grants(id TEXT PRIMARY KEY,resource_id TEXT,revoked_at ` + timeType + `)`,
+		`CREATE TABLE resource_access_grants(id TEXT PRIMARY KEY,resource_id TEXT,revoked_at ` + timeType + `,
+owner_type TEXT NOT NULL DEFAULT '',owner_id TEXT NOT NULL DEFAULT '')`,
 	} {
 		must(t, db.Exec(sql).Error)
 	}
@@ -111,7 +112,8 @@ VALUES(?,?,7,?,?,?,'active','persistent')`, id, id, len(content), hash, file).Er
 VALUES(?,?,7,'knowledge',?,'source_file')`, id, id, id).Error)
 		must(t, db.Exec(`INSERT INTO chunks(id,tenant_id,knowledge_id,content)
 VALUES(?,7,?,'retained chunk')`, id, id).Error)
-		must(t, db.Exec(`INSERT INTO resource_access_grants(id,resource_id) VALUES(?,?)`, id, id).Error)
+		must(t, db.Exec(`INSERT INTO resource_access_grants(id,resource_id,owner_type,owner_id) VALUES(?,?,?,?)`,
+			id, id, "knowledge", id).Error)
 	}
 	return db, TrashCommand{
 		TenantID: 7, KBID: "kb", ActorID: "employee", OperationID: "request",
@@ -391,6 +393,85 @@ func TestBindingGuardMigrationRollback(t *testing.T) {
 			}
 			if db.Exec(`DELETE FROM resource_bindings WHERE id='doc'`).Error == nil {
 				t.Fatal("rejected downgrade disabled the guard")
+			}
+		})
+	}
+}
+
+// TestTrashRevokesOnlyTheTrashedOriginCapabilities pins the narrow revocation:
+// a capability minted through the trashed document dies, while one minted
+// through another live document that shares the same bytes stays valid — its own
+// redemption revalidation governs it. Legacy rows with no recorded origin cannot
+// be attributed to any document and are retired too.
+func TestTrashRevokesOnlyTheTrashedOriginCapabilities(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			// A second live document shares the same retained bytes.
+			must(t, db.Exec(`INSERT INTO resource_bindings(id,resource_id,tenant_id,owner_type,owner_id,relation)
+VALUES('shared','doc',7,'knowledge','doc2','source_file')`).Error)
+			must(t, db.Exec(`INSERT INTO resource_access_grants(id,resource_id,owner_type,owner_id)
+VALUES('shared-grant','doc','knowledge','doc2')`).Error)
+			must(t, db.Exec(`INSERT INTO resource_access_grants(id,resource_id,owner_type,owner_id)
+VALUES('legacy-grant','doc','','')`).Error)
+			_, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+
+			cases := map[string]bool{
+				"doc":          true,  // minted through the trashed origin
+				"legacy-grant": true,  // no recorded origin
+				"shared-grant": false, // another live document's capability
+				"doc2":         false, // untouched live document
+			}
+			for id, wantRevoked := range cases {
+				var revoked int64
+				must(t, db.Table("resource_access_grants").
+					Where("id=? AND revoked_at IS NOT NULL", id).Count(&revoked).Error)
+				if (revoked == 1) != wantRevoked {
+					t.Fatal(id, "revoked", revoked)
+				}
+			}
+			var sharedHasOtherOwner int64
+			must(t, db.Table("resource_bindings").
+				Where("resource_id='doc' AND owner_type='knowledge' AND owner_id='doc2'").Count(&sharedHasOtherOwner).Error)
+			if sharedHasOtherOwner != 1 {
+				t.Fatal("shared live origin binding changed", sharedHasOtherOwner)
+			}
+		})
+	}
+}
+
+// TestRestoreDoesNotReviveRevokedCapabilities proves revocation is durable:
+// restoring the document re-renders and mints fresh authority, never resurrects
+// the retired row.
+func TestRestoreDoesNotReviveRevokedCapabilities(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, command, _ := fixture(t, backend)
+			store := New(db)
+			records, err := store.Trash(context.Background(), command)
+			must(t, err)
+			var revokedAt *time.Time
+			must(t, db.Table("resource_access_grants").Select("revoked_at").
+				Where("id='doc'").Scan(&revokedAt).Error)
+			if revokedAt == nil {
+				t.Fatal("trash left the capability live")
+			}
+			c := RestoreCommand{
+				TenantID: 7, KBID: "kb", ActorID: command.ActorID,
+				RecordID: records[0].ID, OperationID: "restore-revoked", ExpectedVersion: 1,
+			}
+			_, err = store.BeginRestore(context.Background(), c)
+			must(t, err)
+			digest := sha256.Sum256([]byte(records[0].Manifest))
+			c.ManifestDigest, c.IndexesVerified, c.ExpectedVersion = hex.EncodeToString(digest[:]), true, 2
+			_, err = store.FinishRestore(context.Background(), c)
+			must(t, err)
+			var after *time.Time
+			must(t, db.Table("resource_access_grants").Select("revoked_at").
+				Where("id='doc'").Scan(&after).Error)
+			if after == nil {
+				t.Fatal("restore revived a revoked capability")
 			}
 		})
 	}
