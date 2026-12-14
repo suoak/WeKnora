@@ -12,7 +12,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 type wikiPreservingGeneration struct {
@@ -120,9 +119,12 @@ func beginWikiPreservingGeneration(
 			return err
 		}
 		var pages []*types.WikiPage
-		if err := tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS preserving_capture").
-			Where("knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL", kb, proof.Tenant).
-			Order("id").Limit(wikiMCPMaxPages + 1).Find(&pages).Error; err != nil {
+		// Private capture for hashes/revisions, never generation input. Query
+		// callbacks correctly hide stale pages from ordinary readers; this
+		// transaction already holds fresh source proof and verifies every row.
+		if err := tx.Raw(`SELECT * FROM wiki_pages
+WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL ORDER BY id LIMIT ?`,
+			kb, proof.Tenant, wikiMCPMaxPages+1).Scan(&pages).Error; err != nil {
 			return err
 		}
 		if len(pages) > wikiMCPMaxPages {
@@ -242,14 +244,16 @@ func replacePreservedWikiPage(ctx context.Context, tx *gorm.DB, page *types.Wiki
 		return false, nil
 	}
 	var previous types.WikiPage
-	err := tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS preserving_previous").
-		Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL",
-			page.KnowledgeBaseID, page.TenantID, page.Slug).Take(&previous).Error
+	query := `SELECT * FROM wiki_pages
+WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
+	if tx.Name() == "postgres" {
+		query += " FOR UPDATE"
+	}
+	err := tx.Raw(query, page.KnowledgeBaseID, page.TenantID, page.Slug).Scan(&previous).Error
 	if err != nil {
 		return false, err
 	}
-	if wikiDigest(&previous) != expected || previous.Slug != page.Slug {
+	if previous.ID == "" || wikiDigest(&previous) != expected || previous.Slug != page.Slug {
 		return false, ErrWikiPageConflict
 	}
 	if err := checkStrictWikiTables(ctx, tx, &previous, page); err != nil {
@@ -304,6 +308,18 @@ func replacePreservedWikiPage(ctx context.Context, tx *gorm.DB, page *types.Wiki
 }
 
 func readPreservingOutput(tx *gorm.DB, id string, saved *types.WikiPage) error {
-	return tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS preserving_output").
-		Where("id=? AND deleted_at IS NULL", id).Take(saved).Error
+	proof, _ := tx.Statement.Context.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
+	if proof == nil || proof.Replacement == nil {
+		return ErrWikiMCPUnverified
+	}
+	err := tx.Raw(`SELECT * FROM wiki_pages
+WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL`,
+		id, proof.Tenant, proof.KB).Scan(saved).Error
+	if err != nil {
+		return err
+	}
+	if saved.ID == "" {
+		return ErrWikiPageNotFound
+	}
+	return nil
 }
