@@ -8,16 +8,21 @@
       <t-button variant="outline" :loading="loading" @click="load">{{ t('assets.refresh') }}</t-button>
     </header>
 
-    <t-card :bordered="false">
+    <t-card :bordered="false" class="recycle-card">
+      <nav class="recycle-scope-nav" :aria-label="t('assets.recycle')">
+        <t-tabs v-model="scope" class="recycle-scope-tabs" :class="{ 'is-disabled': restoring }" size="medium" :disabled="restoring">
+          <t-tab-panel value="mine" :label="t('assets.mine')" :disabled="restoring" />
+          <t-tab-panel v-if="spaceAdmin" value="space" :label="t('assets.space')" :disabled="restoring" />
+          <t-tab-panel v-if="auth.isSystemAdmin" value="enterprise" :label="t('assets.enterprise')" :disabled="restoring" />
+        </t-tabs>
+      </nav>
+
       <div class="recycle-toolbar">
-        <t-radio-group v-model="scope" variant="default-filled" :disabled="restoring">
-          <t-radio-button value="mine">{{ t('assets.mine') }}</t-radio-button>
-          <t-radio-button v-if="spaceAdmin" value="space">{{ t('assets.space') }}</t-radio-button>
-          <t-radio-button v-if="auth.isSystemAdmin" value="enterprise">{{ t('assets.enterprise') }}</t-radio-button>
-        </t-radio-group>
         <t-input v-model="search" class="recycle-search" clearable :placeholder="t('assets.search')"
-          @enter="searchNow" @clear="searchNow" />
-        <t-button :disabled="!selectedEntries.length || restoring" @click="confirmRestore(selectedEntries)">
+          @enter="searchNow" @clear="searchNow">
+          <template #prefix-icon><t-icon name="search" /></template>
+        </t-input>
+        <t-button class="recycle-restore-btn" :disabled="!selectedEntries.length || restoring" @click="confirmRestore(selectedEntries)">
           {{ t('assets.restoreSelected', { count: selectedEntries.length }) }}
         </t-button>
       </div>
@@ -90,7 +95,10 @@ const spaceAdmin = computed(() => ['admin', 'owner'].includes(auth.currentTenant
 const scope = computed({
   get: () => route.query.scope === 'enterprise' && auth.isSystemAdmin ? 'enterprise'
     : route.query.scope === 'space' && spaceAdmin.value ? 'space' : 'mine',
-  set: (value: string) => { void router.replace({ query: { ...route.query, scope: value } }) },
+  set: (value: string | number) => {
+    if (restoring.value) return
+    void router.replace({ query: { ...route.query, scope: String(value) } })
+  },
 })
 const search = ref('')
 const page = ref(1)
@@ -173,12 +181,32 @@ onBeforeUnmount(() => { generation++ })
 </script>
 
 <style scoped>
-.knowledge-recycle-bin { padding: 28px 32px; max-width: 1500px; margin: 0 auto; }
-.recycle-heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 24px; }
-h1 { margin: 0 0 10px; font-size: var(--app-text-2xl, 24px); color: var(--td-text-color-primary); }
+.knowledge-recycle-bin { width: 100%; max-width: 1500px; margin: 0 auto; padding: var(--app-space-8, 32px); box-sizing: border-box; flex: 1; min-height: 0; overflow-y: auto; }
+.recycle-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--app-space-5, 20px); margin-bottom: var(--app-space-5, 20px); }
+h1 { margin: 0 0 var(--app-space-2, 8px); font-size: var(--app-text-2xl, 24px); color: var(--td-text-color-primary); }
+.recycle-heading p { margin: 0; font-size: var(--app-text-base, 14px); }
 p, .muted { color: var(--td-text-color-secondary); line-height: 1.6; }
-.recycle-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 20px; }
-.recycle-search { max-width: 340px; flex: 1; min-width: 220px; }
+.recycle-card { background: transparent; }
+.recycle-card :deep(.t-card__body) { padding: 0; }
+.recycle-scope-nav { margin-bottom: var(--app-space-5, 20px); }
+.recycle-scope-tabs :deep(.t-tabs__header) { margin: 0; background: transparent; }
+.recycle-scope-tabs :deep(.t-tabs__nav-container) { padding: 0; }
+.recycle-scope-tabs :deep(.t-tabs__nav-scroll) { overflow-x: auto; scrollbar-width: none; }
+.recycle-scope-tabs :deep(.t-tabs__nav-scroll::-webkit-scrollbar) { display: none; }
+.recycle-scope-tabs :deep(.t-tabs__operations),
+.recycle-scope-tabs :deep(.t-tabs__content) { display: none; }
+.recycle-scope-tabs :deep(.t-tabs__nav-item) { height: 40px; line-height: 40px; font-size: var(--app-text-base, 14px); font-weight: 400; color: var(--td-text-color-secondary); transition: color var(--app-motion-fast, 150ms) ease; }
+/* Spacing must stay in padding (not margin) so TDesign computes underline offsets accurately. */
+.recycle-scope-tabs :deep(.t-tabs__nav-item-wrapper) { height: 40px; padding: 0 14px; margin: 0; border-radius: 0; background-color: transparent; }
+.recycle-scope-tabs :deep(.t-tabs__nav-item:not(.t-is-disabled):not(.t-is-active):hover) { color: var(--td-text-color-primary); }
+.recycle-scope-tabs :deep(.t-tabs__nav-item:not(.t-is-disabled):not(.t-is-active):hover .t-tabs__nav-item-wrapper) { background-color: transparent; }
+.recycle-scope-tabs :deep(.t-tabs__nav-item.t-is-active) { color: var(--td-text-color-primary); font-weight: 500; text-shadow: none; }
+.recycle-scope-tabs :deep(.t-tabs__nav-item.t-is-disabled) { color: var(--td-text-color-disabled); cursor: not-allowed; }
+.recycle-scope-tabs :deep(.t-tabs__bar) { height: 2px; border-radius: 1px; background-color: var(--td-brand-color); }
+.recycle-scope-tabs.is-disabled :deep(.t-tabs__bar) { opacity: 0.45; }
+.recycle-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--app-space-3, 12px) var(--app-space-4, 16px); margin-bottom: var(--app-space-4, 16px); }
+.recycle-search { flex: 0 1 340px; width: 340px; max-width: 100%; min-width: 220px; }
+.recycle-restore-btn { flex-shrink: 0; }
 .recycle-table-container { width: 100%; overflow-x: auto; min-height: 180px; }
 .recycle-table { width: 100%; border-collapse: collapse; color: var(--td-text-color-primary); }
 th, td { padding: 14px 12px; text-align: left; border-bottom: 1px solid var(--td-component-stroke); }
@@ -186,7 +214,14 @@ th { font-weight: 500; background: var(--td-bg-color-container-hover); }
 .select-column { width: 36px; }
 .document-name { max-width: 400px; overflow-wrap: anywhere; }
 .empty { text-align: center; padding: 60px 20px; color: var(--td-text-color-placeholder); }
-.recycle-error { margin-bottom: 16px; }
-.retention-note { font-size: var(--app-text-xs); margin-top: 20px; }
-@media (max-width: 700px) { .knowledge-recycle-bin { padding: 16px; } .recycle-heading { align-items: flex-start; } }
+.recycle-error { margin-bottom: var(--app-space-4, 16px); }
+.recycle-card :deep(.t-pagination) { margin-top: var(--app-space-4, 16px); }
+.retention-note { font-size: var(--app-text-xs); margin-top: var(--app-space-5, 20px); }
+@media (max-width: 700px) {
+  .knowledge-recycle-bin { padding: 56px var(--app-space-4, 16px) var(--app-space-4, 16px); }
+  .recycle-heading { align-items: flex-start; flex-wrap: wrap; }
+  .recycle-toolbar { align-items: stretch; }
+  .recycle-search { flex: 1 1 100%; width: 100%; min-width: 0; }
+  .recycle-restore-btn { align-self: flex-start; }
+}
 </style>
