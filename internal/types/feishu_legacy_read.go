@@ -202,14 +202,26 @@ AND t.status='active' AND t.deleted_at IS NULL)`, kbID).Scan(&alive).Error; err 
 		recordLegacyRead(db.Statement.Context, kbID)
 		return nil
 	}
-	if knowledgeID != "" {
-		var personal bool
-		if err := db.
-			Raw("SELECT EXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal')", knowledgeID).
-			Scan(&personal).Error; err != nil {
+	// Read source classification in one current SQL snapshot. This path is
+	// repeated by candidate hydration and final validation; separate per-flag
+	// queries multiplied that work without adding an authorization boundary.
+	const managedSQL = `EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id=?)
+OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
+(type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'))`
+	var source struct{ Personal, ExactReceipt, Managed bool }
+	if knowledgeID == "" {
+		if err := db.Raw("SELECT ("+managedSQL+") AS managed", kbID, kbID).Scan(&source).Error; err != nil {
 			return err
 		}
-		if personal {
+	} else {
+		if err := db.Raw(`SELECT
+EXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal') AS personal,
+EXISTS(SELECT 1 FROM task_pending_ops WHERE scope=? AND scope_id=?) AS exact_receipt,
+(`+managedSQL+`) AS managed`, knowledgeID, PersonalExactReceiptScope, knowledgeID, kbID, kbID).
+			Scan(&source).Error; err != nil {
+			return err
+		}
+		if source.Personal {
 			handedOff, err := VerifiedSourceHandoff(db, knowledgeID, kbID)
 			if err != nil {
 				return err
@@ -223,26 +235,13 @@ AND t.status='active' AND t.deleted_at IS NULL)`, kbID).Scan(&alive).Error; err 
 				return ErrLegacySourceRestricted
 			}
 		}
-		var exactReceipt bool
-		if err := db.Raw(`SELECT EXISTS(SELECT 1 FROM task_pending_ops
-WHERE scope=? AND scope_id=?)`, PersonalExactReceiptScope, knowledgeID).Scan(&exactReceipt).Error; err != nil {
-			return err
-		}
 		// A work receipt is not serving permission. Until a current exact
 		// serving proof is issued, even a workspace Web read stays closed.
-		if exactReceipt {
+		if source.ExactReceipt {
 			return ErrLegacySourceRestricted
 		}
 	}
-	var managed bool
-	if err := db.Raw("SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE "+
-		"knowledge_base_id=?) OR EXISTS(SELECT 1 FROM data_sources WHERE "+
-		"knowledge_base_id=? AND (type IN "+
-		"('feishu','feishu_drive','lark','lark_drive') OR "+
-		"legacy_access_state<>'unmanaged'))", kbID, kbID).Scan(&managed).Error; err != nil {
-		return err
-	}
-	if !managed {
+	if !source.Managed {
 		return nil
 	}
 	var valid struct{ TenantID uint64 }
