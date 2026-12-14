@@ -1,87 +1,52 @@
-# P0 delivery status
+﻿# P0 交付状态（2026-12-14）
 
-This is an incomplete implementation. No P0 release, unified test deployment,
-real environment acceptance or main merge has been performed. Production and
-historical business records remain unchanged.
+P0 尚未完成，未执行统一应用部署、完整端到端验收或合入 main。生产和历史业务记录保持不变。底层集成测试通过不能代替完整业务验收。
 
-## Reviewable changes
+## 可评审交付
 
-| PR | Scope | State |
-| --- | --- | --- |
-| #617 | Finalizing cancellation, reparse preflight, policy model, source audit/design | Draft dependency |
-| #618 | Transactional lifecycle journal, migration 3068 and migration governance fixes | Draft dependency |
-| #619 | Retention/recovery adapter, migration 3069, read/task/resource/profile fences | Draft dependency |
+| PR | 内容 |
+| --- | --- |
+| #617 | finalizing 任务取消、重解析预检、风险策略、源码审计与总体设计 |
+| #618 | 统一生命周期事务日志与 3068 迁移 |
+| #619 | 可保留回收/恢复存储原语、3069 迁移、检索/资源/任务隔离 |
+| #620 | 专用合成数据库与受限测试宿主机运行器 |
+| #621 | 统一资源权限接口、操作级不透明授权、文档 ACL 接入设计 |
+| #622 | 精确资源清单与绑定范围、3070 绑定不可变保护 |
+| #623 | 按原绑定存储验证原文件及必要资源字节、Hash 与大小 |
+| #624 | 测试机历史环境整理、安全保留及实际集成测试证据 |
+| #625 | 别名/Schema 查询生命周期过滤、旧 Wiki 来源格式兼容 |
+| #626 | 文档恢复不自动开放尚未核验的 Wiki 旧正文 |
+| #627 | Wiki 与响应分支合并保留生命周期版本证据，拒绝删除恢复竞态 |
+| #628 | 私人/来源/生命周期共用查询作用域，逐来源复用现有权限 |
+| #629 | 历史空来源兼容；异常来源形状不能成为证明 |
+| #630 | 3071 数据库保护 Wiki 正文/历史/保留证据，串行化旧历史删除 |
 
-Branches depend on one another. Green dependency checks do not establish full P0
-acceptance and do not authorize a production release.
+这些 PR 是有依赖的草稿，不代表任一独立启用后已经具备完整 P0。#625 曾发现三处 staticcheck 问题，已在 96603525b 修复，后续检查通过；#627 的全部 11 项 CI 已通过。其他新增 PR 的完整构建/启动检查以各 PR 最新运行结果为准，不将运行中检查写成通过。
 
-Re-fetched baselines remain suoak/main `a585286721cdc29b5a33369beb85165eb0e2271f`
-and Tencent/main `d167127197930233527b55cdfe77db3544a826d8`.
+重新获取基线：suoak/main 为 a585286721cdc29b5a33369beb85165eb0e2271f；Tencent/main 为 d167127197930233527b55cdfe77db3544a826d8。上游文档 ACL 调研与操作授权架构见 RESOURCE_AUTHORIZATION.md；#2024、#4216、#5807 是 issue，不能当成可直接移植的 PR。
 
-Local lifecycle, SQLite transaction/migration, types, repository, router and file
-adapter tests pass. Service/repository/router/types vet passes. The Windows
-service test binary cannot link the existing DuckDB dependency with this MinGW
-toolchain (`-lrstrtmgr` missing); Linux CI executes the real service regressions.
-No checks were disabled to bypass that local limitation.
+## 真实测试证据与限制
 
-On commit `7d0868b93`, the dedicated PostgreSQL/Linux race job passed all steps,
-including the cross-KB concurrent employee risk, recovery rollback guard and
-resource/Worker isolation tests. Static-check findings were corrected on
-`2ecd15c79`; full CI then found an unsupported ingest adapter panic. On
-`699cce800`, suppression queries use the data source repository directly; its
-local repository regression and service vet pass, and CI is rerunning.
-Earlier runner package installation failed on a
-Microsoft Ubuntu repository HTTP 403; later native dependency installation and
-the dedicated test job succeeded without weakening signature checks.
+测试宿主机在 a1fea5eea789533622befba15f2a46109b1cb061 上通过 89 个测试/子测试事件，失败为 0，覆盖专用 PostgreSQL/SQLite 生命周期与保留事务，包括 3071 触发器、历史正文保留、down/up 及真实 pg_blocking_pids 并发锁等待。测试只使用新建 asset_journal_test 合成数据库及独立 Schema，两个临时测试容器已正常停止。
 
-The test host independently passed the retention PostgreSQL/SQLite/Linux race
-suite on `699cce800`, using an internal Docker network and a new synthetic DB.
-See [runner and evidence](TEST_HOST_RUNNER.md). This is a foundation integration
-test, not unified application deployment or the requested real-client E2E.
+证据见 evidence/retention-test-host.json、retention-test-cases.json、retention-test-attempts.json。日志 SHA256 为 a3e1589204f812dfdc8fce2dfc23ab330ce17ac1d05d38aad3a47c4b0c09faaa。此运行器只执行 internal/assetlifecycle，不运行应用、前端、真实 MCP 客户端或外部提供方验收。
 
-## Test environment
+本地类型、生命周期、统一权限包、资源完整性及适用仓库专项测试、vet 通过。SQLite 新建/旧库升级收敛至 3071 的专项测试通过。Windows 全仓库测试仍有既有文件占用清理及 DuckDB 链接环境限制，不能记为全仓通过；Linux CI 执行适用完整检查，没有关闭安全校验或扩大运行权限。
 
-[Read-only target receipt](evidence/test-target.json): shared PostgreSQL healthy;
-about 63 GiB available, host preparation resource checks passed at observation.
-Existing app/frontend pairs listen on host loopback 28480/28481 and 28593/28592.
-They still run different, historical revisions and are not P0 acceptance targets.
-Use the established pinned SSH/DPAPI operator connection. No old instances,
-volumes or tasks were removed. Authorized old image/archive cleanup is recorded
-separately in [CLEANUP.md](CLEANUP.md).
+## 测试环境及 MySQL 隔离
 
-[Application-bound readiness](evidence/test-readiness.json) resolves the app's
-actual DB_NAME and checks its DB_HOST against the PostgreSQL container aliases
-on their shared network before querying. That database is Schema 3064/clean;
-the PostgreSQL default database is a different historical database. The target
-has 26 Feishu sources, two unexpired OAuth refresh credentials, and local storage
-resources. It has no GitLab/Confluence sources configured. This verifies neither
-live provider authorization nor the required provider acceptance cases.
+172.30.232.42 已按授权停止并保留 88 个历史 WeKnora 实例，当前保留 8 个运行容器组成一套历史开发测试环境。移除 247 个没有容器引用的历史 KnowHub 镜像标签及 8 个经核验的旧 Docker 镜像包；不执行全局 prune、不删除卷、任务队列、数据库或源文档备份。历史 PostgreSQL 和 Redis 的保留方式、离线导出及校验详见 TEST_CONSOLIDATION.md 和其证据。
 
-## Work required before deployment and merge
+宿主机上的 mysql.service 属于其他生产业务：持续 active、PID 1518 未变化，没有修改服务、容器、数据、配置或备份。清理后最新观察磁盘可用约 200 GB，主应用 28480/health 与前端 28481 均返回 200。仍使用已建立的固定 SSH/DPAPI 运维连接。
 
-1. Wire the lifecycle service with current permissions, real employee identity,
-   complete attachments/images manifest and strict bound-storage hash checks.
-   Serialize enrollment of unregistered historical paths against cleanup.
-2. Route ordinary user deletes to trash; provide recycle list/restore APIs and
-   UI. Restore must validate current ACL/source, conflicts, models/indexes and
-   persisted recovery work before publication. Do not decode trusted recovery
-   facts from HTTP.
-3. Protect high-risk KB/space/clear entry points and every formal-asset cleanup
-   bypass. Temporary cleanup needs persisted origin proof. Neither a request
-   cause nor an `is_temporary` boolean is sufficient authorization.
-4. Complete source-specific stable identities and revocation handling,
-   multi-document task versions, external index publication, raw/aliased reads,
-   real Go MCP/8443 coverage and targeted multi-source Wiki regeneration.
-   Audit other caches/derived text, shared-resource origin permissions and
-   historical provider-signed download URLs.
-5. Deploy one reviewed revision for all test components in an isolated owned
-   target, with retained queues and old Worker isolation. Run the entire
-   requested file/provider/permission/client/restart/migration/rollback E2E
-   matrix and record hashes, screenshots and CI results.
-6. Merge the independent PRs only after complete review and acceptance. A
-   production release still needs its own authorization and old-worker/task
-   audit. Never use historical task deletion as the migration strategy.
+保留的应用、前端、DocReader、Worker、MCP 仍是历史版本；HTTP 200 不代表部署了 P0。原业务数据库 Schema 与来源盘点见 evidence/test-readiness.json，不对该业务数据库擅自恢复历史数据。本次新迁移只进入合成测试库；不得将其他业务 MySQL 作为测试库。
 
-The detailed contract and remaining implementation limits are in
-[RETENTION.md](RETENTION.md); baseline call chains and upstream reuse findings
-are in [AUDIT.md](AUDIT.md), and product/release design is in [DESIGN.md](DESIGN.md).
+## 部署与合入前必须完成
+
+1. 实现统一 ResourceAuthorizer 的生产事实适配器：重新计算实际 SID/主体、有效身份/凭证、空间/KB、当前来源权限及策略版本，接入后续文档 ACL 扩展。不得用审核过期快照恢复授权，不得强迫正常文档进入既有企业公开审批流程。
+2. 将普通删除和逐资源批量删除接入统一可恢复编排；完成回收站列表、恢复 API/UI、敏感元数据隔离、当前权限及来源核验。整合附件清单、目录/标签、提交人、幂等、模型/索引恢复及持久化任务，恢复过程中保持不可检索。
+3. 补全高风险 KB/空间/清空/目录等入口保护和正式资产清理边界；临时清理必须具有持久化来源证明。核心/高风险审批完成前关闭未受恢复保护的破坏性入口，普通删除不增加审批。
+4. 补全 Raw SQL 检索与最终输出、全部 Go MCP/8443、RAG/Agent/图谱、缓存和统计；完成 Wiki 定向重算、受控 hold 解决及逐版本来源证明，不能直接通过恢复原文档开放旧正文。
+5. 补全各提供方稳定来源身份、同步抑制、临时故障与明确撤权区分、来源授权缓存失效、历史下载链接、跨资源共享权限及外部索引发布版本。不得删除源系统原文档或清空旧队列来绕过并发。
+6. 在一个隔离且统一版本的应用/前端/DocReader/Worker/MCP 测试目标部署完整实现，保留旧任务并隔离旧 Worker；执行全部格式、附件 Hash、权限、恢复、提供方、真实 MCP、8443、重启并发、迁移和安全回滚端到端测试，记录截图和 CI。
+7. 完成源码评审与适用 CI、完整安全闭环及端到端验收后才合入 main。生产发布单独依据验收结果和上线授权执行；旧 Worker 与旧异步删除任务必须在发布前核查，数据库触发器不能代替存储层保护。
