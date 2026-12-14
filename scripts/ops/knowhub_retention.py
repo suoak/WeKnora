@@ -54,7 +54,15 @@ def choose_groups(records, images, current, rollback_count):
             continue
         runtime = raw.get('runtime', {})
         pair = {c: runtime.get(c, {}).get('image') for c in ('app', 'frontend')}
-        if not all(i in images and images[i]['Config'].get('Labels', {}).get(REVISION) == sha for i in pair.values()):
+        if 'images' in raw:
+            declared = raw['images']
+            if not isinstance(declared, dict):
+                continue
+            declared_pair = {c: declared.get(c) for c in ('app', 'frontend')}
+            if any(pair.values()) and pair != declared_pair:
+                continue
+            pair = declared_pair
+        if not all(isinstance(i, str) and i in images and images[i]['Config'].get('Labels', {}).get(REVISION) == sha for i in pair.values()):
             continue
         finished = raw.get('finished')
         if not isinstance(finished, (int, float)) or finished <= 0:
@@ -100,7 +108,7 @@ def docker_images():
     return result
 
 
-def walk_managed(config, mounts):
+def walk_managed(config, mounts, receipts_only=False):
     count = 0
     for base in map(Path, config['scan_roots']):
         if base.resolve() != base or not base.is_dir():
@@ -109,7 +117,8 @@ def walk_managed(config, mounts):
             if top.is_symlink() or not top.is_dir() or not top.name.startswith('knowhub-'):
                 continue
             # Scan operational release/backup trees, never arbitrary checkouts.
-            if not any(hint in top.name for hint in config['managed_directory_hints']):
+            hints = config['managed_directory_hints'] + (config.get('receipt_directory_hints', []) if receipts_only else [])
+            if not any(hint in top.name for hint in hints):
                 continue
             for current, dirs, names in os.walk(top, followlinks=False, onerror=lambda e: (_ for _ in ()).throw(e)):
                 parent = Path(current)
@@ -122,7 +131,8 @@ def walk_managed(config, mounts):
                 if count > config['max_scan_directories']:
                     raise ValueError('directory scan limit exceeded')
                 for name in names:
-                    yield parent / name
+                    if not receipts_only or name == 'deploy-status.json':
+                        yield parent / name
 
 
 def process_usage():
@@ -201,7 +211,7 @@ def execute(config, state_dir, apply=False):
     mounts = [Path(m['Source']).resolve() for c in before for m in c['Mounts']]
     open_inodes, arguments = process_usage()
     files = list(walk_managed(config, mounts))
-    records = [{'path': str(p), 'data': load_json(p)} for p in files if p.name == 'deploy-status.json']
+    records = [{'path': str(p), 'data': load_json(p)} for p in walk_managed(config, mounts, True) if p.name == 'deploy-status.json']
     selected, all_groups = choose_groups(records, images, current, config['rollback_groups'])
     component_state = Path(state_dir) / 'component-history.json'
     component_history = load_json(component_state) if component_state.exists() else config['initial_component_history']

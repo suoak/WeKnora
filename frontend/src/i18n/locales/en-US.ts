@@ -599,6 +599,7 @@ export default {
     encryptedDocumentReason: 'This document is encrypted and cannot be parsed',
     encryptedDocumentAction: 'Remove file encryption, then upload an unencrypted copy. Automatic retries have stopped.',
     submitter: 'Submitted by',
+    personSummary: { owner: 'Owner', authorizer: 'Authorized by', auto: 'Auto sync', manual: 'Manual sync' },
     unknownSubmitter: 'Unknown (not recorded)',
     historicalAttribution: {
       testAccount: 'Test account',
@@ -803,7 +804,7 @@ export default {
     channelBrowserExtension: 'Browser Extension',
     channelWechat: 'WeChat',
     channelWecom: 'WeCom',
-    channelFeishu: 'Feishu',
+    channelFeishu: 'Feishu Wiki',
     channelFeishuDrive: 'Feishu Drive',
     channelLarkDrive: 'Lark Drive',
     channelDingtalk: 'DingTalk',

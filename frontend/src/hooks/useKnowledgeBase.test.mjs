@@ -61,6 +61,23 @@ test('detail retains the encryption diagnosis and clears it when another documen
   assert.deepEqual(hook.details.metadata, {})
 })
 
+test('detail attribution comes from the authorized response and clears on a forbidden document', async () => {
+  const { hook, requests } = fixture()
+  const ingestion = { trigger: 'schedule', owner: { name: 'Verified owner' } }
+  hook.getCardDetails({ id: 'a', submitter: { kind: 'user', name: 'Client spoof' } })
+  assert.deepEqual(hook.details.attribution, {})
+  requests[0].resolve({ success: true, data: { id: 'a', ingestion } })
+  requests[1].resolve({ success: true, data: [], total: 0 })
+  await settle()
+  assert.deepEqual(hook.details.attribution.ingestion, ingestion)
+  hook.getCardDetails({ id: 'b', ingestion })
+  assert.deepEqual(hook.details.attribution, {})
+  requests[2].reject({ status: 403 })
+  requests[3].reject({ status: 403 })
+  await settle()
+  assert.deepEqual(hook.details.attribution, {})
+})
+
 test('an unfinished import is shown as processing, without an authorization warning', async () => {
   const { hook, requests } = fixture()
   hook.getCardDetails({ id: 'unfinished', file_name: 'import.docx' })

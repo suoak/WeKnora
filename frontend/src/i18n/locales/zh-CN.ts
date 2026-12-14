@@ -7272,6 +7272,7 @@ export default {
     encryptedDocumentReason: '文档已加密，无法解析',
     encryptedDocumentAction: '请先取消文件加密，再上传未加密版本。系统已停止自动重试。',
     submitter: '提交人',
+    personSummary: { owner: '负责人', authorizer: '授权人', auto: '自动同步', manual: '手动同步' },
     unknownSubmitter: '未知（历史记录未留存）',
     historicalAttribution: {
       testAccount: '验收账号',
@@ -7443,7 +7444,7 @@ export default {
     channelBrowserExtension: '浏览器插件',
     channelWechat: '微信',
     channelWecom: '企业微信',
-    channelFeishu: '飞书',
+    channelFeishu: '飞书知识库',
     channelFeishuDrive: "飞书云盘",
     channelLarkDrive: "Lark 云盘",
     channelDingtalk: '钉钉',

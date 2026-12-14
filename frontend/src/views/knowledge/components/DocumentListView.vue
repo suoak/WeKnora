@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { personalDocumentSourceLabel } from '@/i18n/personalDocumentPresentation';
+import { knowledgeSourceLabel } from '@/utils/knowledgeSource';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { formatFileSize } from '@/utils/files';
@@ -12,6 +12,7 @@ import { knowledgeExecutionLabel } from '@/utils/knowledgeExecutionLabel';
 import { conciseProcessingError } from '@/utils/knowledgeProcessingPresentation';
 import KnowledgeParseFailureNotice from '@/components/knowledge-parse-failure-notice.vue';
 import type { KnowledgeSubmitterItem } from '@/utils/knowledgeSubmitter';
+import { knowledgePersonSummary } from '@/utils/knowledgeSubmitter';
 import KnowledgeIngestionInfo from './KnowledgeIngestionInfo.vue';
 
 interface Tag {
@@ -102,28 +103,10 @@ const formatTime = (time?: string) => {
   return `${yy}-${MM}-${dd} ${hh}:${mm}`;
 };
 
-const getSourceInfo = (item: KnowledgeItem): { icon: string; label: string } => {
-  const ch = item.channel;
-  if (ch === 'feishu_personal') return { icon: 'cloud-download', label: personalDocumentSourceLabel(locale.value) };
-  if (ch === 'feishu') return { icon: 'cloud-download', label: t('knowledgeBase.channelFeishu') };
-  // Drive (云盘) connectors use their own channel so Drive docs show
-  // "飞书云盘" / "Lark 云盘", distinct from the wiki connector's "飞书".
-  if (ch === 'feishu_drive') return { icon: 'cloud-download', label: t('knowledgeBase.channelFeishuDrive') };
-  if (ch === 'lark_drive') return { icon: 'cloud-download', label: t('knowledgeBase.channelLarkDrive') };
-  if (ch === 'notion') return { icon: 'cloud-download', label: t('knowledgeBase.channelNotion') };
-  if (ch === 'yuque') return { icon: 'cloud-download', label: t('knowledgeBase.channelYuque') };
-  if (ch === 'confluence') return { icon: 'cloud-download', label: t('knowledgeBase.channelConfluence') };
-  if (ch === 'gitlab') return { icon: 'cloud-download', label: t('knowledgeBase.channelGitLab') };
-  if (ch === 'ima') return { icon: 'cloud-download', label: t('knowledgeBase.channelIma') };
-  if (ch === 'wechat') return { icon: 'cloud-download', label: t('knowledgeBase.channelWechat') };
-  if (ch === 'wecom') return { icon: 'cloud-download', label: t('knowledgeBase.channelWecom') };
-  if (ch === 'dingtalk') return { icon: 'cloud-download', label: t('knowledgeBase.channelDingtalk') };
-  if (ch === 'slack') return { icon: 'cloud-download', label: t('knowledgeBase.channelSlack') };
-  if (ch === 'im') return { icon: 'cloud-download', label: t('knowledgeBase.channelIm') };
-  if (item.type === 'url') return { icon: 'link', label: t('knowledgeBase.channelUrl') };
-  if (item.type === 'manual') return { icon: 'edit', label: t('knowledgeBase.channelManual') };
-  return { icon: 'upload', label: t('knowledgeBase.channelUpload') };
-};
+const getSourceInfo = (item: KnowledgeItem) => ({
+  icon: item.type === 'url' ? 'link' : item.type === 'manual' ? 'edit' : item.channel && item.channel !== 'web' ? 'cloud-download' : 'upload',
+  label: knowledgeSourceLabel(item, t, locale.value),
+});
 
 interface StatusInfo {
   label: string;
@@ -294,6 +277,7 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
                 @click.stop="emit('open', item)">{{ item.file_name }}</button>
             </div>
             <span class="row-file-meta">
+              <span class="row-source-meta" :title="[getSourceInfo(item).label, formatFileSize(item.file_size), formatTime(item.updated_at)].filter(Boolean).join(' · ')">
               <span class="row-source"><t-icon :name="getSourceInfo(item).icon" />{{ getSourceInfo(item).label }}</span>
               <template v-if="formatFileSize(item.file_size)">
                 <span class="meta-sep" aria-hidden="true">·</span>
@@ -301,8 +285,11 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
               </template>
               <span class="meta-sep" aria-hidden="true">·</span>
               <span :title="t('knowledgeBase.columnUpdatedAt')">{{ formatTime(item.updated_at) }}</span>
-              <span class="meta-sep" aria-hidden="true">&middot;</span>
+              </span>
+              <span class="row-person-meta">
+              <span v-if="knowledgePersonSummary(item).name || knowledgePersonSummary(item).sync" class="meta-sep" aria-hidden="true">·</span>
               <KnowledgeIngestionInfo :item="item" />
+              </span>
             </span>
             <KnowledgeParseFailureNotice :item="item" />
             <button v-if="showFolderPath && item.folder_path" type="button" class="row-file-folder"
@@ -652,6 +639,10 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   color: var(--td-text-color-placeholder);
 }
 
+.row-source-meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-source-meta > span { margin-right: 6px; }
+.row-person-meta { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; min-width: 0; max-width: 65%; }
+
 .row-file-folder {
   display: inline-flex;
   align-items: center;
@@ -808,7 +799,14 @@ const handleAction = (action: 'download' | 'edit' | 'reparse' | 'cancel-parse' |
   .row-tag-add { margin-top: 6px; }
   .cell-status { grid-column: 3; grid-row: 1; }
   .cell-actions { grid-column: 4; grid-row: 1; }
-  .row-file-meta { flex-wrap: wrap; gap: 2px 6px; }
+  .row-file-meta { gap: 4px; }
+}
+@container doc-card-area (max-width: 480px) {
+  .doc-list-header, .doc-list-row { grid-template-columns: 24px minmax(0, 1fr) 28px; }
+  .cell-status { position: absolute; top: 12px; right: 52px; max-width: 80px; overflow: hidden; white-space: nowrap; }
+  .row-title-line { padding-right: 85px; }
+  .row-person-meta { max-width: 80%; }
+  .cell-actions { grid-column: 3; }
 }
 @media (hover: none) {
   .row-more-btn { opacity: 1; }

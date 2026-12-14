@@ -33,6 +33,17 @@ unhealthy services, open deployment leases, container/config changes, altered
 archive identities or excessive batch sizes stop the job without bypassing the
 checks. Already completed deletions remain recorded if a later check fails.
 
+Deployment receipts may identify the complete pair using either
+`runtime.app.image` / `runtime.frontend.image`, or `images.app` /
+`images.frontend`. If both forms are present, they must agree. Both images must
+exist and carry the receipt's source revision; a receipt still requires
+`passed: true`, a finished timestamp and no automatic rollback.
+`receipt_directory_hints` additionally discovers deployment receipts in the
+historical evidence and attribution operation directories. These additional
+directories are scanned for receipts only, without making their archives
+eligible for deletion. New release tooling must publish a qualifying receipt
+in a configured operation directory before its first retention run.
+
 ## Installed locations
 
 | Item | Path |

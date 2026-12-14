@@ -510,6 +510,7 @@ const messages = {
     encryptedDocumentReason: '文書が暗号化されているため解析できません',
     encryptedDocumentAction: '暗号化を解除してから、暗号化されていないファイルをアップロードしてください。自動再試行は停止しています。',
     submitter: '投稿者',
+    personSummary: { owner: '責任者', authorizer: '認可者', auto: '自動同期', manual: '手動同期' },
     unknownSubmitter: '不明（記録なし）',
     historicalAttribution: {
       testAccount: '検証アカウント',
@@ -705,7 +706,7 @@ const messages = {
     channelBrowserExtension: 'ブラウザ拡張機能',
     channelWechat: 'WeChat',
     channelWecom: 'WeCom',
-    channelFeishu: 'Feishu',
+    channelFeishu: 'Feishu Wiki',
     channelFeishuDrive: 'Feishu Drive',
     channelLarkDrive: 'Lark Drive',
     channelDingtalk: 'DingTalk',

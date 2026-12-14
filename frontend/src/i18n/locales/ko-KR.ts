@@ -7193,6 +7193,7 @@ const messages = {
     encryptedDocumentReason: '문서가 암호화되어 분석할 수 없습니다',
     encryptedDocumentAction: '파일 암호화를 해제한 후 암호화되지 않은 사본을 업로드하세요. 자동 재시도는 중지되었습니다.',
     submitter: '제출자',
+    personSummary: { owner: '담당자', authorizer: '승인자', auto: '자동 동기화', manual: '수동 동기화' },
     unknownSubmitter: '알 수 없음',
     historicalAttribution: {
       testAccount: '검증 계정',
@@ -7355,7 +7356,7 @@ const messages = {
     channelBrowserExtension: '브라우저 확장',
     channelWechat: 'WeChat',
     channelWecom: 'WeCom',
-    channelFeishu: 'Feishu',
+    channelFeishu: 'Feishu Wiki',
     channelFeishuDrive: "페이슈 드라이브",
     channelLarkDrive: "Lark 드라이브",
     channelDingtalk: 'DingTalk',

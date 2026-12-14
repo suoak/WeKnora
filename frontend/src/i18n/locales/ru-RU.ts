@@ -7193,6 +7193,7 @@ const messages = {
     encryptedDocumentReason: 'Документ зашифрован и не может быть обработан',
     encryptedDocumentAction: 'Снимите шифрование и загрузите незашифрованную копию. Автоматические повторные попытки остановлены.',
     submitter: 'Автор загрузки',
+    personSummary: { owner: 'Ответственный', authorizer: 'Авторизация', auto: 'Автосинхронизация', manual: 'Ручная синхронизация' },
     unknownSubmitter: 'Неизвестно',
     historicalAttribution: {
       testAccount: 'Тестовый аккаунт',
@@ -7355,7 +7356,7 @@ const messages = {
     channelBrowserExtension: 'Расширение браузера',
     channelWechat: 'WeChat',
     channelWecom: 'WeCom',
-    channelFeishu: 'Feishu',
+    channelFeishu: 'Feishu Wiki',
     channelFeishuDrive: 'Feishu Drive',
     channelLarkDrive: 'Lark Drive',
     channelDingtalk: 'DingTalk',
