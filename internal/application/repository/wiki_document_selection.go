@@ -134,9 +134,8 @@ func beginWikiDocumentGeneration(
 		var pages []*types.WikiPage
 		// Internal inspection only: no historical body is returned to the
 		// caller. Each page is proved below or moved out of the live namespace.
-		if err := tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS isolation_inputs").
-			Where("knowledge_base_id=? AND tenant_id=?", kb, anchor.TenantID).Order("id").
-			Limit(wikiMCPMaxPages + 1).Find(&pages).Error; err != nil {
+		if err := tx.Raw(`SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND tenant_id=? ORDER BY id LIMIT ?`,
+			kb, anchor.TenantID, wikiMCPMaxPages+1).Scan(&pages).Error; err != nil {
 			return err
 		}
 		if len(pages) > wikiMCPMaxPages {

@@ -14,6 +14,18 @@ var assetSQLIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // aliases and schema qualifiers. It does not rewrite raw SQL or subqueries;
 // those callers must use the explicit lifecycle predicates and output checks.
 func assetQueryScope(tx *gorm.DB) (string, string) {
+	table, alias := resourceQueryIdentity(tx)
+	if table == "" {
+		return "", ""
+	}
+	var quoted strings.Builder
+	tx.QuoteTo(&quoted, alias)
+	return table, quoted.String()
+}
+
+// resourceQueryIdentity is shared by lifecycle, private-KB and source guards.
+// It returns an unquoted alias for clause.Column, never caller SQL fragments.
+func resourceQueryIdentity(tx *gorm.DB) (string, string) {
 	statement := tx.Statement
 	if statement == nil {
 		return "", ""
@@ -47,8 +59,12 @@ func assetQueryScope(tx *gorm.DB) (string, string) {
 			}
 		}
 	}
+	if tx.Name() == "sqlite" {
+		table = strings.ToLower(table)
+	}
 	switch table {
-	case "knowledges", "chunks", "wiki_pages", "wiki_page_revisions":
+	case "knowledge_bases", "knowledges", "chunks", "wiki_pages", "wiki_page_revisions",
+		"wiki_folders", "wiki_page_issues", "lite_embeddings":
 	default:
 		if !strings.HasPrefix(table, "embeddings") {
 			return "", ""
@@ -57,9 +73,7 @@ func assetQueryScope(tx *gorm.DB) (string, string) {
 	if !assetSQLIdentifier.MatchString(alias) {
 		return "", ""
 	}
-	var quoted strings.Builder
-	tx.QuoteTo(&quoted, alias)
-	return table, quoted.String()
+	return table, alias
 }
 
 func assetIdentifier(value string) (string, bool) {

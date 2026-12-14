@@ -116,10 +116,11 @@ func BeginVerifiedWikiBrowserRead(
 				readIDs = append(readIDs, id)
 			}
 			var current []*types.WikiPage
-			if err := db.Session(&gorm.Session{SkipHooks: true}).
-				Table("wiki_pages AS browser_output_inputs").
-				Where("tenant_id=? AND knowledge_base_id=? AND id IN ?", tenant, kb, readIDs).
-				Find(&current).Error; err != nil {
+			// Private exact-row hash recheck. Calling the ordinary query guard
+			// recursively here would re-enter readsMu; no body leaves this check.
+			if err := db.Raw(`SELECT * FROM wiki_pages
+WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
+				tenant, kb, readIDs).Scan(&current).Error; err != nil {
 				return err
 			}
 			if len(current) != len(reads) {

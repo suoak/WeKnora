@@ -3,7 +3,6 @@ package types
 import (
 	"context"
 	"errors"
-	"regexp"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -46,26 +45,13 @@ type privateKBPlugin struct {
 	private    bool
 }
 
-var privateKBTableExpression = regexp.MustCompile(
-	"(?i)^[\"`]?([a-z][a-z0-9_]*)[\"`]?(?:\\s+(?:AS\\s+)?[\"`]?([a-z][a-z0-9_]*)[\"`]?)?$",
-)
-
 func (privateKBPlugin) Name() string { return privateKBGuard }
 func (p privateKBPlugin) Initialize(db *gorm.DB) error {
 	filter := func(tx *gorm.DB) {
 		if tx.Statement == nil {
 			return
 		}
-		table := tx.Statement.Table
-		base := table
-		if expression := tx.Statement.TableExpr; expression != nil {
-			if parts := privateKBTableExpression.FindStringSubmatch(expression.SQL); parts != nil {
-				base, table = parts[1], parts[1]
-				if parts[2] != "" {
-					table = parts[2]
-				}
-			}
-		}
+		base, table := resourceQueryIdentity(tx)
 		column := "knowledge_base_id"
 		switch base {
 		case "knowledge_bases":
