@@ -15,7 +15,7 @@ import (
 func TestWikiSourceSQLMatchesCanonicalParser(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
-			var dialect gorm.Dialector = sqlite.Open(":memory:")
+			dialect := sqlite.Open(":memory:")
 			if backend == "postgres" {
 				dsn := os.Getenv("KNOWHUB_ASSET_JOURNAL_TEST_DSN")
 				if dsn == "" {

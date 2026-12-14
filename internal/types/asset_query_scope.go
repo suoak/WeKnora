@@ -58,7 +58,7 @@ func assetQueryScope(tx *gorm.DB) (string, string) {
 		return "", ""
 	}
 	var quoted strings.Builder
-	tx.Dialector.QuoteTo(&quoted, alias)
+	tx.QuoteTo(&quoted, alias)
 	return table, quoted.String()
 }
 

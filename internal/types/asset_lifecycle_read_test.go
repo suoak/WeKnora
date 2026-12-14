@@ -24,7 +24,7 @@ func assetReadFixture(t *testing.T) *gorm.DB {
 
 func assetReadFixtureBackend(t *testing.T, backend string) *gorm.DB {
 	t.Helper()
-	var dialect gorm.Dialector = sqlite.Open(filepath.Join(t.TempDir(), "asset-reads.db"))
+	dialect := sqlite.Open(filepath.Join(t.TempDir(), "asset-reads.db"))
 	if backend == "postgres" {
 		dsn := os.Getenv("KNOWHUB_ASSET_JOURNAL_TEST_DSN")
 		if dsn == "" {
