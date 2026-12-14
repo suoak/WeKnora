@@ -435,3 +435,38 @@ func TestAssetWikiRestoreDoesNotResolveContributionHolds(t *testing.T) {
 		})
 	}
 }
+
+func TestAssetWikiFinalResponseRejectsTrashRestoreCycle(t *testing.T) {
+	db := assetReadFixture(t)
+	ctx := WithAssetReadScope(context.Background())
+	page := &WikiPage{ID: "wiki", TenantID: 1, KnowledgeBaseID: "kb", SourceRefs: StringArray{"live"}}
+	require.NoError(t, CheckAssetWikiPageRead(db.WithContext(ctx), page))
+	require.NoError(t, db.Create(&journal.Record{
+		TenantID: 1, KnowledgeID: "live", State: assetlifecycle.Active, Version: 3,
+	}).Error)
+	require.ErrorIs(t, CheckLegacyReadScope(db.WithContext(ctx)), ErrAssetTaskSuperseded)
+}
+
+func TestAssetResponseScopeMergePreservesObservedVersions(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		t.Run(map[bool]string{false: "changed_after_merge", true: "conflicting_observations"}[conflict],
+			func(t *testing.T) {
+				db := assetReadFixture(t)
+				destination := WithAssetReadScope(context.Background())
+				source := WithAssetReadScope(context.Background())
+				require.NoError(t, CheckAssetDocumentRead(db.WithContext(source), "live", "kb"))
+				require.NoError(t, db.Create(&journal.Record{
+					TenantID: 1, KnowledgeID: "live", State: assetlifecycle.Active, Version: 3,
+				}).Error)
+				if conflict {
+					require.NoError(t, CheckAssetDocumentRead(db.WithContext(destination), "live", "kb"))
+				}
+				MergeLegacyReadScope(destination, source)
+				require.ErrorIs(t, CheckLegacyReadScope(db.WithContext(destination)), ErrAssetTaskSuperseded)
+				// Retrying a completely discarded response may obtain fresh evidence.
+				DiscardLegacyReadAttempt(destination)
+				require.NoError(t, CheckAssetDocumentRead(db.WithContext(destination), "live", "kb"))
+				require.NoError(t, CheckLegacyReadScope(db.WithContext(destination)))
+			})
+	}
+}
