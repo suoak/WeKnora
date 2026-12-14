@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref"
 	"gorm.io/gorm"
 )
 
@@ -894,15 +895,7 @@ type WikiPageLite struct {
 // with stray whitespace resolves identically on the scope-authorization,
 // deletion, lint, and rendering paths.
 func ParseWikiSourceRef(ref string) (knowledgeID, title string) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return "", ""
-	}
-	i := strings.IndexByte(ref, '|')
-	if i < 0 {
-		return ref, ""
-	}
-	return strings.TrimSpace(ref[:i]), strings.TrimSpace(ref[i+1:])
+	return wikiref.Parse(ref)
 }
 
 // FormatWikiSourceRef builds the stored source_refs entry for a knowledge ID

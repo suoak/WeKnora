@@ -3,27 +3,67 @@ package types
 import (
 	"context"
 	"errors"
+	"net/url"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/assetlifecycle"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 func assetReadFixture(t *testing.T) *gorm.DB {
+	return assetReadFixtureBackend(t, "sqlite")
+}
+
+func assetReadFixtureBackend(t *testing.T, backend string) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "asset-reads.db")), &gorm.Config{})
+	var dialect gorm.Dialector = sqlite.Open(filepath.Join(t.TempDir(), "asset-reads.db"))
+	if backend == "postgres" {
+		dsn := os.Getenv("KNOWHUB_ASSET_JOURNAL_TEST_DSN")
+		if dsn == "" {
+			t.Skip("requires disposable asset_journal_test PostgreSQL")
+		}
+		parsed, err := url.Parse(dsn)
+		require.NoError(t, err)
+		require.Equal(t, "/asset_journal_test", parsed.Path)
+		admin, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+		require.NoError(t, err)
+		connection, err := admin.DB()
+		require.NoError(t, err)
+		schema := "asset_read_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+		require.NoError(t, admin.Exec("CREATE SCHEMA "+schema).Error)
+		t.Cleanup(func() {
+			require.NoError(t, admin.Exec("DROP SCHEMA "+schema+" CASCADE").Error)
+			require.NoError(t, connection.Close())
+		})
+		query := parsed.Query()
+		query.Set("search_path", schema)
+		parsed.RawQuery = query.Encode()
+		dialect = postgres.Open(parsed.String())
+	}
+	db, err := gorm.Open(dialect, &gorm.Config{})
 	require.NoError(t, err)
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
 	require.NoError(t, db.AutoMigrate(&Knowledge{}, &Chunk{}, &WikiPage{}, &journal.Record{}))
+	timeType := "DATETIME"
+	if backend == "postgres" {
+		timeType = "TIMESTAMPTZ"
+	}
+	require.NoError(t, db.Exec(`CREATE TABLE knowledge_bases(id TEXT,tenant_id BIGINT,deleted_at `+timeType+`)`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases(id,tenant_id) VALUES('kb',1)`).Error)
 	require.NoError(t, db.Exec(`CREATE TABLE knowledge_asset_wiki_holds(
-tenant_id BIGINT,page_id TEXT,trash_record_id TEXT,knowledge_id TEXT,page_version INTEGER,resolved_at DATETIME)`).Error)
+tenant_id BIGINT,page_id TEXT,trash_record_id TEXT,knowledge_id TEXT,
+page_version INTEGER,resolved_at `+timeType+`)`).Error)
 	for _, id := range []string{"live", "trash"} {
 		require.NoError(t, db.Exec(`INSERT INTO knowledges
 (id,tenant_id,knowledge_base_id,type,title,parse_status,enable_status,metadata,custom_metadata)
@@ -54,6 +94,250 @@ func TestAssetReadGuardsFilterKnowledgeAndChunksBeforeLimit(t *testing.T) {
 	require.Equal(t, "live", chunks[0].KnowledgeID)
 	var row Chunk
 	require.ErrorIs(t, db.Unscoped().First(&row, "id='trash'").Error, gorm.ErrRecordNotFound)
+}
+
+func TestAssetReadAliasesFilterBeforeLimitAndCount(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) { testAssetReadAliases(t, backend) })
+	}
+}
+
+func testAssetReadAliases(t *testing.T, backend string) {
+	t.Helper()
+	for _, table := range []string{"knowledges", "chunks"} {
+		expressions := []string{table + " AS k", table + " k", `"` + table + `" AS "k"`}
+		if backend == "sqlite" {
+			expressions = append(expressions, "`"+table+"` AS `k`")
+		}
+		for _, expression := range expressions {
+			t.Run(expression, func(t *testing.T) {
+				db := assetReadFixtureBackend(t, backend)
+				require.NoError(t, db.Create(&journal.Record{
+					TenantID: 1, KnowledgeID: "trash", State: assetlifecycle.Archived, Version: 1,
+				}).Error)
+				var rows []struct{ ID string }
+				require.NoError(t, db.Table(expression).Select("k.id").Order("k.id DESC").Limit(1).Scan(&rows).Error)
+				require.Len(t, rows, 1)
+				require.Equal(t, "live", rows[0].ID, "lifecycle filtering must precede LIMIT")
+				var count int64
+				require.NoError(t, db.Table(expression).Count(&count).Error)
+				require.EqualValues(t, 1, count, "statistics cannot count hidden assets")
+			})
+		}
+	}
+}
+
+func TestAssetWikiAliasRejectsStaleMixedBodyBeforeLimit(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) { testAssetWikiAlias(t, backend) })
+	}
+}
+
+func testAssetWikiAlias(t *testing.T, backend string) {
+	t.Helper()
+	db := assetReadFixtureBackend(t, backend)
+	for _, page := range []*WikiPage{
+		{ID: "z-stale", TenantID: 1, KnowledgeBaseID: "kb", Slug: "mixed", SourceRefs: StringArray{"live", "trash"}},
+		{ID: "a-live", TenantID: 1, KnowledgeBaseID: "kb", Slug: "valid", SourceRefs: StringArray{"live"}},
+	} {
+		require.NoError(t, db.Create(page).Error)
+	}
+	require.NoError(t, db.Create(&journal.Record{
+		TenantID: 1, KnowledgeID: "trash", State: assetlifecycle.Revoked, Version: 1,
+	}).Error)
+	var pages []*WikiPage
+	require.NoError(t, db.Table("wiki_pages AS p").Order("p.id DESC").Limit(1).Find(&pages).Error)
+	require.Len(t, pages, 1)
+	require.Equal(t, "a-live", pages[0].ID)
+}
+
+func TestAssetReadSchemaQualifiedAlias(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			schema := "main"
+			if backend == "postgres" {
+				require.NoError(t, db.Raw("SELECT current_schema()").Scan(&schema).Error)
+			}
+			require.NoError(t, db.Create(&journal.Record{
+				TenantID: 1, KnowledgeID: "trash", State: assetlifecycle.Trashed, Version: 1,
+			}).Error)
+			var rows []struct{ ID string }
+			expression := `"` + schema + `"."knowledges" AS "k"`
+			require.NoError(t, db.Table(expression).Select("k.id").Order("k.id DESC").Limit(1).Scan(&rows).Error)
+			require.Len(t, rows, 1)
+			require.Equal(t, "live", rows[0].ID)
+		})
+	}
+}
+
+func TestAssetReadAliasesDoNotShadowPredicateAliases(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			for _, id := range []string{"live", "trash"} {
+				require.NoError(t, db.Create(&WikiPage{
+					ID: id, TenantID: 1, KnowledgeBaseID: "kb", Slug: id, SourceRefs: StringArray{id},
+				}).Error)
+			}
+			require.NoError(t, db.Create(&journal.Record{
+				TenantID: 1, KnowledgeID: "trash", State: assetlifecycle.Trashed, Version: 1,
+			}).Error)
+			for _, table := range []string{"knowledges", "chunks", "wiki_pages"} {
+				for _, alias := range []string{"a", "ak", "h", "k", "kb", "ref", "__kh0a", "__KH0a"} {
+					var rows []struct{ ID string }
+					quoted := `"` + alias + `"`
+					err := db.Table(table + " AS " + quoted).Select(quoted + ".id").
+						Order(quoted + ".id DESC").Limit(1).Scan(&rows).Error
+					require.NoError(t, err, "%s AS %s", table, alias)
+					require.Len(t, rows, 1, "%s AS %s", table, alias)
+					require.Equal(t, "live", rows[0].ID, "%s AS %s", table, alias)
+				}
+			}
+		})
+	}
+}
+
+func TestAssetReadHidesHistoricalSoftDeletedRowsWithoutLifecycle(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			require.NoError(t, db.Exec("UPDATE knowledges SET deleted_at=CURRENT_TIMESTAMP WHERE id='trash'").Error)
+			var rows []*Knowledge
+			require.NoError(t, db.Unscoped().Find(&rows).Error)
+			require.Len(t, rows, 1)
+			require.Equal(t, "live", rows[0].ID)
+		})
+	}
+}
+
+func TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		for _, invalid := range []string{"missing", "soft_deleted", "deleted_kb", "foreign_tenant"} {
+			t.Run(backend+"/"+invalid, func(t *testing.T) {
+				db := assetReadFixtureBackend(t, backend)
+				mixed := &WikiPage{
+					ID: "z-stale", TenantID: 1, KnowledgeBaseID: "kb",
+					Slug: "mixed", SourceRefs: StringArray{"live", "trash"},
+				}
+				require.NoError(t, db.Create(mixed).Error)
+				require.NoError(t, db.Create(&WikiPage{
+					ID: "a-live", TenantID: 1, KnowledgeBaseID: "kb",
+					Slug: "valid", SourceRefs: StringArray{"live"},
+				}).Error)
+				switch invalid {
+				case "missing":
+					require.NoError(t, db.Exec("DELETE FROM knowledges WHERE id='trash'").Error)
+				case "soft_deleted":
+					require.NoError(t,
+						db.Exec("UPDATE knowledges SET deleted_at=CURRENT_TIMESTAMP WHERE id='trash'").Error)
+				case "deleted_kb":
+					require.NoError(t, db.Exec(`INSERT INTO knowledge_bases(id,tenant_id,deleted_at)
+VALUES('deleted',1,CURRENT_TIMESTAMP)`).Error)
+					require.NoError(t,
+						db.Exec("UPDATE knowledges SET knowledge_base_id='deleted' WHERE id='trash'").Error)
+				case "foreign_tenant":
+					require.NoError(t, db.Exec("UPDATE knowledges SET tenant_id=2 WHERE id='trash'").Error)
+				}
+				var pages []*WikiPage
+				require.NoError(t, db.Table("wiki_pages AS p").Order("p.id DESC").Limit(1).Find(&pages).Error)
+				require.Len(t, pages, 1)
+				require.Equal(t, "a-live", pages[0].ID)
+				require.ErrorIs(t, CheckAssetWikiPageRead(db, mixed), ErrAssetNotVisible)
+				var retained int64
+				require.NoError(t, db.Raw("SELECT COUNT(*) FROM wiki_pages").Scan(&retained).Error)
+				require.EqualValues(t, 2, retained, "visibility checks cannot delete a multi-source Wiki page")
+			})
+		}
+	}
+}
+
+func TestAssetWikiLegacySourceRefsKeepValidPagesAndRejectInactiveSources(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			mixed := &WikiPage{
+				ID: "z-mixed", TenantID: 1, KnowledgeBaseID: "kb", Slug: "mixed",
+				SourceRefs: StringArray{"live|visible", "\u3000trash \t|private title|suffix"},
+			}
+			require.NoError(t, db.Create(mixed).Error)
+			require.NoError(t, CheckAssetWikiPageRead(db, mixed), "valid legacy references remain readable")
+			require.NoError(t, db.Create(&WikiPage{
+				ID: "a-live", TenantID: 1, KnowledgeBaseID: "kb", Slug: "live",
+				SourceRefs: StringArray{"live|title one", "live|title two"},
+			}).Error)
+			require.NoError(t, db.Create(&journal.Record{
+				TenantID: 1, KnowledgeID: "trash", State: assetlifecycle.Trashed, Version: 1,
+			}).Error)
+			var pages []*WikiPage
+			require.NoError(t, db.Table("wiki_pages AS p").Order("p.id DESC").Limit(1).Find(&pages).Error)
+			require.Len(t, pages, 1)
+			require.Equal(t, "a-live", pages[0].ID)
+			require.ErrorIs(t, CheckAssetWikiPageRead(db, mixed), ErrAssetNotVisible)
+		})
+	}
+}
+
+func TestAssetWikiSourcePrivatePermissionFiltersBeforeLimit(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			require.NoError(t, db.Exec("INSERT INTO knowledge_bases(id,tenant_id) VALUES('private',1)").Error)
+			require.NoError(t, db.Exec("CREATE TABLE feishu_private_kbs(kb_id TEXT PRIMARY KEY,owner_id TEXT)").Error)
+			require.NoError(t, db.Exec("INSERT INTO feishu_private_kbs VALUES('private','A')").Error)
+			require.NoError(t, db.Exec("UPDATE knowledges SET knowledge_base_id='private' WHERE id='trash'").Error)
+			for _, page := range []*WikiPage{
+				{
+					ID: "z-mixed", TenantID: 1, KnowledgeBaseID: "kb", Slug: "mixed",
+					SourceRefs: StringArray{"live", "trash"},
+				},
+				{ID: "a-live", TenantID: 1, KnowledgeBaseID: "kb", Slug: "valid", SourceRefs: StringArray{"live"}},
+			} {
+				require.NoError(t, db.Create(page).Error)
+			}
+			db = EnablePrivateKBGuards(db)
+			for _, user := range []string{"A", "B"} {
+				ctx := context.WithValue(context.Background(), UserIDContextKey, user)
+				ctx = WithCaller(ctx, Caller{UserID: user, TenantID: 1, Role: TenantRoleAdmin})
+				ctx = WithPrincipal(ctx, Principal{Type: PrincipalWebUser, ID: user})
+				var pages []*WikiPage
+				require.NoError(t, db.WithContext(ctx).Table("wiki_pages AS p").
+					Order("p.id DESC").Limit(1).Find(&pages).Error)
+				require.Len(t, pages, 1)
+				var count int64
+				require.NoError(t, db.WithContext(ctx).Table("wiki_pages AS p").Count(&count).Error)
+				if user == "A" {
+					require.Equal(t, "z-mixed", pages[0].ID)
+					require.EqualValues(t, 2, count)
+				} else {
+					require.Equal(t, "a-live", pages[0].ID, "space admin cannot read another owner's source")
+					require.EqualValues(t, 1, count)
+				}
+			}
+		})
+	}
+}
+
+func TestAssetOldTaskCannotWriteThroughAliases(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			require.NoError(t, db.Exec(`CREATE TABLE embeddings_asset_test(id TEXT,content TEXT)`).Error)
+			require.NoError(t, db.Exec(`INSERT INTO embeddings_asset_test VALUES('live','original')`).Error)
+			require.NoError(t, db.Create(&journal.Record{
+				TenantID: 1, KnowledgeID: "live", State: assetlifecycle.Active, Version: 3,
+			}).Error)
+			old := WithAssetTaskFence(context.Background(), "live", 0)
+			current := WithAssetTaskFence(context.Background(), "live", 3)
+			for _, expression := range []string{"chunks AS c", "embeddings_asset_test", "embeddings_asset_test AS c"} {
+				query := func(ctx context.Context) *gorm.DB {
+					return db.WithContext(ctx).Table(expression).Where("id=?", "live")
+				}
+				require.ErrorIs(t, query(old).Update("content", "stale worker").Error, ErrAssetTaskSuperseded)
+				require.NoError(t, query(current).Update("content", "current worker").Error)
+			}
+		})
+	}
 }
 
 func TestAssetFinalOutputGuardRejectsDeletionAfterRead(t *testing.T) {

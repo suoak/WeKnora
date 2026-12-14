@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -33,30 +34,42 @@ func (assetLifecyclePlugin) Initialize(db *gorm.DB) error {
 		if tx.Statement == nil {
 			return
 		}
-		table := tx.Statement.Table
+		table, qualifier := assetQueryScope(tx)
+		prefix := assetPredicatePrefix(qualifier)
 		var predicate string
+		var arguments []any
 		switch table {
 		case "knowledges":
-			predicate = `NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a
-WHERE a.tenant_id=knowledges.tenant_id AND a.knowledge_id=knowledges.id AND a.state<>'active')`
+			predicate = fmt.Sprintf(`%[1]s.deleted_at IS NULL AND NOT EXISTS(
+SELECT 1 FROM knowledge_asset_lifecycles %[2]sa WHERE %[2]sa.tenant_id=%[1]s.tenant_id
+AND %[2]sa.knowledge_id=%[1]s.id AND %[2]sa.state<>'active')`, qualifier, prefix)
 		case "chunks":
-			predicate = `EXISTS(SELECT 1 FROM knowledges ak WHERE ak.id=chunks.knowledge_id
-AND ak.tenant_id=chunks.tenant_id AND ak.deleted_at IS NULL) AND
-NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=chunks.tenant_id
-AND a.knowledge_id=chunks.knowledge_id AND a.state<>'active')`
+			predicate = fmt.Sprintf(`EXISTS(SELECT 1 FROM knowledges %[2]sk WHERE %[2]sk.id=%[1]s.knowledge_id
+AND %[2]sk.tenant_id=%[1]s.tenant_id AND %[2]sk.deleted_at IS NULL) AND
+NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles %[2]sa WHERE %[2]sa.tenant_id=%[1]s.tenant_id
+AND %[2]sa.knowledge_id=%[1]s.knowledge_id AND %[2]sa.state<>'active')`, qualifier, prefix)
 		case "wiki_pages":
-			predicate = assetWikiVisibleSQL(tx.Name()) + ` AND NOT EXISTS(
-SELECT 1 FROM knowledge_asset_wiki_holds h JOIN knowledge_asset_lifecycles a
-ON a.tenant_id=h.tenant_id AND a.knowledge_id=h.knowledge_id WHERE h.tenant_id=wiki_pages.tenant_id
-AND h.page_id=wiki_pages.id AND h.resolved_at IS NULL AND a.state<>'active')`
+			visible, args, err := assetWikiVisibleSQL(tx, qualifier, prefix)
+			if err != nil {
+				_ = tx.AddError(err)
+				return
+			}
+			arguments = args
+			predicate = visible + fmt.Sprintf(` AND NOT EXISTS(
+SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh JOIN knowledge_asset_lifecycles %[2]sa
+ON %[2]sa.tenant_id=%[2]sh.tenant_id AND %[2]sa.knowledge_id=%[2]sh.knowledge_id
+WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.id
+AND %[2]sh.resolved_at IS NULL AND %[2]sa.state<>'active')`, qualifier, prefix)
 		case "wiki_page_revisions":
-			predicate = `NOT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h JOIN knowledge_asset_lifecycles a
-ON a.tenant_id=h.tenant_id AND a.knowledge_id=h.knowledge_id WHERE h.tenant_id=wiki_page_revisions.tenant_id
-AND h.page_id=wiki_page_revisions.page_id AND h.page_version>=wiki_page_revisions.version AND a.state<>'active')`
+			predicate = fmt.Sprintf(`NOT EXISTS(
+SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh JOIN knowledge_asset_lifecycles %[2]sa
+ON %[2]sa.tenant_id=%[2]sh.tenant_id AND %[2]sa.knowledge_id=%[2]sh.knowledge_id
+WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.page_id
+AND %[2]sh.page_version>=%[1]s.version AND %[2]sa.state<>'active')`, qualifier, prefix)
 		default:
 			return
 		}
-		tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: predicate}}})
+		tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: predicate, Vars: arguments}}})
 	}
 	if err := db.Callback().Query().Before("gorm:query").Register(assetLifecyclePluginName, filter); err != nil {
 		return err
@@ -72,7 +85,7 @@ AND h.page_id=wiki_page_revisions.page_id AND h.page_version>=wiki_page_revision
 		if !scoped || id == "" {
 			return
 		}
-		table := tx.Statement.Table
+		table, _ := assetQueryScope(tx)
 		if table != "knowledges" && table != "chunks" && table != "wiki_pages" &&
 			!strings.HasPrefix(table, "embeddings") {
 			return
@@ -183,16 +196,33 @@ AND a.knowledge_id=k.id AND a.state<>'active'))`, id).Scan(&visible).Error
 	return nil
 }
 
-func assetWikiVisibleSQL(dialect string) string {
+func assetWikiVisibleSQL(db *gorm.DB, qualifier, prefix string) (string, []any, error) {
+	dialect := db.Name()
+	var expand string
 	if dialect == "postgres" {
-		return `NOT EXISTS(SELECT 1 FROM
-jsonb_array_elements_text(COALESCE(wiki_pages.source_refs::jsonb,'[]'::jsonb)) ref(id)
-JOIN knowledge_asset_lifecycles a ON a.knowledge_id=ref.id AND a.tenant_id=wiki_pages.tenant_id
-WHERE a.state<>'active')`
+		expand = fmt.Sprintf(
+			`jsonb_array_elements_text(COALESCE(%s.source_refs::jsonb,'[]'::jsonb)) %sr(id)`, qualifier, prefix)
+	} else {
+		expand = fmt.Sprintf(`json_each(COALESCE(%s.source_refs,'[]')) %sr`, qualifier, prefix)
 	}
-	return `NOT EXISTS(SELECT 1 FROM json_each(COALESCE(wiki_pages.source_refs,'[]')) ref
-JOIN knowledge_asset_lifecycles a ON a.knowledge_id=ref.value AND a.tenant_id=wiki_pages.tenant_id
-WHERE a.state<>'active')`
+	id, err := wikiref.KnowledgeIDSQL(dialect, prefix+"r")
+	if err != nil {
+		return "", nil, err
+	}
+	var denied string
+	var arguments []any
+	if PrivateKBGuardsEnabled(db) {
+		access := privateKBReadExpression(db.Statement.Context, clause.Column{Table: prefix + "b", Name: "id"})
+		denied = " OR NOT (" + access.SQL + ")"
+		arguments = access.Vars
+	}
+	return fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM %[1]s
+LEFT JOIN knowledges %[4]sk ON %[4]sk.id=%[2]s AND %[4]sk.tenant_id=%[3]s.tenant_id
+LEFT JOIN knowledge_bases %[4]sb ON %[4]sb.id=%[4]sk.knowledge_base_id AND %[4]sb.tenant_id=%[4]sk.tenant_id
+LEFT JOIN knowledge_asset_lifecycles %[4]sa ON %[4]sa.knowledge_id=%[4]sk.id AND %[4]sa.tenant_id=%[4]sk.tenant_id
+WHERE %[4]sk.id IS NULL OR %[4]sk.deleted_at IS NOT NULL
+OR %[4]sb.id IS NULL OR %[4]sb.deleted_at IS NOT NULL OR %[4]sa.state<>'active'%[5]s)`,
+		expand, id, qualifier, prefix, denied), arguments, nil
 }
 
 // CheckAssetWikiPageRead refuses the entire stale body if any contribution is
@@ -201,22 +231,42 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 	if !AssetLifecycleGuardsEnabled(db) || page == nil || len(page.SourceRefs) == 0 {
 		return nil
 	}
+	unique := make(map[string]struct{}, len(page.SourceRefs))
+	for _, ref := range page.SourceRefs {
+		id := WikiSourceKnowledgeID(ref)
+		if id == "" {
+			return fmt.Errorf("wiki contribution missing: %w", ErrAssetNotVisible)
+		}
+		unique[id] = struct{}{}
+	}
+	ids := make([]string, 0, len(unique))
+	for id := range unique {
+		ids = append(ids, id)
+	}
 	var blocked int64
 	err := db.Table("knowledge_asset_lifecycles").Where("tenant_id=? AND knowledge_id IN ? AND state<>'active'",
-		page.TenantID, []string(page.SourceRefs)).Count(&blocked).Error
+		page.TenantID, ids).Count(&blocked).Error
 	if err != nil {
 		return err
 	}
 	if blocked != 0 {
 		return fmt.Errorf("wiki contribution invalid: %w", ErrAssetNotVisible)
 	}
-	var known []string
-	if err := db.Table("knowledges").Where("tenant_id=? AND id IN ? AND deleted_at IS NULL",
-		page.TenantID, []string(page.SourceRefs)).Pluck("id", &known).Error; err != nil {
+	var known []struct {
+		ID              string
+		KnowledgeBaseID string
+	}
+	if err := db.Table("knowledges k").Select("k.id,k.knowledge_base_id").
+		Joins("JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id").
+		Where("k.tenant_id=? AND k.id IN ? AND k.deleted_at IS NULL AND kb.deleted_at IS NULL",
+			page.TenantID, ids).Find(&known).Error; err != nil {
 		return err
 	}
-	for _, id := range known {
-		recordLegacyDocumentRead(db.Statement.Context, id, page.KnowledgeBaseID)
+	if len(known) != len(unique) {
+		return fmt.Errorf("wiki contribution missing or deleted: %w", ErrAssetNotVisible)
+	}
+	for _, source := range known {
+		recordLegacyDocumentRead(db.Statement.Context, source.ID, source.KnowledgeBaseID)
 	}
 	return nil
 }

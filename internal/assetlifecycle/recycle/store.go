@@ -16,6 +16,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/assetlifecycle"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -398,10 +399,15 @@ created_at=excluded.created_at,released_at=NULL`,
 }
 
 func retainWikiContributions(tx *gorm.DB, tenant uint64, knowledgeID, record string) error {
-	predicate := `EXISTS(SELECT 1 FROM json_each(p.source_refs) source WHERE source.value=?)`
-	if tx.Name() == "postgres" {
-		predicate = `p.source_refs::jsonb @> jsonb_build_array(?::text)`
+	normalized, err := wikiref.KnowledgeIDSQL(tx.Name(), "source")
+	if err != nil {
+		return err
 	}
+	expand := `json_each(COALESCE(p.source_refs,'[]')) source`
+	if tx.Name() == "postgres" {
+		expand = `jsonb_array_elements_text(COALESCE(p.source_refs::jsonb,'[]'::jsonb)) source(id)`
+	}
+	predicate := "EXISTS(SELECT 1 FROM " + expand + " WHERE " + normalized + "=?)"
 	var pages []struct {
 		ID      string
 		Version int
