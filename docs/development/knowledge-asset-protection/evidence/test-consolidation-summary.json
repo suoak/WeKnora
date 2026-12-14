@@ -1,0 +1,50 @@
+{
+  "host": "172.30.232.42",
+  "observed_utc": "2026-12-14T00:31:54.237720+00:00",
+  "running_before": 96,
+  "running_after": 8,
+  "retained_components": [
+    "knowhub-feishu-v2-d6e99d894d3a-frontend-1",
+    "knowhub-feishu-single-app-20261211",
+    "knowhub-feishu-v2-d6e99d894d3a-docreader-1",
+    "knowhub-feishu-single-redis-20261211",
+    "knowhub-feishu-tls8443-20261211",
+    "knowhub-feishu-v2-d6e99d894d3a-entry-1",
+    "knowhub-feishu-v2-d6e99d894d3a-entry-preview-1",
+    "knowhub-feishu-v2-d6e99d894d3a-postgres-1"
+  ],
+  "retired_workloads": 31,
+  "retired_postgres": 21,
+  "retired_redis": 36,
+  "postgres_readonly_exports": 20,
+  "postgres_preserved_original_mount": 1,
+  "redis_final_snapshots": 36,
+  "datastore_snapshot_bytes": 162705151,
+  "image_tags_removed": {
+    "removed": 247
+  },
+  "image_archives_removed": 8,
+  "image_archive_bytes": 13749888505,
+  "free_bytes_before": 58616545280,
+  "free_bytes_after": 201797414912,
+  "io_full_avg10_after": 0.09,
+  "mysql": {
+    "manager": "mysql.service",
+    "active": true,
+    "pid_before": "1518",
+    "pid_after": "1518",
+    "configuration_or_database_changed": false
+  },
+  "checks": {
+    "app_health_http": 200,
+    "frontend_http": 200,
+    "retention_suite_source": "cbdf54e57cc538ce28e590bb3b457a7f24429ab8",
+    "retention_suite_status": "PASS",
+    "retention_passing_test_events": 71
+  },
+  "containers_removed": 0,
+  "volumes_removed": 0,
+  "historical_tasks_deleted": 0,
+  "historical_business_data_restored": 0,
+  "scope": "One active historical KnowHub test stack retained. Old data and queues preserved offline. Latest P0 application not deployed; component integration is not end-to-end acceptance."
+}

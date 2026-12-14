@@ -1,0 +1,625 @@
+{
+  "observed_utc": "2026-12-14 02:06:17 UTC",
+  "scope": "Point-in-time latest CI checks, not application E2E or approval to merge/release",
+  "known_history": [
+    "PR 625 staticcheck findings corrected in 96603525b; no checks disabled.",
+    "PR 630 job 151338854803 failed before tests on Microsoft APT InRelease HTTP 403; only that job retried with source/signature verification unchanged."
+  ],
+  "prs": [
+    {
+      "number": 624,
+      "commit": "e964a1390",
+      "checks": [
+        {
+          "name": "validate-operations",
+          "id": 151339196297,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195139870/job/151339196297"
+        }
+      ]
+    },
+    {
+      "number": 625,
+      "commit": "96603525b",
+      "checks": [
+        {
+          "name": "Docker image and production startup smoke",
+          "id": 151335386945,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734109/job/151335386945"
+        },
+        {
+          "name": "golangci-lint (.)",
+          "id": 151331599965,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734096/job/151331599965"
+        },
+        {
+          "name": "Format, vet, test, and build",
+          "id": 151331563149,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734109/job/151331563149"
+        },
+        {
+          "name": "detect lint modules",
+          "id": 151331488512,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734096/job/151331488512"
+        },
+        {
+          "name": "security",
+          "id": 151331488055,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734001/job/151331488055"
+        },
+        {
+          "name": "frontend",
+          "id": 151331488014,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734044/job/151331488014"
+        },
+        {
+          "name": "backend",
+          "id": 151331488000,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734044/job/151331488000"
+        },
+        {
+          "name": "retained-corpus-before-after-postgres-race",
+          "id": 151331487920,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734031/job/151331487920"
+        },
+        {
+          "name": "browser",
+          "id": 151331487797,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734001/job/151331487797"
+        },
+        {
+          "name": "content-clock-postgres",
+          "id": 151331487753,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734044/job/151331487753"
+        },
+        {
+          "name": "strict-tables-postgres-and-race",
+          "id": 151331487669,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734088/job/151331487669"
+        },
+        {
+          "name": "safety",
+          "id": 151331487567,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734007/job/151331487567"
+        },
+        {
+          "name": "profiles",
+          "id": 151331487527,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192734072/job/151331487527"
+        }
+      ]
+    },
+    {
+      "number": 626,
+      "commit": "daa1309c6",
+      "checks": [
+        {
+          "name": "Docker image and production startup smoke",
+          "id": 151337627385,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745192/job/151337627385"
+        },
+        {
+          "name": "golangci-lint (.)",
+          "id": 151331652159,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745173/job/151331652159"
+        },
+        {
+          "name": "backend",
+          "id": 151331625333,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745178/job/151331625333"
+        },
+        {
+          "name": "frontend",
+          "id": 151331625302,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745178/job/151331625302"
+        },
+        {
+          "name": "content-clock-postgres",
+          "id": 151331625074,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745178/job/151331625074"
+        },
+        {
+          "name": "Format, vet, test, and build",
+          "id": 151331623283,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745192/job/151331623283"
+        },
+        {
+          "name": "browser",
+          "id": 151331618885,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745287/job/151331618885"
+        },
+        {
+          "name": "security",
+          "id": 151331618649,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745287/job/151331618649"
+        },
+        {
+          "name": "detect lint modules",
+          "id": 151331551278,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745173/job/151331551278"
+        },
+        {
+          "name": "profiles",
+          "id": 151331522783,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745245/job/151331522783"
+        },
+        {
+          "name": "safety",
+          "id": 151331522699,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192745255/job/151331522699"
+        }
+      ]
+    },
+    {
+      "number": 627,
+      "commit": "b1f5dcf5471ae2104cb24942b42eaa892cfab77f",
+      "checks": [
+        {
+          "name": "Docker image and production startup smoke",
+          "id": 151334826091,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770233/job/151334826091"
+        },
+        {
+          "name": "golangci-lint (.)",
+          "id": 151331733015,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770245/job/151331733015"
+        },
+        {
+          "name": "frontend",
+          "id": 151331604158,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770292/job/151331604158"
+        },
+        {
+          "name": "content-clock-postgres",
+          "id": 151331604065,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770292/job/151331604065"
+        },
+        {
+          "name": "security",
+          "id": 151331604055,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770282/job/151331604055"
+        },
+        {
+          "name": "detect lint modules",
+          "id": 151331604047,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770245/job/151331604047"
+        },
+        {
+          "name": "backend",
+          "id": 151331603838,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770292/job/151331603838"
+        },
+        {
+          "name": "browser",
+          "id": 151331603756,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770282/job/151331603756"
+        },
+        {
+          "name": "profiles",
+          "id": 151331603621,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770310/job/151331603621"
+        },
+        {
+          "name": "Format, vet, test, and build",
+          "id": 151331603411,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770233/job/151331603411"
+        },
+        {
+          "name": "safety",
+          "id": 151331603381,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49192770268/job/151331603381"
+        }
+      ]
+    },
+    {
+      "number": 628,
+      "commit": "5ad1465f1",
+      "checks": [
+        {
+          "name": "golangci-lint (.)",
+          "id": 151334864695,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741697/job/151334864695"
+        },
+        {
+          "name": "frontend",
+          "id": 151334731547,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741721/job/151334731547"
+        },
+        {
+          "name": "content-clock-postgres",
+          "id": 151334731468,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741721/job/151334731468"
+        },
+        {
+          "name": "security",
+          "id": 151334731419,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741755/job/151334731419"
+        },
+        {
+          "name": "backend",
+          "id": 151334731209,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741721/job/151334731209"
+        },
+        {
+          "name": "browser",
+          "id": 151334731181,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741755/job/151334731181"
+        },
+        {
+          "name": "Format, vet, test, and build",
+          "id": 151334731151,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741693/job/151334731151"
+        },
+        {
+          "name": "safety",
+          "id": 151334730987,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741734/job/151334730987"
+        },
+        {
+          "name": "retained-corpus-before-after-postgres-race",
+          "id": 151334730949,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741708/job/151334730949"
+        },
+        {
+          "name": "detect lint modules",
+          "id": 151334730800,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741697/job/151334730800"
+        },
+        {
+          "name": "profiles",
+          "id": 151334730734,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49193741703/job/151334730734"
+        }
+      ]
+    },
+    {
+      "number": 629,
+      "commit": "0bb2ccf2f",
+      "checks": [
+        {
+          "name": "golangci-lint (.)",
+          "id": 151336008372,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110898/job/151336008372"
+        },
+        {
+          "name": "backend",
+          "id": 151335904428,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110812/job/151335904428"
+        },
+        {
+          "name": "content-clock-postgres",
+          "id": 151335904411,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110812/job/151335904411"
+        },
+        {
+          "name": "detect lint modules",
+          "id": 151335904289,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110898/job/151335904289"
+        },
+        {
+          "name": "browser",
+          "id": 151335904271,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110816/job/151335904271"
+        },
+        {
+          "name": "frontend",
+          "id": 151335904141,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110812/job/151335904141"
+        },
+        {
+          "name": "security",
+          "id": 151335904031,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110816/job/151335904031"
+        },
+        {
+          "name": "profiles",
+          "id": 151335903707,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110774/job/151335903707"
+        },
+        {
+          "name": "Format, vet, test, and build",
+          "id": 151335903688,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110790/job/151335903688"
+        },
+        {
+          "name": "safety",
+          "id": 151335903446,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49194110756/job/151335903446"
+        }
+      ]
+    },
+    {
+      "number": 630,
+      "commit": "442f81622",
+      "checks": [
+        {
+          "name": "attempt-owner-postgres-and-race",
+          "id": 151339792064,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008201/job/151339792064"
+        },
+        {
+          "name": "golangci-lint (.)",
+          "id": 151338896573,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008307/job/151338896573"
+        },
+        {
+          "name": "persistence-and-browser",
+          "id": 151338874110,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008368/job/151338874110"
+        },
+        {
+          "name": "postgres-and-sqlite",
+          "id": 151338874016,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008207/job/151338874016"
+        },
+        {
+          "name": "browser",
+          "id": 151338871592,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008434/job/151338871592"
+        },
+        {
+          "name": "security",
+          "id": 151338871267,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008434/job/151338871267"
+        },
+        {
+          "name": "Format, vet, test, and build",
+          "id": 151338864735,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008232/job/151338864735"
+        },
+        {
+          "name": "backend",
+          "id": 151338859142,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008272/job/151338859142"
+        },
+        {
+          "name": "frontend",
+          "id": 151338859114,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008272/job/151338859114"
+        },
+        {
+          "name": "content-clock-postgres",
+          "id": 151338858877,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008272/job/151338858877"
+        },
+        {
+          "name": "defaults",
+          "id": 151338836860,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008298/job/151338836860"
+        },
+        {
+          "name": "detect lint modules",
+          "id": 151338792589,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008307/job/151338792589"
+        },
+        {
+          "name": "safety",
+          "id": 151338766518,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008416/job/151338766518"
+        },
+        {
+          "name": "profiles",
+          "id": 151338765795,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195008218/job/151338765795"
+        }
+      ]
+    },
+    {
+      "number": 632,
+      "commit": "398910a6d",
+      "checks": [
+        {
+          "name": "golangci-lint (.)",
+          "id": 151341286084,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755671/job/151341286084"
+        },
+        {
+          "name": "backend",
+          "id": 151341185638,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755727/job/151341185638"
+        },
+        {
+          "name": "frontend",
+          "id": 151341185530,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755727/job/151341185530"
+        },
+        {
+          "name": "browser",
+          "id": 151341185478,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755749/job/151341185478"
+        },
+        {
+          "name": "Format, vet, test, and build",
+          "id": 151341185334,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755690/job/151341185334"
+        },
+        {
+          "name": "content-clock-postgres",
+          "id": 151341185221,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755727/job/151341185221"
+        },
+        {
+          "name": "security",
+          "id": 151341185099,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755749/job/151341185099"
+        },
+        {
+          "name": "profiles",
+          "id": 151341184879,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755680/job/151341184879"
+        },
+        {
+          "name": "detect lint modules",
+          "id": 151341184839,
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755671/job/151341184839"
+        },
+        {
+          "name": "safety",
+          "id": 151341184794,
+          "status": "in_progress",
+          "conclusion": null,
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49195755679/job/151341184794"
+        }
+      ]
+    }
+  ]
+}

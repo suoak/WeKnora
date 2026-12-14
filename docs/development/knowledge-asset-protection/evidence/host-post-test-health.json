@@ -1,0 +1,14 @@
+{
+  "observed_utc": "2026-12-14T02:05:56.384079+00:00",
+  "mysql": [
+    "MainPID=1518",
+    "ActiveState=active"
+  ],
+  "health": {
+    "app": 200,
+    "frontend": 200
+  },
+  "running_containers": 8,
+  "disk_available": 198675808256,
+  "scope": "read-only health after isolated synthetic tests; not P0 application deployment or E2E"
+}
