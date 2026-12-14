@@ -15,17 +15,17 @@ test('user help opens the approved document without requiring management permiss
 test('viewer and contributor see global and accessible workspace navigation only', () => {
   for (const role of ['viewer', 'contributor']) {
     const entries = visibleNavigationEntries({ role, isSystemAdmin: false, supports: supported })
-    assert.deepEqual(entries.map((entry) => entry.id), ['portal', 'knowledge-bases', 'knowledge-recycle-bin', 'agents', 'mcp-access', 'members', 'feedback', 'user-help'])
+    assert.deepEqual(entries.map((entry) => entry.id), ['portal', 'knowledge-bases', 'agents', 'mcp-access', 'members', 'feedback', 'user-help'])
     assert.ok(entries.every((entry) => entry.group !== 'management'))
   }
 })
 
 test('management center is visible to workspace admins and system admins', () => {
   const admin = visibleNavigationEntries({ role: 'admin', isSystemAdmin: false, supports: supported })
-  assert.deepEqual(admin.map((entry) => entry.id), ['portal', 'knowledge-bases', 'knowledge-recycle-bin', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
+  assert.deepEqual(admin.map((entry) => entry.id), ['portal', 'knowledge-bases', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
 
   const systemAdmin = visibleNavigationEntries({ role: 'viewer', isSystemAdmin: true, supports: supported })
-  assert.deepEqual(systemAdmin.map((entry) => entry.id), ['portal', 'knowledge-bases', 'knowledge-recycle-bin', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center', 'enterprise-assets'])
+  assert.deepEqual(systemAdmin.map((entry) => entry.id), ['portal', 'knowledge-bases', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center', 'enterprise-assets'])
   assert.ok(!admin.some((entry) => entry.id === 'enterprise-assets'))
 })
 
@@ -35,7 +35,7 @@ test('capabilities and active settings section are respected', () => {
   const management = NAVIGATION_REGISTRY.find((entry) => entry.id === 'management-center')!
   assert.equal(isNavigationEntryActive(management, '/platform/settings', 'usage-analytics'), true)
   assert.equal(isNavigationEntryActive(management, '/platform/knowledge-bases'), false)
-  assert.deepEqual(NAVIGATION_REGISTRY.map((entry) => entry.id), ['portal', 'knowledge-bases', 'knowledge-recycle-bin', 'enterprise-assets', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
+  assert.deepEqual(NAVIGATION_REGISTRY.map((entry) => entry.id), ['portal', 'knowledge-bases', 'enterprise-assets', 'agents', 'mcp-access', 'members', 'feedback', 'user-help', 'management-center'])
 })
 
 test('feedback is a role-independent external destination and never becomes active', () => {
@@ -51,4 +51,13 @@ test('feedback is a role-independent external destination and never becomes acti
   const afterSpaceChange = visibleNavigationEntries({ role: 'viewer', isSystemAdmin: false, supports: supported })
   assert.ok(beforeSpaceChange.some((entry) => entry.id === 'feedback'))
   assert.deepEqual(afterSpaceChange, beforeSpaceChange)
+})
+
+
+test('workspace recycle bin remains under knowledge bases without a sidebar entry', () => {
+  assert.ok(!NAVIGATION_REGISTRY.some((entry) => entry.id === 'knowledge-recycle-bin'))
+  const knowledge = NAVIGATION_REGISTRY.find((entry) => entry.id === 'knowledge-bases')!
+  assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets'), true)
+  assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'space'), true)
+  assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'enterprise'), false)
 })

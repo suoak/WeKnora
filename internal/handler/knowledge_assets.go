@@ -16,6 +16,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// ConfigureKnowledgeAssetHandler installs lifecycle orchestration in the existing handler.
 func ConfigureKnowledgeAssetHandler(h *KnowledgeHandler, assets *service.AssetLifecycleService) *KnowledgeHandler {
 	h.assets = assets
 	return h
@@ -27,7 +28,8 @@ func knowledgeAssetError(err error) error {
 		return apperrors.NewBadRequestError("无效的知识资产操作请求")
 	case errors.Is(err, access.ErrUnauthorized):
 		return apperrors.NewUnauthorizedError("登录或凭据已失效")
-	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrNotFound), errors.Is(err, gorm.ErrRecordNotFound):
+	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrNotFound),
+		errors.Is(err, gorm.ErrRecordNotFound):
 		return apperrors.NewForbiddenError("当前无权操作所选知识资产")
 	case errors.Is(err, assetlifecycle.ErrApprovalRequired):
 		return apperrors.NewConflictError("该操作涉及保护资产或高风险范围，须经组织授权；尚未删除任何文档")
@@ -47,6 +49,7 @@ func knowledgeAssetError(err error) error {
 	}
 }
 
+// TrashKnowledgeAssets moves individually authorized documents into recoverable retention.
 func (h *KnowledgeHandler) TrashKnowledgeAssets(c *gin.Context) {
 	if h.assets == nil {
 		_ = c.Error(apperrors.NewServiceUnavailableError("知识资产服务不可用"))
@@ -70,6 +73,7 @@ func (h *KnowledgeHandler) TrashKnowledgeAssets(c *gin.Context) {
 	}})
 }
 
+// RestoreKnowledgeAssets restores original assets after current authorization and integrity checks.
 func (h *KnowledgeHandler) RestoreKnowledgeAssets(c *gin.Context) {
 	if h.assets == nil {
 		_ = c.Error(apperrors.NewServiceUnavailableError("知识资产服务不可用"))
@@ -91,6 +95,7 @@ func (h *KnowledgeHandler) RestoreKnowledgeAssets(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "知识资产已恢复", "data": gin.H{"records": result}})
 }
 
+// ListKnowledgeAssets returns a current-authority recycle metadata projection.
 func (h *KnowledgeHandler) ListKnowledgeAssets(c *gin.Context) {
 	if h.assets == nil {
 		_ = c.Error(apperrors.NewServiceUnavailableError("知识资产服务不可用"))

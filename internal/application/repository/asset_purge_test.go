@@ -23,7 +23,8 @@ func TestAssetPurgeRepositoryCannotDestroyFormalKnowledge(t *testing.T) {
 	require.NoError(t, err)
 	repo := NewKnowledgeRepository(db)
 	require.ErrorIs(t, repo.HardDeleteKnowledge(context.Background(), 7, "formal"), types.ErrAssetPurgeDisabled)
-	require.ErrorIs(t, repo.HardDeleteKnowledgeList(context.Background(), 7, []string{"formal"}), types.ErrAssetPurgeDisabled)
+	require.ErrorIs(t, repo.HardDeleteKnowledgeList(context.Background(), 7, []string{"formal"}),
+		types.ErrAssetPurgeDisabled)
 	require.NoError(t, repo.HardDeleteKnowledge(context.Background(), 7, "missing"))
 	require.NoError(t, repo.HardDeleteKnowledge(context.Background(), 8, "formal"))
 	var count int64

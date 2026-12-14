@@ -31,5 +31,6 @@ func TestAssetExplicitSourceRevocationOverridesLocalSnapshotAndFiltersBeforeLimi
 	require.Len(t, visible, 1)
 	require.Equal(t, "live", visible[0].ID, "other knowledge in the same KB remains retrievable")
 	require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='hold'").Error)
-	require.NoError(t, fresh.First(&row, "id='trash'").Error, "temporary connector failure does not become permanent revocation")
+	require.NoError(t, fresh.First(&row, "id='trash'").Error,
+		"temporary connector failure does not become permanent revocation")
 }

@@ -1,6 +1,8 @@
 ﻿# P0 交付状态（2026-12-14）
 
-P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `247caccf8f14a3b6fd4a618b9f2a1830f2a255a3`，数据库已迁移至 3071；真实 REST 单文档删除、读取/检索隔离和原位置恢复已通过。完整端到端验收仍未完成，不能由这些场景替代。
+P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `5512ac368df6a377133909bfe114136efd2df988`，数据库为 3071；真实 REST、浏览器单文档删除和原位置恢复已通过，真实 Go MCP 删除隔离及 Codex 恢复后读取已有实际调用证据。完整端到端验收仍未完成，不能由这些场景替代。
+
+用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。用户同时要求回收站不占用侧边栏：已将普通入口调整至空间知识库页面“更多”菜单，企业入口保留在“企业知识资产”内；该入口调整尚待下一统一版本部署验收。
 
 ## 当前统一集成开发
 
@@ -10,17 +12,19 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 | 当前集成验证 | 结果 | 证据与边界 |
 | --- | --- | --- |
-| Linux 应用/权限/仓库/生命周期扩展专项 | PARTIAL | `247caccf8`，234 个测试及子测试事件 PASS、0 FAIL、1 SKIPPED；跳过的是 PostgreSQL Map 检查，不能算通过。已补 `WIKI_HISTORY_POSTGRES_DSN`，待下一提交重跑。应用原生 AnyDoc 构建 PASS；见 `evidence/application-test-host.json` |
+| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `5512ac3`，239 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED，包括真实 PostgreSQL Map、生产 DI、模型指纹和治理恢复权限。应用原生 AnyDoc 构建 PASS；见 `evidence/application-test-host.json` |
 | Wiki 完整来源恢复及变化后继续隔离 | PASS | 本地正式 SQLite 迁移，2 个场景；保留原页面正文并核验完整来源签名，不通过恢复文档直接开放旧正文 |
 | 资源完整性与生命周期包 | PASS | 新增旧物理 URL 必须绑定明确后端的用例；SQLite 历史时间戳比较保持精确 CAS；后续提交须重跑 Linux |
 | 前端类型、生产构建与国际化 | PASS | vue-tsc、Vite 构建、16 项国际化检查 |
-| 前端全量本地测试 | PASS | `36ddcd5a0`：2174 PASS、0 FAIL、1 SKIPPED；使用现有 Git Bash。`247caccf8` 类型检查及生产构建 PASS；后续 HTTP UUID 修复尚待重跑/部署 |
-| #633 CI | PARTIAL | 首次应用测试因夹具遗漏必填 summary_model_id 失败，已修复；后续检查仍在运行，尚无全绿结论 |
-| 统一应用部署及运行身份 | PASS | `247caccf8`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；DocReader healthy，API 实际 SHA 及 Schema 核验 PASS；`evidence/application-deployment-verification.json`。旧组件停止且 restart=no，旧 Redis DB 0 保留，新队列 DB 15；MySQL PID 1518 未变 |
+| 前端全量本地测试 | PASS | `5512ac3`：2174 PASS、0 FAIL、1 SKIPPED；类型检查及生产构建 PASS。后续菜单调整另执行导航测试和类型检查 |
+| #633 CI | PARTIAL | `5512ac3` 多项业务回归已通过；lint 47 项及 Wiki 单页恢复失败正在修复。评估中心因微软软件源 403 失败，保留签名校验重跑；其余仍有运行中检查，尚无全绿结论 |
+| 统一应用部署及运行身份 | PASS | `5512ac3`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；DocReader healthy，API 实际 SHA 及 Schema 核验 PASS；`evidence/application-deployment-verification.json`。旧组件停止且 restart=no，旧 Redis DB 0 保留，新队列 DB 15 沿用；MySQL PID 1518 未变 |
 | 真实 REST 上传/解析及原件 Hash 基线 | PASS | 新建专用测试 KB，Word/PDF/XLSX/Markdown 全部 completed；上传与下载 SHA256 全部一致；`evidence/rest-upload-baseline.json`、`evidence/rest-before-p0.json` |
 | 真实 REST Word 删除/恢复 | PASS | 删除后的文档、下载、Chunk 列表及 Chunk ID 均 404；三种检索隔离且有效兄弟文档召回完整；恢复原 ID、目录、标签、元数据、创建时间及 Chunk ID，文件 SHA256 一致；`evidence/rest-delete.json`、`evidence/rest-restore.json` |
-| 真实浏览器回收站 | PARTIAL | 页面及本人删除记录可见，截图 `evidence/ui-recycle-bin-247cacc.png`；恢复按钮因 HTTP 下 randomUUID 缺失失败。已复用 getRandomValues UUID 工具修复，待重新构建部署后实际点击验收，未记 UI 恢复 PASS |
-| 真实 Personal Go MCP/Codex、外部来源与完整业务回归 | NOT_RUN | 尚未完成；GitLab/Confluence 测试地址和凭证安全配置位置已向用户异步询问，其他工作继续 |
+| 真实浏览器普通删除及恢复 | PASS | `5512ac3` 实际点击文档菜单删除、回收站恢复及确认；原 ID、目录、标签、元数据和文件 Hash 一致。`evidence/ui-delete-restore.json`、`evidence/ui-recycle-bin-5512ac3.png`。先前 HTTP UUID 失败证据保留；本次仅单 Word 场景 |
+| 真实 Personal Go MCP / Codex | PARTIAL | Go SDK 三种检索和 grep 在删除后排除 Word、保留三份兄弟文档，按 ID 读取拒绝；真实 Codex 检索恢复后的四份文档并读取 Word。`evidence/mcp_browser_trashed_sdk.json`、`evidence/codex-restored.json`；完整权限、并发及新增能力回归尚未完成 |
+| GitLab / Confluence 真实数据源 | NOT_RUN | 按用户明确要求延至生产阶段验证；不将既有单元测试当成提供方真实验收 |
+| 飞书及完整业务回归 | NOT_RUN | 尚未完成完整端到端场景 |
 
 索引失效后的隐藏恢复加工、后台补偿消费、Wiki 多来源定向重算、部分来源清理编排、历史下载链接的当前权限、统一读取权限完整接入仍待完成。当前工作区还在验证回收站元数据权限、治理恢复与正文权限分离、模型指纹跨 Worker 重启及 SQL 数量度量。不得将这些尚未验证的修改或原有底层测试当作 P0 完整验收通过。
 

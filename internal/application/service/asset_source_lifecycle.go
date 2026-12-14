@@ -122,7 +122,8 @@ FROM knowledges WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_a
 			}
 			metadata := candidate.GetMetadata()
 			if candidate.ID == "" || candidate.ParseStatus != types.ParseStatusCompleted ||
-				metadata["datasource_id"] != accepted.DataSourceID || metadata["sink_external_id"] != accepted.ExternalID ||
+				metadata["datasource_id"] != accepted.DataSourceID ||
+				metadata["sink_external_id"] != accepted.ExternalID ||
 				metadata["sink_previous_id"] != accepted.PreviousID || metadata["sink_protocol"] != "ordinary-v1" {
 				return access.ErrForbidden
 			}

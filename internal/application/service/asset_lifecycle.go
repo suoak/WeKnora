@@ -24,10 +24,10 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-// AssetLifecycleService is the production orchestration boundary. HTTP bodies
-// carry identifiers/versions/reason only, never receipts or authority facts.
+// ErrInvalidAssetRequest rejects malformed lifecycle commands.
 var ErrInvalidAssetRequest = errors.New("invalid knowledge asset request")
 
+// AssetLifecycleService orchestrates recoverable deletion using current authority.
 type AssetLifecycleService struct {
 	db        *gorm.DB
 	access    *AssetResourceAccessLoader
@@ -36,12 +36,14 @@ type AssetLifecycleService struct {
 	task      interfaces.TaskEnqueuer
 }
 
+// NewAssetLifecycleService composes retention, authorization and asynchronous work.
 func NewAssetLifecycleService(db *gorm.DB, loader *AssetResourceAccessLoader,
 	tenants interfaces.TenantRepository, inspector interfaces.TaskInspector, task interfaces.TaskEnqueuer,
 ) *AssetLifecycleService {
 	return &AssetLifecycleService{db: db, access: loader, tenants: tenants, inspector: inspector, task: task}
 }
 
+// AssetTrashRequest carries identifiers and concurrency preconditions, never authority.
 type AssetTrashRequest struct {
 	IDs              []string         `json:"ids"`
 	KnowledgeBaseID  string           `json:"knowledge_base_id,omitempty"`
@@ -50,12 +52,14 @@ type AssetTrashRequest struct {
 	ExpectedVersions map[string]int64 `json:"expected_versions,omitempty"`
 }
 
+// AssetRestoreRequest restores retained records to their original locations.
 type AssetRestoreRequest struct {
 	RecordIDs        []string         `json:"record_ids"`
 	OperationID      string           `json:"operation_id"`
 	ExpectedVersions map[string]int64 `json:"expected_versions,omitempty"`
 }
 
+// AssetOperationResult reports the committed resource lifecycle version.
 type AssetOperationResult struct {
 	KnowledgeID string               `json:"knowledge_id"`
 	RecordID    string               `json:"record_id"`
@@ -174,10 +178,11 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 			}
 			return nil
 		}
-		if err := lockAssetOperation(tx, ctx, refs); err != nil {
+		if err := lockAssetOperation(ctx, tx, refs); err != nil {
 			return err
 		}
-		grant, err := access.NewResourceAuthorizer(s.transactionLoader(tx)).AuthorizeBatch(ctx, types.ResourceTrash, refs)
+		grant, err := access.NewResourceAuthorizer(s.transactionLoader(tx)).
+			AuthorizeBatch(ctx, types.ResourceTrash, refs)
 		if err != nil {
 			return err
 		}
@@ -258,7 +263,7 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 	return results, nil
 }
 
-func lockAssetOperation(tx *gorm.DB, ctx context.Context, refs []access.ResourceRef) error {
+func lockAssetOperation(ctx context.Context, tx *gorm.DB, refs []access.ResourceRef) error {
 	// Lock live actor/membership before the KB and resource rows. Membership
 	// revocation cannot race final publication through an old Context role.
 	var user struct{ ID string }
@@ -326,16 +331,17 @@ WHERE b.tenant_id=? AND b.owner_type='knowledge' AND b.owner_id=? ORDER BY r.id`
 	for _, resource := range resources {
 		if resource.StorageBackendID == "" && op != types.ResourceRestore {
 			provider := resource.Provider
-			if backend, err := storage.ResolveBackend(ctx, tenant, "", provider); err != nil || backend == nil {
+			backend, err := storage.ResolveBackend(ctx, tenant, "", provider)
+			if err != nil || backend == nil {
 				return nil, recycle.ErrIncomplete
-			} else {
-				// Keep historical physical URLs bound to this exact catalog row.
-				if err := tx.Model(&types.StoredResource{}).Where("id=? AND COALESCE(storage_backend_id,'')=''", resource.ID).
-					Update("storage_backend_id", backend.ID).Error; err != nil {
-					return nil, err
-				}
-				resource.StorageBackendID = backend.ID
 			}
+			// Keep historical physical URLs bound to this exact catalog row.
+			if err := tx.Model(&types.StoredResource{}).
+				Where("id=? AND COALESCE(storage_backend_id,'')=''", resource.ID).
+				Update("storage_backend_id", backend.ID).Error; err != nil {
+				return nil, err
+			}
+			resource.StorageBackendID = backend.ID
 		}
 		if resource.StorageBackendID == "" {
 			return nil, recycle.ErrIncomplete
@@ -417,7 +423,10 @@ WHERE r.knowledge_id=? AND t.tenant_id=? AND t.knowledge_base_id=? ORDER BY t.id
 	}, nil
 }
 
-func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestoreRequest) ([]AssetOperationResult, error) {
+// Restore verifies current authority and retained bytes before publishing original assets.
+func (s *AssetLifecycleService) Restore(
+	ctx context.Context, request AssetRestoreRequest,
+) ([]AssetOperationResult, error) {
 	ids, err := writeResourceIDs(request.RecordIDs)
 	if err != nil || len(ids) == 0 || len(ids) > access.MaxResourceAuthorizationBatch {
 		return nil, ErrInvalidAssetRequest
@@ -445,7 +454,7 @@ func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestor
 			return err
 		}
 		refs := assetResourceRefs(rows)
-		if err := lockAssetOperation(tx, ctx, refs); err != nil {
+		if err := lockAssetOperation(ctx, tx, refs); err != nil {
 			return err
 		}
 		authorizer := access.NewResourceAuthorizer(s.transactionLoader(tx))
@@ -461,7 +470,8 @@ func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestor
 				return err
 			}
 			if record.RestoredAt != nil {
-				if _, err := authorizer.AuthorizeBatch(ctx, types.ResourceInspectAsset, []access.ResourceRef{ref}); err != nil {
+				_, err := authorizer.AuthorizeBatch(ctx, types.ResourceInspectAsset, []access.ResourceRef{ref})
+				if err != nil {
 					return err
 				}
 				results = append(results, AssetOperationResult{row.ID, record.ID, life.State, life.Version})
@@ -509,8 +519,9 @@ func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestor
 			_ = tx.Where("user_id=? AND tenant_id=? AND status='active' AND deleted_at IS NULL",
 				caller.UserID, row.TenantID).Take(&member).Error
 			var identity assetAccessIdentity
-			if err := tx.Table("users").Select("is_system_admin").Where("id=? AND is_active=true AND deleted_at IS NULL",
-				caller.UserID).Take(&identity).Error; err != nil {
+			if err := tx.Table("users").Select("is_system_admin").
+				Where("id=? AND is_active=true AND deleted_at IS NULL",
+					caller.UserID).Take(&identity).Error; err != nil {
 				return err
 			}
 			command := recycle.RestoreCommand{
@@ -539,7 +550,8 @@ func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestor
 			if _, err := store.FinishRestore(ctx, command); err != nil {
 				return err
 			}
-			if err := repository.ReconcileRestoredAssetWiki(ctx, tx, row.TenantID, row.KnowledgeBaseID, row.ID); err != nil {
+			err = repository.ReconcileRestoredAssetWiki(ctx, tx, row.TenantID, row.KnowledgeBaseID, row.ID)
+			if err != nil {
 				return err
 			}
 			results = append(results, AssetOperationResult{

@@ -16,7 +16,8 @@ import (
 
 func TestAssetWikiRestoreRequiresCompleteCurrentProvenance(t *testing.T) {
 	for _, changed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "unchanged_sources", true: "changed_remaining_source"}[changed], func(t *testing.T) {
+		name := map[bool]string{false: "unchanged_sources", true: "changed_remaining_source"}[changed]
+		t.Run(name, func(t *testing.T) {
 			fixture := documentaccess.New(t)
 			db, err := types.EnableAssetLifecycleGuards(fixture.DB)
 			require.NoError(t, err)
@@ -40,7 +41,8 @@ func TestAssetWikiRestoreRequiresCompleteCurrentProvenance(t *testing.T) {
 			var hidden types.WikiPage
 			require.ErrorIs(t, db.First(&hidden, "id=?", page.ID).Error, gorm.ErrRecordNotFound)
 			if changed {
-				require.NoError(t, db.Exec("UPDATE chunks SET content='changed contribution' WHERE knowledge_id='denied-doc'").Error)
+				require.NoError(t, db.Exec("UPDATE chunks SET content=? WHERE knowledge_id=?",
+					"changed contribution", "denied-doc").Error)
 			}
 			manifest := sha256.Sum256([]byte(records[0].Manifest))
 			restore := recycle.RestoreCommand{

@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// ConfigureKnowledgeAssetLifecycle routes ordinary knowledge deletion through retention.
 func ConfigureKnowledgeAssetLifecycle(s interfaces.KnowledgeService,
 	assets *AssetLifecycleService,
 ) (interfaces.KnowledgeService, error) {
@@ -24,6 +25,7 @@ func ConfigureKnowledgeAssetLifecycle(s interfaces.KnowledgeService,
 	return s, nil
 }
 
+// ConfigureKnowledgeBaseAssetGovernance protects destructive whole-library operations.
 func ConfigureKnowledgeBaseAssetGovernance(s interfaces.KnowledgeBaseService,
 	assets *AssetLifecycleService,
 ) (interfaces.KnowledgeBaseService, error) {
@@ -36,6 +38,7 @@ func ConfigureKnowledgeBaseAssetGovernance(s interfaces.KnowledgeBaseService,
 	return s, nil
 }
 
+// ConfigureTenantAssetGovernance protects destructive workspace operations.
 func ConfigureTenantAssetGovernance(s interfaces.TenantService,
 	assets *AssetLifecycleService,
 ) (interfaces.TenantService, error) {

@@ -61,9 +61,11 @@ AND (h.page_version<>? OR r.restored_at IS NULL OR a.state IS NULL OR a.state<>'
 			continue
 		}
 		var seal WikiMCPProvenance
-		if err := tx.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", id, tenant, kb).Take(&seal).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+		err := tx.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", id, tenant, kb).Take(&seal).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
-		} else if err != nil {
+		}
+		if err != nil {
 			return err
 		}
 		if isWikiManualSeal(&seal) {

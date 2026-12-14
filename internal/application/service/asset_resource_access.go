@@ -27,6 +27,7 @@ type AssetResourceAccessLoader struct {
 	portal   *PortalMCPKnowledge
 }
 
+// NewAssetResourceAccessLoader loads current production authority without restoring historical grants.
 func NewAssetResourceAccessLoader(db *gorm.DB, keys interfaces.TenantAPIKeyRepository,
 	shares interfaces.KBShareService, agents interfaces.AgentShareService,
 	document *DocumentReadPolicy, portal *PortalMCPKnowledge,
@@ -269,7 +270,8 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 			ValidUntil: time.Now().UTC().Add(30 * time.Second),
 			Versions: access.ResourceAccessVersions{
 				Identity: assetFactVersion(identity), Credential: keyVersion, Membership: assetFactVersion(member),
-				ACL: assetFactVersion([]any{kb, shares}), Source: assetFactVersion([]any{doc.Metadata, sources, legacy}),
+				ACL:       assetFactVersion([]any{kb, shares}),
+				Source:    assetFactVersion([]any{doc.Metadata, sources, legacy}),
 				Lifecycle: doc.AssetVersion, Protection: assetFactVersion(protection),
 				Content: assetFactDigest([]any{doc.UpdatedAt, doc.FileHash, doc.EmbeddingModelID, kb.EmbeddingModelID}),
 			},

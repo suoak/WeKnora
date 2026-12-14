@@ -13,11 +13,13 @@ import (
 	"gorm.io/gorm"
 )
 
+// AssetRecycleQuery scopes the current-authority metadata projection.
 type AssetRecycleQuery struct {
 	Scope, KBID, Search string
 	Page, PageSize      int
 }
 
+// AssetRecycleEntry separates governance metadata from sensitive content authority.
 type AssetRecycleEntry struct {
 	ID               string               `json:"id"`
 	KnowledgeID      string               `json:"knowledge_id"`
@@ -33,6 +35,7 @@ type AssetRecycleEntry struct {
 	CanRestore       bool                 `json:"can_restore"`
 }
 
+// AssetRecyclePage paginates only records the caller may currently govern.
 type AssetRecyclePage struct {
 	Items    []AssetRecycleEntry `json:"items"`
 	Total    int64               `json:"total"`
@@ -93,9 +96,10 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 			Joins("LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id").
 			Where("tr.restored_at IS NULL AND kb.deleted_at IS NULL AND a.state IN ?",
 				[]string{"trashed", "restoring", "revoked"})
-		if query.Scope == "mine" {
+		switch query.Scope {
+		case "mine":
 			db = db.Where("tr.actor_id=?", caller.UserID)
-		} else if query.Scope == "space" {
+		case "space":
 			db = db.Where("tr.tenant_id=?", caller.TenantID)
 		}
 		if query.KBID != "" {
@@ -201,7 +205,8 @@ NOT (` + metadataAllowed + `) AS metadata_redacted`
 		}
 		var configured []struct{ KnowledgeBaseID, Settings string }
 		if err := s.db.WithContext(ctx).Table("knowledge_asset_policies").
-			Select("knowledge_base_id,settings").Where("knowledge_base_id IN ?", allowed).Scan(&configured).Error; err != nil {
+			Select("knowledge_base_id,settings").Where("knowledge_base_id IN ?", allowed).
+			Scan(&configured).Error; err != nil {
 			return nil, err
 		}
 		policies := map[string]assetlifecycle.Policy{}
@@ -227,7 +232,8 @@ NOT (` + metadataAllowed + `) AS metadata_redacted`
 			}
 			ownsSpace := spaceAdmin && caller.TenantID == item.TenantID
 			item.CanRestore = decisions[item.KnowledgeID] &&
-				(window == assetlifecycle.EmployeeWindow && (item.ActorID == caller.UserID || ownsSpace || user.IsSystemAdmin) ||
+				(window == assetlifecycle.EmployeeWindow &&
+					(item.ActorID == caller.UserID || ownsSpace || user.IsSystemAdmin) ||
 					window == assetlifecycle.AdminWindow && user.IsSystemAdmin)
 		}
 	}

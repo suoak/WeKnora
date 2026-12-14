@@ -23,7 +23,8 @@ func TestAssetBusinessSourceRevisionUsesDurableReceiptAndRetainsOriginal(t *test
 	require.NoError(t, s.db.Create(ds).Error)
 	priorMeta, err := json.Marshal(map[string]string{"datasource_id": ds.ID, "external_id": "stable-source-document"})
 	require.NoError(t, err)
-	require.NoError(t, s.db.Model(&types.Knowledge{}).Where("id=?", original.ID).Update("metadata", types.JSON(priorMeta)).Error)
+	require.NoError(t, s.db.Model(&types.Knowledge{}).Where("id=?", original.ID).
+		Update("metadata", types.JSON(priorMeta)).Error)
 	receipt := &types.OrdinarySinkReceipt{
 		TenantID: 1, KnowledgeBaseID: original.KnowledgeBaseID, DataSourceID: ds.ID,
 		ExternalID: "stable-source-document", KnowledgeID: "source-new", PreviousID: original.ID,
@@ -35,7 +36,8 @@ func TestAssetBusinessSourceRevisionUsesDurableReceiptAndRetainsOriginal(t *test
 	require.NoError(t, err)
 	candidate := &types.Knowledge{
 		ID: receipt.KnowledgeID, TenantID: 1, KnowledgeBaseID: original.KnowledgeBaseID,
-		Type: "file", Title: "New source revision", FileHash: "new-source-revision", ParseStatus: types.ParseStatusCompleted,
+		Type: "file", Title: "New source revision", FileHash: "new-source-revision",
+		ParseStatus:  types.ParseStatusCompleted,
 		EnableStatus: "enabled", Channel: "gitlab", Metadata: types.JSON(candidateMeta),
 	}
 	require.NoError(t, s.db.Create(candidate).Error)
@@ -60,7 +62,8 @@ func TestAssetBusinessSourceRevisionUsesDurableReceiptAndRetainsOriginal(t *test
 	policy, err := json.Marshal(assetlifecycle.DefaultPolicy())
 	require.NoError(t, err)
 	require.NoError(t, s.db.Exec(`INSERT INTO knowledge_asset_policies
-(tenant_id,knowledge_base_id,settings,core_protected) VALUES(1,?,?,TRUE)`, original.KnowledgeBaseID, string(policy)).Error)
+(tenant_id,knowledge_base_id,settings,core_protected) VALUES(1,?,?,TRUE)`,
+		original.KnowledgeBaseID, string(policy)).Error)
 	knowledge := &knowledgeService{assets: s, repo: repository.NewKnowledgeRepository(s.db)}
 	handled, err := knowledge.RetainOrdinarySinkRevision(ctx, receipt)
 	require.True(t, handled)

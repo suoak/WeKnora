@@ -22,6 +22,12 @@
           data-guide="kb-list-create" style="--wails-draggable: no-drag" @click="handleCreateKnowledgeBase">
           <template #icon><t-icon name="folder-add" /></template>{{ $t('knowledgeList.create') }}
         </t-button>
+        <t-dropdown trigger="click" placement="bottom-right" attach="body"
+          :options="[{ content: $t('assets.recycle'), onClick: () => router.push('/platform/knowledge-assets') }]">
+          <t-button variant="text" :aria-label="$t('common.expand')" style="--wails-draggable: no-drag">
+            <template #icon><t-icon name="more" /></template>
+          </t-button>
+        </t-dropdown>
         </div>
       </ResourceListToolbar>
       <FeishuImportDialog v-model:visible="feishuImportVisible" kb-id="" :initial-url="feishuDraft" @imported="fetchList(true)" />

@@ -336,7 +336,8 @@ func (s *DataSourceService) deleteOrdinaryItem(
 			if lifecycle, ok := s.knowledgeService.(interface {
 				RetainOrdinarySourceDeletion(context.Context, *types.DataSource, string, string) (bool, error)
 			}); ok {
-				if handled, err := lifecycle.RetainOrdinarySourceDeletion(ctx, ds, item.ExternalID, target.ID); handled {
+				handled, err := lifecycle.RetainOrdinarySourceDeletion(ctx, ds, item.ExternalID, target.ID)
+				if handled {
 					if err != nil {
 						return err
 					}

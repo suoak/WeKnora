@@ -57,7 +57,8 @@ VALUES('asset-kb',1,'Asset business fixture','document','','')`).Error)
 		Metadata: types.JSON(`{"submitted_by":"A"}`), UpdatedAt: time.Now().UTC(),
 	}
 	require.NoError(t, db.Create(row).Error)
-	require.NoError(t, catalog.Bind(ctx, reference, types.ResourceOwnerKnowledge, row.ID, types.ResourceRelationSourceFile))
+	require.NoError(t, catalog.Bind(ctx, reference, types.ResourceOwnerKnowledge, row.ID,
+		types.ResourceRelationSourceFile))
 	require.NoError(t, db.Create(&types.Chunk{
 		ID: "asset-chunk", TenantID: 1, KnowledgeBaseID: "asset-kb",
 		KnowledgeID: row.ID, ChunkType: types.ChunkTypeText, Content: string(content), Status: 2,
@@ -80,7 +81,7 @@ func TestAssetBusinessTrashRestorePreservesOriginalBytesAndCurrentPermissions(t 
 	readHash := func() string {
 		reader, err := physical.GetFile(ctx, resource.PhysicalPath)
 		require.NoError(t, err)
-		defer reader.Close()
+		defer func() { require.NoError(t, reader.Close()) }()
 		content, err := io.ReadAll(reader)
 		require.NoError(t, err)
 		digest := sha256.Sum256(content)
@@ -94,7 +95,8 @@ func TestAssetBusinessTrashRestorePreservesOriginalBytesAndCurrentPermissions(t 
 	require.Equal(t, hash, readHash())
 	var invisible types.Knowledge
 	require.ErrorIs(t, s.db.First(&invisible, "id=?", original.ID).Error, gorm.ErrRecordNotFound)
-	require.ErrorIs(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID), types.ErrAssetNotVisible)
+	require.ErrorIs(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID),
+		types.ErrAssetNotVisible)
 	page, err := s.List(ctx, AssetRecycleQuery{Scope: "mine"})
 	require.NoError(t, err)
 	require.EqualValues(t, 1, page.Total)
@@ -109,10 +111,13 @@ func TestAssetBusinessTrashRestorePreservesOriginalBytesAndCurrentPermissions(t 
 	require.Equal(t, "contributor", audit[0].ActorRole, "audit uses the current role, not the stale Context role")
 	// A revoked Editor cannot use the historical deletion permission snapshot.
 	require.NoError(t, s.db.Exec("UPDATE tenant_members SET role='viewer' WHERE user_id='A' AND tenant_id=1").Error)
-	_, err = s.Restore(ctx, AssetRestoreRequest{RecordIDs: []string{deleted[0].RecordID}, OperationID: "restore-business"})
+	_, err = s.Restore(ctx, AssetRestoreRequest{
+		RecordIDs: []string{deleted[0].RecordID}, OperationID: "restore-business",
+	})
 	require.ErrorIs(t, err, access.ErrForbidden)
 	require.Equal(t, hash, readHash())
-	require.NoError(t, s.db.Exec("UPDATE tenant_members SET role='contributor' WHERE user_id='A' AND tenant_id=1").Error)
+	require.NoError(t, s.db.Exec("UPDATE tenant_members SET role=? WHERE user_id=? AND tenant_id=?",
+		"contributor", "A", 1).Error)
 	restored, err := s.Restore(ctx, AssetRestoreRequest{
 		RecordIDs:   []string{deleted[0].RecordID},
 		OperationID: "restore-business", ExpectedVersions: map[string]int64{deleted[0].RecordID: 1},
@@ -128,13 +133,15 @@ func TestAssetBusinessTrashRestorePreservesOriginalBytesAndCurrentPermissions(t 
 	require.Equal(t, original.FolderPath, current.FolderPath)
 	require.Equal(t, string(original.Metadata), string(current.Metadata))
 	var tags int64
-	require.NoError(t, s.db.Model(&types.KnowledgeTagRelation{}).Where("knowledge_id=?", original.ID).Count(&tags).Error)
+	require.NoError(t, s.db.Model(&types.KnowledgeTagRelation{}).
+		Where("knowledge_id=?", original.ID).Count(&tags).Error)
 	require.EqualValues(t, 1, tags)
 	page, err = s.List(ctx, AssetRecycleQuery{Scope: "mine"})
 	require.NoError(t, err)
 	require.Zero(t, page.Total)
 	var retained int64
-	require.NoError(t, s.db.Model(&types.ResourceBinding{}).Where("owner_type='knowledge_asset'").Count(&retained).Error)
+	require.NoError(t, s.db.Model(&types.ResourceBinding{}).
+		Where("owner_type='knowledge_asset'").Count(&retained).Error)
 	require.Positive(t, retained, "restoration cannot authorize permanent destruction")
 	require.NoError(t, s.db.Where("action=?", types.AuditActionKnowledgeRestored).Find(&audit).Error)
 	require.Len(t, audit, 1)
@@ -204,7 +211,8 @@ func TestAssetBusinessEnterpriseGovernanceCannotRevealAnotherSpacesMetadata(t *t
 
 func TestAssetBusinessRestoreUsesModelSemanticsAcrossWorkerRestart(t *testing.T) {
 	for _, changed := range []bool{false, true} {
-		t.Run(map[bool]string{false: "timestamp-only-reconcile", true: "embedding-dimension-changed"}[changed], func(t *testing.T) {
+		name := map[bool]string{false: "timestamp-only-reconcile", true: "embedding-dimension-changed"}[changed]
+		t.Run(name, func(t *testing.T) {
 			s, ctx, _, _, original := assetBusinessFixture(t)
 			model := &types.Model{
 				ID: "asset-model", TenantID: 1, Name: "asset-embedding",
@@ -227,9 +235,11 @@ func TestAssetBusinessRestoreUsesModelSemanticsAcrossWorkerRestart(t *testing.T)
 			_, err = s.Restore(ctx, AssetRestoreRequest{RecordIDs: []string{trashed[0].RecordID}})
 			if changed {
 				require.ErrorIs(t, err, recycle.ErrRebuildRequired)
-				require.ErrorIs(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID), types.ErrAssetNotVisible)
+				require.ErrorIs(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID),
+					types.ErrAssetNotVisible)
 			} else {
-				require.NoError(t, err, "restarting a Worker with unchanged model configuration must not require reparse")
+				require.NoError(t, err,
+					"restarting a Worker with unchanged model configuration must not require reparse")
 			}
 		})
 	}
@@ -241,7 +251,8 @@ func TestAssetBusinessPersonalKeyUsesLiveCredentialAndCurrentOwner(t *testing.T)
 		KeyID: 1, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve"},
 	})
 	ref := access.ResourceRef{TenantID: 1, KBID: original.KnowledgeBaseID, KnowledgeID: original.ID}
-	grant, err := access.NewResourceAuthorizer(s.access).AuthorizeBatch(ctx, types.ResourceRead, []access.ResourceRef{ref})
+	grant, err := access.NewResourceAuthorizer(s.access).
+		AuthorizeBatch(ctx, types.ResourceRead, []access.ResourceRef{ref})
 	require.NoError(t, err)
 	require.Error(t, grant.RequireResource(ctx, types.ResourceRestore, ref), "read cannot become restore authority")
 	require.NoError(t, s.db.Exec("UPDATE tenant_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=1").Error)

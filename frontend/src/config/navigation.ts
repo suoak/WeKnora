@@ -32,7 +32,6 @@ export interface NavigationContext {
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   { id: 'portal', labelKey: 'navigation.portalHome', icon: 'home', route: '/portal', group: 'global', order: 10 },
   { id: 'knowledge-bases', labelKey: 'navigation.knowledgeBases', icon: 'knowledge-base', route: '/platform/knowledge-bases', group: 'workspace', order: 20 },
-  { id: 'knowledge-recycle-bin', labelKey: 'assets.recycle', icon: 'delete', route: '/platform/knowledge-assets', group: 'workspace', order: 21 },
   { id: 'enterprise-assets', labelKey: 'assets.enterpriseAssets', icon: 'secured', route: '/platform/knowledge-assets?scope=enterprise', group: 'management', systemAdminOnly: true, order: 51 },
   { id: 'agents', labelKey: 'navigation.agents', icon: 'robot', route: '/platform/agents', group: 'workspace', requiredCapabilities: ['agents'], order: 30 },
   // User-scoped multi-space credentials: visibility and data scope must never
@@ -61,9 +60,8 @@ export function isNavigationEntryActive(entry: NavigationEntry, path: string, se
   if (entry.externalUrl) return false
   if (entry.id === 'management-center') return path === '/platform/settings'
   if (entry.settingsSection) return path === '/platform/settings' && section === entry.settingsSection
-  if (entry.id === 'knowledge-bases') return path.startsWith('/platform/knowledge-bases')
+  if (entry.id === 'knowledge-bases') return path.startsWith('/platform/knowledge-bases') || (path === '/platform/knowledge-assets' && scope !== 'enterprise')
   if (entry.id === 'mcp-access') return path === '/platform/mcp-access'
   if (entry.id === 'enterprise-assets') return path === '/platform/knowledge-assets' && scope === 'enterprise'
-  if (entry.id === 'knowledge-recycle-bin') return path === '/platform/knowledge-assets' && scope !== 'enterprise'
   return path === entry.route
 }

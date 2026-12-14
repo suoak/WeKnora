@@ -1,45 +1,45 @@
 {
-  "source_sha": "247caccf8f14a3b6fd4a618b9f2a1830f2a255a3",
+  "source_sha": "5512ac368df6a377133909bfe114136efd2df988",
   "status": "PASS",
   "scope": "unified test deployment; not business E2E acceptance",
-  "started_utc": "2026-12-14T05:03:26.248062+00:00",
+  "started_utc": "2026-12-14T05:36:01.274381+00:00",
   "components": {
     "docreader": {
-      "id": "6d7e3010c21d56d1bb62b6f511f7955e02a94bc9b7b3244640f38422422a4f8a",
-      "name": "knowhub-asset-p0-docreader-247caccf8f14",
-      "image": "sha256:eb86d5c2c5914a9cd3fb13e2b4730af83fd347214edc4112d93d0123abd7ad90",
-      "source_sha": "247caccf8f14a3b6fd4a618b9f2a1830f2a255a3",
-      "health": "starting"
+      "id": "7774c6a839c1b00f4a35736ad12c381f59f934766989f7a6594a3d889051cd4e",
+      "name": "knowhub-asset-p0-docreader-5512ac368df6",
+      "image": "sha256:962282296c800f53717938f8ddbd25cbdf65ea1cb9ca504933c8a9959c8c141c",
+      "source_sha": "5512ac368df6a377133909bfe114136efd2df988",
+      "health": "healthy"
     },
     "app": {
-      "id": "2991abff8dbdcb32aa2ef1a51b4a725b26e71704671a09f7b85a0d94766c6e31",
-      "name": "knowhub-asset-p0-app-247caccf8f14",
-      "image": "sha256:c079c1a36b4f94fc9c12ac565365227f33c970971ddaad65105f8e7c2b54bc90",
-      "source_sha": "247caccf8f14a3b6fd4a618b9f2a1830f2a255a3",
+      "id": "0c65601b8c2b5b06f6666521a0f3df9b1864f4673ec2241465e9be1978df8dd8",
+      "name": "knowhub-asset-p0-app-5512ac368df6",
+      "image": "sha256:a17e5a7388b29b4f41d15651b511df1baf5e3a0c0e3467891611cc157293e1e2",
+      "source_sha": "5512ac368df6a377133909bfe114136efd2df988",
       "health": "running"
     },
     "frontend": {
-      "id": "81f954b89b623218530e54056213231b34f076c26d429d8274236e0768f9442c",
-      "name": "knowhub-asset-p0-frontend-247caccf8f14",
-      "image": "sha256:1a7e0c3fa612aa5f623d70b71ecca691a5467b29722c96d37adf3080597cace5",
-      "source_sha": "247caccf8f14a3b6fd4a618b9f2a1830f2a255a3",
+      "id": "f189a0110d25a312838918f1dfbc39f18a8f8260f7787541a26bcd0787ea4cfa",
+      "name": "knowhub-asset-p0-frontend-5512ac368df6",
+      "image": "sha256:b1a848125fc5f457e3ad4b16661f51cc2e6bb6e4d529b839f78d8ef7586b7130",
+      "source_sha": "5512ac368df6a377133909bfe114136efd2df988",
       "health": "running"
     }
   },
   "stopped_legacy_workers": [
     {
       "component": "app",
-      "id": "3951f54693d8c069864f5dc7f0ffed2a4654d40e22f4d810478cbd5147cd4098",
-      "image": "sha256:a2121206cb374c0f72af8e34c71c5a5dc9ae1d8df2c2428975999daaadff2a74",
+      "id": "2991abff8dbdcb32aa2ef1a51b4a725b26e71704671a09f7b85a0d94766c6e31",
+      "image": "sha256:c079c1a36b4f94fc9c12ac565365227f33c970971ddaad65105f8e7c2b54bc90",
       "prior_restart_policy": {
-        "Name": "no",
+        "Name": "unless-stopped",
         "MaximumRetryCount": 0
       }
     },
     {
       "component": "frontend",
-      "id": "62670dbd110ee12d1abdf5489295dae7c0d841dd61890a951ea44fc7bc917e76",
-      "image": "sha256:dcfe0aa4938036cb7629f47271fb890180fa1ca2713075e165f7f76e0277c660",
+      "id": "81f954b89b623218530e54056213231b34f076c26d429d8274236e0768f9442c",
+      "image": "sha256:1a7e0c3fa612aa5f623d70b71ecca691a5467b29722c96d37adf3080597cace5",
       "prior_restart_policy": {
         "Name": "unless-stopped",
         "MaximumRetryCount": 0
@@ -47,33 +47,26 @@
     },
     {
       "component": "docreader",
-      "id": "975aadf811949d623700c7f39e4484eac27f9aa4ece0267a555192636d485ac8",
-      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "id": "6d7e3010c21d56d1bb62b6f511f7955e02a94bc9b7b3244640f38422422a4f8a",
+      "image": "sha256:eb86d5c2c5914a9cd3fb13e2b4730af83fd347214edc4112d93d0123abd7ad90",
       "prior_restart_policy": {
         "Name": "unless-stopped",
         "MaximumRetryCount": 0
       }
     }
   ],
-  "database_backup_sha256": "81bca4c4c5351e0825dbeebe7dd862e453c943357e506dd1e98c118704fbf0c1",
-  "legacy_redis": {
-    "db": 0,
-    "keys_before": 332,
-    "keys_after": 318
-  },
-  "new_redis_db": 15,
   "admission": {
     "status": "ADMITTED",
     "action": "start",
     "snapshot": {
-      "observed_utc": "2026-12-14T05:03:26.249918+00:00",
-      "available_memory": 21967572992,
+      "observed_utc": "2026-12-14T05:36:01.275962+00:00",
+      "available_memory": 21489577984,
       "swap_total": 8589930496,
-      "swap_free": 8388866048,
-      "available_disk": 173628686336,
+      "swap_free": 8390701056,
+      "available_disk": 170404982784,
       "cpu_count": 16,
-      "load1": 0.52,
-      "io_full_avg10": 0.63,
+      "load1": 0.39,
+      "io_full_avg10": 0.0,
       "memory_full_avg10": 0.0,
       "docker_available": true,
       "memory_limit": true,
@@ -83,7 +76,14 @@
     "planned_disk_bytes": 8589934592,
     "peak_memory_bytes": 10737418240
   },
+  "legacy_redis": {
+    "db": 15,
+    "keys_before": 21,
+    "keys_after": 22
+  },
+  "new_redis_db": 15,
   "mysql_pid_before": "1518",
+  "database_backup_sha256": "32567798b00602b184b9ecacd4e5771a852466d96109242f1a229fbe3ec3061a",
   "mysql_pid_after": "1518",
-  "finished_utc": "2026-12-14T05:03:33.122144+00:00"
+  "finished_utc": "2026-12-14T05:36:21.589926+00:00"
 }
