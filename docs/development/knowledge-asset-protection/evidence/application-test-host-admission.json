@@ -1,0 +1,20 @@
+{
+  "snapshot": {
+    "observed_utc": "2026-12-14T03:22:00.397694+00:00",
+    "available_memory": 21815558144,
+    "swap_total": 8589930496,
+    "swap_free": 8188588032,
+    "available_disk": 192797831168,
+    "cpu_count": 16,
+    "load1": 0.19,
+    "io_full_avg10": 0.01,
+    "memory_full_avg10": 0.0,
+    "docker_available": true,
+    "memory_limit": true,
+    "swap_limit": true,
+    "active_task_containers": 0
+  },
+  "reasons": [],
+  "source_sha": "9d284d0b9d294ec7a66c1a54c1eb7c71c2256f3d",
+  "status": "ADMITTED"
+}

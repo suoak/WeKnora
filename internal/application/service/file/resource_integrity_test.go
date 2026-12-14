@@ -135,7 +135,7 @@ func TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO(t *testing.T) {
 			case "temporary":
 				catalog.resource.Lifecycle = types.ResourceLifecycleTemporary
 			case "path":
-				catalog.resource.PhysicalPath = "local://7/original.md"
+				catalog.resource.PhysicalPath = "s3://foreign/original.md"
 			case "tenant":
 				catalog.resource.TenantID++
 			}
@@ -146,6 +146,23 @@ func TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO(t *testing.T) {
 			require.Zero(t, physical.reads)
 		})
 	}
+}
+
+func TestAssetIntegrityLegacyPhysicalPathRequiresPinnedBackend(t *testing.T) {
+	ctx, service, authorizer, _, catalog, physical := integrityFixture(t)
+	catalog.resource.PhysicalPath = "local://7/original.md"
+	grant, err := authorizer.AuthorizeBatch(ctx, types.ResourceTrash, []access.ResourceRef{catalog.ref})
+	require.NoError(t, err)
+	receipt, err := service.VerifyAssetResource(ctx, grant, types.ResourceTrash,
+		catalog.ref, types.BuildResourcePath(catalog.resource.Handle), nil)
+	require.NoError(t, err)
+	require.Equal(t, catalog.resource.ContentHash, receipt.SHA256)
+	require.Equal(t, 1, physical.reads)
+	catalog.resource.StorageBackendID = ""
+	_, err = service.VerifyAssetResource(ctx, grant, types.ResourceTrash,
+		catalog.ref, types.BuildResourcePath(catalog.resource.Handle), nil)
+	require.Error(t, err, "legacy paths cannot fall back to a default storage backend")
+	require.Equal(t, 1, physical.reads)
 }
 
 func TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes(t *testing.T) {

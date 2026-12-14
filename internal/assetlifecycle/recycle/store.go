@@ -269,8 +269,12 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			if err := suppress(tx, row, record.ID); err != nil {
 				return err
 			}
+			stamp, err := knowledgeTimestampCAS(tx, c.TenantID, item.ID, item.UpdatedAt)
+			if err != nil {
+				return err
+			}
 			changed := tx.Table("knowledges").Where("id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?",
-				item.ID, c.TenantID, item.UpdatedAt).Updates(map[string]any{"deleted_at": record.TrashedAt})
+				item.ID, c.TenantID, stamp).Updates(map[string]any{"deleted_at": record.TrashedAt})
 			if changed.Error != nil {
 				return changed.Error
 			}
@@ -298,6 +302,28 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 		return nil, err
 	}
 	return records, nil
+}
+
+// SQLite preserves historical CURRENT_TIMESTAMP text without the timezone and
+// fractional suffix emitted by the Go driver. Compare the exact parsed instant
+// first, then CAS using the original stored text; never round timestamps.
+func knowledgeTimestampCAS(tx *gorm.DB, tenant uint64, id string, expected time.Time) (any, error) {
+	if tx.Name() != "sqlite" {
+		return expected, nil
+	}
+	var stored struct {
+		UpdatedAt time.Time
+		Token     string
+	}
+	result := tx.Raw("SELECT updated_at,CAST(updated_at AS TEXT) AS token FROM knowledges WHERE tenant_id=? AND id=?",
+		tenant, id).Scan(&stored)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected != 1 || !stored.UpdatedAt.Equal(expected) {
+		return nil, journal.ErrConflict
+	}
+	return stored.Token, nil
 }
 
 func loadKnowledge(tx *gorm.DB, tenant uint64, kb string, item Selection) (*knowledge, error) {

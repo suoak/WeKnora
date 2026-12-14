@@ -95,8 +95,12 @@ func (s *Store) FinishRestore(ctx context.Context, c RestoreCommand) (*journal.E
 		if record.RestoredAt != nil {
 			return nil
 		}
+		stamp, err := knowledgeTimestampCAS(tx, c.TenantID, original.ID, original.UpdatedAt)
+		if err != nil {
+			return err
+		}
 		changed := tx.Table("knowledges").Where("tenant_id=? AND id=? AND knowledge_base_id=? AND updated_at=?",
-			c.TenantID, original.ID, c.KBID, original.UpdatedAt).
+			c.TenantID, original.ID, c.KBID, stamp).
 			Updates(map[string]any{"deleted_at": nil, "enable_status": original.EnableStatus})
 		if changed.Error != nil {
 			return changed.Error
