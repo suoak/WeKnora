@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, onBeforeUnmount, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { knowledgeSourceLabel } from '@/utils/knowledgeSource';
 import { formatFileSize } from '@/utils/files';
 import { formatReferenceSnippet } from '@/utils/referenceSources';
 import KnowledgeTagPopover from './KnowledgeTagPopover.vue';
@@ -176,6 +177,10 @@ const channelLabelMap: Record<string, string> = {
   wechat: 'knowledgeBase.channelWechat',
   wecom: 'knowledgeBase.channelWecom',
   feishu: 'knowledgeBase.channelFeishu',
+  feishu_drive: 'knowledgeBase.channelFeishuDrive',
+  lark_drive: 'knowledgeBase.channelLarkDrive',
+  notion: 'knowledgeBase.channelNotion',
+  yuque: 'knowledgeBase.channelYuque',
   gitlab: 'knowledgeBase.channelGitLab',
   confluence: 'knowledgeBase.channelConfluence',
   dingtalk: 'knowledgeBase.channelDingtalk',
@@ -629,7 +634,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
           <t-icon name="folder" />
           <span>{{ item.folder_path }}</span>
         </button>
-        <span v-else class="card-time" :title="t('knowledgeBase.columnUpdatedAt')">{{ formatDocTime(item.updated_at) }}</span>
+        <span v-else class="card-time" :title="[knowledgeSourceLabel(item, t, locale), formatFileSize(item.file_size), formatDocTime(item.updated_at)].filter(Boolean).join(' · ')">{{ knowledgeSourceLabel(item, t, locale) }}<template v-if="formatFileSize(item.file_size)"> · {{ formatFileSize(item.file_size) }}</template> · {{ formatDocTime(item.updated_at) }}</span>
       </div>
     </div>
     </div>
@@ -927,7 +932,7 @@ const handleAction = (action: 'download' | 'edit' | 'view-trace' | 'reparse' | '
     font-size: var(--app-text-xs);
     line-height: 18px;
   }
-  .card-time { flex-shrink: 0; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .card-time { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .card-tags-anchor { flex: 1; min-width: 0; width: auto; }
   .card-folder {
     display: inline-flex;
