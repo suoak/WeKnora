@@ -78,10 +78,16 @@ func singlePageRefreshIdentity(tx *gorm.DB, tenant uint64, kb, source, pageID st
 		return nil, errors.New("single-page refresh requires a completed source with no parse slot")
 	}
 	var page types.WikiPage
-	if err := tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS single_page_refresh_identity").
-		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL", pageID, tenant, kb).
-		Take(&page).Error; err != nil {
+	// Private admission evidence: this unsigned historical row must stay hidden
+	// from generation reads. Read its exact identity for plan/CAS validation;
+	// the caller proves the current source independently before admitting work.
+	if err := tx.Raw(`SELECT * FROM wiki_pages
+WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL`, pageID, tenant, kb).
+		Scan(&page).Error; err != nil {
 		return nil, err
+	}
+	if page.ID == "" {
+		return nil, gorm.ErrRecordNotFound
 	}
 	refs := page.SourceKnowledgeIDs()
 	var metadata map[string]json.RawMessage
@@ -242,10 +248,16 @@ func bindWikiSinglePageRefresh(ctx context.Context, db *gorm.DB, proof *wikiGene
 	// operation settlement. Resume only THIS plan's exact, currently proved
 	// committed result; the old unproved body never qualifies for this path.
 	var current types.WikiPage
-	if err := db.WithContext(ctx).Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS page_refresh_resume").
-		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL", target.PageID,
-			proof.Tenant, proof.KB).Take(&current).Error; err != nil {
+	// This private resume read checks only this immutable plan's exact row.
+	// A new row still needs the complete proof/checkpoint checks below; an old
+	// row remains outside the generation readable set and supplies no old body.
+	if err := db.WithContext(ctx).Raw(`SELECT * FROM wiki_pages
+WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL`,
+		target.PageID, proof.Tenant, proof.KB).Scan(&current).Error; err != nil {
 		return err
+	}
+	if current.ID == "" {
+		return gorm.ErrRecordNotFound
 	}
 	if current.Version > target.Version && current.Slug == target.Slug &&
 		current.LastEditSource == types.WikiEditSourcePipeline && current.LastEditorID == "" &&
