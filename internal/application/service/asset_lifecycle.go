@@ -44,6 +44,7 @@ func NewAssetLifecycleService(db *gorm.DB, loader *AssetResourceAccessLoader,
 
 type AssetTrashRequest struct {
 	IDs              []string         `json:"ids"`
+	KnowledgeBaseID  string           `json:"knowledge_base_id,omitempty"`
 	Reason           string           `json:"reason"`
 	OperationID      string           `json:"operation_id"`
 	ExpectedVersions map[string]int64 `json:"expected_versions,omitempty"`
@@ -133,6 +134,13 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 		if err != nil {
 			return err
 		}
+		if request.KnowledgeBaseID != "" {
+			for _, row := range rows {
+				if row.KnowledgeBaseID != request.KnowledgeBaseID {
+					return access.ErrForbidden
+				}
+			}
+		}
 		refs := assetResourceRefs(rows)
 		if len(previous) > 0 {
 			if len(previous) != len(ids) {
@@ -220,6 +228,10 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 				assetlifecycle.Trashed, command.Items[i].Version + 1,
 			})
 			payload, _ := json.Marshal(results[len(results)-1])
+			if err := writeAssetLifecycleAudit(ctx, tx, record.TenantID, record.KnowledgeBaseID,
+				results[len(results)-1], types.AuditActionKnowledgeTrashed); err != nil {
+				return err
+			}
 			if err := tx.Create(&types.TaskPendingOp{
 				TenantID: record.TenantID,
 				TaskType: "asset:lifecycle", Scope: "knowledge_asset", ScopeID: record.KnowledgeID,
@@ -515,10 +527,38 @@ func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestor
 				row.ID, record.ID,
 				assetlifecycle.Active, command.ExpectedVersion + 1,
 			})
+			if err := writeAssetLifecycleAudit(ctx, tx, row.TenantID, row.KnowledgeBaseID,
+				results[len(results)-1], types.AuditActionKnowledgeRestored); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 	return results, err
+}
+
+// Reuse the existing audit service/repository inside the lifecycle transaction.
+// The governance log contains IDs and versions, never sensitive titles, body,
+// source locators, permission snapshots or free-text deletion reasons.
+func writeAssetLifecycleAudit(ctx context.Context, tx *gorm.DB, tenant uint64, kb string,
+	result AssetOperationResult, action types.AuditAction,
+) error {
+	caller := types.CallerFromContext(ctx)
+	var member struct{ Role types.TenantRole }
+	if err := tx.Table("tenant_members").Select("role").Where(
+		"user_id=? AND tenant_id=? AND status='active' AND deleted_at IS NULL",
+		caller.UserID, caller.TenantID).Scan(&member).Error; err != nil {
+		return err
+	}
+	details, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return NewAuditLogService(repository.NewAuditLogRepository(tx)).Log(ctx, &types.AuditLog{
+		TenantID: tenant, ActorUserID: caller.UserID, ActorRole: string(member.Role), Action: action,
+		ScopeType: "knowledge_base", ScopeID: kb, TargetType: "knowledge", TargetID: result.KnowledgeID,
+		Outcome: types.AuditOutcomeSuccess, Details: types.JSON(details),
+	})
 }
 
 func restoreAssetTags(tx *gorm.DB, row types.Knowledge, tags []types.KnowledgeTag) error {

@@ -12,7 +12,7 @@ export const assetMessagesEn = {
   redacted: 'Protected metadata', noReason: 'Not provided', empty: 'No accessible recycle records',
   failed: 'Unable to complete the operation. Refresh permissions and retry.',
   restoreRestricted: 'Current permissions, source authorization or the recovery window do not allow restoration.',
-  retention: 'Within 30 days, eligible employees and workspace administrators can restore. Days 31–90 require enterprise authorization. No permanent deletion is available.',
+  retention: 'Recovery windows and permissions follow your organization’s asset policy. Permanent deletion is unavailable.',
 }
 
 export const assetMessagesZh: typeof assetMessagesEn = {
@@ -29,5 +29,5 @@ export const assetMessagesZh: typeof assetMessagesEn = {
   redacted: '受保护的元数据', noReason: '未填写', empty: '暂无当前有权查看的回收记录',
   failed: '操作未完成，请刷新当前权限后重试。',
   restoreRestricted: '当前权限、来源授权或恢复时限不允许直接恢复。',
-  retention: '前 30 天由有权员工和空间管理员恢复，第 31–90 天需企业授权；本期不提供永久删除。',
+  retention: '恢复期限和操作权限遵循组织资产策略；本期不提供永久删除。',
 }

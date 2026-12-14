@@ -4978,6 +4978,8 @@ export default {
         'knowledge.historical_attribution_reverted': '撤回历史归属补充',
         'knowledge.updated': '更新知识',
         'knowledge.deleted': '删除知识',
+        'knowledge.trashed': '知识移入回收站',
+        'knowledge.restored': '恢复知识',
         'knowledge.batch_deleted': '批量删除知识',
         'knowledge.reparse_started': '开始重新解析',
         'knowledge.parse_canceled': '取消解析',

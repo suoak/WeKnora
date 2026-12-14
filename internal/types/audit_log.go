@@ -183,6 +183,8 @@ const (
 	AuditActionKnowledgeCreated        AuditAction = "knowledge.created"
 	AuditActionKnowledgeUpdated        AuditAction = "knowledge.updated"
 	AuditActionKnowledgeDeleted        AuditAction = "knowledge.deleted"
+	AuditActionKnowledgeTrashed        AuditAction = "knowledge.trashed"
+	AuditActionKnowledgeRestored       AuditAction = "knowledge.restored"
 	AuditActionKnowledgeBatchDeleted   AuditAction = "knowledge.batch_deleted"
 	AuditActionKnowledgeReparseStarted AuditAction = "knowledge.reparse_started"
 	AuditActionKnowledgeParseCanceled  AuditAction = "knowledge.parse_canceled"

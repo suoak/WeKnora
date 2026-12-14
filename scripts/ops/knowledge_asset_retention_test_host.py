@@ -149,6 +149,45 @@ try:
  result['test_exit_code']=completed.returncode
  result['test_log_sha256']=hashlib.sha256((root/'tests.jsonl').read_bytes()).hexdigest()
  result['status']='PASS' if completed.returncode==0 else 'FAIL'
+ if BUILD_APP and completed.returncode==0:
+  # Copy only the public parser implementation from the stopped SDK donor.
+  # The native archive is usable only when every bridge/header/Rust source
+  # matches this source-pinned checkout; do not drop the AnyDoc build tag.
+  native=root/'anydoc-sdk';native.mkdir()
+  for current in (source/'third_party/anydoc-go').rglob('*'):
+   if current.is_file() and (current.suffix in ['.go','.h','.rs'] or current.name in ['go.mod','Cargo.toml','Cargo.lock']):
+    relative=current.relative_to(source/'third_party/anydoc-go')
+    previous=native/relative;previous.parent.mkdir(parents=True,exist_ok=True)
+    run(['docker','cp',donor+':/source/third_party/anydoc-go/'+relative.as_posix(),str(previous)],30)
+    assert previous.is_file() and previous.read_bytes()==current.read_bytes()
+  library=native/'lib/linux_amd64_gnu/libanydoc_go.a'
+  library.parent.mkdir(parents=True,exist_ok=True)
+  run(['docker','cp',donor+':/source/third_party/anydoc-go/lib/linux_amd64_gnu/libanydoc_go.a',str(library)],120)
+  assert library.is_file() and library.stat().st_size>1024**2
+  result['anydoc_archive_sha256']=hashlib.sha256(library.read_bytes()).hexdigest()
+  output=root/'application-build';output.mkdir()
+  build=prefix+'-build'
+  build_command=['docker','run','--name',build,'--label',label+'='+SHA,'--network',network,
+   '--memory','4g','--memory-swap','4g','--cpus','2','--pids-limit','512',
+   '-e','GOMAXPROCS=2','-e','GOTOOLCHAIN=local','-e','GOSUMDB=sum.golang.org',
+   '-e','GOPROXY=file:///module-proxy','-e','CGO_CFLAGS=-I/ci-includes',
+   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
+   '-v',str(include)+':/ci-includes:ro',
+   '-v',str(native/'lib')+':/src/third_party/anydoc-go/lib:ro',
+   '-v',str(cache_root/'go-cache')+':/root/.cache/go-build',
+   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-v',str(output)+':/out','-w','/src',go_image,
+   'go','build','-p=2','-tags=anydoc','-ldflags=-X github.com/Tencent/WeKnora/internal/handler.CommitID='+SHA+
+    ' -X github.com/Tencent/WeKnora/internal/handler.Version=asset-p0-test',
+   '-o','/out/WeKnora','./cmd/server']
+  created.append(build);result['created_containers']=created[:];save()
+  with (root/'application-build.log').open('xb') as log:
+   built=subprocess.run(build_command,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
+  result['application_build_exit_code']=built.returncode
+  result['status']='PASS' if built.returncode==0 else 'FAIL'
+  if built.returncode==0:
+   result['application_binary_sha256']=hashlib.sha256((output/'WeKnora').read_bytes()).hexdigest()
+   result['application_build_tags']=['anydoc']
+
 except BaseException as error:
  result['status']='FAIL';result['error_type']=type(error).__name__
 finally:
@@ -173,7 +212,9 @@ def target(sha, attempt, application=False):
     return host.PARENT + ("/asset-application-" if application else "/asset-retention-") + sha[:12] + "-attempt-" + attempt
 
 
-def start(sha, attempt, application=False, cache_from=""):
+def start(sha, attempt, application=False, cache_from="", build_app=False):
+    if build_app and not application:
+        raise ValueError("application build requires application tests")
     if cache_from:
         target(cache_from, "1", True)
         if not application:
@@ -189,6 +230,7 @@ def start(sha, attempt, application=False, cache_from=""):
     worker = ("ROOT=" + repr(remote) + "\nSHA=" + repr(sha) + "\nATTEMPT=" + repr(attempt)
               + "\nPARENT=" + repr(host.PARENT)
               + "\nAPPLICATION=" + repr(application) + "\nCACHE_FROM=" + repr(cache_from)
+              + "\nBUILD_APP=" + repr(build_app)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
               + "\n" + WORKER)
     with host.connect() as client:
@@ -252,8 +294,9 @@ if __name__ == "__main__":
     parser.add_argument("--attempt", default="1")
     parser.add_argument("--application", action="store_true")
     parser.add_argument("--cache-from", default="")
+    parser.add_argument("--build-app", action="store_true")
     args = parser.parse_args()
     if args.action == "start":
-        start(args.sha, args.attempt, args.application, args.cache_from)
+        start(args.sha, args.attempt, args.application, args.cache_from, args.build_app)
     else:
         status(args.sha, args.attempt, args.application)

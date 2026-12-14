@@ -1750,7 +1750,7 @@ func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {
 				return
 			}
 		}
-		h.trashKnownKnowledge(c, []string{c.Param("id")}, request.Reason)
+		h.trashKnownKnowledge(c, []string{c.Param("id")}, request.Reason, "")
 		return
 	}
 	ctx := c.Request.Context()
@@ -1834,7 +1834,7 @@ func (h *KnowledgeHandler) BatchDeleteKnowledge(c *gin.Context) {
 
 	ids := dedupeKnowledgeIDs(req.IDs)
 	if h.assets != nil {
-		h.trashKnownKnowledge(c, ids, req.Reason)
+		h.trashKnownKnowledge(c, ids, req.Reason, req.KBID)
 		return
 	}
 	if len(ids) == 0 {

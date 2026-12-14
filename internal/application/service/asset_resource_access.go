@@ -198,14 +198,16 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 		}
 		parent := &types.KnowledgeBase{ID: kb.ID, TenantID: kb.TenantID, PrivateOwnerID: kb.PrivateOwnerID}
 		required := types.OrgRoleEditor
-		if assetReadOperation(op) {
+		// Match the existing original-file route: download requires Editor,
+		// whereas parsed-content reading permits Viewer.
+		if assetReadOperation(op) && op != types.ResourceDownload {
 			required = types.OrgRoleViewer
 		}
 		resolved, resolveErr := access.ResolveKB(fresh, access.KBRequest{Caller: liveCaller}, parent,
 			required, l.shares, l.agents)
 		baseAllowed := memberActive && resolveErr == nil
-		if !assetReadOperation(op) &&
-			op != types.ResourceInspectAsset && kb.TenantID == caller.TenantID {
+		if (!assetReadOperation(op) || op == types.ResourceDownload) &&
+			kb.TenantID == caller.TenantID {
 			baseAllowed = baseAllowed && member.Role.HasPermission(types.TenantRoleContributor)
 		}
 		if resolved != nil && !assetReadOperation(op) {
@@ -213,10 +215,7 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 		}
 		if op == types.ResourceInspectAsset {
 			baseAllowed = identity.IsSystemAdmin || (memberActive && caller.TenantID == ref.TenantID &&
-				member.Role.HasPermission(types.TenantRoleAdmin)) || (baseAllowed && kb.PrivateOwnerID == principal.ID)
-			// A member may inspect their own deleted records; list ownership is
-			// additionally checked against the server-loaded trash record.
-			baseAllowed = baseAllowed || (memberActive && resolveErr == nil)
+				member.Role.HasPermission(types.TenantRoleAdmin)) || baseAllowed
 		}
 		baseAllowed = baseAllowed || (assetReadOperation(op) && portalDocuments[doc.ID])
 		sourceAllowed := true

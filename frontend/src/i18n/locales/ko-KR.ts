@@ -4904,6 +4904,8 @@ const messages = {
         'knowledge.historical_attribution_reverted': '과거 귀속 정보 보완 취소',
         'knowledge.updated': '지식 업데이트',
         'knowledge.deleted': '지식 삭제',
+        'knowledge.trashed': 'Knowledge moved to recycle bin',
+        'knowledge.restored': 'Knowledge restored',
         'knowledge.batch_deleted': '지식 일괄 삭제',
         'knowledge.reparse_started': '재분석 시작',
         'knowledge.parse_canceled': '분석 취소',

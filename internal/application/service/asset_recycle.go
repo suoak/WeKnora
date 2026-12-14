@@ -116,6 +116,9 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 			allowed = append(allowed, kb.ID)
 			continue
 		}
+		if kb.TenantID == caller.TenantID && !member.Role.HasPermission(types.TenantRoleContributor) {
+			continue
+		}
 		if !member.Role.HasPermission(types.TenantRoleContributor) {
 			continue
 		}

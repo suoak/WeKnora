@@ -4904,6 +4904,8 @@ const messages = {
         'knowledge.historical_attribution_reverted': 'Дополнение исторической принадлежности отменено',
         'knowledge.updated': 'Знание обновлено',
         'knowledge.deleted': 'Знание удалено',
+        'knowledge.trashed': 'Knowledge moved to recycle bin',
+        'knowledge.restored': 'Knowledge restored',
         'knowledge.batch_deleted': 'Знания удалены пакетом',
         'knowledge.reparse_started': 'Повторный разбор начат',
         'knowledge.parse_canceled': 'Разбор отменён',

@@ -1,0 +1,26 @@
+{
+  "validated_integration_sha": "1f9871c1ec1e9d099f221015fc3ca309259d5402",
+  "shared_fix_sha": "56c1c428fd23ff64daeb8fa2ba79e9787e8becea",
+  "heads": [
+    {
+      "branch": "fix/knowledge-asset-source-query-scope-p0",
+      "previous_sha": "5ad1465f1bd401d4ac6cfcb5d7937aa32cb333d2",
+      "head_sha": "56c1c428fd23ff64daeb8fa2ba79e9787e8becea"
+    },
+    {
+      "branch": "fix/knowledge-asset-wiki-source-shape-p0",
+      "previous_sha": "0bb2ccf2f0ad4f77ec3346aa37273c05da1b5d63",
+      "head_sha": "a1c461bee5830dc88f7c2fe4a9aba3cab8fb4f5c"
+    },
+    {
+      "branch": "fix/knowledge-asset-wiki-retention-guard-p0",
+      "previous_sha": "442f81622341d0e4ec9769e0ea963dad9880139f",
+      "head_sha": "cc1760f129f09599bb56b31c6117f82f1768224a"
+    },
+    {
+      "branch": "fix/knowledge-asset-owner-version-p0",
+      "previous_sha": "22fe1826b2f9b8cbf4d49cbbd12bb937a36bf681",
+      "head_sha": "173a6d6b620feb157d5ac6a928694f95283c4e02"
+    }
+  ]
+}

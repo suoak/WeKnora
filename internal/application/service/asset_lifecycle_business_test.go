@@ -102,6 +102,11 @@ func TestAssetBusinessTrashRestorePreservesOriginalBytesAndCurrentPermissions(t 
 	repeated, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{original.ID}, OperationID: "trash-business"})
 	require.NoError(t, err)
 	require.Equal(t, deleted, repeated)
+	var audit []types.AuditLog
+	require.NoError(t, s.db.Where("action=?", types.AuditActionKnowledgeTrashed).Find(&audit).Error)
+	require.Len(t, audit, 1, "an idempotent retry cannot duplicate the governance audit")
+	require.Equal(t, "A", audit[0].ActorUserID)
+	require.Equal(t, "contributor", audit[0].ActorRole, "audit uses the current role, not the stale Context role")
 	// A revoked Editor cannot use the historical deletion permission snapshot.
 	require.NoError(t, s.db.Exec("UPDATE tenant_members SET role='viewer' WHERE user_id='A' AND tenant_id=1").Error)
 	_, err = s.Restore(ctx, AssetRestoreRequest{RecordIDs: []string{deleted[0].RecordID}, OperationID: "restore-business"})
@@ -131,6 +136,32 @@ func TestAssetBusinessTrashRestorePreservesOriginalBytesAndCurrentPermissions(t 
 	var retained int64
 	require.NoError(t, s.db.Model(&types.ResourceBinding{}).Where("owner_type='knowledge_asset'").Count(&retained).Error)
 	require.Positive(t, retained, "restoration cannot authorize permanent destruction")
+	require.NoError(t, s.db.Where("action=?", types.AuditActionKnowledgeRestored).Find(&audit).Error)
+	require.Len(t, audit, 1)
+}
+
+func TestAssetBusinessAuditFailureRollsBackTrash(t *testing.T) {
+	s, ctx, _, _, original := assetBusinessFixture(t)
+	require.NoError(t, s.db.Exec("DROP TABLE audit_logs").Error) // Owned synthetic database only.
+	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{original.ID}, OperationID: "audit-failure"})
+	require.Error(t, err)
+	var records int64
+	require.NoError(t, s.db.Model(&recycle.TrashRecord{}).Count(&records).Error)
+	require.Zero(t, records)
+	require.NoError(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID))
+}
+
+func TestAssetBusinessRevokedEditorCannotListOrReplayFormerTrash(t *testing.T) {
+	s, ctx, _, _, original := assetBusinessFixture(t)
+	request := AssetTrashRequest{IDs: []string{original.ID}, OperationID: "viewer-replay"}
+	_, err := s.Trash(ctx, request)
+	require.NoError(t, err)
+	require.NoError(t, s.db.Exec("UPDATE tenant_members SET role='viewer' WHERE user_id='A' AND tenant_id=1").Error)
+	page, err := s.List(ctx, AssetRecycleQuery{Scope: "mine"})
+	require.NoError(t, err)
+	require.Zero(t, page.Total)
+	_, err = s.Trash(ctx, request)
+	require.ErrorIs(t, err, access.ErrForbidden)
 }
 
 func TestAssetBusinessBatchAuthorizationDoesNotPartiallyTrash(t *testing.T) {

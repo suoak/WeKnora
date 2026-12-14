@@ -52,6 +52,8 @@ const KB_ACTIVITY_ACTION_LABELS_EN: Record<string, string> = {
   'knowledge.historical_attribution_reverted': 'Historical attribution reverted',
   'knowledge.updated': 'Knowledge updated',
   'knowledge.deleted': 'Knowledge deleted',
+  'knowledge.trashed': 'Knowledge moved to recycle bin',
+  'knowledge.restored': 'Knowledge restored',
   'knowledge.batch_deleted': 'Knowledge batch deleted',
   'knowledge.reparse_started': 'Reparse started',
   'knowledge.parse_canceled': 'Parsing canceled',
