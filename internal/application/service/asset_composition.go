@@ -32,6 +32,7 @@ func ConfigureKnowledgeBaseAssetGovernance(s interfaces.KnowledgeBaseService,
 		return nil, access.ErrForbidden
 	}
 	concrete.assetsGoverned = true
+	concrete.assets = assets
 	return s, nil
 }
 
@@ -65,6 +66,15 @@ func (s *knowledgeService) assetAwareDelete(ctx context.Context, ids []string) (
 	}
 	_, err := s.assets.Trash(ctx, AssetTrashRequest{IDs: ids})
 	return true, err
+}
+
+// IsolateAssetDestructiveTask runs before task visibility fences so old
+// deliveries retain durable evidence instead of being silently acknowledged.
+func (s *knowledgeService) IsolateAssetDestructiveTask(ctx context.Context, task *asynq.Task) (bool, error) {
+	if s.assets == nil {
+		return false, nil
+	}
+	return true, s.assets.IsolateLegacyDelete(ctx, task)
 }
 
 // IsolateLegacyDelete retains the complete old task as evidence. New workers

@@ -28,8 +28,9 @@ func assetBusinessFixture(t *testing.T) (*AssetLifecycleService, context.Context
 	db, err := types.EnableAssetLifecycleGuards(f.DB)
 	require.NoError(t, err)
 	require.NoError(t, db.Exec(`UPDATE tenant_members SET role='contributor' WHERE user_id='A' AND tenant_id=1`).Error)
-	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases(id,tenant_id,name,type,embedding_model_id)
-VALUES('asset-kb',1,'Asset business fixture','document','')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases
+(id,tenant_id,name,type,embedding_model_id,summary_model_id)
+VALUES('asset-kb',1,'Asset business fixture','document','','')`).Error)
 	backend := &types.StorageBackend{
 		ID: "asset-backend", TenantID: 1, Name: "Fixture local", Provider: "local",
 		Status: types.StorageBackendStatusActive, Source: types.StorageBackendSourceUser, LegacyAlias: true,

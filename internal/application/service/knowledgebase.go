@@ -32,6 +32,7 @@ const kbTaskCleanupTimeout = 5 * time.Second
 // knowledgeBaseService implements the knowledge base service interface
 type knowledgeBaseService struct {
 	assetsGoverned   bool
+	assets           *AssetLifecycleService
 	personalRecovery *PersonalRecovery
 	documentACL      *DocumentReadPolicy
 	repo             interfaces.KnowledgeBaseRepository
@@ -873,6 +874,9 @@ func (s *knowledgeBaseService) DeleteKnowledgeBase(ctx context.Context, id strin
 // ProcessKBDelete handles async knowledge base deletion task
 // This method performs heavy cleanup operations: deleting embeddings, chunks, files, and graph data
 func (s *knowledgeBaseService) ProcessKBDelete(ctx context.Context, t *asynq.Task) (err error) {
+	if s.assets != nil {
+		return s.assets.IsolateLegacyDelete(ctx, t)
+	}
 	var payload types.KBDeletePayload
 	if unmarshalErr := json.Unmarshal(t.Payload(), &payload); unmarshalErr != nil {
 		logger.Errorf(ctx, "Failed to unmarshal KB delete payload: %v", unmarshalErr)

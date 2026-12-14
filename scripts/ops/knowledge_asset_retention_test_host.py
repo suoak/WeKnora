@@ -184,7 +184,7 @@ def start(sha, attempt, application=False):
                      + "n['admission_reasons'](s,'stage',3*1024**3,3*1024**3)}))\n")
         admission = json.loads(host.execute(client, preflight, 30))
         admission.update(source_sha=sha, status="BLOCKED" if admission["reasons"] else "ADMITTED")
-        (local.parent / "retention-test-host-admission.json").write_text(
+        (local.parent / ("application-test-host-admission.json" if application else "retention-test-host-admission.json")).write_text(
             json.dumps(admission, indent=2) + "\n", encoding="utf8")
         if admission["reasons"]:
             print(json.dumps(admission))

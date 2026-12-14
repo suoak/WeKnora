@@ -508,6 +508,9 @@ func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestor
 			if _, err := store.FinishRestore(ctx, command); err != nil {
 				return err
 			}
+			if err := repository.ReconcileRestoredAssetWiki(ctx, tx, row.TenantID, row.KnowledgeBaseID, row.ID); err != nil {
+				return err
+			}
 			results = append(results, AssetOperationResult{
 				row.ID, record.ID,
 				assetlifecycle.Active, command.ExpectedVersion + 1,
