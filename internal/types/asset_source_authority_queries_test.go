@@ -30,7 +30,8 @@ func TestAssetSourceAuthorityQueriesRemainCurrent(t *testing.T) {
 			for _, statement := range []string{
 				`CREATE TABLE tenants(id BIGINT,status TEXT,deleted_at TIMESTAMP)`,
 				`INSERT INTO tenants(id,status) VALUES(1,'active')`,
-				`CREATE TABLE data_sources(id TEXT,knowledge_base_id TEXT,type TEXT,legacy_access_state TEXT,deleted_at TIMESTAMP)`,
+				`CREATE TABLE data_sources(id TEXT,knowledge_base_id TEXT,type TEXT,
+legacy_access_state TEXT,deleted_at TIMESTAMP)`,
 				`CREATE TABLE feishu_legacy_resources(knowledge_id TEXT,knowledge_base_id TEXT,state TEXT)`,
 				`CREATE TABLE task_pending_ops(scope TEXT,scope_id TEXT)`,
 				`UPDATE knowledges SET channel='web' WHERE id='live'`,
@@ -52,7 +53,8 @@ func TestAssetSourceAuthorityQueriesRemainCurrent(t *testing.T) {
 			require.NoError(t, db.Exec(`DELETE FROM task_pending_ops WHERE scope_id='live'`).Error)
 			require.NoError(t, CheckKnowledgeSourceAuthority(current, "live", "kb"))
 			require.NoError(t, db.Exec(`INSERT INTO data_sources VALUES('source','kb','feishu','active',NULL)`).Error)
-			require.NoError(t, db.Exec(`UPDATE knowledges SET metadata='{"datasource_id":"source"}' WHERE id='live'`).Error)
+			require.NoError(t, db.Exec(`UPDATE knowledges SET metadata=? WHERE id='live'`,
+				`{"datasource_id":"source"}`).Error)
 			require.NoError(t, CheckKnowledgeSourceAuthority(current, "live", "kb"))
 			require.NoError(t, db.Exec(`UPDATE data_sources SET legacy_access_state='revoked'`).Error)
 			require.ErrorIs(t, CheckKnowledgeSourceAuthority(current, "live", "kb"), ErrLegacySourceRestricted)
