@@ -4,6 +4,7 @@
   "staging_grace_hours": 48,
   "scan_roots": ["/home/aqyfzx", "/mnt/sata0"],
   "managed_directory_hints": ["release", "backup", "recovery", "archive", "snapshot", "upgrade", "transfer", "stage", "delivery", "before", "closeout"],
+  "receipt_directory_hints": ["evidence", "attribution"],
   "max_depth": 6,
   "max_scan_directories": 40000,
   "max_delete_files": 500,

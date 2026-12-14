@@ -47,6 +47,45 @@ class RetentionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             retention.choose_groups(records[:-1], images, pairs[-1], 2)
 
+    def test_top_level_image_receipts_select_latest_two_rollbacks(self):
+        images, records, pairs = self.fixture()
+        for record in records[-3:]:
+            record['data']['images'] = {c: row['image'] for c, row in record['data'].pop('runtime').items()}
+        selected, _ = retention.choose_groups(records, images, pairs[-1], 2)
+        self.assertEqual([g['images'] for g in selected], [pairs[4], pairs[3], pairs[2]])
+
+    def test_conflicting_receipt_forms_fail_closed(self):
+        images, records, pairs = self.fixture()
+        records[-1]['data']['images'] = pairs[-2]
+        with self.assertRaisesRegex(ValueError, 'current healthy pair'):
+            retention.choose_groups(records, images, pairs[-1], 2)
+
+    def test_top_level_images_require_success_complete_pair_and_revision(self):
+        for defect in ['failed', 'rollback', 'incomplete', 'revision']:
+            with self.subTest(defect=defect):
+                images, records, pairs = self.fixture()
+                current = records[-1]['data']
+                current['images'] = {c: row['image'] for c, row in current.pop('runtime').items()}
+                if defect == 'failed':current['passed'] = False
+                if defect == 'rollback':current['automatic_rollback'] = True
+                if defect == 'incomplete':current['images'].pop('frontend')
+                if defect == 'revision':images[pairs[-1]['app']]['Config']['Labels'][retention.REVISION] = 'a' * 40
+                with self.assertRaisesRegex(ValueError, 'current healthy pair'):
+                    retention.choose_groups(records, images, pairs[-1], 2)
+
+    def test_extra_receipt_directories_do_not_expand_archive_scan(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            extra = root / 'knowhub-historical-evidence-20261213' / 'candidate'
+            extra.mkdir(parents=True)
+            receipt = extra / 'deploy-status.json'
+            receipt.write_text('{}')
+            (extra / 'old.dump').write_bytes(b'PGDMP')
+            config = {'scan_roots': [str(root)], 'managed_directory_hints': ['release'], 'receipt_directory_hints': ['evidence'], 'max_depth': 6, 'max_scan_directories': 100}
+            self.assertEqual(list(retention.walk_managed(config, [])), [])
+            self.assertEqual(list(retention.walk_managed(config, [], True)), [receipt])
+            self.assertEqual(list(retention.walk_managed(config, [extra], True)), [])
+
     def test_partial_pair_cannot_be_rollback(self):
         images, records, pairs = self.fixture()
         del images[pairs[3]['frontend']]
