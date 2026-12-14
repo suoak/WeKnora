@@ -447,6 +447,59 @@ func TestAssetWikiFinalResponseRejectsTrashRestoreCycle(t *testing.T) {
 	require.ErrorIs(t, CheckLegacyReadScope(db.WithContext(ctx)), ErrAssetTaskSuperseded)
 }
 
+func TestAssetWikiSourceShapesPreserveLegacyNullAndDenyInvalidProofs(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db := assetReadFixtureBackend(t, backend)
+			require.NoError(t, db.Exec(`INSERT INTO knowledges
+(id,tenant_id,knowledge_base_id,type,title,parse_status,enable_status,metadata,custom_metadata)
+VALUES('1',1,'kb','manual','numeric ID','completed','enabled','{}','{}')`).Error)
+			cases := []struct {
+				id      string
+				refs    any
+				visible bool
+			}{
+				{"sql-null", nil, true},
+				{"json-null", "null", true},
+				{"empty", "[]", true},
+				{"valid", `["live"]`, true},
+				{"z-object", `{}`, false},
+				{"z-string", `"live"`, false},
+				{"z-number", `1`, false},
+				{"z-null-element", `["live",null]`, false},
+				{"z-object-element", `["live",{}]`, false},
+				{"z-number-element", `[1]`, false},
+			}
+			if backend == "sqlite" {
+				cases = append(cases, struct {
+					id      string
+					refs    any
+					visible bool
+				}{"z-malformed", "[", false})
+			}
+			var expected []string
+			for _, c := range cases {
+				require.NoError(t, db.Exec(`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,source_refs)
+VALUES(?,1,'kb',?,?)`, c.id, c.id, c.refs).Error)
+				if c.visible {
+					expected = append(expected, c.id)
+				}
+			}
+			for _, alias := range []string{"p", "__wiki_source", "__wiki_sourcex"} {
+				var ids []string
+				require.NoError(t, db.Table("wiki_pages AS "+alias).Select(alias+".id").Scan(&ids).Error)
+				require.ElementsMatch(t, expected, ids)
+			}
+			var count int64
+			require.NoError(t, db.Table("wiki_pages AS p").Count(&count).Error)
+			require.EqualValues(t, len(expected), count)
+			var page WikiPage
+			require.NoError(t, db.First(&page, "id='json-null'").Error)
+			require.Empty(t, page.SourceRefs, "legacy null references remain an empty source set")
+		})
+	}
+}
+
 func TestAssetResponseScopeMergePreservesObservedVersions(t *testing.T) {
 	for _, conflict := range []bool{false, true} {
 		t.Run(map[bool]string{false: "changed_after_merge", true: "conflicting_observations"}[conflict],
