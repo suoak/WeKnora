@@ -1,0 +1,33 @@
+{
+  "source_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
+  "scope": "real Go SDK scoped key, private denial and live revocation",
+  "status": "PASS",
+  "checks": [
+    {
+      "check": "fresh scoped Personal Key initializes real Go SDK",
+      "status": "PASS"
+    },
+    {
+      "check": "system-admin-owned scoped key cannot read a private asset",
+      "status": "PASS"
+    },
+    {
+      "check": "same SDK session reads authorized ordinary knowledge",
+      "status": "PASS"
+    },
+    {
+      "check": "revoked key loses access in the already initialized SDK session",
+      "status": "PASS",
+      "sdk_exit_code": 1,
+      "independent_http_status": 401
+    },
+    {
+      "check": "revoked key cannot initialize a fresh SDK session",
+      "status": "PASS",
+      "independent_http_status": 401
+    }
+  ],
+  "created_and_revoked_key_id": 42,
+  "client_binary_sha256": "66765ed1065f81709faf05b9d18410936ce07283fbe941d6b212869850afcb69",
+  "existing_acceptance_key_changed": false
+}

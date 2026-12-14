@@ -245,6 +245,37 @@ func TestAssetBusinessRestoreUsesModelSemanticsAcrossWorkerRestart(t *testing.T)
 	}
 }
 
+func TestAssetBusinessRestoreNeverPublishesUnfinishedRetainedChunks(t *testing.T) {
+	for _, tc := range []struct {
+		name, status string
+		pending      int
+	}{
+		{"finalizing-with-slot", types.ParseStatusFinalizing, 1},
+		{"finalizing-without-slot", types.ParseStatusFinalizing, 0},
+		{"processing-with-chunks", types.ParseStatusProcessing, 0},
+		{"failed-with-chunks", types.ParseStatusFailed, 0},
+		{"completed-with-outstanding-slot", types.ParseStatusCompleted, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, ctx, _, _, original := assetBusinessFixture(t)
+			require.NoError(t, s.db.Model(&types.Knowledge{}).Where("id=?", original.ID).
+				Updates(map[string]any{"parse_status": tc.status, "pending_subtasks_count": tc.pending}).Error)
+			trashed, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{original.ID}})
+			require.NoError(t, err, "unfinished parsing does not prevent recoverable deletion")
+			for attempt := 0; attempt < 2; attempt++ {
+				_, err := s.Restore(ctx, AssetRestoreRequest{RecordIDs: []string{trashed[0].RecordID}})
+				require.ErrorIs(t, err, recycle.ErrRebuildRequired,
+					"the existence of old chunks cannot attest a completed parse or index")
+				require.ErrorIs(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID),
+					types.ErrAssetNotVisible)
+				var record recycle.TrashRecord
+				require.NoError(t, s.db.Where("id=?", trashed[0].RecordID).Take(&record).Error)
+				require.Nil(t, record.RestoredAt, "failed recovery remains retained and retryable")
+			}
+		})
+	}
+}
+
 func TestAssetBusinessPersonalKeyUsesLiveCredentialAndCurrentOwner(t *testing.T) {
 	s, ctx, _, _, original := assetBusinessFixture(t)
 	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{

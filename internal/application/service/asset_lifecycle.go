@@ -76,6 +76,7 @@ type assetRecoveryMetadata struct {
 	ChunkDigest        string               `json:"chunk_digest"`
 	ChunkCount         int                  `json:"chunk_count"`
 	ParseStatus        string               `json:"parse_status"`
+	PendingSubtasks    int                  `json:"pending_subtasks,omitempty"`
 	FolderPath         string               `json:"folder_path"`
 	Tags               []types.KnowledgeTag `json:"tags"`
 	IndexingHash       string               `json:"indexing_hash"`
@@ -419,7 +420,8 @@ WHERE r.knowledge_id=? AND t.tenant_id=? AND t.knowledge_base_id=? ORDER BY t.id
 		ModelDigestVersion: 2, LegacyModelDigest: assetFactDigest(legacy),
 		ModelUsable: row.EmbeddingModelID == "" || model.Status == types.ModelStatusActive && !model.DeletedAt.Valid,
 		ChunkDigest: assetFactDigest(chunks), ChunkCount: len(chunks), ParseStatus: row.ParseStatus,
-		FolderPath: row.FolderPath, Tags: tags, IndexingHash: assetFactDigest(kb),
+		PendingSubtasks: row.PendingSubtasksCount,
+		FolderPath:      row.FolderPath, Tags: tags, IndexingHash: assetFactDigest(kb),
 	}, nil
 }
 
@@ -508,7 +510,8 @@ func (s *AssetLifecycleService) Restore(
 			}
 			if !current.ModelUsable || old.ModelID != current.ModelID || !modelMatches ||
 				old.IndexingHash != current.IndexingHash || old.ChunkDigest != current.ChunkDigest ||
-				(old.ChunkCount == 0 && old.ParseStatus != types.ParseStatusCompleted) {
+				old.ParseStatus != types.ParseStatusCompleted || current.ParseStatus != types.ParseStatusCompleted ||
+				old.PendingSubtasks != 0 || current.PendingSubtasks != 0 {
 				return recycle.ErrRebuildRequired
 			}
 			if err := restoreAssetTags(tx, row, old.Tags); err != nil {

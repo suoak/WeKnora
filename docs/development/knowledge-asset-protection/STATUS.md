@@ -28,14 +28,18 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 | 真实角色与撤权 | PASS | `7f439aa` 新建读者、Editor、空间管理员，经真实 API 验证 Editor 删除他人普通团队文档、读者拒绝删除、回收站角色边界、删除人撤权后旧 JWT 拒绝恢复/搜索、当前管理员恢复且不恢复旧授权，原件 Hash 一致；`evidence/rest-role-revocation.json`。私人、跨空间及 Personal Key 撤权尚未纳入这条通过结论 |
 | 私人知识及治理权限隔离 | PASS | `fecf42d` 17 项真实 REST 检查：系统管理员/同空间读者不能读私人正文、附件、Chunk；混合批量删除整体拒绝且公共兄弟文档保持有效；企业回收记录敏感元数据脱敏，当前私人所有者原位置恢复。`evidence/rest-private-isolation.json` |
 | MCP 新增与幂等 | PASS | 实际 Go SDK 新增同一请求两次返回同一知识 ID，完成解析后读取及三种检索成功。`evidence/mcp-add-content.json`。本次未捕获 finalizing 删除，不据此宣称并发场景通过 |
+| Personal Key 当前权限与撤销 | PASS | `fecf42d` 新建受限 Key，实际 Go SDK 拒绝私人文档、允许授权 Word；撤销后同一已初始化客户端及新客户端均拒绝，独立 HTTP 探针 401。仅撤销本专项新 Key，不修改原验收 Key；`evidence/mcp-key-revocation.json`。初次脚本误判 SDK 对 401 的错误映射，FAIL 证据另保留 |
 | 8443 真实 TLS / Go MCP 只读 | PASS | `fecf42d` 实际 SDK 发现 10 个只读工具、检索四份文件、读取 Word；写请求 HTTP 400 拒绝。测试专用 CA 仅此客户端信任、校验原有 Host/SNI，未跳过证书校验，Nginx 路由配置字节不变。SDK 在预期写拒绝时 exit=1 已在证据单独标明；`evidence/mcp-8443-readonly.json`、`evidence/test-tls-renewal.json` |
 | Word 内嵌图片保留 | PASS | 删除前及恢复后 ZIP 中 image1.png 的 70 字节及 SHA256 相同；`evidence/word-embedded-media.json`。不代表独立附件全部通过 |
+| 普通检索召回与耗时对照 | PARTIAL | `fecf42d` 与旧基线同四份文档、同查询参数，各模式预热 1 次及采样 20 次，最低文档召回均 100%。P95：BM25 213→222ms、Vector 5645→9018ms、Hybrid 4456→5629ms；后两项升高，需定位，不能宣称性能通过。旧基线没有 SQL 计数，SQL 前后对比 NOT_RUN；`evidence/retrieval-before-after.json` |
 | GitLab / Confluence 真实数据源 | NOT_RUN | 按用户明确要求延至生产阶段验证；不将既有单元测试当成提供方真实验收 |
 | 飞书完整同步 | BLOCKED | 企业应用连接及明确 Sheet/Wiki 节点 resolve 成功，实际任务已创建但未执行；修正 Worker 物理身份后发现旧数据库自动服务凭据绑定旧 Redis 状态，隔离队列缺少对应证明，安全控制器拒绝授权。保留任务及历史凭据，未复制证明或清队列。`evidence/feishu-sync-admission.json`；其余 Docx/Bitable/撤权场景 NOT_RUN |
 
 飞书现场核查：HTTP 回调临时授权于 2026-12-12 到期；用户确认暂无其他回调。`fecf42d` 已将本地私人 KB 创建与 OAuth 回调分离，真实私人权限验收 PASS；企业应用数据源连接也真实成功，不依赖新个人 OAuth。个人 OAuth 新授权仍 NOT_RUN，不延长例外或修改生产配置。当前同步 BLOCKED 原因是隔离队列与既存控制器凭据不匹配，不能再归因为回调。不存在清空队列、删凭据或关闭校验的修复授权。
 
 同镜像 Worker 重建后再次执行私人文档完整删除/恢复和 8443 Go SDK，分别 17 项及 5 项 PASS。私人脚本最初复用了已恢复记录，导致“回收站应有 1 条”的检查失败；失败证据保存在 `evidence/rest-private-isolation-resume-failure.json`。现新增显式 `--new-run`，旧运行状态加密归档，新运行重新真实删除恢复；FAIL 返回非零退出码，不隐去失败或以旧结果代替复验。
+
+恢复编排复查发现：finalizing 文档已有 Chunk 时，旧条件可能把未完成的派生数据重新发布。已改为旧快照与当前解析都必须 completed、待处理子任务均为 0 才能复用；五个处理中/失败/未完成子任务场景补充重试隔离用例。该新修复尚待 Linux 扩展测试及统一构建部署，不将 `fecf42d` 的通过证据用于证明新修改已验收。隐藏恢复加工路径仍是未完成事项。
 
 索引失效后的隐藏恢复加工、后台补偿消费、Wiki 多来源定向重算、部分来源清理编排、历史下载链接的当前权限、统一读取权限完整接入仍待完成。当前工作区还在验证回收站元数据权限、治理恢复与正文权限分离、模型指纹跨 Worker 重启及 SQL 数量度量。不得将这些尚未验证的修改或原有底层测试当作 P0 完整验收通过。
 
