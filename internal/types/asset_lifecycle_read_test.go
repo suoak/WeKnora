@@ -548,9 +548,10 @@ func TestAssetFinalResponseRejectsMovedKnowledgeWithSameLifecycleVersion(t *test
 			db := assetReadFixture(t)
 			ctx := WithAssetReadScope(context.Background())
 			require.NoError(t, CheckAssetDocumentRead(db.WithContext(ctx), "live", "kb"))
-			require.NoError(t, db.Exec("INSERT INTO knowledge_bases(id,tenant_id) VALUES('destination',?)", tenant).Error)
-			require.NoError(t, db.Exec("UPDATE knowledges SET tenant_id=?,knowledge_base_id='destination' WHERE id='live'",
-				tenant).Error)
+			require.NoError(t, db.Exec(`INSERT INTO knowledge_bases(id,tenant_id)
+VALUES('destination',?)`, tenant).Error)
+			require.NoError(t, db.Exec(`UPDATE knowledges SET tenant_id=?,knowledge_base_id='destination'
+WHERE id='live'`, tenant).Error)
 			require.ErrorIs(t, CheckAssetDocumentRead(db, "live", "kb"), ErrAssetNotVisible)
 			require.ErrorIs(t, CheckLegacyReadScope(db.WithContext(ctx)), ErrAssetTaskSuperseded)
 		})
