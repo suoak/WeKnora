@@ -140,7 +140,8 @@ try:
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
   'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
  if APPLICATION:
-  command+=['-run','^(TestAsset(Business|System)|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiDocumentSelectionBrowserKeeps)','./internal/application/service','./internal/assetlifecycle/...']
+  command+=['-run','^(TestAsset|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
+   './internal/application/service','./internal/application/repository','./internal/types','./internal/container','./internal/assetlifecycle/...']
  else:
   command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()
@@ -148,7 +149,8 @@ try:
   completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
  result['test_exit_code']=completed.returncode
  result['test_log_sha256']=hashlib.sha256((root/'tests.jsonl').read_bytes()).hexdigest()
- result['status']='PASS' if completed.returncode==0 else 'FAIL'
+ result['tests_status']='PASS' if completed.returncode==0 else 'FAIL'
+ result['status']=('RUNNING' if BUILD_APP else 'PASS') if completed.returncode==0 else 'FAIL'
  if BUILD_APP and completed.returncode==0:
   # Copy only the public parser implementation from the stopped SDK donor.
   # The native archive is usable only when every bridge/header/Rust source
@@ -274,6 +276,14 @@ def status(sha, attempt, application=False):
             + "json.dumps({'status':'STARTING','launcher_log_present':(p/'launcher.log').exists()}))\n")
     with host.connect() as client:
         result = json.loads(host.execute(client, code, 15))
+        # Older staged builders could persist a successful test phase before
+        # the native application build/cleanup had completed. Never expose
+        # that intermediate phase as a completed acceptance result.
+        if not result.get("finished_utc") and result.get("status") in {"PASS", "FAIL"}:
+            result["status"] = "RUNNING"
+        if application:
+            receipt = ROOT / "docs/development/knowledge-asset-protection/evidence/application-test-host.json"
+            receipt.write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
         if result.get("status") in {"PASS", "FAIL"}:
             local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
             with client.open_sftp() as transfer:

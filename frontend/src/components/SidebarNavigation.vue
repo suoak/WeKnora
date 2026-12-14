@@ -4,7 +4,7 @@
       <section class="nav-group">
         <template v-for="entry in group.entries" :key="entry.id">
         <div v-if="entry.id === 'agents' && !collapsed" class="agent-shortcuts">
-          <div class="nav-entry agent-shortcuts__header" :class="{ 'is-active': isNavigationEntryActive(entry, route.path, route.query.section) }">
+          <div class="nav-entry agent-shortcuts__header" :class="{ 'is-active': isNavigationEntryActive(entry, route.path, route.query.section, route.query.scope) }">
             <button type="button" class="agent-shortcuts__toggle" data-guide="nav-agents"
               :aria-expanded="agentsExpanded" @click="toggleAgents">
               <t-icon :name="entry.icon" /><span>{{ t(entry.labelKey) }}</span>
@@ -32,7 +32,7 @@
             <t-icon :name="entry.icon" /><span v-if="!collapsed">{{ t(entry.labelKey) }}</span>
           </a>
           <button v-else type="button" :data-guide="`nav-${entry.id}`"
-            :class="['nav-entry', { 'is-active': isNavigationEntryActive(entry, route.path, route.query.section) }]"
+            :class="['nav-entry', { 'is-active': isNavigationEntryActive(entry, route.path, route.query.section, route.query.scope) }]"
             @click="navigate(entry)">
             <span v-if="entry.id === 'knowledge-bases'" class="nav-entry__knowledge-icon" aria-hidden="true" />
             <t-icon v-else :name="entry.icon" /><span v-if="!collapsed">{{ t(entry.labelKey) }}</span>

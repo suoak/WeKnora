@@ -57,11 +57,13 @@ export function visibleNavigationEntries(context: NavigationContext): Navigation
   }).sort((a, b) => a.order - b.order)
 }
 
-export function isNavigationEntryActive(entry: NavigationEntry, path: string, section?: unknown): boolean {
+export function isNavigationEntryActive(entry: NavigationEntry, path: string, section?: unknown, scope?: unknown): boolean {
   if (entry.externalUrl) return false
   if (entry.id === 'management-center') return path === '/platform/settings'
   if (entry.settingsSection) return path === '/platform/settings' && section === entry.settingsSection
   if (entry.id === 'knowledge-bases') return path.startsWith('/platform/knowledge-bases')
   if (entry.id === 'mcp-access') return path === '/platform/mcp-access'
+  if (entry.id === 'enterprise-assets') return path === '/platform/knowledge-assets' && scope === 'enterprise'
+  if (entry.id === 'knowledge-recycle-bin') return path === '/platform/knowledge-assets' && scope !== 'enterprise'
   return path === entry.route
 }

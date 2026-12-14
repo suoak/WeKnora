@@ -156,6 +156,9 @@ func CheckKnowledgeSourceAuthority(db *gorm.DB, knowledgeID, kbID string) error 
 	if err := CheckPrivateKBRead(db, knowledgeID, kbID); err != nil {
 		return err
 	}
+	if err := checkExplicitAssetSourceRevocation(db, knowledgeID); err != nil {
+		return err
+	}
 	if !LegacyReadGuardsEnabled(db) {
 		return nil
 	}

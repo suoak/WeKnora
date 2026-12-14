@@ -13,9 +13,16 @@ func (r *knowledgeRepository) LifecycleSearchExclusions(ctx context.Context, kbI
 		return nil, nil
 	}
 	var ids []string
-	err := r.db.WithContext(ctx).Table("knowledge_asset_lifecycles AS a").
-		Joins("JOIN knowledges k ON k.id=a.knowledge_id AND k.tenant_id=a.tenant_id").
-		Where("k.knowledge_base_id IN ? AND a.state<>'active'", kbIDs).Pluck("a.knowledge_id", &ids).Error
+	allowed, err := types.AssetSourceReadPredicate(r.db.WithContext(ctx), "k")
+	if err != nil {
+		return nil, err
+	}
+	// Metadata-only exclusion inventory intentionally includes inactive rows.
+	// Normal read callbacks would remove those rows and defeat pre-TopK scope.
+	err = r.db.WithContext(ctx).Raw(`SELECT k.id FROM knowledges k
+LEFT JOIN knowledge_asset_lifecycles a ON a.knowledge_id=k.id AND a.tenant_id=k.tenant_id
+WHERE k.knowledge_base_id IN ? AND (k.deleted_at IS NOT NULL OR a.state<>'active' OR NOT (`+
+		allowed.SQL+`))`, kbIDs).Scan(&ids).Error
 	return ids, err
 }
 

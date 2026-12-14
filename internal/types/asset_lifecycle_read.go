@@ -54,11 +54,23 @@ func (assetLifecyclePlugin) Initialize(db *gorm.DB) error {
 			predicate = fmt.Sprintf(`%[1]s.deleted_at IS NULL AND NOT EXISTS(
 SELECT 1 FROM knowledge_asset_lifecycles %[2]sa WHERE %[2]sa.tenant_id=%[1]s.tenant_id
 AND %[2]sa.knowledge_id=%[1]s.id AND %[2]sa.state<>'active')`, qualifier, prefix)
+			_, alias := resourceQueryIdentity(tx)
+			source, err := AssetSourceReadPredicate(tx, alias)
+			if err != nil {
+				_ = tx.AddError(err)
+				return
+			}
+			predicate += " AND (" + source.SQL + ")"
 		case "chunks":
+			source, err := AssetSourceReadPredicate(tx, prefix+"k")
+			if err != nil {
+				_ = tx.AddError(err)
+				return
+			}
 			predicate = fmt.Sprintf(`EXISTS(SELECT 1 FROM knowledges %[2]sk WHERE %[2]sk.id=%[1]s.knowledge_id
-AND %[2]sk.tenant_id=%[1]s.tenant_id AND %[2]sk.deleted_at IS NULL) AND
+AND %[2]sk.tenant_id=%[1]s.tenant_id AND %[2]sk.deleted_at IS NULL AND (%[3]s)) AND
 NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles %[2]sa WHERE %[2]sa.tenant_id=%[1]s.tenant_id
-AND %[2]sa.knowledge_id=%[1]s.knowledge_id AND %[2]sa.state<>'active')`, qualifier, prefix)
+AND %[2]sa.knowledge_id=%[1]s.knowledge_id AND %[2]sa.state<>'active')`, qualifier, prefix, source.SQL)
 		case "wiki_pages":
 			visible, args, err := assetWikiVisibleSQL(tx, qualifier, prefix)
 			if err != nil {
@@ -166,9 +178,14 @@ func CheckAssetObservedVersions(db *gorm.DB) error {
 		KBID     string
 		Version  int64
 	}
+	source, err := AssetSourceReadPredicate(db, "k")
+	if err != nil {
+		return err
+	}
 	if err := db.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
 FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
-WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'`, ids).Scan(&rows).Error; err != nil {
+WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (`+
+		source.SQL+`)`, ids).Scan(&rows).Error; err != nil {
 		return err
 	}
 	current := make(map[string]assetReadVersion, len(rows))
@@ -190,9 +207,14 @@ func CheckAssetDocumentRead(db *gorm.DB, id, kb string) error {
 		return nil
 	}
 	var current assetReadVersion
-	err := db.Raw(`SELECT k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
+	source, err := AssetSourceReadPredicate(db, "k")
+	if err != nil {
+		return err
+	}
+	err = db.Raw(`SELECT k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
 FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
-WHERE k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'`, id).Scan(&current).Error
+WHERE k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (`+
+		source.SQL+`)`, id).Scan(&current).Error
 	if err != nil {
 		return err
 	}
@@ -258,6 +280,11 @@ func assetWikiVisibleSQL(db *gorm.DB, qualifier, prefix string) (string, []any, 
 		denied += " OR NOT (" + access.SQL + ")"
 		arguments = append(arguments, access.Vars...)
 	}
+	explicit, err := AssetSourceReadPredicate(db, prefix+"k")
+	if err != nil {
+		return "", nil, err
+	}
+	denied += " OR NOT (" + explicit.SQL + ")"
 	return fmt.Sprintf(`(%[6]s) IS NOT NULL AND NOT EXISTS(SELECT 1 FROM %[1]s
 LEFT JOIN knowledges %[4]sk ON %[4]sk.id=%[2]s AND %[4]sk.tenant_id=%[3]s.tenant_id
 LEFT JOIN knowledge_bases %[4]sb ON %[4]sb.id=%[4]sk.knowledge_base_id AND %[4]sb.tenant_id=%[4]sk.tenant_id

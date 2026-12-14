@@ -75,16 +75,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { listRecycledKnowledge, restoreRecycledKnowledge, type RecycleEntry } from '@/api/knowledge-assets'
 import { useAuthStore } from '@/stores/auth'
+import { invalidatePortalAssets } from '@/stores/portalEvents'
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const auth = useAuthStore()
-const scope = ref(route.query.scope === 'enterprise' && auth.isSystemAdmin ? 'enterprise' : 'mine')
 const spaceAdmin = computed(() => ['admin', 'owner'].includes(auth.currentTenantRole))
+const scope = computed({
+  get: () => route.query.scope === 'enterprise' && auth.isSystemAdmin ? 'enterprise'
+    : route.query.scope === 'space' && spaceAdmin.value ? 'space' : 'mine',
+  set: (value: string) => { void router.replace({ query: { ...route.query, scope: value } }) },
+})
 const search = ref('')
 const page = ref(1)
 const pageSize = ref(20)
@@ -144,6 +150,7 @@ async function restore() {
   try {
     const response = await restoreRecycledKnowledge(pending.value, operationID.value)
     if (!response.success) throw new Error(response.message || t('assets.failed'))
+    invalidatePortalAssets()
     restoreDialog.value = false
     MessagePlugin.success(t('assets.restored'))
     await load()
@@ -153,7 +160,14 @@ async function restore() {
     restoring.value = false
   }
 }
-watch([scope, () => auth.effectiveTenantId], () => { page.value = 1; void load() }, { immediate: true })
+watch([scope, () => auth.effectiveTenantId, () => auth.currentTenantRole, () => auth.isSystemAdmin], () => {
+  page.value = 1
+  items.value = []
+  total.value = 0
+  pending.value = []
+  restoreDialog.value = false
+  void load()
+}, { immediate: true })
 onBeforeUnmount(() => { generation++ })
 </script>
 
