@@ -687,7 +687,11 @@ func (s *PersonalWikiStore) RevalidatePages(
 		}
 		pageQuery := tx
 		if types.LocalSourceContentRead(ctx) || WikiDocumentSelectionForKB(kb) {
-			pageQuery = tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS page_validation_inputs")
+			// The exact seal/current-source checks below replace the legacy
+			// whole-KB hold for this internal candidate read. Lifecycle holds
+			// and explicit per-source revocation remain SQL predicates.
+			pageQuery = tx.WithContext(types.WithLocalSourceContentRead(ctx)).
+				Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS page_validation_inputs")
 		}
 		var currentPages []*types.WikiPage
 		if e := pageQuery.Where("id IN ? AND tenant_id=? AND knowledge_base_id=?", ids, tenant, kb).
@@ -873,6 +877,10 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 	}
 	e := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var e error
+		candidates := tx
+		if types.LocalSourceContentRead(ctx) || WikiDocumentSelectionForKB(kb) {
+			candidates = tx.WithContext(types.WithLocalSourceContentRead(ctx))
+		}
 		if paged {
 			current, err := wikiCursorSnapshot(tx, tenant, kb)
 			if err != nil {
@@ -884,7 +892,7 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 			cursor.Snapshot = current
 		}
 		var total int64
-		countQuery := tx.Model(&types.WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND status=?",
+		countQuery := candidates.Model(&types.WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND status=?",
 			tenant, kb, types.WikiPageStatusPublished)
 		if slug != "" {
 			countQuery = countQuery.Where("slug=?", slug)
@@ -908,11 +916,11 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 			return ErrWikiMCPUnverified
 		}
 		var pages []*types.WikiPage
-		pageQuery := tx
+		pageQuery := candidates
 		pageTable := "wiki_pages"
 		if types.LocalSourceContentRead(ctx) || WikiDocumentSelectionForKB(kb) {
 			pageTable = "page_validation_inputs"
-			pageQuery = tx.Session(&gorm.Session{SkipHooks: true}).
+			pageQuery = candidates.Session(&gorm.Session{SkipHooks: true}).
 				Table("wiki_pages AS page_validation_inputs")
 		}
 		if index {
