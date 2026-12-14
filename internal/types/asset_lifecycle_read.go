@@ -237,6 +237,11 @@ func assetWikiVisibleSQL(db *gorm.DB, qualifier, prefix string) (string, []any, 
 		denied = " OR NOT (" + access.SQL + ")"
 		arguments = access.Vars
 	}
+	if assetSourceProjectionRequired(db) {
+		access := legacySourceKBReadExpression(db.Statement.Context, clause.Column{Table: prefix + "b", Name: "id"})
+		denied += " OR NOT (" + access.SQL + ")"
+		arguments = append(arguments, access.Vars...)
+	}
 	return fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM %[1]s
 LEFT JOIN knowledges %[4]sk ON %[4]sk.id=%[2]s AND %[4]sk.tenant_id=%[3]s.tenant_id
 LEFT JOIN knowledge_bases %[4]sb ON %[4]sb.id=%[4]sk.knowledge_base_id AND %[4]sb.tenant_id=%[4]sk.tenant_id
@@ -292,11 +297,16 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		KnowledgeBaseID string
 		Version         int64
 	}
-	if err := db.Table("knowledges k").Select("k.id,k.knowledge_base_id,COALESCE(al.version,0) AS version").
+	sources := db.Table("knowledges k").Select("k.id,k.knowledge_base_id,COALESCE(al.version,0) AS version").
 		Joins("JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id").
 		Joins("LEFT JOIN knowledge_asset_lifecycles al ON al.knowledge_id=k.id AND al.tenant_id=k.tenant_id").
 		Where("k.tenant_id=? AND k.id IN ? AND k.deleted_at IS NULL AND kb.deleted_at IS NULL",
-			page.TenantID, ids).Find(&known).Error; err != nil {
+			page.TenantID, ids)
+	if assetSourceProjectionRequired(db) {
+		sources = sources.Where(legacySourceKBReadExpression(db.Statement.Context,
+			clause.Column{Table: "k", Name: "knowledge_base_id"}))
+	}
+	if err := sources.Find(&known).Error; err != nil {
 		return err
 	}
 	if len(known) != len(unique) {

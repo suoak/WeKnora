@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -25,8 +26,8 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 		if _, internal := SyncExecutionFromContext(tx.Statement.Context); internal {
 			return
 		}
-		table := tx.Statement.Table
-		switch table {
+		base, table := resourceQueryIdentity(tx)
+		switch base {
 		case "wiki_pages", "wiki_page_revisions", "wiki_folders", "wiki_page_issues":
 			if kb := LegacyWikiCleanupKB(tx.Statement.Context); kb != "" {
 				tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{clause.Eq{
@@ -36,7 +37,7 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 			}
 			if scope, ok := tx.Statement.Context.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead); ok &&
 				scope.Guard != nil {
-				if table == "wiki_page_revisions" || table == "wiki_page_issues" {
+				if base == "wiki_page_revisions" || base == "wiki_page_issues" {
 					_ = tx.AddError(ErrLegacySourceRestricted)
 					return
 				}
@@ -54,7 +55,7 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 						},
 					},
 				)
-				if table == "wiki_pages" && scope.PageRestricted {
+				if base == "wiki_pages" && scope.PageRestricted {
 					ids := scope.PageIDs
 					if scope.GenerationPages != nil {
 						ids = scope.GenerationPages()
@@ -76,20 +77,44 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 			if LocalSourceContentRead(tx.Statement.Context) {
 				return
 			}
-			predicate := `NOT EXISTS (SELECT 1 FROM feishu_legacy_resources lr WHERE lr.knowledge_base_id=` + table +
-				`.knowledge_base_id AND lr.state IN ('hold','revoked'))
-AND NOT EXISTS (SELECT 1 FROM data_sources ld WHERE ld.knowledge_base_id=` + table + `.knowledge_base_id
-AND (ld.legacy_access_state='revoked' OR (ld.legacy_access_state='hold' AND NOT EXISTS (
-SELECT 1 FROM knowledge_bases owner_kb WHERE owner_kb.id=ld.knowledge_base_id AND owner_kb.tenant_id=?))))`
-			tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{clause.Expr{
-				SQL: predicate, Vars: []interface{}{WorkspaceWebReadTenant(tx.Statement.Context)},
-			}}})
+			column := clause.Column{Table: table, Name: "knowledge_base_id"}
+			tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{
+				legacySourceKBReadExpression(tx.Statement.Context, column),
+			}})
 		}
 	}
 	if err := db.Callback().Query().Before("gorm:query").Register(legacyReadGuardSetting, filter); err != nil {
 		return err
 	}
 	return db.Callback().Row().Before("gorm:row").Register(legacyReadGuardSetting, filter)
+}
+
+// Reuse the existing source projection policy for each derived contribution.
+// Server-issued exact/generation proofs retain their existing guarded path;
+// their validity is checked by the source plugin and final output boundary.
+func assetSourceProjectionRequired(db *gorm.DB) bool {
+	if !LegacyReadGuardsEnabled(db) {
+		return false
+	}
+	ctx := db.Statement.Context
+	if _, internal := SyncExecutionFromContext(ctx); internal {
+		return false
+	}
+	if LegacyWikiCleanupKB(ctx) != "" || LocalSourceContentRead(ctx) {
+		return false
+	}
+	scope, ok := ctx.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead)
+	return !ok || scope.Guard == nil
+}
+
+func legacySourceKBReadExpression(ctx context.Context, column clause.Column) clause.Expr {
+	prefix := assetPredicatePrefix(column.Table)
+	predicate := fmt.Sprintf(`NOT EXISTS (SELECT 1 FROM feishu_legacy_resources %[1]sr
+WHERE %[1]sr.knowledge_base_id=? AND %[1]sr.state IN ('hold','revoked'))
+AND NOT EXISTS (SELECT 1 FROM data_sources %[1]sd WHERE %[1]sd.knowledge_base_id=?
+AND (%[1]sd.legacy_access_state='revoked' OR (%[1]sd.legacy_access_state='hold' AND NOT EXISTS (
+SELECT 1 FROM knowledge_bases %[1]sb WHERE %[1]sb.id=%[1]sd.knowledge_base_id AND %[1]sb.tenant_id=?))))`, prefix)
+	return clause.Expr{SQL: predicate, Vars: []any{column, column, WorkspaceWebReadTenant(ctx)}}
 }
 
 // Installed on the real APP database after formal migration. Tests that use
