@@ -1,0 +1,42 @@
+name: Knowledge asset test-host operations
+
+on:
+  pull_request:
+    paths:
+      - scripts/ops/knowledge_asset_*.py
+      - docs/development/knowledge-asset-protection/evidence/*.json
+      - .github/workflows/knowledge-asset-operations.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-operations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate scripts without contacting a host
+        run: |
+          python - <<'PY'
+          import pathlib
+          for script in sorted(pathlib.Path('scripts/ops').glob('knowledge_asset_*.py')):
+              compile(script.read_text(encoding='utf-8-sig'), str(script), 'exec')
+              print('syntax:', script)
+          PY
+      - name: Validate evidence JSON syntax
+        run: |
+          python - <<'PY'
+          import json
+          import pathlib
+          root = pathlib.Path('docs/development/knowledge-asset-protection/evidence')
+          for receipt in sorted(root.glob('*.json')):
+              json.loads(receipt.read_text(encoding='utf-8-sig'))
+              print('json:', receipt)
+          PY
+      - name: Check whitespace
+        run: git diff --check

@@ -1,6 +1,6 @@
 {
-  "source_sha": "cbdf54e57cc538ce28e590bb3b457a7f24429ab8",
-  "passed_test_events": 71,
+  "source_sha": "b1f5dcf5471ae2104cb24942b42eaa892cfab77f",
+  "passed_test_events": 78,
   "failed": [],
   "cases": [
     {
@@ -88,10 +88,6 @@
       "test": "TestJournalCompetingOperationsHaveOneWinner/sqlite"
     },
     {
-      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
-      "test": "TestTrashPreservesBytesChunksAndIdentity/sqlite"
-    },
-    {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
       "test": "TestJournalCompetingOperationsHaveOneWinner/postgres"
     },
@@ -104,12 +100,20 @@
       "test": "TestJournalMigrationRollbackPreservesNonemptyHistory/sqlite"
     },
     {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashPreservesBytesChunksAndIdentity/sqlite"
+    },
+    {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
       "test": "TestJournalMigrationRollbackPreservesNonemptyHistory/postgres"
     },
     {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
       "test": "TestJournalMigrationRollbackPreservesNonemptyHistory"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
+      "test": "TestJournalConcurrentExactReplayReturnsSameReceipt/sqlite"
     },
     {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
@@ -121,19 +125,15 @@
     },
     {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
-      "test": "TestJournalConcurrentExactReplayReturnsSameReceipt/sqlite"
-    },
-    {
-      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
-      "test": "TestTrashBlocksLegacyDestructionAndWorkerWrites/sqlite"
-    },
-    {
-      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
       "test": "TestJournalConcurrentExactReplayReturnsSameReceipt/postgres"
     },
     {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/journal",
       "test": "TestJournalConcurrentExactReplayReturnsSameReceipt"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashBlocksLegacyDestructionAndWorkerWrites/sqlite"
     },
     {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
@@ -205,6 +205,18 @@
     },
     {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashProtectsWikiPagesWithLegacyDecoratedSources/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashProtectsWikiPagesWithLegacyDecoratedSources/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestTrashProtectsWikiPagesWithLegacyDecoratedSources"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
       "test": "TestBindingGuardMigrationRollback/sqlite"
     },
     {
@@ -224,8 +236,24 @@
       "test": "TestTrashRiskPolicyIsAppliedBeforeAnyMutation"
     },
     {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref",
+      "test": "TestWikiSourceSQLMatchesCanonicalParser/sqlite"
+    },
+    {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
       "test": "TestRetentionMigrationRollbackRefusesLiveAssets/sqlite"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref",
+      "test": "TestWikiSourceSQLMatchesCanonicalParser/postgres"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref",
+      "test": "TestWikiSourceSQLMatchesCanonicalParser"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref",
+      "test": "TestWikiSourceSQLRejectsExpressionsAndUnknownDialect"
     },
     {
       "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
