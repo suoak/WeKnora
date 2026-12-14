@@ -342,6 +342,30 @@ func TestTrashProtectsWikiPagesWithLegacyDecoratedSources(t *testing.T) {
 	}
 }
 
+func TestTrashWikiScanToleratesLegacyEmptyAndInvalidSourceShapes(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			refs := []any{nil, "null", "[]", "{}", `"doc"`, `["doc",null]`, `[1]`, `["doc"]`}
+			if backend == "sqlite" {
+				refs = append(refs, "[")
+			}
+			for _, value := range refs {
+				must(t, db.Exec("INSERT INTO wiki_pages(id,tenant_id,version,source_refs) VALUES(?,7,4,?)",
+					uuid.NewString(), value).Error)
+			}
+			_, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			var holds, retained int64
+			must(t, db.Table("knowledge_asset_wiki_holds").Count(&holds).Error)
+			must(t, db.Table("wiki_pages").Count(&retained).Error)
+			if holds != 1 || retained != int64(len(refs)) {
+				t.Fatal("source normalization must preserve pages and hold only valid source proofs", holds, retained)
+			}
+		})
+	}
+}
+
 func TestBindingGuardMigrationRollback(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {

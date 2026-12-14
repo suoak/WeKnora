@@ -219,12 +219,16 @@ func recordAssetDocumentVersion(db *gorm.DB, id, kb string, version int64) error
 
 func assetWikiVisibleSQL(db *gorm.DB, qualifier, prefix string) (string, []any, error) {
 	dialect := db.Name()
+	sources, err := wikiref.SourceArraySQL(dialect, qualifier)
+	if err != nil {
+		return "", nil, err
+	}
 	var expand string
 	if dialect == "postgres" {
 		expand = fmt.Sprintf(
-			`jsonb_array_elements_text(COALESCE(%s.source_refs::jsonb,'[]'::jsonb)) %sr(id)`, qualifier, prefix)
+			`jsonb_array_elements_text(%s) %sr(id)`, sources, prefix)
 	} else {
-		expand = fmt.Sprintf(`json_each(COALESCE(%s.source_refs,'[]')) %sr`, qualifier, prefix)
+		expand = fmt.Sprintf(`json_each(%s) %sr`, sources, prefix)
 	}
 	id, err := wikiref.KnowledgeIDSQL(dialect, prefix+"r")
 	if err != nil {
@@ -242,13 +246,13 @@ func assetWikiVisibleSQL(db *gorm.DB, qualifier, prefix string) (string, []any, 
 		denied += " OR NOT (" + access.SQL + ")"
 		arguments = append(arguments, access.Vars...)
 	}
-	return fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM %[1]s
+	return fmt.Sprintf(`(%[6]s) IS NOT NULL AND NOT EXISTS(SELECT 1 FROM %[1]s
 LEFT JOIN knowledges %[4]sk ON %[4]sk.id=%[2]s AND %[4]sk.tenant_id=%[3]s.tenant_id
 LEFT JOIN knowledge_bases %[4]sb ON %[4]sb.id=%[4]sk.knowledge_base_id AND %[4]sb.tenant_id=%[4]sk.tenant_id
 LEFT JOIN knowledge_asset_lifecycles %[4]sa ON %[4]sa.knowledge_id=%[4]sk.id AND %[4]sa.tenant_id=%[4]sk.tenant_id
 WHERE %[4]sk.id IS NULL OR %[4]sk.deleted_at IS NOT NULL
 OR %[4]sb.id IS NULL OR %[4]sb.deleted_at IS NOT NULL OR %[4]sa.state<>'active'%[5]s)`,
-		expand, id, qualifier, prefix, denied), arguments, nil
+		expand, id, qualifier, prefix, denied, sources), arguments, nil
 }
 
 // CheckAssetWikiPageRead refuses the entire stale body if any contribution is

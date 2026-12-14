@@ -403,9 +403,13 @@ func retainWikiContributions(tx *gorm.DB, tenant uint64, knowledgeID, record str
 	if err != nil {
 		return err
 	}
-	expand := `json_each(COALESCE(p.source_refs,'[]')) source`
+	sources, err := wikiref.SourceArraySQL(tx.Name(), "p")
+	if err != nil {
+		return err
+	}
+	expand := `json_each(` + sources + `) source`
 	if tx.Name() == "postgres" {
-		expand = `jsonb_array_elements_text(COALESCE(p.source_refs::jsonb,'[]'::jsonb)) source(id)`
+		expand = `jsonb_array_elements_text(` + sources + `) source(id)`
 	}
 	predicate := "EXISTS(SELECT 1 FROM " + expand + " WHERE " + normalized + "=?)"
 	var pages []struct {
