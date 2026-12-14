@@ -70,6 +70,7 @@ description TEXT,deleted_at ` + timeType + `)`,
 enable_status TEXT,parse_status TEXT,metadata TEXT,updated_at ` + timeType + `,deleted_at ` + timeType + `)`,
 		`CREATE TABLE chunks(id TEXT PRIMARY KEY,tenant_id BIGINT,knowledge_id TEXT,content TEXT)`,
 		`CREATE TABLE wiki_pages(id TEXT PRIMARY KEY,tenant_id BIGINT,version INTEGER,source_refs TEXT)`,
+		`CREATE TABLE wiki_page_revisions(id TEXT PRIMARY KEY,tenant_id BIGINT,page_id TEXT,version INTEGER,content TEXT)`,
 		`CREATE TABLE resources(id TEXT PRIMARY KEY,handle TEXT,tenant_id BIGINT,size BIGINT,content_hash TEXT,
 physical_path TEXT,storage_backend_id TEXT,provider TEXT,location_hash TEXT,
 state TEXT,deleted_at ` + timeType + `,lifecycle TEXT,expires_at ` + timeType + `)`,
@@ -85,6 +86,7 @@ owner_id TEXT,relation TEXT,created_at ` + timeType + `)`,
 	}
 	for _, name := range []string{
 		"003068_knowledge_asset_journal", "003069_knowledge_asset_retention", "003070_knowledge_asset_binding_guard",
+		"003071_knowledge_asset_wiki_guard",
 	} {
 		data, err := os.ReadFile(filepath.Join("../../..", "migrations", directory, name+".up.sql"))
 		must(t, err)

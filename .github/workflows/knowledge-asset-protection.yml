@@ -21,6 +21,8 @@ on:
       - migrations/sqlite/003069_knowledge_asset_retention.*.sql
       - migrations/versioned/003070_knowledge_asset_binding_guard.*.sql
       - migrations/sqlite/003070_knowledge_asset_binding_guard.*.sql
+      - migrations/versioned/003071_knowledge_asset_wiki_guard.*.sql
+      - migrations/sqlite/003071_knowledge_asset_wiki_guard.*.sql
       - .github/workflows/knowledge-asset-protection.yml
   workflow_dispatch:
 
