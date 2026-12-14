@@ -508,6 +508,9 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		must(container.Invoke(registerLiteModelConcurrencyLimiter))
 	}
 	must(container.Provide(service.NewTemporaryDocumentService))
+	// KnowledgeBaseService needs the scheduler even before it starts. Register
+	// its side-effect-free constructor before resolving lifecycle orchestration.
+	must(container.Provide(datasource.NewScheduler))
 	// dig permits one decorator per type; document-read policy already owns
 	// those decorators. Attach lifecycle orchestration after construction,
 	// before cleanup/sync workers can observe the services. This also avoids
@@ -532,7 +535,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// Data source sync framework
 	logger.Debugf(ctx, "[Container] Registering data source sync framework...")
 	must(container.Provide(initConnectorRegistryWithFeishu))
-	must(container.Provide(datasource.NewScheduler))
 	must(container.Provide(service.NewDataSourceService))
 	must(container.Invoke(startFeishuSyncControl))
 	must(container.Invoke(startDataSourceScheduler))
