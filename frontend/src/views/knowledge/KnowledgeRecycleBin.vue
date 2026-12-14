@@ -195,7 +195,7 @@ p, .muted { color: var(--td-text-color-secondary); line-height: 1.6; }
 .recycle-scope-tabs :deep(.t-tabs__nav-scroll::-webkit-scrollbar) { display: none; }
 .recycle-scope-tabs :deep(.t-tabs__operations),
 .recycle-scope-tabs :deep(.t-tabs__content) { display: none; }
-.recycle-scope-tabs :deep(.t-tabs__nav-item) { height: 40px; line-height: 40px; font-size: var(--app-text-base, 14px); font-weight: 400; color: var(--td-text-color-secondary); transition: color var(--app-motion-fast, 150ms) ease; }
+.recycle-scope-tabs :deep(.t-tabs__nav-item) { height: 40px; line-height: 40px; font-size: var(--app-text-base, 14px); font-weight: 400; color: var(--td-text-color-secondary); transition: color var(--app-motion-fast) ease; }
 /* Spacing must stay in padding (not margin) so TDesign computes underline offsets accurately. */
 .recycle-scope-tabs :deep(.t-tabs__nav-item-wrapper) { height: 40px; padding: 0 14px; margin: 0; border-radius: 0; background-color: transparent; }
 .recycle-scope-tabs :deep(.t-tabs__nav-item:not(.t-is-disabled):not(.t-is-active):hover) { color: var(--td-text-color-primary); }
