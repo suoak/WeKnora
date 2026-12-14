@@ -117,6 +117,11 @@ try:
   if check.returncode==0:break
   time.sleep(1)
  else:raise RuntimeError('isolated postgres readiness failed')
+ if APPLICATION:
+  # Existing Wiki fixtures require this exact disposable admin database name
+  # and create/drop only their own synthetic child databases in this container.
+  run(['docker','exec',pg,'createdb','-U','asset_test','feishu_atomic_test'])
+  result['wiki_selection_native']=True;save()
  if not CACHE_FROM:
   (cache_root/'go-cache').mkdir();(cache_root/'go-mod').mkdir()
  include=root/'ci-includes';include.mkdir()
@@ -137,6 +142,9 @@ try:
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_HISTORY_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
+  '-e','WIKI_SELECTION_NATIVE_TEST='+('true' if APPLICATION else 'false'),
+  '-e','FEISHU_LEGACY_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
+   ':5432/feishu_atomic_test?sslmode=disable',
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
   '-v',str(cache_root/'go-cache')+':/root/.cache/go-build',
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,

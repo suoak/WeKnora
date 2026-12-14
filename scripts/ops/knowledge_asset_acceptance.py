@@ -309,9 +309,145 @@ def restore(state, sha):
     print(json.dumps(receipt))
 
 
+def physical_retention(state, sha):
+    """Check retained bytes directly; ordinary reads must remain denied."""
+    from knowledge_asset_resource_probe import probe
+
+    session = client(state)
+    asset_runtime(session, state, sha)
+    scenario = state.setdefault('physical_retention', {
+        'source_sha': sha, 'trash_operation': uuid.uuid4().hex, 'restore_operation': uuid.uuid4().hex,
+    })
+    assert scenario['source_sha'] == sha
+    if 'before' not in scenario:
+        scenario['before'] = probe(state, sha)
+        save(state)
+    expected = {row['id']: row for row in state['asset_documents'].values()}
+    assert {r['knowledge_id'] for r in scenario['before']['resources']} == set(expected)
+    if 'records' not in scenario:
+        response = call(session, state, 'POST', '/api/v1/knowledge-assets/trash',
+                        json={'ids': list(expected), 'operation_id': scenario['trash_operation']})
+        scenario['records'] = response['data']['records']
+        save(state)
+    if 'during' not in scenario:
+        scenario['during'] = probe(state, sha)
+        scenario['ordinary_read_statuses'] = {
+            knowledge_id: session.get(state['base_url'] + '/api/v1/knowledge/' + knowledge_id + '/download',
+                                      timeout=30).status_code for knowledge_id in expected
+        }
+        save(state)
+    response = call(session, state, 'POST', '/api/v1/knowledge-assets/restore', json={
+        'record_ids': [row['record_id'] for row in scenario['records']],
+        'operation_id': scenario['restore_operation'],
+    })
+    assert all(row['state'] == 'active' for row in response['data']['records'])
+    scenario['after'] = probe(state, sha)
+    save(state)
+    phases = {name: scenario[name]['resources'] for name in ['before', 'during', 'after']}
+    checks = [
+        {'check': 'exact original resource IDs, binding, backend, Hash and size retained through trash/restore',
+         'status': 'PASS' if phases['before'] == phases['during'] == phases['after'] else 'FAIL'},
+        {'check': 'ordinary downloads denied while assets retained', 'status': 'PASS' if
+         all(code in [403, 404, 410] for code in scenario['ordinary_read_statuses'].values()) else 'FAIL'},
+        {'check': 'source file Hash matches original uploads', 'status': 'PASS' if
+         all(row['status'] == 'PASS' and row.get('sha256') == expected[row['knowledge_id']]['sha256']
+             for row in phases['before'] if row['relation'] == 'source_file') else 'FAIL'},
+    ]
+    receipt = {'source_sha': sha, 'scope': 'operator read-only physical-byte probe of new acceptance fixtures only',
+               'status': 'PASS' if all(row['status'] == 'PASS' for row in checks) else 'FAIL',
+               'checks': checks, 'phases': phases, 'separate_attachments': 'NOT_RUN'}
+    destination = ROOT / 'docs/development/knowledge-asset-protection/evidence/physical-resource-retention.json'
+    destination.write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf8')
+    print(json.dumps({'status': receipt['status'], 'checks': checks, 'resource_count': len(phases['before'])}))
+
+
+def batch_formats(state, sha):
+    """Exercise only the existing, newly created non-Word acceptance fixtures."""
+    session = client(state)
+    asset_runtime(session, state, sha)
+    names = ['asset-p0-original.pdf', 'asset-p0-original.xlsx', 'asset-p0-original.md']
+    scenario = state.setdefault('batch_formats', {
+        'trash_operation': uuid.uuid4().hex, 'restore_operation': uuid.uuid4().hex,
+        'source_sha': sha, 'before': {}, 'checks': [],
+    })
+    assert scenario['source_sha'] == sha, 'resume against the same source version'
+    save(state)
+    checks = scenario['checks']
+    ids = [state['asset_documents'][name]['id'] for name in names]
+    if not scenario.get('records'):
+        for name in names:
+            document = state['asset_documents'][name]
+            current = call(session, state, 'GET', '/api/v1/knowledge/' + document['id'])['data']
+            assert current['parse_status'] == 'completed'
+            scenario['before'][name] = current
+        save(state)
+        request = {'ids': ids, 'operation_id': scenario['trash_operation']}
+        response = call(session, state, 'POST', '/api/v1/knowledge-assets/trash', json=request)
+        scenario['records'] = response['data']['records']
+        save(state)
+        assert {row['knowledge_id'] for row in scenario['records']} == set(ids)
+        replay = call(session, state, 'POST', '/api/v1/knowledge-assets/trash', json=request)
+        checks.append({'check': 'batch delete idempotence',
+                       'status': 'PASS' if replay['data']['records'] == scenario['records'] else 'FAIL'})
+        for name in names:
+            document = state['asset_documents'][name]
+            for route in ['/api/v1/knowledge/' + document['id'],
+                          '/api/v1/knowledge/' + document['id'] + '/download',
+                          '/api/v1/chunks/' + document['id'],
+                          '/api/v1/chunks/by-id/' + document['baseline_chunks'][0]['id']]:
+                response = session.get(state['base_url'] + route, timeout=30)
+                checks.append({'file': name, 'check': route, 'http_status': response.status_code,
+                               'status': 'PASS' if response.status_code in [403, 404, 410] else 'FAIL'})
+        for mode in ['bm25', 'vector', 'hybrid']:
+            response = call(session, state, 'POST',
+                '/api/v1/knowledge-bases/' + state['asset_kb_id'] + '/hybrid-search',
+                json={'query_text': state['probe_marker'], 'match_count': 20,
+                      'vector_threshold': 0, 'keyword_threshold': 0,
+                      'disable_vector_match': mode == 'bm25', 'disable_keywords_match': mode == 'vector'})
+            found = {row['knowledge_id'] for row in response['data']}
+            checks.append({'check': mode + ' batch isolation and unaffected Word recall',
+                           'status': 'PASS' if not found.intersection(ids) and
+                           state['asset_documents']['asset-p0-original.docx']['id'] in found else 'FAIL'})
+        scenario['deletion_verified'] = True
+        save(state)
+    assert scenario.get('deletion_verified'), 'inspect incomplete delete verification before restoring'
+    request = {'record_ids': [row['record_id'] for row in scenario['records']],
+               'operation_id': scenario['restore_operation']}
+    response = call(session, state, 'POST', '/api/v1/knowledge-assets/restore', json=request)
+    checks.append({'check': 'batch restore completed', 'status': 'PASS' if
+                   len(response['data']['records']) == 3 and
+                   all(row['state'] == 'active' for row in response['data']['records']) else 'FAIL'})
+    hashes = []
+    for name in names:
+        document = state['asset_documents'][name]
+        current = call(session, state, 'GET', '/api/v1/knowledge/' + document['id'])['data']
+        previous = scenario['before'][name]
+        fields = ['id', 'tenant_id', 'knowledge_base_id', 'created_at', 'folder_path',
+                  'file_hash', 'file_size', 'file_name', 'metadata', 'custom_metadata', 'tags']
+        checks.append({'file': name, 'check': 'original identity, submitter metadata, folder and tags',
+                       'status': 'PASS' if all(current.get(f) == previous.get(f) for f in fields) else 'FAIL'})
+        download = session.get(state['base_url'] + '/api/v1/knowledge/' + document['id'] + '/download', timeout=30)
+        digest = hashlib.sha256(download.content).hexdigest()
+        hashes.append({'file': name, 'knowledge_id': document['id'], 'upload_sha256': document['sha256'],
+                       'restored_sha256': digest, 'status': 'PASS' if download.status_code == 200 and
+                       digest == document['sha256'] else 'FAIL'})
+        chunks = call(session, state, 'GET', '/api/v1/chunks/' + document['id'] + '?page_size=100')['data']
+        checks.append({'file': name, 'check': 'original Chunk IDs', 'status': 'PASS' if
+                       {r['id'] for r in chunks} == {r['id'] for r in document['baseline_chunks']} else 'FAIL'})
+    save(state)
+    receipt = {'source_sha': sha, 'scope': 'real REST batch PDF/XLSX/Markdown delete and original-location restore',
+               'status': 'PASS' if all(row['status'] == 'PASS' for row in checks + hashes) else 'FAIL',
+               'checks': checks, 'hashes': hashes,
+               'physical_bytes_while_trashed': 'NOT_RUN', 'attachment_bytes': 'NOT_RUN'}
+    destination = ROOT / 'docs/development/knowledge-asset-protection/evidence/rest-batch-formats.json'
+    destination.write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf8')
+    print(json.dumps(receipt))
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['seed', 'status', 'baseline', 'trash', 'restore'])
+    parser.add_argument('action', choices=['seed', 'status', 'baseline', 'trash', 'restore',
+                                         'batch-formats', 'physical-retention'])
     parser.add_argument('--source-sha', default='')
     arguments = parser.parse_args()
     stored = json.loads(crypto.crypt(PRIVATE.read_bytes(), False))
@@ -323,5 +459,9 @@ if __name__ == '__main__':
         trash(stored, arguments.source_sha)
     elif arguments.action == 'restore':
         restore(stored, arguments.source_sha)
+    elif arguments.action == 'batch-formats':
+        batch_formats(stored, arguments.source_sha)
+    elif arguments.action == 'physical-retention':
+        physical_retention(stored, arguments.source_sha)
     else:
         status(stored)

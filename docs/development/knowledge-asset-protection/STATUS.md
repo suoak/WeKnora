@@ -1,8 +1,8 @@
 ﻿# P0 交付状态（2026-12-14）
 
-P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `5512ac368df6a377133909bfe114136efd2df988`，数据库为 3071；真实 REST、浏览器单文档删除和原位置恢复已通过，真实 Go MCP 删除隔离及 Codex 恢复后读取已有实际调用证据。完整端到端验收仍未完成，不能由这些场景替代。
+P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `7f439aabe0da0fe1f5335299724eb1918c4ec5e5`，数据库为 3071；真实 REST 四格式批量删除恢复、浏览器单文档删除恢复、原始资源保留及新回收站入口已通过。真实 Go MCP 删除隔离及 Codex 恢复后读取已有实际调用证据。完整端到端验收仍未完成，不能由这些场景替代。
 
-用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。用户同时要求回收站不占用侧边栏：已将普通入口调整至空间知识库页面“更多”菜单，企业入口保留在“企业知识资产”内；该入口调整尚待下一统一版本部署验收。
+用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。用户同时要求回收站不占用侧边栏：已将普通入口调整至空间知识库页面“更多”菜单，企业入口保留在“企业知识资产”内，已在 `7f439aa` 实际浏览器点击验收，见 `evidence/ui-recycle-entry.json` 及截图。
 
 ## 当前统一集成开发
 
@@ -12,15 +12,17 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 | 当前集成验证 | 结果 | 证据与边界 |
 | --- | --- | --- |
-| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `5512ac3`，239 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED，包括真实 PostgreSQL Map、生产 DI、模型指纹和治理恢复权限。应用原生 AnyDoc 构建 PASS；见 `evidence/application-test-host.json` |
+| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `7f439aa` 第 2 次运行，250 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED，包括真实 PostgreSQL Wiki 选择、单页恢复、Map、生产 DI、模型指纹和治理恢复权限。第 1 次运行 239 PASS、2 SKIPPED，不算单页恢复通过；其原生 AnyDoc 构建 PASS。见 `evidence/application-test-host.json`，两次原始记录保留在测试机各自 attempt 目录 |
 | Wiki 完整来源恢复及变化后继续隔离 | PASS | 本地正式 SQLite 迁移，2 个场景；保留原页面正文并核验完整来源签名，不通过恢复文档直接开放旧正文 |
 | 资源完整性与生命周期包 | PASS | 新增旧物理 URL 必须绑定明确后端的用例；SQLite 历史时间戳比较保持精确 CAS；后续提交须重跑 Linux |
 | 前端类型、生产构建与国际化 | PASS | vue-tsc、Vite 构建、16 项国际化检查 |
 | 前端全量本地测试 | PASS | `5512ac3`：2174 PASS、0 FAIL、1 SKIPPED；类型检查及生产构建 PASS。后续菜单调整另执行导航测试和类型检查 |
 | #633 CI | PARTIAL | `5512ac3` 多项业务回归已通过；lint 47 项及 Wiki 单页恢复失败正在修复。评估中心因微软软件源 403 失败，保留签名校验重跑；其余仍有运行中检查，尚无全绿结论 |
-| 统一应用部署及运行身份 | PASS | `5512ac3`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；DocReader healthy，API 实际 SHA 及 Schema 核验 PASS；`evidence/application-deployment-verification.json`。旧组件停止且 restart=no，旧 Redis DB 0 保留，新队列 DB 15 沿用；MySQL PID 1518 未变 |
+| 统一应用部署及运行身份 | PASS | `7f439aa`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；DocReader healthy，API 实际 SHA 及 Schema 核验 PASS；`evidence/application-deployment-verification.json`。旧组件停止且 restart=no，旧 Redis DB 0 保留，新队列 DB 15 沿用；MySQL PID 1518 未变 |
 | 真实 REST 上传/解析及原件 Hash 基线 | PASS | 新建专用测试 KB，Word/PDF/XLSX/Markdown 全部 completed；上传与下载 SHA256 全部一致；`evidence/rest-upload-baseline.json`、`evidence/rest-before-p0.json` |
 | 真实 REST Word 删除/恢复 | PASS | 删除后的文档、下载、Chunk 列表及 Chunk ID 均 404；三种检索隔离且有效兄弟文档召回完整；恢复原 ID、目录、标签、元数据、创建时间及 Chunk ID，文件 SHA256 一致；`evidence/rest-delete.json`、`evidence/rest-restore.json` |
+| 真实 REST PDF/XLSX/Markdown 批量删除恢复 | PASS | `5512ac3` 三份一批，逐资源下载及 Chunk ID 404，三种检索排除该批并保留正常 Word；恢复原身份、目录、标签、元数据及 Chunk ID，各文件 Hash 与上传一致；`evidence/rest-batch-formats.json` |
+| 磁盘原始资源保留 | PASS | `5512ac3` 四份新建测试文件，删除前、回收期间、恢复后资源 ID、绑定、存储后端、大小及 SHA256 完全一致；期间普通下载拒绝。只读操作员探针只读本专项文件；`evidence/physical-resource-retention.json`。独立附件尚未验收，不能以此替代 |
 | 真实浏览器普通删除及恢复 | PASS | `5512ac3` 实际点击文档菜单删除、回收站恢复及确认；原 ID、目录、标签、元数据和文件 Hash 一致。`evidence/ui-delete-restore.json`、`evidence/ui-recycle-bin-5512ac3.png`。先前 HTTP UUID 失败证据保留；本次仅单 Word 场景 |
 | 真实 Personal Go MCP / Codex | PARTIAL | Go SDK 三种检索和 grep 在删除后排除 Word、保留三份兄弟文档，按 ID 读取拒绝；真实 Codex 检索恢复后的四份文档并读取 Word。`evidence/mcp_browser_trashed_sdk.json`、`evidence/codex-restored.json`；完整权限、并发及新增能力回归尚未完成 |
 | GitLab / Confluence 真实数据源 | NOT_RUN | 按用户明确要求延至生产阶段验证；不将既有单元测试当成提供方真实验收 |
@@ -50,7 +52,9 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 这些 PR 是有依赖的草稿，不代表任一独立启用后已经具备完整 P0。#625 曾发现三处 staticcheck 问题，已在 96603525b 修复，全部 13 项 CI 已通过；#626 与 #627 各 11 项 CI 已通过。其余新增 PR 仍有完整构建检查运行中，见 evidence/ci-snapshot-20261214.json。#630 的软件源 403 失败作业已在保留签名验证的前提下单独重跑。不能将运行中检查写成通过。
 
-重新获取基线：suoak/main 为 a585286721cdc29b5a33369beb85165eb0e2271f；Tencent/main 为 d167127197930233527b55cdfe77db3544a826d8。上游文档 ACL 调研与操作授权架构见 RESOURCE_AUTHORIZATION.md；#2024、#4216、#5807 是 issue，不能当成可直接移植的 PR。
+最新重新获取基线：suoak/main 为 b8ce9d2f4bd36825b22fafec3bfed649a5e405e1；Tencent/main 为 a67ae905fea9e95b9068ead3334a2ddebcfd344d。已正常合并最新主仓库 main 到集成分支，保留其提交人 UI 精简和运维修复；尚未部署这次 main 合并提交。上游文档 ACL 调研与操作授权架构见 RESOURCE_AUTHORIZATION.md；#2024、#4216、#5807 是 issue，不能当成可直接移植的 PR。
+
+原 #628→#629→#630→#632 的 Wiki 查询/恢复 CI 修复已按正常合并传播，保留原提交及依赖；验证后只移入三份相关文件，未复制整条业务开发分支，见 `evidence/wiki-ci-chain-repair-phase2.json`。集成分支已再次正常合入更新后的 #632；各草稿仍未合入 main，CI 仍须等待实际结果。
 
 ## 真实测试证据与限制
 
