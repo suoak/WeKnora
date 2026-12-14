@@ -273,7 +273,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewAssetLifecycleService))
 	must(container.Decorate(service.ConfigureKnowledgeAssetLifecycle))
 	must(container.Decorate(service.ConfigureKnowledgeBaseAssetGovernance))
-	must(container.Decorate(service.ConfigureTenantAssetGovernance))
 	must(container.Provide(mcpserver.NewConfiguredPersonalServer))
 	must(container.Provide(service.NewPersonalContent))
 	must(container.Decorate(mcpserver.ConfigurePersonalContentServer))
@@ -676,6 +675,13 @@ func BuildContainer(container *dig.Container) *dig.Container {
 
 	// Router configuration
 	logger.Debugf(ctx, "[Container] Registering router and starting task server...")
+	// Portal authorization uses ModelService, which already depends on the
+	// tenant service. Wire this governance extension after construction to
+	// avoid a Tenant -> Asset -> Portal -> Model -> Tenant dependency cycle.
+	must(container.Invoke(func(tenants interfaces.TenantService, assets *service.AssetLifecycleService) error {
+		_, err := service.ConfigureTenantAssetGovernance(tenants, assets)
+		return err
+	}))
 	must(container.Provide(router.NewRouter))
 	must(container.Invoke(configurePersonalRecovery))
 	must(container.Invoke(configurePublishedSnapshotPortal))

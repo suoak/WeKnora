@@ -82,8 +82,20 @@ try:
   'github.com/mattn/go-sqlite3','golang.org/x/crypto','golang.org/x/sync','golang.org/x/text',
   'golang.org/x/sys','github.com/stretchr/testify','github.com/davecgh/go-spew',
   'github.com/pmezard/go-difflib','gopkg.in/yaml.v3']
- proxy=root/'module-proxy';proxy.mkdir()
- if APPLICATION:
+ cache_root=root
+ if CACHE_FROM:
+  assert APPLICATION and len(CACHE_FROM)==40 and all(c in '0123456789abcdef' for c in CACHE_FROM)
+  cache_root=pathlib.Path(PARENT)/('asset-application-'+CACHE_FROM[:12]+'-attempt-1')
+  assert cache_root.resolve()==cache_root and cache_root.stat().st_uid==os.geteuid()
+  prior=json.loads((cache_root/'result.json').read_text())
+  assert prior['source_sha']==CACHE_FROM and prior['status'] in ['PASS','FAIL']
+  for name in prior['created_containers']:
+   info=json.loads(run(['docker','inspect',name]))[0]
+   assert info['Config']['Labels'].get(label)==CACHE_FROM and not info['State']['Running']
+  result['build_cache_source_sha']=CACHE_FROM
+ proxy=cache_root/'module-proxy'
+ if not CACHE_FROM:proxy.mkdir()
+ if APPLICATION and not CACHE_FROM:
   run(['docker','cp',donor+':/go/pkg/mod/cache/download/.',str(proxy)],300)
  for module in ([] if APPLICATION else modules):
   version=versions[module]
@@ -105,7 +117,8 @@ try:
   if check.returncode==0:break
   time.sleep(1)
  else:raise RuntimeError('isolated postgres readiness failed')
- (root/'go-cache').mkdir();(root/'go-mod').mkdir()
+ if not CACHE_FROM:
+  (cache_root/'go-cache').mkdir();(cache_root/'go-mod').mkdir()
  include=root/'ci-includes';include.mkdir()
  if APPLICATION:
   import zipfile
@@ -123,8 +136,8 @@ try:
   '-e','KNOWHUB_ASSET_JOURNAL_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
-  '-v',str(root/'go-cache')+':/root/.cache/go-build',
-  '-v',str(root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
+  '-v',str(cache_root/'go-cache')+':/root/.cache/go-build',
+  '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
   'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
  if APPLICATION:
   command+=['-run','^TestAssetBusiness','./internal/application/service']
@@ -160,7 +173,11 @@ def target(sha, attempt, application=False):
     return host.PARENT + ("/asset-application-" if application else "/asset-retention-") + sha[:12] + "-attempt-" + attempt
 
 
-def start(sha, attempt, application=False):
+def start(sha, attempt, application=False, cache_from=""):
+    if cache_from:
+        target(cache_from, "1", True)
+        if not application:
+            raise ValueError("application build cache only")
     remote = target(sha, attempt, application)
     local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
     local.mkdir(exist_ok=True, parents=True)
@@ -171,7 +188,7 @@ def start(sha, attempt, application=False):
     archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
     worker = ("ROOT=" + repr(remote) + "\nSHA=" + repr(sha) + "\nATTEMPT=" + repr(attempt)
               + "\nPARENT=" + repr(host.PARENT)
-              + "\nAPPLICATION=" + repr(application)
+              + "\nAPPLICATION=" + repr(application) + "\nCACHE_FROM=" + repr(cache_from)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
               + "\n" + WORKER)
     with host.connect() as client:
@@ -234,8 +251,9 @@ if __name__ == "__main__":
     parser.add_argument("sha")
     parser.add_argument("--attempt", default="1")
     parser.add_argument("--application", action="store_true")
+    parser.add_argument("--cache-from", default="")
     args = parser.parse_args()
     if args.action == "start":
-        start(args.sha, args.attempt, args.application)
+        start(args.sha, args.attempt, args.application, args.cache_from)
     else:
         status(args.sha, args.attempt, args.application)
