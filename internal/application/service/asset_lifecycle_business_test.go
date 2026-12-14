@@ -174,6 +174,67 @@ func TestAssetBusinessBatchAuthorizationDoesNotPartiallyTrash(t *testing.T) {
 	require.NoError(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID))
 }
 
+func TestAssetBusinessEnterpriseGovernanceCannotRevealAnotherSpacesMetadata(t *testing.T) {
+	s, ctx, _, _, original := assetBusinessFixture(t)
+	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{original.ID}, Reason: "private actor reason"})
+	require.NoError(t, err)
+	require.NoError(t, s.db.Exec("UPDATE users SET is_system_admin=true WHERE id='B'").Error)
+	governor := types.WithPrincipal(types.WithCaller(context.Background(), types.Caller{
+		UserID: "B", TenantID: 99, Role: types.TenantRoleViewer,
+	}), types.Principal{Type: types.PrincipalWebUser, ID: "B"})
+	page, err := s.List(governor, AssetRecycleQuery{Scope: "enterprise", KBID: original.KnowledgeBaseID})
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.True(t, page.Items[0].MetadataRedacted)
+	require.Empty(t, page.Items[0].Title)
+	require.Empty(t, page.Items[0].ActorID)
+	require.Empty(t, page.Items[0].Reason)
+	require.True(t, page.Items[0].CanRestore, "governance restore is independent of body read")
+	searched, err := s.List(governor, AssetRecycleQuery{
+		Scope: "enterprise", KBID: original.KnowledgeBaseID, Search: original.Title,
+	})
+	require.NoError(t, err)
+	require.Zero(t, searched.Total, "search/count cannot turn governance into a title oracle")
+	_, err = s.Restore(governor, AssetRestoreRequest{RecordIDs: []string{page.Items[0].ID}})
+	require.NoError(t, err)
+	_, err = access.NewResourceAuthorizer(s.access).AuthorizeBatch(governor, types.ResourceRead,
+		[]access.ResourceRef{{TenantID: original.TenantID, KBID: original.KnowledgeBaseID, KnowledgeID: original.ID}})
+	require.ErrorIs(t, err, access.ErrForbidden, "restoring the original audience cannot create governor body access")
+}
+
+func TestAssetBusinessRestoreUsesModelSemanticsAcrossWorkerRestart(t *testing.T) {
+	for _, changed := range []bool{false, true} {
+		t.Run(map[bool]string{false: "timestamp-only-reconcile", true: "embedding-dimension-changed"}[changed], func(t *testing.T) {
+			s, ctx, _, _, original := assetBusinessFixture(t)
+			model := &types.Model{
+				ID: "asset-model", TenantID: 1, Name: "asset-embedding",
+				Type: types.ModelTypeEmbedding, Source: "remote", Status: types.ModelStatusActive,
+				Parameters: types.ModelParameters{EmbeddingParameters: types.EmbeddingParameters{Dimension: 8}},
+			}
+			require.NoError(t, s.db.Create(model).Error)
+			require.NoError(t, s.db.Model(&types.Knowledge{}).Where("id=?", original.ID).
+				Update("embedding_model_id", model.ID).Error)
+			require.NoError(t, s.db.Table("knowledge_bases").Where("id=?", original.KnowledgeBaseID).
+				Update("embedding_model_id", model.ID).Error)
+			trashed, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{original.ID}})
+			require.NoError(t, err)
+			updates := map[string]any{"updated_at": time.Now().UTC().Add(time.Hour)}
+			if changed {
+				model.Parameters.EmbeddingParameters.Dimension = 16
+				updates["parameters"] = model.Parameters
+			}
+			require.NoError(t, s.db.Model(&types.Model{}).Where("id=?", model.ID).Updates(updates).Error)
+			_, err = s.Restore(ctx, AssetRestoreRequest{RecordIDs: []string{trashed[0].RecordID}})
+			if changed {
+				require.ErrorIs(t, err, recycle.ErrRebuildRequired)
+				require.ErrorIs(t, types.CheckAssetDocumentRead(s.db, original.ID, original.KnowledgeBaseID), types.ErrAssetNotVisible)
+			} else {
+				require.NoError(t, err, "restarting a Worker with unchanged model configuration must not require reparse")
+			}
+		})
+	}
+}
+
 func TestAssetBusinessPersonalKeyUsesLiveCredentialAndCurrentOwner(t *testing.T) {
 	s, ctx, _, _, original := assetBusinessFixture(t)
 	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{

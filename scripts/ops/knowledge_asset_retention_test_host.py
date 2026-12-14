@@ -135,6 +135,8 @@ try:
   '-v',str(include)+':/ci-includes:ro',
   '-e','KNOWHUB_ASSET_JOURNAL_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
+  '-e','WIKI_HISTORY_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
+   ':5432/asset_journal_test?sslmode=disable',
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
   '-v',str(cache_root/'go-cache')+':/root/.cache/go-build',
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,

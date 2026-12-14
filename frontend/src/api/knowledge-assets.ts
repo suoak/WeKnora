@@ -1,4 +1,5 @@
 import { get, post } from '@/utils/request'
+import { makeSteerClientId as newOperationID } from '@/utils/steerId'
 
 export interface RecycleEntry {
   id: string
@@ -36,6 +37,6 @@ export function restoreRecycledKnowledge(entries: RecycleEntry[], operationID: s
   })
 }
 
-export function trashKnowledge(ids: string[], reason = '', operationID = crypto.randomUUID()) {
+export function trashKnowledge(ids: string[], reason = '', operationID = newOperationID()) {
   return post('/api/v1/knowledge-assets/trash', { ids, reason, operation_id: operationID })
 }

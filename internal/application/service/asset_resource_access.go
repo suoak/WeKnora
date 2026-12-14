@@ -219,7 +219,10 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 		if resolved != nil && !assetReadOperation(op) {
 			baseAllowed = baseAllowed && access.RequireKBWrite(resolved.Context(fresh), parent) == nil
 		}
-		if op == types.ResourceInspectAsset {
+		if op == types.ResourceInspectAsset || op == types.ResourceRestore {
+			// Governance can restore the same retained asset in place without
+			// obtaining a read/download grant. Source and document policies
+			// below still apply; no historical audience is restored.
 			baseAllowed = identity.IsSystemAdmin || (memberActive && caller.TenantID == ref.TenantID &&
 				member.Role.HasPermission(types.TenantRoleAdmin)) || baseAllowed
 		}

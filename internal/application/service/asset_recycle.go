@@ -68,6 +68,7 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
+	memberActive := err == nil
 	liveCaller := caller
 	liveCaller.Role = member.Role
 	ctx = types.WithLegacyReadScope(types.WithCaller(ctx, liveCaller))
@@ -111,7 +112,18 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 		return nil, err
 	}
 	var allowed []string
+	var readable []string
 	for _, kb := range candidates {
+		parent := &types.KnowledgeBase{ID: kb.ID, TenantID: kb.TenantID, PrivateOwnerID: kb.PrivateOwnerID}
+		// A governance listing grant is independent of the current right to
+		// learn document titles, reasons or actors. Reuse the existing live KB
+		// read policy, including shares, before projecting any such metadata.
+		if memberActive {
+			if _, err := access.ResolveKB(ctx, access.KBRequest{Caller: liveCaller}, parent,
+				types.OrgRoleViewer, s.access.shares, s.access.agents); err == nil {
+				readable = append(readable, kb.ID)
+			}
+		}
 		if query.Scope == "enterprise" || query.Scope == "space" {
 			allowed = append(allowed, kb.ID)
 			continue
@@ -122,7 +134,6 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 		if !member.Role.HasPermission(types.TenantRoleContributor) {
 			continue
 		}
-		parent := &types.KnowledgeBase{ID: kb.ID, TenantID: kb.TenantID, PrivateOwnerID: kb.PrivateOwnerID}
 		grant, err := access.ResolveKB(ctx, access.KBRequest{Caller: types.CallerFromContext(ctx)}, parent,
 			types.OrgRoleEditor, s.access.shares, s.access.agents)
 		if err == nil && access.RequireKBWrite(grant.Context(ctx), parent) == nil {
@@ -133,13 +144,13 @@ func (s *AssetLifecycleService) List(ctx context.Context, query AssetRecycleQuer
 	if len(allowed) == 0 {
 		return page, nil
 	}
-	metadataAllowed := `(p.owner_id IS NULL OR p.owner_id=?) AND NOT EXISTS(
+	metadataAllowed := `(p.owner_id IS NULL OR p.owner_id=?) AND tr.knowledge_base_id IN ? AND NOT EXISTS(
 SELECT 1 FROM feishu_legacy_resources lr WHERE lr.tenant_id=tr.tenant_id
 AND lr.knowledge_id=k.id AND lr.state IN ('hold','revoked'))`
-	if s.access.document != nil && s.access.document.enabled {
+	if len(readable) == 0 || s.access.document != nil && s.access.document.enabled {
 		metadataAllowed = "1=0"
 	}
-	args := []any{caller.UserID}
+	args := []any{caller.UserID, readable}
 	if metadataAllowed == "1=0" {
 		args = nil
 	}

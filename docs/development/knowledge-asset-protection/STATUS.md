@@ -1,24 +1,28 @@
 ﻿# P0 交付状态（2026-12-14）
 
-P0 尚未完成，未执行统一应用部署、完整端到端验收或合入 main。生产和历史业务记录保持不变。底层集成测试通过不能代替完整业务验收。
+P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `247caccf8f14a3b6fd4a618b9f2a1830f2a255a3`，数据库已迁移至 3071；真实 REST 单文档删除、读取/检索隔离和原位置恢复已通过。完整端到端验收仍未完成，不能由这些场景替代。
 
 ## 当前统一集成开发
 
 唯一集成分支为 `integration/knowledge-asset-p0`，由 #632 的 22fe1826b 接续并正常合入 #624，保留原有提交。统一草稿 PR 为 [#633](https://github.com/suoak/WeKnora/pull/633)，没有替代或关闭原有 PR。新增代码仍在开发和验证中，不能据此发布或合入 main。
 
-已加入真实数据库权限适配器、删除/恢复业务编排、回收站 API 和页面、原始资源治理绑定、旧删除任务载荷保留及隔离。Wiki 恢复只有在原页面签名、全部当前来源内容证明和回收记录均验证一致时才解除 hold；来源变化仍保持隔离，定向重算路径尚待完成。生产 DI 的循环依赖已修复。
+已加入真实数据库权限适配器、删除/恢复业务编排、回收站 API 和页面、原始资源治理绑定、旧删除任务载荷保留及隔离，以及已接受来源替换/源删除的保留编排。Wiki 恢复只有在原页面签名、全部当前来源内容证明和回收记录均验证一致时才解除 hold；来源变化仍保持隔离，定向重算路径尚待完成。实际应用依赖图及 Lite/Redis 路由装配已通过 Linux 测试。
 
 | 当前集成验证 | 结果 | 证据与边界 |
 | --- | --- | --- |
-| Linux 应用层删除/恢复专项 | PASS | 9d284d0b9d294ec7a66c1a54c1eb7c71c2256f3d，3 项业务测试，`evidence/application-test-host.json`；实际服务、正式迁移至 3071、原文件 Hash、撤权、批量原子性、治理/正文分离；不是 E2E |
+| Linux 应用/权限/仓库/生命周期扩展专项 | PARTIAL | `247caccf8`，234 个测试及子测试事件 PASS、0 FAIL、1 SKIPPED；跳过的是 PostgreSQL Map 检查，不能算通过。已补 `WIKI_HISTORY_POSTGRES_DSN`，待下一提交重跑。应用原生 AnyDoc 构建 PASS；见 `evidence/application-test-host.json` |
 | Wiki 完整来源恢复及变化后继续隔离 | PASS | 本地正式 SQLite 迁移，2 个场景；保留原页面正文并核验完整来源签名，不通过恢复文档直接开放旧正文 |
 | 资源完整性与生命周期包 | PASS | 新增旧物理 URL 必须绑定明确后端的用例；SQLite 历史时间戳比较保持精确 CAS；后续提交须重跑 Linux |
 | 前端类型、生产构建与国际化 | PASS | vue-tsc、Vite 构建、16 项国际化检查 |
-| 前端全量本地测试 | PARTIAL | 第二轮 2171 PASS、3 FAIL、1 SKIPPED；1 项新页面字号 token 问题已修复，2 项需要 POSIX shell；配置已有 Git Bash 后相关 28 项专项全部 PASS；未将此前全量结果改写为通过 |
+| 前端全量本地测试 | PASS | `36ddcd5a0`：2174 PASS、0 FAIL、1 SKIPPED；使用现有 Git Bash。`247caccf8` 类型检查及生产构建 PASS；后续 HTTP UUID 修复尚待重跑/部署 |
 | #633 CI | PARTIAL | 首次应用测试因夹具遗漏必填 summary_model_id 失败，已修复；后续检查仍在运行，尚无全绿结论 |
-| 统一应用部署及真实客户端验收 | NOT_RUN | APP/Frontend/Worker/DocReader/MCP 尚未统一部署当前集成提交 |
+| 统一应用部署及运行身份 | PASS | `247caccf8`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；DocReader healthy，API 实际 SHA 及 Schema 核验 PASS；`evidence/application-deployment-verification.json`。旧组件停止且 restart=no，旧 Redis DB 0 保留，新队列 DB 15；MySQL PID 1518 未变 |
+| 真实 REST 上传/解析及原件 Hash 基线 | PASS | 新建专用测试 KB，Word/PDF/XLSX/Markdown 全部 completed；上传与下载 SHA256 全部一致；`evidence/rest-upload-baseline.json`、`evidence/rest-before-p0.json` |
+| 真实 REST Word 删除/恢复 | PASS | 删除后的文档、下载、Chunk 列表及 Chunk ID 均 404；三种检索隔离且有效兄弟文档召回完整；恢复原 ID、目录、标签、元数据、创建时间及 Chunk ID，文件 SHA256 一致；`evidence/rest-delete.json`、`evidence/rest-restore.json` |
+| 真实浏览器回收站 | PARTIAL | 页面及本人删除记录可见，截图 `evidence/ui-recycle-bin-247cacc.png`；恢复按钮因 HTTP 下 randomUUID 缺失失败。已复用 getRandomValues UUID 工具修复，待重新构建部署后实际点击验收，未记 UI 恢复 PASS |
+| 真实 Personal Go MCP/Codex、外部来源与完整业务回归 | NOT_RUN | 尚未完成；GitLab/Confluence 测试地址和凭证安全配置位置已向用户异步询问，其他工作继续 |
 
-索引失效后的隐藏恢复加工、后台补偿消费、Wiki 多来源定向重算、来源同步内部清理编排、历史下载链接的当前权限、统一读取权限运行接入仍待完成。不得以当前 3 项应用层测试或原有 89 项底层测试代替完整业务验收。
+索引失效后的隐藏恢复加工、后台补偿消费、Wiki 多来源定向重算、部分来源清理编排、历史下载链接的当前权限、统一读取权限完整接入仍待完成。当前工作区还在验证回收站元数据权限、治理恢复与正文权限分离、模型指纹跨 Worker 重启及 SQL 数量度量。不得将这些尚未验证的修改或原有底层测试当作 P0 完整验收通过。
 
 ## 可评审交付
 
@@ -58,7 +62,7 @@ P0 尚未完成，未执行统一应用部署、完整端到端验收或合入 m
 
 宿主机上的 mysql.service 属于其他生产业务：持续 active、PID 1518 未变化，没有修改服务、容器、数据、配置或备份。最新只读观察磁盘可用约 198.7 GB，主应用 28480/health 与前端 28481 均返回 200，运行容器仍为 8 个；见 evidence/host-post-test-health.json。仍使用已建立的固定 SSH/DPAPI 运维连接。
 
-保留的应用、前端、DocReader、Worker、MCP 仍是历史版本；HTTP 200 不代表部署了 P0。原业务数据库 Schema 与来源盘点见 evidence/test-readiness.json，不对该业务数据库擅自恢复历史数据。本次新迁移只进入合成测试库；不得将其他业务 MySQL 作为测试库。
+旧应用基线实际为 `7a055a42c9e418280865f2dd10e582e1e2114797`、Schema 3064；已在保留备份、停止旧 Worker 后切换至上述 P0 集成版本和 Schema 3071。只新建本专项验收 KB/文档，不恢复或修改历史业务知识。测试前后原件与检索基线见 `evidence/rest-before-p0.json`；SQL 请求数量尚未测量，不能宣称性能验收完成。不得将其他业务 MySQL 作为测试库。
 
 ## 部署与合入前必须完成
 

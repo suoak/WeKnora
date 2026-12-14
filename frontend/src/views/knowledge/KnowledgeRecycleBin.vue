@@ -80,6 +80,7 @@ import { MessagePlugin } from 'tdesign-vue-next'
 import { listRecycledKnowledge, restoreRecycledKnowledge, type RecycleEntry } from '@/api/knowledge-assets'
 import { useAuthStore } from '@/stores/auth'
 import { invalidatePortalAssets } from '@/stores/portalEvents'
+import { makeSteerClientId as newOperationID } from '@/utils/steerId'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -141,7 +142,7 @@ function selectAll(checked: boolean) { selected.value = new Set(checked ? restor
 function confirmRestore(entries: RecycleEntry[]) {
   pending.value = entries.filter(entry => entry.can_restore)
   if (!pending.value.length) return
-  operationID.value = crypto.randomUUID()
+  operationID.value = newOperationID()
   restoreDialog.value = true
 }
 async function restore() {

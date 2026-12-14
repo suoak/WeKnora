@@ -64,14 +64,17 @@ type AssetOperationResult struct {
 }
 
 type assetRecoveryMetadata struct {
-	ModelID      string               `json:"model_id"`
-	ModelDigest  string               `json:"model_digest"`
-	ChunkDigest  string               `json:"chunk_digest"`
-	ChunkCount   int                  `json:"chunk_count"`
-	ParseStatus  string               `json:"parse_status"`
-	FolderPath   string               `json:"folder_path"`
-	Tags         []types.KnowledgeTag `json:"tags"`
-	IndexingHash string               `json:"indexing_hash"`
+	ModelID            string               `json:"model_id"`
+	ModelDigest        string               `json:"model_digest"`
+	ModelDigestVersion int                  `json:"model_digest_version,omitempty"`
+	ModelUsable        bool                 `json:"model_usable"`
+	LegacyModelDigest  string               `json:"-"`
+	ChunkDigest        string               `json:"chunk_digest"`
+	ChunkCount         int                  `json:"chunk_count"`
+	ParseStatus        string               `json:"parse_status"`
+	FolderPath         string               `json:"folder_path"`
+	Tags               []types.KnowledgeTag `json:"tags"`
+	IndexingHash       string               `json:"indexing_hash"`
 }
 
 func assetOperationID(id string) (string, error) {
@@ -379,24 +382,36 @@ WHERE r.knowledge_id=? AND t.tenant_id=? AND t.knowledge_base_id=? ORDER BY t.id
 		row.ID, row.TenantID, row.KnowledgeBaseID).Scan(&tags).Error; err != nil {
 		return assetRecoveryMetadata{}, err
 	}
-	var model struct {
-		ID        string
-		Name      string
-		UpdatedAt time.Time
-	}
+	var model types.Model
 	if row.EmbeddingModelID != "" {
-		if err := tx.Table("models").Select("id,name,updated_at").Where("id=?",
+		if err := tx.Unscoped().Table("models").Select("id,name,type,source,parameters,status,deleted_at,updated_at").
+			Clauses(clause.Locking{Strength: "SHARE"}).Where("id=?",
 			row.EmbeddingModelID).Take(&model).Error; err != nil {
 			return assetRecoveryMetadata{}, err
 		}
 	}
+	// Builtin YAML reconciliation updates updated_at at every Worker start.
+	// Bind recovery to embedding semantics, not that operational timestamp or
+	// credential/concurrency changes. Keep v1 comparison for existing records.
+	legacy := struct {
+		ID, Name  string
+		UpdatedAt time.Time
+	}{model.ID, model.Name, model.UpdatedAt}
+	parameters := model.Parameters
+	parameters.APIKey, parameters.AppSecret, parameters.MaxConcurrency = "", "", 0
+	modelDigest := assetFactDigest([]any{
+		model.ID, model.Name, model.Type, model.Source,
+		parameters, model.Status, model.DeletedAt.Valid,
+	})
 	var kb struct{ EmbeddingModelID, IndexingStrategy string }
 	if err := tx.Table("knowledge_bases").Select("embedding_model_id,indexing_strategy").
 		Where("id=? AND tenant_id=?", row.KnowledgeBaseID, row.TenantID).Take(&kb).Error; err != nil {
 		return assetRecoveryMetadata{}, err
 	}
 	return assetRecoveryMetadata{
-		ModelID: row.EmbeddingModelID, ModelDigest: assetFactDigest(model),
+		ModelID: row.EmbeddingModelID, ModelDigest: modelDigest,
+		ModelDigestVersion: 2, LegacyModelDigest: assetFactDigest(legacy),
+		ModelUsable: row.EmbeddingModelID == "" || model.Status == types.ModelStatusActive && !model.DeletedAt.Valid,
 		ChunkDigest: assetFactDigest(chunks), ChunkCount: len(chunks), ParseStatus: row.ParseStatus,
 		FolderPath: row.FolderPath, Tags: tags, IndexingHash: assetFactDigest(kb),
 	}, nil
@@ -477,7 +492,11 @@ func (s *AssetLifecycleService) Restore(ctx context.Context, request AssetRestor
 				return err
 			}
 			old := original.RecoveryMetadata
-			if old.ModelID != current.ModelID || old.ModelDigest != current.ModelDigest ||
+			modelMatches := old.ModelDigest == current.ModelDigest
+			if old.ModelDigestVersion == 0 {
+				modelMatches = old.ModelDigest == current.LegacyModelDigest
+			}
+			if !current.ModelUsable || old.ModelID != current.ModelID || !modelMatches ||
 				old.IndexingHash != current.IndexingHash || old.ChunkDigest != current.ChunkDigest ||
 				(old.ChunkCount == 0 && old.ParseStatus != types.ParseStatusCompleted) {
 				return recycle.ErrRebuildRequired
