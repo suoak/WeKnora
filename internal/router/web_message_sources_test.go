@@ -26,7 +26,9 @@ func (u webSourceUsers) GetUserByID(context.Context, string) (*types.User, error
 
 type webSourceMembers struct{ members [](*types.TenantMember) }
 
-func (m webSourceMembers) GetMembership(_ context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+func (m webSourceMembers) GetMembership(
+	_ context.Context, userID string, tenantID uint64,
+) (*types.TenantMember, error) {
 	for _, member := range m.members {
 		if member != nil && member.UserID == userID && member.TenantID == tenantID && !member.DeletedAt.Valid {
 			copyMember := *member
@@ -101,8 +103,8 @@ func (r webSourceStorageResolver) ResolveFileService(context.Context, *types.Ten
 }
 
 func newWebSourceTestEngine(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	message *types.Message,
 	resource *types.StoredResource,
 	kbTenant uint64,
@@ -119,12 +121,12 @@ func newWebSourceTestEngine(
 			}
 		}
 	}
-	return newWebSourceTestEngineWithHooks(t, ctx, message, resource, kbTenant, selection, storage, hooks)
+	return newWebSourceTestEngineWithHooks(ctx, t, message, resource, kbTenant, selection, storage, hooks)
 }
 
 func newWebSourceTestEngineWithHooks(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	message *types.Message,
 	resource *types.StoredResource,
 	kbTenant uint64,
@@ -167,8 +169,14 @@ func newWebSourceTestEngineWithHooks(
 		"kb-d": {ID: "kb-d", TenantID: 4},
 	}
 	docs := &webSourceKnowledge{rows: map[string]*types.Knowledge{
-		"doc-b": {ID: "doc-b", KnowledgeBaseID: "kb-b", TenantID: 2, EnableStatus: "enabled", UpdatedAt: webSourceDocUpdated},
-		"doc-d": {ID: "doc-d", KnowledgeBaseID: "kb-d", TenantID: 4, EnableStatus: "enabled", UpdatedAt: webSourceDocUpdated},
+		"doc-b": {
+			ID: "doc-b", KnowledgeBaseID: "kb-b", TenantID: 2,
+			EnableStatus: "enabled", UpdatedAt: webSourceDocUpdated,
+		},
+		"doc-d": {
+			ID: "doc-d", KnowledgeBaseID: "kb-d", TenantID: 4,
+			EnableStatus: "enabled", UpdatedAt: webSourceDocUpdated,
+		},
 	}}
 	if hooks.mutateDocs != nil {
 		hooks.mutateDocs(docs)
@@ -189,7 +197,6 @@ func newWebSourceTestEngineWithHooks(
 		&stubTenantService{get: func(_ context.Context, id uint64) (*types.Tenant, error) {
 			return &types.Tenant{ID: id, Name: "tenant", Status: "active"}, nil
 		}},
-		storage,
 		webSourceStorageResolver{files: storage, err: hooks.storageError},
 		catalog,
 		webSourceKBService{kbs: kbs},
@@ -248,7 +255,9 @@ func (*webSourcePolicy) CheckKnowledgeBaseRead(context.Context, types.Caller, *t
 	return nil
 }
 
-func (p *webSourcePolicy) ResolveDocuments(context.Context, types.Caller, *types.KnowledgeBase) (access.WebDocumentSelection, error) {
+func (p *webSourcePolicy) ResolveDocuments(
+	context.Context, types.Caller, *types.KnowledgeBase,
+) (access.WebDocumentSelection, error) {
 	return p.selection, nil
 }
 
@@ -294,7 +303,7 @@ func webSourceMessage() *types.Message {
 }
 
 func TestWebMessageSourceRouteServesAllowedWorkspaceBSource(t *testing.T) {
-	engine, opened := newWebSourceTestEngine(t, webSourceContext("user-a", 1), webSourceMessage(),
+	engine, opened := newWebSourceTestEngine(webSourceContext("user-a", 1), t, webSourceMessage(),
 		&types.StoredResource{
 			Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2,
 			PhysicalPath: "local://2/exports/chart.png", OriginalName: "chart.png", MimeType: "image/png",
@@ -326,11 +335,12 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 		Handle: "WiEbSoUrCeD00000000000", TenantID: 4, PhysicalPath: "local://4/exports/secret.png",
 	}
 	t.Run("workspace D and Portal-public denial", func(t *testing.T) {
-		engine, opened := newWebSourceTestEngine(t, webSourceContext("user-a", 1), messageD, resourceD, 4,
+		engine, opened := newWebSourceTestEngine(webSourceContext("user-a", 1), t, messageD, resourceD, 4,
 			access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
-			"/sessions/session-1/messages/message-1/sources?file_path="+url.QueryEscape("resource://WiEbSoUrCeD00000000000"), nil))
+			"/sessions/session-1/messages/message-1/sources?file_path="+
+				url.QueryEscape("resource://WiEbSoUrCeD00000000000"), nil))
 		if w.Code != http.StatusForbidden || len(*opened) != 0 {
 			t.Fatalf("status=%d opened=%v", w.Code, *opened)
 		}
@@ -338,8 +348,10 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 	})
 	t.Run("disabled user", func(t *testing.T) {
 		ctx := webSourceContext("user-a", 1)
-		engine, opened := newWebSourceTestEngineWithHooks(t, ctx, webSourceMessage(),
-			&types.StoredResource{Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png"},
+		engine, opened := newWebSourceTestEngineWithHooks(ctx, t, webSourceMessage(),
+			&types.StoredResource{
+				Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png",
+			},
 			2, access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil,
 			&webSourceTestHooks{mutateUsers: func(users *webSourceUsers) {
 				users.user.IsActive = false
@@ -352,9 +364,12 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 		}
 		assertOpaqueNoLocator(t, w, "local://2/exports/chart.png")
 
-		forged := context.WithValue(ctx, types.PrincipalContextKey, types.Principal{Type: types.PrincipalEmbedChannel, ID: "embed"})
-		engine2, opened2 := newWebSourceTestEngine(t, forged, webSourceMessage(),
-			&types.StoredResource{Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png"},
+		forged := context.WithValue(ctx, types.PrincipalContextKey,
+			types.Principal{Type: types.PrincipalEmbedChannel, ID: "embed"})
+		engine2, opened2 := newWebSourceTestEngine(forged, t, webSourceMessage(),
+			&types.StoredResource{
+				Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png",
+			},
 			2, access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil)
 		w = httptest.NewRecorder()
 		engine2.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
@@ -365,8 +380,10 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 		assertOpaqueNoLocator(t, w, "local://2/exports/chart.png")
 	})
 	t.Run("revoked B membership", func(t *testing.T) {
-		engine, opened := newWebSourceTestEngineWithHooks(t, webSourceContext("user-a", 1), webSourceMessage(),
-			&types.StoredResource{Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png"},
+		engine, opened := newWebSourceTestEngineWithHooks(webSourceContext("user-a", 1), t, webSourceMessage(),
+			&types.StoredResource{
+				Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png",
+			},
 			2, access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil,
 			&webSourceTestHooks{mutateMembers: func(members *webSourceMembers) {
 				for _, member := range members.members {
@@ -386,8 +403,10 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 	t.Run("unverified scoped message", func(t *testing.T) {
 		message := webSourceMessage()
 		message.ExecutionContext.KnowledgeEvidenceVerified = false
-		engine, opened := newWebSourceTestEngine(t, webSourceContext("user-a", 1), message,
-			&types.StoredResource{Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png"},
+		engine, opened := newWebSourceTestEngine(webSourceContext("user-a", 1), t, message,
+			&types.StoredResource{
+				Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png",
+			},
 			2, access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
@@ -398,8 +417,10 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 		assertOpaqueNoLocator(t, w, "local://2/exports/chart.png")
 	})
 	t.Run("document restrictions", func(t *testing.T) {
-		engine, opened := newWebSourceTestEngine(t, webSourceContext("user-a", 1), webSourceMessage(),
-			&types.StoredResource{Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png"},
+		engine, opened := newWebSourceTestEngine(webSourceContext("user-a", 1), t, webSourceMessage(),
+			&types.StoredResource{
+				Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png",
+			},
 			2, access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil, func(docs *webSourceKnowledge) {
 				docs.rows["doc-b"].EnableStatus = "disabled"
 			})
@@ -412,12 +433,15 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 		assertOpaqueNoLocator(t, w, "local://2/exports/chart.png")
 	})
 	t.Run("forged source resource", func(t *testing.T) {
-		engine, opened := newWebSourceTestEngine(t, webSourceContext("user-a", 1), webSourceMessage(),
-			&types.StoredResource{Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png"},
+		engine, opened := newWebSourceTestEngine(webSourceContext("user-a", 1), t, webSourceMessage(),
+			&types.StoredResource{
+				Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png",
+			},
 			2, access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet,
-			"/sessions/session-1/messages/message-1/sources?file_path="+url.QueryEscape("resource://Forged000000000000000"), nil))
+			"/sessions/session-1/messages/message-1/sources?file_path="+
+				url.QueryEscape("resource://Forged000000000000000"), nil))
 		if w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
 			t.Fatalf("status=%d", w.Code)
 		}
@@ -429,8 +453,10 @@ func TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely(t *testing.
 	t.Run("non-web principal", func(t *testing.T) {
 		ctx := context.WithValue(webSourceContext("user-a", 1), types.PrincipalContextKey,
 			types.Principal{Type: types.PrincipalAPITenant, ID: "api-key"})
-		engine, opened := newWebSourceTestEngine(t, ctx, webSourceMessage(),
-			&types.StoredResource{Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png"},
+		engine, opened := newWebSourceTestEngine(ctx, t, webSourceMessage(),
+			&types.StoredResource{
+				Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2, PhysicalPath: "local://2/exports/chart.png",
+			},
 			2, access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil)
 		w := httptest.NewRecorder()
 		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet,

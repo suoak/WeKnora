@@ -1,0 +1,22 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 562B 0.0s done
+#1 DONE 0.1s
+
+#2 [internal] load .dockerignore
+#2 transferring context: 2B done
+#2 DONE 0.1s
+
+#3 [internal] load metadata for docker.io/library/sha256:9f3d3c054c12b13d784ef36b2d610775be254761f570ae1f2eaa4595652a1600
+#3 ERROR: failed to do request: Head "https://registry-1.docker.io/v2/library/sha256/manifests/9f3d3c054c12b13d784ef36b2d610775be254761f570ae1f2eaa4595652a1600": dial tcp 69.63.178.13:443: i/o timeout
+------
+ > [internal] load metadata for docker.io/library/sha256:9f3d3c054c12b13d784ef36b2d610775be254761f570ae1f2eaa4595652a1600:
+------
+Dockerfile:1
+--------------------
+   1 | >>> FROM sha256:9f3d3c054c12b13d784ef36b2d610775be254761f570ae1f2eaa4595652a1600
+   2 |     LABEL knowhub.task="cross-workspace-qa" org.opencontainers.image.revision="1b965e31b085cdb7675ec0e41c4e9344b6c044ba"
+   3 |     WORKDIR /app
+--------------------
+ERROR: failed to solve: DeadlineExceeded: DeadlineExceeded: sha256:9f3d3c054c12b13d784ef36b2d610775be254761f570ae1f2eaa4595652a1600: failed to do request: Head "https://registry-1.docker.io/v2/library/sha256/manifests/9f3d3c054c12b13d784ef36b2d610775be254761f570ae1f2eaa4595652a1600": dial tcp 69.63.178.13:443: i/o timeout

@@ -53,8 +53,8 @@ func TestWebPendingStreamEvidenceAtomicBoundary(t *testing.T) {
 			access.ErrForbidden)
 		changed := binding("a")
 		changed.Metadata["web_source_updated_at"] = "2026-12-15T02:00:00Z"
-		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{changed}),
-			access.ErrForbidden)
+		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID,
+			types.References{changed}), access.ErrForbidden)
 		require.NoError(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{a, b}))
 		message.IsCompleted = true
 		message.ExecutionContext.KnowledgeEvidenceVerified = true
@@ -75,7 +75,9 @@ func TestWebPendingStreamEvidenceAtomicBoundary(t *testing.T) {
 			// connections, not merely calls protected by one process mutex.
 			concurrent := &types.Message{
 				SessionID: "parallel-stream", Role: "assistant",
-				ExecutionContext: types.MessageExecutionContext{KnowledgeScope: message.ExecutionContext.KnowledgeScope.Clone()},
+				ExecutionContext: types.MessageExecutionContext{
+					KnowledgeScope: message.ExecutionContext.KnowledgeScope.Clone(),
+				},
 			}
 			require.NoError(t, db.Create(concurrent).Error)
 			start := make(chan struct{})
@@ -84,7 +86,8 @@ func TestWebPendingStreamEvidenceAtomicBoundary(t *testing.T) {
 			for range 12 {
 				workers.Go(func() {
 					<-start
-					failures <- r.UpdatePendingMessageEvidence(ctx, concurrent.SessionID, concurrent.ID, types.References{a})
+					failures <- r.UpdatePendingMessageEvidence(ctx, concurrent.SessionID, concurrent.ID,
+						types.References{a})
 				})
 			}
 			close(start)

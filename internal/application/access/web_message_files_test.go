@@ -84,7 +84,8 @@ func newWebMessageFixture(handle string) *webMessageFixture {
 	binding := &fileBinding{allowed: true}
 	fileBindings := &webMessageFileBindings{kbIDs: []string{"kb-b"}}
 	catalog := &recordingFileCatalog{resource: &types.StoredResource{
-		Handle: "WiEbHaNdLeBbBbBbBbBbBb", TenantID: 2, PhysicalPath: "local://2/exports/chart.png", OriginalName: "chart.png",
+		Handle: "WiEbHaNdLeBbBbBbBbBbBb", TenantID: 2,
+		PhysicalPath: "local://2/exports/chart.png", OriginalName: "chart.png",
 	}}
 	message := &types.Message{
 		ID: "msg-scoped", Role: "assistant", AgentTenantID: 2, IsCompleted: true, Content: "![chart](" + handle + ")",
@@ -123,7 +124,8 @@ func TestWebMessageFileAllowsLiveWorkspaceBSource(t *testing.T) {
 	require.Equal(t, uint64(2), file.OwnerTenantID)
 	require.Equal(t, "local://2/exports/chart.png", file.Path)
 	require.Equal(t, "chart.png", file.Filename)
-	require.Equal(t, uint64(1), f.catalog.tenant, "storage resolution runs under the original caller tenant before proof")
+	require.Equal(t, uint64(1), f.catalog.tenant,
+		"storage resolution runs under the original caller tenant before proof")
 	require.Equal(t, "kb-b", f.binding.kb)
 	require.Equal(t, uint64(2), f.binding.tenant)
 }
@@ -481,7 +483,8 @@ func TestLegacyMessageFilePathsFailClosedForScopedMarker(t *testing.T) {
 	}}
 	agents := &agentLookup{agent: &types.CustomAgent{ID: "agent", TenantID: 2}}
 	messages := &fileMessages{message: message}
-	_, err := ResolveMessageFile(callerContext(), "session", "msg-scoped", ref, messages, agents, catalog, MessageKBShareAuthorizer{})
+	_, err := ResolveMessageFile(callerContext(), "session", "msg-scoped", ref,
+		messages, agents, catalog, MessageKBShareAuthorizer{})
 	require.ErrorIs(t, err, ErrForbidden)
 	_, err = AuthorizeMessageFile(callerContext(), message, ref, agents, catalog, MessageKBShareAuthorizer{})
 	require.ErrorIs(t, err, ErrForbidden)

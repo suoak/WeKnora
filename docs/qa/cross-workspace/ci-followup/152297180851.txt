@@ -1,0 +1,471 @@
+﻿2026-12-15T05:54:21.5102457Z Current runner version: '2.338.2'
+2026-12-15T05:54:21.5127570Z ##[group]Runner Image Provisioner
+2026-12-15T05:54:21.5128414Z Hosted Compute Agent
+2026-12-15T05:54:21.5128954Z Version: 20261111.635
+2026-12-15T05:54:21.5129602Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-15T05:54:21.5130441Z Build Date: 2026-11-11T01:49:01Z
+2026-12-15T05:54:21.5131071Z Worker ID: {290c5749-7b73-4eb1-9ee0-378cea603ae9}
+2026-12-15T05:54:21.5131785Z Region: us-east-1
+2026-12-15T05:54:21.5132305Z Cloud: AWS
+2026-12-15T05:54:21.5132819Z ##[endgroup]
+2026-12-15T05:54:21.5134221Z ##[group]Operating System
+2026-12-15T05:54:21.5134837Z Ubuntu
+2026-12-15T05:54:21.5135315Z 24.04.5
+2026-12-15T05:54:21.5136083Z LTS
+2026-12-15T05:54:21.5136617Z ##[endgroup]
+2026-12-15T05:54:21.5137161Z ##[group]Runner Image
+2026-12-15T05:54:21.5137716Z Image: ubuntu-24.04
+2026-12-15T05:54:21.5138218Z Version: 20261129.29.1
+2026-12-15T05:54:21.5139492Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-15T05:54:21.5140998Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+2026-12-15T05:54:21.5141938Z ##[endgroup]
+2026-12-15T05:54:21.5143015Z ##[group]GITHUB_TOKEN Permissions
+2026-12-15T05:54:21.5145418Z Contents: read
+2026-12-15T05:54:21.5146306Z Metadata: read
+2026-12-15T05:54:21.5146867Z ##[endgroup]
+2026-12-15T05:54:21.5149145Z Secret source: Actions
+2026-12-15T05:54:21.5150037Z Cache mode: write
+2026-12-15T05:54:21.5150695Z Prepare workflow directory
+2026-12-15T05:54:21.5587403Z Prepare all required actions
+2026-12-15T05:54:21.5639272Z Getting action download info
+2026-12-15T05:54:21.7833290Z Download action repository 'actions/checkout@v6' (SHA:d23441a48e516b6c34aea4fa41551a30e30af803)
+2026-12-15T05:54:22.5969867Z Download action repository 'actions/setup-go@v6' (SHA:924ae3a1cded613372ab5595356fb5720e22ba16)
+2026-12-15T05:54:23.1438757Z Complete job name: authorization
+2026-12-15T05:54:23.1907392Z ##[group]Checking docker version
+2026-12-15T05:54:23.1917759Z ##[command]/usr/bin/docker version --format '{{.Server.APIVersion}}'
+2026-12-15T05:54:24.6928635Z '1.48'
+2026-12-15T05:54:24.6944288Z Docker daemon API version: '1.48'
+2026-12-15T05:54:24.6944790Z ##[command]/usr/bin/docker version --format '{{.Client.APIVersion}}'
+2026-12-15T05:54:24.7084067Z '1.48'
+2026-12-15T05:54:24.7087121Z Docker client API version: '1.48'
+2026-12-15T05:54:24.7091752Z ##[endgroup]
+2026-12-15T05:54:24.7093412Z ##[group]Clean up resources from previous jobs
+2026-12-15T05:54:24.7097617Z ##[command]/usr/bin/docker ps --all --quiet --no-trunc --filter "label=8d1bff"
+2026-12-15T05:54:24.7215242Z ##[command]/usr/bin/docker network prune --force --filter "label=8d1bff"
+2026-12-15T05:54:24.7318403Z ##[endgroup]
+2026-12-15T05:54:24.7318809Z ##[group]Create local container network
+2026-12-15T05:54:24.7325634Z ##[command]/usr/bin/docker network create --label 8d1bff github_network_79cfd5a916f444f096b1e5fa73e9cfb0
+2026-12-15T05:54:24.7677125Z 01060a9ef121071b1dfaf6a6a66814aa5a96e2dbc6bde0eb7b940810d9764169
+2026-12-15T05:54:24.7689621Z ##[endgroup]
+2026-12-15T05:54:24.7709977Z ##[group]Starting postgres service container
+2026-12-15T05:54:24.7726845Z ##[command]/usr/bin/docker pull postgres:17
+2026-12-15T05:54:24.9837644Z 17: Pulling from library/postgres
+2026-12-15T05:54:25.1161677Z 40748add9f4f: Pulling fs layer
+2026-12-15T05:54:25.1162326Z c5d30bae042e: Pulling fs layer
+2026-12-15T05:54:25.1162654Z 09a41098055b: Pulling fs layer
+2026-12-15T05:54:25.1163056Z cab0e189e71d: Pulling fs layer
+2026-12-15T05:54:25.1163385Z 5560a5ec5caf: Pulling fs layer
+2026-12-15T05:54:25.1163725Z 2149995cda83: Pulling fs layer
+2026-12-15T05:54:25.1164095Z 7bc04a78df3b: Pulling fs layer
+2026-12-15T05:54:25.1164504Z 9c65968cf2ec: Pulling fs layer
+2026-12-15T05:54:25.1164982Z bc01b986a545: Pulling fs layer
+2026-12-15T05:54:25.1165329Z 56af9fffdfa1: Pulling fs layer
+2026-12-15T05:54:25.1165624Z 41741ad8f18b: Pulling fs layer
+2026-12-15T05:54:25.1166241Z 6c01c7b031f6: Pulling fs layer
+2026-12-15T05:54:25.1167232Z a7589d02dec6: Pulling fs layer
+2026-12-15T05:54:25.1167579Z 5560a5ec5caf: Waiting
+2026-12-15T05:54:25.1167849Z 2149995cda83: Waiting
+2026-12-15T05:54:25.1168076Z 7bc04a78df3b: Waiting
+2026-12-15T05:54:25.1168318Z 9c65968cf2ec: Waiting
+2026-12-15T05:54:25.1168535Z bc01b986a545: Waiting
+2026-12-15T05:54:25.1168779Z 56af9fffdfa1: Waiting
+2026-12-15T05:54:25.1169003Z cab0e189e71d: Waiting
+2026-12-15T05:54:25.1169231Z 41741ad8f18b: Waiting
+2026-12-15T05:54:25.1169460Z 6c01c7b031f6: Waiting
+2026-12-15T05:54:25.1169668Z a7589d02dec6: Waiting
+2026-12-15T05:54:25.1579832Z c5d30bae042e: Verifying Checksum
+2026-12-15T05:54:25.1580552Z c5d30bae042e: Download complete
+2026-12-15T05:54:25.1990193Z 09a41098055b: Verifying Checksum
+2026-12-15T05:54:25.1991168Z 09a41098055b: Download complete
+2026-12-15T05:54:25.2114337Z cab0e189e71d: Verifying Checksum
+2026-12-15T05:54:25.2115037Z cab0e189e71d: Download complete
+2026-12-15T05:54:25.2664608Z 2149995cda83: Verifying Checksum
+2026-12-15T05:54:25.2665193Z 2149995cda83: Download complete
+2026-12-15T05:54:25.3032039Z 5560a5ec5caf: Verifying Checksum
+2026-12-15T05:54:25.3032949Z 5560a5ec5caf: Download complete
+2026-12-15T05:54:25.3103192Z 7bc04a78df3b: Download complete
+2026-12-15T05:54:25.3547953Z 9c65968cf2ec: Download complete
+2026-12-15T05:54:25.3972178Z 56af9fffdfa1: Verifying Checksum
+2026-12-15T05:54:25.3972759Z 56af9fffdfa1: Download complete
+2026-12-15T05:54:25.4336974Z 40748add9f4f: Verifying Checksum
+2026-12-15T05:54:25.4338158Z 40748add9f4f: Download complete
+2026-12-15T05:54:25.4454481Z 41741ad8f18b: Verifying Checksum
+2026-12-15T05:54:25.4463180Z 41741ad8f18b: Download complete
+2026-12-15T05:54:25.4756023Z 6c01c7b031f6: Verifying Checksum
+2026-12-15T05:54:25.4756584Z 6c01c7b031f6: Download complete
+2026-12-15T05:54:25.4967804Z a7589d02dec6: Verifying Checksum
+2026-12-15T05:54:25.4968424Z a7589d02dec6: Download complete
+2026-12-15T05:54:26.0791436Z 40748add9f4f: Pull complete
+2026-12-15T05:54:26.1164953Z c5d30bae042e: Pull complete
+2026-12-15T05:54:26.2168153Z 09a41098055b: Pull complete
+2026-12-15T05:54:26.2384358Z cab0e189e71d: Pull complete
+2026-12-15T05:54:26.3955807Z 5560a5ec5caf: Pull complete
+2026-12-15T05:54:26.4272438Z 2149995cda83: Pull complete
+2026-12-15T05:54:26.4311599Z 7bc04a78df3b: Pull complete
+2026-12-15T05:54:26.4354309Z 9c65968cf2ec: Pull complete
+2026-12-15T05:54:26.5318029Z bc01b986a545: Verifying Checksum
+2026-12-15T05:54:26.5318430Z bc01b986a545: Download complete
+2026-12-15T05:54:28.2204594Z bc01b986a545: Pull complete
+2026-12-15T05:54:28.2260088Z 56af9fffdfa1: Pull complete
+2026-12-15T05:54:28.2297687Z 41741ad8f18b: Pull complete
+2026-12-15T05:54:28.2342040Z 6c01c7b031f6: Pull complete
+2026-12-15T05:54:28.2380990Z a7589d02dec6: Pull complete
+2026-12-15T05:54:28.2404589Z Digest: sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+2026-12-15T05:54:28.2413594Z Status: Downloaded newer image for postgres:17
+2026-12-15T05:54:28.2420072Z docker.io/library/postgres:17
+2026-12-15T05:54:28.2467171Z ##[command]/usr/bin/docker create --name 2e8356a80b074287bf592b65df95c722_postgres17_b86776 --label 8d1bff --network github_network_79cfd5a916f444f096b1e5fa73e9cfb0 --network-alias postgres -p 5432:5432 --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10 -e "POSTGRES_PASSWORD=workspace-test-fixture" -e "POSTGRES_DB=workspace_access_test" -e GITHUB_ACTIONS=true -e CI=true postgres:17
+2026-12-15T05:54:29.5487119Z 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:29.5497240Z ##[command]/usr/bin/docker start 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:30.1734815Z 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:30.1750942Z ##[command]/usr/bin/docker ps --all --filter id=0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e --filter status=running --no-trunc --format "{{.ID}} {{.Status}}"
+2026-12-15T05:54:30.1866882Z 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e Up Less than a second (health: starting)
+2026-12-15T05:54:30.1880994Z ##[command]/usr/bin/docker port 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:30.1986203Z 5432/tcp -> 0.0.0.0:5432
+2026-12-15T05:54:30.1986728Z 5432/tcp -> [::]:5432
+2026-12-15T05:54:30.2019609Z ##[endgroup]
+2026-12-15T05:54:30.2026482Z ##[group]Waiting for all services to be ready
+2026-12-15T05:54:30.2036421Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:30.2143727Z starting
+2026-12-15T05:54:30.2158078Z postgres service is starting, waiting 2 seconds before checking again.
+2026-12-15T05:54:32.2164913Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:32.2279440Z starting
+2026-12-15T05:54:32.2286974Z postgres service is starting, waiting 3 seconds before checking again.
+2026-12-15T05:54:35.9767761Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:35.9878943Z healthy
+2026-12-15T05:54:35.9890774Z postgres service is healthy.
+2026-12-15T05:54:35.9891297Z ##[endgroup]
+2026-12-15T05:54:36.0113268Z ##[group]Run actions/checkout@v6
+2026-12-15T05:54:36.0113668Z with:
+2026-12-15T05:54:36.0113894Z   repository: suoak/WeKnora
+2026-12-15T05:54:36.0116120Z   token: ***
+2026-12-15T05:54:36.0116364Z   ssh-strict: true
+2026-12-15T05:54:36.0116586Z   ssh-user: git
+2026-12-15T05:54:36.0116828Z   persist-credentials: true
+2026-12-15T05:54:36.0117067Z   clean: true
+2026-12-15T05:54:36.0117306Z   sparse-checkout-cone-mode: true
+2026-12-15T05:54:36.0117579Z   fetch-depth: 1
+2026-12-15T05:54:36.0117779Z   fetch-tags: false
+2026-12-15T05:54:36.0118017Z   show-progress: true
+2026-12-15T05:54:36.0118232Z   lfs: false
+2026-12-15T05:54:36.0118488Z   submodules: false
+2026-12-15T05:54:36.0118720Z   set-safe-directory: true
+2026-12-15T05:54:36.0118958Z   allow-unsafe-pr-checkout: false
+2026-12-15T05:54:36.0119362Z env:
+2026-12-15T05:54:36.0119564Z   CGO_ENABLED: 1
+2026-12-15T05:54:36.0120142Z   WEKNORA_REPOSITORY_TEST_POSTGRES_DSN: ***127.0.0.1:5432/workspace_access_test?sslmode=disable
+2026-12-15T05:54:36.0120589Z ##[endgroup]
+2026-12-15T05:54:37.5455048Z Syncing repository: suoak/WeKnora
+2026-12-15T05:54:37.5456624Z ##[group]Getting Git version info
+2026-12-15T05:54:37.5457177Z Working directory is '/home/runner/work/WeKnora/WeKnora'
+2026-12-15T05:54:37.5457976Z [command]/usr/bin/git version
+2026-12-15T05:54:37.6249642Z git version 2.56.1
+2026-12-15T05:54:37.6265637Z ##[endgroup]
+2026-12-15T05:54:37.6276297Z Temporarily overriding HOME='/home/runner/work/_temp/aa971913-4cca-4b1e-8da3-ad508319b4c6' before making global git config changes
+2026-12-15T05:54:37.6276896Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-15T05:54:37.6280210Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/WeKnora/WeKnora
+2026-12-15T05:54:37.6322322Z Deleting the contents of '/home/runner/work/WeKnora/WeKnora'
+2026-12-15T05:54:37.6325059Z ##[group]Determining repository object format
+2026-12-15T05:54:37.6326969Z ##[endgroup]
+2026-12-15T05:54:37.6327449Z ##[group]Initializing the repository
+2026-12-15T05:54:37.6330239Z [command]/usr/bin/git init /home/runner/work/WeKnora/WeKnora
+2026-12-15T05:54:37.7091304Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-15T05:54:37.7091797Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-15T05:54:37.7092374Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-15T05:54:37.7092716Z hint: call:
+2026-12-15T05:54:37.7092962Z hint:
+2026-12-15T05:54:37.7093355Z hint: 	git config --global init.defaultBranch <name>
+2026-12-15T05:54:37.7093760Z hint:
+2026-12-15T05:54:37.7094340Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-15T05:54:37.7094938Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-15T05:54:37.7095365Z hint:
+2026-12-15T05:54:37.7095865Z hint: 	git branch -m <name>
+2026-12-15T05:54:37.7096162Z hint:
+2026-12-15T05:54:37.7096505Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-15T05:54:37.7097151Z Initialized empty Git repository in /home/runner/work/WeKnora/WeKnora/.git/
+2026-12-15T05:54:37.7105046Z [command]/usr/bin/git remote add origin https://github.com/suoak/WeKnora
+2026-12-15T05:54:37.7148138Z ##[endgroup]
+2026-12-15T05:54:37.7148713Z ##[group]Disabling automatic garbage collection
+2026-12-15T05:54:37.7151151Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-15T05:54:37.7176279Z ##[endgroup]
+2026-12-15T05:54:37.7177199Z ##[group]Setting up auth
+2026-12-15T05:54:37.7177713Z Removing SSH command configuration
+2026-12-15T05:54:37.7181455Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-15T05:54:37.7209206Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-15T05:54:37.9034253Z Removing HTTP extra header
+2026-12-15T05:54:37.9039991Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-15T05:54:37.9066577Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-15T05:54:37.9216535Z Removing includeIf entries pointing to credentials config files
+2026-12-15T05:54:37.9221062Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-15T05:54:37.9246397Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-15T05:54:37.9402032Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-15T05:54:37.9434758Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path /home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:37.9457881Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:37.9481476Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:37.9502816Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:37.9522131Z ##[endgroup]
+2026-12-15T05:54:37.9522804Z ##[group]Fetching the repository
+2026-12-15T05:54:37.9528646Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +f6655490a6e397339532e86f329f6554aa10d14b:refs/remotes/pull/637/merge
+2026-12-15T05:54:42.7463431Z From https://github.com/suoak/WeKnora
+2026-12-15T05:54:42.7463857Z  * [new ref]         f6655490a6e397339532e86f329f6554aa10d14b -> pull/637/merge
+2026-12-15T05:54:42.7469819Z ##[endgroup]
+2026-12-15T05:54:42.7470318Z ##[group]Determining the checkout info
+2026-12-15T05:54:42.7470880Z ##[endgroup]
+2026-12-15T05:54:42.7476111Z [command]/usr/bin/git sparse-checkout disable
+2026-12-15T05:54:42.7529599Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-15T05:54:42.7557480Z ##[group]Checking out the ref
+2026-12-15T05:54:42.7557940Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/637/merge
+2026-12-15T05:54:43.7685133Z Updating files:  81% (9616/11820)
+2026-12-15T05:54:43.7731525Z Updating files:  82% (9693/11820)
+2026-12-15T05:54:43.7771056Z Updating files:  83% (9811/11820)
+2026-12-15T05:54:43.7810675Z Updating files:  84% (9929/11820)
+2026-12-15T05:54:43.7854251Z Updating files:  85% (10047/11820)
+2026-12-15T05:54:43.7904222Z Updating files:  86% (10166/11820)
+2026-12-15T05:54:43.7949051Z Updating files:  87% (10284/11820)
+2026-12-15T05:54:43.7987134Z Updating files:  88% (10402/11820)
+2026-12-15T05:54:43.8027831Z Updating files:  89% (10520/11820)
+2026-12-15T05:54:43.8070948Z Updating files:  90% (10638/11820)
+2026-12-15T05:54:43.8117601Z Updating files:  91% (10757/11820)
+2026-12-15T05:54:43.8137658Z Updating files:  92% (10875/11820)
+2026-12-15T05:54:43.8157849Z Updating files:  93% (10993/11820)
+2026-12-15T05:54:43.8174145Z Updating files:  94% (11111/11820)
+2026-12-15T05:54:43.8200186Z Updating files:  95% (11229/11820)
+2026-12-15T05:54:43.8247278Z Updating files:  96% (11348/11820)
+2026-12-15T05:54:43.8290207Z Updating files:  97% (11466/11820)
+2026-12-15T05:54:43.8376545Z Updating files:  98% (11584/11820)
+2026-12-15T05:54:44.0211669Z Updating files:  99% (11702/11820)
+2026-12-15T05:54:44.0212284Z Updating files: 100% (11820/11820)
+2026-12-15T05:54:44.0212969Z Updating files: 100% (11820/11820), done.
+2026-12-15T05:54:44.0299277Z Note: switching to 'refs/remotes/pull/637/merge'.
+2026-12-15T05:54:44.0299679Z 
+2026-12-15T05:54:44.0299866Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-15T05:54:44.0300471Z changes and commit them, and you can discard any commits you make in this
+2026-12-15T05:54:44.0300977Z state without impacting any branches by switching back to a branch.
+2026-12-15T05:54:44.0301220Z 
+2026-12-15T05:54:44.0301435Z If you want to create a new branch to retain commits you create, you may
+2026-12-15T05:54:44.0301832Z do so (now or later) by using -c with the switch command. Example:
+2026-12-15T05:54:44.0302076Z 
+2026-12-15T05:54:44.0302204Z   git switch -c <new-branch-name>
+2026-12-15T05:54:44.0302411Z 
+2026-12-15T05:54:44.0302507Z Or undo this operation with:
+2026-12-15T05:54:44.0302670Z 
+2026-12-15T05:54:44.0302740Z   git switch -
+2026-12-15T05:54:44.0302905Z 
+2026-12-15T05:54:44.0303142Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-15T05:54:44.0303372Z 
+2026-12-15T05:54:44.0303658Z HEAD is now at f665549 Merge 7095948b94143441be003e92432c335455a619ac into ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:54:44.0359357Z ##[endgroup]
+2026-12-15T05:54:44.0399174Z [command]/usr/bin/git log -1 --format=%H
+2026-12-15T05:54:44.0423959Z f6655490a6e397339532e86f329f6554aa10d14b
+2026-12-15T05:54:44.0613468Z ##[group]Run actions/setup-go@v6
+2026-12-15T05:54:44.0613720Z with:
+2026-12-15T05:54:44.0613997Z   go-version-file: go.mod
+2026-12-15T05:54:44.0614234Z   check-latest: false
+2026-12-15T05:54:44.0616239Z   token: ***
+2026-12-15T05:54:44.0616460Z   cache: true
+2026-12-15T05:54:44.0616669Z env:
+2026-12-15T05:54:44.0616897Z   CGO_ENABLED: 1
+2026-12-15T05:54:44.0617418Z   WEKNORA_REPOSITORY_TEST_POSTGRES_DSN: ***127.0.0.1:5432/workspace_access_test?sslmode=disable
+2026-12-15T05:54:44.0617861Z ##[endgroup]
+2026-12-15T05:54:44.1861229Z Setup go version spec 1.26.0
+2026-12-15T05:54:44.1876679Z Attempting to download 1.26.0...
+2026-12-15T05:54:44.6601129Z matching 1.26.0...
+2026-12-15T05:54:44.6651882Z Acquiring 1.26.0 from https://github.com/actions/go-versions/releases/download/1.26.0-21889650668/go-1.26.0-linux-x64.tar.gz
+2026-12-15T05:54:45.0626893Z Extracting Go...
+2026-12-15T05:54:45.0699151Z [command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C /home/runner/work/_temp/b79e3011-e9dc-4924-a7aa-de22cf2e43a9 -f /home/runner/work/_temp/d8ac7836-4e76-4625-80bf-33ba71559fd9
+2026-12-15T05:54:46.3189074Z Successfully extracted go to /home/runner/work/_temp/b79e3011-e9dc-4924-a7aa-de22cf2e43a9
+2026-12-15T05:54:46.3189535Z Adding to the cache ...
+2026-12-15T05:54:48.7104317Z Successfully cached go to /opt/hostedtoolcache/go/1.26.0/x64
+2026-12-15T05:54:48.7105036Z Added go to the path
+2026-12-15T05:54:48.7107503Z Successfully set up Go version 1.26.0
+2026-12-15T05:54:48.7248413Z [command]/opt/hostedtoolcache/go/1.26.0/x64/bin/go env GOMODCACHE
+2026-12-15T05:54:48.7271514Z [command]/opt/hostedtoolcache/go/1.26.0/x64/bin/go env GOCACHE
+2026-12-15T05:54:48.7293743Z /home/runner/go/pkg/mod
+2026-12-15T05:54:48.7303228Z /home/runner/.cache/go-build
+2026-12-15T05:54:48.7827852Z Cache hit for: setup-go-Linux-x64-ubuntu24-go-1.26.0-be01dbd27392d9581e90ee3f29ed2e0b79929896d9e691d2406840619e0d726d
+2026-12-15T05:54:49.8319284Z Received 322961408 of 433004844 (74.6%), 308.0 MBs/sec
+2026-12-15T05:54:50.1214434Z Received 433004844 of 433004844 (100.0%), 319.1 MBs/sec
+2026-12-15T05:54:50.1214816Z Cache Size: ~413 MB (433004844 B)
+2026-12-15T05:54:50.1262013Z [command]/usr/bin/tar -xf /home/runner/work/_temp/7176732b-4227-49e7-84d6-f8b70682682a/cache.tzst -P -C /home/runner/work/WeKnora/WeKnora --use-compress-program unzstd
+2026-12-15T05:54:52.4478833Z Cache restored successfully
+2026-12-15T05:54:52.4635234Z Cache restored from key: setup-go-Linux-x64-ubuntu24-go-1.26.0-be01dbd27392d9581e90ee3f29ed2e0b79929896d9e691d2406840619e0d726d
+2026-12-15T05:54:52.4655348Z go version go1.26.0 linux/amd64
+2026-12-15T05:54:52.4655521Z 
+2026-12-15T05:54:52.4655982Z ##[group]go env
+2026-12-15T05:54:52.4794368Z AR='ar'
+2026-12-15T05:54:52.4794585Z CC='gcc'
+2026-12-15T05:54:52.4794777Z CGO_CFLAGS='-O2 -g'
+2026-12-15T05:54:52.4795004Z CGO_CPPFLAGS=''
+2026-12-15T05:54:52.4795214Z CGO_CXXFLAGS='-O2 -g'
+2026-12-15T05:54:52.4795423Z CGO_ENABLED='1'
+2026-12-15T05:54:52.4795618Z CGO_FFLAGS='-O2 -g'
+2026-12-15T05:54:52.4796129Z CGO_LDFLAGS='-O2 -g'
+2026-12-15T05:54:52.4796356Z CXX='g++'
+2026-12-15T05:54:52.4796510Z GCCGO='gccgo'
+2026-12-15T05:54:52.4796666Z GO111MODULE=''
+2026-12-15T05:54:52.4796816Z GOAMD64='v1'
+2026-12-15T05:54:52.4796970Z GOARCH='amd64'
+2026-12-15T05:54:52.4797118Z GOAUTH='netrc'
+2026-12-15T05:54:52.4797274Z GOBIN=''
+2026-12-15T05:54:52.4797442Z GOCACHE='/home/runner/.cache/go-build'
+2026-12-15T05:54:52.4797657Z GOCACHEPROG=''
+2026-12-15T05:54:52.4797809Z GODEBUG=''
+2026-12-15T05:54:52.4797973Z GOENV='/home/runner/.config/go/env'
+2026-12-15T05:54:52.4798165Z GOEXE=''
+2026-12-15T05:54:52.4798309Z GOEXPERIMENT=''
+2026-12-15T05:54:52.4798472Z GOFIPS140='off'
+2026-12-15T05:54:52.4798622Z GOFLAGS=''
+2026-12-15T05:54:52.4799097Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build2479789531=/tmp/go-build -gno-record-gcc-switches'
+2026-12-15T05:54:52.4799559Z GOHOSTARCH='amd64'
+2026-12-15T05:54:52.4799725Z GOHOSTOS='linux'
+2026-12-15T05:54:52.4799896Z GOINSECURE=''
+2026-12-15T05:54:52.4800276Z GOMOD='/home/runner/work/WeKnora/WeKnora/go.mod'
+2026-12-15T05:54:52.4800523Z GOMODCACHE='/home/runner/go/pkg/mod'
+2026-12-15T05:54:52.4800730Z GONOPROXY=''
+2026-12-15T05:54:52.4800880Z GONOSUMDB=''
+2026-12-15T05:54:52.4801029Z GOOS='linux'
+2026-12-15T05:54:52.4801192Z GOPATH='/home/runner/go'
+2026-12-15T05:54:52.4801371Z GOPRIVATE=''
+2026-12-15T05:54:52.4801568Z GOPROXY='https://proxy.golang.org,direct'
+2026-12-15T05:54:52.4801809Z GOROOT='/opt/hostedtoolcache/go/1.26.0/x64'
+2026-12-15T05:54:52.4802023Z GOSUMDB='sum.golang.org'
+2026-12-15T05:54:52.4802206Z GOTELEMETRY='local'
+2026-12-15T05:54:52.4802406Z GOTELEMETRYDIR='/home/runner/.config/go/telemetry'
+2026-12-15T05:54:52.4802627Z GOTMPDIR=''
+2026-12-15T05:54:52.4802778Z GOTOOLCHAIN='local'
+2026-12-15T05:54:52.4803018Z GOTOOLDIR='/opt/hostedtoolcache/go/1.26.0/x64/pkg/tool/linux_amd64'
+2026-12-15T05:54:52.4803274Z GOVCS=''
+2026-12-15T05:54:52.4803422Z GOVERSION='go1.26.0'
+2026-12-15T05:54:52.4803580Z GOWORK=''
+2026-12-15T05:54:52.4803735Z PKG_CONFIG='pkg-config'
+2026-12-15T05:54:52.4803847Z 
+2026-12-15T05:54:52.4804098Z ##[endgroup]
+2026-12-15T05:54:52.4966186Z ##[group]Run go test -race -count=1 ./internal/types/... ./internal/application/access/...
+2026-12-15T05:54:52.4966688Z go test -race -count=1 ./internal/types/... ./internal/application/access/...
+2026-12-15T05:54:52.5409421Z shell: /usr/bin/bash -e {0}
+2026-12-15T05:54:52.5409638Z env:
+2026-12-15T05:54:52.5409802Z   CGO_ENABLED: 1
+2026-12-15T05:54:52.5410407Z   WEKNORA_REPOSITORY_TEST_POSTGRES_DSN: ***127.0.0.1:5432/workspace_access_test?sslmode=disable
+2026-12-15T05:54:52.5410742Z   GOTOOLCHAIN: local
+2026-12-15T05:54:52.5410910Z ##[endgroup]
+2026-12-15T05:54:59.2627081Z ok  	github.com/Tencent/WeKnora/internal/types	4.898s
+2026-12-15T05:54:59.2627603Z ?   	github.com/Tencent/WeKnora/internal/types/interfaces	[no test files]
+2026-12-15T05:54:59.2628104Z --- FAIL: TestWebKnowledgeGraphRequiresFullSourceClosure (0.00s)
+2026-12-15T05:54:59.2628558Z     web_graph_test.go:53: 
+2026-12-15T05:54:59.2629275Z         	Error Trace:	/home/runner/work/WeKnora/WeKnora/internal/application/access/web_graph_test.go:53
+2026-12-15T05:54:59.2629816Z         	Error:      	Received unexpected error:
+2026-12-15T05:54:59.2630151Z         	            	kb_access: forbidden
+2026-12-15T05:54:59.2630571Z         	Test:       	TestWebKnowledgeGraphRequiresFullSourceClosure
+2026-12-15T05:54:59.2630921Z --- FAIL: TestWebKnowledgeReadScopeDocumentACLAndEmptySet (0.00s)
+2026-12-15T05:54:59.2631277Z     web_knowledge_test.go:84: 
+2026-12-15T05:54:59.2631817Z         	Error Trace:	/home/runner/work/WeKnora/WeKnora/internal/application/access/web_knowledge_test.go:84
+2026-12-15T05:54:59.2632298Z         	Error:      	Received unexpected error:
+2026-12-15T05:54:59.2632628Z         	            	kb_access: forbidden
+2026-12-15T05:54:59.2633028Z         	Test:       	TestWebKnowledgeReadScopeDocumentACLAndEmptySet
+2026-12-15T05:54:59.2633384Z --- FAIL: TestWebKnowledgeCoverageFailureRemainsIncomplete (0.00s)
+2026-12-15T05:54:59.2633750Z     web_knowledge_test.go:123: 
+2026-12-15T05:54:59.2634282Z         	Error Trace:	/home/runner/work/WeKnora/WeKnora/internal/application/access/web_knowledge_test.go:123
+2026-12-15T05:54:59.2634706Z         	Error:      	Received unexpected error:
+2026-12-15T05:54:59.2635076Z         	            	kb_access: forbidden
+2026-12-15T05:54:59.2635432Z         	Test:       	TestWebKnowledgeCoverageFailureRemainsIncomplete
+2026-12-15T05:54:59.2635813Z FAIL
+2026-12-15T05:54:59.2636064Z FAIL	github.com/Tencent/WeKnora/internal/application/access	1.986s
+2026-12-15T05:54:59.2636452Z ?   	github.com/Tencent/WeKnora/internal/application/access/httpboundary	[no test files]
+2026-12-15T05:54:59.2636795Z FAIL
+2026-12-15T05:54:59.2726917Z ##[error]Process completed with exit code 1.
+2026-12-15T05:54:59.2826199Z Post job cleanup.
+2026-12-15T05:54:59.3467313Z [command]/usr/bin/git version
+2026-12-15T05:54:59.3494674Z git version 2.56.1
+2026-12-15T05:54:59.3520466Z Temporarily overriding HOME='/home/runner/work/_temp/79b74402-ea9d-4ffd-a524-a8d6b027bf69' before making global git config changes
+2026-12-15T05:54:59.3521353Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-15T05:54:59.3523905Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/WeKnora/WeKnora
+2026-12-15T05:54:59.3546735Z Removing SSH command configuration
+2026-12-15T05:54:59.3551293Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-15T05:54:59.3575084Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-15T05:54:59.3773850Z Removing HTTP extra header
+2026-12-15T05:54:59.3778130Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-15T05:54:59.3806956Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-15T05:54:59.3973422Z Removing includeIf entries pointing to credentials config files
+2026-12-15T05:54:59.3979133Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-15T05:54:59.4000472Z includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path
+2026-12-15T05:54:59.4000930Z includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path
+2026-12-15T05:54:59.4001304Z includeif.gitdir:/github/workspace/.git.path
+2026-12-15T05:54:59.4001647Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-15T05:54:59.4008186Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path
+2026-12-15T05:54:59.4026953Z /home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4036600Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path /home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4063263Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path
+2026-12-15T05:54:59.4081351Z /home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4089095Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4117793Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-15T05:54:59.4135976Z /github/runner_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4143967Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4169079Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-15T05:54:59.4186108Z /github/runner_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4190901Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config
+2026-12-15T05:54:59.4229048Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-15T05:54:59.4386902Z Removing credentials config '/home/runner/work/_temp/git-credentials-db829c07-a7b3-41d6-a288-af8d1a38bb2d.config'
+2026-12-15T05:54:59.4463371Z Print service container logs: 2e8356a80b074287bf592b65df95c722_postgres17_b86776
+2026-12-15T05:54:59.4466865Z ##[command]/usr/bin/docker logs --details 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:54:59.4572267Z  initdb: warning: enabling "trust" authentication for local connections
+2026-12-15T05:54:59.4572701Z  The files belonging to this database system will be owned by user "postgres".
+2026-12-15T05:54:59.4573234Z  initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+2026-12-15T05:54:59.4573907Z  2026-12-15 05:54:30.808 UTC [1] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+2026-12-15T05:54:59.4574422Z  2026-12-15 05:54:30.808 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-15T05:54:59.4574788Z  2026-12-15 05:54:30.808 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-12-15T05:54:59.4575157Z  2026-12-15 05:54:30.809 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-15T05:54:59.4575553Z  2026-12-15 05:54:30.810 UTC [64] LOG:  database system was shut down at 2026-12-15 05:54:30 UTC
+2026-12-15T05:54:59.4576183Z  2026-12-15 05:54:30.813 UTC [1] LOG:  database system is ready to accept connections
+2026-12-15T05:54:59.4576582Z  This user must also own the server process.
+2026-12-15T05:54:59.4576803Z  
+2026-12-15T05:54:59.4577339Z  The database cluster will be initialized with locale "en_US.utf8".
+2026-12-15T05:54:59.4577735Z  The default database encoding has accordingly been set to "UTF8".
+2026-12-15T05:54:59.4578152Z  The default text search configuration will be set to "english".
+2026-12-15T05:54:59.4578469Z  
+2026-12-15T05:54:59.4578665Z  Data page checksums are disabled.
+2026-12-15T05:54:59.4578897Z  
+2026-12-15T05:54:59.4579182Z  fixing permissions on existing directory /var/lib/postgresql/data ... ok
+2026-12-15T05:54:59.4579558Z  creating subdirectories ... ok
+2026-12-15T05:54:59.4579877Z  selecting dynamic shared memory implementation ... posix
+2026-12-15T05:54:59.4580238Z  selecting default "max_connections" ... 100
+2026-12-15T05:54:59.4580544Z  selecting default "shared_buffers" ... 128MB
+2026-12-15T05:54:59.4580857Z  selecting default time zone ... Etc/UTC
+2026-12-15T05:54:59.4581164Z  creating configuration files ... ok
+2026-12-15T05:54:59.4581456Z  running bootstrap script ... ok
+2026-12-15T05:54:59.4581769Z  performing post-bootstrap initialization ... ok
+2026-12-15T05:54:59.4582093Z  syncing data to disk ... ok
+2026-12-15T05:54:59.4582337Z  
+2026-12-15T05:54:59.4582506Z  
+2026-12-15T05:54:59.4582740Z  Success. You can now start the database server using:
+2026-12-15T05:54:59.4583042Z  
+2026-12-15T05:54:59.4583280Z      pg_ctl -D /var/lib/postgresql/data -l logfile start
+2026-12-15T05:54:59.4583609Z  
+2026-12-15T05:54:59.4584274Z  waiting for server to start....2026-12-15 05:54:30.545 UTC [48] LOG:  starting PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+2026-12-15T05:54:59.4585163Z  2026-12-15 05:54:30.545 UTC [48] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-15T05:54:59.4585963Z  2026-12-15 05:54:30.547 UTC [51] LOG:  database system was shut down at 2026-12-15 05:54:30 UTC
+2026-12-15T05:54:59.4586511Z  2026-12-15 05:54:30.549 UTC [48] LOG:  database system is ready to accept connections
+2026-12-15T05:54:59.4586850Z   done
+2026-12-15T05:54:59.4587083Z  server started
+2026-12-15T05:54:59.4587360Z  CREATE DATABASE
+2026-12-15T05:54:59.4587541Z  
+2026-12-15T05:54:59.4587782Z  
+2026-12-15T05:54:59.4588085Z  /usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+2026-12-15T05:54:59.4588464Z  
+2026-12-15T05:54:59.4588778Z  waiting for server to shut down....2026-12-15 05:54:30.695 UTC [48] LOG:  received fast shutdown request
+2026-12-15T05:54:59.4589298Z  2026-12-15 05:54:30.696 UTC [48] LOG:  aborting any active transactions
+2026-12-15T05:54:59.4589704Z  2026-12-15 05:54:30.697 UTC [48] LOG:  background worker "logical replication launcher" (PID 54) exited with exit code 1
+2026-12-15T05:54:59.4590069Z  2026-12-15 05:54:30.697 UTC [49] LOG:  shutting down
+2026-12-15T05:54:59.4590342Z  2026-12-15 05:54:30.697 UTC [49] LOG:  checkpoint starting: shutdown immediate
+2026-12-15T05:54:59.4591072Z  2026-12-15 05:54:30.708 UTC [49] LOG:  checkpoint complete: wrote 934 buffers (5.7%); 0 WAL file(s) added, 0 removed, 0 recycled; write=0.010 s, sync=0.001 s, total=0.011 s; sync files=301, longest=0.001 s, average=0.001 s; distance=4329 kB, estimate=4329 kB; lsn=0/193BDF0, redo lsn=0/193BDF0
+2026-12-15T05:54:59.4591786Z  2026-12-15 05:54:30.710 UTC [48] LOG:  database system is shut down
+2026-12-15T05:54:59.4592020Z   done
+2026-12-15T05:54:59.4592161Z  server stopped
+2026-12-15T05:54:59.4592312Z  
+2026-12-15T05:54:59.4592489Z  PostgreSQL init process complete; ready for start up.
+2026-12-15T05:54:59.4592710Z  
+2026-12-15T05:54:59.4596851Z Stop and remove container: 2e8356a80b074287bf592b65df95c722_postgres17_b86776
+2026-12-15T05:54:59.4600440Z ##[command]/usr/bin/docker rm --force 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:55:04.1361084Z 0341debf025ef569b66ac9b2073ed78f223ba3cdd992460fe8f9df2c3f8fce5e
+2026-12-15T05:55:04.1384201Z Remove container network: github_network_79cfd5a916f444f096b1e5fa73e9cfb0
+2026-12-15T05:55:04.1387617Z ##[command]/usr/bin/docker network rm github_network_79cfd5a916f444f096b1e5fa73e9cfb0
+2026-12-15T05:55:04.2484776Z github_network_79cfd5a916f444f096b1e5fa73e9cfb0
+2026-12-15T05:55:04.2544873Z Cleaning up orphan processes

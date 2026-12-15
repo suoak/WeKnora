@@ -59,7 +59,8 @@ func TestMessageExecutionContextEvidenceRoundTripAndLegacyOmission(t *testing.T)
 	require.NoError(t, err)
 	var emptyDecoded types.MessageExecutionContext
 	require.NoError(t, emptyDecoded.Scan(emptyEncoded))
-	require.Empty(t, emptyDecoded.KnowledgeEvidence, "empty closure may serialize omitted but stays distinct via the verified flag")
+	require.Empty(t, emptyDecoded.KnowledgeEvidence,
+		"empty closure may serialize omitted but stays distinct via the verified flag")
 	require.True(t, emptyDecoded.KnowledgeEvidenceVerified)
 
 	// Legacy turns omit evidence fields and remain unverified when deserialized.
@@ -364,8 +365,14 @@ func TestValidateScopedAgentOwner(t *testing.T) {
 		allowed bool
 	}{
 		{name: "nil agent legacy", ws: wsAccess, agent: nil, allowed: true},
-		{name: "builtin flag", ws: wsAccess, agent: &types.CustomAgent{ID: "custom-but-builtin", IsBuiltin: true, TenantID: 3}, allowed: true},
-		{name: "builtin id", ws: wsAccess, agent: &types.CustomAgent{ID: types.BuiltinQuickAnswerID, TenantID: 3}, allowed: true},
+		{
+			name: "builtin flag", ws: wsAccess, allowed: true,
+			agent: &types.CustomAgent{ID: "custom-but-builtin", IsBuiltin: true, TenantID: 3},
+		},
+		{
+			name: "builtin id", ws: wsAccess, allowed: true,
+			agent: &types.CustomAgent{ID: types.BuiltinQuickAnswerID, TenantID: 3},
+		},
 		{
 			name: "current space custom agent A with all scope", ws: wsAccess, allowed: true,
 			agent: &types.CustomAgent{ID: "agent-a", TenantID: 1},
@@ -387,7 +394,10 @@ func TestValidateScopedAgentOwner(t *testing.T) {
 			name: "foreign D agent with selected B rejected", ws: wsSelectedB,
 			agent: &types.CustomAgent{ID: "agent-d", TenantID: 3},
 		},
-		{name: "nil workspace preserves legacy pass-through", ws: nil, agent: &types.CustomAgent{ID: "agent-a", TenantID: 1}, allowed: true},
+		{
+			name: "nil workspace preserves legacy pass-through", ws: nil, allowed: true,
+			agent: &types.CustomAgent{ID: "agent-a", TenantID: 1},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -460,7 +470,9 @@ func (s *vlmModelServiceStub) GetVLMModel(context.Context, string) (vlm.VLM, err
 	return s.model, nil
 }
 
-func vlmScopedHandler(t *testing.T, scope *types.KnowledgeScope) (*Handler, *vlmModelStub, *vlmSessionStub, context.Context, *access.WebWorkspaceAccessResolver) {
+func vlmScopedHandler(t *testing.T, scope *types.KnowledgeScope) (
+	*Handler, *vlmModelStub, *vlmSessionStub, context.Context, *access.WebWorkspaceAccessResolver,
+) {
 	t.Helper()
 	h, _ := webScopeFixture()
 	users := &webScopeUsers{users: map[string]*types.User{
@@ -528,8 +540,14 @@ func TestScopedVLMAnalysisUsesLocalEmptyKBChildScope(t *testing.T) {
 		name  string
 		scope *types.KnowledgeScope
 	}{
-		{name: "all accessible workspaces", scope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces}},
-		{name: "selected workspaces", scope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2}}},
+		{
+			name:  "all accessible workspaces",
+			scope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
+		},
+		{
+			name:  "selected workspaces",
+			scope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2}},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, model, sessions, ctx, _ := vlmScopedHandler(t, tc.scope)
@@ -569,7 +587,8 @@ func TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict(t *testin
 		h, model, _, ctx, _ := vlmScopedHandler(t, &types.KnowledgeScope{
 			Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces,
 		})
-		child, err := h.emptyKnowledgeScopeForVLM(ctx, vlmReqCtx(&types.Session{ID: "session-1", TenantID: 2, UserID: "user-a"}, agent))
+		child, err := h.emptyKnowledgeScopeForVLM(ctx,
+			vlmReqCtx(&types.Session{ID: "session-1", TenantID: 2, UserID: "user-a"}, agent))
 		require.NoError(t, err)
 		// A workspace-only context is strict-but-invalid for the general guard.
 		_, strict, guardErr := access.WebKnowledgeReadScopeFromContext(ctx)
@@ -638,7 +657,9 @@ func TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict(t *testin
 		})
 		ws, err := access.WebWorkspaceAccessFromContext(ctx)
 		require.NoError(t, err)
-		kbs := &webScopeKBsLookup{webScopeKBs{byID: map[string]*types.KnowledgeBase{"kb-b1": {ID: "kb-b1", TenantID: 2}}}}
+		kbs := &webScopeKBsLookup{webScopeKBs{
+			byID: map[string]*types.KnowledgeBase{"kb-b1": {ID: "kb-b1", TenantID: 2}},
+		}}
 		scope, err := access.NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kbs.byID["kb-b1"]}, kbs, nil)
 		require.NoError(t, err)
 		strictCtx, err := scope.Context(ctx)

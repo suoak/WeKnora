@@ -1,0 +1,9 @@
+{
+  "image": "knowhub-cross-space-test:6c67ad5be33c",
+  "status": "PASS",
+  "started_at_utc": "2026-12-15T06:11:38.027168+00:00",
+  "raw_build_output_sha256": "1cffcdc4b4057e24bd5991ad7df9e2752a2a6fd87896ae9ad2e8ff470d5b37ff",
+  "exit_code": 0,
+  "image_id": "sha256:b0ebe19489af0287ac008a139bb3a6e288bc21026f8bbab2948260349498fb56",
+  "finished_at_utc": "2026-12-15T06:11:59.402756+00:00"
+}

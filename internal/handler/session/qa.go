@@ -805,6 +805,11 @@ type sseStreamContext struct {
 	// returns the round's live-validated, content-free full source closure.
 	evidenceMu       sync.Mutex
 	evidenceProvider types.KnowledgeEvidenceProvider
+	proofMu          sync.Mutex
+	proofReady       bool
+	proofEvidence    types.References
+	proofSealed      bool
+	proofFinished    bool
 }
 
 // setKnowledgeEvidenceProvider records the server callback bound by the QA
@@ -889,6 +894,10 @@ func cloneEvidenceResult(ref *types.SearchResult) *types.SearchResult {
 
 // setupSSEStream sets up the SSE streaming context
 func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, mode qaMode) *sseStreamContext {
+	if reqCtx.knowledgeScope != nil {
+		// Scoped sources always retain authenticated message-bound handles.
+		reqCtx.resourceRewriter = nil
+	}
 	// Base context for async work: when using shared agent, use source tenant for model/KB/MCP resolution
 	baseCtx := reqCtx.ctx
 	if reqCtx.effectiveTenantID != 0 && h.tenantService != nil {
@@ -933,6 +942,14 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	// Let buildQARequest bind the server evidence provider directly to this
 	// stream context before the async service call.
 	reqCtx.streamCtx = streamCtx
+	if reqCtx.knowledgeScope != nil {
+		if _, ok := h.messageService.(interfaces.MessageStreamEvidenceService); !ok {
+			cancel()
+			streamCtx.liveRunFailed = true
+			streamCtx.liveRunErr = access.ErrForbidden
+			return streamCtx
+		}
+	}
 
 	// Mid-run steering: only ReAct agent turns (qaModeAgent) have an engine
 	// loop to drain at and a teardown that ClearLiveRun / kick / discard.
@@ -994,6 +1011,11 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	// Setup stream handler
 	streamCtx.streamHandler = h.setupStreamHandler(asyncCtx, reqCtx.sessionID, reqCtx.assistantMessage.ID,
 		reqCtx.requestID, reqCtx.session.TenantID, reqCtx.receivedAt, reqCtx.assistantMessage, eventBus)
+	if reqCtx.knowledgeScope != nil {
+		streamCtx.streamHandler.streamManager = &scopedProofStreamManager{
+			StreamManager: h.streamManager, handler: h, stream: streamCtx, tenant: reqCtx.session.TenantID,
+		}
+	}
 
 	// Generate title if needed
 	if generateTitle && reqCtx.session.Title == "" {
@@ -1563,6 +1585,15 @@ func (h *Handler) executeQA(reqCtx *qaRequestContext, mode qaMode, generateTitle
 		defer close(asyncDone)
 		defer func() {
 			if r := recover(); r != nil {
+				if reqCtx.knowledgeScope != nil && streamCtx.streamHandler != nil {
+					_ = streamCtx.streamHandler.streamManager.AppendEvent(
+						context.WithoutCancel(streamCtx.asyncCtx), sessionID, streamCtx.assistantMessage.ID,
+						interfaces.StreamEvent{
+							Type: types.ResponseTypeError, Content: scopedStreamRetry,
+							Done: true, Timestamp: time.Now(),
+						},
+					)
+				}
 				if streamCtx.releaseTurn != nil {
 					streamCtx.releaseTurn()
 				}
@@ -2221,13 +2252,21 @@ func (h *Handler) completeAssistantMessageWithEvidence(
 		return nil
 	}
 	scoped := assistantMessage.ExecutionContext.KnowledgeScope != nil
+	if scoped && streamCtx != nil {
+		streamCtx.proofMu.Lock()
+		defer streamCtx.proofMu.Unlock()
+	}
 	if scoped {
 		// Never carry over a preexisting or client-supplied proof flag.
 		assistantMessage.ExecutionContext.KnowledgeEvidence = nil
 		assistantMessage.ExecutionContext.KnowledgeEvidenceVerified = false
-		if refs, proven := streamCtx.resolveKnowledgeEvidence(ctx); proven {
-			assistantMessage.ExecutionContext.KnowledgeEvidence = refs
-			assistantMessage.ExecutionContext.KnowledgeEvidenceVerified = true
+		canProve := streamCtx != nil && !streamCtx.proofSealed &&
+			(streamCtx.asyncCtx == nil || streamCtx.asyncCtx.Err() == nil)
+		if canProve {
+			if refs, proven := streamCtx.resolveKnowledgeEvidence(ctx); proven {
+				assistantMessage.ExecutionContext.KnowledgeEvidence = refs
+				assistantMessage.ExecutionContext.KnowledgeEvidenceVerified = true
+			}
 		}
 	}
 	assistantMessage.UpdatedAt = time.Now()

@@ -45,6 +45,18 @@ func (w *Rewriter) RewriteMessagesResponse(ctx context.Context, messages []*type
 		return messages
 	}
 	out := cloneMessages(messages)
+	for i, original := range messages {
+		if original == nil || out[i] == nil {
+			continue
+		}
+		out[i].AuthenticatedResources = original.AuthenticatedResources ||
+			original.ExecutionContext.AuthenticatedResources
+		if original.ExecutionContext.KnowledgeScope != nil {
+			// ExecutionContext is intentionally excluded from JSON cloning.
+			// Retain only the presentation restriction, never an auth grant.
+			out[i].KnowledgeScopeBound = true
+		}
+	}
 	w.RewriteMessages(ctx, out)
 	return out
 }
@@ -70,7 +82,8 @@ func (w *Rewriter) RewriteMessages(ctx context.Context, messages []*types.Messag
 		return
 	}
 	for _, message := range messages {
-		if message == nil {
+		if message == nil || message.KnowledgeScopeBound || message.ExecutionContext.KnowledgeScope != nil ||
+			message.AuthenticatedResources || message.ExecutionContext.AuthenticatedResources {
 			continue
 		}
 		message.Content = w.String(ctx, message.Content)

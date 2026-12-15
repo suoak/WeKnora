@@ -440,7 +440,6 @@ func newMessageScopedFileServeHandler(
 func newWebMessageSourceServeHandler(
 	messageService messageFileLookup,
 	tenantService interfaces.TenantService,
-	globalFileService interfaces.FileService,
 	storageResolver interfaces.StorageBackendResolver,
 	resourceCatalog interfaces.ResourceCatalog,
 	kbService interfaces.KnowledgeBaseService,
@@ -647,7 +646,6 @@ func serveMessageScopedFiles(
 		newWebMessageSourceServeHandler(
 			messageService,
 			tenantService,
-			globalFileService,
 			storageResolver,
 			resourceCatalog,
 			kbService,

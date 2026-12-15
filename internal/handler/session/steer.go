@@ -246,6 +246,10 @@ func (s *steerSink) PersistSteerMessage(
 		CreatedAt:      time.Now(),
 		IsCompleted:    true,
 		Channel:        channel,
+		ExecutionContext: types.MessageExecutionContext{
+			AuthenticatedResources: ctx.Value(types.WebWorkspaceAccessContextKey) != nil ||
+				ctx.Value(types.WebKnowledgeAccessContextKey) != nil,
+		},
 	})
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
@@ -672,7 +676,9 @@ func (h *Handler) PromoteSteerMessage(c *gin.Context) {
 				return
 			}
 			request := SteerMessageRequest{KnowledgeScope: scope}
-			if err := h.admitSteerKnowledgeScope(ctx, sessionID, assistantID, &request, steerDeliveryInject); err != nil {
+			if err := h.admitSteerKnowledgeScope(
+				ctx, sessionID, assistantID, &request, steerDeliveryInject,
+			); err != nil {
 				_ = c.Error(err)
 				return
 			}

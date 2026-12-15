@@ -27,7 +27,6 @@ type webScopeEmbeddingLookup struct {
 	kind     string
 	modelID  string
 	tenantID uint64
-	ctx      context.Context
 }
 
 type webScopeEmbedRecord struct {
@@ -47,7 +46,7 @@ type webScopeTestEmbedder struct {
 }
 
 func (e *webScopeTestEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
-	e.service.recordEmbed(e.modelID, ctx, text)
+	e.service.recordEmbed(ctx, e.modelID, text)
 	if e.err != nil {
 		return nil, e.err
 	}
@@ -99,7 +98,7 @@ func (s *webEmbeddingRecordingModelService) addEmbedderWithoutModel(
 	}
 }
 
-func (s *webEmbeddingRecordingModelService) recordEmbed(modelID string, ctx context.Context, text string) {
+func (s *webEmbeddingRecordingModelService) recordEmbed(ctx context.Context, modelID string, text string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.embeds = append(s.embeds, webScopeEmbedRecord{modelID: modelID, ctx: ctx, queryText: text})
@@ -139,14 +138,6 @@ func (s *webEmbeddingRecordingModelService) GetEmbeddingModelForTenant(_ context
 	return s.lookupEmbedder("cross-tenant", id, tenantID)
 }
 
-func (s *webEmbeddingRecordingModelService) reset() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.modelLookups = nil
-	s.embeddingLookups = nil
-	s.embeds = nil
-}
-
 func (s *webEmbeddingRecordingModelService) modelLookupCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,12 +160,6 @@ func (s *webEmbeddingRecordingModelService) embedsSnapshot() []webScopeEmbedReco
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]webScopeEmbedRecord(nil), s.embeds...)
-}
-
-func (s *webEmbeddingRecordingModelService) embeddingLookupsSnapshot() []webScopeEmbeddingLookup {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]webScopeEmbeddingLookup(nil), s.embeddingLookups...)
 }
 
 func (s *webEmbeddingRecordingModelService) modelLookupsSnapshot() []webScopeModelLookup {
@@ -244,14 +229,22 @@ func (e *webScopeRecordingEngine) recordsFor(retriever types.RetrieverType) []we
 	return out
 }
 
-func (e *webScopeRecordingEngine) allRecords() []webScopeRetrieveRecord {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return append([]webScopeRetrieveRecord(nil), e.records...)
-}
-
 type webScopeKBRepo struct {
 	*fakeKBRepo
+}
+
+type webScopeKnowledgeRepo struct {
+	interfaces.KnowledgeRepository
+	docs *webQADocuments
+}
+
+func (r *webScopeKnowledgeRepo) GetKnowledgeByIDOnly(ctx context.Context,
+	id string,
+) (*types.Knowledge, error) {
+	if r == nil || r.docs == nil {
+		return nil, access.ErrNotFound
+	}
+	return r.docs.GetKnowledgeByIDOnly(ctx, id)
 }
 
 func (r *webScopeKBRepo) GetKnowledgeBaseByID(_ context.Context, id string) (*types.KnowledgeBase, error) {
@@ -326,6 +319,14 @@ func newWebScopeTestFixture(t *testing.T, models *webEmbeddingRecordingModelServ
 	kbs map[string]*types.KnowledgeBase, authorizedIDs ...string,
 ) *webScopeTestFixture {
 	t.Helper()
+	return newWebScopeTestFixtureWithPolicy(t, models, kbs, webQAPolicy{}, nil, authorizedIDs...)
+}
+
+func newWebScopeTestFixtureWithPolicy(t *testing.T, models *webEmbeddingRecordingModelService,
+	kbs map[string]*types.KnowledgeBase, policy webQAPolicy,
+	documents map[string]*types.Knowledge, authorizedIDs ...string,
+) *webScopeTestFixture {
+	t.Helper()
 	require.NotNil(t, models)
 
 	user := &types.User{ID: "web-user", IsActive: true}
@@ -366,7 +367,11 @@ func newWebScopeTestFixture(t *testing.T, models *webEmbeddingRecordingModelServ
 		require.NotNilf(t, kb, "authorized KB %q is missing", id)
 		scopeKBs = append(scopeKBs, kb)
 	}
-	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, scopeKBs, lookup, webQAPolicy{})
+	docStore := &webQADocuments{rows: documents}
+	if docStore.rows == nil {
+		docStore.rows = map[string]*types.Knowledge{}
+	}
+	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, scopeKBs, lookup, policy, docStore)
 	require.NoError(t, err)
 	ctx, err = scope.Context(ctx)
 	require.NoError(t, err)
@@ -389,6 +394,7 @@ func newWebScopeTestFixture(t *testing.T, models *webEmbeddingRecordingModelServ
 	repo := &webScopeKBRepo{fakeKBRepo: &fakeKBRepo{rows: kbs}}
 	svc := &knowledgeBaseService{
 		repo:           repo,
+		kgRepo:         &webScopeKnowledgeRepo{docs: docStore},
 		modelService:   models,
 		retrieveEngine: &fakeFanoutRegistry{byStore: byStore},
 		ownership:      &fakeOwnership{owned: storeIDs},
@@ -399,7 +405,7 @@ func newWebScopeTestFixture(t *testing.T, models *webEmbeddingRecordingModelServ
 	}
 }
 
-func (f *webScopeTestFixture) assertIdentityPreserved(t *testing.T, ctx context.Context, label string) {
+func (f *webScopeTestFixture) assertIdentityPreserved(ctx context.Context, t *testing.T, label string) {
 	t.Helper()
 	assert.Equal(t, f.caller, types.CallerFromContext(ctx), label+": caller")
 	principal, ok := types.PrincipalFromContext(ctx)
@@ -453,7 +459,7 @@ func TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce(t *testing.T) {
 	require.Equal(t, uint64(1), types.MustTenantIDFromContext(embeds[0].ctx),
 		"representative embed executes in the verified primary owner tenant")
 	assert.True(t, types.IsEmbedQuery(embeds[0].ctx))
-	fixture.assertIdentityPreserved(t, embeds[0].ctx, "embed")
+	fixture.assertIdentityPreserved(embeds[0].ctx, t, "embed")
 
 	lookups := models.modelLookupsSnapshot()
 	require.Len(t, lookups, 3)
@@ -464,7 +470,7 @@ func TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce(t *testing.T) {
 		require.LessOrEqual(t, time.Until(deadline), 30*time.Second)
 		assert.Equal(t, expectedLookupTenant[lookup.modelID], types.MustTenantIDFromContext(lookup.ctx),
 			"model metadata for %s must load under its owner tenant", lookup.modelID)
-		fixture.assertIdentityPreserved(t, lookup.ctx, "model lookup "+lookup.modelID)
+		fixture.assertIdentityPreserved(lookup.ctx, t, "model lookup "+lookup.modelID)
 	}
 	assert.Equal(t, 1, models.embeddingLookupCount())
 
@@ -475,7 +481,7 @@ func TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce(t *testing.T) {
 		assert.Equal(t, []string{id}, records[0].params.KnowledgeBaseIDs)
 		assert.Equal(t, tenant, types.MustTenantIDFromContext(records[0].ctx),
 			"retrieval for %s must execute in its verified owner tenant", id)
-		fixture.assertIdentityPreserved(t, records[0].ctx, "retrieve "+id)
+		fixture.assertIdentityPreserved(records[0].ctx, t, "retrieve "+id)
 		assert.Empty(t, fixture.engines[id].recordsFor(types.KeywordsRetrieverType))
 	}
 	assert.Equal(t, int64(3), fixture.totalRetrieveCalls())
@@ -621,7 +627,7 @@ func TestWebEmbeddingScopePreprovidedVectorIdentityBoundary(t *testing.T) {
 	for id, record := range map[string]webScopeRetrieveRecord{
 		"a": aRecords[0], "b": bRecords[0], "c": cRecords[0],
 	} {
-		fixture.assertIdentityPreserved(t, record.ctx, "preprovided retrieve "+id)
+		fixture.assertIdentityPreserved(record.ctx, t, "preprovided retrieve "+id)
 	}
 }
 

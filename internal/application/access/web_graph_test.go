@@ -47,7 +47,8 @@ func (r webGraphChunkStore) ListChunksByIDOnly(_ context.Context, ids []string) 
 }
 
 func TestWebKnowledgeGraphRequiresFullSourceClosure(t *testing.T) {
-	resolver, _, _, _ := newWebWorkspaceFixture()
+	resolver, _, members, _ := newWebWorkspaceFixture()
+	members.members["user-a"][0].Role = types.TenantRoleViewer
 	ctx := webUserContext("user-a", 1, types.TenantRoleViewer)
 	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace})
 	require.NoError(t, err)

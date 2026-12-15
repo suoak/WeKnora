@@ -1,0 +1,7 @@
+{
+  "checked_at_utc": "2026-12-15T06:41:00.945358+00:00",
+  "knowhub_main": "ba519e5decbd989f01fe3c92fa2de376472d42ca",
+  "upstream_main": "e09481552bd15752d450ca08b167d09a75229f5f",
+  "method": "git fetch origin main and git fetch upstream main",
+  "no_upstream_prs_merged": true
+}

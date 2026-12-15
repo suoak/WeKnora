@@ -78,7 +78,8 @@ func TestWebKnowledgeReadScopeAuthorizationAndDetach(t *testing.T) {
 }
 
 func TestWebKnowledgeReadScopeDocumentACLAndEmptySet(t *testing.T) {
-	resolver, _, _, _ := newWebWorkspaceFixture()
+	resolver, _, members, _ := newWebWorkspaceFixture()
+	members.members["user-a"][0].Role = types.TenantRoleViewer
 	ctx := webUserContext("user-a", 1, types.TenantRoleViewer)
 	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace})
 	require.NoError(t, err)
@@ -117,7 +118,8 @@ func TestWebKnowledgeReadScopeMalformedContextCannotFallBack(t *testing.T) {
 }
 
 func TestWebKnowledgeCoverageFailureRemainsIncomplete(t *testing.T) {
-	resolver, _, _, _ := newWebWorkspaceFixture()
+	resolver, _, members, _ := newWebWorkspaceFixture()
+	members.members["user-a"][0].Role = types.TenantRoleViewer
 	ctx := webUserContext("user-a", 1, types.TenantRoleViewer)
 	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace})
 	require.NoError(t, err)
