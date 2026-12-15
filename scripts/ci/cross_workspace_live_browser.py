@@ -211,6 +211,12 @@ def main() -> int:
         help="Optional persisted assistant message id expected for the existing-session source checks.",
     )
     parser.add_argument(
+        "--rag-timeline-trigger",
+        action="store_true",
+        help="Existing-session mode only: exercise RagPipelineProgress retrieval-step reference trigger "
+        "via real sidebar navigation, and report NOT_RUN if no actual RAG timeline renders.",
+    )
+    parser.add_argument(
         "--corpus",
         type=Path,
         default=None,
@@ -243,6 +249,7 @@ def main() -> int:
         "selector_only": selector_only,
         "existing_session_id": existing_session_id or None,
         "expected_assistant_message_id": expected_assistant_message_id or None,
+        "rag_timeline_trigger_requested": bool(args.rag_timeline_trigger),
         "model_call_expected": mode == "chat",
         "mock_routes_used": False,
         "synthetic_auth_used": False,
@@ -276,6 +283,7 @@ def main() -> int:
             "mode": mode,
             "existing_session_id": existing_session_id,
             "expected_assistant_message_id": expected_assistant_message_id,
+            "rag_timeline_trigger": bool(args.rag_timeline_trigger),
         }
         secret_values = [subject.get("password", ""), subject.get("token", ""), subject.get("refresh_token", "")]
 
