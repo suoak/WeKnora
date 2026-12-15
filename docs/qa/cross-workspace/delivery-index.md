@@ -7,7 +7,7 @@
 | 交付 | 审查入口 |
 | --- | --- |
 | 授权基础，已合入 main | [PR635](https://github.com/suoak/WeKnora/pull/635)，main `ba519e5decbd989f01fe3c92fa2de376472d42ca` |
-| 范围选择、会话持久化、受保护引用与资源 | [PR636](https://github.com/suoak/WeKnora/pull/636)，本轮提交 `c6742714ad224db288d5daa7a997e35f40cb85a7` |
+| 范围选择、会话持久化、受保护引用与资源 | [PR636](https://github.com/suoak/WeKnora/pull/636)，本轮提交 `40f6c76223959d58bf6fc69264c4d86dc6cdb15f` |
 | 检索、授权、证据、历史、SSE 与来源读取 | [PR637](https://github.com/suoak/WeKnora/pull/637)，本轮提交 `e02c9def9a465aa9ef4b145d9ad755ae47d8bac6` |
 | 当前权限、未来文档 ACL、Web/MCP 差异 | [访问设计](../../design/cross-workspace-web-access.md)、[UI 设计](../../design/cross-workspace-web-ui.md) |
 | 源码基线与上游事项状态 | [源码对比](upstream-and-validation.md)；初始 b8 基线统计为历史记录，当前上游 main 为 `e09481552bd15752d450ca08b167d09a75229f5f` |
@@ -29,6 +29,8 @@ Web 的范围仅由登录用户有效成员权限解析，客户端 ID 只是过
 | D 成员授权与撤销 | `live-answers/D-grant-cycle.json`；四空间十二项事实及四个来源，撤销后原回答被收回 |
 | B 撤权、同会话续聊、历史与 SSE | `live-answers/revocation-continuation.json` |
 | 停用账号与恢复 | `live-answers/account-lifecycle.json`；账号与 ABC 成员状态恢复 |
+| 文档删除与证据失效 | `live-answers/document-lifecycle.json`；新测试文档经正常异步删除后，旧回答、来源与 SSE 重放均被收回，原语料不变 |
+| 空空间删除 | `live-answers/space-lifecycle.json`；独立账号真实创建/删除，目录排除、伪造范围403，零模型调用；账号已停用 |
 | 原文权限、预览字节与定位 | `live-answers/source-bytes.json`；Viewer 原文下载拒绝，合法预览内容哈希相符 |
 | 真实 UI 登录、范围与联合回答截图 | `live-acceptance/ui-refresh/browser-chat/`；无 mock 路由或合成登录 |
 | 小样本准确率与性能 | `live-benchmark/result.json`，20/20 问题，27/27 期望证据；属于端到端而非纯检索耗时 |

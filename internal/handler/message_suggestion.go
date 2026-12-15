@@ -143,7 +143,7 @@ func (h *MessageSuggestionHandler) writeError(c *gin.Context, err error) {
 	case errors.Is(err, apperrors.ErrSessionNotFound):
 		c.Error(apperrors.NewNotFoundError("session not found"))
 	case errors.Is(err, access.ErrForbidden):
-		c.Error(apperrors.NewForbiddenError("suggestions are not permitted"))
+		_ = c.Error(apperrors.NewForbiddenError("suggestions are not permitted"))
 	case strings.Contains(err.Error(), "completed assistant"):
 		c.Error(apperrors.NewBadRequestError(err.Error()))
 	case strings.Contains(err.Error(), "invalid suggestion event"),
