@@ -37,6 +37,22 @@ func newAgentWikiReader(base interfaces.WikiPageService, db *gorm.DB) interfaces
 }
 
 func (s *agentSharedWikiReader) sharedKB(ctx context.Context, id string) (*types.KnowledgeBase, error) {
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		kb, err := s.service.kbService.GetKnowledgeBaseByIDOnly(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if kb == nil || !kb.IsWikiEnabled() {
+			return nil, access.ErrForbidden
+		}
+		if err := scope.CheckKnowledgeBase(ctx, id, kb.TenantID); err != nil {
+			return nil, err
+		}
+		return kb, nil
+	}
 	tenant := types.WorkspaceWebReadTenant(ctx)
 	if tenant == 0 {
 		return nil, nil
@@ -84,7 +100,7 @@ func (s *agentSharedWikiReader) SearchPagesWithStatus(
 		return pages, false, err
 	}
 	ctx = repository.WithWikiReadProofSession(ctx)
-	documents, err := s.store.SharedWikiDocumentIDs(ctx, kb.TenantID, id)
+	documents, err := s.documentIDs(ctx, kb)
 	if err != nil {
 		return nil, false, err
 	}
@@ -114,7 +130,7 @@ func (s *agentSharedWikiReader) GetPageBySlug(
 		return s.WikiPageService.GetPageBySlug(ctx, id, slug)
 	}
 	ctx = repository.WithWikiReadProofSession(ctx)
-	documents, err := s.store.SharedWikiDocumentIDs(ctx, kb.TenantID, id)
+	documents, err := s.documentIDs(ctx, kb)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +152,27 @@ func (s *agentSharedWikiReader) GetPageBySlug(
 		return nil, err
 	}
 	return clean[0], nil
+}
+
+// Select documents before querying Wiki bodies. An explicit empty grant stays
+// empty and never falls back to the owner's full document inventory.
+func (s *agentSharedWikiReader) documentIDs(ctx context.Context, kb *types.KnowledgeBase) ([]string, error) {
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		selection, err := scope.Documents(ctx, kb.ID, kb.TenantID)
+		if err != nil {
+			return nil, err
+		}
+		switch selection.Mode {
+		case access.WebDocumentsNone:
+			return []string{}, nil
+		case access.WebDocumentsSelected:
+			return append([]string{}, selection.IDs...), nil
+		}
+	}
+	return s.store.SharedWikiDocumentIDs(ctx, kb.TenantID, kb.ID)
 }
 
 func (s *agentSharedWikiReader) checkedPages(
@@ -193,6 +230,16 @@ func (s *agentSharedWikiReader) checkedPages(
 		if len(set) > 0 {
 			if err := s.store.RevalidatePages(ctx, kb.TenantID, kb.ID, documents, set); err != nil {
 				return nil, false, err
+			}
+			if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+				if err != nil {
+					return nil, false, err
+				}
+				for _, page := range set {
+					if err := scope.CheckSourceDocuments(ctx, kb.ID, page.SourceKnowledgeIDs()); err != nil {
+						return nil, false, err
+					}
+				}
 			}
 		}
 	}

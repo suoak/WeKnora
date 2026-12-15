@@ -468,6 +468,23 @@ type MessageExecutionContext struct {
 	// without this the LLM wrapper auto-creates an orphan chat.completion
 	// trace instead of nesting under the agent turn.
 	LangfuseTraceparent string `json:"langfuse_traceparent,omitempty"`
+	// KnowledgeScope is the server-persisted selection memo for a scoped
+	// cross-workspace Web turn. It is an untrusted hint when read later, never a
+	// durable permission or admission proof: message source access must resolve
+	// live workspace membership and exact KB/document read scope again. Nil
+	// means a legacy single-workspace turn and preserves legacy semantics.
+	KnowledgeScope *KnowledgeScope `json:"knowledge_scope,omitempty"`
+	// KnowledgeEvidence is the server-produced, non-secret, content-free full
+	// source closure observed by the round (including uncited sources). It is
+	// an untrusted memo when read later, never a durable permission: source and
+	// history access must revalidate live workspace membership and exact
+	// KB/document read scope. Nil means no proof was persisted.
+	KnowledgeEvidence References `json:"knowledge_evidence,omitempty"`
+	// KnowledgeEvidenceVerified is true only when the server provider resolved
+	// and live-validated the full evidence snapshot before marking the message
+	// completed, including a proven empty set. It is false when the message is
+	// legacy, interrupted, or proof was unavailable/errored; clients never set it.
+	KnowledgeEvidenceVerified bool `json:"knowledge_evidence_verified,omitempty"`
 }
 
 func (c MessageExecutionContext) Value() (driver.Value, error) {

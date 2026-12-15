@@ -111,6 +111,21 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 	if caller, ok := ctx.Value(types.CallerContextKey).(types.Caller); ok && caller != request.Caller {
 		return nil, ErrForbidden
 	}
+	if scope, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		if required != types.OrgRoleViewer {
+			return nil, ErrForbidden
+		}
+		if err := scope.CheckKnowledgeBase(ctx, kb.ID, kb.TenantID); err != nil {
+			return nil, err
+		}
+		return &KBAccess{
+			KnowledgeBase: kb, Caller: request.Caller, EffectiveTenantID: kb.TenantID,
+			Permission: types.OrgRoleViewer, operationPermission: types.OrgRoleViewer,
+		}, nil
+	}
 	grant := func(permission types.OrgMemberRole) (*KBAccess, error) {
 		return &KBAccess{
 			KnowledgeBase: kb, Caller: request.Caller,

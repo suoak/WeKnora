@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/sourceloc"
@@ -123,6 +124,15 @@ func (p *PluginSearch) OnEvent(ctx context.Context,
 	}()
 
 	wg.Wait()
+	if scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if scopeErr != nil {
+			return ErrSearch.WithError(scopeErr)
+		}
+		if kbSearchErr != nil {
+			scope.RecordCoverageFailure()
+			return ErrSearch.WithError(access.ErrWebKnowledgeCoverageIncomplete)
+		}
+	}
 	if kbSearchErr != nil && (len(allResults) == 0 || requiredSearch(ctx)) {
 		pipelineError(ctx, "Search", "kb_search_failed", map[string]interface{}{
 			"error": kbSearchErr.Error(),

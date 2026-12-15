@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -225,7 +226,46 @@ func (r *chunkRepository) ListChunksByIDOnly(ctx context.Context, ids []string) 
 		return nil, nil
 	}
 	var chunks []*types.Chunk
-	if err := r.db.WithContext(ctx).Where("id IN ?", ids).Find(&chunks).Error; err != nil {
+	query := r.db.WithContext(ctx).Where("id IN ?", ids)
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		branches := r.db.WithContext(ctx).Where("1=0")
+		for _, kb := range scope.KnowledgeBaseIDs() {
+			tenant := scope.KnowledgeBaseTenant(kb)
+			selection, err := scope.Documents(ctx, kb, tenant)
+			if err != nil {
+				return nil, err
+			}
+			if selection.Mode == access.WebDocumentsNone {
+				continue
+			}
+			branch := r.db.Where("tenant_id=? AND knowledge_base_id=?", tenant, kb)
+			if selection.Mode == access.WebDocumentsSelected {
+				branch = branch.Where("knowledge_id IN ?", selection.IDs)
+			}
+			branches = branches.Or(branch)
+		}
+		liveDocuments := r.db.Model(&types.Knowledge{}).Select("id").
+			Where("knowledges.tenant_id=chunks.tenant_id AND knowledges.knowledge_base_id=chunks.knowledge_base_id").
+			Where("parse_status <> ? AND (enable_status IS NULL OR enable_status <> ?)",
+				types.ParseStatusDeleting, "disabled")
+		query = query.Where(branches).Where("is_enabled=? AND knowledge_id IN (?)", true, liveDocuments)
+		if err := query.Find(&chunks).Error; err != nil {
+			return nil, err
+		}
+		for _, chunk := range chunks {
+			if err := scope.CheckSourceDocuments(ctx, chunk.KnowledgeBaseID, []string{chunk.KnowledgeID}); err != nil {
+				return nil, err
+			}
+		}
+		if err := scope.ValidateOutput(ctx); err != nil {
+			return nil, err
+		}
+		return chunks, nil
+	}
+	if err := query.Find(&chunks).Error; err != nil {
 		return nil, err
 	}
 	return chunks, nil

@@ -36,6 +36,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--go', required=True, help='Go binary matching go.mod')
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--document-filter', action='store_true',
+                        help='Also verify Web document ACL prefiltering on SQLite and PostgreSQL')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     name = 'knowhub-cross-space-pg-' + uuid.uuid4().hex[:12]
@@ -48,6 +50,13 @@ def main():
                      'internal/types/knowledge_scope.go',
                      'internal/application/repository/web_workspace_access_test.go')
     }
+    if args.document_filter:
+        for source in ('internal/application/access/web_knowledge.go',
+                       'internal/application/repository/web_knowledge_filter_test.go',
+                       'internal/application/repository/chunk.go',
+                       'internal/application/repository/message.go',
+                       'internal/application/repository/web_history_marker_test.go'):
+            receipt['source_sha256'][source] = hashlib.sha256((root / source).read_bytes()).hexdigest()
     args.output.mkdir(parents=True, exist_ok=True)
     # Dedicated test name is the only permissible Docker mutation target.
     with connect() as client:
@@ -107,14 +116,20 @@ def main():
             )
             if os.name == 'nt':
                 environment['CGO_LDFLAGS'] = '-lssp'
-            command = [args.go, 'test', '-v', '-count=1', './internal/application/repository',
-                       '-run', '^TestWebWorkspaceAccessPersistedMemberships$']
+            test_names = ['TestWebWorkspaceAccessPersistedMemberships']
+            if args.document_filter:
+                test_names.append('TestWebKnowledgeDocumentPreFilter')
+                test_names.append('TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary')
+            environment['GOMAXPROCS'] = '2'
+            command = [args.go, 'test', '-p', '1', '-v', '-count=1', './internal/application/repository',
+                       '-run', '^(' + '|'.join(test_names) + ')$']
             completed = subprocess.run(command, cwd=root, env=environment, capture_output=True, timeout=600)
             output = (completed.stdout + completed.stderr).decode('utf-8', 'replace').replace(password, '[redacted]')
-            (args.output / 'postgres-test.txt').write_text(output, encoding='utf-8')
+            output = output.replace('\r', '')
+            (args.output / 'postgres-test.txt').write_bytes(output.encode('utf-8'))
             receipt.update(exit_code=completed.returncode,
                            status='PASS' if completed.returncode == 0 and
-                           'PASS: TestWebWorkspaceAccessPersistedMemberships/postgres' in output else 'FAIL')
+                           all('PASS: ' + name + '/postgres' in output for name in test_names) else 'FAIL')
             print(output)
         finally:
             if server:

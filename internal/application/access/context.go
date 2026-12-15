@@ -36,6 +36,9 @@ func WithSharedAgent(ctx context.Context, agent *types.CustomAgent) context.Cont
 // HasKBGrant checks only previously resolved resource access. It never infers
 // ownership from the execution tenant, and always reapplies API-key scope.
 func HasKBGrant(ctx context.Context, kbID string, tenantID uint64, required types.OrgMemberRole) bool {
+	if scope, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
+		return err == nil && required == types.OrgRoleViewer && scope.CheckKnowledgeBase(ctx, kbID, tenantID) == nil
+	}
 	if !required.IsValid() || types.AuthorizeTenantAPIKeyKnowledgeBases(ctx, kbID) != nil {
 		return false
 	}
@@ -77,6 +80,13 @@ func NewKBPermissions(ctx context.Context, shares KBShareLookup) *KBPermissions 
 
 // Check combines caller ownership, exact grants and organization sharing.
 func (p *KBPermissions) Check(kbID string, ownerTenantID uint64, required types.OrgMemberRole) (bool, error) {
+	if scope, strict, err := WebKnowledgeReadScopeFromContext(p.ctx); strict {
+		if err != nil || required != types.OrgRoleViewer {
+			return false, err
+		}
+		err = scope.CheckKnowledgeBase(p.ctx, kbID, ownerTenantID)
+		return err == nil, err
+	}
 	if kbID == "" || ownerTenantID == 0 || !required.IsValid() {
 		return false, nil
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -75,15 +76,21 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 					CheckLegacyKBRead(context.Context, string) error
 				}); ok {
 					if err := gate.CheckLegacyKBRead(ctx, knowledgeBaseID); err != nil {
+						if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+							scope.RecordCoverageFailure()
+						}
 						return
 					}
 				}
 
-				graph, err := p.graphRepo.SearchNode(ctx, types.NameSpace{
+				graph, err := access.SearchWebKnowledgeGraph(ctx, p.graphRepo, p.chunkRepo, types.NameSpace{
 					KnowledgeBase: knowledgeBaseID,
 					Knowledge:     knowledgeID,
 				}, entity)
 				if err != nil {
+					if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+						scope.RecordCoverageFailure()
+					}
 					logger.Errorf(ctx, "Failed to search entity in Knowledge %s: %v", knowledgeID, err)
 					return
 				}
@@ -113,12 +120,19 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 					CheckLegacyKBRead(context.Context, string) error
 				}); ok {
 					if err := gate.CheckLegacyKBRead(ctx, knowledgeBaseID); err != nil {
+						if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+							scope.RecordCoverageFailure()
+						}
 						return
 					}
 				}
 
-				graph, err := p.graphRepo.SearchNode(ctx, types.NameSpace{KnowledgeBase: knowledgeBaseID}, entity)
+				graph, err := access.SearchWebKnowledgeGraph(ctx, p.graphRepo, p.chunkRepo,
+					types.NameSpace{KnowledgeBase: knowledgeBaseID}, entity)
 				if err != nil {
+					if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+						scope.RecordCoverageFailure()
+					}
 					logger.Errorf(ctx, "Failed to search entity in KB %s: %v", knowledgeBaseID, err)
 					return
 				}
@@ -140,6 +154,14 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 	}
 
 	wg.Wait()
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return ErrSearch.WithError(err)
+		}
+		if err := scope.ValidateOutput(ctx); err != nil {
+			return ErrSearch.WithError(err)
+		}
+	}
 
 	// Merge graph data
 	chatManage.GraphResult = &types.GraphData{
@@ -195,6 +217,14 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 		knowledge := knowledgeMap[chunk.KnowledgeID]
 		if knowledge == nil || !chunk.IsEnabled {
 			continue
+		}
+		if scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+			if scopeErr != nil {
+				return ErrSearch.WithError(scopeErr)
+			}
+			if err := scope.CheckDocument(ctx, knowledge); err != nil {
+				return ErrSearch.WithError(err)
+			}
 		}
 		entityResults = append(entityResults, chunk2SearchResult(chunk, knowledge))
 	}

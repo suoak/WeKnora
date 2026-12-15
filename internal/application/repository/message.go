@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -22,6 +23,26 @@ func NewMessageRepository(db *gorm.DB) interfaces.MessageRepository {
 	return &messageRepository{
 		db: db,
 	}
+}
+
+// HasScopedKnowledgeHistory is restriction discovery, not a content read or
+// grant. Legacy compaction cannot safely summarize scoped answers whose source
+// closure it does not carry, even when a later caller omits knowledge_scope.
+func (r *messageRepository) HasScopedKnowledgeHistory(ctx context.Context, session string) (bool, error) {
+	query := r.db.WithContext(ctx).Model(&types.Message{}).Where("session_id=?", session)
+	switch r.db.Name() {
+	case "postgres":
+		query = query.Where("execution_context->'knowledge_scope' IS NOT NULL AND " +
+			"execution_context->'knowledge_scope' <> 'null'::jsonb")
+	case "sqlite":
+		query = query.Where("CASE WHEN json_valid(execution_context) " +
+			"THEN json_extract(execution_context,'$.knowledge_scope') ELSE NULL END IS NOT NULL")
+	default:
+		return false, access.ErrForbidden
+	}
+	var count int64
+	err := query.Count(&count).Error
+	return count > 0, err
 }
 
 // CreateMessage creates a new message

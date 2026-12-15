@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -201,6 +202,15 @@ func (r *ToolRegistry) ExecuteTool(
 // must validate the target schema and retain the original result, not just
 // validate its outer arguments or bypass the execution pipeline.
 func (r *ToolRegistry) execute(ctx context.Context, tool types.Tool, args json.RawMessage) (*types.ToolResult, error) {
+	webScope, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	if scopeErr != nil {
+		return &types.ToolResult{Success: false, Error: "Knowledge access cannot be verified"}, scopeErr
+	}
+	if strictWeb {
+		if err := webScope.ValidateOutput(ctx); err != nil {
+			return &types.ToolResult{Success: false, Error: "Knowledge access changed; retry this question"}, err
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return &types.ToolResult{Success: false, Error: err.Error()}, err
 	}
@@ -249,6 +259,11 @@ func (r *ToolRegistry) execute(ctx context.Context, tool types.Tool, args json.R
 		}
 	}
 	result, execErr := executeRecovered(WithOutputBudget(ctx, maxOutput), tool, args)
+	if strictWeb {
+		if err := webScope.ValidateOutput(ctx); err != nil {
+			return &types.ToolResult{Success: false, Error: "Knowledge access changed; tool output was withheld"}, err
+		}
+	}
 	if result == nil {
 		result = &types.ToolResult{Success: false, Error: "tool returned no result"}
 	}

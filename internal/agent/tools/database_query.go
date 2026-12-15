@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/utils"
@@ -114,6 +115,16 @@ func NewDatabaseQueryTool(db *gorm.DB, searchTargets types.SearchTargets) *Datab
 
 // Execute executes the database query tool
 func (t *DatabaseQueryTool) Execute(ctx context.Context, args json.RawMessage) (*types.ToolResult, error) {
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		return t.executeWeb(ctx, scope, args)
+	}
+	return t.execute(ctx, args)
+}
+
+func (t *DatabaseQueryTool) execute(ctx context.Context, args json.RawMessage) (*types.ToolResult, error) {
 	logger.Infof(ctx, "[Tool][DatabaseQuery] Execute started")
 
 	tenantID := uint64(0)
@@ -184,6 +195,15 @@ func (t *DatabaseQueryTool) Execute(ctx context.Context, args json.RawMessage) (
 	// Process results
 	results := make([]map[string]interface{}, 0)
 	for rows.Next() {
+		if scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+			if scopeErr != nil {
+				return nil, scopeErr
+			}
+			if len(results) >= 1000 {
+				scope.RecordCoverageFailure()
+				return nil, access.ErrWebKnowledgeCoverageIncomplete
+			}
+		}
 		// Create a slice of interface{} to hold each column value
 		columnValues := make([]interface{}, len(columns))
 		columnPointers := make([]interface{}, len(columns))
