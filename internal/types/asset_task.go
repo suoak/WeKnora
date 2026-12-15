@@ -316,17 +316,39 @@ func WithAssetTaskRows(ctx context.Context, db *gorm.DB, table, column string, i
 		slices.Sort(docIDs)
 		docIDs = slices.Compact(docIDs)
 		parentsHeld := len(rows) != 0
+		type parentIdentity struct {
+			tenant        uint64
+			kb, knowledge string
+		}
+		checkedParents := map[parentIdentity]bool{}
+		checkParent := func(tenant uint64, kb, knowledge string) error {
+			if kb == "" {
+				return nil
+			}
+			key := parentIdentity{tenant, kb, knowledge}
+			held, checked := checkedParents[key]
+			if !checked {
+				var err error
+				held, err = CheckAssetWriteParentsHeld(tx, tenant, kb, knowledge)
+				if err != nil {
+					return err
+				}
+				checkedParents[key] = held
+			}
+			parentsHeld = parentsHeld && held
+			return nil
+		}
 		for _, row := range rows {
 			for _, kb := range []string{row.KnowledgeBaseID, row.ParentKBID} {
-				if kb != "" && !AssetWriteParentsHeld(tx, row.TenantID, kb, row.KnowledgeID) {
-					parentsHeld = false
+				if err := checkParent(row.TenantID, kb, row.KnowledgeID); err != nil {
+					return err
 				}
 			}
 		}
 		for id, proof := range proofs {
 			for _, kb := range []string{proof.KBID, proof.TargetKBID} {
-				if kb != "" && !AssetWriteParentsHeld(tx, proof.TenantID, kb, id) {
-					parentsHeld = false
+				if err := checkParent(proof.TenantID, kb, id); err != nil {
+					return err
 				}
 			}
 		}

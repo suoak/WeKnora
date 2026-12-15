@@ -2,6 +2,8 @@ package types
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"reflect"
 
 	"gorm.io/gorm"
@@ -52,6 +54,7 @@ type assetExactParentLease struct {
 	tenant    uint64
 	kb        string
 	knowledge string
+	marker    [2]uint32
 }
 
 // HoldExactDocumentAssetParents is called only after the live source Commit
@@ -59,6 +62,9 @@ type assetExactParentLease struct {
 // them, preserving its resource/attempt/member/tenant-before-KB lock order.
 // The lease is private to this exact SQL transaction, never a task capability.
 func HoldExactDocumentAssetParents(tx *gorm.DB, tenant uint64, kb, knowledge string) error {
+	if tx == nil || tx.Statement == nil {
+		return ErrExactDocumentScope
+	}
 	if !AssetLifecycleGuardsEnabled(tx) || tx.Name() != "postgres" {
 		return nil
 	}
@@ -72,11 +78,26 @@ func HoldExactDocumentAssetParents(tx *gorm.DB, tenant uint64, kb, knowledge str
 	if !exact || tenant != boundTenant || knowledge != boundKnowledge || kb != boundKB {
 		return ErrExactDocumentScope
 	}
+	if held, err := CheckAssetWriteParentsHeld(tx, tenant, kb, knowledge); err != nil || held {
+		return err
+	}
 	if err := lockAssetWriteParents(tx.Statement.Context, tx, tenant, kb, knowledge, "SHARE"); err != nil {
 		return err
 	}
+	// A SQL savepoint rollback releases row locks but can leave GORM's shared
+	// Statement.Settings intact. A transaction advisory marker acquired AFTER
+	// both parents has the same rollback lifetime as those locks. Its random
+	// identity is private to this lease and never serialized or caller-supplied.
+	var random [8]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return err
+	}
+	marker := [2]uint32{binary.BigEndian.Uint32(random[:4]), binary.BigEndian.Uint32(random[4:])}
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(?,?)", int32(marker[0]), int32(marker[1])).Error; err != nil {
+		return err
+	}
 	tx.Statement.Settings.Store(assetExactParentLeaseKey{}, assetExactParentLease{
-		pool: tx.Statement.ConnPool, tenant: tenant, kb: kb, knowledge: knowledge,
+		pool: tx.Statement.ConnPool, tenant: tenant, kb: kb, knowledge: knowledge, marker: marker,
 	})
 	return nil
 }
@@ -84,9 +105,26 @@ func HoldExactDocumentAssetParents(tx *gorm.DB, tenant uint64, kb, knowledge str
 // AssetWriteParentsHeld accepts only the exact parent and the same live SQL
 // transaction. Reusing a context or starting another transaction cannot reuse it.
 func AssetWriteParentsHeld(tx *gorm.DB, tenant uint64, kb, knowledge string) bool {
+	held, err := CheckAssetWriteParentsHeld(tx, tenant, kb, knowledge)
+	return err == nil && held
+}
+
+// CheckAssetWriteParentsHeld additionally propagates SQL failures to mutation
+// callers. A lost savepoint marker is never permission to omit lifecycle locks.
+func CheckAssetWriteParentsHeld(tx *gorm.DB, tenant uint64, kb, knowledge string) (bool, error) {
+	if tx == nil || tx.Statement == nil {
+		return false, nil
+	}
 	value, exists := tx.Statement.Settings.Load(assetExactParentLeaseKey{})
 	lease, valid := value.(assetExactParentLease)
-	return exists && valid && lease.pool != nil && reflect.TypeOf(lease.pool).Comparable() &&
+	if !(exists && valid && lease.pool != nil && reflect.TypeOf(lease.pool).Comparable() &&
 		tx.Name() == "postgres" && lease.pool == tx.Statement.ConnPool &&
-		lease.tenant == tenant && lease.kb == kb && lease.knowledge == knowledge
+		lease.tenant == tenant && lease.kb == kb && lease.knowledge == knowledge) {
+		return false, nil
+	}
+	var held bool
+	err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM pg_locks
+WHERE locktype='advisory' AND pid=pg_backend_pid() AND granted AND mode='ExclusiveLock'
+AND classid=?::oid AND objid=?::oid AND objsubid=2)`, lease.marker[0], lease.marker[1]).Scan(&held).Error
+	return held, err
 }
