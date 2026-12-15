@@ -128,7 +128,7 @@ try {
   await expect(popover).toBeVisible()
   await expect(popover).toContainText('Docs A1')
   await expect(popover).toContainText('Wiki B1')
-  await popover.screenshot({ path: path.join(evidenceDirectory, 'all-authorized-popup.png') })
+  await popover.screenshot({ animations: 'disabled', path: path.join(evidenceDirectory, 'all-authorized-popup.png') })
 
   // Switch to selected mode (pre-selects current workspace A), then uncheck A to verify empty-selected fail-closed error.
   await popover.getByRole('radio', { name: /指定工作空间/ }).click()
@@ -136,7 +136,7 @@ try {
   await popover.locator('label.scope-check-item', { hasText: 'Workspace A' }).click()
   await expect(trigger).toHaveClass(/is-error/)
   await expect(popover.locator('[role="alert"]').first()).toContainText('请至少选择一个工作空间后再发送')
-  await popover.screenshot({ path: path.join(evidenceDirectory, 'empty-selected-popup.png') })
+  await popover.screenshot({ animations: 'disabled', path: path.join(evidenceDirectory, 'empty-selected-popup.png') })
 
   // Selecting Workspace B clears empty error and reflects scope state without writing localStorage.
   await popover.locator('label.scope-check-item', { hasText: 'Workspace B' }).click()
@@ -151,7 +151,7 @@ try {
   await trigger.click()
   await expect(popover).toBeVisible()
   await expect(popover.locator('[role="alert"]')).toContainText('失效或无权限')
-  await popover.screenshot({ path: path.join(evidenceDirectory, 'stale-member-popup.png') })
+  await popover.screenshot({ animations: 'disabled', path: path.join(evidenceDirectory, 'stale-member-popup.png') })
 
   // Reset to a valid scope before testing catalog failure + retry in isolation.
   await popover.getByRole('radio', { name: /全部可访问工作空间/ }).click()
@@ -166,7 +166,7 @@ try {
   await expect(popover.locator('.scope-popover__retry')).toBeVisible()
   await expect(popover.locator('[role="alert"]')).toContainText('无法校验')
   await popover.locator('.scope-popover__retry').scrollIntoViewIfNeeded()
-  await popover.screenshot({ path: path.join(evidenceDirectory, 'catalog-failure-popup.png') })
+  await popover.screenshot({ animations: 'disabled', path: path.join(evidenceDirectory, 'catalog-failure-popup.png') })
   await page.evaluate(() => { (window).__fixtureCatalogMode = 'ok' })
   await popover.locator('.scope-popover__retry').click()
   await expect(popover).toContainText('Workspace B')
@@ -183,7 +183,7 @@ try {
   await expect(popover).toContainText('共享智能体范围')
   await expect(popover).toContainText('所属空间')
   await expect(popover.locator('[role="alert"]')).toHaveCount(0)
-  await popover.screenshot({ path: path.join(evidenceDirectory, 'shared-agent-locked-popup.png') })
+  await popover.screenshot({ animations: 'disabled', path: path.join(evidenceDirectory, 'shared-agent-locked-popup.png') })
   timings.total_ms = Date.now() - runStarted
 
   expect(pageErrors, `Unexpected page errors: ${pageErrors.join('; ')}`).toEqual([])
