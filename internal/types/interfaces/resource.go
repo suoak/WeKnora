@@ -91,3 +91,39 @@ type MessageFileBindingLookup interface {
 		reference, messageID string,
 	) (*types.MessageFileBindings, error)
 }
+
+// LegacyResourceHashInit describes a CAS-guarded one-time content_hash and
+// size initialization for an active historical resource whose hash is empty.
+type LegacyResourceHashInit struct {
+	Expected    *types.StoredResource
+	OwnerType   string
+	OwnerID     string
+	ContentHash string
+	Size        int64
+}
+
+// ResourceIntegrityRepository is a narrow optional extension implemented by
+// the persistent ResourceRepository to initialize missing legacy hashes without
+// mutating populated, deleted, expired, or knowledge-retained resources.
+type ResourceIntegrityRepository interface {
+	InitializeLegacyContentHash(ctx context.Context, init LegacyResourceHashInit) (bool, error)
+}
+
+// ResourceContentHasher computes the actual SHA-256 hex digest and byte size
+// from a resource's exact stored storage backend and physical path.
+type ResourceContentHasher func(
+	ctx context.Context,
+	resource *types.StoredResource,
+) (contentHash string, size int64, err error)
+
+// LegacyResourceGrantCatalog is a narrow optional extension on ResourceCatalog
+// allowing trusted file-layer callers to supply an exact-backend hasher before
+// ordinary grant issuance when a legacy Web resource has an empty content_hash.
+type LegacyResourceGrantCatalog interface {
+	CreateAccessGrantWithLegacyHashInit(
+		ctx context.Context,
+		reference string,
+		ttl time.Duration,
+		hashFn ResourceContentHasher,
+	) (string, error)
+}

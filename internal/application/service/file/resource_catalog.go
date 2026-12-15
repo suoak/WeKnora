@@ -20,9 +20,11 @@ import (
 // resourceCatalogFileService keeps provider drivers physical-path-only while
 // exposing stable resource:// references to the application layer.
 type resourceCatalogFileService struct {
-	inner       interfaces.FileService
-	catalog     interfaces.ResourceCatalog
-	externalURL string
+	inner                interfaces.FileService
+	catalog              interfaces.ResourceCatalog
+	externalURL          string
+	legacyAliasBackendID string
+	legacyAliasProvider  string
 }
 
 // NewResourceCatalogFileService decorates a physical FileService with stable
@@ -191,7 +193,7 @@ func (s *resourceCatalogFileService) GetFileURL(ctx context.Context, filePath st
 		return "", err
 	}
 	if isResource {
-		token, grantErr := s.catalog.CreateAccessGrant(ctx, filePath, 2*time.Hour)
+		token, grantErr := s.createAccessGrant(ctx, filePath, 2*time.Hour)
 		if grantErr != nil {
 			return "", grantErr
 		}
