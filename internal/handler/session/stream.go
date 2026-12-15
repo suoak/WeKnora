@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -77,8 +78,12 @@ func (h *Handler) ContinueStream(c *gin.Context) {
 	}
 
 	// Get the incomplete message
-	message, err := h.messageService.GetMessage(ctx, sessionID, messageID)
+	message, err := h.streamAuthMessage(ctx, sessionID, messageID)
 	if err != nil {
+		if stderrors.Is(err, access.ErrForbidden) || stderrors.Is(err, access.ErrUnauthorized) {
+			scopedStreamHTTPError(c, err)
+			return
+		}
 		if stderrors.Is(err, errors.ErrSessionNotFound) {
 			// PR #1309 plumbed user-scope into messageService.GetMessage's
 			// session existence check; non-owner / wrong-user lookups now
@@ -110,6 +115,14 @@ func (h *Handler) ContinueStream(c *gin.Context) {
 			"error":   "Incomplete message not found",
 		})
 		return
+	}
+	scoped := access.IsScopedMessage(message)
+	if scoped {
+		if err := h.authorizeStreamMessage(ctx, message); err != nil {
+			scopedStreamHTTPError(c, err)
+			return
+		}
+		resourceRewriter = nil
 	}
 
 	// Get initial events from stream (offset 0)
@@ -147,10 +160,10 @@ func (h *Handler) ContinueStream(c *gin.Context) {
 	}
 
 	// Replay existing events, a segment's worth of chunks per frame
-	replay := coalesceReplayEvents(events)
+	replay := coalesceReplayEvents(scopedTerminalEvents(events, scoped))
 	logger.Debugf(ctx, "Replaying %d existing events as %d frames", len(events), len(replay))
 	for _, evt := range replay {
-		if !emitStreamEvent(ctx, c, evt, message.RequestID, resourceRewriter) {
+		if !h.emitScopedStreamEvent(ctx, c, evt, message.RequestID, resourceRewriter, scoped, sessionID, messageID) {
 			return
 		}
 	}
@@ -188,13 +201,13 @@ func (h *Handler) ContinueStream(c *gin.Context) {
 
 			// Send new events
 			streamCompletedNow := false
-			for _, evt := range newEvents {
+			for _, evt := range scopedTerminalEvents(newEvents, scoped) {
 				// Check for completion event
 				if evt.Type == "complete" {
 					streamCompletedNow = true
 				}
 
-				if !emitStreamEvent(ctx, c, evt, message.RequestID, resourceRewriter) {
+				if !h.emitScopedStreamEvent(ctx, c, evt, message.RequestID, resourceRewriter, scoped, sessionID, messageID) {
 					return
 				}
 			}
@@ -301,6 +314,13 @@ func (h *Handler) StopSession(c *gin.Context) {
 		})
 		return
 	}
+	if access.IsScopedMessage(message) {
+		proofs, ok := h.messageService.(interfaces.MessageStreamEvidenceService)
+		if !ok || proofs.ClearMessageEvidence(ctx, sessionID, assistantMessageID) != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "Unable to seal stream; retry"})
+			return
+		}
+	}
 
 	// Write stop event to StreamManager for distributed support
 	stopEvent := interfaces.StreamEvent{
@@ -344,6 +364,10 @@ func (h *Handler) handleAgentEventsForSSE(
 	waitForTitle bool,
 	resourceRewriter *storageurl.StreamRewriter,
 ) {
+	scoped := ctx.Value(types.WebWorkspaceAccessContextKey) != nil || ctx.Value(types.WebKnowledgeAccessContextKey) != nil
+	if scoped {
+		resourceRewriter = nil
+	}
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	keepAlive := newSSEKeepAlive(c)
@@ -378,7 +402,7 @@ func (h *Handler) handleAgentEventsForSSE(
 			// Send any new events
 			streamCompleted := false
 			titleReceived := false
-			for _, evt := range events {
+			for _, evt := range scopedTerminalEvents(events, scoped) {
 				// Check for stop event
 				if evt.Type == types.ResponseType(event.EventStop) {
 					log.Infof("Detected stop event, triggering stop via EventBus for session=%s", sessionID)
@@ -433,7 +457,7 @@ func (h *Handler) handleAgentEventsForSSE(
 					return
 				}
 
-				if !emitStreamEvent(ctx, c, evt, requestID, resourceRewriter) {
+				if !h.emitScopedStreamEvent(ctx, c, evt, requestID, resourceRewriter, scoped, sessionID, assistantMessageID) {
 					return
 				}
 			}
@@ -465,7 +489,8 @@ func (h *Handler) handleAgentEventsForSSE(
 							}
 							if len(events) > 0 {
 								for _, evt := range events {
-									if !emitStreamEvent(ctx, c, evt, requestID, resourceRewriter) {
+									if !h.emitScopedStreamEvent(ctx, c, evt, requestID, resourceRewriter,
+										scoped, sessionID, assistantMessageID) {
 										return
 									}
 									// If we got the title, we can exit

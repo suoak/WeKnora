@@ -1,4 +1,4 @@
-"""Build an isolated test image with Python venv/uv required by tool regressions.
+"""Build an isolated test image with Python tools and SQLite development headers.
 
 Does not modify the shared base image or any running application container.
 """
@@ -22,9 +22,9 @@ def main():
     dockerfile = (
         'FROM knowhub-build/golang:1.26-bookworm-ustc\n'
         'USER root\n'
-        'RUN apt-get update && apt-get install -y --no-install-recommends python3-venv\n'
+        'RUN apt-get update && apt-get install -y --no-install-recommends python3-venv libsqlite3-dev\n'
         'COPY --from=ghcr.io/astral-sh/uv:0.12.4 /uv /usr/local/bin/uv\n'
-        'RUN python3 -c "import ensurepip" && uv --version\n'
+        'RUN python3 -c "import ensurepip" && uv --version && test -f /usr/include/sqlite3.h\n'
         'USER 1000:1000\n'
     )
     receipt = {'image': image, 'status': 'FAIL',

@@ -423,6 +423,9 @@ type Message struct {
 	// KnowledgeScopeBound directs Web clients to message-bound source routes.
 	// It is projected from server execution metadata and conveys no permission.
 	KnowledgeScopeBound bool `json:"knowledge_scope_bound,omitempty" gorm:"-"`
+	// AuthenticatedResources preserves authenticated handles for scoped user uploads.
+	// It is a presentation restriction, never a content access grant.
+	AuthenticatedResources bool `json:"authenticated_resources,omitempty" gorm:"-"`
 	// KnowledgeID links this message to a Knowledge entry in the chat history knowledge base
 	// Used for vector search indexing: when set, the message content has been indexed as a Knowledge passage
 	KnowledgeID string `json:"knowledge_id,omitempty" gorm:"type:varchar(36);index"`
@@ -453,18 +456,21 @@ type Message struct {
 // MessageExecutionContext is a message-level snapshot of the non-secret
 // request state used by derived experiences such as follow-up suggestions.
 type MessageExecutionContext struct {
-	AgentConfigHash       string                    `json:"agent_config_hash,omitempty"`
-	QuestionSuggestions   *QuestionSuggestionConfig `json:"question_suggestions,omitempty"`
-	KnowledgeBaseIDs      []string                  `json:"knowledge_base_ids,omitempty"`
-	KnowledgeIDs          []string                  `json:"knowledge_ids,omitempty"`
-	TagIDs                []string                  `json:"tag_ids,omitempty"`
-	TagScopes             []TagScope                `json:"tag_scopes,omitempty"`
-	MCPServiceIDs         []string                  `json:"mcp_service_ids,omitempty"`
-	SkillNames            []string                  `json:"skill_names,omitempty"`
-	LocalBrowserEnabled   bool                      `json:"local_browser_enabled,omitempty"`
-	WebSearchEnabled      bool                      `json:"web_search_enabled"`
-	Locale                string                    `json:"locale,omitempty"`
-	SuggestionAttribution *SuggestionAttribution    `json:"suggestion_attribution,omitempty"`
+	// AuthenticatedResources restricts URL presentation without marking user input
+	// as a knowledge-derived assistant answer or granting source access.
+	AuthenticatedResources bool                      `json:"authenticated_resources,omitempty"`
+	AgentConfigHash        string                    `json:"agent_config_hash,omitempty"`
+	QuestionSuggestions    *QuestionSuggestionConfig `json:"question_suggestions,omitempty"`
+	KnowledgeBaseIDs       []string                  `json:"knowledge_base_ids,omitempty"`
+	KnowledgeIDs           []string                  `json:"knowledge_ids,omitempty"`
+	TagIDs                 []string                  `json:"tag_ids,omitempty"`
+	TagScopes              []TagScope                `json:"tag_scopes,omitempty"`
+	MCPServiceIDs          []string                  `json:"mcp_service_ids,omitempty"`
+	SkillNames             []string                  `json:"skill_names,omitempty"`
+	LocalBrowserEnabled    bool                      `json:"local_browser_enabled,omitempty"`
+	WebSearchEnabled       bool                      `json:"web_search_enabled"`
+	Locale                 string                    `json:"locale,omitempty"`
+	SuggestionAttribution  *SuggestionAttribution    `json:"suggestion_attribution,omitempty"`
 	// LangfuseTraceparent is the W3C traceparent of the originating chat
 	// request. Follow-up suggestion generation often runs on a later HTTP
 	// call (or after the SSE handler has already finished the root span);
