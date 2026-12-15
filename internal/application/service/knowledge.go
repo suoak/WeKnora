@@ -1004,6 +1004,19 @@ func (s *knowledgeService) GetKnowledgeBatchWithSharedAccess(ctx context.Context
 			s.decorateSourceDocumentReparse(ctx, result)
 		}
 	}()
+	// A strict WebKnowledgeReadScope owns batch reads end to end. It must run
+	// before every legacy metadata/share/DocumentACL branch, must use the
+	// actual untenant-filtered lookup, and must never fall back to the caller
+	// tenant or silently drop a document that fails scope validation.
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict || err != nil {
+		if err != nil {
+			return nil, err
+		}
+		if scope == nil {
+			return nil, access.ErrForbidden
+		}
+		return s.readWebScopedBatch(ctx, scope, ids)
+	}
 	// Catalog polling is metadata-only even for staging or invalid receipts.
 	// It must not be promoted to a published body read by the batch adapter.
 	if rows, handled, err := s.exactPublicMetadataBatch(ctx, tenantID, ids); handled {
@@ -1056,6 +1069,64 @@ func (s *knowledgeService) GetKnowledgeBatchWithSharedAccess(ctx context.Context
 		foundSet[id] = true
 	}
 	return ownList, nil
+}
+
+// readWebScopedBatch loads each requested document through the authoritative
+// lookup and proves every returned row against the exact live Web scope. Any
+// lookup, ACL or coverage failure fails the whole batch; there is no caller-
+// tenant fallback or silent omission.
+func (s *knowledgeService) readWebScopedBatch(
+	ctx context.Context,
+	scope *access.WebKnowledgeReadScope,
+	ids []string,
+) ([]*types.Knowledge, error) {
+	if scope == nil {
+		return nil, access.ErrForbidden
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			return nil, access.ErrForbidden
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if s.repo == nil {
+		return nil, access.ErrForbidden
+	}
+	rows, err := s.repo.GetKnowledgeBatchByIDOnly(ctx, unique)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*types.Knowledge, len(rows))
+	for _, row := range rows {
+		if row == nil {
+			continue
+		}
+		byID[row.ID] = row
+	}
+	out := make([]*types.Knowledge, 0, len(unique))
+	for _, id := range unique {
+		row := byID[id]
+		if row == nil || row.ID != id {
+			return nil, access.ErrForbidden
+		}
+		if err := scope.CheckDocument(ctx, row); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	if err := scope.ValidateOutput(ctx); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SetKnowledgeTags replaces all tags for a single knowledge entry.
