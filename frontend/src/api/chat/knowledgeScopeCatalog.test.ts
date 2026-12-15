@@ -49,6 +49,16 @@ after(async () => {
   delete (globalThis as Record<string, unknown>).__mockCatalogGet
 })
 
+test('scope rollout capability requires an explicit server boolean true', () => {
+  for (const value of [undefined, null, false, 'true', 1]) {
+    const parsed = parseKnowledgeScopeCatalogResponse({ workspaces: [], scoped_retrieval_enabled: value })
+    assert.equal(parsed.scoped_retrieval_enabled, false)
+  }
+  assert.equal(parseKnowledgeScopeCatalogResponse({
+    success: true, data: { workspaces: [], scoped_retrieval_enabled: true },
+  }).scoped_retrieval_enabled, true)
+})
+
 test('knowledge scope catalog endpoint uses authenticated session route only', () => {
   assert.equal(KNOWLEDGE_SCOPE_CATALOG_PATH, '/api/v1/sessions/knowledge-scope/catalog')
   assert.ok(!KNOWLEDGE_SCOPE_CATALOG_PATH.includes('portal'))

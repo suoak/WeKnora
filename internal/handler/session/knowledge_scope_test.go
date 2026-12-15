@@ -265,6 +265,32 @@ func TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases(t *testing.T) {
 	})
 }
 
+func TestKnowledgeScopeCatalogReportsServerRolloutCapability(t *testing.T) {
+	previous := scopedRetrievalWired
+	t.Cleanup(func() { scopedRetrievalWired = previous })
+	gin.SetMode(gin.TestMode)
+	for _, enabled := range []bool{false, true} {
+		scopedRetrievalWired = enabled
+		h, _ := webScopeFixture()
+		router := gin.New()
+		router.Use(middleware.ErrorHandler())
+		router.GET("/catalog", h.KnowledgeScopeCatalog)
+		request := httptest.NewRequest(http.MethodGet, "/catalog", nil)
+		request = request.WithContext(webPrincipalContext("user-a", 1, types.TenantRoleOwner))
+		recorder := httptest.NewRecorder()
+		router.ServeHTTP(recorder, request)
+		require.Equal(t, http.StatusOK, recorder.Code)
+		var payload struct {
+			Data struct {
+				Enabled *bool `json:"scoped_retrieval_enabled"`
+			} `json:"data"`
+		}
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
+		require.NotNil(t, payload.Data.Enabled, "false must be explicit for rollout compatibility")
+		require.Equal(t, enabled, *payload.Data.Enabled)
+	}
+}
+
 func TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h, _ := webScopeFixture()

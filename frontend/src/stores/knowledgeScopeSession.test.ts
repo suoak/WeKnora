@@ -78,7 +78,9 @@ test('session last_request_state hydrate, restore, and firstQuery snapshot stay 
 
   // Web default starts at all_accessible_workspaces and never writes knowledge_scope into localStorage.
   assert.deepEqual(settingsStore.knowledgeScope, { mode: 'all_accessible_workspaces' })
+  assert.equal(settingsStore.knowledgeScopeExplicit, false)
   settingsStore.setKnowledgeScope({ mode: 'selected', tenant_ids: [1, 2], knowledge_base_ids: ['kb-1'] })
+  assert.equal(settingsStore.knowledgeScopeExplicit, true)
   const persisted = rawStorage.get('WeKnora_settings') || ''
   assert.ok(!persisted.includes('knowledgeScope') && !persisted.includes('knowledge_scope'))
 
@@ -96,10 +98,12 @@ test('session last_request_state hydrate, restore, and firstQuery snapshot stay 
     knowledge_base_ids: ['kb-2'],
   })
   assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
+  assert.equal(settingsStore.knowledgeScopeExplicit, true)
 
   // Historical sessions omitting knowledge_scope hydrate cleanly to current_workspace (not all_accessible_workspaces).
   settingsStore.hydrateSessionInputState({ agent_id: 'builtin-quick-answer' }, false)
   assert.deepEqual(settingsStore.knowledgeScope, { mode: 'current_workspace' })
+  assert.equal(settingsStore.knowledgeScopeExplicit, false)
   assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
 
   // Corrupted/invalid last_request_state fails closed instead of falling back.

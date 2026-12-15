@@ -570,7 +570,10 @@ const isSharedAgentSelected = computed(() =>
 const isExcludedLegacyScope = computed(() =>
   isLockedLegacyWebContext(props.embeddedMode, selectedAgentId.value)
 );
-const useStrictWebScope = computed(() => !isExcludedLegacyScope.value);
+const useStrictWebScope = computed(() =>
+  !isExcludedLegacyScope.value &&
+  (scopeCatalogStore.status !== 'ready' || scopeCatalogStore.scopedRetrievalEnabled),
+);
 const showWebWorkspaceScopeSelector = computed(() => useStrictWebScope.value);
 const currentWebTenantId = computed(() => Number(authStore.effectiveTenantId || authStore.currentTenantId || 0));
 const activeScopeMemberships = computed(() => normalizeActiveMemberships(authStore.memberships));
@@ -588,8 +591,8 @@ const webScopeValidation = computed(() =>
     : null
 );
 // Web 严格跨空间作用域下不主动拉取非成员共享智能体知识库，避免未授权源空间元数据探测。
-watch([selectedAgentId, () => settingsStore.selectedAgentSourceTenantId], async ([agentId, sourceTenantId]) => {
-  if (!isExcludedLegacyScope.value) {
+watch([selectedAgentId, () => settingsStore.selectedAgentSourceTenantId, useStrictWebScope], async ([agentId, sourceTenantId]) => {
+  if (useStrictWebScope.value) {
     sharedAgentKbList.value = [];
     if (
       sourceTenantId &&
@@ -2380,6 +2383,8 @@ async function ensureValidWebScopeForSend(): Promise<boolean> {
     rawMemberships: () => authStore.memberships,
     ensureAuthMe: () => authStore.ensureAuthMe(),
     currentTenantId: currentWebTenantId.value,
+    scopedRetrievalEnabled: () => scopeCatalogStore.scopedRetrievalEnabled,
+    storeScopeExplicit: settingsStore.knowledgeScopeExplicit,
     catalogStatus: () => scopeCatalogStore.status,
     catalogWorkspaces: () => scopeCatalogStore.workspaces,
     catalogErrorMessage: () => scopeCatalogStore.errorMessage,

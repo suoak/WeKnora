@@ -259,7 +259,8 @@ func (h *Handler) KnowledgeScopeCatalog(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"workspaces": workspaces,
+			"workspaces":               workspaces,
+			"scoped_retrieval_enabled": scopedRetrievalWired,
 		},
 	})
 }

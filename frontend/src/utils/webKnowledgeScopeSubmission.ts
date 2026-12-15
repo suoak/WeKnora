@@ -87,6 +87,8 @@ export interface PrepareWebScopeActionOptions {
   explicitScope?: KnowledgeScope | null;
   storeScope?: KnowledgeScope | null;
   storeInvalidReason?: string | null;
+  storeScopeExplicit?: boolean;
+  scopedRetrievalEnabled?: () => boolean;
   rawMemberships: () => Array<{ tenant_id: number; tenant_name?: string; role: string }> | null | undefined;
   ensureAuthMe?: () => Promise<unknown>;
   currentTenantId: number | null | undefined;
@@ -147,6 +149,26 @@ export async function prepareWebKnowledgeScopeForAction(
       workspaces: [],
       memberships: [],
     };
+  }
+
+  if (opts.scopedRetrievalEnabled) {
+    if (opts.catalogStatus() === 'idle' || opts.catalogStatus() === 'loading') {
+      await opts.ensureCatalogLoaded();
+    }
+    if (opts.catalogStatus() !== 'ready') {
+      return { ok: false, errorType: 'catalog', messageKey: 'knowledgeScope.errors.sendBlockedCatalog' };
+    }
+    // An untouched new/legacy session retains server-authorized legacy agent and
+    // current-workspace behavior. Explicit scopes must never be dropped or widened.
+    if (!opts.scopedRetrievalEnabled()) {
+      if (opts.explicitScope != null || opts.storeScopeExplicit || opts.storeInvalidReason) {
+        return { ok: false, errorType: 'catalog', messageKey: 'knowledgeScope.errors.sendBlockedCatalog' };
+      }
+      return {
+        ok: true, excluded: true, scope: undefined, allowedKbIds: null,
+        workspaces: [], memberships: [],
+      };
+    }
   }
 
   let memberships = normalizeActiveMemberships(opts.rawMemberships());

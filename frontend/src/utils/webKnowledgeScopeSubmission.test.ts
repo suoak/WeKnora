@@ -29,6 +29,49 @@ after(async () => {
   await server?.close()
 })
 
+test('disabled server rollout keeps new chat legacy and never drops explicit user or session scopes', async () => {
+  const base = {
+    storeScope: { mode: 'all_accessible_workspaces' as const },
+    rawMemberships: () => [{ tenant_id: 1, tenant_name: 'Space A', role: 'admin' }],
+    currentTenantId: 1,
+    scopedRetrievalEnabled: () => false,
+    catalogStatus: () => 'ready' as const,
+    catalogWorkspaces: () => [],
+    ensureCatalogLoaded: async () => {},
+  }
+  const legacy = await prepareWebKnowledgeScopeForAction(base)
+  assert.equal(legacy.ok, true)
+  if (legacy.ok) {
+    assert.equal(legacy.excluded, true)
+    assert.equal(legacy.scope, undefined)
+    assert.equal(legacy.allowedKbIds, null)
+  }
+  for (const extra of [
+    { storeScopeExplicit: true },
+    { explicitScope: { mode: 'current_workspace' as const } },
+    { explicitScope: { mode: 'selected' as const, tenant_ids: [1] } },
+  ]) {
+    const blocked = await prepareWebKnowledgeScopeForAction({ ...base, ...extra })
+    assert.equal(blocked.ok, false, 'an explicit scope cannot become a legacy nil request')
+  }
+  const catalogError = await prepareWebKnowledgeScopeForAction({ ...base, catalogStatus: () => 'error' })
+  assert.equal(catalogError.ok, false)
+  const legacySharedAgent = await prepareWebKnowledgeScopeForAction({
+    ...base, agentId: 'shared-agent', sharedAgentSourceTenantId: '2',
+  })
+  assert.equal(legacySharedAgent.ok, true, 'disabled rollout retains legacy server authorization for shared agents')
+  if (legacySharedAgent.ok) assert.equal(legacySharedAgent.scope, undefined)
+  const enabledScope = await prepareWebKnowledgeScopeForAction({
+    ...base, scopedRetrievalEnabled: () => true,
+    catalogWorkspaces: () => [{ tenant_id: 1, tenant_name: 'Space A', knowledge_bases: [] }],
+  })
+  assert.equal(enabledScope.ok, true)
+  if (enabledScope.ok) {
+    assert.equal(enabledScope.excluded, false)
+    assert.deepEqual(enabledScope.scope, { mode: 'all_accessible_workspaces' })
+  }
+})
+
 test('shared agent Web submission preserves knowledge_scope and intersects member catalog with agent boundaries', async () => {
   let catalogCalls = 0
   const memberships = [
@@ -207,5 +250,5 @@ test('chat/creatChat/Input-field preserve knowledge_scope for shared agents and 
   assert.match(chatSrc, /prepareWebKnowledgeScopeForAction/)
   assert.match(creatChatSrc, /prepareWebKnowledgeScopeForAction/)
   assert.match(inputSrc, /prepareWebKnowledgeScopeForAction/)
-  assert.match(inputSrc, /const useStrictWebScope = computed\(\(\) => !isExcludedLegacyScope\.value\)/)
+  assert.match(inputSrc, /const useStrictWebScope = computed\([\s\S]*!isExcludedLegacyScope\.value &&[\s\S]*scopeCatalogStore\.scopedRetrievalEnabled/)
 })
