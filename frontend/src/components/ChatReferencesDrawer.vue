@@ -202,6 +202,7 @@ import {
 const props = defineProps<{
   embeddedMode?: boolean
   overlayBreakpoint?: number
+  sessionId?: string
 }>()
 
 const { t } = useI18n()
@@ -220,7 +221,11 @@ const visible = computed(() => drawer?.visible.value ?? false)
 const references = computed(() => drawer?.references.value ?? [])
 const highlight = computed(() => drawer?.highlight.value ?? null)
 // The embed has no access to original files, so it always lists sources.
-const sourceTarget = computed(() => (props.embeddedMode ? null : drawer?.source.value ?? null))
+const sourceTarget = computed(() => {
+  const source = props.embeddedMode ? null : drawer?.source.value
+  return source ? { ...source, sessionId: props.sessionId || drawer?.sessionId.value || '',
+    messageId: drawer?.messageId.value || '', knowledgeScoped: drawer?.knowledgeScoped.value === true } : null
+})
 
 const viewportWidth = ref(typeof window === 'undefined' ? 1440 : window.innerWidth)
 const onViewportResize = () => {

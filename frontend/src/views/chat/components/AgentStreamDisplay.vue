@@ -1051,7 +1051,8 @@ const protectedFileAccess = computed<ProtectedFileAccessContext | undefined>(() 
   }
   const messageId = resolveAssistantMessageId(props.session);
   if (props.sessionId && messageId) {
-    return { mode: 'message', sessionId: props.sessionId, messageId };
+    return { mode: 'message', sessionId: props.sessionId, messageId,
+      knowledgeScoped: props.session?.knowledge_scope_bound === true };
   }
   return undefined;
 });
@@ -1125,6 +1126,8 @@ const {
   embedChannelId: () => (props.embeddedMode ? props.embedChannelId : undefined),
   embedToken: () => (props.embeddedMode ? props.embedToken : undefined),
   sessionId: () => props.sessionId,
+  messageId: () => props.session?.assistant_message_id || props.session?.id,
+  knowledgeScoped: () => props.session?.knowledge_scope_bound === true,
 });
 
 const referencesDrawer = useChatReferencesDrawer();

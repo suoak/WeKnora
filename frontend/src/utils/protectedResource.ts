@@ -2,6 +2,9 @@ export interface LoadedProtectedFile {
   blob: Blob;
   blobURL: string;
   fileName: string;
+  /** Private browser cache identity; never serialized or logged. */
+  authorizationScope?: string;
+  requiresRevalidation?: boolean;
 }
 
 export const RESOURCE_PREVIEW_EVENT = 'weknora:resource-preview';

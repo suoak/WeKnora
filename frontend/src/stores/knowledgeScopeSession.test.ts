@@ -71,9 +71,10 @@ after(async () => {
 
 test('session last_request_state hydrate, restore, and firstQuery snapshot stay off localStorage', () => {
   rawStorage.clear()
-  setActivePiniaFn(createPiniaFn())
-  const settingsStore = useSettingsStore()
-  const menuStore = useMenuStore()
+  const pinia = createPiniaFn()
+  setActivePiniaFn(pinia)
+  const settingsStore = useSettingsStore(pinia)
+  const menuStore = useMenuStore(pinia)
 
   // Web default starts at all_accessible_workspaces and never writes knowledge_scope into localStorage.
   assert.deepEqual(settingsStore.knowledgeScope, { mode: 'all_accessible_workspaces' })
@@ -144,8 +145,9 @@ test('session last_request_state hydrate, restore, and firstQuery snapshot stay 
 })
 
 test('knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate', async () => {
-  setActivePiniaFn(createPiniaFn())
-  const catalogStore = useKnowledgeScopeCatalogStore()
+  const pinia = createPiniaFn()
+  setActivePiniaFn(pinia)
+  const catalogStore = useKnowledgeScopeCatalogStore(pinia)
 
   catalogMockImpl = async () => {
     throw new Error('backend catalog unreachable')

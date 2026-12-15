@@ -414,6 +414,10 @@ export type ReferenceHighlightTarget = {
 
 /** A cited chunk to show inside its original document. */
 export type ReferenceSourceTarget = {
+  /** Read-only source binding; selectors are never authorization proofs. */
+  sessionId?: string
+  messageId?: string
+  knowledgeScoped?: boolean
   chunkId: string
   knowledgeId: string
   knowledgeBaseId?: string

@@ -1,0 +1,45 @@
+{
+  "status": "PASS",
+  "targeted_tests_passed": 60,
+  "targeted_tests_failed": 0,
+  "typecheck_exit_code": 0,
+  "build_exit_code": 0,
+  "build_command": "node --input-type=module -e \"import {build} from 'vite'; await build({css:{preprocessorMaxWorkers:0}})\"",
+  "evidence_kind": "actual frontend unit tests, typecheck and production bundle build",
+  "live_backend_acceptance": false,
+  "hash_capture": "current changed frontend files after validation; logs retain actual commands/results",
+  "source_sha256": {
+    "frontend/src/components/ChatReferenceSourceView.vue": "05cbb857d149f7ce2625de8968dd8126cdfacb5e2a1e03ebf8e6a5a4ae4bdc43",
+    "frontend/src/components/ChatReferencesDrawer.vue": "029c6756fbe46602ae47ed876c95e87a6aab82bf61ddfcc80f075e20330c7b9b",
+    "frontend/src/components/Input-field.vue": "878e4be7b3b09a6ad7799629b7d99773d5259aa9d6c2d44000b170eb5b5850df",
+    "frontend/src/components/document-preview.vue": "e037934ffab02215af70e49401cc903a2ce2dddeb6b37eac4e233943ce3182ae",
+    "frontend/src/composables/useChatCitationPopover.ts": "8cb2e071b89ccff080755d9d3be265f671956ccf7f12906f4fa4b1ed5e945ad1",
+    "frontend/src/composables/useChatReferencesDrawer.ts": "6ce09bce655a2bf021a24aaaaccd5ffe51de791e8e51c0912db712b5fa5ace3e",
+    "frontend/src/composables/useCitationPopover.test.ts": "35e8cde12a29e984f6bf2b01e29eea61a633e0c6ae7cc568d84736fff1d39255",
+    "frontend/src/composables/useCitationPopover.ts": "0caa6432c2b635015f682a37b86a977e48f2c0a8fa38ae626ef3fff456d169c9",
+    "frontend/src/stores/knowledgeScopeSession.test.ts": "c2fe1d43bafefada4ba33d2d613b65db59c3da097cc3eb4119b696f90afc27f7",
+    "frontend/src/utils/protectedFileAccess.test.ts": "bd2a4dcfc4722607c77746cf6011207dc40549bee705c2f7b9bb819dbf8eb1dc",
+    "frontend/src/utils/protectedFileAccess.ts": "2415bb4fd178b905d60ad3f4897eb69eafb3b3b2e81ba40f302b8bb61dfc852d",
+    "frontend/src/utils/protectedResource.test.ts": "8989ad6dbaaf7423f78327ac3bc10d1662bb541a77cd50b02deafe36c2864bf8",
+    "frontend/src/utils/protectedResource.ts": "17f690589a31438a85c332c3cd3a0d07b25dfb0ba1f7d655506e43c21e09cb2c",
+    "frontend/src/utils/referenceSources.ts": "2bc0ac7ee96a5dcfcda1d51c75a40fd7bd8bcb160dfdb2c42e43123987f4ce4b",
+    "frontend/src/utils/security.ts": "e0b13d5362141ce471327663aeb4b0977790a305cc8ace2bf009d4ee304bbe1a",
+    "frontend/src/views/chat/components/AgentStreamDisplay.vue": "56bcde18220478c69db6925a343bc257c3cf5410bec627614f5a4ba58bd48db7",
+    "frontend/src/views/chat/components/botmsg.vue": "ad1c381785eb91e6d5fac8eaf5819d1d7b0bb81800438a43d2326a3790bbaf77",
+    "frontend/src/views/chat/components/docInfo.vue": "600b13f4d9b00e4641b0e262504e1c2f18238fc07ae42eb1a821b528cbff7a2b",
+    "frontend/src/views/chat/index.vue": "9a00506edf9eb8fb4e027784e97b1733de7b4e6d2c2336d93350e94872e02a24",
+    "frontend/src/api/chat/knowledgeSources.ts": "e65bb3409c21e94ddd92fbcacb6bc6d166dd4aa6de7ed4bd4572a51978317ad1",
+    "frontend/src/utils/messageKnowledgeSource.ts": "e8d15aae1013510a7892621240677efe6193bb1dbd15be09e23a12827bfb8396",
+    "frontend/src/utils/messageKnowledgeSource.test.ts": "e72939e66a18f864df8c4e3cf506b8c782dc11ebb7066b42f8db157362b492b1"
+  },
+  "raw_log_sha256": {
+    "targeted-tests.txt": "b70494f3461e2b3d523f1a0819d3e449547f29edfd8907d7eba546b09e8f9e31",
+    "typecheck.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build.txt": "0d9ebe932265e9072e8686ca9ecd55ea994f4ae34a44630168d2c034bf2c1c20"
+  },
+  "notes": [
+    "Initial test/import and Pinia fixture failures were corrected before the final 60-test run.",
+    "An earlier PowerShell wrapper returned 1 for stderr warnings despite Vite reporting built; final subprocess capture returned 0.",
+    "Bundle size warnings remain. This is not a real browser or live backend QA acceptance receipt."
+  ]
+}

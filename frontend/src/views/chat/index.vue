@@ -183,7 +183,7 @@
     <KnowledgeBaseEditorModal :visible="uiStore.showKBEditorModal" :mode="uiStore.kbEditorMode"
         :kb-id="uiStore.currentKBId || undefined" :initial-type="uiStore.kbEditorType"
         @update:visible="(val) => val ? null : uiStore.closeKBEditor()" @success="handleKBEditorSuccess" />
-    <ChatReferencesDrawer />
+    <ChatReferencesDrawer :session-id="String(session_id || '')" />
     <ChatAttachmentPreviewDrawer />
     <SandboxSidePanel v-if="!embeddedMode" :session-id="session_id"
         :agent-id="useSettingsStoreInstance.selectedAgentId"
@@ -310,6 +310,9 @@ const buildStreamDebugPayload = () => {
 
 const attachStreamDebugToMessage = (message) => {
     if (!message) return;
+    if (!props.embeddedMode && lastStreamRequest.value?.body?.knowledge_scope) {
+        message.knowledge_scope_bound = true;
+    }
     const payload = pendingStreamDebug.value || buildStreamDebugPayload();
     if (!payload) return;
     if (payload.requestId && !message.request_id) {

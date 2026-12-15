@@ -27,6 +27,9 @@ type CitationPopoverOptions = {
   getKnowledgeReferences?: () => CitationKnowledgeRef[] | null | undefined
   resolveOriginLabel?: (chunkId: string, kbId: string, refs: CitationKnowledgeRef[] | null | undefined) => string
   getCacheScope: () => string
+  getMessageId?: () => string | undefined
+  getSessionId?: () => string | undefined
+  knowledgeScoped?: () => boolean
   fetchChunk: (chunkId: string) => Promise<{ data?: { content?: unknown } } | undefined>
   notFoundError?: () => string
   loadError: () => string
@@ -137,7 +140,8 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
 
     const scope = options.getCacheScope()
     const key = JSON.stringify([scope, chunkId])
-    const cached = getCitationChunkCache(scope, chunkId)
+    const cacheAllowed = !options.knowledgeScoped?.()
+    const cached = cacheAllowed ? getCitationChunkCache(scope, chunkId) : undefined
     const retryDue = cached?.retryable && (retry || Date.now() >= (cached.retryAfter ?? Infinity))
     if (!inFlight.has(key) && cached && !retryDue) {
       float.value.content = cached.content
@@ -172,7 +176,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     if (inFlight.get(key) === request) inFlight.delete(key)
     // Replaced hovers, roots and access scopes must not receive late responses.
     if (disposed || version !== requestVersion || scope !== options.getCacheScope()) return
-    setCitationChunkCache(scope, chunkId, result)
+    if (cacheAllowed) setCitationChunkCache(scope, chunkId, result)
     float.value.content = result.content
     float.value.error = result.error || ''
     float.value.loading = false
@@ -224,6 +228,9 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     referencesDrawer.open({
       references: refs,
       highlight: payload,
+      messageId: options.getMessageId?.(),
+      sessionId: options.getSessionId?.(),
+      knowledgeScoped: options.knowledgeScoped?.() === true,
     })
     return true
   }

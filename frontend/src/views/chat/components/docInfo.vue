@@ -104,7 +104,9 @@ const expandedGroups = reactive({});
 const referBoxSwitch = () => {
     const refs = props.session?.knowledge_references;
     if (referencesDrawer && refs?.length) {
-        referencesDrawer.open({ references: refs });
+        referencesDrawer.open({ references: refs,
+            messageId: props.session?.assistant_message_id || props.session?.id,
+            knowledgeScoped: props.session?.knowledge_scope_bound === true });
         return;
     }
     showReferBox.value = !showReferBox.value;
