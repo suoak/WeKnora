@@ -86,7 +86,7 @@ func TestMachineGrantHistoricalChatOriginDependencyFailure(t *testing.T) {
 		}))
 	t.Cleanup(func() { require.NoError(t, f.db.Callback().Query().Remove("test:chat-origin-dependency")) })
 	grant := storedMachineGrant(t, f)
-	require.ErrorIs(t, f.loader.RevalidateIssuedGrant(context.Background(), &grant), dependency)
+	require.ErrorIs(t, f.loader.RevalidateIssuedGrant(context.Background(), grant), dependency)
 	_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
 	require.Error(t, err)
 }
