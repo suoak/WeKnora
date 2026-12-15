@@ -1,0 +1,33 @@
+{
+  "checked_at_utc": "2026-12-15T00:23:11.502982+00:00",
+  "host_verified": true,
+  "disk_free_bytes": 129351122944,
+  "cpu_count": 16,
+  "docker": {
+    "exit_code": 0,
+    "stdout": "23.0.1"
+  },
+  "go": {
+    "exit_code": 0,
+    "stdout": "/snap/bin/go"
+  },
+  "psql": {
+    "exit_code": 0,
+    "stdout": ""
+  },
+  "existing_test_containers": {
+    "exit_code": 0,
+    "stdout": ""
+  },
+  "available_memory": {
+    "exit_code": 0,
+    "stdout": "MemAvailable:   21293116 kB"
+  },
+  "postgres_images": {
+    "exit_code": 0,
+    "images": [
+      "paradedb/paradedb:v0.22.2-pg17",
+      "m.daocloud.io/docker.io/paradedb/paradedb:v0.22.2-pg17"
+    ]
+  }
+}
