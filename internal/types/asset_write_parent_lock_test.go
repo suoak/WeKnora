@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -77,9 +76,9 @@ func TestAssetExactParentShareLeaseDoesNotUpgradeAgainstSiblingWriter(t *testing
 	// A lifecycle transaction remains excluded for the entire source write.
 	trash := db.Begin()
 	require.NoError(t, trash.Error)
-	var busy *pgconn.PgError
+	var busy interface{ SQLState() string }
 	require.ErrorAs(t, trash.Exec("SELECT id FROM knowledge_bases WHERE id='kb' FOR UPDATE NOWAIT").Error, &busy)
-	require.Equal(t, "55P03", busy.Code, "source parent locks must exclude lifecycle mutation")
+	require.Equal(t, "55P03", busy.SQLState(), "source parent locks must exclude lifecycle mutation")
 	require.NoError(t, trash.Rollback().Error)
 	require.NoError(t, sibling.Commit().Error)
 	require.NoError(t, tx.Commit().Error)
