@@ -61,7 +61,8 @@ func TestRegisteredPhysicalAliasRejectsInvalidPersistedIdentity(t *testing.T) {
 			_, err := catalog.Register(context.Background(), 9, physical, interfaces.ResourceRegistration{})
 			require.NoError(t, err)
 			require.NoError(t, db.Model(&types.StoredResource{}).Where("physical_path=?", physical).Updates(change.values).Error)
-			_, err = catalog.(interfaces.RegisteredResourceAliasCatalog).ResolveRegisteredResourceAlias(context.Background(), "local://9/source.pdf")
+			_, err = catalog.(interfaces.RegisteredResourceAliasCatalog).
+				ResolveRegisteredResourceAlias(context.Background(), "local://9/source.pdf")
 			require.ErrorIs(t, err, access.ErrForbidden)
 		})
 	}
@@ -113,7 +114,7 @@ func TestRegisteredPhysicalAliasLiveOwnerRevocation(t *testing.T) {
 	require.Zero(t, f.grantCount(t), "read checks never mint a grant")
 }
 
-func TestRegisteredPhysicalAliasAdmittedSourceWorkerRead(t *testing.T) {
+func TestRegisteredPhysicalAliasSystemTaskAuthority(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
 	granted, err := access.WithKBTaskWrite(context.Background(),
 		&types.KnowledgeBase{ID: f.kbID, TenantID: f.tenantID}, f.tenantID)
@@ -121,9 +122,8 @@ func TestRegisteredPhysicalAliasAdmittedSourceWorkerRead(t *testing.T) {
 	ctx := types.WithPrincipal(types.WithCaller(granted, types.Caller{TenantID: f.tenantID}),
 		types.SystemTaskPrincipal(f.tenantID, f.kbID))
 	aliases := f.catalog.(interfaces.RegisteredResourceAliasCatalog)
-	r, err := aliases.ResolveRegisteredResourceAlias(ctx, "local://1/exports/grant.md")
-	require.NoError(t, err)
-	require.Equal(t, f.ref, types.BuildResourcePath(r.Handle))
+	_, err = aliases.ResolveRegisteredResourceAlias(ctx, "local://1/exports/grant.md")
+	require.ErrorIs(t, err, access.ErrForbidden, "a task KB grant cannot authorize a persistent system-task alias")
 	_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
 	require.ErrorIs(t, err, access.ErrForbidden, "source parsing is not persistent asset URL issuance")
 	_, err = f.catalog.Register(ctx, f.tenantID, "local://1/exports/task.csv",
@@ -139,4 +139,53 @@ func TestRegisteredPhysicalAliasAdmittedSourceWorkerRead(t *testing.T) {
 	require.NoError(t, err)
 	_, err = aliases.ResolveRegisteredResourceAlias(ctx, "local://1/exports/grant.md")
 	require.Error(t, err, "retention is not a live source binding")
+}
+
+type resourceRepositoryWithoutAliasLookup struct {
+	interfaces.ResourceRepository
+}
+
+func TestRegisteredPhysicalAliasProductionAdaptersAndMissingLookup(t *testing.T) {
+	// Both Lite and Redis use these same production constructors, registered
+	// unconditionally by BuildContainer before its mode-dependent providers.
+	catalog, _ := newResourceCatalogForTest(t)
+	production := catalog.(*resourceCatalog)
+	require.Implements(t, (*interfaces.RegisteredResourceAliasRepository)(nil), production.repo)
+	require.Implements(t, (*interfaces.RegisteredResourceAliasCatalog)(nil), catalog)
+	withoutLookup := NewResourceCatalog(resourceRepositoryWithoutAliasLookup{production.repo})
+	aliases := withoutLookup.(interfaces.RegisteredResourceAliasCatalog)
+	_, err := aliases.ResolveRegisteredResourceAlias(context.Background(), "local://9/unregistered.pdf")
+	require.ErrorIs(t, err, access.ErrForbidden, "a missing adapter is not an empty verified lookup")
+	// Canonical internal IO semantics do not depend on the optional extension.
+	ref, err := catalog.Register(context.Background(), 9, "local://9/canonical.pdf", interfaces.ResourceRegistration{})
+	require.NoError(t, err)
+	path, resource, err := withoutLookup.ResolvePath(context.Background(), ref)
+	require.NoError(t, err)
+	require.NotNil(t, resource)
+	require.Equal(t, "local://9/canonical.pdf", path)
+	_, err = aliases.ResolveRegisteredResourceAlias(context.Background(), ref)
+	require.NoError(t, err)
+	// Only a successful empty lookup preserves unrelated legacy raw IO.
+	resource, err = catalog.(interfaces.RegisteredResourceAliasCatalog).
+		ResolveRegisteredResourceAlias(context.Background(), "local://9/unregistered.pdf")
+	require.NoError(t, err)
+	require.Nil(t, resource)
+}
+
+func TestRegisteredPhysicalAliasViewerRequiresDownloadAuthority(t *testing.T) {
+	for _, relation := range []string{types.ResourceRelationSourceFile, types.ResourceRelationAttachment} {
+		t.Run(relation, func(t *testing.T) {
+			f := newGrantAuthorityFixture(t)
+			ctx := grantWebContext(f.userID, f.tenantID)
+			aliases := f.catalog.(interfaces.RegisteredResourceAliasCatalog)
+			const physical = "local://1/exports/grant.md"
+			derived, err := aliases.ResolveRegisteredResourceAlias(ctx, physical)
+			require.NoError(t, err, "a Viewer may read a legitimately bound derived image")
+			require.Equal(t, f.ref, types.BuildResourcePath(derived.Handle))
+			require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge, f.docID, relation))
+			_, err = aliases.ResolveRegisteredResourceAlias(ctx, physical)
+			require.ErrorIs(t, err, access.ErrForbidden, "an original/attachment binding requires download authority")
+			require.Zero(t, f.grantCount(t), "alias authorization does not mint capabilities")
+		})
+	}
 }

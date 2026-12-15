@@ -5,11 +5,16 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
+
+var _ interfaces.RegisteredResourceAliasRepository = (*resourceRepository)(nil)
 
 // FindRegisteredResourceAliases deliberately includes deleted rows and foreign
 // tenants. Filtering them out would turn a protected locator into a raw bypass.
-func (r *resourceRepository) FindRegisteredResourceAliases(ctx context.Context, value string) ([]types.StoredResource, error) {
+func (r *resourceRepository) FindRegisteredResourceAliases(
+	ctx context.Context, value string,
+) ([]types.StoredResource, error) {
 	inner := value
 	if _, path, scoped := types.ParseStorageBackendPath(value); scoped {
 		inner = path

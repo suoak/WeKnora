@@ -9,16 +9,23 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
 
+var _ interfaces.RegisteredResourceAliasCatalog = (*resourceCatalog)(nil)
+
 // ResolveRegisteredResourceAlias canonicalizes only registered physical aliases.
 // It never registers a locator, chooses a tenant from request metadata, or treats
 // an authorization failure as an unregistered path.
-func (s *resourceCatalog) ResolveRegisteredResourceAlias(ctx context.Context, value string) (*types.StoredResource, error) {
+// Differently wrapped raw aliases remain unsupported by KB/message-scoped
+// binding lookups; callers there must use the canonical resource reference.
+// Originals and attachments require the existing download-grade authority.
+func (s *resourceCatalog) ResolveRegisteredResourceAlias(
+	ctx context.Context, value string,
+) (*types.StoredResource, error) {
 	if _, ref := types.ParseResourcePath(value); ref {
 		return nil, nil
 	}
 	lookup, ok := s.repo.(interfaces.RegisteredResourceAliasRepository)
 	if !ok {
-		return nil, nil
+		return nil, access.ErrForbidden
 	}
 	rows, err := lookup.FindRegisteredResourceAliases(ctx, value)
 	if err != nil || len(rows) == 0 {
@@ -62,60 +69,9 @@ func (s *resourceCatalog) ResolveRegisteredResourceAlias(ctx context.Context, va
 	if s.authority == nil {
 		return nil, access.ErrForbidden
 	}
-	if reader, ok := s.authority.(interface {
-		CheckRegisteredResourceRead(context.Context, *types.StoredResource) error
-	}); ok {
-		err = reader.CheckRegisteredResourceRead(ctx, r)
-	} else {
-		_, err = s.authority.IssueGrantAuthority(ctx, r)
-	}
+	_, err = s.authority.IssueGrantAuthority(ctx, r)
 	if err != nil {
 		return nil, err
 	}
 	return r, nil
-}
-
-// CheckRegisteredResourceRead keeps admitted source parsing separate from URL
-// issuance. Workers cannot mint grants for persistent assets, but may read a
-// live source binding under their existing exact KB task and source policy.
-func (l *AssetResourceAccessLoader) CheckRegisteredResourceRead(ctx context.Context, r *types.StoredResource) error {
-	p, _ := types.PrincipalFromContext(ctx)
-	if p.Type != types.PrincipalSystemTask || (r != nil && r.Lifecycle == types.ResourceLifecycleTemporary) {
-		_, err := l.IssueGrantAuthority(ctx, r)
-		return err
-	}
-	kb, tenant, admitted := access.TaskKBGrant(ctx)
-	if l == nil || l.db == nil || r == nil || !admitted || tenant != r.TenantID ||
-		p.ID != tenantIDString(tenant)+":"+kb {
-		return access.ErrForbidden
-	}
-	db := l.db.WithContext(ctx)
-	if err := requireActiveGrantTenants(db, tenant, r.TenantID); err != nil {
-		return err
-	}
-	live, err := knowledgeBaseLive(db, kb, tenant)
-	if err != nil {
-		return err
-	}
-	if !live {
-		return access.ErrForbidden
-	}
-	bindings, err := loadResourceOwnerBindings(db, r)
-	if err != nil {
-		return err
-	}
-	for _, b := range bindings {
-		if b.OwnerType != types.ResourceOwnerKnowledge {
-			continue
-		}
-		ownerKB, live := knowledgeBaseOf(db, r.TenantID, b.OwnerID)
-		if !live || ownerKB != kb {
-			continue
-		}
-		if err := types.CheckLegacySourceRead(db, b.OwnerID, kb); err != nil {
-			return err
-		}
-		return nil
-	}
-	return access.ErrForbidden
 }
