@@ -10,6 +10,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/recycle"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/hibiken/asynq"
@@ -314,7 +315,27 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				require.NotContains(t, message.Content, "PRIVATE_INVALID_SOURCE_A_MARKER")
 			}
 			var page types.WikiPage
-			require.NoError(t, db.First(&page, "id=?", old.ID).Error)
+			if mode == "revoked" || mode == "revocation_rejoin" {
+				require.ErrorIs(t, db.First(&page, "id=?", old.ID).Error, gorm.ErrRecordNotFound,
+					"an unproved DB read must retain the KB-level legacy source restriction")
+				// The browser adapter independently proves current page contributors;
+				// generation authority is not an end-user body-read capability.
+				t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+				t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+				browser, readErr := svc.wikiService.(*wikiPageService).VerifiedWikiBrowserReadContext(
+					types.WithLegacyReadScope(documentaccess.Web("A", 1)), "public-two")
+				require.NoError(t, readErr)
+				visible, readErr := svc.wikiService.GetPageBySlug(browser, "public-two", old.Slug)
+				require.NoError(t, readErr)
+				require.Equal(t, old.ID, visible.ID)
+				page = *visible
+				var invalidSource types.Knowledge
+				require.Error(t, db.WithContext(browser).First(&invalidSource, "id=?", source.ID).Error,
+					"verified Wiki page scope cannot return the revoked source body")
+				require.NoError(t, types.CheckLegacyReadScope(db.WithContext(browser)))
+			} else {
+				require.NoError(t, db.First(&page, "id=?", old.ID).Error)
+			}
 			require.Equal(t, types.StringArray{"other-current"}, page.SourceRefs)
 			require.Contains(t, page.Content, "CURRENT_B_ONLY_BODY")
 			var seal repository.WikiMCPProvenance

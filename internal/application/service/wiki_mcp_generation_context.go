@@ -19,11 +19,11 @@ func (s *wikiIngestService) personalWikiProofContext(
 		}
 		return nil, repository.ErrWikiMCPUnverified
 	}
-	assetRetention, err := repository.WikiAssetRetentionActive(ctx, pages.repo, kb)
+	assetProofRequired, err := repository.WikiAssetGenerationProofRequired(ctx, pages.repo, kb)
 	if err != nil {
 		return nil, err
 	}
-	if assetRetention {
+	if assetProofRequired {
 		fresh, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, pages.repo, kb, activeInputs...)
 		return fresh, err
 	}
@@ -67,7 +67,7 @@ func (s *wikiIngestService) workerWikiProofRequired(ctx context.Context, kb stri
 	if !ok {
 		return false, nil
 	}
-	return repository.WikiAssetRetentionActive(ctx, pages.repo, kb)
+	return repository.WikiAssetGenerationProofRequired(ctx, pages.repo, kb)
 }
 
 func (s *wikiIngestService) personalWikiFinalizeProofContext(

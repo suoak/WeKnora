@@ -199,7 +199,16 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 		}
 		scope.mu.Unlock()
 		for id, kb := range documents {
-			check := db.WithContext(WithLegacyReadScope(db.Statement.Context))
+			checkCtx := WithLegacyReadScope(db.Statement.Context)
+			if WikiVerifiedReadActive(db.Statement.Context) {
+				// A page capability cannot authorize a raw document read. Recheck
+				// its observed contributors using the original caller's independent
+				// private/source/lifecycle authority, retaining the asset ledger and
+				// every other context value. This internal check issues no grant;
+				// the original page/provenance guard still runs below before output.
+				checkCtx = context.WithValue(db.Statement.Context, wikiVerifiedReadKey{}, wikiVerifiedRead{})
+			}
+			check := db.WithContext(checkCtx)
 			if err := CheckLegacySourceRead(check, id, kb); err != nil {
 				return err
 			}
