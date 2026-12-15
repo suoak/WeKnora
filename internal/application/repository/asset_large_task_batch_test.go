@@ -75,6 +75,7 @@ func TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings(t *testi
 				var deleted []*types.Chunk
 				deleted, err = chunks.DeleteUnindexedChunks(ctx, 1, "a")
 				for _, chunk := range deleted {
+					require.Equal(t, "bulk", chunk.Content, "return admitted chunk bodies")
 					returned = append(returned, chunk.ID)
 				}
 			case "tag_fields":
@@ -150,7 +151,7 @@ AND tag_id='bulk-tag' AND is_enabled=true`).Scan(&protected).Error)
 }
 
 func TestAssetLargeMutationLateBatchFailureRollsBackAllEarlierWrites(t *testing.T) {
-	for _, operation := range []string{"chunks_delete", "indices_move", "chunks_delete_cancel"} {
+	for _, operation := range []string{"chunks_delete", "unindexed", "indices_move", "chunks_delete_cancel"} {
 		t.Run(operation, func(t *testing.T) {
 			db, ctx, _ := assetLargeMutationFixture(t)
 			ctx, cancel := context.WithCancel(ctx)
@@ -178,7 +179,13 @@ func TestAssetLargeMutationLateBatchFailureRollsBackAllEarlierWrites(t *testing.
 			if operation != "indices_move" {
 				require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("asset_late_before", before))
 				require.NoError(t, db.Callback().Delete().After("gorm:delete").Register("asset_late_after", after))
-				err = NewChunkRepository(db).DeleteChunksByKnowledgeID(ctx, 1, "a")
+				if operation == "unindexed" {
+					var deleted []*types.Chunk
+					deleted, err = NewChunkRepository(db).DeleteUnindexedChunks(ctx, 1, "a")
+					require.Nil(t, deleted, "rolled-back bodies must not be returned")
+				} else {
+					err = NewChunkRepository(db).DeleteChunksByKnowledgeID(ctx, 1, "a")
+				}
 			} else {
 				require.NoError(t, db.Callback().Update().Before("gorm:update").Register("asset_late_before", before))
 				require.NoError(t, db.Callback().Update().After("gorm:update").Register("asset_late_after", after))
@@ -233,4 +240,27 @@ SELECT 'document-'||i::text,1,'kb','{}' FROM generate_series(1,1001) AS series(i
 	require.NoError(t, types.WithAssetTaskRows(ctx, db, "chunks", "id", nil,
 		func(*gorm.DB, []string) error { calls++; return nil }))
 	require.Zero(t, calls, "empty selectors still perform no callback")
+}
+
+func TestAssetUnindexedCleanupPreservesHydrationGuardFailure(t *testing.T) {
+	db, ctx, _ := assetMutationPostgres(t)
+	reads := 0
+	require.NoError(t, db.Callback().Query().After("gorm:after_query").
+		Register("asset_unindexed_read_guard", func(tx *gorm.DB) {
+			chunks, bodyRead := tx.Statement.Dest.(*[]*types.Chunk)
+			if !bodyRead {
+				return
+			}
+			reads++
+			require.Len(t, *chunks, 1)
+			require.Equal(t, "a", (*chunks)[0].ID)
+			_ = tx.AddError(types.ErrLegacySourceRestricted)
+		}))
+	deleted, err := NewChunkRepository(db).DeleteUnindexedChunks(ctx, 1, "a")
+	require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+	require.Nil(t, deleted)
+	require.Equal(t, 1, reads, "admitted bodies must still pass normal query guards")
+	var count int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM chunks WHERE id='a' AND deleted_at IS NULL").Scan(&count).Error)
+	require.EqualValues(t, 1, count)
 }
