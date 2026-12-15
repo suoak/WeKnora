@@ -123,6 +123,12 @@ func webQAFixture(t *testing.T, selection *types.KnowledgeScope) (
 		"a": {ID: "a", TenantID: 1}, "b": {ID: "b", TenantID: 2},
 		"c": {ID: "c", TenantID: 3}, "d": {ID: "d", TenantID: 4},
 	}}
+	for _, kb := range kbs.rows {
+		// Match repository-loaded document KBs: NULL indexing_strategy scans
+		// into vector+keyword defaults, rather than an unconfigured zero struct.
+		kb.Type = types.KnowledgeBaseTypeDocument
+		kb.IndexingStrategy = types.DefaultIndexingStrategy()
+	}
 	documents := &webQADocuments{rows: map[string]*types.Knowledge{
 		"a-allowed": {ID: "a-allowed", TenantID: 1, KnowledgeBaseID: "a"},
 		"a-denied":  {ID: "a-denied", TenantID: 1, KnowledgeBaseID: "a"},
