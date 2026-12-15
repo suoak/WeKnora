@@ -90,7 +90,8 @@ func TestRegisteredPhysicalAliasRejectsAmbiguousAndWrongBackend(t *testing.T) {
 	require.Equal(t, "backend-a", r.StorageBackendID)
 	_, err = aliases.ResolveRegisteredResourceAlias(ctx, "storage://wrong/local://shared/source.pdf")
 	require.ErrorIs(t, err, access.ErrForbidden)
-	_, err = catalog.Register(ctx, 10, "storage://backend-a/local://shared/source.pdf", interfaces.ResourceRegistration{})
+	_, err = catalog.Register(ctx, 10, "storage://backend-a/local://shared/source.pdf",
+		interfaces.ResourceRegistration{})
 	require.NoError(t, err)
 	_, err = aliases.ResolveRegisteredResourceAlias(ctx, "storage://backend-a/local://shared/source.pdf")
 	require.ErrorIs(t, err, access.ErrForbidden, "request tenant must not select one of conflicting rows")
