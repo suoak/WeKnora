@@ -267,6 +267,11 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 		// Never present a failed authorized space as a complete empty search.
 		return nil, fmt.Errorf("knowledge coverage incomplete: %w", firstErr)
 	}
+	// Recheck the combined closure after all branches finish, including empty
+	// searches. Earlier successful branches may have outlived a permission change.
+	if err := scope.ValidateOutput(ctx); err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(results, func(a, b *types.SearchResult) int {
 		if a.Score > b.Score {
 			return -1

@@ -127,6 +127,7 @@ def main():
             test_names = ['TestWebWorkspaceAccessPersistedMemberships']
             if args.stream_evidence:
                 test_names.append('TestWebPendingStreamEvidenceAtomicBoundary')
+                test_names.append('TestWebCompletedStreamEvidenceSurvivesLateClear')
             if args.document_filter:
                 test_names.append('TestWebKnowledgeDocumentPreFilter')
                 test_names.append('TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary')

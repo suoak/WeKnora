@@ -69,6 +69,11 @@ func (r *messageRepository) ClearMessageEvidence(ctx context.Context, session, i
 		if message.ExecutionContext.KnowledgeScope == nil || message.Role != "assistant" {
 			return access.ErrForbidden
 		}
+		if message.IsCompleted {
+			// A delayed producer failure must not erase valid final evidence.
+			// Completed reads still resolve current permissions independently.
+			return nil
+		}
 		execution := message.ExecutionContext
 		execution.KnowledgeEvidence, execution.KnowledgeEvidenceVerified = nil, false
 		return tx.Model(&types.Message{}).Where("session_id = ? AND id = ?", session, id).
