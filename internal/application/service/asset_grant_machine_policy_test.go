@@ -265,7 +265,8 @@ VALUES('mapping','feishu','external-user','chat',?,1,'agent-1','channel-1','acti
 					ContentHash: "machine-content", OriginalName: "machine.png",
 				})
 				require.NoError(t, err)
-				ownerType, ownerID := types.ResourceOwnerMessage, "machine-message"
+				ownerType := types.ResourceOwnerMessage
+				var ownerID string
 				if temporary {
 					ownerType, ownerID = types.ResourceOwnerTemporaryDocument, "machine-temp"
 					require.NoError(t, f.db.Create(&types.TemporaryDocument{
