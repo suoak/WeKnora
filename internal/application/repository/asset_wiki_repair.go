@@ -288,18 +288,12 @@ func lockAssetWikiRepair(ctx context.Context, tx *gorm.DB) error {
 		return nil
 	}
 	p, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
-	var anchor struct{ ID string }
-	if err := tx.Table("knowledge_bases").Clauses(clause.Locking{
-		Strength: "UPDATE",
-	}).Where(
-		"id=? AND tenant_id=?",
-		p.KB,
-		p.Tenant,
-	).Take(&anchor).Error; err != nil {
-		return err
+	if p == nil || p.Tenant == 0 || p.KB == "" || len(p.Sources) == 0 {
+		return ErrWikiMCPUnverified
 	}
 	// Connector revocation is independent of document content epochs. Hold its
 	// current authority rows too; a revoke cannot pass the final proof/commit gap.
+	// Match connector publication's source -> resource -> KB -> epoch order.
 	var authorities []struct{ ID string }
 	if err := tx.Table("data_sources").Select("id").Clauses(clause.Locking{
 		Strength: "UPDATE",
@@ -317,6 +311,11 @@ func lockAssetWikiRepair(ctx context.Context, tx *gorm.DB) error {
 		p.Tenant,
 		p.KB,
 	).Order("id").Find(&authorities).Error; err != nil {
+		return err
+	}
+	var anchor struct{ ID string }
+	if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id=? AND tenant_id=?", p.KB, p.Tenant).Take(&anchor).Error; err != nil {
 		return err
 	}
 	ids := make([]string, 0, len(p.Sources))
@@ -539,25 +538,63 @@ func QueueAssetWikiRepairs(ctx context.Context, tx *gorm.DB, tenant uint64, kb, 
 	if !types.AssetLifecycleGuardsEnabled(tx) {
 		return nil
 	}
-	_, proof, err := selectWikiGenerationInputs(tx.WithContext(ctx), kb, tenant)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if len(proof.Sources) == 0 {
-		return nil
-	}
+	tx = tx.WithContext(ctx)
 	var pages []*types.WikiPage
 	if err := tx.Raw(
 		"SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND "+
 			"p.knowledge_base_id=? AND p.deleted_at IS NULL AND "+
 			"EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h WHERE "+
 			"h.tenant_id=p.tenant_id AND h.page_id=p.id AND "+
-			"h.knowledge_id=? AND h.resolved_at IS NULL) ORDER BY p.id",
+			"h.knowledge_id=? AND h.resolved_at IS NULL) ORDER BY p.id LIMIT ?",
 		tenant,
 		kb,
 		knowledge,
+		wikiMCPMaxPages+1,
 	).Scan(&pages).Error; err != nil {
 		return err
+	}
+	if len(pages) == 0 || len(pages) > wikiMCPMaxPages {
+		return ctx.Err()
+	}
+	candidates := map[string]bool{}
+	for _, page := range pages {
+		for _, ref := range page.SourceRefs {
+			candidates[types.WikiSourceKnowledgeID(ref)] = true
+		}
+		holds, err := assetWikiHolds(tx.WithContext(ctx), page)
+		if err != nil {
+			return err
+		}
+		for _, hold := range holds {
+			candidates[hold.KnowledgeID] = true
+		}
+		var seal WikiMCPProvenance
+		err = tx.WithContext(ctx).Where("page_id=? AND tenant_id=?", page.ID, tenant).Take(&seal).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && !isWikiManualSeal(&seal) {
+			var versions map[string]string
+			if json.Unmarshal([]byte(seal.SourceVersions), &versions) == nil {
+				for id := range versions {
+					candidates[id] = true
+				}
+			}
+		}
+	}
+	delete(candidates, "")
+	if len(candidates) == 0 || len(candidates) > 2048 {
+		return ctx.Err() // An oversized closure stays held; ordinary trash still succeeds.
+	}
+	_, proof, err := selectWikiInputsWithin(tx.WithContext(ctx), kb, tenant, true, candidates)
+	if err != nil {
+		return err
+	}
+	if len(proof.Sources) == 0 {
+		return nil
 	}
 	state := &wikiPreservingGeneration{stale: map[string]string{}, refresh: map[string]WikiDerivedRefreshTarget{}}
 	for _, page := range pages {

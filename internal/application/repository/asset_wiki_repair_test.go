@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -249,6 +250,58 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 				),
 				"a restart must not regenerate a settled page",
 			)
+		})
+	}
+}
+
+func TestAssetWikiTrashAdmissionIgnoresUnrelatedLargeInventory(t *testing.T) {
+	for _, affected := range []bool{false, true} {
+		t.Run(fmt.Sprint(affected), func(t *testing.T) {
+			fixture := documentaccess.New(t)
+			db, err := types.EnableAssetLifecycleGuards(fixture.DB)
+			require.NoError(t, err)
+			ctx := types.WithExecutionTenant(context.Background(), 99)
+			if affected {
+				repo := repository.NewWikiPageRepository(db)
+				proof, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc")
+				require.NoError(t, err)
+				require.NoError(t, repo.Create(proof, &types.WikiPage{
+					ID: "bounded-page", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "concept/bounded",
+					Title: "Bounded", Content: "Original combined body", PageType: "concept", Status: "published",
+					Version: 1, SourceRefs: types.StringArray{"public-doc", "denied-doc"},
+				}))
+			}
+			var unrelated []types.Knowledge
+			for i := 0; i < 2050; i++ {
+				unrelated = append(unrelated, types.Knowledge{
+					ID: fmt.Sprintf("unrelated-%04d", i), TenantID: 99, KnowledgeBaseID: "public-kb",
+					Type: "file", Title: "Unrelated", ParseStatus: "pending", EnableStatus: "enabled", Channel: "web",
+				})
+			}
+			require.NoError(t, db.CreateInBatches(unrelated, 100).Error)
+			var source types.Knowledge
+			require.NoError(t, db.First(&source, "id='public-doc'").Error)
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+				_, err := recycle.New(tx).Trash(ctx, recycle.TrashCommand{
+					TenantID: 99, KBID: "public-kb", ActorID: "C", OperationID: "large-inventory-trash",
+					Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}},
+				})
+				if err != nil {
+					return err
+				}
+				return repository.QueueAssetWikiRepairs(ctx, tx, 99, "public-kb", source.ID)
+			}))
+			var receipts int64
+			require.NoError(t, db.Table("task_pending_ops").Where("scope='wiki_asset_repair'").Count(&receipts).Error)
+			if affected {
+				require.EqualValues(t, 1, receipts, "prove only affected contributors, not 2050 unrelated documents")
+			} else {
+				require.Zero(t, receipts, "ordinary no-hold trash must not enter Wiki admission")
+			}
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			require.ErrorIs(t, repository.QueueAssetWikiRepairs(canceled, db, 99, "public-kb", source.ID),
+				context.Canceled)
 		})
 	}
 }
