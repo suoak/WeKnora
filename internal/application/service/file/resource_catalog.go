@@ -250,7 +250,34 @@ func (s *resourceCatalogFileService) CopyFile(
 	if err != nil {
 		return "", err
 	}
-	ref, err := s.register(ctx, copied, tenantID, filepath.Base(physical), 0, false, "")
+	// Hash the actual destination, rather than trusting optional legacy source
+	// metadata. A failed copy verification must never remove a shared source.
+	cleanupCopy := func() {
+		if copied != physical {
+			_ = s.inner.DeleteFile(ctx, copied)
+		}
+	}
+	reader, err := s.inner.GetFile(ctx, copied)
+	if err != nil {
+		cleanupCopy()
+		return "", fmt.Errorf("open copied resource: %w", err)
+	}
+	digest := sha256.New()
+	size, readErr := io.Copy(digest, reader)
+	closeErr := reader.Close()
+	if readErr != nil {
+		cleanupCopy()
+		return "", fmt.Errorf("hash copied resource: %w", readErr)
+	}
+	if closeErr != nil {
+		cleanupCopy()
+		return "", fmt.Errorf("close copied resource: %w", closeErr)
+	}
+	if err := s.checkAssetRead(ctx, filePath); err != nil {
+		cleanupCopy()
+		return "", err
+	}
+	ref, err := s.register(ctx, copied, tenantID, filepath.Base(physical), size, false, hex.EncodeToString(digest.Sum(nil)))
 	if err != nil {
 		return "", err
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http/httptest"
@@ -39,6 +40,7 @@ func (c *catalogStub) Register(
 		PhysicalPath: physicalPath,
 		OriginalName: meta.OriginalName,
 		ContentHash:  meta.ContentHash,
+		Size:         meta.Size,
 	}
 	c.ref = types.BuildResourcePath(c.resource.Handle)
 	return c.ref, nil
@@ -122,7 +124,52 @@ func (s *physicalFileStub) GetFileURL(context.Context, string) (string, error) {
 }
 func (s *physicalFileStub) DeleteFile(context.Context, string) error { return nil }
 func (s *physicalFileStub) CopyFile(context.Context, string, uint64, string) (string, error) {
-	return "", nil
+	return s.savedPath, nil
+}
+
+func TestAssetCopiedFileRecordsActualDestinationHashAndSize(t *testing.T) {
+	inner := &physicalFileStub{savedPath: "local://7/copy/copied.md"}
+	catalog := &catalogStub{}
+	svc := NewResourceCatalogFileService(inner, catalog)
+	_, err := svc.CopyFile(context.Background(), "local://7/source/legacy.md", 7, "copy")
+	require.NoError(t, err)
+	digest := sha256.Sum256([]byte("body"))
+	require.Equal(t, hex.EncodeToString(digest[:]), catalog.resource.ContentHash)
+	require.EqualValues(t, 4, catalog.resource.Size)
+	require.Equal(t, inner.savedPath, inner.readPath, "hash the destination, including when source Hash was absent")
+}
+
+type copyVerificationFailure struct {
+	interfaces.FileService
+	deleted []string
+}
+
+func (s *copyVerificationFailure) GetFile(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("copied object unavailable")
+}
+
+func (s *copyVerificationFailure) DeleteFile(_ context.Context, path string) error {
+	s.deleted = append(s.deleted, path)
+	return nil
+}
+
+func TestAssetCopyVerificationFailureNeverDeletesSharedSource(t *testing.T) {
+	const source = "local://7/source/legacy.md"
+	for _, destination := range []string{"local://7/copy/new.md", source} {
+		t.Run(destination, func(t *testing.T) {
+			inner := &copyVerificationFailure{FileService: &physicalFileStub{savedPath: destination}}
+			catalog := &catalogStub{}
+			svc := NewResourceCatalogFileService(inner, catalog)
+			_, err := svc.CopyFile(context.Background(), source, 7, "copy")
+			require.ErrorContains(t, err, "open copied resource")
+			require.Nil(t, catalog.resource, "unverified bytes must never be registered")
+			if destination == source {
+				require.Empty(t, inner.deleted)
+			} else {
+				require.Equal(t, []string{destination}, inner.deleted)
+			}
+		})
+	}
 }
 
 func TestAssetResourceReadsStopAfterTrash(t *testing.T) {
