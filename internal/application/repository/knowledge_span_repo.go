@@ -26,6 +26,14 @@ type KnowledgeSpanRepository interface {
 	LatestAttempt(ctx context.Context, knowledgeID string) (int, error)
 	ListByAttempt(ctx context.Context, knowledgeID string, attempt int) ([]types.KnowledgeProcessingSpan, error)
 	GetSpan(ctx context.Context, knowledgeID string, attempt int, spanID string) (*types.KnowledgeProcessingSpan, error)
+	// CancelOpenSpanByID atomically transitions a single open non-root
+	// span row to cancelled using an exact identity CAS (span tuple +
+	// pending/running status + non-root kind). It never rewrites terminal
+	// rows and never touches input/output/metadata/started_at. The
+	// returned RowsAffected is 0 when the row is missing, already
+	// terminal, a root, or changed concurrently.
+	CancelOpenSpanByID(ctx context.Context, knowledgeID string, attempt int, spanID,
+		errorCode, errorMessage, errorDetail string, finishedAt time.Time, durationMs int64) (int64, error)
 	// CancelDescendants marks every descendant of a parent span as
 	// "cancelled" with the given reason. Used by the tracker to
 	// cascade an upstream failure across a stage's downstream subtree
@@ -171,6 +179,41 @@ func (r *knowledgeSpanRepository) GetSpan(ctx context.Context, knowledgeID strin
 		return nil, err
 	}
 	return &row, nil
+}
+
+func (r *knowledgeSpanRepository) CancelOpenSpanByID(
+	ctx context.Context, knowledgeID string, attempt int, spanID,
+	errorCode, errorMessage, errorDetail string, finishedAt time.Time, durationMs int64,
+) (int64, error) {
+	if knowledgeID == "" || attempt <= 0 || spanID == "" {
+		return 0, nil
+	}
+	if finishedAt.IsZero() {
+		finishedAt = time.Now()
+	}
+	if durationMs < 0 {
+		durationMs = 0
+	}
+	errorCode = common.CleanInvalidUTF8(errorCode)
+	errorMessage = common.CleanInvalidUTF8(errorMessage)
+	errorDetail = common.CleanInvalidUTF8(errorDetail)
+	res := r.db.WithContext(ctx).Model(&types.KnowledgeProcessingSpan{}).
+		Where("knowledge_id = ? AND attempt = ? AND span_id = ? AND kind <> ? AND status IN ?",
+			knowledgeID, attempt, spanID, types.SpanKindRoot,
+			[]string{types.SpanStatusPending, types.SpanStatusRunning}).
+		Updates(map[string]any{
+			"status":        types.SpanStatusCancelled,
+			"error_code":    errorCode,
+			"error_message": errorMessage,
+			"error_detail":  errorDetail,
+			"finished_at":   finishedAt,
+			"duration_ms":   durationMs,
+			"updated_at":    finishedAt,
+		})
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	return res.RowsAffected, nil
 }
 
 // CancelDescendants performs an iterative SQL walk: each level we update

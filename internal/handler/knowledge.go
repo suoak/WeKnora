@@ -1008,6 +1008,12 @@ func buildSpanTree(knowledgeID string, attempt int, rows []types.KnowledgeProces
 	case types.ParseStatusCancelled:
 		syntheticStatus = types.SpanStatusCancelled
 	}
+	// A skipped historical root is superseded trace evidence that must not
+	// render its unrecorded stages as successfully completed just because the
+	// document later reached completed parse_status.
+	if rootRow != nil && rootRow.Status == types.SpanStatusSkipped {
+		syntheticStatus = types.SpanStatusSkipped
+	}
 
 	// Synthesize root if no rows came back so the API contract stays
 	// stable (frontend always expects a `trace` object).
