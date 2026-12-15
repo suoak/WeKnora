@@ -52,6 +52,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       KNOWHUB_ASSET_JOURNAL_TEST_DSN: postgres://asset_test:synthetic-test-password@localhost:5432/asset_journal_test?sslmode=disable
+      WEKNORA_REPOSITORY_TEST_POSTGRES_DSN: postgres://asset_test:synthetic-test-password@localhost:5432/asset_journal_test?sslmode=disable
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -72,11 +73,11 @@ jobs:
       - name: Real service deletion and reparse regressions
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestResourceGrant|TestMachineGrant|TestRegistered|TestLegacyWebResourceHashInit|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestWeb|TestWikiAssetWeb|TestResourceGrant|TestMachineGrant|TestRegistered|TestLegacyWebResourceHashInit|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
       - name: Lifecycle read and worker isolation
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/access ./internal/application/repository ./internal/router ./internal/application/service/file ./internal/storageurl ./internal/mcpserver -run '^(TestAsset|TestRegistered|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations)' | tee asset-protection-evidence/isolation.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/access ./internal/application/repository ./internal/router ./internal/handler/session ./internal/application/service/file ./internal/storageurl ./internal/mcpserver -run '^(TestAsset|TestWeb|TestKnowledgeScope|TestResolveKB|TestRegistered|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations)' | tee asset-protection-evidence/isolation.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

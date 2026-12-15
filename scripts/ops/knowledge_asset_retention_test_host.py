@@ -161,6 +161,8 @@ try:
    ':5432/asset_journal_test?sslmode=disable',
   '-e','SYNC_EXECUTION_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
+  '-e','WEKNORA_REPOSITORY_TEST_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
+   ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_SELECTION_NATIVE_TEST='+('true' if APPLICATION else 'false'),
   '-e','FEISHU_LEGACY_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/feishu_atomic_test?sslmode=disable',
@@ -169,9 +171,10 @@ try:
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
   'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
  if APPLICATION:
-  command+=['-run','^(TestAsset|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
-   './internal/application/service','./internal/application/service/file','./internal/application/repository','./internal/types','./internal/container',
-   './internal/router','./internal/mcpserver','./internal/storageurl','./internal/assetlifecycle/...']
+  command+=['-run','^(TestAsset|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations|TestResolveKB|TestWeb|TestKnowledgeScope|TestWikiAssetWeb|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
+   './internal/application/service','./internal/application/service/file','./internal/application/repository',
+   './internal/application/access','./internal/types','./internal/container',
+   './internal/router','./internal/handler/session','./internal/mcpserver','./internal/storageurl','./internal/assetlifecycle/...']
  else:
   command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()
