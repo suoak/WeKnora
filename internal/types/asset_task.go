@@ -452,7 +452,8 @@ func AssetTaskRowPredicate(db *gorm.DB, table string, ids []string) clause.Expre
 		if !slices.Contains(ids, row.ID) {
 			continue
 		}
-		if table == "embeddings" {
+		switch table {
+		case "embeddings":
 			owners = append(owners, clause.Expr{
 				SQL: `embeddings.id=? AND embeddings.knowledge_id=?
 AND embeddings.knowledge_base_id=? AND COALESCE(embeddings.chunk_id,'')=? AND EXISTS(
@@ -463,7 +464,7 @@ AND asset_task_parent.tenant_id=? AND asset_task_parent.knowledge_base_id=?)`,
 					row.ChunkID, row.TenantID, row.ParentKBID,
 				},
 			})
-		} else if table == "chunks" {
+		case "chunks":
 			owners = append(owners, clause.Expr{
 				SQL: `chunks.id=? AND chunks.tenant_id=?
 AND chunks.knowledge_id=? AND chunks.knowledge_base_id=?`,
