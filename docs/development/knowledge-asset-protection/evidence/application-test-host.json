@@ -1,13 +1,40 @@
 {
-  "source_sha": "6bfb37dfa53c8b53f4d28f70d10e1abe8a314e62",
+  "source_sha": "f0f5053800af85d083f02f0b6a1c1fb2d80537eb",
   "scope": "isolated application-service business integration; not application E2E",
-  "admission": null,
-  "started_utc": "2026-12-15T10:38:56.344480+00:00",
-  "status": "FAIL",
-  "created_containers": [],
-  "runner_sha256": "e82c2b91180196ef84a583545b8b34b9d0917d967228f6699a0104b2e389ef75",
-  "error_type": "BlockingIOError",
-  "stopped": [],
-  "finished_utc": "2026-12-15T10:38:56.345030+00:00",
-  "test_log_available": false
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-15T12:48:46.667645+00:00",
+      "available_memory": 20891148288,
+      "swap_total": 8589930496,
+      "swap_free": 8356622336,
+      "available_disk": 65188306944,
+      "cpu_count": 16,
+      "load1": 0.36,
+      "io_full_avg10": 0.02,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 12884901888,
+    "peak_memory_bytes": 5368709120
+  },
+  "started_utc": "2026-12-15T12:48:46.666999+00:00",
+  "status": "RUNNING",
+  "created_containers": [
+    "knowhub-asset-application-f0f5053800af-1-pg",
+    "knowhub-asset-application-f0f5053800af-1-go"
+  ],
+  "runner_sha256": "053810837c5a2fb65a61a08ebf6fee7b4ebce8f1a64d9b65b4f7d493d866e97d",
+  "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
+  "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+  "module_cache_source_image": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb",
+  "build_cache_source_sha": "3601cd3357eafb08f6634d8fde892bac898d26f5",
+  "network_reused_from_sha": "3601cd3357eafb08f6634d8fde892bac898d26f5",
+  "network_name": "knowhub-asset-application-3601cd3357ea-1-net",
+  "network_internal": true,
+  "wiki_selection_native": true
 }

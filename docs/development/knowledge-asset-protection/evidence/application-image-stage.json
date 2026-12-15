@@ -1,22 +1,22 @@
 {
-  "source_sha": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+  "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
   "status": "PASS",
   "scope": "image staging only; no application deployment or E2E",
-  "started_utc": "2026-12-15T09:41:34.184157+00:00",
+  "started_utc": "2026-12-15T12:35:51.985749+00:00",
   "images": {
     "app": {
-      "id": "sha256:36fe6f8c53b9920eff2a8ba6d64f77536ccc005642df72c4b7aa6bf996c07d6c",
-      "tag": "knowhub-asset-p0-app:ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+      "id": "sha256:a305e0ff2b7944cdb8c28529fc750945d37d609320139511a51e24f8809c498c",
+      "tag": "knowhub-asset-p0-app:58ae9a2d7495a864e8942c13aa7da716c7564b3d",
       "base_image": "sha256:a2121206cb374c0f72af8e34c71c5a5dc9ae1d8df2c2428975999daaadff2a74"
     },
     "frontend": {
-      "id": "sha256:6bf4f376fded7c368edf1e8c2adf2b657405e34d0ad0514d59e4db79bb157be5",
-      "tag": "knowhub-asset-p0-frontend:ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+      "id": "sha256:03523e33242e52ab180b389cbc0cf070f56f78d9b84a62e069c9050dfdf77adc",
+      "tag": "knowhub-asset-p0-frontend:58ae9a2d7495a864e8942c13aa7da716c7564b3d",
       "base_image": "sha256:dcfe0aa4938036cb7629f47271fb890180fa1ca2713075e165f7f76e0277c660"
     },
     "docreader": {
-      "id": "sha256:fec09f259c47134bf8b399bc0a0da05c3bf3ba6cbb1dc94299be249f8c11459d",
-      "tag": "knowhub-asset-p0-docreader:ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+      "id": "sha256:4cbbeedcdf576b7676e8f7220a83e2ab9d569f9fe7ad9327c488181e22eff18f",
+      "tag": "knowhub-asset-p0-docreader:58ae9a2d7495a864e8942c13aa7da716c7564b3d",
       "base_image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676"
     }
   },
@@ -24,13 +24,13 @@
     "status": "ADMITTED",
     "action": "start",
     "snapshot": {
-      "observed_utc": "2026-12-15T09:41:34.185681+00:00",
-      "available_memory": 21272485888,
+      "observed_utc": "2026-12-15T12:35:51.987304+00:00",
+      "available_memory": 20695908352,
       "swap_total": 8589930496,
-      "swap_free": 8159227904,
-      "available_disk": 87324737536,
+      "swap_free": 8352690176,
+      "available_disk": 66764357632,
       "cpu_count": 16,
-      "load1": 0.35,
+      "load1": 0.27,
       "io_full_avg10": 0.0,
       "memory_full_avg10": 0.0,
       "docker_available": true,
@@ -43,5 +43,5 @@
   },
   "phase": "docreader",
   "docreader_dependency_identity": "LF-normalized lock and project files match the installed pinned runtime",
-  "finished_utc": "2026-12-15T09:41:54.694539+00:00"
+  "finished_utc": "2026-12-15T12:36:13.964548+00:00"
 }

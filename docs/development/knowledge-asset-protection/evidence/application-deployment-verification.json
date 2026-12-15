@@ -2,62 +2,62 @@
   "components": [
     {
       "component": "docreader",
-      "container_id": "37da8e12383edacd300551ae22af73142706557db252b64e919e16dfacf0f57d",
-      "image": "sha256:fec09f259c47134bf8b399bc0a0da05c3bf3ba6cbb1dc94299be249f8c11459d",
+      "container_id": "3361e1d1ca38feada72fe6e7b6373c79b38cc0e375003c9f031e4bf225927a03",
+      "image": "sha256:4cbbeedcdf576b7676e8f7220a83e2ab9d569f9fe7ad9327c488181e22eff18f",
       "running": true,
       "health": "healthy",
-      "source_sha": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066"
+      "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d"
     },
     {
       "component": "app",
-      "container_id": "3e9d373dda2830b2513ffd402277a515b3c376338270e871b0b09552eaa95bbd",
-      "image": "sha256:36fe6f8c53b9920eff2a8ba6d64f77536ccc005642df72c4b7aa6bf996c07d6c",
+      "container_id": "1e11fbc32dc2dbc0e89c1dce05b0538cd353576ba387e32b406b1b706be6cca2",
+      "image": "sha256:a305e0ff2b7944cdb8c28529fc750945d37d609320139511a51e24f8809c498c",
       "running": true,
       "health": null,
-      "source_sha": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+      "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
       "worker_identity_mode": "automatic-host-pid",
       "redis_db": 15,
       "entrypoint": "./scripts/docker-entrypoint.sh",
       "working_directory": "/app",
-      "binary_sha256": "be2ec3848e4040f27b854aa1a27c745bfe22d3843a4ad023e86270fb980f4873"
+      "binary_sha256": "78778ed46e14366774e03b1a7e6fee8d94a752fed332c6e475e940bd25eb2170"
     },
     {
       "component": "frontend",
-      "container_id": "5bb9c5d40dfdc11ae0fa741f549fb53051d901196c8acf811ea019cbf52c5851",
-      "image": "sha256:6bf4f376fded7c368edf1e8c2adf2b657405e34d0ad0514d59e4db79bb157be5",
+      "container_id": "0ec91e39cef466cc9ba1912b6a6e4f44e589b3dc0cc137d93b764a9ebf4cb83c",
+      "image": "sha256:03523e33242e52ab180b389cbc0cf070f56f78d9b84a62e069c9050dfdf77adc",
       "running": true,
       "health": null,
-      "source_sha": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066"
+      "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d"
     }
   ],
   "old_components": [
     {
-      "id": "31bffdf71d77d265003585283e293bd536bb154250861cf8384d26f0d06efe6b",
+      "id": "3e9d373dda2830b2513ffd402277a515b3c376338270e871b0b09552eaa95bbd",
       "running": false,
       "restart_policy": "no"
     },
     {
-      "id": "74520595af63f41007fa1319dc7ff7cae1b05e00738c3b3b6816c6a553a95e3d",
+      "id": "5bb9c5d40dfdc11ae0fa741f549fb53051d901196c8acf811ea019cbf52c5851",
       "running": false,
       "restart_policy": "no"
     },
     {
-      "id": "966e51d3e645bfe54742bd2868dcf4fea78d06f0e224cab3e235787ce8d5e065",
+      "id": "37da8e12383edacd300551ae22af73142706557db252b64e919e16dfacf0f57d",
       "running": false,
       "restart_policy": "no"
     }
   ],
   "mysql_pid_before": "1518",
-  "legacy_identity_refresh_rejected_before_mutation": true,
+  "legacy_identity_refresh_rejected_before_mutation": false,
   "mysql_pid": "1518",
   "api_runtime": {
     "version": "asset-p0-test",
-    "commit_id": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+    "commit_id": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
     "db_version": "3072"
   },
   "expected_db_version": "3072",
-  "source_sha": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+  "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
   "scope": "current runtime identity and readiness; business E2E is separate",
   "status": "PASS",
-  "observed_utc": "2026-12-15T09:47:42.043931+00:00"
+  "observed_utc": "2026-12-15T12:37:23.334545+00:00"
 }

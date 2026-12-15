@@ -1,10 +1,39 @@
 # P0 交付状态（2026-12-15）
 
-P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境现已统一部署 ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066，实际数据库 Schema 3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交和镜像已核验一致。以下当前验收表为权威状态；后续演进记录保留各历史提交当时的结果。
+P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境已统一部署 58ae9a2d7495a864e8942c13aa7da716c7564b3d，实际数据库 Schema 3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、实际镜像和应用二进制已核验一致。以下最新验收表为权威状态，旧表及演进记录仅保留对应历史版本的结果。
+
+## 最新统一版本验收（2026-12-15 20:37 起）
+
+| 验收范围 | 结果 | 证据与边界 |
+| --- | --- | --- |
+| 58ae9a2d7 原生 Linux 专项及应用构建 | PASS | application-test-host-58ae9a2d7-attempt-1.json；572 PASS 事件、0 FAIL、0 SKIP，包含新真实 PostgreSQL CAS/并发/锁等待到期测试；非完整 E2E |
+| 58ae9a2d7 前端生产构建及三镜像暂存 | PASS | application-image-stage.json；前端版本标记和完整源码 SHA 核验，未跳过 CSS/类型等既有安全规则 |
+| 58ae9a2d7 统一测试部署 | PASS | application-deployment-verification.json；Schema3072，旧组件停止且 restart=no，RedisDB15 原任务保留，MySQL PID1518 未变 |
+| 私人权限 REST 专项 | PASS | rest-private-isolation.json，17 项：治理权限不授予私人正文、附件、Chunk，混合权限批量拒绝、元数据脱敏、原身份/Hash 恢复；私人 MCP 与历史链接不在该次范围 |
+| 真实 Go SDK 8443 只读验收 | PASS | mcp-8443-readonly.json，5 项，真实 TLS 校验、四份正常文档召回/读取及写入拒绝；不代表删除期间的 MCP 隔离验收 |
+| 新四格式上传和解析、原件 Hash、三种召回 | PASS | fresh-upload-58ae9a2d7.json、fresh-upload-58ae9a2d7-baseline.json；四份最终均 completed，原件 Hash 与上传相同 |
+| 新 Word 单文件删除恢复与物理保留 | PASS | fresh-upload-58ae9a2d7-trash/restore/physical.json；正文、下载、Chunk ID 隔离，三种检索保留兄弟文档；原 ID/目录/标签/Chunk 恢复，原件 Hash、大小及资源关系不变；独立附件 NOT_RUN |
+| 新 PDF/XLSX/Markdown 批量删除恢复 | PASS | fresh-upload-58ae9a2d7-batch-formats.json；批量幂等、逐文档拒绝读取、正常 Word 召回、原身份/元数据/Chunk/Hash 恢复 |
+| 新资产真实 Go SDK 删除和恢复检索 | PASS | fresh-upload-58ae9a2d7-mcp-trashed/restored.json；keyword/semantic/hybrid/grep 均返回 complete，删除文档 ID 拒绝，恢复后四份全部重新召回和正文读取；真实 Codex 客户端仍另行验收 |
+| 真实 Codex CLI 恢复后检索和正文 | PASS | codex-fresh-58ae9a2d7.json；实际5项 MCP 调用完成且经 Coordinator 核查载荷，三模式与 grep 返回完整四份，Word 正文含合成标记；Codex 删除阶段 NOT_RUN，不等于整个客户端生命周期验收 |
+| 三种检索前后 P95 与召回 | PARTIAL | retrieval-before-after.json；每种预热1次、计20次，最小召回率均100%；P95比值 BM25 1.178、Vector 0.949、Hybrid 1.266；无 SLA 阈值，旧版 SQL 次数未采集，不能制造前后对比 |
+| 实际页面入口、页签、范围及响应式 | PASS | ui-58ae9a2d7-report.md 和7张实际截图；侧边栏无永久回收站入口，KB更多可进入；三范围、未选禁用恢复、搜索、640px无溢出与无控制台错误；超过20条翻页 PARTIAL，UI写操作 NOT_RUN |
+| API 授权缺陷与覆盖独立源码复核 | PASS | fix-verification-58ae9a2d.md；机器主体用户身份污染、私人 KB、混合 owner、流中撤权及 H2 hash 期间绑定变化已在源码关闭；审查者 runtime NOT_RUN，模型 UNKNOWN；不授予整体 P0 通过 |
+| 远端 Go Lint CI | PASS | 640124442 的 run49543597981，实际 golangci-lint(.) job success，未依赖 continue-on-error；58ae 的21项与 f0 的1项失败记录保留在 GitHub |
+| 远端 P0 保护与前端完整 CI | PARTIAL | 在640124442启动既有工作流；执行中，不能把已通过的 lint 或本地构建代替这些结果 |
+| 最新浏览器、四格式删除恢复、Wiki/同步/并发/回滚 | PARTIAL | 浏览器已派 Antigravity 实际验收，其余继续执行；既有 ec72 证据仅属于旧版本 |
+
+源代码候选已正常推送原草稿 #633，保留原堆叠 PR 与 #624 的有效提交。a96802446 修复租户 API 兼容用户身份和多 owner 能力判断；c0e0e610d 修复 H2 读取期间新增知识绑定后的错误授权回退；d57a68630 补真实 HTTP 流中撤权和 API 边界测试；58ae9a2d7 正常合入 ea22eca82 真实 PostgreSQL 测试。此前 d57 原生 554 PASS/0 FAIL/0 SKIP 与失败的 54bf 运行均单独保留，不能混用。
+
+当前剩余实际开发范围：其他机器主体 IM/embed/MCP endpoint 的完整当前策略、已登记物理别名与未登记旧原生链接 R5、Wiki 来源变化后的定向修复、部分外部索引/批量任务发布栅栏，以及完整客户端/附件/同步/并发/回滚验收。未因局部测试通过合入 main，也不发布生产。
+
+当前集成 HEAD 为640124442，测试应用仍是58ae9a2d7；f0f505380 的原生 Linux 专项及构建运行中。Codex Task task_74f0d40b4507 / ctx_d9bc7e164534 在现有 codex-restored-generation 子工作树实现 R5 已登记物理别名保护；Antigravity Task task_154c8b2a0839 / ctx_d9989b8eeff7 在现有 recycle-tabs-polish 子工作树完成其余 R4 机器策略。文件边界隔离，未增加新堆叠分支。已结束的 UI Task task_0aa97d5c1b99 / ctx_38a11689fc26 仅按只读范围验收，不代替删除恢复执行。新 MCP 专项第一次误用原固定范围 Key，真实403拒绝访问新KB，保留该 FAIL 尝试；后续仅创建独立限该合成KB、retrieve能力、1小时有效期的测试Key，没有扩大原Key范围。
+
+R5 实现已交付7d1384808，文件服务及仓库专项、build/vet由 Codex Worker 报告 PASS，完整文件包受测试端点 DNS 环境限制，服务包 Linux 仍 NOT_RUN；尚未集成或部署。独立 Antigravity 复核为 task_6803f129ff85 / ctx_3cbd21e19872，固定审查该提交，等待回报。未登记历史原生 URL 的剩余缺口明确保留。
 
 用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。回收站入口第一次调整不完整：普通入口移入“更多”，但侧边栏“企业知识资产”仍指向同一回收站。现两个入口均从侧边栏移除，普通与企业入口均放入空间知识库“更多”，企业项仅系统管理员可见；实际入口验证见 `evidence/ui-recycle-entry-complete.json`。后续页签视觉反馈由 Antigravity 实现、Codex 审查并修正设计令牌 CI 问题，已统一部署并真实验收，见 `evidence/ui-scope-tabs.json` 与截图。未修改样式检查基线，也未关闭 CSS 处理或类型检查。
 
-## 当前部署和真实验收（2026-12-15）
+## 前一版本 ec72 的部署和真实验收（历史结果）
 
 | 验收范围 | 结果 | 证据与边界 |
 | --- | --- | --- |

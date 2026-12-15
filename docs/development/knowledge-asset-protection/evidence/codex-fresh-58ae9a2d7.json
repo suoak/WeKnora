@@ -1,0 +1,66 @@
+{
+  "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
+  "exit_code": 0,
+  "scope": "actual Codex CLI tool calls on restored fresh cohort; deletion phase NOT_RUN",
+  "status": "PASS",
+  "checks": [
+    {
+      "tool": "grep_chunks",
+      "mode": "",
+      "status": "PASS",
+      "document_ids": [
+        "30afa182-fbd3-44fa-bcac-bda8a0c3cdc3",
+        "b15acba5-f9bb-44bc-8100-316c0fd3d773",
+        "b2189dbe-7137-41b9-9344-bd16dad094e7",
+        "c54216db-5602-44b2-b996-2d41ee65821e"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "keyword",
+      "status": "PASS",
+      "document_ids": [
+        "30afa182-fbd3-44fa-bcac-bda8a0c3cdc3",
+        "b15acba5-f9bb-44bc-8100-316c0fd3d773",
+        "b2189dbe-7137-41b9-9344-bd16dad094e7",
+        "c54216db-5602-44b2-b996-2d41ee65821e"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "tool": "read_document",
+      "mode": "",
+      "status": "PASS",
+      "document_ids": [
+        "c54216db-5602-44b2-b996-2d41ee65821e"
+      ],
+      "completeness": null
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "hybrid",
+      "status": "PASS",
+      "document_ids": [
+        "30afa182-fbd3-44fa-bcac-bda8a0c3cdc3",
+        "b15acba5-f9bb-44bc-8100-316c0fd3d773",
+        "b2189dbe-7137-41b9-9344-bd16dad094e7",
+        "c54216db-5602-44b2-b996-2d41ee65821e"
+      ],
+      "completeness": "complete"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "semantic",
+      "status": "PASS",
+      "document_ids": [
+        "30afa182-fbd3-44fa-bcac-bda8a0c3cdc3",
+        "b15acba5-f9bb-44bc-8100-316c0fd3d773",
+        "b2189dbe-7137-41b9-9344-bd16dad094e7",
+        "c54216db-5602-44b2-b996-2d41ee65821e"
+      ],
+      "completeness": "complete"
+    }
+  ],
+  "deleted_phase": "NOT_RUN"
+}
