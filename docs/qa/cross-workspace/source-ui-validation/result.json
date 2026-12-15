@@ -9,6 +9,7 @@
   "live_backend_acceptance": false,
   "hash_capture": "current changed frontend files after validation; logs retain actual commands/results",
   "source_sha256": {
+    "frontend/src/api/chat/knowledgeSources.ts": "e65bb3409c21e94ddd92fbcacb6bc6d166dd4aa6de7ed4bd4572a51978317ad1",
     "frontend/src/components/ChatReferenceSourceView.vue": "05cbb857d149f7ce2625de8968dd8126cdfacb5e2a1e03ebf8e6a5a4ae4bdc43",
     "frontend/src/components/ChatReferencesDrawer.vue": "029c6756fbe46602ae47ed876c95e87a6aab82bf61ddfcc80f075e20330c7b9b",
     "frontend/src/components/Input-field.vue": "878e4be7b3b09a6ad7799629b7d99773d5259aa9d6c2d44000b170eb5b5850df",
@@ -18,6 +19,8 @@
     "frontend/src/composables/useCitationPopover.test.ts": "35e8cde12a29e984f6bf2b01e29eea61a633e0c6ae7cc568d84736fff1d39255",
     "frontend/src/composables/useCitationPopover.ts": "0caa6432c2b635015f682a37b86a977e48f2c0a8fa38ae626ef3fff456d169c9",
     "frontend/src/stores/knowledgeScopeSession.test.ts": "c2fe1d43bafefada4ba33d2d613b65db59c3da097cc3eb4119b696f90afc27f7",
+    "frontend/src/utils/messageKnowledgeSource.test.ts": "e72939e66a18f864df8c4e3cf506b8c782dc11ebb7066b42f8db157362b492b1",
+    "frontend/src/utils/messageKnowledgeSource.ts": "e8d15aae1013510a7892621240677efe6193bb1dbd15be09e23a12827bfb8396",
     "frontend/src/utils/protectedFileAccess.test.ts": "bd2a4dcfc4722607c77746cf6011207dc40549bee705c2f7b9bb819dbf8eb1dc",
     "frontend/src/utils/protectedFileAccess.ts": "2415bb4fd178b905d60ad3f4897eb69eafb3b3b2e81ba40f302b8bb61dfc852d",
     "frontend/src/utils/protectedResource.test.ts": "8989ad6dbaaf7423f78327ac3bc10d1662bb541a77cd50b02deafe36c2864bf8",
@@ -27,10 +30,7 @@
     "frontend/src/views/chat/components/AgentStreamDisplay.vue": "56bcde18220478c69db6925a343bc257c3cf5410bec627614f5a4ba58bd48db7",
     "frontend/src/views/chat/components/botmsg.vue": "ad1c381785eb91e6d5fac8eaf5819d1d7b0bb81800438a43d2326a3790bbaf77",
     "frontend/src/views/chat/components/docInfo.vue": "600b13f4d9b00e4641b0e262504e1c2f18238fc07ae42eb1a821b528cbff7a2b",
-    "frontend/src/views/chat/index.vue": "9a00506edf9eb8fb4e027784e97b1733de7b4e6d2c2336d93350e94872e02a24",
-    "frontend/src/api/chat/knowledgeSources.ts": "e65bb3409c21e94ddd92fbcacb6bc6d166dd4aa6de7ed4bd4572a51978317ad1",
-    "frontend/src/utils/messageKnowledgeSource.ts": "e8d15aae1013510a7892621240677efe6193bb1dbd15be09e23a12827bfb8396",
-    "frontend/src/utils/messageKnowledgeSource.test.ts": "e72939e66a18f864df8c4e3cf506b8c782dc11ebb7066b42f8db157362b492b1"
+    "frontend/src/views/chat/index.vue": "9a00506edf9eb8fb4e027784e97b1733de7b4e6d2c2336d93350e94872e02a24"
   },
   "raw_log_sha256": {
     "targeted-tests.txt": "b70494f3461e2b3d523f1a0819d3e449547f29edfd8907d7eba546b09e8f9e31",
