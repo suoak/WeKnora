@@ -655,6 +655,33 @@ func WikiAssetRetentionActive(ctx context.Context, repo interfaces.WikiPageRepos
 	return n > 0, err
 }
 
+// WikiAssetGenerationProofRequired keeps ordinary generation on independently
+// verified inputs while persisted source restrictions outlive retained pages.
+// This is producer admission metadata, never a serving or source-read grant.
+func WikiAssetGenerationProofRequired(
+	ctx context.Context, repo interfaces.WikiPageRepository, kb string,
+) (bool, error) {
+	active, err := WikiAssetRetentionActive(ctx, repo, kb)
+	if err != nil || active {
+		return active, err
+	}
+	r, ok := repo.(*wikiPageRepository)
+	if !ok {
+		return false, ErrWikiMCPUnverified
+	}
+	if !types.AssetLifecycleGuardsEnabled(r.db) {
+		return false, nil
+	}
+	var restricted bool
+	err = r.db.WithContext(ctx).Raw(`SELECT
+EXISTS(SELECT 1 FROM data_sources d JOIN knowledge_bases kb ON kb.id=d.knowledge_base_id AND kb.tenant_id=d.tenant_id
+ WHERE kb.id=? AND d.legacy_access_state IN ('hold','revoked')) OR
+EXISTS(SELECT 1 FROM feishu_legacy_resources r JOIN knowledge_bases kb
+ ON kb.id=r.knowledge_base_id AND kb.tenant_id=r.tenant_id WHERE kb.id=? AND r.state IN ('hold','revoked'))`,
+		kb, kb).Scan(&restricted).Error
+	return restricted, err
+}
+
 // WikiAssetIndexTarget returns a body-free server target, never the retained
 // introduction. held=true with nil target denotes a human/unknown origin that
 // automatic finalization must preserve without blocking unrelated work.
