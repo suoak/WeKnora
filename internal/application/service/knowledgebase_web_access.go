@@ -131,6 +131,7 @@ func (s *knowledgeBaseService) validateWebSearchResults(ctx context.Context, sco
 	results []*types.SearchResult,
 ) ([]*types.SearchResult, error) {
 	var validate func(*types.SearchResult) error
+	origins := map[string]map[string]string{}
 	validate = func(result *types.SearchResult) error {
 		if result == nil || result.KnowledgeID == "" || result.KnowledgeBaseID == "" {
 			return access.ErrForbidden
@@ -145,6 +146,22 @@ func (s *knowledgeBaseService) validateWebSearchResults(ctx context.Context, sco
 		if err := scope.CheckDocument(ctx, row); err != nil {
 			return err
 		}
+		origin := origins[row.KnowledgeBaseID]
+		if origin == nil {
+			origin, err = scope.SourceMetadata(ctx, row.KnowledgeBaseID)
+			if err != nil {
+				return err
+			}
+			origins[row.KnowledgeBaseID] = origin
+		}
+		metadata := make(map[string]string, len(result.Metadata)+len(origin))
+		for key, value := range result.Metadata {
+			metadata[key] = value
+		}
+		for key, value := range origin {
+			metadata[key] = value
+		}
+		result.Metadata = metadata
 		for _, child := range result.CitationSources {
 			if err := validate(child); err != nil {
 				return err

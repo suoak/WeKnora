@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -184,6 +185,35 @@ func (s *WebKnowledgeReadScope) KnowledgeBaseTenant(id string) uint64 {
 		return 0
 	}
 	return s.kbs[id]
+}
+
+// SourceMetadata uses persisted owner bindings and live workspace records. A
+// result's client/index metadata cannot name another space or impersonate a KB.
+func (s *WebKnowledgeReadScope) SourceMetadata(ctx context.Context, id string) (map[string]string, error) {
+	owner := s.KnowledgeBaseTenant(id)
+	if err := s.CheckKnowledgeBase(ctx, id, owner); err != nil {
+		return nil, err
+	}
+	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if kb == nil || kb.TenantID != owner {
+		return nil, ErrForbidden
+	}
+	tenants, err := s.workspaces.resolver.Tenants.GetTenantsByIDs(ctx, []uint64{owner})
+	if err != nil {
+		return nil, err
+	}
+	tenant := tenants[owner]
+	if tenant == nil || tenant.ID != owner || !isActiveWebTenant(tenant, owner) {
+		return nil, ErrForbidden
+	}
+	if err := s.workspaces.Revalidate(ctx); err != nil {
+		return nil, err
+	}
+	return map[string]string{"tenant_id": strconv.FormatUint(owner, 10),
+		"workspace_name": tenant.Name, "knowledge_base_name": kb.Name}, nil
 }
 
 func (s *WebKnowledgeReadScope) Documents(ctx context.Context, id string, tenant uint64) (WebDocumentSelection, error) {

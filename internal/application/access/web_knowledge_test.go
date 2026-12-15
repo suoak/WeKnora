@@ -126,3 +126,28 @@ func TestWebKnowledgeCoverageFailureRemainsIncomplete(t *testing.T) {
 	require.NoError(t, err)
 	require.ErrorIs(t, detached.ValidateOutput(ctx), ErrWebKnowledgeCoverageIncomplete)
 }
+
+func TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner(t *testing.T) {
+	resolver, _, members, _ := newWebWorkspaceFixture()
+	ctx := webUserContext("user-a", 1, types.TenantRoleAdmin)
+	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	require.NoError(t, err)
+	kb := &types.KnowledgeBase{ID: "b", TenantID: 2, Name: "Controlled knowledge B"}
+	scope, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, webKBLookup{kb.ID: kb}, nil)
+	require.NoError(t, err)
+	metadata, err := scope.SourceMetadata(ctx, kb.ID)
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"tenant_id": "2", "workspace_name": "Workspace B",
+		"knowledge_base_name": kb.Name}, metadata)
+	metadata, err = scope.SourceMetadata(ctx, "d-public")
+	require.ErrorIs(t, err, ErrForbidden)
+	require.Nil(t, metadata)
+	for _, member := range members.members["user-a"] {
+		if member.TenantID == 2 {
+			member.Status = types.TenantMemberStatusSuspended
+		}
+	}
+	metadata, err = scope.SourceMetadata(ctx, kb.ID)
+	require.ErrorIs(t, err, ErrForbidden)
+	require.Nil(t, metadata)
+}

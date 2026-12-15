@@ -38,6 +38,7 @@ def main():
         prior_cache = '/mnt/sata0/knowhub-feishu-v2-builds/' + args.reuse_cache_from + '/.go-cache'
         cache_options = ['-v', prior_cache + ':/reuse-cache', '-e', 'GOCACHE=/reuse-cache']
     receipt = {'status': 'FAIL', 'container': name, 'remote_directory': remote_dir,
+               'build_cache_snapshot': args.reuse_cache_from or name,
                'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
     names = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=root,
@@ -65,6 +66,8 @@ def main():
                 "assert socket.gethostname()=='aqyfzx10' and os.geteuid()==1000\n"
                 f"p=pathlib.Path({remote_dir!r}); assert not p.exists(); p.mkdir(mode=0o700)\n"
             )
+            if args.reuse_cache_from:
+                remote_script += f"cache=pathlib.Path({prior_cache!r}); assert cache.is_dir() and os.access(cache,os.W_OK)\n"
             _, out, err = client.exec_command('python3 -c ' + shlex.quote(remote_script))
             if out.channel.recv_exit_status():
                 raise RuntimeError(err.read().decode()[-1000:])
