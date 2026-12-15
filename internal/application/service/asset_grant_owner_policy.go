@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -9,6 +10,37 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 )
+
+// RevalidateIssuedGrantContext carries the verified server identity through the
+// storage boundary. An anonymous transport context must not replace the issuer
+// after the authority check and break private-document reads.
+func (l *AssetResourceAccessLoader) RevalidateIssuedGrantContext(ctx context.Context,
+	grant *types.ResourceAccessGrant,
+) (context.Context, error) {
+	if err := l.RevalidateIssuedGrant(ctx, grant); err != nil {
+		return nil, err
+	}
+	fresh := freshGrantPolicyContext(ctx)
+	if grant.IssuerPrincipalType == types.PrincipalWebUser {
+		var member types.TenantMember
+		err := l.db.WithContext(fresh).Where("user_id=? AND tenant_id=? AND deleted_at IS NULL",
+			grant.IssuerUserID, grant.IssuerTenantID).Take(&member).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+		role := types.TenantRoleViewer
+		if err == nil && member.Status == types.TenantMemberStatusActive && member.Role.IsValid() {
+			role = member.Role
+		}
+		fresh = withWebGrantIdentity(fresh, grant.IssuerUserID, grant.IssuerTenantID, role)
+		_, keyed, err := l.liveIssuedCredential(fresh, types.ResourceOperation(grant.Operation), grant)
+		return keyed, err
+	}
+	fresh = types.WithCaller(fresh, types.Caller{TenantID: grant.IssuerTenantID,
+		UserID: grant.IssuerUserID, Role: types.TenantRoleViewer})
+	fresh = types.WithPrincipal(fresh, types.Principal{Type: grant.IssuerPrincipalType, ID: grant.IssuerPrincipalID})
+	return types.WithExecutionTenant(fresh, grant.IssuerTenantID), nil
+}
 
 // strippedRequestContext keeps the incoming request's cancellation and
 // deadline while discarding every request-carried value. Redemption is

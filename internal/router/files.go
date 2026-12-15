@@ -277,11 +277,20 @@ func serveResourceGrants(
 	}
 	handler := func(c *gin.Context) {
 		ctx := c.Request.Context()
-		resource, err := resourceCatalog.ResolveAccessGrant(ctx, c.Param("token"))
-		if err != nil || resource == nil {
+		var resource *types.StoredResource
+		var err error
+		if contextual, ok := resourceCatalog.(interface {
+			ResolveAccessGrantContext(context.Context, string) (*types.StoredResource, context.Context, error)
+		}); ok {
+			resource, ctx, err = contextual.ResolveAccessGrantContext(ctx, c.Param("token"))
+		} else {
+			resource, err = resourceCatalog.ResolveAccessGrant(ctx, c.Param("token"))
+		}
+		if err != nil || resource == nil || ctx == nil {
 			c.Status(http.StatusNotFound)
 			return
 		}
+		c.Request = c.Request.WithContext(ctx)
 		tenant, err := tenantService.GetTenantByID(ctx, resource.TenantID)
 		if err != nil || tenant == nil {
 			c.Status(http.StatusNotFound)

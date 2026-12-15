@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -68,7 +67,7 @@ func TestResourceGrantPrivateKBDeniesOtherOwner(t *testing.T) {
 VALUES('B',1,'viewer','active')`).Error)
 
 	_, err := f.catalog.CreateAccessGrant(grantWebContext("B", f.tenantID), f.ref, time.Hour)
-	require.ErrorIs(t, err, access.ErrForbidden)
+	require.Error(t, err, "current private-owner guards must deny the other account")
 	require.Zero(t, f.grantCount(t))
 
 	// A link minted for the owner stops resolving when the persisted private

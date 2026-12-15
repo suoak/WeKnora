@@ -69,6 +69,10 @@ func newGrantRouteFixture(t *testing.T) *grantRouteFixture {
 	db, err := types.EnableAssetLifecycleGuards(base.DB)
 	require.NoError(t, err)
 	db = types.EnableLegacyReadGuards(db)
+	// This fixture serves an original source file, whose existing route requires
+	// Editor. Viewer-only body/image access is tested separately.
+	require.NoError(t, db.Exec("UPDATE tenant_members SET role='contributor' WHERE user_id=? AND tenant_id=?",
+		routeUser, routeTenant).Error)
 	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases
 (id,tenant_id,name,type,embedding_model_id,summary_model_id)
 VALUES(?,?,?,'document','','')`, routeKB, routeTenant, "Route fixture").Error)
@@ -250,7 +254,7 @@ func TestResourceGrantRouteHidesDetachedMessageOwner(t *testing.T) {
 VALUES('route-message','req','route-session','assistant','hello')`).Error)
 
 	messageRef, err := f.catalog.Register(ctx, routeTenant, "local://1/exports/chart.png",
-		interfaces.ResourceRegistration{Kind: "image", OriginalName: "chart.png"})
+		interfaces.ResourceRegistration{Kind: "image", OriginalName: "chart.png", ContentHash: "route-message-content-hash"})
 	require.NoError(t, err)
 	require.NoError(t, f.catalog.Bind(ctx, messageRef, types.ResourceOwnerMessage, "route-message",
 		types.ResourceRelationArtifact))

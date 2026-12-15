@@ -15,12 +15,13 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 		t.Run(mutation, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
 			ctx := grantWebContext(f.userID, f.tenantID)
-			require.NoError(t, f.db.Create(&types.Session{ID: "grant-session", TenantID: f.tenantID, UserID: f.userID}).Error)
+			session := &types.Session{TenantID: f.tenantID, UserID: f.userID}
+			require.NoError(t, f.db.Create(session).Error)
 			ref, err := f.catalog.Register(ctx, f.tenantID, "local://1/exports/temporary.md",
 				interfaces.ResourceRegistration{Kind: "file", ContentHash: "temporary-hash"})
 			require.NoError(t, err)
 			document := &types.TemporaryDocument{ID: "grant-temporary", TenantID: f.tenantID,
-				SessionID: "grant-session", ResourceRef: ref, FileName: "temporary.md", FileType: "md",
+				SessionID: session.ID, ResourceRef: ref, FileName: "temporary.md", FileType: "md",
 				Status: types.TemporaryDocumentStatusReady, ExpiresAt: time.Now().Add(time.Hour)}
 			require.NoError(t, f.db.Create(document).Error)
 			require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerTemporaryDocument,

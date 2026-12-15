@@ -539,31 +539,43 @@ func isUniqueViolation(err error) bool {
 }
 
 func (s *resourceCatalog) ResolveAccessGrant(ctx context.Context, token string) (*types.StoredResource, error) {
+	resource, _, err := s.ResolveAccessGrantContext(ctx, token)
+	return resource, err
+}
+
+func (s *resourceCatalog) ResolveAccessGrantContext(ctx context.Context, token string) (*types.StoredResource, context.Context, error) {
 	grant, err := s.repo.GetValidGrant(ctx, resourceLocationHash(strings.TrimSpace(token)), time.Now().UTC())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if grant == nil {
-		return nil, fmt.Errorf("resource access grant is invalid or expired")
+		return nil, nil, fmt.Errorf("resource access grant is invalid or expired")
 	}
 	// The token is transport only. Re-derive every live authorization fact for
 	// the persisted issuer before any storage read; a missing adapter or a
 	// legacy/foreign row denies rather than falling back to the row's existence.
 	if s.revalidator == nil {
-		return nil, fmt.Errorf("resource access grant is invalid or expired")
+		return nil, nil, fmt.Errorf("resource access grant is invalid or expired")
 	}
-	if err := s.revalidator.RevalidateIssuedGrant(ctx, grant); err != nil {
-		return nil, fmt.Errorf("resource access grant is invalid or expired")
+	if contextual, ok := s.revalidator.(interface {
+		RevalidateIssuedGrantContext(context.Context, *types.ResourceAccessGrant) (context.Context, error)
+	}); ok {
+		ctx, err = contextual.RevalidateIssuedGrantContext(ctx, grant)
+	} else {
+		err = s.revalidator.RevalidateIssuedGrant(ctx, grant)
+	}
+	if err != nil || ctx == nil {
+		return nil, nil, fmt.Errorf("resource access grant is invalid or expired")
 	}
 	resource, err := s.repo.GetByID(ctx, grant.ResourceID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if resource == nil {
-		return nil, fmt.Errorf("resource not found")
+		return nil, nil, fmt.Errorf("resource not found")
 	}
 	if err := s.checkAssetResourceRead(ctx, resource.ID); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return resource, nil
+	return resource, ctx, nil
 }
