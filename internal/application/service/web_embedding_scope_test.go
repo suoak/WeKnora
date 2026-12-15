@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/models/embedding"
@@ -458,6 +459,9 @@ func TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce(t *testing.T) {
 	require.Len(t, lookups, 3)
 	expectedLookupTenant := map[string]uint64{"m-a": 1, "m-b": 2, "m-c": 3}
 	for _, lookup := range lookups {
+		deadline, bounded := lookup.ctx.Deadline()
+		require.True(t, bounded, "model identity resolution shares the query deadline")
+		require.LessOrEqual(t, time.Until(deadline), 30*time.Second)
 		assert.Equal(t, expectedLookupTenant[lookup.modelID], types.MustTenantIDFromContext(lookup.ctx),
 			"model metadata for %s must load under its owner tenant", lookup.modelID)
 		fixture.assertIdentityPreserved(t, lookup.ctx, "model lookup "+lookup.modelID)

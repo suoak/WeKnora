@@ -97,6 +97,9 @@ func (s *knowledgeBaseService) computeWebQueryEmbedding(
 func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, primaryID string,
 	ids []string, params types.SearchParams,
 ) ([]*types.SearchResult, error) {
+	// Bound authorization, identity resolution and retrieval with one deadline.
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
 	if scopeErr != nil {
 		return nil, scopeErr
@@ -177,8 +180,6 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	var firstErr error

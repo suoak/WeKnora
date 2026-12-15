@@ -1,0 +1,196 @@
+=== RUN   TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: shared query
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: shared query
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: shared query
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.227] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce (0.00s)
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_api_keys
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.228] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_base_urls
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_routing_headers
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.229] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare (0.00s)
+    --- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_api_keys (0.00s)
+    --- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_base_urls (0.00s)
+    --- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_routing_headers (0.00s)
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/unauthorized_D
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_not_requested
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_target
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_in_ids
+--- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/unauthorized_D (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_not_requested (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_target (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_in_ids (0.00s)
+=== RUN   TestWebEmbeddingScopePreprovidedVectorIdentityBoundary
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: q
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.231] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.230] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.231] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.231] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.231] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.231] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.231] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopePreprovidedVectorIdentityBoundary (0.00s)
+=== RUN   TestWebEmbeddingScopePreprovidedVectorIgnoredWhenPrimaryIsNotVector
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: q
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [kw], query text: q
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.232] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.233] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopePreprovidedVectorIgnoredWhenPrimaryIsNotVector (0.00s)
+=== RUN   TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector
+=== RUN   TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/unresolved_beside_resolved
+WARNING[2026-12-15 05:04:24.234] [] knowledgebase_search.go:126[ResolveEmbeddingModelKeys] | ResolveEmbeddingModelKeys: cannot resolve model m-missing for tenant 2: model m-missing not found
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.234] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/two_unresolved_identities_are_not_shared
+WARNING[2026-12-15 05:04:24.235] [] knowledgebase_search.go:126[ResolveEmbeddingModelKeys] | ResolveEmbeddingModelKeys: cannot resolve model m-missing for tenant 2: model m-missing not found
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: q
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.235] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.236] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 05:04:24.236] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 05:04:24.236] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.236] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.236] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 05:04:24.236] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/unresolved_beside_resolved (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/two_unresolved_identities_are_not_shared (0.00s)
+=== RUN   TestWebEmbeddingScopeEmbeddingFailureFailsClosedOnce
+--- PASS: TestWebEmbeddingScopeEmbeddingFailureFailsClosedOnce (0.00s)
+=== RUN   TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed
+=== RUN   TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/keyword_only_and_wiki_only
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [wiki], query text: q
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:347[hybridSearchCandidates] | No retrievable indexing pipelines across 1 KBs
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [kw], query text: q
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/disable_vector_match
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.237] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 05:04:24.238] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed (0.00s)
+    --- PASS: TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/keyword_only_and_wiki_only (0.00s)
+    --- PASS: TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/disable_vector_match (0.00s)
+=== RUN   TestWebEmbeddingScopeCacheCopiesVectorsPerBranch
+--- PASS: TestWebEmbeddingScopeCacheCopiesVectorsPerBranch (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.810s
