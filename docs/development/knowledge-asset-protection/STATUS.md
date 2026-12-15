@@ -4,6 +4,10 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测�
 
 ## 最新权威快照（2026-12-16）
 
+- 03:00：普通失败回调、exact Chunk源优先写入、workspace快照锁顺序三项修复a40fe2d77/922b38ef3/2633b4bcb已合入4ecc523c7，不同模型复核确认原High及路由竞态在源码关闭；事务savepoint修复9a1亦获独立源码复核。原生专项d1402812b attempt1被主机I/O门禁拒绝（BLOCKED，0容器/0测试），复测I/O avg10=34.54仍BLOCKED，保留原始回执。没有降低阈值或清理任务。尚待实际PG/race通过，不能算P0批准。
+- 4b9完整原生最终FAIL：993 PASS、14 FAIL、0 SKIP父子事件，日志Hash a419fc58dfe4674782a43421997b9e948e3a91585a8f70d7f93d275778ad22c7；应用构建NOT_RUN。实际远端P0安全49616865439、Personal MCP相关包49616865570、Wiki恢复49616865752均FAIL；后者另外捕获失败预检返回nil context导致Finalize panic。GoLint49616865183实际golangci-lint(.) job FAIL（50处lll及1处QF1001），尽管工作流整体success。上述问题均已交原Wiki开发者修复，原安全断言保留。
+- 大文档精确PK谓词超过PG绑定参数上限的兼容性问题，由既有原开发者task_7365e0943d6d/ctx_04672504c100有界修复；同一事务内分批精确行写入、保留全批失败回滚及外部owner隔离，不引入文档数量限制或新Schema。
+
 - 02:45 最新进展：统一候选4b9c18b57已合入Wiki 6ce24e3c0/f950e6331/42145cfe6并推送PR633，Linux/真实PG/race与远端CI运行中，未部署。ba78585b1实际golangci-lint job、P0安全及Personal MCP相关完整包CI均PASS。Antigravity独立审查确认原四项任务栅栏问题在源码关闭，但确认ordinary失败回调、exact Chunk入口、workspace快照仍有锁顺序遗漏，以及savepoint回滚可能保留失效锁证明；新候选不获批准。原开发者task_05a98f7b9712/ctx_59294070f8b7修复三条遗漏路径，协调者9a1cb97c2通过SQL事务标记核验锁证明真实存续并补嵌套回滚回归，后者PG运行尚NOT_RUN，本地nil Statement用例PASS。Wiki独立审查task_7177672e7e29/ctx_3614e51b3b04和限定格式修复task_721c47b84784/ctx_18ac89f33081分别进行中。
 - 1d1原生attempt2最终FAIL：820个PASS事件、1个FAIL事件，另有服务整包10分钟超时（最后PG测试启动仅1秒即到全包预算）。监听回调问题已由ba修正；37a83c053保留全部失败证据并为扩充的完整race回归设置20分钟整包及30分钟编译运行预算，所有用例、断言和主机资源上限保留。不将旧结果当新候选通过。
 - Wiki新实现覆盖全局撤销后的B-only定向重建、恢复A后的重新合成、真实finalize索引修复、旧回执退役及手工/未知正文不可恢复删除保护（HTTP409）；手工页面完整恢复UI/API未实现，不声称已完成。原生产KB破坏性删除与旧KB删除任务已受治理服务隔离，另行核查内部bulk路径的实际可达性。
