@@ -49,7 +49,8 @@ func (w *Rewriter) RewriteMessagesResponse(ctx context.Context, messages []*type
 		if original == nil || out[i] == nil {
 			continue
 		}
-		out[i].AuthenticatedResources = original.AuthenticatedResources || original.ExecutionContext.AuthenticatedResources
+		out[i].AuthenticatedResources = original.AuthenticatedResources ||
+			original.ExecutionContext.AuthenticatedResources
 		if original.ExecutionContext.KnowledgeScope != nil {
 			// ExecutionContext is intentionally excluded from JSON cloning.
 			// Retain only the presentation restriction, never an auth grant.

@@ -236,7 +236,9 @@ func (r *ToolRegistry) execute(ctx context.Context, tool types.Tool, args json.R
 	}
 	if strictWeb {
 		if !webKnowledgeReadTool(tool.Name()) {
-			return &types.ToolResult{Success: false, Error: "Tool unavailable for this knowledge scope"}, access.ErrForbidden
+			return &types.ToolResult{
+				Success: false, Error: "Tool unavailable for this knowledge scope",
+			}, access.ErrForbidden
 		}
 		if err := webScope.ValidateOutput(ctx); err != nil {
 			return &types.ToolResult{Success: false, Error: "Knowledge access changed; retry this question"}, err

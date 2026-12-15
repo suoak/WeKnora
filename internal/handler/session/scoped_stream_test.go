@@ -218,7 +218,7 @@ func TestScopedStreamSealedCompletionDoesNotInvokeEvidenceProvider(t *testing.T)
 	require.False(t, message.ExecutionContext.KnowledgeEvidenceVerified)
 }
 
-func continueScopedFixture(t *testing.T, h *Handler, ctx context.Context, query string) *httptest.ResponseRecorder {
+func continueScopedFixture(ctx context.Context, t *testing.T, h *Handler, query string) *httptest.ResponseRecorder {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -233,7 +233,7 @@ func TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame(t *t
 	t.Run("pending proof fails before SSE", func(t *testing.T) {
 		h, ctx, _, _, base, _, _ := scopedStreamFixture(t)
 		base.events = []interfaces.StreamEvent{{Type: types.ResponseTypeAnswer, Content: "unproven private source"}}
-		w := continueScopedFixture(t, h, ctx, "")
+		w := continueScopedFixture(ctx, t, h, "")
 		require.Equal(t, http.StatusConflict, w.Code)
 		require.NotContains(t, w.Header().Get("Content-Type"), "text/event-stream")
 		require.NotContains(t, w.Body.String(), "unproven private source")
@@ -241,7 +241,7 @@ func TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame(t *t
 	t.Run("revoked user cannot discover pending status", func(t *testing.T) {
 		h, ctx, _, _, _, user, _ := scopedStreamFixture(t)
 		user.IsActive = false
-		w := continueScopedFixture(t, h, ctx, "")
+		w := continueScopedFixture(ctx, t, h, "")
 		require.Equal(t, http.StatusForbidden, w.Code)
 	})
 	t.Run("proven pending replay and per frame revoke", func(t *testing.T) {
@@ -258,7 +258,7 @@ func TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame(t *t
 				user.IsActive = false
 			}
 		}
-		w := continueScopedFixture(t, h, ctx, "")
+		w := continueScopedFixture(ctx, t, h, "")
 		require.Equal(t, http.StatusOK, w.Code)
 		require.NotContains(t, w.Body.String(), "must never replay after revocation")
 		require.Contains(t, w.Body.String(), scopedStreamRetry)
@@ -273,7 +273,7 @@ func TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame(t *t
 			{Type: types.ResponseTypeAnswer, Content: "allowed " + testResourceHandle},
 			{Type: types.ResponseTypeComplete, Done: true},
 		}
-		w := continueScopedFixture(t, h, ctx, "&resource_urls=public")
+		w := continueScopedFixture(ctx, t, h, "&resource_urls=public")
 		require.Equal(t, http.StatusOK, w.Code)
 		require.Contains(t, w.Body.String(), testResourceHandle)
 		require.False(t, strings.Contains(w.Body.String(), "cdn.example.com"))

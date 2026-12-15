@@ -676,7 +676,9 @@ func (h *Handler) PromoteSteerMessage(c *gin.Context) {
 				return
 			}
 			request := SteerMessageRequest{KnowledgeScope: scope}
-			if err := h.admitSteerKnowledgeScope(ctx, sessionID, assistantID, &request, steerDeliveryInject); err != nil {
+			if err := h.admitSteerKnowledgeScope(
+				ctx, sessionID, assistantID, &request, steerDeliveryInject,
+			); err != nil {
 				_ = c.Error(err)
 				return
 			}

@@ -51,7 +51,9 @@ func TestWebPendingStreamEvidenceLiveGateAndProjection(t *testing.T) {
 		Content: "secret answer", ExecutionContext: types.MessageExecutionContext{
 			KnowledgeScope:    &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
 			KnowledgeEvidence: evidence, KnowledgeEvidenceVerified: true,
-		}, KnowledgeReferences: types.References{{KnowledgeID: "a-allowed", KnowledgeBaseID: "a", Content: "secret source"}},
+		}, KnowledgeReferences: types.References{
+			{KnowledgeID: "a-allowed", KnowledgeBaseID: "a", Content: "secret source"},
+		},
 	}}
 	service := &messageService{
 		messageRepo: repo, sessionRepo: &streamProofSessionRepo{},

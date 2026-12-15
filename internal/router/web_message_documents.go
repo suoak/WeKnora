@@ -82,8 +82,9 @@ func webMessageDocumentHandler(params RouterParams, action string) gin.HandlerFu
 				return
 			}
 			chunk, err := params.ChunkService.GetChunkByIDOnly(live, c.Param("chunk_id"))
-			if err != nil || chunk == nil || chunk.DeletedAt.Valid || !chunk.IsEnabled || chunk.TenantID != document.TenantID ||
-				chunk.KnowledgeID != id || chunk.KnowledgeBaseID != document.KnowledgeBaseID {
+			if err != nil || chunk == nil || chunk.DeletedAt.Valid || !chunk.IsEnabled ||
+				chunk.TenantID != document.TenantID || chunk.KnowledgeID != id ||
+				chunk.KnowledgeBaseID != document.KnowledgeBaseID {
 				writeWebSourceError(c, access.ErrNotFound)
 				return
 			}

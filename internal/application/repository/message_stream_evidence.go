@@ -77,7 +77,9 @@ func (r *messageRepository) ClearMessageEvidence(ctx context.Context, session, i
 		execution := message.ExecutionContext
 		execution.KnowledgeEvidence, execution.KnowledgeEvidenceVerified = nil, false
 		return tx.Model(&types.Message{}).Where("session_id = ? AND id = ?", session, id).
-			Updates(map[string]any{"execution_context": execution, "is_completed": true, "updated_at": time.Now()}).Error
+			Updates(map[string]any{
+				"execution_context": execution, "is_completed": true, "updated_at": time.Now(),
+			}).Error
 	})
 }
 

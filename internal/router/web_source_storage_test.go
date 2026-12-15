@@ -23,7 +23,7 @@ func (r webSourceReadMutation) Read(p []byte) (int, error) { r.mutate(); return 
 func (webSourceReadMutation) Close() error                 { return nil }
 
 func TestWebMessageSourceStorageFailureCannotUseGlobalFallback(t *testing.T) {
-	engine, opened := newWebSourceTestEngineWithHooks(t, webSourceContext("user-a", 1), webSourceMessage(),
+	engine, opened := newWebSourceTestEngineWithHooks(webSourceContext("user-a", 1), t, webSourceMessage(),
 		&types.StoredResource{
 			Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2,
 			PhysicalPath: "local://2/exports/chart.png",
@@ -48,7 +48,7 @@ func TestWebMessageSourceRevalidatesAfterEveryStorageRead(t *testing.T) {
 			user.IsActive = false
 		}}, nil
 	}}
-	engine, _ := newWebSourceTestEngineWithHooks(t, webSourceContext("user-a", 1), webSourceMessage(),
+	engine, _ := newWebSourceTestEngineWithHooks(webSourceContext("user-a", 1), t, webSourceMessage(),
 		&types.StoredResource{
 			Handle: "WiEbSoUrCeHaNdLe000000", TenantID: 2,
 			PhysicalPath: "local://2/exports/chart.png",

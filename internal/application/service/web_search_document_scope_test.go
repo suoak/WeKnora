@@ -254,7 +254,7 @@ func TestWebSearchDocumentScopeCompatibleActiveBranchesShareOneVector(t *testing
 	assert.Equal(t, []string{"doc-b"}, bRecords[0].params.KnowledgeIDs)
 	assert.Equal(t, []float32{4, 5, 6}, aRecords[0].params.Embedding)
 	assert.Equal(t, []float32{4, 5, 6}, bRecords[0].params.Embedding)
-	fixture.assertIdentityPreserved(t, embeds[0].ctx, "shared embed")
-	fixture.assertIdentityPreserved(t, aRecords[0].ctx, "retrieve a")
-	fixture.assertIdentityPreserved(t, bRecords[0].ctx, "retrieve b")
+	fixture.assertIdentityPreserved(embeds[0].ctx, t, "shared embed")
+	fixture.assertIdentityPreserved(aRecords[0].ctx, t, "retrieve a")
+	fixture.assertIdentityPreserved(bRecords[0].ctx, t, "retrieve b")
 }
