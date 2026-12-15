@@ -150,7 +150,9 @@ func (s *resourceCatalogFileService) resolve(ctx context.Context, value string) 
 	return physical, resource != nil, err
 }
 
-func (s *resourceCatalogFileService) resolveRead(ctx context.Context, value string) (string, *types.StoredResource, error) {
+func (s *resourceCatalogFileService) resolveRead(
+	ctx context.Context, value string,
+) (string, *types.StoredResource, error) {
 	if aliases, ok := s.catalog.(interfaces.RegisteredResourceAliasCatalog); ok {
 		resource, err := aliases.ResolveRegisteredResourceAlias(ctx, value)
 		if err != nil {

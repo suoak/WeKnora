@@ -60,7 +60,8 @@ func TestRegisteredPhysicalAliasRejectsInvalidPersistedIdentity(t *testing.T) {
 			physical := "storage://backend-a/local://9/source.pdf"
 			_, err := catalog.Register(context.Background(), 9, physical, interfaces.ResourceRegistration{})
 			require.NoError(t, err)
-			require.NoError(t, db.Model(&types.StoredResource{}).Where("physical_path=?", physical).Updates(change.values).Error)
+			require.NoError(t, db.Model(&types.StoredResource{}).
+				Where("physical_path=?", physical).Updates(change.values).Error)
 			_, err = catalog.(interfaces.RegisteredResourceAliasCatalog).
 				ResolveRegisteredResourceAlias(context.Background(), "local://9/source.pdf")
 			require.ErrorIs(t, err, access.ErrForbidden)

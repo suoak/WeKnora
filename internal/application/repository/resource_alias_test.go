@@ -32,7 +32,9 @@ func TestRegisteredAliasLookupIncludesAllIdentitiesAndTombstones(t *testing.T) {
 		require.NoError(t, db.Create(&rows[i]).Error)
 	}
 	require.NoError(t, db.Delete(&rows[1]).Error)
-	for _, locator := range []string{"local://shared/file.pdf", "storage://a/local://shared/file.pdf", "storage://wrong/local://shared/file.pdf"} {
+	for _, locator := range []string{
+		"local://shared/file.pdf", "storage://a/local://shared/file.pdf", "storage://wrong/local://shared/file.pdf",
+	} {
 		found, err := repo.FindRegisteredResourceAliases(context.Background(), locator)
 		require.NoError(t, err)
 		require.Len(t, found, 4, "selection and denial belong to the catalog, including wrong-backend candidates")

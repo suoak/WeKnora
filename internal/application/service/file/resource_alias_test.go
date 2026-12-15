@@ -18,7 +18,9 @@ type aliasCatalogStub struct {
 	grantReference string
 }
 
-func (c *aliasCatalogStub) ResolveRegisteredResourceAlias(_ context.Context, value string) (*types.StoredResource, error) {
+func (c *aliasCatalogStub) ResolveRegisteredResourceAlias(
+	_ context.Context, value string,
+) (*types.StoredResource, error) {
 	if value == "local://7/source.png" || value == c.resource.PhysicalPath {
 		return c.resource, c.aliasErr
 	}
@@ -49,7 +51,7 @@ func TestRegisteredAliasURLAndCurrentReads(t *testing.T) {
 	}
 	reader, err := svc.GetFile(ctx, "local://7/source.png")
 	require.NoError(t, err)
-	defer reader.Close()
+	t.Cleanup(func() { require.NoError(t, reader.Close()) })
 	require.Equal(t, "local://7/source.png", inner.readPath)
 	// A retained physical object does not retain the caller's old authority.
 	catalog.aliasErr = errors.New("owner revoked")
