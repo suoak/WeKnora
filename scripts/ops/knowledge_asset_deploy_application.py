@@ -6,6 +6,7 @@ protected assets may exist. Does not operate on MySQL or production hosts.
 """
 import argparse
 import json
+import subprocess
 
 import upstream_v091_test_host as host
 
@@ -236,12 +237,27 @@ def start(sha, attempt='1', retry_preflight=False, resume_stopped=False, replace
     print(json.dumps({'source_sha': sha, 'remote': remote, 'pid': pid, 'status': 'RUNNING'}))
 
 
+def expected_schema(sha):
+    if len(sha) != 40 or any(c not in '0123456789abcdef' for c in sha):
+        raise ValueError('exact source SHA required')
+    listing = subprocess.run(
+        ['git', 'ls-tree', '--name-only', sha + ':migrations/versioned'],
+        cwd=host.ROOT, text=True, capture_output=True, check=True,
+    ).stdout.splitlines()
+    versions = [int(name[:6]) for name in listing
+                if name.endswith('.up.sql') and len(name) > 6 and name[:6].isdigit()]
+    if not versions:
+        raise ValueError('selected source has no versioned migrations')
+    return str(max(versions))
+
+
 def verify(sha, attempt):
     from knowledge_asset_stage_application import target
     from knowledge_asset_acceptance import PRIVATE, crypto, client
     import datetime
     import pathlib
     remote = target(sha, attempt)
+    schema = expected_schema(sha)
     code = f"ROOT={remote!r}\n" + r'''
 import subprocess,json,pathlib
 root=pathlib.Path(ROOT);r=json.loads((root/'deployment.json').read_text())
@@ -285,13 +301,14 @@ print(json.dumps({'components':rows,'old_components':old,'mysql_pid_before':r['m
     info = response.json()
     info = info.get('data', info)
     result['api_runtime'] = {key: info.get(key) for key in ['version', 'commit_id', 'db_version']}
+    result['expected_db_version'] = schema
     result['source_sha'] = sha
     result['scope'] = 'current runtime identity and readiness; business E2E is separate'
     result['status'] = 'PASS' if (
         len(result['components']) == 3 and all(row['running'] and row['health'] not in ['starting', 'unhealthy']
         and row['source_sha'] == sha for row in result['components'])
         and all(not row['running'] and row['restart_policy'] == 'no' for row in result['old_components'])
-        and info.get('commit_id') == sha and info.get('db_version') == '3071'
+        and info.get('commit_id') == sha and info.get('db_version') == schema
         and result['mysql_pid'] == result['mysql_pid_before']) else 'FAIL'
     result['observed_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     destination = host.ROOT / 'docs/development/knowledge-asset-protection/evidence/application-deployment-verification.json'
