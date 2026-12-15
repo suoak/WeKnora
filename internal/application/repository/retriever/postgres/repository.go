@@ -101,7 +101,9 @@ var upsertBySource = clause.OnConflict{
 // row lock, rather than trusting IndexInfo or an earlier ownership query.
 func exactDocumentUpsert(ctx context.Context) clause.OnConflict {
 	conflict := upsertBySource
-	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
+	_, _, exact := types.AssetTaskFence(ctx)
+	_, batch := types.AssetTaskResources(ctx)
+	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped || exact || batch {
 		conflict.Where = clause.Where{Exprs: []clause.Expression{clause.Expr{
 			SQL: "embeddings.knowledge_id=EXCLUDED.knowledge_id AND " +
 				"embeddings.knowledge_base_id=EXCLUDED.knowledge_base_id",
@@ -111,6 +113,51 @@ func exactDocumentUpsert(ctx context.Context) clause.OnConflict {
 }
 
 func saveExactDocumentVectors(ctx context.Context, tx *gorm.DB, rows []*pgVector) error {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.KnowledgeID)
+	}
+	return types.WithAssetTaskRows(ctx, tx, "knowledges", "id", ids, func(locked *gorm.DB, allowed []string) error {
+		permitted := map[string]bool{}
+		for _, id := range allowed {
+			permitted[id] = true
+		}
+		filtered := make([]*pgVector, 0, len(rows))
+		for _, row := range rows {
+			if !permitted[row.KnowledgeID] {
+				continue
+			}
+			if types.AssetLifecycleGuardsEnabled(locked) {
+				var kb string
+				if err := locked.Raw("SELECT knowledge_base_id FROM knowledges WHERE id=?", row.KnowledgeID).
+					Scan(&kb).Error; err != nil {
+					return err
+				}
+				if kb != row.KnowledgeBaseID {
+					return types.ErrAssetTaskSuperseded
+				}
+				if row.ChunkID != "" {
+					var owner struct{ KnowledgeID, KnowledgeBaseID string }
+					if err := locked.Raw("SELECT knowledge_id,knowledge_base_id FROM chunks WHERE id=?", row.ChunkID).
+						Scan(&owner).Error; err != nil {
+						return err
+					}
+					if owner.KnowledgeID != "" &&
+						(owner.KnowledgeID != row.KnowledgeID || owner.KnowledgeBaseID != row.KnowledgeBaseID) {
+						return types.ErrAssetTaskSuperseded
+					}
+				}
+			}
+			filtered = append(filtered, row)
+		}
+		if len(filtered) == 0 {
+			return nil
+		}
+		return saveExactDocumentVectorsUnfenced(ctx, locked, filtered)
+	})
+}
+
+func saveExactDocumentVectorsUnfenced(ctx context.Context, tx *gorm.DB, rows []*pgVector) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		for _, row := range rows {
 			row.IsEnabled = false
@@ -122,6 +169,12 @@ func saveExactDocumentVectors(ctx context.Context, tx *gorm.DB, rows []*pgVector
 	}
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped && result.RowsAffected != int64(len(rows)) {
 		return types.ErrExactDocumentScope
+	}
+	if _, _, fenced := types.AssetTaskFence(ctx); fenced && result.RowsAffected != int64(len(rows)) {
+		return types.ErrAssetTaskSuperseded
+	}
+	if _, batch := types.AssetTaskResources(ctx); batch && result.RowsAffected != int64(len(rows)) {
+		return types.ErrAssetTaskSuperseded
 	}
 	return nil
 }
@@ -202,22 +255,23 @@ func (g *pgRepository) BatchSave(
 }
 
 // DeleteByChunkIDList deletes indices by chunk IDs
-func (g *pgRepository) DeleteByChunkIDList(ctx context.Context, chunkIDList []string, dimension int, knowledgeType string) error {
+func (g *pgRepository) DeleteByChunkIDList(ctx context.Context, chunkIDList []string,
+	dimension int, knowledgeType string,
+) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
 	}
 	logger.GetLogger(ctx).Infof("[Postgres] Deleting indices by chunk IDs, count: %d", len(chunkIDList))
-	result := g.db.WithContext(ctx).Where("chunk_id IN ?", chunkIDList).Delete(&pgVector{})
-	if result.Error != nil {
-		logger.GetLogger(ctx).Errorf("[Postgres] Failed to delete indices by chunk IDs: %v", result.Error)
-		return result.Error
-	}
-	logger.GetLogger(ctx).Infof("[Postgres] Successfully deleted %d indices by chunk IDs", result.RowsAffected)
-	return nil
+	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", chunkIDList,
+		func(tx *gorm.DB, ids []string) error {
+			return tx.Where("chunk_id IN ?", ids).Delete(&pgVector{}).Error
+		})
 }
 
 // DeleteBySourceIDList deletes indices by source IDs
-func (g *pgRepository) DeleteBySourceIDList(ctx context.Context, sourceIDList []string, dimension int, knowledgeType string) error {
+func (g *pgRepository) DeleteBySourceIDList(ctx context.Context, sourceIDList []string,
+	dimension int, knowledgeType string,
+) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
 	}
@@ -225,28 +279,24 @@ func (g *pgRepository) DeleteBySourceIDList(ctx context.Context, sourceIDList []
 		return nil
 	}
 	logger.GetLogger(ctx).Infof("[Postgres] Deleting indices by source IDs, count: %d", len(sourceIDList))
-	result := g.db.WithContext(ctx).Where("source_id IN ?", sourceIDList).Delete(&pgVector{})
-	if result.Error != nil {
-		logger.GetLogger(ctx).Errorf("[Postgres] Failed to delete indices by source IDs: %v", result.Error)
-		return result.Error
-	}
-	logger.GetLogger(ctx).Infof("[Postgres] Successfully deleted %d indices by source IDs", result.RowsAffected)
-	return nil
+	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "source_id", sourceIDList,
+		func(tx *gorm.DB, ids []string) error {
+			return tx.Where("source_id IN ?", ids).Delete(&pgVector{}).Error
+		})
 }
 
 // DeleteByKnowledgeIDList deletes indices by knowledge IDs
-func (g *pgRepository) DeleteByKnowledgeIDList(ctx context.Context, knowledgeIDList []string, dimension int, knowledgeType string) error {
+func (g *pgRepository) DeleteByKnowledgeIDList(ctx context.Context, knowledgeIDList []string,
+	dimension int, knowledgeType string,
+) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
 	}
 	logger.GetLogger(ctx).Infof("[Postgres] Deleting indices by knowledge IDs, count: %d", len(knowledgeIDList))
-	result := g.db.WithContext(ctx).Where("knowledge_id IN ?", knowledgeIDList).Delete(&pgVector{})
-	if result.Error != nil {
-		logger.GetLogger(ctx).Errorf("[Postgres] Failed to delete indices by knowledge IDs: %v", result.Error)
-		return result.Error
-	}
-	logger.GetLogger(ctx).Infof("[Postgres] Successfully deleted %d indices by knowledge IDs", result.RowsAffected)
-	return nil
+	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "knowledge_id", knowledgeIDList,
+		func(tx *gorm.DB, ids []string) error {
+			return tx.Where("knowledge_id IN ?", ids).Delete(&pgVector{}).Error
+		})
 }
 
 // Retrieve handles retrieval requests and routes to appropriate method
@@ -979,47 +1029,63 @@ func (g *pgRepository) BatchUpdateChunkEnabledStatus(ctx context.Context, chunkS
 	}
 
 	logger.GetLogger(ctx).Infof("[Postgres] Batch updating chunk enabled status, count: %d", len(chunkStatusMap))
-
-	// Group chunks by enabled status for batch updates
-	enabledChunkIDs := make([]string, 0)
-	disabledChunkIDs := make([]string, 0)
-
-	for chunkID, enabled := range chunkStatusMap {
-		if enabled {
-			enabledChunkIDs = append(enabledChunkIDs, chunkID)
-		} else {
-			disabledChunkIDs = append(disabledChunkIDs, chunkID)
-		}
+	ids := make([]string, 0, len(chunkStatusMap))
+	for id := range chunkStatusMap {
+		ids = append(ids, id)
 	}
+	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", ids,
+		func(locked *gorm.DB, allowed []string) error {
+			permitted := map[string]bool{}
+			for _, id := range allowed {
+				permitted[id] = true
+			}
 
-	// Batch update enabled chunks
-	if len(enabledChunkIDs) > 0 {
-		result := g.db.WithContext(ctx).Model(&pgVector{}).
-			Where("chunk_id IN ?", enabledChunkIDs).
-			Update("is_enabled", true)
-		if result.Error != nil {
-			logger.GetLogger(ctx).Errorf("[Postgres] Failed to update enabled chunks: %v", result.Error)
-			return result.Error
-		}
-		logger.GetLogger(ctx).
-			Infof("[Postgres] Updated %d chunks to enabled, rows affected: %d", len(enabledChunkIDs), result.RowsAffected)
-	}
+			// Group chunks by enabled status for batch updates
+			enabledChunkIDs := make([]string, 0)
+			disabledChunkIDs := make([]string, 0)
 
-	// Batch update disabled chunks
-	if len(disabledChunkIDs) > 0 {
-		result := g.db.WithContext(ctx).Model(&pgVector{}).
-			Where("chunk_id IN ?", disabledChunkIDs).
-			Update("is_enabled", false)
-		if result.Error != nil {
-			logger.GetLogger(ctx).Errorf("[Postgres] Failed to update disabled chunks: %v", result.Error)
-			return result.Error
-		}
-		logger.GetLogger(ctx).
-			Infof("[Postgres] Updated %d chunks to disabled, rows affected: %d", len(disabledChunkIDs), result.RowsAffected)
-	}
+			for chunkID, enabled := range chunkStatusMap {
+				if !permitted[chunkID] {
+					continue
+				}
+				if enabled {
+					enabledChunkIDs = append(enabledChunkIDs, chunkID)
+				} else {
+					disabledChunkIDs = append(disabledChunkIDs, chunkID)
+				}
+			}
 
-	logger.GetLogger(ctx).Infof("[Postgres] Successfully batch updated chunk enabled status")
-	return nil
+			// Batch update enabled chunks
+			if len(enabledChunkIDs) > 0 {
+				result := locked.Model(&pgVector{}).
+					Where("chunk_id IN ?", enabledChunkIDs).
+					Update("is_enabled", true)
+				if result.Error != nil {
+					logger.GetLogger(ctx).Errorf("[Postgres] Failed to update enabled chunks: %v", result.Error)
+					return result.Error
+				}
+				logger.GetLogger(ctx).
+					Infof("[Postgres] Updated %d chunks to enabled, rows affected: %d",
+						len(enabledChunkIDs), result.RowsAffected)
+			}
+
+			// Batch update disabled chunks
+			if len(disabledChunkIDs) > 0 {
+				result := locked.Model(&pgVector{}).
+					Where("chunk_id IN ?", disabledChunkIDs).
+					Update("is_enabled", false)
+				if result.Error != nil {
+					logger.GetLogger(ctx).Errorf("[Postgres] Failed to update disabled chunks: %v", result.Error)
+					return result.Error
+				}
+				logger.GetLogger(ctx).
+					Infof("[Postgres] Updated %d chunks to disabled, rows affected: %d",
+						len(disabledChunkIDs), result.RowsAffected)
+			}
+
+			logger.GetLogger(ctx).Infof("[Postgres] Successfully batch updated chunk enabled status")
+			return nil
+		})
 }
 
 // BatchUpdateChunkTagID updates the tag ID of chunks in batch
@@ -1033,28 +1099,44 @@ func (g *pgRepository) BatchUpdateChunkTagID(ctx context.Context, chunkTagMap ma
 	}
 
 	logger.GetLogger(ctx).Infof("[Postgres] Batch updating chunk tag ID, count: %d", len(chunkTagMap))
-
-	// Group chunks by tag ID for batch updates
-	tagGroups := make(map[string][]string)
-	for chunkID, tagID := range chunkTagMap {
-		tagGroups[tagID] = append(tagGroups[tagID], chunkID)
+	ids := make([]string, 0, len(chunkTagMap))
+	for id := range chunkTagMap {
+		ids = append(ids, id)
 	}
+	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", ids,
+		func(locked *gorm.DB, allowed []string) error {
+			permitted := map[string]bool{}
+			for _, id := range allowed {
+				permitted[id] = true
+			}
 
-	// Batch update chunks for each tag ID
-	for tagID, chunkIDs := range tagGroups {
-		result := g.db.WithContext(ctx).Model(&pgVector{}).
-			Where("chunk_id IN ?", chunkIDs).
-			Update("tag_id", tagID)
-		if result.Error != nil {
-			logger.GetLogger(ctx).Errorf("[Postgres] Failed to update chunks with tag_id %s: %v", tagID, result.Error)
-			return result.Error
-		}
-		logger.GetLogger(ctx).
-			Infof("[Postgres] Updated %d chunks to tag_id=%s, rows affected: %d", len(chunkIDs), tagID, result.RowsAffected)
-	}
+			// Group chunks by tag ID for batch updates
+			tagGroups := make(map[string][]string)
+			for chunkID, tagID := range chunkTagMap {
+				if !permitted[chunkID] {
+					continue
+				}
+				tagGroups[tagID] = append(tagGroups[tagID], chunkID)
+			}
 
-	logger.GetLogger(ctx).Infof("[Postgres] Successfully batch updated chunk tag ID")
-	return nil
+			// Batch update chunks for each tag ID
+			for tagID, chunkIDs := range tagGroups {
+				result := locked.Model(&pgVector{}).
+					Where("chunk_id IN ?", chunkIDs).
+					Update("tag_id", tagID)
+				if result.Error != nil {
+					logger.GetLogger(ctx).Errorf("[Postgres] Failed to update chunks with tag_id %s: %v",
+						tagID, result.Error)
+					return result.Error
+				}
+				logger.GetLogger(ctx).
+					Infof("[Postgres] Updated %d chunks to tag_id=%s, rows affected: %d",
+						len(chunkIDs), tagID, result.RowsAffected)
+			}
+
+			logger.GetLogger(ctx).Infof("[Postgres] Successfully batch updated chunk tag ID")
+			return nil
+		})
 }
 
 func generatedQuestionExclusionClause(kbIDs []string) clause.Expression {

@@ -413,6 +413,9 @@ func (s *knowledgeService) RecoverKnowledgeDispatches(ctx context.Context) (resu
 	sinkCtx, sinkCancel := context.WithTimeout(ctx, 5*time.Second)
 	ordinaryErr = errors.Join(ordinaryErr, s.recoverOrdinarySinks(sinkCtx))
 	sinkCancel()
+	indexCtx, indexCancel := context.WithTimeout(ctx, 5*time.Second)
+	ordinaryErr = errors.Join(ordinaryErr, s.recoverAssetIndexDispatches(indexCtx))
+	indexCancel()
 	defer func() { result = errors.Join(result, ordinaryErr) }()
 	// Publish already committed intents before maintenance of unrelated imports
 	// can consume the scan deadline. Each personal intent still performs its own
@@ -476,6 +479,44 @@ func (s *knowledgeService) RecoverKnowledgeDispatches(ctx context.Context) (resu
 			}
 		}
 	}
+}
+
+// The existing recovery loop also drains tag-cleanup intents. Queue retries
+// always reuse the original serialized proof and deterministic task identity.
+func (s *knowledgeService) recoverAssetIndexDispatches(ctx context.Context) error {
+	outbox, ok := s.repo.(interface {
+		PendingAssetIndexDispatches(context.Context) ([]types.TaskPendingOp, error)
+	})
+	if !ok {
+		return nil
+	}
+	rows, err := outbox.PendingAssetIndexDispatches(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, row := range rows {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		var payload types.IndexDeletePayload
+		if err := json.Unmarshal(row.Payload, &payload); err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if payload.TenantID != row.TenantID || payload.DispatchKey == "" || payload.DispatchKey != row.DedupKey ||
+			len(payload.Resources) == 0 {
+			failures = append(failures, types.ErrAssetTaskSuperseded)
+			continue
+		}
+		_, err := s.task.Enqueue(asynq.NewTask(types.TypeIndexDelete, row.Payload,
+			asynq.TaskID(row.DedupKey), asynq.Queue(types.QueueMaintenance),
+			asynq.MaxRetry(10), asynq.Timeout(time.Hour)))
+		if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 func (s *knowledgeService) processDurableDocument(

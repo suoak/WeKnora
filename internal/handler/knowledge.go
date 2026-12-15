@@ -333,6 +333,15 @@ func (h *KnowledgeHandler) enqueueKnowledgeListReparse(
 		ProcessConfig:   processConfig,
 		Initiator:       types.TaskInitiatorFromContext(ctx),
 	}
+	if snapshot, ok := h.kgService.GetRepository().(interface {
+		SnapshotAssetTask(context.Context, uint64, string, []string, []string) (types.AssetTaskContext, error)
+	}); ok {
+		proof, err := snapshot.SnapshotAssetTask(ctx, tenantID, kbID, ids, nil)
+		if err != nil {
+			return "", err
+		}
+		payload.AssetTaskContext = proof
+	}
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -3135,6 +3144,20 @@ func (h *KnowledgeHandler) MoveKnowledge(c *gin.Context) {
 		TargetKBID:   req.TargetKBID,
 		Mode:         req.Mode,
 		Initiator:    types.TaskInitiatorFromContext(ctx),
+	}
+	if snapshot, ok := h.kgService.GetRepository().(interface {
+		SnapshotAssetTask(context.Context, uint64, string, []string, []string) (types.AssetTaskContext, error)
+	}); ok {
+		proof, err := snapshot.SnapshotAssetTask(ctx, payload.TenantID, payload.SourceKBID, payload.KnowledgeIDs, nil)
+		if err != nil {
+			_ = c.Error(err)
+			return
+		}
+		for id, resource := range proof.Resources {
+			resource.TaskID, resource.TargetKBID, resource.Mode = taskID, req.TargetKBID, req.Mode
+			proof.Resources[id] = resource
+		}
+		payload.AssetTaskContext = proof
 	}
 	langfuse.InjectTracing(ctx, &payload)
 

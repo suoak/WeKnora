@@ -6,6 +6,31 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+func (r *knowledgeRepository) SnapshotAssetTask(ctx context.Context, tenant uint64, kb string,
+	ids, chunks []string,
+) (types.AssetTaskContext, error) {
+	return types.CaptureAssetTaskResources(ctx, r.db, tenant, kb, ids, chunks)
+}
+
+func (r *knowledgeRepository) AssetBatchTaskContext(ctx context.Context, tenant uint64, kb string,
+	ids, chunks []string, proof types.AssetTaskContext,
+) (context.Context, []string, []string, error) {
+	return types.AdmitAssetTaskResources(ctx, r.db, tenant, kb, ids, chunks, proof)
+}
+
+func (r *knowledgeRepository) PendingAssetIndexDispatches(ctx context.Context) ([]types.TaskPendingOp, error) {
+	var rows []types.TaskPendingOp
+	err := r.db.WithContext(ctx).Where("task_type=? AND scope=? AND op=?",
+		types.TypeIndexDelete, "asset_index_delete_v1", "pending").Order("id").Limit(100).Find(&rows).Error
+	return rows, err
+}
+
+func (r *knowledgeRepository) CompleteAssetIndexDispatch(ctx context.Context, tenant uint64, key string) error {
+	return r.db.WithContext(ctx).Model(&types.TaskPendingOp{}).
+		Where("tenant_id=? AND task_type=? AND scope=? AND dedup_key=?",
+			tenant, types.TypeIndexDelete, "asset_index_delete_v1", key).Update("op", "completed").Error
+}
+
 // CheckAssetDestructiveTask rejects pre-upgrade deletes for any retained asset,
 // including a restored one. It never removes or rewrites queued task records.
 func (r *knowledgeRepository) CheckAssetDestructiveTask(
