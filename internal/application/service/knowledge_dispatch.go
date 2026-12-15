@@ -311,18 +311,31 @@ func (s *knowledgeService) confirmDispatchConflict(
 
 type knowledgeDispatchContextKey struct{}
 
+// A durable continuation inherits its parent's authority. A worker fence can
+// reject that snapshot, but cannot replace it with a newer lifecycle version.
+func checkAdmittedAssetTask(ctx context.Context, id string, version int64) error {
+	if taskID, admitted, ok := types.AssetTaskFence(ctx); ok && (taskID != id || admitted != version) {
+		return types.ErrAssetTaskSuperseded
+	}
+	return nil
+}
+
 func (s *knowledgeService) publishDurablePostProcess(
 	ctx context.Context,
 	op *types.TaskPendingOp,
 	parent types.DocumentProcessPayload,
 ) error {
+	if err := checkAdmittedAssetTask(ctx, parent.KnowledgeID, parent.LifecycleVersion); err != nil {
+		return err
+	}
 	payload, err := json.Marshal(
 		types.KnowledgePostProcessPayload{
-			TenantID:        parent.TenantID,
-			KnowledgeBaseID: parent.KnowledgeBaseID,
-			KnowledgeID:     parent.KnowledgeID,
-			Attempt:         parent.Attempt,
-			Language:        parent.Language,
+			AssetTaskContext: parent.AssetTaskContext,
+			TenantID:         parent.TenantID,
+			KnowledgeBaseID:  parent.KnowledgeBaseID,
+			KnowledgeID:      parent.KnowledgeID,
+			Attempt:          parent.Attempt,
+			Language:         parent.Language,
 		},
 	)
 	if err != nil {

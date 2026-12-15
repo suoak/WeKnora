@@ -77,6 +77,10 @@ func withAssetTaskFence(
 		if err != nil {
 			return err
 		}
-		return next(guarded, task)
+		err = next(guarded, task)
+		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			return nil
+		}
+		return err
 	}
 }
