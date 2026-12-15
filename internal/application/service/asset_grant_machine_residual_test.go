@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type machineReachableAgent struct {
@@ -224,5 +227,125 @@ VALUES('z-source-b-doc',1,'source-b-kb','file','Source B','synthetic-local','b.p
 			_, err = f.catalog.ResolveAccessGrant(context.Background(), newToken)
 			require.NoError(t, err, "source B independently claims and authorizes these same bytes")
 		})
+	}
+}
+
+func addMachineKnowledgeOriginB(ctx context.Context, t *testing.T, f *grantAuthorityFixture) {
+	t.Helper()
+	require.NoError(t, f.db.Exec(`INSERT INTO knowledge_bases
+(id,tenant_id,name,type,embedding_model_id,summary_model_id)
+VALUES('source-b-kb',1,'Independent source B','document','','')`).Error)
+	require.NoError(t, f.db.Exec(`INSERT INTO knowledges
+(id,tenant_id,knowledge_base_id,type,title,source,file_name,file_hash,parse_status,enable_status,channel)
+VALUES('z-source-b-doc',1,'source-b-kb','file','Source B','synthetic-local','b.png','fixture-file-hash',
+'completed','enabled','web')`).Error)
+	require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge,
+		"z-source-b-doc", types.ResourceRelationExtractedImage))
+}
+
+func restrictMachineSourceA(t *testing.T, f *grantAuthorityFixture, source string) {
+	t.Helper()
+	if source == "personal" {
+		require.NoError(t, f.db.Exec(`UPDATE knowledges SET channel='feishu_personal' WHERE id=?`, f.docID).Error)
+		return
+	}
+	require.NoError(t, f.db.Exec(`INSERT INTO feishu_legacy_resources
+(id,tenant_id,knowledge_base_id,data_source_id,external_id,knowledge_id,state)
+VALUES('held-origin',1,'grant-kb','source-a','external-a','grant-doc','hold')`).Error)
+}
+
+func TestMachineGrantHeldOrPersonalOriginCanUseIndependentKnowledge(t *testing.T) {
+	for _, source := range []string{"held", "personal"} {
+		for _, scope := range []string{`["grant-kb","source-b-kb"]`, `["source-b-kb"]`} {
+			t.Run(source+"/"+scope, func(t *testing.T) {
+				f := newGrantAuthorityFixture(t)
+				ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+				addMachineKnowledgeOriginB(ctx, t, f)
+				restrictMachineSourceA(t, f, source)
+				require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids=?`, scope).Error)
+				guard := f.catalog.(interface {
+					CheckAssetResourceRead(context.Context, string) error
+				})
+				require.NoError(t, guard.CheckAssetResourceRead(ctx, f.ref), "source B admits the public precheck")
+				token := f.issue(ctx, t)
+				grant := storedMachineGrant(t, f)
+				require.Equal(t, types.ResourceOwnerKnowledge, grant.OwnerType)
+				require.Equal(t, "z-source-b-doc", grant.OwnerID)
+				require.Equal(t, "source-b-kb", grant.KnowledgeBaseID)
+				_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+				require.NoError(t, err)
+			})
+		}
+	}
+}
+
+func TestMachineGrantSourceDenialCannotFallThroughToChatOwner(t *testing.T) {
+	for _, ownerType := range []string{types.ResourceOwnerMessage, types.ResourceOwnerTemporaryDocument} {
+		for _, hasOriginB := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/originB=%t", ownerType, hasOriginB), func(t *testing.T) {
+				f := newGrantAuthorityFixture(t)
+				ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+				bindMachineFixtureOwner(ctx, t, f, ownerType)
+				if hasOriginB {
+					addMachineKnowledgeOriginB(ctx, t, f)
+				}
+				restrictMachineSourceA(t, f, "held")
+				// A is within scope so its source denial must be observed. B may
+				// satisfy the catalog's byte guard, but is not this issuer's origin.
+				require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids='["grant-kb"]'`).Error)
+				guard := f.catalog.(interface {
+					CheckAssetResourceRead(context.Context, string) error
+				})
+				precheckErr := guard.CheckAssetResourceRead(ctx, f.ref)
+				_, err := f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+				if hasOriginB {
+					require.NoError(t, precheckErr)
+					require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+				} else {
+					require.ErrorIs(t, precheckErr, types.ErrAssetNotVisible)
+					require.ErrorIs(t, err, types.ErrAssetNotVisible)
+				}
+				require.Zero(t, f.grantCount(t), "chat ownership cannot supersede a source denial")
+			})
+		}
+	}
+}
+
+func TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors(t *testing.T) {
+	dependencyErr := errors.New("synthetic second-origin dependency failure")
+	for _, sourceErr := range []error{types.ErrLegacySourceRestricted, types.ErrPrivateKnowledgeBase} {
+		for _, laterErr := range []error{nil, dependencyErr, context.Canceled, context.DeadlineExceeded} {
+			t.Run(fmt.Sprintf("%s/%v", sourceErr, laterErr), func(t *testing.T) {
+				f := newGrantAuthorityFixture(t)
+				ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+				addMachineKnowledgeOriginB(ctx, t, f)
+				bindMachineFixtureOwner(ctx, t, f, types.ResourceOwnerMessage)
+				require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids='["grant-kb"]'`).Error)
+				original := fmt.Errorf("knowledge admission: %w", sourceErr)
+				queries := 0
+				require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("test:source-admission",
+					func(tx *gorm.DB) {
+						if tx.Statement.Table != "knowledges" || len(tx.Statement.Selects) != 1 ||
+							tx.Statement.Selects[0] != "knowledge_base_id" {
+							return
+						}
+						queries++
+						if queries == 1 {
+							_ = tx.AddError(original)
+						} else if laterErr != nil {
+							_ = tx.AddError(laterErr)
+						}
+					}))
+				t.Cleanup(func() { require.NoError(t, f.db.Callback().Query().Remove("test:source-admission")) })
+				_, err := f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+				if laterErr != nil {
+					require.ErrorIs(t, err, laterErr, "later dependency/cancellation errors take precedence")
+				} else {
+					require.Same(t, original, err, "preserve the original owner-local source/private error")
+				}
+				require.Equal(t, 2, queries, "try both knowledge owners before considering chat")
+				require.Zero(t, f.grantCount(t))
+			})
+		}
 	}
 }

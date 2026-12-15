@@ -280,6 +280,7 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 	// API middleware can attach an incidental real workspace user as well as
 	// a synthetic compatibility account. Neither is the machine's authority.
 	issuerUserID := ""
+	var sourceDenial error
 	sorted := append([]resourceOwnerBinding(nil), bindings...)
 	sort.Slice(sorted, func(i, j int) bool {
 		if sorted[i].OwnerType != sorted[j].OwnerType {
@@ -288,6 +289,14 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 		return sorted[i].OwnerID < sorted[j].OwnerID
 	})
 	for _, binding := range sorted {
+		if err := fresh.Err(); err != nil {
+			return empty, err
+		}
+		// A source denial can only be superseded by an independently admitted
+		// knowledge origin. Chat ownership cannot prove those bytes readable.
+		if sourceDenial != nil && binding.OwnerType != types.ResourceOwnerKnowledge {
+			continue
+		}
 		op := grantBindingOperation(bindings, binding)
 		// Machine download policy is a separate live authorization decision;
 		// an existing body-read allowlist cannot grant original-file download.
@@ -323,6 +332,12 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 		if binding.OwnerType == types.ResourceOwnerKnowledge {
 			kbID, err := knowledgeBaseForGrant(db, resource.TenantID, binding.OwnerID)
 			if err != nil {
+				if knowledgeOwnerSourceDenied(err) {
+					if sourceDenial == nil {
+						sourceDenial = err
+					}
+					continue
+				}
 				if errors.Is(err, access.ErrForbidden) {
 					continue
 				}
@@ -357,6 +372,12 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			// persisted row, so issuance records only what already passes.
 			if externalMachineGrant(grant) {
 				if _, err := l.machineGrantPolicy(fresh, grant, resource); err != nil {
+					if knowledgeOwnerSourceDenied(err) {
+						if sourceDenial == nil {
+							sourceDenial = err
+						}
+						continue
+					}
 					if errors.Is(err, access.ErrForbidden) {
 						continue
 					}
@@ -396,7 +417,17 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			ContentHash: grant.ContentHash, Operation: op,
 		}, nil
 	}
+	if err := fresh.Err(); err != nil {
+		return empty, err
+	}
+	if sourceDenial != nil {
+		return empty, sourceDenial
+	}
 	return empty, access.ErrForbidden
+}
+
+func knowledgeOwnerSourceDenied(err error) bool {
+	return errors.Is(err, types.ErrLegacySourceRestricted) || errors.Is(err, types.ErrPrivateKnowledgeBase)
 }
 
 // Multiple relations for one owner use the stricter byte operation. A derived
