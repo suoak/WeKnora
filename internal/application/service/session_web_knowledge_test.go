@@ -163,6 +163,27 @@ func TestPrepareWebKnowledgeQAScopeAndForgery(t *testing.T) {
 	require.ErrorIs(t, err, access.ErrForbidden)
 }
 
+func TestPrepareWebKnowledgeQARequiresServerAdmissionProof(t *testing.T) {
+	ctx, svc, req, _, _ := webQAFixture(t, &types.KnowledgeScope{
+		Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2},
+	})
+	req.KnowledgeScope = &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2}}
+	_, err := svc.prepareWebKnowledgeQA(ctx, req)
+	require.ErrorIs(t, err, access.ErrForbidden, "JSON scope alone is not admission proof")
+	req.KnowledgeScopeAdmitted = true
+	_, err = svc.prepareWebKnowledgeQA(context.Background(), req)
+	require.ErrorIs(t, err, access.ErrForbidden, "a copied boolean without the server grant is not proof")
+	_, err = svc.prepareWebKnowledgeQA(ctx, req)
+	require.NoError(t, err)
+	req.KnowledgeScope.TenantIDs = []uint64{4}
+	_, err = svc.prepareWebKnowledgeQA(ctx, req)
+	require.ErrorIs(t, err, access.ErrForbidden, "request changes cannot widen an admitted scope")
+	legacy := context.Background()
+	unchanged, err := (&sessionService{}).prepareWebKnowledgeQA(legacy, &types.QARequest{})
+	require.NoError(t, err)
+	require.Same(t, legacy, unchanged)
+}
+
 func TestPrepareWebKnowledgeQACustomAgentIntersection(t *testing.T) {
 	ctx, svc, req, _, _ := webQAFixture(t, &types.KnowledgeScope{
 		Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces,

@@ -25,6 +25,12 @@ func ConfigureSessionWebKnowledgePolicy(service interfaces.SessionService, polic
 // The handler attaches the workspace grant only for the authenticated Web
 // entry point; absence preserves the complete preexisting API behavior.
 func (s *sessionService) prepareWebKnowledgeQA(ctx context.Context, req *types.QARequest) (context.Context, error) {
+	if req == nil {
+		return nil, access.ErrForbidden
+	}
+	if req.KnowledgeScope != nil && (!req.KnowledgeScopeAdmitted || ctx.Value(types.WebWorkspaceAccessContextKey) == nil) {
+		return nil, access.ErrForbidden
+	}
 	if ctx.Value(types.WebWorkspaceAccessContextKey) == nil {
 		return ctx, nil
 	}
@@ -34,6 +40,26 @@ func (s *sessionService) prepareWebKnowledgeQA(ctx context.Context, req *types.Q
 	}
 	if err := ws.Revalidate(ctx); err != nil {
 		return nil, err
+	}
+	if req.KnowledgeScope != nil {
+		normalized, err := req.KnowledgeScope.Normalize()
+		if err != nil || normalized.Mode != ws.Mode() {
+			return nil, access.ErrForbidden
+		}
+		requestedKBs, admittedKBs := slices.Clone(normalized.KnowledgeBaseIDs), ws.KnowledgeBaseFilter()
+		slices.Sort(requestedKBs)
+		slices.Sort(admittedKBs)
+		if !slices.Equal(requestedKBs, admittedKBs) {
+			return nil, access.ErrForbidden
+		}
+		if normalized.Mode == types.KnowledgeScopeModeSelected {
+			requestedTenants, admittedTenants := slices.Clone(normalized.TenantIDs), ws.TenantIDs()
+			slices.Sort(requestedTenants)
+			slices.Sort(admittedTenants)
+			if !slices.Equal(requestedTenants, admittedTenants) {
+				return nil, access.ErrForbidden
+			}
+		}
 	}
 	if s.knowledgeBaseService == nil || s.knowledgeService == nil || req == nil || req.Session == nil {
 		return nil, access.ErrForbidden

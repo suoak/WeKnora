@@ -87,7 +87,7 @@ type QARequest struct {
 	// Revalidate the grant. A bare KnowledgeScope is a client request, never
 	// proof of authorization, so this flag must never be derived from request
 	// data.
-	KnowledgeScopeAdmitted bool
+	KnowledgeScopeAdmitted bool               `json:"-"`
 	TagScopes              []TagScope         // Tag-constrained KB scopes from @mentions
 	MCPServiceIDs          []string           // Per-request MCP service IDs from @mentions
 	SkillNames             []string           // Per-request skill names from @mentions
