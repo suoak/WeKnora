@@ -1,5 +1,11 @@
 # Acceptance status on the isolated integration stack
 
+Current integrated runtime is actual main `ba233ca25acbd54a01e4b79d504a9245454ba63f`, with both images built from that commit. `unified-main-deploy/` verifies immutable images/binary, unchanged protected files/environment/ports and all three unchanged infrastructure containers. Existing fixtures were freshly revalidated without re-ingestion in `unified-main-fixture/`. The earlier first npm download timeout and successful cache resume are both retained.
+
+Eight core groups, real Wiki/PNG/attachment checks, all five lifecycle groups,20/20 benchmark questions and actual nonterminal answer-token revocation pass on this main runtime. The20 questions recalled27/27 expected documents;82 document-reference occurrences were returned, including authorized non-target material. Owner/KB validation is not a relevance score. Three paired samples per mode had end-to-end medians10593ms current and30500ms all-space, including generation; no production-scale or zero-overhead claim follows.
+
+Real unified-main browser chat and C preview passed. Its Quick Answer history timeline was NOT_RUN because history classification incorrectly followed the composer. PR639 fixes only that rendering decision using each persisted agent_id;46 regressions and typecheck pass, and independent Antigravity review found no new blocker. PR639 CI/merge and rebuilt browser confirmation remain pending. Newest machine-readable state is `unified-main-status.json`; earlier sections below retain historical snapshots and must not be read as current release approval.
+
 Deployed backend source: `bc3361b2f9837d680dcad997f8d31486efc7490b`. The frontend was separately rebuilt from `d40db02a5367de51728bc79e9b90b17f3cc7d46e`; exact immutable image IDs are in `live-acceptance/ui-manual-preview/refreshed-stack-manifest.json`. This UI passed95 targeted tests, typecheck/build and real C source-preview verification. Source, image and binary identities are recorded separately; an older receipt does not certify newer source. This is not the final unified-main acceptance.
 
 | Required case | Actual evidence | Remaining gate |

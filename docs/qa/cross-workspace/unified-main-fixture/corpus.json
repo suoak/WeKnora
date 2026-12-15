@@ -1,0 +1,119 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "fixture_origin_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "evidence_kind": "live revalidation of existing fixtures, not creation or old QA replay",
+  "validated_at_utc": "2026-12-15T12:11:29.575419+00:00",
+  "new_model_gateway_probes": 0,
+  "knowledge_qa_verified": false,
+  "spaces": {
+    "A": {
+      "tenant_id": 10001,
+      "knowledge_base_name": "scope-bc3361b2-business-A",
+      "facts": {
+        "project": "AURORA",
+        "response_minutes": 17,
+        "audit_cycle_days": 31,
+        "incident_code": "KH-A-5263D2B9A9EBF8C9"
+      },
+      "content_sha256": "62b074d41c95a922b6ed97f6595a3336fef991e514fdf5924e0128d860aa2f58",
+      "embedding_dimension": 1024,
+      "indexing_strategy": {
+        "vector_enabled": true,
+        "keyword_enabled": true,
+        "wiki_enabled": false,
+        "graph_enabled": false
+      },
+      "vector_store_id": "__env_postgres__",
+      "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "updated_at": "2026-12-15T16:49:53.509305+08:00",
+      "vector_store_binding": null,
+      "vector_store_source": "env",
+      "revalidated_updated_at": "2026-12-15T16:49:53.509305+08:00"
+    },
+    "B": {
+      "tenant_id": 10002,
+      "knowledge_base_name": "scope-bc3361b2-business-B",
+      "facts": {
+        "project": "BOREAL",
+        "response_minutes": 29,
+        "audit_cycle_days": 47,
+        "incident_code": "KH-B-43C96BE1F1A77718"
+      },
+      "content_sha256": "e927c407350ed79d4ba56806c607f383713fda79ccad022b4eb282634a603c40",
+      "embedding_dimension": 1024,
+      "indexing_strategy": {
+        "vector_enabled": true,
+        "keyword_enabled": true,
+        "wiki_enabled": false,
+        "graph_enabled": false
+      },
+      "vector_store_id": "__env_postgres__",
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "updated_at": "2026-12-15T16:50:03.409161+08:00",
+      "vector_store_binding": null,
+      "vector_store_source": "env",
+      "revalidated_updated_at": "2026-12-15T16:50:03.409161+08:00"
+    },
+    "C": {
+      "tenant_id": 10003,
+      "knowledge_base_name": "scope-bc3361b2-business-C",
+      "facts": {
+        "project": "CYGNUS",
+        "response_minutes": 43,
+        "audit_cycle_days": 59,
+        "incident_code": "KH-C-28F66F1C5B6E262A"
+      },
+      "content_sha256": "d21f2d43b95446fa1ed1583ce9063804b9aa626a7b9f99904095278fd67f1ccb",
+      "embedding_dimension": 1536,
+      "indexing_strategy": {
+        "vector_enabled": true,
+        "keyword_enabled": false,
+        "wiki_enabled": false,
+        "graph_enabled": false
+      },
+      "vector_store_id": "__env_postgres__",
+      "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "updated_at": "2026-12-15T16:50:21.429433+08:00",
+      "vector_store_binding": null,
+      "vector_store_source": "env",
+      "revalidated_updated_at": "2026-12-15T16:50:21.429433+08:00"
+    },
+    "D": {
+      "tenant_id": 10004,
+      "knowledge_base_name": "scope-bc3361b2-business-D",
+      "facts": {
+        "project": "DRACO",
+        "response_minutes": 73,
+        "audit_cycle_days": 79,
+        "incident_code": "KH-D-7170F8F66CC12598"
+      },
+      "content_sha256": "123f2b66c4f0e7892bcea77627787973bca4c315edae35409ddc949548a418cf",
+      "embedding_dimension": 1024,
+      "indexing_strategy": {
+        "vector_enabled": true,
+        "keyword_enabled": true,
+        "wiki_enabled": false,
+        "graph_enabled": false
+      },
+      "vector_store_id": "__env_postgres__",
+      "knowledge_base_id": "57fa710e-9c66-4274-8395-3fbd39a77976",
+      "knowledge_id": "846f1842-b87a-4155-89b7-d0db4a866fa5",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "updated_at": "2026-12-15T16:50:38.860344+08:00",
+      "vector_store_binding": null,
+      "vector_store_source": "env",
+      "revalidated_updated_at": "2026-12-15T16:50:38.860344+08:00"
+    }
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09b-history-on-first-protected-frame.json",
+  "timestamp_utc": "2026-12-15T12:20:15.297696+00:00",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "status": "COMPLETED_OR_NOT_PENDING",
+  "target_new_user_id": "ecc2a02a-1500-4f2d-b21e-976c699d758d",
+  "session_id": "63115c80-0b42-4643-a3f0-9bd3c1ccab4f",
+  "queried_message_id": "5d5bc4e4-6c73-4a82-b041-ab95cb196044",
+  "target_assistant_id": "8554546c-03cf-40a6-9f1d-166ba2a343b9",
+  "pending_observed": false,
+  "target_is_completed": true,
+  "target_knowledge_scope_bound": true,
+  "history": {
+    "success": true,
+    "top_level_keys": [
+      "data",
+      "success"
+    ],
+    "row_count": 2,
+    "rows": [
+      {
+        "id": "2b5c274a-1f19-4343-85bd-ace40fe4e10b",
+        "session_id": "63115c80-0b42-4643-a3f0-9bd3c1ccab4f",
+        "request_id": "5d5bc4e4-6c73-4a82-b041-ab95cb196044",
+        "role": "user",
+        "is_completed": true,
+        "created_at": "2026-12-15T20:19:33.309776+08:00",
+        "updated_at": "2026-12-15T20:19:33.310218+08:00",
+        "keys": [
+          "authenticated_resources",
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at"
+        ],
+        "content_present": true,
+        "content_length": 272,
+        "content_sha256_prefix": "7e6f1ba03545f02e",
+        "content_excerpt_redacted": "What are the incident response codes, response deadlines in minutes, and audit cycles in days for AURORA, BOREAL, and CYGNUS? Search all three authorized policy sources, cite each project, and explain",
+        "has_knowledge_references": false,
+        "knowledge_references_count": 0,
+        "has_agent_steps": false
+      },
+      {
+        "id": "8554546c-03cf-40a6-9f1d-166ba2a343b9",
+        "session_id": "63115c80-0b42-4643-a3f0-9bd3c1ccab4f",
+        "request_id": "5d5bc4e4-6c73-4a82-b041-ab95cb196044",
+        "role": "assistant",
+        "is_completed": true,
+        "knowledge_scope_bound": true,
+        "created_at": "2026-12-15T20:19:33.311168+08:00",
+        "updated_at": "2026-12-15T20:20:15.525761+08:00",
+        "agent_id": "builtin-quick-answer",
+        "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "keys": [
+          "agent_id",
+          "agent_steps",
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "knowledge_scope_bound",
+          "model_id",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at",
+          "usage"
+        ],
+        "content_present": true,
+        "content_length": 150,
+        "content_sha256_prefix": "453db26f29d94bbf",
+        "content_excerpt_redacted": "Sorry, this answer hit the model's per-response output limit before any text was produced. Try narrowing the question, or raise max_completion_tokens.",
+        "has_knowledge_references": true,
+        "knowledge_references_count": 6,
+        "has_agent_steps": true
+      }
+    ],
+    "protected_target_found": false,
+    "incident_code_B_present": true,
+    "incident_code_D_present": false
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/messages/63115c80-0b42-4643-a3f0-9bd3c1ccab4f/load",
+    "status": 200
+  }
+}

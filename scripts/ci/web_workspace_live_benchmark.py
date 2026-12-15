@@ -13,6 +13,7 @@ import statistics
 from cross_workspace_live_common import LiveHTTPClient
 from office_test_remote import connect
 from web_workspace_http_fixtures import FixtureActor, open_verified_fixture_api
+from web_workspace_live_answers import validate_cited_source_owners
 
 
 def main():
@@ -60,7 +61,6 @@ def main():
                 state = json.loads(handle.read())
         original = FixtureActor(**state['actors']['subject'])
         actor = api.login(original.email, original.password)
-        allowed = {row['knowledge_id']: (space, row) for space, row in corpus['spaces'].items() if space in 'ABC'}
         def run(question):
             result = dict(id=question['id'], status='FAIL', mode=question['mode'], pair=question['pair'])
             try:
@@ -79,10 +79,16 @@ def main():
                 expected = {corpus['spaces'][space]['knowledge_id'] for space in question['spaces']}
                 result['expected_sources'] = sorted(expected)
                 result['recalled_sources'] = sorted(found & expected)
+                history = api.request('GET', '/api/v1/messages/' + session + '/load', actor=actor)['data']
+                assistants = [row for row in history if row.get('role') == 'assistant' and row.get('is_completed')]
+                assert len(assistants) == 1
+                tenant_ids = {int(state['spaces'][space]) for space in ('A' if question['mode'] == 'current_workspace' else 'ABC')}
+                owners = validate_cited_source_owners(api, actor, session, assistants[0]['id'], refs, tenant_ids)
+                result['live_citation_owners'] = owners
                 result['citations_authorized_and_located'] = bool(refs) and all(
-                    ref.get('knowledge_id') in allowed and
-                    ref.get('knowledge_base_id') == allowed[ref['knowledge_id']][1]['knowledge_base_id'] and
-                    str((ref.get('metadata') or {}).get('tenant_id')) == str(allowed[ref['knowledge_id']][1]['tenant_id'])
+                    ref.get('knowledge_id') in owners and
+                    ref.get('knowledge_base_id') == owners[ref['knowledge_id']]['knowledge_base_id'] and
+                    str((ref.get('metadata') or {}).get('tenant_id')) == str(owners[ref['knowledge_id']]['tenant_id'])
                     for ref in refs)
                 result['fact_hits'] = {space: {field: bool(re.search(
                     r'(?<![A-Za-z0-9])' + re.escape(str(corpus['spaces'][space]['facts'][field])) +

@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "command": "vue-tsc --build",
+  "exit_code": 0,
+  "source_commit": "691ffc40f",
+  "live_browser_verified": false
+}

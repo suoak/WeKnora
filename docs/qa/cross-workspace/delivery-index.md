@@ -7,8 +7,9 @@
 | 交付 | 审查入口 |
 | --- | --- |
 | 授权基础，已合入 main | [PR635](https://github.com/suoak/WeKnora/pull/635)，main `ba519e5decbd989f01fe3c92fa2de376472d42ca` |
-| 范围选择、会话持久化、受保护引用与资源 | [PR636](https://github.com/suoak/WeKnora/pull/636)，产品提交 `3aed4d47730092e818f4c5ffdacb9bc7b4161ad7` |
-| 检索、授权、证据、历史、SSE 与来源读取 | [PR637](https://github.com/suoak/WeKnora/pull/637)，产品提交 `6e931bee26c861ae134613723290cf5379d2e5fb` |
+| 范围选择、会话持久化、受保护引用与资源 | [PR636](https://github.com/suoak/WeKnora/pull/636)，已合入 main `ba233ca25` |
+| 检索、授权、证据、历史、SSE 与来源读取 | [PR637](https://github.com/suoak/WeKnora/pull/637)，已合入 main `7e4fe00e4` |
+| 历史布局按消息归属恢复 | [PR639](https://github.com/suoak/WeKnora/pull/639)，46测试及独立复审通过，CI/合入/浏览器复验尚待完成 |
 | 当前权限、未来文档 ACL、Web/MCP 差异 | [访问设计](../../design/cross-workspace-web-access.md)、[UI 设计](../../design/cross-workspace-web-ui.md) |
 | 源码基线与上游事项状态 | [源码对比](upstream-and-validation.md)；初始 b8 基线统计为历史记录，当前上游 main 为 `e09481552bd15752d450ca08b167d09a75229f5f` |
 | 独立安全审查 | [Antigravity 初次审查](antigravity-review-final.md)、[后续复审与修复闭环](review-closure-20261215.md)、[证据/来源审查](source-proof-review-20261215.md)、[SSE 审查](scoped-stream-review-20261215.md) |
@@ -42,6 +43,8 @@ Web 的范围仅由登录用户有效成员权限解析，客户端 ID 只是过
 D 首次默认推理回答虽然召回四个空间，但耗尽 1024 token 输出预算而截断，不能计为通过；独立关闭推理重试才完成十二项事实。两份失败记录均在 `live-answers/`。不得由小语料测试推导通用泄露率为零或生产规模召回率。
 
 ## 尚未结束的门槛
+
+实际统一main `ba233ca25` 的镜像构建、切换和语料复核已经完成，前后端均来自同一提交。八组核心、Wiki/图片/附件、五组生命周期、20问及回答正文期间撤权均实际通过；详见 `unified-main-*` 目录。真实浏览器发送与C预览通过，但快捷问答历史进度布局仍需PR639的最终重建确认。早期依赖超时、验收器固定三文档假设失败、模型预算耗尽和浏览器NOT_RUN均保留。
 
 真实浏览器发现的 C 旧接口403、建议500和手工文档不进入预览，分别在745、babc和d40修复，早期失败均保留；实际重建d40已显示正确C原文且无旧接口或建议请求。Wiki、XLSX、图片与附件已分别通过真实工具/API检查。快捷问答进度条的实际检索步骤来源入口也已真实浏览器通过；直接刷新历史页的进度布局竞争另行记录；回答正文token期间的撤权现已实际通过，不能把两次先前失败计为通过。
 

@@ -1,0 +1,11 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09f-positive-pending-reconnect.json",
+  "timestamp_utc": "2026-12-15T12:21:38.568782+00:00",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "status": "PASS",
+  "http_status": 200,
+  "content_type": "text/event-stream;charset=utf-8",
+  "first_replay_line_redacted": "event:message\n",
+  "note": "Reader closed without stopping the original producer; no second QA request"
+}

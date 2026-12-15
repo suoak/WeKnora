@@ -32,11 +32,13 @@ def main():
         ('corpus', args.prior_corpus), ('models', args.prior_models), ('derived', args.prior_derived))}
     source = manifest['source_sha']
     origin = manifest['fixture_origin_source_sha']
+    predecessor = manifest.get('previous_backend_source_sha', origin)
     directory = PurePosixPath(manifest['remote_dir'])
     assert str(directory.parent) == '/mnt/sata0/knowhub-feishu-v2-builds' and directory.name == manifest['project']
     assert source == manifest['backend_source_sha'] == manifest['frontend_source_sha'] and source != origin
     assert manifest['fixture_revalidation_required'] is True
-    assert all(row['status'] == 'PASS' and row['source_sha'] == origin for row in original.values())
+    assert predecessor != source
+    assert all(row['status'] == 'PASS' and row['source_sha'] == predecessor for row in original.values())
     provenance = verify_stack_and_get_provenance(manifest)
     assert provenance['app']['image_revision_label'] == provenance['frontend']['image_revision_label'] == source
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -44,6 +46,7 @@ def main():
         raise ValueError('Use a new output directory; preserve previous fixture validation evidence')
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
     common = {'status': 'IN_PROGRESS', 'source_sha': source, 'fixture_origin_source_sha': origin,
+              'predecessor_source_sha': predecessor,
               'evidence_kind': 'live revalidation of existing fixtures, not creation or old QA replay',
               'validated_at_utc': now, 'new_model_gateway_probes': 0, 'knowledge_qa_verified': False}
     models = dict(common, workspaces={})
@@ -61,7 +64,7 @@ def main():
                 assert sftp.stat(private).st_mode & 0o077 == 0
                 assert sftp.stat(manifest['remote_dir']).st_mode & 0o077 == 0
         state = json.loads(raw_private)
-        assert state['fixture_ready'] and state['source_sha'] in (source, origin)
+        assert state['fixture_ready'] and state['source_sha'] in (source, predecessor)
         actor = FixtureActor(**state['actors']['subject'])
         admin = FixtureActor(**state['actors']['admin'])
         subject = api.login(actor.email, actor.password)
