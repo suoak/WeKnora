@@ -221,3 +221,129 @@ func TestAssetIndexDeleteOutboxRetainsOriginalProofAfterChunkRemoval(t *testing.
 	_, _, _, err = types.AdmitAssetTaskResources(ctx, db, 1, "kb", nil, ids, types.AssetTaskContext{})
 	require.ErrorIs(t, err, types.ErrAssetTaskSuperseded, "legacy chunk-only delivery cannot adopt restored owners")
 }
+
+func TestAssetPostgresSharedSelectorsMutateOnlyAdmittedPrimaryKeys(t *testing.T) {
+	for _, operation := range []string{"chunk", "source", "document", "enabled", "tag", "move"} {
+		t.Run(operation, func(t *testing.T) {
+			db, _, _ := assetMutationPostgres(t)
+			require.NoError(t, db.Exec(`INSERT INTO embeddings
+(source_id,source_type,chunk_id,knowledge_id,knowledge_base_id,content,dimension,is_enabled,tag_id) VALUES
+('a',1,'a','a','kb','own-passage',0,true,'tag'),
+('a',2,'a','foreign','foreign','foreign-summary',0,true,'tag'),
+('derived',0,'a','b','kb','other-document',0,true,'tag'),
+('wrong-kb',0,'a','a','foreign','wrong-kb',0,true,'tag'),
+('sibling',0,'unselected','a','kb','unselected-sibling',0,true,'tag')`).Error)
+			ctx := types.WithExecutionTenant(context.Background(), 1)
+			proof, err := types.CaptureAssetTaskResources(ctx, db, 1, "kb", nil, []string{"a"})
+			require.NoError(t, err)
+			item := proof.Resources["a"]
+			item.TargetKBID, item.TaskID, item.Mode = "destination", "move-shared", "reuse_vectors"
+			proof.Resources["a"] = item
+			ctx, _, _, err = types.AdmitAssetTaskResources(ctx, db, 1, "kb", []string{"a"}, nil, proof)
+			require.NoError(t, err)
+			indices := pgretrieve.NewPostgresRetrieveEngineRepository(db)
+			switch operation {
+			case "chunk":
+				err = indices.DeleteByChunkIDList(ctx, []string{"a"}, 0, "")
+			case "source":
+				err = indices.DeleteBySourceIDList(ctx, []string{"a"}, 0, "")
+			case "document":
+				err = indices.DeleteByKnowledgeIDList(ctx, []string{"a"}, 0, "")
+			case "enabled":
+				err = indices.BatchUpdateChunkEnabledStatus(ctx, map[string]bool{"a": false})
+			case "tag":
+				err = indices.BatchUpdateChunkTagID(ctx, map[string]string{"a": "changed"})
+			case "move":
+				err = indices.MoveKnowledgeIndices(ctx, "kb", "destination", "a", nil, 0, "")
+			}
+			require.NoError(t, err)
+			var protected []struct {
+				Content, KnowledgeBaseID, TagID string
+				IsEnabled                       bool
+			}
+			require.NoError(t, db.Raw(`SELECT content,knowledge_base_id,tag_id,is_enabled FROM embeddings
+WHERE content IN ('foreign-summary','other-document','wrong-kb','unselected-sibling') ORDER BY content`).
+				Scan(&protected).Error)
+			require.Len(t, protected, 4, "shared selectors cannot delete skipped owners or chunks")
+			for _, row := range protected {
+				require.True(t, row.IsEnabled, row.Content)
+				require.Equal(t, "tag", row.TagID, row.Content)
+				require.NotEqual(t, "destination", row.KnowledgeBaseID, row.Content)
+			}
+			var own []struct {
+				KnowledgeBaseID, TagID string
+				IsEnabled              bool
+			}
+			require.NoError(t, db.Raw(`SELECT knowledge_base_id,tag_id,is_enabled FROM embeddings
+WHERE source_id='a' AND knowledge_id='a'`).Scan(&own).Error)
+			if operation == "chunk" || operation == "source" || operation == "document" {
+				require.Empty(t, own, "both legitimate source types must be deleted")
+				return
+			}
+			require.Len(t, own, 2, "both legitimate source types remain supported")
+			for _, row := range own {
+				switch operation {
+				case "enabled":
+					require.False(t, row.IsEnabled)
+				case "tag":
+					require.Equal(t, "changed", row.TagID)
+				case "move":
+					require.Equal(t, "destination", row.KnowledgeBaseID)
+				}
+			}
+		})
+	}
+}
+
+func TestAssetPartialChunkProofCannotDeleteOrMoveSiblingsPostgres(t *testing.T) {
+	for _, operation := range []string{"delete_document", "delete_list", "move"} {
+		t.Run(operation, func(t *testing.T) {
+			db, _, _ := assetMutationPostgres(t)
+			require.NoError(t, db.Create(&types.Chunk{
+				ID: "sibling", TenantID: 1, KnowledgeID: "a",
+				KnowledgeBaseID: "kb", Content: "protected", TagID: "tag",
+			}).Error)
+			ctx := types.WithExecutionTenant(context.Background(), 1)
+			proof, err := types.CaptureAssetTaskResources(ctx, db, 1, "kb", nil, []string{"a"})
+			require.NoError(t, err)
+			item := proof.Resources["a"]
+			item.TargetKBID, item.TaskID, item.Mode = "destination", "move-partial", "reuse_vectors"
+			proof.Resources["a"] = item
+			ctx, _, _, err = types.AdmitAssetTaskResources(ctx, db, 1, "kb", []string{"a"}, nil, proof)
+			require.NoError(t, err)
+			chunks := NewChunkRepository(db)
+			switch operation {
+			case "delete_document":
+				err = chunks.DeleteChunksByKnowledgeID(ctx, 1, "a")
+			case "delete_list":
+				err = chunks.DeleteByKnowledgeList(ctx, 1, []string{"a"})
+			case "move":
+				err = chunks.MoveChunksByKnowledgeID(ctx, 1, "a", "destination")
+			}
+			require.NoError(t, err)
+			var sibling struct {
+				KnowledgeBaseID, Content, TagID string
+				DeletedAt                       *string
+			}
+			require.NoError(t, db.Raw(`SELECT knowledge_base_id,content,tag_id,deleted_at
+FROM chunks WHERE id='sibling'`).
+				Scan(&sibling).Error)
+			require.Nil(t, sibling.DeletedAt)
+			require.Equal(t, "kb", sibling.KnowledgeBaseID)
+			require.Equal(t, "protected", sibling.Content)
+			require.Equal(t, "tag", sibling.TagID)
+			var selected struct {
+				KnowledgeBaseID string
+				DeletedAt       *string
+			}
+			require.NoError(t, db.Raw("SELECT knowledge_base_id,deleted_at FROM chunks WHERE id='a'").
+				Scan(&selected).Error)
+			if operation == "move" {
+				require.Equal(t, "destination", selected.KnowledgeBaseID)
+				require.Nil(t, selected.DeletedAt)
+			} else {
+				require.NotNil(t, selected.DeletedAt)
+			}
+		})
+	}
+}

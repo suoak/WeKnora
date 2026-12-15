@@ -6,8 +6,10 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrAssetTaskSuperseded stops tasks admitted before a lifecycle transition.
@@ -260,9 +262,6 @@ func AssetTaskResourceContext(ctx context.Context, id string) context.Context {
 func WithAssetTaskRows(ctx context.Context, db *gorm.DB, table, column string, ids []string,
 	write func(*gorm.DB, []string) error,
 ) error {
-	if !AssetLifecycleGuardsEnabled(db) {
-		return write(db.WithContext(ctx), ids)
-	}
 	if (table != "chunks" && table != "embeddings" && table != "knowledges") ||
 		(column != "id" && column != "chunk_id" && column != "source_id" && column != "knowledge_id") {
 		return ErrAssetTaskSuperseded
@@ -270,17 +269,25 @@ func WithAssetTaskRows(ctx context.Context, db *gorm.DB, table, column string, i
 	if len(ids) == 0 {
 		return nil
 	}
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var rows []struct {
-			ID, KnowledgeID, KnowledgeBaseID, ChunkID, ParentKBID string
-			TenantID                                              uint64
+	if !AssetLifecycleGuardsEnabled(db) {
+		if column == "id" {
+			return write(db.WithContext(ctx), ids)
 		}
+		var primaryKeys []string
+		if err := db.WithContext(ctx).Table(table).Where(column+" IN ?", ids).
+			Pluck("id", &primaryKeys).Error; err != nil {
+			return err
+		}
+		return write(db.WithContext(ctx), primaryKeys)
+	}
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var rows []assetTaskWriteRow
 		tenantColumn := "r.tenant_id"
 		chunkColumn := "r.id"
 		if table == "embeddings" {
 			tenantColumn, chunkColumn = "k.tenant_id", "r.chunk_id"
 		}
-		query := "SELECT r." + column + " AS id,r.knowledge_id,r.knowledge_base_id," +
+		query := "SELECT r.id,r.knowledge_id,r.knowledge_base_id," +
 			"k.knowledge_base_id AS parent_kb_id," + chunkColumn + " AS chunk_id," + tenantColumn +
 			" AS tenant_id FROM " + table + " r JOIN knowledges k ON k.id=r.knowledge_id WHERE r." + column + " IN ?"
 		if table == "knowledges" && column == "id" {
@@ -308,12 +315,27 @@ func WithAssetTaskRows(ctx context.Context, db *gorm.DB, table, column string, i
 		kbIDs = slices.Compact(kbIDs)
 		slices.Sort(docIDs)
 		docIDs = slices.Compact(docIDs)
+		parentsHeld := len(rows) != 0
+		for _, row := range rows {
+			for _, kb := range []string{row.KnowledgeBaseID, row.ParentKBID} {
+				if kb != "" && !AssetWriteParentsHeld(tx, row.TenantID, kb, row.KnowledgeID) {
+					parentsHeld = false
+				}
+			}
+		}
+		for id, proof := range proofs {
+			for _, kb := range []string{proof.KBID, proof.TargetKBID} {
+				if kb != "" && !AssetWriteParentsHeld(tx, proof.TenantID, kb, id) {
+					parentsHeld = false
+				}
+			}
+		}
 		suffix := ""
-		if tx.Name() == "postgres" {
+		if tx.Name() == "postgres" && !parentsHeld {
 			suffix = " FOR UPDATE"
 		}
 		var locked []struct{ ID string }
-		if len(kbIDs) != 0 {
+		if len(kbIDs) != 0 && !parentsHeld {
 			if err := tx.Raw("SELECT id FROM knowledge_bases WHERE id IN ? ORDER BY id"+suffix, kbIDs).
 				Scan(&locked).Error; err != nil {
 				return err
@@ -329,6 +351,7 @@ WHERE id IN ? AND deleted_at IS NULL ORDER BY id`+suffix, docIDs).Scan(&parents)
 			current[parent.ID] = parent
 		}
 		allowed := []string{}
+		var admittedRows []assetTaskWriteRow
 		for _, row := range rows {
 			parent, exists := current[row.KnowledgeID]
 			if !exists {
@@ -375,6 +398,8 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.KnowledgeID).Scan(&
 				return err
 			}
 			allowed = append(allowed, row.ID)
+			row.ParentKBID = parent.KnowledgeBaseID
+			admittedRows = append(admittedRows, row)
 		}
 		if len(rows) != 0 && len(allowed) == 0 {
 			if strict {
@@ -382,8 +407,74 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.KnowledgeID).Scan(&
 			}
 			return ErrAssetTaskSuperseded
 		}
-		return write(tx, allowed)
+		writeCtx := context.WithValue(ctx, assetTaskWriteRowsKey{table}, admittedRows)
+		return write(tx.WithContext(writeCtx), allowed)
 	})
+}
+
+type assetTaskWriteRowsKey struct{ table string }
+
+type assetTaskWriteRow struct {
+	ID, KnowledgeID, KnowledgeBaseID, ChunkID, ParentKBID string
+	TenantID                                              uint64
+}
+
+// AssetTaskRowPredicate binds a mutation to admitted primary keys and their
+// persisted owners. Selector values such as chunk_id are never write authority.
+func AssetTaskRowPredicate(db *gorm.DB, table string, ids []string) clause.Expression {
+	if table != "chunks" && table != "embeddings" {
+		return clause.Expr{SQL: "FALSE"}
+	}
+	var values any = ids
+	numericIDs := make(map[string]int64, len(ids))
+	if table == "embeddings" {
+		keys := make([]int64, 0, len(ids))
+		for _, id := range ids {
+			key, err := strconv.ParseInt(id, 10, 64)
+			if err != nil || key <= 0 {
+				return clause.Expr{SQL: "FALSE"}
+			}
+			numericIDs[id] = key
+			keys = append(keys, key)
+		}
+		values = keys
+	}
+	primaryKeys := clause.Expr{SQL: table + ".id IN ?", Vars: []any{values}}
+	if !AssetLifecycleGuardsEnabled(db) {
+		return primaryKeys
+	}
+	rows, ok := db.Statement.Context.Value(assetTaskWriteRowsKey{table}).([]assetTaskWriteRow)
+	if !ok {
+		return clause.Expr{SQL: "FALSE"}
+	}
+	var owners []clause.Expression
+	for _, row := range rows {
+		if !slices.Contains(ids, row.ID) {
+			continue
+		}
+		if table == "embeddings" {
+			owners = append(owners, clause.Expr{
+				SQL: `embeddings.id=? AND embeddings.knowledge_id=?
+AND embeddings.knowledge_base_id=? AND COALESCE(embeddings.chunk_id,'')=? AND EXISTS(
+SELECT 1 FROM knowledges asset_task_parent WHERE asset_task_parent.id=embeddings.knowledge_id
+AND asset_task_parent.tenant_id=? AND asset_task_parent.knowledge_base_id=?)`,
+				Vars: []any{
+					numericIDs[row.ID], row.KnowledgeID, row.KnowledgeBaseID,
+					row.ChunkID, row.TenantID, row.ParentKBID,
+				},
+			})
+		} else if table == "chunks" {
+			owners = append(owners, clause.Expr{
+				SQL: `chunks.id=? AND chunks.tenant_id=?
+AND chunks.knowledge_id=? AND chunks.knowledge_base_id=?`,
+				Vars: []any{row.ID, row.TenantID, row.KnowledgeID, row.KnowledgeBaseID},
+			})
+		}
+	}
+	if len(owners) == 0 {
+		return clause.Expr{SQL: "FALSE"}
+	}
+	return clause.And(primaryKeys, clause.Or(owners...))
 }
 
 // SetAssetTaskVersion stamps a server-derived lifecycle version.
