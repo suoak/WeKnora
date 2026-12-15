@@ -67,6 +67,7 @@ func (s *resourceCatalogFileService) register(
 	size int64,
 	temporary bool,
 	contentHash string,
+	removeOnFailure bool,
 ) (string, error) {
 	kind, mimeType := resourceKind(name)
 	ref, err := s.catalog.Register(ctx, tenantID, physical, interfaces.ResourceRegistration{
@@ -78,7 +79,9 @@ func (s *resourceCatalogFileService) register(
 		Temporary:    temporary,
 	})
 	if err != nil {
-		_ = s.inner.DeleteFile(ctx, physical)
+		if removeOnFailure {
+			_ = s.inner.DeleteFile(ctx, physical)
+		}
 		return "", fmt.Errorf("register stored resource: %w", err)
 	}
 	return ref, nil
@@ -111,7 +114,7 @@ func (s *resourceCatalogFileService) SaveFile(
 		return "", err
 	}
 	ref, err := s.register(ctx, physical, tenantID, file.Filename, file.Size, false,
-		hex.EncodeToString(digest.Sum(nil)))
+		hex.EncodeToString(digest.Sum(nil)), true)
 	if err != nil {
 		return "", err
 	}
@@ -137,7 +140,7 @@ func (s *resourceCatalogFileService) SaveBytes(
 		return "", err
 	}
 	sum := sha256.Sum256(data)
-	return s.register(ctx, physical, tenantID, fileName, int64(len(data)), temp, hex.EncodeToString(sum[:]))
+	return s.register(ctx, physical, tenantID, fileName, int64(len(data)), temp, hex.EncodeToString(sum[:]), true)
 }
 
 func (s *resourceCatalogFileService) resolve(ctx context.Context, value string) (string, bool, error) {
@@ -279,14 +282,16 @@ func (s *resourceCatalogFileService) CopyFile(
 		return "", err
 	}
 	ref, err := s.register(ctx, copied, tenantID, filepath.Base(physical), size, false,
-		hex.EncodeToString(digest.Sum(nil)))
+		hex.EncodeToString(digest.Sum(nil)), copied != physical)
 	if err != nil {
 		return "", err
 	}
 	if knowledgeID != "" {
 		if err := s.catalog.Bind(ctx, ref, types.ResourceOwnerKnowledge, knowledgeID,
 			types.ResourceRelationSourceFile); err != nil {
-			_ = s.DeleteFile(ctx, ref)
+			if copied != physical {
+				_ = s.DeleteFile(ctx, ref)
+			}
 			return "", fmt.Errorf("bind copied resource: %w", err)
 		}
 	}

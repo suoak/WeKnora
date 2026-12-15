@@ -19,10 +19,12 @@ import (
 )
 
 type catalogStub struct {
-	resource *types.StoredResource
-	ref      string
-	readErr  error
-	grantErr error
+	resource    *types.StoredResource
+	ref         string
+	readErr     error
+	grantErr    error
+	registerErr error
+	bindErr     error
 }
 
 func (c *catalogStub) CheckAssetResourceRead(context.Context, string) error { return c.readErr }
@@ -33,6 +35,9 @@ func (c *catalogStub) Register(
 	physicalPath string,
 	meta interfaces.ResourceRegistration,
 ) (string, error) {
+	if c.registerErr != nil {
+		return "", c.registerErr
+	}
 	c.resource = &types.StoredResource{
 		ID:           "resource-1",
 		Handle:       "AbCdEfGhIjKlMnOpQrStUv",
@@ -56,7 +61,7 @@ func (c *catalogStub) ResolvePath(_ context.Context, value string) (string, *typ
 	}
 	return value, nil, nil
 }
-func (c *catalogStub) Bind(context.Context, string, string, string, string) error { return nil }
+func (c *catalogStub) Bind(context.Context, string, string, string, string) error { return c.bindErr }
 func (c *catalogStub) MarkDeleted(context.Context, string) error                  { return nil }
 
 func (c *catalogStub) Release(context.Context, string, string, string) (int64, error) {
@@ -168,6 +173,35 @@ func TestAssetCopyVerificationFailureNeverDeletesSharedSource(t *testing.T) {
 			} else {
 				require.Equal(t, []string{destination}, inner.deleted)
 			}
+		})
+	}
+}
+
+type copyDeleteRecorder struct {
+	interfaces.FileService
+	deleted []string
+}
+
+func (s *copyDeleteRecorder) DeleteFile(_ context.Context, path string) error {
+	s.deleted = append(s.deleted, path)
+	return nil
+}
+
+func TestAssetCopyRegistrationAndBindFailurePreserveSharedSource(t *testing.T) {
+	const source = "local://7/source/shared.md"
+	for _, stage := range []string{"register", "bind"} {
+		t.Run(stage, func(t *testing.T) {
+			inner := &copyDeleteRecorder{FileService: &physicalFileStub{savedPath: source}}
+			catalog := &catalogStub{}
+			if stage == "register" {
+				catalog.registerErr = errors.New("registration failed")
+			} else {
+				catalog.bindErr = errors.New("binding failed")
+			}
+			svc := NewResourceCatalogFileService(inner, catalog)
+			_, err := svc.CopyFile(context.Background(), source, 7, "copy")
+			require.Error(t, err)
+			require.Empty(t, inner.deleted, "a failed no-op copy must never destroy the pre-existing source")
 		})
 	}
 }
