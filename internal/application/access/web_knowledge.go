@@ -19,9 +19,12 @@ type WebDocumentSelection struct {
 }
 
 const (
-	WebDocumentsInherit  = "inherit"
+	// WebDocumentsInherit applies existing workspace and KB read rules.
+	WebDocumentsInherit = "inherit"
+	// WebDocumentsSelected permits only an explicit nonempty document set.
 	WebDocumentsSelected = "selected"
-	WebDocumentsNone     = "none"
+	// WebDocumentsNone denies all documents, including whole-KB search.
+	WebDocumentsNone = "none"
 )
 
 // WebKnowledgePolicy is the server-side ACL seam shared by selection, tools
@@ -34,10 +37,12 @@ type WebKnowledgePolicy interface {
 	ResolveDocuments(context.Context, types.Caller, *types.KnowledgeBase) (WebDocumentSelection, error)
 }
 
+// WebKnowledgeLookup loads authoritative KB ownership and lifecycle facts.
 type WebKnowledgeLookup interface {
 	GetKnowledgeBaseByIDOnly(context.Context, string) (*types.KnowledgeBase, error)
 }
 
+// WebDocumentLookup loads authoritative document ownership and lifecycle facts.
 type WebDocumentLookup interface {
 	GetKnowledgeByIDOnly(context.Context, string) (*types.Knowledge, error)
 }
@@ -59,6 +64,7 @@ type WebKnowledgeReadScope struct {
 	graphSlots         chan struct{}
 }
 
+// ErrWebKnowledgeCoverageIncomplete prevents partial search from appearing complete.
 var ErrWebKnowledgeCoverageIncomplete = errors.New("authorized knowledge coverage is incomplete; retry this question")
 
 // RecordCoverageFailure is sticky for this round: later successful tools cannot
@@ -78,6 +84,7 @@ type webDocumentBinding struct {
 	updated time.Time
 }
 
+// NewWebKnowledgeReadScope intersects exact KB owners with live workspace and document grants.
 func NewWebKnowledgeReadScope(ctx context.Context, workspaces *WebWorkspaceAccess, kbs []*types.KnowledgeBase,
 	lookup WebKnowledgeLookup, policy WebKnowledgePolicy,
 	documents ...WebDocumentLookup,
@@ -87,6 +94,9 @@ func NewWebKnowledgeReadScope(ctx context.Context, workspaces *WebWorkspaceAcces
 	}
 	if err := workspaces.Revalidate(ctx); err != nil {
 		return nil, err
+	}
+	if policy == nil && workspaces.resolver != nil {
+		policy = workspaces.resolver.KnowledgePolicy()
 	}
 	s := &WebKnowledgeReadScope{workspaces: workspaces, kbs: map[string]uint64{}, lookup: lookup, policy: policy}
 	s.graphSlots = make(chan struct{}, 4)
@@ -124,6 +134,7 @@ func (s *WebKnowledgeReadScope) checkLoadedKB(ctx context.Context, kb *types.Kno
 	return nil
 }
 
+// Context attaches the server-only proof after live membership validation.
 func (s *WebKnowledgeReadScope) Context(ctx context.Context) (context.Context, error) {
 	if s == nil || s.workspaces == nil {
 		return nil, ErrForbidden
@@ -156,6 +167,7 @@ func WebKnowledgeReadScopeFromContext(ctx context.Context) (*WebKnowledgeReadSco
 	return s, true, nil
 }
 
+// KnowledgeBaseIDs returns an independent list of exact authorized KB IDs.
 func (s *WebKnowledgeReadScope) KnowledgeBaseIDs() []string {
 	if s == nil {
 		return nil
@@ -168,6 +180,7 @@ func (s *WebKnowledgeReadScope) KnowledgeBaseIDs() []string {
 	return ids
 }
 
+// CheckKnowledgeBase revalidates an exact KB owner against current policy.
 func (s *WebKnowledgeReadScope) CheckKnowledgeBase(ctx context.Context, id string, tenant uint64) error {
 	if s == nil || s.lookup == nil || tenant == 0 || s.kbs[id] != tenant {
 		return ErrForbidden
@@ -222,6 +235,7 @@ func (s *WebKnowledgeReadScope) SourceMetadata(ctx context.Context, id string) (
 	}, nil
 }
 
+// Documents returns live document grants capped by the original round selection.
 func (s *WebKnowledgeReadScope) Documents(ctx context.Context, id string, tenant uint64) (WebDocumentSelection, error) {
 	if err := s.CheckKnowledgeBase(ctx, id, tenant); err != nil {
 		return WebDocumentSelection{}, err
@@ -278,6 +292,7 @@ func (s *WebKnowledgeReadScope) Documents(ctx context.Context, id string, tenant
 	return selection, nil
 }
 
+// CheckDocument validates a live document and records its immutable source binding.
 func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Knowledge) error {
 	if k == nil || k.ID == "" || k.DeletedAt.Valid || k.ParseStatus == types.ParseStatusDeleting ||
 		k.EnableStatus == "disabled" {
@@ -305,8 +320,7 @@ func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Know
 	return nil
 }
 
-// CheckReferences proves the full stored source set before replaying a historical
-// answer. Missing provenance is not a grant to replay an arbitrary old body.
+// CheckSourceDocuments proves every document in a derived content source closure.
 func (s *WebKnowledgeReadScope) CheckSourceDocuments(ctx context.Context, kbID string, sourceIDs []string) error {
 	if s == nil || s.documents == nil {
 		return ErrForbidden
@@ -323,6 +337,7 @@ func (s *WebKnowledgeReadScope) CheckSourceDocuments(ctx context.Context, kbID s
 	})
 }
 
+// CheckReferences revalidates each reference and its nested citation sources.
 func (s *WebKnowledgeReadScope) CheckReferences(ctx context.Context, references types.References) error {
 	if s == nil || s.documents == nil || len(references) == 0 {
 		return ErrForbidden
@@ -383,6 +398,42 @@ func (s *WebKnowledgeReadScope) CheckEvidence(ctx context.Context, verified bool
 	return s.ValidateOutput(ctx)
 }
 
+// CheckEvidenceReferences additionally proves that displayed/stored references
+// cannot introduce a source absent from the full server-produced closure.
+func (s *WebKnowledgeReadScope) CheckEvidenceReferences(ctx context.Context, verified bool,
+	evidence, references types.References,
+) error {
+	if err := s.CheckEvidence(ctx, verified, evidence); err != nil {
+		return err
+	}
+	closure := make(map[string]string, len(evidence))
+	for _, source := range evidence {
+		closure[source.KnowledgeID] = source.KnowledgeBaseID
+	}
+	var check func(*types.SearchResult) error
+	check = func(reference *types.SearchResult) error {
+		if reference == nil || reference.KnowledgeID == "" || reference.KnowledgeBaseID == "" ||
+			closure[reference.KnowledgeID] != reference.KnowledgeBaseID {
+			return ErrForbidden
+		}
+		for _, nested := range reference.CitationSources {
+			if err := check(nested); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for _, reference := range references {
+		if err := check(reference); err != nil {
+			return err
+		}
+	}
+	if len(references) > 0 {
+		return s.CheckReferences(ctx, references)
+	}
+	return nil
+}
+
 // CheckWebHistoryMessage prevents scoped answers from crossing into legacy
 // replay and validates all stored evidence before a strict round uses them.
 func CheckWebHistoryMessage(ctx context.Context, message *types.Message) error {
@@ -406,7 +457,8 @@ func CheckWebHistoryMessage(ctx context.Context, message *types.Message) error {
 	if proof.KnowledgeScope == nil || !message.IsCompleted {
 		return ErrForbidden
 	}
-	return scope.CheckEvidence(ctx, proof.KnowledgeEvidenceVerified, proof.KnowledgeEvidence)
+	return scope.CheckEvidenceReferences(ctx, proof.KnowledgeEvidenceVerified,
+		proof.KnowledgeEvidence, message.KnowledgeReferences)
 }
 
 // EvidenceSnapshot persists every observed source, rather than only citations

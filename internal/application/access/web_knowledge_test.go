@@ -226,6 +226,14 @@ func TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions(t *testin
 		KnowledgeEvidence: evidence, KnowledgeEvidenceVerified: true,
 	}}
 	require.NoError(t, CheckWebHistoryMessage(scoped, message))
+	message.KnowledgeReferences = types.References{{KnowledgeID: "a-doc", KnowledgeBaseID: "a"}}
+	require.NoError(t, CheckWebHistoryMessage(scoped, message))
+	message.KnowledgeReferences[0].CitationSources = []*types.SearchResult{{
+		KnowledgeID: "not-in-evidence", KnowledgeBaseID: "b",
+	}}
+	require.ErrorIs(t, CheckWebHistoryMessage(scoped, message), ErrForbidden,
+		"a nested history citation must belong to the persisted full source closure")
+	message.KnowledgeReferences = nil
 	require.ErrorIs(t, CheckWebHistoryMessage(context.Background(), message), ErrForbidden,
 		"a nil-scope legacy entry must not replay a scoped answer")
 	message.ExecutionContext.KnowledgeEvidenceVerified = false

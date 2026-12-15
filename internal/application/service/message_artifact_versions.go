@@ -11,6 +11,7 @@ import (
 // including when the original producing message is outside the loaded page.
 // All callers have already authorized access to the containing session.
 func (s *messageService) clarifyReadArtifactVersions(ctx context.Context, sessionID string, messages []*types.Message) []*types.Message {
+	messages = s.authorizeScopedMessageBodies(ctx, messages)
 	needsHistory := false
 	for _, message := range messages {
 		if message == nil || len(message.Artifacts) == 0 {

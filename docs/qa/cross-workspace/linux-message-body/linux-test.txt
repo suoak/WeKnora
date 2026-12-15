@@ -1,0 +1,110 @@
+=== RUN   TestLoadAgentHistoryTagsEveryMessageWithItsTurn
+INFO [2026-12-15 03:24:46.073] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryTagsEveryMessageWithItsTurn (0.01s)
+=== RUN   TestLoadAgentHistoryAsksTheUploadOnlyQuestionForAnImageOnlyTurn
+INFO [2026-12-15 03:24:46.073] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~36 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryAsksTheUploadOnlyQuestionForAnImageOnlyTurn (0.00s)
+=== RUN   TestLoadAgentHistoryIsNotCappedByTurnCount
+INFO [2026-12-15 03:24:46.074] [] agent_history.go:176[LoadAgentHistory] | Agent history: 40 turn(s), ~563 of 1073741824 tokens (scale 1.00), 80 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryIsNotCappedByTurnCount (0.00s)
+=== RUN   TestLoadAgentHistoryResumesFromTheCheckpoint
+INFO [2026-12-15 03:24:46.074] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~64 of 1073741824 tokens (scale 1.00), 8 row(s) read, checkpoint="a2", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryResumesFromTheCheckpoint (0.00s)
+=== RUN   TestLoadAgentHistoryStopsReadingAtTheCheckpoint
+INFO [2026-12-15 03:24:46.076] [] agent_history.go:176[LoadAgentHistory] | Agent history: 50 turn(s), ~736 of 1073741824 tokens (scale 1.00), 200 row(s) read, checkpoint="a250", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryStopsReadingAtTheCheckpoint (0.00s)
+=== RUN   TestLoadAgentHistoryStopsReadingOnceTheBudgetIsFull
+INFO [2026-12-15 03:24:46.086] [] agent_history.go:176[LoadAgentHistory] | Agent history: 5 turn(s), ~5073 of 5500 tokens (scale 1.00), 200 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryStopsReadingOnceTheBudgetIsFull (0.01s)
+=== RUN   TestLoadAgentHistoryKeepsAnOversizedNewestTurn
+INFO [2026-12-15 03:24:46.090] [] agent_history.go:176[LoadAgentHistory] | Agent history: 1 turn(s), ~1017 of 100 tokens (scale 1.00), 6 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryKeepsAnOversizedNewestTurn (0.00s)
+=== RUN   TestLoadAgentHistoryBudgetsTurnsAfterTheCheckpoint
+INFO [2026-12-15 03:24:46.099] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~2061 of 2500 tokens (scale 1.00), 12 row(s) read, checkpoint="a1", older turns dropped for the budget=true
+WARNING[2026-12-15 03:24:46.099] [] agent_history.go:183[LoadAgentHistory] | Agent history after checkpoint a1 exceeds the budget; older turns after it were dropped
+--- PASS: TestLoadAgentHistoryBudgetsTurnsAfterTheCheckpoint (0.01s)
+=== RUN   TestLoadAgentHistoryReturnsTurnsAsTheEngineSendsThem
+INFO [2026-12-15 03:24:46.100] [] agent_history.go:176[LoadAgentHistory] | Agent history: 5 turn(s), ~313 of 1500 tokens (scale 1.00), 10 row(s) read, checkpoint="", older turns dropped for the budget=false
+INFO [2026-12-15 03:24:46.105] [] agent_history.go:176[LoadAgentHistory] | Agent history: 1 turn(s), ~2048 of 1500 tokens (scale 1.00), 10 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryReturnsTurnsAsTheEngineSendsThem (0.01s)
+=== RUN   TestLoadAgentHistoryWithoutABudgetLoadsNothing
+--- PASS: TestLoadAgentHistoryWithoutABudgetLoadsNothing (0.00s)
+=== RUN   TestLoadAgentHistoryWithoutACheckpointWhenTheLookupFails
+WARNING[2026-12-15 03:24:46.105] [] agent_history.go:404[loadContextCheckpoint] | Failed to load the context checkpoint of session s1, loading history without it: db down
+INFO [2026-12-15 03:24:46.106] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryWithoutACheckpointWhenTheLookupFails (0.00s)
+=== RUN   TestLoadAgentHistoryIgnoresAnEmptyCheckpoint
+INFO [2026-12-15 03:24:46.106] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryIgnoresAnEmptyCheckpoint (0.00s)
+=== RUN   TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination
+    message_web_access_test.go:38:
+            Error Trace:    /work/internal/application/service/message_web_access_test.go:38
+            Error:          Not equal:
+                            expected: "Controlled source answer"
+                            actual  : ""
+
+                            Diff:
+                            --- Expected
+                            +++ Actual
+                            @@ -1 +1 @@
+                            -Controlled source answer
+                            +
+            Test:           TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination
+--- FAIL: TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination (0.00s)
+=== RUN   TestPrepareWebKnowledgeQAScopeAndForgery
+--- PASS: TestPrepareWebKnowledgeQAScopeAndForgery (0.00s)
+=== RUN   TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+--- PASS: TestPrepareWebKnowledgeQARequiresServerAdmissionProof (0.00s)
+=== RUN   TestPrepareWebKnowledgeQABindsLiveEvidenceProvider
+--- PASS: TestPrepareWebKnowledgeQABindsLiveEvidenceProvider (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACustomAgentIntersection
+--- PASS: TestPrepareWebKnowledgeQACustomAgentIntersection (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection
+--- PASS: TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection (0.00s)
+FAIL
+FAIL    github.com/Tencent/WeKnora/internal/application/service 0.911s
+=== RUN   TestAttachKnowledgeScopeSnapshotPersistsIndependentClone
+--- PASS: TestAttachKnowledgeScopeSnapshotPersistsIndependentClone (0.00s)
+=== RUN   TestAttachKnowledgeScopeSnapshotPreservesLegacyMessages
+--- PASS: TestAttachKnowledgeScopeSnapshotPreservesLegacyMessages (0.00s)
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 0.791s
+FAIL

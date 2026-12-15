@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/searchutil"
@@ -75,6 +76,9 @@ func (s *messageSuggestionService) EnsureFollowUps(
 	message, err := s.messageService.GetMessage(ctx, sessionID, assistantMessageID)
 	if err != nil {
 		return nil, err
+	}
+	if message.ExecutionContext.KnowledgeScope != nil {
+		return nil, access.ErrForbidden
 	}
 	if message.Role != "assistant" || !message.IsCompleted {
 		return nil, errors.New("follow-up suggestions require a completed assistant message")
@@ -174,6 +178,9 @@ func (s *messageSuggestionService) GetFollowUps(
 	message, err := s.messageService.GetMessage(ctx, sessionID, assistantMessageID)
 	if err != nil {
 		return nil, err
+	}
+	if message.ExecutionContext.KnowledgeScope != nil {
+		return nil, access.ErrForbidden
 	}
 	tenantID := types.MustTenantIDFromContext(ctx)
 	locale := types.ResolveLanguage(ctx, message.ExecutionContext.Locale)

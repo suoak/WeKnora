@@ -174,13 +174,13 @@ func (s *sessionService) prepareWebKnowledgeQA(ctx context.Context, req *types.Q
 	if err != nil {
 		return nil, err
 	}
-	if req.BindKnowledgeEvidence != nil {
-		req.BindKnowledgeEvidence(readScope.EvidenceSnapshot)
-	}
 	for _, document := range documents {
 		if err := readScope.CheckDocument(scoped, document); err != nil {
 			return nil, err
 		}
+	}
+	if req.BindKnowledgeEvidence != nil {
+		req.BindKnowledgeEvidence(readScope.EvidenceSnapshot)
 	}
 	// Legacy memory summaries do not carry a document source closure. They
 	// cannot be replayed under a newly narrowed or revoked knowledge scope.
