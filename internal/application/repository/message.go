@@ -37,6 +37,9 @@ func (r *messageRepository) HasScopedKnowledgeHistory(ctx context.Context, sessi
 	case "sqlite":
 		query = query.Where("CASE WHEN json_valid(execution_context) " +
 			"THEN json_extract(execution_context,'$.knowledge_scope') ELSE NULL END IS NOT NULL")
+	case "mysql":
+		query = query.Where("JSON_EXTRACT(execution_context,'$.knowledge_scope') IS NOT NULL AND " +
+			"JSON_TYPE(JSON_EXTRACT(execution_context,'$.knowledge_scope')) <> 'NULL'")
 	default:
 		return false, access.ErrForbidden
 	}

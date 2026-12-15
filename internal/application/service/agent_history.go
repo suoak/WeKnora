@@ -194,7 +194,9 @@ func hasScopedKnowledgeHistory(ctx context.Context, repository interfaces.Messag
 	}); ok {
 		return lookup.HasScopedKnowledgeHistory(ctx, session)
 	}
-	return false, nil
+	// An unknown repository cannot prove that a checkpoint is legacy-only.
+	// Disable checkpoint replay and persistence until it implements discovery.
+	return true, nil
 }
 
 // latestContextTokenScale is the scale the newest calibrated turn among rows

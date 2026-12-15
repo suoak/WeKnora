@@ -210,6 +210,13 @@ func TestPrepareWebKnowledgeQABindsLiveEvidenceProvider(t *testing.T) {
 	user.IsActive = false
 	_, err = provider(ctx)
 	require.ErrorIs(t, err, access.ErrForbidden)
+	user.IsActive = true
+	provider = nil
+	req.KnowledgeIDs = []string{"a-denied"}
+	svc.webKnowledgePolicy = webQAPolicy{"a": {Mode: access.WebDocumentsNone}}
+	_, err = svc.prepareWebKnowledgeQA(ctx, req)
+	require.ErrorIs(t, err, access.ErrForbidden)
+	require.Nil(t, provider, "failed document admission must not install a verified-empty provider")
 }
 
 func TestPrepareWebKnowledgeQACustomAgentIntersection(t *testing.T) {

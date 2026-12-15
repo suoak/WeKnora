@@ -7,6 +7,7 @@ are created. The normal Go module cache is reused without removing entries.
 import argparse
 import datetime
 import hashlib
+import io
 import json
 import os
 import re
@@ -52,17 +53,28 @@ def main():
         ('frontend/', 'docs/', 'website-docs/', '.git', 'scripts/', 'images/'))
         or n.startswith('docs/') and n.count('/') == 1 and n.endswith('.go')) and (root / n).is_file()
         and not n.startswith('.env')})
-    receipt['source_sha256'] = {
-        n: hashlib.sha256((root / n).read_bytes()).hexdigest() for n in names
-    }
+    receipt['source_sha256'] = {}
     with tempfile.TemporaryDirectory(prefix=name) as temporary:
         archive = Path(temporary) / 'source.tar.gz'
         with tarfile.open(archive, 'w:gz') as tar:
             for n in names:
-                source = (root / n).resolve()
-                if not source.is_relative_to(root.resolve()) or source.is_symlink():
+                original = root / n
+                source = original.resolve()
+                if not source.is_relative_to(root.resolve()) or original.is_symlink():
                     raise RuntimeError('Unsafe source archive path')
-                tar.add(source, arcname=n, recursive=False)
+                # Hash exactly the bytes archived, even if another independent
+                # edit lands while this large checkout is being snapshotted.
+                data = source.read_bytes()
+                receipt['source_sha256'][n] = hashlib.sha256(data).hexdigest()
+                entry = tar.gettarinfo(str(source), arcname=n)
+                entry.size = len(data)
+                tar.addfile(entry, io.BytesIO(data))
+            manifest = json.dumps(receipt['source_sha256'], sort_keys=True).encode('utf-8')
+            entry = tarfile.TarInfo('.cross-workspace-source-manifest.json')
+            entry.size = len(manifest)
+            entry.mode = 0o600
+            tar.addfile(entry, io.BytesIO(manifest))
+            receipt['source_manifest_sha256'] = hashlib.sha256(manifest).hexdigest()
         receipt['archive_sha256'] = hashlib.sha256(archive.read_bytes()).hexdigest()
         with connect() as client:
             remote_script = (
@@ -102,6 +114,10 @@ def main():
                 " assert all(not m.name.startswith('/') and '..' not in pathlib.PurePosixPath(m.name).parts "
                 "and m.isfile() for m in t.getmembers())\n"
                 " t.extractall(p)\n"
+                "manifest=(p/'.cross-workspace-source-manifest.json').read_bytes()\n"
+                f"assert hashlib.sha256(manifest).hexdigest()=={receipt['source_manifest_sha256']!r}\n"
+                "for entry,digest in json.loads(manifest).items():\n"
+                " assert hashlib.sha256((p/entry).read_bytes()).hexdigest()==digest\n"
                 f"command={command!r}\n"
                 "code=124\n"
                 "try:\n"

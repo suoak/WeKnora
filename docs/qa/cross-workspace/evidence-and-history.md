@@ -14,10 +14,16 @@ because that index cannot yet prefilter by the complete source closure.
 Pure legacy sessions retain their previous behavior. Scoped answer bodies use
 fresh Web membership and complete source checks on history HTTP reads; a
 failure removes derived content while preserving row identity and pagination.
-Legacy conversation search excludes scoped rows before keyword matching and
+Legacy conversation search excludes scoped answer rows before keyword matching and
 cannot reintroduce scoped answers through partner expansion. Scoped follow-up
 suggestion generation/cache reads remain disabled until they carry the same
 proof. Source routes still require integrated verification.
+
+User-authored queries retain their existing session ownership semantics; they
+do not become knowledge evidence. Unverified assistant answers, tool results
+and stored retrieval prompts cannot be replayed into a strict model context.
+MySQL metadata predicates are implemented but have not been exercised on an
+actual MySQL instance; SQLite and PostgreSQL are the tested database backends.
 
 Actual evidence, each limited to its recorded source hashes:
 

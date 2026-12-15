@@ -48,7 +48,8 @@ func TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination(t *testi
 		kbService: kbs, knowService: session.knowledgeService,
 		webWorkspaces: access.NewWebWorkspaceAccessResolver(webQAUser{user: user}, webQAMembers{}, webQATenants{}),
 	}
-	answer := &types.Message{ID: "answer", SessionID: "session", RequestID: "turn", Role: "assistant",
+	answer := &types.Message{
+		ID: "answer", SessionID: "session", RequestID: "turn", Role: "assistant",
 		Content: "Controlled source answer", IsCompleted: true,
 		AgentSteps: types.AgentSteps{{}}, ExecutionContext: types.MessageExecutionContext{
 			KnowledgeScope:    &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
@@ -60,6 +61,14 @@ func TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination(t *testi
 	// A normal history HTTP request has identity, but no per-QA admission grant.
 	freshHTTP := context.WithValue(ctx, types.WebWorkspaceAccessContextKey, nil)
 	require.Equal(t, answer.Content, service.authorizeScopedMessageBodies(freshHTTP, rows)[1].Content)
+	originalResolver := service.webWorkspaces
+	service.webWorkspaces = originalResolver.WithKnowledgePolicy(webQAPolicy{
+		"a": {Mode: access.WebDocumentsNone},
+	})
+	require.Empty(t, service.authorizeScopedMessageBodies(freshHTTP, rows)[1].Content,
+		"the common resolver policy also constrains fresh HTTP history reads")
+	require.Nil(t, originalResolver.KnowledgePolicy(), "configuration copies do not mutate an injected resolver")
+	service.webWorkspaces = originalResolver
 	require.Empty(t, service.authorizeScopedMessageBodies(ctx, rows)[1].Content,
 		"a detached admission grant without the exact read scope cannot become a fresh grant")
 	user.IsActive = false

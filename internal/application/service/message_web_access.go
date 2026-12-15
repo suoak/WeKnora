@@ -66,13 +66,14 @@ func (s *messageService) authorizeScopedMessageBody(ctx context.Context, message
 	}
 	// The existing global ACL gate requires its formal policy adapter; do not
 	// silently interpret nil as an ACL bypass if that feature is enabled.
-	if gate, ok := s.knowService.(interface{ DocumentACLReadEnabled() bool }); ok && gate.DocumentACLReadEnabled() {
+	if gate, ok := s.knowService.(interface{ DocumentACLReadEnabled() bool }); ok &&
+		gate.DocumentACLReadEnabled() && s.webWorkspaces.KnowledgePolicy() == nil {
 		return access.ErrForbidden
 	}
 	scope, err := access.NewWebKnowledgeReadScope(ctx, workspaces, kbs, s.kbService, nil, s.knowService)
 	if err != nil {
 		return err
 	}
-	return scope.CheckEvidence(ctx, message.ExecutionContext.KnowledgeEvidenceVerified,
-		message.ExecutionContext.KnowledgeEvidence)
+	return scope.CheckEvidenceReferences(ctx, message.ExecutionContext.KnowledgeEvidenceVerified,
+		message.ExecutionContext.KnowledgeEvidence, message.KnowledgeReferences)
 }
