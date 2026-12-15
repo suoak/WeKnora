@@ -33,8 +33,10 @@ func (c *aliasCatalogStub) CreateAccessGrant(_ context.Context, ref string, _ ti
 func TestRegisteredAliasURLAndCurrentReads(t *testing.T) {
 	t.Setenv("APP_EXTERNAL_URL", "")
 	ctx := context.Background()
-	resource := &types.StoredResource{ID: "asset", Handle: "AbCdEfGhIjKlMnOpQrStUv", TenantID: 7,
-		StorageBackendID: "backend-a", Provider: "local", PhysicalPath: "storage://backend-a/local://7/source.png"}
+	resource := &types.StoredResource{
+		ID: "asset", Handle: "AbCdEfGhIjKlMnOpQrStUv", TenantID: 7,
+		StorageBackendID: "backend-a", Provider: "local", PhysicalPath: "storage://backend-a/local://7/source.png",
+	}
 	catalog := &aliasCatalogStub{catalogStub: &catalogStub{resource: resource}}
 	inner := &physicalFileStub{savedPath: "local://7/copied.png"}
 	svc := NewResourceCatalogFileService(NewBackendScopedFileService("backend-a", inner), catalog)
@@ -63,8 +65,10 @@ func TestRegisteredAliasURLAndCurrentReads(t *testing.T) {
 }
 
 func TestRegisteredAliasRequiresPinnedBackendAndRawCompatibility(t *testing.T) {
-	resource := &types.StoredResource{Handle: "AbCdEfGhIjKlMnOpQrStUv", StorageBackendID: "backend-a",
-		Provider: "local", PhysicalPath: "storage://backend-a/local://7/source.png"}
+	resource := &types.StoredResource{
+		Handle: "AbCdEfGhIjKlMnOpQrStUv", StorageBackendID: "backend-a",
+		Provider: "local", PhysicalPath: "storage://backend-a/local://7/source.png",
+	}
 	catalog := &aliasCatalogStub{catalogStub: &catalogStub{resource: resource}}
 	for _, backend := range []string{"", "backend-b"} {
 		inner := &physicalFileStub{}

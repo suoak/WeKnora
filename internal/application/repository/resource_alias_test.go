@@ -11,14 +11,22 @@ import (
 func TestRegisteredAliasLookupIncludesAllIdentitiesAndTombstones(t *testing.T) {
 	db, repo := openResourceIntegrityTestDB(t, false)
 	rows := []types.StoredResource{
-		{Handle: "AbCdEfGhIjKlMnOpQrStUv", TenantID: 1, StorageBackendID: "a", Provider: "local",
-			PhysicalPath: "storage://a/local://shared/file.pdf", LocationHash: "a"},
-		{Handle: "BbCdEfGhIjKlMnOpQrStUv", TenantID: 2, StorageBackendID: "b", Provider: "local",
-			PhysicalPath: "storage://b/local://shared/file.pdf", LocationHash: "b", State: types.ResourceStateDeleted},
-		{Handle: "CbCdEfGhIjKlMnOpQrStUv", TenantID: 3, StorageBackendID: "a", Provider: "local",
-			PhysicalPath: "local://shared/file.pdf", LocationHash: "c"},
-		{Handle: "DbCdEfGhIjKlMnOpQrStUv", TenantID: 4, StorageBackendID: "mismatched", Provider: "local",
-			PhysicalPath: "storage://corrupt/local://shared/file.pdf", LocationHash: "d"},
+		{
+			Handle: "AbCdEfGhIjKlMnOpQrStUv", TenantID: 1, StorageBackendID: "a", Provider: "local",
+			PhysicalPath: "storage://a/local://shared/file.pdf", LocationHash: "a",
+		},
+		{
+			Handle: "BbCdEfGhIjKlMnOpQrStUv", TenantID: 2, StorageBackendID: "b", Provider: "local",
+			PhysicalPath: "storage://b/local://shared/file.pdf", LocationHash: "b", State: types.ResourceStateDeleted,
+		},
+		{
+			Handle: "CbCdEfGhIjKlMnOpQrStUv", TenantID: 3, StorageBackendID: "a", Provider: "local",
+			PhysicalPath: "local://shared/file.pdf", LocationHash: "c",
+		},
+		{
+			Handle: "DbCdEfGhIjKlMnOpQrStUv", TenantID: 4, StorageBackendID: "mismatched", Provider: "local",
+			PhysicalPath: "storage://corrupt/local://shared/file.pdf", LocationHash: "d",
+		},
 	}
 	for i := range rows {
 		require.NoError(t, db.Create(&rows[i]).Error)
