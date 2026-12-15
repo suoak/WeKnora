@@ -1,0 +1,8 @@
+{
+  "source_sha": "e88128965e697aa6266b104ea732e2b4515840ac",
+  "status": "PASS",
+  "node_exit_code": 0,
+  "node_version": "v22.22.1",
+  "preprocessor_max_workers": 1,
+  "finished_utc": "2026-12-15T13:33:27.518Z"
+}

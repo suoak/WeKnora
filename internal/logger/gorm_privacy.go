@@ -5,6 +5,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/perftrace"
+
 	gormlog "gorm.io/gorm/logger"
 )
 
@@ -21,6 +23,7 @@ func (l privateGORMLogger) LogMode(level gormlog.LogLevel) gormlog.Interface {
 }
 
 func (l privateGORMLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
+	perftrace.RecordSQLQuery(ctx, time.Since(begin))
 	if !PrivatePayload(ctx) {
 		l.Interface.Trace(ctx, begin, fc, err)
 	}

@@ -1,0 +1,153 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "run_id": "a141083ed7774320b2675aa97ec8ae02",
+  "phase": "restore",
+  "status": "PASS",
+  "browser_page2": "NOT_RUN",
+  "restored_records": 24,
+  "records_remaining": 0,
+  "untouched_siblings": 6,
+  "round_trip_original_hashes": "PASS",
+  "while_trashed_physical_hash": "NOT_RUN",
+  "actor_id": "8984e413-7d34-4f10-ad4f-afe8bfd22b93",
+  "fixtures": [
+    {
+      "knowledge_base_id": "bab36eb2-2340-4584-860e-ab730c8dcf8a",
+      "knowledge_ids": [
+        "5e091826-1746-4e62-849c-3e6262eb69d4",
+        "af7685ef-b4d1-4128-ad90-634e9a84a8c5",
+        "6205e924-1b81-4d58-aeb1-de2ad6872964",
+        "99f49727-4f08-46a0-8280-c2d02b01d7de",
+        "3095e6da-5842-456b-bda9-4fa54bb57908"
+      ],
+      "record_ids": [
+        "648fb2e6-b708-5763-8acf-095995f0acbe",
+        "fcbc5763-babf-5952-a6d2-c3ab1a8e5765",
+        "9e09e604-0751-5a1d-bd71-348b80884b6f",
+        "604b2252-2d55-59a7-a6e5-06fef67e1a93"
+      ],
+      "sha256": [
+        "987b0e63d16525695613d42e49a3c8506726af510e6536f1d52953bb07057d4b",
+        "062231fe4589d870f16205d390049ce2c210a42be62bb4d094f8746ce6fc99bc",
+        "66ab106bd05334d069a53cc7c911c097c291fe56bc75025bc764082f6d0ace33",
+        "23c6f6dab87aef17568e1633d36c871619385169cb1249219e1492aa77dfb2c3",
+        "3e60acbe0abebede00a4ecb036cab78473b54a53a596bb80a875fba1c3f50129"
+      ]
+    },
+    {
+      "knowledge_base_id": "d2efb50c-9a9c-45bc-8cc9-daac4711a4a6",
+      "knowledge_ids": [
+        "62185249-465d-4ce7-b0c4-7e22a725a82e",
+        "1c7bd6fe-ef98-45d9-a30d-55117627853d",
+        "b98aeeed-33d5-4cce-bfbd-e7cfcc45f547",
+        "1a6441ad-dab2-46fb-858f-1124a08b997b",
+        "6400da0c-09e0-4780-ae7a-e5ff05683eae"
+      ],
+      "record_ids": [
+        "002de327-4a68-5d1d-8df7-6434dd8ab10e",
+        "bc0929fc-7ef6-5e05-8f95-118824adedc4",
+        "59bd05de-b140-5921-8a1e-f3d4a8be04bb",
+        "a3ebd8bf-be89-5925-a269-5a6bcbe39e7c"
+      ],
+      "sha256": [
+        "c5b6b489d1b1c1636f11ff4127764a5d6022d4aee24668516ce5a639720b92b6",
+        "7b3de2ebb60ee81a406bc876b7f595d4bb2ed1315b2f65c2d11cf6b8aa32becf",
+        "54ad387191d1ee7ecac9e550c826f1aaf28bb127f2d768d1237344b231ed6159",
+        "8eb4290d353852b0dcfd40be438c4b51d7e2cb0fed73ca886ef09e2911b887b6",
+        "e3576ad5450a46fcbbc730a1b18369d443c39d4af5aa8cc6d4167fabc363f1fe"
+      ]
+    },
+    {
+      "knowledge_base_id": "93601d71-ee5e-46e9-9c7e-ad0f46ab1c73",
+      "knowledge_ids": [
+        "fcb50ea2-1ae4-4168-8df2-23202f076f6a",
+        "d72e22aa-8cd1-44d5-a86e-b2847e72a407",
+        "6c098749-3cd5-49f7-8a76-5b9c071fbe70",
+        "714a746d-9bff-4fcb-acc2-b998d4c64f79",
+        "d54a195f-3b97-4b9f-8e23-34c8d32ff2d2"
+      ],
+      "record_ids": [
+        "45f4d835-ff0f-5e66-ac15-08095052419e",
+        "327dec78-be0f-5c33-953b-edfd62386d48",
+        "6f39f4ef-a23c-5900-a16d-1d9c6f13f6a3",
+        "9b9ef280-cc3b-5b90-8c95-98202d0a0aa9"
+      ],
+      "sha256": [
+        "b237944788f146f8930e3e19603a418150891c3ce99223475f398faf43085c32",
+        "88e7b9853e0da2150a33f02a7e043592f19a475497e87e6cf640bf005dc7105a",
+        "9e71bdfb4d711c9e04d484d0cd4dfeb85e5178ca510e7b45d8f72cde809dcf57",
+        "a79233f0de6d464019a1db4b3315ed0e43cfcc795aad3ff048e8f0059481494b",
+        "a115af1a71c094efcdf9d55b77c6f9f95f6d5fb89a42360b44742409d3e9dea2"
+      ]
+    },
+    {
+      "knowledge_base_id": "279b7c3a-ebf8-4b69-9d53-44b5d36f57c6",
+      "knowledge_ids": [
+        "0a8d6f38-02ac-4282-87f6-b496390c5a98",
+        "16e27de7-ba92-49ae-b03c-62c1e63b71a5",
+        "046f99e0-b8f0-4375-a52f-901315dea1f5",
+        "1f83f54b-96b6-4771-ad65-dc0c112396d1",
+        "c39ba8e1-0682-4ad7-becd-fc4a73e389dc"
+      ],
+      "record_ids": [
+        "23c7231d-4fe9-5985-9a92-5ba4d745ad20",
+        "ea774d4f-4ff5-510f-925c-bbcb8d891c3d",
+        "8848e2a7-4eec-58c6-807a-ed6b6efb0730",
+        "4fd1abdb-0d51-5b60-b9d2-3b408a288a14"
+      ],
+      "sha256": [
+        "eaf530a02cf93789327e298f889aeac7c9f55e98d155b4f4b2ca11cd371e296d",
+        "63556866f603c42c971671dc607261ad490b11ace526dfc239e6b552fd232de2",
+        "12c1f316d496cc9f3710818e7d640b1c80811e3b2cb19c30cf73a466ae3b0ad2",
+        "7944422c5a0e6641db380102a0737c67498216fc3a063a62ff62aba3682c140e",
+        "f9159f6d59f0e670065a13b6b218a54bae38a83643f48823722a3b0ea70ca056"
+      ]
+    },
+    {
+      "knowledge_base_id": "58ca4a9e-6a09-4003-a936-1305ca852873",
+      "knowledge_ids": [
+        "cbe3220b-d547-47a4-89f6-beb3e8260a04",
+        "87154088-c0fe-47f6-ab47-b473ae8d2b2f",
+        "53e11ac3-e975-49b3-93c0-bf19b266b28a",
+        "dcc41e7c-4d5d-4c0d-b971-adbb997e32e9",
+        "8b097593-8491-4613-a3f7-bfead0b5c33f"
+      ],
+      "record_ids": [
+        "6dafdcb0-9df4-5810-b082-d1e82614b704",
+        "976ebf94-a3a0-5bbd-8ab4-7a92be1e706d",
+        "d00b6feb-82cd-5b00-a774-017a7d941610",
+        "f9400bdb-9852-5ffb-8a1f-aa54e78596b9"
+      ],
+      "sha256": [
+        "2daabbc30799c23901a29fd53164f290ebf757b30cfb809e656ef3edc897c55a",
+        "d0f1e658f68c66d6013b24a08c839bb0f2beaa5ba329c8872b216154d50b939b",
+        "3424c78298647fa3e0911e172e6f4718733480e93a9fcbffef6a5bd07b9903e0",
+        "06b2b61548cd7321a59bc09664121579919d5e9e72f38902da72b2fba1741191",
+        "6fb619374abd62209475bdb6810fcf46cd0090acdf293a23919d3976373f425f"
+      ]
+    },
+    {
+      "knowledge_base_id": "d47d34d8-b554-4875-9d79-37b1324cc8f7",
+      "knowledge_ids": [
+        "00ba786a-13e4-4318-b94b-0923e6bdf39f",
+        "17cab9c4-5e35-45c5-8046-cb7a862c5d57",
+        "b3a64627-b81c-42e3-9454-a4da5e75be61",
+        "0f5c5cab-4a91-4241-8fe3-a452b5882213",
+        "51deff97-c224-484b-9b1b-e8224c55d10d"
+      ],
+      "record_ids": [
+        "9fba2cd0-a0de-59e2-950d-b56ad080502e",
+        "676055ea-704f-5e69-aedd-a5adab613037",
+        "8ecc86c7-76f7-5cf4-9e23-4b2a4c72a8fe",
+        "c5b98917-72fe-570e-8654-4e4134580144"
+      ],
+      "sha256": [
+        "45a3bb5005c578adb09b37802db0d584cef5d63c5a818a0ec1edaf721011973b",
+        "d60950502e0a1692c238c8685b577a0022df88f9c1e2aadbe301a99bacad6244",
+        "4101e65ed88e9895595268f878e811438ca130855928c55c71dad3a52b42ab2b",
+        "75c6729f27284c24f10b42fc0e48ff6a815147f40d241d08f8d0a6160f00bd3f",
+        "982d12a7473119f535537af8a9d9eb252e23c69c192ecb732ff12a3c2d99b8c3"
+      ]
+    }
+  ]
+}

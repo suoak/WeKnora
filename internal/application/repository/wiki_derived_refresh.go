@@ -17,6 +17,7 @@ type WikiDerivedRefreshTarget struct {
 	BodyETag, EditSource          string
 	SourceRefs                    types.StringArray
 	Sources, ChangedSources       []string
+	OriginalSources               []string `json:"-"` // server-only closure; omission needs current global withdrawal
 	Version                       int
 	FreshFromVerifiedSource       bool
 	AlreadyProduced               bool
@@ -88,6 +89,9 @@ func WikiDerivedRefreshTargets(ctx context.Context, knowledge string) []WikiDeri
 	defer s.mu.Unlock()
 	var out []WikiDerivedRefreshTarget
 	for slug, t := range s.refresh {
+		if t.PageType == types.WikiPageTypeIndex {
+			continue // Index repair consumes verified page inputs in the existing finalize path.
+		}
 		if s.stale[slug] == "" && !t.AlreadyProduced {
 			continue
 		}
@@ -96,6 +100,7 @@ func WikiDerivedRefreshTargets(ctx context.Context, knowledge string) []WikiDeri
 				t.SourceRefs = append(types.StringArray(nil), t.SourceRefs...)
 				t.Sources = append([]string(nil), t.Sources...)
 				t.ChangedSources = append([]string(nil), t.ChangedSources...)
+				t.OriginalSources = append([]string(nil), t.OriginalSources...)
 				out = append(out, t)
 				break
 			}

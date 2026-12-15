@@ -103,6 +103,9 @@ func (r *wikiPageRepository) Create(ctx context.Context, page *types.WikiPage) (
 	return withWikiMCPProofWrite(ctx, func() error {
 		original := *page
 		err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := lockAssetWikiRepair(ctx, tx); err != nil {
+				return err
+			}
 			if err := beforeWikiMCPMutation(tx, ctx); err != nil {
 				return err
 			}
@@ -285,8 +288,8 @@ func (r *wikiPageRepository) GetRevision(
 }
 
 // PruneRevisions applies the two-tier retention described by req: the soft
-// cap only touches snapshots whose author is listed as prunable, the hard cap
-// applies to everything.
+// cap only touches explicitly generated snapshots listed as prunable. Neither
+// cap authorizes destruction of human, agent, reverted or unknown bodies.
 func (r *wikiPageRepository) PruneRevisions(ctx context.Context, req types.WikiRevisionPruneRequest) error {
 	if req.PageID == "" {
 		return nil
@@ -294,15 +297,16 @@ func (r *wikiPageRepository) PruneRevisions(ctx context.Context, req types.WikiR
 	db := r.db.WithContext(ctx)
 	if req.KeepFromVersion > 0 && len(req.PrunableSources) > 0 {
 		if err := db.
-			Where("page_id = ? AND version < ? AND edit_source IN ?",
-				req.PageID, req.KeepFromVersion, req.PrunableSources).
+			Where("page_id = ? AND version < ? AND edit_source IN ? AND edit_source=? AND COALESCE(editor_id,'')=''",
+				req.PageID, req.KeepFromVersion, req.PrunableSources, types.WikiEditSourcePipeline).
 			Delete(&types.WikiPageRevision{}).Error; err != nil {
 			return err
 		}
 	}
 	if req.HardKeepFromVersion > 0 {
 		if err := db.
-			Where("page_id = ? AND version < ?", req.PageID, req.HardKeepFromVersion).
+			Where("page_id = ? AND version < ? AND edit_source=? AND "+
+				"COALESCE(editor_id,'')=''", req.PageID, req.HardKeepFromVersion, types.WikiEditSourcePipeline).
 			Delete(&types.WikiPageRevision{}).Error; err != nil {
 			return err
 		}
@@ -310,16 +314,14 @@ func (r *wikiPageRepository) PruneRevisions(ctx context.Context, req types.WikiR
 	return nil
 }
 
-// DeleteRevisionsByPage hard-deletes a page's whole snapshot history. Pages
-// themselves are soft-deleted, but a soft-deleted page is unreachable through
-// every read path, so its snapshots would be dead weight — and they are the
-// bulkiest rows the wiki stores.
+// DeleteRevisionsByPage removes only explicitly generated snapshots. Authored
+// and unknown bodies remain retained even when their page is soft-deleted.
 func (r *wikiPageRepository) DeleteRevisionsByPage(ctx context.Context, pageID string) error {
 	if pageID == "" {
 		return nil
 	}
 	return r.db.WithContext(ctx).
-		Where("page_id = ?", pageID).
+		Where("page_id = ? AND edit_source=? AND COALESCE(editor_id,'')=''", pageID, types.WikiEditSourcePipeline).
 		Delete(&types.WikiPageRevision{}).Error
 }
 
@@ -1455,15 +1457,21 @@ func (r *wikiPageRepository) DeleteFoldersByKnowledgeBaseID(
 	return r.deleteByTenantAndKnowledgeBase(ctx, tenantID, kbID, &types.WikiFolder{})
 }
 
-// DeleteRevisionsByKnowledgeBaseID hard-deletes all wiki page revisions in a
-// knowledge base. wiki_page_revisions has no deleted_at column — it stores
-// immutable snapshots, not soft-deletable rows — so GORM's Delete falls back
-// to a physical DELETE, same as DeleteRevisionsByPage but scoped to the KB
-// via the indexed knowledge_base_id column.
+// DeleteRevisionsByKnowledgeBaseID removes generated snapshots in this scope.
+// Authored/unknown history is retained independently of page or KB cleanup.
 func (r *wikiPageRepository) DeleteRevisionsByKnowledgeBaseID(
 	ctx context.Context, tenantID uint64, kbID string,
 ) error {
-	return r.deleteByTenantAndKnowledgeBase(ctx, tenantID, kbID, &types.WikiPageRevision{})
+	if tenantID == 0 || kbID == "" {
+		return nil
+	}
+	return r.db.WithContext(ctx).Where(
+		"tenant_id=? AND knowledge_base_id=? AND edit_source=? AND "+
+			"COALESCE(editor_id,'')=''",
+		tenantID,
+		kbID,
+		types.WikiEditSourcePipeline,
+	).Delete(&types.WikiPageRevision{}).Error
 }
 
 // DeleteIssuesByKnowledgeBaseID soft-deletes all wiki page issues in a

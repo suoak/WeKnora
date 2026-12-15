@@ -1,0 +1,529 @@
+// Package recycle persists recoverable trash without destroying knowledge,
+// chunks or files. Its caller must authorize the current actor and verify each
+// resource receipt against storage before invoking Trash.
+package recycle
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/assetlifecycle"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref"
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ErrIncomplete prevents trash when the original cannot be retained.
+var ErrIncomplete = errors.New("asset retention manifest is incomplete")
+
+// ResourceReceipt identifies immutable bytes verified by the lifecycle service.
+type ResourceReceipt struct {
+	ID     string `json:"id"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
+
+// Selection binds admission to a current knowledge/content/lifecycle snapshot.
+type Selection struct {
+	ID        string
+	Version   int64
+	UpdatedAt time.Time
+	Resources []ResourceReceipt
+	// PermissionSnapshot is server-produced audit evidence, never authority.
+	PermissionSnapshot json.RawMessage `json:"permission_snapshot,omitempty"`
+	RecoveryMetadata   json.RawMessage `json:"recovery_metadata,omitempty"`
+}
+
+// TrashCommand is internal service input, never decoded from an HTTP body.
+type TrashCommand struct {
+	TenantID    uint64
+	KBID        string
+	ActorID     string
+	OperationID string
+	Reason      string
+	// Cause is server-produced. HTTP lifecycle DTOs never contain this field.
+	// Non-user causes require the caller's persisted source-operation proof.
+	Cause assetlifecycle.Cause
+	Items []Selection
+}
+
+// TrashRecord supplies governance metadata; private recovery material is omitted.
+type TrashRecord struct {
+	ID              string     `json:"id" gorm:"primaryKey"`
+	TenantID        uint64     `json:"tenant_id"`
+	KnowledgeID     string     `json:"knowledge_id"`
+	KnowledgeBaseID string     `json:"knowledge_base_id"`
+	ActorID         string     `json:"actor_id"`
+	OperationID     string     `json:"operation_id"`
+	Reason          string     `json:"reason"`
+	TrashedAt       time.Time  `json:"trashed_at"`
+	RestoredAt      *time.Time `json:"restored_at,omitempty"`
+	Snapshot        string     `json:"-"`
+	Manifest        string     `json:"-"`
+	RequestHash     string     `json:"-"`
+}
+
+// TableName pins the recovery table name.
+func (TrashRecord) TableName() string { return "knowledge_trash_records" }
+
+// Store participates in the caller's database; it never changes byte storage.
+type Store struct{ db *gorm.DB }
+
+// New constructs a transactional recycle adapter.
+func New(db *gorm.DB) *Store { return &Store{db: db} }
+
+type knowledge struct {
+	ID                 string
+	TenantID           uint64
+	KnowledgeBaseID    string
+	FilePath           string
+	EnableStatus       string
+	ParseStatus        string
+	Metadata           string `json:"-"`
+	UpdatedAt          time.Time
+	PermissionSnapshot json.RawMessage `gorm:"-" json:"permission_snapshot,omitempty"`
+	RecoveryMetadata   json.RawMessage `gorm:"-" json:"recovery_metadata,omitempty"`
+}
+
+func operationID(request, knowledgeID string) string {
+	sum := sha256.Sum256([]byte(request + "\x00" + knowledgeID))
+	return hex.EncodeToString(sum[:])
+}
+
+// Trash serializes risk admission on the KB, installs retention/suppression
+// first, then commits soft visibility and lifecycle/audit events atomically.
+// It does not call any destructive deletion service or adjust physical quota.
+func (s *Store) Trash(ctx context.Context, c TrashCommand) ([]TrashRecord, error) {
+	if c.Cause == "" {
+		c.Cause = assetlifecycle.UserTrash
+	}
+	target := assetlifecycle.Trashed
+	switch c.Cause {
+	case assetlifecycle.UserTrash, assetlifecycle.SourceDeleted:
+	case assetlifecycle.RevisionReplaced:
+		target = assetlifecycle.Archived
+	case assetlifecycle.SourceRevoked:
+		target = assetlifecycle.Revoked
+	default:
+		return nil, errors.New("invalid retained asset cause")
+	}
+	if c.TenantID == 0 || c.KBID == "" || c.ActorID == "" || c.OperationID == "" || len(c.OperationID) > 64 ||
+		len(c.Items) == 0 || len(c.Items) > 200 {
+		return nil, errors.New("invalid trash command")
+	}
+	items := append([]Selection(nil), c.Items...)
+	sort.Slice(items, func(i, j int) bool { return items[i].ID < items[j].ID })
+	for n, item := range items {
+		if item.ID == "" || item.Version < 0 || item.UpdatedAt.IsZero() || (n > 0 && items[n-1].ID == item.ID) {
+			return nil, errors.New("invalid trash selection")
+		}
+		items[n].UpdatedAt = item.UpdatedAt.UTC()
+		if len(item.PermissionSnapshot) > 16384 ||
+			(len(item.PermissionSnapshot) > 0 && !json.Valid(item.PermissionSnapshot)) {
+			return nil, errors.New("invalid permission audit snapshot")
+		}
+		items[n].PermissionSnapshot = append(json.RawMessage(nil), item.PermissionSnapshot...)
+		if len(item.RecoveryMetadata) > 1<<20 ||
+			(len(item.RecoveryMetadata) > 0 && !json.Valid(item.RecoveryMetadata)) {
+			return nil, errors.New("invalid recovery metadata")
+		}
+		items[n].RecoveryMetadata = append(json.RawMessage(nil), item.RecoveryMetadata...)
+		items[n].Resources = append([]ResourceReceipt(nil), item.Resources...)
+		sort.Slice(items[n].Resources, func(i, j int) bool {
+			return items[n].Resources[i].ID < items[n].Resources[j].ID
+		})
+	}
+	c.Items = items
+	c.Reason = strings.TrimSpace(c.Reason)
+	encoded, err := json.Marshal(c)
+	if err != nil {
+		return nil, err
+	}
+	requestDigest := sha256.Sum256(encoded)
+	requestHash := hex.EncodeToString(requestDigest[:])
+	var records []TrashRecord
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// This metadata lock grants no content access. It serializes the ratio
+		// snapshot and all lifecycle operations targeting the same KB.
+		var kb struct {
+			ID       string
+			TenantID uint64
+		}
+		if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id=? AND tenant_id=? AND deleted_at IS NULL", c.KBID, c.TenantID).Take(&kb).Error; err != nil {
+			return err
+		}
+		var existing []TrashRecord
+		if err := tx.Where("tenant_id=? AND operation_id=?", c.TenantID, c.OperationID).
+			Order("knowledge_id").Find(&existing).Error; err != nil {
+			return err
+		}
+		if len(existing) > 0 {
+			if len(existing) != len(items) {
+				return journal.ErrReplayMismatch
+			}
+			for n, row := range existing {
+				if row.KnowledgeID != items[n].ID || row.ActorID != c.ActorID || row.KnowledgeBaseID != c.KBID ||
+					row.Reason != c.Reason || row.RequestHash != requestHash {
+					return journal.ErrReplayMismatch
+				}
+			}
+			records = existing
+			return nil
+		}
+		// Serialize employee 24h admission across KBs as well as credentials.
+		// The actor row is created transactionally and retained as a lock key.
+		if err := tx.Exec(`INSERT INTO knowledge_asset_actor_locks(tenant_id,actor_id) VALUES(?,?)
+ON CONFLICT(tenant_id,actor_id) DO NOTHING`, c.TenantID, c.ActorID).Error; err != nil {
+			return err
+		}
+		var lock struct{ ActorID string }
+		if err := tx.Table("knowledge_asset_actor_locks").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id=? AND actor_id=?", c.TenantID, c.ActorID).Take(&lock).Error; err != nil {
+			return err
+		}
+		p := assetlifecycle.DefaultPolicy()
+		core := false
+		var configured struct {
+			Settings      string
+			CoreProtected bool
+		}
+		err := tx.Table("knowledge_asset_policies").Where("tenant_id=? AND knowledge_base_id=?", c.TenantID, c.KBID).
+			Take(&configured).Error
+		if err == nil {
+			if err = json.Unmarshal([]byte(configured.Settings), &p); err != nil {
+				return err
+			}
+			core = configured.CoreProtected
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		var active, previous int64
+		if err := tx.Table("knowledges").
+			Where("tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL", c.TenantID, c.KBID).
+			Where(`NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles a WHERE a.tenant_id=knowledges.tenant_id
+AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
+			Count(&active).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&journal.Event{}).
+			Where("tenant_id=? AND actor_id=? AND cause=? AND to_state=? AND created_at>?",
+				c.TenantID, c.ActorID, assetlifecycle.UserTrash, assetlifecycle.Trashed,
+				time.Now().UTC().Add(-24*time.Hour)).
+			Where("from_state=?", assetlifecycle.Active).
+			Count(&previous).Error; err != nil {
+			return err
+		}
+		decision, err := p.EmployeeDeleteRisk(assetlifecycle.RiskBasis{
+			Selected: len(items), PreviouslyDeleted: int(previous),
+			ActiveInKB: int(active), CoreProtected: core,
+		})
+		if err != nil {
+			return err
+		}
+		if c.Cause == assetlifecycle.UserTrash {
+			if err = decision.AdmitP0(c.Reason); err != nil {
+				return err
+			}
+		}
+		for _, item := range items {
+			row, err := loadKnowledge(tx, c.TenantID, c.KBID, item)
+			if err != nil {
+				return err
+			}
+			if row.ParseStatus == "deleting" {
+				return journal.ErrConflict
+			}
+			manifest, err := retainResources(tx, c.TenantID, item)
+			if err != nil {
+				return err
+			}
+			if row.FilePath != "" {
+				var original int64
+				for _, receipt := range item.Resources {
+					var n int64
+					if err := tx.Table("resources").
+						Where("id=? AND tenant_id=? AND ('resource://' || handle=? OR physical_path=?)",
+							receipt.ID, c.TenantID, row.FilePath, row.FilePath).Count(&n).Error; err != nil {
+						return err
+					}
+					original += n
+				}
+				if original == 0 {
+					return ErrIncomplete
+				}
+			}
+			row.PermissionSnapshot = item.PermissionSnapshot
+			row.RecoveryMetadata = item.RecoveryMetadata
+			snapshot, err := json.Marshal(row)
+			if err != nil {
+				return err
+			}
+			record := TrashRecord{
+				ID:       uuid.NewSHA1(uuid.NameSpaceOID, []byte(operationID(c.OperationID, item.ID))).String(),
+				TenantID: c.TenantID, KnowledgeID: item.ID, KnowledgeBaseID: c.KBID,
+				ActorID: c.ActorID, OperationID: c.OperationID,
+				Reason: c.Reason, TrashedAt: time.Now().UTC(), Snapshot: string(snapshot), Manifest: manifest,
+				RequestHash: requestHash,
+			}
+			if err := tx.Create(&record).Error; err != nil {
+				return err
+			}
+			if err := protectBindings(tx, c.TenantID, record.ID, item.ID, item.Resources); err != nil {
+				return err
+			}
+			if err := retainWikiContributions(tx, c.TenantID, item.ID, record.ID); err != nil {
+				return err
+			}
+			if c.Cause == assetlifecycle.UserTrash {
+				if err := suppress(tx, row, record.ID); err != nil {
+					return err
+				}
+			}
+			stamp, err := knowledgeTimestampCAS(tx, c.TenantID, item.ID, item.UpdatedAt)
+			if err != nil {
+				return err
+			}
+			changed := tx.Table("knowledges").Where("id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?",
+				item.ID, c.TenantID, stamp).Updates(map[string]any{"deleted_at": record.TrashedAt})
+			if changed.Error != nil {
+				return changed.Error
+			}
+			if changed.RowsAffected != 1 {
+				return journal.ErrConflict
+			}
+			digest := sha256.Sum256(append(snapshot, []byte(manifest)...))
+			_, err = journal.New(tx).Commit(ctx, journal.Command{
+				TenantID: c.TenantID, KnowledgeID: item.ID,
+				OperationID: operationID(c.OperationID, item.ID), ActorID: c.ActorID, ExpectedVersion: item.Version,
+				From: assetlifecycle.Active, To: target, Cause: c.Cause,
+				EvidenceDigest: hex.EncodeToString(digest[:]),
+			})
+			if err != nil {
+				return err
+			}
+			records = append(records, record)
+		}
+		// Machine-generated KB text can contain the removed contribution.
+		// Keep the user's description; rebuild only the derived profile later.
+		return tx.Table("knowledge_bases").Where("id=? AND tenant_id=?", c.KBID, c.TenantID).
+			Update("generated_profile", nil).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return records, nil
+}
+
+// SQLite preserves historical CURRENT_TIMESTAMP text without the timezone and
+// fractional suffix emitted by the Go driver. Compare the exact parsed instant
+// first, then CAS using the original stored text; never round timestamps.
+func knowledgeTimestampCAS(tx *gorm.DB, tenant uint64, id string, expected time.Time) (any, error) {
+	if tx.Name() != "sqlite" {
+		return expected, nil
+	}
+	var stored struct {
+		UpdatedAt time.Time
+		Token     string
+	}
+	result := tx.Raw("SELECT updated_at,CAST(updated_at AS TEXT) AS token FROM knowledges WHERE tenant_id=? AND id=?",
+		tenant, id).Scan(&stored)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected != 1 || !stored.UpdatedAt.Equal(expected) {
+		return nil, journal.ErrConflict
+	}
+	return stored.Token, nil
+}
+
+func loadKnowledge(tx *gorm.DB, tenant uint64, kb string, item Selection) (*knowledge, error) {
+	var row knowledge
+	err := tx.Table("knowledges").Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id,tenant_id,knowledge_base_id,file_path,enable_status,parse_status,metadata,updated_at").
+		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL", item.ID, tenant, kb).
+		Take(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	if !row.UpdatedAt.Equal(item.UpdatedAt) {
+		return nil, journal.ErrConflict
+	}
+	return &row, nil
+}
+
+func retainResources(tx *gorm.DB, tenant uint64, item Selection) (string, error) {
+	ids := map[string]bool{}
+	for _, r := range item.Resources {
+		decoded, err := hex.DecodeString(r.SHA256)
+		if r.ID == "" || r.Size < 0 || ids[r.ID] || err != nil || len(decoded) != sha256.Size {
+			return "", ErrIncomplete
+		}
+		ids[r.ID] = true
+		var row struct {
+			ID          string
+			Size        int64
+			ContentHash string
+		}
+		if err := tx.Table("resources").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id=? AND tenant_id=? AND state='active' AND deleted_at IS NULL", r.ID, tenant).
+			Take(&row).Error; err != nil {
+			return "", err
+		}
+		if row.Size < 0 || (row.Size > 0 && row.Size != r.Size) {
+			return "", ErrIncomplete
+		}
+		if row.ContentHash != "" && !strings.EqualFold(row.ContentHash, r.SHA256) {
+			return "", ErrIncomplete
+		}
+	}
+	var bound []struct{ ResourceID string }
+	if err := tx.Table("resource_bindings").Select("DISTINCT resource_id").
+		Where("tenant_id=? AND owner_type='knowledge' AND owner_id=?", tenant, item.ID).Find(&bound).Error; err != nil {
+		return "", err
+	}
+	for _, r := range bound {
+		if !ids[r.ResourceID] {
+			return "", ErrIncomplete
+		}
+	}
+	// A same-tenant object is not necessarily this document's resource. Reject
+	// surplus receipts instead of silently retaining another document's bytes.
+	// Legacy unbound originals must be enrolled before requesting trash.
+	if len(bound) != len(ids) {
+		return "", ErrIncomplete
+	}
+	encoded, err := json.Marshal(item.Resources)
+	return string(encoded), err
+}
+
+func protectBindings(tx *gorm.DB, tenant uint64, record, knowledgeID string,
+	receipts []ResourceReceipt,
+) error {
+	for _, r := range receipts {
+		if err := tx.Exec(`INSERT INTO resource_bindings
+(id,resource_id,tenant_id,owner_type,owner_id,relation,created_at)
+VALUES(?,?,?,'knowledge_asset',?,'retained',?)`,
+			uuid.NewString(), r.ID, tenant, record, time.Now().UTC()).Error; err != nil {
+			return err
+		}
+		if err := tx.Table("resources").Where("id=? AND tenant_id=?", r.ID, tenant).
+			Updates(map[string]any{"lifecycle": "persistent", "expires_at": nil}).Error; err != nil {
+			return err
+		}
+		if err := revokeTrashedGrants(tx, tenant, knowledgeID, r.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// revokeTrashedGrants retires the capabilities minted through the document being
+// trashed. It is scoped to the recorded origin, not the whole resource: bytes can
+// be shared by several documents, and a grant recorded for another live document
+// is still revalidated against that document's own current state, so revoking it
+// here would only break a legitimate reader.
+//
+// Live redemption revalidation is the primary gate; this revocation is the
+// durable half so a trashed origin stays denied even if a later restore, rename
+// or binding change would otherwise make an old row match again.
+//
+// Rows with no recorded origin (legacy authority_version=0 capabilities) cannot
+// be attributed to any document and are retired too — no redemption may honor
+// them regardless, and leaving them live would leave an unattributable row for a
+// resource whose origin was just trashed.
+//
+// Only when nothing else still claims the resource does it fall back to resource
+// -wide revocation. Restore never un-revokes: a restored document re-renders and
+// mints fresh authority.
+func revokeTrashedGrants(tx *gorm.DB, tenant uint64, knowledgeID, resourceID string) error {
+	now := time.Now().UTC()
+	err := tx.Table("resource_access_grants").
+		Where("resource_id=? AND revoked_at IS NULL", resourceID).
+		Where("(owner_type='knowledge' AND owner_id=?) OR owner_type='' OR owner_id=''", knowledgeID).
+		Update("revoked_at", now).Error
+	if err != nil {
+		return err
+	}
+	var live int64
+	err = tx.Table("resource_bindings").
+		Where("resource_id=? AND tenant_id=? AND owner_type<>'knowledge_asset'", resourceID, tenant).
+		Where("owner_type<>'knowledge' OR owner_id<>?", knowledgeID).
+		Count(&live).Error
+	if err != nil {
+		return err
+	}
+	if live > 0 {
+		return nil
+	}
+	return tx.Table("resource_access_grants").
+		Where("resource_id=? AND revoked_at IS NULL", resourceID).
+		Update("revoked_at", now).Error
+}
+
+func suppress(tx *gorm.DB, row *knowledge, record string) error {
+	metadata := map[string]any{}
+	if row.Metadata != "" {
+		if err := json.Unmarshal([]byte(row.Metadata), &metadata); err != nil {
+			return err
+		}
+	}
+	ds, _ := metadata["datasource_id"].(string)
+	external, _ := metadata["external_id"].(string)
+	if stable, ok := metadata["sink_external_id"].(string); ok && stable != "" {
+		external = stable
+	}
+	if ds == "" {
+		return nil
+	}
+	if external == "" {
+		return fmt.Errorf("source identity missing: %w", ErrIncomplete)
+	}
+	return tx.Exec(`INSERT INTO knowledge_sync_suppressions
+(tenant_id,data_source_id,external_id,knowledge_id,trash_record_id,created_at)
+VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id,data_source_id,external_id) DO UPDATE SET
+knowledge_id=excluded.knowledge_id,trash_record_id=excluded.trash_record_id,
+created_at=excluded.created_at,released_at=NULL`,
+		row.TenantID, ds, external, row.ID, record, time.Now().UTC()).Error
+}
+
+func retainWikiContributions(tx *gorm.DB, tenant uint64, knowledgeID, record string) error {
+	normalized, err := wikiref.KnowledgeIDSQL(tx.Name(), "source")
+	if err != nil {
+		return err
+	}
+	sources, err := wikiref.SourceArraySQL(tx.Name(), "p")
+	if err != nil {
+		return err
+	}
+	expand := `json_each(` + sources + `) source`
+	if tx.Name() == "postgres" {
+		expand = `jsonb_array_elements_text(` + sources + `) source(id)`
+	}
+	predicate := "EXISTS(SELECT 1 FROM " + expand + " WHERE " + normalized + "=?)"
+	var pages []struct {
+		ID      string
+		Version int
+	}
+	if err := tx.Raw("SELECT p.id,p.version FROM wiki_pages p WHERE p.tenant_id=? AND "+predicate,
+		tenant, knowledgeID).Scan(&pages).Error; err != nil {
+		return err
+	}
+	for _, page := range pages {
+		if err := tx.Exec(`INSERT INTO knowledge_asset_wiki_holds
+(tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at) VALUES(?,?,?,?,?,?)`,
+			tenant, page.ID, record, knowledgeID, page.Version, time.Now().UTC()).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}

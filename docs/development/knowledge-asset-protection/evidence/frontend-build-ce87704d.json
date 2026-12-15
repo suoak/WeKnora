@@ -1,0 +1,27 @@
+{
+  "source_sha": "ce87704d37d4c170f3b43d480597a63e38e42cb5",
+  "status": "PASS",
+  "navigation_tests": {
+    "status": "PASS",
+    "passed": 6
+  },
+  "type_check": "PASS",
+  "build_attempts": [
+    {
+      "attempt": 1,
+      "status": "FAIL",
+      "log_sha256": "3687478f99152587c3170afe741348cfd84ee219c17954590bd9167b43b4bf08"
+    },
+    {
+      "attempt": 2,
+      "status": "FAIL",
+      "log_sha256": "000abeec23848835c91fae574966412172679bfcbcb67bc69d68bb46dfb48a8f"
+    },
+    {
+      "attempt": 3,
+      "status": "PASS",
+      "log_sha256": "8126439c3080ded4e992263ce528ab2723e6e912a9278ec050da23a821a0322f"
+    }
+  ],
+  "successful_build": "Vite programmatic entry file with one CSS preprocessor worker; ordinary CSS processing and production build remain enabled"
+}

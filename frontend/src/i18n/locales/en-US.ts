@@ -1,7 +1,9 @@
+import { assetMessagesEn } from '../assetMessages'
 import { notificationsEn } from '../notificationMessages'
 import { branding } from '../../config/branding'
 
 export default {
+  assets: assetMessagesEn,
   wikiTableReview: {
     open: "View retained review metadata",
     boundary: "Viewing metadata makes no model call. Resuming scheduling does not adopt a candidate. Changed inputs may incur another model charge.",
@@ -3346,6 +3348,8 @@ export default {
         'knowledge.historical_attribution_reverted': 'Historical attribution reverted',
         'knowledge.updated': 'Knowledge updated',
         'knowledge.deleted': 'Knowledge deleted',
+        'knowledge.trashed': 'Knowledge moved to recycle bin',
+        'knowledge.restored': 'Knowledge restored',
         'knowledge.batch_deleted': 'Knowledge batch deleted',
         'knowledge.reparse_started': 'Reparse started',
         'knowledge.parse_canceled': 'Parsing canceled',

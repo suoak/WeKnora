@@ -269,7 +269,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Decorate(service.ConfigureChunkDocumentReads))
 	must(container.Decorate(service.ConfigureKnowledgeBaseDocumentReads))
 	must(container.Provide(middleware.NewDocumentCoreReadBoundary))
-	must(container.Provide(service.NewPortalPersonalKnowledge))
 	must(container.Provide(mcpserver.NewConfiguredPersonalServer))
 	must(container.Provide(service.NewPersonalContent))
 	must(container.Decorate(mcpserver.ConfigurePersonalContentServer))
@@ -342,10 +341,34 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewStorageBackendRepository))
 	must(container.Provide(repository.NewResourceRepository))
 	must(container.Provide(repository.NewTemporaryDocumentRepository))
-	must(container.Provide(service.NewResourceCatalog))
 	// TenantStoreOwnership adapter used by the retriever factory functions
 	// to verify that a resolved VectorStore belongs to the caller's tenant.
+	// Register it (and every service the grant-authority adapter composes)
+	// before any provider resolves the resource catalog: the loader pulls in
+	// PortalPersonalKnowledge, which requires this ownership adapter.
 	must(container.Provide(retriever.NewVectorStoreRepoOwnership))
+	must(container.Provide(service.NewPortalPersonalKnowledge))
+	must(container.Provide(service.NewAssetResourceAccessLoader))
+	must(container.Provide(service.NewAssetLifecycleService))
+	// The catalog mints and redeems resource capability URLs. Its authority
+	// adapter is wired at construction, before the catalog is ever handed to a
+	// caller, so there is no interval in which a live catalog lacks an adapter
+	// and the many direct NewResourceCatalog test/worker call sites keep
+	// working with a fail-closed default.
+	must(container.Provide(func(
+		repo interfaces.ResourceRepository,
+		loader *service.AssetResourceAccessLoader,
+	) (interfaces.ResourceCatalog, error) {
+		catalog := service.NewResourceCatalog(repo)
+		setter, ok := catalog.(interface {
+			SetGrantAuthority(access.GrantAuthorityIssuer, access.IssuedGrantRevalidator)
+		})
+		if !ok {
+			return nil, fmt.Errorf("resource catalog does not accept a grant authority adapter")
+		}
+		setter.SetGrantAuthority(loader, loader)
+		return catalog, nil
+	}))
 	must(container.Provide(service.NewWebSearchService))
 	must(container.Provide(service.NewWebSearchProviderService))
 	must(container.Provide(NewEngineFactory))
@@ -517,6 +540,25 @@ func BuildContainer(container *dig.Container) *dig.Container {
 		must(container.Invoke(registerLiteModelConcurrencyLimiter))
 	}
 	must(container.Provide(service.NewTemporaryDocumentService))
+	// KnowledgeBaseService needs the scheduler even before it starts. Register
+	// its side-effect-free constructor before resolving lifecycle orchestration.
+	must(container.Provide(datasource.NewScheduler))
+	// dig permits one decorator per type; document-read policy already owns
+	// those decorators. Attach lifecycle orchestration after construction,
+	// before cleanup/sync workers can observe the services. This also avoids
+	// Asset -> Portal -> Model -> Tenant -> Asset construction cycles.
+	must(container.Invoke(func(knowledge interfaces.KnowledgeService, kbs interfaces.KnowledgeBaseService,
+		tenants interfaces.TenantService, assets *service.AssetLifecycleService,
+	) error {
+		if _, err := service.ConfigureKnowledgeAssetLifecycle(knowledge, assets); err != nil {
+			return err
+		}
+		if _, err := service.ConfigureKnowledgeBaseAssetGovernance(kbs, assets); err != nil {
+			return err
+		}
+		_, err := service.ConfigureTenantAssetGovernance(tenants, assets)
+		return err
+	}))
 	must(container.Invoke(startTemporaryDocumentCleanup))
 
 	// Chat pipeline components for processing chat requests
@@ -525,7 +567,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// Data source sync framework
 	logger.Debugf(ctx, "[Container] Registering data source sync framework...")
 	must(container.Provide(initConnectorRegistryWithFeishu))
-	must(container.Provide(datasource.NewScheduler))
 	must(container.Provide(service.NewDataSourceService))
 	must(container.Invoke(startFeishuSyncControl))
 	must(container.Invoke(startDataSourceScheduler))
@@ -604,6 +645,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewUsageAnalyticsHandler))
 	must(container.Provide(handler.NewKnowledgeBaseHandler))
 	must(container.Provide(handler.NewKnowledgeHandler))
+	must(container.Decorate(handler.ConfigureKnowledgeAssetHandler))
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))
 	must(container.Provide(handler.NewTagHandler))
@@ -1052,6 +1094,13 @@ func initDatabase(cfg *config.Config) (*gorm.DB, error) {
 	}
 	if db.Migrator().HasTable("feishu_private_kbs") {
 		db = types.EnablePrivateKBGuards(db)
+	}
+	if db.Migrator().HasTable("knowledge_trash_records") {
+		var err error
+		db, err = types.EnableAssetLifecycleGuards(db)
+		if err != nil {
+			return nil, err
+		}
 	}
 	return types.EnableEvaluationCorpusGuards(db)
 }

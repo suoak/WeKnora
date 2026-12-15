@@ -1,0 +1,56 @@
+{
+  "status": "PARTIAL",
+  "source_sha": "7a28fe297064b11c9ca3de10ab28953812afc663",
+  "predecessor_sha": "b7284bd19be365c14101f1d4c09d1ee3f4e1b834",
+  "observed_utc": "2026-12-15T06:10:57.629826+00:00",
+  "predecessor_linux_tests": {
+    "status": "PASS",
+    "passed_events": 265,
+    "failed_events": 0,
+    "skipped_events": 0,
+    "receipt": "application-test-host-b7284bd19.json"
+  },
+  "predecessor_native_build": "PASS",
+  "new_cancellation_test_backend": "SQLite",
+  "strict_probe_local_tests": {
+    "status": "PASS",
+    "parent_tests": 4,
+    "subtests": 3
+  },
+  "go_vet_service_predecessor": "PASS",
+  "latest_linux": "PASS",
+  "independent_review": {
+    "status": "FAIL",
+    "report": "lifecycle-cancellation-review-7a28fe297.md",
+    "findings": [
+      "F1 generation-specific queue mutation",
+      "F2 advisory timeout and external IO under DB lock",
+      "F3 unstable absence snapshot",
+      "F4 canceled-context retry metadata"
+    ]
+  },
+  "real_worker_restart": "NOT_RUN",
+  "postgres_compensation_concurrency": "NOT_RUN",
+  "database_connection_loss": "NOT_RUN",
+  "deployment": "NOT_RUN",
+  "pushed": true,
+  "latest_linux_tests": "PASS",
+  "latest_linux_reason": "Attempt 3 reused SHA256-verified source from rejected attempt 2; all original host admission checks passed",
+  "latest_linux_raw_receipt": "application-test-host-7a28fe297-attempt-3.json",
+  "created_containers_latest_attempt": 0,
+  "latest_linux_counts": {
+    "pass": 294,
+    "fail": 0,
+    "skip": 0
+  },
+  "latest_native_build": "PASS",
+  "alternative_architecture": {
+    "status": "PARTIAL",
+    "agent": "antigravity",
+    "actual_model": "UNKNOWN",
+    "task_id": "task_174f5c63db3f",
+    "dispatch_id": "ctx_8144354bf189"
+  },
+  "staging_reuse_commit": "2fa96d942b739e018c59969564a19f1a17b76cff",
+  "staging_reuse_commit_pushed": false
+}

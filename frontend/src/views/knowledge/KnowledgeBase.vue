@@ -2274,6 +2274,15 @@ const deleteKnowledgeDocuments = async (
       return;
     }
     submitted = true;
+    if (Array.isArray(res.data?.records)) {
+      if (batch) {
+        clearSelection();
+        batchMode.value = false;
+      }
+      invalidatePortalAssets();
+      MessagePlugin.success(t('assets.trashed'));
+      return;
+    }
     MessagePlugin.info(t('knowledgeBase.deleteSubmitted'));
     if (batch) {
       clearSelection();

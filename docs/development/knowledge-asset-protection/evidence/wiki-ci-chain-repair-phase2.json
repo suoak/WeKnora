@@ -1,0 +1,31 @@
+{
+  "validated_integration_sha": "7f439aabe0da0fe1f5335299724eb1918c4ec5e5",
+  "validation": "250 PASS / 0 FAIL / 0 SKIPPED; isolated PostgreSQL native Wiki selection and single-page recovery enabled",
+  "files": [
+    "internal/application/repository/wiki_mcp_provenance.go",
+    "internal/application/repository/wiki_source_map_checkpoint.go",
+    "internal/application/repository/wiki_single_page_refresh.go"
+  ],
+  "heads": [
+    {
+      "branch": "fix/knowledge-asset-source-query-scope-p0",
+      "previous_sha": "56c1c428fd23ff64daeb8fa2ba79e9787e8becea",
+      "head_sha": "5031e1f04990ed23f051fc2416e9d32c0211a14f"
+    },
+    {
+      "branch": "fix/knowledge-asset-wiki-source-shape-p0",
+      "previous_sha": "a1c461bee5830dc88f7c2fe4a9aba3cab8fb4f5c",
+      "head_sha": "36e7f28953a6e61deebf5ab777800bf65dcef83b"
+    },
+    {
+      "branch": "fix/knowledge-asset-wiki-retention-guard-p0",
+      "previous_sha": "cc1760f129f09599bb56b31c6117f82f1768224a",
+      "head_sha": "05e8e6d68de9970d23e2f783562db4162f563552"
+    },
+    {
+      "branch": "fix/knowledge-asset-owner-version-p0",
+      "previous_sha": "173a6d6b620feb157d5ac6a928694f95283c4e02",
+      "head_sha": "12e29f4cccbdbcd135e39606a41949ef2e0e3315"
+    }
+  ]
+}

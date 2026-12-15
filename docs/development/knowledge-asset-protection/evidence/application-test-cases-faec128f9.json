@@ -1,0 +1,4613 @@
+{
+  "source_sha": "faec128f9d0d7ad6f5a58ac0518a7b09a0a82e47",
+  "status": "PASS",
+  "scope": "unmodified native Linux/race tests including latest-main Web regression selection",
+  "reported_test_events": {
+    "pass": 919,
+    "fail": 0,
+    "skip": 0
+  },
+  "case_event_counts": {
+    "PASS": 919
+  },
+  "log_sha256": "ef46d93cf8649588d8a68732082d8064f00e376283a985eb9f5ae8113c5bd2f2",
+  "finished_utc": "2026-12-15T15:15:11.359583+00:00",
+  "cases": [
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebPageReaderRegistrationPreservesExistingReader",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialRevalidatesCurrentPolicy/capability",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestRegisteredAliasURLAndCurrentReads",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestRegisteredAliasRequiresPinnedBackendAndRawCompatibility",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialRevalidatesCurrentPolicy/kb_scope",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetUploadedFileRecordsHashBeforeRegistration",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetCopiedFileRecordsActualDestinationHashAndSize",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetCopyVerificationFailureNeverDeletesSharedSource/local://7/copy/new.md",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetCopyVerificationFailureNeverDeletesSharedSource/local://7/source/legacy.md",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetCopyVerificationFailureNeverDeletesSharedSource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetCopyRegistrationAndBindFailurePreserveSharedSource/register",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetCopyRegistrationAndBindFailurePreserveSharedSource/bind",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetCopyRegistrationAndBindFailurePreserveSharedSource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetResourceReadsStopAfterTrash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestResourceCatalogFileServiceReturnsReferenceAndResolvesReads",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestResourceCatalogFileServiceReturnsShortExternalGrantURL",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetRegisteredURLNeverFallsBackToProviderWithoutExternalBase",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestResourceCatalogFileServiceGetFileURLInvokesLegacyHashBootstrap",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/dummy_driver_rejected_before_io",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/dummy_provider_rejected_before_io",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/backend_id_mismatch_rejected_before_io",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/unscoped_driver_rejected_for_backend_pinned_resource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/unverified_default_backend_rejected_for_empty_backend_id",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/direct_unscoped_default_rejected_for_empty_backend_id",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/concrete_provider_mismatch_rejected_before_io",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/size_mismatch_rejected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/close_error_rejected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/canceled_read_rejected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel/expired_resource_rejected_before_io",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityUsesBoundStorageAndKeepsRestoreReadClosed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO/grant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO/binding",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO/backend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO/temporary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO/path",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO/tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsForgedScopeAndWrongBackendBeforeIO",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityLegacyPhysicalPathRequiresPinnedBackend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes/revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes/moved",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes/binding",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes/corrupt",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes/close",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes/cancel",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRejectsRevocationStorageChangeAndBrokenBytes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityRestoreRequiresPersistedManifest",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityReadsOriginalFormatsFromLocalBackend/docx",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityReadsOriginalFormatsFromLocalBackend/pdf",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityReadsOriginalFormatsFromLocalBackend/xlsx",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityReadsOriginalFormatsFromLocalBackend/markdown",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service/file",
+      "test": "TestAssetIntegrityReadsOriginalFormatsFromLocalBackend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialRevalidatesCurrentPolicy/revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialRevalidatesCurrentPolicy/expired",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetAnonymousLegacyLinksCannotReadRegisteredOrOriginalFiles",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetProfileCannotPublishSupersededInputs",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetPurgeRepositoryCannotDestroyFormalKnowledge",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetIntegrityBindingRequiresExactDocumentOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetResourceDeletionTombstoneAndRetry",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetSourceSuppressionUsesExactIdentityAndFailsOnDatabaseError",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetTaskAdmissionPinsChunkOwnerTenantAndLifecycleVersion/resolved-owner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetTaskAdmissionPinsChunkOwnerTenantAndLifecycleVersion/same-owner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetTaskAdmissionPinsChunkOwnerTenantAndLifecycleVersion/wrong-owner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetTaskAdmissionPinsChunkOwnerTenantAndLifecycleVersion/wrong-tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetTaskAdmissionPinsChunkOwnerTenantAndLifecycleVersion/legacy-task-after-restore",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetTaskAdmissionPinsChunkOwnerTenantAndLifecycleVersion",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebPendingStreamEvidenceAtomicBoundary/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebPendingStreamEvidenceAtomicBoundary/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebPendingStreamEvidenceAtomicBoundary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestRegisteredAliasLookupIncludesAllIdentitiesAndTombstones",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashConcurrentCASPostgres/single_and_matching_concurrent_winners",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashConcurrentCASPostgres/conflicting_concurrent_writers",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashConcurrentCASPostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashNullBackendPostgres/sql_null_backend_matches_empty_expected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashNullBackendPostgres/null_to_non_null_backend_drift_rejected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashNullBackendPostgres/non_null_to_null_backend_drift_rejected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashNullBackendPostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExactFutureExpiryDriftPostgres/exact_future_expiry_succeeds",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExactFutureExpiryDriftPostgres/future_to_later_future",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExactFutureExpiryDriftPostgres/future_to_subsecond_future_drift",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExactFutureExpiryDriftPostgres/future_cleared_to_null",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExactFutureExpiryDriftPostgres/null_changed_to_future",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExactFutureExpiryDriftPostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashProtectedExclusionAnd003069GuardPostgres/knowledge_owner_excluded",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashProtectedExclusionAnd003069GuardPostgres/knowledge_asset_excluded_and_003069_trigger_enforces_retention",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashProtectedExclusionAnd003069GuardPostgres/non_retained_message_resource_passes_under_003069_trigger",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashProtectedExclusionAnd003069GuardPostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialRevalidatesCurrentPolicy/principal_mode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialRevalidatesCurrentPolicy/document_policy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialRevalidatesCurrentPolicy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRowLockExpiryWaitPostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashActiveEmptyHashAndNullBackend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashNeverOverwritesPopulatedHash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExcludesKnowledgeAndRetainedAssets/knowledge",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExcludesKnowledgeAndRetainedAssets/knowledge_asset",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashExcludesKnowledgeAndRetainedAssets",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/deleted_state",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/soft_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/expired_resource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/expires_at_drifted_between_future_timestamps",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/expires_at_cleared_to_null",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/expires_at_added_from_null",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/size_mismatch_input",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/size_drifted_in_db",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/backend_changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/provider_changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/path_changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/owner_binding_removed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/dummy_provider",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch/invalid_hash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestInitializeLegacyContentHashConcurrentCAS",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebCompletedStreamEvidenceSurvivesLateClear/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebCompletedStreamEvidenceSurvivesLateClear/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebCompletedStreamEvidenceSurvivesLateClear",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebKnowledgeDocumentPreFilter/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebKnowledgeDocumentPreFilter/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebKnowledgeDocumentPreFilter",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebWorkspaceAccessPersistedMemberships/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebWorkspaceAccessPersistedMemberships/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestWebWorkspaceAccessPersistedMemberships",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPICredentialCannotBecomePersonalKey",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRestoreRequiresCompleteCurrentProvenance/unchanged_sources",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIContextUsesCurrentCredential",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRestoreRequiresCompleteCurrentProvenance/changed_remaining_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRestoreRequiresCompleteCurrentProvenance",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIMessageIsolatedByCurrentKeyOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIExternalIdentityRechecksPrincipalMode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/own_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/organization_reader",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/organization_editor",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/reader_cannot_write",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/share_lookup_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/independent_agent_grant_after_share_error",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/any_shared_agent_read",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/any_agent_cannot_write",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/agent_lookup_error",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/explicit_all",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/explicit_selected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/selection_miss_does_not_fall_back",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/none_does_not_fall_back",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/unknown_mode_denied",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/tenant_mismatch_denied",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/missing_explicit_agent_does_not_fall_back",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/invalid_source_rejected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/own_grant_precedes_agent_parsing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix/share_grant_precedes_agent_parsing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBPermissionMatrix",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResolveKBMissingIdentityResourceAndAPIKeyScope",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationOperationSeparationAndLifecycle",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationACLPrecedenceAndSourceLimits",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch/identity",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch/credential",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch/membership",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch/acl",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch/source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch/life",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch/policy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationRejectsEveryRevocationEpoch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationBatchAndMixedWikiSources",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationFailsClosedAndKeepsIdentity",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationMemberConsumptionRechecksWholeBatch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceGovernanceNeverGrantsSensitiveContent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationTransferRequiresBoundDestination/move",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationTransferRequiresBoundDestination/copy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestResourceAuthorizationTransferRequiresBoundDestination",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeGraphRequiresFullSourceClosure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeReadScopeAuthorizationAndDetach",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeReadScopeDocumentACLAndEmptySet",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeReadScopeMalformedContextCannotFallBack",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeCoverageFailureRemainsIncomplete",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeDocumentGrantAdditionsDoNotWidenRound",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileAllowsLiveWorkspaceBSource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesWorkspaceDAndPortalPublic",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/reference_not_in_stored_message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/tool_argument_is_not_evidence",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/raw_locator_without_catalog_resource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_document_kb_mismatch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_snapshot_kb_filter",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/malformed_snapshot_mode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/resource_tenant_outside_verified_kb",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/kb_binding_denied",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/message_binding_missing_kb",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes/missing_server_deps_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDeniesForgedSourceResourcesAndScopes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_closure_with_uncited_source_allows_cited_B",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_empty_closure_cannot_back_a_cited_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/missing_verified_flag_with_evidence_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_revoked_B_document_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_metadata_tenant_mismatch_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_updated_at_mismatch_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/cited_document_outside_verified_closure_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRevokedMembershipAndDisabledUser/revoked_B_membership",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRevokedMembershipAndDisabledUser/removed_B_membership_selected_mode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRevokedMembershipAndDisabledUser/disabled_user",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRevokedMembershipAndDisabledUser/api_key_principal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileRevokedMembershipAndDisabledUser",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_disabled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_selects_other_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_empty_selected_is_none",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/binding_lookup_error_is_not_ignored",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/file_binding_lookup_error_is_not_ignored",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebReferenceMetadataCannotContradictFullEvidence",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccessRejectsStaleCallerRole",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_ModesAndUnauthorizedRejectionWithoutMetadataLeak",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_NilLegacyCompatibilityAndSelectedEmpty",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_GrantsAddedAndRevoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_user",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_current_workspace_blocks_all_modes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_secondary_workspace",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/suspended_invited_or_deleted_memberships",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/identity_mismatches",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/API_key_credentials_rejected_including_user_mcp",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/forged_identifiers",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_ServiceErrorsAndImmutability/service_errors_fail_closed_and_propagate",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_ServiceErrorsAndImmutability/scope_mutation_and_aliasing_cannot_alter_authorization",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/access",
+      "test": "TestWebWorkspaceAccess_ServiceErrorsAndImmutability",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIDownloadRetainsExistingKBPolicy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIDiscardsRealCompatibilityUser",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadGuardsFilterKnowledgeAndChunksBeforeLimit",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/knowledges_AS_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/knowledges_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/\"knowledges\"_AS_\"k\"",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/`knowledges`_AS_`k`",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/chunks_AS_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/chunks_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/\"chunks\"_AS_\"k\"",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite/`chunks`_AS_`k`",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/postgres/knowledges_AS_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/postgres/knowledges_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/postgres/\"knowledges\"_AS_\"k\"",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/postgres/chunks_AS_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/postgres/chunks_k",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/postgres/\"chunks\"_AS_\"k\"",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesFilterBeforeLimitAndCount",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIChatOnlyCanUseIndependentOwnerBinding/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiAliasRejectsStaleMixedBodyBeforeLimit/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiAliasRejectsStaleMixedBodyBeforeLimit/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiAliasRejectsStaleMixedBodyBeforeLimit",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadSchemaQualifiedAlias/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadSchemaQualifiedAlias/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadSchemaQualifiedAlias",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesDoNotShadowPredicateAliases/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesDoNotShadowPredicateAliases/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadAliasesDoNotShadowPredicateAliases",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadHidesHistoricalSoftDeletedRowsWithoutLifecycle/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadHidesHistoricalSoftDeletedRowsWithoutLifecycle/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadHidesHistoricalSoftDeletedRowsWithoutLifecycle",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/sqlite/missing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/sqlite/soft_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/sqlite/deleted_kb",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/sqlite/foreign_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/postgres/missing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/postgres/soft_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/postgres/deleted_kb",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions/postgres/foreign_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRejectsMissingHistoricalAndDeletedKBContributions",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiLegacySourceRefsKeepValidPagesAndRejectInactiveSources/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiLegacySourceRefsKeepValidPagesAndRejectInactiveSources/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiLegacySourceRefsKeepValidPagesAndRejectInactiveSources",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIChatOnlyCanUseIndependentOwnerBinding/temporary_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPIChatOnlyCanUseIndependentOwnerBinding",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiSourcePrivatePermissionFiltersBeforeLimit/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiSourcePrivatePermissionFiltersBeforeLimit/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiSourcePrivatePermissionFiltersBeforeLimit",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetOldTaskCannotWriteThroughAliases/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetOldTaskCannotWriteThroughAliases/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetOldTaskCannotWriteThroughAliases",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetFinalOutputGuardRejectsDeletionAfterRead",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiReadHidesMixedStaleBodyButRetainsOtherPages",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetOldTaskCannotWriteAfterRestore",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRestoreDoesNotResolveContributionHolds/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRestoreDoesNotResolveContributionHolds/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiRestoreDoesNotResolveContributionHolds",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiFinalResponseRejectsTrashRestoreCycle",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiSourceShapesPreserveLegacyNullAndDenyInvalidProofs/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiSourceShapesPreserveLegacyNullAndDenyInvalidProofs/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiSourceShapesPreserveLegacyNullAndDenyInvalidProofs",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetResponseScopeMergePreservesObservedVersions/changed_after_merge",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetResponseScopeMergePreservesObservedVersions/conflicting_observations",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetResponseScopeMergePreservesObservedVersions",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadVersionIsBoundToPersistedOwnership/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadVersionIsBoundToPersistedOwnership/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetReadVersionIsBoundToPersistedOwnership",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetFinalResponseRejectsMovedKnowledgeWithSameLifecycleVersion/knowledge_base",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetFinalResponseRejectsMovedKnowledgeWithSameLifecycleVersion/space",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetFinalResponseRejectsMovedKnowledgeWithSameLifecycleVersion",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceAuthorityQueriesRemainCurrent/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPISharedKBReadDoesNotImplyDownload",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceAuthorityQueriesRemainCurrent/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceAuthorityQueriesRemainCurrent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_pages/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_revisions/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_folders/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite/wiki_page_issues/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_pages/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_revisions/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_folders/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/p/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/p/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/ld/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/ld/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/owner_kb/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/owner_kb/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/__kh0lr/schema=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres/wiki_page_issues/__kh0lr/schema=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetSourceRevocationFiltersAliasedWikiBeforeLimit",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiValidatesSourceRevocationAcrossKnowledgeBases/sqlite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiValidatesSourceRevocationAcrossKnowledgeBases/postgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetWikiValidatesSourceRevocationAcrossKnowledgeBases",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetExplicitSourceRevocationOverridesLocalSnapshotAndFiltersBeforeLimit",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestWebSearchConfigForResponse_MasksSecrets",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestWebSearchConfigForResponse_Unmasked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeNilIsExplicitlyLegacy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeModesAndValidationFailClosed/valid_modes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeModesAndValidationFailClosed/invalid_modes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeModesAndValidationFailClosed/selected_empty_tenant_ids_is_invalid",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeModesAndValidationFailClosed/unexpected_tenant_ids_outside_selected_mode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeModesAndValidationFailClosed/zero_and_malformed_identifiers_fail_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeModesAndValidationFailClosed/oversize_requests_fail_closed_before_deduplication",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeModesAndValidationFailClosed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestKnowledgeScopeImmutabilityAndJSON",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestResourceOperationsPreserveReadOnlyAdapter",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestWebSearchFilterValidationAndRuntimeOnlyScope",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAPISignedModeWithoutSecretRetractsExternalIdentity",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/container",
+      "test": "TestBuildContainerDependencyGraph/lite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/container",
+      "test": "TestBuildContainerDependencyGraph/redis",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/container",
+      "test": "TestBuildContainerDependencyGraph",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/container",
+      "test": "TestRouterWiring/lite",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/container",
+      "test": "TestRouterWiring/redis",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/container",
+      "test": "TestRouterWiring",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityIssuesAndRedeemsFromLivePolicy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniesUnboundReference",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetAnonymousStreamClearsBytesWhenObjectGainsProtection",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetCancellationProbeDoesNotHideBackendFailure/backend_unavailable",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetCancellationProbeDoesNotHideBackendFailure/public_missing_queue",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetCancellationProbeDoesNotHideBackendFailure/internal_missing_queue",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetCancellationProbeDoesNotHideBackendFailure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetCancellationProbeFailsClosedOnLaterPage",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetCancellationProbeHonorsCancellation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetCancellationProbeCancelledDuringBackendCallDoesNotConfirmAbsence",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration/legacy-cannot-adopt-restored",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration/stale-final-retry-after-restore",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration/pre-trash-new-attempt",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration/current-generation-old-attempt",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration/wrong-tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration/current-generation-failure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration/transition-before-status-CAS",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureRequiresPersistedTaskGeneration",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureFailsClosedWithoutInstalledGuard/absent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureFailsClosedWithoutInstalledGuard/not-installed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetFinalFailureFailsClosedWithoutInstalledGuard",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerFenceRejectsStaleWithoutRetrying/knowledge_asset_is_not_active",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerFenceRejectsStaleWithoutRetrying/knowledge_lifecycle_task_version_is_superseded",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerFenceRejectsStaleWithoutRetrying",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerFencePassesSnapshotAndRetriesDatabaseFailure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerBlocksLegacyDestructionBeforeHandler",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerMidHandlerSupersededSkipsFailureCallback/knowledge_asset_is_not_active",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerMidHandlerSupersededSkipsFailureCallback/knowledge_lifecycle_task_version_is_superseded",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerMidHandlerSupersededSkipsFailureCallback/provider_unavailable",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetWorkerMidHandlerSupersededSkipsFailureCallback",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestKnowledgeScopeCatalogRouteIsWebOnlyAndStatic",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRejectsUnavailableTenantSnapshot/status=",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRejectsUnavailableTenantSnapshot/status=disabled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRejectsUnavailableTenantSnapshot",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantServesShortPublicURL",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetPresignedRequiresCurrentAnonymousEligibility/GETactive",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetPresignedRequiresCurrentAnonymousEligibility/GETdisabled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetPresignedRequiresCurrentAnonymousEligibility/HEADactive",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetPresignedRequiresCurrentAnonymousEligibility/HEADdisabled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetPresignedRequiresCurrentAnonymousEligibility",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestAssetPresignedCannotUseTenantSignatureForForeignPath",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_HEAD_Returns200WithoutBody",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_GET_ReturnsContent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_ForcesActiveContentDownload",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_InvalidSig_403/GET",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_InvalidSig_403/HEAD",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_InvalidSig_403",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_MissingParams_400",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestPresignedFile_MissingFile_404",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniedAfterUserDeactivation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantHTTPRechecksIssuerAfterStorageOpen/GET",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniedAfterMemberRemoval/suspended_membership",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantHTTPRechecksIssuerAfterStorageOpen/HEAD",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantHTTPRechecksIssuerAfterStorageOpen",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniedAfterMemberRemoval/deleted_membership",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniedAfterMemberRemoval",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantHTTPRevocationDuringReadDoesNotExposeBytes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniedAfterCredentialRevocation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantHTTPTenantAPIKeyRedeemAndRevoke",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniedOnContentDrift",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteServesBoundDocument",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityDeniedAfterDocumentMoved",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/user_deactivated",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityTrashDeniesAndRestoreDoesNotRevive",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/membership_suspended",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityTokensAreIssuerIsolated",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/document_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityIMChannelLiveness",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/knowledge_base_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/workspace_deactivated",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthoritySyntheticUserNeverSatisfiesWebMembership",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/binding_released",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthoritySystemTaskProvenance",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/document_content_changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityTrashRevokesOnlyTheTrashedOrigin",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/document_moved",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/widened_to_download",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/grant_row_revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/mismatched_scope",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/grant_row_expired",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/legacy_authority_version",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/grant_row_downgraded_to_legacy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/future_authority_version",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess/resource_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesLostAccess",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/missing_issuer_principal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesRevokedSource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/missing_issuer_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteHidesDetachedMessageOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/missing_owner_binding",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteMessageStopsWhenWorkspaceIsUnavailable/disabled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows/wrong_content_hash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityRejectsTamperedRows",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteMessageStopsWhenWorkspaceIsUnavailable/deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteMessageStopsWhenWorkspaceIsUnavailable",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAuthorityNeverWidensOperation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestResourceGrantRouteKeepsSharedBytesForLiveOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestDeadLetterCallbackRespectsSupersededAttempt/superseded",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestDeadLetterCallbackRespectsSupersededAttempt/ordinary-window",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestDeadLetterCallbackRespectsSupersededAttempt/latest",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestDeadLetterCallbackRespectsSupersededAttempt/legacy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestDeadLetterCallbackRespectsSupersededAttempt",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestProcessingFailureCallbackDoesNotFollowMovedDocuments/active",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestProcessingFailureCallbackDoesNotFollowMovedDocuments/moved",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestProcessingFailureCallbackDoesNotFollowMovedDocuments/foreign",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestProcessingFailureCallbackDoesNotFollowMovedDocuments/done",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestProcessingFailureCallbackDoesNotFollowMovedDocuments/rejected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestProcessingFailureCallbackDoesNotFollowMovedDocuments",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageDocumentRoutesUseEvidenceAndActualReadRoles",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteServesAllowedWorkspaceBSource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/workspace_D_and_Portal-public_denial",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/disabled_user",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/revoked_B_membership",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/unverified_scoped_message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/document_restrictions",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/forged_source_resource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/non-web_principal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceLegacyRouteDoesNotServeScopedMarker",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRouteIsWebOnlyAndDefaultDenyForAPIKeys",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceStorageFailureCannotUseGlobalFallback",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/router",
+      "test": "TestWebMessageSourceRevalidatesAfterEveryStorageRead",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantRevalidationReconstructsPrivateKBOwnerIdentity",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantPrivateKBDeniesOtherOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantRevalidationPreservesCancellation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/revoked_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeNilBypassesResolverEntirely",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsInvalidRequest/zero_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsInvalidRequest/unknown_mode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsInvalidRequest/empty_selected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsInvalidRequest",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsNonWebPrincipal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeCatalogRejectsNonWebPrincipal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeRequestAndMemoRoundTrip",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/handler/session",
+      "test": "TestKnowledgeScopeLegacyQARequestStaysNil",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/invented_key_linkage",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/inactive_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/disabled_endpoint",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/removed_tool",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/removed_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/removed_credential",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/private_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/changed_content",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsPersistServerOwnedIssuer",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsPersistPersonalKeyCredential",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRewriteTextAndTypedStructuredContent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/outside_endpoint",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/revoked_share",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/wrong_resource_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/wrong_physical_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/deleted_resource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/deleted_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/deleted_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/original_upload",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission/historical_text_only",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRequireExistingPreviewPermission",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsUnrestrictedEndpointCoversSharedKB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/trashed_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsStructuredContentShapes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsLegacyGlobalFallbackUsesOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsRegisteredAliasesAndSafeFallback",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/mcpserver",
+      "test": "TestMCPResourceURLsSkipErrorsAndPlainResults",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint/lifecycle_generation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/mcp_endpoint",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/lifecycle_generation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverResourceLookupErrorFailsClosed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverPreservesAlreadyHashedAndCrossTenantGrants",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRoutesEmptyHashToExactNonDefaultBackend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend/nil_storage_resolver",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend/backend_lookup_error",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend/backend_disabled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend/backend_wrong_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend/backend_wrong_provider",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend/dummy_provider",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend/scoped_path_backend_mismatch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverRejectsUnresolvedOrMismatchedEmptyHashBackend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverEmptyBackendIDUsesVerifiedLegacyAliasOrExplicitConfigOnly/rejects_changed_non_alias_tenant_default_backend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverEmptyBackendIDUsesVerifiedLegacyAliasOrExplicitConfigOnly/accepts_verified_legacy_alias_backend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverEmptyBackendIDUsesVerifiedLegacyAliasOrExplicitConfigOnly/rejects_changed_owner_storage_engine_config_same_size_different_bytes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverEmptyBackendIDUsesVerifiedLegacyAliasOrExplicitConfigOnly/explicit_scoped_non_resource_lookup_error_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/storageurl",
+      "test": "TestFileServiceResolverEmptyBackendIDUsesVerifiedLegacyAliasOrExplicitConfigOnly",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/revoked_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/disabled_channel",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestAssetSystemSourceRetentionDoesNotUseEmployeeApprovalOrSuppression/sqlite/REVISION_REPLACED",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestAssetSystemSourceRetentionDoesNotUseEmployeeApprovalOrSuppression/sqlite/SOURCE_DELETED",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestAssetSystemSourceRetentionDoesNotUseEmployeeApprovalOrSuppression/sqlite/SOURCE_REVOKED",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/deleted_agent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestAssetSystemSourceRetentionDoesNotUseEmployeeApprovalOrSuppression/postgres/REVISION_REPLACED",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestAssetSystemSourceRetentionDoesNotUseEmployeeApprovalOrSuppression/postgres/SOURCE_DELETED",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestAssetSystemSourceRetentionDoesNotUseEmployeeApprovalOrSuppression/postgres/SOURCE_REVOKED",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle/recycle",
+      "test": "TestAssetSystemSourceRetentionDoesNotUseEmployeeApprovalOrSuppression",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/inactive_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/private_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/changed_platform",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/removed_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/changed_content",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user/trashed_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/im_user",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/inactive_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/private_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/trashed_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/lifecycle_generation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/disabled_channel",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/removed_publish_token",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/changed_channel_marker",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/removed_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/changed_content",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/revoked_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/deleted_session",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/changed_session_owner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session/missing_agent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations/embed_session",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantLivePolicyMutations",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantContextUsesLiveEndpointScope",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantEmbedSessionQueryUsesRebuiltIdentity",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantVisitorAndForgedSessionDenied",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCrossTenantRequiresLiveShare/mcp_endpoint",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCrossTenantRequiresLiveShare/im_user",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCrossTenantRequiresLiveShare/embed_session",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCrossTenantRequiresLiveShare",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMessageAndTemporaryOwnerIsolation/mcp_endpoint/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMessageAndTemporaryOwnerIsolation/mcp_endpoint/temporary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMessageAndTemporaryOwnerIsolation/im_user/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMessageAndTemporaryOwnerIsolation/im_user/temporary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMessageAndTemporaryOwnerIsolation/embed_session/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMessageAndTemporaryOwnerIsolation/embed_session/temporary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMessageAndTemporaryOwnerIsolation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCurrentDocumentPolicyAndDownload",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantAskEndpointCanUseIndependentOwner/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantAskEndpointCanUseIndependentOwner/temporary_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantAskEndpointCanUseIndependentOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantIndependentSecondKnowledgeOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnerFallbackPropagatesDependencyAndCancellationErrors",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCredentialRotationRetractsEveryOwnerClass/mcp_endpoint/knowledge",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCredentialRotationRetractsEveryOwnerClass/mcp_endpoint/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCredentialRotationRetractsEveryOwnerClass/mcp_endpoint/temporary_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCredentialRotationRetractsEveryOwnerClass/embed_session/knowledge",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCredentialRotationRetractsEveryOwnerClass/embed_session/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCredentialRotationRetractsEveryOwnerClass/embed_session/temporary_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantCredentialRotationRetractsEveryOwnerClass",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPRequiresDirectShareWithLiveAgentService",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/knowledge/missing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/knowledge/deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/knowledge/foreign",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/knowledge/internal_wiki",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/knowledge/internal_shell",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/message/missing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/message/deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/message/foreign",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/message/internal_wiki",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/message/internal_shell",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/temporary_document/missing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/temporary_document/deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/temporary_document/foreign",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/temporary_document/internal_wiki",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent/temporary_document/internal_shell",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPAskRequiresCurrentEffectiveAgent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPBuiltinAndIndependentReadSemantics/builtin/",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPBuiltinAndIndependentReadSemantics/builtin/builtin-quick-answer",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPBuiltinAndIndependentReadSemantics/builtin/builtin-smart-reasoning",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPBuiltinAndIndependentReadSemantics/independent/[\"search_knowledge\"]",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPBuiltinAndIndependentReadSemantics/independent/[\"read_document\"]",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPBuiltinAndIndependentReadSemantics/independent/[\"ask\",\"read_document\"]",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantMCPBuiltinAndIndependentReadSemantics",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/im_user/legacy_selected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/im_user/all",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/im_user/none",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/im_user/empty_selected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/im_user/empty_legacy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/im_user/other_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/im_user/unknown_mode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/embed_session/legacy_selected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/embed_session/all",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/embed_session/none",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/embed_session/empty_selected",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/embed_session/empty_legacy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/embed_session/other_KB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection/embed_session/unknown_mode",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantOwnedAgentLegacySelection",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantRevokedBytesCannotReviveThroughChatOwner/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantRevokedBytesCannotReviveThroughChatOwner/temporary_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantRevokedBytesCannotReviveThroughChatOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantIndependentKnowledgeOriginSurvivesOtherSourceRevocation/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantIndependentKnowledgeOriginSurvivesOtherSourceRevocation/temporary_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantIndependentKnowledgeOriginSurvivesOtherSourceRevocation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantHeldOrPersonalOriginCanUseIndependentKnowledge/held/[\"grant-kb\",\"source-b-kb\"]",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantHeldOrPersonalOriginCanUseIndependentKnowledge/held/[\"source-b-kb\"]",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantHeldOrPersonalOriginCanUseIndependentKnowledge/personal/[\"grant-kb\",\"source-b-kb\"]",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantHeldOrPersonalOriginCanUseIndependentKnowledge/personal/[\"source-b-kb\"]",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantHeldOrPersonalOriginCanUseIndependentKnowledge",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantSourceDenialCannotFallThroughToChatOwner/message/originB=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantSourceDenialCannotFallThroughToChatOwner/message/originB=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantSourceDenialCannotFallThroughToChatOwner/temporary_document/originB=false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantSourceDenialCannotFallThroughToChatOwner/temporary_document/originB=true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantSourceDenialCannotFallThroughToChatOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/Feishu_source_access_requires_verification/<nil>",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/Feishu_source_access_requires_verification/synthetic_second-origin_dependency_failure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/Feishu_source_access_requires_verification/context_canceled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/Feishu_source_access_requires_verification/context_deadline_exceeded",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/private_knowledge_base_forbidden/<nil>",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/private_knowledge_base_forbidden/synthetic_second-origin_dependency_failure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/private_knowledge_base_forbidden/context_canceled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors/private_knowledge_base_forbidden/context_deadline_exceeded",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestMachineGrantKnowledgeAdmissionPreservesSourceAndDependencyErrors",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantOriginalDownloadUsesCurrentEditorPermission",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantAttachmentUsesDownloadPermission",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy/deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy/member_revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy/content_changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy/detached",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy/expired",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy/tenant_disabled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy/tenant_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessTrashRestorePreservesOriginalBytesAndCurrentPermissions",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessAuditFailureRollsBackTrash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRevokedEditorCannotListOrReplayFormerTrash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessBatchAuthorizationDoesNotPartiallyTrash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessEnterpriseGovernanceCannotRevealAnotherSpacesMetadata",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreUsesModelSemanticsAcrossWorkerRestart/timestamp-only-reconcile",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreUsesModelSemanticsAcrossWorkerRestart/embedding-dimension-changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreUsesModelSemanticsAcrossWorkerRestart",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreNeverPublishesUnfinishedRetainedChunks/finalizing-with-slot",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreNeverPublishesUnfinishedRetainedChunks/finalizing-without-slot",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreNeverPublishesUnfinishedRetainedChunks/processing-with-chunks",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreNeverPublishesUnfinishedRetainedChunks/failed-with-chunks",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreNeverPublishesUnfinishedRetainedChunks/completed-with-outstanding-slot",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessRestoreNeverPublishesUnfinishedRetainedChunks",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessPersonalKeyUsesLiveCredentialAndCurrentOwner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessLiveLoaderIgnoresStaleRoleAndNeverTurnsGovernanceIntoBodyRead",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetCancellationConfirmsFenceWithoutQueueIO",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetCancellationFailureMetadataSurvivesDisconnect",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetCancellationOldIntentCannotCancelRestoredGeneration",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetCancellationRejectsMismatchedDurableIntent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetCancellationCanceledRequestRetainsPendingIntent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetPrivateKBLocalCreationDoesNotAuthorizeUnsafeOAuth",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetBusinessSourceRevisionUsesDurableReceiptAndRetainsOriginal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetOrdinaryEmbeddingRepublishPreservesPersistedGeneration",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDurablePostProcessInheritsParentGeneration",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/pending",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/processing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/finalizing",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/completed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/failed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetReparseMissingSourcePreservesPublishedState",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetReparseMissingEnginePreservesPublishedState",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestOrdinaryEmbeddingServicePostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestResolveKBReadTenantPreservesServiceBoundary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebKnowledgeFileUsesSourceStorageTenantAndLiveProof",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebPendingStreamEvidenceLiveGateAndProjection",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasCanonicalAuthority",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasRejectsInvalidPersistedIdentity/backend_mismatch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasRejectsInvalidPersistedIdentity/provider_mismatch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasRejectsInvalidPersistedIdentity/expired",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasRejectsInvalidPersistedIdentity/soft_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasRejectsInvalidPersistedIdentity",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasRejectsAmbiguousAndWrongBackend",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasLiveOwnerRevocation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasSystemTaskAuthority",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasProductionAdaptersAndMissingLookup",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasViewerRequiresDownloadAuthority/source_file",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasViewerRequiresDownloadAuthority/attachment",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRegisteredPhysicalAliasViewerRequiresDownloadAuthority",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitAndPinnedURL/message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitAndPinnedURL/temporary_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitAndPinnedURL",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/other_workspace_member",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/inactive_user",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/suspended_member",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/cached_admin_role_ignored",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/disabled_tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/revoked_personal_key",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/deleted_message",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/detached_message_ref",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/expired_temp_doc",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/deleted_temp_doc",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/expired_resource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/deleted_resource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/non_web_im_principal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/non_web_mcp_principal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/non_web_api_tenant_principal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO/non_web_system_task_principal",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitUnauthorizedFailsBeforePhysicalIO",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/membership_revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/user_deactivated",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/personal_key_revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/session_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/message_deleted",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/message_detached",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/temp_doc_expired",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/knowledge_binding_added",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant/context_canceled",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGrant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExactNonDefaultBackendSizeAndConcurrentCAS/exact_non_default_backend_via_storageurl_rewriter",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExactNonDefaultBackendSizeAndConcurrentCAS/size_mismatch_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExactNonDefaultBackendSizeAndConcurrentCAS/concurrent_matching_winner_succeeds_and_conflicting_winner_fails/matching_winner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExactNonDefaultBackendSizeAndConcurrentCAS/concurrent_matching_winner_succeeds_and_conflicting_winner_fails/conflicting_winner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExactNonDefaultBackendSizeAndConcurrentCAS/concurrent_matching_winner_succeeds_and_conflicting_winner_fails",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExactNonDefaultBackendSizeAndConcurrentCAS",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExcludesKnowledgeAndPreservesPreHashed/knowledge_and_knowledge_asset_never_mutated",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExcludesKnowledgeAndPreservesPreHashed/normal_pre_hashed_resource_unchanged",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitExcludesKnowledgeAndPreservesPreHashed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRejectsDirectDefaultAndChangedOwnerConfig/direct_default_file_service_empty_backend_id_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRejectsDirectDefaultAndChangedOwnerConfig/changed_owner_config_same_size_different_bytes_fails_closed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRejectsDirectDefaultAndChangedOwnerConfig/verified_legacy_alias_initializes_and_mints_pinned_url",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestLegacyWebResourceHashInitRejectsDirectDefaultAndChangedOwnerConfig",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchTargetsDocumentACLAndEmptyIntersection",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebKnowledgeModelGuardRevocation/chat",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebKnowledgeModelGuardRevocation/stream",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebKnowledgeModelGuardRevocation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_api_keys",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_base_urls",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_routing_headers",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/unauthorized_D",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_not_requested",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_target",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_in_ids",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopePreprovidedVectorIdentityBoundary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopePreprovidedVectorIgnoredWhenPrimaryIsNotVector",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/unresolved_beside_resolved",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/two_unresolved_identities_are_not_shared",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeEmbeddingFailureFailsClosedOnce",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/keyword_only_and_wiki_only",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/disable_vector_match",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebEmbeddingScopeCacheCopiesVectorsPerBranch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchRevalidatesRevocationAfterEmptyBranch",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeSplitsExplicitDocumentsByAuthoritativeKB",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary/primary_inherited",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary/primary_has_selected_ACL",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/unknown_document",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_from_unauthorized_KB_not_in_requested_targets",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_tenant_does_not_match_its_KB_owner",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_outside_selected_ACL",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeDocumentsNoneSkipsModelAndRetrieval",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchDocumentScopeCompatibleActiveBranchesShareOneVector",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWebSearchServiceRejectsUnsupportedFilters",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiAssetWebStrictScopeSealHidesNarrowVisibleSourceRefs",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiAssetWebLostLifecycleVisibilityKeepsSiblingReadable",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiAssetWebLostSourceAuthorizationKeepsSiblingReadable",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiProductionConfluenceRequiresCurrentConnectorBinding/strict",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiProductionConfluenceRequiresCurrentConnectorBinding/preserving",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiProductionConfluenceRequiresCurrentConnectorBinding",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/json_supported",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/json_historical",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/fenced_json",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/legacy_ascii",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/legacy_fullwidth",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/legacy_historical",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/summary_without_body",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/missing_support_decision",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/unsupported_with_prose",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/supported_without_body",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/extra_fields",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/trailing_object",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract/unstructured_output",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshOutputContract",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshSchedulesOmittedSealedPages",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshKeepsStaleTitleIdentityWithoutReadingBody",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCurrentSourcesHistoryAndIdempotency/supported",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCurrentSourcesHistoryAndIdempotency/historical",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCurrentSourcesHistoryAndIdempotency",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshHistoricalSubjectReevaluatesWhenSourceChanges",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshHistoricalSubjectRequiresAllChangedSources",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshFailureAndConcurrentChangeKeepOldPage/provider",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshFailureAndConcurrentChangeKeepOldPage/source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshFailureAndConcurrentChangeKeepOldPage/page",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshFailureAndConcurrentChangeKeepOldPage",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshChecksEveryDependency/complete_closure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshChecksEveryDependency/concurrent_other_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshChecksEveryDependency",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCannotSupersedeBusinessWork/queued_ingest_then_repair",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCannotSupersedeBusinessWork/queued_retract_then_repair",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCannotSupersedeBusinessWork/repair_then_business",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCannotSupersedeBusinessWork/latest_business_preserved",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCannotSupersedeBusinessWork/repair_only_idempotent",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshCannotSupersedeBusinessWork",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDerivedRefreshRetryReusesValidPageWithoutModel",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDocumentSelectionProductionReadGuardsDoNotBlockGoodSibling",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiDocumentSelectionBrowserKeepsGoodPagesReadableAndFencesOutput",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/refresh",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/source-changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/page-changed",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/foreign-tenant",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/existing-operation",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/uncertain-call",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/existing-proof",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres/zero-cap",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiSinglePageRefreshPostgresRecordedGeneration",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiInputTracePostgresDurableMapRestoresTransitiveInputs",
+      "status": "PASS"
+    }
+  ],
+  "application_build": "see native build receipt"
+}

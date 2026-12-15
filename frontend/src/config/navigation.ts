@@ -14,6 +14,7 @@ export interface NavigationEntry {
   requiredAnyCapabilities?: DeploymentCapabilityKey[]
   minimumRole?: NavigationRole
   visibility?: 'all' | 'management'
+  systemAdminOnly?: boolean
   order: number
   settingsSection?: string
 }
@@ -46,6 +47,7 @@ const ROLE_LEVEL: Record<string, number> = { viewer: 10, contributor: 20, admin:
 export function visibleNavigationEntries(context: NavigationContext): NavigationEntry[] {
   return NAVIGATION_REGISTRY.filter((entry) => {
     if (context.isLiteMode && (entry.id === 'portal' || entry.group === 'workspace' || entry.group === 'management')) return false
+    if (entry.systemAdminOnly && !context.isSystemAdmin) return false
     if (entry.visibility === 'management' && !context.isSystemAdmin && (ROLE_LEVEL[context.role] || 0) < ROLE_LEVEL.admin) return false
     if (entry.minimumRole && (ROLE_LEVEL[context.role] || 0) < ROLE_LEVEL[entry.minimumRole]) return false
     if (!(entry.requiredCapabilities || []).every(context.supports)) return false
@@ -53,11 +55,11 @@ export function visibleNavigationEntries(context: NavigationContext): Navigation
   }).sort((a, b) => a.order - b.order)
 }
 
-export function isNavigationEntryActive(entry: NavigationEntry, path: string, section?: unknown): boolean {
+export function isNavigationEntryActive(entry: NavigationEntry, path: string, section?: unknown, _scope?: unknown): boolean {
   if (entry.externalUrl) return false
   if (entry.id === 'management-center') return path === '/platform/settings'
   if (entry.settingsSection) return path === '/platform/settings' && section === entry.settingsSection
-  if (entry.id === 'knowledge-bases') return path.startsWith('/platform/knowledge-bases')
+  if (entry.id === 'knowledge-bases') return path.startsWith('/platform/knowledge-bases') || path === '/platform/knowledge-assets'
   if (entry.id === 'mcp-access') return path === '/platform/mcp-access'
   return path === entry.route
 }

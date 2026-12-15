@@ -1,0 +1,14 @@
+{
+  "status": "PARTIAL",
+  "agent": "antigravity",
+  "actual_model": "UNKNOWN",
+  "run_id": "run_d4f14ad3dba7",
+  "task_id": "task_174f5c63db3f",
+  "dispatch_id": "ctx_8144354bf189",
+  "worker_state": "ready",
+  "scope": "Read-only architecture assessment of lifecycle version isolation replacing generic queue deletion",
+  "source_sha": "7a28fe297064b11c9ca3de10ab28953812afc663",
+  "review": "NOT_RUN",
+  "code_edits_authorized": false,
+  "environment_access_authorized": false
+}

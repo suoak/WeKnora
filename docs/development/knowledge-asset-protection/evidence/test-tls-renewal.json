@@ -1,0 +1,46 @@
+{
+  "source_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
+  "status": "PASS",
+  "scope": "pinned test loopback TLS certificate only",
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-14T06:45:26.713219+00:00",
+      "available_memory": 21530148864,
+      "swap_total": 8589930496,
+      "swap_free": 8386506752,
+      "available_disk": 161591554048,
+      "cpu_count": 16,
+      "load1": 0.21,
+      "io_full_avg10": 0.0,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 536870912,
+    "peak_memory_bytes": 536870912
+  },
+  "server_name": "knowhub.ruijie.com.cn",
+  "mysql_pid_before": "1518",
+  "old_proxy_id": "b9a249e5b258ef8263aae76e48e77ebae03eaef52f4de58232d806a58960cb6d",
+  "original_nginx_sha256": "d81d53a5e0c0f1ac9925091781e28d707b46bcb226bd3046acf4a46c0c51078d",
+  "original_certificate_sha256": "a1f5f584c4e8bd12d7ebc1b7c12387cd3a681332587889cef9ee6b560ec41965",
+  "original_validity": [
+    "notBefore=Dec 14 06:42:02 2026 GMT",
+    "notAfter=Jan 13 06:42:02 2027 GMT"
+  ],
+  "ca_sha256": "ee2a4c0256c4d74826d475399e5e5f217b452c852e86dfd5c231fe8f7b27e012",
+  "server_certificate_sha256": "ca0974a84cc18a691a2b772f356c7332180e7ec3a850ff102eb0b1a2be2c3a60",
+  "validity": [
+    "notBefore=Dec 14 06:45:27 2026 GMT",
+    "notAfter=Jan 13 06:45:27 2027 GMT"
+  ],
+  "configuration_validation": "PASS",
+  "new_proxy_id": "7fbf5c8626b07fbb4c6ebd2f913c6e055449dadd35bfa225285184b74d5a5ed3",
+  "mysql_pid_after": "1518",
+  "readonly_configuration_sha256": "d81d53a5e0c0f1ac9925091781e28d707b46bcb226bd3046acf4a46c0c51078d",
+  "finished_utc": "2026-12-14T06:45:29.613982+00:00"
+}

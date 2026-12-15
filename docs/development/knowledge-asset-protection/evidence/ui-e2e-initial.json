@@ -1,0 +1,19 @@
+{
+  "source_sha": "247caccf8f14a3b6fd4a618b9f2a1830f2a255a3",
+  "scope": "real Orca browser on the HTTP test origin",
+  "status": "PARTIAL",
+  "checks": [
+    {
+      "check": "real login and recycle record listing",
+      "status": "PASS"
+    },
+    {
+      "check": "restore button opens confirmation",
+      "status": "FAIL",
+      "error": "TypeError: crypto.randomUUID is not a function"
+    }
+  ],
+  "screenshot": "ui-recycle-bin-247cacc.png",
+  "fix_status": "implemented using existing getRandomValues UUID helper; not yet deployed or retested",
+  "observed_utc": "2026-12-14T05:22:32.479442+00:00"
+}

@@ -1,0 +1,66 @@
+{
+  "status": "PARTIAL",
+  "source_sha": "5512ac368df6a377133909bfe114136efd2df988",
+  "scope": "real Codex CLI MCP call evidence; source payloads retained encrypted, full lifecycle acceptance pending",
+  "exit_code": 0,
+  "calls": [
+    {
+      "server": "knowhub_asset_acceptance",
+      "tool": "search_knowledge",
+      "status": "completed",
+      "arguments": {
+        "knowledge_base_ids": [
+          "809cb36f-ed84-4fa5-ad96-f94a9bc55b1e"
+        ],
+        "query": "quartzretentionb372855e98",
+        "mode": "keyword"
+      },
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312",
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "word_marker_present": null,
+      "has_result": true,
+      "has_error": false
+    },
+    {
+      "server": "knowhub_asset_acceptance",
+      "tool": "search_knowledge",
+      "status": "completed",
+      "arguments": {
+        "knowledge_base_ids": [
+          "809cb36f-ed84-4fa5-ad96-f94a9bc55b1e"
+        ],
+        "query": "quartzretentionb372855e98",
+        "mode": "semantic"
+      },
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312",
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "word_marker_present": null,
+      "has_result": true,
+      "has_error": false
+    },
+    {
+      "server": "knowhub_asset_acceptance",
+      "tool": "read_document",
+      "status": "completed",
+      "arguments": {
+        "knowledge_id": "3c26e510-13b2-4e64-b06b-b1c40a124312",
+        "offset": 0,
+        "limit": 100
+      },
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312"
+      ],
+      "word_marker_present": true,
+      "has_result": true,
+      "has_error": false
+    }
+  ]
+}

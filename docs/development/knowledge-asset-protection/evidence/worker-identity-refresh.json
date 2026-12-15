@@ -1,0 +1,30 @@
+{
+  "source_sha": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+  "status": "FAIL",
+  "scope": "test APP automatic consumer identity only",
+  "started_utc": "2026-12-15T09:44:50.778768+00:00",
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-15T09:44:50.780371+00:00",
+      "available_memory": 20768686080,
+      "swap_total": 8589930496,
+      "swap_free": 8371826688,
+      "available_disk": 86108475392,
+      "cpu_count": 16,
+      "load1": 0.9,
+      "io_full_avg10": 0.0,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 1073741824,
+    "peak_memory_bytes": 1073741824
+  },
+  "error_type": "AssertionError",
+  "reason": "",
+  "finished_utc": "2026-12-15T09:44:50.991384+00:00"
+}

@@ -32,13 +32,35 @@ func CheckWorkspaceImportSnapshot(ctx context.Context, tx *gorm.DB,
 	default:
 		return false, nil
 	}
+	if lock {
+		// Lock parents explicitly before the joined document lookup; its query
+		// plan must not choose a knowledge-first order against lifecycle Trash.
+		var tenant struct{ ID uint64 }
+		if err := tx.WithContext(ctx).Raw(`SELECT id FROM tenants
+WHERE id=? AND status='active' AND deleted_at IS NULL FOR SHARE`, a.CallerTenantID).
+			Scan(&tenant).Error; err != nil {
+			return false, err
+		}
+		if tenant.ID != a.CallerTenantID {
+			return false, nil
+		}
+		var kb struct{ ID string }
+		if err := tx.WithContext(ctx).Raw(`SELECT id FROM knowledge_bases
+WHERE id=? AND tenant_id=? AND deleted_at IS NULL FOR SHARE`, m.KBID, a.CallerTenantID).
+			Scan(&kb).Error; err != nil {
+			return false, err
+		}
+		if kb.ID != m.KBID {
+			return false, nil
+		}
+	}
 	var row struct {
 		FilePath, AttemptID, ManifestHash, ParseStatus string
 		FileSize                                       int64
 	}
 	suffix := ""
 	if lock {
-		suffix = " FOR SHARE OF k,t,b"
+		suffix = " FOR SHARE OF k"
 	}
 	err := tx.WithContext(ctx).Raw(`SELECT k.file_path,k.file_size,k.parse_status,
 k.metadata->>'feishu_mvp_attempt' AS attempt_id,
@@ -77,7 +99,8 @@ AND t.status='active' AND t.deleted_at IS NULL`+suffix,
 		return false, ErrPersonalIdentity
 	}
 	var bindings []types.ResourceBinding
-	if err := query().Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
+	if err := types.KnowledgeResourceOrigins(query(), a.CallerTenantID, m.KnowledgeID).
+		Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
 		return false, err
 	}
 	if len(bindings) != 1 || bindings[0].TenantID != a.CallerTenantID ||

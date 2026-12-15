@@ -117,7 +117,7 @@ func TestWikiBrowserReadRecapturesProofAndDiscardsFailedResults(t *testing.T) {
 					return 1, nil
 				}
 			case "revoked proof":
-				status, readCalls = http.StatusInternalServerError, 1
+				status, readCalls = http.StatusForbidden, 1
 				wiki.proof = func(n int) error {
 					if n == 2 {
 						return types.ErrLegacySourceRestricted
@@ -125,7 +125,7 @@ func TestWikiBrowserReadRecapturesProofAndDiscardsFailedResults(t *testing.T) {
 					return nil
 				}
 			case "changed workspace":
-				status, proofCalls, readCalls = http.StatusInternalServerError, 1, 1
+				status, proofCalls, readCalls = http.StatusForbidden, 1, 1
 				kb.get = func(n int) (uint64, error) { return uint64(n), nil }
 			case "unverified history":
 				status, proofCalls, readCalls = http.StatusBadRequest, 1, 0

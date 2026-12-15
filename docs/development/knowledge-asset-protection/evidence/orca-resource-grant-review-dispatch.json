@@ -1,0 +1,68 @@
+{
+  "status": "PARTIAL",
+  "scope": "independent read-only P0 capability authority review; no security approval yet",
+  "baseline_sha": "301a0aa1bb35beba56d8d99ddf5d7d9752b88a11",
+  "coordinator": "Codex",
+  "agent": "claude",
+  "actual_model": "UNKNOWN",
+  "run_id": "run_d4f14ad3dba7",
+  "task_id": "task_4fbdf2046c6f",
+  "dispatch_id": "ctx_5ee7b7afeaa5",
+  "follow_up_of": "ctx_d5de5da8add4",
+  "worker_state": "succeeded",
+  "review": "PASS",
+  "runtime_changes_authorized": false,
+  "note": "Read tracked code only. No credential, database, queue, test-stack, production, source-edit, account/configuration, push or merge access authorized to this Worker.",
+  "worker_activity": "idle",
+  "observed_utc": "2026-12-14T11:38:52.861528+00:00",
+  "recovery": {
+    "cause": "Provider network connection error interrupted review turn",
+    "original_dispatch_preserved": true,
+    "worker_liveness": "live",
+    "resumed_existing_task": true,
+    "final_report": "PASS",
+    "live_exploitation": "NOT_RUN",
+    "configuration_changed": false,
+    "repeated_provider_failure": true,
+    "automatic_retry_stopped": true,
+    "last_failure_request_id": "legacy:antigravity:d07a3dbe-b1ef-432f-9302-edfc415b049b:turn-lifecycle%3Ap%3A6638ca02-a2df-4f53-8678-0b0a9d5d0bab%3Aprompt%253A1797245474673-bcf75ee3342e4b959ce1acad9b4799fe",
+    "user_authorized_retry": true,
+    "user_observation": "Provider works in a new page",
+    "retry_message_id": "msg_3eaa0343dd5f",
+    "retry_accepted": true,
+    "previous_dispatch": "ctx_a7711029e6f3",
+    "previous_dispatch_state": "stopped",
+    "previous_liveness": "exited",
+    "cause_for_new_attempt": "Original chat was closed; user explicitly authorized retry",
+    "same_task_preserved": true,
+    "previous_stop_confirmed": true,
+    "user_authorized_agent_change": true,
+    "previous_agent": "antigravity",
+    "new_agent": "claude"
+  },
+  "attempt_history": [
+    {
+      "dispatch_id": "ctx_32ce885b0efd",
+      "agent": "antigravity",
+      "state": "failed",
+      "reason": "Provider connection errors, then original chat confirmed exited"
+    },
+    {
+      "dispatch_id": "ctx_a7711029e6f3",
+      "agent": "antigravity",
+      "state": "stopped",
+      "reason": "Provider connection error; user requested reassignment to Claude Code"
+    },
+    {
+      "dispatch_id": "ctx_5ee7b7afeaa5",
+      "agent": "claude",
+      "state": "ready",
+      "reason": "Same Task and original workspace retained"
+    }
+  ],
+  "report_path": "evidence/resource-grant-review-301a0aa1b.md",
+  "security_approval": "FAIL",
+  "live_exploitation": "NOT_RUN",
+  "implementation": "NOT_RUN",
+  "model_session_label": "deepseek-v4.1-flash"
+}

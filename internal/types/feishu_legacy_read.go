@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -25,8 +26,8 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 		if _, internal := SyncExecutionFromContext(tx.Statement.Context); internal {
 			return
 		}
-		table := tx.Statement.Table
-		switch table {
+		base, table := resourceQueryIdentity(tx)
+		switch base {
 		case "wiki_pages", "wiki_page_revisions", "wiki_folders", "wiki_page_issues":
 			if kb := LegacyWikiCleanupKB(tx.Statement.Context); kb != "" {
 				tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{clause.Eq{
@@ -36,7 +37,7 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 			}
 			if scope, ok := tx.Statement.Context.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead); ok &&
 				scope.Guard != nil {
-				if table == "wiki_page_revisions" || table == "wiki_page_issues" {
+				if base == "wiki_page_revisions" || base == "wiki_page_issues" {
 					_ = tx.AddError(ErrLegacySourceRestricted)
 					return
 				}
@@ -54,7 +55,7 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 						},
 					},
 				)
-				if table == "wiki_pages" && scope.PageRestricted {
+				if base == "wiki_pages" && scope.PageRestricted {
 					ids := scope.PageIDs
 					if scope.GenerationPages != nil {
 						ids = scope.GenerationPages()
@@ -76,20 +77,44 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 			if LocalSourceContentRead(tx.Statement.Context) {
 				return
 			}
-			predicate := `NOT EXISTS (SELECT 1 FROM feishu_legacy_resources lr WHERE lr.knowledge_base_id=` + table +
-				`.knowledge_base_id AND lr.state IN ('hold','revoked'))
-AND NOT EXISTS (SELECT 1 FROM data_sources ld WHERE ld.knowledge_base_id=` + table + `.knowledge_base_id
-AND (ld.legacy_access_state='revoked' OR (ld.legacy_access_state='hold' AND NOT EXISTS (
-SELECT 1 FROM knowledge_bases owner_kb WHERE owner_kb.id=ld.knowledge_base_id AND owner_kb.tenant_id=?))))`
-			tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{clause.Expr{
-				SQL: predicate, Vars: []interface{}{WorkspaceWebReadTenant(tx.Statement.Context)},
-			}}})
+			column := clause.Column{Table: table, Name: "knowledge_base_id"}
+			tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{
+				legacySourceKBReadExpression(tx.Statement.Context, column),
+			}})
 		}
 	}
 	if err := db.Callback().Query().Before("gorm:query").Register(legacyReadGuardSetting, filter); err != nil {
 		return err
 	}
 	return db.Callback().Row().Before("gorm:row").Register(legacyReadGuardSetting, filter)
+}
+
+// Reuse the existing source projection policy for each derived contribution.
+// Server-issued exact/generation proofs retain their existing guarded path;
+// their validity is checked by the source plugin and final output boundary.
+func assetSourceProjectionRequired(db *gorm.DB) bool {
+	if !LegacyReadGuardsEnabled(db) {
+		return false
+	}
+	ctx := db.Statement.Context
+	if _, internal := SyncExecutionFromContext(ctx); internal {
+		return false
+	}
+	if LegacyWikiCleanupKB(ctx) != "" || LocalSourceContentRead(ctx) {
+		return false
+	}
+	scope, ok := ctx.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead)
+	return !ok || scope.Guard == nil
+}
+
+func legacySourceKBReadExpression(ctx context.Context, column clause.Column) clause.Expr {
+	prefix := assetPredicatePrefix(column.Table)
+	predicate := fmt.Sprintf(`NOT EXISTS (SELECT 1 FROM feishu_legacy_resources %[1]sr
+WHERE %[1]sr.knowledge_base_id=? AND %[1]sr.state IN ('hold','revoked'))
+AND NOT EXISTS (SELECT 1 FROM data_sources %[1]sd WHERE %[1]sd.knowledge_base_id=?
+AND (%[1]sd.legacy_access_state='revoked' OR (%[1]sd.legacy_access_state='hold' AND NOT EXISTS (
+SELECT 1 FROM knowledge_bases %[1]sb WHERE %[1]sb.id=%[1]sd.knowledge_base_id AND %[1]sb.tenant_id=?))))`, prefix)
+	return clause.Expr{SQL: predicate, Vars: []any{column, column, WorkspaceWebReadTenant(ctx)}}
 }
 
 // Installed on the real APP database after formal migration. Tests that use
@@ -117,7 +142,21 @@ func LegacyReadGuardsEnabled(db *gorm.DB) bool {
 // Until derived provenance and mixed document ACLs are reliable, an uncertain
 // legacy source closes the whole affected KB. No body is released then filtered.
 func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) error {
+	if err := CheckAssetDocumentRead(db, knowledgeID, kbID); err != nil {
+		return err
+	}
+	return CheckKnowledgeSourceAuthority(db, knowledgeID, kbID)
+}
+
+// CheckKnowledgeSourceAuthority checks the existing private/source policy only.
+// It grants no document read or lifecycle exemption. Lifecycle orchestration
+// uses it for retained identities; every body reader must still call
+// CheckLegacySourceRead. The caller must load the persisted KB/tenant binding.
+func CheckKnowledgeSourceAuthority(db *gorm.DB, knowledgeID, kbID string) error {
 	if err := CheckPrivateKBRead(db, knowledgeID, kbID); err != nil {
+		return err
+	}
+	if err := checkExplicitAssetSourceRevocation(db, knowledgeID); err != nil {
 		return err
 	}
 	if !LegacyReadGuardsEnabled(db) {
@@ -163,14 +202,26 @@ AND t.status='active' AND t.deleted_at IS NULL)`, kbID).Scan(&alive).Error; err 
 		recordLegacyRead(db.Statement.Context, kbID)
 		return nil
 	}
-	if knowledgeID != "" {
-		var personal bool
-		if err := db.
-			Raw("SELECT EXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal')", knowledgeID).
-			Scan(&personal).Error; err != nil {
+	// Read source classification in one current SQL snapshot. This path is
+	// repeated by candidate hydration and final validation; separate per-flag
+	// queries multiplied that work without adding an authorization boundary.
+	const managedSQL = `EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id=?)
+OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
+(type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'))`
+	var source struct{ Personal, ExactReceipt, Managed bool }
+	if knowledgeID == "" {
+		if err := db.Raw("SELECT ("+managedSQL+") AS managed", kbID, kbID).Scan(&source).Error; err != nil {
 			return err
 		}
-		if personal {
+	} else {
+		if err := db.Raw(`SELECT
+EXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal') AS personal,
+EXISTS(SELECT 1 FROM task_pending_ops WHERE scope=? AND scope_id=?) AS exact_receipt,
+(`+managedSQL+`) AS managed`, knowledgeID, PersonalExactReceiptScope, knowledgeID, kbID, kbID).
+			Scan(&source).Error; err != nil {
+			return err
+		}
+		if source.Personal {
 			handedOff, err := VerifiedSourceHandoff(db, knowledgeID, kbID)
 			if err != nil {
 				return err
@@ -184,26 +235,13 @@ AND t.status='active' AND t.deleted_at IS NULL)`, kbID).Scan(&alive).Error; err 
 				return ErrLegacySourceRestricted
 			}
 		}
-		var exactReceipt bool
-		if err := db.Raw(`SELECT EXISTS(SELECT 1 FROM task_pending_ops
-WHERE scope=? AND scope_id=?)`, PersonalExactReceiptScope, knowledgeID).Scan(&exactReceipt).Error; err != nil {
-			return err
-		}
 		// A work receipt is not serving permission. Until a current exact
 		// serving proof is issued, even a workspace Web read stays closed.
-		if exactReceipt {
+		if source.ExactReceipt {
 			return ErrLegacySourceRestricted
 		}
 	}
-	var managed bool
-	if err := db.Raw("SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE "+
-		"knowledge_base_id=?) OR EXISTS(SELECT 1 FROM data_sources WHERE "+
-		"knowledge_base_id=? AND (type IN "+
-		"('feishu','feishu_drive','lark','lark_drive') OR "+
-		"legacy_access_state<>'unmanaged'))", kbID, kbID).Scan(&managed).Error; err != nil {
-		return err
-	}
-	if !managed {
+	if !source.Managed {
 		return nil
 	}
 	var valid struct{ TenantID uint64 }

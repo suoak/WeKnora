@@ -1,0 +1,22 @@
+{
+  "source_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
+  "status": "BLOCKED",
+  "scope": "real system-application Feishu exact-node Sheet sync in a newly created private test KB",
+  "checks": {
+    "system_application_connection": "PASS",
+    "exact_wiki_node_resolve": "PASS",
+    "manual_sync_log_created": "PASS",
+    "automatic_worker_physical_identity": "PASS",
+    "sync_execution": "BLOCKED",
+    "docx_bitable_revoke_and_incremental_lifecycle": "NOT_RUN"
+  },
+  "sync_log_id": "f6fbadb5-f8b2-4387-b71e-4ec94766cd7f",
+  "data_source_id": "5affa328-7f49-4edf-b1e4-c29aa2952275",
+  "execution_claimed": false,
+  "reason": "The existing PostgreSQL automatic-service receipt is active for legacy runtime 7a055a42c9e418280865f2dd10e582e1e2114797. Isolated Redis DB 15 has no matching system_service state. The existing controller intentionally rejects state loss instead of treating it as a clean installation.",
+  "read_only_database_probe": {"claimed_sync_logs": 0, "unexpired_publications": 0, "enabled_publication_fences": 3},
+  "preserved": ["original accepted sync log and retries", "legacy Redis DB 0", "current Redis DB 15", "durable prior service receipt and history", "external source documents"],
+  "personal_oauth_new_authorization": "NOT_RUN",
+  "oauth_callback_exception_extended": false,
+  "evidence_boundary": "No source body, credentials, node tokens or source URLs are included. This is admission evidence, not successful provider sync acceptance."
+}

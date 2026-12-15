@@ -124,6 +124,11 @@ func (r *knowledgeRepository) ListKnowledgeProfileRows(
 	if err != nil {
 		return nil, err
 	}
+	for _, row := range rows {
+		if err := types.CheckAssetDocumentRead(r.db.WithContext(ctx), row.ID, kbID); err != nil {
+			return nil, err
+		}
+	}
 	return rows, nil
 }
 
@@ -1019,6 +1024,9 @@ func (r *knowledgeRepository) FindByDataSourceExternalID(
 // DeleteKnowledge's soft-delete cascade so sync-internal deletions never
 // become tombstones that block a later re-sync of the same external item.
 func (r *knowledgeRepository) HardDeleteKnowledge(ctx context.Context, tenantID uint64, id string) error {
+	if types.AssetLifecycleGuardsEnabled(r.db) {
+		return r.checkP0KnowledgePurge(ctx, tenantID, []string{id})
+	}
 	return r.db.Unscoped().WithContext(ctx).
 		Where("tenant_id = ? AND id = ?", tenantID, id).
 		Delete(&types.Knowledge{}).Error
@@ -1029,9 +1037,27 @@ func (r *knowledgeRepository) HardDeleteKnowledgeList(ctx context.Context, tenan
 	if len(ids) == 0 {
 		return nil
 	}
+	if types.AssetLifecycleGuardsEnabled(r.db) {
+		return r.checkP0KnowledgePurge(ctx, tenantID, ids)
+	}
 	return r.db.Unscoped().WithContext(ctx).
 		Where("tenant_id = ? AND id IN ?", tenantID, ids).
 		Delete(&types.Knowledge{}).Error
+}
+
+// Formal knowledge cannot be reclassified as garbage by parse status, a caller
+// flag, or editable metadata. Genuine temporary documents use their own existing
+// repository/owner namespace. Missing rows remain safe idempotent no-ops.
+func (r *knowledgeRepository) checkP0KnowledgePurge(ctx context.Context, tenant uint64, ids []string) error {
+	var exists bool
+	if err := r.db.WithContext(ctx).Raw("SELECT EXISTS(SELECT 1 FROM knowledges WHERE tenant_id=? AND id IN ?)",
+		tenant, ids).Scan(&exists).Error; err != nil {
+		return err
+	}
+	if exists {
+		return types.ErrAssetPurgeDisabled
+	}
+	return nil
 }
 
 func (r *knowledgeRepository) SearchKnowledge(

@@ -1,0 +1,13 @@
+{
+  "source_sha": "6bfb37dfa53c8b53f4d28f70d10e1abe8a314e62",
+  "scope": "isolated application-service business integration; not application E2E",
+  "admission": null,
+  "started_utc": "2026-12-15T10:38:56.344480+00:00",
+  "status": "FAIL",
+  "created_containers": [],
+  "runner_sha256": "e82c2b91180196ef84a583545b8b34b9d0917d967228f6699a0104b2e389ef75",
+  "error_type": "BlockingIOError",
+  "stopped": [],
+  "finished_utc": "2026-12-15T10:38:56.345030+00:00",
+  "test_log_available": false
+}

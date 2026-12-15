@@ -203,6 +203,14 @@ func checkOrdinarySink(tx *gorm.DB, receipt *types.OrdinarySinkReceipt) error {
 	if ds.KnowledgeBaseID != receipt.KnowledgeBaseID || types.FeishuConnectorType(ds.Type) {
 		return errors.New("ordinary source binding changed")
 	}
+	if ds.LegacyAccessState == "revoked" {
+		return types.ErrLegacySourceRestricted
+	}
+	// Keep the existing source -> knowledge base lock order used by dispatch.
+	if err := types.CheckAssetSourceWrite(tx, receipt.TenantID, receipt.KnowledgeBaseID,
+		receipt.DataSourceID, receipt.ExternalID); err != nil {
+		return err
+	}
 	var op types.TaskPendingOp
 	if err := sinkReceiptQuery(tx, receipt).First(&op).Error; err != nil {
 		return err
@@ -285,6 +293,33 @@ func (r *knowledgeRepository) PromoteOrdinarySink(ctx context.Context, receipt *
 }
 
 const ordinaryDeleteScope = "ordinary_sink_delete"
+
+// CheckOrdinaryDeletionRetention validates the existing exact deletion journal
+// and its current DB-issued execution before lifecycle retention may consume it.
+// A connector-supplied deletion flag alone is never a cleanup capability.
+func (r *knowledgeRepository) CheckOrdinaryDeletionRetention(ctx context.Context, ds *types.DataSource,
+	external, knowledge string,
+) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := ordinarySinkExecution(tx, ds.TenantID, ds.KnowledgeBaseID, ds.ID); err != nil {
+			return err
+		}
+		var op types.TaskPendingOp
+		if err := tx.Where("tenant_id=? AND scope=? AND scope_id=? AND dedup_key=? AND op='pending'",
+			ds.TenantID, ordinaryDeleteScope, ds.ID, ordinaryDeleteKey(ds, external)).Take(&op).Error; err != nil {
+			return err
+		}
+		var receipt ordinaryDeleteReceipt
+		if err := json.Unmarshal(op.Payload, &receipt); err != nil {
+			return err
+		}
+		if receipt.KB != ds.KnowledgeBaseID || receipt.Source != ds.ID || receipt.External != external ||
+			receipt.Knowledge != knowledge {
+			return types.ErrStaleSyncExecution
+		}
+		return nil
+	})
+}
 
 type ordinaryDeleteReceipt struct{ KB, Source, External, Knowledge string }
 

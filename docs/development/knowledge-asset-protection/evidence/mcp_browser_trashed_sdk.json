@@ -1,0 +1,63 @@
+{
+  "status": "PARTIAL",
+  "scope": "real Go SDK call evidence, individual return values; final complete acceptance pending",
+  "source_sha": "5512ac368df6a377133909bfe114136efd2df988",
+  "results": [
+    {
+      "tool": "search_knowledge",
+      "elapsed_ms": 467.364,
+      "is_error": false,
+      "document_ids": [
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "search_knowledge",
+      "elapsed_ms": 4475.495,
+      "is_error": false,
+      "document_ids": [
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "search_knowledge",
+      "elapsed_ms": 776.925,
+      "is_error": false,
+      "document_ids": [
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "grep_chunks",
+      "elapsed_ms": 285.293,
+      "is_error": false,
+      "document_ids": [
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "read_document",
+      "elapsed_ms": 13.81,
+      "is_error": true,
+      "document_ids": [],
+      "search_status": null,
+      "tools": null
+    }
+  ]
+}

@@ -19,7 +19,7 @@ func (s *wikiIngestService) selectWikiPending(
 	ids []int64,
 	claims map[int64]time.Time,
 ) ([]WikiPendingOp, []int64, error) {
-	if !repository.WikiDocumentSelectionForKB(kb) || !s.personalWikiProofEnabled() {
+	if _, selected := repository.WikiSelectedDocument(ctx, ""); !selected {
 		return ops, ids, nil
 	}
 	pages, ok := s.wikiService.(*wikiPageService)

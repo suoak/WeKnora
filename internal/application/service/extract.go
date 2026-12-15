@@ -111,6 +111,7 @@ func NewChunkExtractTask(
 		Attempt:     attempt,
 		ChunkIndex:  chunkIndex,
 	}
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	payload, err := json.Marshal(taskPayload)
 	if err != nil {
@@ -142,6 +143,7 @@ func NewDataTableSummaryTask(
 		SummaryModel:   summaryModel,
 		EmbeddingModel: embeddingModel,
 	}
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	payload, err := json.Marshal(taskPayload)
 	if err != nil {
@@ -412,6 +414,7 @@ func (s *ChunkExtractService) Handle(ctx context.Context, t *asynq.Task) error {
 // DataTableExtractPayload represents the table extract task payload
 type DataTableSummaryPayload struct {
 	types.TracingContext
+	types.AssetTaskContext
 	TenantID       uint64 `json:"tenant_id"`
 	KnowledgeID    string `json:"knowledge_id"`
 	SummaryModel   string `json:"summary_model"`

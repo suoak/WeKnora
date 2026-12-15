@@ -1,0 +1,19 @@
+{
+  "source_sha": "ce87704d37d4c170f3b43d480597a63e38e42cb5",
+  "status": "PASS",
+  "scope": "actual deployed administrator browser: remove both recycle destinations from sidebar; retain More menu and click ordinary recycle entry",
+  "checks": {
+    "sidebar_recycle_entry_absent": "PASS",
+    "sidebar_enterprise_assets_entry_absent": "PASS",
+    "knowledge_list_more_contains_recycle": "PASS",
+    "administrator_more_contains_enterprise_assets": "PASS",
+    "ordinary_recycle_menu_click_navigates": "PASS",
+    "non_admin_menu_browser_matrix": "NOT_RUN"
+  },
+  "screenshots": [
+    "ui-sidebar-without-assets-ce87704d.png",
+    "ui-more-recycle-ce87704d.png"
+  ],
+  "observed_utc": "2026-12-14T08:49:53.113527+00:00",
+  "new_user_feedback": "scope switching visuals require further polish; this PASS concerns placement only"
+}

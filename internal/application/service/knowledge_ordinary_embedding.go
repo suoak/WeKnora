@@ -60,16 +60,22 @@ func (s *knowledgeService) deferOrdinaryEmbedding(
 	if _, guarded := types.FeishuSourceGuardFromContext(ctx); guarded {
 		return false, nil
 	}
+	if err := checkAdmittedAssetTask(ctx, parent.KnowledgeID, parent.LifecycleVersion); err != nil {
+		return true, err
+	}
 	plan := types.OrdinaryEmbeddingPlan{
 		Task: types.DocumentProcessPayload{
-			TenantID:        k.TenantID,
-			KnowledgeID:     k.ID,
-			KnowledgeBaseID: k.KnowledgeBaseID,
-			FilePath:        k.FilePath,
-			FileName:        k.FileName,
-			FileType:        k.FileType,
-			Attempt:         attemptFromCtx(ctx),
-			Language:        types.LanguageFromContextOrDefault(ctx),
+			// The admitted parent owns this generation, including legacy zero.
+			// Recovery must never stamp it from a later observation.
+			AssetTaskContext: parent.AssetTaskContext,
+			TenantID:         k.TenantID,
+			KnowledgeID:      k.ID,
+			KnowledgeBaseID:  k.KnowledgeBaseID,
+			FilePath:         k.FilePath,
+			FileName:         k.FileName,
+			FileType:         k.FileType,
+			Attempt:          attemptFromCtx(ctx),
+			Language:         types.LanguageFromContextOrDefault(ctx),
 		},
 		StorageBytes: bytes,
 		Dimension:    model.GetDimensions(),
@@ -108,6 +114,9 @@ func (s *knowledgeService) publishOrdinaryEmbedding(ctx context.Context, op *typ
 		return nil
 	}
 	payload := plan.Task
+	if err := checkAdmittedAssetTask(ctx, payload.KnowledgeID, payload.LifecycleVersion); err != nil {
+		return err
+	}
 	payload.OrdinaryEmbeddingID = op.ID
 	payload.EmbeddingCursor = plan.Cursor
 	data, err := json.Marshal(payload)
@@ -166,7 +175,8 @@ func (s *knowledgeService) processOrdinaryEmbedding(ctx context.Context, payload
 	if err != nil {
 		return errors.Join(asynq.SkipRetry, err)
 	}
-	if plan.Task.KnowledgeBaseID != payload.KnowledgeBaseID || plan.Cursor != payload.EmbeddingCursor ||
+	if plan.Task.KnowledgeBaseID != payload.KnowledgeBaseID ||
+		plan.Task.LifecycleVersion != payload.LifecycleVersion || plan.Cursor != payload.EmbeddingCursor ||
 		op.Op == "completed" ||
 		op.Op == "attention" ||
 		op.Op == "cancelled" {
@@ -332,11 +342,12 @@ func (s *knowledgeService) finishOrdinaryEmbedding(
 	)
 	s.skipStage(ctx, k.ID, types.StageMultimodal, "skipped")
 	post := types.KnowledgePostProcessPayload{
-		TenantID:        k.TenantID,
-		KnowledgeID:     k.ID,
-		KnowledgeBaseID: k.KnowledgeBaseID,
-		Attempt:         plan.Task.Attempt,
-		Language:        plan.Task.Language,
+		AssetTaskContext: plan.Task.AssetTaskContext,
+		TenantID:         k.TenantID,
+		KnowledgeID:      k.ID,
+		KnowledgeBaseID:  k.KnowledgeBaseID,
+		Attempt:          plan.Task.Attempt,
+		Language:         plan.Task.Language,
 	}
 	data, err := json.Marshal(post)
 	if err != nil {

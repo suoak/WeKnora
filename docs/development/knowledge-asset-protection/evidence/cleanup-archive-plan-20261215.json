@@ -1,0 +1,31 @@
+{
+  "items": [],
+  "retained": [
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/080f7bb6a01f/image.tar.gz",
+      "bytes": 2685706728,
+      "mtime_ns": 1793014865525413677,
+      "inode": 191906800,
+      "device": 64769,
+      "role": "bundle"
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-v2-builds/consumer-native-pr265-20261125-stage/app-image.tar.gz",
+      "bytes": 664549501,
+      "mtime_ns": 1795608556682145570,
+      "inode": 198607123,
+      "device": 64769,
+      "role": "app"
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-v2-builds/office-guard-4ffd7442d-20261125/candidate-668d067ec/frontend-image.tar.gz",
+      "bytes": 35826070,
+      "mtime_ns": 1795572780552187770,
+      "inode": 198470961,
+      "device": 64769,
+      "role": "frontend"
+    }
+  ],
+  "candidate_count": 3,
+  "excluded_mysql_related": 0
+}

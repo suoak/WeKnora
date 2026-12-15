@@ -1,0 +1,54 @@
+{
+  "source_sha": "54bf1f8bdd2c8b180ced6df6cdd301d60415e8ee",
+  "scope": "isolated application-service business integration; not application E2E",
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-15T11:45:18.887616+00:00",
+      "available_memory": 20994457600,
+      "swap_total": 8589930496,
+      "swap_free": 8365535232,
+      "available_disk": 74414350336,
+      "cpu_count": 16,
+      "load1": 0.18,
+      "io_full_avg10": 0.7,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 12884901888,
+    "peak_memory_bytes": 5368709120
+  },
+  "started_utc": "2026-12-15T11:45:18.886993+00:00",
+  "status": "FAIL",
+  "created_containers": [
+    "knowhub-asset-application-54bf1f8bdd2c-1-pg",
+    "knowhub-asset-application-54bf1f8bdd2c-1-go"
+  ],
+  "runner_sha256": "225a263cabece2d2aecce8c18bdd821d198432ee52496e4a4721d63c5d997109",
+  "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
+  "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+  "module_cache_source_image": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb",
+  "build_cache_source_sha": "3601cd3357eafb08f6634d8fde892bac898d26f5",
+  "network_reused_from_sha": "3601cd3357eafb08f6634d8fde892bac898d26f5",
+  "network_name": "knowhub-asset-application-3601cd3357ea-1-net",
+  "network_internal": true,
+  "wiki_selection_native": true,
+  "test_exit_code": 1,
+  "test_log_sha256": "5ef8d99284afeca049ca96aa134724f35463b29ab704d30be966f4e8aa3d2cef",
+  "test_event_counts": {
+    "pass": 532,
+    "fail": 14,
+    "skip": 0
+  },
+  "skipped_tests": [],
+  "tests_status": "FAIL",
+  "stopped": [
+    "knowhub-asset-application-54bf1f8bdd2c-1-go",
+    "knowhub-asset-application-54bf1f8bdd2c-1-pg"
+  ],
+  "finished_utc": "2026-12-15T11:52:06.299504+00:00"
+}

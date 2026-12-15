@@ -1,0 +1,15 @@
+{
+  "source_sha": "d1402812bbc5b80ef78b3c105e8e31c4d7e04e4a",
+  "scope": "focused native PostgreSQL parent-lock and savepoint regression; not full application acceptance",
+  "admission": null,
+  "started_utc": "2026-12-15T18:57:54.572588+00:00",
+  "status": "FAIL",
+  "created_containers": [],
+  "runner_sha256": "e86f7ea6b20fce7b7b5d260c481c7d5ae4fbcaf04126c8a3f278413efd5ca9bb",
+  "test_selection": "parent-locks",
+  "error_type": "RuntimeError",
+  "reason": "BLOCKED: test-host resource admission: host IO or memory stall pressure is high",
+  "stopped": [],
+  "finished_utc": "2026-12-15T18:57:54.789386+00:00",
+  "test_log_available": false
+}

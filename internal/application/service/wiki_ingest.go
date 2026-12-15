@@ -308,6 +308,7 @@ func WikiDeletedTombstoneKey(kbID, knowledgeID string) string {
 // are queued under it.
 type WikiIngestPayload struct {
 	types.TracingContext
+	types.AssetTaskContext
 	TenantID        uint64 `json:"tenant_id"`
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	// KnowledgeID restricts an operator trigger to one existing durable key.
@@ -321,6 +322,7 @@ type WikiIngestPayload struct {
 // WikiRetractPayload is the asynq task payload for wiki content retraction
 type WikiRetractPayload struct {
 	types.TracingContext
+	types.AssetTaskContext
 	TenantID        uint64   `json:"tenant_id"`
 	KnowledgeBaseID string   `json:"knowledge_base_id"`
 	KnowledgeID     string   `json:"knowledge_id"`
@@ -626,6 +628,7 @@ func enqueueWikiIngestTrigger(
 		KnowledgeBaseID: kbID,
 		Language:        lang,
 	}
+	types.StampAssetTask(ctx, &trigger)
 	langfuse.InjectTracing(ctx, &trigger)
 	triggerBytes, err := json.Marshal(trigger)
 	if err != nil {
@@ -705,6 +708,7 @@ func enqueueWikiRetract(
 		KnowledgeBaseID: payload.KnowledgeBaseID,
 		Language:        payload.Language,
 	}
+	types.StampAssetTask(ctx, &trigger)
 	langfuse.InjectTracing(ctx, &trigger)
 	triggerBytes, _ := json.Marshal(trigger)
 	t := asynq.NewTask(types.TypeWikiIngest, triggerBytes,
@@ -947,6 +951,7 @@ func (s *wikiIngestService) scheduleFinalize(ctx context.Context, payload WikiIn
 }
 
 func (s *wikiIngestService) rearmFinalize(ctx context.Context, payload WikiIngestPayload) error {
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiFinalize, b,
@@ -1004,6 +1009,7 @@ func (s *wikiIngestService) rearmFinalize(ctx context.Context, payload WikiInges
 // durable prune row is deleted exactly once and an empty lane is a no-op.
 func (s *wikiIngestService) scheduleFinalizeRetry(ctx context.Context, payload WikiIngestPayload) {
 	payload.KnowledgeID = ""
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiFinalize, b,
@@ -1302,6 +1308,7 @@ func (s *wikiIngestService) activeInflightSlots(ctx context.Context, kbID string
 // once a slot frees.
 func (s *wikiIngestService) scheduleCappedRetry(ctx context.Context, payload WikiIngestPayload) {
 	if payload.RecoveryPlanID != "" {
+		types.StampAssetTask(ctx, &payload)
 		langfuse.InjectTracing(ctx, &payload)
 		b, _ := json.Marshal(payload)
 		taskType := types.TypeWikiIngest
@@ -1317,6 +1324,7 @@ func (s *wikiIngestService) scheduleCappedRetry(ctx context.Context, payload Wik
 		return
 	}
 	payload.KnowledgeID = ""
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiIngest, b,
@@ -1366,6 +1374,7 @@ func (s *wikiIngestService) scheduleStaleClaimRecheck(ctx context.Context, paylo
 		payload.KnowledgeBaseID,
 	)
 
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiIngest, b,
@@ -2512,6 +2521,9 @@ func (s *wikiIngestService) rebuildIndexPage(
 	payload WikiIngestPayload,
 	changeDesc, lang, customInstructions string,
 ) error {
+	if handled, err := s.rebuildAssetWikiIndex(ctx, chatModel, payload, lang, customInstructions); handled {
+		return err
+	}
 	strict, _ := ctx.Value(wikiFirstAddFinalizeKey{}).(bool)
 	indexPage, indexErr := s.wikiService.GetIndex(ctx, payload.KnowledgeBaseID)
 	if strict && indexErr != nil {

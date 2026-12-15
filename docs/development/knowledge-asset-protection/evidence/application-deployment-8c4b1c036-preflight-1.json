@@ -1,0 +1,11 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "status": "FAIL",
+  "scope": "unified test deployment; not business E2E acceptance",
+  "started_utc": "2026-12-15T21:03:48.399603+00:00",
+  "components": {},
+  "stopped_legacy_workers": [],
+  "error_type": "RuntimeError",
+  "reason": "BLOCKED: test-host resource admission: host IO or memory stall pressure is high",
+  "finished_utc": "2026-12-15T21:03:49.394745+00:00"
+}

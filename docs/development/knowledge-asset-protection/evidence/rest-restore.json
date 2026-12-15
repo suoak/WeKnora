@@ -1,0 +1,65 @@
+{
+  "scope": "real REST single Word restore; not complete P0 acceptance",
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "upload_sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+  "restored_download_sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+  "checks": [
+    {
+      "check": "original id",
+      "status": "PASS"
+    },
+    {
+      "check": "original tenant_id",
+      "status": "PASS"
+    },
+    {
+      "check": "original knowledge_base_id",
+      "status": "PASS"
+    },
+    {
+      "check": "original created_at",
+      "status": "PASS"
+    },
+    {
+      "check": "original folder_path",
+      "status": "PASS"
+    },
+    {
+      "check": "original file_hash",
+      "status": "PASS"
+    },
+    {
+      "check": "original file_size",
+      "status": "PASS"
+    },
+    {
+      "check": "original file_name",
+      "status": "PASS"
+    },
+    {
+      "check": "original metadata",
+      "status": "PASS"
+    },
+    {
+      "check": "original custom_metadata",
+      "status": "PASS"
+    },
+    {
+      "check": "original tags",
+      "status": "PASS"
+    },
+    {
+      "check": "original download bytes",
+      "status": "PASS"
+    },
+    {
+      "check": "finished restore is active",
+      "status": "PASS"
+    },
+    {
+      "check": "retained original Chunk IDs",
+      "status": "PASS"
+    }
+  ],
+  "status": "PASS"
+}

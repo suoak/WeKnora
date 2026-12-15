@@ -43,7 +43,7 @@
     "versioned": {
       "directory": "migrations/versioned",
       "database": "postgresql",
-      "current_latest": 3067,
+      "current_latest": 3072,
       "existing_knowhub_baseline": 3000,
       "immutable_through": 96,
       "immutable_file_count": 194,
@@ -52,7 +52,7 @@
     "sqlite": {
       "directory": "migrations/sqlite",
       "database": "sqlite",
-      "current_latest": 3067,
+      "current_latest": 3072,
       "existing_knowhub_baseline": 3000,
       "immutable_through": 17,
       "immutable_file_count": 36,
@@ -60,6 +60,11 @@
     }
   },
   "logical_parity": [
+    {"logical_id": "knowledge_asset_binding_guard", "versioned": 3070, "sqlite": 3070},
+    {"logical_id": "knowledge_asset_wiki_guard", "versioned": 3071, "sqlite": 3071},
+    {"logical_id": "resource_grant_authority", "versioned": 3072, "sqlite": 3072},
+    {"logical_id": "knowledge_asset_retention", "versioned": 3069, "sqlite": 3069},
+    {"logical_id": "knowledge_asset_journal", "versioned": 3068, "sqlite": 3068},
     {"logical_id": "knowledge_historical_person_evidence", "versioned": 3067, "sqlite": 3067},
     {"logical_id": "knowledge_historical_attribution", "versioned": 3066, "sqlite": 3066},
     {"logical_id": "knowledge_ingestion", "versioned": 3065, "sqlite": 3065},

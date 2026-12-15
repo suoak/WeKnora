@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,7 +25,15 @@ import (
 // must not be exercised by presigned routes; the panic surfaces test bugs
 // instead of silently returning zero values.
 type stubTenantService struct {
-	get func(ctx context.Context, id uint64) (*types.Tenant, error)
+	get       func(ctx context.Context, id uint64) (*types.Tenant, error)
+	anonymous func(context.Context, uint64, string) error
+}
+
+func (s *stubTenantService) CheckAnonymousFileRead(ctx context.Context, tenant uint64, path string) error {
+	if s.anonymous != nil {
+		return s.anonymous(ctx, tenant, path)
+	}
+	return nil
 }
 
 var _ interfaces.TenantService = (*stubTenantService)(nil)
@@ -84,7 +93,7 @@ func setupPresignedTestServer(t *testing.T) (engine *gin.Engine, baseDir string,
 	baseDir = t.TempDir()
 
 	tenant := &types.Tenant{
-		ID: 1,
+		ID: 1, Status: "active",
 		StorageEngineConfig: &types.StorageEngineConfig{
 			DefaultProvider: "local",
 			Local:           &types.LocalEngineConfig{},
@@ -116,6 +125,49 @@ func setupPresignedTestServer(t *testing.T) (engine *gin.Engine, baseDir string,
 	}
 
 	return engine, baseDir, signURL
+}
+
+func TestAssetPresignedRequiresCurrentAnonymousEligibility(t *testing.T) {
+	_, baseDir, signURL := setupPresignedTestServer(t)
+	path := writeTestFile(t, baseDir, "1/legacy.png", "protected-original-canary")
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, workspaceStatus := range []string{"active", "disabled"} {
+			t.Run(method+workspaceStatus, func(t *testing.T) {
+				calls := 0
+				tenant := &types.Tenant{ID: 1, Status: workspaceStatus}
+				service := &stubTenantService{
+					get: func(context.Context, uint64) (*types.Tenant, error) { return tenant, nil },
+					anonymous: func(context.Context, uint64, string) error {
+						calls++
+						return errors.New("registered resource requires issuer-bound capability")
+					},
+				}
+				engine := gin.New()
+				handler := presignedFileHandler(service, baseDir)
+				engine.GET("/api/v1/files/presigned", handler)
+				engine.HEAD("/api/v1/files/presigned", handler)
+				response := httptest.NewRecorder()
+				engine.ServeHTTP(response, httptest.NewRequest(method, signURL(path, 1, time.Hour), nil))
+				if response.Code != http.StatusForbidden || response.Body.Len() != 0 {
+					t.Fatalf("protected GET/HEAD must deny without bytes: status=%d bytes=%d",
+						response.Code, response.Body.Len())
+				}
+				if workspaceStatus == "active" && calls != 1 {
+					t.Fatal("active workspace must consult live anonymous resource policy")
+				}
+			})
+		}
+	}
+}
+
+func TestAssetPresignedCannotUseTenantSignatureForForeignPath(t *testing.T) {
+	engine, baseDir, signURL := setupPresignedTestServer(t)
+	path := writeTestFile(t, baseDir, "2/foreign.png", "foreign-file-canary")
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, signURL(path, 1, time.Hour), nil))
+	if response.Code != http.StatusForbidden || response.Body.Len() != 0 {
+		t.Fatalf("cross-workspace path must not disclose bytes: status=%d bytes=%d", response.Code, response.Body.Len())
+	}
 }
 
 // writeTestFile creates baseDir/<relPath> with the given content and returns

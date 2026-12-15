@@ -1,0 +1,102 @@
+{
+  "source_sha": "aec7b9c7c0db612d731828ee920be731799361d1",
+  "scope": "read-only physical probe of new fixtures only",
+  "checks": [
+    {
+      "check": "after original resource bytes match all four uploads",
+      "status": "PASS"
+    },
+    {
+      "check": "resource IDs, relations, sizes and Hashes unchanged during/after restore",
+      "status": "PASS"
+    }
+  ],
+  "status": "PASS",
+  "observations": {
+    "during": {
+      "source_sha": "aec7b9c7c0db612d731828ee920be731799361d1",
+      "scope": "read-only exact fixture resources and original bindings",
+      "resources": [
+        {
+          "resource_id": "183a7269-3aeb-4a2a-bd9b-8aba49a4af14",
+          "knowledge_id": "475e2ae3-5a9a-406f-b7ac-38e60dad04e5",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+          "size": 10001,
+          "status": "PASS"
+        },
+        {
+          "resource_id": "5176060f-bd08-4e03-b43b-f40201685863",
+          "knowledge_id": "7efd9b4c-3c40-4ec2-b43c-0156b9b174ed",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8",
+          "size": 663,
+          "status": "PASS"
+        },
+        {
+          "resource_id": "afeb6c71-f273-4649-8194-c54880c89294",
+          "knowledge_id": "9de1429a-05b4-4b00-aa11-8838ff285478",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374",
+          "size": 137,
+          "status": "PASS"
+        },
+        {
+          "resource_id": "e9f35831-7f72-4e94-9ecb-227c54975813",
+          "knowledge_id": "b75f5cc5-965b-4694-a041-5ba675f57d63",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "2e650ed0e363ee569d3e665635933edff18010aa871be7aa996662f597c1b8ec",
+          "size": 6421,
+          "status": "PASS"
+        }
+      ]
+    },
+    "after": {
+      "source_sha": "aec7b9c7c0db612d731828ee920be731799361d1",
+      "scope": "read-only exact fixture resources and original bindings",
+      "resources": [
+        {
+          "resource_id": "183a7269-3aeb-4a2a-bd9b-8aba49a4af14",
+          "knowledge_id": "475e2ae3-5a9a-406f-b7ac-38e60dad04e5",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+          "size": 10001,
+          "status": "PASS"
+        },
+        {
+          "resource_id": "5176060f-bd08-4e03-b43b-f40201685863",
+          "knowledge_id": "7efd9b4c-3c40-4ec2-b43c-0156b9b174ed",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8",
+          "size": 663,
+          "status": "PASS"
+        },
+        {
+          "resource_id": "afeb6c71-f273-4649-8194-c54880c89294",
+          "knowledge_id": "9de1429a-05b4-4b00-aa11-8838ff285478",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374",
+          "size": 137,
+          "status": "PASS"
+        },
+        {
+          "resource_id": "e9f35831-7f72-4e94-9ecb-227c54975813",
+          "knowledge_id": "b75f5cc5-965b-4694-a041-5ba675f57d63",
+          "relation": "source_file",
+          "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+          "sha256": "2e650ed0e363ee569d3e665635933edff18010aa871be7aa996662f597c1b8ec",
+          "size": 6421,
+          "status": "PASS"
+        }
+      ]
+    }
+  },
+  "independent_attachment_upload": "NOT_RUN"
+}

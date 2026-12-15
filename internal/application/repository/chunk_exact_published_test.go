@@ -15,6 +15,11 @@ func TestExactPublishedChunkPageBoundariesAndPagination(t *testing.T) {
 	require.NoError(t, db.Exec("CREATE TABLE knowledges(id text, knowledge_base_id text, channel text)").Error)
 	require.NoError(t, db.Exec("INSERT INTO knowledges VALUES ('doc','kb','web')").Error)
 	require.NoError(t, db.Exec("CREATE TABLE task_pending_ops(scope text,scope_id text)").Error)
+	// Source classification now reads the current source facts together with
+	// the receipt; retain real empty policy tables in this minimal fixture.
+	require.NoError(t, db.Exec("CREATE TABLE feishu_legacy_resources(knowledge_base_id text)").Error)
+	require.NoError(t, db.Exec(`CREATE TABLE data_sources
+(knowledge_base_id text,type text,legacy_access_state text)`).Error)
 	require.NoError(
 		t,
 		db.Exec("INSERT INTO task_pending_ops VALUES (?,?)", types.PersonalExactReceiptScope, "doc").Error,

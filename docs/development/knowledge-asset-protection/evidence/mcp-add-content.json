@@ -1,0 +1,51 @@
+{
+  "source_sha": "7f439aabe0da0fe1f5335299724eb1918c4ec5e5",
+  "status": "PASS",
+  "scope": "real external Personal Go MCP add/idempotent replay, completed parsing, direct read and three retrieval modes",
+  "document_id": "f1fa236a-fd5e-5fd1-9eb8-3145606732c3",
+  "client_binary_sha256": "698fa7746e501645af50ce80f808d04726355814a138671a430beaabb0ec5dc0",
+  "idempotent_replay_same_id": true,
+  "calls": [
+    {
+      "tool": "get_document_processing_status",
+      "is_error": false,
+      "document_present": true,
+      "status": "success",
+      "parse_status": "completed",
+      "elapsed_ms": 26.11
+    },
+    {
+      "tool": "read_document",
+      "is_error": false,
+      "document_present": true,
+      "status": null,
+      "parse_status": null,
+      "elapsed_ms": 131.394,
+      "marker_present": true
+    },
+    {
+      "tool": "search_knowledge",
+      "is_error": false,
+      "document_present": true,
+      "status": "complete",
+      "parse_status": null,
+      "elapsed_ms": 522.391
+    },
+    {
+      "tool": "search_knowledge",
+      "is_error": false,
+      "document_present": true,
+      "status": "complete",
+      "parse_status": null,
+      "elapsed_ms": 4596.943
+    },
+    {
+      "tool": "search_knowledge",
+      "is_error": false,
+      "document_present": true,
+      "status": "complete",
+      "parse_status": null,
+      "elapsed_ms": 4277.538
+    }
+  ]
+}

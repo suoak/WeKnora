@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "image_tags_removed": 8,
+  "retained_dependency": 0,
+  "available_disk_before": 104978296832,
+  "available_disk_after": 106835283968,
+  "observed_available_disk_delta": 1856987136,
+  "archive_backups_removed": 0,
+  "eligible_archives": 0,
+  "retained_archive_roles": 3,
+  "mysql_active": true,
+  "mysql_pid_unchanged": true,
+  "containers_removed": 0,
+  "queues_cleared": false,
+  "historical_tasks_removed": false,
+  "force_or_prune_used": false,
+  "initial_pre_execution_failure": "Generated remote Python indentation error; parsed before any deletion; corrected and syntax checked",
+  "execution_wrapper_sha256": "b79c9506b7a697116bfa4dd4f46ad6e13b9ff071772e6f88718bfc03382179d9"
+}

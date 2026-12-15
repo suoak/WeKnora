@@ -6,18 +6,29 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 )
 
-// Default-off APPs preserve their existing Wiki generation behavior. In the
-// explicitly enabled personal-MCP composition, unknown generation inputs must
-// stop before any model call; never silently fall back to an unproved context.
+// Ordinary default-off APPs preserve existing generation behavior. Retained
+// asset pages always need independently verified current inputs, regardless of
+// the optional personal-MCP feature; historical content is never a fallback.
 func (s *wikiIngestService) personalWikiProofContext(
 	ctx context.Context, kb string, activeInputs ...string,
 ) (context.Context, error) {
-	if !s.personalWikiProofEnabled() {
-		return ctx, nil
-	}
 	pages, ok := s.wikiService.(*wikiPageService)
 	if !ok {
+		if !s.personalWikiProofEnabled() {
+			return ctx, nil
+		}
 		return nil, repository.ErrWikiMCPUnverified
+	}
+	assetProofRequired, err := repository.WikiAssetGenerationProofRequired(ctx, pages.repo, kb)
+	if err != nil {
+		return nil, err
+	}
+	if assetProofRequired {
+		fresh, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, pages.repo, kb, activeInputs...)
+		return fresh, err
+	}
+	if !s.personalWikiProofEnabled() {
+		return ctx, nil
 	}
 	preserving, err := repository.WikiPreservingRecoveryActive(ctx, pages.repo, kb)
 	if err != nil {
@@ -45,6 +56,20 @@ func (s *wikiIngestService) personalWikiProofEnabled() bool {
 		knowledge.config.PersonalMCP.Enabled
 }
 
+func (s *wikiIngestService) workerWikiProofRequired(ctx context.Context, kb string) (bool, error) {
+	if s.personalWikiProofEnabled() {
+		return true, nil
+	}
+	if _, proved := repository.WikiMCPGenerationTenant(ctx); proved {
+		return true, nil
+	}
+	pages, ok := s.wikiService.(*wikiPageService)
+	if !ok {
+		return false, nil
+	}
+	return repository.WikiAssetGenerationProofRequired(ctx, pages.repo, kb)
+}
+
 func (s *wikiIngestService) personalWikiFinalizeProofContext(
 	ctx context.Context, kb string, slugs []string,
 ) (context.Context, error) {
@@ -65,6 +90,10 @@ func (s *wikiIngestService) checkPersonalWikiPending(ops []WikiPendingOp) error 
 	if !s.personalWikiProofEnabled() {
 		return nil
 	}
+	return checkWikiProvedPending(ops)
+}
+
+func checkWikiProvedPending(ops []WikiPendingOp) error {
 	for _, op := range ops {
 		if op.Op != WikiOpIngest || op.DocSummary != "" || op.DocTitle != "" || len(op.PageSlugs) != 0 ||
 			len(op.FolderIDs) != 0 {
@@ -74,6 +103,8 @@ func (s *wikiIngestService) checkPersonalWikiPending(ops []WikiPendingOp) error 
 	return nil
 }
 
+const wikiCurrentFinalizeDescription = "Refresh the directory using only the current verified pages and documents."
+
 func (s *wikiIngestService) personalWikiFinalizeInputs(description string, refs []linkRef) (string, []linkRef) {
 	if !s.personalWikiProofEnabled() {
 		return description, refs
@@ -81,5 +112,5 @@ func (s *wikiIngestService) personalWikiFinalizeInputs(description string, refs 
 	// Rebuild from the currently proved pages/documents instead of trusting
 	// old queued summaries, titles or removed-source text. IDs still control
 	// durable queue completion; no historical text reaches the model.
-	return "Refresh the directory using only the current verified pages and documents.", nil
+	return wikiCurrentFinalizeDescription, nil
 }

@@ -286,6 +286,9 @@ func RunAsynqServer(params AsynqTaskParams) *asynq.ServeMux {
 	// leaving user-facing interactive chat ungated. Installed early so all
 	// downstream handlers (and their model calls) inherit the flag.
 	mux.Use(backgroundTaskMiddleware())
+	mux.Use(func(next asynq.Handler) asynq.Handler {
+		return asynq.HandlerFunc(withAssetTaskFence(params.KnowledgeService, next.ProcessTask))
+	})
 	if params.FeishuPersonalService != nil {
 		mux.Use(params.FeishuPersonalService.PrivateTaskMiddleware)
 	}
@@ -414,6 +417,7 @@ func startAsynqPool(
 // document-related asynq payload. Kept narrow so we don't accidentally
 // depend on the full payload schema and survive future field churn.
 type deadLetterKnowledgePayload struct {
+	types.AssetTaskContext
 	TenantID        uint64 `json:"tenant_id"`
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	KnowledgeID     string `json:"knowledge_id,omitempty"`
@@ -496,7 +500,8 @@ func newDeadLetterKnowledgeFailer(
 		return nil
 	}
 	return func(ctx context.Context, t *asynq.Task, taskErr error) {
-		if t == nil || taskErr == nil || errors.Is(taskErr, asynq.SkipRetry) {
+		if t == nil || taskErr == nil || errors.Is(taskErr, asynq.SkipRetry) ||
+			errors.Is(taskErr, types.ErrAssetNotVisible) || errors.Is(taskErr, types.ErrAssetTaskSuperseded) {
 			return
 		}
 		if t.Type() == types.TypeKnowledgeListDelete {
@@ -518,6 +523,21 @@ func newDeadLetterKnowledgeFailer(
 		if probe.OrdinaryEmbeddingID != 0 {
 			return
 		}
+		// Reconstruct the exact persisted task authority independently of the
+		// handler/request context. The returned fence also protects the status CAS
+		// if a lifecycle transition races this callback's read.
+		guard, ok := repo.(interface {
+			AssetTaskContext(context.Context, uint64, string, string, int64) (context.Context, bool, error)
+		})
+		if !ok {
+			return
+		}
+		guarded, installed, err := guard.AssetTaskContext(ctx, probe.TenantID,
+			probe.KnowledgeID, "", probe.LifecycleVersion)
+		if err != nil || !installed {
+			return
+		}
+		ctx = guarded
 		row, err := repo.GetKnowledgeByID(ctx, probe.TenantID, probe.KnowledgeID)
 		if err != nil || row == nil || row.ID != probe.KnowledgeID || row.TenantID != probe.TenantID ||
 			row.KnowledgeBaseID != probe.KnowledgeBaseID {

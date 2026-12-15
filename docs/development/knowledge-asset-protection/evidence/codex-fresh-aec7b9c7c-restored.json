@@ -1,0 +1,42 @@
+{
+  "source_sha": "aec7b9c7c0db612d731828ee920be731799361d1",
+  "phase": "restored",
+  "status": "PASS",
+  "scope": "actual Codex CLI completed tool results; encrypted execution trace revalidated",
+  "exit_code": 0,
+  "checks": [
+    {
+      "tool": "read_document",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "grep_chunks",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "semantic",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "keyword",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "hybrid",
+      "status": "PASS"
+    }
+  ],
+  "discovery": [
+    {
+      "tool": "list_knowledge_bases",
+      "status": "PASS"
+    }
+  ],
+  "completed_calls": 6,
+  "validator_correction": "only completed calls are results; start events are not test failures"
+}

@@ -311,18 +311,31 @@ func (s *knowledgeService) confirmDispatchConflict(
 
 type knowledgeDispatchContextKey struct{}
 
+// A durable continuation inherits its parent's authority. A worker fence can
+// reject that snapshot, but cannot replace it with a newer lifecycle version.
+func checkAdmittedAssetTask(ctx context.Context, id string, version int64) error {
+	if taskID, admitted, ok := types.AssetTaskFence(ctx); ok && (taskID != id || admitted != version) {
+		return types.ErrAssetTaskSuperseded
+	}
+	return nil
+}
+
 func (s *knowledgeService) publishDurablePostProcess(
 	ctx context.Context,
 	op *types.TaskPendingOp,
 	parent types.DocumentProcessPayload,
 ) error {
+	if err := checkAdmittedAssetTask(ctx, parent.KnowledgeID, parent.LifecycleVersion); err != nil {
+		return err
+	}
 	payload, err := json.Marshal(
 		types.KnowledgePostProcessPayload{
-			TenantID:        parent.TenantID,
-			KnowledgeBaseID: parent.KnowledgeBaseID,
-			KnowledgeID:     parent.KnowledgeID,
-			Attempt:         parent.Attempt,
-			Language:        parent.Language,
+			AssetTaskContext: parent.AssetTaskContext,
+			TenantID:         parent.TenantID,
+			KnowledgeBaseID:  parent.KnowledgeBaseID,
+			KnowledgeID:      parent.KnowledgeID,
+			Attempt:          parent.Attempt,
+			Language:         parent.Language,
 		},
 	)
 	if err != nil {
@@ -400,6 +413,9 @@ func (s *knowledgeService) RecoverKnowledgeDispatches(ctx context.Context) (resu
 	sinkCtx, sinkCancel := context.WithTimeout(ctx, 5*time.Second)
 	ordinaryErr = errors.Join(ordinaryErr, s.recoverOrdinarySinks(sinkCtx))
 	sinkCancel()
+	indexCtx, indexCancel := context.WithTimeout(ctx, 5*time.Second)
+	ordinaryErr = errors.Join(ordinaryErr, s.recoverAssetIndexDispatches(indexCtx))
+	indexCancel()
 	defer func() { result = errors.Join(result, ordinaryErr) }()
 	// Publish already committed intents before maintenance of unrelated imports
 	// can consume the scan deadline. Each personal intent still performs its own
@@ -460,6 +476,60 @@ func (s *knowledgeService) RecoverKnowledgeDispatches(ctx context.Context) (resu
 				failures = append(failures, err)
 			} else {
 				recovered++
+			}
+		}
+	}
+}
+
+// The existing recovery loop also drains tag-cleanup intents. Queue retries
+// always reuse the original serialized proof and deterministic task identity.
+func (s *knowledgeService) recoverAssetIndexDispatches(ctx context.Context) error {
+	outbox, ok := s.repo.(interface {
+		PendingAssetIndexDispatches(context.Context, int64) ([]types.TaskPendingOp, error)
+		DiagnoseAssetIndexDispatch(context.Context, int64) error
+	})
+	if !ok {
+		return nil
+	}
+	var failures []error
+	var after int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		rows, err := outbox.PendingAssetIndexDispatches(ctx, after)
+		if err != nil {
+			return errors.Join(append(failures, err)...)
+		}
+		if len(rows) == 0 {
+			return errors.Join(failures...)
+		}
+		for _, row := range rows {
+			if row.ID <= after {
+				return errors.Join(append(failures, types.ErrAssetTaskSuperseded)...)
+			}
+			after = row.ID
+			if err := ctx.Err(); err != nil {
+				return errors.Join(append(failures, err)...)
+			}
+			var payload types.IndexDeletePayload
+			decodeErr := json.Unmarshal(row.Payload, &payload)
+			if decodeErr == nil && (payload.TenantID != row.TenantID || payload.DispatchKey == "" ||
+				payload.DispatchKey != row.DedupKey || len(payload.Resources) == 0) {
+				decodeErr = types.ErrAssetTaskSuperseded
+			}
+			if decodeErr != nil {
+				failures = append(failures, decodeErr)
+				if err := outbox.DiagnoseAssetIndexDispatch(ctx, row.ID); err != nil {
+					return errors.Join(append(failures, err)...)
+				}
+				continue
+			}
+			_, err := s.task.Enqueue(asynq.NewTask(types.TypeIndexDelete, row.Payload,
+				asynq.TaskID(row.DedupKey), asynq.Queue(types.QueueMaintenance),
+				asynq.MaxRetry(10), asynq.Timeout(time.Hour)))
+			if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {
+				failures = append(failures, err)
 			}
 		}
 	}

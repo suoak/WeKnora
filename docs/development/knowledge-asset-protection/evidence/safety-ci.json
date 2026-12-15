@@ -1,0 +1,292 @@
+{
+  "head": "042fb1d0fddd8c5377d608751bbcd45c1e425005",
+  "run_url": "https://github.com/suoak/WeKnora/actions/runs/49124619636",
+  "conclusion": "success",
+  "passed": [
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ordinary",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/below_single",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/single_inclusive",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/daily_below",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/daily_inclusive",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ratio_minimum",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ratio_below",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/ratio_inclusive",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/core",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds/container",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestEmployeeDeleteThresholds",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestConfiguredPolicyAndInvalidSnapshots",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestLifecycleDoesNotExposeRestoringOrAuthorizePurge",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": "TestRestoreWindowBoundariesAndTimezones",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/assetlifecycle",
+      "test": null,
+      "elapsed": 1.01
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/pending",
+      "elapsed": 0.02
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/processing",
+      "elapsed": 0.02
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/finalizing",
+      "elapsed": 0.02
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/completed",
+      "elapsed": 0.02
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase/failed",
+      "elapsed": 0.02
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetDeleteCancelsEveryInFlightPhase",
+      "elapsed": 0.11
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetReparseMissingSourcePreservesPublishedState",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestAssetReparseMissingEnginePreservesPublishedState",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeManualEnqueueFailureIsVisible",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgePreservesOrChangesSummaryChoice/reuse_upload_choice",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgePreservesOrChangesSummaryChoice/explicitly_keep_disabled",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgePreservesOrChangesSummaryChoice/enable_on_reparse",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgePreservesOrChangesSummaryChoice",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRemoveChunkRefs",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestRemoveChunkRefsNoRemovedSet",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestBuildKnowledgeVectorDeleteGroupsSeparatesBoundStores",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeRejectedLeavesPreviousRunUntouched/override_validation_fails",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeRejectedLeavesPreviousRunUntouched/resource_cleanup_fails",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeRejectedLeavesPreviousRunUntouched",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeDequeuesOnlyInFlightRuns/pending",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeDequeuesOnlyInFlightRuns/processing",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeDequeuesOnlyInFlightRuns/finalizing",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeDequeuesOnlyInFlightRuns/completed",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeDequeuesOnlyInFlightRuns/failed",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeDequeuesOnlyInFlightRuns",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileDequeuesInFlightParseOnce",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReparseKnowledgeScrubsWikiOpWhenWikiDisabled",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFilePreservesIDAndReparsesNewContent",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileUnchangedContentSkipsReparse",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileSaveFailureLeavesKnowledgeUntouched",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileSourceUpdateFailureDiscardsNewFile",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileCommittedUpdateReportedAsFailedContinuesReparse",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileReparseFailureRestoresPreviousSource",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileRestoreFailureKeepsBothFiles",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileRejectsNonFileKnowledge",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileRejectsUnsupportedFileType",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileEmptyCustomNameKeepsFolder",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileBareCustomNameKeepsFolder",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileIgnoresStorageQuota",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileDequeuesInProgressParse",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestReplaceKnowledgeFileRejectsFAQKnowledgeBase",
+      "elapsed": 0
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": null,
+      "elapsed": 1.758
+    }
+  ]
+}

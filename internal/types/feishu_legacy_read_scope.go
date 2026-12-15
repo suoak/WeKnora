@@ -11,12 +11,14 @@ const legacyReadScopeContextKey ContextKey = "feishu_legacy_read_scope"
 
 type (
 	legacyReadScope struct {
-		mu        sync.Mutex
-		kb        map[string]bool
-		metadata  map[string]bool
-		handoffs  map[string]string
-		documents map[string]string
-		excluded  bool
+		mu            sync.Mutex
+		kb            map[string]bool
+		metadata      map[string]bool
+		handoffs      map[string]string
+		documents     map[string]string
+		assetVersions map[string]assetReadVersion
+		assetConflict bool
+		excluded      bool
 	}
 )
 
@@ -48,6 +50,8 @@ func DiscardLegacyReadAttempt(ctx context.Context) {
 		scope.metadata = map[string]bool{}
 		scope.handoffs = map[string]string{}
 		scope.documents = map[string]string{}
+		scope.assetVersions = map[string]assetReadVersion{}
+		scope.assetConflict = false
 		scope.excluded = true
 		scope.mu.Unlock()
 	}
@@ -136,6 +140,19 @@ func MergeLegacyReadScope(dst, src context.Context) {
 	for id, kb := range from.documents {
 		to.documents[id] = kb
 	}
+	if to.assetVersions == nil {
+		to.assetVersions = map[string]assetReadVersion{}
+	}
+	for id, version := range from.assetVersions {
+		if previous, exists := to.assetVersions[id]; exists && previous != version {
+			// A merged response used two versions of one asset. Keeping either
+			// version alone could make stale content appear currently authorized.
+			to.assetConflict = true
+		} else {
+			to.assetVersions[id] = version
+		}
+	}
+	to.assetConflict = to.assetConflict || from.assetConflict
 	to.excluded = to.excluded || from.excluded
 }
 
@@ -160,7 +177,10 @@ func legacyReadKBs(ctx context.Context) []string {
 // Recheck every source KB actually used by this request, including public KBs
 // owned by another tenant. This never widens the original read authorization.
 func CheckLegacyReadScope(db *gorm.DB) error {
-	if !LegacyReadGuardsEnabled(db) && !PrivateKBGuardsEnabled(db) {
+	if err := CheckAssetObservedVersions(db); err != nil {
+		return err
+	}
+	if !LegacyReadGuardsEnabled(db) && !PrivateKBGuardsEnabled(db) && !AssetLifecycleGuardsEnabled(db) {
 		return nil
 	}
 	if scope, ok := db.Statement.Context.Value(legacyReadScopeContextKey).(*legacyReadScope); ok {
@@ -179,7 +199,16 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 		}
 		scope.mu.Unlock()
 		for id, kb := range documents {
-			check := db.WithContext(WithLegacyReadScope(db.Statement.Context))
+			checkCtx := WithLegacyReadScope(db.Statement.Context)
+			if WikiVerifiedReadActive(db.Statement.Context) {
+				// A page capability cannot authorize a raw document read. Recheck
+				// its observed contributors using the original caller's independent
+				// private/source/lifecycle authority, retaining the asset ledger and
+				// every other context value. This internal check issues no grant;
+				// the original page/provenance guard still runs below before output.
+				checkCtx = context.WithValue(db.Statement.Context, wikiVerifiedReadKey{}, wikiVerifiedRead{})
+			}
+			check := db.WithContext(checkCtx)
 			if err := CheckLegacySourceRead(check, id, kb); err != nil {
 				return err
 			}

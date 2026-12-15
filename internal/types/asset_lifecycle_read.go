@@ -1,0 +1,399 @@
+package types
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// ErrAssetNotVisible is a lifecycle denial, independent of source and document ACL.
+var ErrAssetNotVisible = errors.New("knowledge asset is not active")
+
+// ErrAssetPurgeDisabled protects formal knowledge from unapproved physical destruction.
+var ErrAssetPurgeDisabled = errors.New("permanent knowledge asset destruction is disabled")
+
+const assetLifecyclePluginName = "knowhub.asset_lifecycle_read"
+
+// Ownership is part of observed authority even when the numeric lifecycle
+// version is unchanged. Knowledge IDs alone cannot carry a previous KB grant.
+type assetReadVersion struct {
+	TenantID uint64
+	KBID     string
+	Version  int64
+}
+
+// WithAssetReadScope preserves an existing response/worker ledger or creates
+// one for direct service calls. It records provenance and grants no authority.
+func WithAssetReadScope(ctx context.Context) context.Context {
+	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok && scope != nil {
+		return ctx
+	}
+	return WithLegacyReadScope(ctx)
+}
+
+type assetLifecyclePlugin struct{}
+
+func (assetLifecyclePlugin) Name() string { return assetLifecyclePluginName }
+
+func (assetLifecyclePlugin) Initialize(db *gorm.DB) error {
+	filter := func(tx *gorm.DB) {
+		if tx.Statement == nil {
+			return
+		}
+		table, qualifier := assetQueryScope(tx)
+		prefix := assetPredicatePrefix(qualifier)
+		var predicate string
+		var arguments []any
+		switch table {
+		case "knowledges":
+			predicate = fmt.Sprintf(`%[1]s.deleted_at IS NULL AND NOT EXISTS(
+SELECT 1 FROM knowledge_asset_lifecycles %[2]sa WHERE %[2]sa.tenant_id=%[1]s.tenant_id
+AND %[2]sa.knowledge_id=%[1]s.id AND %[2]sa.state<>'active')`, qualifier, prefix)
+			_, alias := resourceQueryIdentity(tx)
+			source, err := AssetSourceReadPredicate(tx, alias)
+			if err != nil {
+				_ = tx.AddError(err)
+				return
+			}
+			predicate += " AND (" + source.SQL + ")"
+		case "chunks":
+			source, err := AssetSourceReadPredicate(tx, prefix+"k")
+			if err != nil {
+				_ = tx.AddError(err)
+				return
+			}
+			predicate = fmt.Sprintf(`EXISTS(SELECT 1 FROM knowledges %[2]sk WHERE %[2]sk.id=%[1]s.knowledge_id
+AND %[2]sk.tenant_id=%[1]s.tenant_id AND %[2]sk.deleted_at IS NULL AND (%[3]s)) AND
+NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles %[2]sa WHERE %[2]sa.tenant_id=%[1]s.tenant_id
+AND %[2]sa.knowledge_id=%[1]s.knowledge_id AND %[2]sa.state<>'active')`, qualifier, prefix, source.SQL)
+		case "wiki_pages":
+			_, alias := resourceQueryIdentity(tx)
+			visible, err := WikiPageReadPredicate(tx, alias)
+			if err != nil {
+				_ = tx.AddError(err)
+				return
+			}
+			tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{visible}})
+			return
+		case "wiki_page_revisions":
+			// Legacy revisions carry no source refs. Neither a document restore
+			// nor a proof for the current page proves any historical body safe.
+			predicate = fmt.Sprintf(`NOT EXISTS(
+SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
+WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.page_id)`, qualifier, prefix)
+		default:
+			return
+		}
+		tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: predicate, Vars: arguments}}})
+	}
+	if err := db.Callback().Query().Before("gorm:query").Register(assetLifecyclePluginName, filter); err != nil {
+		return err
+	}
+	if err := db.Callback().Row().Before("gorm:row").Register(assetLifecyclePluginName, filter); err != nil {
+		return err
+	}
+	write := func(tx *gorm.DB) {
+		if tx.Statement == nil {
+			return
+		}
+		id, _, scoped := AssetTaskFence(tx.Statement.Context)
+		if !scoped || id == "" {
+			return
+		}
+		table, _ := assetQueryScope(tx)
+		if table != "knowledges" && table != "chunks" && table != "wiki_pages" &&
+			!strings.HasPrefix(table, "embeddings") {
+			return
+		}
+		if err := CheckAssetDocumentRead(tx.Session(&gorm.Session{NewDB: true}), id, ""); err != nil {
+			_ = tx.AddError(err)
+		}
+	}
+	if err := db.Callback().Create().Before("gorm:create").Register(assetLifecyclePluginName, write); err != nil {
+		return err
+	}
+	if err := db.Callback().Update().Before("gorm:update").Register(assetLifecyclePluginName, write); err != nil {
+		return err
+	}
+	return db.Callback().Delete().Before("gorm:delete").Register(assetLifecyclePluginName, write)
+}
+
+// EnableAssetLifecycleGuards installs visibility checks on a migrated database.
+// Neither internal source-sync contexts nor Unscoped confer a read exemption.
+func EnableAssetLifecycleGuards(db *gorm.DB) (*gorm.DB, error) {
+	if !AssetLifecycleGuardsEnabled(db) {
+		if err := db.Use(assetLifecyclePlugin{}); err != nil {
+			return nil, err
+		}
+	}
+	return db.Session(&gorm.Session{NewDB: true}), nil
+}
+
+// AssetLifecycleGuardsEnabled is a database property, never a request flag.
+func AssetLifecycleGuardsEnabled(db *gorm.DB) bool {
+	if db == nil || db.Config == nil {
+		return false
+	}
+	_, enabled := db.Plugins[assetLifecyclePluginName]
+	return enabled
+}
+
+// CheckAssetObservedVersions prevents a trash/restore cycle from validating an
+// earlier response merely because the asset is active again by output time.
+func CheckAssetObservedVersions(db *gorm.DB) error {
+	if !AssetLifecycleGuardsEnabled(db) {
+		return nil
+	}
+	scope, ok := db.Statement.Context.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	if !ok {
+		return nil
+	}
+	scope.mu.Lock()
+	if scope.assetConflict {
+		scope.mu.Unlock()
+		return ErrAssetTaskSuperseded
+	}
+	observed := make(map[string]assetReadVersion, len(scope.assetVersions))
+	for id, version := range scope.assetVersions {
+		observed[id] = version
+	}
+	scope.mu.Unlock()
+	if len(observed) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(observed))
+	for id := range observed {
+		ids = append(ids, id)
+	}
+	var rows []struct {
+		ID       string
+		TenantID uint64
+		KBID     string
+		Version  int64
+	}
+	source, err := AssetSourceReadPredicate(db, "k")
+	if err != nil {
+		return err
+	}
+	if err := db.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
+FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
+WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (`+
+		source.SQL+`)`, ids).Scan(&rows).Error; err != nil {
+		return err
+	}
+	current := make(map[string]assetReadVersion, len(rows))
+	for _, row := range rows {
+		current[row.ID] = assetReadVersion{TenantID: row.TenantID, KBID: row.KBID, Version: row.Version}
+	}
+	for id, version := range observed {
+		if value, exists := current[id]; !exists || value != version {
+			return ErrAssetTaskSuperseded
+		}
+	}
+	return nil
+}
+
+// CheckAssetDocumentRead covers direct-ID/hydrated reads and final response
+// validation. It deliberately precedes all legacy source bypass paths.
+func CheckAssetDocumentRead(db *gorm.DB, id, kb string) error {
+	if !AssetLifecycleGuardsEnabled(db) || id == "" {
+		return nil
+	}
+	var current assetReadVersion
+	source, err := AssetSourceReadPredicate(db, "k")
+	if err != nil {
+		return err
+	}
+	err = db.Raw(`SELECT k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
+FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
+WHERE k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (`+
+		source.SQL+`)`, id).Scan(&current).Error
+	if err != nil {
+		return err
+	}
+	if current.TenantID == 0 || current.KBID == "" || (kb != "" && kb != current.KBID) {
+		return ErrAssetNotVisible
+	}
+	return recordAssetDocumentVersion(db, id, current)
+}
+
+func recordAssetDocumentVersion(db *gorm.DB, id string, value assetReadVersion) error {
+	version := value.Version
+	if taskID, expected, task := AssetTaskFence(db.Statement.Context); task && (taskID != id || expected != version) {
+		if taskID == id || version != 0 {
+			return ErrAssetTaskSuperseded
+		}
+	}
+	if scope, ok := db.Statement.Context.Value(legacyReadScopeContextKey).(*legacyReadScope); ok {
+		scope.mu.Lock()
+		if scope.assetVersions == nil {
+			scope.assetVersions = map[string]assetReadVersion{}
+		}
+		previous, observed := scope.assetVersions[id]
+		if !observed {
+			scope.assetVersions[id] = value
+		} else if previous != value {
+			scope.assetConflict = true
+		}
+		scope.mu.Unlock()
+		if observed && previous != value {
+			return ErrAssetTaskSuperseded
+		}
+	}
+	recordLegacyDocumentRead(db.Statement.Context, id, value.KBID)
+	return nil
+}
+
+// WikiPageReadPredicate applies existing serving policies to a server-owned
+// Wiki row alias. Trusted projections must apply it AFTER selecting the actual
+// returned row; arbitrary SQL expressions are not recognized or granted access.
+func WikiPageReadPredicate(db *gorm.DB, alias string) (clause.Expression, error) {
+	if db == nil || db.Statement == nil || !assetSQLIdentifier.MatchString(alias) {
+		return nil, fmt.Errorf("invalid Wiki page alias")
+	}
+	column := clause.Column{Table: alias, Name: "knowledge_base_id"}
+	predicates := []clause.Expression{clause.Expr{SQL: "1=1"}}
+	if PrivateKBGuardsEnabled(db) {
+		predicates = append(predicates, privateKBReadExpression(db.Statement.Context, column))
+	}
+	if evaluation := EvaluationCorpusSQL(db, "?", "?", "?"); evaluation != "" {
+		tenant, kb := EvaluationCorpusAccess(db.Statement.Context)
+		predicates = append(predicates, clause.Expr{SQL: evaluation, Vars: []any{column, kb, tenant}})
+	}
+	if assetSourceProjectionRequired(db) {
+		predicates = append(predicates, legacySourceKBReadExpression(db.Statement.Context, column))
+	}
+	if AssetLifecycleGuardsEnabled(db) {
+		var quoted strings.Builder
+		db.Statement.QuoteTo(&quoted, alias)
+		qualifier := quoted.String()
+		prefix := assetPredicatePrefix(qualifier)
+		visible, args, err := assetWikiVisibleSQL(db, qualifier, prefix)
+		if err != nil {
+			return nil, err
+		}
+		predicates = append(predicates, clause.Expr{SQL: visible + fmt.Sprintf(` AND NOT EXISTS(
+SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
+WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.id
+AND %[2]sh.resolved_at IS NULL)`, qualifier, prefix), Vars: args})
+	}
+	return clause.And(predicates...), nil
+}
+
+func assetWikiVisibleSQL(db *gorm.DB, qualifier, prefix string) (string, []any, error) {
+	dialect := db.Name()
+	sources, err := wikiref.SourceArraySQL(dialect, qualifier)
+	if err != nil {
+		return "", nil, err
+	}
+	var expand string
+	if dialect == "postgres" {
+		expand = fmt.Sprintf(
+			`jsonb_array_elements_text(%s) %sr(id)`, sources, prefix)
+	} else {
+		expand = fmt.Sprintf(`json_each(%s) %sr`, sources, prefix)
+	}
+	id, err := wikiref.KnowledgeIDSQL(dialect, prefix+"r")
+	if err != nil {
+		return "", nil, err
+	}
+	var denied string
+	var arguments []any
+	if PrivateKBGuardsEnabled(db) {
+		access := privateKBReadExpression(db.Statement.Context, clause.Column{Table: prefix + "b", Name: "id"})
+		denied = " OR NOT (" + access.SQL + ")"
+		arguments = access.Vars
+	}
+	if assetSourceProjectionRequired(db) {
+		access := legacySourceKBReadExpression(db.Statement.Context, clause.Column{Table: prefix + "b", Name: "id"})
+		denied += " OR NOT (" + access.SQL + ")"
+		arguments = append(arguments, access.Vars...)
+	}
+	explicit, err := AssetSourceReadPredicate(db, prefix+"k")
+	if err != nil {
+		return "", nil, err
+	}
+	denied += " OR NOT (" + explicit.SQL + ")"
+	return fmt.Sprintf(`(%[6]s) IS NOT NULL AND NOT EXISTS(SELECT 1 FROM %[1]s
+LEFT JOIN knowledges %[4]sk ON %[4]sk.id=%[2]s AND %[4]sk.tenant_id=%[3]s.tenant_id
+LEFT JOIN knowledge_bases %[4]sb ON %[4]sb.id=%[4]sk.knowledge_base_id AND %[4]sb.tenant_id=%[4]sk.tenant_id
+LEFT JOIN knowledge_asset_lifecycles %[4]sa ON %[4]sa.knowledge_id=%[4]sk.id AND %[4]sa.tenant_id=%[4]sk.tenant_id
+WHERE %[4]sk.id IS NULL OR %[4]sk.deleted_at IS NOT NULL
+OR %[4]sb.id IS NULL OR %[4]sb.deleted_at IS NOT NULL OR %[4]sa.state<>'active'%[5]s)`,
+		expand, id, qualifier, prefix, denied, sources), arguments, nil
+}
+
+// CheckAssetWikiPageRead refuses the entire stale body if any contribution is
+// inactive. The surviving source records and page identity remain intact.
+func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
+	if !AssetLifecycleGuardsEnabled(db) || page == nil {
+		return nil
+	}
+	// Holds outlive the document's lifecycle transition. Only verified targeted
+	// page reconciliation can release them; request-supplied source refs cannot.
+	var held int64
+	if err := db.Table("knowledge_asset_wiki_holds").
+		Where("tenant_id=? AND page_id=? AND resolved_at IS NULL", page.TenantID, page.ID).
+		Count(&held).Error; err != nil {
+		return err
+	}
+	if held != 0 {
+		return fmt.Errorf("wiki contribution reconciliation required: %w", ErrAssetNotVisible)
+	}
+	if len(page.SourceRefs) == 0 {
+		return nil
+	}
+	unique := make(map[string]struct{}, len(page.SourceRefs))
+	for _, ref := range page.SourceRefs {
+		id := WikiSourceKnowledgeID(ref)
+		if id == "" {
+			return fmt.Errorf("wiki contribution missing: %w", ErrAssetNotVisible)
+		}
+		unique[id] = struct{}{}
+	}
+	ids := make([]string, 0, len(unique))
+	for id := range unique {
+		ids = append(ids, id)
+	}
+	var blocked int64
+	err := db.Table("knowledge_asset_lifecycles").Where("tenant_id=? AND knowledge_id IN ? AND state<>'active'",
+		page.TenantID, ids).Count(&blocked).Error
+	if err != nil {
+		return err
+	}
+	if blocked != 0 {
+		return fmt.Errorf("wiki contribution invalid: %w", ErrAssetNotVisible)
+	}
+	var known []struct {
+		ID              string
+		KnowledgeBaseID string
+		Version         int64
+	}
+	sources := db.Table("knowledges k").Select("k.id,k.knowledge_base_id,COALESCE(al.version,0) AS version").
+		Joins("JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id").
+		Joins("LEFT JOIN knowledge_asset_lifecycles al ON al.knowledge_id=k.id AND al.tenant_id=k.tenant_id").
+		Where("k.tenant_id=? AND k.id IN ? AND k.deleted_at IS NULL AND kb.deleted_at IS NULL",
+			page.TenantID, ids)
+	if assetSourceProjectionRequired(db) {
+		sources = sources.Where(legacySourceKBReadExpression(db.Statement.Context,
+			clause.Column{Table: "k", Name: "knowledge_base_id"}))
+	}
+	if err := sources.Find(&known).Error; err != nil {
+		return err
+	}
+	if len(known) != len(unique) {
+		return fmt.Errorf("wiki contribution missing or deleted: %w", ErrAssetNotVisible)
+	}
+	for _, source := range known {
+		value := assetReadVersion{TenantID: page.TenantID, KBID: source.KnowledgeBaseID, Version: source.Version}
+		if err := recordAssetDocumentVersion(db, source.ID, value); err != nil {
+			return err
+		}
+	}
+	return nil
+}
