@@ -1,0 +1,130 @@
+TAP version 13
+# WebSocket server error: Port 24678 is already in use
+# Subtest: session last_request_state hydrate, restore, and firstQuery snapshot stay off localStorage
+ok 1 - session last_request_state hydrate, restore, and firstQuery snapshot stay off localStorage
+  ---
+  duration_ms: 4518.52
+  type: 'test'
+  ...
+# Subtest: knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate
+ok 2 - knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate
+  ---
+  duration_ms: 1.9577
+  type: 'test'
+  ...
+# Subtest: shared agent Web submission preserves knowledge_scope and intersects member catalog with agent boundaries
+ok 3 - shared agent Web submission preserves knowledge_scope and intersects member catalog with agent boundaries
+  ---
+  duration_ms: 3439.655
+  type: 'test'
+  ...
+# Subtest: unauthorized shared source workspace and stale member IDs block before send without catalog expansion
+ok 4 - unauthorized shared source workspace and stale member IDs block before send without catalog expansion
+  ---
+  duration_ms: 2.0404
+  type: 'test'
+  ...
+# Subtest: Embed and locked embedded Wiki fixer retain nil scope without touching catalog
+ok 5 - Embed and locked embedded Wiki fixer retain nil scope without touching catalog
+  ---
+  duration_ms: 0.7822
+  type: 'test'
+  ...
+# Subtest: chat/creatChat/Input-field preserve knowledge_scope for shared agents and never drop to legacy nil
+ok 6 - chat/creatChat/Input-field preserve knowledge_scope for shared agents and never drop to legacy nil
+  ---
+  duration_ms: 243.7953
+  type: 'test'
+  ...
+# Subtest: locked composer drops a steer without touching the queue
+ok 7 - locked composer drops a steer without touching the queue
+  ---
+  duration_ms: 3.3128
+  type: 'test'
+  ...
+# Subtest: default after stays below; promotion immediately moves it into the transcript
+ok 8 - default after stays below; promotion immediately moves it into the transcript
+  ---
+  duration_ms: 3.865
+  type: 'test'
+  ...
+# Subtest: direct inject shows immediately and an early SSE receipt does not duplicate it
+not ok 9 - direct inject shows immediately and an early SSE receipt does not duplicate it
+  ---
+  duration_ms: 1.6435
+  type: 'test'
+  location: 'E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\views\\chat\\steerInteraction.test.mjs:62:1'
+  failureType: 'testCodeFailure'
+  error: "Cannot read properties of undefined (reading 'content')"
+  code: 'ERR_TEST_FAILURE'
+  name: 'TypeError'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/AIData/orca/WeKnora/%E8%B7%A8%E7%A9%BA%E9%97%B4%E5%9B%9E%E7%AD%94/frontend/src/views/chat/steerInteraction.test.mjs:69:40)
+    Test.runInAsyncScope (node:async_hooks:214:14)
+    Test.run (node:internal/test_runner/test:1047:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:744:18)
+    Test.postRun (node:internal/test_runner/test:1173:19)
+    Test.run (node:internal/test_runner/test:1101:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: failed inject retries with the same ID and bubble
+ok 10 - failed inject retries with the same ID and bubble
+  ---
+  duration_ms: 2.8004
+  type: 'test'
+  ...
+# Subtest: a lost HTTP response after a delivery receipt does not report a failed send
+not ok 11 - a lost HTTP response after a delivery receipt does not report a failed send
+  ---
+  duration_ms: 3.0122
+  type: 'test'
+  location: 'E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\views\\chat\\steerInteraction.test.mjs:93:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    1 !== 0
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 0
+  actual: 1
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///E:/AIData/orca/WeKnora/%E8%B7%A8%E7%A9%BA%E9%97%B4%E5%9B%9E%E7%AD%94/frontend/src/views/chat/steerInteraction.test.mjs:100:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: failed promotion restores the after queue and removes only its optimistic row
+ok 12 - failed promotion restores the after queue and removes only its optimistic row
+  ---
+  duration_ms: 1.8351
+  type: 'test'
+  ...
+# Subtest: server-assigned steer ID reconciles the optimistic bubble when SSE arrives after HTTP
+ok 13 - server-assigned steer ID reconciles the optimistic bubble when SSE arrives after HTTP
+  ---
+  duration_ms: 4.2346
+  type: 'test'
+  ...
+# Subtest: server-assigned steer ID reconciles the optimistic bubble when SSE arrives before HTTP
+ok 14 - server-assigned steer ID reconciles the optimistic bubble when SSE arrives before HTTP
+  ---
+  duration_ms: 2.0738
+  type: 'test'
+  ...
+# Subtest: concurrent identical injects reconcile by their HTTP receipts without merging distinct messages
+ok 15 - concurrent identical injects reconcile by their HTTP receipts without merging distinct messages
+  ---
+  duration_ms: 3.6363
+  type: 'test'
+  ...
+1..15
+# tests 15
+# suites 0
+# pass 13
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9144.1369
