@@ -603,7 +603,7 @@ func TestUpdateWithRevisionIgnoresDuplicateSnapshot(t *testing.T) {
 	assert.Equal(t, int64(1), countWikiRevisions(t, db, page.ID))
 }
 
-func TestPruneRevisionsKeepsHumanEditsUntilHardCap(t *testing.T) {
+func TestPruneRevisionsPreservesAuthoredBodiesAcrossBothCaps(t *testing.T) {
 	db := setupWikiPagesTestDB(t)
 	repo := NewWikiPageRepository(db)
 	ctx := context.Background()
@@ -632,7 +632,7 @@ func TestPruneRevisionsKeepsHumanEditsUntilHardCap(t *testing.T) {
 	require.ErrorIs(t, err, ErrWikiPageNotFound)
 	assert.Equal(t, int64(types.WikiMaxRevisionsPerPage+2), countWikiRevisions(t, db, page.ID))
 
-	// Hard cap ignores authorship.
+	// An ordinary hard cap cannot authorize authored-body destruction.
 	require.NoError(t, repo.PruneRevisions(ctx, types.WikiRevisionPruneRequest{
 		PageID:              page.ID,
 		KeepFromVersion:     121 - types.WikiMaxRevisionsPerPage,
@@ -640,8 +640,8 @@ func TestPruneRevisionsKeepsHumanEditsUntilHardCap(t *testing.T) {
 		HardKeepFromVersion: 100,
 	}))
 	_, err = repo.GetRevision(ctx, page.KnowledgeBaseID, page.ID, 1)
-	require.ErrorIs(t, err, ErrWikiPageNotFound)
-	assert.Equal(t, int64(21), countWikiRevisions(t, db, page.ID))
+	require.NoError(t, err)
+	assert.Equal(t, int64(23), countWikiRevisions(t, db, page.ID))
 }
 
 func TestDeleteRevisionsByPageOnlyTouchesThatPage(t *testing.T) {
@@ -655,9 +655,11 @@ func TestDeleteRevisionsByPageOnlyTouchesThatPage(t *testing.T) {
 	require.NoError(t, repo.Create(ctx, bystander))
 	require.NoError(t, db.Create(makeWikiRevision(victim, 1, types.WikiEditSourceUser)).Error)
 	require.NoError(t, db.Create(makeWikiRevision(bystander, 1, types.WikiEditSourceUser)).Error)
+	require.NoError(t, db.Create(makeWikiRevision(victim, 2, types.WikiEditSourcePipeline)).Error)
+	require.NoError(t, db.Create(makeWikiRevision(victim, 3, "")).Error)
 
 	require.NoError(t, repo.DeleteRevisionsByPage(ctx, victim.ID))
-	assert.Zero(t, countWikiRevisions(t, db, victim.ID))
+	assert.Equal(t, int64(2), countWikiRevisions(t, db, victim.ID), "authored and unknown bodies survive generated cleanup")
 	assert.Equal(t, int64(1), countWikiRevisions(t, db, bystander.ID))
 
 	// An empty id must not turn into a table-wide delete.
@@ -735,7 +737,7 @@ func TestDeleteByKnowledgeBaseIDScopesSoftAndHardDeletes(t *testing.T) {
 	issues, err := repo.ListIssues(ctx, "kb-victim", "", "")
 	require.NoError(t, err)
 	assert.Empty(t, issues)
-	assert.Zero(t, countWikiRevisions(t, db, victim.ID))
+	assert.Equal(t, int64(1), countWikiRevisions(t, db, victim.ID), "KB cleanup cannot destroy authored historical bodies")
 
 	// Soft-deleted rows remain when queried without the GORM deleted_at filter.
 	var pageCount, folderCount, issueCount int64
