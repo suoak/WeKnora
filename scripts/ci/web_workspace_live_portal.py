@@ -89,6 +89,14 @@ def main():
             receipt['fixed_A_D_read_denied'] = denied
             assert corpus['spaces']['D']['facts']['incident_code'] not in json.dumps(denied)
             assert denied.get('error') or (denied.get('result') or {}).get('isError') or denied.get('status') in (401, 403)
+            machine_catalog = fixed_client.request_json('GET', '/api/v1/sessions/knowledge-scope/catalog',
+                headers={'X-API-Key': fixed['token'], 'X-Tenant-ID': str(state['spaces']['A'])})
+            receipt['personal_key_web_catalog_denied'] = machine_catalog
+            assert machine_catalog['status'] == 403
+            forged_header = fixed_client.request_json('GET', '/api/v1/sessions/knowledge-scope/catalog',
+                token=subject.token, headers={'X-Tenant-ID': str(state['spaces']['D'])})
+            receipt['web_forged_D_tenant_header_denied'] = forged_header
+            assert forged_header['status'] == 403
             receipt['status'] = 'PASS'
         finally:
             api.request('DELETE', '/api/v1/mcp-api-keys/' + str(fixed['id']), actor=subject)
