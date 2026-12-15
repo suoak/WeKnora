@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/testutil/syncdb"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -69,4 +70,41 @@ metadata text,deleted_at timestamp)`,
 			}
 		})
 	}
+}
+
+func TestAssetReparseSecondInvalidItemPreservesFirstContent(t *testing.T) {
+	f := newDocumentWriteFixture(t)
+	require.NoError(t, f.db.Model(&types.Knowledge{}).Where("id=?", "doc").Updates(map[string]any{
+		"type": "file", "file_name": "retained.txt", "file_path": "retained.txt",
+		"parse_status": types.ParseStatusCompleted,
+	}).Error)
+	first, err := f.repo.GetKnowledgeByID(f.ctx, 7, "doc")
+	require.NoError(t, err)
+	require.NoError(t, f.svc.preflightReparseEngine(f.ctx, first, ResolveProcessConfig(f.kbs.values["kb"], nil)),
+		"the first item must have a usable parser and reach cleanup if submitted")
+	second := &types.Knowledge{
+		ID: "second", TenantID: 7, KnowledgeBaseID: "kb",
+		Type: "file", FilePath: "second.txt", FileName: "second.txt", ParseStatus: types.ParseStatusCompleted,
+	}
+	require.NoError(t, setTransferState(second, knowledgeTransferState{
+		Operation: access.KBTransferMove, Phase: "moving",
+	}))
+	require.NoError(t, f.db.Create(second).Error)
+	f.repo.writes = 0
+	payload := types.KnowledgeListReparsePayload{
+		TenantID: 7, KnowledgeBaseID: "kb", KnowledgeIDs: []string{"doc", "second"},
+		Initiator: types.TaskInitiatorFromContext(f.ctx),
+	}
+	encoded, err := json.Marshal(payload)
+	require.NoError(t, err)
+	err = f.svc.ProcessKnowledgeListReparse(f.ctx, asynq.NewTask(types.TypeKnowledgeListReparse, encoded))
+	require.ErrorIs(t, err, asynq.SkipRetry)
+	require.Zero(t, f.repo.writes)
+	require.Zero(t, f.chunkRepo.writes)
+	require.Zero(t, f.graph.calls)
+	require.Empty(t, f.tenants.adjustments)
+	var content string
+	require.NoError(t, f.db.Raw("SELECT content FROM chunks WHERE id='chunk' AND deleted_at IS NULL").
+		Scan(&content).Error)
+	require.Equal(t, "original", content)
 }

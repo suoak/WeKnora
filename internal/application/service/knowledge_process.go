@@ -5342,6 +5342,29 @@ func (s *knowledgeService) ProcessKnowledgeListReparse(ctx context.Context, t *a
 		return admissionErr
 	}
 	payload.KnowledgeIDs = admitted
+	// Finish every current item's live source/write preflight before the first
+	// ReparseKnowledge can remove chunks or indices from an earlier item.
+	itemContexts := make(map[string]context.Context, len(admitted))
+	var preflightIDs []string
+	for _, id := range admitted {
+		item := payload
+		item.KnowledgeIDs = []string{id}
+		itemCtx, ids, err := s.reparseTaskScope(types.AssetTaskResourceContext(ctx, id), item)
+		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if len(ids) != 0 {
+			itemContexts[id] = itemCtx
+			preflightIDs = append(preflightIDs, id)
+		}
+	}
+	payload.KnowledgeIDs = preflightIDs
+	if len(preflightIDs) == 0 {
+		return nil
+	}
 
 	logger.Infof(
 		ctx,
@@ -5359,17 +5382,8 @@ func (s *knowledgeService) ProcessKnowledgeListReparse(ctx context.Context, t *a
 	ctx = context.WithValue(ctx, types.TenantInfoContextKey, tenant)
 
 	outcome, err := runKnowledgeListReparseSubmissions(payload.KnowledgeIDs, func(id string) error {
-		itemCtx := types.AssetTaskResourceContext(ctx, id)
-		item := payload
-		item.KnowledgeIDs = []string{id}
-		itemCtx, ids, err := s.reparseTaskScope(itemCtx, item)
-		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
-			return nil
-		}
-		if err != nil || len(ids) == 0 {
-			return err
-		}
-		_, err = s.ReparseKnowledge(itemCtx, id, payload.ProcessConfig)
+		itemCtx := context.WithValue(itemContexts[id], types.TenantInfoContextKey, tenant)
+		_, err := s.ReparseKnowledge(itemCtx, id, payload.ProcessConfig)
 		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
 			return nil
 		}
