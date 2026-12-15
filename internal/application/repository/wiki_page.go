@@ -305,7 +305,8 @@ func (r *wikiPageRepository) PruneRevisions(ctx context.Context, req types.WikiR
 	}
 	if req.HardKeepFromVersion > 0 {
 		if err := db.
-			Where("page_id = ? AND version < ? AND edit_source=? AND COALESCE(editor_id,'')=''", req.PageID, req.HardKeepFromVersion, types.WikiEditSourcePipeline).
+			Where("page_id = ? AND version < ? AND edit_source=? AND "+
+				"COALESCE(editor_id,'')=''", req.PageID, req.HardKeepFromVersion, types.WikiEditSourcePipeline).
 			Delete(&types.WikiPageRevision{}).Error; err != nil {
 			return err
 		}
@@ -1464,7 +1465,13 @@ func (r *wikiPageRepository) DeleteRevisionsByKnowledgeBaseID(
 	if tenantID == 0 || kbID == "" {
 		return nil
 	}
-	return r.db.WithContext(ctx).Where("tenant_id=? AND knowledge_base_id=? AND edit_source=? AND COALESCE(editor_id,'')=''", tenantID, kbID, types.WikiEditSourcePipeline).Delete(&types.WikiPageRevision{}).Error
+	return r.db.WithContext(ctx).Where(
+		"tenant_id=? AND knowledge_base_id=? AND edit_source=? AND "+
+			"COALESCE(editor_id,'')=''",
+		tenantID,
+		kbID,
+		types.WikiEditSourcePipeline,
+	).Delete(&types.WikiPageRevision{}).Error
 }
 
 // DeleteIssuesByKnowledgeBaseID soft-deletes all wiki page issues in a

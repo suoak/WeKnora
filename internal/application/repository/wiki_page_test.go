@@ -177,7 +177,13 @@ func TestList_WikiPathSortReturnsCategorizedPagesFirst(t *testing.T) {
 
 	pages := []*types.WikiPage{
 		makeWikiPage("kb-a", "entity/000-root", types.WikiPageTypeEntity, types.WikiPageStatusPublished),
-		makeCategorizedWikiPage("kb-a", "entity/999-child", types.WikiPageTypeEntity, types.WikiPageStatusPublished, "zzz-folder"),
+		makeCategorizedWikiPage(
+			"kb-a",
+			"entity/999-child",
+			types.WikiPageTypeEntity,
+			types.WikiPageStatusPublished,
+			"zzz-folder",
+		),
 		makeWikiPage("kb-a", "entity/001-root", types.WikiPageTypeEntity, types.WikiPageStatusPublished),
 	}
 	for _, p := range pages {
@@ -286,7 +292,14 @@ func TestFolderTree_CRUDAndChildListing(t *testing.T) {
 	// Pages filed into folders are counted (archived excluded).
 	pAI := makeCategorizedWikiPage("kb-f", "entity/a1", types.WikiPageTypeEntity, types.WikiPageStatusPublished, "AI")
 	pAI.FolderID = "f-ai"
-	pLLM := makeCategorizedWikiPage("kb-f", "entity/a2", types.WikiPageTypeEntity, types.WikiPageStatusPublished, "AI", "LLM")
+	pLLM := makeCategorizedWikiPage(
+		"kb-f",
+		"entity/a2",
+		types.WikiPageTypeEntity,
+		types.WikiPageStatusPublished,
+		"AI",
+		"LLM",
+	)
 	pLLM.FolderID = "f-llm"
 	pArch := makeCategorizedWikiPage("kb-f", "entity/a3", types.WikiPageTypeEntity, types.WikiPageStatusArchived, "AI")
 	pArch.FolderID = "f-ai"
@@ -365,7 +378,18 @@ func TestListByTypeLight_Pagination(t *testing.T) {
 	ctx := context.Background()
 
 	for _, s := range []string{"entity/a", "entity/b", "entity/c", "entity/d", "entity/e"} {
-		require.NoError(t, repo.Create(ctx, makeWikiPage("kb-a", s, types.WikiPageTypeEntity, types.WikiPageStatusPublished)))
+		require.NoError(
+			t,
+			repo.Create(
+				ctx,
+				makeWikiPage(
+					"kb-a",
+					s,
+					types.WikiPageTypeEntity,
+					types.WikiPageStatusPublished,
+				),
+			),
+		)
 	}
 
 	page1, total1, err := repo.ListByTypeLight(ctx, "kb-a", types.WikiPageTypeEntity, 2, 0)
@@ -462,7 +486,18 @@ func TestListByTypeLight_ClampsLimit(t *testing.T) {
 		// Use a stable, zero-padded suffix so title ordering is
 		// deterministic for the cap assertion below.
 		slug += string(rune('a'+(i/26)%26)) + string(rune('a'+i%26))
-		require.NoError(t, repo.Create(ctx, makeWikiPage("kb-cap", slug, types.WikiPageTypeEntity, types.WikiPageStatusPublished)))
+		require.NoError(
+			t,
+			repo.Create(
+				ctx,
+				makeWikiPage(
+					"kb-cap",
+					slug,
+					types.WikiPageTypeEntity,
+					types.WikiPageStatusPublished,
+				),
+			),
+		)
 	}
 
 	// limit=0 falls back to the default of 50.
@@ -659,7 +694,16 @@ func TestDeleteRevisionsByPageOnlyTouchesThatPage(t *testing.T) {
 	require.NoError(t, db.Create(makeWikiRevision(victim, 3, "")).Error)
 
 	require.NoError(t, repo.DeleteRevisionsByPage(ctx, victim.ID))
-	assert.Equal(t, int64(2), countWikiRevisions(t, db, victim.ID), "authored and unknown bodies survive generated cleanup")
+	assert.Equal(
+		t,
+		int64(2),
+		countWikiRevisions(
+			t,
+			db,
+			victim.ID,
+		),
+		"authored and unknown bodies survive generated cleanup",
+	)
 	assert.Equal(t, int64(1), countWikiRevisions(t, db, bystander.ID))
 
 	// An empty id must not turn into a table-wide delete.
@@ -737,7 +781,16 @@ func TestDeleteByKnowledgeBaseIDScopesSoftAndHardDeletes(t *testing.T) {
 	issues, err := repo.ListIssues(ctx, "kb-victim", "", "")
 	require.NoError(t, err)
 	assert.Empty(t, issues)
-	assert.Equal(t, int64(1), countWikiRevisions(t, db, victim.ID), "KB cleanup cannot destroy authored historical bodies")
+	assert.Equal(
+		t,
+		int64(1),
+		countWikiRevisions(
+			t,
+			db,
+			victim.ID,
+		),
+		"KB cleanup cannot destroy authored historical bodies",
+	)
 
 	// Soft-deleted rows remain when queried without the GORM deleted_at filter.
 	var pageCount, folderCount, issueCount int64

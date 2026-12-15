@@ -232,7 +232,13 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 			return err
 		}
 		for i, record := range records {
-			if err := repository.QueueAssetWikiRepairs(ctx, tx, record.TenantID, record.KnowledgeBaseID, record.KnowledgeID); err != nil {
+			if err := repository.QueueAssetWikiRepairs(
+				ctx,
+				tx,
+				record.TenantID,
+				record.KnowledgeBaseID,
+				record.KnowledgeID,
+			); err != nil {
 				return err
 			}
 			results = append(results, AssetOperationResult{

@@ -16,18 +16,55 @@ import (
 )
 
 func TestAssetWikiTargetedRepair(t *testing.T) {
-	for _, failure := range []string{"", "source_changes", "source_revoked", "retrash", "write_failure", "seal_failure", "dropped_contributor", "external_context"} {
+	for _, failure := range []string{
+		"",
+		"source_changes",
+		"source_revoked",
+		"retrash",
+		"write_failure",
+		"seal_failure",
+		"dropped_contributor",
+		"external_context",
+	} {
 		t.Run(failure, func(t *testing.T) {
 			f := documentaccess.New(t)
 			db, err := types.EnableAssetLifecycleGuards(f.DB)
 			require.NoError(t, err)
 			ctx := types.WithExecutionTenant(context.Background(), 99)
 			repo := repository.NewWikiPageRepository(db)
-			generation, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc", "denied-doc")
+			generation, err := repository.BeginWikiPublishedSourceRefresh(
+				ctx,
+				repo,
+				"public-kb",
+				"public-doc",
+				"denied-doc",
+			)
 			require.NoError(t, err)
-			page := &types.WikiPage{ID: "held", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "concept/held", Title: "Held", PageType: "concept", Status: "published", Version: 1, Content: "OLD_BODY_MUST_STAY_HIDDEN", SourceRefs: types.StringArray{"public-doc", "denied-doc"}}
+			page := &types.WikiPage{
+				ID:              "held",
+				TenantID:        99,
+				KnowledgeBaseID: "public-kb",
+				Slug:            "concept/held",
+				Title:           "Held",
+				PageType:        "concept",
+				Status:          "published",
+				Version:         1,
+				Content:         "OLD_BODY_MUST_STAY_HIDDEN",
+				SourceRefs:      types.StringArray{"public-doc", "denied-doc"},
+			}
 			require.NoError(t, repo.Create(generation, page))
-			sibling := &types.WikiPage{ID: "sibling", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "concept/sibling", Title: "Sibling", PageType: "concept", Status: "published", Version: 1, Content: "Healthy sibling", SourceRefs: types.StringArray{"denied-doc"}}
+			sibling := &types.WikiPage{
+				ID:              "sibling",
+				TenantID:        99,
+				KnowledgeBaseID: "public-kb",
+				Slug:            "concept/sibling",
+				Title:           "Sibling",
+				PageType:        "concept",
+				Status:          "published",
+				Version:         1,
+				Content:         "Healthy sibling",
+				SourceRefs:      types.StringArray{"denied-doc"},
+			}
 			traced, _ := repository.StartWikiInputTrace(generation, "denied-doc")
 			require.NoError(t, repo.Create(traced, sibling))
 			var source types.Knowledge
@@ -37,8 +74,23 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 				var current types.Knowledge
 				require.NoError(t, db.First(&current, "id=?", source.ID).Error)
 				var version int64
-				require.NoError(t, db.Raw("SELECT COALESCE((SELECT version FROM knowledge_asset_lifecycles WHERE tenant_id=? AND knowledge_id=?),0)", 99, source.ID).Scan(&version).Error)
-				rows, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", OperationID: operation, Items: []recycle.Selection{{ID: source.ID, Version: version, UpdatedAt: current.UpdatedAt}}})
+				require.NoError(t, db.Raw("SELECT COALESCE((SELECT version FROM "+
+					"knowledge_asset_lifecycles WHERE tenant_id=? AND "+
+					"knowledge_id=?),0)", 99, source.ID).Scan(&version).Error)
+				rows, err := recycle.New(db).Trash(
+					ctx,
+					recycle.TrashCommand{
+						TenantID:    99,
+						KBID:        "public-kb",
+						ActorID:     "C",
+						OperationID: operation,
+						Items: []recycle.Selection{{
+							ID:        source.ID,
+							Version:   version,
+							UpdatedAt: current.UpdatedAt,
+						}},
+					},
+				)
 				require.NoError(t, err)
 				return rows
 			}
@@ -50,8 +102,23 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			// Normal sources still obtain a guarded generation while A is absent.
 			duringTrash, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "denied-doc")
 			require.NoError(t, err)
-			require.Len(t, repository.WikiDerivedRefreshTargets(duringTrash, "denied-doc"), 1, "a surviving contributor now has a fresh reduced-source repair route")
-			require.NoError(t, db.Exec("UPDATE chunks SET content=? WHERE knowledge_id=?", "CURRENT_B", "denied-doc").Error)
+			require.Len(
+				t,
+				repository.WikiDerivedRefreshTargets(
+					duringTrash,
+					"denied-doc",
+				),
+				1,
+				"a surviving contributor now has a fresh reduced-source repair route",
+			)
+			require.NoError(
+				t,
+				db.Exec(
+					"UPDATE chunks SET content=? WHERE knowledge_id=?",
+					"CURRENT_B",
+					"denied-doc",
+				).Error,
+			)
 			// B's own normal publication completes while A remains trashed. Its
 			// healthy sibling is refreshed without reading the held shared page.
 			currentB, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "denied-doc")
@@ -60,7 +127,16 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			nextSibling.Content = "Healthy current B"
 			require.NoError(t, repo.Create(currentB, &nextSibling))
 			digest := sha256.Sum256([]byte(records[0].Manifest))
-			restore := recycle.RestoreCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", RecordID: records[0].ID, OperationID: "repair-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+			restore := recycle.RestoreCommand{
+				TenantID:        99,
+				KBID:            "public-kb",
+				ActorID:         "C",
+				RecordID:        records[0].ID,
+				OperationID:     "repair-restore",
+				ExpectedVersion: 1,
+				ManifestDigest:  hex.EncodeToString(digest[:]),
+				IndexesVerified: true,
+			}
 			_, err = recycle.New(db).BeginRestore(ctx, restore)
 			require.NoError(t, err)
 			restore.ExpectedVersion++
@@ -71,7 +147,12 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			}))
 			require.ErrorIs(t, db.First(&visible, "id=?", page.ID).Error, gorm.ErrRecordNotFound)
 			var queued int64
-			require.NoError(t, db.Table("task_pending_ops").Where("scope='wiki_asset_repair' AND op='repair'").Count(&queued).Error)
+			require.NoError(
+				t,
+				db.Table("task_pending_ops").Where(
+					"scope='wiki_asset_repair' AND op='repair'",
+				).Count(&queued).Error,
+			)
 			require.EqualValues(t, 1, queued)
 			work, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", source.ID)
 			require.NoError(t, err)
@@ -85,15 +166,32 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			next.Content, next.Summary = "NEW_CURRENT_BODY", "Current source summary"
 			switch failure {
 			case "source_changes":
-				require.NoError(t, db.Exec("UPDATE chunks SET content=? WHERE knowledge_id=?", "NEWER_B", "denied-doc").Error)
+				require.NoError(
+					t,
+					db.Exec(
+						"UPDATE chunks SET content=? WHERE knowledge_id=?",
+						"NEWER_B",
+						"denied-doc",
+					).Error,
+				)
 			case "source_revoked":
-				require.NoError(t, db.Exec("UPDATE knowledges SET enable_status='disabled' WHERE id=?", "denied-doc").Error)
+				require.NoError(
+					t,
+					db.Exec(
+						"UPDATE knowledges SET enable_status='disabled' WHERE id=?",
+						"denied-doc",
+					).Error,
+				)
 			case "retrash":
 				trash("repair-second-trash")
 			case "write_failure":
-				require.NoError(t, db.Exec(`CREATE TRIGGER fail_asset_repair BEFORE UPDATE ON wiki_pages WHEN NEW.id='held' BEGIN SELECT RAISE(ABORT,'injected page write failure'); END`).Error)
+				require.NoError(t, db.Exec("CREATE TRIGGER fail_asset_repair BEFORE UPDATE ON wiki_pages "+
+					"WHEN NEW.id='held' BEGIN SELECT RAISE(ABORT,'injected page "+
+					"write failure'); END").Error)
 			case "seal_failure":
-				require.NoError(t, db.Exec(`CREATE TRIGGER fail_asset_seal BEFORE UPDATE ON wiki_mcp_provenance WHEN NEW.page_id='held' BEGIN SELECT RAISE(ABORT,'injected seal failure'); END`).Error)
+				require.NoError(t, db.Exec("CREATE TRIGGER fail_asset_seal BEFORE UPDATE ON "+
+					"wiki_mcp_provenance WHEN NEW.page_id='held' BEGIN SELECT "+
+					"RAISE(ABORT,'injected seal failure'); END").Error)
 			case "dropped_contributor":
 				next.SourceRefs = types.StringArray{"public-doc"}
 			case "external_context":
@@ -104,12 +202,23 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 				require.Error(t, err)
 				require.ErrorIs(t, db.First(&visible, "id=?", page.ID).Error, gorm.ErrRecordNotFound)
 				var unresolved int64
-				require.NoError(t, db.Table("knowledge_asset_wiki_holds").Where("page_id=? AND resolved_at IS NULL", page.ID).Count(&unresolved).Error)
+				require.NoError(
+					t,
+					db.Table("knowledge_asset_wiki_holds").Where(
+						"page_id=? AND resolved_at IS NULL",
+						page.ID,
+					).Count(&unresolved).Error,
+				)
 				require.Greater(t, unresolved, int64(0))
 				var retained types.WikiPage
 				require.NoError(t, db.Raw("SELECT * FROM wiki_pages WHERE id=?", page.ID).Scan(&retained).Error)
 				require.Equal(t, "OLD_BODY_MUST_STAY_HIDDEN", retained.Content)
-				require.NoError(t, db.Table("task_pending_ops").Where("scope='wiki_asset_repair' AND op='repair'").Count(&queued).Error)
+				require.NoError(
+					t,
+					db.Table("task_pending_ops").Where(
+						"scope='wiki_asset_repair' AND op='repair'",
+					).Count(&queued).Error,
+				)
 				require.EqualValues(t, 1, queued, "failed repair must retain its durable exact-page work")
 				if failure == "write_failure" || failure == "seal_failure" {
 					trigger := "fail_asset_repair"
@@ -131,7 +240,14 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			require.Equal(t, 2, visible.Version)
 			fresh, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", source.ID)
 			require.NoError(t, err)
-			require.Empty(t, repository.WikiDerivedRefreshTargets(fresh, source.ID), "a restart must not regenerate a settled page")
+			require.Empty(
+				t,
+				repository.WikiDerivedRefreshTargets(
+					fresh,
+					source.ID,
+				),
+				"a restart must not regenerate a settled page",
+			)
 		})
 	}
 }
@@ -144,16 +260,63 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 	repo := repository.NewWikiPageRepository(db)
 	initial, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc", "denied-doc")
 	require.NoError(t, err)
-	shared := &types.WikiPage{ID: "reduced-shared", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "concept/reduced", Title: "Subject", PageType: "concept", Status: "published", Version: 1, Content: "OLD_COMBINED_A_PRIVATE_TEXT", SourceRefs: types.StringArray{"public-doc", "denied-doc"}}
+	shared := &types.WikiPage{
+		ID:              "reduced-shared",
+		TenantID:        99,
+		KnowledgeBaseID: "public-kb",
+		Slug:            "concept/reduced",
+		Title:           "Subject",
+		PageType:        "concept",
+		Status:          "published",
+		Version:         1,
+		Content:         "OLD_COMBINED_A_PRIVATE_TEXT",
+		SourceRefs:      types.StringArray{"public-doc", "denied-doc"},
+	}
 	require.NoError(t, repo.Create(initial, shared))
-	onlyA := &types.WikiPage{ID: "a-only", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "summary/a-only", Title: "A", PageType: "summary", Status: "published", Version: 1, Content: "A_ONLY_PRIVATE_BODY", SourceRefs: types.StringArray{"public-doc"}}
+	onlyA := &types.WikiPage{
+		ID:              "a-only",
+		TenantID:        99,
+		KnowledgeBaseID: "public-kb",
+		Slug:            "summary/a-only",
+		Title:           "A",
+		PageType:        "summary",
+		Status:          "published",
+		Version:         1,
+		Content:         "A_ONLY_PRIVATE_BODY",
+		SourceRefs:      types.StringArray{"public-doc"},
+	}
 	traceA, _ := repository.StartWikiInputTrace(initial, "public-doc")
 	require.NoError(t, repo.Create(traceA, onlyA))
 	var source types.Knowledge
 	require.NoError(t, db.First(&source, "id=?", "public-doc").Error)
-	records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", OperationID: "reduced-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+	records, err := recycle.New(db).Trash(
+		ctx,
+		recycle.TrashCommand{
+			TenantID:    99,
+			KBID:        "public-kb",
+			ActorID:     "C",
+			OperationID: "reduced-trash",
+			Items: []recycle.Selection{{
+				ID:        source.ID,
+				UpdatedAt: source.UpdatedAt,
+			}},
+		},
+	)
 	require.NoError(t, err)
-	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return repository.QueueAssetWikiRepairs(ctx, tx, 99, "public-kb", source.ID) }))
+	require.NoError(
+		t,
+		db.Transaction(
+			func(tx *gorm.DB) error {
+				return repository.QueueAssetWikiRepairs(
+					ctx,
+					tx,
+					99,
+					"public-kb",
+					source.ID,
+				)
+			},
+		),
+	)
 	work, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-kb", "denied-doc")
 	require.NoError(t, err)
 	targets := repository.WikiDerivedRefreshTargets(work, "denied-doc")
@@ -179,14 +342,30 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 		PageVersion int
 		KnowledgeID string
 	}
-	require.NoError(t, db.Raw("SELECT page_version,knowledge_id FROM knowledge_asset_wiki_holds WHERE page_id=?", shared.ID).Scan(&audit).Error)
+	require.NoError(t, db.Raw("SELECT page_version,knowledge_id FROM "+
+		"knowledge_asset_wiki_holds WHERE page_id=?", shared.ID).Scan(&audit).Error)
 	require.Equal(t, 1, audit.PageVersion)
 	require.Equal(t, "public-doc", audit.KnowledgeID)
 	var revision types.WikiPageRevision
-	require.NoError(t, db.Raw("SELECT * FROM wiki_page_revisions WHERE page_id=? AND version=1", shared.ID).Scan(&revision).Error)
+	require.NoError(
+		t,
+		db.Raw(
+			"SELECT * FROM wiki_page_revisions WHERE page_id=? AND version=1",
+			shared.ID,
+		).Scan(&revision).Error,
+	)
 	require.Equal(t, "OLD_COMBINED_A_PRIVATE_TEXT", revision.Content)
 	digest := sha256.Sum256([]byte(records[0].Manifest))
-	restore := recycle.RestoreCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", RecordID: records[0].ID, OperationID: "reduced-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+	restore := recycle.RestoreCommand{
+		TenantID:        99,
+		KBID:            "public-kb",
+		ActorID:         "C",
+		RecordID:        records[0].ID,
+		OperationID:     "reduced-restore",
+		ExpectedVersion: 1,
+		ManifestDigest:  hex.EncodeToString(digest[:]),
+		IndexesVerified: true,
+	}
 	_, err = recycle.New(db).BeginRestore(ctx, restore)
 	require.NoError(t, err)
 	restore.ExpectedVersion++
@@ -196,7 +375,8 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 		return repository.ReconcileRestoredAssetWiki(ctx, tx, 99, "public-kb", source.ID)
 	}))
 	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
-	require.Equal(t, "FRESH_B_ONLY_BODY", page.Content, "the current B-only page stays readable until fresh A+B reconstruction commits")
+	require.Equal(t, "FRESH_B_ONLY_BODY", page.Content, "the current B-only page stays readable until fresh A+B "+
+		"reconstruction commits")
 	fresh, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-kb", source.ID)
 	require.NoError(t, err)
 	restored := repository.WikiDerivedRefreshTargets(fresh, source.ID)
@@ -220,18 +400,63 @@ func TestAssetWikiUnchangedReleaseRetiresRepairReceipt(t *testing.T) {
 	repo := repository.NewWikiPageRepository(db)
 	generation, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc", "denied-doc")
 	require.NoError(t, err)
-	page := &types.WikiPage{ID: "receipt-page", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "concept/receipt", Title: "Subject", PageType: "concept", Status: "published", Version: 1, Content: "UNCHANGED_VERIFIED_BODY", SourceRefs: types.StringArray{"public-doc", "denied-doc"}}
+	page := &types.WikiPage{
+		ID:              "receipt-page",
+		TenantID:        99,
+		KnowledgeBaseID: "public-kb",
+		Slug:            "concept/receipt",
+		Title:           "Subject",
+		PageType:        "concept",
+		Status:          "published",
+		Version:         1,
+		Content:         "UNCHANGED_VERIFIED_BODY",
+		SourceRefs:      types.StringArray{"public-doc", "denied-doc"},
+	}
 	require.NoError(t, repo.Create(generation, page))
 	var source types.Knowledge
 	require.NoError(t, db.First(&source, "id=?", "public-doc").Error)
-	records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", OperationID: "receipt-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+	records, err := recycle.New(db).Trash(
+		ctx,
+		recycle.TrashCommand{
+			TenantID:    99,
+			KBID:        "public-kb",
+			ActorID:     "C",
+			OperationID: "receipt-trash",
+			Items: []recycle.Selection{{
+				ID:        source.ID,
+				UpdatedAt: source.UpdatedAt,
+			}},
+		},
+	)
 	require.NoError(t, err)
-	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return repository.QueueAssetWikiRepairs(ctx, tx, 99, "public-kb", source.ID) }))
+	require.NoError(
+		t,
+		db.Transaction(
+			func(tx *gorm.DB) error {
+				return repository.QueueAssetWikiRepairs(
+					ctx,
+					tx,
+					99,
+					"public-kb",
+					source.ID,
+				)
+			},
+		),
+	)
 	var n int64
 	require.NoError(t, db.Table("task_pending_ops").Where("scope='wiki_asset_repair' AND op='repair'").Count(&n).Error)
 	require.EqualValues(t, 1, n)
 	digest := sha256.Sum256([]byte(records[0].Manifest))
-	restore := recycle.RestoreCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", RecordID: records[0].ID, OperationID: "receipt-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+	restore := recycle.RestoreCommand{
+		TenantID:        99,
+		KBID:            "public-kb",
+		ActorID:         "C",
+		RecordID:        records[0].ID,
+		OperationID:     "receipt-restore",
+		ExpectedVersion: 1,
+		ManifestDigest:  hex.EncodeToString(digest[:]),
+		IndexesVerified: true,
+	}
 	_, err = recycle.New(db).BeginRestore(ctx, restore)
 	require.NoError(t, err)
 	restore.ExpectedVersion++
