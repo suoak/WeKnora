@@ -10,6 +10,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
+	"github.com/Tencent/WeKnora/internal/middleware/asynqdl"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/hibiken/asynq"
@@ -45,7 +46,7 @@ func TestAssetFinalFailureRequiresPersistedTaskGeneration(t *testing.T) {
 		race, failed    bool
 	}{
 		{name: "legacy-cannot-adopt-restored", version: 0, tenant: 7, attempt: 1, latest: 1},
-		{name: "pre-trash-same-attempt", version: 1, tenant: 7, attempt: 1, latest: 1},
+		{name: "stale-final-retry-after-restore", version: 1, tenant: 7, attempt: 1, latest: 1},
 		{name: "pre-trash-new-attempt", version: 1, tenant: 7, attempt: 1, latest: 2},
 		{name: "current-generation-old-attempt", version: 3, tenant: 7, attempt: 1, latest: 2},
 		{name: "wrong-tenant", version: 3, tenant: 8, attempt: 2, latest: 2},
@@ -77,7 +78,13 @@ func TestAssetFinalFailureRequiresPersistedTaskGeneration(t *testing.T) {
 			require.NoError(t, err)
 			// A newer request/handler snapshot must never authorize this payload.
 			ctx := types.WithAssetTaskFence(context.Background(), "doc", 3)
-			callback(ctx, asynq.NewTask(types.TypeDocumentProcess, payload), errors.New("provider unavailable"))
+			failure := errors.New("provider unavailable")
+			// Direct middleware invocation without retry metadata follows its final
+			// attempt path, so this exercises the final-retry callback itself.
+			finalRetry := asynqdl.MiddlewareWithCallback(nil, callback)(asynq.HandlerFunc(func(context.Context, *asynq.Task) error {
+				return failure
+			}))
+			require.ErrorIs(t, finalRetry.ProcessTask(ctx, asynq.NewTask(types.TypeDocumentProcess, payload)), failure)
 			var row types.Knowledge
 			require.NoError(t, db.First(&row, "id=?", "doc").Error)
 			if tc.failed {
@@ -90,6 +97,41 @@ func TestAssetFinalFailureRequiresPersistedTaskGeneration(t *testing.T) {
 				require.Empty(t, tracker.finalized)
 			}
 			require.Equal(t, tc.latest, tracker.latest)
+		})
+	}
+}
+
+func TestAssetFinalFailureFailsClosedWithoutInstalledGuard(t *testing.T) {
+	for _, absent := range []bool{true, false} {
+		name := "not-installed"
+		if absent {
+			name = "absent"
+		}
+		t.Run(name, func(t *testing.T) {
+			db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "guard.db")), &gorm.Config{})
+			require.NoError(t, err)
+			conn, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
+			require.NoError(t, db.AutoMigrate(&types.Knowledge{}))
+			require.NoError(t, db.Create(&types.Knowledge{ID: "doc", TenantID: 7, KnowledgeBaseID: "kb",
+				ParseStatus: types.ParseStatusProcessing}).Error)
+			var repo interfaces.KnowledgeRepository = repository.NewKnowledgeRepository(db)
+			if absent {
+				// Expose the repository contract without the optional lifecycle guard.
+				repo = struct{ interfaces.KnowledgeRepository }{repo}
+			}
+			tracker := &attemptTracker{latest: 2}
+			callback := newDeadLetterKnowledgeFailer(transferFailureKnowledge{repo: repo}, tracker)
+			payload, err := json.Marshal(types.DocumentProcessPayload{TenantID: 7, KnowledgeID: "doc",
+				KnowledgeBaseID: "kb", Attempt: 2})
+			require.NoError(t, err)
+			callback(context.Background(), asynq.NewTask(types.TypeDocumentProcess, payload), errors.New("timeout"))
+			var row types.Knowledge
+			require.NoError(t, db.First(&row, "id=?", "doc").Error)
+			require.Equal(t, types.ParseStatusProcessing, row.ParseStatus)
+			require.Empty(t, row.ErrorMessage)
+			require.Empty(t, tracker.finalized)
 		})
 	}
 }

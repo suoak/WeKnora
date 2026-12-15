@@ -526,15 +526,17 @@ func newDeadLetterKnowledgeFailer(
 		// Reconstruct the exact persisted task authority independently of the
 		// handler/request context. The returned fence also protects the status CAS
 		// if a lifecycle transition races this callback's read.
-		if guard, ok := repo.(interface {
+		guard, ok := repo.(interface {
 			AssetTaskContext(context.Context, uint64, string, string, int64) (context.Context, bool, error)
-		}); ok {
-			guarded, _, err := guard.AssetTaskContext(ctx, probe.TenantID, probe.KnowledgeID, "", probe.LifecycleVersion)
-			if err != nil {
-				return
-			}
-			ctx = guarded
+		})
+		if !ok {
+			return
 		}
+		guarded, installed, err := guard.AssetTaskContext(ctx, probe.TenantID, probe.KnowledgeID, "", probe.LifecycleVersion)
+		if err != nil || !installed {
+			return
+		}
+		ctx = guarded
 		row, err := repo.GetKnowledgeByID(ctx, probe.TenantID, probe.KnowledgeID)
 		if err != nil || row == nil || row.ID != probe.KnowledgeID || row.TenantID != probe.TenantID ||
 			row.KnowledgeBaseID != probe.KnowledgeBaseID {
