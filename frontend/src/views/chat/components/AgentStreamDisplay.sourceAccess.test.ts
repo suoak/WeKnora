@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import vm from 'node:vm'
+import ts from 'typescript'
+import { messageKnowledgeSourcePath } from '../../../utils/messageKnowledgeSource.ts'
+
+const agentSource = readFileSync(new URL('./AgentStreamDisplay.vue', import.meta.url), 'utf8')
+const chatSource = readFileSync(new URL('../index.vue', import.meta.url), 'utf8')
+const block = (source: string, start: string, end: string) =>
+  source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
+
+function evaluate(source: string, expose: string, context: Record<string, unknown>) {
+  const js = ts.transpileModule(source + '\nglobalThis.entry = ' + expose, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+  }).outputText
+  vm.runInNewContext(js, context)
+  return context.entry as (...args: any[]) => any
+}
+
+for (const entry of ['citation', 'tool']) {
+  test(`${entry} drawer keeps the persisted assistant and scoped source authorization`, () => {
+    const refs = [{ id: 'chunk-C', knowledge_id: 'doc-C', knowledge_base_id: 'kb-C' }]
+    let opened: any
+    const context: Record<string, unknown> = {
+      props: { sessionId: 'session-A', session: {
+        id: 'request-id', assistant_message_id: 'persisted-assistant', knowledge_scope_bound: true,
+      } },
+      getReferencesForDrawer: () => refs,
+      getToolReferenceItems: () => refs,
+      referencesDrawer: { open: (options: any) => { opened = options }, toggle: (options: any) => { opened = options } },
+    }
+    const source = entry === 'citation'
+      ? block(agentSource, 'const openReferencesDrawer =', 'const cleanToolOutputContent =')
+      : block(agentSource, 'const openToolReferences =', 'configureMarkedForChatMarkdown();')
+    const invoke = evaluate(source, entry === 'citation' ? 'openReferencesDrawer' : 'openToolReferences', context)
+    assert.equal(invoke(entry === 'citation' ? { openSource: true } : { tool_call_id: 'tool-C' }), true)
+    assert.equal(opened.knowledgeScoped, true)
+    assert.equal(opened.messageId, 'persisted-assistant')
+    assert.equal(opened.sessionId, 'session-A')
+    assert.equal(messageKnowledgeSourcePath({ ...opened, knowledgeId: refs[0].knowledge_id }),
+      '/api/v1/sessions/session-A/messages/persisted-assistant/knowledge/doc-C')
+  })
+}
+
+test('scoped completed answers do not start a legacy suggestion request', async () => {
+  let calls = 0
+  const context: Record<string, unknown> = {
+    resolveAssistantMessageId: (message: any) => message.id,
+    session_id: { value: 'session-A' },
+    ensureMessageSuggestions: async () => { calls++; return { data: { status: 'ready' } } },
+    getMessageSuggestions: async () => { calls++; return { data: { status: 'ready' } } },
+    console,
+  }
+  const invoke = evaluate(block(chatSource, 'const loadFollowUpSuggestions =', 'const recordSuggestionEvent ='),
+    'loadFollowUpSuggestions', context)
+  const scoped: any = { id: 'scoped', knowledge_scope_bound: true, suggestionLoading: true }
+  await invoke(scoped, true)
+  assert.equal(calls, 0)
+  assert.equal(scoped.suggestionLoading, false)
+  assert.equal(scoped.suggestionSet, null)
+  const legacy: any = { id: 'legacy' }
+  await invoke(legacy, true)
+  assert.equal(calls, 1)
+  assert.equal(legacy.suggestionSet.status, 'ready')
+})

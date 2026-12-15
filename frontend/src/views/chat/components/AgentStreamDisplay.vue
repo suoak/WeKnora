@@ -1159,7 +1159,9 @@ const openReferencesDrawer = (
   referencesDrawer.open({
     references: refs,
     highlight: highlight || null,
-    messageId: props.session?.id,
+    messageId: props.session?.assistant_message_id || props.session?.id,
+    sessionId: props.sessionId,
+    knowledgeScoped: props.session?.knowledge_scope_bound === true,
   })
   return true
 }
@@ -1456,7 +1458,9 @@ const openToolReferences = (event: any): boolean => {
   referencesDrawer.toggle({
     references: refs,
     highlight: null,
-    messageId: props.session?.id,
+    messageId: props.session?.assistant_message_id || props.session?.id,
+    sessionId: props.sessionId,
+    knowledgeScoped: props.session?.knowledge_scope_bound === true,
     sourceKey: `tool:${props.session?.id || 'session'}:${event.tool_call_id || event.event_id || event.tool_name || 'references'}`,
   });
   return true;
