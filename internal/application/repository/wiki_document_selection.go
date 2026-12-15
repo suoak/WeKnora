@@ -593,11 +593,23 @@ func selectWikiGenerationInputs(
 func selectWikiInputs(
 	tx *gorm.DB, kb string, tenant uint64, generation bool,
 ) (*WikiDocumentSelection, *wikiGenerationProof, error) {
+	return selectWikiInputsWithin(tx, kb, tenant, generation, nil)
+}
+
+// A non-nil candidate set bounds repair admission to affected page contributors.
+// Ordinary generation retains its existing complete inventory and authority checks.
+func selectWikiInputsWithin(
+	tx *gorm.DB, kb string, tenant uint64, generation bool, candidates map[string]bool,
+) (*WikiDocumentSelection, *wikiGenerationProof, error) {
 	selection := &WikiDocumentSelection{Eligible: map[string]bool{}, Skipped: map[string]string{}}
 	var proof *wikiGenerationProof
 	var docs []struct{ ID, Channel, ParseStatus, EnableStatus string }
-	if err := tx.Table("knowledges").Select("id,channel,parse_status,enable_status").
-		Where("knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL", kb, tenant).Order("id").
+	query := tx.Table("knowledges").Select("id,channel,parse_status,enable_status").
+		Where("knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL", kb, tenant)
+	if candidates != nil {
+		query = query.Where("id IN ?", wikiSelectionIDs(candidates))
+	}
+	if err := query.Order("id").
 		Limit(2049).Find(&docs).Error; err != nil {
 		return nil, nil, err
 	}

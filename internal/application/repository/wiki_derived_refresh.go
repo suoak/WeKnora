@@ -89,6 +89,9 @@ func WikiDerivedRefreshTargets(ctx context.Context, knowledge string) []WikiDeri
 	defer s.mu.Unlock()
 	var out []WikiDerivedRefreshTarget
 	for slug, t := range s.refresh {
+		if t.PageType == types.WikiPageTypeIndex {
+			continue // Index repair consumes verified page inputs in the existing finalize path.
+		}
 		if s.stale[slug] == "" && !t.AlreadyProduced {
 			continue
 		}

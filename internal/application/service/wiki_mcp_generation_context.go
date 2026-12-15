@@ -56,6 +56,20 @@ func (s *wikiIngestService) personalWikiProofEnabled() bool {
 		knowledge.config.PersonalMCP.Enabled
 }
 
+func (s *wikiIngestService) workerWikiProofRequired(ctx context.Context, kb string) (bool, error) {
+	if s.personalWikiProofEnabled() {
+		return true, nil
+	}
+	if _, proved := repository.WikiMCPGenerationTenant(ctx); proved {
+		return true, nil
+	}
+	pages, ok := s.wikiService.(*wikiPageService)
+	if !ok {
+		return false, nil
+	}
+	return repository.WikiAssetRetentionActive(ctx, pages.repo, kb)
+}
+
 func (s *wikiIngestService) personalWikiFinalizeProofContext(
 	ctx context.Context, kb string, slugs []string,
 ) (context.Context, error) {

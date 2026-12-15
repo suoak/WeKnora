@@ -65,7 +65,9 @@ AND (h.page_version<>? OR r.restored_at IS NULL OR a.state IS NULL OR a.state<>'
 		var seal WikiMCPProvenance
 		err := tx.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", id, tenant, kb).Take(&seal).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			if page.PageType == types.WikiPageTypeIndex && page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == "" {
+			if page.PageType == types.WikiPageTypeIndex &&
+				page.LastEditSource == types.WikiEditSourcePipeline &&
+				page.LastEditorID == "" {
 				if err := enqueueAssetWikiRepair(tx, &page, knowledge); err != nil {
 					return err
 				}

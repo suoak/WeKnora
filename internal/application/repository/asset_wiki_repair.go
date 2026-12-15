@@ -49,7 +49,9 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	if err != nil || len(holds) == 0 {
 		return false, err
 	}
-	generatedIndex := page.PageType == types.WikiPageTypeIndex && page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == ""
+	generatedIndex := page.PageType == types.WikiPageTypeIndex &&
+		page.LastEditSource == types.WikiEditSourcePipeline &&
+		page.LastEditorID == ""
 	unresolved := false
 	for _, hold := range holds {
 		unresolved = unresolved || hold.ResolvedAt == nil
@@ -57,7 +59,8 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	if !unresolved && !generatedIndex {
 		var pending int64
 		key := wikiDigest([]any{page.ID, page.Version, page.BodyDependencyETag()})
-		if err := tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND dedup_key=? AND op='repair'", page.TenantID, page.KnowledgeBaseID, key).Count(&pending).Error; err != nil {
+		if err := tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND "+
+			"dedup_key=? AND op='repair'", page.TenantID, page.KnowledgeBaseID, key).Count(&pending).Error; err != nil {
 			return true, err
 		}
 		present := map[string]bool{}
@@ -78,17 +81,36 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 		}
 	}
 	var seal WikiMCPProvenance
-	sealErr := tx.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, proof.Tenant, proof.KB).Take(&seal).Error
-	if page.LastEditorID != "" || page.LastEditSource == types.WikiEditSourceUser || page.LastEditSource == types.WikiEditSourceAgent || page.LastEditSource == types.WikiEditSourceRevert || page.PageType == types.WikiPageTypeIndex && !generatedIndex {
+	sealErr := tx.Where(
+		"page_id=? AND tenant_id=? AND knowledge_base_id=?",
+		page.ID,
+		proof.Tenant,
+		proof.KB,
+	).Take(&seal).Error
+	if page.LastEditorID != "" ||
+		page.LastEditSource == types.WikiEditSourceUser ||
+		page.LastEditSource == types.WikiEditSourceAgent ||
+		page.LastEditSource == types.WikiEditSourceRevert ||
+		page.PageType == types.WikiPageTypeIndex &&
+			!generatedIndex {
 		return true, nil
 	}
-	if sealErr != nil && !(errors.Is(sealErr, gorm.ErrRecordNotFound) && generatedIndex) {
+	if sealErr != nil && (!errors.Is(sealErr, gorm.ErrRecordNotFound) || !generatedIndex) {
 		if errors.Is(sealErr, gorm.ErrRecordNotFound) {
 			return true, nil
 		}
 		return true, sealErr
 	}
-	if !errors.Is(sealErr, gorm.ErrRecordNotFound) && (isWikiManualSeal(&seal) || verifyWikiSeal(page, proof, &seal, nil, false) != nil) {
+	if !errors.Is(
+		sealErr,
+		gorm.ErrRecordNotFound,
+	) && (isWikiManualSeal(&seal) || verifyWikiSeal(
+		page,
+		proof,
+		&seal,
+		nil,
+		false,
+	) != nil) {
 		return true, nil
 	}
 	var target WikiDerivedRefreshTarget
@@ -98,7 +120,16 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 			return true, err
 		}
 	} else {
-		target = WikiDerivedRefreshTarget{PageID: page.ID, Slug: page.Slug, Title: page.Title, PageType: page.PageType, Version: page.Version, BodyETag: page.BodyDependencyETag(), EditSource: page.LastEditSource, FreshFromVerifiedSource: true}
+		target = WikiDerivedRefreshTarget{
+			PageID:                  page.ID,
+			Slug:                    page.Slug,
+			Title:                   page.Title,
+			PageType:                page.PageType,
+			Version:                 page.Version,
+			BodyETag:                page.BodyDependencyETag(),
+			EditSource:              page.LastEditSource,
+			FreshFromVerifiedSource: true,
+		}
 	}
 	// Original contributions stay in immutable holds/revisions. The output
 	// closure is assembled independently from currently valid sources only.
@@ -111,11 +142,16 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	}
 	if generatedIndex {
 		for id := range proof.Sources {
-			origins[id] = true
+			if !proof.EmptySources[id] {
+				origins[id] = true
+			}
 		}
 	}
 	target.OriginalSources = nil
 	for id := range origins {
+		if generatedIndex && proof.Sources[id] != "" && proof.EmptySources[id] {
+			continue // A verified empty source supplies no index prose.
+		}
 		target.OriginalSources = append(target.OriginalSources, id)
 	}
 	sort.Strings(target.OriginalSources)
@@ -123,6 +159,9 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	target.SourceRefs = nil
 	trigger := false
 	for id := range origins {
+		if generatedIndex && proof.Sources[id] != "" && proof.EmptySources[id] {
+			continue
+		}
 		withdrawn, err := assetWikiSourceWithdrawn(tx, proof.Tenant, proof.KB, id)
 		if err != nil {
 			return true, err
@@ -196,11 +235,20 @@ func assetWikiSourceWithdrawn(tx *gorm.DB, tenant uint64, kb, id string) (bool, 
 		ID        string
 		Withdrawn bool
 	}
-	err := tx.Raw(`SELECT k.id, (k.deleted_at IS NOT NULL OR COALESCE(a.state,'active') IN ('trashed','archived','revoked')
-OR EXISTS(SELECT 1 FROM feishu_legacy_resources r WHERE r.tenant_id=k.tenant_id AND r.knowledge_base_id=k.knowledge_base_id AND r.knowledge_id=k.id AND r.state='revoked')
-OR EXISTS(SELECT 1 FROM data_sources d WHERE d.tenant_id=k.tenant_id AND d.knowledge_base_id=k.knowledge_base_id AND d.id=(`+source+`) AND d.legacy_access_state='revoked')) AS withdrawn
-FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
-WHERE k.tenant_id=? AND k.id=? AND k.knowledge_base_id=?`, tenant, id, kb).Scan(&row).Error
+	err := tx.Raw("SELECT k.id, (k.deleted_at IS NOT NULL OR "+
+		"COALESCE(a.state,'active') IN "+
+		"('trashed','archived','revoked')\n"+
+		"OR EXISTS(SELECT 1 FROM feishu_legacy_resources r WHERE "+
+		"r.tenant_id=k.tenant_id AND "+
+		"r.knowledge_base_id=k.knowledge_base_id AND "+
+		"r.knowledge_id=k.id AND r.state='revoked')\n"+
+		"OR EXISTS(SELECT 1 FROM data_sources d WHERE "+
+		"d.tenant_id=k.tenant_id AND "+
+		"d.knowledge_base_id=k.knowledge_base_id AND d.id=("+source+
+		") AND d.legacy_access_state='revoked')) AS withdrawn\n"+
+		"FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON "+
+		"a.tenant_id=k.tenant_id AND a.knowledge_id=k.id\n"+
+		"WHERE k.tenant_id=? AND k.id=? AND k.knowledge_base_id=?", tenant, id, kb).Scan(&row).Error
 	if err != nil {
 		return false, err
 	}
@@ -209,7 +257,15 @@ WHERE k.tenant_id=? AND k.id=? AND k.knowledge_base_id=?`, tenant, id, kb).Scan(
 	return row.ID != "" && row.Withdrawn, nil
 }
 
-func assetWikiRepairSnapshot(tx *gorm.DB, page *types.WikiPage, sources []string, holds []assetWikiHold) (string, error) {
+func assetWikiRepairSnapshot(
+	tx *gorm.DB,
+	page *types.WikiPage,
+	sources []string,
+	holds []assetWikiHold,
+) (
+	string,
+	error,
+) {
 	var versions []struct {
 		ID              string
 		TenantID        uint64
@@ -217,9 +273,12 @@ func assetWikiRepairSnapshot(tx *gorm.DB, page *types.WikiPage, sources []string
 		Version         int64
 		State           string
 	}
-	err := tx.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id,COALESCE(a.version,0) AS version,COALESCE(a.state,'active') AS state
-FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
-WHERE k.id IN ? AND k.tenant_id=? AND k.knowledge_base_id=? AND k.deleted_at IS NULL ORDER BY k.id`, sources, page.TenantID, page.KnowledgeBaseID).Scan(&versions).Error
+	err := tx.Raw("SELECT k.id,k.tenant_id,k.knowledge_base_id,COALESCE(a.version,"+
+		"0) AS version,COALESCE(a.state,'active') AS state\n"+
+		"FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON "+
+		"a.tenant_id=k.tenant_id AND a.knowledge_id=k.id\n"+
+		"WHERE k.id IN ? AND k.tenant_id=? AND k.knowledge_base_id=? "+
+		"AND k.deleted_at IS NULL ORDER BY k.id", sources, page.TenantID, page.KnowledgeBaseID).Scan(&versions).Error
 	if err != nil {
 		return "", err
 	}
@@ -237,17 +296,34 @@ func lockAssetWikiRepair(ctx context.Context, tx *gorm.DB) error {
 		return nil
 	}
 	p, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
-	var anchor struct{ ID string }
-	if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id=? AND tenant_id=?", p.KB, p.Tenant).Take(&anchor).Error; err != nil {
-		return err
+	if p == nil || p.Tenant == 0 || p.KB == "" || len(p.Sources) == 0 {
+		return ErrWikiMCPUnverified
 	}
 	// Connector revocation is independent of document content epochs. Hold its
 	// current authority rows too; a revoke cannot pass the final proof/commit gap.
+	// Match connector publication's source -> resource -> KB -> epoch order.
 	var authorities []struct{ ID string }
-	if err := tx.Table("data_sources").Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND knowledge_base_id=?", p.Tenant, p.KB).Order("id").Find(&authorities).Error; err != nil {
+	if err := tx.Table("data_sources").Select("id").Clauses(clause.Locking{
+		Strength: "UPDATE",
+	}).Where(
+		"tenant_id=? AND knowledge_base_id=?",
+		p.Tenant,
+		p.KB,
+	).Order("id").Find(&authorities).Error; err != nil {
 		return err
 	}
-	if err := tx.Table("feishu_legacy_resources").Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("tenant_id=? AND knowledge_base_id=?", p.Tenant, p.KB).Order("id").Find(&authorities).Error; err != nil {
+	if err := tx.Table("feishu_legacy_resources").Select("id").Clauses(clause.Locking{
+		Strength: "UPDATE",
+	}).Where(
+		"tenant_id=? AND knowledge_base_id=?",
+		p.Tenant,
+		p.KB,
+	).Order("id").Find(&authorities).Error; err != nil {
+		return err
+	}
+	var anchor struct{ ID string }
+	if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("id=? AND tenant_id=?", p.KB, p.Tenant).Take(&anchor).Error; err != nil {
 		return err
 	}
 	ids := make([]string, 0, len(p.Sources))
@@ -256,7 +332,12 @@ func lockAssetWikiRepair(ctx context.Context, tx *gorm.DB) error {
 	}
 	sort.Strings(ids)
 	var epochs []struct{ KnowledgeID string }
-	return tx.Table("document_access_epochs").Select("knowledge_id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("knowledge_id IN ?", ids).Order("knowledge_id").Find(&epochs).Error
+	return tx.Table("document_access_epochs").Select("knowledge_id").Clauses(clause.Locking{
+		Strength: "UPDATE",
+	}).Where(
+		"knowledge_id IN ?",
+		ids,
+	).Order("knowledge_id").Find(&epochs).Error
 }
 
 // Called only inside the replacement transaction after the retained page CAS.
@@ -289,7 +370,11 @@ func settleAssetWikiRepair(ctx context.Context, tx *gorm.DB, previous, next *typ
 	// Only this server-captured current contributor set can authorize the NEW
 	// body. Original contributors remain in immutable holds/revision evidence.
 	expected := s.refresh[previous.Slug]
-	if previous.PageType != types.WikiPageTypeIndex && wikiDigest(assetWikiContributorIDs(expected.SourceRefs)) != wikiDigest(assetWikiContributorIDs(next.SourceRefs)) || next.Content == "" {
+	if previous.PageType != types.WikiPageTypeIndex && wikiDigest(
+		assetWikiContributorIDs(expected.SourceRefs),
+	) != wikiDigest(
+		assetWikiContributorIDs(next.SourceRefs),
+	) || next.Content == "" {
 		return ErrWikiMCPUnverified
 	}
 	current := map[string]bool{}
@@ -297,6 +382,9 @@ func settleAssetWikiRepair(ctx context.Context, tx *gorm.DB, previous, next *typ
 		current[id] = true
 	}
 	for _, id := range expected.OriginalSources {
+		if previous.PageType == types.WikiPageTypeIndex && fresh.Sources[id] != "" && fresh.EmptySources[id] {
+			continue // Its current empty version/epoch was independently revalidated above.
+		}
 		withdrawn, err := assetWikiSourceWithdrawn(tx, p.Tenant, p.KB, id)
 		if err != nil {
 			return err
@@ -319,17 +407,31 @@ func settleAssetWikiRepair(ctx context.Context, tx *gorm.DB, previous, next *typ
 	if next.Status == types.WikiPageStatusDraft {
 		next.Status = types.WikiPageStatusPublished
 	}
-	if err := tx.Table("knowledge_asset_wiki_holds").Where("tenant_id=? AND page_id=? AND page_version<=? AND resolved_at IS NULL", previous.TenantID, previous.ID, previous.Version).Update("resolved_at", time.Now().UTC()).Error; err != nil {
+	if err := tx.Table("knowledge_asset_wiki_holds").Where(
+		"tenant_id=? AND page_id=? AND page_version<=? AND resolved_at IS NULL",
+		previous.TenantID,
+		previous.ID,
+		previous.Version,
+	).Update(
+		"resolved_at",
+		time.Now().UTC(),
+	).Error; err != nil {
 		return err
 	}
 	// Browser snapshots contain the retired body. They must not become visible
 	// once this hold settles, including when the replacement starts as draft.
 	// The original row remains retained in its protected revision instead.
-	if err := wikiPublishedSnapshots(tx, previous.TenantID, previous.KnowledgeBaseID, previous.ID).Delete(&types.TaskPendingOp{}).Error; err != nil {
+	if err := wikiPublishedSnapshots(
+		tx,
+		previous.TenantID,
+		previous.KnowledgeBaseID,
+		previous.ID,
+	).Delete(&types.TaskPendingOp{}).Error; err != nil {
 		return err
 	}
 	key := wikiDigest([]any{previous.ID, previous.Version, previous.BodyDependencyETag()})
-	return tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND dedup_key=? AND op='repair'", previous.TenantID, previous.KnowledgeBaseID, key).Update("op", "repaired").Error
+	return tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND "+
+		"dedup_key=? AND op='repair'", previous.TenantID, previous.KnowledgeBaseID, key).Update("op", "repaired").Error
 }
 
 func assetWikiContributorIDs(refs types.StringArray) []string {
@@ -351,32 +453,102 @@ func assetWikiContributorIDs(refs types.StringArray) []string {
 func enqueueAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, source string) error {
 	key := wikiDigest([]any{page.ID, page.Version, page.BodyDependencyETag()})
 	var count int64
-	if err := tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND dedup_key=?", page.TenantID, page.KnowledgeBaseID, key).Count(&count).Error; err != nil {
+	if err := tx.Table("task_pending_ops").Where(
+		"tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND dedup_key=?",
+		page.TenantID,
+		page.KnowledgeBaseID,
+		key,
+	).Count(&count).Error; err != nil {
 		return err
 	}
 	if count == 0 {
-		raw, _ := json.Marshal(WikiSinglePageRefreshTarget{PageID: page.ID, Slug: page.Slug, Version: page.Version, BodyETag: page.BodyDependencyETag()})
-		if err := tx.Create(&types.TaskPendingOp{TenantID: page.TenantID, TaskType: "wiki:ingest", Scope: "wiki_asset_repair", ScopeID: page.KnowledgeBaseID, Op: "repair", DedupKey: key, Payload: raw, EnqueuedAt: time.Now().UTC()}).Error; err != nil {
+		raw, _ := json.Marshal(
+			WikiSinglePageRefreshTarget{
+				PageID:   page.ID,
+				Slug:     page.Slug,
+				Version:  page.Version,
+				BodyETag: page.BodyDependencyETag(),
+			},
+		)
+		if err := tx.Create(
+			&types.TaskPendingOp{
+				TenantID:   page.TenantID,
+				TaskType:   "wiki:ingest",
+				Scope:      "wiki_asset_repair",
+				ScopeID:    page.KnowledgeBaseID,
+				Op:         "repair",
+				DedupKey:   key,
+				Payload:    raw,
+				EnqueuedAt: time.Now().UTC(),
+			},
+		).Error; err != nil {
 			return err
 		}
-		if page.PageType == types.WikiPageTypeIndex {
-			if err := tx.Create(&types.TaskPendingOp{TenantID: page.TenantID, TaskType: "wiki:finalize", Scope: "knowledge_base", ScopeID: page.KnowledgeBaseID, Op: "change", DedupKey: "asset_index:" + key, Payload: []byte(`{"change":{"action":"added"}}`), EnqueuedAt: time.Now().UTC()}).Error; err != nil {
+	}
+	if page.PageType == types.WikiPageTypeIndex {
+		var pending int64
+		if err := tx.Table("task_pending_ops").Where(
+			"tenant_id=? AND scope='knowledge_base' AND scope_id=? AND task_type='wiki:finalize' AND dedup_key=?",
+			page.TenantID, page.KnowledgeBaseID, "asset_index:"+key).Count(&pending).Error; err != nil {
+			return err
+		}
+		if pending == 0 {
+			if err := tx.Create(
+				&types.TaskPendingOp{
+					TenantID:   page.TenantID,
+					TaskType:   "wiki:finalize",
+					Scope:      "knowledge_base",
+					ScopeID:    page.KnowledgeBaseID,
+					Op:         "change",
+					DedupKey:   "asset_index:" + key,
+					Payload:    []byte(`{"change":{"action":"added"}}`),
+					EnqueuedAt: time.Now().UTC(),
+				},
+			).Error; err != nil {
 				return err
 			}
 		}
 	}
-	if err := tx.Table("task_pending_ops").Where("tenant_id=? AND scope='knowledge_base' AND scope_id=? AND task_type='wiki:ingest' AND dedup_key=?", page.TenantID, page.KnowledgeBaseID, source).Count(&count).Error; err != nil {
+	if err := tx.Table("task_pending_ops").Where(
+		"tenant_id=? AND scope='knowledge_base' AND scope_id=? AND "+
+			"task_type='wiki:ingest' AND dedup_key=?",
+		page.TenantID,
+		page.KnowledgeBaseID,
+		source,
+	).Count(&count).Error; err != nil {
 		return err
 	}
 	if count != 0 {
 		return nil
 	}
 	var attempt int
-	if err := tx.Table("knowledge_processing_spans").Select("COALESCE(MAX(attempt),0)").Where("knowledge_id=?", source).Scan(&attempt).Error; err != nil {
+	if err := tx.Table("knowledge_processing_spans").Select("COALESCE(MAX(attempt),0)").Where(
+		"knowledge_id=?",
+		source,
+	).Scan(&attempt).Error; err != nil {
 		return err
 	}
-	raw, _ := json.Marshal(map[string]any{"op": "ingest", "knowledge_id": source, "attempt": attempt, "derived_refresh_only": true, "language": "zh-CN"})
-	return tx.Create(&types.TaskPendingOp{TenantID: page.TenantID, TaskType: "wiki:ingest", Scope: "knowledge_base", ScopeID: page.KnowledgeBaseID, Op: "ingest", DedupKey: source, Payload: raw, EnqueuedAt: time.Now().UTC()}).Error
+	raw, _ := json.Marshal(
+		map[string]any{
+			"op":                   "ingest",
+			"knowledge_id":         source,
+			"attempt":              attempt,
+			"derived_refresh_only": true,
+			"language":             "zh-CN",
+		},
+	)
+	return tx.Create(
+		&types.TaskPendingOp{
+			TenantID:   page.TenantID,
+			TaskType:   "wiki:ingest",
+			Scope:      "knowledge_base",
+			ScopeID:    page.KnowledgeBaseID,
+			Op:         "ingest",
+			DedupKey:   source,
+			Payload:    raw,
+			EnqueuedAt: time.Now().UTC(),
+		},
+	).Error
 }
 
 // QueueAssetWikiRepairs runs in the existing trash transaction. It schedules
@@ -385,16 +557,69 @@ func QueueAssetWikiRepairs(ctx context.Context, tx *gorm.DB, tenant uint64, kb, 
 	if !types.AssetLifecycleGuardsEnabled(tx) {
 		return nil
 	}
-	_, proof, err := selectWikiGenerationInputs(tx.WithContext(ctx), kb, tenant)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	tx = tx.WithContext(ctx)
+	var pages []*types.WikiPage
+	if err := tx.Raw(
+		"SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND "+
+			"p.knowledge_base_id=? AND p.deleted_at IS NULL AND "+
+			"EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h WHERE "+
+			"h.tenant_id=p.tenant_id AND h.page_id=p.id AND "+
+			"h.knowledge_id=? AND h.resolved_at IS NULL) ORDER BY p.id LIMIT ?",
+		tenant,
+		kb,
+		knowledge,
+		wikiMCPMaxPages+1,
+	).Scan(&pages).Error; err != nil {
+		return err
+	}
+	if len(pages) == 0 || len(pages) > wikiMCPMaxPages {
+		return ctx.Err()
+	}
+	return queueAssetWikiRepairPages(ctx, tx, tenant, kb, pages)
+}
+
+func queueAssetWikiRepairPages(
+	ctx context.Context, tx *gorm.DB, tenant uint64, kb string, pages []*types.WikiPage,
+) error {
+	candidates := map[string]bool{}
+	for _, page := range pages {
+		for _, ref := range page.SourceRefs {
+			candidates[types.WikiSourceKnowledgeID(ref)] = true
+		}
+		holds, err := assetWikiHolds(tx.WithContext(ctx), page)
+		if err != nil {
+			return err
+		}
+		for _, hold := range holds {
+			candidates[hold.KnowledgeID] = true
+		}
+		var seal WikiMCPProvenance
+		err = tx.WithContext(ctx).Where("page_id=? AND tenant_id=?", page.ID, tenant).Take(&seal).Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && !isWikiManualSeal(&seal) {
+			var versions map[string]string
+			if json.Unmarshal([]byte(seal.SourceVersions), &versions) == nil {
+				for id := range versions {
+					candidates[id] = true
+				}
+			}
+		}
+	}
+	delete(candidates, "")
+	if len(candidates) == 0 || len(candidates) > 2048 {
+		return ctx.Err() // An oversized closure stays held; ordinary trash still succeeds.
+	}
+	_, proof, err := selectWikiInputsWithin(tx.WithContext(ctx), kb, tenant, true, candidates)
 	if err != nil {
 		return err
 	}
 	if len(proof.Sources) == 0 {
 		return nil
-	}
-	var pages []*types.WikiPage
-	if err := tx.Raw(`SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=? AND p.deleted_at IS NULL AND EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h WHERE h.tenant_id=p.tenant_id AND h.page_id=p.id AND h.knowledge_id=? AND h.resolved_at IS NULL) ORDER BY p.id`, tenant, kb, knowledge).Scan(&pages).Error; err != nil {
-		return err
 	}
 	state := &wikiPreservingGeneration{stale: map[string]string{}, refresh: map[string]WikiDerivedRefreshTarget{}}
 	for _, page := range pages {
@@ -421,14 +646,27 @@ func WikiAssetRetentionActive(ctx context.Context, repo interfaces.WikiPageRepos
 		return false, nil
 	}
 	var n int64
-	err := r.db.WithContext(ctx).Table("knowledge_asset_wiki_holds h").Joins("JOIN wiki_pages p ON p.id=h.page_id AND p.tenant_id=h.tenant_id").Where("p.knowledge_base_id=?", kb).Count(&n).Error
+	err := r.db.WithContext(ctx).Table("knowledge_asset_wiki_holds h").Joins(
+		"JOIN wiki_pages p ON p.id=h.page_id AND p.tenant_id=h.tenant_id",
+	).Where(
+		"p.knowledge_base_id=? AND p.deleted_at IS NULL",
+		kb,
+	).Count(&n).Error
 	return n > 0, err
 }
 
 // WikiAssetIndexTarget returns a body-free server target, never the retained
 // introduction. held=true with nil target denotes a human/unknown origin that
 // automatic finalization must preserve without blocking unrelated work.
-func WikiAssetIndexTarget(ctx context.Context, repo interfaces.WikiPageRepository, kb string) (*types.WikiPage, bool, error) {
+func WikiAssetIndexTarget(
+	ctx context.Context,
+	repo interfaces.WikiPageRepository,
+	kb string,
+) (
+	*types.WikiPage,
+	bool,
+	error,
+) {
 	r, ok := repo.(*wikiPageRepository)
 	if !ok || !types.AssetLifecycleGuardsEnabled(r.db) {
 		return nil, false, nil
@@ -438,11 +676,30 @@ func WikiAssetIndexTarget(ctx context.Context, repo interfaces.WikiPageRepositor
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if t, ok := s.refresh["index"]; ok && s.assetRepairs[t.PageID] != "" && s.stale[t.Slug] != "" {
-			return &types.WikiPage{ID: t.PageID, TenantID: wikiAssetTenant(ctx), KnowledgeBaseID: kb, Slug: t.Slug, Title: t.Title, PageType: t.PageType, Version: t.Version, LastEditSource: types.WikiEditSourcePipeline, Status: types.WikiPageStatusPublished}, true, nil
+			return &types.WikiPage{
+				ID:              t.PageID,
+				TenantID:        wikiAssetTenant(ctx),
+				KnowledgeBaseID: kb,
+				Slug:            t.Slug,
+				Title:           t.Title,
+				PageType:        t.PageType,
+				Version:         t.Version,
+				LastEditSource:  types.WikiEditSourcePipeline,
+				Status:          types.WikiPageStatusPublished,
+			}, true, nil
 		}
 	}
 	var n int64
-	err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM wiki_pages p JOIN knowledge_asset_wiki_holds h ON h.page_id=p.id AND h.tenant_id=p.tenant_id WHERE p.knowledge_base_id=? AND p.slug='index'`, kb).Scan(&n).Error
+	query := "SELECT COUNT(*) FROM wiki_pages p JOIN " +
+		"knowledge_asset_wiki_holds h ON h.page_id=p.id AND " +
+		"h.tenant_id=p.tenant_id WHERE p.knowledge_base_id=? AND " +
+		"p.slug='index' AND p.deleted_at IS NULL AND h.resolved_at IS NULL"
+	args := []any{kb}
+	if tenant, ok := types.TenantIDFromContext(ctx); ok {
+		query += " AND p.tenant_id=?"
+		args = append(args, tenant)
+	}
+	err := r.db.WithContext(ctx).Raw(query, args...).Scan(&n).Error
 	return nil, n > 0, err
 }
 
@@ -457,7 +714,15 @@ func wikiAssetTenant(ctx context.Context) uint64 {
 // WikiAssetIndexInputs admits complete currently sealed page inputs, then
 // explicitly traces their source closure. No old index/title/change queue text
 // participates in the new publication proof.
-func WikiAssetIndexInputs(ctx context.Context, repo interfaces.WikiPageRepository, kb string) ([]*types.WikiPage, types.StringArray, error) {
+func WikiAssetIndexInputs(
+	ctx context.Context,
+	repo interfaces.WikiPageRepository,
+	kb string,
+) (
+	[]*types.WikiPage,
+	types.StringArray,
+	error,
+) {
 	r, ok := repo.(*wikiPageRepository)
 	p, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
 	if !ok || p == nil || p.KB != kb {
@@ -466,7 +731,16 @@ func WikiAssetIndexInputs(ctx context.Context, repo interfaces.WikiPageRepositor
 	var pages []*types.WikiPage
 	// Match the existing index-introduction cap in SQL, before loading bodies
 	// for seal verification; large KBs never become an unbounded repair read.
-	if err := r.db.WithContext(ctx).Where("knowledge_base_id=? AND tenant_id=? AND page_type=? AND status IN ?", kb, p.Tenant, types.WikiPageTypeSummary, []string{types.WikiPageStatusPublished, types.WikiPageStatusDraft}).Order("updated_at DESC,id").Limit(200).Find(&pages).Error; err != nil {
+	if err := r.db.WithContext(ctx).Where(
+		"knowledge_base_id=? AND tenant_id=? AND page_type=? AND status IN ?",
+		kb,
+		p.Tenant,
+		types.WikiPageTypeSummary,
+		[]string{
+			types.WikiPageStatusPublished,
+			types.WikiPageStatusDraft,
+		},
+	).Order("updated_at DESC,id").Limit(200).Find(&pages).Error; err != nil {
 		return nil, nil, err
 	}
 	var out []*types.WikiPage
@@ -476,7 +750,12 @@ func WikiAssetIndexInputs(ctx context.Context, repo interfaces.WikiPageRepositor
 			continue
 		}
 		var seal WikiMCPProvenance
-		if err := r.db.WithContext(ctx).Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, p.Tenant, kb).Take(&seal).Error; err != nil {
+		if err := r.db.WithContext(ctx).Where(
+			"page_id=? AND tenant_id=? AND knowledge_base_id=?",
+			page.ID,
+			p.Tenant,
+			kb,
+		).Take(&seal).Error; err != nil {
 			return nil, nil, err
 		}
 		if isWikiManualSeal(&seal) {
@@ -507,5 +786,6 @@ func WikiAssetIndexInputs(ctx context.Context, repo interfaces.WikiPageRepositor
 
 func retireAssetWikiRepairReceipt(tx *gorm.DB, page *types.WikiPage, state string) error {
 	key := wikiDigest([]any{page.ID, page.Version, page.BodyDependencyETag()})
-	return tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND dedup_key=? AND op='repair'", page.TenantID, page.KnowledgeBaseID, key).Update("op", state).Error
+	return tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND "+
+		"dedup_key=? AND op='repair'", page.TenantID, page.KnowledgeBaseID, key).Update("op", state).Error
 }
