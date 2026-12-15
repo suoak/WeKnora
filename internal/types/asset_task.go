@@ -259,6 +259,8 @@ func AssetTaskResourceContext(ctx context.Context, id string) context.Context {
 // WithAssetTaskRows serializes actual PG mutations with lifecycle admission.
 // KB locks precede sorted parent locks, including absent version-zero journals.
 // The callback must constrain its write to the returned exact row IDs.
+// With lifecycle guards enabled, chunk/embedding callbacks receive disjoint
+// batches in one transaction; callers returning row lists must aggregate them.
 func WithAssetTaskRows(ctx context.Context, db *gorm.DB, table, column string, ids []string,
 	write func(*gorm.DB, []string) error,
 ) error {
@@ -429,8 +431,25 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.KnowledgeID).Scan(&
 			}
 			return ErrAssetTaskSuperseded
 		}
-		writeCtx := context.WithValue(ctx, assetTaskWriteRowsKey{table}, admittedRows)
-		return write(tx.WithContext(writeCtx), allowed)
+		// Document creation/upsert consumes the full admitted document set once.
+		// Existing-row mutations may expand one document into many physical rows;
+		// bound each owner predicate while keeping all writes in this transaction.
+		const mutationBatchSize = 1000
+		if table == "knowledges" || len(allowed) == 0 {
+			writeCtx := context.WithValue(ctx, assetTaskWriteRowsKey{table}, admittedRows)
+			return write(tx.WithContext(writeCtx), allowed)
+		}
+		for start := 0; start < len(allowed); start += mutationBatchSize {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			end := min(start+mutationBatchSize, len(allowed))
+			writeCtx := context.WithValue(ctx, assetTaskWriteRowsKey{table}, admittedRows[start:end])
+			if err := write(tx.WithContext(writeCtx), allowed[start:end]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
