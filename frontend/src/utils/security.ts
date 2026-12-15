@@ -213,7 +213,9 @@ function buildProtectedImageTag(
   // (typewriter streaming) keep the same stable image or download card
   // instead of flashing back to the placeholder every frame.
   const cached = protectedFileBySource.get(protectedSrc);
-  if (cached) {
+  const request = buildProtectedFileRequest(protectedSrc, resolveProtectedFileAccess());
+  if (cached && !cached.requiresRevalidation &&
+      cached.authorizationScope === JSON.stringify(request?.headers || null)) {
     if (isRasterProtectedImage(cached)) {
       return `<img${before} src=${quote}${cached.blobURL}${quote} data-protected-src=${quote}${protectedSrc}${quote}${after}>`;
     }
@@ -616,6 +618,7 @@ export async function hydrateProtectedFileImages(
   }
 
   const resolvedAccess = resolveProtectedFileAccess(access);
+  const scopedKnowledge = resolvedAccess.mode === 'message' && resolvedAccess.knowledgeScoped === true;
 
   await Promise.all(Array.from(images).map(async (img) => {
     const normalizedSourceURL = normalizeProtectedImageElement(img);
@@ -630,6 +633,7 @@ export async function hydrateProtectedFileImages(
     // yet). Leave the placeholder so a later pass can retry.
     const request = buildProtectedFileRequest(sourceURL, resolvedAccess);
     if (!request) {
+      if (scopedKnowledge) img.src = PROVIDER_IMAGE_PLACEHOLDER;
       img.dataset.authHydrated = '0';
       return;
     }
@@ -638,14 +642,18 @@ export async function hydrateProtectedFileImages(
     if (img.dataset.authHydrated === '1' && src.startsWith('blob:') && protectedImageRequests.get(img) === requestKey) {
       return;
     }
+    if (scopedKnowledge) {
+      img.src = PROVIDER_IMAGE_PLACEHOLDER;
+      img.dataset.imgLoading = '1';
+    }
     protectedImageRequests.set(img, requestKey);
-    if (protectedFileMissingRequests.has(requestKey)) {
+    if (!scopedKnowledge && protectedFileMissingRequests.has(requestKey)) {
       hideMissingProtectedImages(root, sourceURL, requestKey);
       return;
     }
     img.dataset.authHydrated = '1';
 
-    const cachedBlobURL = protectedFileBlobCache.get(requestKey);
+    const cachedBlobURL = scopedKnowledge ? undefined : protectedFileBlobCache.get(requestKey);
     if (cachedBlobURL) {
       applyHydratedProtectedImage(root, sourceURL, cachedBlobURL, requestKey);
       return;
@@ -682,8 +690,9 @@ export async function hydrateProtectedFileImages(
             }
             const blob = await resp.blob();
             const blobURL = URL.createObjectURL(blob);
-            const file = { blobURL, blob, fileName: responseFileName(resp.headers.get("Content-Disposition"), sourceURL) };
-            protectedFileBlobCache.set(requestKey, file);
+            const file = { blobURL, blob, fileName: responseFileName(resp.headers.get("Content-Disposition"), sourceURL),
+              authorizationScope: JSON.stringify(headers), requiresRevalidation: scopedKnowledge };
+            if (!scopedKnowledge) protectedFileBlobCache.set(requestKey, file);
             protectedFileFailureCache.delete(requestKey);
             return { status: 'loaded', ...file };
           } catch (error) {
@@ -708,7 +717,7 @@ export async function hydrateProtectedFileImages(
       return;
     }
     if (result.status === 'missing') {
-      protectedFileMissingRequests.add(requestKey);
+      if (!scopedKnowledge) protectedFileMissingRequests.add(requestKey);
       hideMissingProtectedImages(root, sourceURL, requestKey);
       return;
     }

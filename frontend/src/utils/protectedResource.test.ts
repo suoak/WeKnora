@@ -107,6 +107,26 @@ function hydrationEnvironment(t: TestContext) {
 }
 
 const messageAccess = { mode: 'message', sessionId: 'shared-session', messageId: 'assistant' } as const
+
+test('scoped source images require a fresh authorization for each new DOM instance', async t => {
+  hydrationEnvironment(t)
+  const source = 'resource://ScopedImageNeedsLiveAuthorization'
+  const access = { ...messageAccess, knowledgeScoped: true }
+  let calls = 0
+  globalThis.fetch = async (url) => {
+    assert.match(String(url), /\/sources\?/)
+    calls++
+    return calls === 1 ? pngResponse() : new Response(null, { status: 403 })
+  }
+  const allowed = imageRoot(source)
+  await hydrateProtectedFileImages(allowed.root, access)
+  assert.equal(allowed.img.src.startsWith('blob:'), true)
+  const revoked = imageRoot(source)
+  await hydrateProtectedFileImages(revoked.root, access)
+  assert.equal(calls, 2)
+  assert.equal(revoked.img.src.startsWith('blob:'), false)
+})
+
 const pngResponse = () => new Response(new Blob(['png bytes'], { type: 'image/png' }))
 
 for (const status of [403, 404]) {

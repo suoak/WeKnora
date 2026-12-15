@@ -8,6 +8,11 @@
         <p v-if="statusText" class="reference-source__status" :class="`is-${status}`">{{ statusText }}</p>
       </div>
       <div ref="toolbarSlot" class="reference-source__toolbar" />
+      <t-button v-if="target.knowledgeScoped && mode === 'file' && canDownloadOriginal"
+        theme="default" variant="text" size="small" shape="square" :loading="downloading"
+        :title="t('common.download')" :aria-label="t('common.download')" @click="downloadOriginal">
+        <template #icon><t-icon name="download" /></template>
+      </t-button>
       <t-button
         v-if="mode === 'file' && locate"
         theme="default" variant="text" size="small" shape="square"
@@ -34,9 +39,13 @@
     </div>
 
     <DocumentPreview
-      v-else-if="mode === 'file'"
+      v-else-if="mode === 'file' && active"
+      :key="`${target.sessionId || ''}:${target.messageId || ''}:${target.knowledgeId}`"
       class="reference-source__preview"
       :knowledge-id="target.knowledgeId"
+      :session-id="target.sessionId"
+      :message-id="target.messageId"
+      :knowledge-scoped="target.knowledgeScoped"
       :file-type="meta.fileType"
       :file-name="meta.fileName"
       :active="active"
@@ -67,6 +76,8 @@ import { useRouter } from 'vue-router'
 import DocumentPreview from '@/components/document-preview.vue'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import { getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
+import { getMessageKnowledgeSource, getMessageKnowledgeChunk, downloadMessageKnowledgeSource } from '@/api/chat/knowledgeSources'
+import { MessagePlugin } from 'tdesign-vue-next'
 import { isKnownPreviewableFile } from '@/utils/filePreview'
 import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog'
 import { formatReferenceOriginLabel, type ReferenceSourceTarget } from '@/utils/referenceSources'
@@ -115,6 +126,37 @@ const imageContext = ref<SourceLocateRequest['imageContext']>()
 let locateToken = 0
 const meta = reactive({ fileName: '', fileType: '', knowledgeSource: '', knowledgeType: '', title: '' })
 let loadVersion = 0
+let sourceAccessFailed = false
+const canDownloadOriginal = ref(false)
+const downloading = ref(false)
+
+async function downloadOriginal() {
+  if (downloading.value) return
+  downloading.value = true
+  try {
+    const blob = await downloadMessageKnowledgeSource(messageSource())
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = (meta.fileName || displayName.value || 'download').split(/[\\/]/).pop() || 'download'
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  } catch {
+    MessagePlugin.error(t('preview.loadFailed'))
+  } finally {
+    downloading.value = false
+  }
+}
+
+function messageSource() {
+  return { sessionId: props.target.sessionId || '', messageId: props.target.messageId || '',
+    knowledgeId: props.target.knowledgeId }
+}
+
+function fetchSourceChunk(chunkId: string) {
+  return props.target.knowledgeScoped
+    ? getMessageKnowledgeChunk(messageSource(), chunkId) : getChunkByIdOnly(chunkId)
+}
 /** The knowledge whose file the preview currently shows. */
 let shownKnowledgeId = ''
 
@@ -177,6 +219,7 @@ function isWebUrl(value: string) {
 }
 
 async function loadMeta(version: number) {
+  canDownloadOriginal.value = false
   meta.fileName = props.target.fileName || ''
   meta.fileType = ''
   meta.knowledgeSource = props.target.knowledgeSource || ''
@@ -184,9 +227,11 @@ async function loadMeta(version: number) {
   meta.title = props.target.title || ''
   sourceHash.value = ''
   try {
-    const res: any = await getKnowledgeDetails(props.target.knowledgeId)
+    const res: any = await (props.target.knowledgeScoped
+      ? getMessageKnowledgeSource(messageSource()) : getKnowledgeDetails(props.target.knowledgeId))
     if (version !== loadVersion) return
     const data = res?.data || {}
+    canDownloadOriginal.value = data.can_download_original === true
     sourceHash.value = data.file_hash || ''
     meta.fileName = meta.fileName || data.file_name || ''
     meta.fileType = data.file_type || ''
@@ -194,6 +239,7 @@ async function loadMeta(version: number) {
     meta.knowledgeType = data.type || ''
     meta.title = meta.title || data.title || ''
   } catch {
+    if (props.target.knowledgeScoped) sourceAccessFailed = true
     // Without details the file name from the reference decides below.
   }
 }
@@ -210,7 +256,7 @@ async function loadChunk(version: number) {
   // Old conversations and agent tool results carry no locators; the chunk
   // itself has them (and its own, unexpanded text for matching).
   try {
-    const res: any = await getChunkByIdOnly(props.target.chunkId)
+    const res: any = await fetchSourceChunk(props.target.chunkId)
     if (version !== loadVersion) return
     // The current chunk overrides snapshots embedded in historical answers.
     // In particular, an edit must invalidate even previously cached locators.
@@ -233,7 +279,11 @@ async function loadChunk(version: number) {
         const digest = info[0].sha256
         if (typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest)) imageDigest.value = digest
         else {
-          const request = buildProtectedFileRequest(info[0].url || '', resolveProtectedFileAccess({ mode: 'knowledgeBase', kbId: props.target.knowledgeBaseId || '' }))
+          const access = props.target.knowledgeScoped
+            ? { mode: 'message' as const, sessionId: props.target.sessionId || '',
+                messageId: props.target.messageId || '', knowledgeScoped: true }
+            : { mode: 'knowledgeBase' as const, kbId: props.target.knowledgeBaseId || '' }
+          const request = buildProtectedFileRequest(info[0].url || '', resolveProtectedFileAccess(access))
           if (request) {
             try {
               const response = await fetch(request.url, { headers: request.headers, credentials: 'include' })
@@ -252,7 +302,7 @@ async function loadChunk(version: number) {
     // for a merely similar answer or silently select a neighbouring chunk.
     if (!edited.value && chunk?.chunk_type === 'text' && chunk.parent_chunk_id &&
         !quotedSourceExcerpt(chunkContent.value, props.target.anchorText || '')) {
-      const parent: any = await getChunkByIdOnly(chunk.parent_chunk_id)
+      const parent: any = await fetchSourceChunk(chunk.parent_chunk_id)
       if (version !== loadVersion) return
       const p = parent?.data
       if (p?.knowledge_id === props.target.knowledgeId && p.chunk_type === 'parent_text' && !p.content_revision &&
@@ -265,7 +315,7 @@ async function loadChunk(version: number) {
       }
     }
     if (!edited.value && chunk?.chunk_type?.startsWith('image_') && chunk.parent_chunk_id) {
-      const parent: any = await getChunkByIdOnly(chunk.parent_chunk_id)
+      const parent: any = await fetchSourceChunk(chunk.parent_chunk_id)
       if (version !== loadVersion) return
       if (parent?.data?.knowledge_id === props.target.knowledgeId && !parent.data.content_revision) {
         let info = chunk.image_info
@@ -276,6 +326,7 @@ async function loadChunk(version: number) {
     }
   } catch {
     if (version !== loadVersion) return
+    if (props.target.knowledgeScoped) sourceAccessFailed = true
     if (!loadedCurrent) chunkContent.value = props.target.content || ''
   }
 }
@@ -299,6 +350,7 @@ function buildLocate(): SourceLocateRequest {
 
 async function load() {
   const version = ++loadVersion
+  sourceAccessFailed = false
   status.value = 'idle'
   locatedPage.value = 0
   locate.value = null
@@ -308,6 +360,13 @@ async function load() {
   if (!sameFile) mode.value = 'loading'
   await Promise.all([sameFile ? Promise.resolve() : loadMeta(version), loadChunk(version)])
   if (version !== loadVersion) return
+  if (sourceAccessFailed) {
+    chunkContent.value = ''
+    locators.value = []
+    mode.value = 'none'
+    emit('unavailable')
+    return
+  }
   shownKnowledgeId = props.target.knowledgeId
   const next = resolveMode()
   mode.value = next

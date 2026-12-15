@@ -21,7 +21,7 @@ const STORAGE_BACKEND_FILE_SCHEME_RE = new RegExp(
 
 const KB_FILE_PROXY_PATH_RE = /^\/api\/v1\/knowledge-bases\/[^/]+\/files$/;
 const EMBED_FILE_PROXY_PATH_RE = /^\/api\/v1\/embed\/[^/]+\/files$/;
-const MESSAGE_FILE_PROXY_PATH_RE = /^\/api\/v1\/sessions\/[^/]+\/messages\/[^/]+\/files$/;
+const MESSAGE_FILE_PROXY_PATH_RE = /^\/api\/v1\/sessions\/[^/]+\/messages\/[^/]+\/(?:files|sources)$/;
 
 export type ProtectedFileAccessContext =
   /** 登录态用户：Bearer + 选中租户。 */
@@ -31,7 +31,7 @@ export type ProtectedFileAccessContext =
   /** 知识库作用域：登录态用户读取共享库中归属其他租户的对象。 */
   | { mode: 'knowledgeBase'; kbId: string }
   /** 消息作用域：登录态用户读取共享智能体回复中的源空间资源。 */
-  | { mode: 'message'; sessionId: string; messageId: string };
+  | { mode: 'message'; sessionId: string; messageId: string; knowledgeScoped?: boolean };
 
 export interface ProtectedFileRequest {
   url: string;
@@ -85,6 +85,7 @@ export function resolveProtectedFileAccess(
   if (!override) return fallback;
   if (override.mode === 'knowledgeBase' && !override.kbId.trim()) return fallback;
   if (override.mode === 'message' && (!override.sessionId.trim() || !override.messageId.trim())) {
+    if (override.knowledgeScoped) return override;
     return fallback;
   }
   return override;
@@ -163,8 +164,10 @@ export function buildProtectedFileRequest(
   }
 
   if (access.mode === 'message') {
+    if (!access.sessionId.trim() || !access.messageId.trim()) return null;
+    const route = access.knowledgeScoped ? 'sources' : 'files';
     return {
-      url: `/api/v1/sessions/${encodeURIComponent(access.sessionId.trim())}/messages/${encodeURIComponent(access.messageId.trim())}/files?${query}`,
+      url: `/api/v1/sessions/${encodeURIComponent(access.sessionId.trim())}/messages/${encodeURIComponent(access.messageId.trim())}/${route}?${query}`,
       headers: tenantRequestHeaders(),
     };
   }

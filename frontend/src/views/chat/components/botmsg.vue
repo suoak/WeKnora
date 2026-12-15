@@ -251,6 +251,8 @@ const props = defineProps({
 const { float: citationFloat, rebind: rebindCitations, cancelClose: cancelCitationClose, scheduleClose: scheduleCitationClose } = useChatCitationPopover(parentMd, {
     getKnowledgeReferences: () => props.session?.knowledge_references,
     sessionId: () => props.sessionId,
+    messageId: () => props.session?.assistant_message_id || props.session?.id,
+    knowledgeScoped: () => props.session?.knowledge_scope_bound === true,
 });
 
 const canFork = computed(() => props.canFork === true && !props.embeddedMode)
@@ -335,7 +337,8 @@ const artifactRefContext = computed(() => {
 const protectedFileAccess = computed(() => {
     const messageId = persistedAssistantId(props.session);
     if (!props.sessionId || !messageId) return undefined;
-    return { mode: 'message', sessionId: props.sessionId, messageId };
+    return { mode: 'message', sessionId: props.sessionId, messageId,
+        knowledgeScoped: props.session?.knowledge_scope_bound === true };
 });
 
 const artifactRefLabels = computed(() => ({

@@ -916,42 +916,7 @@ const loadKnowledgeBases = async (force = false) => {
     let sharedAgentKbIdSet = new Set<string>();
     const sourceTenantId = settingsStore.selectedAgentSourceTenantId;
     const agentId = settingsStore.selectedAgentId;
-    if (useStrictWebScope.value) {
-      sharedAgentKbList.value = [];
-      if (activeScopeMemberships.value.length === 0) {
-        try {
-          await authStore.ensureAuthMe();
-        } catch {
-          // Fail closed below
-        }
-      }
-      if (!webScopeValidation.value?.valid) {
-        availableKbs = [];
-      } else {
-        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
-          await scopeCatalogStore.ensureLoaded();
-        }
-        if (scopeCatalogStore.status !== 'ready') {
-          availableKbs = [];
-        } else {
-          const localKbMap = new Map(knowledgeBases.value.map((kb: any) => [kb.id, kb]));
-          availableKbs = scopedCatalogKbs.value.map((kb) => {
-            const local = localKbMap.get(kb.id);
-            return {
-              id: kb.id,
-              name: kb.name,
-              type: kb.type || local?.type || 'document',
-              knowledge_count: local?.knowledge_count,
-              chunk_count: local?.chunk_count,
-              workspace_name: kb.workspace_name,
-              tenant_id: kb.tenant_id,
-              capabilities: kb.capabilities || local?.capabilities,
-              indexing_strategy: kb.indexing_strategy || local?.indexing_strategy,
-            };
-          });
-        }
-      }
-    } else if (sourceTenantId && agentId) {
+    if (sourceTenantId && agentId) {
       try {
         const list = await chatResources.ensureAgentKnowledgeBases(agentId, sourceTenantId, force);
         list.forEach((kb: any) => kb?.id && sharedAgentKbIdSet.add(kb.id));

@@ -3,6 +3,7 @@
 import { indexEmbeddedSourceImages } from '@/utils/sourceImage';
 import { ref, shallowRef, watch, onMounted, onUnmounted, nextTick, defineAsyncComponent } from 'vue';
 import { previewKnowledgeFile } from '@/api/knowledge-base/index';
+import { previewMessageKnowledgeSource } from '@/api/chat/knowledgeSources';
 import { documentPreviewErrorKey } from '@/utils/documentPreviewError';
 import { previewTemporaryAttachment } from '@/api/chat/temporary-attachments';
 import { downloadArtifact } from '@/api/chat';
@@ -53,6 +54,7 @@ const { t } = useI18n();
 const props = defineProps<{
   sourceBlob?: Blob;
   knowledgeId?: string;
+  knowledgeScoped?: boolean;
   sessionId?: string;
   attachmentId?: string;
   messageId?: string;
@@ -349,6 +351,9 @@ function onImageLoad(e: Event) {
 }
 
 function getPreviewSourceKey(): string {
+  if (props.knowledgeScoped) {
+    return `message-knowledge:${props.sessionId || ''}:${props.messageId || ''}:${props.knowledgeId || ''}`;
+  }
   if (props.sourceBlob) {
     return `resource-blob:${props.fileName}:${props.fileType}:${props.sourceBlob.size}:${props.sourceBlob.type}`;
   }
@@ -373,6 +378,10 @@ function allowsHtmlScriptPreview(): boolean {
 }
 
 async function fetchPreviewBlob(): Promise<Blob> {
+  if (props.knowledgeScoped) {
+    return previewMessageKnowledgeSource({ sessionId: props.sessionId || '',
+      messageId: props.messageId || '', knowledgeId: props.knowledgeId || '' });
+  }
   if (props.sourceBlob) return props.sourceBlob;
   if (props.knowledgeId) {
     return previewKnowledgeFile(props.knowledgeId);
@@ -845,7 +854,7 @@ function applyLocate() {
 }
 
 watch(
-  () => [props.active, props.knowledgeId, props.sessionId, props.attachmentId, props.messageId, props.artifactIndex, props.sourceBlob, props.fileName, props.fileType],
+  () => [props.active, props.knowledgeId, props.knowledgeScoped, props.sessionId, props.attachmentId, props.messageId, props.artifactIndex, props.sourceBlob, props.fileName, props.fileType],
   ([active]) => {
     if (active && getPreviewSourceKey()) {
       loadPreview();

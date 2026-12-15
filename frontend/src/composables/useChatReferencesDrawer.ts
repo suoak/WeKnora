@@ -10,6 +10,8 @@ export type ChatReferencesDrawerOpenOptions = {
   references: KnowledgeReferenceLike[]
   highlight?: ReferenceHighlightTarget | null
   messageId?: string
+  sessionId?: string
+  knowledgeScoped?: boolean
   sourceKey?: string
 }
 
@@ -21,6 +23,8 @@ export type ChatReferencesDrawerContext = {
   references: Ref<KnowledgeReferenceLike[]>
   highlight: Ref<ReferenceHighlightTarget | null>
   messageId: Ref<string>
+  sessionId: Ref<string>
+  knowledgeScoped: Ref<boolean>
   sourceKey: Ref<string>
   /** The cited chunk shown inside its original document, or null for the list. */
   source: Ref<ReferenceSourceTarget | null>
@@ -43,6 +47,8 @@ export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
   const references = ref<KnowledgeReferenceLike[]>([])
   const highlight = ref<ReferenceHighlightTarget | null>(null)
   const messageId = ref('')
+  const sessionId = ref('')
+  const knowledgeScoped = ref(false)
   const sourceKey = ref('')
   const source = ref<ReferenceSourceTarget | null>(null)
   const panelWidth = ref(REFERENCES_PANEL_WIDTH)
@@ -64,6 +70,8 @@ export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
     references.value = Array.isArray(options.references) ? options.references : []
     highlight.value = options.highlight ?? null
     messageId.value = options.messageId || ''
+    sessionId.value = options.sessionId || ''
+    knowledgeScoped.value = options.knowledgeScoped === true
     sourceKey.value = getFallbackSourceKey(options)
     source.value = sourceFor(options.highlight)
     visible.value = true
@@ -108,6 +116,8 @@ export function provideChatReferencesDrawer(): ChatReferencesDrawerContext {
     references,
     highlight,
     messageId,
+    sessionId,
+    knowledgeScoped,
     sourceKey,
     source,
     panelWidth,
