@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "evidence_kind": "actual Linux Python controller transport regression",
+  "source_sha256": {
+    "web_workspace_refresh_main.py": "0df3b5f6204c37f85b366277d02ee122621797cb5dd055289fab58c53c7a8f4c",
+    "test_web_workspace_refresh_main.py": "f3b8f333b541ad412143e44b6c399262549ea37d1acf63e875c59bf7021c491f"
+  },
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "test_large_source_evidence_stays_local_to_the_controller (test_web_workspace_refresh_main.RefreshPayloadTest) ... ok\n\n----------------------------------------------------------------------\nRan 1 test in 0.045s\n\nOK\n",
+  "app_or_database_mutations": false,
+  "real_model_calls": 0
+}

@@ -6,7 +6,7 @@
 
 - PR635、PR636、PR637、PR639 已合入 main。PR639 的17项适用检查成功，3项按规则跳过。
 - Orca 本项目初始化命令已改为 `npm.cmd ci --prefix frontend --no-audit --no-fund`，界面保存与CLI回读一致，已有两处实际安装成功；未改全局账号或供应商配置。
-- 验证工具与完整证据由 PR638 交付。其最后修正包含大构建收据的SSH传参投影与按会话ID定位的浏览器驱动；最终CI/合入状态见 `github-ci-final-integration.json`。
+- 验证工具与完整证据由 PR638 交付。其最后修正包含大构建收据的SSH传参投影与按会话ID定位的浏览器驱动；最终12项适用检查成功、3项跳过，已合入main `62b81cd181bf1e4a37c91c49e0b4aae5b0b5d7de`；该提交仅含QA工具/证据，与部署应用的运行源码字节一致。详细状态见 `github-ci-final-integration.json`。
 
 ## 实际验证
 

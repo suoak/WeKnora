@@ -1,5 +1,5 @@
 {
-  "status": "IN_PROGRESS",
+  "status": "PASS",
   "application_main_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
   "backend_merge_sha": "7e4fe00e4c0f425e806f5aa0ad38392cb5ae1335",
   "frontend_merge_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
@@ -7,7 +7,7 @@
   "main_image_build_status": "PASS_AFTER_NETWORK_RESUME",
   "activation_status": "PASS",
   "fixture_revalidation_status": "PASS",
-  "final_acceptance_status": "PENDING_PR639_CI_MERGE_AND_BROWSER_REVERIFY",
+  "final_acceptance_status": "PASS",
   "production_deployment": false,
   "validation_pr": 638,
   "fixture_origin_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
@@ -16,7 +16,7 @@
   "deployment_receipt": "unified-main-deploy/refresh-result.json",
   "backend_runtime_acceptance_status": "PASS",
   "browser_chat_status": "PASS",
-  "quick_history_timeline_status": "NOT_RUN_FIX_IN_PR639",
+  "quick_history_timeline_status": "PASS",
   "history_fix_tests": 46,
   "history_fix_typecheck": "PASS",
   "history_fix_independent_review": "NO_NEW_BLOCKER",
@@ -24,5 +24,8 @@
   "expected_document_recall": "27/27",
   "total_returned_document_references": 82,
   "benchmark_expected_source_fraction": 0.3293,
-  "model_output_budget_failures_preserved": true
+  "model_output_budget_failures_preserved": true,
+  "final_application_main_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "main_after_validation_merge": "62b81cd181bf1e4a37c91c49e0b4aae5b0b5d7de",
+  "validation_pr_status": "MERGED"
 }

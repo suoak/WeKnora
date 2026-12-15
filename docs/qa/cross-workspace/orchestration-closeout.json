@@ -1,0 +1,240 @@
+{
+  "run_id": "run_06f5998b8693",
+  "status": "ALL_TASK_GOALS_COMPLETED",
+  "tasks": [
+    {
+      "id": "task_9e8e5cdfdfc8",
+      "status": "completed",
+      "title": "You are an Orca Worker. Read-only analysis for KnowHub cross-workspace Web QA..."
+    },
+    {
+      "id": "task_ca75fe04a6d4",
+      "status": "completed",
+      "title": "You are an Orca Worker. Read-only frontend and acceptance analysis for KnowHu..."
+    },
+    {
+      "id": "task_5904ca2ed550",
+      "status": "completed",
+      "title": "Implement first reviewable foundation PR for KnowHub cross-workspace Web QA,..."
+    },
+    {
+      "id": "task_ab346f06177c",
+      "status": "completed",
+      "title": "Implement frontend scope lifecycle and selector"
+    },
+    {
+      "id": "task_29260b2a47a7",
+      "status": "completed",
+      "title": "Implement P0 backend integration of cross-workspace Web QA. You are Worker, n..."
+    },
+    {
+      "id": "task_5cf66a27127f",
+      "status": "completed",
+      "title": "Review exact fixes and forthcoming backend"
+    },
+    {
+      "id": "task_a4a0d9039b8c",
+      "status": "completed",
+      "title": "You are an Orca Worker, no nested workers. Fix ONLY foundation PR635 CI lint..."
+    },
+    {
+      "id": "task_f09b37b4a145",
+      "status": "completed",
+      "title": "Independent security review of Coordinator retrieval wiring"
+    },
+    {
+      "id": "task_86950bb06587",
+      "status": "completed",
+      "title": "Fix frontend shared-agent scope omission"
+    },
+    {
+      "id": "task_888145b7d750",
+      "status": "completed",
+      "title": "Independent review of current Web read scope and Wiki reuse"
+    },
+    {
+      "id": "task_4bd5ae1d521a",
+      "status": "completed",
+      "title": "Implement message-bound source access and revocation"
+    },
+    {
+      "id": "task_5b18a9134e81",
+      "status": "completed",
+      "title": "Repair UI fixture and capture real component screenshots"
+    },
+    {
+      "id": "task_b740db2e4b96",
+      "status": "completed",
+      "title": "Review integrated SQL/graph and rerank fixes at 020e9ac96"
+    },
+    {
+      "id": "task_ff9f371436b3",
+      "status": "completed",
+      "title": "Secure compatible embedding vector reuse across authorized owners"
+    },
+    {
+      "id": "task_2c69577c85ef",
+      "status": "completed",
+      "title": "Independent review: full-evidence history and HTTP body gating"
+    },
+    {
+      "id": "task_c6496a56c5af",
+      "status": "completed",
+      "title": "New messages"
+    },
+    {
+      "id": "task_87f24166d966",
+      "status": "completed",
+      "title": "Prepare isolated real Web QA acceptance harness"
+    },
+    {
+      "id": "task_bb6397be9fd0",
+      "status": "completed",
+      "title": "TASK: bounded independent source/proof/UI boundary review"
+    },
+    {
+      "id": "task_042db5dbf6e3",
+      "status": "completed",
+      "title": "TASK: fix protected source card cache across account/message boundaries"
+    },
+    {
+      "id": "task_177aef036b75",
+      "status": "completed",
+      "title": "TASK: verify bounded source/cache review fixes"
+    },
+    {
+      "id": "task_2fe62767bf4a",
+      "status": "completed",
+      "title": "TASK: independent SSE proof/order/reconnect review"
+    },
+    {
+      "id": "task_9a6b2531767b",
+      "status": "completed",
+      "title": "TASK: split explicit document filters before multi-KB fanout"
+    },
+    {
+      "id": "task_232af37ce35f",
+      "status": "completed",
+      "title": "Review bounded SSE and user-resource fixes"
+    },
+    {
+      "id": "task_08cfbdcc6047",
+      "status": "completed",
+      "title": "Fix concrete backend CI lint failures"
+    },
+    {
+      "id": "task_07e5ffd8e0e0",
+      "status": "completed",
+      "title": "You are an Orca Worker, not a Coordinator. No nested Workers, Runs or Swarms."
+    },
+    {
+      "id": "task_36181db9b1b4",
+      "status": "completed",
+      "title": "New messages"
+    },
+    {
+      "id": "task_2bb15f5c42d0",
+      "status": "completed",
+      "title": "You are an Orca Worker, not a Coordinator. No nested Workers, Runs or Swarms."
+    },
+    {
+      "id": "task_7d0645951bf5",
+      "status": "completed",
+      "title": "Execute real corpus and first cross-space QA matrix"
+    },
+    {
+      "id": "task_0779445113ca",
+      "status": "completed",
+      "title": "Execute controlled live Wiki/data-analysis/attachment acceptance on the alrea..."
+    },
+    {
+      "id": "task_441b3173b902",
+      "status": "completed",
+      "title": "Read-only diagnose source preview403 and suggestions500; these are remaining..."
+    },
+    {
+      "id": "task_1fea851c1961",
+      "status": "completed",
+      "title": "New messages"
+    },
+    {
+      "id": "task_3ce4316f74f5",
+      "status": "completed",
+      "title": "Execute isolated pending SSE revocation acceptance with a separate test user"
+    },
+    {
+      "id": "task_b05992200143",
+      "status": "completed",
+      "title": "Close remaining mid-answer revocation gap with one bounded follow-up run"
+    },
+    {
+      "id": "task_8081f46db8da",
+      "status": "completed",
+      "title": "Bounded final independent review and Antigravity availability verification"
+    },
+    {
+      "id": "task_81d700610ed5",
+      "status": "completed",
+      "title": "Rebuild scoped manual preview fix babc82cc4; reverify existing session only"
+    },
+    {
+      "id": "task_5965ac953370",
+      "status": "completed",
+      "title": "Review requested Quick Answer scope fix d40db02a5"
+    },
+    {
+      "id": "task_388da662984b",
+      "status": "completed",
+      "title": "Verify actual Quick Answer RAG reference entry on current d40 UI; no build/mo..."
+    },
+    {
+      "id": "task_1acee4dd63a5",
+      "status": "completed",
+      "title": "Review final-main deployment helper safeguards before any activation"
+    },
+    {
+      "id": "task_b910feae37bc",
+      "status": "completed",
+      "title": "Review fixture revalidation helper before final-main execution"
+    },
+    {
+      "id": "task_19c9d671456e",
+      "status": "completed",
+      "title": "Bounded read-only review: final-main citation evaluator with added authorized..."
+    },
+    {
+      "id": "task_2b17e8a5e362",
+      "status": "completed",
+      "title": "Final unified main browser acceptance on actual ba233 deployment"
+    },
+    {
+      "id": "task_4b1ead3150cd",
+      "status": "completed",
+      "title": "Review final history-layout fix and full SQL evidence oracle"
+    },
+    {
+      "id": "task_25194748a181",
+      "status": "completed",
+      "title": "Review strict predecessor provenance for second exact-main refresh"
+    },
+    {
+      "id": "task_76d1fb03d4f5",
+      "status": "completed",
+      "title": "Review SSH payload projection before final activation"
+    },
+    {
+      "id": "task_e859fc255674",
+      "status": "completed",
+      "title": "Final b262 history fix is deployed; verify real RAG timeline without model calls"
+    },
+    {
+      "id": "task_f98f695e97c4",
+      "status": "completed",
+      "title": "Safe reviewer model metadata for audit"
+    }
+  ],
+  "counts": {
+    "completed": 46
+  },
+  "note": "Quota/stopped attempts remain in history. Corpus task was fulfilled by Coordinator takeover, not credited to its quota-stopped Worker."
+}

@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "evidence_kind": "Coordinator visual inspection of actual browser screenshot",
+  "screenshot": "docs/qa/cross-workspace/final-main-browser/exact-session-retry/08-reference-source-view.png",
+  "screenshot_sha256": "ef9afe6c51324f7b43b078ae54973a5b671cf1852a30a7e3d5bb429c5a051744",
+  "observations": [
+    "Management space remains A while the source origin is C.",
+    "Actual Quick Answer retrieval timeline is expanded despite Smart Reasoning composer selection.",
+    "CYGNUS source,43 minutes,59 days and exact controlled code are visible.",
+    "Five authorized document sources are retained; no scope narrowing."
+  ],
+  "not_claimed": [
+    "Sentence-level highlighting beyond the actual whole matched chunk.",
+    "Original-download prevention beyond the separately tested403 interface boundary."
+  ]
+}
