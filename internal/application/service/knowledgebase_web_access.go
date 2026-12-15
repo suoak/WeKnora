@@ -131,11 +131,26 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 		loaded[id] = kb
 	}
 
-	// Resolve opaque routing identities only for KBs that will run vector
-	// retrieval, and only after all owner bindings above were verified.
+	// Resolve and validate every branch's document filter before any model
+	// metadata, embedding or retrieval call. Explicit documents are split by
+	// their authoritative KB owner; a KB named only by other branches' documents
+	// is skipped rather than widened to a whole-KB search.
+	documentFilters, active, err := s.prevalidateWebSearchDocuments(
+		ctx, scope, loaded, targetIDs, params.KnowledgeIDs,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// Resolve opaque routing identities only for active KBs that will run
+	// vector retrieval, and only after all owner and document bindings above
+	// were verified.
 	needsVector := make(map[string]bool, len(targetIDs))
 	vectorKBs := make([]*types.KnowledgeBase, 0, len(targetIDs))
 	for _, id := range targetIDs {
+		if !active[id] {
+			continue
+		}
 		kb := loaded[id]
 		if !params.DisableVectorMatch && hasEmbeddingModel(kb) {
 			needsVector[id] = true
@@ -186,6 +201,9 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 	var results []*types.SearchResult
 	semaphore := make(chan struct{}, 4)
 	for _, id := range targetIDs {
+		if !active[id] {
+			continue
+		}
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()
@@ -202,6 +220,7 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 			}
 			branch := params
 			branch.KnowledgeBaseIDs = []string{id}
+			branch.KnowledgeIDs = append([]string(nil), documentFilters[id]...)
 			if needsVector[id] {
 				key := keys[id]
 				cacheKey := "isolated:" + id
@@ -273,6 +292,111 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 		}
 	}
 	return unique[:min(len(unique), normalizedMatchCount(params.MatchCount))], nil
+}
+
+// prevalidateWebSearchDocuments validates current per-KB document selections
+// and client-named documents before any model metadata or retrieval call. It
+// returns each active branch's exact document filter; inactive branches have no
+// model or retrieval work and are absent from active.
+func (s *knowledgeBaseService) prevalidateWebSearchDocuments(
+	ctx context.Context,
+	scope *access.WebKnowledgeReadScope,
+	loaded map[string]*types.KnowledgeBase,
+	targetIDs []string,
+	requestedDocs []string,
+) (map[string][]string, map[string]bool, error) {
+	selections := make(map[string]access.WebDocumentSelection, len(targetIDs))
+	for _, id := range targetIDs {
+		kb := loaded[id]
+		if kb == nil {
+			return nil, nil, access.ErrForbidden
+		}
+		selection, err := scope.Documents(ctx, id, kb.TenantID)
+		if err != nil {
+			return nil, nil, err
+		}
+		selections[id] = selection
+	}
+
+	filters := make(map[string][]string, len(targetIDs))
+	active := make(map[string]bool, len(targetIDs))
+	if len(requestedDocs) > 0 {
+		byKB := make(map[string][]string, len(targetIDs))
+		for _, documentID := range requestedDocs {
+			actualKB, err := s.validateWebSearchDocument(ctx, scope, loaded, documentID, "")
+			if err != nil {
+				return nil, nil, err
+			}
+			byKB[actualKB] = append(byKB[actualKB], documentID)
+		}
+		for _, id := range targetIDs {
+			docs := byKB[id]
+			if len(docs) == 0 {
+				// An explicit document selection names no document for this KB:
+				// skip it instead of widening to selected or whole-KB search.
+				continue
+			}
+			filters[id] = uniqueNonEmptyStrings(docs)
+			active[id] = true
+		}
+		return filters, active, nil
+	}
+
+	for _, id := range targetIDs {
+		selection := selections[id]
+		switch selection.Mode {
+		case access.WebDocumentsNone:
+			continue
+		case access.WebDocumentsSelected:
+			docs := uniqueNonEmptyStrings(selection.IDs)
+			if len(docs) == 0 {
+				continue
+			}
+			for _, documentID := range docs {
+				if _, err := s.validateWebSearchDocument(ctx, scope, loaded, documentID, id); err != nil {
+					return nil, nil, err
+				}
+			}
+			filters[id] = docs
+			active[id] = true
+		case access.WebDocumentsInherit:
+			active[id] = true
+		default:
+			return nil, nil, access.ErrForbidden
+		}
+	}
+	return filters, active, nil
+}
+
+// validateWebSearchDocument proves the document row is live and in the
+// requested KB set. expectedKBID pins a branch's server-side selection to that
+// exact KB; an empty expectedKBID resolves the document's actual owner KB so
+// explicit cross-KB selections can be split authoritatively.
+func (s *knowledgeBaseService) validateWebSearchDocument(
+	ctx context.Context,
+	scope *access.WebKnowledgeReadScope,
+	loaded map[string]*types.KnowledgeBase,
+	documentID string,
+	expectedKBID string,
+) (string, error) {
+	if documentID == "" || s.kgRepo == nil {
+		return "", access.ErrForbidden
+	}
+	row, err := s.kgRepo.GetKnowledgeByIDOnly(ctx, documentID)
+	if err != nil || row == nil || row.ID != documentID || row.KnowledgeBaseID == "" || row.TenantID == 0 {
+		return "", access.ErrForbidden
+	}
+	kb, ok := loaded[row.KnowledgeBaseID]
+	if !ok || kb == nil || kb.ID != row.KnowledgeBaseID || kb.TenantID != row.TenantID {
+		return "", access.ErrForbidden
+	}
+	if expectedKBID != "" && row.KnowledgeBaseID != expectedKBID {
+		return "", access.ErrForbidden
+	}
+	if err := scope.CheckDocument(ctx, row); err != nil {
+		return "", err
+	}
+	return row.KnowledgeBaseID, nil
 }
 
 func (s *knowledgeBaseService) constrainWebSearch(ctx context.Context, scope *access.WebKnowledgeReadScope,

@@ -254,6 +254,20 @@ type webScopeKBRepo struct {
 	*fakeKBRepo
 }
 
+type webScopeKnowledgeRepo struct {
+	interfaces.KnowledgeRepository
+	docs *webQADocuments
+}
+
+func (r *webScopeKnowledgeRepo) GetKnowledgeByIDOnly(ctx context.Context,
+	id string,
+) (*types.Knowledge, error) {
+	if r == nil || r.docs == nil {
+		return nil, access.ErrNotFound
+	}
+	return r.docs.GetKnowledgeByIDOnly(ctx, id)
+}
+
 func (r *webScopeKBRepo) GetKnowledgeBaseByID(_ context.Context, id string) (*types.KnowledgeBase, error) {
 	row := r.rows[id]
 	if row == nil {
@@ -326,6 +340,14 @@ func newWebScopeTestFixture(t *testing.T, models *webEmbeddingRecordingModelServ
 	kbs map[string]*types.KnowledgeBase, authorizedIDs ...string,
 ) *webScopeTestFixture {
 	t.Helper()
+	return newWebScopeTestFixtureWithPolicy(t, models, kbs, webQAPolicy{}, nil, authorizedIDs...)
+}
+
+func newWebScopeTestFixtureWithPolicy(t *testing.T, models *webEmbeddingRecordingModelService,
+	kbs map[string]*types.KnowledgeBase, policy webQAPolicy,
+	documents map[string]*types.Knowledge, authorizedIDs ...string,
+) *webScopeTestFixture {
+	t.Helper()
 	require.NotNil(t, models)
 
 	user := &types.User{ID: "web-user", IsActive: true}
@@ -366,7 +388,11 @@ func newWebScopeTestFixture(t *testing.T, models *webEmbeddingRecordingModelServ
 		require.NotNilf(t, kb, "authorized KB %q is missing", id)
 		scopeKBs = append(scopeKBs, kb)
 	}
-	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, scopeKBs, lookup, webQAPolicy{})
+	docStore := &webQADocuments{rows: documents}
+	if docStore.rows == nil {
+		docStore.rows = map[string]*types.Knowledge{}
+	}
+	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, scopeKBs, lookup, policy, docStore)
 	require.NoError(t, err)
 	ctx, err = scope.Context(ctx)
 	require.NoError(t, err)
@@ -389,6 +415,7 @@ func newWebScopeTestFixture(t *testing.T, models *webEmbeddingRecordingModelServ
 	repo := &webScopeKBRepo{fakeKBRepo: &fakeKBRepo{rows: kbs}}
 	svc := &knowledgeBaseService{
 		repo:           repo,
+		kgRepo:         &webScopeKnowledgeRepo{docs: docStore},
 		modelService:   models,
 		retrieveEngine: &fakeFanoutRegistry{byStore: byStore},
 		ownership:      &fakeOwnership{owned: storeIDs},
