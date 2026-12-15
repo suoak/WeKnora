@@ -91,7 +91,7 @@ type KnowledgeScope struct {
    - `WebWorkspaceAccess` owns defensive copies of all slices (`TenantIDs()`, `Workspaces()`, `KnowledgeBaseFilter()`).
    - `WebWorkspaceAccess` is strictly read-only (`ReadOnly() == true`) and does NOT populate `KBGrantsContextKey` or mint write permissions.
    - `Context(ctx)` attaches `WebWorkspaceAccess` under an unexported key without changing `Caller` or `TenantIDContextKey`.
-   - `Revalidate(ctx)` verifies principal/caller/no-API-key parity and re-runs `Resolve` against live stores, failing closed on any revocation, deactivation, or workspace set drift.
+   - `Revalidate(ctx)` verifies principal/caller/no-API-key parity and re-runs `Resolve` against live stores, failing closed if any original grant is revoked, deactivated, or changes role. New memberships do not widen the immutable in-flight selection and take effect on the next round. Repository ordering is not an authorization rule.
 
 ---
 
@@ -101,7 +101,7 @@ When connecting QA handlers and retrieval pipelines in follow-up PRs, enforce th
 
 1. **Request & Admission Boundary (`QARequest` / HTTP QA Handler):**
    - Add `KnowledgeScope *types.KnowledgeScope` to `QARequest` and request DTOs.
-   - Preserve `nil` as explicit legacy single-workspace behavior (`Caller.TenantID` only); validate non-nil scopes via `KnowledgeScope.Normalize()`.
+   - An omitted field MUST bypass the new resolver and preserve the complete existing legacy behavior, including existing org/Agent shares. `Resolve(ctx, nil)` is only a conservative foundation helper; it is not a replacement for the legacy QA resolver. Validate non-nil scopes via `KnowledgeScope.Normalize()`.
    - Resolve `wsAccess, err := wsResolver.Resolve(ctx, req.KnowledgeScope)` at request admission before enumerating KBs, querying vectors/chunks, or invoking models.
    - Attach via `ctx, err = wsAccess.Context(ctx)` without rewriting `Caller`.
 
@@ -122,7 +122,7 @@ When connecting QA handlers and retrieval pipelines in follow-up PRs, enforce th
    - **`none`**: Zero-value `DENY_ALL`. Represented by an empty `DocumentReadScope` (whose documented contract is `DENY_ALL`, never legacy `ALL`) or empty `AuthorizedDocumentSet`. Any retrieval/read attempt under `none` MUST fail closed before querying chunks or calling Rerank/LLM.
 
 5. **Source Closure Rules for Derived Artifacts (Wiki, FAQ, Graph, Summary, Cache):**
-   Reuse existing `CheckDerivedSources` (`document_filter.go`), `BuildDerivedText` / `DerivedText` (`document_resources.go`), and `WikiPageLineage` / `WikiVerifiedReadGuard` (`wiki_source_lineage.go`, `wiki_verified_read.go`) semantics:
+   Reuse existing `CheckDerivedSources` (`internal/application/access/document_filter.go`), `BuildDerivedText` / `DerivedText` (`internal/application/access/document_resources.go`), and `WikiPageLineage` / `WikiVerifiedReadGuard` (`internal/types/wiki_source_lineage.go`, `internal/types/wiki_verified_read.go`) semantics:
    - Any derived artifact (Wiki page, generated summary, knowledge graph node/edge, FAQ entry, or cached synthesis) MUST have a complete, verifiable input source closure (`source_ids` / `WikiPageLineage` / `DerivedText.sources`), not merely cited snippets.
    - Before a derived artifact can be retrieved, ranked, or passed to an LLM in Web QA, **every** source document in its full closure MUST pass live workspace membership + KB + document ACL (`all` or `explicit`, never `none`) via `CheckDerivedSources` and `DocumentReader` revalidation.
    - Missing, partial, unattributed, or revoked source provenance in the closure MUST fail closed (`ErrDocumentFilterDenied` / `ErrForbidden`). Historical/cached derived content MUST NOT survive revocation of any underlying source document.

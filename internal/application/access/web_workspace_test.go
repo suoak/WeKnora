@@ -249,7 +249,13 @@ func TestWebWorkspaceAccess_GrantsAddedAndRevoked(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Equal(t, []uint64{1, 2, 3, 4}, accessWith4.TenantIDs())
-	require.ErrorIs(t, accessBefore.Revalidate(ctx), ErrForbidden)
+	require.NoError(t, accessBefore.Revalidate(ctx))
+	require.Equal(t, []uint64{1, 2, 3}, accessBefore.TenantIDs())
+	require.False(t, accessBefore.AllowsTenant(4))
+	// Query order changes do not change resource authorization.
+	members.members["user-a"][0], members.members["user-a"][1] = members.members["user-a"][1], members.members["user-a"][0]
+	require.NoError(t, accessBefore.Revalidate(ctx))
+	members.members["user-a"][0], members.members["user-a"][1] = members.members["user-a"][1], members.members["user-a"][0]
 
 	sel4, err := resolver.Resolve(ctx, &types.KnowledgeScope{
 		Mode:      types.KnowledgeScopeModeSelected,
@@ -396,9 +402,17 @@ func TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs(t *testi
 	base := webUserContext("user-a", 1, types.TenantRoleAdmin)
 
 	t.Run("identity mismatches", func(t *testing.T) {
+		missingCaller := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "user-a"})
+		missingCaller = context.WithValue(missingCaller, types.UserIDContextKey, "user-a")
+		missingCaller = context.WithValue(missingCaller, types.TenantIDContextKey, uint64(1))
+		_, err := resolver.Resolve(missingCaller, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+		require.ErrorIs(t, err, ErrUnauthorized)
+		_, err = WebWorkspaceAccessFromContext(base)
+		require.ErrorIs(t, err, ErrForbidden)
+
 		noPrincipal := context.WithValue(context.Background(), types.UserIDContextKey, "user-a")
 		noPrincipal = types.WithCaller(noPrincipal, types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleAdmin})
-		_, err := resolver.Resolve(noPrincipal, nil)
+		_, err = resolver.Resolve(noPrincipal, nil)
 		require.ErrorIs(t, err, ErrUnauthorized)
 
 		for _, pType := range []string{

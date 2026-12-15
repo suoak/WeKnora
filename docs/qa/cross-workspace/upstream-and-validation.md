@@ -54,7 +54,19 @@ Windows 默认 Go 为 1.24.5，项目要求 1.26.0。使用已缓存的 Go 1.26.
 | Coordinator：`go test -count=1 ./internal/types/... ./internal/application/access/...` | PASS | types 15.511s，access 6.748s；当前集成提交独立运行 |
 | Coordinator：`TestWebWorkspaceAccessPersistedMemberships/sqlite` | PASS | 实际 repository + SQLite，覆盖 A/B/C、伪造 D、增加 D、撤销 B、暂停成员、停用空间、停用账号 |
 | 同一测试 PostgreSQL 分支首次本地运行 | SKIP | 未配置测试 DSN；不得计为通过 |
+| 独立临时 PG17/ParadeDB：同一实际 repository 测试 | PASS | 独立容器、临时 schema、SSH loopback 转发，未访问现有数据库；[结果](database/postgres-result.json)、[日志](database/postgres-test.log)；容器已清理 |
+| 修正 Caller 与新增成员兼容后：`go test -race -count=1 ./internal/types/... ./internal/application/access/...` | PASS | types 9.179s，access 5.347s |
+| 修正后的 `go vet ./internal/types/... ./internal/application/access/...` | PASS | exit 0 |
 | 测试主机只读预检 | PASS | [preflight.json](preflight.json)，只证明身份、资源和工具，不是业务验收 |
+
+## 独立审查与修正
+
+[独立审查原文](independent-foundation-review.md) 来自 Claude Code / DeepSeek，未将其静态分析写成执行测试。Coordinator 独立核对并处理：
+
+- 严格入口现在要求明确的 `CallerContextKey`，禁止用执行 TenantID/UserID 合成调用者；增加负例测试。
+- 在途授权按原有资源验证，不依赖查询顺序。新增成员权限不会扩大原 grant，也不会中断原有有效请求；下一轮重新解析后才纳入新增空间。撤权、角色变更、停用仍拒绝。
+- 修正文档中的 Wiki 来源类型路径，并明确旧 API 不携带新字段时应完全绕过新解析器，保留原有共享行为。
+- 新路径坚持有效用户、有效成员和有效空间，不以旧认证路径缺少空间状态检查为由放宽。知识库/文档 ID 所属范围验证、后台 QA 的 CloneContext 处理与 ACL 接线交后续集成实现验证，基础层本身不授予 KB/文档权限。
 
 ## 尚未完成的发布门槛
 

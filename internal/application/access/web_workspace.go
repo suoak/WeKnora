@@ -489,12 +489,12 @@ func authenticateWebPrincipal(ctx context.Context) (types.Principal, types.Calle
 	if !ok || p.Type != types.PrincipalWebUser || p.ID == "" || strings.TrimSpace(p.ID) != p.ID || types.IsSyntheticUserID(p.ID) {
 		return types.Principal{}, types.Caller{}, ErrUnauthorized
 	}
-	if rawCaller, hasCaller := ctx.Value(types.CallerContextKey).(types.Caller); hasCaller {
-		if rawCaller.UserID == "" || rawCaller.TenantID == 0 || !rawCaller.Role.IsValid() {
-			return types.Principal{}, types.Caller{}, ErrUnauthorized
-		}
+	caller, hasCaller := ctx.Value(types.CallerContextKey).(types.Caller)
+	if !hasCaller {
+		// Strict Web access requires an identity captured by authentication.
+		// Legacy execution keys must not synthesize a new authenticated caller.
+		return types.Principal{}, types.Caller{}, ErrUnauthorized
 	}
-	caller := types.CallerFromContext(ctx)
 	if caller.UserID == "" || caller.TenantID == 0 || !caller.Role.IsValid() || caller.UserID != p.ID {
 		return types.Principal{}, types.Caller{}, ErrUnauthorized
 	}
@@ -538,11 +538,14 @@ func sameWebWorkspaceAccess(a, b *WebWorkspaceAccess) bool {
 	if a.legacy != b.legacy || a.mode != b.mode || a.principal != b.principal || a.caller != b.caller {
 		return false
 	}
-	if len(a.grantList) != len(b.grantList) {
+	if len(a.grantList) > len(b.grantList) {
 		return false
 	}
-	for i := range a.grantList {
-		if a.grantList[i] != b.grantList[i] {
+	// Newly granted spaces belong to the next round. They neither widen this
+	// immutable selection nor invalidate still-authorized in-flight evidence.
+	// Compare by identity so repository ordering is not an authorization rule.
+	for _, grant := range a.grantList {
+		if fresh, ok := b.grants[grant.tenantID]; !ok || grant != fresh {
 			return false
 		}
 	}
