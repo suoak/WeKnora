@@ -303,10 +303,22 @@ func TestMCPResourceURLsLegacyGlobalFallbackUsesOwner(t *testing.T) {
 	)
 	f.srv.fileService = f.catalogWrapped()
 	result := f.rewrite(mcp.NewToolResultText(f.ref))
-	require.Equal(t, f.files.url, result.Content[0].(mcp.TextContent).Text)
-	require.Equal(t, "minio://bucket/2/exports/figure.png", f.files.path)
-	require.Equal(t, uint64(2), f.files.tenant)
-	require.Equal(t, uint64(2), f.files.tenantInfo)
+	require.Equal(t, f.ref, result.Content[0].(mcp.TextContent).Text,
+		"missing application base must not disclose a native provider URL")
+	require.Zero(t, f.files.calls)
+	// With a valid application base, the same global storage fallback produces
+	// a revocable capability for the resource owner, not the endpoint tenant.
+	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example")
+	f.srv.fileService = f.catalogWrapped()
+	result = f.rewrite(mcp.NewToolResultText(f.ref))
+	url := result.Content[0].(mcp.TextContent).Text
+	require.True(t, strings.HasPrefix(url, "https://weknora.example/r/"))
+	resource, err := f.srv.resourceCatalog.ResolveAccessGrant(context.Background(),
+		strings.TrimPrefix(url, "https://weknora.example/r/"))
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), resource.TenantID)
+	require.Equal(t, "minio://bucket/2/exports/figure.png", resource.PhysicalPath)
+	require.Zero(t, f.files.calls, "grant creation must not call native URL signing")
 }
 
 func TestMCPResourceURLsLegacyPathsAndSafeFallback(t *testing.T) {
@@ -314,6 +326,9 @@ func TestMCPResourceURLsLegacyPathsAndSafeFallback(t *testing.T) {
 	t.Setenv("APP_EXTERNAL_URL", "")
 	result := f.rewrite(mcp.NewToolResultText(f.path))
 	require.Equal(t, f.files.url, result.Content[0].(mcp.TextContent).Text)
+	require.Equal(t, f.path, f.files.path)
+	require.Equal(t, uint64(2), f.files.tenant)
+	require.Equal(t, uint64(2), f.files.tenantInfo)
 	f.files.url = f.path
 	result = f.rewrite(mcp.NewToolResultText(f.ref))
 	require.Equal(t, f.ref, result.Content[0].(mcp.TextContent).Text, "no public URL leaves reference intact")
