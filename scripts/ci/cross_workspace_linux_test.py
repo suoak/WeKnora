@@ -28,8 +28,15 @@ def main():
     parser.add_argument('--package', action='append', dest='packages')
     parser.add_argument('--reuse-cache-from', help='Reuse an earlier task-owned Linux snapshot build cache')
     parser.add_argument('--image', default='knowhub-build/golang:1.26-bookworm-ustc')
+    parser.add_argument('--postgres', action='store_true', help='Use a disposable network-isolated PG17 container')
+    parser.add_argument('--require-postgres-test', action='append', default=[],
+                        help='Require an explicit PASS for this test /postgres subtest')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
+    if args.require_postgres_test and not args.postgres:
+        raise ValueError('Explicit PostgreSQL subtests require --postgres')
+    if any(not re.fullmatch(r'Test[A-Za-z0-9_]+', name) for name in args.require_postgres_test):
+        raise ValueError('Expected exact PostgreSQL test names')
     if args.image != 'knowhub-build/golang:1.26-bookworm-ustc' and not re.fullmatch(
             r'knowhub-cross-space-test:[0-9a-f]{12}', args.image):
         raise ValueError('Expected the existing build image or an exact task-owned test image')
@@ -45,7 +52,8 @@ def main():
     receipt = {'status': 'FAIL', 'container': name, 'remote_directory': remote_dir,
                'build_cache_snapshot': args.reuse_cache_from or name, 'image': args.image,
                'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
-               'go_package_timeout': '20m', 'runner_timeout_seconds': 2400}
+               'go_package_timeout': '20m', 'runner_timeout_seconds': 2400,
+               'postgres_enabled': args.postgres, 'required_postgres_tests': args.require_postgres_test}
     names = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=root,
     ).decode().split('\0')
@@ -98,6 +106,10 @@ def main():
             with client.open_sftp() as sftp:
                 sftp.put(str(archive), remote_dir + '/source.tar.gz')
             packages = args.packages or ['./internal/application/service']
+            database_options = []
+            if args.postgres:
+                database_options = ['--network', 'container:' + name + '-pg', '-e',
+                                    'WEKNORA_REPOSITORY_TEST_POSTGRES_DSN=__TASK_POSTGRES_DSN__']
             command = ['docker', 'run', '--rm', '--name', name,
                        '--label', 'knowhub.task=cross-workspace-qa', '--memory', '8g',
                        '--memory-swap', '8g', '--cpus', '2', '--pids-limit', '512',
@@ -105,6 +117,7 @@ def main():
                        '-v', remote_dir + ':/work',
                        '-v', '/home/aqyfzx/go/pkg/mod:/go/pkg/mod', '-w', '/work',
                        *cache_options,
+                       *database_options,
                        args.image,
                        'go', 'test', '-p', '1', '-timeout', '20m', '-count=1', '-v', *packages, '-run', args.run]
             script = (
@@ -120,8 +133,30 @@ def main():
                 "for entry,digest in json.loads(manifest).items():\n"
                 " assert hashlib.sha256((p/entry).read_bytes()).hexdigest()==digest\n"
                 f"command={command!r}\n"
+                "pg_started=False; pg_name=name+'-pg'; password=''\n"
                 "code=124\n"
                 "try:\n"
+                + (
+                    " import secrets,time,os\n"
+                    " password=secrets.token_hex(24)\n"
+                    " secret=p/'pg-password'; secret.write_text(password); secret.chmod(0o600)\n"
+                    " pg=subprocess.run(['docker','run','--detach','--name',pg_name,'--network','none',"
+                    "'--label','knowhub.task=cross-workspace-qa','--memory','512m','--cpus','1',"
+                    "'-v',str(secret)+':/run/secrets/pg-password:ro','-e',"
+                    "'POSTGRES_PASSWORD_FILE=/run/secrets/pg-password','-e','POSTGRES_DB=workspace_scope',"
+                    "'paradedb/paradedb:v0.22.2-pg17'],capture_output=True,text=True,timeout=30)\n"
+                    " if pg.returncode: raise RuntimeError('Disposable PostgreSQL startup failed')\n"
+                    " pg_started=True\n"
+                    " for attempt in range(120):\n"
+                    "  ready=subprocess.run(['docker','exec',pg_name,'pg_isready','-h','127.0.0.1',"
+                    "'-U','postgres','-d','workspace_scope'],capture_output=True,timeout=5)\n"
+                    "  if ready.returncode==0: break\n"
+                    "  time.sleep(0.25)\n"
+                    " else: raise RuntimeError('Disposable PostgreSQL TCP readiness failed')\n"
+                    " dsn='postgres://postgres:'+password+'@127.0.0.1:5432/workspace_scope?sslmode=disable'\n"
+                    " command=[part.replace('__TASK_POSTGRES_DSN__',dsn) for part in command]\n"
+                    if args.postgres else ""
+                ) +
                 " with open(p/'test-output.txt','wb') as log:\n"
                 "  code=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=2400).returncode\n"
                 "except subprocess.TimeoutExpired:\n"
@@ -129,9 +164,19 @@ def main():
                 "'{{index .Config.Labels \"knowhub.task\"}}',name],capture_output=True,text=True,timeout=10)\n"
                 " if label.returncode==0 and label.stdout.strip()=='cross-workspace-qa':\n"
                 "  subprocess.run(['docker','rm','--force',name],capture_output=True,check=True,timeout=30)\n"
+                "finally:\n"
+                " if pg_started:\n"
+                "  label=subprocess.check_output(['docker','inspect','--format',"
+                "'{{index .Config.Labels \"knowhub.task\"}}',pg_name],text=True,timeout=10)\n"
+                "  assert label.strip()=='cross-workspace-qa'\n"
+                "  subprocess.run(['docker','rm','--force',pg_name],capture_output=True,check=True,timeout=30)\n"
+                " if password and (p/'test-output.txt').is_file():\n"
+                "  log=p/'test-output.txt'; log.write_text(log.read_text(errors='replace').replace(password,'[redacted]'))\n"
+                " if (p/'pg-password').is_file(): (p/'pg-password').unlink()\n"
                 "(p/'exit-code.txt').write_text(str(code))\n"
-                "print(json.dumps({'exit_code':code}))\n"
+                "print(json.dumps({'exit_code':code,'postgres_container_removed':pg_started}))\n"
             )
+            compile(script, 'isolated-linux-runner', 'exec')
             print('Linux source snapshot uploaded; running bounded tests.', flush=True)
             _, out, err = client.exec_command('python3 -u -c ' + shlex.quote(script), timeout=2500)
             result = out.read().decode()
@@ -150,6 +195,12 @@ def main():
                 output_file.write_bytes(('\n'.join(line.expandtabs(4).rstrip()
                     for line in raw_output.decode('utf-8', 'replace').splitlines()) + '\n').encode('utf-8'))
                 receipt['status'] = 'PASS' if receipt['exit_code'] == 0 else 'FAIL'
+                if args.postgres:
+                    output_text = output_file.read_text(encoding='utf-8')
+                    receipt['postgres_subtests_passed'] = all(
+                        'PASS: ' + name + '/postgres' in output_text for name in args.require_postgres_test)
+                    if not receipt['postgres_subtests_passed']:
+                        receipt['status'] = 'FAIL'
             # Keep failed snapshots for diagnosis; never recursively remove remote paths.
             receipt['finished_at_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
             (args.output / 'linux-result.json').write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')

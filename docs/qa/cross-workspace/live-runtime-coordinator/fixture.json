@@ -1,0 +1,107 @@
+{
+  "fixture": "scope-bc3361b2",
+  "subject_user_id": "e6f4b631-8a3c-48fc-9278-0241b71f67d2",
+  "management_tenant_id": 10001,
+  "spaces": {
+    "A": 10001,
+    "B": 10002,
+    "C": 10003,
+    "D": 10004
+  },
+  "provenance": {
+    "verified": true,
+    "image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b"
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/tenants/10001",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10002/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10003/members",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    }
+  ],
+  "portal_public_knowledge_verified": false,
+  "model_qa_verified": false,
+  "private_state_remote_path": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/root-fixture-private.json"
+}
