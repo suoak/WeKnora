@@ -46,6 +46,8 @@ def verify_stack_and_get_provenance(manifest: dict) -> dict:
     frontend_image = images.get("frontend")
     if not app_image or not frontend_image:
         raise ValueError("Manifest missing app/frontend images")
+    expected_app_image_id = manifest.get("app_image_id") or manifest.get("backend_image_id")
+    expected_frontend_image_id = manifest.get("frontend_image_id")
     code = REMOTE_HOST_ASSERT + f'''
 import json, subprocess
 project = {project!r}
@@ -60,11 +62,28 @@ def inspect(name, expected_image, port, health_required):
     assert c['Config']['Image'] == expected_image, 'image mismatch'
     ports = c['NetworkSettings']['Ports'].get('8080/tcp') or c['NetworkSettings']['Ports'].get('80/tcp') or []
     assert any(p.get('HostIp') == '127.0.0.1' and int(p.get('HostPort') or 0) == port for p in ports), 'loopback port mismatch'
-    return c['Id']
-app_id = inspect(project + '-app', {app_image!r}, {app_port}, True)
-frontend_id = inspect(project + '-frontend', {frontend_image!r}, {frontend_port}, False)
+    return {{
+        'container_id': c['Id'],
+        'image_id': c['Image'],
+        'image_ref': c['Config']['Image'],
+        'image_revision_label': labels.get('org.opencontainers.image.revision'),
+        'task_label': labels.get('knowhub.task'),
+        'compose_project': labels.get('com.docker.compose.project'),
+        'compose_config_hash': labels.get('com.docker.compose.config-hash'),
+    }}
+app_info = inspect(project + '-app', {app_image!r}, {app_port}, True)
+frontend_info = inspect(project + '-frontend', {frontend_image!r}, {frontend_port}, False)
+expected_app_image_id = {expected_app_image_id!r}
+expected_frontend_image_id = {expected_frontend_image_id!r}
+if expected_app_image_id:
+    assert app_info['image_id'] == expected_app_image_id, 'app image ID mismatch'
+if expected_frontend_image_id:
+    assert frontend_info['image_id'] == expected_frontend_image_id, 'frontend image ID mismatch'
 print(json.dumps({{'verified': True, 'project': project, 'source_sha': {manifest.get("source_sha")!r},
- 'app_image_id': app_id, 'frontend_image_id': frontend_id}}))
+ 'frontend_source_sha': {manifest.get("frontend_source_sha")!r},
+ 'app_image_id': app_info['image_id'], 'frontend_image_id': frontend_info['image_id'],
+ 'app_container_id': app_info['container_id'], 'frontend_container_id': frontend_info['container_id'],
+ 'app': app_info, 'frontend': frontend_info}}))
 '''
     with connect() as client:
         _, out, err = client.exec_command("python3 -u -c " + shlex.quote(code), timeout=45)
@@ -92,6 +111,85 @@ def load_private_fixture(manifest: dict) -> dict:
     return state
 
 
+# Expected isolated-fixture facts for the controlled browser chat. Used only to
+# verify the real UI answer; no fixture creation/mutation happens here. When
+# --corpus is supplied, the read-only Root corpus manifest is validated against
+# the stack source_sha and used instead.
+BUILTIN_EXPECTED_SPACES = {
+    "A": {
+        "facts": {
+            "project": "AURORA",
+            "response_minutes": 17,
+            "audit_cycle_days": 31,
+            "incident_code": "KH-A-5263D2B9A9EBF8C9",
+        },
+        "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+        "knowledge_base_name": "scope-bc3361b2-business-A",
+    },
+    "B": {
+        "facts": {
+            "project": "BOREAL",
+            "response_minutes": 29,
+            "audit_cycle_days": 47,
+            "incident_code": "KH-B-43C96BE1F1A77718",
+        },
+        "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+        "knowledge_base_name": "scope-bc3361b2-business-B",
+    },
+    "C": {
+        "facts": {
+            "project": "CYGNUS",
+            "response_minutes": 43,
+            "audit_cycle_days": 59,
+            "incident_code": "KH-C-28F66F1C5B6E262A",
+        },
+        "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+        "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "knowledge_base_name": "scope-bc3361b2-business-C",
+    },
+    "D": {
+        "facts": {
+            "project": "DRACO",
+            "response_minutes": 73,
+            "audit_cycle_days": 79,
+            "incident_code": "KH-D-7170F8F66CC12598",
+        },
+        "knowledge_base_id": "57fa710e-9c66-4274-8395-3fbd39a77976",
+        "knowledge_id": "846f1842-b87a-4155-89b7-d0db4a866fa5",
+        "knowledge_base_name": "scope-bc3361b2-business-D",
+    },
+}
+
+
+def load_expected_spaces(manifest: dict, corpus_path: Path | None) -> tuple[dict, str]:
+    if corpus_path is None:
+        return BUILTIN_EXPECTED_SPACES, "builtin-isolated-fixture"
+    raw = json.loads(corpus_path.read_text(encoding="utf-8"))
+    if raw.get("status") != "PASS":
+        raise ValueError("Corpus manifest is not PASS")
+    if raw.get("source_sha") != manifest.get("source_sha"):
+        raise ValueError("Corpus manifest source_sha mismatch")
+    spaces = raw.get("spaces")
+    if not isinstance(spaces, dict):
+        raise ValueError("Corpus manifest missing spaces")
+    out = {}
+    for key in ("A", "B", "C", "D"):
+        entry = spaces.get(key)
+        if not isinstance(entry, dict) or not isinstance(entry.get("facts"), dict):
+            raise ValueError(f"Corpus manifest missing space {key}")
+        if entry.get("parse_status") != "completed" or entry.get("enable_status") != "enabled":
+            raise ValueError(f"Corpus space {key} is not completed/enabled")
+        out[key] = {
+            "facts": {k: entry["facts"][k] for k in ("project", "response_minutes", "audit_cycle_days", "incident_code")},
+            "knowledge_base_id": entry.get("knowledge_base_id"),
+            "knowledge_id": entry.get("knowledge_id"),
+            "knowledge_base_name": entry.get("knowledge_base_name"),
+        }
+    return out, str(corpus_path)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -102,7 +200,13 @@ def main() -> int:
         help="Optional controlled query to send through the real browser UI (real model call). "
         "Omit for selector-only evidence (no model call).",
     )
-    parser.add_argument("--timeout", type=int, default=300)
+    parser.add_argument(
+        "--corpus",
+        type=Path,
+        default=None,
+        help="Optional read-only Root corpus.json to derive expected facts/KB IDs for chat verification.",
+    )
+    parser.add_argument("--timeout", type=int, default=420)
     args = parser.parse_args()
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
@@ -113,14 +217,22 @@ def main() -> int:
         "status": "FAIL",
         "started_at": started_at,
         "source_sha": manifest.get("source_sha"),
+        "frontend_source_sha": manifest.get("frontend_source_sha"),
+        "frontend_image": (manifest.get("images") or {}).get("frontend"),
+        "frontend_image_id": manifest.get("frontend_image_id"),
         "project": manifest.get("project"),
         "selector_only": not bool(args.query),
         "mock_routes_used": False,
+        "expected_spaces_source": None,
     }
     try:
         provenance = verify_stack_and_get_provenance(manifest)
+        if manifest.get("frontend_image_id") and provenance.get("frontend_image_id") != manifest["frontend_image_id"]:
+            raise ValueError("Running frontend container image ID does not match refreshed manifest")
         wrapper_receipt["provenance"] = provenance
         state = load_private_fixture(manifest)
+        expected_spaces, expected_source = load_expected_spaces(manifest, args.corpus)
+        wrapper_receipt["expected_spaces_source"] = expected_source
         subject = state["actors"]["subject"]
         prefix = state["prefix"]
         spaces = state["spaces"]
@@ -132,9 +244,11 @@ def main() -> int:
             "email": subject["email"],
             "password": subject["password"],
             "source_sha": manifest.get("source_sha"),
+            "frontend_source_sha": manifest.get("frontend_source_sha"),
             "output_dir": str(args.output_dir.resolve()),
             "workspace_names": workspace_names,
             "spaces": spaces,
+            "expected_spaces": expected_spaces,
             "query": args.query,
         }
         secret_values = [subject.get("password", ""), subject.get("token", ""), subject.get("refresh_token", "")]

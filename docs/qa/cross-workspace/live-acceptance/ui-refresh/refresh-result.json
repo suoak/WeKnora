@@ -1,0 +1,759 @@
+{
+  "schema_version": "cross-workspace-ui-refresh.v1",
+  "status": "PASS",
+  "started_at_utc": "2026-12-15T09:18:04.149370+00:00",
+  "run_id": "318f567d93b6",
+  "backend_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+  "remote_directory": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-web-ui-cd9-318f567d93b6",
+  "new_frontend_image": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+  "previous_frontend_image": "knowhub-cross-space-ui:f1cdb4db6190",
+  "previous_frontend_image_id": "sha256:9d5d3628fb8351cbd2f7350d3ad7c17bd99fb928b53c7535efaecd108bd47ec1",
+  "project": "knowhub-cross-space-live-qa-bc3361b2",
+  "original_manifest": {
+    "local_path": "E:\\AIData\\orca\\WeKnora\\跨空间回答\\docs\\qa\\cross-workspace\\live-runtime-coordinator\\stack-manifest.json",
+    "local_sha256": "14bc50e14a6982e61a9204881b9faa76cc6107da496ba860cbc056780a27971a",
+    "overwritten": false
+  },
+  "refreshed_manifest_path": "refreshed-stack-manifest.json",
+  "acceptance_only": true,
+  "production_release_build": false,
+  "secret_material_read_or_written": false,
+  "source_archive": {
+    "archive_sha256": "8aa9f0a764567d95f6e67c08c8e625d290a1ca52e50fe1b647be0b17441516a2",
+    "file_count": 1253,
+    "key_file_sha256": {
+      "frontend/package-lock.json": "544103264927b5df323d9a093512ff80cb2abd027f79749bb5d42e46ad23bf4f",
+      "frontend/src/components/Input-field.vue": "5f8018468c52722aa3c2ff916af30961c754e77bf2d60975c7c16d138c80f6d0",
+      "frontend/package.json": "656e12b0e43eaae577e00b07346499ecb0d2a863f30e302660fe178ff4459b33"
+    },
+    "watcher_after_scope_computeds": true
+  },
+  "build": {
+    "status": "PASS",
+    "run_id": "318f567d93b6",
+    "remote_directory": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-web-ui-cd9-318f567d93b6",
+    "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+    "backend_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+    "ui_image": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+    "stack_pre": {
+      "containers": {
+        "app": {
+          "Id": "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e",
+          "Image": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+          "ConfigImage": "knowhub-cross-space-app:f1cdb4db6190",
+          "Running": true,
+          "Health": "healthy",
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "app",
+            "com.docker.compose.config-hash": "79335f464622e43c47762006afc478d6c9edfcd1f5bd4ceeb95d0c5d00c1b295",
+            "com.docker.compose.image": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+            "org.opencontainers.image.revision": "bc3361b2f9837d680dcad997f8d31486efc7490b"
+          },
+          "Ports": {
+            "8080/tcp": [
+              {
+                "HostIp": "127.0.0.1",
+                "HostPort": "39880"
+              }
+            ]
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/files",
+              "Destination": "/data/files"
+            },
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/docreader-tmp",
+              "Destination": "/tmp/docreader"
+            },
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/config.yaml",
+              "Destination": "/app/config/config.yaml"
+            }
+          ]
+        },
+        "frontend": {
+          "Id": "a4f7fba1afd6567dfb090d21647c590ccffec92a343969290397a9ef2255b179",
+          "Image": "sha256:9d5d3628fb8351cbd2f7350d3ad7c17bd99fb928b53c7535efaecd108bd47ec1",
+          "ConfigImage": "knowhub-cross-space-ui:f1cdb4db6190",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "frontend",
+            "com.docker.compose.config-hash": "6af5429183ffd977e6d71bba2fe090566e5575ea93b13d864b137268d389ed61",
+            "com.docker.compose.image": "sha256:9d5d3628fb8351cbd2f7350d3ad7c17bd99fb928b53c7535efaecd108bd47ec1",
+            "org.opencontainers.image.revision": "bc3361b2f9837d680dcad997f8d31486efc7490b"
+          },
+          "Ports": {
+            "80/tcp": [
+              {
+                "HostIp": "127.0.0.1",
+                "HostPort": "39881"
+              }
+            ]
+          },
+          "Mounts": []
+        },
+        "postgres": {
+          "Id": "73fe77f7402d7e4f03a49b1dd35ed47840ccee96420eba6651228a3022df804a",
+          "Image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+          "ConfigImage": "paradedb/paradedb:v0.22.2-pg17",
+          "Running": true,
+          "Health": "healthy",
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "postgres",
+            "com.docker.compose.config-hash": "f6f7d7054f34edf8e93eb93715d157743fa68fdd590d5574d2ba1d3dc215388c",
+            "com.docker.compose.image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+            "org.opencontainers.image.revision": null
+          },
+          "Ports": {
+            "5432/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "volume",
+              "Name": "knowhub-cross-space-live-qa-bc3361b2-postgres",
+              "Source": "/mnt/sata0/lib/docker/volumes/knowhub-cross-space-live-qa-bc3361b2-postgres/_data",
+              "Destination": "/var/lib/postgresql/data"
+            }
+          ]
+        },
+        "redis": {
+          "Id": "35be08e9413fe806e77a5968c6f17e9a30cb22fff8bb5c49c1f8a3f84cf80793",
+          "Image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+          "ConfigImage": "redis:7.0-alpine",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "redis",
+            "com.docker.compose.config-hash": "1ee9570606f6143fcd19432a57527950aef5018f4bd334ff257fb0b04262ada1",
+            "com.docker.compose.image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+            "org.opencontainers.image.revision": null
+          },
+          "Ports": {
+            "6379/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/redis.conf",
+              "Destination": "/usr/local/etc/redis/redis.conf"
+            },
+            {
+              "Type": "volume",
+              "Name": "d5a4847668a6ba98c2ebb0713183ddc3268befd581d6064567be47b62acf3834",
+              "Source": "/mnt/sata0/lib/docker/volumes/d5a4847668a6ba98c2ebb0713183ddc3268befd581d6064567be47b62acf3834/_data",
+              "Destination": "/data"
+            }
+          ]
+        },
+        "docreader": {
+          "Id": "9bf477848e48734c60164265678a602b27a9d5e29934b930fbb7dc5a1e23229f",
+          "Image": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+          "ConfigImage": "wechatopenai/weknora-docreader:latest",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "docreader",
+            "com.docker.compose.config-hash": "82806583ac705d655acce15559ccb5cce1b26d98fd96b834c5e97a35897dc9d4",
+            "com.docker.compose.image": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+            "org.opencontainers.image.revision": "3d5d8bfcdfeeea266b292b71cea616847af28d0f"
+          },
+          "Ports": {
+            "50051/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/docreader-tmp",
+              "Destination": "/tmp/docreader"
+            }
+          ]
+        }
+      },
+      "compose_sha256": "c6732154a751ee317a72731e0efd838341f3eb086f087f63a6166d1a3de0063d",
+      "manifest_sha256": "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b",
+      "file_sha256": {
+        "app.env": "b8dd766e648606e0fe2297ac9a3280dc9f1e93c0cdd8a502deababeb5422a980",
+        "postgres.env": "25408add7c75e0efad2ac4c12605aab8307a2040125b9427dd046c25bbd7089a",
+        "config.yaml": "20ee059a4e8d0c60ff5d6a7f8ffc3a1ff1666cb87f8fe70c0f8f22ec4a09e4b6",
+        "redis.conf": "c0023a52ec1348ca52fb66af247914b905dc690c728cbde287f6811d24707174",
+        "root-fixture-private.json": "852486f11f6dd02f4c9218c325e2d7d6c1837cc6aee37b0592acc56262620b1f",
+        "stack-manifest.json": "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b"
+      },
+      "network_id": "f94489e6f0e1354973140e7b67ab1a23d2ff9aa5f4615247421d0c6fecb1b04f",
+      "app_health": {
+        "status": 200,
+        "bytes_len": 15,
+        "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288"
+      },
+      "frontend_root": {
+        "status": 200,
+        "bytes_len": 5162,
+        "sha256": "0e4b73190cb6dd2fa974ac0f15e2b99008d6fe05f7609ee9f25fafbcc1ef00ad"
+      },
+      "frontend_config_hash": "6af5429183ffd977e6d71bba2fe090566e5575ea93b13d864b137268d389ed61"
+    },
+    "source": {
+      "archive_sha256": "8aa9f0a764567d95f6e67c08c8e625d290a1ca52e50fe1b647be0b17441516a2",
+      "file_count": 1253,
+      "key_file_sha256": {
+        "frontend/package-lock.json": "544103264927b5df323d9a093512ff80cb2abd027f79749bb5d42e46ad23bf4f",
+        "frontend/src/components/Input-field.vue": "5f8018468c52722aa3c2ff916af30961c754e77bf2d60975c7c16d138c80f6d0",
+        "frontend/package.json": "656e12b0e43eaae577e00b07346499ecb0d2a863f30e302660fe178ff4459b33"
+      },
+      "watcher_after_scope_computeds": true
+    },
+    "sheetjs": {
+      "lock_verified_integrity": "sha512-+nKZ39+nvK7Qq6i0PvWWRA4j/EkfWOtkP/YhMtupm+lJIiHxUrgTr1CcKv1nBk1rHtkRRQ3O2+Ih/q/sA+FXZA==",
+      "tarball_bytes": 2393376,
+      "npm_cache_entries": 1982
+    },
+    "frontend_build": {
+      "exit_code": 0,
+      "timed_out": false,
+      "elapsed_ms": 101638,
+      "log": "frontend-build.txt",
+      "dist_file_count": 256,
+      "dist_bytes": 21870735,
+      "index_sha256": "32150e00cfedfb8013e27fb0947408e08c2adf6768e0a8164a1f387d6422ac42"
+    },
+    "ui_image_build": {
+      "exit_code": 0,
+      "elapsed_ms": 2119,
+      "log": "ui-image.txt"
+    },
+    "ui_image_inspect": {
+      "Id": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+      "tag": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+      "labels": {
+        "knowhub.task": "cross-workspace-qa",
+        "org.opencontainers.image.revision": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+        "knowhub.frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329"
+      },
+      "repotags": [
+        "knowhub-cross-space-ui:cd9-refresh-318f567d93b6"
+      ],
+      "size": 84070760
+    },
+    "runtime_checks": {
+      "targeted_tests": {
+        "exit_code": 0,
+        "timed_out": false,
+        "elapsed_ms": 11190,
+        "log": "targeted-tests.txt",
+        "elapsed_ms_total": 11250
+      },
+      "typecheck": {
+        "exit_code": 0,
+        "timed_out": false,
+        "elapsed_ms": 50564,
+        "log": "typecheck.txt",
+        "elapsed_ms_total": 50622
+      }
+    }
+  },
+  "new_frontend_image_id": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+  "refresh": {
+    "status": "PASS",
+    "run_id": "318f567d93b6",
+    "compose_before_sha256": "c6732154a751ee317a72731e0efd838341f3eb086f087f63a6166d1a3de0063d",
+    "compose_after_sha256": "2667d4be51ff54035dcb888ae0a19e36bb4e658f1f324fb3b4be2b47a7ba729e",
+    "compose_semantic_diff": [
+      "/services/frontend/image"
+    ],
+    "compose_up": {
+      "exit_code": 0,
+      "stdout_excerpt": "",
+      "stderr_excerpt": " Container knowhub-cross-space-live-qa-bc3361b2-frontend Recreate \n Container knowhub-cross-space-live-qa-bc3361b2-frontend Recreated \n Container knowhub-cross-space-live-qa-bc3361b2-frontend Starting \n Container knowhub-cross-space-live-qa-bc3361b2-frontend Started \n",
+      "elapsed_ms": 1292
+    },
+    "pre": {
+      "containers": {
+        "app": {
+          "Id": "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e",
+          "Image": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+          "ConfigImage": "knowhub-cross-space-app:f1cdb4db6190",
+          "Running": true,
+          "Health": "healthy",
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "app",
+            "com.docker.compose.config-hash": "79335f464622e43c47762006afc478d6c9edfcd1f5bd4ceeb95d0c5d00c1b295",
+            "com.docker.compose.image": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+            "org.opencontainers.image.revision": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "8080/tcp": [
+              {
+                "HostIp": "127.0.0.1",
+                "HostPort": "39880"
+              }
+            ]
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/files",
+              "Destination": "/data/files"
+            },
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/docreader-tmp",
+              "Destination": "/tmp/docreader"
+            },
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/config.yaml",
+              "Destination": "/app/config/config.yaml"
+            }
+          ]
+        },
+        "frontend": {
+          "Id": "a4f7fba1afd6567dfb090d21647c590ccffec92a343969290397a9ef2255b179",
+          "Image": "sha256:9d5d3628fb8351cbd2f7350d3ad7c17bd99fb928b53c7535efaecd108bd47ec1",
+          "ConfigImage": "knowhub-cross-space-ui:f1cdb4db6190",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "frontend",
+            "com.docker.compose.config-hash": "6af5429183ffd977e6d71bba2fe090566e5575ea93b13d864b137268d389ed61",
+            "com.docker.compose.image": "sha256:9d5d3628fb8351cbd2f7350d3ad7c17bd99fb928b53c7535efaecd108bd47ec1",
+            "org.opencontainers.image.revision": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "80/tcp": [
+              {
+                "HostIp": "127.0.0.1",
+                "HostPort": "39881"
+              }
+            ]
+          },
+          "Mounts": []
+        },
+        "postgres": {
+          "Id": "73fe77f7402d7e4f03a49b1dd35ed47840ccee96420eba6651228a3022df804a",
+          "Image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+          "ConfigImage": "paradedb/paradedb:v0.22.2-pg17",
+          "Running": true,
+          "Health": "healthy",
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "postgres",
+            "com.docker.compose.config-hash": "f6f7d7054f34edf8e93eb93715d157743fa68fdd590d5574d2ba1d3dc215388c",
+            "com.docker.compose.image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+            "org.opencontainers.image.revision": null,
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "5432/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "volume",
+              "Name": "knowhub-cross-space-live-qa-bc3361b2-postgres",
+              "Source": "/mnt/sata0/lib/docker/volumes/knowhub-cross-space-live-qa-bc3361b2-postgres/_data",
+              "Destination": "/var/lib/postgresql/data"
+            }
+          ]
+        },
+        "redis": {
+          "Id": "35be08e9413fe806e77a5968c6f17e9a30cb22fff8bb5c49c1f8a3f84cf80793",
+          "Image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+          "ConfigImage": "redis:7.0-alpine",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "redis",
+            "com.docker.compose.config-hash": "1ee9570606f6143fcd19432a57527950aef5018f4bd334ff257fb0b04262ada1",
+            "com.docker.compose.image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+            "org.opencontainers.image.revision": null,
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "6379/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/redis.conf",
+              "Destination": "/usr/local/etc/redis/redis.conf"
+            },
+            {
+              "Type": "volume",
+              "Name": "d5a4847668a6ba98c2ebb0713183ddc3268befd581d6064567be47b62acf3834",
+              "Source": "/mnt/sata0/lib/docker/volumes/d5a4847668a6ba98c2ebb0713183ddc3268befd581d6064567be47b62acf3834/_data",
+              "Destination": "/data"
+            }
+          ]
+        },
+        "docreader": {
+          "Id": "9bf477848e48734c60164265678a602b27a9d5e29934b930fbb7dc5a1e23229f",
+          "Image": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+          "ConfigImage": "wechatopenai/weknora-docreader:latest",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "docreader",
+            "com.docker.compose.config-hash": "82806583ac705d655acce15559ccb5cce1b26d98fd96b834c5e97a35897dc9d4",
+            "com.docker.compose.image": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+            "org.opencontainers.image.revision": "3d5d8bfcdfeeea266b292b71cea616847af28d0f",
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "50051/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/docreader-tmp",
+              "Destination": "/tmp/docreader"
+            }
+          ]
+        }
+      },
+      "file_sha256": {
+        "app.env": "b8dd766e648606e0fe2297ac9a3280dc9f1e93c0cdd8a502deababeb5422a980",
+        "postgres.env": "25408add7c75e0efad2ac4c12605aab8307a2040125b9427dd046c25bbd7089a",
+        "config.yaml": "20ee059a4e8d0c60ff5d6a7f8ffc3a1ff1666cb87f8fe70c0f8f22ec4a09e4b6",
+        "redis.conf": "c0023a52ec1348ca52fb66af247914b905dc690c728cbde287f6811d24707174",
+        "root-fixture-private.json": "852486f11f6dd02f4c9218c325e2d7d6c1837cc6aee37b0592acc56262620b1f",
+        "stack-manifest.json": "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b"
+      },
+      "manifest_sha256": "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b",
+      "network_id": "f94489e6f0e1354973140e7b67ab1a23d2ff9aa5f4615247421d0c6fecb1b04f",
+      "app_health": {
+        "status": 200,
+        "bytes_len": 15,
+        "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288"
+      },
+      "frontend_root": {
+        "status": 200,
+        "bytes_len": 5162,
+        "sha256": "0e4b73190cb6dd2fa974ac0f15e2b99008d6fe05f7609ee9f25fafbcc1ef00ad"
+      }
+    },
+    "post": {
+      "containers": {
+        "app": {
+          "Id": "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e",
+          "Image": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+          "ConfigImage": "knowhub-cross-space-app:f1cdb4db6190",
+          "Running": true,
+          "Health": "healthy",
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "app",
+            "com.docker.compose.config-hash": "79335f464622e43c47762006afc478d6c9edfcd1f5bd4ceeb95d0c5d00c1b295",
+            "com.docker.compose.image": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+            "org.opencontainers.image.revision": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "8080/tcp": [
+              {
+                "HostIp": "127.0.0.1",
+                "HostPort": "39880"
+              }
+            ]
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/files",
+              "Destination": "/data/files"
+            },
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/docreader-tmp",
+              "Destination": "/tmp/docreader"
+            },
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/config.yaml",
+              "Destination": "/app/config/config.yaml"
+            }
+          ]
+        },
+        "frontend": {
+          "Id": "2a938f196d006fd5c1de245e03aea62f515393ec47c9ced325eab5e1b92b577c",
+          "Image": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+          "ConfigImage": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "frontend",
+            "com.docker.compose.config-hash": "5817ebc2bbe5ed44077f72179df58603599129dec9e9c9efa114d941c2a57e7c",
+            "com.docker.compose.image": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+            "org.opencontainers.image.revision": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+            "knowhub.frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329"
+          },
+          "Ports": {
+            "80/tcp": [
+              {
+                "HostIp": "127.0.0.1",
+                "HostPort": "39881"
+              }
+            ]
+          },
+          "Mounts": []
+        },
+        "postgres": {
+          "Id": "73fe77f7402d7e4f03a49b1dd35ed47840ccee96420eba6651228a3022df804a",
+          "Image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+          "ConfigImage": "paradedb/paradedb:v0.22.2-pg17",
+          "Running": true,
+          "Health": "healthy",
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "postgres",
+            "com.docker.compose.config-hash": "f6f7d7054f34edf8e93eb93715d157743fa68fdd590d5574d2ba1d3dc215388c",
+            "com.docker.compose.image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+            "org.opencontainers.image.revision": null,
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "5432/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "volume",
+              "Name": "knowhub-cross-space-live-qa-bc3361b2-postgres",
+              "Source": "/mnt/sata0/lib/docker/volumes/knowhub-cross-space-live-qa-bc3361b2-postgres/_data",
+              "Destination": "/var/lib/postgresql/data"
+            }
+          ]
+        },
+        "redis": {
+          "Id": "35be08e9413fe806e77a5968c6f17e9a30cb22fff8bb5c49c1f8a3f84cf80793",
+          "Image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+          "ConfigImage": "redis:7.0-alpine",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "redis",
+            "com.docker.compose.config-hash": "1ee9570606f6143fcd19432a57527950aef5018f4bd334ff257fb0b04262ada1",
+            "com.docker.compose.image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+            "org.opencontainers.image.revision": null,
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "6379/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/redis.conf",
+              "Destination": "/usr/local/etc/redis/redis.conf"
+            },
+            {
+              "Type": "volume",
+              "Name": "d5a4847668a6ba98c2ebb0713183ddc3268befd581d6064567be47b62acf3834",
+              "Source": "/mnt/sata0/lib/docker/volumes/d5a4847668a6ba98c2ebb0713183ddc3268befd581d6064567be47b62acf3834/_data",
+              "Destination": "/data"
+            }
+          ]
+        },
+        "docreader": {
+          "Id": "9bf477848e48734c60164265678a602b27a9d5e29934b930fbb7dc5a1e23229f",
+          "Image": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+          "ConfigImage": "wechatopenai/weknora-docreader:latest",
+          "Running": true,
+          "Health": null,
+          "Labels": {
+            "knowhub.task": "cross-workspace-qa",
+            "knowhub.run_id": "qa-bc3361b2",
+            "knowhub.source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+            "com.docker.compose.project": "knowhub-cross-space-live-qa-bc3361b2",
+            "com.docker.compose.service": "docreader",
+            "com.docker.compose.config-hash": "82806583ac705d655acce15559ccb5cce1b26d98fd96b834c5e97a35897dc9d4",
+            "com.docker.compose.image": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+            "org.opencontainers.image.revision": "3d5d8bfcdfeeea266b292b71cea616847af28d0f",
+            "knowhub.frontend_source_sha": null
+          },
+          "Ports": {
+            "50051/tcp": null
+          },
+          "Mounts": [
+            {
+              "Type": "bind",
+              "Name": null,
+              "Source": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/docreader-tmp",
+              "Destination": "/tmp/docreader"
+            }
+          ]
+        }
+      },
+      "file_sha256": {
+        "app.env": "b8dd766e648606e0fe2297ac9a3280dc9f1e93c0cdd8a502deababeb5422a980",
+        "postgres.env": "25408add7c75e0efad2ac4c12605aab8307a2040125b9427dd046c25bbd7089a",
+        "config.yaml": "20ee059a4e8d0c60ff5d6a7f8ffc3a1ff1666cb87f8fe70c0f8f22ec4a09e4b6",
+        "redis.conf": "c0023a52ec1348ca52fb66af247914b905dc690c728cbde287f6811d24707174",
+        "root-fixture-private.json": "852486f11f6dd02f4c9218c325e2d7d6c1837cc6aee37b0592acc56262620b1f",
+        "stack-manifest.json": "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b"
+      },
+      "manifest_sha256": "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b",
+      "network_id": "f94489e6f0e1354973140e7b67ab1a23d2ff9aa5f4615247421d0c6fecb1b04f",
+      "app_health": {
+        "status": 200,
+        "bytes_len": 15,
+        "sha256": "a29ee2b15c494311c52521766e44af56a3ad2248e7a8ab465e5206463c13d288"
+      },
+      "frontend_root": {
+        "status": 200,
+        "bytes_len": 5076,
+        "sha256": "32150e00cfedfb8013e27fb0947408e08c2adf6768e0a8164a1f387d6422ac42"
+      }
+    },
+    "new_frontend_image": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+    "new_frontend_image_id": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+    "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+    "backend_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+    "original_manifest": {
+      "schema_version": "cross-workspace-live-stack.v1",
+      "created_at_utc": "2026-12-15T07:45:39.427926+00:00",
+      "project": "knowhub-cross-space-live-qa-bc3361b2",
+      "run_id": "qa-bc3361b2",
+      "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+      "remote_dir": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2",
+      "compose_file": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/compose.json",
+      "subnet": "10.254.224.0/28",
+      "network_name": "knowhub-cross-space-live-qa-bc3361b2-net",
+      "network_internal": false,
+      "allow_model_egress": true,
+      "volume_names": [
+        "knowhub-cross-space-live-qa-bc3361b2-postgres"
+      ],
+      "container_names": [
+        "knowhub-cross-space-live-qa-bc3361b2-postgres",
+        "knowhub-cross-space-live-qa-bc3361b2-redis",
+        "knowhub-cross-space-live-qa-bc3361b2-docreader",
+        "knowhub-cross-space-live-qa-bc3361b2-app",
+        "knowhub-cross-space-live-qa-bc3361b2-frontend"
+      ],
+      "app_loopback_port": 39880,
+      "frontend_loopback_port": 39881,
+      "admin_bootstrap_email": "qa-admin@cross-workspace.invalid",
+      "knowhub_web_knowledge_scope_enabled": true,
+      "images": {
+        "app": "knowhub-cross-space-app:f1cdb4db6190",
+        "frontend": "knowhub-cross-space-ui:f1cdb4db6190",
+        "docreader": "wechatopenai/weknora-docreader:latest",
+        "postgres": "paradedb/paradedb:v0.22.2-pg17",
+        "redis": "redis:7.0-alpine"
+      },
+      "started": true,
+      "existing_services_modified": false,
+      "legacy_python_mcp_modified": false,
+      "port_8443_modified": false,
+      "started_at_utc": "2026-12-15T07:46:03.028626+00:00"
+    }
+  },
+  "refreshed_manifest_summary": {
+    "path": "refreshed-stack-manifest.json",
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+    "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+    "frontend_image": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+    "frontend_image_id": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f"
+  },
+  "targeted_tests": {
+    "ran": true,
+    "exit_code": 0,
+    "timed_out": false,
+    "elapsed_ms": 11190,
+    "log": "targeted-tests.txt",
+    "status": "PASS"
+  },
+  "typecheck": {
+    "ran": true,
+    "exit_code": 0,
+    "timed_out": false,
+    "elapsed_ms": 50564,
+    "log": "typecheck.txt",
+    "status": "PASS"
+  },
+  "stack_preserved": {
+    "backend_container_ids_unchanged": true,
+    "stack_config_key_file_sha256_unchanged": true,
+    "original_stack_manifest_unchanged": true,
+    "network_id_unchanged": true,
+    "app_health_unchanged": true,
+    "compose_changed_fields": [
+      "/services/frontend/image"
+    ]
+  },
+  "finished_at_utc": "2026-12-15T09:21:00.558741+00:00"
+}

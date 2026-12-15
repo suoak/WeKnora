@@ -137,7 +137,11 @@ def main():
         archive_path = Path(temporary) / 'source.tar.gz'
         source_paths = ['cmd', 'internal', 'docreader/client', 'docreader/proto', 'third_party', 'config', 'migrations',
                         'scripts', 'frontend', 'go.mod', 'go.sum', 'docs/docs.go']
-        git = subprocess.Popen(['git', 'archive', sha, '--', *source_paths], cwd=root, stdout=subprocess.PIPE)
+        # Archive repository LF bytes even when the invoking Windows checkout
+        # uses core.autocrlf; dependency integrity and Linux provenance must
+        # describe the same committed files, not checkout newline conversion.
+        git = subprocess.Popen(['git', '-c', 'core.autocrlf=false', 'archive', sha, '--', *source_paths],
+                               cwd=root, stdout=subprocess.PIPE)
         with tarfile.open(fileobj=git.stdout, mode='r|') as original, tarfile.open(archive_path, 'w:gz') as packed:
             for entry in original:
                 name = entry.name

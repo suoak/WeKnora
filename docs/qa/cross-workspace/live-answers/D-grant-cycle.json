@@ -1,0 +1,84 @@
+{
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "checks": [
+    "live_D_membership_addition_expands_catalog_without_switching_A",
+    "all_accessible_ABCD_returns_12_exact_facts_and_four_sources_with_A_model",
+    "D_revocation_withholds_the_previously_authorized_ABCD_answer"
+  ],
+  "answer_runner_exit_code": 0,
+  "session_id": "1e9f2752-6c73-461f-8815-6547627c2382",
+  "fixture_restored_exact_ABC": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10004/members",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10004/members/e6f4b631-8a3c-48fc-9278-0241b71f67d2",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/1e9f2752-6c73-461f-8815-6547627c2382/load",
+      "status": 200
+    }
+  ]
+}

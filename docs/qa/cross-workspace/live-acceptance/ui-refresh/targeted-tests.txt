@@ -1,0 +1,474 @@
+TAP version 13
+# WebSocket server error: Port 24678 is already in use
+# Subtest: knowledge scope catalog endpoint uses authenticated session route only
+ok 1 - knowledge scope catalog endpoint uses authenticated session route only
+  ---
+  duration_ms: 1307.537365
+  type: 'test'
+  ...
+# Subtest: parseKnowledgeScopeCatalogResponse accepts valid wrapped and unwrapped responses with optional capabilities
+ok 2 - parseKnowledgeScopeCatalogResponse accepts valid wrapped and unwrapped responses with optional capabilities
+  ---
+  duration_ms: 2.306063
+  type: 'test'
+  ...
+# Subtest: parseKnowledgeScopeCatalogResponse and getKnowledgeScopeCatalog fail closed on errors
+ok 3 - parseKnowledgeScopeCatalogResponse and getKnowledgeScopeCatalog fail closed on errors
+  ---
+  duration_ms: 1.062337
+  type: 'test'
+  ...
+# Subtest: composer shortcuts queue Enter, inject drafts, and promote the first queued message when empty
+ok 4 - composer shortcuts queue Enter, inject drafts, and promote the first queued message when empty
+  ---
+  duration_ms: 132.230649
+  type: 'test'
+  ...
+# Subtest: selecting an agent leaves web search off until the user enables it
+ok 5 - selecting an agent leaves web search off until the user enables it
+  ---
+  duration_ms: 0.457619
+  type: 'test'
+  ...
+# Subtest: composer never persists quick-answer as a synthetic fallback
+ok 6 - composer never persists quick-answer as a synthetic fallback
+  ---
+  duration_ms: 0.357279
+  type: 'test'
+  ...
+# Subtest: shared-agent web search button waits for source readiness metadata
+ok 7 - shared-agent web search button waits for source readiness metadata
+  ---
+  duration_ms: 0.22041
+  type: 'test'
+  ...
+# Subtest: one composer action switches between stop and send
+ok 8 - one composer action switches between stop and send
+  ---
+  duration_ms: 0.516979
+  type: 'test'
+  ...
+# Subtest: mid-run send is limited to agent sessions
+ok 9 - mid-run send is limited to agent sessions
+  ---
+  duration_ms: 1.001207
+  type: 'test'
+  ...
+# Subtest: queued follow-ups sit in one block with send-now and remove
+ok 10 - queued follow-ups sit in one block with send-now and remove
+  ---
+  duration_ms: 0.393679
+  type: 'test'
+  ...
+# Subtest: mid-run send refuses attachments that have already uploaded
+ok 11 - mid-run send refuses attachments that have already uploaded
+  ---
+  duration_ms: 0.302779
+  type: 'test'
+  ...
+# Subtest: stop waits for the API before confirming discard
+ok 12 - stop waits for the API before confirming discard
+  ---
+  duration_ms: 0.513439
+  type: 'test'
+  ...
+# Subtest: composer browser button is disabled and opens settings when the extension is offline
+ok 13 - composer browser button is disabled and opens settings when the extension is offline
+  ---
+  duration_ms: 4.115528
+  type: 'test'
+  ...
+# Subtest: mention button matches icon controls and the stream artifact count badge
+ok 14 - mention button matches icon controls and the stream artifact count badge
+  ---
+  duration_ms: 2.305813
+  type: 'test'
+  ...
+# Subtest: a selected browser source keeps brand color on hover
+ok 15 - a selected browser source keeps brand color on hover
+  ---
+  duration_ms: 0.425199
+  type: 'test'
+  ...
+# Subtest: a chat turn does not request the local browser while the extension is known offline
+ok 16 - a chat turn does not request the local browser while the extension is known offline
+  ---
+  duration_ms: 0.29132
+  type: 'test'
+  ...
+# Subtest: normal send clears the draft and restores focus after the DOM update
+ok 17 - normal send clears the draft and restores focus after the DOM update
+  ---
+  duration_ms: 497.570846
+  type: 'test'
+  ...
+# Subtest: embedded send clears the draft and restores focus after the DOM update
+ok 18 - embedded send clears the draft and restores focus after the DOM update
+  ---
+  duration_ms: 173.938155
+  type: 'test'
+  ...
+# Subtest: after send clears the draft and restores focus after the DOM update
+ok 19 - after send clears the draft and restores focus after the DOM update
+  ---
+  duration_ms: 100.256433
+  type: 'test'
+  ...
+# Subtest: inject send clears the draft and restores focus after the DOM update
+ok 20 - inject send clears the draft and restores focus after the DOM update
+  ---
+  duration_ms: 24.736266
+  type: 'test'
+  ...
+# Subtest: a queued focus does not focus a textarea removed during navigation
+ok 21 - a queued focus does not focus a textarea removed during navigation
+  ---
+  duration_ms: 1.972644
+  type: 'test'
+  ...
+# Subtest: teardown blurs the active textarea before it is detached
+ok 22 - teardown blurs the active textarea before it is detached
+  ---
+  duration_ms: 1.123597
+  type: 'test'
+  ...
+# Subtest: new-session focus survives consumption of the first query and runs on child mount
+ok 23 - new-session focus survives consumption of the first query and runs on child mount
+  ---
+  duration_ms: 2.604323
+  type: 'test'
+  ...
+# Subtest: Input-field and WikiBrowser exclude embeddedMode/Wiki fixer and preserve builtin & shared agent boundaries
+ok 24 - Input-field and WikiBrowser exclude embeddedMode/Wiki fixer and preserve builtin & shared agent boundaries
+  ---
+  duration_ms: 7.251158
+  type: 'test'
+  ...
+# Subtest: chat view preserves snapshot knowledge_scope across firstQuery, fork, rewind, and steer retry paths
+ok 25 - chat view preserves snapshot knowledge_scope across firstQuery, fork, rewind, and steer retry paths
+  ---
+  duration_ms: 88.532068
+  type: 'test'
+  ...
+# Subtest: WorkspaceScopeSelector never synthesizes memberships or touches portal/spaces
+ok 26 - WorkspaceScopeSelector never synthesizes memberships or touches portal/spaces
+  ---
+  duration_ms: 0.851998
+  type: 'test'
+  ...
+# Subtest: citation pills use compact baseline-aligned source styling
+ok 27 - citation pills use compact baseline-aligned source styling
+  ---
+  duration_ms: 1.791244
+  type: 'test'
+  ...
+# WebSocket server error: Port 24678 is already in use
+# Subtest: session last_request_state hydrate, restore, and firstQuery snapshot stay off localStorage
+ok 28 - session last_request_state hydrate, restore, and firstQuery snapshot stay off localStorage
+  ---
+  duration_ms: 2434.826348
+  type: 'test'
+  ...
+# Subtest: knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate
+ok 29 - knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate
+  ---
+  duration_ms: 2.454712
+  type: 'test'
+  ...
+# Subtest: validateKnowledgeScope treats null/undefined as explicit legacy and rejects invalid modes
+ok 30 - validateKnowledgeScope treats null/undefined as explicit legacy and rejects invalid modes
+  ---
+  duration_ms: 3.836248
+  type: 'test'
+  ...
+# Subtest: validateKnowledgeScope enforces selected non-empty tenant_ids, zero IDs, and caps
+ok 31 - validateKnowledgeScope enforces selected non-empty tenant_ids, zero IDs, and caps
+  ---
+  duration_ms: 0.706238
+  type: 'test'
+  ...
+# Subtest: cloneKnowledgeScope and default scope isolate array mutations
+ok 32 - cloneKnowledgeScope and default scope isolate array mutations
+  ---
+  duration_ms: 0.527028
+  type: 'test'
+  ...
+# Subtest: catalog workspace filtering and mention intersections exclude non-member and out-of-scope resources
+ok 33 - catalog workspace filtering and mention intersections exclude non-member and out-of-scope resources
+  ---
+  duration_ms: 3.45512
+  type: 'test'
+  ...
+# Subtest: validateKnowledgeScopeAgainstMemberships fails closed without synthesized fallback or stale workspace drop
+ok 34 - validateKnowledgeScopeAgainstMemberships fails closed without synthesized fallback or stale workspace drop
+  ---
+  duration_ms: 0.585838
+  type: 'test'
+  ...
+# Subtest: resolveWebKnowledgeScopeForSubmission preserves shared-agent scope and rejects unauthorized/stale workspaces
+ok 35 - resolveWebKnowledgeScopeForSubmission preserves shared-agent scope and rejects unauthorized/stale workspaces
+  ---
+  duration_ms: 1.291336
+  type: 'test'
+  ...
+# Subtest: intersectCatalogKBsWithAgentBoundary and validateScopeKbFilterAgainstCatalog enforce agent KB bounds
+ok 36 - intersectCatalogKBsWithAgentBoundary and validateScopeKbFilterAgainstCatalog enforce agent KB bounds
+  ---
+  duration_ms: 0.692988
+  type: 'test'
+  ...
+# Subtest: isQuickAnswerAgentId treats builtin quick-answer as RAG mode
+ok 37 - isQuickAnswerAgentId treats builtin quick-answer as RAG mode
+  ---
+  duration_ms: 2.667702
+  type: 'test'
+  ...
+# Subtest: isAgentStreamAgentId prefers selectedAgentId for builtins
+ok 38 - isAgentStreamAgentId prefers selectedAgentId for builtins
+  ---
+  duration_ms: 0.286449
+  type: 'test'
+  ...
+# Subtest: reconcileBuiltinAgentMode retires persisted quick-answer selections
+ok 39 - reconcileBuiltinAgentMode retires persisted quick-answer selections
+  ---
+  duration_ms: 0.613838
+  type: 'test'
+  ...
+# Subtest: host-capability off hides the new-session project picker
+ok 40 - host-capability off hides the new-session project picker
+  ---
+  duration_ms: 1.630616
+  type: 'test'
+  ...
+# Subtest: host-capability on shows the new-session project picker
+ok 41 - host-capability on shows the new-session project picker
+  ---
+  duration_ms: 0.247619
+  type: 'test'
+  ...
+# Subtest: createSession payload includes project_dir when a project is selected
+ok 42 - createSession payload includes project_dir when a project is selected
+  ---
+  duration_ms: 0.293249
+  type: 'test'
+  ...
+# Subtest: createSession payload omits project_dir when unbound
+ok 43 - createSession payload omits project_dir when unbound
+  ---
+  duration_ms: 0.316289
+  type: 'test'
+  ...
+# Subtest: session header shows the project basename, not the absolute path
+ok 44 - session header shows the project basename, not the absolute path
+  ---
+  duration_ms: 0.724518
+  type: 'test'
+  ...
+# Subtest: session header shows the temporary workspace label when unbound
+ok 45 - session header shows the temporary workspace label when unbound
+  ---
+  duration_ms: 0.216139
+  type: 'test'
+  ...
+# Subtest: buildReferenceList separates web and document references
+ok 46 - buildReferenceList separates web and document references
+  ---
+  duration_ms: 3.895838
+  type: 'test'
+  ...
+# Subtest: buildReferenceList aggregates chunks from the same document
+ok 47 - buildReferenceList aggregates chunks from the same document
+  ---
+  duration_ms: 2.721002
+  type: 'test'
+  ...
+# Subtest: buildReferenceList opens a document at its first chunk with positions
+ok 48 - buildReferenceList opens a document at its first chunk with positions
+  ---
+  duration_ms: 0.363139
+  type: 'test'
+  ...
+# Subtest: buildReferenceSections keeps tool results in their own section
+ok 49 - buildReferenceSections keeps tool results in their own section
+  ---
+  duration_ms: 0.440259
+  type: 'test'
+  ...
+# Subtest: resolveReferenceHighlightKey matches web url
+ok 50 - resolveReferenceHighlightKey matches web url
+  ---
+  duration_ms: 0.535839
+  type: 'test'
+  ...
+# Subtest: resolveReferenceHighlightKey matches any chunk merged into a document item
+ok 51 - resolveReferenceHighlightKey matches any chunk merged into a document item
+  ---
+  duration_ms: 0.330909
+  type: 'test'
+  ...
+# Subtest: resolveReferenceHighlightKey falls back to document title and knowledge base
+ok 52 - resolveReferenceHighlightKey falls back to document title and knowledge base
+  ---
+  duration_ms: 0.428359
+  type: 'test'
+  ...
+# Subtest: normalizeReferenceUrl trims trailing slash
+ok 53 - normalizeReferenceUrl trims trailing slash
+  ---
+  duration_ms: 0.171229
+  type: 'test'
+  ...
+# Subtest: buildReferenceList uses domain instead of raw url title
+ok 54 - buildReferenceList uses domain instead of raw url title
+  ---
+  duration_ms: 0.583898
+  type: 'test'
+  ...
+# Subtest: buildReferenceList prefers metadata title for web references
+ok 55 - buildReferenceList prefers metadata title for web references
+  ---
+  duration_ms: 0.581168
+  type: 'test'
+  ...
+# Subtest: formatReferenceSnippet strips markdown noise from preview text
+ok 56 - formatReferenceSnippet strips markdown noise from preview text
+  ---
+  duration_ms: 0.438868
+  type: 'test'
+  ...
+# Subtest: getDomainFromUrl strips www prefix
+ok 57 - getDomainFromUrl strips www prefix
+  ---
+  duration_ms: 0.14134
+  type: 'test'
+  ...
+# Subtest: reference origin preserves workspace and knowledge base provenance
+ok 58 - reference origin preserves workspace and knowledge base provenance
+  ---
+  duration_ms: 0.710888
+  type: 'test'
+  ...
+# Subtest: shared agent Web submission preserves knowledge_scope and intersects member catalog with agent boundaries
+ok 59 - shared agent Web submission preserves knowledge_scope and intersects member catalog with agent boundaries
+  ---
+  duration_ms: 1611.266336
+  type: 'test'
+  ...
+# Subtest: unauthorized shared source workspace and stale member IDs block before send without catalog expansion
+ok 60 - unauthorized shared source workspace and stale member IDs block before send without catalog expansion
+  ---
+  duration_ms: 1.735415
+  type: 'test'
+  ...
+# Subtest: Embed and locked embedded Wiki fixer retain nil scope without touching catalog
+ok 61 - Embed and locked embedded Wiki fixer retain nil scope without touching catalog
+  ---
+  duration_ms: 0.521178
+  type: 'test'
+  ...
+# Subtest: chat/creatChat/Input-field preserve knowledge_scope for shared agents and never drop to legacy nil
+ok 62 - chat/creatChat/Input-field preserve knowledge_scope for shared agents and never drop to legacy nil
+  ---
+  duration_ms: 2.520872
+  type: 'test'
+  ...
+# Subtest: streamed responses do not mount a hidden Wiki drawer that steals composer focus
+ok 63 - streamed responses do not mount a hidden Wiki drawer that steals composer focus
+  ---
+  duration_ms: 1.861354
+  type: 'test'
+  ...
+# Subtest: steer seals animation while keeping the preceding timeline open without completion
+ok 64 - steer seals animation while keeping the preceding timeline open without completion
+  ---
+  duration_ms: 3.737809
+  type: 'test'
+  ...
+# Subtest: agent steps use compact muted timeline styling
+ok 65 - agent steps use compact muted timeline styling
+  ---
+  duration_ms: 1.621465
+  type: 'test'
+  ...
+# Subtest: expanded agent step log keeps model thinking in the tool timeline
+ok 66 - expanded agent step log keeps model thinking in the tool timeline
+  ---
+  duration_ms: 0.438469
+  type: 'test'
+  ...
+# Subtest: streaming log renders reasoning alongside tool calls
+ok 67 - streaming log renders reasoning alongside tool calls
+  ---
+  duration_ms: 0.353969
+  type: 'test'
+  ...
+# Subtest: expanded model reasoning stays inline without a separate thinking title
+ok 68 - expanded model reasoning stays inline without a separate thinking title
+  ---
+  duration_ms: 0.701758
+  type: 'test'
+  ...
+# Subtest: streaming tool log uses the same timeline structure
+ok 69 - streaming tool log uses the same timeline structure
+  ---
+  duration_ms: 0.479079
+  type: 'test'
+  ...
+# Subtest: final done row uses an existing common translation key
+ok 70 - final done row uses an existing common translation key
+  ---
+  duration_ms: 0.236469
+  type: 'test'
+  ...
+# Subtest: tool rows use line icon names instead of legacy asset masks
+ok 71 - tool rows use line icon names instead of legacy asset masks
+  ---
+  duration_ms: 0.685848
+  type: 'test'
+  ...
+# Subtest: rag mode delegates pre-answer loading to pipeline and adds no row after answer starts
+ok 72 - rag mode delegates pre-answer loading to pipeline and adds no row after answer starts
+  ---
+  duration_ms: 0.612128
+  type: 'test'
+  ...
+# Subtest: rag mode keeps model thinking out of the answer stream component
+ok 73 - rag mode keeps model thinking out of the answer stream component
+  ---
+  duration_ms: 0.373469
+  type: 'test'
+  ...
+# Subtest: only the collapsed root summary shows an expand chevron
+ok 74 - only the collapsed root summary shows an expand chevron
+  ---
+  duration_ms: 0.561128
+  type: 'test'
+  ...
+# Subtest: recalled memory rides the agent timeline as its leading row
+ok 75 - recalled memory rides the agent timeline as its leading row
+  ---
+  duration_ms: 0.741588
+  type: 'test'
+  ...
+# Subtest: pending tool rows do not render an extra axis dot
+ok 76 - pending tool rows do not render an extra axis dot
+  ---
+  duration_ms: 0.324649
+  type: 'test'
+  ...
+# Subtest: agent mode shows a native placeholder before answer whenever nothing is pending
+ok 77 - agent mode shows a native placeholder before answer whenever nothing is pending
+  ---
+  duration_ms: 0.336339
+  type: 'test'
+  ...
+1..77
+# tests 77
+# suites 0
+# pass 77
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9850.606783

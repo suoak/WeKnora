@@ -109,11 +109,16 @@ def main():
     receipt['evidence_recall_rate'] = recalled_count / expected_count if expected_count else 0
     receipt['passed_questions'] = sum(row['status'] == 'PASS' for row in rows)
     receipt['citation_validation_rate'] = sum(bool(row.get('citations_authorized_and_located')) for row in rows) / 20
+    receipt['evidence_recall_definition'] = 'document-level recall against controlled expected source IDs'
+    receipt['latency_definition'] = 'end-to-end HTTP conversation duration including model generation, not retrieval-only time'
     receipt['paired_end_to_end_latency_ms'] = {
         mode: {metric: statistics.median([row['stream'][metric] for row in rows if row.get('pair') and
                                           row['mode'] == mode and 'stream' in row])
                for metric in ('ttfb_ms', 'total_ms')}
         for mode in ('current_workspace', 'all_accessible_workspaces')}
+    for mode, timings in receipt['paired_end_to_end_latency_ms'].items():
+        samples = [row['stream']['total_ms'] for row in rows if row.get('pair') and row['mode'] == mode]
+        timings.update(max_total_ms=max(samples), paired_samples=len(samples))
     receipt['status'] = 'PASS' if receipt['passed_questions'] == 20 and receipt['evidence_recall_rate'] >= .95 else 'FAIL'
     save()
     print(json.dumps({key: receipt[key] for key in ('status', 'passed_questions', 'evidence_recall_rate', 'citation_validation_rate')}))

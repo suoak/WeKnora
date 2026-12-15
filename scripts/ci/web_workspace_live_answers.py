@@ -14,17 +14,18 @@ def main():
     parser.add_argument('--corpus', type=Path, required=True)
     parser.add_argument('--models', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--case', choices=['all', 'current', 'selected', 'agent'], default='all')
+    parser.add_argument('--case', choices=['all', 'current', 'selected', 'agent', 'granted'], default='all')
     parser.add_argument('--reuse-result', type=Path, help='Reauthorize recorded run history without another model call')
+    parser.add_argument('--reasoning-effort', choices=['off', 'auto'])
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding='utf-8'))
     corpus = json.loads(args.corpus.read_text(encoding='utf-8'))
     models = json.loads(args.models.read_text(encoding='utf-8'))
     assert corpus['status'] == models['status'] == 'PASS'
     assert corpus['source_sha'] == models['source_sha'] == manifest['source_sha']
-    targets = {'all': 'ABC', 'current': 'A', 'selected': 'BC', 'agent': 'ABC'}[args.case]
+    targets = {'all': 'ABC', 'current': 'A', 'selected': 'BC', 'agent': 'ABC', 'granted': 'ABCD'}[args.case]
     mode = {'all': 'all_accessible_workspaces', 'current': 'current_workspace',
-            'selected': 'selected', 'agent': 'all_accessible_workspaces'}[args.case]
+            'selected': 'selected', 'agent': 'all_accessible_workspaces', 'granted': 'all_accessible_workspaces'}[args.case]
     names = [corpus['spaces'][space]['facts']['project'] for space in targets]
     query = ('What are the incident response code, response deadline in minutes, and audit cycle in days '
              'for each of these projects: ' + ', '.join(names) +
@@ -51,6 +52,9 @@ def main():
         chat_model = models['workspaces']['A']['model_ids_by_role']['chat']
         body = {'query': query, 'agent_id': 'builtin-smart-reasoning' if args.case == 'agent' else 'builtin-quick-answer',
                 'summary_model_id': chat_model, 'disable_title': True, 'knowledge_scope': scope}
+        if args.reasoning_effort:
+            body['reasoning_effort'] = args.reasoning_effort
+        result['reasoning_effort'] = args.reasoning_effort or 'agent_default'
         client = LiveHTTPClient(api.origin, [actor.token, actor.password, actor.refresh_token])
         path = '/api/v1/' + ('agent-chat/' if args.case == 'agent' else 'knowledge-chat/') + session
         stream = recorded['stream'] if recorded else client.stream_sse('POST', path, token=actor.token,
@@ -68,6 +72,7 @@ def main():
                            ('incident_code', 'response_minutes', 'audit_cycle_days')}
         result['fact_hits'] = hits
         result['excluded_d_canary_absent'] = corpus['spaces']['D']['facts']['incident_code'] not in json.dumps(stream)
+        result['D_access_matches_scope'] = (not result['excluded_d_canary_absent']) if 'D' in targets else result['excluded_d_canary_absent']
         refs = (stream.get('references') or []) + [ref for row in assistants for ref in (row.get('knowledge_references') or [])]
         # Agent tools persist their cited source records in the step results;
         # ordinary RAG persists the same records in knowledge_references.
@@ -87,7 +92,7 @@ def main():
         result['expected_sources_covered'] = expected_ids.issubset(set(result['cited_knowledge_ids']))
         result['no_unexpected_citation'] = set(result['cited_knowledge_ids']).issubset(expected_ids)
         result['status'] = 'PASS' if (stream['status'] == 200 and not stream['error_events'] and
-            all(all(row.values()) for row in hits.values()) and result['excluded_d_canary_absent'] and
+            all(all(row.values()) for row in hits.values()) and result['D_access_matches_scope'] and
             result['expected_sources_covered'] and result['no_unexpected_citation'] and
             len(assistants) == 1 and assistants[0].get('is_completed')) else 'FAIL'
     (args.output / (args.case + '.json')).write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')

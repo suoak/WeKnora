@@ -4275,11 +4275,17 @@
   "paired_end_to_end_latency_ms": {
     "current_workspace": {
       "ttfb_ms": 109.0,
-      "total_ms": 9016.0
+      "total_ms": 9016.0,
+      "max_total_ms": 19828.0,
+      "paired_samples": 3
     },
     "all_accessible_workspaces": {
       "ttfb_ms": 109.0,
-      "total_ms": 9140.0
+      "total_ms": 9140.0,
+      "max_total_ms": 39281.0,
+      "paired_samples": 3
     }
-  }
+  },
+  "evidence_recall_definition": "document-level recall against controlled expected source IDs",
+  "latency_definition": "end-to-end HTTP conversation duration including model generation, not retrieval-only time"
 }
