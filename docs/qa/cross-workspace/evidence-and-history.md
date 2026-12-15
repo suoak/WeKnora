@@ -25,6 +25,16 @@ and stored retrieval prompts cannot be replayed into a strict model context.
 MySQL metadata predicates are implemented but have not been exercised on an
 actual MySQL instance; SQLite and PostgreSQL are the tested database backends.
 
+Strict Web tool registration and execution both admit only reviewed knowledge
+read tools, SQL/CSV/XLSX analysis, Wiki reading and the existing public Web
+search/fetch tools. Persistent sandbox file/shell tools, memory/todo history,
+unverified external MCP output and mutation tools are unavailable in this mode
+until they carry enforceable source provenance. This prevents old workspace
+files from reintroducing revoked document content. The legacy API and Personal
+MCP tool policies are unchanged. `linux-tool-read-boundary/linux-result.json`
+records passing denial-before-execution, registration and legacy compatibility
+tests; it does not certify a provenance-aware persistent sandbox implementation.
+
 Actual evidence, each limited to its recorded source hashes:
 
 | Receipt | Result and limits |

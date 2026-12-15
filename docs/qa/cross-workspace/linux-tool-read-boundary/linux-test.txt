@@ -1,0 +1,139 @@
+=== RUN   TestWebDatabaseQueryUsesActualOwnersAndDocumentACL
+INFO [2026-12-15 04:07:53.980] [] database_query.go:128[execute] | [Tool][DatabaseQuery] Execute started
+INFO [2026-12-15 04:07:53.980] [] database_query.go:154[execute] | [Tool][DatabaseQuery] Original SQL query:
+SELECT id, title FROM knowledges ORDER BY id
+INFO [2026-12-15 04:07:53.980] [] database_query.go:155[execute] | [Tool][DatabaseQuery] Tenant ID: 1
+DEBUG[2026-12-15 04:07:53.980] [] database_query.go:158[execute] | [Tool][DatabaseQuery] Validating and securing SQL...
+INFO [2026-12-15 04:07:53.984] [] database_query.go:168[execute] | [Tool][DatabaseQuery] Secured SQL query:
+SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'a' AND knowledges.id IN ('a-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 1) ORDER BY id
+INFO [2026-12-15 04:07:53.984] [] database_query.go:169[execute] | Executing secured SQL query - original: SELECT id, title FROM knowledges ORDER BY id, secured: SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'a' AND knowledges.id IN ('a-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 1) ORDER BY id, tenant_id: 1
+INFO [2026-12-15 04:07:53.984] [] database_query.go:173[execute] | [Tool][DatabaseQuery] Executing query against database...
+DEBUG[2026-12-15 04:07:53.984] [] database_query.go:184[execute] | [Tool][DatabaseQuery] Query executed successfully, processing rows...
+INFO [2026-12-15 04:07:53.984] [] database_query.go:243[execute] | [Tool][DatabaseQuery] Retrieved 1 rows with 2 columns
+DEBUG[2026-12-15 04:07:53.984] [] database_query.go:244[execute] | [Tool][DatabaseQuery] Columns: [id title]
+DEBUG[2026-12-15 04:07:53.984] [] database_query.go:248[execute] | [Tool][DatabaseQuery] First row sample:
+DEBUG[2026-12-15 04:07:53.984] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   id: a-allowed
+DEBUG[2026-12-15 04:07:53.984] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   title: allowed A
+DEBUG[2026-12-15 04:07:53.984] [] database_query.go:255[execute] | [Tool][DatabaseQuery] Formatting query results...
+INFO [2026-12-15 04:07:53.984] [] database_query.go:258[execute] | [Tool][DatabaseQuery] Execute completed successfully: 1 rows returned
+INFO [2026-12-15 04:07:53.985] [] database_query.go:128[execute] | [Tool][DatabaseQuery] Execute started
+INFO [2026-12-15 04:07:53.985] [] database_query.go:154[execute] | [Tool][DatabaseQuery] Original SQL query:
+SELECT id, title FROM knowledges ORDER BY id
+INFO [2026-12-15 04:07:53.985] [] database_query.go:155[execute] | [Tool][DatabaseQuery] Tenant ID: 2
+DEBUG[2026-12-15 04:07:53.985] [] database_query.go:158[execute] | [Tool][DatabaseQuery] Validating and securing SQL...
+INFO [2026-12-15 04:07:53.986] [] database_query.go:168[execute] | [Tool][DatabaseQuery] Secured SQL query:
+SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'b' AND knowledges.id IN ('b-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 2) ORDER BY id
+INFO [2026-12-15 04:07:53.986] [] database_query.go:169[execute] | Executing secured SQL query - original: SELECT id, title FROM knowledges ORDER BY id, secured: SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'b' AND knowledges.id IN ('b-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 2) ORDER BY id, tenant_id: 2
+INFO [2026-12-15 04:07:53.986] [] database_query.go:173[execute] | [Tool][DatabaseQuery] Executing query against database...
+DEBUG[2026-12-15 04:07:53.986] [] database_query.go:184[execute] | [Tool][DatabaseQuery] Query executed successfully, processing rows...
+INFO [2026-12-15 04:07:53.986] [] database_query.go:243[execute] | [Tool][DatabaseQuery] Retrieved 1 rows with 2 columns
+DEBUG[2026-12-15 04:07:53.986] [] database_query.go:244[execute] | [Tool][DatabaseQuery] Columns: [id title]
+DEBUG[2026-12-15 04:07:53.986] [] database_query.go:248[execute] | [Tool][DatabaseQuery] First row sample:
+DEBUG[2026-12-15 04:07:53.986] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   id: b-allowed
+DEBUG[2026-12-15 04:07:53.986] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   title: allowed B
+DEBUG[2026-12-15 04:07:53.986] [] database_query.go:255[execute] | [Tool][DatabaseQuery] Formatting query results...
+INFO [2026-12-15 04:07:53.986] [] database_query.go:258[execute] | [Tool][DatabaseQuery] Execute completed successfully: 1 rows returned
+--- PASS: TestWebDatabaseQueryUsesActualOwnersAndDocumentACL (0.02s)
+=== RUN   TestRegisterTool_DuplicateRejected
+WARNING[2026-12-15 04:07:53.996] [] registry.go:100[registerTool] | [ToolRegistry] Duplicate tool registration rejected: search (first-wins policy)
+--- PASS: TestRegisterTool_DuplicateRejected (0.00s)
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/shell_exec
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="shell_exec"
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="shell_exec"
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="shell_exec"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/read_file
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="read_file"
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="read_file"
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="read_file"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/call_mcp_tool
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="call_mcp_tool"
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="call_mcp_tool"
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="call_mcp_tool"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/wiki_write_page
+INFO [2026-12-15 04:07:53.996] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="wiki_write_page"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="wiki_write_page"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="wiki_write_page"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/search_memory
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="search_memory"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="search_memory"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="search_memory"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/todo_write
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="todo_write"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="todo_write"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="todo_write"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/unreviewed_external_tool
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="unreviewed_external_tool"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="unreviewed_external_tool"
+INFO [2026-12-15 04:07:53.997] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="unreviewed_external_tool"
+--- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/shell_exec (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/read_file (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/call_mcp_tool (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/wiki_write_page (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/search_memory (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/todo_write (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/unreviewed_external_tool (0.00s)
+=== RUN   TestWebRegistryRetainsReviewedKnowledgeReadTools
+--- PASS: TestWebRegistryRetainsReviewedKnowledgeReadTools (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/agent/tools 0.782s
+=== RUN   TestRegisterToolsMapsRetiredRetrievalToolsToSuccessors
+INFO [2026-12-15 04:08:46.395] [] agent_service.go:1042[registerTools] | Using custom allowed tools from config: [search_knowledge read_document thinking]
+INFO [2026-12-15 04:08:46.395] [] agent_service.go:1154[registerTools] | search_memory not registered: long-term memory is off for this request
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1350[registerTools] | Registered 3 tools
+--- PASS: TestRegisterToolsMapsRetiredRetrievalToolsToSuccessors (0.00s)
+=== RUN   TestRegisterToolsOffersGraphToolOnlyWithGraphEnabledKB
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1042[registerTools] | Using custom allowed tools from config: [search_knowledge query_knowledge_graph]
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1154[registerTools] | search_memory not registered: long-term memory is off for this request
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1226[registerTools] | Dropped query_knowledge_graph because no graph-enabled KB is in scope
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1350[registerTools] | Registered 1 tools
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1042[registerTools] | Using custom allowed tools from config: [search_knowledge query_knowledge_graph]
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1154[registerTools] | search_memory not registered: long-term memory is off for this request
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1350[registerTools] | Registered 2 tools
+--- PASS: TestRegisterToolsOffersGraphToolOnlyWithGraphEnabledKB (0.00s)
+=== RUN   TestRegisterToolsDefaultSurface
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1045[registerTools] | Using default allowed tools: [search_knowledge read_document list_documents search_conversations]
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1154[registerTools] | search_memory not registered: long-term memory is off for this request
+INFO [2026-12-15 04:08:46.396] [] agent_service.go:1350[registerTools] | Registered 4 tools
+--- PASS: TestRegisterToolsDefaultSurface (0.00s)
+=== RUN   TestRegisterToolsKeepsDocumentReadersForWikiOnlyScope
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1042[registerTools] | Using custom allowed tools from config: [wiki_search wiki_read_page read_document list_documents search_knowledge]
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1154[registerTools] | search_memory not registered: long-term memory is off for this request
+WARNING[2026-12-15 04:08:46.397] [] agent_service.go:1217[registerTools] | Dropped RAG tools [search_knowledge] because no RAG-capable KB is in scope
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1350[registerTools] | Registered 4 tools
+--- PASS: TestRegisterToolsKeepsDocumentReadersForWikiOnlyScope (0.00s)
+=== RUN   TestRegisterToolsOffersWikiWritesOnlyForWritableKBs
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1042[registerTools] | Using custom allowed tools from config: [wiki_read_page wiki_read_issue wiki_write_page wiki_replace_text wiki_rename_page wiki_delete_page wiki_flag_issue wiki_update_issue]
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1154[registerTools] | search_memory not registered: long-term memory is off for this request
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1350[registerTools] | Registered 2 tools
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1042[registerTools] | Using custom allowed tools from config: [wiki_read_page wiki_read_issue wiki_write_page wiki_replace_text wiki_rename_page wiki_delete_page wiki_flag_issue wiki_update_issue]
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1154[registerTools] | search_memory not registered: long-term memory is off for this request
+INFO [2026-12-15 04:08:46.397] [] agent_service.go:1350[registerTools] | Registered 8 tools
+--- PASS: TestRegisterToolsOffersWikiWritesOnlyForWritableKBs (0.00s)
+=== RUN   TestScopedSuggestionsStopBeforeCacheOrModelAccess
+--- PASS: TestScopedSuggestionsStopBeforeCacheOrModelAccess (0.00s)
+=== RUN   TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination
+--- PASS: TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination (0.00s)
+=== RUN   TestBuildAgentConfig_TagOnlyScopePreservesRetrievalTarget
+INFO [2026-12-15 04:08:46.453] [] session_agent_qa.go:713[configureSkillsFromAgent] | SkillsSelectionMode=: skills disabled
+INFO [2026-12-15 04:08:46.453] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=true, RetrieveKBOnlyWhenMentioned=false, KBSelectionMode=all
+INFO [2026-12-15 04:08:46.453] [] session_qa_helpers.go:61[resolveKnowledgeBases] | Using request-specified targets: kbs=[], docs=[]
+INFO [2026-12-15 04:08:46.453] [] session_agent_qa.go:440[buildAgentConfig] | Custom agent config applied: MaxIterations=0, Temperature=0.00, AllowedTools=[search_knowledge read_document list_documents search_conversations], WebSearchEnabled=false
+INFO [2026-12-15 04:08:46.453] [] session_agent_qa.go:458[buildAgentConfig] | Merged agent config from tenant 100 and session session-1
+INFO [2026-12-15 04:08:46.453] [] session_agent_qa.go:466[buildAgentConfig] | Agent configured with 1 tag-scoped search target(s)
+INFO [2026-12-15 04:08:46.453] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 0 full KB, 1 partial/tag KB, kbTenantMap=map[doc-kb:100]
+INFO [2026-12-15 04:08:46.453] [] session_agent_qa.go:495[buildAgentConfig] | Agent search targets built: 1 targets
+--- PASS: TestBuildAgentConfig_TagOnlyScopePreservesRetrievalTarget (0.00s)
+=== RUN   TestPrepareWebKnowledgeQAScopeAndForgery
+--- PASS: TestPrepareWebKnowledgeQAScopeAndForgery (0.00s)
+=== RUN   TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+--- PASS: TestPrepareWebKnowledgeQARequiresServerAdmissionProof (0.00s)
+=== RUN   TestPrepareWebKnowledgeQABindsLiveEvidenceProvider
+--- PASS: TestPrepareWebKnowledgeQABindsLiveEvidenceProvider (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACustomAgentIntersection
+--- PASS: TestPrepareWebKnowledgeQACustomAgentIntersection (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection
+--- PASS: TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.889s

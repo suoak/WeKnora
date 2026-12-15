@@ -432,6 +432,97 @@ func newMessageScopedFileServeHandler(
 	}
 }
 
+// newWebMessageSourceServeHandler serves source files referenced by a message
+// carrying a persisted cross-workspace KnowledgeScope snapshot. Unlike the
+// legacy message proxy it accepts only direct Web principals, reconstructs live
+// workspace/KB/document permission and never falls back to Portal, org share or
+// shared-agent authorization. Errors are opaque and never include locators.
+func newWebMessageSourceServeHandler(
+	messageService messageFileLookup,
+	tenantService interfaces.TenantService,
+	globalFileService interfaces.FileService,
+	storageResolver interfaces.StorageBackendResolver,
+	resourceCatalog interfaces.ResourceCatalog,
+	kbService interfaces.KnowledgeBaseService,
+	knowledgeService interfaces.KnowledgeService,
+	resolver *access.WebWorkspaceAccessResolver,
+	policy access.WebKnowledgePolicy,
+) gin.HandlerFunc {
+	var resourceBindings interfaces.KBResourceLookup
+	if catalog, ok := resourceCatalog.(interfaces.KBResourceLookup); ok {
+		resourceBindings = catalog
+	}
+	var messageBindings interfaces.MessageFileBindingLookup
+	if catalog, ok := resourceCatalog.(interfaces.MessageFileBindingLookup); ok {
+		messageBindings = catalog
+	}
+	var kbLookup access.WebKnowledgeLookup
+	if kbService != nil {
+		kbLookup = kbService
+	}
+	var documentLookup access.WebDocumentLookup
+	if knowledgeService != nil {
+		documentLookup = knowledgeService
+	}
+	deps := access.WebMessageFileDeps{
+		Resolver:       resolver,
+		KnowledgeBases: kbLookup,
+		Documents:      documentLookup,
+		Bindings:       resourceBindings,
+		FileBindings:   messageBindings,
+		Policy:         policy,
+	}
+	return func(c *gin.Context) {
+		ctx := c.Request.Context()
+		principal, ok := types.PrincipalFromContext(ctx)
+		if !ok {
+			writeWebSourceError(c, access.ErrUnauthorized)
+			return
+		}
+		if principal.Type != types.PrincipalWebUser {
+			writeWebSourceError(c, access.ErrForbidden)
+			return
+		}
+		if _, keyed := types.TenantAPIKeyScopeFromContext(ctx); keyed ||
+			ctx.Value(types.TenantAPIKeyScopeContextKey) != nil {
+			writeWebSourceError(c, access.ErrForbidden)
+			return
+		}
+		reference := strings.TrimSpace(c.Query("file_path"))
+		if reference == "" || strings.Contains(reference, "..") {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		caller := types.CallerFromContext(ctx)
+		if caller.TenantID == 0 || caller.UserID == "" || messageService == nil {
+			writeWebSourceError(c, access.ErrUnauthorized)
+			return
+		}
+		message, err := messageService.GetMessage(ctx, c.Param("id"), c.Param("message_id"))
+		if err != nil || message == nil {
+			writeWebSourceError(c, access.ErrNotFound)
+			return
+		}
+		file, err := access.ResolveWebMessageFile(ctx, message, reference, resourceCatalog, deps)
+		if err != nil {
+			writeWebSourceError(c, err)
+			return
+		}
+		serveAuthorizedFile(c, file, tenantService, globalFileService, storageResolver, "web message sources")
+	}
+}
+
+func writeWebSourceError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, access.ErrUnauthorized):
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+	case errors.Is(err, access.ErrNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+	default:
+		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+	}
+}
+
 // Storage consumes the authorized locator; it never infers permissions from
 // a context tenant or attempts a different resource after an authorization error.
 func serveAuthorizedFile(c *gin.Context, file access.FileAccess, tenants interfaces.TenantService,
@@ -515,6 +606,7 @@ func serveMessageScopedFiles(
 	kbShareService interfaces.KBShareService,
 	kbService interfaces.KnowledgeBaseService,
 	knowledgeService interfaces.KnowledgeService,
+	webResolver *access.WebWorkspaceAccessResolver,
 ) {
 	g.apiKeyRoute(
 		r,
@@ -534,6 +626,26 @@ func serveMessageScopedFiles(
 				KBs:        kbService,
 				Knowledges: knowledgeService,
 			},
+		),
+	)
+
+	// Direct Web-user route for messages carrying a cross-workspace scope
+	// snapshot. It is deliberately not declared in the API-key policy table, so
+	// API keys, embed and other service principals are default-denied. The
+	// container-injected shared resolver is required so the configured common
+	// KnowledgePolicy is preserved; a nil resolver fails closed.
+	r.Group("/sessions", g.Viewer()).GET(
+		"/:id/messages/:message_id/sources",
+		newWebMessageSourceServeHandler(
+			messageService,
+			tenantService,
+			globalFileService,
+			storageResolver,
+			resourceCatalog,
+			kbService,
+			knowledgeService,
+			webResolver,
+			nil,
 		),
 	)
 }

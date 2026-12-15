@@ -1783,7 +1783,13 @@ func (h *Handler) runVLMAnalysisIfNeeded(streamCtx *sseStreamContext, reqCtx *qa
 func (h *Handler) emptyKnowledgeScopeForVLM(
 	vlmCtx context.Context, reqCtx *qaRequestContext,
 ) (context.Context, error) {
-	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(vlmCtx); strict {
+	// An existing strict scope is reused after revalidation; any malformed
+	// strict-scope marker fails closed through WebKnowledgeReadScopeFromContext.
+	// A workspace-only context (the scoped async context before retrieval is
+	// prepared) must not be mistaken for one: it is handled by the local
+	// empty-KB child path below while the general model guard stays strict.
+	if vlmCtx != nil && vlmCtx.Value(types.WebKnowledgeAccessContextKey) != nil {
+		scope, _, err := access.WebKnowledgeReadScopeFromContext(vlmCtx)
 		if err != nil || scope == nil {
 			return nil, access.ErrForbidden
 		}

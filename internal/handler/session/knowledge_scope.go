@@ -4,6 +4,8 @@ import (
 	"context"
 	stderrors "errors"
 	"net/http"
+	"os"
+	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -12,15 +14,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// scopedRetrievalWired reports whether the QA service pipeline consumes
-// QARequest.KnowledgeScope end to end (per-workspace retrieval, tools,
-// provenance and source closure). Until it does, admission resolves and
-// validates a scoped request but must fail closed instead of silently
-// falling back to legacy single-workspace retrieval: a user who asked for
-// cross-workspace QA would otherwise get an answer that looks complete while
-// covering one workspace. Flip this to true only together with the retrieval
-// wiring, never before.
-const scopedRetrievalWired = false
+// scopedRetrievalWired is a server-only rollout gate, read once at startup.
+// It defaults off while final acceptance is pending. An isolated test app can
+// enable the integrated pipeline without changing authentication or source
+// policy. Request fields and headers can never select this gate.
+var scopedRetrievalWired = webKnowledgeScopeRolloutEnabled(os.Getenv("KNOWHUB_WEB_KNOWLEDGE_SCOPE_ENABLED"))
+
+func webKnowledgeScopeRolloutEnabled(value string) bool {
+	return strings.EqualFold(strings.TrimSpace(value), "true")
+}
 
 // knowledgeScopeCatalogKB is the catalog projection of one knowledge base.
 // It carries display/filter metadata only — no storage credentials, source
