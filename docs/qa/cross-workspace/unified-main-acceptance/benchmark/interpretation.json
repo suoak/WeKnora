@@ -1,0 +1,30 @@
+{
+  "status": "MEASURED",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "fact_questions_passed": 20,
+  "expected_document_recall": 27,
+  "total_returned_document_references": 82,
+  "expected_document_fraction": 0.32926829268292684,
+  "scope_owner_validation_rate": 1.0,
+  "timings": {
+    "current_workspace": {
+      "ttfb_ms": 125.0,
+      "total_ms": 10593.0,
+      "max_total_ms": 21391.0,
+      "paired_samples": 3
+    },
+    "all_accessible_workspaces": {
+      "ttfb_ms": 141.0,
+      "total_ms": 30500.0,
+      "max_total_ms": 47922.0,
+      "paired_samples": 3
+    }
+  },
+  "limitations": [
+    "4 controlled fact documents, including3 authorized; other earlier authorized derived fixtures are also searchable.",
+    "Returned reference inventories contain authorized non-target documents; scope validation is not a citation relevance score.",
+    "Paired medians use only3 samples per mode and include model generation.",
+    "First SSE event timing is not first answer-token latency.",
+    "This is not production-scale throughput or zero-leakage certification."
+  ]
+}
