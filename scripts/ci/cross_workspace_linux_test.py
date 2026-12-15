@@ -44,7 +44,8 @@ def main():
         cache_options = ['-v', prior_cache + ':/reuse-cache', '-e', 'GOCACHE=/reuse-cache']
     receipt = {'status': 'FAIL', 'container': name, 'remote_directory': remote_dir,
                'build_cache_snapshot': args.reuse_cache_from or name, 'image': args.image,
-               'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
+               'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+               'go_package_timeout': '20m', 'runner_timeout_seconds': 2400}
     names = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=root,
     ).decode().split('\0')
@@ -105,7 +106,7 @@ def main():
                        '-v', '/home/aqyfzx/go/pkg/mod:/go/pkg/mod', '-w', '/work',
                        *cache_options,
                        args.image,
-                       'go', 'test', '-p', '1', '-count=1', '-v', *packages, '-run', args.run]
+                       'go', 'test', '-p', '1', '-timeout', '20m', '-count=1', '-v', *packages, '-run', args.run]
             script = (
                 "import hashlib,pathlib,subprocess,tarfile,json\n"
                 f"p=pathlib.Path({remote_dir!r}); name={name!r}\n"
