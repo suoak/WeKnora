@@ -1,0 +1,65 @@
+{
+  "status": "PASS",
+  "previous_main": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "final_application_main": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "identical_backend_runtime_sources": [
+    {
+      "path": "internal",
+      "before_tree_entry": "040000 tree 76620359d82f9e2a3c9ca01a8fb5ae10e379521d\tinternal",
+      "after_tree_entry": "040000 tree 76620359d82f9e2a3c9ca01a8fb5ae10e379521d\tinternal"
+    },
+    {
+      "path": "cmd",
+      "before_tree_entry": "040000 tree 202883e29a7e04020bd3609ceb02593045f4a513\tcmd",
+      "after_tree_entry": "040000 tree 202883e29a7e04020bd3609ceb02593045f4a513\tcmd"
+    },
+    {
+      "path": "pkg",
+      "before_tree_entry": "",
+      "after_tree_entry": ""
+    },
+    {
+      "path": "third_party",
+      "before_tree_entry": "040000 tree 2467994bcb2a13590fa000ad9ec405d14a8a3abf\tthird_party",
+      "after_tree_entry": "040000 tree 2467994bcb2a13590fa000ad9ec405d14a8a3abf\tthird_party"
+    },
+    {
+      "path": "docreader/client",
+      "before_tree_entry": "040000 tree 06675da3d94131f1744945d9ff9cb979a3d6f9c0\tdocreader/client",
+      "after_tree_entry": "040000 tree 06675da3d94131f1744945d9ff9cb979a3d6f9c0\tdocreader/client"
+    },
+    {
+      "path": "docreader/proto",
+      "before_tree_entry": "040000 tree 06fe0778a465535bb3f4376cd774471528faa346\tdocreader/proto",
+      "after_tree_entry": "040000 tree 06fe0778a465535bb3f4376cd774471528faa346\tdocreader/proto"
+    },
+    {
+      "path": "config",
+      "before_tree_entry": "040000 tree eccb6cbec3774b7c0984d44729331b3726834156\tconfig",
+      "after_tree_entry": "040000 tree eccb6cbec3774b7c0984d44729331b3726834156\tconfig"
+    },
+    {
+      "path": "migrations",
+      "before_tree_entry": "040000 tree f627022b871ec3c938f4b9d62d3f1ec98b223d0e\tmigrations",
+      "after_tree_entry": "040000 tree f627022b871ec3c938f4b9d62d3f1ec98b223d0e\tmigrations"
+    },
+    {
+      "path": "go.mod",
+      "before_tree_entry": "100644 blob 69cb16fce4035053f8ed8ce575cd77681d0948ac\tgo.mod",
+      "after_tree_entry": "100644 blob 69cb16fce4035053f8ed8ce575cd77681d0948ac\tgo.mod"
+    },
+    {
+      "path": "go.sum",
+      "before_tree_entry": "100644 blob 528734cfd6e2f0f0d5e50cbc675300976840ade5\tgo.sum",
+      "after_tree_entry": "100644 blob 528734cfd6e2f0f0d5e50cbc675300976840ade5\tgo.sum"
+    },
+    {
+      "path": "scripts/docker-entrypoint.sh",
+      "before_tree_entry": "100755 blob 504f0d63669e7bcab13b2dd748342a221bfa5819\tscripts/docker-entrypoint.sh",
+      "after_tree_entry": "100755 blob 504f0d63669e7bcab13b2dd748342a221bfa5819\tscripts/docker-entrypoint.sh"
+    }
+  ],
+  "only_product_change": "frontend historical layout classification and regression tests",
+  "new_image_build_status": "PASS",
+  "final_browser_verification": "PASS"
+}

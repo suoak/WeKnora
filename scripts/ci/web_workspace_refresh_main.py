@@ -177,7 +177,11 @@ def main():
     args.output_dir.mkdir(parents=True, exist_ok=True)
     if any(args.output_dir.iterdir()):
         raise ValueError('Use a new output directory; earlier deployment evidence must remain intact')
-    cfg = {'manifest': manifest, 'build': build, 'source_sha': args.source_sha,
+    # Build receipts retain thousands of source hashes locally. SSH exec only
+    # needs these immutable deployment identities, not the full evidence map.
+    deployment_images = {key: build[key] for key in (
+        'source_sha', 'app_image', 'app_image_id', 'frontend_image', 'frontend_image_id', 'binary_sha256')}
+    cfg = {'manifest': manifest, 'build': deployment_images, 'source_sha': args.source_sha,
            'activate': args.activate, 'run_id': uuid.uuid4().hex[:12]}
     receipt = {'status': 'FAIL', 'source_sha': args.source_sha, 'activated': False,
                'fixture_revalidation_required': True, 'final_acceptance_passed': False,
