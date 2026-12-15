@@ -47,7 +47,8 @@ func AuthorizeScopedMessageStream(
 	}
 	policy := effectiveWebKnowledgePolicy(deps.Resolver, deps.Policy)
 	if policy == nil {
-		if gate, ok := deps.Documents.(interface{ DocumentACLReadEnabled() bool }); ok && gate.DocumentACLReadEnabled() {
+		gate, ok := deps.Documents.(interface{ DocumentACLReadEnabled() bool })
+		if ok && gate.DocumentACLReadEnabled() {
 			return nil, nil, ErrForbidden
 		}
 	}

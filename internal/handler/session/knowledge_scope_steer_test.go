@@ -34,9 +34,9 @@ func TestSteerKnowledgeScopeAdmissionAndFrozenInject(t *testing.T) {
 	handler, _ := webScopeFixture()
 	ctx := webPrincipalContext("user-a", 1, types.TenantRoleOwner)
 	current := &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace}
-	handler.messageService = &steerMessageLookupStub{msg: &types.Message{ExecutionContext: types.MessageExecutionContext{
-		KnowledgeScope: current,
-	}}}
+	handler.messageService = &steerMessageLookupStub{msg: &types.Message{
+		ExecutionContext: types.MessageExecutionContext{KnowledgeScope: current},
+	}}
 	request := &SteerMessageRequest{KnowledgeScope: &types.KnowledgeScope{
 		Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2},
 	}}

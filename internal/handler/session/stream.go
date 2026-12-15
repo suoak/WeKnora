@@ -207,7 +207,8 @@ func (h *Handler) ContinueStream(c *gin.Context) {
 					streamCompletedNow = true
 				}
 
-				if !h.emitScopedStreamEvent(ctx, c, evt, message.RequestID, resourceRewriter, scoped, sessionID, messageID) {
+				if !h.emitScopedStreamEvent(ctx, c, evt, message.RequestID,
+					resourceRewriter, scoped, sessionID, messageID) {
 					return
 				}
 			}
@@ -364,7 +365,8 @@ func (h *Handler) handleAgentEventsForSSE(
 	waitForTitle bool,
 	resourceRewriter *storageurl.StreamRewriter,
 ) {
-	scoped := ctx.Value(types.WebWorkspaceAccessContextKey) != nil || ctx.Value(types.WebKnowledgeAccessContextKey) != nil
+	scoped := ctx.Value(types.WebWorkspaceAccessContextKey) != nil ||
+		ctx.Value(types.WebKnowledgeAccessContextKey) != nil
 	if scoped {
 		resourceRewriter = nil
 	}
@@ -457,7 +459,8 @@ func (h *Handler) handleAgentEventsForSSE(
 					return
 				}
 
-				if !h.emitScopedStreamEvent(ctx, c, evt, requestID, resourceRewriter, scoped, sessionID, assistantMessageID) {
+				if !h.emitScopedStreamEvent(ctx, c, evt, requestID,
+					resourceRewriter, scoped, sessionID, assistantMessageID) {
 					return
 				}
 			}
