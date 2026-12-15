@@ -81,6 +81,17 @@ import type { SuggestedQuestion } from "@/api/agent/index";
 import { questionOriginFromSuggestion, type SendMessageOptions } from '@/utils/questionOrigin';
 import { useMenuStore } from '@/stores/menu';
 import { useSettingsStore } from '@/stores/settings';
+import { useAuthStore } from '@/stores/auth';
+import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog';
+import {
+    cloneKnowledgeScope,
+    intersectKnowledgeBaseSelection,
+    knowledgeScopeValidationMessageKey,
+    normalizeActiveMemberships,
+    resolveCatalogWorkspacesForScope,
+    validateKnowledgeScopeAgainstMemberships,
+    type KnowledgeScope,
+} from '@/types/knowledgeScope';
 import { useUIStore } from '@/stores/ui';
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
@@ -93,11 +104,14 @@ const router = useRouter();
 const route = useRoute();
 const usemenuStore = useMenuStore();
 const settingsStore = useSettingsStore();
+const authStore = useAuthStore();
+const scopeCatalogStore = useKnowledgeScopeCatalogStore();
 onBeforeRouteLeave((to) => {
     // The first send carries the draft into its new session; abandoning the
     // composer must not make this a default for the next conversation.
     if (!to.path.startsWith('/platform/chat/') || !usemenuStore.isFirstSession) {
         settingsStore.reasoningEffortOverride = '';
+        settingsStore.resetKnowledgeScope();
     }
 });
 const uiStore = useUIStore();
@@ -227,8 +241,44 @@ const sendMsg = (value: string, modelId: string, mentionedItems: any[], imageFil
 }
 
 async function createNewSession(value: string, modelId: string, mentionedItems: any[] = [], imageFiles: any[] = [], attachmentFiles: any[] = [], options: SendMessageOptions = {}) {
-    const selectedKbs = settingsStore.settings.selectedKnowledgeBases || [];
+    const isSharedAgent = Boolean(settingsStore.selectedAgentSourceTenantId && settingsStore.selectedAgentId);
+    let selectedKbs = settingsStore.settings.selectedKnowledgeBases || [];
     const selectedFiles = settingsStore.settings.selectedFiles || [];
+    let initialScope: KnowledgeScope | null = null;
+
+    if (!isSharedAgent) {
+        if (normalizeActiveMemberships(authStore.memberships).length === 0) {
+            try {
+                await authStore.ensureAuthMe();
+            } catch {
+                // Fail closed below if memberships remain empty
+            }
+        }
+        const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
+        const memberships = normalizeActiveMemberships(authStore.memberships);
+        const validation = validateKnowledgeScopeAgainstMemberships(
+            settingsStore.knowledgeScope,
+            memberships,
+            currentTid,
+        );
+        if (!validation.valid || !validation.normalized || settingsStore.knowledgeScopeInvalidReason) {
+            MessagePlugin.warning(t(knowledgeScopeValidationMessageKey(validation.errorCode)));
+            return;
+        }
+        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
+            await scopeCatalogStore.ensureLoaded();
+        }
+        if (scopeCatalogStore.status !== 'ready') {
+            MessagePlugin.error(scopeCatalogStore.errorMessage || t('knowledgeScope.errors.sendBlockedCatalog'));
+            return;
+        }
+        initialScope = cloneKnowledgeScope(validation.normalized) ?? null;
+        const allowedKbSet = new Set(
+            resolveCatalogWorkspacesForScope(scopeCatalogStore.workspaces, memberships, currentTid, validation.normalized)
+                .flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
+        );
+        selectedKbs = intersectKnowledgeBaseSelection(selectedKbs, allowedKbSet);
+    }
 
     // 构建 session 数据，包含 Agent 配置
     const sessionData: any = {};
@@ -246,7 +296,10 @@ async function createNewSession(value: string, modelId: string, mentionedItems: 
     try {
         const res = await createSessions(withOptionalProjectDir(sessionData, selectedProjectDir.value));
         if (res.data && res.data.id) {
-            await navigateToSession(res.data.id, value, modelId, mentionedItems, imageFiles, attachmentFiles, options);
+            await navigateToSession(res.data.id, value, modelId, mentionedItems, imageFiles, attachmentFiles, {
+                ...options,
+                initialKnowledgeScope: initialScope,
+            });
         } else {
             console.error('[createChat] Failed to create session');
             MessagePlugin.error(t('createChat.messages.createFailed'));
@@ -257,7 +310,15 @@ async function createNewSession(value: string, modelId: string, mentionedItems: 
     }
 }
 
-const navigateToSession = async (sessionId: string, value: string, modelId: string, mentionedItems: any[], imageFiles: any[] = [], attachmentFiles: any[] = [], options: SendMessageOptions = {}) => {
+const navigateToSession = async (
+    sessionId: string,
+    value: string,
+    modelId: string,
+    mentionedItems: any[],
+    imageFiles: any[] = [],
+    attachmentFiles: any[] = [],
+    options: SendMessageOptions & { initialKnowledgeScope?: KnowledgeScope | null } = {}
+) => {
     const now = new Date().toISOString();
     let obj = {
         title: t('createChat.newSessionTitle'),
@@ -270,6 +331,7 @@ const navigateToSession = async (sessionId: string, value: string, modelId: stri
     };
     usemenuStore.updataMenuChildren(obj);
     usemenuStore.changeIsFirstSession(true);
+    usemenuStore.setFirstKnowledgeScope(options.initialKnowledgeScope ?? null);
     usemenuStore.changeFirstQuery(value, mentionedItems, modelId, imageFiles, attachmentFiles, options.questionOrigin ?? null);
     router.push(`/platform/chat/${sessionId}`);
 }

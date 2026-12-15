@@ -8170,4 +8170,48 @@ Object.assign(messages.portalMap, {
 })
 messages.portalExperience.heroDescription = '市場洞察、研究開発、ライフサイクル管理をつなぎ、知識の蓄積・連携・検索・質問・再利用を促進します。'
 
+Object.assign(messages, {
+  knowledgeScope: {
+    title: 'ナレッジ参照範囲',
+    previewTag: 'プレビュー',
+    workspaceSection: 'ワークスペース範囲',
+    selectWorkspaces: 'ワークスペースを選択',
+    currentBadge: '現在',
+    optionalKbFilter: '任意のナレッジベース絞り込み',
+    loadingCatalog: 'ワークスペースのナレッジカタログを読み込み中...',
+    noCatalogKbs: 'この範囲に利用可能なナレッジベースはありません。',
+    workspaceNoKbs: 'このワークスペースにはナレッジベースがありません。',
+    emptySelectedLabel: 'ワークスペースを選択',
+    sharedAgentLocked: '共有エージェント範囲',
+    sharedAgentLockedHint: 'この共有エージェントは固定のワークスペース設定を使用します。',
+    sourceSpace: '所属ワークスペース',
+    short: {
+      all: 'すべてのワークスペース',
+      current: '現在のワークスペース',
+      selectedCount: '{count} 件選択',
+    },
+    modes: {
+      allAccessible: 'アクセス可能なすべてのワークスペース',
+      allAccessibleDesc: '所属するすべての有効なワークスペースを検索します。',
+      currentWorkspace: '現在のワークスペース',
+      currentWorkspaceDesc: '現在アクティブなワークスペースのみに制限します。',
+      currentWorkspaceNamed: '「{name}」ワークスペースのみに制限します。',
+      selected: '選択したワークスペース',
+      selectedDesc: '所属ワークスペースを 1 つ以上選択します。',
+    },
+    errors: {
+      selectedEmpty: '送信する前に少なくとも 1 つのワークスペースを選択してください。',
+      noActiveMemberships: '有効なワークスペースメンバーシップが見つかりません。',
+      currentNotMember: '現在のワークスペースは有効なメンバーシップに含まれていません。',
+      staleSelectedWorkspaces: '選択したワークスペースに無効または権限のない項目が含まれています。選択を更新してください。',
+      catalogUnavailable: '利用可能なワークスペースおよびナレッジベースを確認できません。',
+      tooManyWorkspaces: '選択されたワークスペース数が上限を超えています。',
+      tooManyKbs: '絞り込みのナレッジベース数が上限を超えています。',
+      invalidScope: '指定されたナレッジ参照範囲は無効です。',
+      sendBlockedInvalid: '送信する前に無効なワークスペース範囲を修正してください。',
+      sendBlockedCatalog: 'ナレッジ範囲カタログを利用できません。再試行してから送信してください。',
+    },
+  },
+})
+
 export default messages

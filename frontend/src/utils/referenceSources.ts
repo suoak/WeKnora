@@ -9,6 +9,10 @@ export type KnowledgeReferenceLike = {
   knowledge_title?: string
   knowledge_filename?: string
   knowledge_base_id?: string
+  knowledge_base_name?: string
+  workspace_name?: string
+  tenant_name?: string
+  tenant_id?: number
   chunk_index?: number
   chunk_type?: string
   content?: string
@@ -19,6 +23,11 @@ export type KnowledgeReferenceLike = {
   source_locators?: SourceLocator[]
   /** After merging a document's chunks: the first one with positions. */
   source_chunk_id?: string
+}
+
+export type ReferenceOriginLookup = {
+  kbById?: Map<string, { name?: string; workspaceName?: string; tenantId?: number }>
+  workspaceByTenantId?: Map<number, string>
 }
 
 export type ReferenceListItem = {
@@ -37,6 +46,9 @@ export type ReferenceListItem = {
   sourceChunkId?: string
   knowledgeId?: string
   knowledgeBaseId?: string
+  knowledgeBaseName?: string
+  workspaceName?: string
+  tenantId?: number
   content?: string
 }
 
@@ -169,13 +181,62 @@ function buildWebItem(item: KnowledgeReferenceLike, index: number): ReferenceLis
   }
 }
 
-function buildDocumentItem(item: KnowledgeReferenceLike, index: number): ReferenceListItem {
+export function resolveReferenceOrigin(
+  item: KnowledgeReferenceLike | null | undefined,
+  lookup?: ReferenceOriginLookup,
+): { workspaceName?: string; knowledgeBaseName?: string; tenantId?: number } {
+  if (!item) return {}
+  const meta = item.metadata || {}
+  const kbId = item.knowledge_base_id ? String(item.knowledge_base_id).trim() : ''
+  const kbEntry = kbId ? lookup?.kbById?.get(kbId) : undefined
+
+  const rawTenantId = item.tenant_id ?? (meta.tenant_id ? Number(meta.tenant_id) : undefined) ?? kbEntry?.tenantId
+  const tenantId = typeof rawTenantId === 'number' && Number.isSafeInteger(rawTenantId) && rawTenantId > 0
+    ? rawTenantId
+    : undefined
+
+  const rawKbName =
+    item.knowledge_base_name?.trim() ||
+    meta.knowledge_base_name?.trim() ||
+    meta.kb_name?.trim() ||
+    kbEntry?.name?.trim()
+  const rawWorkspaceName =
+    item.workspace_name?.trim() ||
+    item.tenant_name?.trim() ||
+    meta.workspace_name?.trim() ||
+    meta.tenant_name?.trim() ||
+    kbEntry?.workspaceName?.trim() ||
+    (tenantId ? lookup?.workspaceByTenantId?.get(tenantId)?.trim() : undefined)
+
+  return {
+    ...(rawWorkspaceName ? { workspaceName: rawWorkspaceName } : {}),
+    ...(rawKbName ? { knowledgeBaseName: rawKbName } : {}),
+    ...(tenantId ? { tenantId } : {}),
+  }
+}
+
+export function formatReferenceOriginLabel(origin: {
+  workspaceName?: string
+  knowledgeBaseName?: string
+}): string {
+  const parts = [origin.workspaceName?.trim(), origin.knowledgeBaseName?.trim()].filter(
+    (part): part is string => Boolean(part),
+  )
+  return parts.join(' · ')
+}
+
+function buildDocumentItem(
+  item: KnowledgeReferenceLike,
+  index: number,
+  lookup?: ReferenceOriginLookup,
+): ReferenceListItem {
   const chunkId = item.id || `${item.knowledge_id || 'doc'}-${item.chunk_index ?? index}`
   const title = item.knowledge_title || item.knowledge_filename || item.knowledge_id || 'Document'
   const documentKey =
     item.knowledge_id ||
     [item.knowledge_base_id, item.knowledge_title || item.knowledge_filename].filter(Boolean).join(':') ||
     chunkId
+  const origin = resolveReferenceOrigin(item, lookup)
   return {
     key: `doc:${documentKey}`,
     kind: 'document',
@@ -187,6 +248,9 @@ function buildDocumentItem(item: KnowledgeReferenceLike, index: number): Referen
     sourceChunkId: item.source_chunk_id,
     knowledgeId: item.knowledge_id,
     knowledgeBaseId: item.knowledge_base_id,
+    knowledgeBaseName: origin.knowledgeBaseName,
+    workspaceName: origin.workspaceName,
+    tenantId: origin.tenantId,
     snippet: truncateText(item.content || '', 220) || undefined,
     content: item.content,
   }
@@ -242,6 +306,11 @@ export function mergeDocumentReferences(refs: KnowledgeReferenceLike[]): Knowled
     if (!existing.knowledge_title && item.knowledge_title) existing.knowledge_title = item.knowledge_title
     if (!existing.knowledge_filename && item.knowledge_filename) existing.knowledge_filename = item.knowledge_filename
     if (!existing.knowledge_base_id && item.knowledge_base_id) existing.knowledge_base_id = item.knowledge_base_id
+    if (!existing.knowledge_base_name && item.knowledge_base_name) existing.knowledge_base_name = item.knowledge_base_name
+    if (!existing.workspace_name && item.workspace_name) existing.workspace_name = item.workspace_name
+    if (!existing.tenant_name && item.tenant_name) existing.tenant_name = item.tenant_name
+    if (!existing.tenant_id && item.tenant_id) existing.tenant_id = item.tenant_id
+    if (!existing.metadata && item.metadata) existing.metadata = { ...item.metadata }
     for (const chunkId of chunkIds) {
       if (!existing.chunk_ids?.includes(chunkId)) {
         existing.chunk_ids = [...(existing.chunk_ids || []), chunkId]
@@ -277,6 +346,7 @@ function mergeWebReferences(refs: KnowledgeReferenceLike[]): KnowledgeReferenceL
 
 export function buildReferenceSections(
   refs: KnowledgeReferenceLike[] | null | undefined,
+  lookup?: ReferenceOriginLookup,
 ): ReferenceDrawerSection[] {
   const list = Array.isArray(refs) ? refs.filter(Boolean) : []
   if (!list.length) return []
@@ -309,7 +379,7 @@ export function buildReferenceSections(
   }
 
   for (const item of mergeDocumentReferences(documentReferences)) {
-    docItems.push(buildDocumentItem(item, ++docIndex))
+    docItems.push(buildDocumentItem(item, ++docIndex, lookup))
   }
 
   for (const item of toolReferences) {
@@ -325,8 +395,9 @@ export function buildReferenceSections(
 
 export function buildReferenceList(
   refs: KnowledgeReferenceLike[] | null | undefined,
+  lookup?: ReferenceOriginLookup,
 ): ReferenceListItem[] {
-  return buildReferenceSections(refs).flatMap((section) => section.items)
+  return buildReferenceSections(refs, lookup).flatMap((section) => section.items)
 }
 
 export type ReferenceHighlightTarget = {
@@ -346,6 +417,9 @@ export type ReferenceSourceTarget = {
   chunkId: string
   knowledgeId: string
   knowledgeBaseId?: string
+  knowledgeBaseName?: string
+  workspaceName?: string
+  tenantId?: number
   title?: string
   fileName?: string
   knowledgeSource?: string
@@ -363,6 +437,7 @@ export type ReferenceSourceTarget = {
 export function resolveReferenceSource(
   refs: KnowledgeReferenceLike[] | null | undefined,
   target: ReferenceHighlightTarget | null | undefined,
+  lookup?: ReferenceOriginLookup,
 ): ReferenceSourceTarget | null {
   const chunkId = String(target?.chunkId || '').trim()
   if (!chunkId) return null
@@ -372,14 +447,18 @@ export function resolveReferenceSource(
   let ref = grouped
   if (!ref && target?.documentTitle) {
     const key = resolveReferenceHighlightKey(list, target)
-    const item = key ? buildReferenceList(list).find((i) => i.key === key && i.kind === 'document') : undefined
+    const item = key ? buildReferenceList(list, lookup).find((i) => i.key === key && i.kind === 'document') : undefined
     if (item?.knowledgeId) ref = list.find((r) => r.knowledge_id === item.knowledgeId)
   }
   if (!ref?.knowledge_id || isWebReference(ref) || isToolReference(ref) || ref.chunk_type === 'faq') return null
+  const origin = resolveReferenceOrigin(ref, lookup)
   return {
     chunkId,
     knowledgeId: ref.knowledge_id,
     knowledgeBaseId: ref.knowledge_base_id,
+    knowledgeBaseName: origin.knowledgeBaseName,
+    workspaceName: origin.workspaceName,
+    tenantId: origin.tenantId,
     title: ref.knowledge_title,
     fileName: ref.knowledge_filename,
     knowledgeSource: ref.knowledge_source,

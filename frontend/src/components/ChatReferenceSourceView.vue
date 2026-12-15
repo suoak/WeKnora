@@ -4,6 +4,7 @@
       <ArtifactFileIcon :file-name="displayName" />
       <div class="reference-source__meta-main">
         <h4 class="reference-source__title" :title="displayTitle">{{ displayTitle }}</h4>
+        <p v-if="sourceOriginLabel" class="reference-source__origin" :title="sourceOriginLabel">{{ sourceOriginLabel }}</p>
         <p v-if="statusText" class="reference-source__status" :class="`is-${status}`">{{ statusText }}</p>
       </div>
       <div ref="toolbarSlot" class="reference-source__toolbar" />
@@ -67,7 +68,8 @@ import DocumentPreview from '@/components/document-preview.vue'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import { getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base/index'
 import { isKnownPreviewableFile } from '@/utils/filePreview'
-import type { ReferenceSourceTarget } from '@/utils/referenceSources'
+import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog'
+import { formatReferenceOriginLabel, type ReferenceSourceTarget } from '@/utils/referenceSources'
 import {
   locatorPages,
   parseSourceLocators,
@@ -93,6 +95,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 const router = useRouter()
+const catalogStore = useKnowledgeScopeCatalogStore()
 
 type Mode = 'loading' | 'file' | 'web' | 'none'
 type Status = 'idle' | 'locating' | 'found' | 'page' | 'block' | 'ambiguous' | 'stale' | 'missing' | 'partial'
@@ -117,6 +120,21 @@ let shownKnowledgeId = ''
 
 const displayName = computed(() => meta.fileName || props.target.fileName || props.target.title || '')
 const displayTitle = computed(() => props.target.title || meta.title || displayName.value)
+const sourceOriginLabel = computed(() => {
+  let workspaceName = props.target.workspaceName
+  let knowledgeBaseName = props.target.knowledgeBaseName
+  if ((!workspaceName || !knowledgeBaseName) && props.target.knowledgeBaseId) {
+    for (const ws of catalogStore.workspaces || []) {
+      const hit = (ws.knowledge_bases || []).find((kb) => kb.id === props.target.knowledgeBaseId)
+      if (hit) {
+        workspaceName = workspaceName || ws.tenant_name
+        knowledgeBaseName = knowledgeBaseName || hit.name
+        break
+      }
+    }
+  }
+  return formatReferenceOriginLabel({ workspaceName, knowledgeBaseName })
+})
 
 const documentHref = computed(() => {
   if (!props.target.knowledgeBaseId) return ''
@@ -362,6 +380,16 @@ watch(
   font-weight: 500;
   line-height: 20px;
   color: var(--td-text-color-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reference-source__origin {
+  margin: 2px 0 0;
+  font-size: var(--app-text-xs);
+  line-height: 1.3;
+  color: var(--td-text-color-placeholder);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

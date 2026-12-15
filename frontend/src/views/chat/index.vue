@@ -213,6 +213,17 @@ import { listSteerSession, promoteSteerSession, removeSteerSession, steerSession
 import { persistedAssistantId, previewSteerMessage, discardSteerPreview, reconcileSteerMessageId } from '@/utils/steerStreamFork';
 import { useMenuStore } from '@/stores/menu';
 import { useSettingsStore } from '@/stores/settings';
+import { useAuthStore } from '@/stores/auth';
+import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog';
+import {
+    cloneKnowledgeScope,
+    intersectKnowledgeBaseSelection,
+    knowledgeScopeValidationMessageKey,
+    normalizeActiveMemberships,
+    resolveCatalogWorkspacesForScope,
+    validateKnowledgeScope,
+    validateKnowledgeScopeAgainstMemberships,
+} from '@/types/knowledgeScope';
 import { useBrowserConnectionStore } from '@/stores/browserConnection';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
@@ -260,6 +271,8 @@ const props = defineProps({
 
 const usemenuStore = useMenuStore();
 const useSettingsStoreInstance = useSettingsStore();
+const authStore = useAuthStore();
+const scopeCatalogStore = useKnowledgeScopeCatalogStore();
 
 // Whether the active chat session is using the Agent pipeline (not quick-answer).
 const isAgentStreamSession = () => {
@@ -272,7 +285,7 @@ const isAgentStreamSession = () => {
 const uiStore = useUIStore();
 const { navigateToKnowledgeBaseList } = useKnowledgeBaseCreationNavigation();
 const { t } = useI18n();
-const { firstQuery, firstMentionedItems, firstModelId, firstImageFiles, firstAttachmentFiles, firstQuestionOrigin } = storeToRefs(usemenuStore);
+const { firstQuery, firstMentionedItems, firstModelId, firstImageFiles, firstAttachmentFiles, firstQuestionOrigin, firstKnowledgeScope } = storeToRefs(usemenuStore);
 // Capture before the initial send consumes firstQuery; the child focuses after mounting.
 const focusComposerOnMount = Boolean(firstQuery.value);
 const { onChunk, error, isStreaming, startStream, stopStream, lastStreamRequest } = useStream();
@@ -354,8 +367,12 @@ const composerLocked = computed(() =>
     rewindInFlight.value && String(session_id.value || '') === rewindLockSessionId.value
 )
 
-function stashForkLanding(sessionId, text) {
-    const payload = JSON.stringify({ sessionId, text })
+function stashForkLanding(sessionId, text, knowledgeScope = null) {
+    const payload = JSON.stringify({
+        sessionId,
+        text,
+        ...(knowledgeScope ? { knowledgeScope } : {}),
+    })
     try {
         sessionStorage.setItem(FORK_PREFILL_KEY, payload)
     } catch {
@@ -369,9 +386,17 @@ function readForkLanding() {
         if (!raw) return null
         const parsed = JSON.parse(raw)
         if (!parsed || typeof parsed !== 'object') return null
+        let knowledgeScope = null
+        if (parsed.knowledgeScope) {
+            const check = validateKnowledgeScope(parsed.knowledgeScope)
+            if (check.valid && check.normalized) {
+                knowledgeScope = check.normalized
+            }
+        }
         return {
             sessionId: String(parsed.sessionId || ''),
             text: String(parsed.text || ''),
+            knowledgeScope,
         }
     } catch {
         return null
@@ -392,6 +417,13 @@ function applyForkLanding() {
         return false
     }
     clearForkLanding()
+    if (
+        landed.knowledgeScope &&
+        !useSettingsStoreInstance.selectedAgentSourceTenantId &&
+        !currentSession.value?.last_request_state?.knowledge_scope
+    ) {
+        useSettingsStoreInstance.setKnowledgeScope(landed.knowledgeScope)
+    }
     inputFieldRef.value?.prefill(landed.text)
     return true
 }
@@ -403,6 +435,9 @@ async function handleFork(messageId) {
     const source = messagesList.find((m) => m.id === messageId)
     if (!source) return
     const sourceSessionId = session_id.value
+    const forkScopeSnapshot = !useSettingsStoreInstance.selectedAgentSourceTenantId
+        ? cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
+        : null
 
     forkInFlight = true
     try {
@@ -414,7 +449,7 @@ async function handleFork(messageId) {
         // is reused across chat/:chatid, and history reload / composer reset
         // would clobber an in-memory prefill if we applied it too early.
         const prefill = source.role === 'user' ? String(source.content ?? '') : ''
-        stashForkLanding(data.session_id, prefill)
+        stashForkLanding(data.session_id, prefill, forkScopeSnapshot)
 
         const now = new Date().toISOString()
         const sourceTitle = currentSession.value?.title || t('menu.newSession')
@@ -455,6 +490,9 @@ async function handleRewind(messageId) {
     const sourceSessionId = session_id.value
     const sourceRole = source.role
     const sourceContent = source.content
+    const preRewindScope = !useSettingsStoreInstance.selectedAgentSourceTenantId
+        ? cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
+        : null
 
     rewindInFlight.value = true
     rewindLockSessionId.value = sourceSessionId
@@ -511,6 +549,9 @@ async function handleRewind(messageId) {
         const prefill = rewindPrefillText(sourceRole, sourceContent)
         if (prefill) {
             inputFieldRef.value?.prefill(prefill)
+        }
+        if (preRewindScope && !useSettingsStoreInstance.selectedAgentSourceTenantId) {
+            useSettingsStoreInstance.setKnowledgeScope(preRewindScope)
         }
 
         if (reloadFailed) {
@@ -1095,19 +1136,62 @@ const dropSteerQueueItem = (steerId) => {
 const findSteerQueueItem = (steerId) =>
     steerQueue.value.find((item) => item.steer_id === steerId);
 
+function canProceedSteerWebScope(retryItem, explicitScope) {
+    if (typeof props === 'undefined' || typeof useSettingsStoreInstance === 'undefined' || typeof authStore === 'undefined' || typeof scopeCatalogStore === 'undefined') {
+        return true;
+    }
+    const isSharedAgent = !props.embeddedMode && Boolean(useSettingsStoreInstance.selectedAgentSourceTenantId);
+    const sourceScope = explicitScope
+        || retryItem?.knowledge_scope
+        || ((!props.embeddedMode && !isSharedAgent) ? useSettingsStoreInstance.knowledgeScope : undefined);
+    if (props.embeddedMode || isSharedAgent || !sourceScope) {
+        return true;
+    }
+    const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
+    const memberships = normalizeActiveMemberships(authStore.memberships);
+    const check = validateKnowledgeScopeAgainstMemberships(sourceScope, memberships, currentTid);
+    if (!check.valid || !check.normalized || useSettingsStoreInstance.knowledgeScopeInvalidReason) {
+        MessagePlugin.warning(t(knowledgeScopeValidationMessageKey(check.errorCode)));
+        return false;
+    }
+    if (scopeCatalogStore.status !== 'ready') {
+        if (scopeCatalogStore.status === 'idle') {
+            void scopeCatalogStore.ensureLoaded();
+        }
+        MessagePlugin.error(scopeCatalogStore.errorMessage || t('knowledgeScope.errors.sendBlockedCatalog'));
+        return false;
+    }
+    return true;
+}
+
 // Enter queues a follow-up; an explicit inject appears in the transcript immediately.
-const handleSteerMsg = async (value, mentionedItems = [], delivery = 'after', retryId = '') => {
+const handleSteerMsg = async (value, mentionedItems = [], delivery = 'after', retryId = '', explicitScope = undefined) => {
     if (composerLocked.value) return
     if (!session_id.value || !value?.trim()) return;
+    const isSharedAgent = typeof props !== 'undefined' && typeof useSettingsStoreInstance !== 'undefined'
+        ? (!props.embeddedMode && Boolean(useSettingsStoreInstance.selectedAgentSourceTenantId))
+        : false;
+    const retryItem = retryId ? findSteerQueueItem(retryId) : null;
+    if (!canProceedSteerWebScope(retryItem, explicitScope)) {
+        return;
+    }
+    const snapshotSourceScope = explicitScope
+        || retryItem?.knowledge_scope
+        || ((typeof props !== 'undefined' && typeof useSettingsStoreInstance !== 'undefined' && !props.embeddedMode && !isSharedAgent)
+            ? useSettingsStoreInstance.knowledgeScope
+            : undefined);
+    const capturedScope = (snapshotSourceScope && typeof cloneKnowledgeScope === 'function')
+        ? cloneKnowledgeScope(snapshotSourceScope)
+        : snapshotSourceScope;
+
     if (!isReplying.value && !retryId) {
         // 空闲时没有运行中的 turn 可排队：直接走正常发送，而不是把
         // steering（服务端为 handleSteer/指定事务）当隐形 sendMsg 用。
-        await sendMsg(value, '', mentionedItems);
+        await sendMsg(value, '', mentionedItems, [], [], capturedScope ? { knowledgeScope: capturedScope } : {});
         return;
     }
     const requestSessionId = session_id.value;
     const clientId = retryId || makeSteerClientId();
-    const retryItem = retryId ? findSteerQueueItem(retryId) : null;
     const expectedId = retryItem?.expected_assistant_message_id || currentAssistantMessageId.value;
     if (retryItem) { retryItem.pending = true; retryItem.failed = false; }
     else steerQueue.value.push({
@@ -1117,6 +1201,7 @@ const handleSteerMsg = async (value, mentionedItems = [], delivery = 'after', re
         content: value,
         delivery,
         mentioned_items: mentionedItems,
+        ...(capturedScope ? { knowledge_scope: capturedScope } : {}),
         pending: true,
     });
     if (delivery === 'inject') {
@@ -1125,7 +1210,9 @@ const handleSteerMsg = async (value, mentionedItems = [], delivery = 'after', re
         scrollToBottom(true);
     }
     try {
-        const res = await steerSession(requestSessionId, value, mentionedItems, delivery, expectedId, clientId);
+        const res = capturedScope
+            ? await steerSession(requestSessionId, value, mentionedItems, delivery, expectedId, clientId, capturedScope)
+            : await steerSession(requestSessionId, value, mentionedItems, delivery, expectedId, clientId);
         if (session_id.value !== requestSessionId) return;
         const serverId = res?.steer_id || clientId;
         const received = reconcileSteerMessageId(messagesList, clientId, serverId);
@@ -1156,9 +1243,10 @@ const handleSteerMsg = async (value, mentionedItems = [], delivery = 'after', re
                 }
                 return;
             }
+            const preservedScope = item?.knowledge_scope ? cloneKnowledgeScope(item.knowledge_scope) : capturedScope;
             dropSteerQueueItem(serverId);
             discardSteerPreview(messagesList, serverId);
-            await sendMsg(value, '', mentionedItems);
+            await sendMsg(value, '', mentionedItems, [], [], { knowledgeScope: preservedScope });
             return;
         }
         const item = findSteerQueueItem(serverId);
@@ -1182,7 +1270,7 @@ const handleSteerMsg = async (value, mentionedItems = [], delivery = 'after', re
 const handleRetrySteer = async (steerId) => {
     const item = findSteerQueueItem(steerId);
     if (!item || item.pending) return;
-    await handleSteerMsg(item.content, item.mentioned_items || [], item.delivery, steerId);
+    await handleSteerMsg(item.content, item.mentioned_items || [], item.delivery, steerId, item.knowledge_scope);
 };
 
 const handlePromoteSteer = async (steerId) => {
@@ -1212,9 +1300,10 @@ const handlePromoteSteer = async (steerId) => {
             }
             const content = item.content;
             const mentions = item.mentioned_items || [];
+            const preservedScope = item.knowledge_scope ? cloneKnowledgeScope(item.knowledge_scope) : undefined;
             dropSteerQueueItem(steerId);
             discardSteerPreview(messagesList, steerId);
-            await sendMsg(content, '', mentions);
+            await sendMsg(content, '', mentions, [], [], { knowledgeScope: preservedScope });
             return;
         }
         item.delivery = 'inject';
@@ -1273,9 +1362,17 @@ const flushSteerAfterTurn = async (completedAssistantId) => {
         for (const item of batch) discardSteerPreview(messagesList, item.steer_id);
         steerQueue.value = steerQueue.value.filter((item) => !item.awaitingIdleSend);
         const first = batch[0];
-        await sendMsg(first.content, '', first.mentioned_items || []);
+        await sendMsg(first.content, '', first.mentioned_items || [], [], [], {
+            knowledgeScope: first.knowledge_scope ? cloneKnowledgeScope(first.knowledge_scope) : undefined,
+        });
         for (const rest of batch.slice(1)) {
-            await handleSteerMsg(rest.content, rest.mentioned_items || [], rest.delivery || 'after');
+            await handleSteerMsg(
+                rest.content,
+                rest.mentioned_items || [],
+                rest.delivery || 'after',
+                '',
+                rest.knowledge_scope ? cloneKnowledgeScope(rest.knowledge_scope) : undefined
+            );
         }
         return;
     }
@@ -1372,16 +1469,63 @@ const attachSteerFollowUp = async (completedAssistantId) => {
 
 const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = [], attachmentFiles = [], options = {}) => {
     if (composerLocked.value) return
+    const selectedAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '');
+    const selectedAgentSourceTenantId = props.embeddedMode
+        ? undefined
+        : (useSettingsStoreInstance.selectedAgentSourceTenantId || undefined);
+
+    let validatedWebScope = undefined;
+    let scopedAllowedKbSet = null;
+    if (!props.embeddedMode && !selectedAgentSourceTenantId) {
+        if (normalizeActiveMemberships(authStore.memberships).length === 0) {
+            try {
+                await authStore.ensureAuthMe();
+            } catch {
+                // Fail closed below if memberships remain empty
+            }
+        }
+        const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
+        const memberships = normalizeActiveMemberships(authStore.memberships);
+        const candidateScope = options?.knowledgeScope
+            ? cloneKnowledgeScope(options.knowledgeScope)
+            : cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope);
+        const validation = validateKnowledgeScopeAgainstMemberships(candidateScope, memberships, currentTid);
+        if (!validation.valid || !validation.normalized || useSettingsStoreInstance.knowledgeScopeInvalidReason) {
+            MessagePlugin.warning(t(knowledgeScopeValidationMessageKey(validation.errorCode)));
+            return;
+        }
+        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
+            await scopeCatalogStore.ensureLoaded();
+        }
+        if (scopeCatalogStore.status !== 'ready') {
+            MessagePlugin.error(scopeCatalogStore.errorMessage || t('knowledgeScope.errors.sendBlockedCatalog'));
+            return;
+        }
+        validatedWebScope = validation.normalized;
+        scopedAllowedKbSet = new Set(
+            resolveCatalogWorkspacesForScope(scopeCatalogStore.workspaces, memberships, currentTid, validatedWebScope)
+                .flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
+        );
+    }
+
+    const effectiveMentionedItems = scopedAllowedKbSet
+        ? (mentionedItems || []).filter((item) => {
+            if (!item?.id) return false;
+            if (item.type === 'kb') return scopedAllowedKbSet.has(String(item.id));
+            if (item.type === 'tag' || item.type === 'file') {
+                const kbId = item.kb_id ?? item.kbId;
+                return kbId ? scopedAllowedKbSet.has(String(kbId)) : false;
+            }
+            return true;
+        })
+        : (mentionedItems || []);
+
     const reasoningEffort = props.embeddedMode ? undefined : (useSettingsStoreInstance.reasoningEffortOverride || undefined);
     stopStream();
     prepareForNewOutgoingMessage();
     activitySessionId.value = String(session_id.value);
     isReplying.value = true;
     loading.value = true;
-    const selectedAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '');
-    const selectedAgentSourceTenantId = props.embeddedMode
-        ? undefined
-        : (useSettingsStoreInstance.selectedAgentSourceTenantId || undefined);
 
     // Images are unified with the attachment pipeline: on the authenticated web
     // client they upload as temporary documents (understood in the background by
@@ -1489,7 +1633,7 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
     }
 
     // 将@提及的知识库和文件信息存入用户消息
-    messagesList.push({ content: value, role: 'user', mentioned_items: mentionedItems, images: userImages, attachments: attachmentFiles.map(a => ({ id: a.documentId, file_name: a.name, file_size: a.size, file_type: '.' + a.name.split('.').pop()?.toLowerCase() })), channel: 'web', created_at: new Date().toISOString() });
+    messagesList.push({ content: value, role: 'user', mentioned_items: effectiveMentionedItems, images: userImages, attachments: attachmentFiles.map(a => ({ id: a.documentId, file_name: a.name, file_size: a.size, file_type: '.' + a.name.split('.').pop()?.toLowerCase() })), channel: 'web', created_at: new Date().toISOString() });
     userHasScrolledUp.value = false;
     scrollToBottom(true);
 
@@ -1502,15 +1646,23 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
     const webSearchEnabled = props.embeddedMode ? false : useSettingsStoreInstance.isWebSearchEnabled;
 
     // Get knowledge_base_ids from settings store (selected by user via KnowledgeBaseSelector)
-    // Merge @mentioned KB/file IDs so retrieval uses the same targets user @mentioned (including shared KBs)
+    // Merge @mentioned KB/file IDs so retrieval uses the same targets user @mentioned (and intersect with validated Web scope)
     const sidebarKbIds = props.embeddedMode ? props.kbIds : (useSettingsStoreInstance.settings.selectedKnowledgeBases || []);
     const sidebarFileIds = props.embeddedMode ? [] : (useSettingsStoreInstance.settings.selectedFiles || []);
+    const fileKbMap = useSettingsStoreInstance.settings.selectedFileKbMap || {};
     const kbIdSet = new Set(sidebarKbIds);
-    const fileIdSet = new Set(sidebarFileIds);
+    const fileIdSet = new Set(
+        scopedAllowedKbSet
+            ? sidebarFileIds.filter((fid) => {
+                const kbId = fileKbMap[fid];
+                return kbId ? scopedAllowedKbSet.has(String(kbId)) : false;
+            })
+            : sidebarFileIds
+    );
     for (const kbId of pendingSuggestionKnowledgeBaseIds) {
         if (kbId) kbIdSet.add(kbId);
     }
-    for (const item of mentionedItems || []) {
+    for (const item of effectiveMentionedItems) {
         if (!item?.id) continue;
         if (item.type === 'kb' && !kbIdSet.has(item.id)) {
             kbIdSet.add(item.id);
@@ -1518,11 +1670,13 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
             fileIdSet.add(item.id);
         }
     }
-    const kbIds = [...kbIdSet];
+    const kbIds = scopedAllowedKbSet
+        ? intersectKnowledgeBaseSelection([...kbIdSet], scopedAllowedKbSet)
+        : [...kbIdSet];
     const knowledgeIds = [...fileIdSet];
-    const tagIds = [...new Set((mentionedItems || []).filter(item => item.type === 'tag' && item.id).map(item => item.id))];
-    const mcpServiceIds = [...new Set((mentionedItems || []).filter(item => item.type === 'mcp' && item.id).map(item => item.id))];
-    const skillNames = [...new Set((mentionedItems || []).filter(item => item.type === 'skill' && item.id).map(item => item.skill_name || item.id))];
+    const tagIds = [...new Set(effectiveMentionedItems.filter(item => item.type === 'tag' && item.id).map(item => item.id))];
+    const mcpServiceIds = [...new Set(effectiveMentionedItems.filter(item => item.type === 'mcp' && item.id).map(item => item.id))];
+    const skillNames = [...new Set(effectiveMentionedItems.filter(item => item.type === 'skill' && item.id).map(item => item.skill_name || item.id))];
 
     const endpoint = agentEnabled ? '/api/v1/agent-chat' : '/api/v1/knowledge-chat';
 
@@ -1534,6 +1688,7 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
     pendingSuggestionKnowledgeBaseIds = [];
     await startStream({
         session_id: session_id.value,
+        ...(validatedWebScope ? { knowledge_scope: validatedWebScope } : {}),
         knowledge_base_ids: kbIds,
         knowledge_ids: knowledgeIds,
         agent_enabled: agentEnabled,
@@ -1546,7 +1701,7 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
         mcp_service_ids: requestMcpServiceIds,
         skill_names: requestSkillNames,
         tag_ids: tagIds,
-        mentioned_items: mentionedItems,
+        mentioned_items: effectiveMentionedItems,
         images: imageAttachments.length > 0 ? imageAttachments : undefined,
         attachment_uploads: attachmentUploads.length > 0 ? attachmentUploads : undefined,
         attachment_ids: attachmentIds.length > 0 ? attachmentIds : undefined,
@@ -1701,8 +1856,18 @@ onMounted(async () => {
                 rerankModelId: '',
             });
         }
-        sendMsg(firstQuery.value, firstModelId.value || '', firstMentionedItems.value || [], firstImageFiles.value || [], firstAttachmentFiles.value || [], { questionOrigin: firstQuestionOrigin.value || undefined });
-        usemenuStore.changeFirstQuery('', [], '', [], []);
+        sendMsg(
+            firstQuery.value,
+            firstModelId.value || '',
+            firstMentionedItems.value || [],
+            firstImageFiles.value || [],
+            firstAttachmentFiles.value || [],
+            {
+                questionOrigin: firstQuestionOrigin.value || undefined,
+                knowledgeScope: firstKnowledgeScope.value ? cloneKnowledgeScope(firstKnowledgeScope.value) : undefined,
+            }
+        );
+        usemenuStore.changeFirstQuery('', [], '', [], [], null, null);
     } else {
         scrollLock.value = false;
         hasMoreHistory.value = true;

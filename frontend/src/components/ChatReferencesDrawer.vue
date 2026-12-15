@@ -125,6 +125,9 @@
                           <t-icon name="jump" size="14px" />
                         </a>
                       </div>
+                      <p v-if="itemOriginLabel(item)" class="reference-item__origin" :title="itemOriginLabel(item)">
+                        {{ itemOriginLabel(item) }}
+                      </p>
                       <p v-if="item.snippet && !expandedKeys.has(item.key)" class="reference-item__snippet">
                         {{ formatReferenceSnippet(item.snippet) }}
                       </p>
@@ -182,14 +185,18 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, w
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { REFERENCES_PANEL_WIDTH, useChatReferencesDrawer } from '@/composables/useChatReferencesDrawer'
+import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog'
+import { useAuthStore } from '@/stores/auth'
 import ArtifactFileIcon from '@/views/chat/components/ArtifactFileIcon.vue'
 import ChatReferenceSourceView from '@/components/ChatReferenceSourceView.vue'
 import PanelResizeHandle from '@/components/PanelResizeHandle.vue'
 import {
   buildReferenceSections,
+  formatReferenceOriginLabel,
   formatReferenceSnippet,
   resolveReferenceHighlightKey,
   type ReferenceListItem,
+  type ReferenceOriginLookup,
 } from '@/utils/referenceSources'
 
 const props = defineProps<{
@@ -200,6 +207,8 @@ const props = defineProps<{
 const { t } = useI18n()
 const router = useRouter()
 const drawer = useChatReferencesDrawer()
+const catalogStore = useKnowledgeScopeCatalogStore()
+const authStore = useAuthStore()
 
 const listElement = ref<HTMLElement | null>(null)
 const itemElements = new Map<string, HTMLElement>()
@@ -276,8 +285,18 @@ function openItemSource(item: ReferenceListItem) {
     chunkId: item.sourceChunkId || item.chunkId,
     knowledgeId: item.knowledgeId,
     knowledgeBaseId: item.knowledgeBaseId,
+    knowledgeBaseName: item.knowledgeBaseName,
+    workspaceName: item.workspaceName,
+    tenantId: item.tenantId,
     title: item.title,
     fileName: item.fileName,
+  })
+}
+
+function itemOriginLabel(item: ReferenceListItem) {
+  return formatReferenceOriginLabel({
+    workspaceName: item.workspaceName,
+    knowledgeBaseName: item.knowledgeBaseName,
   })
 }
 
@@ -292,7 +311,27 @@ function onSourceUnavailable() {
   backToList()
 }
 
-const sections = computed(() => buildReferenceSections(references.value))
+const originLookup = computed<ReferenceOriginLookup | undefined>(() => {
+  if (props.embeddedMode) return undefined
+  const kbById = new Map<string, { name?: string; workspaceName?: string; tenantId?: number }>()
+  const workspaceByTenantId = new Map<number, string>()
+  for (const m of authStore.memberships || []) {
+    if (m?.tenant_id > 0 && m?.tenant_name) {
+      workspaceByTenantId.set(Number(m.tenant_id), m.tenant_name)
+    }
+  }
+  for (const ws of catalogStore.workspaces || []) {
+    if (ws.tenant_id > 0 && ws.tenant_name) {
+      workspaceByTenantId.set(ws.tenant_id, ws.tenant_name)
+    }
+    for (const kb of ws.knowledge_bases || []) {
+      kbById.set(kb.id, { name: kb.name, workspaceName: ws.tenant_name, tenantId: ws.tenant_id })
+    }
+  }
+  return { kbById, workspaceByTenantId }
+})
+
+const sections = computed(() => buildReferenceSections(references.value, originLookup.value))
 const totalCount = computed(() => sections.value.reduce((sum, section) => sum + section.items.length, 0))
 
 const activeHighlightKey = computed(() =>
@@ -644,6 +683,17 @@ watch(visible, (open) => {
     font-size: var(--app-text-base);
     font-weight: 500;
     white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .reference-item__origin {
+    display: block;
+    margin: 2px 0 0;
+    color: var(--td-text-color-placeholder);
+    font-size: var(--app-text-xs);
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
     text-overflow: ellipsis;
   }
 

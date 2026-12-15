@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import type { DeploymentCapabilityKey } from '@/config/deploymentCapabilities'
 import type { QuestionOrigin } from '@/utils/questionOrigin'
+import { cloneKnowledgeScope, type KnowledgeScope } from '@/types/knowledgeScope'
 
 type MenuChild = Record<string, any>
 
@@ -48,6 +49,7 @@ export const useMenuStore = defineStore('menuStore', () => {
   const firstImageFiles = ref<any[]>([])
   const firstAttachmentFiles = ref<any[]>([])
   const firstQuestionOrigin = ref<QuestionOrigin | null>(null)
+  const firstKnowledgeScope = ref<KnowledgeScope | null>(null)
   const prefillQuery = ref('')
 
   const applyMenuTranslations = () => {
@@ -131,13 +133,28 @@ export const useMenuStore = defineStore('menuStore', () => {
     isFirstSession.value = payload
   }
 
-  const changeFirstQuery = (payload: string, mentionedItems: any[] = [], modelId: string = '', imageFiles: any[] = [], attachmentFiles: any[] = [], questionOrigin: QuestionOrigin | null = null) => {
+  const setFirstKnowledgeScope = (knowledgeScope: KnowledgeScope | null = null) => {
+    firstKnowledgeScope.value = knowledgeScope ? (cloneKnowledgeScope(knowledgeScope) ?? null) : null
+  }
+
+  const changeFirstQuery = (
+    payload: string,
+    mentionedItems: any[] = [],
+    modelId: string = '',
+    imageFiles: any[] = [],
+    attachmentFiles: any[] = [],
+    questionOrigin: QuestionOrigin | null = null,
+    knowledgeScope?: KnowledgeScope | null,
+  ) => {
     firstQuery.value = payload
     firstMentionedItems.value = mentionedItems
     firstModelId.value = modelId
     firstImageFiles.value = imageFiles
     firstAttachmentFiles.value = attachmentFiles
     firstQuestionOrigin.value = questionOrigin
+    if (knowledgeScope !== undefined) {
+      setFirstKnowledgeScope(knowledgeScope)
+    }
   }
 
   const setPrefillQuery = (q: string) => {
@@ -160,6 +177,7 @@ export const useMenuStore = defineStore('menuStore', () => {
     firstImageFiles,
     firstAttachmentFiles,
     firstQuestionOrigin,
+    firstKnowledgeScope,
     prefillQuery,
     clearMenuArr,
     updatemenuArr,
@@ -167,6 +185,7 @@ export const useMenuStore = defineStore('menuStore', () => {
     updatasessionTitle,
     changeIsFirstSession,
     changeFirstQuery,
+    setFirstKnowledgeScope,
     setPrefillQuery,
     consumePrefillQuery
   }
