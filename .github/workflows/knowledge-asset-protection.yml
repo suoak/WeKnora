@@ -86,6 +86,10 @@ jobs:
         run: |
           set -o pipefail
           go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/access ./internal/application/repository ./internal/router ./internal/handler/session ./internal/application/service/file ./internal/storageurl ./internal/mcpserver -run '^(TestAsset|TestWeb|TestKnowledgeScope|TestResolveKB|TestRegistered|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations)' | tee asset-protection-evidence/isolation.jsonl
+      - name: Real move and copy enqueue authorization
+        run: |
+          set -o pipefail
+          go test -json -race -count=1 -timeout=10m ./internal/handler -run '^(TestAsset|TestCopyAdmission|TestMoveAdmission)' | tee asset-protection-evidence/handler.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

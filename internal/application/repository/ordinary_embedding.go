@@ -161,6 +161,9 @@ func ordinaryKnowledge(
 WHERE id=? AND tenant_id=? AND deleted_at IS NULL`, id, tenant).Scan(&identity).Error; err != nil {
 		return nil, nil, err
 	}
+	if identity.KnowledgeBaseID == "" {
+		return nil, nil, gorm.ErrRecordNotFound
+	}
 	if err := types.LockAssetWriteParents(tx.Statement.Context, tx, tenant, identity.KnowledgeBaseID, id); err != nil {
 		return nil, nil, err
 	}
