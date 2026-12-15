@@ -36,6 +36,30 @@ vm.runInNewContext(compiled, {
 })
 const useChatStreamHandler = exports.useChatStreamHandler!
 
+for (const composerUsesAgent of [false, true]) {
+  test(`history uses each persisted agent ID when composer agent mode is ${composerUsesAgent}`, async () => {
+    const messagesList = vue.reactive<Record<string, unknown>[]>([])
+    const handler = useChatStreamHandler({
+      messagesList, loading: vue.ref(false), isReplying: vue.ref(false),
+      currentAssistantMessageId: vue.ref(''), fullContent: vue.ref(''),
+      isAgentStreamSession: () => composerUsesAgent, scrollToBottom() {},
+    })
+    await handler.handleMsgList([
+      { id: 'quick-history', role: 'assistant', agent_id: 'builtin-quick-answer',
+        content: 'Quick answer', is_completed: true },
+      { id: 'agent-history', role: 'assistant', agent_id: 'builtin-smart-reasoning',
+        content: 'Agent answer', is_completed: true },
+      { id: 'legacy-history', role: 'assistant', content: 'Legacy answer', is_completed: true },
+      { id: 'user-history', role: 'user', agent_id: 'builtin-quick-answer', content: 'Question' },
+    ])
+    const byId = Object.fromEntries(messagesList.map(row => [row.id, row]))
+    assert.equal(byId['quick-history'].isRagMode, true)
+    assert.notEqual(byId['agent-history'].isRagMode, true)
+    assert.equal(byId['legacy-history'].isRagMode === true, !composerUsesAgent)
+    assert.notEqual(byId['user-history'].isRagMode, true)
+  })
+}
+
 function setup(t: TestContext, mode: 'ordinary' | 'quick-timeline' | 'agent') {
   const effects = vue.effectScope()
   const oldWindow = (globalThis as any).window
