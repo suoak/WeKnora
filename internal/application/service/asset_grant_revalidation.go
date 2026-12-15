@@ -30,6 +30,9 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrant(
 	if l == nil || l.db == nil || grant == nil {
 		return access.ErrForbidden
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	now := time.Now().UTC()
 	if grant.RevokedAt != nil || !grant.ExpiresAt.After(now) {
 		return access.ErrForbidden
@@ -51,14 +54,16 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrant(
 	}
 
 	// A fresh policy phase: no cached portal snapshot, no legacy read scope,
-	// and no request principal (redemption is unauthenticated transport).
-	fresh := types.WithPrivateKBOwnerReadFactLoader(types.WithLegacyReadScope(
-		context.WithoutCancel(ctx)), nil)
-	fresh = access.WithoutPortalReadFactReuse(access.WithoutPortalSnapshotReads(fresh))
+	// and no request-carried values. Cancellation and deadline still follow the
+	// incoming HTTP request so aborted downloads stop expensive checks.
+	fresh := freshGrantPolicyContext(ctx)
 	db := l.db.WithContext(fresh)
 
 	resource, err := loadGrantResource(db, grant.ResourceID)
 	if err != nil {
+		return err
+	}
+	if err := fresh.Err(); err != nil {
 		return err
 	}
 	fresh = types.WithExecutionTenant(fresh, grant.IssuerTenantID)
@@ -131,11 +136,19 @@ func (l *AssetResourceAccessLoader) revalidateWebIssuer(
 	if memberActive {
 		liveCaller.Role = member.Role
 	}
-	fresh = types.WithCaller(fresh, liveCaller)
+	// Rebuild the complete persisted web identity, not just the caller. The
+	// private-KB guard and DocumentReader require Principal, UserIDContextKey
+	// and Caller.UserID to agree and never accept an anonymous request context.
+	fresh = withWebGrantIdentity(fresh, grant.IssuerUserID, grant.IssuerTenantID, liveCaller.Role)
+	db = l.db.WithContext(fresh)
+	if err := fresh.Err(); err != nil {
+		return err
+	}
 	keyVersion, keyCtx, err := l.liveIssuedCredential(fresh, op, grant)
 	if err != nil {
 		return err
 	}
+	db = l.db.WithContext(keyCtx)
 	if grant.OwnerType == "" || grant.OwnerID == "" {
 		return access.ErrForbidden
 	}
