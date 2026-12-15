@@ -72,16 +72,14 @@ AND %[2]sk.tenant_id=%[1]s.tenant_id AND %[2]sk.deleted_at IS NULL AND (%[3]s)) 
 NOT EXISTS(SELECT 1 FROM knowledge_asset_lifecycles %[2]sa WHERE %[2]sa.tenant_id=%[1]s.tenant_id
 AND %[2]sa.knowledge_id=%[1]s.knowledge_id AND %[2]sa.state<>'active')`, qualifier, prefix, source.SQL)
 		case "wiki_pages":
-			visible, args, err := assetWikiVisibleSQL(tx, qualifier, prefix)
+			_, alias := resourceQueryIdentity(tx)
+			visible, err := WikiPageReadPredicate(tx, alias)
 			if err != nil {
 				_ = tx.AddError(err)
 				return
 			}
-			arguments = args
-			predicate = visible + fmt.Sprintf(` AND NOT EXISTS(
-SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
-WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.id
-AND %[2]sh.resolved_at IS NULL)`, qualifier, prefix)
+			tx.Statement.AddClause(clause.Where{Exprs: []clause.Expression{visible}})
+			return
 		case "wiki_page_revisions":
 			// Legacy revisions carry no source refs. Neither a document restore
 			// nor a proof for the current page proves any historical body safe.
@@ -249,6 +247,42 @@ func recordAssetDocumentVersion(db *gorm.DB, id string, value assetReadVersion) 
 	}
 	recordLegacyDocumentRead(db.Statement.Context, id, value.KBID)
 	return nil
+}
+
+// WikiPageReadPredicate applies existing serving policies to a server-owned
+// Wiki row alias. Trusted projections must apply it AFTER selecting the actual
+// returned row; arbitrary SQL expressions are not recognized or granted access.
+func WikiPageReadPredicate(db *gorm.DB, alias string) (clause.Expression, error) {
+	if db == nil || db.Statement == nil || !assetSQLIdentifier.MatchString(alias) {
+		return nil, fmt.Errorf("invalid Wiki page alias")
+	}
+	column := clause.Column{Table: alias, Name: "knowledge_base_id"}
+	predicates := []clause.Expression{clause.Expr{SQL: "1=1"}}
+	if PrivateKBGuardsEnabled(db) {
+		predicates = append(predicates, privateKBReadExpression(db.Statement.Context, column))
+	}
+	if evaluation := EvaluationCorpusSQL(db, "?", "?", "?"); evaluation != "" {
+		tenant, kb := EvaluationCorpusAccess(db.Statement.Context)
+		predicates = append(predicates, clause.Expr{SQL: evaluation, Vars: []any{column, kb, tenant}})
+	}
+	if assetSourceProjectionRequired(db) {
+		predicates = append(predicates, legacySourceKBReadExpression(db.Statement.Context, column))
+	}
+	if AssetLifecycleGuardsEnabled(db) {
+		var quoted strings.Builder
+		db.Statement.QuoteTo(&quoted, alias)
+		qualifier := quoted.String()
+		prefix := assetPredicatePrefix(qualifier)
+		visible, args, err := assetWikiVisibleSQL(db, qualifier, prefix)
+		if err != nil {
+			return nil, err
+		}
+		predicates = append(predicates, clause.Expr{SQL: visible + fmt.Sprintf(` AND NOT EXISTS(
+SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
+WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.id
+AND %[2]sh.resolved_at IS NULL)`, qualifier, prefix), Vars: args})
+	}
+	return clause.And(predicates...), nil
 }
 
 func assetWikiVisibleSQL(db *gorm.DB, qualifier, prefix string) (string, []any, error) {

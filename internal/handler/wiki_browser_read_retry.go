@@ -58,7 +58,39 @@ func readWikiBrowserSnapshot[T any](
 	return zero, repository.ErrWikiMCPInputsChanged
 }
 
+// Only pure denial chains may be hidden. A joined operational/dependency
+// failure must keep its existing classification even alongside a denial.
+func wikiReadOnlyDenials(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes := joined.Unwrap()
+		if len(causes) == 0 {
+			return false
+		}
+		for _, cause := range causes {
+			if !wikiReadOnlyDenials(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		return wikiReadOnlyDenials(wrapped.Unwrap())
+	}
+	return errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrLegacySourceRestricted) ||
+		errors.Is(err, types.ErrPrivateKnowledgeBase)
+}
+
 func writeWikiReadError(c *gin.Context, fallback int, err error) {
+	if wikiReadOnlyDenials(err) {
+		if errors.Is(err, types.ErrAssetNotVisible) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Wiki page not found"})
+			return
+		}
+		if errors.Is(err, types.ErrLegacySourceRestricted) || errors.Is(err, types.ErrPrivateKnowledgeBase) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Wiki page access denied"})
+			return
+		}
+	}
 	if errors.Is(err, repository.ErrWikiMCPInputsChanged) && c.Request.Method == http.MethodGet {
 		c.Header("Retry-After", "1")
 		c.JSON(http.StatusConflict, gin.H{
