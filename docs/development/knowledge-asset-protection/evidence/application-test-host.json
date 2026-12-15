@@ -1,18 +1,18 @@
 {
-  "source_sha": "0b96ca58aadc5dc21b39493fc46accdcd8779c21",
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
   "scope": "isolated application-service business integration; not application E2E",
   "admission": {
     "status": "ADMITTED",
     "action": "start",
     "snapshot": {
-      "observed_utc": "2026-12-15T19:46:07.938283+00:00",
-      "available_memory": 21246533632,
+      "observed_utc": "2026-12-15T20:32:58.698846+00:00",
+      "available_memory": 21321699328,
       "swap_total": 8589930496,
-      "swap_free": 8162897920,
-      "available_disk": 30198407168,
+      "swap_free": 8075079680,
+      "available_disk": 26474553344,
       "cpu_count": 16,
-      "load1": 0.13,
-      "io_full_avg10": 0.91,
+      "load1": 0.39,
+      "io_full_avg10": 0.54,
       "memory_full_avg10": 0.0,
       "docker_available": true,
       "memory_limit": true,
@@ -20,15 +20,17 @@
       "active_task_containers": 0
     },
     "planned_disk_bytes": 12884901888,
-    "peak_memory_bytes": 5368709120
+    "peak_memory_bytes": 7516192768
   },
-  "started_utc": "2026-12-15T19:46:07.937378+00:00",
-  "status": "FAIL",
+  "started_utc": "2026-12-15T20:32:58.698215+00:00",
+  "status": "PASS",
   "created_containers": [
-    "knowhub-asset-application-0b96ca58aadc-1-pg",
-    "knowhub-asset-application-0b96ca58aadc-1-go"
+    "knowhub-asset-application-8c4b1c036212-2-pg",
+    "knowhub-asset-application-8c4b1c036212-2-go",
+    "knowhub-asset-application-8c4b1c036212-2-build"
   ],
-  "runner_sha256": "0481ff5501fa26666b1e366e07108df3877a2338e5a3cbb1ba4b1d758f4fa44f",
+  "runner_sha256": "c8b3bcb6ca5766738d3df41556272d66d4b47f4d12c688d5b1e3905ca93aacf7",
+  "source_archive_from_attempt": "1",
   "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
   "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
   "module_cache_source_image": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb",
@@ -37,18 +39,25 @@
   "network_name": "knowhub-asset-application-3601cd3357ea-1-net",
   "network_internal": true,
   "wiki_selection_native": true,
-  "test_exit_code": 2,
-  "test_log_sha256": "6406c0ccfbbb2ba72d42d98cf0c0d7d65961e4c8379cbe109fe23c518cf31b7e",
+  "test_exit_code": 0,
+  "test_log_sha256": "af54af8a2371726fb8b1c27c0fa692f8afe7fbc3b1c84c8525716661ec6f3903",
   "test_event_counts": {
-    "pass": 869,
-    "fail": 72,
+    "pass": 1085,
+    "fail": 0,
     "skip": 0
   },
   "skipped_tests": [],
-  "tests_status": "FAIL",
-  "stopped": [
-    "knowhub-asset-application-0b96ca58aadc-1-go",
-    "knowhub-asset-application-0b96ca58aadc-1-pg"
+  "tests_status": "PASS",
+  "anydoc_archive_sha256": "1c3c206489eb6ba79bc77e89e9110b09fdcc99513c086d2be1144f8abaf49f85",
+  "application_build_exit_code": 0,
+  "application_binary_sha256": "90d80f026ac25161445dc42e6a3208cfe3ab1dfbb10fb7b7b8cb1a313b0de9f7",
+  "application_build_tags": [
+    "anydoc"
   ],
-  "finished_utc": "2026-12-15T19:57:48.028657+00:00"
+  "stopped": [
+    "knowhub-asset-application-8c4b1c036212-2-build",
+    "knowhub-asset-application-8c4b1c036212-2-go",
+    "knowhub-asset-application-8c4b1c036212-2-pg"
+  ],
+  "finished_utc": "2026-12-15T20:51:57.455287+00:00"
 }

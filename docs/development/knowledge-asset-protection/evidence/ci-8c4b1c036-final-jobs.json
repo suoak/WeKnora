@@ -1,0 +1,1166 @@
+{
+  "observed_at": "2026-12-15T21:02:33.211597+00:00",
+  "head_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "runs": [
+    {
+      "conclusion": "success",
+      "databaseId": 49637416753,
+      "headSha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T20:44:38Z",
+          "conclusion": "success",
+          "databaseId": 152874968194,
+          "name": "linux",
+          "startedAt": "2026-12-15T20:26:26Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:26:29Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:26:28Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:26:37Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:26:29Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:27:05Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T20:26:37Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:24Z",
+              "conclusion": "success",
+              "name": "Format and build",
+              "number": 4,
+              "startedAt": "2026-12-15T20:27:05Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:42:05Z",
+              "conclusion": "success",
+              "name": "Full related package regression",
+              "number": 5,
+              "startedAt": "2026-12-15T20:32:24Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:44:00Z",
+              "conclusion": "success",
+              "name": "Content admission race regression",
+              "number": 6,
+              "startedAt": "2026-12-15T20:42:05Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:44:35Z",
+              "conclusion": "success",
+              "name": "Vet",
+              "number": 7,
+              "startedAt": "2026-12-15T20:44:00Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:44:35Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 13,
+              "startedAt": "2026-12-15T20:44:35Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:44:36Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 14,
+              "startedAt": "2026-12-15T20:44:35Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:44:36Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 15,
+              "startedAt": "2026-12-15T20:44:36Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416753/job/152874968194"
+        }
+      ],
+      "name": "Personal MCP content validation",
+      "status": "completed",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49637416753"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 49637416229,
+      "headSha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T20:49:35Z",
+          "conclusion": "success",
+          "databaseId": 152874948848,
+          "name": "Format, vet, test, and build",
+          "startedAt": "2026-12-15T20:30:27Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:30:29Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:30:27Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:30:47Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:30:29Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:31:07Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T20:30:47Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:07Z",
+              "conclusion": "success",
+              "name": "Download modules",
+              "number": 4,
+              "startedAt": "2026-12-15T20:31:07Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:07Z",
+              "conclusion": "success",
+              "name": "Verify third-party notices and source bundle",
+              "number": 5,
+              "startedAt": "2026-12-15T20:32:07Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:08Z",
+              "conclusion": "success",
+              "name": "Check formatting",
+              "number": 6,
+              "startedAt": "2026-12-15T20:32:07Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:08Z",
+              "conclusion": "success",
+              "name": "Verify generated model catalog",
+              "number": 7,
+              "startedAt": "2026-12-15T20:32:08Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:08Z",
+              "conclusion": "success",
+              "name": "Verify Git hook test coverage",
+              "number": 8,
+              "startedAt": "2026-12-15T20:32:08Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:49:16Z",
+              "conclusion": "success",
+              "name": "Vet and test",
+              "number": 9,
+              "startedAt": "2026-12-15T20:32:08Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:49:32Z",
+              "conclusion": "success",
+              "name": "Build server",
+              "number": 10,
+              "startedAt": "2026-12-15T20:49:16Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:49:32Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 19,
+              "startedAt": "2026-12-15T20:49:32Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:49:33Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 20,
+              "startedAt": "2026-12-15T20:49:32Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:49:33Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 21,
+              "startedAt": "2026-12-15T20:49:33Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416229/job/152874948848"
+        },
+        {
+          "completedAt": "2026-12-15T21:02:15Z",
+          "conclusion": "success",
+          "databaseId": 152898574731,
+          "name": "Docker image and production startup smoke",
+          "startedAt": "2026-12-15T20:49:37Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:49:39Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:49:37Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:49:49Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:49:39Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:49:57Z",
+              "conclusion": "success",
+              "name": "Run docker/setup-buildx-action@v4",
+              "number": 3,
+              "startedAt": "2026-12-15T20:49:49Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T21:01:15Z",
+              "conclusion": "success",
+              "name": "Build application image",
+              "number": 4,
+              "startedAt": "2026-12-15T20:49:57Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T21:01:15Z",
+              "conclusion": "success",
+              "name": "Derive source latest and verify complete image migration identity",
+              "number": 5,
+              "startedAt": "2026-12-15T21:01:15Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T21:01:39Z",
+              "conclusion": "success",
+              "name": "Start APP from schema 93 and verify migration and health",
+              "number": 6,
+              "startedAt": "2026-12-15T21:01:15Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T21:01:41Z",
+              "conclusion": "success",
+              "name": "Post Build application image",
+              "number": 10,
+              "startedAt": "2026-12-15T21:01:39Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T21:02:13Z",
+              "conclusion": "success",
+              "name": "Post Run docker/setup-buildx-action@v4",
+              "number": 11,
+              "startedAt": "2026-12-15T21:01:41Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T21:02:13Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 12,
+              "startedAt": "2026-12-15T21:02:13Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T21:02:13Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "startedAt": "2026-12-15T21:02:13Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416229/job/152898574731"
+        }
+      ],
+      "name": "App",
+      "status": "completed",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49637416229"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 49637416436,
+      "headSha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T20:31:38Z",
+          "conclusion": "success",
+          "databaseId": 152874963163,
+          "name": "Docker multi-stage image",
+          "startedAt": "2026-12-15T20:30:07Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:30:08Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:30:08Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:30:21Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:30:08Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:31:36Z",
+              "conclusion": "success",
+              "name": "Build UI image",
+              "number": 3,
+              "startedAt": "2026-12-15T20:30:21Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:31:36Z",
+              "conclusion": "success",
+              "name": "Test embed and MCP proxy routes",
+              "number": 4,
+              "startedAt": "2026-12-15T20:31:36Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:31:37Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 8,
+              "startedAt": "2026-12-15T20:31:36Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:31:37Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "startedAt": "2026-12-15T20:31:37Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416436/job/152874963163"
+        },
+        {
+          "completedAt": "2026-12-15T20:35:44Z",
+          "conclusion": "success",
+          "databaseId": 152874963884,
+          "name": "Test, type-check, and build",
+          "startedAt": "2026-12-15T20:30:14Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:30:16Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:30:15Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:30:25Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:30:16Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:30:28Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-node@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T20:30:25Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:30:37Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "startedAt": "2026-12-15T20:30:28Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:31:51Z",
+              "conclusion": "success",
+              "name": "Run tests",
+              "number": 5,
+              "startedAt": "2026-12-15T20:30:37Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:17Z",
+              "conclusion": "success",
+              "name": "Folder catalog browser regression",
+              "number": 6,
+              "startedAt": "2026-12-15T20:31:51Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:22Z",
+              "conclusion": "success",
+              "name": "Office preflight browser regression",
+              "number": 7,
+              "startedAt": "2026-12-15T20:32:17Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:51Z",
+              "conclusion": "success",
+              "name": "Type-check",
+              "number": 8,
+              "startedAt": "2026-12-15T20:32:22Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:33:10Z",
+              "conclusion": "success",
+              "name": "Portal silent refresh browser regression",
+              "number": 9,
+              "startedAt": "2026-12-15T20:32:51Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:34:02Z",
+              "conclusion": "success",
+              "name": "Build",
+              "number": 10,
+              "startedAt": "2026-12-15T20:33:10Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:35:40Z",
+              "conclusion": "success",
+              "name": "Upload reliability browser regression",
+              "number": 11,
+              "startedAt": "2026-12-15T20:34:02Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:35:42Z",
+              "conclusion": "success",
+              "name": "Upload reliability browser evidence",
+              "number": 12,
+              "startedAt": "2026-12-15T20:35:40Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:35:42Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-node@v6",
+              "number": 23,
+              "startedAt": "2026-12-15T20:35:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:35:42Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 24,
+              "startedAt": "2026-12-15T20:35:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:35:42Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 25,
+              "startedAt": "2026-12-15T20:35:42Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416436/job/152874963884"
+        }
+      ],
+      "name": "Frontend",
+      "status": "completed",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49637416436"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 49637416550,
+      "headSha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T20:18:25Z",
+          "conclusion": "success",
+          "databaseId": 152874766221,
+          "name": "detect lint modules",
+          "startedAt": "2026-12-15T20:18:06Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:18:07Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:18:07Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:18:23Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:18:07Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:18:23Z",
+              "conclusion": "success",
+              "name": "Detect changed modules",
+              "number": 3,
+              "startedAt": "2026-12-15T20:18:23Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:18:24Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 6,
+              "startedAt": "2026-12-15T20:18:23Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:18:24Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "startedAt": "2026-12-15T20:18:24Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416550/job/152874766221"
+        },
+        {
+          "completedAt": "2026-12-15T20:23:52Z",
+          "conclusion": "success",
+          "databaseId": 152876244322,
+          "name": "golangci-lint (.)",
+          "startedAt": "2026-12-15T20:20:39Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:20:42Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:20:40Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:20:56Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:20:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:21:30Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T20:20:56Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:48Z",
+              "conclusion": "success",
+              "name": "Run golangci/golangci-lint-action@v9",
+              "number": 4,
+              "startedAt": "2026-12-15T20:21:30Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:48Z",
+              "conclusion": "success",
+              "name": "Post Run golangci/golangci-lint-action@v9",
+              "number": 6,
+              "startedAt": "2026-12-15T20:23:48Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:49Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 7,
+              "startedAt": "2026-12-15T20:23:48Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:49Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 8,
+              "startedAt": "2026-12-15T20:23:49Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:49Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "startedAt": "2026-12-15T20:23:49Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416550/job/152876244322"
+        }
+      ],
+      "name": "Go Lint",
+      "status": "completed",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49637416550"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 49637414492,
+      "headSha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T20:39:24Z",
+          "conclusion": "success",
+          "databaseId": 152874758768,
+          "name": "safety",
+          "startedAt": "2026-12-15T20:24:30Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:24:31Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:24:30Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:25:01Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "startedAt": "2026-12-15T20:24:31Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:25:10Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v4",
+              "number": 3,
+              "startedAt": "2026-12-15T20:25:01Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:25:42Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v5",
+              "number": 4,
+              "startedAt": "2026-12-15T20:25:10Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:25:54Z",
+              "conclusion": "success",
+              "name": "Native dependencies",
+              "number": 5,
+              "startedAt": "2026-12-15T20:25:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:25:55Z",
+              "conclusion": "success",
+              "name": "Prepare isolated PostgreSQL vector mutation fixtures",
+              "number": 6,
+              "startedAt": "2026-12-15T20:25:54Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:25:55Z",
+              "conclusion": "success",
+              "name": "Format and whitespace",
+              "number": 7,
+              "startedAt": "2026-12-15T20:25:55Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:26:02Z",
+              "conclusion": "success",
+              "name": "Policy boundaries and lifecycle visibility",
+              "number": 8,
+              "startedAt": "2026-12-15T20:25:55Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:30:46Z",
+              "conclusion": "success",
+              "name": "Real service deletion and reparse regressions",
+              "number": 9,
+              "startedAt": "2026-12-15T20:26:02Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:39:05Z",
+              "conclusion": "success",
+              "name": "Lifecycle read and worker isolation",
+              "number": 10,
+              "startedAt": "2026-12-15T20:30:46Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:39:20Z",
+              "conclusion": "success",
+              "name": "Real move and copy enqueue authorization",
+              "number": 11,
+              "startedAt": "2026-12-15T20:39:05Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:39:21Z",
+              "conclusion": "success",
+              "name": "Run actions/upload-artifact@v4",
+              "number": 12,
+              "startedAt": "2026-12-15T20:39:20Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:39:21Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-go@v5",
+              "number": 22,
+              "startedAt": "2026-12-15T20:39:21Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:39:21Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v4",
+              "number": 23,
+              "startedAt": "2026-12-15T20:39:21Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:39:22Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 24,
+              "startedAt": "2026-12-15T20:39:21Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:39:22Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 25,
+              "startedAt": "2026-12-15T20:39:22Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637414492/job/152874758768"
+        }
+      ],
+      "name": "Knowledge asset protection P0",
+      "status": "completed",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49637414492"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 49637414862,
+      "headSha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T20:33:44Z",
+          "conclusion": "success",
+          "databaseId": 152874860075,
+          "name": "Wiki recovery and provenance regression",
+          "startedAt": "2026-12-15T20:22:12Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:22:16Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:22:13Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:22:40Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "startedAt": "2026-12-15T20:22:16Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:22:53Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T20:22:40Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:16Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 4,
+              "startedAt": "2026-12-15T20:22:53Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:26:54Z",
+              "conclusion": "success",
+              "name": "Run Wiki recovery and provenance regressions with race detection",
+              "number": 5,
+              "startedAt": "2026-12-15T20:23:16Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:28:04Z",
+              "conclusion": "success",
+              "name": "Run historical regeneration and snapshot cases on real PostgreSQL",
+              "number": 6,
+              "startedAt": "2026-12-15T20:26:54Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:28:12Z",
+              "conclusion": "success",
+              "name": "Retain native Wiki scope, routing and partial-result regressions",
+              "number": 7,
+              "startedAt": "2026-12-15T20:28:04Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:29:08Z",
+              "conclusion": "success",
+              "name": "Verify default published-source refresh on real PostgreSQL",
+              "number": 8,
+              "startedAt": "2026-12-15T20:28:12Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:29:14Z",
+              "conclusion": "success",
+              "name": "Verify exact single-page archive continuation on PostgreSQL and Redis",
+              "number": 9,
+              "startedAt": "2026-12-15T20:29:08Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:29:17Z",
+              "conclusion": "success",
+              "name": "Verify atomic finalize batches on real PostgreSQL",
+              "number": 10,
+              "startedAt": "2026-12-15T20:29:14Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:30:38Z",
+              "conclusion": "success",
+              "name": "Verify authenticated manual Wiki provenance on real PostgreSQL",
+              "number": 11,
+              "startedAt": "2026-12-15T20:29:17Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:32:39Z",
+              "conclusion": "success",
+              "name": "Build operator regeneration command",
+              "number": 12,
+              "startedAt": "2026-12-15T20:30:38Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:33:37Z",
+              "conclusion": "success",
+              "name": "Verify traced inputs and reversible directory governance on PostgreSQL",
+              "number": 13,
+              "startedAt": "2026-12-15T20:32:39Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:33:42Z",
+              "conclusion": "success",
+              "name": "Run actions/upload-artifact@v6",
+              "number": 14,
+              "startedAt": "2026-12-15T20:33:37Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:33:42Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 26,
+              "startedAt": "2026-12-15T20:33:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:33:42Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 27,
+              "startedAt": "2026-12-15T20:33:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:33:43Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 28,
+              "startedAt": "2026-12-15T20:33:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:33:43Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 29,
+              "startedAt": "2026-12-15T20:33:43Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637414862/job/152874860075"
+        }
+      ],
+      "name": "Wiki recovery regressions",
+      "status": "completed",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49637414862"
+    },
+    {
+      "conclusion": "success",
+      "databaseId": 49637416433,
+      "headSha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T20:57:45Z",
+          "conclusion": "success",
+          "databaseId": 152902052647,
+          "name": "backend",
+          "startedAt": "2026-12-15T20:54:31Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:54:34Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:54:32Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:54:44Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:54:34Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:55:09Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T20:54:44Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:55:20Z",
+              "conclusion": "success",
+              "name": "Run sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev",
+              "number": 4,
+              "startedAt": "2026-12-15T20:55:09Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:55:20Z",
+              "conclusion": "success",
+              "name": "Record source",
+              "number": 5,
+              "startedAt": "2026-12-15T20:55:20Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:57:42Z",
+              "conclusion": "success",
+              "name": "Security, checkpoints, scheduler and connector regressions",
+              "number": 6,
+              "startedAt": "2026-12-15T20:55:20Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:57:42Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 11,
+              "startedAt": "2026-12-15T20:57:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:57:42Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 12,
+              "startedAt": "2026-12-15T20:57:42Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:57:42Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 13,
+              "startedAt": "2026-12-15T20:57:42Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416433/job/152902052647"
+        },
+        {
+          "completedAt": "2026-12-15T20:24:41Z",
+          "conclusion": "success",
+          "databaseId": 152902056960,
+          "name": "parsers",
+          "startedAt": "2026-12-15T20:23:13Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T20:23:16Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T20:23:14Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:25Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T20:23:16Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:32Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-python@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T20:23:25Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:23:33Z",
+              "conclusion": "success",
+              "name": "Run astral-sh/setup-uv@v4",
+              "number": 4,
+              "startedAt": "2026-12-15T20:23:32Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:24:29Z",
+              "conclusion": "success",
+              "name": "Run sudo apt-get update && sudo apt-get install -y libreoffice",
+              "number": 5,
+              "startedAt": "2026-12-15T20:23:33Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:24:30Z",
+              "conclusion": "success",
+              "name": "Run uv sync --project docreader --locked --no-dev --python 3.10.18",
+              "number": 6,
+              "startedAt": "2026-12-15T20:24:29Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:24:39Z",
+              "conclusion": "success",
+              "name": "Run docreader/.venv/bin/python -m unittest -v docreader.tests.test_xlsx_merge_literals docreader.tests.test_excel_field_boundaries docreader.tests.test_excel_parser docreader.tests.test_excel_readonly_merges docreader.tests.test_xlsx_rows docreader.tests.test_excel_protected",
+              "number": 7,
+              "startedAt": "2026-12-15T20:24:30Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:24:39Z",
+              "conclusion": "success",
+              "name": "Post Run astral-sh/setup-uv@v4",
+              "number": 12,
+              "startedAt": "2026-12-15T20:24:39Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:24:39Z",
+              "conclusion": "success",
+              "name": "Post Run actions/setup-python@v6",
+              "number": 13,
+              "startedAt": "2026-12-15T20:24:39Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:24:39Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 14,
+              "startedAt": "2026-12-15T20:24:39Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T20:24:39Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 15,
+              "startedAt": "2026-12-15T20:24:39Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49637416433/job/152902056960"
+        }
+      ],
+      "name": "Feishu content integrity",
+      "status": "completed",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49637416433"
+    }
+  ],
+  "model": "UNKNOWN"
+}

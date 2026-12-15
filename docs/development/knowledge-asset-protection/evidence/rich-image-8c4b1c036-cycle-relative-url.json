@@ -1,0 +1,9 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "status": "FAIL",
+  "classification": "acceptance harness incorrectly required absolute URL; actual API returned valid relative /r capability",
+  "http_status": 200,
+  "lifecycle_mutations": 0,
+  "subsequent_cases": "NOT_RUN",
+  "correction": "Resolve relative URL against verified test origin and retain strict scheme, hostname and capability-path checks"
+}

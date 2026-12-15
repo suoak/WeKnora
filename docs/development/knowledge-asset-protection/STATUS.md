@@ -1,8 +1,23 @@
 # P0 交付状态（2026-12-16）
 
-P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测试部署为 2dfd17fb42384b63abae228f4383f38f966f89e3 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。替换前后 RedisDB15 的71个键保留，旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。草稿PR633已推送Wiki整合候选4b9c18b57，后续本地锁证明修复为9a1cb97c2；新候选原生回归已有失败，禁止部署或合入main。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
+P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测试部署为 8c4b1c036212582e6075f1f2f88b0f1474ecdb75 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。原生回归、应用构建及六项实际CI门禁PASS，真实业务E2E正在执行，不能先合入main。旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
 
 ## 最新权威快照（2026-12-16）
+
+- Wiki500有界修复0080f3ed0及真实PG/挂载HTTP回归62ffaf782已分别合入本地2c64cc555/cecef0128；分页脚本892994137保留作者提交为8fe1004d3。派生投影只对服务器固定别名显式复用既有private/evaluation/source/lifecycle/hold谓词，通用参数化子查询仍不受信任；opaque404/403仅处理纯拒绝链，SQL/依赖/取消及混合错误不吞掉。原作者no-link vet/格式PASS，实际运行尚NOT_RUN；Antigravity task_8e9abac95031/ctx_a3d13dbced74独立复核中。根已把真实PG handler及既有重捕获边界纳入专项CI和原生测试选择，等待新冻结候选的真实验证及重新部署，同页A仍保留待恢复。
+
+- 8c真实验收新增结果：四格式正常解析、下载Hash/Chunk、三种检索基线PASS；Word单删9项/恢复14项，PDF/XLSX/MD批量23项及原件HashPASS；真实Go MCP删除/恢复各6项、实际Codex客户端两阶段各5个工具PASS；真实PNG DOCX物理资源/关系/Hash保留及旧匿名链接删除后撤销、恢复不复活旧链接、新链接返回原PNG均PASS。图片URL新增验收脚本先后误用了数据库ID、误拒合法相对URL，两次脚本FAIL均在生命周期写入前发生并单独留档；修正为正常Chunk API引用及固定源地址解析后重验PASS，未改变应用guard。
+- 读者/Editor/空间管理员及旧JWT撤权16项、私人隔离17项、外部Personal MCP正常新增/幂等/解析/检索、真实TLS8443只读五项均PASS。新增分页验收30文档均正常完成，24条回收记录mine/space REST分页及真实浏览器page1=20/page2=4/稳定返回/640px均PASS，随后原actor恢复24份，所有30份身份/目录/下载Hash保持、6兄弟保留、匹配回收记录0。分页期间物理落盘Hash未采集，明确NOT_RUN，不混同之前Word/PNG物理证据。证据pagination-8c4b1c036/及ui-8c4b1c036/；原UI瞬时目录在Orca重启后消失，三个原PNG从会话媒体完整保全，另有四张本轮真实现状截图，未伪造缺失历史截图。
+- **当前阻塞**：真实Wiki A+B合成页在A普通删除后返回HTTP500。精确日志确认wrapped types.ErrAssetNotVisible被read错误映射当作500；随后自动定向修复正常产出仅B的v2，原A hold结算，不能说修复失败。另查明published-row参数化Table子查询被通用SQL过滤器按设计跳过，可能令held页污染正常列表。原作者task_afb03d6d4f6c/ctx_662cbbe49937现仅修改明确的handler mapper、Wiki派生投影及复用visibility谓词，保留泛用子查询拒绝、所有来源/私有/AfterFind保护，补真实PG/浏览器上下文回归；待独立审查、Linux/CI/新部署及同页重验后才能关闭。原A仍保留未恢复，未强制repair或改队列。main仍未合入；飞书真实验收隔离方案仍未选择。
+
+- 05:40：8c统一部署及独立verify PASS，实际APP二进制与原生构建90d80f026ac25161445dc42e6a3208cfe3ab1dfbb10fb7b7b8cb1a313b0de9f7一致，旧2df三组件停止且restart=no，RedisDB15键数89→89（不声称动态值逐字不变），MySQL PID1518不变。四格式和真实内嵌PNG DOCX经正常API上传成功；当前均finalizing、summary completed、pending_subtasks_count=1，解析完成及删除恢复还未PASS。原Wiki作者task_efda055e190d/ctx_72fd50f7be82只读诊断精确新KB/文档的剩余Wiki工作，不修改队列、强制完成或关闭Wiki。Antigravity task_ec9dadad9a85/ctx_78f7d5ca217b使用独立浏览器标签页及自建资产进行真实UI验收，不触碰用户原标签页。
+
+- 05:25：8c全部六项实际CI门禁及额外Feishu依赖失败重试均PASS，App Docker迁移/启动/健康检查也已通过；证据ci-8c4b1c036-observer.md及同名前缀JSON。测试部署两次因主机I/O门禁在任何服务停止前被拒绝，旧2df仍运行。随后15分钟13次只读采样全部BLOCKED，最终I/O full avg10=73.72、内存压力0、可用内存约19.95GiB、磁盘约20.73GiB、本专项活动测试容器0。未归因到未验证的进程，未更改MySQL PID1518或无关QA。
+- task_f85cb522deec/ctx_a3943111a454现负责等待原门禁允许后，仅使用现有精确SHA部署脚本替换唯一测试应用并verify；最多45分钟，每次资源采样至少60秒。只允许对明确准入拒绝且0变更的已结束尝试重试；出现任何部分变更或其他错误立即停止重试报告。没有降低压力阈值，没有清理或恢复历史队列，飞书隔离选择仍待用户答复。业务E2E及main合并继续待实际部署后完成。
+
+- 04:55：冻结候选8c4b1c036212582e6075f1f2f88b0f1474ecdb75原生attempt2 PASS：1085个PASS事件（含子测试）、15个包、0 FAIL/0 SKIP，完整race/隔离PG回归及anydoc构建exit0。二进制SHA256为90d80f026ac25161445dc42e6a3208cfe3ab1dfbb10fb7b7b8cb1a313b0de9f7，原始测试日志af54af8a2371726fb8b1c27c0fa692f8afe7fbc3b1c84c8525716661ec6f3903；正常停止专项容器，无stop_errors。attempt1启动预算检查BLOCKED且0容器/0测试，回执保留；attempt2复用同SHA归档，按原7GiB峰值门禁准入，未放宽阈值。
+- 同SHA三组件镜像暂存PASS，尚未部署：APP 939be0a259d2、Frontend c7fe5e1991da、DocReader 7927716f942a，均为8c源码。实际golangci-lint job152876244322 PASS；App格式/vet/test/build job152874948848 PASS，其Docker启动冒烟仍进行中。另一个Feishu content integrity run49637416433在apt更新Microsoft源HTTP403时失败、测试NOT_RUN，已保留失败并只重试该失败job；不得把整体workflow success或镜像暂存当作完整验收。
+- 分页验收脚本892994137已交回并经根语法/接口静态审查；仅新增ops脚本，尚未合入冻结应用候选。实际24条记录分页、浏览器第二页和同actor恢复在统一部署后执行，当前NOT_RUN。飞书真实验收隔离策略仍待用户选择，历史队列和控制状态未恢复。
 
 - 04:15：652实际P0安全run49633865815/job152862066115 PASS，服务400/PG隔离604/处理器7个终结事件，覆盖所有九种14000行操作、unindexed读取guard/回滚、父锁/savepoint、此前Wiki撤权失败。事件含父子及包级汇总，不是独立场景数。实际lint job152862348472 FAIL3（QF1003/QF1008/QF1001），尽管工作流整体success；根已按语义等价方式修正，nil Statement用例及types/repository vet PASS。其余四项CI在观察时PARTIAL，未冒充通过。证据ci-gates-652b2c1e1-observation-1.json、ci-safety-cases-652b2c1e1.json、ci-lint-652b2c1e1-failure.json。
 

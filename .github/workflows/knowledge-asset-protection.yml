@@ -9,6 +9,10 @@ on:
       - internal/types/asset*.go
       - internal/router/asset*.go
       - internal/application/repository/asset*.go
+      - internal/application/repository/wiki_published_snapshot.go
+      - internal/application/repository/wiki_asset_projection_postgres_test.go
+      - internal/handler/wiki_browser_read*.go
+      - internal/handler/wiki_asset*.go
       - internal/application/repository/resource*.go
       - internal/application/service/asset*.go
       - internal/application/service/resource*.go
@@ -92,7 +96,7 @@ jobs:
         if: ${{ !cancelled() && steps.pg_fixtures.outcome == 'success' }}
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/handler -run '^(TestAsset|TestCopyAdmission|TestMoveAdmission)' | tee asset-protection-evidence/handler.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/handler -run '^(TestAsset|TestCopyAdmission|TestMoveAdmission|TestWikiAsset|TestWikiBrowserRead)' | tee asset-protection-evidence/handler.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

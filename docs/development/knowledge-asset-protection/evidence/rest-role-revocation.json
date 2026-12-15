@@ -1,5 +1,5 @@
 {
-  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
   "scope": "real REST new reader/Editor/space-admin and live old JWT revocation",
   "status": "PASS",
   "checks": [
@@ -80,8 +80,8 @@
   "cross_space": "NOT_RUN",
   "personal_key": "NOT_RUN",
   "fixture_users": {
-    "viewer": "a6b459ee-2ba6-4a58-9eca-7f83ccf27244",
-    "contributor": "fbfb5b98-3a57-4342-8fb0-7244b9d556c5",
-    "admin": "b52b0e88-1e8e-49df-803f-ee3a1c7fcb65"
+    "viewer": "cc8dc36b-9a09-4079-aaee-c4912dd8246d",
+    "contributor": "16f65cc3-630c-4b96-ba64-9b89a11474c1",
+    "admin": "75240bd9-94e3-4c7a-a5a2-aa9cc8c4d5f4"
   }
 }
