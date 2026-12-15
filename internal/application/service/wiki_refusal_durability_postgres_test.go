@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -17,14 +18,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// checkpointDecodedPrompt extracts message text from the JSON request envelope.
+// encoding/json escapes '<' and '>' in raw bodies as \u003c / \u003e, so raw
+// substring matching would never observe XML-like prompt markers.
+func checkpointDecodedPrompt(raw []byte) (string, bool) {
+	var envelope []json.RawMessage
+	if err := json.Unmarshal(raw, &envelope); err != nil || len(envelope) == 0 {
+		return "", false
+	}
+	var messages []chat.Message
+	if err := json.Unmarshal(envelope[0], &messages); err != nil {
+		return "", false
+	}
+	var prompt strings.Builder
+	for _, message := range messages {
+		prompt.WriteString(message.Content)
+		prompt.WriteString("\n")
+	}
+	return prompt.String(), true
+}
+
 func TestWikiPageCheckpointPostgresRefusalInvalidationAndBoundedCorrection(t *testing.T) {
 	f := wikiCheckpointFixture(t)
-	var calls atomic.Int64
-	var capturedBodies []string
+	var (
+		calls          atomic.Int64
+		capturedMu     sync.Mutex
+		capturedBodies []string
+	)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		body := string(raw)
+		if decoded, ok := checkpointDecodedPrompt(raw); ok {
+			body = decoded
+		}
+		capturedMu.Lock()
 		capturedBodies = append(capturedBodies, body)
+		capturedMu.Unlock()
 		id := calls.Add(1)
 		w.Header().Set("X-Request-ID", "refusal-corr-"+string(rune('0'+id)))
 		resp := types.ChatResponse{
@@ -69,9 +98,12 @@ func TestWikiPageCheckpointPostgresRefusalInvalidationAndBoundedCorrection(t *te
 	require.NoError(t, err)
 	require.True(t, changed)
 	require.EqualValues(t, 2, calls.Load(), "1 refused initial generation + 1 targeted correction")
-	require.Len(t, capturedBodies, 2)
-	require.Contains(t, capturedBodies[1], "<row_preservation_correction>")
-	require.Contains(t, capturedBodies[1], "4 distinct table row identities")
+	capturedMu.Lock()
+	bodies := append([]string(nil), capturedBodies...)
+	capturedMu.Unlock()
+	require.Len(t, bodies, 2)
+	require.Contains(t, bodies[1], "<row_preservation_correction>")
+	require.Contains(t, bodies[1], "4 distinct table row identities")
 
 	// Initial refused checkpoint must be invalidated with safe reason class and never left reusable.
 	var refusedCount, persistedCount int64
@@ -147,30 +179,30 @@ func TestWikiPageCheckpointPostgresLegacyRefusedCheckpointsNotRestoredAndNoSpin(
 			}
 			require.NoError(t, pages.repo.Create(ctx, page))
 
-			// First produce a real checkpoint key by running a single-shot refused generation
-			// or capturing the exact input key by forcing a refusal first, then rewinding it into
-			// the legacy state (generated / persistence_pending + page_storage_failed).
+			// Produce a single refused initial checkpoint, then rewind it into the legacy state
+			// (generated / persistence_pending + page_storage_failed). A full reduce would also
+			// issue a real correction call; its physical ledger row shares Retry #1's replay
+			// key and replay admission would block the retry before the legacy restore is tested.
 			update := checkpointUpdate(page.Slug)
-			_, _, _, _ = svc.reduceSlugUpdates(ctx, model, "public-two", page.Slug, []SlugUpdate{update}, 1,
-				svc.newWikiBatchContext("public-two", nil), nil)
-			require.EqualValues(t, 2, calls.Load())
+			var reduced *types.WikiPage
+			_, _, _, firstErr := svc.reduceSlugUpdatesOnce(ctx, model, "public-two", page.Slug,
+				[]SlugUpdate{update}, 1, svc.newWikiBatchContext("public-two", nil), &reduced)
+			require.ErrorIs(t, firstErr, ErrWikiWriteDroppedTableRows)
+			require.EqualValues(t, 1, calls.Load())
 
 			var keys []string
 			require.NoError(t, f.DB.Table("wiki_generation_checkpoints").
 				Order("created_at ASC").Pluck("checkpoint_key", &keys).Error)
-			require.Len(t, keys, 2)
-			initialKey, correctionKey := keys[0], keys[1]
+			require.Len(t, keys, 1)
+			initialKey := keys[0]
 
 			// Reset ONLY the initial checkpoint back to legacy state with dropped-row output,
-			// and delete the correction checkpoint to simulate a legacy pre-fix DB state.
+			// simulating a legacy pre-fix DB state with no correction checkpoint.
 			badResult, err := json.Marshal(repository.WikiCheckpointResult{
 				Content:      "SUMMARY: legacy dropped\n\n" + ledger("PMP", "RowA", "RowB"),
 				FinishReason: "stop",
 			})
 			require.NoError(t, err)
-			require.NoError(t, f.DB.Exec(
-				`DELETE FROM wiki_generation_checkpoints WHERE checkpoint_key=?`, correctionKey,
-			).Error)
 			require.NoError(t, f.DB.Table("wiki_generation_checkpoints").
 				Where("checkpoint_key=?", initialKey).
 				Updates(map[string]any{
@@ -266,11 +298,12 @@ func TestWikiPageCheckpointPostgresDeniesCorrectionForStrictRetractUnknownAndCap
 		svc, _ := checkpointTestComposition(f.DB, server)
 		pages := svc.wikiService.(*wikiPageService)
 		ctx := checkpointSourceContext(t, pages.repo)
+		// Provenance sealing requires every source ref to exist in the seeded fixture.
 		require.NoError(t, pages.repo.Create(ctx, &types.WikiPage{
 			ID: "retract-drop-page", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/retract-drop",
 			Title: "PMP", Content: ledger("PMP", "RowA", "RowB", "RowC", "RowD"),
 			PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
-			SourceRefs: types.StringArray{"public-two-doc", "other-doc"}, Version: 1,
+			SourceRefs: types.StringArray{"public-two-doc"}, Version: 1,
 		}))
 		// Force ErrWikiWriteDroppedTableRows on a mixed retract+additions update without shrink bypass
 		// by testing canAttemptWikiRowRefusalCorrection directly too.
