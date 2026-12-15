@@ -38,6 +38,8 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--document-filter', action='store_true',
                         help='Also verify Web document ACL prefiltering on SQLite and PostgreSQL')
+    parser.add_argument('--stream-evidence', action='store_true',
+                        help='Also verify atomic pending stream evidence and terminal sealing')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     name = 'knowhub-cross-space-pg-' + uuid.uuid4().hex[:12]
@@ -58,6 +60,12 @@ def main():
                        'internal/application/repository/web_history_marker_test.go'):
             receipt['source_sha256'][source] = hashlib.sha256((root / source).read_bytes()).hexdigest()
     args.output.mkdir(parents=True, exist_ok=True)
+    if args.stream_evidence:
+        for source in ('internal/application/repository/message_stream_evidence.go',
+                       'internal/application/repository/message_stream_evidence_test.go',
+                       'internal/application/repository/message.go',
+                       'internal/types/message_stream_evidence.go'):
+            receipt['source_sha256'][source] = hashlib.sha256((root / source).read_bytes()).hexdigest()
     # Dedicated test name is the only permissible Docker mutation target.
     with connect() as client:
         server = None
@@ -117,6 +125,8 @@ def main():
             if os.name == 'nt':
                 environment['CGO_LDFLAGS'] = '-lssp'
             test_names = ['TestWebWorkspaceAccessPersistedMemberships']
+            if args.stream_evidence:
+                test_names.append('TestWebPendingStreamEvidenceAtomicBoundary')
             if args.document_filter:
                 test_names.append('TestWebKnowledgeDocumentPreFilter')
                 test_names.append('TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary')
