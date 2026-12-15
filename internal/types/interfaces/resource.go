@@ -76,6 +76,18 @@ type ResourceCatalog interface {
 	ResolveAccessGrant(ctx context.Context, token string) (*types.StoredResource, error)
 }
 
+// RegisteredResourceAliasRepository includes tombstones and all tenant/backend
+// candidates. Callers must reject ambiguity before applying current policy.
+type RegisteredResourceAliasRepository interface {
+	FindRegisteredResourceAliases(context.Context, string) ([]types.StoredResource, error)
+}
+
+// RegisteredResourceAliasCatalog is a file-boundary extension. ResolvePath
+// remains an internal IO mapping, without introducing grant policy there.
+type RegisteredResourceAliasCatalog interface {
+	ResolveRegisteredResourceAlias(context.Context, string) (*types.StoredResource, error)
+}
+
 // KBResourceLookup verifies an explicit binding to a live knowledge document.
 // Text references and common storage tenancy never establish ownership.
 type KBResourceLookup interface {
