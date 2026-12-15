@@ -1,0 +1,20 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "01-original-fixture-check.json",
+  "timestamp_utc": "2026-12-15T11:50:11.286961+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "original_subject_identity": {
+    "id": "e6f4b631-8a3c-48fc-9278-0241b71f67d2",
+    "is_system_admin": false,
+    "can_access_all_tenants": false,
+    "is_active": true
+  },
+  "original_admin_is_system_admin": true,
+  "original_subject_catalog_tenant_ids": [
+    10001,
+    10002,
+    10003
+  ],
+  "original_actor_ids_unchanged": true
+}

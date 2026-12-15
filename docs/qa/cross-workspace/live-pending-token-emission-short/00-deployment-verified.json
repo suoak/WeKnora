@@ -1,0 +1,21 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "00-deployment-verified.json",
+  "timestamp_utc": "2026-12-15T11:50:10.407679+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "deployment_verified": true,
+  "provenance": {
+    "verified": true,
+    "image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b"
+  },
+  "limits": {
+    "real_qa_requests_max": 1,
+    "qa_concurrency": 1,
+    "task_budget_minutes": 20,
+    "stream_first_protected_wait_seconds": 60,
+    "stream_terminal_wait_seconds": 90
+  }
+}

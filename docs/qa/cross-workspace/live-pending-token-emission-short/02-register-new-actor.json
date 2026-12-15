@@ -1,0 +1,17 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "02-register-new-actor.json",
+  "timestamp_utc": "2026-12-15T11:50:11.506130+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "registered_at_utc": "2026-12-15T11:50:11.287959+00:00",
+  "exact_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+  "username": "pending-qa-bc3361b2-ee3a0739",
+  "email": "pending-qa-bc3361b2-ee3a0739@example.invalid",
+  "home_tenant_id": 10011,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "status": 200
+  }
+}
