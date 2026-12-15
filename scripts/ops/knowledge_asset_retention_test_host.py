@@ -29,6 +29,7 @@ result={'source_sha':SHA,'scope':('isolated application-service business integra
  'admission':None,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
  'status':'RUNNING','created_containers':[],
  'runner_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()}
+if SOURCE_FROM_ATTEMPT:result['source_archive_from_attempt']=SOURCE_FROM_ATTEMPT
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
 def run(argv,timeout=30):
@@ -254,7 +255,7 @@ def target(sha, attempt, application=False):
     return host.PARENT + ("/asset-application-" if application else "/asset-retention-") + sha[:12] + "-attempt-" + attempt
 
 
-def start(sha, attempt, application=False, cache_from="", build_app=False, network_from=""):
+def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt=""):
     if build_app and not application:
         raise ValueError("application build requires application tests")
     if cache_from:
@@ -264,6 +265,9 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
     if network_from and (not application or network_from != cache_from):
         raise ValueError("network reuse requires the same verified owned application cache SHA")
     remote = target(sha, attempt, application)
+    previous = target(sha, source_from_attempt, application) if source_from_attempt else ""
+    if previous == remote:
+        raise ValueError("source reuse requires a distinct attempt")
     local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
     local.mkdir(exist_ok=True, parents=True)
     archive = local / ("retention-" + sha + ".tar")
@@ -276,6 +280,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
               + "\nAPPLICATION=" + repr(application) + "\nCACHE_FROM=" + repr(cache_from)
               + "\nBUILD_APP=" + repr(build_app)
               + "\nNETWORK_FROM=" + repr(network_from)
+              + "\nSOURCE_FROM_ATTEMPT=" + repr(source_from_attempt)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
               + "\n" + WORKER)
     with host.connect() as client:
@@ -297,7 +302,32 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
                      + "assert p.parent.resolve()==pathlib.Path(" + repr(host.PARENT) + ")\n"
                      + "assert p.parent.stat().st_uid==os.geteuid()\np.mkdir(mode=0o700)\n", 15)
         with client.open_sftp() as transfer:
-            transfer.put(str(archive), remote + "/source.tar")
+            if previous:
+                # Reuse only immutable source from the SAME exact SHA and a
+                # completed admission rejection that created no containers.
+                # The usual runtime lease and resource checks still run below.
+                reuse = ("import pathlib,os,json,hashlib\n"
+                         + "old=pathlib.Path(" + repr(previous) + ")\n"
+                         + "new=pathlib.Path(" + repr(remote) + ")\n"
+                         + "assert old.resolve()==old and old.stat().st_uid==os.geteuid()\n"
+                         + "r=json.loads((old/'result.json').read_text())\n"
+                         + "assert r['source_sha']==" + repr(sha) + "\n"
+                         + "assert r['status']=='FAIL' and r.get('finished_utc') and not r['created_containers']\n"
+                         + "assert r.get('reason','').startswith('BLOCKED: test-host resource admission:')\n"
+                         + "p=old/'source.tar'\n"
+                         + "assert p.resolve()==p and not p.is_symlink() and p.is_file()\n"
+                         + "assert p.stat().st_uid==os.geteuid()\n"
+                         + "assert hashlib.sha256(p.read_bytes()).hexdigest()==" + repr(archive_hash) + "\n"
+                         + "assert new.resolve()==new and new.stat().st_uid==os.geteuid()\n"
+                         + "os.link(p,new/'source.tar',follow_symlinks=False)\n"
+                         + "print(json.dumps({'source_archive_sha256':" + repr(archive_hash)
+                         + ",'source_attempt':" + repr(source_from_attempt) + "}))\n")
+                compile(reuse, "asset_source_reuse", "exec")
+                receipt = host.execute(client, reuse, 30)
+                (local / ("source-reuse-" + sha + "-attempt-" + attempt + ".json")).write_text(
+                    receipt, encoding="utf8")
+            else:
+                transfer.put(str(archive), remote + "/source.tar")
             with transfer.open(remote + "/worker.py", "wx") as stream:
                 stream.write(worker)
         # The background worker holds the host lease and repeats admission.
@@ -349,8 +379,10 @@ if __name__ == "__main__":
     parser.add_argument("--cache-from", default="")
     parser.add_argument("--build-app", action="store_true")
     parser.add_argument("--network-from", default="")
+    parser.add_argument("--source-from-attempt", default="")
     args = parser.parse_args()
     if args.action == "start":
-        start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from)
+        start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from,
+              args.source_from_attempt)
     else:
         status(args.sha, args.attempt, args.application)
