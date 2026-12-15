@@ -1,0 +1,7 @@
+{
+  "status": "PASS",
+  "tests": 46,
+  "failed": 0,
+  "command": "tsx --test useChatStreamHandler.integration.test.ts useChatStreamHandler.test.mjs rag-pipeline-history.test.mjs AgentStreamDisplay.sourceAccess.test.ts ChatReferenceSourceView.manualPreview.test.ts",
+  "live_browser_verified": false
+}
