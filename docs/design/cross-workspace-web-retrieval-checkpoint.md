@@ -32,8 +32,20 @@ Verified at this checkpoint:
 - Browser component verification currently fails during Vite dependency startup;
   no successful screenshot or live backend acceptance is claimed.
 
-Blocking follow-up work includes HTTP/catalog integration, server admission-proof
-validation, structured SQL tool routing, graph relation provenance, source file
+HTTP/catalog admission and the matching server-proof guard are now integrated.
+The SQL tool independently executes each verified owner workspace with explicit
+document IDs; its new A/B/D, document ACL and revocation test passed in Linux.
+Graph nodes require their complete source chunk set, while unproven relation
+edges are withheld because the existing relation schema has no source IDs.
+The first Linux core run found fixture indexing defaults missing; the next runs
+also exposed missing builtin startup configuration and the runner's omission of
+the generated docs Go package. Both fixture/runner issues have been corrected;
+one integrated Linux targeted run passed across types, tools, access, services,
+QA handlers and router. Its receipt is in
+`docs/qa/cross-workspace/linux-tool-integration/`. A subsequent graph target
+selection refinement still requires rerun. The failure outputs are retained.
+
+Blocking follow-up work includes graph relation provenance, source file
 and citation image authorization, revoked historical evidence across every API,
 the independent rerank-path fixes, final CI, live A/B/C/D browser acceptance and
 performance/recall measurement. Do not activate scoped retrieval or merge the

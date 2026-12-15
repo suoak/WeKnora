@@ -54,6 +54,7 @@ type WebKnowledgeReadScope struct {
 	observedMu         sync.Mutex
 	observed           map[string]webDocumentBinding
 	coverageIncomplete bool
+	graphSlots         chan struct{}
 }
 
 var ErrWebKnowledgeCoverageIncomplete = errors.New("authorized knowledge coverage is incomplete; retry this question")
@@ -86,6 +87,7 @@ func NewWebKnowledgeReadScope(ctx context.Context, workspaces *WebWorkspaceAcces
 		return nil, err
 	}
 	s := &WebKnowledgeReadScope{workspaces: workspaces, kbs: map[string]uint64{}, lookup: lookup, policy: policy}
+	s.graphSlots = make(chan struct{}, 4)
 	s.observed = map[string]webDocumentBinding{}
 	s.selections = map[string]WebDocumentSelection{}
 	if len(documents) > 0 {

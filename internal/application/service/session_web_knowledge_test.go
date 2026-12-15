@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
@@ -108,6 +109,8 @@ func webQAFixture(t *testing.T, selection *types.KnowledgeScope) (
 	context.Context, *sessionService, *types.QARequest, *webQAKBs, *types.User,
 ) {
 	t.Helper()
+	require.NoError(t, types.LoadBuiltinAgentsConfig(filepath.Join("..", "..", "..", "config")))
+	require.True(t, types.IsBuiltinAgentID(types.BuiltinSmartReasoningID))
 	user := &types.User{ID: "web-user", IsActive: true}
 	ctx := types.WithCaller(context.Background(), types.Caller{
 		UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer,
@@ -187,7 +190,7 @@ func TestPrepareWebKnowledgeQARequiresServerAdmissionProof(t *testing.T) {
 	legacy := context.Background()
 	unchanged, err := (&sessionService{}).prepareWebKnowledgeQA(legacy, &types.QARequest{})
 	require.NoError(t, err)
-	require.Same(t, legacy, unchanged)
+	require.Equal(t, legacy, unchanged)
 }
 
 func TestPrepareWebKnowledgeQACustomAgentIntersection(t *testing.T) {

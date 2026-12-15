@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -79,7 +80,7 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 					}
 				}
 
-				graph, err := p.graphRepo.SearchNode(ctx, types.NameSpace{
+				graph, err := access.SearchWebKnowledgeGraph(ctx, p.graphRepo, p.chunkRepo, types.NameSpace{
 					KnowledgeBase: knowledgeBaseID,
 					Knowledge:     knowledgeID,
 				}, entity)
@@ -117,7 +118,8 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 					}
 				}
 
-				graph, err := p.graphRepo.SearchNode(ctx, types.NameSpace{KnowledgeBase: knowledgeBaseID}, entity)
+				graph, err := access.SearchWebKnowledgeGraph(ctx, p.graphRepo, p.chunkRepo,
+					types.NameSpace{KnowledgeBase: knowledgeBaseID}, entity)
 				if err != nil {
 					logger.Errorf(ctx, "Failed to search entity in KB %s: %v", knowledgeBaseID, err)
 					return
@@ -195,6 +197,14 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 		knowledge := knowledgeMap[chunk.KnowledgeID]
 		if knowledge == nil || !chunk.IsEnabled {
 			continue
+		}
+		if scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+			if scopeErr != nil {
+				return ErrSearch.WithError(scopeErr)
+			}
+			if err := scope.CheckDocument(ctx, knowledge); err != nil {
+				return ErrSearch.WithError(err)
+			}
 		}
 		entityResults = append(entityResults, chunk2SearchResult(chunk, knowledge))
 	}

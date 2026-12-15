@@ -320,6 +320,12 @@ func pagePassesWikiScope(
 	if err != nil {
 		return false, err
 	}
+	if _, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return false, err
+		}
+		return len(matches) == len(dedupNonEmptyStrings(sourceKnowledgeIDs)), nil
+	}
 	return len(matches) > 0, nil
 }
 
@@ -1012,6 +1018,15 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 		allOutputs = append(allOutputs, sb.String())
 	}
 
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		if partialSearch || len(searchErrors) > 0 {
+			scope.RecordCoverageFailure()
+			return nil, access.ErrWebKnowledgeCoverageIncomplete
+		}
+	}
 	if successfulSearchCalls == 0 && len(searchErrors) > 0 {
 		return &types.ToolResult{Success: false, Error: strings.Join(searchErrors, "; ")}, nil
 	}

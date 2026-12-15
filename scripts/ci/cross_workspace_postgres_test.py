@@ -122,7 +122,7 @@ def main():
             completed = subprocess.run(command, cwd=root, env=environment, capture_output=True, timeout=600)
             output = (completed.stdout + completed.stderr).decode('utf-8', 'replace').replace(password, '[redacted]')
             output = output.replace('\r', '')
-            (args.output / 'postgres-test.txt').write_text(output, encoding='utf-8', newline='\n')
+            (args.output / 'postgres-test.txt').write_bytes(output.encode('utf-8'))
             receipt.update(exit_code=completed.returncode,
                            status='PASS' if completed.returncode == 0 and
                            all('PASS: ' + name + '/postgres' in output for name in test_names) else 'FAIL')

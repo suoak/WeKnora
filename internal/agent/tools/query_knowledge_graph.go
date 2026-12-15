@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/Tencent/WeKnora/internal/utils"
@@ -474,7 +475,7 @@ func (t *QueryKnowledgeGraphTool) queryGraph(
 	if t.graphRepo == nil || len(terms) == 0 {
 		return nil, nil, nil
 	}
-	graph, err := t.graphRepo.SearchNode(ctx, types.NameSpace{KnowledgeBase: kbID}, terms)
+	graph, err := t.searchGraphInTargets(ctx, kbID, terms)
 	if err != nil || graph == nil {
 		return nil, nil, err
 	}
@@ -546,6 +547,22 @@ func (t *QueryKnowledgeGraphTool) knowledgeTitles(ctx context.Context, ids []str
 	}
 	titles := make(map[string]string, len(ids))
 	if len(ids) == 0 {
+		return titles, nil
+	}
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			row, err := t.scopeKnowledgeService.GetKnowledgeByIDOnly(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			if err := scope.CheckDocument(ctx, row); err != nil {
+				return nil, err
+			}
+			titles[id] = row.Title
+		}
 		return titles, nil
 	}
 	tenantID, _ := types.TenantIDFromContext(ctx)
