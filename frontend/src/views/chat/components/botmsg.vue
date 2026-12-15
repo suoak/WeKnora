@@ -15,7 +15,7 @@
                 </span>
             </div>
             <div v-if="session.isRagMode" class="rag-answer-stack">
-                <RagPipelineProgress :session="session" :embedded-mode="embeddedMode" />
+                <RagPipelineProgress :session="session" :session-id="sessionId" :embedded-mode="embeddedMode" />
                 <AgentStreamDisplay v-if="session.isAgentMode" :session="session" :session-id="sessionId"
                     :user-query="userQuery" :rag-mode="true" :follow-up-loading="followUpLoading"
                     :embedded-mode="embeddedMode"
@@ -31,8 +31,8 @@
                      the agent timeline instead, next to the steps it belongs
                      with. -->
                 <RagPipelineProgress v-if="!session.isAgentMode && session.used_memories?.length"
-                    :session="session" :embedded-mode="embeddedMode" memory-only />
-                <docInfo v-if="session.knowledge_references?.length" :session="session"></docInfo>
+                    :session="session" :session-id="sessionId" :embedded-mode="embeddedMode" memory-only />
+                <docInfo v-if="session.knowledge_references?.length" :session="session" :session-id="sessionId"></docInfo>
                 <AgentStreamDisplay :session="session" :session-id="sessionId" :user-query="userQuery"
                     v-if="session.isAgentMode" :follow-up-loading="followUpLoading"
                     :embedded-mode="embeddedMode"
@@ -251,6 +251,8 @@ const props = defineProps({
 const { float: citationFloat, rebind: rebindCitations, cancelClose: cancelCitationClose, scheduleClose: scheduleCitationClose } = useChatCitationPopover(parentMd, {
     getKnowledgeReferences: () => props.session?.knowledge_references,
     sessionId: () => props.sessionId,
+    messageId: () => props.session?.assistant_message_id || props.session?.id,
+    knowledgeScoped: () => props.session?.knowledge_scope_bound === true,
 });
 
 const canFork = computed(() => props.canFork === true && !props.embeddedMode)
@@ -335,7 +337,8 @@ const artifactRefContext = computed(() => {
 const protectedFileAccess = computed(() => {
     const messageId = persistedAssistantId(props.session);
     if (!props.sessionId || !messageId) return undefined;
-    return { mode: 'message', sessionId: props.sessionId, messageId };
+    return { mode: 'message', sessionId: props.sessionId, messageId,
+        knowledgeScoped: props.session?.knowledge_scope_bound === true };
 });
 
 const artifactRefLabels = computed(() => ({

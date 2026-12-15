@@ -13,6 +13,8 @@ export interface MentionItem {
   count?: number;
   kbName?: string;
   kbId?: string;
+  workspaceName?: string;
+  tenantId?: number;
   orgName?: string;
   serviceId?: string;
   serviceName?: string;
@@ -31,6 +33,7 @@ export interface MentionRequestItem {
   kb_type?: 'document' | 'faq';
   kb_id?: string;
   kb_name?: string;
+  tenant_id?: number;
   service_id?: string;
   skill_name?: string;
 }
