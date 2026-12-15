@@ -1,0 +1,72 @@
+{
+  "status": "FAIL",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "session_id": "822a8a9e-c843-4122-aea2-362351128961",
+  "message_id": "f04b913d-4ebb-4d46-9a91-23820967d2ea",
+  "checks": [
+    "cross_B_metadata_read_with_A_session_and_no_original_download_grant",
+    "cross_B_message_bound_chunk_read",
+    "viewer_original_download_and_uncited_D_metadata_denied",
+    "forged_D_knowledge_base_ids_rejected_before_model_403"
+  ],
+  "model_calls": 0,
+  "failure": "Fixture HTTP POST /api/v1/knowledge-chat/822a8a9e-c843-4122-aea2-362351128961 returned 200",
+  "fixture_restored_exact_ABC": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/chunks/f3af43be-e94d-47ae-a863-225c28a81b89",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/download",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/846f1842-b87a-4155-89b7-d0db4a866fa5",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/822a8a9e-c843-4122-aea2-362351128961",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/822a8a9e-c843-4122-aea2-362351128961",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    }
+  ]
+}
