@@ -84,6 +84,9 @@ func (l *AssetResourceAccessLoader) liveMachineContext(ctx context.Context,
 	fresh = types.WithCaller(fresh, types.Caller{TenantID: g.IssuerTenantID, Role: types.TenantRoleViewer})
 	fresh = types.WithPrincipal(fresh, types.Principal{Type: g.IssuerPrincipalType, ID: g.IssuerPrincipalID})
 	fresh = types.WithExecutionTenant(fresh, g.IssuerTenantID)
+	// Queries and their policy callbacks must see the rebuilt machine identity,
+	// including the embed session lookup below, rather than the stripped phase.
+	db = l.db.WithContext(fresh)
 	agentID := ""
 	switch g.IssuerPrincipalType {
 	case types.PrincipalMCPEndpoint:
