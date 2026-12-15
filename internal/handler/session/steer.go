@@ -246,6 +246,10 @@ func (s *steerSink) PersistSteerMessage(
 		CreatedAt:      time.Now(),
 		IsCompleted:    true,
 		Channel:        channel,
+		ExecutionContext: types.MessageExecutionContext{
+			AuthenticatedResources: ctx.Value(types.WebWorkspaceAccessContextKey) != nil ||
+				ctx.Value(types.WebKnowledgeAccessContextKey) != nil,
+		},
 	})
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{

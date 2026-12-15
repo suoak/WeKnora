@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -24,12 +25,16 @@ type streamProofMessages struct {
 	gets, updates, clears int
 	order                 *[]string
 	onGet                 func(int)
+	readErr               error
 }
 
 func (s *streamProofMessages) GetMessageStreamAuth(context.Context, string, string) (*types.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.gets++
+	if s.readErr != nil {
+		return nil, s.readErr
+	}
 	if s.onGet != nil {
 		s.onGet(s.gets)
 	}
@@ -290,7 +295,8 @@ func TestScopedStreamCompletedProducerCannotAppendOrClearFinalProof(t *testing.T
 	require.Error(t, wrapped.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{Type: types.ResponseTypeAnswer}))
 	require.Error(t, wrapped.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{Type: types.ResponseTypeError}))
 	require.Zero(t, messages.clears)
-	require.Len(t, base.events, 2)
+	require.NoError(t, wrapped.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{Type: types.ResponseTypeSessionTitle}))
+	require.Len(t, base.events, 3)
 	require.True(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
 }
 
@@ -310,4 +316,19 @@ func TestScopedUserMessageResourceRestrictionDoesNotGrantKnowledgeScope(t *testi
 			require.Nil(t, row.ExecutionContext.KnowledgeScope)
 		})
 	}
+}
+
+func TestScopedStreamReadFailureWithholdsWithoutClearingFinalEvidence(t *testing.T) {
+	h, ctx, stream, messages, base, _, refs := scopedStreamFixture(t)
+	messages.row.IsCompleted = true
+	messages.row.ExecutionContext.KnowledgeEvidenceVerified = true
+	messages.row.ExecutionContext.KnowledgeEvidence = refs
+	messages.readErr = errors.New("transient proof store failure")
+	stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) { return refs, nil })
+	wrapped := &scopedProofStreamManager{StreamManager: base, handler: h, stream: stream, tenant: 1}
+	require.Error(t, wrapped.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{Type: types.ResponseTypeAnswer}))
+	require.Zero(t, messages.clears)
+	require.Zero(t, messages.updates)
+	require.Empty(t, base.events)
+	require.True(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
 }

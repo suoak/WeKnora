@@ -132,6 +132,9 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		return access.ErrForbidden
 	}
 	if s.proofFinished {
+		if event.Type == types.ResponseTypeSessionTitle {
+			return m.StreamManager.AppendEvent(ctx, session, message, event)
+		}
 		return access.ErrForbidden
 	}
 	if event.Type == types.ResponseTypeError || event.Type == "stop" {
@@ -171,7 +174,10 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		return nil
 	}
 	row, err := m.handler.streamAuthMessage(store, session, message)
-	if err == nil && row != nil && row.IsCompleted {
+	if err != nil {
+		return err
+	}
+	if row == nil || row.IsCompleted {
 		return access.ErrForbidden
 	}
 	refs, proven := s.resolveKnowledgeEvidence(ctx)
@@ -200,7 +206,10 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	// A completed row belongs to final persistence; late producers must not
 	// append or clear its valid final proof, even before the completion event.
 	row, err = m.handler.streamAuthMessage(store, session, message)
-	if err == nil && row != nil && row.IsCompleted {
+	if err != nil {
+		return err
+	}
+	if row == nil || row.IsCompleted {
 		return access.ErrForbidden
 	}
 	// Includes cross-process terminal clearing and live grant revocation even
