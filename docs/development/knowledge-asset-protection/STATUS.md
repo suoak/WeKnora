@@ -4,6 +4,10 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测�
 
 ## 最新权威快照（2026-12-16）
 
+- 03:30：已合入fixture-only 7b7be78f0，经真实回收/恢复/贡献核验及受控删除构建索引历史状态。更正此前定位：原始失败在held页面deleted_at更新，不能声称resolved_at元数据本身被触发器禁止。d00c96357原样本地仓库Wiki重跑21 PASS、0 FAIL、2个PG用例NOT_RUN，整体PARTIAL，证据wiki-repository-windows-d00c96357.json。
+- f11实际P0安全CI49624937420仍FAIL：/revoked及/revocation_rejoin在成功B-only生成后读取页面record not found（service测试317行）。原开发者task_d54ae7c86a45/ctx_ad01b2cbb835与独立Antigravity task_60965a7e749e/ctx_9485ac750fcb分别追踪当前正常Wiki读取权限/来源证明，禁止用Raw私有读取替换可见性证明。证据ci-gates-f11b70f00-observation-1.json、ci-safety-f11b70f00-failure.json。
+- 最新远端候选d00c9635737e74f069d994828f68be71aa8939dc仅加fixture修正及CI执行条件：在PG夹具准备成功后，即使服务测试失败也继续独立PG隔离与处理器用例，整轮仍保留FAIL。该条件不忽略失败、不绕过校验。f11未完成job可能被新候选取消，不能算PASS。03:28主机I/O PSI=56.73，资源门禁继续BLOCKED，测试应用仍2df。
+
 - 03:25：Wiki四项后续提交c29a4808e/05c09c97a/aa7fac3ce/9e5467bf4及大文档同事务分批修复a900ff535已合入并推送统一候选f11b70f00f77bb584bee2d7473bc1875162987da。不同模型复核确认Wiki六项原问题、Finalize nil context、原夹具问题及19处批量回调的新增精确PK绑定上限问题在源码关闭；新PG/CI/应用验收尚未通过，不批准部署或main合并。
 - f11本地原样Windows/SQLite仓库Wiki回归：20 PASS、1 FAIL、2个PG用例NOT_RUN事件。唯一失败TestAssetWikiIndexTargetIgnoresResolvedAndDeletedHolds直接结算仍受保护的hold，被现有保护正确拒绝；原开发者修正代表性历史状态夹具，不关闭guard或删除原断言。证据wiki-repository-windows-f11b70f00.json，日志Hash7c7ce34c7420bd1893fbace25c983a876a2047ac256d579561947937e7855d86。
 - f11实际P0安全49624937420、lint49624939072、前端49624939058、Personal MCP49624937738等CI重新运行；只读观察task_44f783590bfe/ctx_cf87b0f729ce核对实际job和失败日志。测试宿主机只读探测数据盘sdb忙碌约98%、持续读约50–58MB/s，I/O PSI仍超过门禁；未放宽限制，未改生产MySQL、无历史任务恢复或清理。
