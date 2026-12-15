@@ -420,6 +420,9 @@ type Message struct {
 	// ExecutionContext stores the non-secret per-turn scope required to safely
 	// generate contextual follow-up questions after the main stream completes.
 	ExecutionContext MessageExecutionContext `json:"-" gorm:"type:jsonb;column:execution_context"`
+	// KnowledgeScopeBound directs Web clients to message-bound source routes.
+	// It is projected from server execution metadata and conveys no permission.
+	KnowledgeScopeBound bool `json:"knowledge_scope_bound,omitempty" gorm:"-"`
 	// KnowledgeID links this message to a Knowledge entry in the chat history knowledge base
 	// Used for vector search indexing: when set, the message content has been indexed as a Knowledge passage
 	KnowledgeID string `json:"knowledge_id,omitempty" gorm:"type:varchar(36);index"`
