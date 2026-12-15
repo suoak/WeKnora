@@ -19,9 +19,11 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境现�
 | 停用空间资源链接审查 finding 1 | PASS | a1dd9bb88 源码复审关闭，后续 ec72 Linux 运行包含修正后的正负例；不代表全 P0 审查通过 |
 | 历史空 Hash 兼容、机器主体 R4、旧 HMAC/未登记链接 R5 | PARTIAL | 仍有未完成项；CopyFile Hash/大小修复已在 5b04770c6，本次新修复尚未部署，不宣称历史兼容已关闭 |
 | 完整浏览器/MCP/Codex/Wiki/来源同步/并发/回滚验收 | PARTIAL | 各旧版本证据保留；不可用本轮 REST 场景替代所有真实客户端和故障场景 |
-| 新提交远端 CI | BLOCKED | github.com TLS 握手失败，GraphQL EOF；未关闭 TLS 验证，未强推；远端旧 7a28fe297 CI 不覆盖当前代码 |
+| 621ec78a4 远端 CI | PARTIAL | GitHub 连接恢复，正常推送原 #633；采样 13 SUCCESS、9 IN_PROGRESS、57 QUEUED、3 SKIPPED、0 FAILURE，未将排队或运行中记为通过；后续 58f71ca2c 尚未推送 |
 
 一次旧版 Worker 身份纠正工具在已使用自动身份的新部署上被前置断言拒绝，未创建、停止或替换组件，失败证据 worker-identity-refresh.json 保留为 FAIL。正式版本校验独立核验实际镜像、源 SHA、二进制、自动身份和旧 Worker 隔离，PASS 不覆盖该失败操作。
+
+2026-12-15 后续实际开发：新候选代码为58f71ca2c；已增加旧 HMAC 对已登记/知识原文件的拒绝、当前空间状态/租户路径检查、流读取前后重验及禁止缓存。CopyFile 注册/绑定失败保护已修复独立审查 CF-1，文件服务专项 PASS（2.366s），流读取助手单元测试 PASS（0.778s），不等于完整路由包或 HTTP 验收。621ec78a4 原生 Linux 为419PASS事件、0FAIL、0SKIP，应用构建PASS；6bfb37dfa 原生尝试在启动测试前遇到另一个存活任务持有执行锁，创建0容器，测试NOT_RUN，汇总状态BLOCKED，原始FAIL/BlockingIOError记录保留。MySQL PID1518不变。独立 Antigravity H2/CopyFile 报告见 evidence/resource-authority-copyfile-h2-review-621ec78a4.md；H2实现、R4、R5其余入口及完整业务验收仍未完成，不合入main或发布生产。
 
 ## 集成演进记录（历史结果，非当前部署状态）
 

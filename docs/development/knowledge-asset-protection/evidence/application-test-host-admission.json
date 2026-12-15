@@ -1,20 +1,20 @@
 {
   "snapshot": {
-    "observed_utc": "2026-12-15T09:31:00.203771+00:00",
-    "available_memory": 21051637760,
+    "observed_utc": "2026-12-15T10:38:25.039987+00:00",
+    "available_memory": 20370223104,
     "swap_total": 8589930496,
-    "swap_free": 8160800768,
-    "available_disk": 89530056704,
+    "swap_free": 8370778112,
+    "available_disk": 81193299968,
     "cpu_count": 16,
-    "load1": 0.29,
-    "io_full_avg10": 0.0,
+    "load1": 2.22,
+    "io_full_avg10": 5.51,
     "memory_full_avg10": 0.0,
     "docker_available": true,
     "memory_limit": true,
     "swap_limit": true,
-    "active_task_containers": 0
+    "active_task_containers": 2
   },
   "reasons": [],
-  "source_sha": "ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066",
+  "source_sha": "6bfb37dfa53c8b53f4d28f70d10e1abe8a314e62",
   "status": "ADMITTED"
 }

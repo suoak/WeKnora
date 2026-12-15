@@ -1,0 +1,420 @@
+{
+  "source_sha": "621ec78a4bc3e453242bb90769b8b7fdfca14281",
+  "status": "PARTIAL",
+  "observed_utc": "2026-12-15T10:48:16.621056+00:00",
+  "pull_request": 633,
+  "draft": true,
+  "merged": false,
+  "checks": [
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764643/job/152455847076",
+      "name": "browser",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764716/job/152455846610",
+      "name": "physical-embedding-scope-race",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765203/job/152455847222",
+      "name": "first-import",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765360/job/152455848753",
+      "name": "accounting",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765162/job/152455847543",
+      "name": "shared-queue-safety",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765169/job/152455849054",
+      "name": "postgres",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765223/job/152455849189",
+      "name": "native-confidence-before-after",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765361/job/152455849237",
+      "name": "persistence-and-browser",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765450/job/152455849582",
+      "name": "diagnostics",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764511/job/152455845866",
+      "name": "embedding-identity-before-after",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765223/job/152455848521",
+      "name": "settings-controller",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764606/job/152455845610",
+      "name": "backend",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764764/job/152455847183",
+      "name": "evaluation-center-postgres-race",
+      "state": "IN_PROGRESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764796/job/152455847819",
+      "name": "Test, type-check, and build",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764655/job/152455845823",
+      "name": "safety",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765253/job/152455847348",
+      "name": "regression",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765070/job/152455848149",
+      "name": "ordinary-index-provider-boundary-before-after-race",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765347/job/152455848232",
+      "name": "native-pdf-image-source",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764520/job/152455845453",
+      "name": "Read phase facts, PostgreSQL, and live output boundaries",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764634/job/152455845944",
+      "name": "postgres-proof-and-race",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765360/job/152455847926",
+      "name": "Personal MCP authenticated concurrency and SSE isolation",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764715/job/152455846818",
+      "name": "Personal document deletion and lease regression",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765185/job/152455942151",
+      "name": "postgres",
+      "state": "SKIPPED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765185/job/152455917158",
+      "name": "verify",
+      "state": "SKIPPED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764643/job/152455848230",
+      "name": "security",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764647/job/152455846473",
+      "name": "detect lint modules",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764524/job/152455847285",
+      "name": "task-id-and-retry-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764701/job/152455846468",
+      "name": "actual-ocr-contract-before-after",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765281/job/152455849107",
+      "name": "source-locator-handoff-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765305/job/152455849203",
+      "name": "document-progress-postgres-and-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765204/job/152455852015",
+      "name": "snapshots-and-workers",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765430/job/152455849299",
+      "name": "retained-corpus-before-after-postgres-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765284/job/152455848010",
+      "name": "question-model-postgres-and-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765114/job/152455847622",
+      "name": "parser-locator-task-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764671/job/152455847286",
+      "name": "actual-postprocess-before-after-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765334/job/152455848509",
+      "name": "native-owner-model-postgres-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764539/job/152455845824",
+      "name": "strict-tables-postgres-and-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764636/job/152455847834",
+      "name": "token-budget-before-after-and-fidelity",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764928/job/152455847539",
+      "name": "authorization",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765336/job/152455848601",
+      "name": "physical-calls",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764724/job/152455847143",
+      "name": "Wiki recovery and provenance regression",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765189/job/152455847634",
+      "name": "regression",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765092/job/152455848248",
+      "name": "postgres-accuracy-and-explain",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765400/job/152455849095",
+      "name": "backend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765366/job/152455849236",
+      "name": "Production OA identity regression",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764582/job/152455845863",
+      "name": "Audit document change scope",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764624/job/152455846489",
+      "name": "Format, vet, test, and build",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764649/job/152455846324",
+      "name": "linux",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765391/job/152455848704",
+      "name": "bounded-native",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765181/job/152455848452",
+      "name": "backend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765240/job/152455849124",
+      "name": "attempt-owner-postgres-and-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765384/job/152455849217",
+      "name": "frontend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764755/job/152455846556",
+      "name": "validate-operations",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764582/job/152455845942",
+      "name": "PostgreSQL fresh and existing KnowHub upgrade governance",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764586/job/152455846060",
+      "name": "Upload parser retries and acceptance binary",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764810/job/152455846738",
+      "name": "regression",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765221/job/152455847353",
+      "name": "backend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765330/job/152455849222",
+      "name": "backend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765419/job/152455849950",
+      "name": "Automatic Feishu service admission and authority",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764702/job/152455846318",
+      "name": "consent-and-resume",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764766/job/152455846928",
+      "name": "postgres-and-sqlite",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764662/job/152455845933",
+      "name": "Feishu bounded recovery and PostgreSQL publication",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765330/job/152455848542",
+      "name": "parsers",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765221/job/152455848097",
+      "name": "frontend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764606/job/152455846013",
+      "name": "frontend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764796/job/152455848354",
+      "name": "Docker multi-stage image",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765384/job/152455849862",
+      "name": "backend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765181/job/152455849232",
+      "name": "frontend",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765185/job/152455851705",
+      "name": "Complete resilience race (${{ matrix.repetition }})",
+      "state": "SKIPPED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765092/job/152455847881",
+      "name": "fullstack-postgres-browser",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765114/job/152455848146",
+      "name": "builtin-sheet-producer",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764636/job/152455847213",
+      "name": "image-update-budget-before-after",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764677/job/152455847568",
+      "name": "actual-corpus-and-restart-postgres-race",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765164/job/152455847466",
+      "name": "profiles",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765192/job/152455848130",
+      "name": "defaults",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765409/job/152455849635",
+      "name": "isolated",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765221/job/152455847998",
+      "name": "markdown",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519765384/job/152455849833",
+      "name": "content-clock-postgres",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764582/job/152455845980",
+      "name": "Portal contracts, RBAC, race, and branding",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764636/job/152455847762",
+      "name": "embedding-character-ceiling-before-after",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764582/job/152455845287",
+      "name": "Frozen upstream source evidence",
+      "state": "QUEUED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49519764608/job/152455845140",
+      "name": "permissions",
+      "state": "QUEUED"
+    }
+  ]
+}

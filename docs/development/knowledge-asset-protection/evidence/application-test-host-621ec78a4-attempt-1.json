@@ -1,0 +1,62 @@
+{
+  "source_sha": "621ec78a4bc3e453242bb90769b8b7fdfca14281",
+  "scope": "isolated application-service business integration; not application E2E",
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-15T10:13:37.944489+00:00",
+      "available_memory": 21067902976,
+      "swap_total": 8589930496,
+      "swap_free": 8371040256,
+      "available_disk": 84587663360,
+      "cpu_count": 16,
+      "load1": 0.45,
+      "io_full_avg10": 1.39,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 12884901888,
+    "peak_memory_bytes": 5368709120
+  },
+  "started_utc": "2026-12-15T10:13:37.943872+00:00",
+  "status": "PASS",
+  "created_containers": [
+    "knowhub-asset-application-621ec78a4bc3-1-pg",
+    "knowhub-asset-application-621ec78a4bc3-1-go",
+    "knowhub-asset-application-621ec78a4bc3-1-build"
+  ],
+  "runner_sha256": "7dd759e1f4d04566cd0b2082c56b01a4bc93c7701a1cb7edd1e06bdd8b8831f2",
+  "go_image": "sha256:8aece983c4c0cc3fa2680f6ad045ea931f9ab063b9c2d482f1b9cf8f5b0f1846",
+  "postgres_image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+  "module_cache_source_image": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb",
+  "build_cache_source_sha": "3601cd3357eafb08f6634d8fde892bac898d26f5",
+  "network_reused_from_sha": "3601cd3357eafb08f6634d8fde892bac898d26f5",
+  "network_name": "knowhub-asset-application-3601cd3357ea-1-net",
+  "network_internal": true,
+  "wiki_selection_native": true,
+  "test_exit_code": 0,
+  "test_log_sha256": "b8d50489b6f9ba20a203827093d0014ec85104f0cd30786a1a490f7221627036",
+  "test_event_counts": {
+    "pass": 419,
+    "fail": 0,
+    "skip": 0
+  },
+  "skipped_tests": [],
+  "tests_status": "PASS",
+  "anydoc_archive_sha256": "1c3c206489eb6ba79bc77e89e9110b09fdcc99513c086d2be1144f8abaf49f85",
+  "application_build_exit_code": 0,
+  "application_binary_sha256": "20fe118cf08df134aadfa2c10ec7363a40e22c4374b149d42d4f76bd2f325b6a",
+  "application_build_tags": [
+    "anydoc"
+  ],
+  "stopped": [
+    "knowhub-asset-application-621ec78a4bc3-1-build",
+    "knowhub-asset-application-621ec78a4bc3-1-go",
+    "knowhub-asset-application-621ec78a4bc3-1-pg"
+  ],
+  "finished_utc": "2026-12-15T10:20:19.826907+00:00"
+}

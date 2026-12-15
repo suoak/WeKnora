@@ -1,0 +1,48 @@
+{
+  "source_sha": "58f71ca2c3c3fbccd3b73abbaff9ecb30acb5833",
+  "status": "PARTIAL",
+  "commits": {
+    "legacy_hmac_gate": "6bfb37dfa53c8b53f4d28f70d10e1abe8a314e62",
+    "stream_revalidation": "fbd8ae14c",
+    "shared_copy_cleanup": "58f71ca2c3c3fbccd3b73abbaff9ecb30acb5833"
+  },
+  "local_checks": [
+    {
+      "status": "PASS",
+      "command": "go test -p 2 ./internal/application/service/file -run TestAssetCopy|TestAssetCopied -count=1",
+      "toolchain": "go1.26.11 windows-amd64, GOTOOLCHAIN=local, CGO_LDFLAGS=-lssp",
+      "package_elapsed_seconds": 2.366,
+      "exit_code": 0,
+      "scope": "copy Hash/size and failure cleanup tests including registration/Bind shared-source preservation"
+    },
+    {
+      "status": "PASS",
+      "command": "go test internal/router/anonymous_files.go internal/router/anonymous_files_test.go -count=1",
+      "toolchain": "go1.26.11 windows-amd64, GOTOOLCHAIN=local",
+      "package_elapsed_seconds": 0.778,
+      "exit_code": 0,
+      "scope": "actual pure Go stream helper unit test; not full router package, HTTP or deployment acceptance"
+    },
+    {"status": "PASS", "scope": "gofmt and git diff --check"}
+  ],
+  "legacy_hmac_native_tests": {
+    "status": "BLOCKED",
+    "assertions": "NOT_RUN",
+    "source_sha": "6bfb37dfa53c8b53f4d28f70d10e1abe8a314e62",
+    "reason": "host execution lease held by another live task; no lock override or process termination",
+    "raw_runner_status": "FAIL",
+    "raw_error_type": "BlockingIOError",
+    "created_containers": [],
+    "evidence": "application-test-host-6bfb37dfa-attempt-1.json"
+  },
+  "test_host_read_only_probe": {"lease_pid": 1324730, "pid_exists": true, "mysql_pid": "1518"},
+  "remaining": [
+    "H2 current-authorized legacy empty Hash initialization",
+    "R4 current machine issuer and owner policies",
+    "R5 unregistered native-provider URL handling and authenticated raw-path authorization",
+    "full HTTP/REST/MCP/Wiki/source/restart acceptance on final integrated source",
+    "full applicable CI and independent final review"
+  ],
+  "production_deployment": "NOT_RUN",
+  "main_merge": "NOT_RUN"
+}
