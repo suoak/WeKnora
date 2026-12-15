@@ -138,6 +138,31 @@ func (f *grantRouteFixture) fetch(t *testing.T, url string) *httptest.ResponseRe
 	return recorder
 }
 
+func TestResourceGrantHTTPRechecksIssuerAfterStorageOpen(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		t.Run(method, func(t *testing.T) {
+			f := newGrantRouteFixture(t)
+			url := f.link(routeWebContext(routeUser, routeTenant), t)
+			backend := &stubFileService{getFile: func(context.Context, string) (io.ReadCloser, error) {
+				require.NoError(t, f.db.Exec(`UPDATE tenant_members SET status='suspended'
+WHERE user_id=? AND tenant_id=?`, routeUser, routeTenant).Error)
+				return io.NopCloser(strings.NewReader(routeBody)), nil
+			}}
+			engine := gin.New()
+			serveResourceGrants(engine, f.catalog, &stubTenantService{
+				get: func(context.Context, uint64) (*types.Tenant, error) {
+					return &types.Tenant{ID: routeTenant, Status: "active"}, nil
+				},
+			}, backend, nil)
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequest(method, url, nil))
+			require.Equal(t, http.StatusForbidden, response.Code)
+			require.NotContains(t, response.Body.String(), routeBody)
+			require.Equal(t, "private, no-store", response.Header().Get("Cache-Control"))
+		})
+	}
+}
+
 func routeWebContext(user string, tenant uint64) context.Context {
 	ctx := types.WithPrincipal(
 		types.WithCaller(context.Background(), types.Caller{

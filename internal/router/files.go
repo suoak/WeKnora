@@ -321,17 +321,33 @@ func serveResourceGrants(
 			c.Status(http.StatusNotFound)
 			return
 		}
+		checkGrant := func() error {
+			current, err := resourceCatalog.ResolveAccessGrant(ctx, c.Param("token"))
+			if err != nil {
+				return err
+			}
+			if current == nil || current.ID != resource.ID || current.TenantID != resource.TenantID ||
+				current.PhysicalPath != resource.PhysicalPath || current.StorageBackendID != resource.StorageBackendID ||
+				current.ContentHash != resource.ContentHash {
+				return types.ErrAssetNotVisible
+			}
+			return nil
+		}
+		if err := checkGrant(); err != nil {
+			_ = reader.Close()
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
 
 		fileName := resource.OriginalName
 		if fileName == "" {
 			fileName = resource.PhysicalPath
 		}
 		contentType, inline := secutils.SafeContentTypeByFilename(fileName)
-		cache := "private, max-age=300"
-		if managed {
-			cache = "private, no-store"
-		}
-		streamStoredFile(c, guardLegacyFileReader(c, tenantService, resource.TenantID, resource.PhysicalPath, reader, managed), contentType, inline, cache,
+		reader = guardLegacyFileReader(c, tenantService, resource.TenantID, resource.PhysicalPath, reader, managed)
+		reader = guardAnonymousFileReader(reader, checkGrant)
+		streamStoredFile(c, reader, contentType, inline, "private, no-store",
 			"resource grant (resource_id="+resource.ID+")", fileName)
 	}
 	r.GET("/r/:token", handler)
