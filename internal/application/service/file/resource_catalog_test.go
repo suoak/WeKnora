@@ -17,6 +17,7 @@ type catalogStub struct {
 	resource *types.StoredResource
 	ref      string
 	readErr  error
+	grantErr error
 }
 
 func (c *catalogStub) CheckAssetResourceRead(context.Context, string) error { return c.readErr }
@@ -56,7 +57,7 @@ func (c *catalogStub) Release(context.Context, string, string, string) (int64, e
 }
 
 func (c *catalogStub) CreateAccessGrant(context.Context, string, time.Duration) (string, error) {
-	return "GrantTokenAbCdEfGhIjKl", nil
+	return "GrantTokenAbCdEfGhIjKl", c.grantErr
 }
 
 func (c *catalogStub) ResolveAccessGrant(context.Context, string) (*types.StoredResource, error) {
@@ -66,6 +67,7 @@ func (c *catalogStub) ResolveAccessGrant(context.Context, string) (*types.Stored
 type physicalFileStub struct {
 	savedPath string
 	readPath  string
+	urlCalls  int
 }
 
 func (s *physicalFileStub) CheckConnectivity(context.Context) error { return nil }
@@ -81,8 +83,11 @@ func (s *physicalFileStub) GetFile(_ context.Context, path string) (io.ReadClose
 	s.readPath = path
 	return io.NopCloser(strings.NewReader("body")), nil
 }
-func (s *physicalFileStub) GetFileURL(context.Context, string) (string, error) { return "", nil }
-func (s *physicalFileStub) DeleteFile(context.Context, string) error           { return nil }
+func (s *physicalFileStub) GetFileURL(context.Context, string) (string, error) {
+	s.urlCalls++
+	return "https://provider.example/native-presigned", nil
+}
+func (s *physicalFileStub) DeleteFile(context.Context, string) error { return nil }
 func (s *physicalFileStub) CopyFile(context.Context, string, uint64, string) (string, error) {
 	return "", nil
 }
@@ -135,4 +140,21 @@ func TestResourceCatalogFileServiceReturnsShortExternalGrantURL(t *testing.T) {
 	externalURL, err := svc.GetFileURL(context.Background(), ref)
 	require.NoError(t, err)
 	require.Equal(t, "https://weknora.example.com/r/GrantTokenAbCdEfGhIjKl", externalURL)
+}
+
+func TestAssetRegisteredURLNeverFallsBackToProviderWithoutExternalBase(t *testing.T) {
+	t.Setenv("APP_EXTERNAL_URL", "")
+	inner := &physicalFileStub{savedPath: "local://7/exports/a.png"}
+	catalog := &catalogStub{}
+	svc := NewResourceCatalogFileService(inner, catalog)
+	ref, err := svc.SaveBytes(context.Background(), []byte("image"), 7, "a.png", false)
+	require.NoError(t, err)
+	url, err := svc.GetFileURL(context.Background(), ref)
+	require.NoError(t, err)
+	require.Equal(t, "/r/GrantTokenAbCdEfGhIjKl", url)
+	require.Zero(t, inner.urlCalls)
+	catalog.grantErr = types.ErrAssetNotVisible
+	_, err = svc.GetFileURL(context.Background(), ref)
+	require.ErrorIs(t, err, types.ErrAssetNotVisible)
+	require.Zero(t, inner.urlCalls, "failed authority must never fall back to a native provider URL")
 }

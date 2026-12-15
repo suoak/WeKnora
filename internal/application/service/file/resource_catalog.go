@@ -169,7 +169,7 @@ func (s *resourceCatalogFileService) GetFileURL(ctx context.Context, filePath st
 	if err != nil {
 		return "", err
 	}
-	if isResource && s.externalURL != "" {
+	if isResource {
 		token, grantErr := s.catalog.CreateAccessGrant(ctx, filePath, 2*time.Hour)
 		if grantErr != nil {
 			return "", grantErr
