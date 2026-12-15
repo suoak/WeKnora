@@ -17,6 +17,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type recordedSpanEvent struct {
@@ -114,18 +115,6 @@ func (*scriptChatModel) ChatStream(context.Context, []chat.Message, *chat.ChatOp
 func (m *scriptChatModel) Chat(ctx context.Context, messages []chat.Message, _ *chat.ChatOptions) (*types.ChatResponse, error) {
 	m.calls++
 	return m.fn(ctx, messages, m.calls)
-}
-
-type faultDeadLetterRepo struct {
-	interfaces.TaskDeadLetterRepository
-	failInsert bool
-}
-
-func (r *faultDeadLetterRepo) Insert(ctx context.Context, dl *types.TaskDeadLetter) error {
-	if r.failInsert {
-		return errors.New("dead letter insert failed")
-	}
-	return r.TaskDeadLetterRepository.Insert(ctx, dl)
 }
 
 func TestWikiIngestSpanClassification_InputSnapshotChangedVsRealError(t *testing.T) {
@@ -259,7 +248,13 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	require.NoError(t, f.DB.Exec("UPDATE knowledges SET parse_status='finalizing', pending_subtasks_count=1 WHERE id='public-two-doc'").Error)
 
 	pendingRepo := repository.NewTaskPendingOpsRepository(f.DB)
-	dlRepo := &faultDeadLetterRepo{TaskDeadLetterRepository: repository.NewTaskDeadLetterRepository(f.DB)}
+	dlRepo := repository.NewTaskDeadLetterRepository(f.DB)
+	failDLInsert := false
+	require.NoError(t, f.DB.Callback().Create().Before("gorm:create").Register("test:fail_dead_letter", func(tx *gorm.DB) {
+		if failDLInsert && tx.Statement.Table == "task_dead_letters" {
+			tx.AddError(errors.New("dead letter insert failed"))
+		}
+	}))
 	wikiRepo := repository.NewWikiPageRepository(f.DB)
 	pages := NewWikiPageService(wikiRepo, nil, nil, nil, nil, nil)
 	queue := &dispatchQueue{}
@@ -316,7 +311,7 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	}
 
 	// On the 6th conflict, if dead-letter insert fails, pending row, conflict count, and finalizing slot MUST be retained.
-	dlRepo.failInsert = true
+	failDLInsert = true
 	claimed, err := pendingRepo.ClaimBatch(context.Background(), wikiTaskType, wikiTaskScope, "public-two", 1,
 		time.Now().Add(-time.Hour))
 	require.NoError(t, err)
@@ -379,7 +374,7 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	// Re-deliver once dead-letter insert recovers: stale worker A holding expired claim
 	// must NOT archive or finalize after worker B reclaims, and valid re-delivery enters
 	// settlement-only terminal path with 0 model calls.
-	dlRepo.failInsert = false
+	failDLInsert = false
 	staleCtx := types.WithWikiClaimOwner(context.Background(), 1, "public-two",
 		map[int64]time.Time{pendingRow.ID: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)})
 	_, staleErr := svc.requeueConflictOps(staleCtx, payload, []WikiPendingOp{op},

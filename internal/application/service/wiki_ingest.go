@@ -1747,10 +1747,8 @@ func (s *wikiIngestService) requeueConflictOps(
 			FailCount: state.ConflictCount,
 		}
 		finalizeKID := ""
-		superseded := false
 		if op.Op == WikiOpIngest && !op.DerivedRefreshOnly {
 			finalizeKID = op.KnowledgeID
-			superseded = attemptSuperseded(ctx, s.tracker(), op.KnowledgeID, op.Attempt)
 		}
 		if repository.IsTaskPendingOpsDBRepo(s.pendingRepo) {
 			if settleErr := repository.SettleExhaustedWikiConflict(
@@ -1763,7 +1761,7 @@ func (s *wikiIngestService) requeueConflictOps(
 				state.Version,
 				dl,
 				finalizeKID,
-				superseded,
+				op.Attempt,
 			); settleErr != nil {
 				logger.Warnf(ctx, "wiki ingest: atomic conflict archive/settlement failed id=%d: %v",
 					op.dbID, settleErr)

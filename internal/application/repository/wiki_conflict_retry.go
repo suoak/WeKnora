@@ -303,13 +303,18 @@ func SettleExhaustedWikiConflict(
 	expectedVersion int64,
 	dl *types.TaskDeadLetter,
 	finalizeKnowledgeID string,
-	superseded bool,
+	expectedAttempt int,
 ) error {
 	if opID <= 0 || kbID == "" || tenantID == 0 {
 		return ErrWikiCheckpointConflict
 	}
 	if dlRepo == nil || dl == nil {
 		return errors.New("terminal Wiki conflict failure requires durable dead letter")
+	}
+	// An Insert on an arbitrary wrapper cannot participate in this transaction.
+	// Reject it before any write rather than leave a dead letter on rollback.
+	if _, native := dlRepo.(*taskDeadLetterRepository); !native {
+		return ErrWikiCheckpointUnavailable
 	}
 	r, ok := repo.(*wikiPageRepository)
 	if !ok || r == nil || r.db == nil {
@@ -380,25 +385,18 @@ func SettleExhaustedWikiConflict(
 			return ErrWikiCheckpointConflict
 		}
 
-		// Persist durable dead letter inside the same transaction for the standard DB repo,
-		// or under active row locks/ownership CAS for test wrappers.
-		if _, isNativeDL := dlRepo.(*taskDeadLetterRepository); isNativeDL {
-			if dl.TaskType == "" {
-				return errors.New("task dead letters: task_type is required")
-			}
-			if dl.Scope == "" {
-				dl.Scope = types.TaskScopeUnknown
-			}
-			if len(dl.Payload) == 0 {
-				dl.Payload = []byte("{}")
-			}
-			if err := tx.Create(dl).Error; err != nil {
-				return err
-			}
-		} else {
-			if err := dlRepo.Insert(ctx, dl); err != nil {
-				return err
-			}
+		// Persist the dead letter on the settlement transaction's connection.
+		if dl.TaskType == "" {
+			return errors.New("task dead letters: task_type is required")
+		}
+		if dl.Scope == "" {
+			dl.Scope = types.TaskScopeUnknown
+		}
+		if len(dl.Payload) == 0 {
+			dl.Payload = []byte("{}")
+		}
+		if err := tx.Create(dl).Error; err != nil {
+			return err
 		}
 
 		delOp := tx.Where(
@@ -426,8 +424,8 @@ func SettleExhaustedWikiConflict(
 			return types.ErrWikiClaimChanged
 		}
 
-		if finalizeKnowledgeID != "" && !superseded {
-			if _, err := finalizeSubtask(tx, finalizeKnowledgeID); err != nil {
+		if finalizeKnowledgeID != "" {
+			if err := finalizeWikiSubtask(tx, tenantID, kbID, finalizeKnowledgeID, expectedAttempt); err != nil {
 				return err
 			}
 		}
@@ -445,9 +443,9 @@ func SettleConsumedWikiPendingOps(
 	tenantID uint64,
 	kbID string,
 	opIDs []int64,
-	finalizeKnowledgeIDs []string,
+	finalizeAttempts map[string]int,
 ) error {
-	if len(opIDs) == 0 && len(finalizeKnowledgeIDs) == 0 {
+	if len(opIDs) == 0 && len(finalizeAttempts) == 0 {
 		return nil
 	}
 	if kbID == "" || tenantID == 0 {
@@ -471,16 +469,11 @@ func SettleConsumedWikiPendingOps(
 	}
 	sort.Slice(uniqueOps, func(i, j int) bool { return uniqueOps[i] < uniqueOps[j] })
 
-	uniqueKIDs := make([]string, 0, len(finalizeKnowledgeIDs))
-	seenKIDs := make(map[string]struct{}, len(finalizeKnowledgeIDs))
-	for _, kid := range finalizeKnowledgeIDs {
+	uniqueKIDs := make([]string, 0, len(finalizeAttempts))
+	for kid := range finalizeAttempts {
 		if kid == "" {
 			continue
 		}
-		if _, dup := seenKIDs[kid]; dup {
-			continue
-		}
-		seenKIDs[kid] = struct{}{}
 		uniqueKIDs = append(uniqueKIDs, kid)
 	}
 	sort.Strings(uniqueKIDs)
@@ -517,12 +510,47 @@ func SettleConsumedWikiPendingOps(
 			}
 		}
 		for _, kid := range uniqueKIDs {
-			if _, err := finalizeSubtask(tx, kid); err != nil {
+			if err := finalizeWikiSubtask(tx, tenantID, kbID, kid, finalizeAttempts[kid]); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// finalizeWikiSubtask runs only inside the settlement transaction. Match
+// FinalizeSubtask's positive-attempt fence after taking SetFinalizing's write
+// lock, so a reparse that wins the lock cannot have its new counter drained.
+// Attempt zero intentionally retains FinalizeSubtask's legacy unfenced behavior;
+// historical tasks without attempt identity cannot distinguish a newer parse.
+func finalizeWikiSubtask(tx *gorm.DB, tenantID uint64, kbID, kid string, attempt int) error {
+	if attempt < 0 {
+		return ErrWikiCheckpointConflict
+	}
+	locked := tx.Model(&types.Knowledge{}).
+		Where("id=? AND tenant_id=? AND knowledge_base_id=?", kid, tenantID, kbID).
+		UpdateColumn("pending_subtasks_count", gorm.Expr("pending_subtasks_count"))
+	if locked.Error != nil {
+		return locked.Error
+	}
+	if locked.RowsAffected != 1 {
+		return nil // Missing, deleted, or outside this tenant/KB: never drain it.
+	}
+	if attempt > 0 {
+		var latest int
+		if err := tx.Model(&types.KnowledgeProcessingSpan{}).Where("knowledge_id=?", kid).
+			Select("COALESCE(MAX(attempt), 0)").Scan(&latest).Error; err != nil {
+			return err
+		}
+		if latest > attempt {
+			return nil
+		}
+	}
+	// Give each statement in finalizeSubtask a fresh clone of the scoped DB;
+	// otherwise GORM retains the decrement's count>0 predicate on promotion.
+	scoped := tx.Where("tenant_id=? AND knowledge_base_id=?", tenantID, kbID).Session(&gorm.Session{})
+	_, err := finalizeSubtask(scoped, kid)
+	return err
 }
 
 // ReleaseOwnedWikiPendingOp releases opID only while the caller's exact claim lease holds

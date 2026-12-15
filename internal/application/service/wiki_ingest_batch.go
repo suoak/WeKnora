@@ -849,7 +849,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	conflictClasses := make(map[string]string)
 	slugUpdates := make(map[string][]SlugUpdate)
 	var docResults []*docIngestResult
-	var atomicFinalizeKIDs []string
+	atomicFinalizeAttempts := make(map[string]int)
 	var retractFolderIDs []string
 	// rateLimited flips true when any map/reduce LLM failure looks like an
 	// upstream 429/quota trip. It steers the follow-up scheduler onto the
@@ -1022,11 +1022,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 				// KnowledgePostProcess.SetFinalizing.
 				if !op.DerivedRefreshOnly {
 					if canAtomicSettle {
-						if !attemptSuperseded(mapCtx, s.tracker(), op.KnowledgeID, op.Attempt) {
-							mapMu.Lock()
-							atomicFinalizeKIDs = append(atomicFinalizeKIDs, op.KnowledgeID)
-							mapMu.Unlock()
-						}
+						mapMu.Lock()
+						atomicFinalizeAttempts[op.KnowledgeID] = op.Attempt
+						mapMu.Unlock()
 					} else {
 						s.finalizeWikiSubtask(mapCtx, op.KnowledgeID, op.Attempt)
 					}
@@ -1416,9 +1414,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		// releases it once the op reaches a real terminal state.
 		if _, unapplied := unappliedSlugKIDs[r.KnowledgeID]; !unapplied && !refreshOnly[r.KnowledgeID] {
 			if canAtomicSettle {
-				if !attemptSuperseded(ctx, s.tracker(), r.KnowledgeID, opAttempts[r.KnowledgeID]) {
-					atomicFinalizeKIDs = append(atomicFinalizeKIDs, r.KnowledgeID)
-				}
+				atomicFinalizeAttempts[r.KnowledgeID] = opAttempts[r.KnowledgeID]
 			} else {
 				s.finalizeWikiSubtask(ctx, r.KnowledgeID, opAttempts[r.KnowledgeID])
 			}
@@ -1543,7 +1539,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	if canAtomicSettle {
 		if pages, ok := s.wikiService.(*wikiPageService); ok {
 			trimErr = apprepo.SettleConsumedWikiPendingOps(
-				settleCtx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, trimIDs, atomicFinalizeKIDs,
+				settleCtx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, trimIDs, atomicFinalizeAttempts,
 			)
 		}
 	} else {
