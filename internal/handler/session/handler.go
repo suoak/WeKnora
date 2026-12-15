@@ -4,6 +4,7 @@ import (
 	stderrors "errors"
 	"net/http"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/browserskill"
 	"github.com/Tencent/WeKnora/internal/config"
@@ -47,6 +48,10 @@ type Handler struct {
 	// sandboxIDLookup resolves a session's bound sandbox without provisioning.
 	sandboxIDLookup SandboxIDLookup
 	memoryService   interfaces.MemoryService // Service for cross-session long-term memory
+	// webWorkspaceAccess resolves the optional cross-workspace Web QA
+	// KnowledgeScope from live memberships. Nil disables the feature and makes
+	// any scoped request fail closed; legacy (nil-scope) requests never read it.
+	webWorkspaceAccess *access.WebWorkspaceAccessResolver
 	// userService / memberService back the sandbox terminal's self-contained
 	// handshake (browser WebSocket upgrades cannot send Authorization).
 	userService   interfaces.UserService
@@ -100,6 +105,7 @@ func NewHandler(
 	memoryService interfaces.MemoryService,
 	userService interfaces.UserService,
 	memberService interfaces.TenantMemberService,
+	webWorkspaceAccess *access.WebWorkspaceAccessResolver,
 	terminalService *service.SandboxTerminalService,
 	browserSkill *browserskill.Manager,
 	desktopService *service.SandboxDesktopService,
@@ -132,6 +138,7 @@ func NewHandler(
 		memoryService:        memoryService,
 		userService:          userService,
 		memberService:        memberService,
+		webWorkspaceAccess:   webWorkspaceAccess,
 		terminalService:      terminalService,
 		desktopService:       desktopService,
 		desktopTickets:       desktopTickets,

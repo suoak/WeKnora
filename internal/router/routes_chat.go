@@ -49,11 +49,17 @@ func RegisterSessionRoutes(
 	// chat capability lets a scoped key run the full conversation flow
 	// (create/manage its own sessions) without full tenant access.
 	sessions := g.apiKeyGroup(r.Group("/sessions", g.Viewer()), apiKeyChat(apiKeyFullAccess()))
+	// Cross-workspace catalog is a direct Web-user membership view. It is
+	// registered on the raw group (not the apiKeyGroup) so API keys stay
+	// default-denied, and before /:id so the static segment is unambiguous in
+	// the GET radix tree.
+	webSessions := r.Group("/sessions", g.Viewer())
+	webSessions.GET("/knowledge-scope/catalog", handler.KnowledgeScopeCatalog)
 	{
 		sessions.POST("", handler.CreateSession)
 		sessions.DELETE("/batch", handler.BatchDeleteSessions)
-		sessions.GET("/:id", handler.GetSession)
 		sessions.GET("", handler.GetSessionsByTenant)
+		sessions.GET("/:id", handler.GetSession)
 		sessions.PUT("/:id", handler.UpdateSession)
 		sessions.DELETE("/:id", handler.DeleteSession)
 		sessions.DELETE("/:id/messages", handler.ClearSessionMessages)

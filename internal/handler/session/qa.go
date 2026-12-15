@@ -38,38 +38,46 @@ const (
 
 // qaRequestContext holds all the common data needed for QA requests
 type qaRequestContext struct {
-	ctx                   context.Context
-	c                     *gin.Context
-	sessionID             string
-	requestID             string
-	receivedAt            time.Time // Wall-clock time the handler started processing the request
-	query                 string    // Question sent to models; the upload-only question when the user typed nothing
-	userInput             string    // Text the user typed, stored on the user message; may be empty
-	session               *types.Session
-	customAgent           *types.CustomAgent
-	assistantMessage      *types.Message
-	knowledgeBaseIDs      []string
-	knowledgeIDs          []string
-	tagScopes             []types.TagScope
-	tagIDs                []string
-	mcpServiceIDs         []string
-	skillNames            []string
-	summaryModelID        string
-	reasoningEffort       string
-	localBrowserEnabled   bool
-	webSearchEnabled      bool
-	mentionedItems        types.MentionedItems
-	effectiveTenantID     uint64                   // when using shared agent, tenant ID for model/KB/MCP resolution; 0 = use context tenant
-	sharedAgentReadOnly   bool                     // access was granted by a read-only agent share
-	images                []ImageAttachment        // Uploaded images with analysis text
-	userMessageID         string                   // Created user message ID (populated after createUserMessage)
-	userCreatedAt         time.Time                // Persisted user message timestamp, echoed on agent_query
-	channel               string                   // Source channel: "web", "api", "im", etc.
-	attachments           types.MessageAttachments // Processed base64 file attachments (legacy inline uploads)
-	attachmentIDs         []string                 // Pre-uploaded session-scoped document IDs, resolved after SSE starts
-	attachmentMetas       types.MessageAttachments // Metadata-only view of attachmentIDs for the persisted user message
-	suggestionAttribution *types.SuggestionAttribution
-	questionOrigin        *types.QuestionOrigin
+	ctx              context.Context
+	c                *gin.Context
+	sessionID        string
+	requestID        string
+	receivedAt       time.Time // Wall-clock time the handler started processing the request
+	query            string    // Question sent to models; the upload-only question when the user typed nothing
+	userInput        string    // Text the user typed, stored on the user message; may be empty
+	session          *types.Session
+	customAgent      *types.CustomAgent
+	assistantMessage *types.Message
+	knowledgeBaseIDs []string
+	knowledgeIDs     []string
+	// knowledgeScope is the normalized cross-workspace selection for this
+	// request, or nil for legacy single-workspace behavior. It is resolved at
+	// admission; the QA service revalidates it before retrieval.
+	knowledgeScope *types.KnowledgeScope
+	// knowledgeScopeAdmitted is true only when admission resolved the scope
+	// through the Web workspace resolver and validated the explicit targets.
+	// It is the server proof retrieval requires next to a non-nil scope.
+	knowledgeScopeAdmitted bool
+	tagScopes              []types.TagScope
+	tagIDs                 []string
+	mcpServiceIDs          []string
+	skillNames             []string
+	summaryModelID         string
+	reasoningEffort        string
+	localBrowserEnabled    bool
+	webSearchEnabled       bool
+	mentionedItems         types.MentionedItems
+	effectiveTenantID      uint64                   // when using shared agent, tenant ID for model/KB/MCP resolution; 0 = use context tenant
+	sharedAgentReadOnly    bool                     // access was granted by a read-only agent share
+	images                 []ImageAttachment        // Uploaded images with analysis text
+	userMessageID          string                   // Created user message ID (populated after createUserMessage)
+	userCreatedAt          time.Time                // Persisted user message timestamp, echoed on agent_query
+	channel                string                   // Source channel: "web", "api", "im", etc.
+	attachments            types.MessageAttachments // Processed base64 file attachments (legacy inline uploads)
+	attachmentIDs          []string                 // Pre-uploaded session-scoped document IDs, resolved after SSE starts
+	attachmentMetas        types.MessageAttachments // Metadata-only view of attachmentIDs for the persisted user message
+	suggestionAttribution  *types.SuggestionAttribution
+	questionOrigin         *types.QuestionOrigin
 	// resourceRewriter turns internal storage references in the outbound stream
 	// into directly loadable URLs when the caller asks for `resource_urls=public`.
 	// Disabled (a pass-through) in the default handle mode.
@@ -106,26 +114,28 @@ type qaRequestContext struct {
 func (rc *qaRequestContext) buildQARequest() *types.QARequest {
 	imageURLs, imageDescription := extractImageURLsAndOCRText(rc.images)
 	req := &types.QARequest{
-		Session:             rc.session,
-		Query:               rc.query,
-		AssistantMessageID:  rc.assistantMessage.ID,
-		SummaryModelID:      rc.summaryModelID,
-		ReasoningEffort:     rc.reasoningEffort,
-		CustomAgent:         rc.customAgent,
-		SharedAgentReadOnly: rc.sharedAgentReadOnly,
-		KnowledgeBaseIDs:    rc.knowledgeBaseIDs,
-		KnowledgeIDs:        rc.knowledgeIDs,
-		TagScopes:           rc.tagScopes,
-		MCPServiceIDs:       rc.mcpServiceIDs,
-		SkillNames:          rc.skillNames,
-		ImageURLs:           imageURLs,
-		ImageDescription:    imageDescription,
-		UserMessageID:       rc.userMessageID,
-		WebSearchEnabled:    rc.webSearchEnabled,
-		LocalBrowserEnabled: rc.localBrowserEnabled,
-		Attachments:         rc.attachments,
-		QuestionOrigin:      rc.questionOrigin,
-		TurnLeaseHeld:       rc.turnLeaseHeld,
+		Session:                rc.session,
+		Query:                  rc.query,
+		AssistantMessageID:     rc.assistantMessage.ID,
+		SummaryModelID:         rc.summaryModelID,
+		ReasoningEffort:        rc.reasoningEffort,
+		CustomAgent:            rc.customAgent,
+		SharedAgentReadOnly:    rc.sharedAgentReadOnly,
+		KnowledgeBaseIDs:       rc.knowledgeBaseIDs,
+		KnowledgeIDs:           rc.knowledgeIDs,
+		KnowledgeScope:         rc.knowledgeScope.Clone(),
+		KnowledgeScopeAdmitted: rc.knowledgeScopeAdmitted,
+		TagScopes:              rc.tagScopes,
+		MCPServiceIDs:          rc.mcpServiceIDs,
+		SkillNames:             rc.skillNames,
+		ImageURLs:              imageURLs,
+		ImageDescription:       imageDescription,
+		UserMessageID:          rc.userMessageID,
+		WebSearchEnabled:       rc.webSearchEnabled,
+		LocalBrowserEnabled:    rc.localBrowserEnabled,
+		Attachments:            rc.attachments,
+		QuestionOrigin:         rc.questionOrigin,
+		TurnLeaseHeld:          rc.turnLeaseHeld,
 	}
 	if rc.steerSink != nil {
 		req.SteerSink = rc.steerSink
@@ -247,6 +257,24 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 	kbIDs, knowledgeIDs := mergeKnowledgeTargets(request.KnowledgeBaseIDs, request.KnowledgeIDs, request.MentionedItems)
 	if err := types.AuthorizeTenantAPIKeyKnowledgeTargets(ctx, kbIDs, knowledgeIDs); err != nil {
 		return nil, nil, err
+	}
+
+	// A cross-workspace scope is only accepted from an authenticated direct
+	// Web user; the server resolves it from live memberships and rejects any
+	// forged workspace/KB ID before a model call. A nil scope returns ctx
+	// unchanged and leaves the legacy path byte-identical.
+	ctx, requestScope, _, scopeErr := h.admitKnowledgeScope(ctx, &request, kbIDs)
+	if scopeErr != nil {
+		return nil, nil, scopeErr
+	}
+	if requestScope != nil && !scopedRetrievalWired {
+		// Resolution and validation succeeded, but retrieval does not yet
+		// honour a cross-workspace selection. Fail closed rather than answer
+		// from one workspace while the UI claims several.
+		logger.Warnf(ctx,
+			"[%s] scoped QA is not wired to retrieval yet, rejecting session=%s mode=%s",
+			logPrefix, sessionID, requestScope.Mode)
+		return nil, nil, errors.NewServiceUnavailableError("cross-workspace retrieval is not available yet")
 	}
 
 	// The built-in wiki fixer is invoked from a KB page, not from a tenant's
@@ -461,29 +489,31 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 			ModelID:          modelID,
 			ExecutionContext: executionContext,
 		},
-		knowledgeBaseIDs:      secutils.SanitizeForLogArray(kbIDs),
-		knowledgeIDs:          secutils.SanitizeForLogArray(knowledgeIDs),
-		tagScopes:             tagScopes,
-		tagIDs:                secutils.SanitizeForLogArray(tagIDs),
-		mcpServiceIDs:         secutils.SanitizeForLogArray(mcpServiceIDs),
-		skillNames:            secutils.SanitizeForLogArray(skillNames),
-		summaryModelID:        secutils.SanitizeForLog(request.SummaryModelID),
-		reasoningEffort:       request.ReasoningEffort,
-		webSearchEnabled:      request.WebSearchEnabled,
-		localBrowserEnabled:   request.LocalBrowserEnabled,
-		mentionedItems:        convertMentionedItems(request.MentionedItems),
-		effectiveTenantID:     effectiveTenantID,
-		sharedAgentReadOnly:   sharedAgentReadOnly,
-		images:                request.Images,
-		channel:               request.Channel,
-		attachments:           processedAttachments,
-		attachmentIDs:         attachmentIDs,
-		attachmentMetas:       attachmentMetas,
-		suggestionAttribution: request.SuggestionAttribution,
-		questionOrigin:        request.QuestionOrigin,
-		reqAgentEnabled:       request.AgentEnabled,
-		reqAgentID:            request.AgentID,
-		resourceRewriter:      resourceRewriter,
+		knowledgeBaseIDs:       secutils.SanitizeForLogArray(kbIDs),
+		knowledgeIDs:           secutils.SanitizeForLogArray(knowledgeIDs),
+		knowledgeScope:         requestScope,
+		knowledgeScopeAdmitted: requestScope != nil,
+		tagScopes:              tagScopes,
+		tagIDs:                 secutils.SanitizeForLogArray(tagIDs),
+		mcpServiceIDs:          secutils.SanitizeForLogArray(mcpServiceIDs),
+		skillNames:             secutils.SanitizeForLogArray(skillNames),
+		summaryModelID:         secutils.SanitizeForLog(request.SummaryModelID),
+		reasoningEffort:        request.ReasoningEffort,
+		webSearchEnabled:       request.WebSearchEnabled,
+		localBrowserEnabled:    request.LocalBrowserEnabled,
+		mentionedItems:         convertMentionedItems(request.MentionedItems),
+		effectiveTenantID:      effectiveTenantID,
+		sharedAgentReadOnly:    sharedAgentReadOnly,
+		images:                 request.Images,
+		channel:                request.Channel,
+		attachments:            processedAttachments,
+		attachmentIDs:          attachmentIDs,
+		attachmentMetas:        attachmentMetas,
+		suggestionAttribution:  request.SuggestionAttribution,
+		questionOrigin:         request.QuestionOrigin,
+		reqAgentEnabled:        request.AgentEnabled,
+		reqAgentID:             request.AgentID,
+		resourceRewriter:       resourceRewriter,
 	}
 
 	return reqCtx, &request, nil
@@ -1849,6 +1879,7 @@ func (h *Handler) persistLastRequestState(parentCtx context.Context, reqCtx *qaR
 		ReasoningEffort:     reqCtx.reasoningEffort,
 		KnowledgeBaseIDs:    reqCtx.knowledgeBaseIDs,
 		KnowledgeIDs:        reqCtx.knowledgeIDs,
+		KnowledgeScope:      reqCtx.knowledgeScope.Clone(),
 		TagIDs:              reqCtx.tagIDs,
 		MCPServiceIDs:       reqCtx.mcpServiceIDs,
 		SkillNames:          reqCtx.skillNames,
