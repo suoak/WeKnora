@@ -20,7 +20,10 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境已�
 | 实际页面入口、页签、范围及响应式 | PASS | ui-58ae9a2d7-report.md 和7张实际截图；侧边栏无永久回收站入口，KB更多可进入；三范围、未选禁用恢复、搜索、640px无溢出与无控制台错误；超过20条翻页 PARTIAL，UI写操作 NOT_RUN |
 | API 授权缺陷与覆盖独立源码复核 | PASS | fix-verification-58ae9a2d.md；机器主体用户身份污染、私人 KB、混合 owner、流中撤权及 H2 hash 期间绑定变化已在源码关闭；审查者 runtime NOT_RUN，模型 UNKNOWN；不授予整体 P0 通过 |
 | 远端 Go Lint CI | PASS | 640124442 的 run49543597981，实际 golangci-lint(.) job success，未依赖 continue-on-error；58ae 的21项与 f0 的1项失败记录保留在 GitHub |
-| 远端 P0 保护与前端完整 CI | PARTIAL | 在640124442启动既有工作流；执行中，不能把已通过的 lint 或本地构建代替这些结果 |
+| 远端 P0 保护 CI | PASS | 640124442 的 run49544650325 / safety job152542603017 success，真实 Linux/PostgreSQL/race 工作流；不代替外部来源与完整业务验收 |
+| 远端前端完整 CI | PARTIAL | run49544805059 的 Docker multi-stage image success，Test/type-check/build job152543161259 仍运行；不以本地构建代替最终结果 |
+| 远端运维脚本与证据 CI | PASS | e913a46b2 的 run49545025563 success，新客户端脚本与 JSON 证据语法、空白检查通过 |
+| CI 修复后的原生 Linux 业务专项和构建 | PASS | f0f505380 的 application-test-host-f0f505380-attempt-1.json；572 PASS、0 FAIL、0 SKIP，原生应用构建 PASS；测试应用仍58ae，不冒充已部署新提交 |
 | 最新浏览器、四格式删除恢复、Wiki/同步/并发/回滚 | PARTIAL | 浏览器已派 Antigravity 实际验收，其余继续执行；既有 ec72 证据仅属于旧版本 |
 
 源代码候选已正常推送原草稿 #633，保留原堆叠 PR 与 #624 的有效提交。a96802446 修复租户 API 兼容用户身份和多 owner 能力判断；c0e0e610d 修复 H2 读取期间新增知识绑定后的错误授权回退；d57a68630 补真实 HTTP 流中撤权和 API 边界测试；58ae9a2d7 正常合入 ea22eca82 真实 PostgreSQL 测试。此前 d57 原生 554 PASS/0 FAIL/0 SKIP 与失败的 54bf 运行均单独保留，不能混用。
@@ -30,6 +33,8 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境已�
 当前集成 HEAD 为640124442，测试应用仍是58ae9a2d7；f0f505380 的原生 Linux 专项及构建运行中。Codex Task task_74f0d40b4507 / ctx_d9bc7e164534 在现有 codex-restored-generation 子工作树实现 R5 已登记物理别名保护；Antigravity Task task_154c8b2a0839 / ctx_d9989b8eeff7 在现有 recycle-tabs-polish 子工作树完成其余 R4 机器策略。文件边界隔离，未增加新堆叠分支。已结束的 UI Task task_0aa97d5c1b99 / ctx_38a11689fc26 仅按只读范围验收，不代替删除恢复执行。新 MCP 专项第一次误用原固定范围 Key，真实403拒绝访问新KB，保留该 FAIL 尝试；后续仅创建独立限该合成KB、retrieve能力、1小时有效期的测试Key，没有扩大原Key范围。
 
 R5 实现已交付7d1384808，文件服务及仓库专项、build/vet由 Codex Worker 报告 PASS，完整文件包受测试端点 DNS 环境限制，服务包 Linux 仍 NOT_RUN；尚未集成或部署。独立 Antigravity 复核为 task_6803f129ff85 / ctx_3cbd21e19872，固定审查该提交，等待回报。未登记历史原生 URL 的剩余缺口明确保留。
+
+后续编排校正：上述两个 Antigravity Dispatch 均因 Individual quota reached 停止产出，协调者按原任务核实 idle/live 并 guarded stop，已确认关闭。没有更改模型、供应商或账户配置，也没有清理任务或源码。R4 task_154c8b2a0839 复用相同干净工作树640124442，改由 Codex / ctx_8f54eade14b7 承接；已回复匿名访客资源链接拒绝、合法 IM Agent 夹具和当前 MCP Scope 重建三项具体设计及最小文件所有权扩展。R5 独立审查 task_6803f129ff85 改由 Claude / ctx_31752693b7b1 复用同一任务只读审查。两项仍未回报完成，不把额度错误或重新启动算作开发完成。
 
 用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。回收站入口第一次调整不完整：普通入口移入“更多”，但侧边栏“企业知识资产”仍指向同一回收站。现两个入口均从侧边栏移除，普通与企业入口均放入空间知识库“更多”，企业项仅系统管理员可见；实际入口验证见 `evidence/ui-recycle-entry-complete.json`。后续页签视觉反馈由 Antigravity 实现、Codex 审查并修正设计令牌 CI 问题，已统一部署并真实验收，见 `evidence/ui-scope-tabs.json` 与截图。未修改样式检查基线，也未关闭 CSS 处理或类型检查。
 
