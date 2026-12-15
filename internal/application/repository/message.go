@@ -404,6 +404,21 @@ func (r *messageRepository) SearchMessagesByKeyword(
 		Where("sessions.tenant_id = ?", tenantID).
 		Where("messages.deleted_at IS NULL").
 		Where(contentLikeExpr, "%"+escapeLikeKeyword(keyword)+"%", likeEscapeChar)
+	// This legacy search index has no source-closure prefilter. Scoped turns
+	// remain available through their separately reauthorized session reads.
+	switch r.db.Name() {
+	case "postgres":
+		query = query.Where("messages.execution_context->'knowledge_scope' IS NULL OR " +
+			"messages.execution_context->'knowledge_scope' = 'null'::jsonb")
+	case "sqlite":
+		query = query.Where("CASE WHEN json_valid(messages.execution_context) " +
+			"THEN json_extract(messages.execution_context,'$.knowledge_scope') ELSE NULL END IS NULL")
+	case "mysql":
+		query = query.Where("JSON_EXTRACT(messages.execution_context,'$.knowledge_scope') IS NULL OR " +
+			"JSON_TYPE(JSON_EXTRACT(messages.execution_context,'$.knowledge_scope')) = 'NULL'")
+	default:
+		return nil, access.ErrForbidden
+	}
 
 	// Matches the scoping used when listing sessions, including the legacy
 	// allowance for tenant-level sessions created before per-user ownership.

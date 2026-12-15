@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -29,6 +30,7 @@ type messageService struct {
 	knowService    interfaces.KnowledgeService     // Service for knowledge operations (index/delete passages)
 	modelService   interfaces.ModelService         // Service for model operations (rerank model)
 	suggestionRepo interfaces.MessageSuggestionRepository
+	webWorkspaces  *access.WebWorkspaceAccessResolver
 }
 
 // NewMessageService creates a new message service instance with the required repositories
@@ -39,6 +41,7 @@ func NewMessageService(messageRepo interfaces.MessageRepository,
 	knowService interfaces.KnowledgeService,
 	modelService interfaces.ModelService,
 	suggestionRepo interfaces.MessageSuggestionRepository,
+	webWorkspaces *access.WebWorkspaceAccessResolver,
 ) interfaces.MessageService {
 	return &messageService{
 		messageRepo:    messageRepo,
@@ -48,6 +51,7 @@ func NewMessageService(messageRepo interfaces.MessageRepository,
 		knowService:    knowService,
 		modelService:   modelService,
 		suggestionRepo: suggestionRepo,
+		webWorkspaces:  webWorkspaces,
 	}
 }
 
@@ -587,6 +591,9 @@ func normalizeArtifactFileTypes(in []string) []string {
 // SearchMessages searches messages by keyword and/or vector similarity across all sessions of the current tenant.
 // Vector search is delegated to the chat history knowledge base's HybridSearch (configured via ChatHistoryConfig).
 func (s *messageService) SearchMessages(ctx context.Context, params *types.MessageSearchParams) (*types.MessageSearchResult, error) {
+	if _, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); err != nil || strict {
+		return nil, access.ErrForbidden
+	}
 	logger.Infof(ctx, "Start searching messages, query: %s, mode: %s", params.Query, params.Mode)
 
 	tenantID := types.MustTenantIDFromContext(ctx)
@@ -656,6 +663,16 @@ func (s *messageService) SearchMessages(ctx context.Context, params *types.Messa
 
 	// Step 4: Fetch partner messages (Q&A counterparts) to ensure complete pairs
 	items = s.fetchPartnerMessages(ctx, items)
+	// The legacy search protocol cannot carry full source proof. Partner
+	// expansion must not reintroduce scoped answers excluded by keyword search.
+	legacyItems := make([]*types.MessageSearchResultItem, 0, len(items))
+	for _, item := range items {
+		if item == nil || item.ExecutionContext.KnowledgeScope != nil {
+			continue
+		}
+		legacyItems = append(legacyItems, item)
+	}
+	items = legacyItems
 
 	// Step 5: Group by request_id to merge Q&A pairs
 	grouped := groupByRequestID(items)

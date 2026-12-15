@@ -11,8 +11,13 @@ not the model's displayed citation subset.
 Session metadata detects any scoped turn before loading or writing legacy
 compaction checkpoints. Scoped rounds skip the legacy transcript-search tool
 because that index cannot yet prefilter by the complete source closure.
-Pure legacy sessions retain their previous behavior. Handler persistence,
-message-body reads and source routes still require integrated verification.
+Pure legacy sessions retain their previous behavior. Scoped answer bodies use
+fresh Web membership and complete source checks on history HTTP reads; a
+failure removes derived content while preserving row identity and pagination.
+Legacy conversation search excludes scoped rows before keyword matching and
+cannot reintroduce scoped answers through partner expansion. Scoped follow-up
+suggestion generation/cache reads remain disabled until they carry the same
+proof. Source routes still require integrated verification.
 
 Actual evidence, each limited to its recorded source hashes:
 
@@ -24,6 +29,11 @@ Actual evidence, each limited to its recorded source hashes:
 | `linux-tool-image/image-result.json` | Task image adds venv and uv without changing the shared base image. |
 | `linux-tools-full/linux-result.json` | PASS: full tools package, including actual ensurepip and uv executions in the prepared task image. |
 | `ui-component-root/result.json` | PASS: five real browser component screenshots using mocked auth/catalog APIs; live backend acceptance is false. |
+| `database-history-search/postgres-result.json` | PASS: SQLite and PostgreSQL exclude scoped bodies from legacy keyword retrieval. |
+| `linux-message-body/linux-result.json` | FAIL: the test supplied a detached QA-admission context instead of a fresh history HTTP context; the fail-closed result was correct. |
+| `linux-message-body-final/linux-result.json` | PASS: corrected HTTP context plus an explicit detached-context denial assertion. |
+| `linux-history-search-final/linux-result.json` | PASS: targeted history/message search and body regression on Linux. PostgreSQL-only tests skipped without a DSN here are covered by the separate actual database receipt. |
+| `linux-scoped-suggestions/linux-result.json` | PASS: scoped follow-up requests stop before cache/model access; message-body and legacy search regression also passed. |
 
 These receipts do not prove live A/B/C/D application acceptance, final CI,
 accuracy or performance targets. Scoped HTTP QA remains disabled until the
