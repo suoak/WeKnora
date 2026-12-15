@@ -239,7 +239,7 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, proof.tenant, proof.id).Scan(&version
 		if err := grant.Require(ctx, types.ResourceArchive, []access.ResourceRef{ref}); err != nil {
 			return err
 		}
-		_, err = recycle.New(tx).Trash(ctx, recycle.TrashCommand{
+		records, err := recycle.New(tx).Trash(ctx, recycle.TrashCommand{
 			TenantID: proof.tenant, KBID: proof.kb, ActorID: "source:" + proof.source,
 			OperationID: operation, Cause: cause,
 			Items: []recycle.Selection{{
@@ -247,6 +247,33 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, proof.tenant, proof.id).Scan(&version
 				RecoveryMetadata: recovery, PermissionSnapshot: audit,
 			}},
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		for _, record := range records {
+			state := assetlifecycle.Trashed
+			switch cause {
+			case assetlifecycle.RevisionReplaced:
+				state = assetlifecycle.Archived
+			case assetlifecycle.SourceRevoked:
+				state = assetlifecycle.Revoked
+			}
+			payload, err := json.Marshal(AssetOperationResult{
+				KnowledgeID: record.KnowledgeID, RecordID: record.ID,
+				State: state, Version: version + 1,
+			})
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(&types.TaskPendingOp{
+				TenantID: record.TenantID, TaskType: assetCancellationTask,
+				Scope: "knowledge_asset", ScopeID: record.KnowledgeID,
+				Op: "verify_task_fence", DedupKey: record.ID, Payload: payload,
+				EnqueuedAt: time.Now().UTC(),
+			}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

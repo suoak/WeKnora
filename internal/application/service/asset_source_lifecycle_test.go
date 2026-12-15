@@ -71,6 +71,12 @@ func TestAssetBusinessSourceRevisionUsesDurableReceiptAndRetainsOriginal(t *test
 	var lifecycle journal.Record
 	require.NoError(t, s.db.Where("tenant_id=1 AND knowledge_id=?", original.ID).Take(&lifecycle).Error)
 	require.Equal(t, assetlifecycle.Archived, lifecycle.State)
+	var fence types.TaskPendingOp
+	require.NoError(t, s.db.Where("task_type=? AND scope_id=?", assetCancellationTask, original.ID).Take(&fence).Error)
+	require.Equal(t, "verify_task_fence", fence.Op)
+	require.NoError(t, drainAssetTaskCancellations(ctx, s.db, nil, nil))
+	require.NoError(t, s.db.First(&fence, fence.ID).Error)
+	require.Equal(t, "task_fence_confirmed", fence.Op)
 	var count int64
 	require.NoError(t, s.db.Raw("SELECT COUNT(*) FROM knowledges WHERE id=?", original.ID).Scan(&count).Error)
 	require.EqualValues(t, 1, count, "retirement preserves the original row")

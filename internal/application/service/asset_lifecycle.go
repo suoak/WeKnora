@@ -244,7 +244,7 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 			if err := tx.Create(&types.TaskPendingOp{
 				TenantID: record.TenantID,
 				TaskType: assetCancellationTask, Scope: "knowledge_asset", ScopeID: record.KnowledgeID,
-				Op: "cancel_tasks", DedupKey: record.ID, Payload: payload, EnqueuedAt: time.Now().UTC(),
+				Op: "verify_task_fence", DedupKey: record.ID, Payload: payload, EnqueuedAt: time.Now().UTC(),
 			}).Error; err != nil {
 				return err
 			}

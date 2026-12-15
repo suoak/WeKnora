@@ -2,162 +2,105 @@ package service
 
 import (
 	"context"
-	"errors"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
 
-type assetCancellationInspector struct {
-	interfaces.TaskInspector
-	calls  atomic.Int32
-	queued atomic.Bool
-	cancel func(context.Context, string) error
-}
+// Queue access panics through the nil interface: verification must use SQL only.
+type assetCancellationInspector struct{ interfaces.TaskInspector }
 
-func (i *assetCancellationInspector) CancelTasksForKnowledge(ctx context.Context, id string) (int, int, error) {
-	i.calls.Add(1)
-	if i.cancel != nil {
-		return 0, 0, i.cancel(ctx, id)
-	}
-	return 0, 0, nil
-}
-
-func (i *assetCancellationInspector) HasQueuedTasksForKnowledge(context.Context, string) (bool, error) {
-	return i.queued.Load(), nil
-}
-
-func TestAssetCancellationRetriesAfterWorkerRestartWithoutClearingEvidence(t *testing.T) {
+func TestAssetCancellationConfirmsFenceWithoutQueueIO(t *testing.T) {
 	s, ctx, _, _, document := assetBusinessFixture(t)
-	i := &assetCancellationInspector{cancel: func(context.Context, string) error {
-		return errors.New("synthetic inspector outage")
-	}}
-	s.inspector = i
-	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "cancel-restart"})
-	require.NoError(t, err, "committed retention does not fail because cancellation must retry")
-	var op types.TaskPendingOp
-	require.NoError(t, s.db.Where("scope=? AND scope_id=?", "knowledge_asset", document.ID).Take(&op).Error)
-	require.Equal(t, "cancel_tasks", op.Op)
-	require.Equal(t, 1, op.FailCount)
-	require.EqualValues(t, 1, i.calls.Load())
-	before := string(op.Payload)
-	// A subsequent worker uses only the durable intent, not the HTTP context.
-	i = &assetCancellationInspector{}
-	require.NoError(t, s.db.Model(&op).Update("claimed_at", time.Now().Add(-2*time.Minute)).Error)
-	require.NoError(t, drainAssetTaskCancellations(context.Background(), s.db, i, nil))
-	require.NoError(t, s.db.First(&op, op.ID).Error)
-	require.Equal(t, "tasks_cancelled", op.Op)
-	require.Equal(t, before, string(op.Payload))
-	require.Equal(t, 1, op.FailCount, "retry evidence remains available")
-	require.EqualValues(t, 1, i.calls.Load())
-	require.NoError(t, drainAssetTaskCancellations(context.Background(), s.db, i, nil))
-	require.EqualValues(t, 1, i.calls.Load(), "completed intents are idempotent")
-}
-
-func TestAssetCancellationConfirmsQueueAbsenceInsteadOfBestEffortCounts(t *testing.T) {
-	s, ctx, _, _, document := assetBusinessFixture(t)
-	i := &assetCancellationInspector{}
-	i.queued.Store(true)
-	s.inspector = i
-	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "cancel-remaining"})
+	pool, err := s.db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	s.inspector = &assetCancellationInspector{}
+	_, err = s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "fence-no-redis"})
 	require.NoError(t, err)
 	var op types.TaskPendingOp
 	require.NoError(t, s.db.Where("scope_id=?", document.ID).Take(&op).Error)
-	require.Equal(t, "cancel_tasks", op.Op)
-	require.Equal(t, 1, op.FailCount)
-	require.NoError(t, s.db.Model(&op).Update("claimed_at", time.Now().Add(-2*time.Minute)).Error)
-	i.queued.Store(false)
-	require.NoError(t, drainAssetTaskCancellations(ctx, s.db, i, nil))
+	require.Equal(t, "task_fence_confirmed", op.Op)
+	before := string(op.Payload)
+	require.NoError(t, drainAssetTaskCancellations(context.Background(), s.db, nil, nil))
 	require.NoError(t, s.db.First(&op, op.ID).Error)
-	require.Equal(t, "tasks_cancelled", op.Op)
+	require.Equal(t, before, string(op.Payload))
+	require.Zero(t, op.FailCount)
+}
+
+func TestAssetCancellationFailureMetadataSurvivesDisconnect(t *testing.T) {
+	s, ctx, _, _, document := assetBusinessFixture(t)
+	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "fence-failure-metadata"})
+	require.NoError(t, err)
+	var op types.TaskPendingOp
+	require.NoError(t, s.db.Where("scope_id=?", document.ID).Take(&op).Error)
+	request, disconnect := context.WithCancel(ctx)
+	disconnect()
+	require.NoError(t, recordAssetTaskFenceFailure(request, s.db, op.ID))
+	require.NoError(t, s.db.First(&op, op.ID).Error)
+	require.Zero(t, op.FailCount, "a late failure cannot rewrite completed evidence")
+	require.NoError(t, s.db.Model(&op).Updates(map[string]any{"op": "verify_task_fence", "claimed_at": nil}).Error)
+	before := string(op.Payload)
+	require.NoError(t, recordAssetTaskFenceFailure(request, s.db, op.ID))
+	require.NoError(t, s.db.First(&op, op.ID).Error)
+	require.Equal(t, 1, op.FailCount)
+	require.NotNil(t, op.ClaimedAt)
+	require.Equal(t, before, string(op.Payload))
 }
 
 func TestAssetCancellationOldIntentCannotCancelRestoredGeneration(t *testing.T) {
 	s, ctx, _, _, document := assetBusinessFixture(t)
-	results, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "cancel-before-restore"})
+	results, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "fence-before-restore"})
 	require.NoError(t, err)
-	_, err = s.Restore(ctx, AssetRestoreRequest{
-		RecordIDs: []string{results[0].RecordID}, OperationID: "restore-before-cancel",
-	})
-	require.NoError(t, err)
-	i := &assetCancellationInspector{}
-	require.NoError(t, drainAssetTaskCancellations(context.Background(), s.db, i, nil))
-	require.Zero(t, i.calls.Load(), "a delayed old intent cannot cancel new-generation work")
 	var op types.TaskPendingOp
 	require.NoError(t, s.db.Where("scope_id=?", document.ID).Take(&op).Error)
+	before := string(op.Payload)
+	_, err = s.Restore(ctx, AssetRestoreRequest{RecordIDs: []string{results[0].RecordID}, OperationID: "restore-before-fence-retry"})
+	require.NoError(t, err)
+	require.NoError(t, s.db.Model(&op).Updates(map[string]any{"op": "cancel_tasks", "claimed_at": nil}).Error)
+	require.NoError(t, drainAssetTaskCancellations(context.Background(), s.db, &assetCancellationInspector{}, nil))
+	require.NoError(t, s.db.First(&op, op.ID).Error)
 	require.Equal(t, "tasks_superseded", op.Op)
-	require.NotEmpty(t, op.Payload)
+	require.Equal(t, before, string(op.Payload))
+	guard := repository.NewKnowledgeRepository(s.db).(interface {
+		AssetTaskContext(context.Context, uint64, string, string, int64) (context.Context, bool, error)
+	})
+	_, installed, err := guard.AssetTaskContext(ctx, op.TenantID, document.ID, "", results[0].Version-1)
+	require.True(t, installed)
+	require.ErrorIs(t, err, types.ErrAssetTaskSuperseded)
+	_, installed, err = guard.AssetTaskContext(ctx, op.TenantID, document.ID, "", results[0].Version+1)
+	require.True(t, installed)
+	require.NoError(t, err)
 }
 
 func TestAssetCancellationRejectsMismatchedDurableIntent(t *testing.T) {
 	s, ctx, _, _, document := assetBusinessFixture(t)
-	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "cancel-mismatch"})
+	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "fence-mismatch"})
 	require.NoError(t, err)
 	require.NoError(t, s.db.Model(&types.TaskPendingOp{}).Where("scope_id=?", document.ID).
-		Update("payload", []byte(`{"knowledge_id":"other","version":1,"state":"trashed"}`)).Error)
-	i := &assetCancellationInspector{}
-	require.ErrorIs(t, drainAssetTaskCancellations(ctx, s.db, i, nil), ErrInvalidAssetRequest)
-	require.Zero(t, i.calls.Load())
+		Updates(map[string]any{"op": "verify_task_fence", "claimed_at": nil,
+			"payload": []byte(`{"knowledge_id":"other","version":1,"state":"trashed"}`)}).Error)
+	require.ErrorIs(t, drainAssetTaskCancellations(ctx, s.db, nil, nil), ErrInvalidAssetRequest)
 	var op types.TaskPendingOp
 	require.NoError(t, s.db.Where("scope_id=?", document.ID).Take(&op).Error)
-	require.Equal(t, "cancel_tasks", op.Op)
+	require.Equal(t, "verify_task_fence", op.Op)
 	require.Equal(t, 1, op.FailCount)
 }
 
-func TestAssetCancellationRequestDisconnectDoesNotReleaseRestoreFence(t *testing.T) {
+func TestAssetCancellationCanceledRequestRetainsPendingIntent(t *testing.T) {
 	s, ctx, _, _, document := assetBusinessFixture(t)
-	results, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "cancel-disconnect"})
+	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "fence-disconnect"})
 	require.NoError(t, err)
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	unlock := func() { once.Do(func() { close(release) }) }
-	defer unlock()
-	i := &assetCancellationInspector{cancel: func(context.Context, string) error {
-		close(entered)
-		<-release // Model the actual best-effort inspector that ignores context.
-		return nil
-	}}
-	request, disconnect := context.WithCancel(context.Background())
-	defer disconnect()
-	finished := make(chan error, 1)
-	go func() { finished <- drainAssetTaskCancellations(request, s.db, i, nil) }()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("cancellation did not start")
-	}
+	var op types.TaskPendingOp
+	require.NoError(t, s.db.Where("scope_id=?", document.ID).Take(&op).Error)
+	require.NoError(t, s.db.Model(&op).Updates(map[string]any{"op": "verify_task_fence", "claimed_at": nil}).Error)
+	request, disconnect := context.WithCancel(ctx)
 	disconnect()
-	restored := make(chan error, 1)
-	go func() {
-		_, err := s.Restore(ctx, AssetRestoreRequest{
-			RecordIDs: []string{results[0].RecordID}, OperationID: "restore-during-cancellation",
-		})
-		restored <- err
-	}()
-	select {
-	case err := <-restored:
-		t.Fatalf("restore crossed an in-flight cancellation fence: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	unlock()
-	select {
-	case err := <-finished:
-		require.NoError(t, err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("cancellation did not finish after release")
-	}
-	select {
-	case err := <-restored:
-		require.NoError(t, err)
-	case <-time.After(5 * time.Second):
-		t.Fatal("restore did not finish after cancellation")
-	}
-	require.EqualValues(t, 1, i.calls.Load())
-	require.NoError(t, drainAssetTaskCancellations(context.Background(), s.db, i, nil))
-	require.EqualValues(t, 1, i.calls.Load())
+	require.ErrorIs(t, confirmAssetTaskCancellation(request, s.db, nil, op.ID), context.Canceled)
+	require.NoError(t, s.db.First(&op, op.ID).Error)
+	require.Equal(t, "verify_task_fence", op.Op)
+	require.NoError(t, drainAssetTaskCancellations(ctx, s.db, nil, nil))
 }

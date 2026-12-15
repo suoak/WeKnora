@@ -6,6 +6,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/recycle"
@@ -17,20 +18,17 @@ import (
 
 const assetCancellationTask = "asset:lifecycle"
 
-var errAssetCancellationPending = errors.New("asset task cancellation is not yet confirmed")
-
-// drainAssetTaskCancellations consumes only the durable cancellation intent.
-// Wiki contribution holds and other lifecycle work retain their own evidence;
-// marking tasks_cancelled does not declare that those repairs are finished.
-// Completed/superseded rows are retained, including their original payload.
+// drainAssetTaskCancellations confirms the persisted admission fence only.
+// It never mutates queues or claims queue absence or Wiki repair completion.
+// Legacy cancellation intents are consumed without deleting historical jobs.
 func drainAssetTaskCancellations(ctx context.Context, db *gorm.DB,
 	inspector interfaces.TaskInspector, records []string,
 ) error {
-	if db == nil || inspector == nil || !types.AssetLifecycleGuardsEnabled(db) {
-		return nil
+	if db == nil || !types.AssetLifecycleGuardsEnabled(db) {
+		return ErrInvalidAssetRequest
 	}
 	query := db.WithContext(ctx).Where("task_type=? AND scope=? AND op IN ?",
-		assetCancellationTask, "knowledge_asset", []string{"trash", "cancel_tasks"}).
+		assetCancellationTask, "knowledge_asset", []string{"trash", "cancel_tasks", "verify_task_fence"}).
 		Where("claimed_at IS NULL OR claimed_at<=?", time.Now().UTC().Add(-time.Minute))
 	if len(records) > 0 {
 		query = query.Where("dedup_key IN ?", records)
@@ -47,30 +45,32 @@ func drainAssetTaskCancellations(ctx context.Context, db *gorm.DB,
 		if err := confirmAssetTaskCancellation(ctx, db, inspector, op.ID); err != nil {
 			// Failure rolls the claim back, then records a bounded retry delay.
 			// No queue or historical payload is cleared to obtain a green result.
-			mark := db.WithContext(ctx).Model(&types.TaskPendingOp{}).
-				Where("id=? AND op IN ?", op.ID, []string{"trash", "cancel_tasks"}).
-				Updates(map[string]any{"fail_count": gorm.Expr("fail_count+1"), "claimed_at": time.Now().UTC()}).Error
+			mark := recordAssetTaskFenceFailure(ctx, db, op.ID)
 			failures = append(failures, errors.Join(err, mark))
 		}
 	}
 	return errors.Join(failures...)
 }
 
+func recordAssetTaskFenceFailure(ctx context.Context, db *gorm.DB, id int64) error {
+	failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	return db.WithContext(failureCtx).Model(&types.TaskPendingOp{}).
+		Where("id=? AND op IN ?", id, []string{"trash", "cancel_tasks", "verify_task_fence"}).
+		Updates(map[string]any{"fail_count": gorm.Expr("fail_count+1"), "claimed_at": time.Now().UTC()}).Error
+}
+
 func confirmAssetTaskCancellation(ctx context.Context, db *gorm.DB,
 	inspector interfaces.TaskInspector, id int64,
 ) error {
-	// Restore uses the same KB lock. The database fence must outlive queue IO,
-	// including an inspector that does not honor the supplied deadline. An HTTP
-	// cancellation must not roll back the lock while that inspector still runs.
-	// This is admitted server-owned compensation, not a detached document read.
-	owner := context.WithoutCancel(ctx)
-	work, cancel := context.WithTimeout(owner, 5*time.Second)
+	// No external IO runs while the transaction owns database locks.
+	work, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return db.WithContext(owner).Transaction(func(tx *gorm.DB) error {
+	return db.WithContext(work).Transaction(func(tx *gorm.DB) error {
 		var op types.TaskPendingOp
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("id=? AND task_type=? AND scope=? AND op IN ?", id,
-				assetCancellationTask, "knowledge_asset", []string{"trash", "cancel_tasks"}).Take(&op).Error
+				assetCancellationTask, "knowledge_asset", []string{"trash", "cancel_tasks", "verify_task_fence"}).Take(&op).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}
@@ -80,7 +80,8 @@ func confirmAssetTaskCancellation(ctx context.Context, db *gorm.DB,
 		var target AssetOperationResult
 		if json.Unmarshal(op.Payload, &target) != nil || target.KnowledgeID == "" ||
 			target.KnowledgeID != op.ScopeID || target.RecordID == "" || target.RecordID != op.DedupKey ||
-			target.State != assetlifecycle.Trashed || target.Version < 1 || op.TenantID == 0 {
+			(target.State != assetlifecycle.Trashed && target.State != assetlifecycle.Archived &&
+				target.State != assetlifecycle.Revoked) || target.Version < 1 || op.TenantID == 0 {
 			return ErrInvalidAssetRequest
 		}
 		// This write also obtains SQLite's write fence before reading lifecycle
@@ -122,23 +123,26 @@ func confirmAssetTaskCancellation(ctx context.Context, db *gorm.DB,
 			return err
 		}
 		outcome := "tasks_superseded"
-		if life.State == assetlifecycle.Trashed && life.Version == target.Version {
+		if life.Version < target.Version || !types.AssetLifecycleGuardsEnabled(tx) {
+			return ErrInvalidAssetRequest
+		}
+		if life.State == target.State && life.Version == target.Version {
 			if record.RestoredAt != nil {
 				return ErrInvalidAssetRequest
 			}
-			if _, _, err := inspector.CancelTasksForKnowledge(work, target.KnowledgeID); err != nil {
-				return err
-			}
-			// Some backends return best-effort counts while logging cancellation
-			// failures. Confirm absence instead of treating those counts as proof.
-			queued, err := inspector.HasQueuedTasksForKnowledge(work, target.KnowledgeID)
-			if err != nil {
-				return err
-			}
-			if queued {
-				return errAssetCancellationPending
-			}
-			outcome = "tasks_cancelled"
+			outcome = "task_fence_confirmed"
+		} else if life.Version == target.Version {
+			return ErrInvalidAssetRequest
+		}
+		// Bind the repository to this transaction: using the parent pool here
+		// deadlocks SQLite with MaxOpenConns=1 and weakens snapshot consistency.
+		guard := repository.NewKnowledgeRepository(tx).(interface {
+			AssetTaskContext(context.Context, uint64, string, string, int64) (context.Context, bool, error)
+		})
+		_, installed, fenceErr := guard.AssetTaskContext(work, op.TenantID, target.KnowledgeID, "", target.Version-1)
+		if !installed || (!errors.Is(fenceErr, types.ErrAssetNotVisible) &&
+			!errors.Is(fenceErr, types.ErrAssetTaskSuperseded)) {
+			return errors.Join(ErrInvalidAssetRequest, fenceErr)
 		}
 		return tx.Model(&op).Update("op", outcome).Error
 	})
