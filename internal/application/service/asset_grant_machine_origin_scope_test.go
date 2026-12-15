@@ -90,3 +90,21 @@ func TestMachineGrantHistoricalChatOriginDependencyFailure(t *testing.T) {
 	_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
 	require.Error(t, err)
 }
+
+func TestMachineGrantHistoricalChatPreservesLaterSourceDenial(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+	useIndependentMachineChatResource(ctx, t, f)
+	bindMachineFixtureOwner(ctx, t, f, types.ResourceOwnerMessage)
+	require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids='["other"]'`).Error)
+	f.issue(ctx, t)
+	grant := storedMachineGrant(t, f)
+	require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge,
+		f.docID, types.ResourceRelationExtractedImage))
+	addMachineKnowledgeOriginB(ctx, t, f)
+	require.NoError(t, f.db.Exec(`INSERT INTO feishu_legacy_resources
+(id,tenant_id,knowledge_base_id,data_source_id,external_id,knowledge_id,state)
+VALUES('held-source-b',1,'source-b-kb','source-b','external-b','z-source-b-doc','hold')`).Error)
+	require.ErrorIs(t, f.loader.RevalidateIssuedGrant(context.Background(), grant), types.ErrLegacySourceRestricted,
+		"an earlier out-of-scope origin must not hide the later source restriction")
+}

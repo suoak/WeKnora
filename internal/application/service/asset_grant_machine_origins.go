@@ -61,7 +61,7 @@ func (l *AssetResourceAccessLoader) machineChatKnowledgeOrigin(
 			!errors.Is(err, types.ErrAssetNotVisible) {
 			return err // Dependency failures and cancellation cannot select another origin.
 		}
-		if denied == nil {
+		if denied == nil || !knowledgeOwnerSourceDenied(denied) && knowledgeOwnerSourceDenied(err) {
 			denied = err
 		}
 	}
