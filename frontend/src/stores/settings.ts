@@ -5,6 +5,15 @@ import { getApiBaseUrl } from "@/utils/api-base";
 import { isAgentStreamAgentId } from "@/utils/agent-mode";
 import { loadAndReconcileSettings } from "@/stores/settingsStorage";
 import { isReasoningLevel, type ReasoningLevel } from "@/utils/reasoningEffort";
+import {
+  BUILTIN_WIKI_FIXER_ID,
+  cloneKnowledgeScope,
+  createDefaultWebKnowledgeScope,
+  parsePositiveTenantId,
+  validateKnowledgeScope,
+  type KnowledgeScope,
+  type KnowledgeScopeMode,
+} from "@/types/knowledgeScope";
 
 // 定义设置接口
 interface Settings {
@@ -122,6 +131,10 @@ export const useSettingsStore = defineStore("settings", {
     _isApplyingSessionState: false,
     // Session-only preference: never written into global settings/localStorage.
     reasoningEffortOverride: '' as ReasoningLevel | '',
+    // Session-only Web QA cross-workspace scope: never written into localStorage.
+    knowledgeScope: createDefaultWebKnowledgeScope() as KnowledgeScope,
+    _knowledgeScopeSnapshot: null as KnowledgeScope | null,
+    knowledgeScopeInvalidReason: '' as string,
   }),
 
   getters: {
@@ -459,6 +472,7 @@ export const useSettingsStore = defineStore("settings", {
     
     // 选择智能体（sourceTenantId 仅在使用共享智能体时传入）
     selectAgent(agentId: string, sourceTenantId?: string | null) {
+      const prevSourceTenantId = this.settings.selectedAgentSourceTenantId;
       this.reasoningEffortOverride = '';
       this.settings.selectedAgentId = agentId;
       this.settings.selectedAgentSourceTenantId = (sourceTenantId != null && sourceTenantId !== "") ? sourceTenantId : null;
@@ -482,12 +496,86 @@ export const useSettingsStore = defineStore("settings", {
       this.settings.selectedTags = [];
       this.settings.selectedMCPServices = [];
       this.settings.selectedSkills = [];
+      if (agentId !== BUILTIN_WIKI_FIXER_ID) {
+        if (this.settings.selectedAgentSourceTenantId) {
+          const sourceTid = parsePositiveTenantId(this.settings.selectedAgentSourceTenantId);
+          if (sourceTid) {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [sourceTid] };
+            this.knowledgeScopeInvalidReason = '';
+          } else {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [] };
+            this.knowledgeScopeInvalidReason = 'invalid_tenant_id';
+          }
+        } else if (prevSourceTenantId) {
+          this.resetKnowledgeScope();
+        } else if (this.knowledgeScope.knowledge_base_ids?.length) {
+          this.setKnowledgeScopeKBs([]);
+        }
+      }
       localStorage.setItem("WeKnora_settings", JSON.stringify(this.settings));
     },
     
     // 获取选中的智能体ID
     getSelectedAgentId(): string {
       return this.settings.selectedAgentId || BUILTIN_SMART_REASONING_ID;
+    },
+
+    setKnowledgeScope(scope: KnowledgeScope) {
+      const cloned = cloneKnowledgeScope(scope) || createDefaultWebKnowledgeScope();
+      this.knowledgeScope = cloned;
+      const check = validateKnowledgeScope(cloned);
+      this.knowledgeScopeInvalidReason = check.valid ? '' : (check.errorCode || 'invalid_mode');
+    },
+
+    resetKnowledgeScope() {
+      this.knowledgeScope = createDefaultWebKnowledgeScope();
+      this.knowledgeScopeInvalidReason = '';
+    },
+
+    setKnowledgeScopeMode(mode: KnowledgeScopeMode, currentTenantId?: number | null) {
+      const kbIds = this.knowledgeScope.knowledge_base_ids?.length
+        ? [...this.knowledgeScope.knowledge_base_ids]
+        : undefined;
+      if (mode === 'selected') {
+        const existingTenants = this.knowledgeScope.mode === 'selected' && this.knowledgeScope.tenant_ids?.length
+          ? [...this.knowledgeScope.tenant_ids]
+          : (currentTenantId && Number.isSafeInteger(currentTenantId) && currentTenantId > 0
+            ? [currentTenantId]
+            : []);
+        this.setKnowledgeScope({
+          mode: 'selected',
+          tenant_ids: existingTenants,
+          ...(kbIds ? { knowledge_base_ids: kbIds } : {}),
+        });
+        return;
+      }
+      this.setKnowledgeScope({
+        mode,
+        ...(kbIds ? { knowledge_base_ids: kbIds } : {}),
+      });
+    },
+
+    setKnowledgeScopeTenants(tenantIds: number[]) {
+      const kbIds = this.knowledgeScope.knowledge_base_ids?.length
+        ? [...this.knowledgeScope.knowledge_base_ids]
+        : undefined;
+      const unique = Array.from(new Set(tenantIds.filter((id) => Number.isSafeInteger(id) && id > 0)));
+      this.setKnowledgeScope({
+        mode: 'selected',
+        tenant_ids: unique,
+        ...(kbIds ? { knowledge_base_ids: kbIds } : {}),
+      });
+    },
+
+    setKnowledgeScopeKBs(kbIds: string[]) {
+      const cleaned = Array.from(new Set(kbIds.map((id) => id.trim()).filter(Boolean)));
+      this.setKnowledgeScope({
+        mode: this.knowledgeScope.mode,
+        ...(this.knowledgeScope.mode === 'selected'
+          ? { tenant_ids: [...(this.knowledgeScope.tenant_ids || [])] }
+          : {}),
+        ...(cleaned.length > 0 ? { knowledge_base_ids: cleaned } : {}),
+      });
     },
 
     // —— 会话级输入态恢复 —— //
@@ -504,11 +592,15 @@ export const useSettingsStore = defineStore("settings", {
     snapshotAsDefaultsIfNeeded() {
       if (this._defaultsSnapshot) return;
       this._defaultsSnapshot = JSON.parse(JSON.stringify(this.settings));
+      this._knowledgeScopeSnapshot = cloneKnowledgeScope(this.knowledgeScope) || createDefaultWebKnowledgeScope();
     },
 
     // 还原默认（如果有快照），用于离开会话或跨会话切换时。
     restoreDefaultsIfSnapshotted() {
       this.reasoningEffortOverride = '';
+      this.knowledgeScope = createDefaultWebKnowledgeScope();
+      this._knowledgeScopeSnapshot = null;
+      this.knowledgeScopeInvalidReason = '';
       if (!this._defaultsSnapshot) return;
       this.settings = this._defaultsSnapshot;
       this._defaultsSnapshot = null;
@@ -590,6 +682,31 @@ export const useSettingsStore = defineStore("settings", {
         if (typeof state.web_search_enabled === "boolean") {
           this.settings.webSearchEnabled = state.web_search_enabled;
         }
+        const rawSharedSource = this.settings.selectedAgentSourceTenantId;
+        if (state.knowledge_scope !== undefined && state.knowledge_scope !== null) {
+          const check = validateKnowledgeScope(state.knowledge_scope);
+          if (check.valid && check.normalized) {
+            this.knowledgeScope = check.normalized;
+            this.knowledgeScopeInvalidReason = '';
+          } else {
+            // Fail closed: never widen an invalid persisted knowledge_scope to all.
+            this.knowledgeScope = cloneKnowledgeScope(state.knowledge_scope) || { mode: 'selected', tenant_ids: [] };
+            this.knowledgeScopeInvalidReason = check.errorCode || 'invalid_mode';
+          }
+        } else if (rawSharedSource != null && rawSharedSource !== '') {
+          const sharedTid = parsePositiveTenantId(rawSharedSource);
+          if (sharedTid) {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [sharedTid] };
+            this.knowledgeScopeInvalidReason = '';
+          } else {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [] };
+            this.knowledgeScopeInvalidReason = 'invalid_tenant_id';
+          }
+        } else {
+          // Legacy persisted session without knowledge_scope stays single-workspace.
+          this.knowledgeScope = { mode: 'current_workspace' };
+          this.knowledgeScopeInvalidReason = '';
+        }
       } finally {
         // 复位必须延后到下一次 flush 之后：监听 selectedAgentId 的 watcher 默认
         // flush:'pre'，是异步执行的；若在此处同步复位，watcher 真正运行时标志早已
@@ -628,4 +745,5 @@ export interface SessionLastRequestStatePayload {
   }>;
   local_browser_enabled?: boolean;
   web_search_enabled?: boolean;
+  knowledge_scope?: KnowledgeScope | null;
 }

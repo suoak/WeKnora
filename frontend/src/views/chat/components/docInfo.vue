@@ -25,6 +25,7 @@
                     <div class="doc-group-left">
                         <t-icon name="file" size="14px" class="doc-group-icon" />
                         <span class="doc-group-title" :title="group.title">{{ group.title }}</span>
+                        <span v-if="group.originLabel" class="doc-group-origin" :title="group.originLabel">{{ group.originLabel }}</span>
                         <span class="doc-group-count">{{ $t('chat.referenceChunkCount', { count: group.chunks.length })
                             }}</span>
                     </div>
@@ -66,10 +67,13 @@ import { useI18n } from 'vue-i18n';
 import { sanitizeHTML } from '@/utils/security';
 import ContentPopup from './tool-results/ContentPopup.vue';
 import { useChatReferencesDrawer } from '@/composables/useChatReferencesDrawer';
+import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog';
+import { formatReferenceOriginLabel, resolveReferenceOrigin } from '@/utils/referenceSources';
 
 const router = useRouter();
 const { t } = useI18n();
 const referencesDrawer = useChatReferencesDrawer();
+const catalogStore = useKnowledgeScopeCatalogStore();
 
 const props = defineProps({
     content: {
@@ -124,15 +128,26 @@ const groupedKnowledgeRefs = computed(() => {
     const refs = knowledgeRefs.value;
     if (!refs.length) return [];
 
+    const kbById = new Map();
+    if (!props.embeddedMode) {
+        for (const ws of catalogStore.workspaces || []) {
+            for (const kb of ws.knowledge_bases || []) {
+                kbById.set(kb.id, { name: kb.name, workspaceName: ws.tenant_name, tenantId: ws.tenant_id });
+            }
+        }
+    }
+
     const groupMap = new Map();
     for (const item of refs) {
         const key = item.knowledge_id || item.knowledge_title || item.id;
         if (!groupMap.has(key)) {
+            const origin = resolveReferenceOrigin(item, kbById.size ? { kbById } : undefined);
             groupMap.set(key, {
                 key,
                 title: item.knowledge_title || item.knowledge_filename || key,
                 knowledgeId: item.knowledge_id,
                 knowledgeBaseId: item.knowledge_base_id,
+                originLabel: formatReferenceOriginLabel(origin),
                 chunks: [],
             });
         }
@@ -433,6 +448,16 @@ const getWebSearchDisplayText = (item) => {
             margin-left: 6px;
             white-space: nowrap;
             flex-shrink: 0;
+        }
+
+        .doc-group-origin {
+            color: var(--td-text-color-placeholder);
+            font-size: var(--app-text-xs);
+            margin-left: 6px;
+            max-width: 180px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
         .doc-group-actions {

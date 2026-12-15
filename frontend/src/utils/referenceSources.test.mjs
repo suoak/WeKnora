@@ -187,3 +187,42 @@ test('formatReferenceSnippet strips markdown noise from preview text', async () 
 test('getDomainFromUrl strips www prefix', () => {
   assert.equal(getDomainFromUrl('https://www.example.com/x'), 'example.com')
 })
+
+test('reference origin preserves workspace and knowledge base provenance', async () => {
+  const { buildReferenceList, formatReferenceOriginLabel, resolveReferenceOrigin, resolveReferenceSource } =
+    await import('./referenceSources.ts')
+  const refs = [
+    {
+      id: 'c1',
+      knowledge_id: 'doc-x',
+      knowledge_title: 'Security Spec.pdf',
+      knowledge_base_id: 'kb-sec',
+      workspace_name: 'Workspace Beta',
+      knowledge_base_name: 'Security KB',
+      tenant_id: 22,
+      content: 'policy excerpt',
+    },
+  ]
+
+  const items = buildReferenceList(refs)
+  assert.equal(items[0].workspaceName, 'Workspace Beta')
+  assert.equal(items[0].knowledgeBaseName, 'Security KB')
+  assert.equal(items[0].tenantId, 22)
+  assert.equal(
+    formatReferenceOriginLabel({ workspaceName: items[0].workspaceName, knowledgeBaseName: items[0].knowledgeBaseName }),
+    'Workspace Beta · Security KB',
+  )
+
+  const src = resolveReferenceSource(refs, { chunkId: 'c1' })
+  assert.equal(src?.workspaceName, 'Workspace Beta')
+  assert.equal(src?.knowledgeBaseName, 'Security KB')
+  assert.equal(src?.tenantId, 22)
+
+  const enriched = resolveReferenceOrigin(
+    { knowledge_base_id: 'kb-gamma' },
+    { kbById: new Map([['kb-gamma', { name: 'Gamma KB', workspaceName: 'Workspace Gamma', tenantId: 33 }]]) },
+  )
+  assert.equal(enriched.workspaceName, 'Workspace Gamma')
+  assert.equal(enriched.knowledgeBaseName, 'Gamma KB')
+  assert.equal(enriched.tenantId, 33)
+})

@@ -10,7 +10,9 @@ import { resetMigrationLatch } from '@/composables/preferenceStorage'
 import { BUILTIN_SMART_REASONING_ID } from '@/api/agent'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { useEditorResourcesStore } from '@/stores/editorResources'
+import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog'
 import { useOrganizationStore } from '@/stores/organization'
+import { useSettingsStore } from '@/stores/settings'
 import { createSequencedRefresh } from '@/stores/sequencedRefresh'
 import { useNotificationsStore } from '@/stores/notifications'
 import { clearPortalIntent } from '@/utils/portalIntent'
@@ -21,7 +23,9 @@ function clearSessionResourceCaches() {
   resetPortalSession()
   useChatResourcesStore().invalidate()
   useEditorResourcesStore().invalidate()
+  useKnowledgeScopeCatalogStore().invalidate()
   useOrganizationStore().clearState()
+  useSettingsStore().resetKnowledgeScope()
 }
 
 // Per-user UI preferences are namespaced by user id in localStorage.
@@ -295,6 +299,8 @@ export const useAuthStore = defineStore('auth', () => {
     }
     if (tenantChanged) {
       resetPortalSession()
+      useKnowledgeScopeCatalogStore().invalidate()
+      useSettingsStore().resetKnowledgeScope()
       clearTenantScopedClientState()
     }
   }

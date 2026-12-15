@@ -62,6 +62,7 @@
             </div>
             <div class="item-main">
               <span class="name">{{ item.name }}</span>
+              <span v-if="item.workspaceName" class="mention-workspace-tag" :title="item.workspaceName">{{ item.workspaceName }}</span>
               <span class="count">{{ item.count || 0 }}</span>
             </div>
           </div>
@@ -87,6 +88,11 @@
                   </span>
                   <span v-else>
                     {{ $t('mentionDetail.kbCount', { count: detailCache[item.id].data.knowledge_count ?? detailCache[item.id].data.count ?? 0 }) }}
+                  </span>
+                  <span v-if="item.workspaceName" class="detail-kb">
+                    <t-icon name="layers" class="detail-icon" />
+                    <span class="detail-label">{{ $t('knowledgeScope.sourceSpace') }}</span>
+                    <span class="detail-value">{{ item.workspaceName }}</span>
                   </span>
                   <span v-if="detailCache[item.id].data.org_name || item.orgName" class="detail-org">
                     <img src="@/assets/img/organization-green.svg" class="detail-icon-img" alt="" aria-hidden="true" />
@@ -244,6 +250,11 @@
                     >
                       {{ detailCache[item.id].data.knowledge_base_name || item.kbName }}
                     </span>
+                  </span>
+                  <span v-if="item.workspaceName" class="detail-kb">
+                    <t-icon name="layers" class="detail-icon" />
+                    <span class="detail-label">{{ $t('knowledgeScope.sourceSpace') }}</span>
+                    <span class="detail-value">{{ item.workspaceName }}</span>
                   </span>
                   <span v-if="item.orgName" class="detail-org">
                     <img src="@/assets/img/organization-green.svg" class="detail-icon-img" alt="" aria-hidden="true" />
@@ -994,5 +1005,17 @@ const scrollToItem = (index: number) => {
 }
 .mention-detail-content .detail-stale {
   color: var(--td-warning-color);
+}
+.mention-workspace-tag {
+  font-size: var(--app-text-xs);
+  color: var(--td-text-color-placeholder);
+  background: var(--td-bg-color-secondarycontainer);
+  border-radius: var(--app-radius-xs);
+  padding: 0 5px;
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 </style>
