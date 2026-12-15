@@ -1,7 +1,6 @@
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
-import TDesign from 'tdesign-vue-next'
-import 'tdesign-vue-next/dist/tdesign.css'
+import TDesign from './tdesign-lean'
 import '../../src/assets/theme/theme.css'
 import '../../src/assets/theme/tdesign-overrides.less'
 import i18n from '../../src/i18n'
