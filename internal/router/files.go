@@ -637,6 +637,16 @@ func presignedFileHandler(tenantService interfaces.TenantService, absDir string,
 			c.Status(http.StatusForbidden)
 			return
 		}
+		checkAnonymous := func() error {
+			current, err := tenantService.GetTenantByID(ctx, tenantID)
+			if err != nil {
+				return err
+			}
+			if current == nil || current.Status != "active" || current.DeletedAt.Valid {
+				return types.ErrAssetNotVisible
+			}
+			return gate.CheckAnonymousFileRead(ctx, tenantID, filePath)
+		}
 		if err := secutils.ValidateStoragePathTenant(filePath, tenantID); err != nil {
 			c.Header("Cache-Control", "private, no-store")
 			c.Status(http.StatusForbidden)
@@ -669,12 +679,16 @@ func presignedFileHandler(tenantService interfaces.TenantService, absDir string,
 			return
 		}
 
-		contentType, inline := secutils.SafeContentTypeByFilename(filePath)
-		cache := "public, max-age=86400"
-		if managed {
-			cache = "private, no-store"
+		if err := checkAnonymous(); err != nil {
+			_ = reader.Close()
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
 		}
-		streamStoredFile(c, guardLegacyFileReader(c, tenantService, tenantID, filePath, reader, managed), contentType, inline, cache, "/files/presigned")
+		contentType, inline := secutils.SafeContentTypeByFilename(filePath)
+		reader = guardLegacyFileReader(c, tenantService, tenantID, filePath, reader, managed)
+		reader = guardAnonymousFileReader(reader, checkAnonymous)
+		streamStoredFile(c, reader, contentType, inline, "private, no-store", "/files/presigned")
 	}
 }
 
