@@ -348,3 +348,17 @@ func TestDeleteConsumedSteerEventIsNoOp(t *testing.T) {
 	require.Len(t, stored, 1)
 	assert.Equal(t, "a", stored[0].ID)
 }
+
+func TestPersistScopedSteerRetainsAuthenticatedResourceHandles(t *testing.T) {
+	mgr := stream.NewMemoryStreamManager()
+	ctx := context.WithValue(context.Background(), types.WebWorkspaceAccessContextKey, true)
+	require.NoError(t, mgr.AppendSteerEvents(ctx, "sess", "assist", []interfaces.StreamEvent{
+		steerEventWithDelivery("a", "resource://own-upload", steerDeliveryInject),
+	}))
+	msgs := &steerPersistingMessageStub{}
+	sink := newSteerSink(ctx, "sess", "req", &types.Message{ID: "assist"}, msgs, mgr)
+	id := sink.PersistSteerMessage(ctx, "sess", "assist", "a", "resource://own-upload", nil, "web")
+	require.NotEmpty(t, id)
+	require.True(t, msgs.byID[id].ExecutionContext.AuthenticatedResources)
+	require.Nil(t, msgs.byID[id].ExecutionContext.KnowledgeScope)
+}

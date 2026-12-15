@@ -9,12 +9,14 @@ import (
 
 const MaxDocumentAllowSet = 256
 
-type documentSearchContextKey struct{}
-type documentSearchScope struct {
-	grants []*DocumentReadGrant
-	tenant uint64
-	kb     string
-}
+type (
+	documentSearchContextKey struct{}
+	documentSearchScope      struct {
+		grants []*DocumentReadGrant
+		tenant uint64
+		kb     string
+	}
+)
 
 // WithDocumentSearch carries opaque live leases. An empty slice is DENY_ALL.
 // No header, metadata, request filter or exported string key can mint a scope.
@@ -28,6 +30,32 @@ func WithDocumentSearch(ctx context.Context, grants ...*DocumentReadGrant) conte
 }
 
 func GuardDocumentRetrieval(ctx context.Context, engine types.RetrieverEngineType, params types.RetrieveParams) (types.RetrieveParams, error) {
+	if web, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return types.RetrieveParams{}, err
+		}
+		tenant, ok := types.TenantIDFromContext(ctx)
+		if !ok || len(params.KnowledgeBaseIDs) != 1 {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		selection, err := web.Documents(ctx, params.KnowledgeBaseIDs[0], tenant)
+		if err != nil {
+			return types.RetrieveParams{}, err
+		}
+		if selection.Mode == WebDocumentsNone {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		if selection.Mode == WebDocumentsSelected {
+			// These engines have canonical SQL knowledge_id prefilters. Other
+			// engines must prove the same contract before serving document ACLs.
+			set := AuthorizedDocumentSet{tenantID: tenant, kbID: params.KnowledgeBaseIDs[0], ids: selection.IDs}
+			params, err = set.Constrain(tenant, params.KnowledgeBaseIDs[0], params,
+				engine == types.SQLiteRetrieverEngineType || engine == types.PostgresRetrieverEngineType)
+			if err != nil {
+				return types.RetrieveParams{}, err
+			}
+		}
+	}
 	var portalErr error
 	params, portalErr = GuardPortalRetrieval(ctx, engine, params)
 	if portalErr != nil {

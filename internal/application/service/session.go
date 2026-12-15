@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/config"
@@ -143,6 +144,9 @@ type sessionService struct {
 	// from sandboxResolver/sandboxMgr.
 	forkSnapshots ForkSnapshotDeleter
 	busyGate      *SessionBusyGate
+	// Optional server-injected ACL policy; nil preserves current inheritance.
+	// It can only narrow the independently resolved Web workspace selection.
+	webKnowledgePolicy access.WebKnowledgePolicy
 }
 
 // NewSessionService creates a new session service instance with all required dependencies
@@ -926,26 +930,27 @@ func (s *sessionService) GenerateTitleAsync(
 ) {
 	// Use context tenant (effective tenant when using shared agent) so ListModels/GetChatModel find the agent's model.
 	// The session row itself is still updated by its persisted tenant/user owner scope.
-	tenantID := ctx.Value(types.TenantIDContextKey)
-	requestID := ctx.Value(types.RequestIDContextKey)
-	language := ctx.Value(types.LanguageContextKey)
-	// Keep the Langfuse trace handle so the async title generation shows up
-	// as a child of the same trace as the originating chat request.
-	langfuseTrace := ctx.Value(types.LangfuseTraceContextKey)
+	titleCtx := logger.CloneContext(ctx)
+	if titleCtx.Value(types.WebWorkspaceAccessContextKey) != nil &&
+		titleCtx.Value(types.WebKnowledgeAccessContextKey) == nil {
+		ws, err := access.WebWorkspaceAccessFromContext(titleCtx)
+		if err != nil {
+			return
+		}
+		// Titles use the user's question, not any KB's content. Retain live
+		// identity checks with an empty knowledge grant for the async call.
+		scope, err := access.NewWebKnowledgeReadScope(titleCtx, ws, nil,
+			s.knowledgeBaseService, s.webKnowledgePolicy, s.knowledgeService)
+		if err != nil {
+			return
+		}
+		titleCtx, err = scope.Context(titleCtx)
+		if err != nil {
+			return
+		}
+	}
 	go func() {
-		bgCtx := context.Background()
-		if tenantID != nil {
-			bgCtx = context.WithValue(bgCtx, types.TenantIDContextKey, tenantID)
-		}
-		if requestID != nil {
-			bgCtx = context.WithValue(bgCtx, types.RequestIDContextKey, requestID)
-		}
-		if language != nil {
-			bgCtx = context.WithValue(bgCtx, types.LanguageContextKey, language)
-		}
-		if langfuseTrace != nil {
-			bgCtx = context.WithValue(bgCtx, types.LangfuseTraceContextKey, langfuseTrace)
-		}
+		bgCtx := titleCtx
 
 		// Skip if title already exists
 		if session.Title != "" {

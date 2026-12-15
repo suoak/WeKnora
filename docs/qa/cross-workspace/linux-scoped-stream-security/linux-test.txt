@@ -1,0 +1,126 @@
+testing: warning: no tests to run
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.778s [no tests to run]
+=== RUN   TestContinueStream_ReplaysALongAnswerInAFewFrames
+INFO [2026-12-15 06:01:57.686] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.686] [] stream.go:57[ContinueStream] | Continuing stream, session ID: sess1, message ID: msg1
+INFO [2026-12-15 06:01:57.686] [] stream.go:145[ContinueStream] | Preparing to replay 5003 events and continue streaming, session ID: sess1, message ID: msg1
+DEBUG[2026-12-15 06:01:57.687] [] stream.go:164[ContinueStream] | Replaying 5003 existing events as 5 frames
+INFO [2026-12-15 06:01:57.688] [] stream.go:173[ContinueStream] | Stream already completed, session ID: sess1, message ID: msg1
+--- PASS: TestContinueStream_ReplaysALongAnswerInAFewFrames (0.01s)
+=== RUN   TestContinueStream_ReplayHoldbackSurvivesToThePollLoop
+INFO [2026-12-15 06:01:57.688] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.688] [] stream.go:57[ContinueStream] | Continuing stream, session ID: sess1, message ID: msg1
+INFO [2026-12-15 06:01:57.688] [] stream.go:145[ContinueStream] | Preparing to replay 2 events and continue streaming, session ID: sess1, message ID: msg1
+DEBUG[2026-12-15 06:01:57.688] [] stream.go:164[ContinueStream] | Replaying 2 existing events as 1 frames
+DEBUG[2026-12-15 06:01:57.688] [] stream.go:179[ContinueStream] | Starting event update monitoring
+INFO [2026-12-15 06:01:57.788] [] storageurl.go:148[resolve] | [API] storage URL rewrite: src=resource://xifDo7NTSL300Lp1goVutw
+DEBUG[2026-12-15 06:01:57.788] [] storageurl.go:149[resolve] | [API] storage URL rewrite dst=https://cdn.example.com/signed.png
+INFO [2026-12-15 06:01:57.788] [] stream.go:220[ContinueStream] | Stream completed, session ID: sess1, message ID: msg1
+--- PASS: TestContinueStream_ReplayHoldbackSurvivesToThePollLoop (0.10s)
+=== RUN   TestContinueStream_DefaultEmitsHandles
+INFO [2026-12-15 06:01:57.788] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.788] [] stream.go:57[ContinueStream] | Continuing stream, session ID: sess1, message ID: msg1
+INFO [2026-12-15 06:01:57.788] [] stream.go:145[ContinueStream] | Preparing to replay 5 events and continue streaming, session ID: sess1, message ID: msg1
+DEBUG[2026-12-15 06:01:57.788] [] stream.go:164[ContinueStream] | Replaying 5 existing events as 4 frames
+INFO [2026-12-15 06:01:57.789] [] stream.go:173[ContinueStream] | Stream already completed, session ID: sess1, message ID: msg1
+--- PASS: TestContinueStream_DefaultEmitsHandles (0.00s)
+=== RUN   TestContinueStream_PublicModeEmitsLoadableURLs
+INFO [2026-12-15 06:01:57.789] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.789] [] stream.go:57[ContinueStream] | Continuing stream, session ID: sess1, message ID: msg1
+INFO [2026-12-15 06:01:57.789] [] stream.go:145[ContinueStream] | Preparing to replay 5 events and continue streaming, session ID: sess1, message ID: msg1
+DEBUG[2026-12-15 06:01:57.789] [] stream.go:164[ContinueStream] | Replaying 5 existing events as 4 frames
+INFO [2026-12-15 06:01:57.789] [] storageurl.go:148[resolve] | [API] storage URL rewrite: src=resource://xifDo7NTSL300Lp1goVutw
+DEBUG[2026-12-15 06:01:57.789] [] storageurl.go:149[resolve] | [API] storage URL rewrite dst=https://cdn.example.com/signed.png
+INFO [2026-12-15 06:01:57.789] [] stream.go:173[ContinueStream] | Stream already completed, session ID: sess1, message ID: msg1
+--- PASS: TestContinueStream_PublicModeEmitsLoadableURLs (0.00s)
+=== RUN   TestContinueStream_RejectsInvalidResourceURLMode
+INFO [2026-12-15 06:01:57.789] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.789] [] stream.go:57[ContinueStream] | Continuing stream, session ID: sess1, message ID: msg1
+WARNING[2026-12-15 06:01:57.789] [] stream.go:63[ContinueStream] | Rejected resource URL mode: error code: 1000, error message: invalid resource_urls value "signed": expected "handle" or "public"
+--- PASS: TestContinueStream_RejectsInvalidResourceURLMode (0.00s)
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/verified_provider_is_resolved_before_persistence_and_deep-copied
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/proven_empty_closure_persists_non-nil_evidence_and_verified_flag
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/nil_provider_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/nil_evidence_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/provider_error_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/cancelled_context_provider_cannot_prove_evidence
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/stop_path_without_stream_context_leaves_scoped_proof_unverified
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/legacy_message_keeps_legacy_fields_untouched
+--- PASS: TestCompleteAssistantMessagePersistsServerEvidence (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/verified_provider_is_resolved_before_persistence_and_deep-copied (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/proven_empty_closure_persists_non-nil_evidence_and_verified_flag (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/nil_provider_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/nil_evidence_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/provider_error_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/cancelled_context_provider_cannot_prove_evidence (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/stop_path_without_stream_context_leaves_scoped_proof_unverified (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/legacy_message_keeps_legacy_fields_untouched (0.00s)
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+=== RUN   TestScopedStreamProducerPersistsBeforeAppendAndSealsLateWriters
+--- PASS: TestScopedStreamProducerPersistsBeforeAppendAndSealsLateWriters (0.00s)
+=== RUN   TestScopedStreamProducerRevocationStopsBeforeProtectedAppend
+--- PASS: TestScopedStreamProducerRevocationStopsBeforeProtectedAppend (0.00s)
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/pending_proof_fails_before_SSE
+INFO [2026-12-15 06:01:57.796] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.796] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/revoked_user_cannot_discover_pending_status
+INFO [2026-12-15 06:01:57.796] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.796] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/proven_pending_replay_and_per_frame_revoke
+INFO [2026-12-15 06:01:57.796] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.796] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+INFO [2026-12-15 06:01:57.796] [] stream.go:145[ContinueStream] | Preparing to replay 3 events and continue streaming, session ID: s, message ID: m
+DEBUG[2026-12-15 06:01:57.797] [] stream.go:164[ContinueStream] | Replaying 3 existing events as 3 frames
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/completed_scoped_replay_never_creates_public_signed_links
+INFO [2026-12-15 06:01:57.797] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 06:01:57.797] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+INFO [2026-12-15 06:01:57.797] [] stream.go:145[ContinueStream] | Preparing to replay 2 events and continue streaming, session ID: s, message ID: m
+DEBUG[2026-12-15 06:01:57.797] [] stream.go:164[ContinueStream] | Replaying 2 existing events as 2 frames
+INFO [2026-12-15 06:01:57.797] [] stream.go:173[ContinueStream] | Stream already completed, session ID: s, message ID: m
+--- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/pending_proof_fails_before_SSE (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/revoked_user_cannot_discover_pending_status (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/proven_pending_replay_and_per_frame_revoke (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/completed_scoped_replay_never_creates_public_signed_links (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 0.978s

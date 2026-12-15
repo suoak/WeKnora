@@ -152,7 +152,20 @@ func (s *knowledgeBaseService) hybridSearchWithRerank(ctx context.Context,
 	probe.SkipContextEnrichment = true
 	probe.ParentSlotAggregation = new(bool)
 	probe.DiversifyParentCandidates = params.UsesParentSlots()
-	handled, candidates, err := s.exactRecoveryHybridSearch(ctx, id, probe)
+	webScope, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	var handled bool
+	var candidates []*types.SearchResult
+	if strictWeb {
+		// Reuse the same owner grouping, pre-search document filter and live
+		// result proof as plain RAG before sending candidates to any model.
+		candidates, err = s.HybridSearch(ctx, id, probe)
+		handled = true
+	} else {
+		handled, candidates, err = s.exactRecoveryHybridSearch(ctx, id, probe)
+	}
 	var pool []*types.IndexWithScore
 	if err != nil {
 		return nil, err
@@ -191,9 +204,19 @@ func (s *knowledgeBaseService) hybridSearchWithRerank(ctx context.Context,
 		return out, nil
 	}
 	diag.CandidateCount = len(candidates)
+	if strictWeb {
+		if err := webScope.ValidateOutput(ctx); err != nil {
+			return nil, err
+		}
+	}
 
 	final := s.rerankCandidatesWithParentSlots(modelCtx, modelID, params.QueryText,
 		candidates, threshold, topK, diag, params.UsesParentSlots())
+	if strictWeb {
+		if err := webScope.ValidateOutput(ctx); err != nil {
+			return nil, err
+		}
+	}
 	diag.ResultCount = len(final)
 	logger.Infof(ctx, "Hybrid search rerank: kb=%s model=%s(%s) outcome=%s candidates=%d results=%d",
 		secutils.SanitizeForLog(id), modelID, modelSource, diag.Outcome, len(candidates), len(final))
@@ -205,6 +228,12 @@ func (s *knowledgeBaseService) hybridSearchWithRerank(ctx context.Context,
 	out.Results, err = s.refreshRerankedResults(ctx, pool, final, params.SkipContextEnrichment)
 	if err != nil {
 		return nil, err
+	}
+	if strictWeb {
+		out.Results, err = s.validateWebSearchResults(ctx, webScope, out.Results)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// Diagnostics count scored primary rows, excluding added context chunks.
 	returned := make(map[string]bool, len(out.Results))

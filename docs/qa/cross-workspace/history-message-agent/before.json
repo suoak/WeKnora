@@ -1,0 +1,9 @@
+{
+  "status": "FAIL",
+  "evidence_kind": "actual tsx test execution before production fix",
+  "tests": 11,
+  "passed": 9,
+  "failed": 2,
+  "failure": "Quick history incorrectly follows agent composer; Agent history incorrectly follows Quick composer",
+  "live_browser_original": "unified-main-browser/quick-answer-rag-timeline"
+}

@@ -13,6 +13,7 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 	"go.uber.org/dig"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/handler"
@@ -33,6 +34,7 @@ type RouterParams struct {
 	Config                       *config.Config
 	DocumentReadBoundary         *middleware.DocumentReadBoundary     `optional:"true"`
 	DocumentCoreReadBoundary     *middleware.DocumentCoreReadBoundary `optional:"true"`
+	WebWorkspaceAccessResolver   *access.WebWorkspaceAccessResolver   `optional:"true"`
 	FileService                  interfaces.FileService
 	UserService                  interfaces.UserService
 	KBService                    interfaces.KnowledgeBaseService
@@ -322,6 +324,7 @@ func NewRouter(params RouterParams) *gin.Engine {
 			params.KBShareService,
 			params.KBService,
 			params.KnowledgeService,
+			params.WebWorkspaceAccessResolver,
 		)
 		RegisterKnowledgeTagRoutes(v1, params.TagHandler, rbacGuards)
 		RegisterKnowledgeRoutes(v1, params.KnowledgeHandler, rbacGuards)
@@ -329,6 +332,7 @@ func NewRouter(params RouterParams) *gin.Engine {
 		RegisterFAQRoutes(v1, params.FAQHandler, rbacGuards)
 		RegisterChunkRoutes(v1, params.ChunkHandler, rbacGuards)
 		RegisterSessionRoutes(v1, params.SessionHandler, params.MessageSuggestionHandler, rbacGuards)
+		registerWebMessageDocumentRoutes(v1, params, rbacGuards)
 		RegisterChatRoutes(v1, params.SessionHandler, rbacGuards)
 		RegisterMessageRoutes(v1, params.MessageHandler, rbacGuards)
 		RegisterModelRoutes(v1, params.ModelHandler, params.ModelCredentialsHandler, rbacGuards)

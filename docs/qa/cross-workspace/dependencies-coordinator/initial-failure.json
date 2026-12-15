@@ -1,0 +1,7 @@
+{
+  "status": "FAIL",
+  "error": "ValueError: Invalid format specifier in setup_code f-string JSON object",
+  "stage": "local template rendering, before SSH or resource allocation",
+  "live_backend_acceptance": false,
+  "worker_sources_modified": false
+}

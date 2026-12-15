@@ -45,6 +45,7 @@ test('default after stays below; promotion immediately moves it into the transcr
   const request = deferred(), promote = deferred()
   const h = harness({ steerSession: () => request.promise, promoteSteerSession: () => promote.promise })
   const sending = h.handleSteerMsg('queued')
+  await new Promise(setImmediate) // scope admission settles before optimistic queue mutation
   const item = h.state.steerQueue.value[0]
   assert.equal(item.delivery, 'after')
   assert.equal(h.state.messagesList.length, 0)
@@ -64,6 +65,7 @@ test('direct inject shows immediately and an early SSE receipt does not duplicat
   const assistant = { id: 'assistant', role: 'assistant', request_id: 'request', is_completed: false }
   h.state.messagesList.push(assistant)
   const sending = h.handleSteerMsg('补充', [], 'inject')
+  await new Promise(setImmediate) // wait for asynchronous scope admission
   const item = h.state.steerQueue.value[0]
   assert.equal(h.state.messagesList[1].content, '补充')
   forkAfterInjectedUser(h.state.messagesList, assistant, h.state.messagesList[1], item.steer_id)
@@ -93,6 +95,7 @@ test('a lost HTTP response after a delivery receipt does not report a failed sen
   const request = deferred(), errors = []
   const h = harness({ steerSession: () => request.promise, MessagePlugin: { info() {}, error: message => errors.push(message) } })
   const sending = h.handleSteerMsg('补充', [], 'inject')
+  await new Promise(setImmediate) // wait for asynchronous scope admission
   h.state.steerQueue.value.splice(0, 1) // receipt already removed the item
   request.reject(new Error('response lost'))
   await sending
@@ -135,6 +138,7 @@ for (const receiptFirst of [false, true]) {
     const h = harness({ steerSession: () => request.promise })
     h.state.messagesList.push({ id: 'assistant', role: 'assistant', request_id: 'request', is_completed: false })
     const sending = h.handleSteerMsg('写到Docx', [{ id: 'mention' }], 'inject')
+  await new Promise(setImmediate) // wait for asynchronous scope admission
     if (receiptFirst) receiveInjection(h, 'server-steer', 'persisted-user')
     request.resolve({ status: 'queued', steer_id: 'server-steer' })
     await sending

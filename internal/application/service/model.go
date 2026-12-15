@@ -708,7 +708,10 @@ func (s *modelService) GetRerankModel(ctx context.Context, modelId string) (rera
 
 	logger.Info(ctx, "Rerank model initialized successfully")
 	if gate, ok := s.repo.(legacyModelInputGate); ok {
-		return &legacyGuardedRerank{Reranker: reranker, gate: gate, tenant: types.MustTenantIDFromContext(ctx)}, nil
+		reranker = &legacyGuardedRerank{Reranker: reranker, gate: gate, tenant: types.MustTenantIDFromContext(ctx)}
+	}
+	if ctx.Value(types.WebWorkspaceAccessContextKey) != nil || ctx.Value(types.WebKnowledgeAccessContextKey) != nil {
+		return &webKnowledgeGuardedRerank{Reranker: reranker}, nil
 	}
 	return reranker, nil
 }
@@ -759,6 +762,9 @@ func (s *modelService) GetChatModel(ctx context.Context, modelId string) (chat.C
 	}
 	if gate, ok := s.repo.(legacyModelInputGate); ok {
 		result = &legacyGuardedChat{inner: result, gate: gate, tenant: tenantID}
+	}
+	if ctx.Value(types.WebWorkspaceAccessContextKey) != nil || ctx.Value(types.WebKnowledgeAccessContextKey) != nil {
+		result = &webKnowledgeGuardedChat{inner: result}
 	}
 	return result, nil
 }

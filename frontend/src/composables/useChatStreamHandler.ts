@@ -285,7 +285,11 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
 
   /** Quick-answer sessions: restore flags lost after history reload. */
   const restoreQuickAnswerFlags = (item: ChatMessage) => {
-    if (isAgentStreamSession() || item.role !== 'assistant') return
+    // History can contain turns from different agents and can arrive before
+    // composer hydration. Its persisted identity determines its own layout.
+    const agentId = typeof item.agent_id === 'string' ? item.agent_id.trim() : ''
+    const usesAgentStream = agentId ? agentId !== 'builtin-quick-answer' : isAgentStreamSession()
+    if (usesAgentStream || item.role !== 'assistant') return
     item.isRagMode = true
     if (
       item.agent_steps &&

@@ -15,6 +15,7 @@ export type CitationFloatState = {
   top: number
   left: number
   title: string
+  originLabel?: string
   content: string
   url: string
   loading: boolean
@@ -24,7 +25,11 @@ export type CitationFloatState = {
 type CitationPopoverOptions = {
   mode: 'chat' | 'embed'
   getKnowledgeReferences?: () => CitationKnowledgeRef[] | null | undefined
+  resolveOriginLabel?: (chunkId: string, kbId: string, refs: CitationKnowledgeRef[] | null | undefined) => string
   getCacheScope: () => string
+  getMessageId?: () => string | undefined
+  getSessionId?: () => string | undefined
+  knowledgeScoped?: () => boolean
   fetchChunk: (chunkId: string) => Promise<{ data?: { content?: unknown } } | undefined>
   notFoundError?: () => string
   loadError: () => string
@@ -41,6 +46,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     top: 0,
     left: 0,
     title: '',
+    originLabel: '',
     content: '',
     url: '',
     loading: false,
@@ -93,6 +99,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     float.value.type = 'web'
     float.value.url = url
     float.value.title = el.querySelector('.tip-title')?.textContent || ''
+    float.value.originLabel = ''
     float.value.content = ''
     float.value.loading = false
     float.value.error = ''
@@ -104,17 +111,37 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     // Embedded hover historically loads the raw ID; drawer highlights resolve aliases.
     const chunkId = isChat ? resolveChunkId(el) : el.getAttribute('data-chunk-id') || ''
     const title = el.getAttribute('data-doc') || ''
+    const kbId = el.getAttribute('data-kb-id') || ''
     if (!chunkId) return
     const version = ++requestVersion
     float.value.type = 'kb'
     float.value.title = title
+    let originLabel = ''
+    if (isChat) {
+      const refs = options.getKnowledgeReferences?.() as Array<Record<string, any>> | null | undefined
+      const hit = Array.isArray(refs)
+        ? (refs.find((r) => r?.id === chunkId || (Array.isArray(r?.chunk_ids) && r.chunk_ids.includes(chunkId)))
+          || (kbId ? refs.find((r) => String(r?.knowledge_base_id || '') === kbId) : undefined))
+        : undefined
+      if (hit) {
+        const meta = (hit.metadata && typeof hit.metadata === 'object' ? hit.metadata : {}) as Record<string, any>
+        const wsName = String(hit.workspace_name || hit.tenant_name || meta.workspace_name || meta.tenant_name || '').trim()
+        const kbName = String(hit.knowledge_base_name || meta.knowledge_base_name || meta.kb_name || '').trim()
+        originLabel = [wsName, kbName].filter(Boolean).join(' · ')
+      }
+      if (!originLabel && options.resolveOriginLabel) {
+        originLabel = options.resolveOriginLabel(chunkId, kbId, options.getKnowledgeReferences?.()) || ''
+      }
+    }
+    float.value.originLabel = originLabel
     float.value.url = ''
     float.value.visible = true
     positionFor(el, 4)
 
     const scope = options.getCacheScope()
     const key = JSON.stringify([scope, chunkId])
-    const cached = getCitationChunkCache(scope, chunkId)
+    const cacheAllowed = !options.knowledgeScoped?.()
+    const cached = cacheAllowed ? getCitationChunkCache(scope, chunkId) : undefined
     const retryDue = cached?.retryable && (retry || Date.now() >= (cached.retryAfter ?? Infinity))
     if (!inFlight.has(key) && cached && !retryDue) {
       float.value.content = cached.content
@@ -149,7 +176,7 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     if (inFlight.get(key) === request) inFlight.delete(key)
     // Replaced hovers, roots and access scopes must not receive late responses.
     if (disposed || version !== requestVersion || scope !== options.getCacheScope()) return
-    setCitationChunkCache(scope, chunkId, result)
+    if (cacheAllowed) setCitationChunkCache(scope, chunkId, result)
     float.value.content = result.content
     float.value.error = result.error || ''
     float.value.loading = false
@@ -201,6 +228,9 @@ export function useCitationPopover(rootRef: Ref<HTMLElement | null>, options: Ci
     referencesDrawer.open({
       references: refs,
       highlight: payload,
+      messageId: options.getMessageId?.(),
+      sessionId: options.getSessionId?.(),
+      knowledgeScoped: options.knowledgeScoped?.() === true,
     })
     return true
   }

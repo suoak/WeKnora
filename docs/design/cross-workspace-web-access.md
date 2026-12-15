@@ -90,7 +90,7 @@ type KnowledgeScope struct {
 4. **Immutability & Read-Only Contract:**
    - `WebWorkspaceAccess` owns defensive copies of all slices (`TenantIDs()`, `Workspaces()`, `KnowledgeBaseFilter()`).
    - `WebWorkspaceAccess` is strictly read-only (`ReadOnly() == true`) and does NOT populate `KBGrantsContextKey` or mint write permissions.
-   - `Context(ctx)` attaches `WebWorkspaceAccess` under an unexported key without changing `Caller` or `TenantIDContextKey`.
+   - `Context(ctx)` attaches `WebWorkspaceAccess` under `types.WebWorkspaceAccessContextKey` without changing `Caller` or `TenantIDContextKey`. The integration explicitly carries this immutable grant and `types.WebKnowledgeAccessContextKey` through `CloneContext`; both still require live revalidation.
    - `Revalidate(ctx)` verifies principal/caller/no-API-key parity and re-runs `Resolve` against live stores, failing closed if any original grant is revoked, deactivated, or changes role. New memberships do not widen the immutable in-flight selection and take effect on the next round. Repository ordering is not an authorization rule.
 
 ---

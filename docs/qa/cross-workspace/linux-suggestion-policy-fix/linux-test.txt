@@ -1,0 +1,6 @@
+=== RUN   TestMessageSuggestionWriteErrorMapsForbiddenTo403
+--- PASS: TestMessageSuggestionWriteErrorMapsForbiddenTo403 (0.00s)
+=== RUN   TestMessageSuggestionWriteErrorMapsSessionNotFoundTo404
+--- PASS: TestMessageSuggestionWriteErrorMapsSessionNotFoundTo404 (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler 0.920s

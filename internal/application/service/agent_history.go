@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -13,6 +14,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/agent/compaction"
 	agenttoken "github.com/Tencent/WeKnora/internal/agent/token"
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -84,7 +86,22 @@ func LoadAgentHistory(
 		return nil, 0, fmt.Errorf("load agent history: %w", err)
 	}
 
-	checkpoint := loadContextCheckpoint(ctx, messageRepo, sessionID)
+	_, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	if scopeErr != nil {
+		return nil, 0, scopeErr
+	}
+	scopedHistory := strictWeb
+	if !scopedHistory {
+		var err error
+		scopedHistory, err = hasScopedKnowledgeHistory(ctx, messageRepo, sessionID)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	var checkpoint *types.Message
+	if !scopedHistory {
+		checkpoint = loadContextCheckpoint(ctx, messageRepo, sessionID)
+	}
 	out := []chat.Message{}
 	if checkpoint != nil {
 		out = append(out, compaction.SummaryMessage(checkpoint.ContextCheckpoint.Summary))
@@ -122,6 +139,18 @@ func LoadAgentHistory(
 			replay.budget = tokenBudget - used
 		}
 		for _, msg := range page {
+			if err := access.CheckWebHistoryMessage(ctx, msg); err != nil {
+				if !errors.Is(err, access.ErrForbidden) && !errors.Is(err, access.ErrNotFound) {
+					return nil, 0, err
+				}
+				continue // Unproven legacy summaries/tool output never reach a model.
+			}
+			if strictWeb {
+				messageCopy := *msg
+				messageCopy.AgentSteps = nil     // Replay only the reauthorized final answer.
+				messageCopy.RenderedContent = "" // Old prompts may contain unverified retrieval context.
+				msg = &messageCopy
+			}
 			rows = append(rows, replay.track(msg))
 		}
 		reachedStart = len(page) < agentHistoryPageSize
@@ -155,6 +184,19 @@ func LoadAgentHistory(
 			"older turns after it were dropped", checkpointID)
 	}
 	return out, scale, nil
+}
+
+func hasScopedKnowledgeHistory(ctx context.Context, repository interfaces.MessageRepository,
+	session string,
+) (bool, error) {
+	if lookup, ok := repository.(interface {
+		HasScopedKnowledgeHistory(context.Context, string) (bool, error)
+	}); ok {
+		return lookup.HasScopedKnowledgeHistory(ctx, session)
+	}
+	// An unknown repository cannot prove that a checkpoint is legacy-only.
+	// Disable checkpoint replay and persistence until it implements discovery.
+	return true, nil
 }
 
 // latestContextTokenScale is the scale the newest calibrated turn among rows

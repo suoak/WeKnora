@@ -1,0 +1,175 @@
+FAIL    github.com/Tencent/WeKnora/internal/router [setup failed]
+# github.com/Tencent/WeKnora/internal/router
+internal/router/router.go:26:2: no required module provides package github.com/Tencent/WeKnora/docs; to add it:
+    go get github.com/Tencent/WeKnora/docs
+=== RUN   TestWebKnowledgeReadScopeAuthorizationAndDetach
+--- PASS: TestWebKnowledgeReadScopeAuthorizationAndDetach (0.00s)
+=== RUN   TestWebKnowledgeReadScopeDocumentACLAndEmptySet
+--- PASS: TestWebKnowledgeReadScopeDocumentACLAndEmptySet (0.00s)
+=== RUN   TestWebKnowledgeReadScopeMalformedContextCannotFallBack
+--- PASS: TestWebKnowledgeReadScopeMalformedContextCannotFallBack (0.00s)
+=== RUN   TestWebKnowledgeCoverageFailureRemainsIncomplete
+--- PASS: TestWebKnowledgeCoverageFailureRemainsIncomplete (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.731s
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/allowed
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/denied
+WARNING[2026-12-15 02:15:27.813] [caller_tenant_id=2 kb_id=public-two kb_tenant_id=1 reason=tenant lacks viewer permission for foreign-tenant KB] kb_search.go:55[AuthorizeKBAccess] | search scope rejected: unauthorized foreign-tenant KB
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/revoked-during-read
+WARNING[2026-12-15 02:15:27.813] [caller_tenant_id=2 kb_id=public-two kb_tenant_id=1 reason=tenant lacks viewer permission for foreign-tenant KB] kb_search.go:55[AuthorizeKBAccess] | search scope rejected: unauthorized foreign-tenant KB
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/changed-source
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/foreign-page
+--- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/allowed (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/denied (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/revoked-during-read (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/changed-source (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/foreign-page (0.00s)
+=== RUN   TestAgentSharedWikiPreservesOnlyVerifiedLinkLabelsAndPartialStatus
+--- PASS: TestAgentSharedWikiPreservesOnlyVerifiedLinkLabelsAndPartialStatus (0.00s)
+=== RUN   TestAgentSharedWikiPostgres
+    agent_shared_wiki_test.go:127: requires isolated migrated PostgreSQL
+--- SKIP: TestAgentSharedWikiPostgres (0.00s)
+=== RUN   TestResolveKnowledgeBaseIDsFromAgent
+--- PASS: TestResolveKnowledgeBaseIDsFromAgent (0.00s)
+=== RUN   TestResolveKnowledgeBasesAnchorsOnQuestionOriginWhenRetrievingOnlyOnMention
+INFO [2026-12-15 02:15:27.870] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=true, KBSelectionMode=selected
+INFO [2026-12-15 02:15:27.870] [] session_knowledge_qa.go:390[resolveKnowledgeBasesFromAgent] | KBSelectionMode=selected: using 2 configured knowledge bases
+INFO [2026-12-15 02:15:27.870] [] session_qa_helpers.go:75[resolveKnowledgeBases] | RetrieveKBOnlyWhenMentioned: retrieving from the picked suggestion's knowledge base kb-b
+INFO [2026-12-15 02:15:27.870] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=true, KBSelectionMode=selected
+INFO [2026-12-15 02:15:27.870] [] session_knowledge_qa.go:390[resolveKnowledgeBasesFromAgent] | KBSelectionMode=selected: using 2 configured knowledge bases
+INFO [2026-12-15 02:15:27.870] [] session_qa_helpers.go:78[resolveKnowledgeBases] | RetrieveKBOnlyWhenMentioned is enabled and no @ mention found, KB retrieval disabled for this request
+INFO [2026-12-15 02:15:27.870] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=true, KBSelectionMode=selected
+INFO [2026-12-15 02:15:27.870] [] session_qa_helpers.go:78[resolveKnowledgeBases] | RetrieveKBOnlyWhenMentioned is enabled and no @ mention found, KB retrieval disabled for this request
+--- PASS: TestResolveKnowledgeBasesAnchorsOnQuestionOriginWhenRetrievingOnlyOnMention (0.00s)
+=== RUN   TestResolveKnowledgeBasesFiltersImplicitAgentDefaultsForRestrictedAPIKey
+INFO [2026-12-15 02:15:27.877] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=false, KBSelectionMode=selected
+INFO [2026-12-15 02:15:27.877] [] session_knowledge_qa.go:390[resolveKnowledgeBasesFromAgent] | KBSelectionMode=selected: using 2 configured knowledge bases
+--- PASS: TestResolveKnowledgeBasesFiltersImplicitAgentDefaultsForRestrictedAPIKey (0.00s)
+=== RUN   TestResolveKnowledgeBasesRejectsExplicitOutOfScopeKBForRestrictedAPIKey
+INFO [2026-12-15 02:15:27.877] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=true, RetrieveKBOnlyWhenMentioned=false, KBSelectionMode=selected
+INFO [2026-12-15 02:15:27.877] [] session_qa_helpers.go:61[resolveKnowledgeBases] | Using request-specified targets: kbs=[kb-blocked], docs=[]
+--- PASS: TestResolveKnowledgeBasesRejectsExplicitOutOfScopeKBForRestrictedAPIKey (0.00s)
+=== RUN   TestResolveKnowledgeQARerankModel
+=== RUN   TestResolveKnowledgeQARerankModel/agent_override
+=== RUN   TestResolveKnowledgeQARerankModel/tenant_default
+=== RUN   TestResolveKnowledgeQARerankModel/enterprise_default
+=== RUN   TestResolveKnowledgeQARerankModel/active_legacy_only
+=== RUN   TestResolveKnowledgeQARerankModel/no_available_model
+=== RUN   TestResolveKnowledgeQARerankModel/catalog_failure
+WARNING[2026-12-15 02:15:27.877] [] session_qa_helpers.go:195[resolveKnowledgeQARerankModel] | Cannot list fallback rerank models; KnowledgeQA continues without rerank: catalog unavailable
+--- PASS: TestResolveKnowledgeQARerankModel (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/agent_override (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/tenant_default (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/enterprise_default (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/active_legacy_only (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/no_available_model (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/catalog_failure (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeResolvesKnowledgeIDs
+INFO [2026-12-15 02:15:27.880] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_DocumentTagScopeResolvesKnowledgeIDs (0.00s)
+=== RUN   TestBuildSearchTargets_ExplicitKnowledgeScopeDisablesRecallThresholds
+INFO [2026-12-15 02:15:27.880] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 0 full KB, 1 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_ExplicitKnowledgeScopeDisablesRecallThresholds (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeIntersectsExplicitKnowledgeIDs
+INFO [2026-12-15 02:15:27.880] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_DocumentTagScopeIntersectsExplicitKnowledgeIDs (0.00s)
+=== RUN   TestBuildSearchTargets_FAQTagScopeKeepsIndexTagFilter
+INFO [2026-12-15 02:15:27.880] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[faq-kb:100]
+--- PASS: TestBuildSearchTargets_FAQTagScopeKeepsIndexTagFilter (0.00s)
+=== RUN   TestBuildSearchTargets_FullKBWithTagScopeSkipsFullKBTarget
+INFO [2026-12-15 02:15:27.880] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_FullKBWithTagScopeSkipsFullKBTarget (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeWithMissingKBMetadata
+WARNING[2026-12-15 02:15:27.880] [] session_knowledge_qa.go:545[buildSearchTargets] | Knowledge base metadata missing for tag scope, kb_id=doc-kb, using document tag resolution
+INFO [2026-12-15 02:15:27.880] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_DocumentTagScopeWithMissingKBMetadata (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeResolutionError
+--- PASS: TestBuildSearchTargets_DocumentTagScopeResolutionError (0.00s)
+=== RUN   TestPrepareWebKnowledgeQAScopeAndForgery
+    session_web_knowledge_test.go:153:
+            Error Trace:    /work/internal/application/service/session_web_knowledge_test.go:153
+            Error:          elements differ
+
+                            extra elements in list A:
+                            ([]interface {}) (len=2) {
+                             (string) (len=1) "b",
+                             (string) (len=1) "c"
+                            }
+
+
+                            listA:
+                            ([]string) (len=3) {
+                             (string) (len=1) "a",
+                             (string) (len=1) "b",
+                             (string) (len=1) "c"
+                            }
+
+
+                            listB:
+                            ([]string) (len=1) {
+                             (string) (len=1) "a"
+                            }
+            Test:           TestPrepareWebKnowledgeQAScopeAndForgery
+--- FAIL: TestPrepareWebKnowledgeQAScopeAndForgery (0.00s)
+=== RUN   TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+    session_web_knowledge_test.go:183:
+            Error Trace:    /work/internal/application/service/session_web_knowledge_test.go:183
+            Error:          Received unexpected error:
+                            kb_access: forbidden
+            Test:           TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+--- FAIL: TestPrepareWebKnowledgeQARequiresServerAdmissionProof (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACustomAgentIntersection
+--- PASS: TestPrepareWebKnowledgeQACustomAgentIntersection (0.00s)
+=== RUN   TestWebSearchTargetsDocumentACLAndEmptyIntersection
+--- PASS: TestWebSearchTargetsDocumentACLAndEmptyIntersection (0.00s)
+=== RUN   TestWebKnowledgeModelGuardRevocation
+=== RUN   TestWebKnowledgeModelGuardRevocation/chat
+=== RUN   TestWebKnowledgeModelGuardRevocation/stream
+--- PASS: TestWebKnowledgeModelGuardRevocation (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/chat (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/stream (0.00s)
+FAIL
+FAIL    github.com/Tencent/WeKnora/internal/application/service 0.926s
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 0.800s
+FAIL

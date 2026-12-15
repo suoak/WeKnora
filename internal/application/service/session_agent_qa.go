@@ -26,6 +26,11 @@ func (s *sessionService) AgentQA(
 	req *types.QARequest,
 	eventBus *event.EventBus,
 ) error {
+	scopedCtx, scopeErr := s.prepareWebKnowledgeQA(ctx, req)
+	if scopeErr != nil {
+		return scopeErr
+	}
+	ctx = scopedCtx
 	// Direct IM/MCP callers serve the same platform content as HTTP requests.
 	ctx = types.WithLocalSourceContentRead(ctx)
 	sessionID := req.Session.ID
@@ -158,6 +163,9 @@ func (s *sessionService) AgentQA(
 			ctx, s.messageRepo, sessionID, budget, agentConfig.RetainRetrievalHistory,
 		)
 		if err != nil {
+			if ctx.Value(types.WebWorkspaceAccessContextKey) != nil {
+				return err
+			}
 			logger.Warnf(ctx, "Failed to load agent history from DB: %v, continuing without history", err)
 			llmContext = []chat.Message{}
 		}
@@ -264,8 +272,14 @@ func (s *sessionService) AgentQA(
 	// A compaction that ends on a stored turn is written back onto it, so the
 	// next turn loads the summary instead of summarizing the same history
 	// again. Without multi-turn there is no stored history to end on.
-	if agentConfig.MultiTurnEnabled {
-		engine.SetContextCheckpointSink(messageCheckpointSink{repo: s.messageRepo, sessionID: sessionID})
+	if agentConfig.MultiTurnEnabled && ctx.Value(types.WebWorkspaceAccessContextKey) == nil {
+		scopedHistory, err := hasScopedKnowledgeHistory(ctx, s.messageRepo, sessionID)
+		if err != nil {
+			return err
+		}
+		if !scopedHistory {
+			engine.SetContextCheckpointSink(messageCheckpointSink{repo: s.messageRepo, sessionID: sessionID})
+		}
 	}
 
 	agentQuery := req.Query
@@ -461,7 +475,7 @@ func (s *sessionService) buildAgentConfig(
 		return nil, fmt.Errorf("build search targets: %w", err)
 	}
 	agentConfig.SearchTargets = searchTargets
-	if !req.SharedAgentReadOnly {
+	if !req.SharedAgentReadOnly && ctx.Value(types.WebWorkspaceAccessContextKey) == nil {
 		roleEnforced := s.cfg != nil && s.cfg.Tenant.IsRBACEnforced()
 		agentConfig.WritableKBIDs = kbWritableIDs(ctx, s.kbShareService, searchTargets, roleEnforced)
 	}

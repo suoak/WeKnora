@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -90,6 +91,14 @@ func authorizeLoadedKnowledge(
 	if knowledge == nil {
 		return nil, fmt.Errorf("knowledge_id is required")
 	}
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		if err := scope.CheckDocument(ctx, knowledge); err != nil {
+			return nil, err
+		}
+	}
 	if !searchTargets.ContainsKB(knowledge.KnowledgeBaseID) {
 		return nil, fmt.Errorf("knowledge base %s is not within the current Agent scope", knowledge.KnowledgeBaseID)
 	}
@@ -171,6 +180,21 @@ func searchTargetsAllowKnowledgeID(
 	if knowledgeID == "" || kbID == "" {
 		return false, nil
 	}
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil || knowledgeService == nil {
+			return false, access.ErrForbidden
+		}
+		row, err := knowledgeService.GetKnowledgeByIDOnly(ctx, knowledgeID)
+		if err != nil {
+			return false, err
+		}
+		if row == nil || row.KnowledgeBaseID != kbID || row.TenantID != searchTargets.GetTenantIDForKB(kbID) {
+			return false, access.ErrForbidden
+		}
+		if err := scope.CheckDocument(ctx, row); err != nil {
+			return false, err
+		}
+	}
 
 	var tagIDs []string
 	matchedKB := false
@@ -212,6 +236,29 @@ func filterSearchResultsInSearchTargets(
 	results []*types.SearchResult,
 	knowledgeService interfaces.KnowledgeService,
 ) ([]*types.SearchResult, error) {
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil || knowledgeService == nil {
+			return nil, access.ErrForbidden
+		}
+		filtered := make([]*types.SearchResult, 0, len(results))
+		for _, result := range results {
+			if result == nil || result.KnowledgeID == "" {
+				continue
+			}
+			row, err := knowledgeService.GetKnowledgeByIDOnly(ctx, result.KnowledgeID)
+			if err != nil {
+				return nil, err
+			}
+			if row == nil || row.KnowledgeBaseID != kbID || row.TenantID != searchTargets.GetTenantIDForKB(kbID) {
+				return nil, access.ErrForbidden
+			}
+			if err := scope.CheckDocument(ctx, row); err != nil {
+				return nil, err
+			}
+			filtered = append(filtered, result)
+		}
+		results = filtered
+	}
 	var explicitIDs []string
 	var tagIDs []string
 	matchedKB := false

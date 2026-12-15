@@ -1,0 +1,159 @@
+{
+  "schema_version": "cross-workspace-browser-agent-model-binding-summary.v1",
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+  "tenant_id": 10001,
+  "agent_id": "builtin-smart-reasoning",
+  "authorization": "Root msg_c8e3c753cdd6 / msg_3c9a3e913e01: bind only isolated A builtin-smart-reasoning model_id + rerank_model_id via real API",
+  "target_fields": {
+    "config.model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "config.rerank_model_id": "566ffbfd-b888-4d59-a868-2e691002c45d"
+  },
+  "mutation_step": {
+    "receipt": "agent-model-binding-mutation-step.json",
+    "performed": true,
+    "http_exchanges": [
+      {
+        "method": "POST",
+        "path": "/api/v1/auth/login",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/agents/builtin-smart-reasoning",
+        "status": 200
+      },
+      {
+        "method": "PUT",
+        "path": "/api/v1/agents/builtin-smart-reasoning",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/agents/builtin-smart-reasoning",
+        "status": 200
+      }
+    ],
+    "before": {
+      "agent_id": "builtin-smart-reasoning",
+      "tenant_id": 10001,
+      "name": "智能推理",
+      "is_builtin": true,
+      "config_keys_count": 49,
+      "config_sha256": "df2389f082c921012ef685bb4361427969f68746dfdb00926ccc22d565c0cc3c",
+      "model_id": "",
+      "rerank_model_id": "",
+      "agent_mode": "smart-reasoning",
+      "agent_type": "rag-qa",
+      "kb_selection_mode": "all",
+      "allowed_tools": [
+        "search_knowledge",
+        "read_document",
+        "list_documents",
+        "query_knowledge_graph"
+      ],
+      "knowledge_bases": null
+    },
+    "after": {
+      "agent_id": "builtin-smart-reasoning",
+      "tenant_id": 10001,
+      "name": "智能推理",
+      "is_builtin": true,
+      "config_keys_count": 49,
+      "config_sha256": "d5f3516089c77e50e45564dbb5cd959a0b0cb5dd006497799932dcaa5c3f5341",
+      "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "rerank_model_id": "566ffbfd-b888-4d59-a868-2e691002c45d",
+      "agent_mode": "smart-reasoning",
+      "agent_type": "rag-qa",
+      "kb_selection_mode": "all",
+      "allowed_tools": [
+        "search_knowledge",
+        "read_document",
+        "list_documents",
+        "query_knowledge_graph"
+      ],
+      "knowledge_bases": null
+    },
+    "exact_copy_verification_error_note": "The raw mutation-step receipt records status FAIL only because its local assertion compared changed_config_fields (diff vs expected config) to the two mutated key names; the recorded error proves zero unexpected config diff. The dedicated read-only verification below re-checks all 49 fields.",
+    "recorded_error": "ValueError: Unexpected config diff after binding: []",
+    "identity_preserved": true
+  },
+  "read_only_verification": {
+    "receipt": "agent-model-binding.json",
+    "status": "PASS",
+    "mutation_performed": false,
+    "http_exchanges": [
+      {
+        "method": "POST",
+        "path": "/api/v1/auth/login",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/auth/me",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/agents/builtin-smart-reasoning",
+        "status": 200
+      },
+      {
+        "method": "GET",
+        "path": "/api/v1/auth/me",
+        "status": 200
+      }
+    ],
+    "before": {
+      "agent_id": "builtin-smart-reasoning",
+      "tenant_id": 10001,
+      "name": "智能推理",
+      "is_builtin": true,
+      "config_keys_count": 49,
+      "config_sha256": "d5f3516089c77e50e45564dbb5cd959a0b0cb5dd006497799932dcaa5c3f5341",
+      "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "rerank_model_id": "566ffbfd-b888-4d59-a868-2e691002c45d",
+      "agent_mode": "smart-reasoning",
+      "agent_type": "rag-qa",
+      "kb_selection_mode": "all",
+      "allowed_tools": [
+        "search_knowledge",
+        "read_document",
+        "list_documents",
+        "query_knowledge_graph"
+      ],
+      "knowledge_bases": null
+    },
+    "after": {
+      "agent_id": "builtin-smart-reasoning",
+      "tenant_id": 10001,
+      "name": "智能推理",
+      "is_builtin": true,
+      "config_keys_count": 49,
+      "config_sha256": "d5f3516089c77e50e45564dbb5cd959a0b0cb5dd006497799932dcaa5c3f5341",
+      "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "rerank_model_id": "566ffbfd-b888-4d59-a868-2e691002c45d",
+      "agent_mode": "smart-reasoning",
+      "agent_type": "rag-qa",
+      "kb_selection_mode": "all",
+      "allowed_tools": [
+        "search_knowledge",
+        "read_document",
+        "list_documents",
+        "query_knowledge_graph"
+      ],
+      "knowledge_bases": null
+    },
+    "other_config_fields_compared": 49,
+    "unexpected_config_diff_fields": [],
+    "identity_preserved": true,
+    "memberships_unchanged": true
+  },
+  "preserved": "Only config.model_id and config.rerank_model_id were bound via the real authenticated API; all other config keys, agent identity/scope/tools, memberships, models, keys and global/provider configuration were preserved."
+}

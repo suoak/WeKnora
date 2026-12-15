@@ -45,7 +45,9 @@ class Element {
 const kb = (id = 'chunk') => new Element('citation-kb', { 'data-chunk-id': id, 'data-doc': 'Document' })
 const web = () => new Element('citation-web', { 'data-url': 'https://example.com/source' })
 
-function fixture(mode: 'chat' | 'embed', options: { drawer?: boolean; refs?: citationMarkdown.CitationKnowledgeRef[] } = {}) {
+function fixture(mode: 'chat' | 'embed', options: {
+  drawer?: boolean; refs?: citationMarkdown.CitationKnowledgeRef[]; knowledgeScoped?: boolean
+} = {}) {
   const timers = new Map<number, { at: number; callback: () => void }>()
   let now = 0, nextId = 0, hovered = false
   const win = Object.assign(new Element(), {
@@ -82,6 +84,9 @@ function fixture(mode: 'chat' | 'embed', options: { drawer?: boolean; refs?: cit
         if (path === '@/composables/useChatReferencesDrawer') return { useChatReferencesDrawer: () => options.drawer ? { open: (args: any) => drawerCalls.push(args) } : null }
         if (path === './useCitationPopover') return load('useCitationPopover')
         if (path === '@/api/knowledge-base') return { getChunkByIdOnly: (...args: string[]) => request('chat', ...args) }
+        if (path === '@/api/chat/knowledgeSources') return {
+          getMessageKnowledgeChunk: (source: unknown, chunk: string) => request('message-source', JSON.stringify(source), chunk),
+        }
         if (path === '@/api/embed') return { getEmbedChunkById: (...args: string[]) => request('embed', ...args) }
         throw new Error(`Unexpected import: ${path}`)
       },
@@ -90,6 +95,7 @@ function fixture(mode: 'chat' | 'embed', options: { drawer?: boolean; refs?: cit
   }
   const channel = vue.ref(mode === 'embed' ? 'channel' : ''), token = vue.ref(mode === 'embed' ? 'token' : '')
   const session = vue.ref('session-a'), refs = vue.ref(options.refs || [])
+  const message = vue.ref('assistant-a')
   const root = vue.shallowRef<HTMLElement | null>(new Element() as unknown as HTMLElement)
   let state!: ReturnType<typeof useChatCitationPopover>
   const renderer = vue.createRenderer<any, any>({
@@ -101,18 +107,37 @@ function fixture(mode: 'chat' | 'embed', options: { drawer?: boolean; refs?: cit
     state = mode === 'chat'
       ? (load('useChatCitationPopover').useChatCitationPopover as typeof useChatCitationPopover)(root, {
         ...common, sessionId: () => session.value, embedChannelId: () => channel.value, embedToken: () => token.value,
+        messageId: () => message.value, knowledgeScoped: () => options.knowledgeScoped === true,
       })
       : (load('useEmbedCitationPopover').useEmbedCitationPopover as typeof useEmbedCitationPopover)(root, channel, token, common)
     return () => null
   } })
   app.mount({})
   return {
-    state, root, channel, token, session, refs, requests, drawerCalls, timers, win, tick,
+    state, root, channel, token, session, message, refs, requests, drawerCalls, timers, win, tick,
     cache: load('../utils/citationChunkCache'), close: () => app.unmount(),
     setHovered: (value: boolean) => { hovered = value },
     fire: (name: string, target?: Element, related?: Element | null) => (root.value as unknown as Element).fire(name, target, related),
   }
 }
+
+test('scoped source hovers reauthorize and keep message bindings out of the legacy cache', async t => {
+  const f = fixture('chat', { knowledgeScoped: true, refs: [{ id: 'chunk', knowledge_id: 'document' } as any] })
+  t.after(f.close)
+  f.fire('mouseover', kb()); f.tick(80)
+  assert.equal(f.requests[0]?.route, 'message-source')
+  assert.deepEqual(JSON.parse(f.requests[0]!.args[0]!), {
+    sessionId: 'session-a', messageId: 'assistant-a', knowledgeId: 'document',
+  })
+  f.requests[0]!.pending.resolve('verified source'); await flush()
+  f.fire('mouseover', kb()); f.tick(80)
+  assert.equal(f.requests.length, 2, 'a previous successful hover is not a new authorization')
+  f.requests[1]!.pending.reject(Object.assign(new Error('revoked'), { status: 403 })); await flush()
+  assert.equal(f.state.float.value.content, '')
+  f.message.value = 'assistant-b'; await flush()
+  f.fire('mouseover', kb()); f.tick(80)
+  assert.equal(JSON.parse(f.requests[2]!.args[0]!).messageId, 'assistant-b')
+})
 
 for (const mode of ['chat', 'embed'] as const) {
   test(`${mode}: hover delay, positioning, cancellation and popup close share one timer`, async t => {
