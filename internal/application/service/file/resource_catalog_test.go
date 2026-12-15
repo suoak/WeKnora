@@ -123,6 +123,7 @@ func (s *physicalFileStub) GetFile(_ context.Context, path string) (io.ReadClose
 	s.readPath = path
 	return io.NopCloser(strings.NewReader("body")), nil
 }
+
 func (s *physicalFileStub) GetFileURL(context.Context, string) (string, error) {
 	s.urlCalls++
 	return "https://provider.example/native-presigned", nil
