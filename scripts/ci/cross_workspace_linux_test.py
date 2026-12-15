@@ -26,8 +26,12 @@ def main():
     parser.add_argument('--run', default='TestPrepareWebKnowledge|TestWebSearchTargets|TestWebKnowledge|TestAgentSharedWiki')
     parser.add_argument('--package', action='append', dest='packages')
     parser.add_argument('--reuse-cache-from', help='Reuse an earlier task-owned Linux snapshot build cache')
+    parser.add_argument('--image', default='knowhub-build/golang:1.26-bookworm-ustc')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
+    if args.image != 'knowhub-build/golang:1.26-bookworm-ustc' and not re.fullmatch(
+            r'knowhub-cross-space-test:[0-9a-f]{12}', args.image):
+        raise ValueError('Expected the existing build image or an exact task-owned test image')
     args.output.mkdir(parents=True, exist_ok=True)
     name = 'knowhub-cross-space-linux-' + uuid.uuid4().hex[:12]
     remote_dir = '/mnt/sata0/knowhub-feishu-v2-builds/' + name
@@ -38,7 +42,7 @@ def main():
         prior_cache = '/mnt/sata0/knowhub-feishu-v2-builds/' + args.reuse_cache_from + '/.go-cache'
         cache_options = ['-v', prior_cache + ':/reuse-cache', '-e', 'GOCACHE=/reuse-cache']
     receipt = {'status': 'FAIL', 'container': name, 'remote_directory': remote_dir,
-               'build_cache_snapshot': args.reuse_cache_from or name,
+               'build_cache_snapshot': args.reuse_cache_from or name, 'image': args.image,
                'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat()}
     names = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=root,
@@ -68,6 +72,13 @@ def main():
             )
             if args.reuse_cache_from:
                 remote_script += f"cache=pathlib.Path({prior_cache!r}); assert cache.is_dir() and os.access(cache,os.W_OK)\n"
+            if args.image.startswith('knowhub-cross-space-test:'):
+                remote_script += (
+                    "import subprocess\n"
+                    f"label=subprocess.check_output(['docker','image','inspect','--format',"
+                    f"'{{{{index .Config.Labels \"knowhub.task\"}}}}',{args.image!r}],text=True,timeout=10)\n"
+                    "assert label.strip()=='cross-workspace-qa'\n"
+                )
             _, out, err = client.exec_command('python3 -c ' + shlex.quote(remote_script))
             if out.channel.recv_exit_status():
                 raise RuntimeError(err.read().decode()[-1000:])
@@ -81,7 +92,7 @@ def main():
                        '-v', remote_dir + ':/work',
                        '-v', '/home/aqyfzx/go/pkg/mod:/go/pkg/mod', '-w', '/work',
                        *cache_options,
-                       'knowhub-build/golang:1.26-bookworm-ustc',
+                       args.image,
                        'go', 'test', '-p', '1', '-count=1', '-v', *packages, '-run', args.run]
             script = (
                 "import hashlib,pathlib,subprocess,tarfile,json\n"

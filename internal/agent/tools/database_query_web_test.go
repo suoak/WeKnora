@@ -109,6 +109,12 @@ func TestWebDatabaseQueryUsesActualOwnersAndDocumentACL(t *testing.T) {
 	require.NoError(t, err)
 	ctx, err = scope.Context(ctx)
 	require.NoError(t, err)
+	history := NewSearchConversationsTool(nil, f.user.ID, "current")
+	historyResult, err := history.Execute(ctx, []byte(`{"query":"secret"}`))
+	require.NoError(t, err)
+	require.False(t, historyResult.Success)
+	require.NotContains(t, historyResult.Output, "secret")
+	require.Contains(t, historyResult.Error, "sources cannot be verified")
 	tool := NewDatabaseQueryTool(db, types.SearchTargets{
 		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "a", TenantID: 1},
 		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "b", TenantID: 2},

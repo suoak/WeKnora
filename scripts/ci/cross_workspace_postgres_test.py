@@ -52,7 +52,10 @@ def main():
     }
     if args.document_filter:
         for source in ('internal/application/access/web_knowledge.go',
-                       'internal/application/repository/web_knowledge_filter_test.go'):
+                       'internal/application/repository/web_knowledge_filter_test.go',
+                       'internal/application/repository/chunk.go',
+                       'internal/application/repository/message.go',
+                       'internal/application/repository/web_history_marker_test.go'):
             receipt['source_sha256'][source] = hashlib.sha256((root / source).read_bytes()).hexdigest()
     args.output.mkdir(parents=True, exist_ok=True)
     # Dedicated test name is the only permissible Docker mutation target.
@@ -116,6 +119,7 @@ def main():
             test_names = ['TestWebWorkspaceAccessPersistedMemberships']
             if args.document_filter:
                 test_names.append('TestWebKnowledgeDocumentPreFilter')
+                test_names.append('TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary')
             environment['GOMAXPROCS'] = '2'
             command = [args.go, 'test', '-p', '1', '-v', '-count=1', './internal/application/repository',
                        '-run', '^(' + '|'.join(test_names) + ')$']

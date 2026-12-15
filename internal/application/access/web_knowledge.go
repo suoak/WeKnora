@@ -54,6 +54,7 @@ type WebKnowledgeReadScope struct {
 	documents          WebDocumentLookup
 	observedMu         sync.Mutex
 	observed           map[string]webDocumentBinding
+	observationVersion uint64
 	coverageIncomplete bool
 	graphSlots         chan struct{}
 }
@@ -293,8 +294,12 @@ func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Know
 	s.observedMu.Lock()
 	defer s.observedMu.Unlock()
 	binding := webDocumentBinding{tenant: k.TenantID, kb: k.KnowledgeBaseID, updated: k.UpdatedAt}
-	if original, exists := s.observed[k.ID]; exists && original != binding {
-		return ErrForbidden
+	if original, exists := s.observed[k.ID]; exists {
+		if original != binding {
+			return ErrForbidden
+		}
+	} else {
+		s.observationVersion++
 	}
 	s.observed[k.ID] = binding
 	return nil
@@ -334,6 +339,13 @@ func (s *WebKnowledgeReadScope) CheckReferences(ctx context.Context, references 
 		if row == nil || row.KnowledgeBaseID != reference.KnowledgeBaseID {
 			return ErrForbidden
 		}
+		if stamp := reference.Metadata["web_source_updated_at"]; stamp != "" &&
+			stamp != row.UpdatedAt.UTC().Format(time.RFC3339Nano) {
+			return ErrForbidden
+		}
+		if owner := reference.Metadata["tenant_id"]; owner != "" && owner != strconv.FormatUint(row.TenantID, 10) {
+			return ErrForbidden
+		}
 		if err := s.CheckDocument(ctx, row); err != nil {
 			return err
 		}
@@ -350,6 +362,90 @@ func (s *WebKnowledgeReadScope) CheckReferences(ctx context.Context, references 
 		}
 	}
 	return nil
+}
+
+// CheckEvidence reauthorizes the complete server-verified source closure of a
+// stored answer. A verified empty closure is valid; missing proof is denied.
+func (s *WebKnowledgeReadScope) CheckEvidence(ctx context.Context, verified bool, evidence types.References) error {
+	if !verified {
+		return ErrForbidden
+	}
+	for _, source := range evidence {
+		if source == nil || source.Metadata["tenant_id"] == "" || source.Metadata["web_source_updated_at"] == "" {
+			return ErrForbidden
+		}
+	}
+	if len(evidence) > 0 {
+		if err := s.CheckReferences(ctx, evidence); err != nil {
+			return err
+		}
+	}
+	return s.ValidateOutput(ctx)
+}
+
+// CheckWebHistoryMessage prevents scoped answers from crossing into legacy
+// replay and validates all stored evidence before a strict round uses them.
+func CheckWebHistoryMessage(ctx context.Context, message *types.Message) error {
+	if message == nil {
+		return ErrForbidden
+	}
+	scope, strict, err := WebKnowledgeReadScopeFromContext(ctx)
+	if err != nil {
+		return err
+	}
+	if !strict {
+		if message.ExecutionContext.KnowledgeScope != nil {
+			return ErrForbidden
+		}
+		return nil
+	}
+	if message.Role == "user" {
+		return scope.ValidateOutput(ctx)
+	}
+	proof := message.ExecutionContext
+	if proof.KnowledgeScope == nil || !message.IsCompleted {
+		return ErrForbidden
+	}
+	return scope.CheckEvidence(ctx, proof.KnowledgeEvidenceVerified, proof.KnowledgeEvidence)
+}
+
+// EvidenceSnapshot persists every observed source, rather than only citations
+// selected by the model. It saves no content, storage handle or model secrets.
+func (s *WebKnowledgeReadScope) EvidenceSnapshot(ctx context.Context) (types.References, error) {
+	if err := s.ValidateOutput(ctx); err != nil {
+		return nil, err
+	}
+	s.observedMu.Lock()
+	version := s.observationVersion
+	ids := make([]string, 0, len(s.observed))
+	bindings := make(map[string]webDocumentBinding, len(s.observed))
+	for id, binding := range s.observed {
+		ids = append(ids, id)
+		bindings[id] = binding
+	}
+	s.observedMu.Unlock()
+	slices.Sort(ids)
+	evidence := make(types.References, 0, len(ids))
+	for _, id := range ids {
+		binding := bindings[id]
+		evidence = append(evidence, &types.SearchResult{
+			KnowledgeID: id, KnowledgeBaseID: binding.kb,
+			Metadata: map[string]string{
+				"tenant_id":             strconv.FormatUint(binding.tenant, 10),
+				"web_source_updated_at": binding.updated.UTC().Format(time.RFC3339Nano),
+			},
+		})
+	}
+	if err := s.ValidateOutput(ctx); err != nil {
+		return nil, err
+	}
+	s.observedMu.Lock()
+	stable := version == s.observationVersion
+	s.observedMu.Unlock()
+	if !stable {
+		return nil, ErrForbidden
+	}
+	return evidence, nil
 }
 
 // ValidateOutput checks the live source closure observed by this round, including

@@ -1,0 +1,112 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load .dockerignore
+#1 transferring context: 2B done
+#1 DONE 0.3s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 299B 0.0s done
+#2 DONE 0.3s
+
+#3 [internal] load metadata for docker.io/knowhub-build/golang:1.26-bookworm-ustc
+#3 DONE 0.0s
+
+#4 [internal] load metadata for ghcr.io/astral-sh/uv:0.12.4
+#4 DONE 0.0s
+
+#5 [stage-0 1/4] FROM docker.io/knowhub-build/golang:1.26-bookworm-ustc
+#5 CACHED
+
+#6 FROM ghcr.io/astral-sh/uv:0.12.4
+#6 DONE 0.1s
+
+#7 [stage-0 2/4] RUN apt-get update && apt-get install -y --no-install-recommends python3-venv
+#7 2.670 Get:1 https://mirrors.ustc.edu.cn/debian bookworm InRelease [151 kB]
+#7 2.706 Get:2 https://mirrors.ustc.edu.cn/debian bookworm-updates InRelease [55.4 kB]
+#7 2.749 Get:3 https://mirrors.ustc.edu.cn/debian-security bookworm-security InRelease [34.8 kB]
+#7 2.909 Get:4 https://mirrors.ustc.edu.cn/debian bookworm/main amd64 Packages [8790 kB]
+#7 6.915 Get:5 https://mirrors.ustc.edu.cn/debian bookworm-updates/main amd64 Packages [6924 B]
+#7 6.945 Get:6 https://mirrors.ustc.edu.cn/debian-security bookworm-security/main amd64 Packages [392 kB]
+#7 8.030 Fetched 9430 kB in 6s (1639 kB/s)
+#7 8.030 Reading package lists...
+#7 8.717 Reading package lists...
+#7 9.393 Building dependency tree...
+#7 9.548 Reading state information...
+#7 9.796 The following additional packages will be installed:
+#7 9.797   libpython3.11-minimal libpython3.11-stdlib python3-distutils python3-lib2to3
+#7 9.797   python3-pip-whl python3-setuptools-whl python3.11 python3.11-minimal
+#7 9.797   python3.11-venv
+#7 9.799 Suggested packages:
+#7 9.799   python3.11-doc binfmt-support
+#7 9.902 The following NEW packages will be installed:
+#7 9.902   python3-distutils python3-lib2to3 python3-pip-whl python3-setuptools-whl
+#7 9.903   python3-venv python3.11-venv
+#7 9.905 The following packages will be upgraded:
+#7 9.906   libpython3.11-minimal libpython3.11-stdlib python3.11 python3.11-minimal
+#7 10.14 4 upgraded, 6 newly installed, 0 to remove and 36 not upgraded.
+#7 10.14 Need to get 8293 kB of archives.
+#7 10.14 After this operation, 4198 kB of additional disk space will be used.
+#7 10.14 Get:1 https://mirrors.ustc.edu.cn/debian-security bookworm-security/main amd64 python3.11 amd64 3.11.2-6+deb12u9 [575 kB]
+#7 10.31 Get:2 https://mirrors.ustc.edu.cn/debian-security bookworm-security/main amd64 libpython3.11-stdlib amd64 3.11.2-6+deb12u9 [1798 kB]
+#7 10.54 Get:3 https://mirrors.ustc.edu.cn/debian-security bookworm-security/main amd64 python3.11-minimal amd64 3.11.2-6+deb12u9 [2055 kB]
+#7 11.71 Get:4 https://mirrors.ustc.edu.cn/debian-security bookworm-security/main amd64 libpython3.11-minimal amd64 3.11.2-6+deb12u9 [821 kB]
+#7 12.20 Get:5 https://mirrors.ustc.edu.cn/debian bookworm/main amd64 python3-lib2to3 all 3.11.2-3 [76.3 kB]
+#7 12.24 Get:6 https://mirrors.ustc.edu.cn/debian bookworm/main amd64 python3-distutils all 3.11.2-3 [131 kB]
+#7 12.32 Get:7 https://mirrors.ustc.edu.cn/debian bookworm/main amd64 python3-pip-whl all 23.0.1+dfsg-1 [1717 kB]
+#7 13.19 Get:8 https://mirrors.ustc.edu.cn/debian bookworm/main amd64 python3-setuptools-whl all 66.1.1-1+deb12u2 [1112 kB]
+#7 13.82 Get:9 https://mirrors.ustc.edu.cn/debian-security bookworm-security/main amd64 python3.11-venv amd64 3.11.2-6+deb12u9 [5896 B]
+#7 13.82 Get:10 https://mirrors.ustc.edu.cn/debian bookworm/main amd64 python3-venv amd64 3.11.2-1+b1 [1200 B]
+#7 14.24 debconf: delaying package configuration, since apt-utils is not installed
+#7 14.28 Fetched 8293 kB in 4s (2124 kB/s)
+#7 14.33 (Reading database ... (Reading database ... 5%(Reading database ... 10%(Reading database ... 15%(Reading database ... 20%(Reading database ... 25%(Reading database ... 30%(Reading database ... 35%(Reading database ... 40%(Reading database ... 45%(Reading database ... 50%(Reading database ... 55%(Reading database ... 60%(Reading database ... 65%(Reading database ... 70%(Reading database ... 75%(Reading database ... 80%(Reading database ... 85%(Reading database ... 90%(Reading database ... 95%(Reading database ... 100%(Reading database ... 15626 files and directories currently installed.)
+#7 14.43 Preparing to unpack .../0-python3.11_3.11.2-6+deb12u9_amd64.deb ...
+#7 14.51 Unpacking python3.11 (3.11.2-6+deb12u9) over (3.11.2-6+deb12u8) ...
+#7 14.63 Preparing to unpack .../1-libpython3.11-stdlib_3.11.2-6+deb12u9_amd64.deb ...
+#7 14.66 Unpacking libpython3.11-stdlib:amd64 (3.11.2-6+deb12u9) over (3.11.2-6+deb12u8) ...
+#7 15.24 Preparing to unpack .../2-python3.11-minimal_3.11.2-6+deb12u9_amd64.deb ...
+#7 15.25 Unpacking python3.11-minimal (3.11.2-6+deb12u9) over (3.11.2-6+deb12u8) ...
+#7 15.78 Preparing to unpack .../3-libpython3.11-minimal_3.11.2-6+deb12u9_amd64.deb ...
+#7 15.83 Unpacking libpython3.11-minimal:amd64 (3.11.2-6+deb12u9) over (3.11.2-6+deb12u8) ...
+#7 16.29 Selecting previously unselected package python3-lib2to3.
+#7 16.29 Preparing to unpack .../4-python3-lib2to3_3.11.2-3_all.deb ...
+#7 16.29 Unpacking python3-lib2to3 (3.11.2-3) ...
+#7 16.32 Selecting previously unselected package python3-distutils.
+#7 16.32 Preparing to unpack .../5-python3-distutils_3.11.2-3_all.deb ...
+#7 16.32 Unpacking python3-distutils (3.11.2-3) ...
+#7 16.34 Selecting previously unselected package python3-pip-whl.
+#7 16.34 Preparing to unpack .../6-python3-pip-whl_23.0.1+dfsg-1_all.deb ...
+#7 16.35 Unpacking python3-pip-whl (23.0.1+dfsg-1) ...
+#7 16.46 Selecting previously unselected package python3-setuptools-whl.
+#7 16.46 Preparing to unpack .../7-python3-setuptools-whl_66.1.1-1+deb12u2_all.deb ...
+#7 16.46 Unpacking python3-setuptools-whl (66.1.1-1+deb12u2) ...
+#7 16.53 Selecting previously unselected package python3.11-venv.
+#7 16.53 Preparing to unpack .../8-python3.11-venv_3.11.2-6+deb12u9_amd64.deb ...
+#7 16.53 Unpacking python3.11-venv (3.11.2-6+deb12u9) ...
+#7 16.55 Selecting previously unselected package python3-venv.
+#7 16.55 Preparing to unpack .../9-python3-venv_3.11.2-1+b1_amd64.deb ...
+#7 16.55 Unpacking python3-venv (3.11.2-1+b1) ...
+#7 16.57 Setting up python3-setuptools-whl (66.1.1-1+deb12u2) ...
+#7 16.57 Setting up python3-pip-whl (23.0.1+dfsg-1) ...
+#7 16.58 Setting up libpython3.11-minimal:amd64 (3.11.2-6+deb12u9) ...
+#7 16.58 Setting up python3-lib2to3 (3.11.2-3) ...
+#7 16.84 Setting up python3-distutils (3.11.2-3) ...
+#7 16.96 Setting up python3.11-minimal (3.11.2-6+deb12u9) ...
+#7 17.69 Setting up libpython3.11-stdlib:amd64 (3.11.2-6+deb12u9) ...
+#7 17.69 Setting up python3.11 (3.11.2-6+deb12u9) ...
+#7 18.50 Setting up python3.11-venv (3.11.2-6+deb12u9) ...
+#7 18.55 Setting up python3-venv (3.11.2-1+b1) ...
+#7 DONE 20.9s
+
+#8 [stage-0 3/4] COPY --from=ghcr.io/astral-sh/uv:0.12.4 /uv /usr/local/bin/uv
+#8 DONE 1.2s
+
+#9 [stage-0 4/4] RUN python3 -c "import ensurepip" && uv --version
+#9 0.425 uv 0.12.4 (x86_64-unknown-linux-musl)
+#9 DONE 0.5s
+
+#10 exporting to image
+#10 exporting layers
+#10 exporting layers 0.4s done
+#10 writing image sha256:9e41fbe1f5bbcf3a59e02923307c55275d6ddc68e6c940cd06bd1698ce0a0d4f done
+#10 naming to docker.io/library/knowhub-cross-space-test:409edc59751f done
+#10 DONE 0.4s

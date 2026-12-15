@@ -86,12 +86,20 @@ func LoadAgentHistory(
 		return nil, 0, fmt.Errorf("load agent history: %w", err)
 	}
 
-	webScope, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	_, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
 	if scopeErr != nil {
 		return nil, 0, scopeErr
 	}
+	scopedHistory := strictWeb
+	if !scopedHistory {
+		var err error
+		scopedHistory, err = hasScopedKnowledgeHistory(ctx, messageRepo, sessionID)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
 	var checkpoint *types.Message
-	if !strictWeb {
+	if !scopedHistory {
 		checkpoint = loadContextCheckpoint(ctx, messageRepo, sessionID)
 	}
 	out := []chat.Message{}
@@ -131,15 +139,16 @@ func LoadAgentHistory(
 			replay.budget = tokenBudget - used
 		}
 		for _, msg := range page {
-			if strictWeb && msg.Role == "assistant" {
-				if err := webScope.CheckReferences(ctx, msg.KnowledgeReferences); err != nil {
-					if !errors.Is(err, access.ErrForbidden) && !errors.Is(err, access.ErrNotFound) {
-						return nil, 0, err
-					}
-					continue // Unproven legacy summaries/tool output never reach a model.
+			if err := access.CheckWebHistoryMessage(ctx, msg); err != nil {
+				if !errors.Is(err, access.ErrForbidden) && !errors.Is(err, access.ErrNotFound) {
+					return nil, 0, err
 				}
+				continue // Unproven legacy summaries/tool output never reach a model.
+			}
+			if strictWeb {
 				messageCopy := *msg
-				messageCopy.AgentSteps = nil // Replay only the reauthorized final answer.
+				messageCopy.AgentSteps = nil     // Replay only the reauthorized final answer.
+				messageCopy.RenderedContent = "" // Old prompts may contain unverified retrieval context.
 				msg = &messageCopy
 			}
 			rows = append(rows, replay.track(msg))
@@ -175,6 +184,17 @@ func LoadAgentHistory(
 			"older turns after it were dropped", checkpointID)
 	}
 	return out, scale, nil
+}
+
+func hasScopedKnowledgeHistory(ctx context.Context, repository interfaces.MessageRepository,
+	session string,
+) (bool, error) {
+	if lookup, ok := repository.(interface {
+		HasScopedKnowledgeHistory(context.Context, string) (bool, error)
+	}); ok {
+		return lookup.HasScopedKnowledgeHistory(ctx, session)
+	}
+	return false, nil
 }
 
 // latestContextTokenScale is the scale the newest calibrated turn among rows

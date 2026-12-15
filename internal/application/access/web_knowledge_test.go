@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -192,4 +193,68 @@ func TestWebKnowledgeDocumentGrantAdditionsDoNotWidenRound(t *testing.T) {
 	require.Equal(t, WebDocumentsNone, selection.Mode)
 	require.Empty(t, selection.IDs)
 	require.NoError(t, empty.ValidateOutput(ctx))
+}
+
+func TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions(t *testing.T) {
+	resolver, _, _, _ := newWebWorkspaceFixture()
+	ctx := webUserContext("user-a", 1, types.TenantRoleAdmin)
+	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	require.NoError(t, err)
+	kbs := webKBLookup{"a": {ID: "a", TenantID: 1}, "b": {ID: "b", TenantID: 2}}
+	documents := webGraphDocuments{
+		"a-doc": {ID: "a-doc", KnowledgeBaseID: "a", TenantID: 1, UpdatedAt: time.Unix(100, 0)},
+		"b-doc": {ID: "b-doc", KnowledgeBaseID: "b", TenantID: 2, UpdatedAt: time.Unix(200, 0)},
+	}
+	scope, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kbs["a"], kbs["b"]}, kbs, nil, documents)
+	require.NoError(t, err)
+	// The model may cite only A; the round still observed and depended on B.
+	for _, document := range documents {
+		require.NoError(t, scope.CheckDocument(ctx, document))
+	}
+	evidence, err := scope.EvidenceSnapshot(ctx)
+	require.NoError(t, err)
+	require.Len(t, evidence, 2)
+	require.NoError(t, scope.CheckEvidence(ctx, true, evidence))
+	require.ErrorIs(t, scope.CheckEvidence(ctx, false, evidence), ErrForbidden)
+	require.ErrorIs(t, scope.CheckEvidence(ctx, true, types.References{{KnowledgeID: "a-doc"}}), ErrForbidden)
+	require.Equal(t, "a-doc", evidence[0].KnowledgeID)
+	require.Equal(t, "b-doc", evidence[1].KnowledgeID)
+	scoped, err := scope.Context(ctx)
+	require.NoError(t, err)
+	message := &types.Message{Role: "assistant", IsCompleted: true, ExecutionContext: types.MessageExecutionContext{
+		KnowledgeScope:    &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
+		KnowledgeEvidence: evidence, KnowledgeEvidenceVerified: true,
+	}}
+	require.NoError(t, CheckWebHistoryMessage(scoped, message))
+	require.ErrorIs(t, CheckWebHistoryMessage(context.Background(), message), ErrForbidden,
+		"a nil-scope legacy entry must not replay a scoped answer")
+	message.ExecutionContext.KnowledgeEvidenceVerified = false
+	require.ErrorIs(t, CheckWebHistoryMessage(scoped, message), ErrForbidden)
+	message.ExecutionContext.KnowledgeEvidenceVerified = true
+	message.IsCompleted = false
+	require.ErrorIs(t, CheckWebHistoryMessage(scoped, message), ErrForbidden)
+	message.IsCompleted = true
+	require.ErrorIs(t, CheckWebHistoryMessage(scoped, &types.Message{Role: "assistant"}), ErrForbidden)
+	require.NoError(t, CheckWebHistoryMessage(context.Background(), &types.Message{Role: "assistant"}))
+	for _, source := range evidence {
+		require.Empty(t, source.Content)
+		require.Empty(t, source.ImageInfo)
+		require.NotEmpty(t, source.Metadata["web_source_updated_at"])
+	}
+	documents["b-doc"].UpdatedAt = documents["b-doc"].UpdatedAt.Add(time.Second)
+	fresh, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kbs["a"], kbs["b"]}, kbs, nil, documents)
+	require.NoError(t, err)
+	require.ErrorIs(t, fresh.CheckReferences(ctx, evidence), ErrForbidden, "old evidence versions cannot be replayed")
+	freshCtx, err := fresh.Context(ctx)
+	require.NoError(t, err)
+	require.ErrorIs(t, CheckWebHistoryMessage(freshCtx, message), ErrForbidden,
+		"an uncited source version change invalidates the whole historical answer")
+	empty, err := NewWebKnowledgeReadScope(ctx, ws, nil, kbs, nil, documents)
+	require.NoError(t, err)
+	zeroEvidence, err := empty.EvidenceSnapshot(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, zeroEvidence, "a proven empty closure differs from missing proof")
+	require.Empty(t, zeroEvidence)
+	require.NoError(t, empty.CheckEvidence(ctx, true, zeroEvidence))
+	require.ErrorIs(t, empty.CheckEvidence(ctx, false, zeroEvidence), ErrForbidden)
 }

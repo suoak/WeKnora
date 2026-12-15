@@ -142,18 +142,12 @@ func loadAndProcessHistory(
 	}
 
 	historyMap := make(map[string]*types.History)
-	webScope, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
-	if scopeErr != nil {
-		return nil, scopeErr
-	}
 	for _, message := range history {
-		if strictWeb && message.Role != "user" {
-			if err := webScope.CheckReferences(ctx, message.KnowledgeReferences); err != nil {
-				if !errors.Is(err, access.ErrForbidden) && !errors.Is(err, access.ErrNotFound) {
-					return nil, err
-				}
-				continue
+		if err := access.CheckWebHistoryMessage(ctx, message); err != nil {
+			if !errors.Is(err, access.ErrForbidden) && !errors.Is(err, access.ErrNotFound) {
+				return nil, err
 			}
+			continue
 		}
 		h, ok := historyMap[message.RequestID]
 		if !ok {

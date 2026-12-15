@@ -273,7 +273,13 @@ func (s *sessionService) AgentQA(
 	// next turn loads the summary instead of summarizing the same history
 	// again. Without multi-turn there is no stored history to end on.
 	if agentConfig.MultiTurnEnabled && ctx.Value(types.WebWorkspaceAccessContextKey) == nil {
-		engine.SetContextCheckpointSink(messageCheckpointSink{repo: s.messageRepo, sessionID: sessionID})
+		scopedHistory, err := hasScopedKnowledgeHistory(ctx, s.messageRepo, sessionID)
+		if err != nil {
+			return err
+		}
+		if !scopedHistory {
+			engine.SetContextCheckpointSink(messageCheckpointSink{repo: s.messageRepo, sessionID: sessionID})
+		}
 	}
 
 	agentQuery := req.Query

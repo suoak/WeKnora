@@ -68,7 +68,8 @@ func (s *sessionService) prepareWebKnowledgeQA(ctx context.Context, req *types.Q
 		return nil, access.ErrForbidden
 	}
 	agent := req.CustomAgent
-	if agent != nil && !types.IsBuiltinAgentID(agent.ID) && !ws.AllowsTenant(agent.TenantID) {
+	if agent != nil && !types.IsBuiltinAgentID(agent.ID) && agent.TenantID != ws.Caller().TenantID &&
+		!ws.AllowsTenant(agent.TenantID) {
 		return nil, access.ErrForbidden
 	}
 	compatible := func(kb *types.KnowledgeBase) bool {
@@ -172,6 +173,9 @@ func (s *sessionService) prepareWebKnowledgeQA(ctx context.Context, req *types.Q
 	scoped, err := readScope.Context(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if req.BindKnowledgeEvidence != nil {
+		req.BindKnowledgeEvidence(readScope.EvidenceSnapshot)
 	}
 	for _, document := range documents {
 		if err := readScope.CheckDocument(scoped, document); err != nil {

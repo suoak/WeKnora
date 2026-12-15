@@ -196,6 +196,22 @@ func TestPrepareWebKnowledgeQARequiresServerAdmissionProof(t *testing.T) {
 	require.Equal(t, legacy, unchanged)
 }
 
+func TestPrepareWebKnowledgeQABindsLiveEvidenceProvider(t *testing.T) {
+	ctx, svc, req, _, user := webQAFixture(t, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace})
+	var provider types.KnowledgeEvidenceProvider
+	req.BindKnowledgeEvidence = func(bound types.KnowledgeEvidenceProvider) { provider = bound }
+	_, err := svc.prepareWebKnowledgeQA(ctx, req)
+	require.NoError(t, err)
+	require.NotNil(t, provider)
+	evidence, err := provider(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, evidence)
+	require.Empty(t, evidence)
+	user.IsActive = false
+	_, err = provider(ctx)
+	require.ErrorIs(t, err, access.ErrForbidden)
+}
+
 func TestPrepareWebKnowledgeQACustomAgentIntersection(t *testing.T) {
 	ctx, svc, req, _, _ := webQAFixture(t, &types.KnowledgeScope{
 		Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces,
@@ -213,6 +229,24 @@ func TestPrepareWebKnowledgeQACustomAgentIntersection(t *testing.T) {
 	ids, _, err = svc.resolveKnowledgeBases(scoped, req)
 	require.NoError(t, err)
 	require.Equal(t, []string{"b"}, ids)
+}
+
+func TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection(t *testing.T) {
+	ctx, svc, req, _, _ := webQAFixture(t, &types.KnowledgeScope{
+		Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2},
+	})
+	req.CustomAgent.ID = "custom-agent"
+	req.CustomAgent.Config.KBSelectionMode = "selected"
+	req.CustomAgent.Config.KnowledgeBases = []string{"b"}
+	scoped, err := svc.prepareWebKnowledgeQA(ctx, req)
+	require.NoError(t, err)
+	ids, _, err := svc.resolveKnowledgeBases(scoped, req)
+	require.NoError(t, err)
+	require.Equal(t, []string{"b"}, ids)
+	require.Equal(t, uint64(1), types.CallerFromContext(scoped).TenantID)
+	req.CustomAgent.TenantID = 4
+	_, err = svc.prepareWebKnowledgeQA(ctx, req)
+	require.ErrorIs(t, err, access.ErrForbidden)
 }
 
 func TestWebSearchTargetsDocumentACLAndEmptyIntersection(t *testing.T) {
