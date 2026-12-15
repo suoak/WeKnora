@@ -8,6 +8,7 @@ import (
 	pgretrieve "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
 	"github.com/Tencent/WeKnora/internal/testutil/syncdb"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -254,7 +255,8 @@ func TestAssetPostgresSharedSelectorsMutateOnlyAdmittedPrimaryKeys(t *testing.T)
 			case "tag":
 				err = indices.BatchUpdateChunkTagID(ctx, map[string]string{"a": "changed"})
 			case "move":
-				err = indices.MoveKnowledgeIndices(ctx, "kb", "destination", "a", nil, 0, "")
+				err = indices.(interfaces.KnowledgeIndexMover).
+					MoveKnowledgeIndices(ctx, "kb", "destination", "a", nil, 0, "")
 			}
 			require.NoError(t, err)
 			var protected []struct {
