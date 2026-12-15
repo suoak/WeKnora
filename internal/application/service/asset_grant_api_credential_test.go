@@ -36,7 +36,9 @@ func apiGrantTestKey(t *testing.T, f *grantAuthorityFixture, id uint64) context.
 }
 
 func TestResourceGrantAPICredentialRevalidatesCurrentPolicy(t *testing.T) {
-	for _, change := range []string{"capability", "kb_scope", "revoked", "expired", "principal_mode", "document_policy"} {
+	for _, change := range []string{
+		"capability", "kb_scope", "revoked", "expired", "principal_mode", "document_policy",
+	} {
 		t.Run(change, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
 			ctx := apiGrantTestKey(t, f, 102)
@@ -47,9 +49,11 @@ func TestResourceGrantAPICredentialRevalidatesCurrentPolicy(t *testing.T) {
 			case "capability":
 				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET capabilities='[]' WHERE id=102`).Error)
 			case "kb_scope":
-				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET knowledge_base_ids='["other-kb"]' WHERE id=102`).Error)
+				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys
+SET knowledge_base_ids='["other-kb"]' WHERE id=102`).Error)
 			case "revoked":
-				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=102`).Error)
+				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys
+SET revoked_at=CURRENT_TIMESTAMP WHERE id=102`).Error)
 			case "expired":
 				require.NoError(t, f.db.Model(&types.TenantAPIKey{}).Where("id=102").
 					Update("expires_at", time.Now().Add(-time.Hour)).Error)
@@ -200,10 +204,12 @@ func TestResourceGrantAPIChatOnlyCanUseIndependentOwnerBinding(t *testing.T) {
 			token := f.issue(ctx, t)
 			var grant types.ResourceAccessGrant
 			require.NoError(t, f.db.Where("credential_key_id=?", 102).Take(&grant).Error)
-			require.Equal(t, ownerType, grant.OwnerType, "denied knowledge access must not veto an authorized independent owner")
+			require.Equal(t, ownerType, grant.OwnerType,
+				"denied knowledge access must not veto an authorized independent owner")
 			_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
 			require.NoError(t, err)
-			require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET knowledge_base_ids='["other-kb"]' WHERE id=102`).Error)
+			require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys
+SET knowledge_base_ids='["other-kb"]' WHERE id=102`).Error)
 			_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 			require.Error(t, err, "KB-restricted chat cannot keep an unrestricted file capability")
 		})

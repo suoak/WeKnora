@@ -24,8 +24,10 @@ func TestAssetOrdinaryEmbeddingRepublishPreservesPersistedGeneration(t *testing.
 		}
 		persisted, err := json.Marshal(plan)
 		require.NoError(t, err)
-		op := &types.TaskPendingOp{ID: 19, TenantID: 7, Scope: types.OrdinaryEmbeddingScope,
-			ScopeID: "doc", TaskType: types.TypeDocumentProcess, DedupKey: "2", Payload: persisted}
+		op := &types.TaskPendingOp{
+			ID: 19, TenantID: 7, Scope: types.OrdinaryEmbeddingScope,
+			ScopeID: "doc", TaskType: types.TypeDocumentProcess, DedupKey: "2", Payload: persisted,
+		}
 		decoded, err := repository.DecodeOrdinaryEmbedding(op)
 		require.NoError(t, err)
 		require.Equal(t, version, decoded.Task.LifecycleVersion)
@@ -52,8 +54,10 @@ func TestAssetOrdinaryEmbeddingRepublishPreservesPersistedGeneration(t *testing.
 
 func TestAssetDurablePostProcessInheritsParentGeneration(t *testing.T) {
 	for _, version := range []int64{0, 3} {
-		parent := types.DocumentProcessPayload{AssetTaskContext: types.AssetTaskContext{LifecycleVersion: version},
-			TenantID: 7, KnowledgeID: "doc", KnowledgeBaseID: "kb", Attempt: 2}
+		parent := types.DocumentProcessPayload{
+			AssetTaskContext: types.AssetTaskContext{LifecycleVersion: version},
+			TenantID:         7, KnowledgeID: "doc", KnowledgeBaseID: "kb", Attempt: 2,
+		}
 		queue := &dispatchQueue{}
 		svc := &knowledgeService{task: queue}
 		contexts := []context.Context{

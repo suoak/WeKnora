@@ -57,7 +57,7 @@ func (s *resourceCatalog) InitializeLegacyContentHash(
 	}
 
 	// Phase 1: pre-read live authorization gate before any storage I/O.
-	if _, err := authorizer.AuthorizeLegacyContentHashInit(ctx, before); err != nil {
+	if _, err := authorizer.authorizeLegacyContentHashInit(ctx, before); err != nil {
 		return false, err
 	}
 
@@ -75,7 +75,7 @@ func (s *resourceCatalog) InitializeLegacyContentHash(
 	}
 
 	// Phase 3: post-read live authorization gate before CAS persistence.
-	postAuth, err := authorizer.AuthorizeLegacyContentHashInit(ctx, before)
+	postAuth, err := authorizer.authorizeLegacyContentHashInit(ctx, before)
 	if err != nil {
 		return false, err
 	}
@@ -121,7 +121,7 @@ func (s *resourceCatalog) CreateAccessGrantWithLegacyHashInit(
 		if !ok {
 			return "", access.ErrForbidden
 		}
-		if _, err := authorizer.AuthorizeLegacyContentHashInit(ctx, resource); err != nil {
+		if _, err := authorizer.authorizeLegacyContentHashInit(ctx, resource); err != nil {
 			// Only owners already outside H2 at entry use ordinary issuance.
 			// An eligibility change during hashing must abort, not change paths.
 			if errors.Is(err, errLegacyHashInitNonWeb) || errors.Is(err, errLegacyHashInitProtected) {
@@ -142,7 +142,7 @@ func isValidLowerSHA256(value string) bool {
 	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}

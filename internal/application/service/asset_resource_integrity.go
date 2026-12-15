@@ -32,13 +32,13 @@ type legacyHashInitAuthority struct {
 }
 
 type legacyContentHashInitAuthorizer interface {
-	AuthorizeLegacyContentHashInit(
+	authorizeLegacyContentHashInit(
 		ctx context.Context,
 		resource *types.StoredResource,
 	) (legacyHashInitAuthority, error)
 }
 
-// AuthorizeLegacyContentHashInit verifies that the current caller is an active
+// authorizeLegacyContentHashInit verifies that the current caller is an active
 // Web human user with live workspace membership, live Personal Key policy (if
 // keyed), active issuer/owner workspaces, and live ownership of an active
 // non-knowledge message or unexpired temporary_document resource whose
@@ -46,7 +46,7 @@ type legacyContentHashInitAuthorizer interface {
 //
 // All authorization facts are re-read from live stores on a stripped context so
 // incoming cached role, key, tenant, or portal snapshots cannot authorize reads.
-func (l *AssetResourceAccessLoader) AuthorizeLegacyContentHashInit(
+func (l *AssetResourceAccessLoader) authorizeLegacyContentHashInit(
 	ctx context.Context,
 	resource *types.StoredResource,
 ) (legacyHashInitAuthority, error) {

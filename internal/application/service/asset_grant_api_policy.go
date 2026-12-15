@@ -34,7 +34,8 @@ func (l *AssetResourceAccessLoader) liveTenantAPIGrantContext(
 		return nil, access.ErrForbidden
 	}
 	if key.ScopeType != types.APIKeyScopeTenant || key.TenantID == nil || *key.TenantID != grant.IssuerTenantID ||
-		key.OwnerUserID != nil || key.RevokedAt != nil || key.ExpiresAt != nil && !key.ExpiresAt.After(time.Now().UTC()) {
+		key.OwnerUserID != nil || key.RevokedAt != nil ||
+		key.ExpiresAt != nil && !key.ExpiresAt.After(time.Now().UTC()) {
 		return nil, access.ErrForbidden
 	}
 	if err := requireActiveGrantTenants(db, grant.IssuerTenantID, grant.IssuerTenantID); err != nil {

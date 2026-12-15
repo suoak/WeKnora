@@ -104,7 +104,7 @@ type fakeStorageBackendResolver struct {
 
 func (r *fakeStorageBackendResolver) ResolveBackend(
 	_ context.Context,
-	tenant *types.Tenant,
+	_ *types.Tenant,
 	backendID, provider string,
 ) (*types.StorageBackend, error) {
 	r.backendCalls++
@@ -128,7 +128,7 @@ func (r *fakeStorageBackendResolver) ResolveBackend(
 
 func (r *fakeStorageBackendResolver) ResolveFileService(
 	_ context.Context,
-	tenant *types.Tenant,
+	_ *types.Tenant,
 	backendID, provider, _ string,
 ) (interfaces.FileService, string, error) {
 	r.fileCalls++

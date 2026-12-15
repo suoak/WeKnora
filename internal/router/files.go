@@ -327,7 +327,8 @@ func serveResourceGrants(
 				return err
 			}
 			if current == nil || current.ID != resource.ID || current.TenantID != resource.TenantID ||
-				current.PhysicalPath != resource.PhysicalPath || current.StorageBackendID != resource.StorageBackendID ||
+				current.PhysicalPath != resource.PhysicalPath ||
+				current.StorageBackendID != resource.StorageBackendID ||
 				current.ContentHash != resource.ContentHash {
 				return types.ErrAssetNotVisible
 			}

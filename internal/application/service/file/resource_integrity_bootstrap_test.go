@@ -32,8 +32,8 @@ func (c *bootstrapCatalogStub) CreateAccessGrant(ctx context.Context, ref string
 
 func (c *bootstrapCatalogStub) CreateAccessGrantWithLegacyHashInit(
 	ctx context.Context,
-	reference string,
-	ttl time.Duration,
+	_ string,
+	_ time.Duration,
 	hashFn interfaces.ResourceContentHasher,
 ) (string, error) {
 	c.bootstrapCalled = true

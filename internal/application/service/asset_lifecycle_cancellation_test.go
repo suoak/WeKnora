@@ -90,8 +90,10 @@ func TestAssetCancellationRejectsMismatchedDurableIntent(t *testing.T) {
 	_, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "fence-mismatch"})
 	require.NoError(t, err)
 	require.NoError(t, s.db.Model(&types.TaskPendingOp{}).Where("scope_id=?", document.ID).
-		Updates(map[string]any{"op": "verify_task_fence", "claimed_at": nil,
-			"payload": []byte(`{"knowledge_id":"other","version":1,"state":"trashed"}`)}).Error)
+		Updates(map[string]any{
+			"op": "verify_task_fence", "claimed_at": nil,
+			"payload": []byte(`{"knowledge_id":"other","version":1,"state":"trashed"}`),
+		}).Error)
 	require.ErrorIs(t, drainAssetTaskCancellations(ctx, s.db, nil, nil), ErrInvalidAssetRequest)
 	var op types.TaskPendingOp
 	require.NoError(t, s.db.Where("scope_id=?", document.ID).Take(&op).Error)

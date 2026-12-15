@@ -82,7 +82,7 @@ func (r *resourceRepository) InitializeLegacyContentHash(
 			types.ResourceStateActive,
 		}
 		if expected.ExpiresAt != nil {
-			if tx.Dialector.Name() == "postgres" {
+			if tx.Name() == "postgres" {
 				expiresClause = "AND expires_at IS NOT NULL AND expires_at = ? AND expires_at > ?"
 				args = append(args, expected.ExpiresAt.UTC(), now)
 			} else {
@@ -133,7 +133,7 @@ WHERE id = ?
 			return result.Error
 		}
 		if result.RowsAffected == 1 {
-			if expected.ExpiresAt != nil && tx.Dialector.Name() != "postgres" {
+			if expected.ExpiresAt != nil && tx.Name() != "postgres" {
 				var after types.StoredResource
 				if err := tx.Unscoped().Where("id = ?", expected.ID).Take(&after).Error; err != nil {
 					return err
@@ -266,7 +266,7 @@ func isValidSHA256Hex(value string) bool {
 	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}

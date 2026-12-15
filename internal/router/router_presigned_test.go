@@ -149,7 +149,8 @@ func TestAssetPresignedRequiresCurrentAnonymousEligibility(t *testing.T) {
 				response := httptest.NewRecorder()
 				engine.ServeHTTP(response, httptest.NewRequest(method, signURL(path, 1, time.Hour), nil))
 				if response.Code != http.StatusForbidden || response.Body.Len() != 0 {
-					t.Fatalf("protected GET/HEAD must deny without bytes: status=%d bytes=%d", response.Code, response.Body.Len())
+					t.Fatalf("protected GET/HEAD must deny without bytes: status=%d bytes=%d",
+						response.Code, response.Body.Len())
 				}
 				if workspaceStatus == "active" && calls != 1 {
 					t.Fatal("active workspace must consult live anonymous resource policy")

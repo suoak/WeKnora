@@ -20,15 +20,20 @@ func TestAssetAnonymousLegacyLinksCannotReadRegisteredOrOriginalFiles(t *testing
 	require.NoError(t, db.AutoMigrate(&types.StoredResource{}, &types.Knowledge{}))
 	db, err = types.EnableAssetLifecycleGuards(db)
 	require.NoError(t, err)
-	resource := &types.StoredResource{ID: "registered", TenantID: 7, Handle: "stable", Provider: "local",
-		StorageBackendID: "backend", PhysicalPath: "storage://backend/local://7/original.png", LocationHash: "location"}
+	resource := &types.StoredResource{
+		ID: "registered", TenantID: 7, Handle: "stable", Provider: "local",
+		StorageBackendID: "backend", PhysicalPath: "storage://backend/local://7/original.png", LocationHash: "location",
+	}
 	require.NoError(t, db.Create(resource).Error)
-	require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,file_path,metadata,custom_metadata)
+	require.NoError(t, db.Exec(`INSERT INTO knowledges
+(id,tenant_id,knowledge_base_id,file_path,metadata,custom_metadata)
 VALUES('legacy',7,'kb','local://7/legacy.pdf','{}','{}')`).Error)
 	repo := &tenantRepository{db: db}
 	ctx := context.Background()
-	for _, path := range []string{resource.ID, "resource://stable", resource.PhysicalPath,
-		"local://7/original.png", "local://7/legacy.pdf"} {
+	for _, path := range []string{
+		resource.ID, "resource://stable", resource.PhysicalPath,
+		"local://7/original.png", "local://7/legacy.pdf",
+	} {
 		require.ErrorIs(t, repo.CheckAnonymousFileRead(ctx, 7, path), types.ErrAssetNotVisible, path)
 	}
 	require.NoError(t, repo.CheckAnonymousFileRead(ctx, 7, "local://7/legacy-rendering.png"))
