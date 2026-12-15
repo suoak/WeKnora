@@ -163,6 +163,58 @@ WHERE user_id=? AND tenant_id=?`, routeUser, routeTenant).Error)
 	}
 }
 
+func TestResourceGrantHTTPRevocationDuringReadDoesNotExposeBytes(t *testing.T) {
+	f := newGrantRouteFixture(t)
+	url := f.link(routeWebContext(routeUser, routeTenant), t)
+	read := false
+	backend := &stubFileService{getFile: func(context.Context, string) (io.ReadCloser, error) {
+		return &protectDuringFileRead{Reader: strings.NewReader(routeBody), protect: func() {
+			read = true
+			require.NoError(t, f.db.Exec(`UPDATE tenant_members SET status='suspended'
+WHERE user_id=? AND tenant_id=?`, routeUser, routeTenant).Error)
+		}}, nil
+	}}
+	engine := gin.New()
+	serveResourceGrants(engine, f.catalog, &stubTenantService{
+		get: func(context.Context, uint64) (*types.Tenant, error) {
+			return &types.Tenant{ID: routeTenant, Status: "active"}, nil
+		},
+	}, backend, nil)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, url, nil))
+	require.True(t, read, "revocation must happen inside Read, after preflight")
+	require.NotContains(t, response.Body.String(), routeBody)
+	require.Empty(t, response.Body.Bytes(), "bytes read concurrently with revocation must be discarded")
+}
+
+func TestResourceGrantHTTPTenantAPIKeyRedeemAndRevoke(t *testing.T) {
+	f := newGrantRouteFixture(t)
+	tenantID := routeTenant
+	require.NoError(t, f.db.Create(&types.TenantAPIKey{
+		ID: 102, TenantID: &tenantID,
+		ScopeType: types.APIKeyScopeTenant, Name: "HTTP API resource fixture", KeyHash: strings.Repeat("d", 64),
+		Capabilities: types.StringArray{string(types.APIKeyCapabilityRetrieve)},
+	}).Error)
+	ctx := types.WithCaller(context.Background(), types.Caller{
+		TenantID: routeTenant,
+		UserID:   routeUser, Role: types.TenantRoleOwner,
+	})
+	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalAPITenant, ID: "1"})
+	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
+		KeyID:     102,
+		ScopeType: types.APIKeyScopeTenant, FullAccess: true,
+	})
+	ctx = types.WithExecutionTenant(ctx, routeTenant)
+	url := f.link(ctx, t)
+	response := f.fetch(t, url)
+	require.Equal(t, http.StatusOK, response.Code)
+	require.Equal(t, routeBody, response.Body.String())
+	require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=102`).Error)
+	response = f.fetch(t, url)
+	require.Contains(t, []int{http.StatusForbidden, http.StatusNotFound}, response.Code)
+	require.NotContains(t, response.Body.String(), routeBody)
+}
+
 func routeWebContext(user string, tenant uint64) context.Context {
 	ctx := types.WithPrincipal(
 		types.WithCaller(context.Background(), types.Caller{

@@ -209,3 +209,37 @@ func TestResourceGrantAPIChatOnlyCanUseIndependentOwnerBinding(t *testing.T) {
 		})
 	}
 }
+
+func TestResourceGrantAPISharedKBReadDoesNotImplyDownload(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 102)
+	require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET tenant_id=99 WHERE id=102`).Error)
+	ctx = types.WithCaller(ctx, types.Caller{TenantID: 99, UserID: "D", Role: types.TenantRoleOwner})
+	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalAPITenant, ID: "99"})
+	ctx = types.WithExecutionTenant(ctx, 99)
+	f.shares.shared[f.kbID] = types.OrgRoleViewer
+	token := f.issue(ctx, t)
+	_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.NoError(t, err)
+	require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge, f.docID,
+		types.ResourceRelationSourceFile))
+	_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+	require.Error(t, err, "a Viewer share does not authorize original-file download")
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.Error(t, err, "old derived-image URLs cannot serve newly bound original bytes")
+}
+
+func TestResourceGrantAPISignedModeWithoutSecretRetractsExternalIdentity(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 102)
+	require.NoError(t, f.db.Exec(`UPDATE tenants SET api_principal_config=? WHERE id=?`,
+		`{"mode":"direct_header"}`, f.tenantID).Error)
+	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalAPIExternalUser, ID: "1:api-reader"})
+	token := f.issue(ctx, t)
+	require.NoError(t, f.db.Exec(`UPDATE tenants SET api_principal_config=? WHERE id=?`,
+		`{"mode":"signed_token"}`, f.tenantID).Error)
+	_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.Error(t, err)
+	_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+	require.Error(t, err)
+}
