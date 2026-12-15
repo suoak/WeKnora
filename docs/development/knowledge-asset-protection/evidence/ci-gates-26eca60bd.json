@@ -1,0 +1,83 @@
+{
+  "source_sha": "26eca60bdeff7027bb015f5d78d30f6fe37a9674",
+  "scope": "actual remote jobs, plus known source-review rejection; not E2E",
+  "go_lint": {
+    "run_id": 49591864991,
+    "status": "FAIL",
+    "jobs": [
+      {
+        "name": "detect lint modules",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49591864991/job/152711180383"
+      },
+      {
+        "name": "golangci-lint (.)",
+        "status": "completed",
+        "conclusion": "failure",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49591864991/job/152719486958"
+      }
+    ]
+  },
+  "p0_safety": {
+    "run_id": 49591865593,
+    "status": "PASS",
+    "jobs": [
+      {
+        "name": "safety",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49591865593/job/152711175275"
+      }
+    ]
+  },
+  "frontend": {
+    "run_id": 49591865813,
+    "status": "PASS",
+    "jobs": [
+      {
+        "name": "Test, type-check, and build",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49591865813/job/152711177406"
+      },
+      {
+        "name": "Docker multi-stage image",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49591865813/job/152711178307"
+      }
+    ]
+  },
+  "operations": {
+    "run_id": 49591865722,
+    "status": "PASS",
+    "jobs": [
+      {
+        "name": "validate-operations",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49591865722/job/152711177418"
+      }
+    ]
+  },
+  "personal_mcp_full_related_packages": {
+    "run_id": 49591866021,
+    "status": "FAIL",
+    "jobs": [
+      {
+        "name": "linux",
+        "status": "completed",
+        "conclusion": "failure",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49591866021/job/152711177670"
+      }
+    ]
+  },
+  "status": "FAIL",
+  "source_review": {
+    "status": "FAIL",
+    "report": "task-generation-2a58b6245-review.md",
+    "scope": "exact row scope, lock order, whole batch preflight, outbox fairness"
+  },
+  "deployment": "NOT_RUN"
+}

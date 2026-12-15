@@ -1,18 +1,29 @@
 # P0 交付状态（2026-12-16）
 
-P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前代码与统一测试部署均为 2dfd17fb42384b63abae228f4383f38f966f89e3 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。替换前后 RedisDB15 的71个键保留，旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
+P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测试部署为 2dfd17fb42384b63abae228f4383f38f966f89e3 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。替换前后 RedisDB15 的71个键保留，旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。草稿PR633已推送整合修复ba78585b1bc068145644e225cf0d295a9fb2d44b，尚未部署或批准；此前26eca60bd被源码审查拒绝。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
 
 ## 最新权威快照（2026-12-16）
 
+- 1d1b6cf37整合了精确PK/当前owner SQL谓词、整批重解析前检、保留诊断的outbox分页恢复、真实移动处理器快照夹具和根事务锁修复。四项原GoLint问题已处理；该轮实际lint仍FAIL（新增谓词需tagged switch），P0安全FAIL（新增锁竞争测试监听了Raw而非Scan真实使用的Row回调）。ba78585b1只修正该测试监听与lint形态，真实锁竞争/源权限/事务绑定断言保留，未放宽生产校验；最新CI仍在验证，不沿用旧PASS。前一轮真实PG两个事务/owner及共享锁用例单独PASS，不等于全部P0批准。
+- 1d1原生attempt1在暂存前被I/O门禁拒绝，0容器/0测试，保留application-test-host-admission-1d1b6cf37-attempt-1.json。只读复测负载恢复后，attempt2按相同门禁正常准入并运行，结果尚未完成。没有降低阈值、清理任务或操作MySQL。
+- Wiki 6ce24e3c0只完成完整有效贡献者的sealed页面修复，尚未合入/运行；其剩余索引、缩减贡献者、手工/无证明页面及旧修复回执问题由同一Codex继续task_c2f5b5ccedb5 / ctx_3373fcdcc089。必须区分明确全局撤销与触发者私有/Key范围/临时403拒绝；后者不得导致全局贡献移除。恢复A还要覆盖A删除→B独立新页→原hold已结算→恢复A→新验证合成的实际顺序。
+- 飞书隔离路径已经形成可审查方案FEISHU_ACCEPTANCE_ISOLATION.md，并向用户异步确认验收环境选择。当前不放开22条历史重试及22个历史来源，不把未回复当授权；代码和其他验收继续。配置/身份/模型/回调未改变，无历史业务恢复。
+- 26eca正常合入2a58b6245和最新origin/main 62b81cd18。原样Linux/真实PG/race951 PASS、0 FAIL、0 SKIP及AnyDoc构建 PASS，但独立Claude审查确认非唯一列导致越界写入、外层事务锁顺序冲突、重解析缺完整前置校验及outbox毒记录饥饿，源码批准 FAIL，禁止部署/合入main。证据 task-generation-2a58b6245-review.md、application-test-host-26eca60bd-attempt-1.json、application-test-cases-26eca60bd.json。原开发者 Codex task_afb8ebd5fa50 / ctx_61476b869831 修复精确PK、整批前检和outbox公平恢复；协调者直接修复锁顺序及事务绑定共享锁证明，654c63709/50110af46/4eb74d74d 已提交，尚未运行整合后的Linux用例。Windows vet尝试出现测试import诊断后停止，仅保全结果，不作为通过；测试改用既有SQLState接口，无新依赖。
+- 26eca远端实际P0安全、前端、运维job PASS；GoLint实际golangci-lint(.) job FAIL，尽管工作流整体success，剩3个dimension未用参数和1个字符串context键。Personal MCP完整相关包CI FAIL：move handler新增GetRepository调用暴露原测试stub嵌入nil接口的panic，原开发者正在补完整适配器和生产快照断言，不删原鉴权/去重断言。见 ci-gates-26eca60bd.json，整体 FAIL。
+- 原样PG新测试确实使用自己新建容器内的专用weknora_evaluation_dataset_test及vector扩展，开启必需PG标志；没有改测试拒绝业务库的断言，没有连接现有业务数据库。
+- Claude Wiki任务因额度不足停止且工作树零修改，guarded stop已确认；同一task_e19c75847495现由Codex ctx_c2d798ac1dde在原子工作树继续实际开发。Antigravity已探测到现有默认Gemini4Hydrogen，但独立审查task_46274a096bf4 / ctx_27b9057e96a2也被额度上限拒绝，已确认停止，审查 NOT_RUN；未改账户/模型/供应商配置或购买额度，额度恢复前不声称完成不同模型复核。
+- 飞书只读运维诊断 task_16a5e5bbf2ed已完成：SQL活动epoch在旧RedisDB0有存续控制记录，但当前DB15缺控制状态；现有自动服务正确拒绝把它当新安装，旧签名恢复接口410。不得拷一个键、跳过回执审计或清队列。后续Codex task_6a4e32b3ab76 / ctx_c00926b7ad0a仅只读核查消费者身份和可验证控制平面交接方案；同步E2E保持 BLOCKED。
 - 2df 原样 Linux/race/真实 PostgreSQL：926 PASS、0 FAIL、0 SKIP事件，AnyDoc应用构建 PASS；事件含父子测试，不等于独立场景数。日志及二进制Hash见 application-test-host-2dfd17fb4-attempt-1.json。
 - 2df CI：GoLint49577428702、P0安全49577427657、前端49577428249均 PASS；核验实际lint、Docker及类型检查构建job，未依赖工作流容错状态。证据 ci-gates-2dfd17fb4.json。
 - 2df 四格式新上传、Hash/Chunk及三种召回 PASS；Word普通删除9项、原位置恢复14项、物理资源前后Hash/ID/关系保持 PASS；PDF/XLSX/Markdown批量23项及三份Hash PASS。真实Go SDK删除和恢复各6项 PASS；实际Codex CLI删除和恢复各5项 PASS。删除时返回明确资源拒绝，Codex以failed事件表达该预期拒绝，初始脚本仅收completed造成误判；原始误判receipt及加密执行轨迹保留，重验仅接受精确拒绝文本、不接受传输错误。
 - 2df 真实REST读者/Editor/空间管理员和旧JWT撤权16项 PASS，包含Editor删除他人团队文档、撤权后拒绝恢复和元数据泄露、现任管理员原ID恢复、原件Hash不变。私人权限17项 PASS；真实8443 Go SDK只读5项 PASS，含写入Key也不能新增。外部Personal MCP新增、幂等重试、精确单KB可写范围、解析完成及正文/检索均 PASS。各项见对应 *2dfd17fb4*.json。
 - 新增实际内嵌PNG的DOCX上传 PASS，原文件和ZIP中PNG各自Hash已记录；生命周期验收 PARTIAL。文件处于finalizing、摘要completed、仅一个Wiki子任务待处理；只读核查知识库Wiki状态 verified_regeneration_required，保留原任务并交定向修复任务处理，不强制完成、不关闭Wiki、不清队列。首次状态脚本把尚未完成判为FAIL的receipt另存status-attempt-1，当前状态明确PARTIAL，尚未执行恢复检查。
+- 该DOCX实际解析产生独立extracted_image资源，物理PNG Hash与ZIP原图Hash一致；原文件47465B、独立PNG10410B，均绑定原文档和固定后端。只读资源清单 rich-image-2dfd17fb4-resources.json；删除期间及恢复后图片Hash检查仍 NOT_RUN。
+- 2df正常检索同一旧基线四份文档、每模式1次预热加20次采样：召回均100%；P95实测BM25 289.49ms（1.358倍）、Vector 5400.58ms（0.957倍）、Hybrid 4525.40ms（1.016倍）。该小型语料受外部模型和主机负载影响，无已约定SLA；旧版SQL次数未采集，整体性能对照 PARTIAL，不能伪造SQL前后值。证据 retrieval-before-after-2dfd17fb4.json。
 - aec 历史版本真实浏览器单份及两份批量上传、删除、回收站和恢复 PASS；原ID/目录/标题/内容不变，侧边栏无固定回收站，截图见 ui-aec7b9c7c/、ui-batch-aec7b9c7c/。aec 四格式REST、真实Go SDK删除/恢复、私人隔离及8443只读 PASS；实际Codex恢复后检索 PASS，删除阶段因模型容量超时 BLOCKED。不将这些结果冒充2df完整验收。
 - b90新回归在旧代码上的尝试因双重指针编译错误 FAIL：服务断言 NOT_RUN，其他548 PASS事件，不作为动态复现越权的证据。35ca修正指针后原样Linux925 PASS；2df新增错误保留回归后926 PASS。旧失败证据保留。
-- 2df机器资源授权边界已获不同模型独立源码复核，runtime由上述Linux执行；不代表全部资源入口或整体P0批准。剩余Wiki变更来源的定向安全修复 task_e19c75847495、PostgreSQL索引/批量任务持久代际隔离 task_eaf61af403b6 正在独立工作树实施；飞书既有自动服务控制状态恢复 task_16a5e5bbf2ed 仅只读准备可审查方案，不复制Redis授权、不清队列。
-- 最新fetch：origin/main 62b81cd181bf1e4a37c91c49e0b4aae5b0b5d7de，上游 main e09481552bd15752d450ca08b167d09a75229f5f。origin新增独立QA验收提交尚未合入当前候选，最终集成前检查差异；保持运行中的独立跨空间QA及生产MySQL不变。
+- 2df机器资源授权边界已获不同模型独立源码复核，runtime由上述Linux执行；不代表全部资源入口或整体P0批准。最新任务归属以本节前述实际task/dispatch为准；禁止把已交回、失败、额度停止的旧任务继续写为运行中。
+- 最新fetch：origin/main 62b81cd181bf1e4a37c91c49e0b4aae5b0b5d7de，上游 main e09481552bd15752d450ca08b167d09a75229f5f。origin新增独立QA验收提交已合入26eca及后续本地修复，不包含P0生产合并；独立跨空间QA及生产MySQL保持不变。
 - 本轮最终统一版本的附件/图片、Wiki定向修复、数据源同步、并发重启、迁移安全回滚及完整真实客户端验收尚未全部完成，不批准合入main或生产发布。GitLab/Confluence真实验证按用户要求留待生产，明确 NOT_RUN。
 
 ## 历史过程记录（以下结果以各自提交为准）
