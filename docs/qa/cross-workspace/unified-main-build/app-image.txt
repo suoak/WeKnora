@@ -1,0 +1,47 @@
+#0 building with "default" instance using docker driver
+
+#1 [internal] load .dockerignore
+#1 transferring context: 2B done
+#1 DONE 0.1s
+
+#2 [internal] load build definition from Dockerfile
+#2 transferring dockerfile: 536B done
+#2 DONE 0.1s
+
+#3 [internal] load metadata for docker.io/library/knowhub-cross-space-runtime-base:5b6f93d49010
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 ...
+
+#5 [1/7] FROM docker.io/library/knowhub-cross-space-runtime-base:5b6f93d49010
+#5 DONE 1.0s
+
+#4 [internal] load build context
+#4 transferring context: 287.05MB 2.2s done
+#4 DONE 4.4s
+
+#6 [2/7] WORKDIR /app
+#6 DONE 5.1s
+
+#7 [3/7] COPY --chown=appuser:appuser WeKnora ./WeKnora
+#7 DONE 2.5s
+
+#8 [4/7] COPY --chown=appuser:appuser config ./config
+#8 DONE 0.1s
+
+#9 [5/7] COPY --chown=appuser:appuser migrations ./migrations
+#9 DONE 0.3s
+
+#10 [6/7] COPY --chown=appuser:appuser scripts ./scripts
+#10 DONE 0.2s
+
+#11 [7/7] RUN chmod +x /app/WeKnora /app/scripts/*.sh
+#11 DONE 2.8s
+
+#12 exporting to image
+#12 exporting layers
+#12 exporting layers 1.3s done
+#12 writing image sha256:ad5a7cc56a3cee0e085a7d2e3fdd3b72a240c0d290bed0da949ea04b5639b8fa done
+#12 naming to docker.io/library/knowhub-cross-space-app:5b6f93d49010 done
+#12 DONE 1.3s

@@ -1,0 +1,62 @@
+{
+  "status": "RUNTIME_ACCEPTANCE_PASS",
+  "application_main_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "application_prs_merged": [
+    635,
+    636,
+    637,
+    639
+  ],
+  "validation_pr": 638,
+  "validation_pr_integration_status": "PENDING_LATEST_HARNESS_CI",
+  "app_image_id": "sha256:9f50adc8f0891ebd2c4d5d048b7e378c4e6a29444707520878b8ae6b5b9a1b15",
+  "frontend_image_id": "sha256:f0248f7d31ed68eefee7e137615b815e3fb57ca51dbe6682d45394191e255f41",
+  "binary_sha256": "63bc5e655bf5c72064870a94ae2005d29a61a9475a1c4701a730ec8445a3293a",
+  "checks": {
+    "main_build": "PASS",
+    "guarded_activation": "PASS",
+    "live_fixture_revalidation": "PASS",
+    "new_main_ABC_answer": "PASS",
+    "live_postgres_oracle": "PASS",
+    "original_and_preview_bytes": "PASS",
+    "portal_mcp_web_separation": "PASS",
+    "actual_quick_history_timeline_browser": "PASS",
+    "equivalent_backend_full_regressions": "PASS",
+    "equivalent_backend_lifecycle": "PASS",
+    "equivalent_backend_derived_tools": "PASS",
+    "equivalent_backend_benchmark": "PASS",
+    "equivalent_backend_pending_answer_revoke": "PASS"
+  },
+  "backend_full_regression_source": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "backend_runtime_tree_equivalence_receipt": "final-main-runtime-equivalence.json",
+  "production_deployment": false,
+  "new_scope_default_enabled": false,
+  "existing_infrastructure_and_configuration_preserved": true,
+  "primary_fixture_catalog_restored": [
+    "A",
+    "B",
+    "C"
+  ],
+  "review_model_metadata": {
+    "antigravity_configuration": "Gemini 4 Hydrogen (High)",
+    "antigravity_latest_attempt": "ctx_2fcbfa10f8e4 stopped after quota; no review credited",
+    "payload_review_retry": "task_76d1fb03d4f5 / ctx_ae41ab38edc6 PASS",
+    "retry_model_environment": "deepseek-v4.1-flash",
+    "upstream_serving_ids": "not independently observable"
+  },
+  "harness_sha256": {
+    "web_workspace_refresh_main.py": "0df3b5f6204c37f85b366277d02ee122621797cb5dd055289fab58c53c7a8f4c",
+    "web_workspace_revalidate_fixture.py": "2a464e8799e95cc37f91d6f23448fc447d9cefa20823f862c5ac3a780168fa68",
+    "cross_workspace_live_browser.mjs": "dff6be85212e57323c8985048d36376c40b06be6cfe04c924c7016258e9f53f2",
+    "web_workspace_live_answers.py": "b0f50548a9e1b507d2419837e4f193cc2dab43fb150f371383e969ce70388862"
+  },
+  "observed_at_utc": "2026-12-15T13:28:51.507097+00:00",
+  "limits": [
+    "Controlled small corpus, not production-scale certification.",
+    "27/27 expected document recall;82 returned document-reference occurrences include authorized non-target material.",
+    "Owner validation is not relevance precision. Paired generation-inclusive medians10593ms current/30500ms all,3 samples each.",
+    "Model output-limit failures, two oversized SSH preflight failures, old browser NOT_RUN and harness assumptions remain preserved.",
+    "Source bytes and streamed frames already delivered to an authorized client cannot be recalled.",
+    "Live Neo4j and future document-ACL management UI were not certified by this fixture."
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "status": "PASS",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "byte_checks": [
+    {
+      "space": "A",
+      "action": "preview",
+      "status": 200,
+      "bytes_len": 372,
+      "sha256": "62b074d41c95a922b6ed97f6595a3336fef991e514fdf5924e0128d860aa2f58",
+      "content_type": "text/markdown; charset=utf-8",
+      "elapsed_ms": 328.0
+    },
+    {
+      "space": "A",
+      "action": "download",
+      "status": 200,
+      "bytes_len": 372,
+      "sha256": "62b074d41c95a922b6ed97f6595a3336fef991e514fdf5924e0128d860aa2f58",
+      "content_type": "text/markdown; charset=utf-8",
+      "elapsed_ms": 329.0
+    },
+    {
+      "space": "B",
+      "action": "preview",
+      "status": 200,
+      "bytes_len": 372,
+      "sha256": "e927c407350ed79d4ba56806c607f383713fda79ccad022b4eb282634a603c40",
+      "content_type": "text/markdown; charset=utf-8",
+      "elapsed_ms": 296.0
+    },
+    {
+      "space": "B",
+      "action": "download",
+      "status": 403,
+      "bytes_len": 21,
+      "sha256": "2815fee6edc3716bd6c85027399f06e03168706e7fcac786ecf0c66e6190843f",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 141.0
+    },
+    {
+      "space": "C",
+      "action": "preview",
+      "status": 200,
+      "bytes_len": 372,
+      "sha256": "d21f2d43b95446fa1ed1583ce9063804b9aa626a7b9f99904095278fd67f1ccb",
+      "content_type": "text/markdown; charset=utf-8",
+      "elapsed_ms": 281.0
+    },
+    {
+      "space": "C",
+      "action": "download",
+      "status": 403,
+      "bytes_len": 21,
+      "sha256": "2815fee6edc3716bd6c85027399f06e03168706e7fcac786ecf0c66e6190843f",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 141.0
+    }
+  ]
+}

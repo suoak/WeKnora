@@ -1,0 +1,68 @@
+{
+  "schema_version": "cross-workspace-live-browser-wrapper.v2",
+  "status": "FAIL",
+  "started_at": "2026-12-15T13:11:03.834056+00:00",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "frontend_source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "frontend_image": "knowhub-cross-space-ui:6d2d8384ef2a",
+  "frontend_image_id": "sha256:f0248f7d31ed68eefee7e137615b815e3fb57ca51dbe6682d45394191e255f41",
+  "project": "knowhub-cross-space-live-qa-bc3361b2",
+  "mode": "existing_session",
+  "selector_only": false,
+  "existing_session_id": "822a8a9e-c843-4122-aea2-362351128961",
+  "expected_assistant_message_id": "f04b913d-4ebb-4d46-9a91-23820967d2ea",
+  "rag_timeline_trigger_requested": true,
+  "model_call_expected": false,
+  "mock_routes_used": false,
+  "synthetic_auth_used": false,
+  "expected_spaces_source": "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\final-main-fixture\\corpus.json",
+  "provenance": {
+    "verified": true,
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+    "frontend_source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+    "app_image_id": "sha256:9f50adc8f0891ebd2c4d5d048b7e378c4e6a29444707520878b8ae6b5b9a1b15",
+    "frontend_image_id": "sha256:f0248f7d31ed68eefee7e137615b815e3fb57ca51dbe6682d45394191e255f41",
+    "app_container_id": "c47f38e366eaeabf059042b040547bb130c305942ebf663809bb6668ba94d495",
+    "frontend_container_id": "7fd530ef7ec15c4fb29618979121a4591ec56b91ac071191d0d6042d4af8e58f",
+    "app": {
+      "container_id": "c47f38e366eaeabf059042b040547bb130c305942ebf663809bb6668ba94d495",
+      "image_id": "sha256:9f50adc8f0891ebd2c4d5d048b7e378c4e6a29444707520878b8ae6b5b9a1b15",
+      "image_ref": "knowhub-cross-space-app:6d2d8384ef2a",
+      "image_revision_label": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+      "task_label": "cross-workspace-qa",
+      "compose_project": "knowhub-cross-space-live-qa-bc3361b2",
+      "compose_config_hash": "f4af7e8e0ec0d86c3f4866aa65c7659ccfbf02d37916193cedfbcc74e2bffd47"
+    },
+    "frontend": {
+      "container_id": "7fd530ef7ec15c4fb29618979121a4591ec56b91ac071191d0d6042d4af8e58f",
+      "image_id": "sha256:f0248f7d31ed68eefee7e137615b815e3fb57ca51dbe6682d45394191e255f41",
+      "image_ref": "knowhub-cross-space-ui:6d2d8384ef2a",
+      "image_revision_label": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+      "task_label": "cross-workspace-qa",
+      "compose_project": "knowhub-cross-space-live-qa-bc3361b2",
+      "compose_config_hash": "39990426e673664c75ecc4909b00eac952373fd999b87c3709b205b98d478052"
+    }
+  },
+  "frontend_origin_kind": "loopback-verified-frontend",
+  "app_tunnel_ready": true,
+  "driver_exit_code": 0,
+  "driver_summary": {
+    "status": "NOT_RUN",
+    "receipt_path": "E:\\AIData\\orca\\WeKnora\\web-access-foundation\\docs\\qa\\cross-workspace\\final-main-browser\\original-session-rag-timeline\\browser-receipt.json",
+    "steps": {
+      "login": true
+    },
+    "screenshots": [
+      "01-login-page.png",
+      "rag-timeline-not-run.png"
+    ],
+    "chat": {
+      "executed": false,
+      "status": "NOT_RUN"
+    },
+    "failure": null
+  },
+  "browser_receipt_present": true,
+  "finished_at": "2026-12-15T13:12:51.129387+00:00"
+}

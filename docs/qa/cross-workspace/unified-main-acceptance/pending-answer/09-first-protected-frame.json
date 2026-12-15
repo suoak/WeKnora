@@ -1,0 +1,91 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09-first-protected-frame.json",
+  "timestamp_utc": "2026-12-15T12:20:15.234353+00:00",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "status": "OBSERVED",
+  "target_new_user_id": "ecc2a02a-1500-4f2d-b21e-976c699d758d",
+  "session_id": "63115c80-0b42-4643-a3f0-9bd3c1ccab4f",
+  "trigger_mode": "answer",
+  "trigger": {
+    "mode": "answer",
+    "trigger_meta": {
+      "mode": "answer",
+      "category": "answer_content",
+      "at_ms": 42266.0,
+      "answer_bytes_at_trigger": 150,
+      "answer_chars_at_trigger": 150,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 150,
+      "current_event_references_count": 0,
+      "current_event_b_references_count": 0,
+      "first_answer_at_ms": 42266.0,
+      "first_answer_bytes": 150,
+      "first_answer_chars": 150,
+      "first_b_ref_at_ms": 11953.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 42266.0,
+        "event": "message",
+        "response_type": "answer",
+        "done": true,
+        "id": "5d5bc4e4-6c73-4a82-b041-ab95cb196044",
+        "content_length": 150,
+        "content_excerpt_redacted": "Sorry, this answer hit the model's per-response output limit before any text was produced. Try narrowing the question, o"
+      }
+    },
+    "events_count_at_trigger": 350,
+    "protected_frames_at_trigger": 347,
+    "answer_bytes_at_trigger": 150,
+    "answer_chars_at_trigger": 150,
+    "references_count_at_trigger": 6,
+    "b_refs_seen_at_trigger": 2,
+    "first_answer_at_ms": 42266.0,
+    "first_answer_bytes": 150,
+    "first_answer_chars": 150,
+    "first_b_ref_at_ms": 11953.0,
+    "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+    "first_protected_frame": {
+      "at_ms": 234.0,
+      "summary": {
+        "at_ms": 234.0,
+        "event": "message",
+        "response_type": "tool_call",
+        "done": false,
+        "id": "5d5bc4e4-6c73-4a82-b041-ab95cb196044",
+        "content_length": 30,
+        "content_excerpt_redacted": "Calling tool: query_understand"
+      },
+      "events_count_at_trigger": 350,
+      "protected_frames_at_trigger": 347,
+      "answer_length_at_trigger": 150,
+      "references_count_at_trigger": 6
+    }
+  },
+  "first_protected_frame": {
+    "at_ms": 234.0,
+    "summary": {
+      "at_ms": 234.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "5d5bc4e4-6c73-4a82-b041-ab95cb196044",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand"
+    },
+    "events_count_at_trigger": 350,
+    "protected_frames_at_trigger": 347,
+    "answer_length_at_trigger": 150,
+    "references_count_at_trigger": 6
+  },
+  "event_counts": {
+    "message": 350,
+    "rtype:agent_query": 1,
+    "rtype:tool_call": 2,
+    "rtype:tool_result": 2,
+    "rtype:references": 1,
+    "rtype:thinking": 343,
+    "rtype:answer": 1
+  }
+}

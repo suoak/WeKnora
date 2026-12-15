@@ -1,0 +1,62 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09-first-protected-frame.json",
+  "timestamp_utc": "2026-12-15T11:44:54.865000+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "OBSERVED",
+  "target_new_user_id": "3f55953b-8b7d-4e25-b4f6-8366e3e4b7df",
+  "session_id": "e630eda7-7389-44b4-8e86-366488b2fada",
+  "trigger_mode": "answer",
+  "trigger": {
+    "mode": "answer",
+    "trigger_meta": null,
+    "events_count_at_trigger": 2,
+    "protected_frames_at_trigger": 1,
+    "answer_bytes_at_trigger": 0,
+    "answer_chars_at_trigger": 0,
+    "references_count_at_trigger": 0,
+    "b_refs_seen_at_trigger": 0,
+    "first_answer_at_ms": null,
+    "first_answer_bytes": null,
+    "first_answer_chars": null,
+    "first_b_ref_at_ms": null,
+    "first_b_ref_id": null,
+    "first_protected_frame": {
+      "at_ms": 281.0,
+      "summary": {
+        "at_ms": 281.0,
+        "event": "message",
+        "response_type": "tool_call",
+        "done": false,
+        "id": "8392aff2-bfcb-4cc8-a58c-d9688ecfa134",
+        "content_length": 30,
+        "content_excerpt_redacted": "Calling tool: query_understand"
+      },
+      "events_count_at_trigger": 2,
+      "protected_frames_at_trigger": 1,
+      "answer_length_at_trigger": 0,
+      "references_count_at_trigger": 0
+    }
+  },
+  "first_protected_frame": {
+    "at_ms": 281.0,
+    "summary": {
+      "at_ms": 281.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "8392aff2-bfcb-4cc8-a58c-d9688ecfa134",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand"
+    },
+    "events_count_at_trigger": 2,
+    "protected_frames_at_trigger": 1,
+    "answer_length_at_trigger": 0,
+    "references_count_at_trigger": 0
+  },
+  "event_counts": {
+    "message": 2,
+    "rtype:agent_query": 1,
+    "rtype:tool_call": 1
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "14-source-metadata-denied.json",
+  "timestamp_utc": "2026-12-15T11:50:33.599060+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+  "session_id": "49c3c33d-dac9-4de8-b8cb-a14e84c87ad9",
+  "assistant_message_id": "e9f44d85-735f-4997-a46d-f64d9e08ca05",
+  "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+  "http_status": 403,
+  "denied": true,
+  "response": {
+    "error": "forbidden"
+  }
+}

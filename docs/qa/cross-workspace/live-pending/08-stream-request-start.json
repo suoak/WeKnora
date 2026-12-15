@@ -1,0 +1,64 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "08-stream-request-start.json",
+  "timestamp_utc": "2026-12-15T10:55:20.648732+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "STARTED",
+  "target_new_user_id": "153811eb-ae10-472b-8469-7a1eed9e553e",
+  "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+  "method": "POST",
+  "path": "/api/v1/knowledge-chat/11fedb58-184d-4e32-b456-8d8e0db7207f",
+  "model_identity": {
+    "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "name": "tx-deepseek-v4-1-flash",
+    "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+    "type": "KnowledgeQA",
+    "tenant_id": 10001,
+    "source": "remote",
+    "status": "active",
+    "is_builtin": false,
+    "provider": "generic",
+    "base_url": "https://uniapi.ruijie.com.cn/v1",
+    "role": "chat"
+  },
+  "qa_request": {
+    "query": "Prepare a detailed, sectioned compliance briefing for three authorized projects: AURORA, BOREAL, and CYGNUS. For each project, report the incident response code, the response deadline in minutes, and the audit cycle in days; then explain in several sentences how each project's three values combine into an escalation and audit schedule. Include a summary table, cite the policy source for every fact, and finish with a cross-check section repeating every code and number for all projects.",
+    "agent_id": "builtin-quick-answer",
+    "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "disable_title": true,
+    "knowledge_scope": {
+      "mode": "selected",
+      "tenant_ids": [
+        10001,
+        10002,
+        10003
+      ],
+      "knowledge_base_ids": [
+        "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "73b57e34-f325-4d01-a102-51c7b916ea99"
+      ]
+    },
+    "knowledge_base_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99"
+    ],
+    "reasoning_effort": "off",
+    "model_identity": {
+      "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "name": "tx-deepseek-v4-1-flash",
+      "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+      "type": "KnowledgeQA",
+      "tenant_id": 10001,
+      "source": "remote",
+      "status": "active",
+      "is_builtin": false,
+      "provider": "generic",
+      "base_url": "https://uniapi.ruijie.com.cn/v1",
+      "role": "chat"
+    }
+  },
+  "max_real_qa_requests": 1,
+  "concurrency": 1
+}

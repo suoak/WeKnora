@@ -1,0 +1,26 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "12-continue-stream-denied-before-replay.json",
+  "timestamp_utc": "2026-12-15T11:44:55.361727+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "3f55953b-8b7d-4e25-b4f6-8366e3e4b7df",
+  "session_id": "e630eda7-7389-44b4-8e86-366488b2fada",
+  "assistant_message_id": "46ab2272-179d-4ee3-9f77-ff372f31fd86",
+  "denial_before_headers": true,
+  "no_revoked_B_or_D_content": true,
+  "replay_response": {
+    "status": 403,
+    "content_type": "application/json; charset=utf-8",
+    "body": {
+      "error": "Source evidence unavailable; retry the request"
+    },
+    "events": [],
+    "answer_text": "",
+    "references": [],
+    "message_id": null,
+    "error_events": [],
+    "ttfb_ms": 16.0,
+    "total_ms": 16.0
+  }
+}

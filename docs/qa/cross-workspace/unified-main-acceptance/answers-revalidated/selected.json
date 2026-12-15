@@ -1,0 +1,613 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "case": "selected",
+  "expected_spaces": [
+    "B",
+    "C"
+  ],
+  "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: BOREAL, CYGNUS? Search the authorized knowledge, give each project separately, and cite the policy sources.",
+  "session_id": "82a6b54e-5315-49fc-849d-136c5b43f3f7",
+  "reasoning_effort": "off",
+  "reused_recorded_model_run": false,
+  "stream": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 147,
+    "answer_text": "The sources describe these as fictional controlled-acceptance policies, not real business rules. Values by project:\n\n| Project | Incident response code | Response deadline | Audit cycle |\n|---|---|---|---|\n| **BOREAL** | `KH-B-43C96BE1F1A77718` | 29 minutes | 47 days <kb doc=\"BOREAL controlled operations policy\" chunk_id=\"c0b244d9-e709-412a-bd27-484f1996a3a7\" kb_id=\"df1b5f67-5ad3-48fd-8f4e-33c9c5517b78\" /> |\n| **CYGNUS** | `KH-C-28F66F1C5B6E262A` | 43 minutes | 59 days <kb doc=\"CYGNUS controlled operations policy\" chunk_id=\"a02e2ffe-d995-4558-92d1-530fd1b329a2\" kb_id=\"73b57e34-f325-4d01-a102-51c7b916ea99\" /> |",
+    "references": [
+      {
+        "id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+        "content": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+        "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "chunk_index": 0,
+        "knowledge_title": "CYGNUS controlled operations policy",
+        "start_at": 0,
+        "end_at": 371,
+        "seq": 0,
+        "score": 0.8415290210508625,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.6263",
+          "composite_score": "0.8415",
+          "content": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+          "format": "markdown",
+          "knowledge_base_name": "scope-bc3361b2-business-C",
+          "model_score": "0.9227",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+          "tenant_id": "10003",
+          "updated_at": "2026-12-15T08:50:03Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-C"
+        },
+        "chunk_type": "text",
+        "parent_chunk_id": "",
+        "image_info": "",
+        "knowledge_filename": "CYGNUS controlled operations policy.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "CYGNUS controlled operations policy\n# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+        "knowledge_description": "该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+        "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+      },
+      {
+        "id": "c265b2c7-bb3d-42a2-816c-f8578776f505",
+        "content": "# Summary\n虚构的 CYGNUS 运营政策，载明工作区 C、事件响应代码与时限、审计周期及引用要求。\n\n该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+        "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "chunk_index": 1,
+        "knowledge_title": "CYGNUS controlled operations policy",
+        "start_at": 0,
+        "end_at": 0,
+        "seq": 1,
+        "score": 0.7674146645773112,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.5639",
+          "composite_score": "0.7674",
+          "content": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+          "format": "markdown",
+          "knowledge_base_name": "scope-bc3361b2-business-C",
+          "model_score": "0.8304",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+          "tenant_id": "10003",
+          "updated_at": "2026-12-15T08:50:03Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-C"
+        },
+        "chunk_type": "summary",
+        "parent_chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+        "image_info": "",
+        "knowledge_filename": "CYGNUS controlled operations policy.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "# Summary\n虚构的 CYGNUS 运营政策，载明工作区 C、事件响应代码与时限、审计周期及引用要求。\n\n该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+        "knowledge_description": "该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+        "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+      },
+      {
+        "id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+        "content": "# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+        "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+        "chunk_index": 0,
+        "knowledge_title": "BOREAL controlled operations policy",
+        "start_at": 0,
+        "end_at": 371,
+        "seq": 0,
+        "score": 0.6582395367434745,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.0161",
+          "composite_score": "0.6582",
+          "content": "# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+          "format": "markdown",
+          "knowledge_base_name": "scope-bc3361b2-business-B",
+          "model_score": "0.9223",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+          "tenant_id": "10002",
+          "updated_at": "2026-12-15T08:49:53Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-B"
+        },
+        "chunk_type": "text",
+        "parent_chunk_id": "",
+        "image_info": "",
+        "knowledge_filename": "BOREAL controlled operations policy.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "BOREAL controlled operations policy\n# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+        "knowledge_description": "该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+        "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+      },
+      {
+        "id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+        "content": "# Summary\nProject BOREAL 运营政策，含事件响应代码、29 分钟响应截止时间与 47 天审计周期。\n\n该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+        "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+        "chunk_index": 1,
+        "knowledge_title": "BOREAL controlled operations policy",
+        "start_at": 0,
+        "end_at": 0,
+        "seq": 1,
+        "score": 0.601631609705402,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.0164",
+          "composite_score": "0.6016",
+          "content": "# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+          "format": "markdown",
+          "knowledge_base_name": "scope-bc3361b2-business-B",
+          "model_score": "0.8279",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+          "tenant_id": "10002",
+          "updated_at": "2026-12-15T08:49:53Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-B"
+        },
+        "chunk_type": "summary",
+        "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+        "image_info": "",
+        "knowledge_filename": "BOREAL controlled operations policy.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "# Summary\nProject BOREAL 运营政策，含事件响应代码、29 分钟响应截止时间与 47 天审计周期。\n\n该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+        "knowledge_description": "该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+        "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+      },
+      {
+        "id": "0c9ca02c-8097-468a-8f8d-f19cec5f2f9a",
+        "content": "RowTag: ROW-A,Item: Alpha,Amount: 17\nRowTag: ROW-B,Item: Beta,Amount: 31\n",
+        "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+        "chunk_index": 0,
+        "knowledge_title": "derived-scope-bc3361b2.xlsx",
+        "start_at": 0,
+        "end_at": 73,
+        "seq": 0,
+        "score": 0.32129889554687285,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.0159",
+          "composite_score": "0.3213",
+          "knowledge_base_name": "derived-data-scope-bc3361b2",
+          "model_score": "0.3609",
+          "process_overrides": "map[enable_multimodel:false graph_enabled:false summary_enabled:false]",
+          "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+          "tenant_id": "10002",
+          "workspace_name": "scope-bc3361b2-B"
+        },
+        "chunk_type": "text",
+        "parent_chunk_id": "",
+        "image_info": "",
+        "knowledge_filename": "derived-scope-bc3361b2.xlsx",
+        "knowledge_source": "",
+        "knowledge_channel": "web",
+        "matched_content": "derived-scope-bc3361b2.xlsx\nRowTag: ROW-A,Item: Alpha,Amount: 17\nRowTag: ROW-B,Item: Beta,Amount: 31",
+        "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1"
+      },
+      {
+        "id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+        "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n",
+        "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+        "chunk_index": 0,
+        "knowledge_title": "derived-scope-bc3361b2.md",
+        "start_at": 0,
+        "end_at": 343,
+        "seq": 0,
+        "score": 0.30950354712089456,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.0164",
+          "composite_score": "0.3095",
+          "knowledge_base_name": "derived-wiki-scope-bc3361b2",
+          "model_score": "0.3410",
+          "process_overrides": "map[enable_multimodel:false graph_enabled:false summary_enabled:false]",
+          "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+          "tenant_id": "10002",
+          "workspace_name": "scope-bc3361b2-B"
+        },
+        "chunk_type": "text",
+        "parent_chunk_id": "",
+        "image_info": "",
+        "knowledge_filename": "derived-scope-bc3361b2.md",
+        "knowledge_source": "",
+        "knowledge_channel": "web",
+        "matched_content": "derived-scope-bc3361b2.md\n# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.",
+        "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+        "source_locators": [
+          {
+            "type": "text",
+            "mapping": "exact",
+            "partial": true,
+            "source_hash": "41861cbe42fa84c77e9100da929c614c",
+            "end": 32,
+            "quote": "# Derived Source scope-bc3361b2"
+          },
+          {
+            "type": "text",
+            "mapping": "exact",
+            "partial": true,
+            "source_hash": "41861cbe42fa84c77e9100da929c614c",
+            "start": 69,
+            "end": 264,
+            "quote": "This synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days."
+          },
+          {
+            "type": "text",
+            "mapping": "exact",
+            "partial": true,
+            "source_hash": "41861cbe42fa84c77e9100da929c614c",
+            "start": 37401,
+            "end": 37424,
+            "quote": "End of derived source."
+          }
+        ]
+      }
+    ],
+    "message_id": "7044a880-4a3f-4c33-a9f2-a55bb45bdf27",
+    "error_events": [],
+    "ttfb_ms": 157.0,
+    "total_ms": 28422.0
+  },
+  "assistant_history": [
+    {
+      "id": "727f98d0-7d06-413b-b961-4ef6367ba7cd",
+      "session_id": "82a6b54e-5315-49fc-849d-136c5b43f3f7",
+      "request_id": "7044a880-4a3f-4c33-a9f2-a55bb45bdf27",
+      "content": "The sources describe these as fictional controlled-acceptance policies, not real business rules. Values by project:\n\n| Project | Incident response code | Response deadline | Audit cycle |\n|---|---|---|---|\n| **BOREAL** | `KH-B-43C96BE1F1A77718` | 29 minutes | 47 days <kb doc=\"BOREAL controlled operations policy\" chunk_id=\"c0b244d9-e709-412a-bd27-484f1996a3a7\" kb_id=\"df1b5f67-5ad3-48fd-8f4e-33c9c5517b78\" /> |\n| **CYGNUS** | `KH-C-28F66F1C5B6E262A` | 43 minutes | 59 days <kb doc=\"CYGNUS controlled operations policy\" chunk_id=\"a02e2ffe-d995-4558-92d1-530fd1b329a2\" kb_id=\"73b57e34-f325-4d01-a102-51c7b916ea99\" /> |",
+      "role": "assistant",
+      "knowledge_references": [
+        {
+          "id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "content": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "chunk_index": 0,
+          "knowledge_title": "CYGNUS controlled operations policy",
+          "start_at": 0,
+          "end_at": 371,
+          "seq": 0,
+          "score": 0.8415290210508625,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.6263",
+            "composite_score": "0.8415",
+            "content": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+            "format": "markdown",
+            "knowledge_base_name": "scope-bc3361b2-business-C",
+            "model_score": "0.9227",
+            "status": "publish",
+            "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+            "tenant_id": "10003",
+            "updated_at": "2026-12-15T08:50:03Z",
+            "version": "1",
+            "workspace_name": "scope-bc3361b2-C"
+          },
+          "chunk_type": "text",
+          "parent_chunk_id": "",
+          "image_info": "",
+          "knowledge_filename": "CYGNUS controlled operations policy.md",
+          "knowledge_source": "manual",
+          "knowledge_channel": "web",
+          "matched_content": "CYGNUS controlled operations policy\n# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+          "knowledge_description": "该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+          "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+        },
+        {
+          "id": "c265b2c7-bb3d-42a2-816c-f8578776f505",
+          "content": "# Summary\n虚构的 CYGNUS 运营政策，载明工作区 C、事件响应代码与时限、审计周期及引用要求。\n\n该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "chunk_index": 1,
+          "knowledge_title": "CYGNUS controlled operations policy",
+          "start_at": 0,
+          "end_at": 0,
+          "seq": 1,
+          "score": 0.7674146645773112,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.5639",
+            "composite_score": "0.7674",
+            "content": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+            "format": "markdown",
+            "knowledge_base_name": "scope-bc3361b2-business-C",
+            "model_score": "0.8304",
+            "status": "publish",
+            "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+            "tenant_id": "10003",
+            "updated_at": "2026-12-15T08:50:03Z",
+            "version": "1",
+            "workspace_name": "scope-bc3361b2-C"
+          },
+          "chunk_type": "summary",
+          "parent_chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "image_info": "",
+          "knowledge_filename": "CYGNUS controlled operations policy.md",
+          "knowledge_source": "manual",
+          "knowledge_channel": "web",
+          "matched_content": "# Summary\n虚构的 CYGNUS 运营政策，载明工作区 C、事件响应代码与时限、审计周期及引用要求。\n\n该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+          "knowledge_description": "该文档是一份虚构的 CYGNUS 运营政策，属于 KnowHub 验收用受控知识，并非真实凭证或业务规则。文件规定项目 CYGNUS 在工作区 C 中管理，事件响应代码为 KH-C-28F66F1C5B6E262A，事件响应时限为 43 分钟，审计周期为 59 天。文件还要求回答运营政策问题时引用本政策作为证据。",
+          "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+        },
+        {
+          "id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+          "content": "# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+          "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+          "chunk_index": 0,
+          "knowledge_title": "BOREAL controlled operations policy",
+          "start_at": 0,
+          "end_at": 371,
+          "seq": 0,
+          "score": 0.6582395367434745,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.0161",
+            "composite_score": "0.6582",
+            "content": "# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+            "format": "markdown",
+            "knowledge_base_name": "scope-bc3361b2-business-B",
+            "model_score": "0.9223",
+            "status": "publish",
+            "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+            "tenant_id": "10002",
+            "updated_at": "2026-12-15T08:49:53Z",
+            "version": "1",
+            "workspace_name": "scope-bc3361b2-B"
+          },
+          "chunk_type": "text",
+          "parent_chunk_id": "",
+          "image_info": "",
+          "knowledge_filename": "BOREAL controlled operations policy.md",
+          "knowledge_source": "manual",
+          "knowledge_channel": "web",
+          "matched_content": "BOREAL controlled operations policy\n# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+          "knowledge_description": "该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+          "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+        },
+        {
+          "id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+          "content": "# Summary\nProject BOREAL 运营政策，含事件响应代码、29 分钟响应截止时间与 47 天审计周期。\n\n该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+          "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+          "chunk_index": 1,
+          "knowledge_title": "BOREAL controlled operations policy",
+          "start_at": 0,
+          "end_at": 0,
+          "seq": 1,
+          "score": 0.601631609705402,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.0164",
+            "composite_score": "0.6016",
+            "content": "# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+            "format": "markdown",
+            "knowledge_base_name": "scope-bc3361b2-business-B",
+            "model_score": "0.8279",
+            "status": "publish",
+            "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+            "tenant_id": "10002",
+            "updated_at": "2026-12-15T08:49:53Z",
+            "version": "1",
+            "workspace_name": "scope-bc3361b2-B"
+          },
+          "chunk_type": "summary",
+          "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+          "image_info": "",
+          "knowledge_filename": "BOREAL controlled operations policy.md",
+          "knowledge_source": "manual",
+          "knowledge_channel": "web",
+          "matched_content": "# Summary\nProject BOREAL 运营政策，含事件响应代码、29 分钟响应截止时间与 47 天审计周期。\n\n该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+          "knowledge_description": "该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+          "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+        },
+        {
+          "id": "0c9ca02c-8097-468a-8f8d-f19cec5f2f9a",
+          "content": "RowTag: ROW-A,Item: Alpha,Amount: 17\nRowTag: ROW-B,Item: Beta,Amount: 31\n",
+          "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+          "chunk_index": 0,
+          "knowledge_title": "derived-scope-bc3361b2.xlsx",
+          "start_at": 0,
+          "end_at": 73,
+          "seq": 0,
+          "score": 0.32129889554687285,
+          "match_type": 1,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.0159",
+            "composite_score": "0.3213",
+            "knowledge_base_name": "derived-data-scope-bc3361b2",
+            "model_score": "0.3609",
+            "process_overrides": "map[enable_multimodel:false graph_enabled:false summary_enabled:false]",
+            "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+            "tenant_id": "10002",
+            "workspace_name": "scope-bc3361b2-B"
+          },
+          "chunk_type": "text",
+          "parent_chunk_id": "",
+          "image_info": "",
+          "knowledge_filename": "derived-scope-bc3361b2.xlsx",
+          "knowledge_source": "",
+          "knowledge_channel": "web",
+          "matched_content": "derived-scope-bc3361b2.xlsx\nRowTag: ROW-A,Item: Alpha,Amount: 17\nRowTag: ROW-B,Item: Beta,Amount: 31",
+          "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1"
+        },
+        {
+          "id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+          "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n",
+          "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+          "chunk_index": 0,
+          "knowledge_title": "derived-scope-bc3361b2.md",
+          "start_at": 0,
+          "end_at": 343,
+          "seq": 0,
+          "score": 0.30950354712089456,
+          "match_type": 1,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.0164",
+            "composite_score": "0.3095",
+            "knowledge_base_name": "derived-wiki-scope-bc3361b2",
+            "model_score": "0.3410",
+            "process_overrides": "map[enable_multimodel:false graph_enabled:false summary_enabled:false]",
+            "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+            "tenant_id": "10002",
+            "workspace_name": "scope-bc3361b2-B"
+          },
+          "chunk_type": "text",
+          "parent_chunk_id": "",
+          "image_info": "",
+          "knowledge_filename": "derived-scope-bc3361b2.md",
+          "knowledge_source": "",
+          "knowledge_channel": "web",
+          "matched_content": "derived-scope-bc3361b2.md\n# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "source_locators": [
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "end": 32,
+              "quote": "# Derived Source scope-bc3361b2"
+            },
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "start": 69,
+              "end": 264,
+              "quote": "This synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days."
+            },
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "start": 37401,
+              "end": 37424,
+              "quote": "End of derived source."
+            }
+          ]
+        }
+      ],
+      "agent_steps": [
+        {
+          "iteration": 0,
+          "thought": "",
+          "reasoning_content": "We need answer Chinese default? User asks English. Follow explicit request language? They request in English, so answer English. Need separate projects BOREAL and CYGNUS, incident code, response deadline minutes, audit cycle days, cite policy sources c3/c4 for BOREAL, c1/c2 for CYGNUS. Could use primary text c3 and c1. Note fictional controlled acceptance knowledge. Need maybe mention both from policies. Format table or bullets. Cite adjacent claims. Each cN only its content. For each project, cite policy source. Could cite c1 for CYGNUS all details. For BOREAL c3. We can say these are fictional acceptance policies, not real rules. User asks search authorized knowledge, yes. Provide exact. Need not mention derived docs. Let's craft concise table with Project, incident response code, deadline, audit cycle. Citations in cells? Citation tags inline. Table citations okay. Each row. Could cite c1 at end of CYGNUS row; c3 at end BOREAL row. Ensure claim supported. \"These values come from each project's operations policy; the documents describe themselves as fictional...\" Could cite both. Maybe no need c2/c4 summaries. Use c3 and c1.\n\nNeed ensure no raw chunk IDs? Citations cN are allowed handles. Good. Let's answer in English because user asked English.",
+          "tool_calls": [
+            {
+              "id": "ragpipe-af485686-9fdf-4eed-b5a7-a6d5e875e564",
+              "name": "query_understand",
+              "args": {
+                "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: BOREAL, CYGNUS? Search the authorized knowledge, give each project separately, and cite the policy sources."
+              },
+              "result": {
+                "success": true,
+                "output": "已完成问题理解"
+              },
+              "duration": 6572
+            },
+            {
+              "id": "ragpipe-f705a79c-90eb-4ae1-a2c8-1dad054359d3",
+              "name": "knowledge_search",
+              "args": {
+                "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: BOREAL, CYGNUS? Search the authorized knowledge, give each project separately, and cite the policy sources.",
+                "search_source": "knowledge"
+              },
+              "result": {
+                "success": true,
+                "output": "检索到 6 条相关内容",
+                "data": {
+                  "candidate_count": 0,
+                  "count": 6,
+                  "doc_count": 6,
+                  "search_source": "knowledge",
+                  "web_count": 0
+                }
+              },
+              "duration": 2573
+            }
+          ],
+          "timestamp": "2026-12-15T20:15:29.030786171+08:00"
+        }
+      ],
+      "is_completed": true,
+      "usage": {
+        "prompt_tokens": 2005,
+        "completion_tokens": 399,
+        "total_tokens": 2404,
+        "cached_tokens": 1024,
+        "cache_read_tokens": 1024,
+        "cache_miss_tokens": 981,
+        "cache_reported": true,
+        "cache_status": "hit"
+      },
+      "agent_id": "builtin-quick-answer",
+      "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "knowledge_scope_bound": true,
+      "created_at": "2026-12-15T20:15:22.381456+08:00",
+      "updated_at": "2026-12-15T20:15:50.614404+08:00",
+      "deleted_at": null
+    }
+  ],
+  "fact_hits": {
+    "B": {
+      "incident_code": true,
+      "response_minutes": true,
+      "audit_cycle_days": true
+    },
+    "C": {
+      "incident_code": true,
+      "response_minutes": true,
+      "audit_cycle_days": true
+    }
+  },
+  "excluded_d_canary_absent": true,
+  "D_access_matches_scope": true,
+  "cited_knowledge_ids": [
+    "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+    "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+    "37d34b2d-4934-4cb9-aca8-9f468add106c",
+    "55a48099-d88a-425a-a5a2-a89c5e079188"
+  ],
+  "expected_sources_covered": true,
+  "expected_fixture_sources_only": false,
+  "additional_cited_knowledge_ids": [
+    "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+    "55a48099-d88a-425a-a5a2-a89c5e079188"
+  ],
+  "live_citation_owners": {
+    "0a7d9440-3cea-4c1e-96d2-4c22940fb28e": {
+      "id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "tenant_id": 10003,
+      "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+    },
+    "37d34b2d-4934-4cb9-aca8-9f468add106c": {
+      "id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "tenant_id": 10002,
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+    },
+    "55a48099-d88a-425a-a5a2-a89c5e079188": {
+      "id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+      "tenant_id": 10002,
+      "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1"
+    },
+    "2506bc2e-66f1-49f6-9de2-5d203cb1b429": {
+      "id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+      "tenant_id": 10002,
+      "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+    }
+  },
+  "no_unexpected_citation": true,
+  "citation_validation_definition": "All cited documents reauthorized by completed-message evidence and requested workspace owner; original fact-source recall remains mandatory"
+}

@@ -1,0 +1,612 @@
+{
+  "status": "PASS",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "publication": {
+    "data": {
+      "tenant_id": 10004,
+      "tenant_name": "scope-bc3361b2-D",
+      "status": "published",
+      "display_name": "scope-bc3361b2-D public controlled policies",
+      "description": "Fictional acceptance knowledge, public on Portal only.",
+      "category": "acceptance",
+      "responsible_team": "",
+      "contact": "",
+      "stages": [
+        "testing"
+      ],
+      "featured": false,
+      "display_order": 0,
+      "allow_access_request": true,
+      "published_at": "2026-12-15T16:57:23.597578+08:00",
+      "created_at": "2026-12-15T16:57:23.584673+08:00",
+      "updated_at": "2026-12-15T21:20:57.589405+08:00"
+    },
+    "success": true
+  },
+  "public_knowledge_scope": {
+    "data": {
+      "knowledge_bases": [
+        {
+          "knowledge_base_id": "57fa710e-9c66-4274-8395-3fbd39a77976",
+          "name": "scope-bc3361b2-business-D",
+          "type": "document",
+          "documents": 1,
+          "ready_documents": 1,
+          "public_blocked": false,
+          "revision": 0,
+          "reason": "",
+          "updated_by": "",
+          "updated_at": "0001-01-01T00:00:00Z"
+        }
+      ],
+      "portal_published": true,
+      "exception_management_enabled": false,
+      "rule": "portal_published_default"
+    }
+  },
+  "subject_portal": {
+    "data": [
+      {
+        "tenant_id": 10004,
+        "display_name": "scope-bc3361b2-D public controlled policies",
+        "description": "Fictional acceptance knowledge, public on Portal only.",
+        "category": "acceptance",
+        "responsible_team": "",
+        "contact": "",
+        "stages": [
+          "testing"
+        ],
+        "featured": false,
+        "knowledge_base_count": 1,
+        "file_count": 0,
+        "document_entry_count": 1,
+        "asset_count_scope": "published_summary",
+        "access_state": "discoverable",
+        "current_role": null,
+        "access_request_pending": false,
+        "membership_suspended": false,
+        "can_request_access": true,
+        "interaction_action": "none"
+      }
+    ],
+    "success": true,
+    "total": 1
+  },
+  "web_catalog": [
+    {
+      "tenant_id": 10001,
+      "tenant_name": "scope-bc3361b2-A",
+      "knowledge_bases": [
+        {
+          "id": "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a",
+          "name": "document-lifecycle-e90bccf737ed",
+          "type": "document",
+          "tenant_id": 10001,
+          "indexing_strategy": {
+            "vector_enabled": true,
+            "keyword_enabled": true,
+            "wiki_enabled": false,
+            "graph_enabled": false
+          },
+          "capabilities": {
+            "vector": true,
+            "keyword": true,
+            "wiki": false,
+            "graph": false,
+            "faq": false
+          }
+        },
+        {
+          "id": "201c0bf9-4d32-4401-9422-d83fe2be901a",
+          "name": "document-lifecycle-1926dd18a54d",
+          "type": "document",
+          "tenant_id": 10001,
+          "indexing_strategy": {
+            "vector_enabled": true,
+            "keyword_enabled": true,
+            "wiki_enabled": false,
+            "graph_enabled": false
+          },
+          "capabilities": {
+            "vector": true,
+            "keyword": true,
+            "wiki": false,
+            "graph": false,
+            "faq": false
+          }
+        },
+        {
+          "id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+          "name": "scope-bc3361b2-business-A",
+          "type": "document",
+          "tenant_id": 10001,
+          "indexing_strategy": {
+            "vector_enabled": true,
+            "keyword_enabled": true,
+            "wiki_enabled": false,
+            "graph_enabled": false
+          },
+          "capabilities": {
+            "vector": true,
+            "keyword": true,
+            "wiki": false,
+            "graph": false,
+            "faq": false
+          }
+        }
+      ]
+    },
+    {
+      "tenant_id": 10003,
+      "tenant_name": "scope-bc3361b2-C",
+      "knowledge_bases": [
+        {
+          "id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+          "name": "scope-bc3361b2-business-C",
+          "type": "document",
+          "tenant_id": 10003,
+          "indexing_strategy": {
+            "vector_enabled": true,
+            "keyword_enabled": false,
+            "wiki_enabled": false,
+            "graph_enabled": false
+          },
+          "capabilities": {
+            "vector": true,
+            "keyword": false,
+            "wiki": false,
+            "graph": false,
+            "faq": false
+          }
+        }
+      ]
+    },
+    {
+      "tenant_id": 10002,
+      "tenant_name": "scope-bc3361b2-B",
+      "knowledge_bases": [
+        {
+          "id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "name": "derived-wiki-scope-bc3361b2",
+          "type": "document",
+          "tenant_id": 10002,
+          "indexing_strategy": {
+            "vector_enabled": true,
+            "keyword_enabled": true,
+            "wiki_enabled": true,
+            "graph_enabled": false
+          },
+          "capabilities": {
+            "vector": true,
+            "keyword": true,
+            "wiki": true,
+            "graph": false,
+            "faq": false
+          }
+        },
+        {
+          "id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+          "name": "derived-data-scope-bc3361b2",
+          "type": "document",
+          "tenant_id": 10002,
+          "indexing_strategy": {
+            "vector_enabled": true,
+            "keyword_enabled": true,
+            "wiki_enabled": false,
+            "graph_enabled": false
+          },
+          "capabilities": {
+            "vector": true,
+            "keyword": true,
+            "wiki": false,
+            "graph": false,
+            "faq": false
+          }
+        },
+        {
+          "id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+          "name": "scope-bc3361b2-business-B",
+          "type": "document",
+          "tenant_id": 10002,
+          "indexing_strategy": {
+            "vector_enabled": true,
+            "keyword_enabled": true,
+            "wiki_enabled": false,
+            "graph_enabled": false
+          },
+          "capabilities": {
+            "vector": true,
+            "keyword": true,
+            "wiki": false,
+            "graph": false,
+            "faq": false
+          }
+        }
+      ]
+    }
+  ],
+  "personal_key_id": 9,
+  "mcp_catalog": {
+    "status": 200,
+    "elapsed_ms": 297.0,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "[{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T18:41:13.092316+08:00\",\"updated_at\":\"2026-12-15T18:41:13.092317+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"201c0bf9-4d32-4401-9422-d83fe2be901a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-1926dd18a54d\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T20:32:07.065158+08:00\",\"updated_at\":\"2026-12-15T20:32:07.065158+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"bf82fbf0-f0d2-43fd-aebe-4b839655ef1a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-e90bccf737ed\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T16:49:41.260609+08:00\",\"updated_at\":\"2026-12-15T16:49:41.260609+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"c1c19088-d74d-4c89-9b13-8dd8695c4123\",\"tenant_id\":10001,\"name\":\"scope-bc3361b2-business-A\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"Synthetic derived spreadsheet acceptance KB (no existing corpus changes).\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T18:25:14.80744+08:00\",\"updated_at\":\"2026-12-15T18:25:14.80744+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"033cc93e-1076-47a9-aae7-4db5203197e1\",\"tenant_id\":10002,\"name\":\"derived-data-scope-bc3361b2\",\"space\":\"scope-bc3361b2-B\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"Synthetic derived Wiki/source acceptance KB (no existing corpus changes).\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T18:25:41.950633+08:00\",\"updated_at\":\"2026-12-15T18:25:41.950634+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\",\"tenant_id\":10002,\"name\":\"derived-wiki-scope-bc3361b2\",\"space\":\"scope-bc3361b2-B\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T16:49:53.862842+08:00\",\"updated_at\":\"2026-12-15T16:49:53.862843+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"df1b5f67-5ad3-48fd-8f4e-33c9c5517b78\",\"tenant_id\":10002,\"name\":\"scope-bc3361b2-business-B\",\"space\":\"scope-bc3361b2-B\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T16:50:03.876646+08:00\",\"updated_at\":\"2026-12-15T16:50:03.876646+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"73b57e34-f325-4d01-a102-51c7b916ea99\",\"tenant_id\":10003,\"name\":\"scope-bc3361b2-business-C\",\"space\":\"scope-bc3361b2-C\",\"public\":false,\"capabilities\":[\"semantic\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T16:50:21.740572+08:00\",\"updated_at\":\"2026-12-15T16:50:21.740572+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"57fa710e-9c66-4274-8395-3fbd39a77976\",\"tenant_id\":10004,\"name\":\"scope-bc3361b2-business-D\",\"space\":\"scope-bc3361b2-D\",\"public\":true,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true}]"
+          }
+        ]
+      }
+    },
+    "error": null,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "[{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T18:41:13.092316+08:00\",\"updated_at\":\"2026-12-15T18:41:13.092317+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"201c0bf9-4d32-4401-9422-d83fe2be901a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-1926dd18a54d\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T20:32:07.065158+08:00\",\"updated_at\":\"2026-12-15T20:32:07.065158+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"bf82fbf0-f0d2-43fd-aebe-4b839655ef1a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-e90bccf737ed\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T16:49:41.260609+08:00\",\"updated_at\":\"2026-12-15T16:49:41.260609+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"c1c19088-d74d-4c89-9b13-8dd8695c4123\",\"tenant_id\":10001,\"name\":\"scope-bc3361b2-business-A\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"Synthetic derived spreadsheet acceptance KB (no existing corpus changes).\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T18:25:14.80744+08:00\",\"updated_at\":\"2026-12-15T18:25:14.80744+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"033cc93e-1076-47a9-aae7-4db5203197e1\",\"tenant_id\":10002,\"name\":\"derived-data-scope-bc3361b2\",\"space\":\"scope-bc3361b2-B\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"Synthetic derived Wiki/source acceptance KB (no existing corpus changes).\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T18:25:41.950633+08:00\",\"updated_at\":\"2026-12-15T18:25:41.950634+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\",\"tenant_id\":10002,\"name\":\"derived-wiki-scope-bc3361b2\",\"space\":\"scope-bc3361b2-B\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T16:49:53.862842+08:00\",\"updated_at\":\"2026-12-15T16:49:53.862843+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"df1b5f67-5ad3-48fd-8f4e-33c9c5517b78\",\"tenant_id\":10002,\"name\":\"scope-bc3361b2-business-B\",\"space\":\"scope-bc3361b2-B\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T16:50:03.876646+08:00\",\"updated_at\":\"2026-12-15T16:50:03.876646+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"73b57e34-f325-4d01-a102-51c7b916ea99\",\"tenant_id\":10003,\"name\":\"scope-bc3361b2-business-C\",\"space\":\"scope-bc3361b2-C\",\"public\":false,\"capabilities\":[\"semantic\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-admin\",\"created_at\":\"2026-12-15T16:50:21.740572+08:00\",\"updated_at\":\"2026-12-15T16:50:21.740572+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"57fa710e-9c66-4274-8395-3fbd39a77976\",\"tenant_id\":10004,\"name\":\"scope-bc3361b2-business-D\",\"space\":\"scope-bc3361b2-D\",\"public\":true,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true}]"
+        }
+      ]
+    },
+    "stage": "tools/call",
+    "initialize_result": {
+      "protocolVersion": "2024-11-05",
+      "capabilities": {
+        "tools": {}
+      },
+      "serverInfo": {
+        "name": "knowhub-personal",
+        "version": "0.2.0"
+      },
+      "instructions": "Start with list_knowledge_bases to discover the current Key's authorized scope\nand real search capabilities. Never guess unauthorized KB IDs. Use search_documents first for document titles,\nfilenames or existence questions across all authorized KBs; optionally narrow by exact KB IDs.\nUse grep_chunks or search_knowledge mode=keyword for precise terms, semantic for meaning,\nand hybrid (default) for general retrieval. An index or runtime fallback is reported explicitly.\nUse read_document with the returned knowledge_id; page with offset and limit until all chunks are read.\nPartial, failed, no_scope and no_searchable_index do not mean that knowledge does not exist.\nReport failures or incomplete scope honestly; never claim absence from an incomplete search.\nOptional knowledge_base_ids omitted, null or [] means all authorized scope. Ambiguous KB names require an exact ID."
+    }
+  },
+  "mcp_D_keyword_search": {
+    "status": 200,
+    "elapsed_ms": 266.0,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"results\":[{\"tenant_id\":10004,\"space\":\"scope-bc3361b2-D\",\"knowledge_base_id\":\"57fa710e-9c66-4274-8395-3fbd39a77976\",\"knowledge_base_name\":\"scope-bc3361b2-business-D\",\"knowledge_id\":\"846f1842-b87a-4155-89b7-d0db4a866fa5\",\"chunk_id\":\"fc36c090-79cf-4a06-8e41-01990e9453cd\",\"title\":\"DRACO controlled operations policy\",\"content\":\"# DRACO operations policy\\n\\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\\nProject DRACO is managed in workspace D.\\nThe incident response code is KH-D-7170F8F66CC12598.\\nThe incident response deadline is 73 minutes.\\nThe audit cycle is 79 days.\\nWhen answering an operations-policy question, cite this policy as evidence.\",\"reference\":\"knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5\",\"rank_score\":0.01639344262295082,\"chunk_type\":\"text\",\"end_at\":369,\"document_updated_at\":\"2026-12-15T08:50:38.860344Z\"}],\"searched_kbs\":1,\"failed_kbs\":0,\"status\":\"complete\",\"requested_mode\":\"keyword\",\"result_count\":1,\"mode_fallbacks\":[],\"partial_failures\":[],\"unsearchable_kbs\":0,\"planned_kbs\":1,\"completed_kbs\":1,\"partial_kbs\":0,\"timed_out_kbs\":0,\"budget_exhausted_kbs\":0}"
+          }
+        ],
+        "structuredContent": {
+          "budget_exhausted_kbs": 0,
+          "completed_kbs": 1,
+          "failed_kbs": 0,
+          "mode_fallbacks": [],
+          "partial_failures": [],
+          "partial_kbs": 0,
+          "planned_kbs": 1,
+          "requested_mode": "keyword",
+          "result_count": 1,
+          "results": [
+            {
+              "chunk_id": "fc36c090-79cf-4a06-8e41-01990e9453cd",
+              "chunk_type": "text",
+              "content": "# DRACO operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject DRACO is managed in workspace D.\nThe incident response code is KH-D-7170F8F66CC12598.\nThe incident response deadline is 73 minutes.\nThe audit cycle is 79 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+              "document_updated_at": "2026-12-15T08:50:38.860344Z",
+              "end_at": 369,
+              "knowledge_base_id": "57fa710e-9c66-4274-8395-3fbd39a77976",
+              "knowledge_base_name": "scope-bc3361b2-business-D",
+              "knowledge_id": "846f1842-b87a-4155-89b7-d0db4a866fa5",
+              "rank_score": 0.01639344262295082,
+              "reference": "knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5",
+              "space": "scope-bc3361b2-D",
+              "tenant_id": 10004,
+              "title": "DRACO controlled operations policy"
+            }
+          ],
+          "searched_kbs": 1,
+          "status": "complete",
+          "timed_out_kbs": 0,
+          "unsearchable_kbs": 0
+        }
+      }
+    },
+    "error": null,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"results\":[{\"tenant_id\":10004,\"space\":\"scope-bc3361b2-D\",\"knowledge_base_id\":\"57fa710e-9c66-4274-8395-3fbd39a77976\",\"knowledge_base_name\":\"scope-bc3361b2-business-D\",\"knowledge_id\":\"846f1842-b87a-4155-89b7-d0db4a866fa5\",\"chunk_id\":\"fc36c090-79cf-4a06-8e41-01990e9453cd\",\"title\":\"DRACO controlled operations policy\",\"content\":\"# DRACO operations policy\\n\\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\\nProject DRACO is managed in workspace D.\\nThe incident response code is KH-D-7170F8F66CC12598.\\nThe incident response deadline is 73 minutes.\\nThe audit cycle is 79 days.\\nWhen answering an operations-policy question, cite this policy as evidence.\",\"reference\":\"knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5\",\"rank_score\":0.01639344262295082,\"chunk_type\":\"text\",\"end_at\":369,\"document_updated_at\":\"2026-12-15T08:50:38.860344Z\"}],\"searched_kbs\":1,\"failed_kbs\":0,\"status\":\"complete\",\"requested_mode\":\"keyword\",\"result_count\":1,\"mode_fallbacks\":[],\"partial_failures\":[],\"unsearchable_kbs\":0,\"planned_kbs\":1,\"completed_kbs\":1,\"partial_kbs\":0,\"timed_out_kbs\":0,\"budget_exhausted_kbs\":0}"
+        }
+      ],
+      "structuredContent": {
+        "budget_exhausted_kbs": 0,
+        "completed_kbs": 1,
+        "failed_kbs": 0,
+        "mode_fallbacks": [],
+        "partial_failures": [],
+        "partial_kbs": 0,
+        "planned_kbs": 1,
+        "requested_mode": "keyword",
+        "result_count": 1,
+        "results": [
+          {
+            "chunk_id": "fc36c090-79cf-4a06-8e41-01990e9453cd",
+            "chunk_type": "text",
+            "content": "# DRACO operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject DRACO is managed in workspace D.\nThe incident response code is KH-D-7170F8F66CC12598.\nThe incident response deadline is 73 minutes.\nThe audit cycle is 79 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+            "document_updated_at": "2026-12-15T08:50:38.860344Z",
+            "end_at": 369,
+            "knowledge_base_id": "57fa710e-9c66-4274-8395-3fbd39a77976",
+            "knowledge_base_name": "scope-bc3361b2-business-D",
+            "knowledge_id": "846f1842-b87a-4155-89b7-d0db4a866fa5",
+            "rank_score": 0.01639344262295082,
+            "reference": "knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5",
+            "space": "scope-bc3361b2-D",
+            "tenant_id": 10004,
+            "title": "DRACO controlled operations policy"
+          }
+        ],
+        "searched_kbs": 1,
+        "status": "complete",
+        "timed_out_kbs": 0,
+        "unsearchable_kbs": 0
+      }
+    },
+    "stage": "tools/call",
+    "initialize_result": {
+      "protocolVersion": "2024-11-05",
+      "capabilities": {
+        "tools": {}
+      },
+      "serverInfo": {
+        "name": "knowhub-personal",
+        "version": "0.2.0"
+      },
+      "instructions": "Start with list_knowledge_bases to discover the current Key's authorized scope\nand real search capabilities. Never guess unauthorized KB IDs. Use search_documents first for document titles,\nfilenames or existence questions across all authorized KBs; optionally narrow by exact KB IDs.\nUse grep_chunks or search_knowledge mode=keyword for precise terms, semantic for meaning,\nand hybrid (default) for general retrieval. An index or runtime fallback is reported explicitly.\nUse read_document with the returned knowledge_id; page with offset and limit until all chunks are read.\nPartial, failed, no_scope and no_searchable_index do not mean that knowledge does not exist.\nReport failures or incomplete scope honestly; never claim absence from an incomplete search.\nOptional knowledge_base_ids omitted, null or [] means all authorized scope. Ambiguous KB names require an exact ID."
+    }
+  },
+  "mcp_D_document_read": {
+    "status": 200,
+    "elapsed_ms": 62.0,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"chunks\":[{\"tenant_id\":10004,\"space\":\"scope-bc3361b2-D\",\"knowledge_base_id\":\"57fa710e-9c66-4274-8395-3fbd39a77976\",\"knowledge_base_name\":\"scope-bc3361b2-business-D\",\"knowledge_id\":\"846f1842-b87a-4155-89b7-d0db4a866fa5\",\"chunk_id\":\"fc36c090-79cf-4a06-8e41-01990e9453cd\",\"title\":\"DRACO controlled operations policy\",\"content\":\"# DRACO operations policy\\n\\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\\nProject DRACO is managed in workspace D.\\nThe incident response code is KH-D-7170F8F66CC12598.\\nThe incident response deadline is 73 minutes.\\nThe audit cycle is 79 days.\\nWhen answering an operations-policy question, cite this policy as evidence.\",\"reference\":\"knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5\",\"rank_score\":0,\"chunk_type\":\"text\",\"end_at\":369,\"document_updated_at\":\"2026-12-15T08:50:38.860344Z\"}],\"total\":1}"
+          }
+        ],
+        "structuredContent": {
+          "chunks": [
+            {
+              "chunk_id": "fc36c090-79cf-4a06-8e41-01990e9453cd",
+              "chunk_type": "text",
+              "content": "# DRACO operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject DRACO is managed in workspace D.\nThe incident response code is KH-D-7170F8F66CC12598.\nThe incident response deadline is 73 minutes.\nThe audit cycle is 79 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+              "document_updated_at": "2026-12-15T08:50:38.860344Z",
+              "end_at": 369,
+              "knowledge_base_id": "57fa710e-9c66-4274-8395-3fbd39a77976",
+              "knowledge_base_name": "scope-bc3361b2-business-D",
+              "knowledge_id": "846f1842-b87a-4155-89b7-d0db4a866fa5",
+              "rank_score": 0,
+              "reference": "knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5",
+              "space": "scope-bc3361b2-D",
+              "tenant_id": 10004,
+              "title": "DRACO controlled operations policy"
+            }
+          ],
+          "total": 1
+        }
+      }
+    },
+    "error": null,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"chunks\":[{\"tenant_id\":10004,\"space\":\"scope-bc3361b2-D\",\"knowledge_base_id\":\"57fa710e-9c66-4274-8395-3fbd39a77976\",\"knowledge_base_name\":\"scope-bc3361b2-business-D\",\"knowledge_id\":\"846f1842-b87a-4155-89b7-d0db4a866fa5\",\"chunk_id\":\"fc36c090-79cf-4a06-8e41-01990e9453cd\",\"title\":\"DRACO controlled operations policy\",\"content\":\"# DRACO operations policy\\n\\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\\nProject DRACO is managed in workspace D.\\nThe incident response code is KH-D-7170F8F66CC12598.\\nThe incident response deadline is 73 minutes.\\nThe audit cycle is 79 days.\\nWhen answering an operations-policy question, cite this policy as evidence.\",\"reference\":\"knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5\",\"rank_score\":0,\"chunk_type\":\"text\",\"end_at\":369,\"document_updated_at\":\"2026-12-15T08:50:38.860344Z\"}],\"total\":1}"
+        }
+      ],
+      "structuredContent": {
+        "chunks": [
+          {
+            "chunk_id": "fc36c090-79cf-4a06-8e41-01990e9453cd",
+            "chunk_type": "text",
+            "content": "# DRACO operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject DRACO is managed in workspace D.\nThe incident response code is KH-D-7170F8F66CC12598.\nThe incident response deadline is 73 minutes.\nThe audit cycle is 79 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+            "document_updated_at": "2026-12-15T08:50:38.860344Z",
+            "end_at": 369,
+            "knowledge_base_id": "57fa710e-9c66-4274-8395-3fbd39a77976",
+            "knowledge_base_name": "scope-bc3361b2-business-D",
+            "knowledge_id": "846f1842-b87a-4155-89b7-d0db4a866fa5",
+            "rank_score": 0,
+            "reference": "knowhub:tenant:10004:kb:57fa710e-9c66-4274-8395-3fbd39a77976:document:846f1842-b87a-4155-89b7-d0db4a866fa5",
+            "space": "scope-bc3361b2-D",
+            "tenant_id": 10004,
+            "title": "DRACO controlled operations policy"
+          }
+        ],
+        "total": 1
+      }
+    },
+    "stage": "tools/call",
+    "initialize_result": {
+      "protocolVersion": "2024-11-05",
+      "capabilities": {
+        "tools": {}
+      },
+      "serverInfo": {
+        "name": "knowhub-personal",
+        "version": "0.2.0"
+      },
+      "instructions": "Start with list_knowledge_bases to discover the current Key's authorized scope\nand real search capabilities. Never guess unauthorized KB IDs. Use search_documents first for document titles,\nfilenames or existence questions across all authorized KBs; optionally narrow by exact KB IDs.\nUse grep_chunks or search_knowledge mode=keyword for precise terms, semantic for meaning,\nand hybrid (default) for general retrieval. An index or runtime fallback is reported explicitly.\nUse read_document with the returned knowledge_id; page with offset and limit until all chunks are read.\nPartial, failed, no_scope and no_searchable_index do not mean that knowledge does not exist.\nReport failures or incomplete scope honestly; never claim absence from an incomplete search.\nOptional knowledge_base_ids omitted, null or [] means all authorized scope. Ambiguous KB names require an exact ID."
+    }
+  },
+  "key_revoked_after_test": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "PUT",
+      "path": "/api/v1/system/admin/portal/spaces/10004",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/admin/portal/spaces/10004/publish",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/portal/spaces/10004/public-knowledge",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/portal/spaces",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mcp-api-keys",
+      "status": 201
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/mcp-api-keys/9",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/mcp-api-keys",
+      "status": 201
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/mcp-api-keys/10",
+      "status": 200
+    }
+  ],
+  "fixed_A_catalog": {
+    "status": 200,
+    "elapsed_ms": 156.0,
+    "body": {
+      "jsonrpc": "2.0",
+      "id": 2,
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "[{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T18:41:13.092316+08:00\",\"updated_at\":\"2026-12-15T18:41:13.092317+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"201c0bf9-4d32-4401-9422-d83fe2be901a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-1926dd18a54d\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T20:32:07.065158+08:00\",\"updated_at\":\"2026-12-15T20:32:07.065158+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"bf82fbf0-f0d2-43fd-aebe-4b839655ef1a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-e90bccf737ed\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T16:49:41.260609+08:00\",\"updated_at\":\"2026-12-15T16:49:41.260609+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"c1c19088-d74d-4c89-9b13-8dd8695c4123\",\"tenant_id\":10001,\"name\":\"scope-bc3361b2-business-A\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true}]"
+          }
+        ]
+      }
+    },
+    "error": null,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "[{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T18:41:13.092316+08:00\",\"updated_at\":\"2026-12-15T18:41:13.092317+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"201c0bf9-4d32-4401-9422-d83fe2be901a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-1926dd18a54d\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T20:32:07.065158+08:00\",\"updated_at\":\"2026-12-15T20:32:07.065158+08:00\",\"type\":\"document\",\"document_count\":0,\"id\":\"bf82fbf0-f0d2-43fd-aebe-4b839655ef1a\",\"tenant_id\":10001,\"name\":\"document-lifecycle-e90bccf737ed\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true},{\"description\":\"\",\"creator_name\":\"scope-bc3361b2-reader\",\"created_at\":\"2026-12-15T16:49:41.260609+08:00\",\"updated_at\":\"2026-12-15T16:49:41.260609+08:00\",\"type\":\"document\",\"document_count\":1,\"id\":\"c1c19088-d74d-4c89-9b13-8dd8695c4123\",\"tenant_id\":10001,\"name\":\"scope-bc3361b2-business-A\",\"space\":\"scope-bc3361b2-A\",\"public\":false,\"capabilities\":[\"keyword\",\"semantic\",\"hybrid\"],\"searchable\":true}]"
+        }
+      ]
+    },
+    "stage": "tools/call",
+    "initialize_result": {
+      "protocolVersion": "2024-11-05",
+      "capabilities": {
+        "tools": {}
+      },
+      "serverInfo": {
+        "name": "knowhub-personal",
+        "version": "0.2.0"
+      },
+      "instructions": "Start with list_knowledge_bases to discover the current Key's authorized scope\nand real search capabilities. Never guess unauthorized KB IDs. Use search_documents first for document titles,\nfilenames or existence questions across all authorized KBs; optionally narrow by exact KB IDs.\nUse grep_chunks or search_knowledge mode=keyword for precise terms, semantic for meaning,\nand hybrid (default) for general retrieval. An index or runtime fallback is reported explicitly.\nUse read_document with the returned knowledge_id; page with offset and limit until all chunks are read.\nPartial, failed, no_scope and no_searchable_index do not mean that knowledge does not exist.\nReport failures or incomplete scope honestly; never claim absence from an incomplete search.\nOptional knowledge_base_ids omitted, null or [] means all authorized scope. Ambiguous KB names require an exact ID."
+    }
+  },
+  "fixed_A_D_read_denied": {
+    "status": 200,
+    "elapsed_ms": 32.0,
+    "body": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "result": {
+        "content": [
+          {
+            "type": "text",
+            "text": "resource denied or unavailable"
+          }
+        ],
+        "isError": true
+      }
+    },
+    "error": null,
+    "result": {
+      "content": [
+        {
+          "type": "text",
+          "text": "resource denied or unavailable"
+        }
+      ],
+      "isError": true
+    },
+    "stage": "tools/call",
+    "initialize_result": {
+      "protocolVersion": "2024-11-05",
+      "capabilities": {
+        "tools": {}
+      },
+      "serverInfo": {
+        "name": "knowhub-personal",
+        "version": "0.2.0"
+      },
+      "instructions": "Start with list_knowledge_bases to discover the current Key's authorized scope\nand real search capabilities. Never guess unauthorized KB IDs. Use search_documents first for document titles,\nfilenames or existence questions across all authorized KBs; optionally narrow by exact KB IDs.\nUse grep_chunks or search_knowledge mode=keyword for precise terms, semantic for meaning,\nand hybrid (default) for general retrieval. An index or runtime fallback is reported explicitly.\nUse read_document with the returned knowledge_id; page with offset and limit until all chunks are read.\nPartial, failed, no_scope and no_searchable_index do not mean that knowledge does not exist.\nReport failures or incomplete scope honestly; never claim absence from an incomplete search.\nOptional knowledge_base_ids omitted, null or [] means all authorized scope. Ambiguous KB names require an exact ID."
+    }
+  },
+  "personal_key_web_catalog_denied": {
+    "status": 403,
+    "body": {
+      "error": "Forbidden: API key scope does not allow this operation"
+    },
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Request-Id": "9620e87b-6d65-4e22-bd74-972cb4ea3af2",
+      "Date": "Tue, 15 Dec 2026 13:20:58 GMT",
+      "Content-Length": "66",
+      "Connection": "close"
+    },
+    "elapsed_ms": 0.0
+  },
+  "web_forged_D_tenant_header_denied": {
+    "status": 403,
+    "body": {
+      "error": "Forbidden: insufficient permissions to access target workspace"
+    },
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8",
+      "X-Request-Id": "3ae0e70b-b729-4246-8027-10bedae1b358",
+      "Date": "Tue, 15 Dec 2026 13:20:58 GMT",
+      "Content-Length": "74",
+      "Connection": "close"
+    },
+    "elapsed_ms": 15.0
+  },
+  "fixed_key_revoked_after_test": true
+}

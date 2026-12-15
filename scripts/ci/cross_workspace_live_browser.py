@@ -4,7 +4,7 @@ Owns only the local browser process and loopback SSH tunnels. It verifies the
 isolated stack manifest and frontend/app containers (labels, image, loopback
 port) before exposing the frontend, loads fixture credentials from the remote
 0600 private state into memory only (passed to the Node driver over stdin), and
-writes sanitized receipts. No mocks, no page.route, no deployment mutations.
+writes sanitized receipts. No mocks, no synthetic auth, no page.route, no deployment mutations.
 """
 
 from __future__ import annotations
@@ -201,6 +201,22 @@ def main() -> int:
         "Omit for selector-only evidence (no model call).",
     )
     parser.add_argument(
+        "--existing-session-id",
+        default="",
+        help="Open an existing completed chat session through the real UI without issuing a model call.",
+    )
+    parser.add_argument(
+        "--expected-assistant-message-id",
+        default="",
+        help="Optional persisted assistant message id expected for the existing-session source checks.",
+    )
+    parser.add_argument(
+        "--rag-timeline-trigger",
+        action="store_true",
+        help="Existing-session mode only: exercise RagPipelineProgress retrieval-step reference trigger "
+        "via real sidebar navigation, and report NOT_RUN if no actual RAG timeline renders.",
+    )
+    parser.add_argument(
         "--corpus",
         type=Path,
         default=None,
@@ -211,9 +227,17 @@ def main() -> int:
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     started_at = utc_now_iso()
+    existing_session_id = (args.existing_session_id or "").strip()
+    expected_assistant_message_id = (args.expected_assistant_message_id or "").strip()
+    if existing_session_id and not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", existing_session_id):
+        raise ValueError("existing-session-id must be a UUID")
+    if expected_assistant_message_id and not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", expected_assistant_message_id):
+        raise ValueError("expected-assistant-message-id must be a UUID")
+    mode = "existing_session" if existing_session_id else ("chat" if args.query else "selector_only")
+    selector_only = mode == "selector_only"
     args.output_dir.mkdir(parents=True, exist_ok=True)
     wrapper_receipt = {
-        "schema_version": "cross-workspace-live-browser-wrapper.v1",
+        "schema_version": "cross-workspace-live-browser-wrapper.v2",
         "status": "FAIL",
         "started_at": started_at,
         "source_sha": manifest.get("source_sha"),
@@ -221,8 +245,14 @@ def main() -> int:
         "frontend_image": (manifest.get("images") or {}).get("frontend"),
         "frontend_image_id": manifest.get("frontend_image_id"),
         "project": manifest.get("project"),
-        "selector_only": not bool(args.query),
+        "mode": mode,
+        "selector_only": selector_only,
+        "existing_session_id": existing_session_id or None,
+        "expected_assistant_message_id": expected_assistant_message_id or None,
+        "rag_timeline_trigger_requested": bool(args.rag_timeline_trigger),
+        "model_call_expected": mode == "chat",
         "mock_routes_used": False,
+        "synthetic_auth_used": False,
         "expected_spaces_source": None,
     }
     try:
@@ -250,6 +280,10 @@ def main() -> int:
             "spaces": spaces,
             "expected_spaces": expected_spaces,
             "query": args.query,
+            "mode": mode,
+            "existing_session_id": existing_session_id,
+            "expected_assistant_message_id": expected_assistant_message_id,
+            "rag_timeline_trigger": bool(args.rag_timeline_trigger),
         }
         secret_values = [subject.get("password", ""), subject.get("token", ""), subject.get("refresh_token", "")]
 
@@ -310,7 +344,9 @@ def main() -> int:
     )
     print(json.dumps({
         "status": wrapper_receipt["status"],
+        "mode": wrapper_receipt["mode"],
         "selector_only": wrapper_receipt["selector_only"],
+        "existing_session_id": wrapper_receipt["existing_session_id"],
         "wrapper_receipt": str(args.output_dir / "wrapper-receipt.json"),
         "browser_receipt": str(args.output_dir / "browser-receipt.json"),
         "failure": wrapper_receipt.get("error") or (wrapper_receipt.get("driver_summary") or {}).get("failure"),

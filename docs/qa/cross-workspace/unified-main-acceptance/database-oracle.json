@@ -1,0 +1,133 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "transaction_read_only": true,
+  "actual_indexed_vectors": [
+    {
+      "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+      "tenant_id": 10001,
+      "dimension": 1024,
+      "actual_vector_dimensions": 1024,
+      "embedding_rows": 2
+    },
+    {
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "tenant_id": 10002,
+      "dimension": 1024,
+      "actual_vector_dimensions": 1024,
+      "embedding_rows": 2
+    },
+    {
+      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "tenant_id": 10003,
+      "dimension": 1536,
+      "actual_vector_dimensions": 1536,
+      "embedding_rows": 2
+    },
+    {
+      "knowledge_id": "846f1842-b87a-4155-89b7-d0db4a866fa5",
+      "tenant_id": 10004,
+      "dimension": 1024,
+      "actual_vector_dimensions": 1024,
+      "embedding_rows": 2
+    }
+  ],
+  "verified_evidence_closure": [
+    {
+      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+      "metadata": {
+        "tenant_id": "10003",
+        "web_source_updated_at": "2026-12-15T08:50:21.429433Z"
+      }
+    },
+    {
+      "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+      "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "metadata": {
+        "tenant_id": "10002",
+        "web_source_updated_at": "2026-12-15T10:27:17.876581Z"
+      }
+    },
+    {
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "metadata": {
+        "tenant_id": "10002",
+        "web_source_updated_at": "2026-12-15T08:50:03.409161Z"
+      }
+    },
+    {
+      "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+      "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+      "metadata": {
+        "tenant_id": "10002",
+        "web_source_updated_at": "2026-12-15T10:25:21.70805Z"
+      }
+    },
+    {
+      "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+      "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "metadata": {
+        "tenant_id": "10001",
+        "web_source_updated_at": "2026-12-15T08:49:53.509305Z"
+      }
+    }
+  ],
+  "live_evidence_owner_and_version_checks": [
+    {
+      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "tenant_id": 10003,
+      "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+      "not_deleted": true,
+      "enable_status": "enabled",
+      "kb_matches": true,
+      "owner_matches": true,
+      "version_matches": true
+    },
+    {
+      "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+      "tenant_id": 10002,
+      "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "not_deleted": true,
+      "enable_status": "enabled",
+      "kb_matches": true,
+      "owner_matches": true,
+      "version_matches": true
+    },
+    {
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "tenant_id": 10002,
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "not_deleted": true,
+      "enable_status": "enabled",
+      "kb_matches": true,
+      "owner_matches": true,
+      "version_matches": true
+    },
+    {
+      "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+      "tenant_id": 10002,
+      "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+      "not_deleted": true,
+      "enable_status": "enabled",
+      "kb_matches": true,
+      "owner_matches": true,
+      "version_matches": true
+    },
+    {
+      "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+      "tenant_id": 10001,
+      "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "not_deleted": true,
+      "enable_status": "enabled",
+      "kb_matches": true,
+      "owner_matches": true,
+      "version_matches": true
+    }
+  ],
+  "additional_authorized_evidence_ids": [
+    "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+    "55a48099-d88a-425a-a5a2-a89c5e079188"
+  ]
+}

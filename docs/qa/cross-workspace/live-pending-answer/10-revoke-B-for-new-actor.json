@@ -1,0 +1,19 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "10-revoke-B-for-new-actor.json",
+  "timestamp_utc": "2026-12-15T10:59:51.136564+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "owner_role": "original_admin",
+  "target_new_user_id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+  "tenant_id": 10002,
+  "http_status": 200,
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/tenants/10002/members/8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+    "status": 200
+  },
+  "client_revoke_started_stream_ms": 5187.0,
+  "client_revoke_completed_stream_ms": 5250.0,
+  "note": "Frames received by the client after the local revoke request was started are ambiguous: TCP/SSE bytes may have been produced, authorized, and buffered in flight before the server processed the membership revocation. This evidence does not treat those frames as a new leak and does not establish any post-revocation guarantee from client-side timestamps. Post-revocation checks rely on the fresh-login catalog, continue-stream denial before replay headers, fresh history/source denial, and the original stream's explicit retry/error terminal event."
+}

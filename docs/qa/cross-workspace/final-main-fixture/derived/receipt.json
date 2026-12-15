@@ -1,0 +1,402 @@
+{
+  "status": "IN_PROGRESS",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "fixture_origin_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "predecessor_source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "evidence_kind": "live revalidation of existing fixtures, not creation or old QA replay",
+  "validated_at_utc": "2026-12-15T13:09:37.561445+00:00",
+  "new_model_gateway_probes": 0,
+  "knowledge_qa_verified": false,
+  "derived": {
+    "data_kb": {
+      "id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+      "name": "derived-data-scope-bc3361b2",
+      "tenant_id": 10002,
+      "type": "document",
+      "embedding_model_id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+      "summary_model_id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+      "vector_store_source": "env",
+      "indexing_strategy": {
+        "graph_enabled": false,
+        "keyword_enabled": true,
+        "vector_enabled": true,
+        "wiki_enabled": false
+      },
+      "capabilities": {
+        "faq": false,
+        "graph": false,
+        "keyword": true,
+        "vector": true,
+        "wiki": false
+      },
+      "created_at": "2026-12-15T18:25:14.807440221+08:00"
+    },
+    "data_kb_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+    "xlsx": {
+      "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+      "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+      "title": "derived-scope-bc3361b2.xlsx",
+      "file_name": "derived-scope-bc3361b2.xlsx",
+      "file_type": "xlsx",
+      "file_size": 1631,
+      "file_hash": "2100daeaf63ecbe3b6446a965ebbe1e3",
+      "generated_sha256": "14d5c8ba41ec89729b9927f4f1a3e9d807f72b65d111f48af81fff0fb25cd24c",
+      "rows": [
+        [
+          "ROW-A",
+          "Alpha",
+          17
+        ],
+        [
+          "ROW-B",
+          "Beta",
+          31
+        ]
+      ],
+      "upload_http_status": 200,
+      "upload_elapsed_ms": 172.0,
+      "index_polls": [
+        {
+          "at_utc": "2026-12-15T10:25:14.783352+00:00",
+          "parse_status": "pending",
+          "enable_status": "disabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:19.808290+00:00",
+          "parse_status": "processing",
+          "enable_status": "disabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:24.832754+00:00",
+          "parse_status": "completed",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        }
+      ],
+      "final_knowledge": {
+        "id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+        "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+        "tenant_id": 10002,
+        "type": "file",
+        "title": "derived-scope-bc3361b2.xlsx",
+        "file_name": "derived-scope-bc3361b2.xlsx",
+        "file_type": "xlsx",
+        "file_size": 1631,
+        "file_hash": "2100daeaf63ecbe3b6446a965ebbe1e3",
+        "parse_status": "completed",
+        "enable_status": "enabled",
+        "summary_status": "none",
+        "error_message": "",
+        "pending_subtasks_count": 0,
+        "embedding_model_id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+        "metadata": {
+          "submitter": {
+            "name": "scope-bc3361b2-admin",
+            "user_id": "6486a35f-ecb2-4c63-b2f3-492f8d39832c"
+          },
+          "process_overrides": {
+            "graph_enabled": false,
+            "summary_enabled": false,
+            "enable_multimodel": false
+          }
+        },
+        "updated_at": "2026-12-15T18:25:21.70805+08:00"
+      },
+      "indexed": true
+    },
+    "wiki_kb": {
+      "id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "name": "derived-wiki-scope-bc3361b2",
+      "tenant_id": 10002,
+      "embedding_model_id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+      "summary_model_id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+      "vector_store_source": "env",
+      "indexing_strategy": {
+        "graph_enabled": false,
+        "keyword_enabled": true,
+        "vector_enabled": true,
+        "wiki_enabled": true
+      },
+      "capabilities": {
+        "faq": false,
+        "graph": false,
+        "keyword": true,
+        "vector": true,
+        "wiki": true
+      },
+      "wiki_config": {
+        "extraction_granularity": "standard",
+        "ingest_batch_size": 1,
+        "ingest_map_parallel": 1,
+        "ingest_max_inflight": 1,
+        "ingest_reduce_parallel": 1,
+        "max_pages_per_ingest": 4,
+        "synthesis_model_id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c"
+      },
+      "created_at": "2026-12-15T18:25:41.950633963+08:00"
+    },
+    "wiki_kb_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+    "markdown": {
+      "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+      "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "title": "derived-scope-bc3361b2.md",
+      "file_name": "derived-scope-bc3361b2.md",
+      "file_type": "md",
+      "file_size": 37424,
+      "file_hash": "41861cbe42fa84c77e9100da929c614c",
+      "generated_md_sha256": "9233e85a61d3d063745f6828493bc2c4273104a58ff9401750c9ce73cb418206",
+      "generated_png_sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "generated_png_size": 27817,
+      "marker": "DERIVED-SOURCE-MARKER-A7F3",
+      "upload_http_status": 200,
+      "upload_elapsed_ms": 31.0,
+      "index_polls": [
+        {
+          "at_utc": "2026-12-15T10:25:41.742717+00:00",
+          "parse_status": "pending",
+          "enable_status": "disabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:46.759483+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:51.774573+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:56.795617+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:01.816908+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:06.840087+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:11.861221+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:16.881909+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:21.899143+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:26.911773+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:31.924669+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:36.936818+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:41.948888+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:46.968634+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:51.981210+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:57.003033+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:02.024053+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:07.045768+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:12.066843+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:17.088751+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:22.101383+00:00",
+          "parse_status": "completed",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        }
+      ],
+      "final_knowledge": {
+        "id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+        "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+        "tenant_id": 10002,
+        "type": "file",
+        "title": "derived-scope-bc3361b2.md",
+        "file_name": "derived-scope-bc3361b2.md",
+        "file_type": "md",
+        "file_size": 37424,
+        "file_hash": "41861cbe42fa84c77e9100da929c614c",
+        "parse_status": "completed",
+        "enable_status": "enabled",
+        "error_message": "",
+        "pending_subtasks_count": 0,
+        "updated_at": "2026-12-15T18:27:17.876581+08:00"
+      },
+      "chunks": [
+        {
+          "id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n",
+          "image_info": "",
+          "source_locators": [
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "end": 32,
+              "quote": "# Derived Source scope-bc3361b2"
+            },
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "start": 69,
+              "end": 264,
+              "quote": "This synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days."
+            },
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "start": 37401,
+              "end": 37424,
+              "quote": "End of derived source."
+            }
+          ]
+        }
+      ],
+      "resource_handles": [
+        "resource://gri505Ifki5ldU6vwOJGew"
+      ],
+      "indexed": true
+    },
+    "sessions": {
+      "files_scope": "d61bea60-e907-4afd-8b15-429ae3beead7",
+      "qa_quick": "353b3315-02d5-4588-9e66-f1f3378f7790",
+      "qa_wiki": "36c7cdd2-86f8-46b1-9b81-607fda49f371"
+    }
+  },
+  "operations": [],
+  "checks": [],
+  "limitations": [
+    "Existing ingestion reused; new QA/source checks have not run yet."
+  ],
+  "model_attempts": [],
+  "stages_completed": []
+}

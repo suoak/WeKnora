@@ -1,0 +1,14 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "06-switch-new-actor-to-A.json",
+  "timestamp_utc": "2026-12-15T10:59:45.802756+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+  "active_tenant_id": 10001,
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/auth/switch-tenant",
+    "status": 200
+  }
+}

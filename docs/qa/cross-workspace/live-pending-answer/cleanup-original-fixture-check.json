@@ -1,0 +1,19 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "cleanup-original-fixture-check.json",
+  "timestamp_utc": "2026-12-15T10:59:56.808084+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "original_fixture_preserved": true,
+  "checks": {
+    "original_actor_ids_unchanged": true,
+    "original_subject_catalog_exact_ABC": true,
+    "original_subject_ordinary": true,
+    "original_admin_still_system_admin": true
+  },
+  "original_subject_catalog_tenant_ids": [
+    10001,
+    10002,
+    10003
+  ]
+}

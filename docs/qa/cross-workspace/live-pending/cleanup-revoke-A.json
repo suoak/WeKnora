@@ -1,0 +1,19 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "cleanup-revoke-A.json",
+  "timestamp_utc": "2026-12-15T10:55:23.699975+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "owner_role": "subject",
+  "target_new_user_id": "153811eb-ae10-472b-8469-7a1eed9e553e",
+  "tenant_id": 10001,
+  "http_status": 200,
+  "response": {
+    "success": true
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/tenants/10001/members/153811eb-ae10-472b-8469-7a1eed9e553e",
+    "status": 200
+  }
+}

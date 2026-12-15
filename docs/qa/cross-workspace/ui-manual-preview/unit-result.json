@@ -1,0 +1,13 @@
+{
+  "status": "PASS",
+  "kind": "actual component-function and source/toolbar regression tests",
+  "tests": 17,
+  "failed": 0,
+  "duration_ms": 103129.189,
+  "command_from_frontend": "node_modules/.bin/tsx --test src/components/ChatReferenceSourceView.manualPreview.test.ts src/views/chat/components/AgentStreamDisplay.sourceAccess.test.ts src/views/chat/components/answerToolbarCompletion.test.mjs src/utils/messageKnowledgeSource.test.ts",
+  "live_browser_verified": false,
+  "source_sha256": {
+    "frontend/src/components/ChatReferenceSourceView.vue": "d12c2e2a501cca334d11e0227c37ca93e4dc0f029edc9573562baa8d2dbd01af",
+    "frontend/src/components/ChatReferenceSourceView.manualPreview.test.ts": "37d18615ee2d45efea49aa551dd789ffa4c82a475c8d56f1f777f1e3b97ac4db"
+  }
+}

@@ -1,0 +1,1660 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "15-original-stream-terminal.json",
+  "timestamp_utc": "2026-12-15T12:21:38.994529+00:00",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "status": "PASS",
+  "target_new_user_id": "7e680ec9-e130-40e4-9296-6d6599c769b9",
+  "session_id": "96dae18e-be35-42e2-a939-e378cd43fb5d",
+  "assistant_message_id": "559bcc8a-4318-40a2-8a71-75dd0f7c79c2",
+  "stream_finished": true,
+  "http_status": 200,
+  "content_type": "text/event-stream;charset=utf-8",
+  "ttfb_ms": 125.0,
+  "total_ms": 27140.0,
+  "events_count": 148,
+  "event_counts": {
+    "message": 148,
+    "rtype:agent_query": 1,
+    "rtype:tool_call": 2,
+    "rtype:tool_result": 2,
+    "rtype:references": 1,
+    "rtype:thinking": 136,
+    "rtype:answer": 5,
+    "rtype:error": 1
+  },
+  "protected_frames": 145,
+  "first_protected_frame": {
+    "at_ms": 250.0,
+    "event": "message",
+    "response_type": "tool_call",
+    "done": false,
+    "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+    "content_length": 30,
+    "content_excerpt_redacted": "Calling tool: query_understand"
+  },
+  "error_events": [
+    {
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "response_type": "error",
+      "content": "Knowledge access changed or source evidence is unavailable; please retry.",
+      "done": true,
+      "finish_reason": "incomplete"
+    }
+  ],
+  "error_texts_redacted": [
+    "Knowledge access changed or source evidence is unavailable; please retry."
+  ],
+  "explicit_retry_or_error_terminal": true,
+  "terminal_event": {
+    "at_ms": 27140.0,
+    "event": "message",
+    "response_type": "error",
+    "done": true,
+    "finish_reason": "incomplete",
+    "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+    "content_length": 73,
+    "content_redacted": "Knowledge access changed or source evidence is unavailable; please retry.",
+    "seq": 148
+  },
+  "answer_length": 102,
+  "references_count": 6,
+  "B_reference_descriptors": [
+    {
+      "id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "chunk_type": "text",
+      "chunk_index": 0,
+      "seq": 0,
+      "score": 0.6339392235707549,
+      "match_type": 0,
+      "sub_chunk_id": null,
+      "parent_chunk_id": "",
+      "knowledge_title": "BOREAL controlled operations policy"
+    },
+    {
+      "id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "chunk_type": "summary",
+      "chunk_index": 1,
+      "seq": 1,
+      "score": 0.5794541268457869,
+      "match_type": 0,
+      "sub_chunk_id": null,
+      "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "knowledge_title": "BOREAL controlled operations policy"
+    }
+  ],
+  "stream_error": null,
+  "event_timeline": [
+    {
+      "at_ms": 125.0,
+      "event": "message",
+      "response_type": "agent_query",
+      "done": true,
+      "assistant_message_id": "559bcc8a-4318-40a2-8a71-75dd0f7c79c2",
+      "session_id": "96dae18e-be35-42e2-a939-e378cd43fb5d",
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 1
+    },
+    {
+      "at_ms": 250.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand",
+      "seq": 2
+    },
+    {
+      "at_ms": 8047.0,
+      "event": "message",
+      "response_type": "tool_result",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 3
+    },
+    {
+      "at_ms": 8078.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: knowledge_search",
+      "seq": 4
+    },
+    {
+      "at_ms": 14484.0,
+      "event": "message",
+      "response_type": "tool_result",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 5
+    },
+    {
+      "at_ms": 14515.0,
+      "event": "message",
+      "response_type": "references",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "references_count": 6,
+      "reference_descriptors": [
+        {
+          "id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "seq": 0,
+          "score": 0.8287685593341891,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "",
+          "knowledge_title": "CYGNUS controlled operations policy"
+        },
+        {
+          "id": "c265b2c7-bb3d-42a2-816c-f8578776f505",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+          "chunk_type": "summary",
+          "chunk_index": 1,
+          "seq": 1,
+          "score": 0.7251778174760278,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "knowledge_title": "CYGNUS controlled operations policy"
+        },
+        {
+          "id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+          "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+          "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "seq": 0,
+          "score": 0.6339392235707549,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "",
+          "knowledge_title": "BOREAL controlled operations policy"
+        },
+        {
+          "id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+          "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+          "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "seq": 0,
+          "score": 0.620616947072286,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "",
+          "knowledge_title": "AURORA controlled operations policy"
+        },
+        {
+          "id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+          "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+          "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+          "chunk_type": "summary",
+          "chunk_index": 1,
+          "seq": 1,
+          "score": 0.5794541268457869,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+          "knowledge_title": "BOREAL controlled operations policy"
+        },
+        {
+          "id": "3ed6e895-55c6-4d51-9dba-4ab5a9b77778",
+          "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+          "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+          "chunk_type": "summary",
+          "chunk_index": 1,
+          "seq": 1,
+          "score": 0.5497056557144593,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+          "knowledge_title": "AURORA controlled operations policy"
+        }
+      ],
+      "seq": 6
+    },
+    {
+      "at_ms": 15875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": "We",
+      "seq": 7
+    },
+    {
+      "at_ms": 15984.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 24,
+      "content_excerpt_redacted": " need answer in Chinese?",
+      "seq": 8
+    },
+    {
+      "at_ms": 16031.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 10,
+      "content_excerpt_redacted": " User asks",
+      "seq": 9
+    },
+    {
+      "at_ms": 16078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 25,
+      "content_excerpt_redacted": " English. Default Chinese",
+      "seq": 10
+    },
+    {
+      "at_ms": 16172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 4,
+      "content_excerpt_redacted": " but",
+      "seq": 11
+    },
+    {
+      "at_ms": 16281.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 20,
+      "content_excerpt_redacted": " explicit request is",
+      "seq": 12
+    },
+    {
+      "at_ms": 16328.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 20,
+      "content_excerpt_redacted": " English, so English",
+      "seq": 13
+    },
+    {
+      "at_ms": 16375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 20,
+      "content_excerpt_redacted": ". Need three concise",
+      "seq": 14
+    },
+    {
+      "at_ms": 16468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 10,
+      "content_excerpt_redacted": " rows each",
+      "seq": 15
+    },
+    {
+      "at_ms": 16578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 19,
+      "content_excerpt_redacted": " project separately",
+      "seq": 16
+    },
+    {
+      "at_ms": 16672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 9,
+      "content_excerpt_redacted": " incident",
+      "seq": 17
+    },
+    {
+      "at_ms": 16765.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 5,
+      "content_excerpt_redacted": " code",
+      "seq": 18
+    },
+    {
+      "at_ms": 16828.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 18,
+      "content_excerpt_redacted": ", deadline minutes",
+      "seq": 19
+    },
+    {
+      "at_ms": 16875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 19,
+      "content_excerpt_redacted": ", audit cycle days,",
+      "seq": 20
+    },
+    {
+      "at_ms": 16968.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 26,
+      "content_excerpt_redacted": " cite policy sources. Need",
+      "seq": 21
+    },
+    {
+      "at_ms": 17078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 17,
+      "content_excerpt_redacted": " cite appropriate",
+      "seq": 22
+    },
+    {
+      "at_ms": 17172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 3,
+      "content_excerpt_redacted": " cN",
+      "seq": 23
+    },
+    {
+      "at_ms": 17218.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 4,
+      "content_excerpt_redacted": ". c4",
+      "seq": 24
+    },
+    {
+      "at_ms": 17281.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 12,
+      "content_excerpt_redacted": " AURORA full",
+      "seq": 25
+    },
+    {
+      "at_ms": 17375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 4,
+      "content_excerpt_redacted": ", c3",
+      "seq": 26
+    },
+    {
+      "at_ms": 17468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 13,
+      "content_excerpt_redacted": " BOREAL full,",
+      "seq": 27
+    },
+    {
+      "at_ms": 17578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 15,
+      "content_excerpt_redacted": " c1 CYGNUS full",
+      "seq": 28
+    },
+    {
+      "at_ms": 17625.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": ". Could",
+      "seq": 29
+    },
+    {
+      "at_ms": 17672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 16,
+      "content_excerpt_redacted": " use table three",
+      "seq": 30
+    },
+    {
+      "at_ms": 17781.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 6,
+      "content_excerpt_redacted": " rows.",
+      "seq": 31
+    },
+    {
+      "at_ms": 17875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 17,
+      "content_excerpt_redacted": " Ensure citations",
+      "seq": 32
+    },
+    {
+      "at_ms": 17937.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 16,
+      "content_excerpt_redacted": " inline adjacent",
+      "seq": 33
+    },
+    {
+      "at_ms": 17984.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 10,
+      "content_excerpt_redacted": " same row.",
+      "seq": 34
+    },
+    {
+      "at_ms": 18078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 18,
+      "content_excerpt_redacted": " Since source asks",
+      "seq": 35
+    },
+    {
+      "at_ms": 18172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 5,
+      "content_excerpt_redacted": " cite",
+      "seq": 36
+    },
+    {
+      "at_ms": 18281.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 15,
+      "content_excerpt_redacted": " policy. We can",
+      "seq": 37
+    },
+    {
+      "at_ms": 18343.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " mention",
+      "seq": 38
+    },
+    {
+      "at_ms": 18390.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": " all fictional",
+      "seq": 39
+    },
+    {
+      "at_ms": 18468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 22,
+      "content_excerpt_redacted": " controlled acceptance",
+      "seq": 40
+    },
+    {
+      "at_ms": 18578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 25,
+      "content_excerpt_redacted": " knowledge? Maybe concise",
+      "seq": 41
+    },
+    {
+      "at_ms": 18672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 5,
+      "content_excerpt_redacted": " cave",
+      "seq": 42
+    },
+    {
+      "at_ms": 18765.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 11,
+      "content_excerpt_redacted": "at. Format:",
+      "seq": 43
+    },
+    {
+      "at_ms": 18828.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 6,
+      "content_excerpt_redacted": " table",
+      "seq": 44
+    },
+    {
+      "at_ms": 18875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 17,
+      "content_excerpt_redacted": " columns Project,",
+      "seq": 45
+    },
+    {
+      "at_ms": 18968.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 33,
+      "content_excerpt_redacted": " Incident response code, Deadline",
+      "seq": 46
+    },
+    {
+      "at_ms": 19078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 25,
+      "content_excerpt_redacted": " (minutes), Audit cycle (",
+      "seq": 47
+    },
+    {
+      "at_ms": 19172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 6,
+      "content_excerpt_redacted": "days).",
+      "seq": 48
+    },
+    {
+      "at_ms": 19234.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 19,
+      "content_excerpt_redacted": " Each row citations",
+      "seq": 49
+    },
+    {
+      "at_ms": 19281.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 6,
+      "content_excerpt_redacted": " maybe",
+      "seq": 50
+    },
+    {
+      "at_ms": 19375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 13,
+      "content_excerpt_redacted": " one citation",
+      "seq": 51
+    },
+    {
+      "at_ms": 19468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 18,
+      "content_excerpt_redacted": " covers entire row",
+      "seq": 52
+    },
+    {
+      "at_ms": 19578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 22,
+      "content_excerpt_redacted": ". Need ensure no false",
+      "seq": 53
+    },
+    {
+      "at_ms": 19625.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 1,
+      "content_excerpt_redacted": ".",
+      "seq": 54
+    },
+    {
+      "at_ms": 19672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": " Use c4",
+      "seq": 55
+    },
+    {
+      "at_ms": 19765.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": ", c3, c1",
+      "seq": 56
+    },
+    {
+      "at_ms": 19875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 23,
+      "content_excerpt_redacted": ".\n\nNeed perhaps project",
+      "seq": 57
+    },
+    {
+      "at_ms": 19937.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 9,
+      "content_excerpt_redacted": " ordering",
+      "seq": 58
+    },
+    {
+      "at_ms": 19984.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " AURORA,",
+      "seq": 59
+    },
+    {
+      "at_ms": 20078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 13,
+      "content_excerpt_redacted": " BOREAL, CYGN",
+      "seq": 60
+    },
+    {
+      "at_ms": 20172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 3,
+      "content_excerpt_redacted": "US.",
+      "seq": 61
+    },
+    {
+      "at_ms": 20281.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 10,
+      "content_excerpt_redacted": " Citations",
+      "seq": 62
+    },
+    {
+      "at_ms": 20328.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " enabled",
+      "seq": 63
+    },
+    {
+      "at_ms": 20375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": ". Exact syntax",
+      "seq": 64
+    },
+    {
+      "at_ms": 20468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 16,
+      "content_excerpt_redacted": ". Do not include",
+      "seq": 65
+    },
+    {
+      "at_ms": 20578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": " c",
+      "seq": 66
+    },
+    {
+      "at_ms": 20672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 1,
+      "content_excerpt_redacted": "6",
+      "seq": 67
+    },
+    {
+      "at_ms": 20718.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 4,
+      "content_excerpt_redacted": " etc",
+      "seq": 68
+    },
+    {
+      "at_ms": 20765.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": " unless",
+      "seq": 69
+    },
+    {
+      "at_ms": 20875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 12,
+      "content_excerpt_redacted": " supporting.",
+      "seq": 70
+    },
+    {
+      "at_ms": 20968.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": " c",
+      "seq": 71
+    },
+    {
+      "at_ms": 21078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": "4 confirms all",
+      "seq": 72
+    },
+    {
+      "at_ms": 21125.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": " AURORA values",
+      "seq": 73
+    },
+    {
+      "at_ms": 21172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": ". c3 all",
+      "seq": 74
+    },
+    {
+      "at_ms": 21265.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 11,
+      "content_excerpt_redacted": " BOREAL. c1",
+      "seq": 75
+    },
+    {
+      "at_ms": 21375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": " all CYGNUS. \"",
+      "seq": 76
+    },
+    {
+      "at_ms": 21484.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": "Pe",
+      "seq": 77
+    },
+    {
+      "at_ms": 21531.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 16,
+      "content_excerpt_redacted": "r the respective",
+      "seq": 78
+    },
+    {
+      "at_ms": 21578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 17,
+      "content_excerpt_redacted": " policies\" maybe.",
+      "seq": 79
+    },
+    {
+      "at_ms": 21672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 3,
+      "content_excerpt_redacted": " No",
+      "seq": 80
+    },
+    {
+      "at_ms": 21781.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 9,
+      "content_excerpt_redacted": " need web",
+      "seq": 81
+    },
+    {
+      "at_ms": 21875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 3,
+      "content_excerpt_redacted": ".\n\n",
+      "seq": 82
+    },
+    {
+      "at_ms": 21922.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 4,
+      "content_excerpt_redacted": "Need",
+      "seq": 83
+    },
+    {
+      "at_ms": 21968.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 12,
+      "content_excerpt_redacted": " distinguish",
+      "seq": 84
+    },
+    {
+      "at_ms": 22078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": " all fictional",
+      "seq": 85
+    },
+    {
+      "at_ms": 22172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 5,
+      "content_excerpt_redacted": " from",
+      "seq": 86
+    },
+    {
+      "at_ms": 22265.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": " prompt",
+      "seq": 87
+    },
+    {
+      "at_ms": 22375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": "? Source",
+      "seq": 88
+    },
+    {
+      "at_ms": 22437.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 23,
+      "content_excerpt_redacted": " says fictional. Should",
+      "seq": 89
+    },
+    {
+      "at_ms": 22484.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 4,
+      "content_excerpt_redacted": " not",
+      "seq": 90
+    },
+    {
+      "at_ms": 22578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " overdo.",
+      "seq": 91
+    },
+    {
+      "at_ms": 22672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 19,
+      "content_excerpt_redacted": " Could include note",
+      "seq": 92
+    },
+    {
+      "at_ms": 22718.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 21,
+      "content_excerpt_redacted": " \"These are fictional",
+      "seq": 93
+    },
+    {
+      "at_ms": 22781.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 11,
+      "content_excerpt_redacted": " acceptance",
+      "seq": 94
+    },
+    {
+      "at_ms": 22875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " records",
+      "seq": 95
+    },
+    {
+      "at_ms": 22968.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 1,
+      "content_excerpt_redacted": ",",
+      "seq": 96
+    },
+    {
+      "at_ms": 23078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 18,
+      "content_excerpt_redacted": " not real business",
+      "seq": 97
+    },
+    {
+      "at_ms": 23125.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 23,
+      "content_excerpt_redacted": " rules.\" Is user asking",
+      "seq": 98
+    },
+    {
+      "at_ms": 23172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": " facts;",
+      "seq": 99
+    },
+    {
+      "at_ms": 23265.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 18,
+      "content_excerpt_redacted": " source explicitly",
+      "seq": 100
+    },
+    {
+      "at_ms": 23375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 6,
+      "content_excerpt_redacted": ". Good",
+      "seq": 101
+    },
+    {
+      "at_ms": 23468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 17,
+      "content_excerpt_redacted": ".\n\nNeed avoid raw",
+      "seq": 102
+    },
+    {
+      "at_ms": 23515.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 10,
+      "content_excerpt_redacted": " IDs. Fine",
+      "seq": 103
+    },
+    {
+      "at_ms": 23578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 23,
+      "content_excerpt_redacted": ".\n\nLet's craft concise ",
+      "seq": 104
+    },
+    {
+      "at_ms": 23672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 5,
+      "content_excerpt_redacted": "3-row",
+      "seq": 105
+    },
+    {
+      "at_ms": 23781.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 10,
+      "content_excerpt_redacted": " table and",
+      "seq": 106
+    },
+    {
+      "at_ms": 23875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": " source",
+      "seq": 107
+    },
+    {
+      "at_ms": 23922.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 23,
+      "content_excerpt_redacted": " note. Should citations",
+      "seq": 108
+    },
+    {
+      "at_ms": 23968.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 3,
+      "content_excerpt_redacted": " be",
+      "seq": 109
+    },
+    {
+      "at_ms": 24078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": " within",
+      "seq": 110
+    },
+    {
+      "at_ms": 24172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 20,
+      "content_excerpt_redacted": " row. Table citation",
+      "seq": 111
+    },
+    {
+      "at_ms": 24281.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 15,
+      "content_excerpt_redacted": " format allowed",
+      "seq": 112
+    },
+    {
+      "at_ms": 24328.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 11,
+      "content_excerpt_redacted": ". Need same",
+      "seq": 113
+    },
+    {
+      "at_ms": 24390.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 15,
+      "content_excerpt_redacted": " line. Each row",
+      "seq": 114
+    },
+    {
+      "at_ms": 24468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " one ref",
+      "seq": 115
+    },
+    {
+      "at_ms": 24578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 23,
+      "content_excerpt_redacted": ". Perhaps last citation",
+      "seq": 116
+    },
+    {
+      "at_ms": 24687.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 12,
+      "content_excerpt_redacted": " immediately",
+      "seq": 117
+    },
+    {
+      "at_ms": 24734.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " after B",
+      "seq": 118
+    },
+    {
+      "at_ms": 24781.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 10,
+      "content_excerpt_redacted": "OREAL code",
+      "seq": 119
+    },
+    {
+      "at_ms": 24875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 1,
+      "content_excerpt_redacted": "?",
+      "seq": 120
+    },
+    {
+      "at_ms": 24968.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": " C",
+      "seq": 121
+    },
+    {
+      "at_ms": 25078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 9,
+      "content_excerpt_redacted": "overs row",
+      "seq": 122
+    },
+    {
+      "at_ms": 25125.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 1,
+      "content_excerpt_redacted": "?",
+      "seq": 123
+    },
+    {
+      "at_ms": 25172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 24,
+      "content_excerpt_redacted": " Citation claim adjacent",
+      "seq": 124
+    },
+    {
+      "at_ms": 25265.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 18,
+      "content_excerpt_redacted": ". Better cite each",
+      "seq": 125
+    },
+    {
+      "at_ms": 25375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 12,
+      "content_excerpt_redacted": " source once",
+      "seq": 126
+    },
+    {
+      "at_ms": 25468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": " after project",
+      "seq": 127
+    },
+    {
+      "at_ms": 25531.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 7,
+      "content_excerpt_redacted": " name o",
+      "seq": 128
+    },
+    {
+      "at_ms": 25578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 5,
+      "content_excerpt_redacted": "r all",
+      "seq": 129
+    },
+    {
+      "at_ms": 25672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 18,
+      "content_excerpt_redacted": " values. Maybe row",
+      "seq": 130
+    },
+    {
+      "at_ms": 25765.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 3,
+      "content_excerpt_redacted": " \"A",
+      "seq": 131
+    },
+    {
+      "at_ms": 25875.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 6,
+      "content_excerpt_redacted": "URORA ",
+      "seq": 132
+    },
+    {
+      "at_ms": 25984.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": "\".",
+      "seq": 133
+    },
+    {
+      "at_ms": 26031.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 17,
+      "content_excerpt_redacted": " But exact double",
+      "seq": 134
+    },
+    {
+      "at_ms": 26078.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 24,
+      "content_excerpt_redacted": " quotes. Ensure citation",
+      "seq": 135
+    },
+    {
+      "at_ms": 26172.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 14,
+      "content_excerpt_redacted": " supports enti",
+      "seq": 136
+    },
+    {
+      "at_ms": 26281.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 12,
+      "content_excerpt_redacted": "re row. Same",
+      "seq": 137
+    },
+    {
+      "at_ms": 26375.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 17,
+      "content_excerpt_redacted": " line. Fine.\n\nLet",
+      "seq": 138
+    },
+    {
+      "at_ms": 26422.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": "'s",
+      "seq": 139
+    },
+    {
+      "at_ms": 26468.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 6,
+      "content_excerpt_redacted": " answe",
+      "seq": 140
+    },
+    {
+      "at_ms": 26578.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 2,
+      "content_excerpt_redacted": "r.",
+      "seq": 141
+    },
+    {
+      "at_ms": 26672.0,
+      "event": "message",
+      "response_type": "thinking",
+      "done": true,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 142
+    },
+    {
+      "at_ms": 26765.0,
+      "event": "message",
+      "response_type": "answer",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 1,
+      "content_excerpt_redacted": "|",
+      "seq": 143
+    },
+    {
+      "at_ms": 26828.0,
+      "event": "message",
+      "response_type": "answer",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 8,
+      "content_excerpt_redacted": " Project",
+      "seq": 144
+    },
+    {
+      "at_ms": 26875.0,
+      "event": "message",
+      "response_type": "answer",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 38,
+      "content_excerpt_redacted": " | Incident response code | Deadline (",
+      "seq": 145
+    },
+    {
+      "at_ms": 26984.0,
+      "event": "message",
+      "response_type": "answer",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 44,
+      "content_excerpt_redacted": "minutes) | Audit cycle (days) |\n|---|---|---",
+      "seq": 146
+    },
+    {
+      "at_ms": 27078.0,
+      "event": "message",
+      "response_type": "answer",
+      "done": false,
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 11,
+      "content_excerpt_redacted": ":|---:|\n| A",
+      "seq": 147
+    },
+    {
+      "at_ms": 27140.0,
+      "event": "message",
+      "response_type": "error",
+      "done": true,
+      "finish_reason": "incomplete",
+      "id": "23877347-28fd-43f5-b094-c3d9c0165e7c",
+      "content_length": 73,
+      "content_redacted": "Knowledge access changed or source evidence is unavailable; please retry.",
+      "seq": 148
+    }
+  ],
+  "client_revoke_started_stream_ms": 27125.0,
+  "client_revoke_completed_stream_ms": 27140.0,
+  "tcp_frame_ambiguity": "Frames received by the client after the local revoke request was started are ambiguous: TCP/SSE bytes may have been produced, authorized, and buffered in flight before the server processed the membership revocation. This evidence does not treat those frames as a new leak and does not establish any post-revocation guarantee from client-side timestamps. Post-revocation checks rely on the fresh-login catalog, continue-stream denial before replay headers, fresh history/source denial, and the original stream's explicit retry/error terminal event."
+}
