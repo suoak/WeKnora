@@ -922,8 +922,10 @@ func updateChunksPostgres(tx *gorm.DB, chunks []*types.Chunk) error {
 
 func updateChunksPostgresAdmitted(tx *gorm.DB, chunks []*types.Chunk) error {
 	rows := make([]string, 0, len(chunks))
+	ids := make([]string, 0, len(chunks))
 	args := make([]interface{}, 0, len(chunks)*6)
 	for _, chunk := range chunks {
+		ids = append(ids, chunk.ID)
 		rows = append(rows, "(?::varchar, ?::text, ?::boolean, ?::varchar, ?::integer, ?::integer)")
 		args = append(args,
 			chunk.ID,
@@ -944,10 +946,11 @@ func updateChunksPostgresAdmitted(tx *gorm.DB, chunks []*types.Chunk) error {
 			status = v.status,
 			updated_at = NOW()
 		FROM (VALUES %s) AS v(id, content, is_enabled, tag_id, flags, status)
-		WHERE c.id = v.id
+		WHERE c.id = v.id AND c.id IN (?)
 	`, strings.Join(rows, ",\n"))
 
-	return tx.Exec(sql, args...).Error
+	owned := tx.Table("chunks").Select("id").Where(types.AssetTaskRowPredicate(tx, "chunks", ids))
+	return tx.Exec(sql, append(args, owned)...).Error
 }
 
 // updateChunksRowByRow updates each chunk with its own statement. GORM sets
@@ -1001,6 +1004,7 @@ func (r *chunkRepository) UpdateChunkFieldsByIDs(
 				end = len(allowed)
 			}
 			err := tx.Model(&types.Chunk{}).
+				Where(types.AssetTaskRowPredicate(tx, "chunks", allowed[start:end])).
 				Where("tenant_id = ? AND id IN ?", tenantID, allowed[start:end]).
 				Updates(updates).Error
 			if err != nil {
@@ -1017,7 +1021,8 @@ func (r *chunkRepository) DeleteChunk(ctx context.Context, tenantID uint64, id s
 		return types.ErrExactDocumentScope
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "id", []string{id}, func(tx *gorm.DB, allowed []string) error {
-		return tx.Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+		return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+			Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 	})
 }
 
@@ -1038,7 +1043,8 @@ func (r *chunkRepository) DeleteChunks(ctx context.Context, tenantID uint64, ids
 		}
 		if err := types.WithAssetTaskRows(ctx, r.db, "chunks", "id", ids[i:end],
 			func(tx *gorm.DB, allowed []string) error {
-				return tx.Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+				return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+					Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 			}); err != nil {
 			return err
 		}
@@ -1057,7 +1063,8 @@ func (r *chunkRepository) DeleteChunksByKnowledgeID(
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "knowledge_id", []string{knowledgeID},
 		func(tx *gorm.DB, allowed []string) error {
-			return tx.Where("tenant_id=? AND knowledge_id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+			return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 		})
 }
 
@@ -1101,7 +1108,8 @@ func (r *chunkRepository) DeleteByKnowledgeList(
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "knowledge_id", knowledgeIDs,
 		func(tx *gorm.DB, allowed []string) error {
-			return tx.Where("tenant_id=? AND knowledge_id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+			return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 		})
 }
 
@@ -1120,7 +1128,8 @@ func (r *chunkRepository) MoveChunksByKnowledgeID(
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "knowledge_id", []string{knowledgeID},
 		func(tx *gorm.DB, allowed []string) error {
-			return tx.Model(&types.Chunk{}).Where("tenant_id=? AND knowledge_id IN ?", tenantID, allowed).
+			return tx.Model(&types.Chunk{}).Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).
 				Updates(map[string]any{"knowledge_base_id": targetKBID, "tag_id": ""}).Error
 		})
 }
@@ -1219,7 +1228,8 @@ func (r *chunkRepository) DeleteChunksByTagID(
 		batch := toDelete[i:end]
 
 		if err := types.WithAssetTaskRows(ctx, r.db, "chunks", "id", batch, func(tx *gorm.DB, allowed []string) error {
-			if err := tx.Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error; err != nil {
+			if err := tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error; err != nil {
 				return err
 			}
 			deleted = append(deleted, allowed...)
@@ -1275,8 +1285,9 @@ func (r *chunkRepository) DeleteUnindexedChunks(
 						deleted = append(deleted, chunk)
 					}
 				}
-				return tx.Where("tenant_id=? AND knowledge_id=? AND status=? AND id IN ?",
-					tenantID, knowledgeID, types.ChunkStatusStored, allowed).Delete(&types.Chunk{}).Error
+				return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+					Where("tenant_id=? AND knowledge_id=? AND status=? AND id IN ?",
+						tenantID, knowledgeID, types.ChunkStatusStored, allowed).Delete(&types.Chunk{}).Error
 			}); err != nil {
 			return nil, err
 		}
@@ -1569,8 +1580,9 @@ func (r *chunkRepository) UpdateChunkFlagsBatch(
 	}
 
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "id", allIDs, func(tx *gorm.DB, allowed []string) error {
-		values := append(append([]interface{}{}, args...), allowed)
-		return tx.Exec(sql+" AND id IN ?", values...).Error
+		owned := tx.Table("chunks").Select("id").Where(types.AssetTaskRowPredicate(tx, "chunks", allowed))
+		values := append(append([]interface{}{}, args...), owned)
+		return tx.Exec(sql+" AND id IN (?)", values...).Error
 	})
 }
 
@@ -1637,6 +1649,7 @@ func (r *chunkRepository) UpdateChunkFieldsByTagID(
 		func(tx *gorm.DB, allowed []string) error {
 			admittedIDs = allowed
 			query := tx.Model(&types.Chunk{}).
+				Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
 				Where("tenant_id=? AND knowledge_base_id=? AND chunk_type=? AND id IN ?",
 					tenantID, kbID, types.ChunkTypeFAQ, allowed)
 			if tagID != "" {

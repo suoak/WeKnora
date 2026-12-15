@@ -255,8 +255,9 @@ func (g *pgRepository) BatchSave(
 }
 
 // DeleteByChunkIDList deletes indices by chunk IDs
+// PostgreSQL cleanup spans every dimension for the admitted rows, as before.
 func (g *pgRepository) DeleteByChunkIDList(ctx context.Context, chunkIDList []string,
-	dimension int, knowledgeType string,
+	_ int, _ string,
 ) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
@@ -264,13 +265,13 @@ func (g *pgRepository) DeleteByChunkIDList(ctx context.Context, chunkIDList []st
 	logger.GetLogger(ctx).Infof("[Postgres] Deleting indices by chunk IDs, count: %d", len(chunkIDList))
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", chunkIDList,
 		func(tx *gorm.DB, ids []string) error {
-			return tx.Where("chunk_id IN ?", ids).Delete(&pgVector{}).Error
+			return tx.Where(types.AssetTaskRowPredicate(tx, "embeddings", ids)).Delete(&pgVector{}).Error
 		})
 }
 
 // DeleteBySourceIDList deletes indices by source IDs
 func (g *pgRepository) DeleteBySourceIDList(ctx context.Context, sourceIDList []string,
-	dimension int, knowledgeType string,
+	_ int, _ string,
 ) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
@@ -281,13 +282,13 @@ func (g *pgRepository) DeleteBySourceIDList(ctx context.Context, sourceIDList []
 	logger.GetLogger(ctx).Infof("[Postgres] Deleting indices by source IDs, count: %d", len(sourceIDList))
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "source_id", sourceIDList,
 		func(tx *gorm.DB, ids []string) error {
-			return tx.Where("source_id IN ?", ids).Delete(&pgVector{}).Error
+			return tx.Where(types.AssetTaskRowPredicate(tx, "embeddings", ids)).Delete(&pgVector{}).Error
 		})
 }
 
 // DeleteByKnowledgeIDList deletes indices by knowledge IDs
 func (g *pgRepository) DeleteByKnowledgeIDList(ctx context.Context, knowledgeIDList []string,
-	dimension int, knowledgeType string,
+	_ int, _ string,
 ) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
@@ -295,7 +296,7 @@ func (g *pgRepository) DeleteByKnowledgeIDList(ctx context.Context, knowledgeIDL
 	logger.GetLogger(ctx).Infof("[Postgres] Deleting indices by knowledge IDs, count: %d", len(knowledgeIDList))
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "knowledge_id", knowledgeIDList,
 		func(tx *gorm.DB, ids []string) error {
-			return tx.Where("knowledge_id IN ?", ids).Delete(&pgVector{}).Error
+			return tx.Where(types.AssetTaskRowPredicate(tx, "embeddings", ids)).Delete(&pgVector{}).Error
 		})
 }
 
@@ -1035,19 +1036,11 @@ func (g *pgRepository) BatchUpdateChunkEnabledStatus(ctx context.Context, chunkS
 	}
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", ids,
 		func(locked *gorm.DB, allowed []string) error {
-			permitted := map[string]bool{}
-			for _, id := range allowed {
-				permitted[id] = true
-			}
-
 			// Group chunks by enabled status for batch updates
 			enabledChunkIDs := make([]string, 0)
 			disabledChunkIDs := make([]string, 0)
 
 			for chunkID, enabled := range chunkStatusMap {
-				if !permitted[chunkID] {
-					continue
-				}
 				if enabled {
 					enabledChunkIDs = append(enabledChunkIDs, chunkID)
 				} else {
@@ -1058,6 +1051,7 @@ func (g *pgRepository) BatchUpdateChunkEnabledStatus(ctx context.Context, chunkS
 			// Batch update enabled chunks
 			if len(enabledChunkIDs) > 0 {
 				result := locked.Model(&pgVector{}).
+					Where(types.AssetTaskRowPredicate(locked, "embeddings", allowed)).
 					Where("chunk_id IN ?", enabledChunkIDs).
 					Update("is_enabled", true)
 				if result.Error != nil {
@@ -1072,6 +1066,7 @@ func (g *pgRepository) BatchUpdateChunkEnabledStatus(ctx context.Context, chunkS
 			// Batch update disabled chunks
 			if len(disabledChunkIDs) > 0 {
 				result := locked.Model(&pgVector{}).
+					Where(types.AssetTaskRowPredicate(locked, "embeddings", allowed)).
 					Where("chunk_id IN ?", disabledChunkIDs).
 					Update("is_enabled", false)
 				if result.Error != nil {
@@ -1105,23 +1100,16 @@ func (g *pgRepository) BatchUpdateChunkTagID(ctx context.Context, chunkTagMap ma
 	}
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", ids,
 		func(locked *gorm.DB, allowed []string) error {
-			permitted := map[string]bool{}
-			for _, id := range allowed {
-				permitted[id] = true
-			}
-
 			// Group chunks by tag ID for batch updates
 			tagGroups := make(map[string][]string)
 			for chunkID, tagID := range chunkTagMap {
-				if !permitted[chunkID] {
-					continue
-				}
 				tagGroups[tagID] = append(tagGroups[tagID], chunkID)
 			}
 
 			// Batch update chunks for each tag ID
 			for tagID, chunkIDs := range tagGroups {
 				result := locked.Model(&pgVector{}).
+					Where(types.AssetTaskRowPredicate(locked, "embeddings", allowed)).
 					Where("chunk_id IN ?", chunkIDs).
 					Update("tag_id", tagID)
 				if result.Error != nil {

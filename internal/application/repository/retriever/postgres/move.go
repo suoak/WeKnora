@@ -23,7 +23,8 @@ func (g *pgRepository) MoveKnowledgeIndices(
 	}
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "knowledge_id", []string{knowledgeID},
 		func(tx *gorm.DB, ids []string) error {
-			return tx.Model(&pgVector{}).Where("knowledge_base_id=? AND knowledge_id IN ?", sourceKB, ids).
+			return tx.Model(&pgVector{}).Where(types.AssetTaskRowPredicate(tx, "embeddings", ids)).
+				Where("knowledge_base_id=? AND knowledge_id=?", sourceKB, knowledgeID).
 				Updates(map[string]any{"knowledge_base_id": targetKB, "tag_id": ""}).Error
 		})
 }
