@@ -137,10 +137,7 @@ try:
   if check.returncode==0:break
   time.sleep(1)
  else:raise RuntimeError('isolated postgres readiness failed')
- if PARENT_LOCKS:
-  command+=['-run','^TestAsset(ExactParent|OrdinaryFailure|OrdinaryRouting|OrdinarySuperseded|ExactChunk|WorkspaceSnapshot|OrdinaryWriter)',
-   './internal/types','./internal/application/repository']
- elif APPLICATION:
+ if APPLICATION:
   # Existing Wiki fixtures require this exact disposable admin database name
   # and create/drop only their own synthetic child databases in this container.
   run(['docker','exec',pg,'createdb','-U','asset_test','feishu_atomic_test'])
@@ -185,7 +182,10 @@ try:
   # assertions and resource caps; bound the expanded package independently of
   # the outer compile-and-run deadline.
   'go','test','-json','-race','-p=2','-count=1','-timeout=20m']
- if APPLICATION:
+ if PARENT_LOCKS:
+  command+=['-run','^TestAsset(ExactParent|OrdinaryFailure|OrdinaryRouting|OrdinarySuperseded|ExactChunk|WorkspaceSnapshot|OrdinaryWriter)',
+   './internal/types','./internal/application/repository']
+ elif APPLICATION:
   command+=['-run','^(TestAsset|TestCopyAdmission|TestMoveAdmission|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations|TestResolveKB|TestWeb|TestKnowledgeScope|TestWikiAsset|TestWikiFinalizeProofPreflight|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
    './internal/application/service','./internal/application/service/file','./internal/application/repository',
    './internal/application/access','./internal/types','./internal/container',
