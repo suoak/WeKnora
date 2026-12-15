@@ -420,19 +420,16 @@ func (s *wikiPageService) DeletePage(ctx context.Context, kbID string, slug stri
 		return err
 	}
 
-	// Remove inbound link references from pages this page links to
-	s.removeInLinks(ctx, kbID, slug, page.OutLinks)
-
-	// Delete the page
-	if err := s.repo.Delete(ctx, kbID, slug); err != nil {
+	if err := repository.WithRegenerableWikiPageDelete(ctx, s.repo, page, func(txRepo interfaces.WikiPageRepository) error {
+		work := *s
+		work.repo = txRepo
+		work.removeInLinks(ctx, kbID, slug, page.OutLinks)
+		if err := txRepo.Delete(ctx, kbID, slug); err != nil {
+			return err
+		}
+		return txRepo.DeleteRevisionsByPage(ctx, page.ID)
+	}); err != nil {
 		return err
-	}
-
-	// Drop the snapshot history too: the page is gone from every read path,
-	// so its revisions are unreachable rows holding full content bodies.
-	// Best-effort — the page is already deleted and cannot be rolled back.
-	if err := s.repo.DeleteRevisionsByPage(ctx, page.ID); err != nil {
-		logger.Warnf(ctx, "delete wiki page revisions for %s failed: %v", page.ID, err)
 	}
 
 	// Delete synced chunk

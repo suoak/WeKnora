@@ -2521,6 +2521,9 @@ func (s *wikiIngestService) rebuildIndexPage(
 	payload WikiIngestPayload,
 	changeDesc, lang, customInstructions string,
 ) error {
+	if handled, err := s.rebuildAssetWikiIndex(ctx, chatModel, payload, lang, customInstructions); handled {
+		return err
+	}
 	strict, _ := ctx.Value(wikiFirstAddFinalizeKey{}).(bool)
 	indexPage, indexErr := s.wikiService.GetIndex(ctx, payload.KnowledgeBaseID)
 	if strict && indexErr != nil {

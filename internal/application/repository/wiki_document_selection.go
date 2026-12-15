@@ -142,7 +142,16 @@ func beginWikiDocumentGeneration(
 			return ErrWikiMCPUnverified
 		}
 		now := time.Now().UTC()
+		inputs := map[string]bool{}
+		for _, id := range activeInputs {
+			inputs[id] = true
+		}
 		for _, page := range pages {
+			if held, err := captureAssetWikiRepair(tx, page, proof, inputs, state); err != nil {
+				return err
+			} else if held {
+				continue
+			}
 			err := verifyWikiProof(tx, page, proof, false, nil)
 			if err == nil {
 				if modelInputs != nil {
@@ -608,8 +617,20 @@ func selectWikiInputs(
 	// repeating the KB-level dependency preflight for every ready document
 	// adds unnecessary work to both generation and browser reads.
 	ready := map[string]bool{}
+	withdrawn := map[string]bool{}
+	if generation && types.AssetLifecycleGuardsEnabled(tx) {
+		for _, doc := range docs {
+			gone, err := assetWikiSourceWithdrawn(tx, tenant, kb, doc.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			withdrawn[doc.ID] = gone
+		}
+	}
 	for _, doc := range docs {
 		switch {
+		case withdrawn[doc.ID]:
+			selection.Skipped[doc.ID] = "asset_source_withdrawn"
 		case replaced[doc.ID]:
 			selection.Skipped[doc.ID] = "ordinary_version_superseded"
 		case doc.EnableStatus != "enabled":
@@ -636,6 +657,8 @@ func selectWikiInputs(
 	for _, doc := range docs {
 		reason := ""
 		switch {
+		case withdrawn[doc.ID]:
+			reason = "asset_source_withdrawn"
 		case replaced[doc.ID]:
 			reason = "ordinary_version_superseded"
 		case doc.EnableStatus != "enabled":

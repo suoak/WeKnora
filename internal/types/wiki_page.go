@@ -413,9 +413,9 @@ const (
 )
 
 // WikiPrunableEditSources lists the edit sources whose snapshots may be
-// dropped by the soft cap. Everything else (user / agent / revert) survives
-// until the hard cap. Legacy rows carry an empty source, hence "".
-var WikiPrunableEditSources = []string{"", WikiEditSourcePipeline}
+// dropped by the soft cap. Authored and unknown bodies survive every ordinary
+// cap and cleanup; they require a separately protected recoverable operation.
+var WikiPrunableEditSources = []string{WikiEditSourcePipeline}
 
 // WikiRevisionPruneRequest describes the two-tier retention applied to one
 // page's snapshot history. A version threshold <= 0 disables that tier.
@@ -425,8 +425,8 @@ type WikiRevisionPruneRequest struct {
 	// when their edit source is listed in PrunableSources.
 	KeepFromVersion int
 	PrunableSources []string
-	// HardKeepFromVersion: snapshots below this version are always dropped,
-	// whatever their author.
+	// HardKeepFromVersion bounds generated snapshots only. It cannot authorize
+	// destruction of authored or unknown historical bodies.
 	HardKeepFromVersion int
 }
 

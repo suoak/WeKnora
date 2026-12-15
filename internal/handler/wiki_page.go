@@ -762,6 +762,10 @@ func (h *WikiPageHandler) DeletePage(c *gin.Context) {
 	page, _ := h.wikiService.GetPageBySlug(ctx, kbID, slug)
 
 	if err := h.wikiService.DeletePage(ctx, kbID, slug); err != nil {
+		if stderrors.Is(err, repository.ErrWikiAuthoredContentRetained) {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error(), "code": "wiki_authored_content_retained"})
+			return
+		}
 		if stderrors.Is(err, repository.ErrWikiPageNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Wiki page not found"})
 			return
