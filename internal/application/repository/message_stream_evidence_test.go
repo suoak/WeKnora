@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -63,5 +64,37 @@ func TestWebPendingStreamEvidenceAtomicBoundary(t *testing.T) {
 		require.True(t, projection.IsCompleted)
 		require.False(t, projection.ExecutionContext.KnowledgeEvidenceVerified)
 		require.Empty(t, projection.ExecutionContext.KnowledgeEvidence)
+		if db.Name() == "postgres" {
+			// Real row locks must serialize clearing against producers in other
+			// connections, not merely calls protected by one process mutex.
+			concurrent := &types.Message{
+				SessionID: "parallel-stream", Role: "assistant",
+				ExecutionContext: types.MessageExecutionContext{KnowledgeScope: message.ExecutionContext.KnowledgeScope.Clone()},
+			}
+			require.NoError(t, db.Create(concurrent).Error)
+			start := make(chan struct{})
+			failures := make(chan error, 12)
+			var workers sync.WaitGroup
+			for range 12 {
+				workers.Go(func() {
+					<-start
+					failures <- r.UpdatePendingMessageEvidence(ctx, concurrent.SessionID, concurrent.ID, types.References{a})
+				})
+			}
+			close(start)
+			require.NoError(t, r.ClearMessageEvidence(ctx, concurrent.SessionID, concurrent.ID))
+			workers.Wait()
+			close(failures)
+			for err := range failures {
+				if err != nil {
+					require.ErrorIs(t, err, access.ErrForbidden)
+				}
+			}
+			sealed, err := r.GetMessageStreamAuth(ctx, concurrent.SessionID, concurrent.ID)
+			require.NoError(t, err)
+			require.True(t, sealed.IsCompleted)
+			require.False(t, sealed.ExecutionContext.KnowledgeEvidenceVerified)
+			require.Empty(t, sealed.ExecutionContext.KnowledgeEvidence)
+		}
 	})
 }

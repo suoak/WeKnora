@@ -1,0 +1,94 @@
+testing: warning: no tests to run
+PASS
+ok      github.com/Tencent/WeKnora/internal/types   0.715s [no tests to run]
+=== RUN   TestWebKnowledgeGraphRequiresFullSourceClosure
+--- PASS: TestWebKnowledgeGraphRequiresFullSourceClosure (0.00s)
+=== RUN   TestWebKnowledgeReadScopeAuthorizationAndDetach
+--- PASS: TestWebKnowledgeReadScopeAuthorizationAndDetach (0.00s)
+=== RUN   TestWebKnowledgeReadScopeDocumentACLAndEmptySet
+--- PASS: TestWebKnowledgeReadScopeDocumentACLAndEmptySet (0.00s)
+=== RUN   TestWebKnowledgeReadScopeMalformedContextCannotFallBack
+--- PASS: TestWebKnowledgeReadScopeMalformedContextCannotFallBack (0.00s)
+=== RUN   TestWebKnowledgeCoverageFailureRemainsIncomplete
+--- PASS: TestWebKnowledgeCoverageFailureRemainsIncomplete (0.00s)
+=== RUN   TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner
+--- PASS: TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner (0.00s)
+=== RUN   TestWebKnowledgeDocumentGrantAdditionsDoNotWidenRound
+--- PASS: TestWebKnowledgeDocumentGrantAdditionsDoNotWidenRound (0.00s)
+=== RUN   TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions
+--- PASS: TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.733s
+=== RUN   TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary
+=== RUN   TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/sqlite
+=== RUN   TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary (0.10s)
+    --- PASS: TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/sqlite (0.10s)
+    --- SKIP: TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/postgres (0.00s)
+=== RUN   TestWebKnowledgeDocumentPreFilter
+=== RUN   TestWebKnowledgeDocumentPreFilter/sqlite
+
+2026/12/15 05:00:41 [32m/work/internal/application/repository/web_knowledge_filter_test.go:36 [33mSLOW SQL >= 200ms
+[0m[31;1m[868.374ms] [33m[rows:0][35m CREATE INDEX `idx_knowledge_bases_deleted_at` ON `knowledge_bases`(`deleted_at`)[0m
+
+2026/12/15 05:00:42 [32m/work/internal/application/repository/web_knowledge_filter_test.go:36 [33mSLOW SQL >= 200ms
+[0m[31;1m[700.763ms] [33m[rows:0][35m CREATE INDEX `idx_knowledge_bases_creator_id` ON `knowledge_bases`(`creator_id`)[0m
+
+2026/12/15 05:00:43 [32m/work/internal/application/repository/web_knowledge_filter_test.go:36 [33mSLOW SQL >= 200ms
+[0m[31;1m[547.909ms] [33m[rows:0][35m CREATE TABLE `knowledges` (`id` varchar(36),`tenant_id` integer,`knowledge_base_id` text,`type` text,`title` text,`description` text,`source` varchar(2048),`channel` varchar(50) DEFAULT "web",`parse_status` text,`pending_subtasks_count` integer NOT NULL DEFAULT 0,`summary_status` varchar(32) DEFAULT "none",`profile` json,`enable_status` text,`embedding_model_id` text,`file_name` text,`folder_path` varchar(1024) NOT NULL DEFAULT "",`file_type` text,`file_size` integer,`file_hash` text,`file_path` text,`storage_size` integer,`metadata` json,`custom_metadata` json NOT NULL,`last_faq_import_result` json,`created_at` datetime,`updated_at` datetime,`processed_at` datetime,`error_message` text,`deleted_at` datetime,`ingestion_record` json,PRIMARY KEY (`id`))[0m
+=== RUN   TestWebKnowledgeDocumentPreFilter/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebKnowledgeDocumentPreFilter (2.48s)
+    --- PASS: TestWebKnowledgeDocumentPreFilter/sqlite (2.48s)
+    --- SKIP: TestWebKnowledgeDocumentPreFilter/postgres (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/repository  3.330s
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/allowed
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/denied
+WARNING[2026-12-15 05:01:08.241] [caller_tenant_id=2 kb_id=public-two kb_tenant_id=1 reason=tenant lacks viewer permission for foreign-tenant KB] kb_search.go:55[AuthorizeKBAccess] | search scope rejected: unauthorized foreign-tenant KB
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/revoked-during-read
+WARNING[2026-12-15 05:01:08.241] [caller_tenant_id=2 kb_id=public-two kb_tenant_id=1 reason=tenant lacks viewer permission for foreign-tenant KB] kb_search.go:55[AuthorizeKBAccess] | search scope rejected: unauthorized foreign-tenant KB
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/changed-source
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/foreign-page
+--- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/allowed (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/denied (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/revoked-during-read (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/changed-source (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/foreign-page (0.00s)
+=== RUN   TestAgentSharedWikiPreservesOnlyVerifiedLinkLabelsAndPartialStatus
+--- PASS: TestAgentSharedWikiPreservesOnlyVerifiedLinkLabelsAndPartialStatus (0.00s)
+=== RUN   TestAgentSharedWikiPostgres
+    agent_shared_wiki_test.go:127: requires isolated migrated PostgreSQL
+--- SKIP: TestAgentSharedWikiPostgres (0.00s)
+=== RUN   TestPrepareWebKnowledgeQAScopeAndForgery
+--- PASS: TestPrepareWebKnowledgeQAScopeAndForgery (0.00s)
+=== RUN   TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+--- PASS: TestPrepareWebKnowledgeQARequiresServerAdmissionProof (0.00s)
+=== RUN   TestPrepareWebKnowledgeQABindsLiveEvidenceProvider
+--- PASS: TestPrepareWebKnowledgeQABindsLiveEvidenceProvider (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACustomAgentIntersection
+--- PASS: TestPrepareWebKnowledgeQACustomAgentIntersection (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection
+--- PASS: TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection (0.00s)
+=== RUN   TestWebSearchTargetsDocumentACLAndEmptyIntersection
+--- PASS: TestWebSearchTargetsDocumentACLAndEmptyIntersection (0.00s)
+=== RUN   TestWebKnowledgeModelGuardRevocation
+=== RUN   TestWebKnowledgeModelGuardRevocation/chat
+=== RUN   TestWebKnowledgeModelGuardRevocation/stream
+--- PASS: TestWebKnowledgeModelGuardRevocation (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/chat (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/stream (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.887s
+testing: warning: no tests to run
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 0.788s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok      github.com/Tencent/WeKnora/internal/router  0.823s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok      github.com/Tencent/WeKnora/internal/mcpserver   0.804s [no tests to run]
