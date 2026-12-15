@@ -154,11 +154,24 @@ func ordinaryKnowledge(
 	attempt int,
 	finalizing ...bool,
 ) (*types.Knowledge, *types.KnowledgeBase, error) {
+	// Read only the routing identity first. Lock KB then document before any
+	// processing/source locks, matching lifecycle Trash and PG index writes.
+	var identity struct{ KnowledgeBaseID string }
+	if err := tx.Model(&types.Knowledge{}).Select("knowledge_base_id").
+		Where("id=? AND tenant_id=?", id, tenant).Take(&identity).Error; err != nil {
+		return nil, nil, err
+	}
+	if err := types.LockAssetWriteParents(tx.Statement.Context, tx, tenant, identity.KnowledgeBaseID, id); err != nil {
+		return nil, nil, err
+	}
 	var k types.Knowledge
 	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("id=? AND tenant_id=?", id, tenant).
 		First(&k).Error; err != nil {
 		return nil, nil, err
+	}
+	if k.KnowledgeBaseID != identity.KnowledgeBaseID {
+		return nil, nil, ErrOrdinaryEmbeddingChanged
 	}
 	statusOK := k.ParseStatus == types.ParseStatusProcessing ||
 		(len(finalizing) > 0 && finalizing[0] &&
