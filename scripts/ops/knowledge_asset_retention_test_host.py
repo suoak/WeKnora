@@ -29,6 +29,9 @@ result={'source_sha':SHA,'scope':('isolated application-service business integra
  'admission':None,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
  'status':'RUNNING','created_containers':[],
  'runner_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()}
+if PARENT_LOCKS:
+ result['scope']='focused native PostgreSQL parent-lock and savepoint regression; not full application acceptance'
+ result['test_selection']='parent-locks'
 if SOURCE_FROM_ATTEMPT:result['source_archive_from_attempt']=SOURCE_FROM_ATTEMPT
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
@@ -134,7 +137,10 @@ try:
   if check.returncode==0:break
   time.sleep(1)
  else:raise RuntimeError('isolated postgres readiness failed')
- if APPLICATION:
+ if PARENT_LOCKS:
+  command+=['-run','^TestAsset(ExactParent|OrdinaryFailure|OrdinaryRouting|OrdinarySuperseded|ExactChunk|WorkspaceSnapshot|OrdinaryWriter)',
+   './internal/types','./internal/application/repository']
+ elif APPLICATION:
   # Existing Wiki fixtures require this exact disposable admin database name
   # and create/drop only their own synthetic child databases in this container.
   run(['docker','exec',pg,'createdb','-U','asset_test','feishu_atomic_test'])
@@ -268,9 +274,12 @@ def target(sha, attempt, application=False):
     return host.PARENT + ("/asset-application-" if application else "/asset-retention-") + sha[:12] + "-attempt-" + attempt
 
 
-def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt=""):
+def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt="",
+          parent_locks=False):
     if build_app and not application:
         raise ValueError("application build requires application tests")
+    if parent_locks and (not application or build_app):
+        raise ValueError("focused parent tests require application sources and cannot approve an application build")
     if cache_from:
         target(cache_from, "1", True)
         if not application:
@@ -292,6 +301,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
               + "\nPARENT=" + repr(host.PARENT)
               + "\nAPPLICATION=" + repr(application) + "\nCACHE_FROM=" + repr(cache_from)
               + "\nBUILD_APP=" + repr(build_app)
+              + "\nPARENT_LOCKS=" + repr(parent_locks)
               + "\nNETWORK_FROM=" + repr(network_from)
               + "\nSOURCE_FROM_ATTEMPT=" + repr(source_from_attempt)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
@@ -393,9 +403,10 @@ if __name__ == "__main__":
     parser.add_argument("--build-app", action="store_true")
     parser.add_argument("--network-from", default="")
     parser.add_argument("--source-from-attempt", default="")
+    parser.add_argument("--parent-locks", action="store_true")
     args = parser.parse_args()
     if args.action == "start":
         start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from,
-              args.source_from_attempt)
+              args.source_from_attempt, args.parent_locks)
     else:
         status(args.sha, args.attempt, args.application)
