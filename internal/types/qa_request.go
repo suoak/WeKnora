@@ -59,6 +59,10 @@ type QuestionOrigin struct {
 	KnowledgeID     string `json:"knowledge_id,omitempty"`
 }
 
+// KnowledgeEvidenceProvider returns a live-validated, content-free source
+// closure. It is bound by the server, never decoded from a client request.
+type KnowledgeEvidenceProvider func(context.Context) (References, error)
+
 // QARequest consolidates all parameters for KnowledgeQA and AgentQA service calls,
 // replacing the previous 14-parameter method signatures.
 // EventBus is passed separately to avoid circular dependency with the event package.
@@ -88,15 +92,17 @@ type QARequest struct {
 	// Revalidate the grant. A bare KnowledgeScope is a client request, never
 	// proof of authorization, so this flag must never be derived from request
 	// data.
-	KnowledgeScopeAdmitted bool       `json:"-"`
-	TagScopes              []TagScope // Tag-constrained KB scopes from @mentions
-	MCPServiceIDs          []string   // Per-request MCP service IDs from @mentions
-	SkillNames             []string   // Per-request skill names from @mentions
-	ImageURLs              []string   // Image URLs for multimodal input
-	ImageDescription       string     // VLM-generated image description (fallback for non-vision models)
-	UserMessageID          string     // Created user message ID
-	LocalBrowserEnabled    bool       // Explicit browser source preference for this request
-	WebSearchEnabled       bool       // Whether web search is enabled for this request
+	KnowledgeScopeAdmitted bool                            `json:"-"`
+	BindKnowledgeEvidence  func(KnowledgeEvidenceProvider) `json:"-"`
+
+	TagScopes           []TagScope // Tag-constrained KB scopes from @mentions
+	MCPServiceIDs       []string   // Per-request MCP service IDs from @mentions
+	SkillNames          []string   // Per-request skill names from @mentions
+	ImageURLs           []string   // Image URLs for multimodal input
+	ImageDescription    string     // VLM-generated image description (fallback for non-vision models)
+	UserMessageID       string     // Created user message ID
+	LocalBrowserEnabled bool       // Explicit browser source preference for this request
+	WebSearchEnabled    bool       // Whether web search is enabled for this request
 	// QuotedContext is IM quote-reply content, appended to the prompt rather than used for retrieval.
 	QuotedContext  string
 	Attachments    MessageAttachments // File attachments (processed and ready for prompt injection)
