@@ -197,6 +197,8 @@ def main():
             refreshed['images'] = dict(manifest['images'], app=build['app_image'], frontend=build['frontend_image'])
             refreshed.update(source_sha=args.source_sha, backend_source_sha=args.source_sha,
                              frontend_source_sha=args.source_sha, frontend_image_revision=args.source_sha,
+                             previous_backend_source_sha=manifest['backend_source_sha'],
+                             previous_frontend_source_sha=manifest['frontend_source_sha'],
                              app_image_id=build['app_image_id'], backend_image_id=build['app_image_id'],
                              frontend_image_id=build['frontend_image_id'],
                              binary_sha256=build['binary_sha256'],

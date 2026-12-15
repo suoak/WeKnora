@@ -1,0 +1,18 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "cleanup-catalog-after-revoke.json",
+  "timestamp_utc": "2026-12-15T12:20:15.848950+00:00",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "status": "PASS",
+  "target_new_user_id": "ecc2a02a-1500-4f2d-b21e-976c699d758d",
+  "catalog_tenant_ids": [
+    10012
+  ],
+  "personal_home_tenant_id": 10012,
+  "only_home": true,
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/sessions/knowledge-scope/catalog",
+    "status": 200
+  }
+}
