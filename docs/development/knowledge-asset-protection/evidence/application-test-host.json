@@ -23,7 +23,7 @@
     "peak_memory_bytes": 5368709120
   },
   "started_utc": "2026-12-15T17:52:01.299693+00:00",
-  "status": "RUNNING",
+  "status": "FAIL",
   "created_containers": [
     "knowhub-asset-application-1d1b6cf3723b-2-pg",
     "knowhub-asset-application-1d1b6cf3723b-2-go"
@@ -36,5 +36,19 @@
   "network_reused_from_sha": "3601cd3357eafb08f6634d8fde892bac898d26f5",
   "network_name": "knowhub-asset-application-3601cd3357ea-1-net",
   "network_internal": true,
-  "wiki_selection_native": true
+  "wiki_selection_native": true,
+  "test_exit_code": 1,
+  "test_log_sha256": "f56e6bd2883cb55027c747a00be1a9f7b3dc50ffdce3bb664c1071fc83ed7cf9",
+  "test_event_counts": {
+    "pass": 820,
+    "fail": 1,
+    "skip": 0
+  },
+  "skipped_tests": [],
+  "tests_status": "FAIL",
+  "stopped": [
+    "knowhub-asset-application-1d1b6cf3723b-2-go",
+    "knowhub-asset-application-1d1b6cf3723b-2-pg"
+  ],
+  "finished_utc": "2026-12-15T18:05:57.434053+00:00"
 }

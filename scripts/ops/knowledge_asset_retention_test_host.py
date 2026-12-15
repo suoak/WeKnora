@@ -173,7 +173,12 @@ try:
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
   '-v',str(cache_root/'go-cache')+':/root/.cache/go-build',
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
-  'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
+  # The full application selection now includes the live machine-authority
+  # matrix. Its successful sequential cases consumed the old 10-minute package
+  # budget before the final PG fixture started (1d1b6cf37 attempt 2). Retain all
+  # assertions and resource caps; bound the expanded package independently of
+  # the outer compile-and-run deadline.
+  'go','test','-json','-race','-p=2','-count=1','-timeout=20m']
  if APPLICATION:
   command+=['-run','^(TestAsset|TestCopyAdmission|TestMoveAdmission|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations|TestResolveKB|TestWeb|TestKnowledgeScope|TestWikiAsset|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
    './internal/application/service','./internal/application/service/file','./internal/application/repository',
@@ -184,7 +189,7 @@ try:
   command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()
  with (root/'tests.jsonl').open('xb') as log:
-  completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
+  completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1800)
  result['test_exit_code']=completed.returncode
  result['test_log_sha256']=hashlib.sha256((root/'tests.jsonl').read_bytes()).hexdigest()
  events=[]
