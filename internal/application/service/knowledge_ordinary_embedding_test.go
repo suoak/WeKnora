@@ -153,10 +153,11 @@ func TestOrdinaryEmbeddingServicePostgres(t *testing.T) {
 	kb.EnsureDefaults()
 	plan := types.OrdinaryEmbeddingPlan{
 		Task: types.DocumentProcessPayload{
-			TenantID:        tenant.ID,
-			KnowledgeID:     k.ID,
-			KnowledgeBaseID: kb.ID,
-			Attempt:         1,
+			AssetTaskContext: types.AssetTaskContext{LifecycleVersion: 3},
+			TenantID:         tenant.ID,
+			KnowledgeID:      k.ID,
+			KnowledgeBaseID:  kb.ID,
+			Attempt:          1,
 		},
 		StorageBytes: 1234,
 		Dimension:    3,
@@ -181,10 +182,27 @@ func TestOrdinaryEmbeddingServicePostgres(t *testing.T) {
 		)
 	}
 	require.NoError(t, db.CreateInBatches(chunks, 100).Error)
-	op, err := store.Start(ctx, k, plan)
-	require.NoError(t, err)
 	queue := &dispatchQueue{down: true}
 	svc := &knowledgeService{repo: base, task: queue}
+	emb := &ordinaryTestModel{}
+	engine := retriever.NewKVHybridRetrieveEngine(
+		pgretrieve.NewPostgresRetrieveEngineRepository(db),
+		types.PostgresRetrieverEngineType,
+	)
+	admitted := context.WithValue(withAttempt(types.WithAssetTaskFence(ctx, k.ID, 3), 1),
+		ordinaryEmbeddingTaskKey{}, plan.Task)
+	composite, err := retriever.NewCompositeRetrieveEngine(parentChildRetrieveRegistry{engine: engine},
+		tenant.RetrieverEngines.Engines)
+	require.NoError(t, err)
+	deferred, err := svc.deferOrdinaryEmbedding(admitted, kb, k, chunks, emb,
+		composite, ProcessChunksOptions{}, 1234)
+	require.NoError(t, err)
+	require.True(t, deferred)
+	op, err := store.Find(ctx, tenant.ID, k.ID, 1)
+	require.NoError(t, err)
+	persisted, err := repository.DecodeOrdinaryEmbedding(op)
+	require.NoError(t, err)
+	require.EqualValues(t, 3, persisted.Task.LifecycleVersion)
 	require.Error(t, svc.publishOrdinaryEmbedding(ctx, op))
 	parentBytes, err := json.Marshal(plan.Task)
 	require.NoError(t, err)
@@ -207,6 +225,7 @@ func TestOrdinaryEmbeddingServicePostgres(t *testing.T) {
 	require.NoError(t, json.Unmarshal(tasks[0].Payload(), &payload))
 	require.Equal(t, op.ID, payload.OrdinaryEmbeddingID)
 	require.Zero(t, payload.EmbeddingCursor)
+	require.EqualValues(t, 3, payload.LifecycleVersion)
 
 	redisFixture := miniredis.RunT(t)
 	client := asynq.NewClient(asynq.RedisClientOpt{Addr: redisFixture.Addr()})
@@ -223,11 +242,6 @@ func TestOrdinaryEmbeddingServicePostgres(t *testing.T) {
 
 	// Real hybrid indexer + PG repository, bounded synthetic provider. Each
 	// restart advances the same original attempt without reparsing its rows.
-	emb := &ordinaryTestModel{}
-	engine := retriever.NewKVHybridRetrieveEngine(
-		pgretrieve.NewPostgresRetrieveEngineRepository(db),
-		types.PostgresRetrieverEngineType,
-	)
 	for cursor := 0; cursor < 1000; cursor += 100 {
 		svc = &knowledgeService{
 			repo:           base,
@@ -260,6 +274,9 @@ func TestOrdinaryEmbeddingServicePostgres(t *testing.T) {
 	posts := 0
 	for _, task := range queued {
 		if task.Type() == types.TypeKnowledgePostProcess {
+			var post types.KnowledgePostProcessPayload
+			require.NoError(t, json.Unmarshal(task.Payload(), &post))
+			require.EqualValues(t, 3, post.LifecycleVersion)
 			posts++
 		}
 	}
