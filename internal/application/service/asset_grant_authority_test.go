@@ -186,7 +186,8 @@ func TestResourceGrantAuthorityDeniedAfterMemberRemoval(t *testing.T) {
 		sql  string
 	}{
 		{"suspended membership", `UPDATE tenant_members SET status='suspended' WHERE user_id='A' AND tenant_id=1`},
-		{"deleted membership", `UPDATE tenant_members SET deleted_at=CURRENT_TIMESTAMP WHERE user_id='A' AND tenant_id=1`},
+		{"deleted membership",
+			`UPDATE tenant_members SET deleted_at=CURRENT_TIMESTAMP WHERE user_id='A' AND tenant_id=1`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)

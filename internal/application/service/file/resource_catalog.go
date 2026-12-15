@@ -110,7 +110,8 @@ func (s *resourceCatalogFileService) SaveFile(
 	if err != nil {
 		return "", err
 	}
-	ref, err := s.register(ctx, physical, tenantID, file.Filename, file.Size, false, hex.EncodeToString(digest.Sum(nil)))
+	ref, err := s.register(ctx, physical, tenantID, file.Filename, file.Size, false,
+		hex.EncodeToString(digest.Sum(nil)))
 	if err != nil {
 		return "", err
 	}

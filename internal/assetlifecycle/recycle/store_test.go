@@ -433,7 +433,8 @@ VALUES('legacy-grant','doc','','')`).Error)
 			}
 			var sharedHasOtherOwner int64
 			must(t, db.Table("resource_bindings").
-				Where("resource_id='doc' AND owner_type='knowledge' AND owner_id='doc2'").Count(&sharedHasOtherOwner).Error)
+				Where("resource_id='doc' AND owner_type='knowledge' AND owner_id='doc2'").
+				Count(&sharedHasOtherOwner).Error)
 			if sharedHasOtherOwner != 1 {
 				t.Fatal("shared live origin binding changed", sharedHasOtherOwner)
 			}

@@ -11,7 +11,10 @@ import (
 )
 
 func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
-	for _, mutation := range []string{"deleted", "member_revoked", "content_changed", "detached", "expired", "tenant_disabled", "tenant_deleted"} {
+	mutations := []string{
+		"deleted", "member_revoked", "content_changed", "detached", "expired", "tenant_disabled", "tenant_deleted",
+	}
+	for _, mutation := range mutations {
 		t.Run(mutation, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
 			ctx := grantWebContext(f.userID, f.tenantID)
@@ -27,7 +30,8 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 			require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerTemporaryDocument,
 				document.ID, types.ResourceRelationAttachment))
 			f.ref = ref
-			require.NoError(t, f.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'viewer','active')").Error)
+			require.NoError(t, f.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) "+
+				"VALUES('B',1,'viewer','active')").Error)
 			_, err = f.catalog.CreateAccessGrant(grantWebContext("B", f.tenantID), ref, time.Hour)
 			require.Error(t, err, "another active workspace member cannot mint a known temporary handle")
 			token := f.issue(t, ctx)
@@ -37,11 +41,13 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 			case "deleted":
 				require.NoError(t, f.db.Delete(document).Error)
 			case "member_revoked":
-				require.NoError(t, f.db.Exec("UPDATE tenant_members SET status='inactive' WHERE user_id=? AND tenant_id=?", f.userID, f.tenantID).Error)
+				require.NoError(t, f.db.Exec("UPDATE tenant_members SET status='inactive' WHERE user_id=? AND tenant_id=?",
+					f.userID, f.tenantID).Error)
 			case "content_changed":
 				resource, resolveErr := f.catalog.Resolve(ctx, ref)
 				require.NoError(t, resolveErr)
-				require.NoError(t, f.db.Exec("UPDATE resources SET content_hash='changed' WHERE id=?", resource.ID).Error)
+				require.NoError(t, f.db.Exec("UPDATE resources SET content_hash='changed' WHERE id=?",
+					resource.ID).Error)
 			case "detached":
 				require.NoError(t, f.db.Model(document).Update("resource_ref", "resource://other").Error)
 			case "expired":
@@ -49,7 +55,8 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 			case "tenant_disabled":
 				require.NoError(t, f.db.Exec("UPDATE tenants SET status='disabled' WHERE id=?", f.tenantID).Error)
 			case "tenant_deleted":
-				require.NoError(t, f.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", f.tenantID).Error)
+				require.NoError(t, f.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=?",
+					f.tenantID).Error)
 			}
 			_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 			require.Error(t, err)

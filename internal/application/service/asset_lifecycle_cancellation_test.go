@@ -60,7 +60,9 @@ func TestAssetCancellationOldIntentCannotCancelRestoredGeneration(t *testing.T) 
 	var op types.TaskPendingOp
 	require.NoError(t, s.db.Where("scope_id=?", document.ID).Take(&op).Error)
 	before := string(op.Payload)
-	restored, err := s.Restore(ctx, AssetRestoreRequest{RecordIDs: []string{results[0].RecordID}, OperationID: "restore-before-fence-retry"})
+	restored, err := s.Restore(ctx, AssetRestoreRequest{
+		RecordIDs: []string{results[0].RecordID}, OperationID: "restore-before-fence-retry",
+	})
 	require.NoError(t, err)
 	require.Len(t, restored, 1)
 	require.NoError(t, s.db.Model(&op).Updates(map[string]any{"op": "cancel_tasks", "claimed_at": nil}).Error)

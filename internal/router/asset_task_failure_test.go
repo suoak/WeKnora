@@ -24,13 +24,17 @@ type assetFailureRaceRepository struct {
 	db *gorm.DB
 }
 
-func (r assetFailureRaceRepository) AssetTaskContext(ctx context.Context, tenant uint64, id, chunk string, version int64) (context.Context, bool, error) {
+func (r assetFailureRaceRepository) AssetTaskContext(
+	ctx context.Context, tenant uint64, id, chunk string, version int64,
+) (context.Context, bool, error) {
 	return r.KnowledgeRepository.(interface {
 		AssetTaskContext(context.Context, uint64, string, string, int64) (context.Context, bool, error)
 	}).AssetTaskContext(ctx, tenant, id, chunk, version)
 }
 
-func (r assetFailureRaceRepository) UpdateKnowledgeForTransfer(ctx context.Context, before, after *types.Knowledge) error {
+func (r assetFailureRaceRepository) UpdateKnowledgeForTransfer(
+	ctx context.Context, before, after *types.Knowledge,
+) error {
 	if err := r.db.Model(&journal.Record{}).Where("knowledge_id=?", before.ID).Update("version", 5).Error; err != nil {
 		return err
 	}
@@ -62,7 +66,9 @@ func TestAssetFinalFailureRequiresPersistedTaskGeneration(t *testing.T) {
 			require.NoError(t, db.AutoMigrate(&types.Knowledge{}, &journal.Record{}))
 			require.NoError(t, db.Create(&types.Knowledge{ID: "doc", TenantID: 7, KnowledgeBaseID: "kb",
 				ParseStatus: types.ParseStatusProcessing}).Error)
-			require.NoError(t, db.Create(&journal.Record{TenantID: 7, KnowledgeID: "doc", State: assetlifecycle.Active, Version: 3}).Error)
+			require.NoError(t, db.Create(&journal.Record{
+				TenantID: 7, KnowledgeID: "doc", State: assetlifecycle.Active, Version: 3,
+			}).Error)
 			db, err = types.EnableAssetLifecycleGuards(db)
 			require.NoError(t, err)
 			var repo interfaces.KnowledgeRepository = repository.NewKnowledgeRepository(db)
@@ -81,9 +87,10 @@ func TestAssetFinalFailureRequiresPersistedTaskGeneration(t *testing.T) {
 			failure := errors.New("provider unavailable")
 			// Direct middleware invocation without retry metadata follows its final
 			// attempt path, so this exercises the final-retry callback itself.
-			finalRetry := asynqdl.MiddlewareWithCallback(nil, callback)(asynq.HandlerFunc(func(context.Context, *asynq.Task) error {
+			failedHandler := asynq.HandlerFunc(func(context.Context, *asynq.Task) error {
 				return failure
-			}))
+			})
+			finalRetry := asynqdl.MiddlewareWithCallback(nil, callback)(failedHandler)
 			require.ErrorIs(t, finalRetry.ProcessTask(ctx, asynq.NewTask(types.TypeDocumentProcess, payload)), failure)
 			var row types.Knowledge
 			require.NoError(t, db.First(&row, "id=?", "doc").Error)

@@ -363,7 +363,8 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 func grantBindingOperation(bindings []resourceOwnerBinding, owner resourceOwnerBinding) types.ResourceOperation {
 	for _, binding := range bindings {
 		if binding.OwnerType == owner.OwnerType && binding.OwnerID == owner.OwnerID &&
-			(binding.Relation == types.ResourceRelationSourceFile || binding.Relation == types.ResourceRelationAttachment) {
+			(binding.Relation == types.ResourceRelationSourceFile ||
+				binding.Relation == types.ResourceRelationAttachment) {
 			return types.ResourceDownload
 		}
 	}

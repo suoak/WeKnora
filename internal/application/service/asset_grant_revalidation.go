@@ -447,7 +447,8 @@ func (l *AssetResourceAccessLoader) liveMachineOwner(
 	case types.ResourceOwnerTemporaryDocument:
 		var live int64
 		if err := db.Table("temporary_documents").
-			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND status IN ('uploaded','processing','ready') AND expires_at > ?",
+			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND "+
+				"status IN ('uploaded','processing','ready') AND expires_at > ?",
 				grant.OwnerID, ownerTenant, time.Now().UTC()).Count(&live).Error; err != nil {
 			return false
 		}

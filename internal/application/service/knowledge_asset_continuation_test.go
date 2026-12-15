@@ -19,8 +19,8 @@ func TestAssetOrdinaryEmbeddingRepublishPreservesPersistedGeneration(t *testing.
 		}
 		plan := types.OrdinaryEmbeddingPlan{
 			Version: 1, Task: parent, Dimension: 3,
-			SourceStamp: strings.Repeat("a", 64), ConfigStamp: strings.Repeat("b", 64), KBStamp: strings.Repeat("c", 64),
-			Inputs: make([]types.OrdinaryEmbeddingInput, 1000),
+			SourceStamp: strings.Repeat("a", 64), ConfigStamp: strings.Repeat("b", 64),
+			KBStamp: strings.Repeat("c", 64), Inputs: make([]types.OrdinaryEmbeddingInput, 1000),
 		}
 		persisted, err := json.Marshal(plan)
 		require.NoError(t, err)
@@ -56,7 +56,10 @@ func TestAssetDurablePostProcessInheritsParentGeneration(t *testing.T) {
 			TenantID: 7, KnowledgeID: "doc", KnowledgeBaseID: "kb", Attempt: 2}
 		queue := &dispatchQueue{}
 		svc := &knowledgeService{task: queue}
-		for _, ctx := range []context.Context{context.Background(), types.WithAssetTaskFence(context.Background(), "doc", version)} {
+		contexts := []context.Context{
+			context.Background(), types.WithAssetTaskFence(context.Background(), "doc", version),
+		}
+		for _, ctx := range contexts {
 			require.NoError(t, svc.publishDurablePostProcess(ctx, &types.TaskPendingOp{}, parent))
 		}
 		for _, task := range queue.snapshot() {

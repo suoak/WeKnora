@@ -99,17 +99,22 @@ func TestAssetWorkerBlocksLegacyDestructionBeforeHandler(t *testing.T) {
 }
 
 func TestAssetWorkerMidHandlerSupersededSkipsFailureCallback(t *testing.T) {
-	for _, failure := range []error{types.ErrAssetNotVisible, types.ErrAssetTaskSuperseded, errors.New("provider unavailable")} {
+	failures := []error{
+		types.ErrAssetNotVisible, types.ErrAssetTaskSuperseded, errors.New("provider unavailable"),
+	}
+	for _, failure := range failures {
 		t.Run(failure.Error(), func(t *testing.T) {
-			repo := &assetTaskTestRepository{admit: func(ctx context.Context, _ uint64, id, _ string, version int64) (context.Context, bool, error) {
+			admit := func(ctx context.Context, _ uint64, id, _ string, version int64) (context.Context, bool, error) {
 				return types.WithAssetTaskFence(ctx, id, version), true, nil
-			}}
+			}
+			repo := &assetTaskTestRepository{admit: admit}
 			calls, callbacks := 0, 0
 			handler := withAssetTaskFence(assetTaskTestService{repo: repo}, func(context.Context, *asynq.Task) error {
 				calls++
 				return errors.Join(errors.New("write rejected"), failure)
 			})
-			wrapped := asynqdl.MiddlewareWithCallback(nil, func(context.Context, *asynq.Task, error) { callbacks++ })(asynq.HandlerFunc(handler))
+			onFailure := func(context.Context, *asynq.Task, error) { callbacks++ }
+			wrapped := asynqdl.MiddlewareWithCallback(nil, onFailure)(asynq.HandlerFunc(handler))
 			err := wrapped.ProcessTask(context.Background(), asynq.NewTask(types.TypeDocumentProcess,
 				[]byte(`{"tenant_id":7,"knowledge_id":"doc","lifecycle_version":3}`)))
 			require.Equal(t, 1, calls)

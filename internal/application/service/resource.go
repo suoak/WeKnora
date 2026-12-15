@@ -543,7 +543,9 @@ func (s *resourceCatalog) ResolveAccessGrant(ctx context.Context, token string) 
 	return resource, err
 }
 
-func (s *resourceCatalog) ResolveAccessGrantContext(ctx context.Context, token string) (*types.StoredResource, context.Context, error) {
+func (s *resourceCatalog) ResolveAccessGrantContext(
+	ctx context.Context, token string,
+) (*types.StoredResource, context.Context, error) {
 	grant, err := s.repo.GetValidGrant(ctx, resourceLocationHash(strings.TrimSpace(token)), time.Now().UTC())
 	if err != nil {
 		return nil, nil, err

@@ -70,7 +70,8 @@ func confirmAssetTaskCancellation(ctx context.Context, db *gorm.DB,
 		var op types.TaskPendingOp
 		err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
 			Where("id=? AND task_type=? AND scope=? AND op IN ?", id,
-				assetCancellationTask, "knowledge_asset", []string{"trash", "cancel_tasks", "verify_task_fence"}).Take(&op).Error
+				assetCancellationTask, "knowledge_asset",
+				[]string{"trash", "cancel_tasks", "verify_task_fence"}).Take(&op).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil
 		}

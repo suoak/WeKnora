@@ -254,7 +254,9 @@ func TestResourceGrantRouteHidesDetachedMessageOwner(t *testing.T) {
 VALUES('route-message','req','route-session','assistant','hello')`).Error)
 
 	messageRef, err := f.catalog.Register(ctx, routeTenant, "local://1/exports/chart.png",
-		interfaces.ResourceRegistration{Kind: "image", OriginalName: "chart.png", ContentHash: "route-message-content-hash"})
+		interfaces.ResourceRegistration{
+			Kind: "image", OriginalName: "chart.png", ContentHash: "route-message-content-hash",
+		})
 	require.NoError(t, err)
 	require.NoError(t, f.catalog.Bind(ctx, messageRef, types.ResourceOwnerMessage, "route-message",
 		types.ResourceRelationArtifact))
@@ -278,16 +280,20 @@ VALUES('status-session',1,?,'t')`, routeUser).Error)
 			require.NoError(t, f.db.Exec(`INSERT INTO messages(id,request_id,session_id,role,content)
 VALUES('status-message','req','status-session','assistant','hello')`).Error)
 			ref, err := f.catalog.Register(ctx, routeTenant, "local://1/exports/workspace-status.png",
-				interfaces.ResourceRegistration{Kind: "image", OriginalName: "status.png", ContentHash: "status-image-hash"})
+				interfaces.ResourceRegistration{
+					Kind: "image", OriginalName: "status.png", ContentHash: "status-image-hash",
+				})
 			require.NoError(t, err)
-			require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerMessage, "status-message", types.ResourceRelationArtifact))
+			require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerMessage,
+				"status-message", types.ResourceRelationArtifact))
 			url, err := f.files.GetFileURL(ctx, ref)
 			require.NoError(t, err)
 			require.Equal(t, http.StatusOK, f.fetch(t, url).Code)
 			if mutation == "disabled" {
 				require.NoError(t, f.db.Exec("UPDATE tenants SET status='disabled' WHERE id=?", routeTenant).Error)
 			} else {
-				require.NoError(t, f.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", routeTenant).Error)
+				require.NoError(t, f.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=?",
+					routeTenant).Error)
 			}
 			response := f.fetch(t, url)
 			require.Equal(t, http.StatusNotFound, response.Code)

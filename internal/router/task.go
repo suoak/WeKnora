@@ -532,7 +532,8 @@ func newDeadLetterKnowledgeFailer(
 		if !ok {
 			return
 		}
-		guarded, installed, err := guard.AssetTaskContext(ctx, probe.TenantID, probe.KnowledgeID, "", probe.LifecycleVersion)
+		guarded, installed, err := guard.AssetTaskContext(ctx, probe.TenantID,
+			probe.KnowledgeID, "", probe.LifecycleVersion)
 		if err != nil || !installed {
 			return
 		}
