@@ -120,6 +120,27 @@ test('session last_request_state hydrate, restore, and firstQuery snapshot stay 
   menuStore.changeFirstQuery('hello', [], 'model-1', [], [], null, firstScope)
   firstScope.tenant_ids[0] = 999
   assert.deepEqual(menuStore.firstKnowledgeScope, { mode: 'selected', tenant_ids: [3] })
+
+  // Switching to a shared agent locks knowledgeScope to its source tenant instead of dropping it,
+  // and switching back to an own agent resets to all_accessible_workspaces.
+  settingsStore.selectAgent('shared-agent-1', '2')
+  assert.deepEqual(settingsStore.knowledgeScope, { mode: 'selected', tenant_ids: [2] })
+  assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
+
+  // Malformed shared-agent source tenant ID fails closed cleanly.
+  settingsStore.selectAgent('shared-agent-bad', '0')
+  assert.deepEqual(settingsStore.knowledgeScope, { mode: 'selected', tenant_ids: [] })
+  assert.equal(settingsStore.knowledgeScopeInvalidReason, 'invalid_tenant_id')
+
+  settingsStore.selectAgent('builtin-smart-reasoning', null)
+  assert.deepEqual(settingsStore.knowledgeScope, { mode: 'all_accessible_workspaces' })
+  assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
+
+  // Legacy session without last_request_state.knowledge_scope under a shared agent binds to its source tenant.
+  settingsStore.selectAgent('shared-agent-1', '2')
+  settingsStore.hydrateSessionInputState({ agent_id: 'shared-agent-1' }, false)
+  assert.deepEqual(settingsStore.knowledgeScope, { mode: 'selected', tenant_ids: [2] })
+  assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
 })
 
 test('knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate', async () => {

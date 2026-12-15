@@ -6,8 +6,10 @@ import { isAgentStreamAgentId } from "@/utils/agent-mode";
 import { loadAndReconcileSettings } from "@/stores/settingsStorage";
 import { isReasoningLevel, type ReasoningLevel } from "@/utils/reasoningEffort";
 import {
+  BUILTIN_WIKI_FIXER_ID,
   cloneKnowledgeScope,
   createDefaultWebKnowledgeScope,
+  parsePositiveTenantId,
   validateKnowledgeScope,
   type KnowledgeScope,
   type KnowledgeScopeMode,
@@ -470,6 +472,7 @@ export const useSettingsStore = defineStore("settings", {
     
     // 选择智能体（sourceTenantId 仅在使用共享智能体时传入）
     selectAgent(agentId: string, sourceTenantId?: string | null) {
+      const prevSourceTenantId = this.settings.selectedAgentSourceTenantId;
       this.reasoningEffortOverride = '';
       this.settings.selectedAgentId = agentId;
       this.settings.selectedAgentSourceTenantId = (sourceTenantId != null && sourceTenantId !== "") ? sourceTenantId : null;
@@ -493,6 +496,22 @@ export const useSettingsStore = defineStore("settings", {
       this.settings.selectedTags = [];
       this.settings.selectedMCPServices = [];
       this.settings.selectedSkills = [];
+      if (agentId !== BUILTIN_WIKI_FIXER_ID) {
+        if (this.settings.selectedAgentSourceTenantId) {
+          const sourceTid = parsePositiveTenantId(this.settings.selectedAgentSourceTenantId);
+          if (sourceTid) {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [sourceTid] };
+            this.knowledgeScopeInvalidReason = '';
+          } else {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [] };
+            this.knowledgeScopeInvalidReason = 'invalid_tenant_id';
+          }
+        } else if (prevSourceTenantId) {
+          this.resetKnowledgeScope();
+        } else if (this.knowledgeScope.knowledge_base_ids?.length) {
+          this.setKnowledgeScopeKBs([]);
+        }
+      }
       localStorage.setItem("WeKnora_settings", JSON.stringify(this.settings));
     },
     
@@ -663,6 +682,7 @@ export const useSettingsStore = defineStore("settings", {
         if (typeof state.web_search_enabled === "boolean") {
           this.settings.webSearchEnabled = state.web_search_enabled;
         }
+        const rawSharedSource = this.settings.selectedAgentSourceTenantId;
         if (state.knowledge_scope !== undefined && state.knowledge_scope !== null) {
           const check = validateKnowledgeScope(state.knowledge_scope);
           if (check.valid && check.normalized) {
@@ -672,6 +692,15 @@ export const useSettingsStore = defineStore("settings", {
             // Fail closed: never widen an invalid persisted knowledge_scope to all.
             this.knowledgeScope = cloneKnowledgeScope(state.knowledge_scope) || { mode: 'selected', tenant_ids: [] };
             this.knowledgeScopeInvalidReason = check.errorCode || 'invalid_mode';
+          }
+        } else if (rawSharedSource != null && rawSharedSource !== '') {
+          const sharedTid = parsePositiveTenantId(rawSharedSource);
+          if (sharedTid) {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [sharedTid] };
+            this.knowledgeScopeInvalidReason = '';
+          } else {
+            this.knowledgeScope = { mode: 'selected', tenant_ids: [] };
+            this.knowledgeScopeInvalidReason = 'invalid_tenant_id';
           }
         } else {
           // Legacy persisted session without knowledge_scope stays single-workspace.

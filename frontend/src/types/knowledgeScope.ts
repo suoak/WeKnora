@@ -5,6 +5,7 @@ export type KnowledgeScopeMode =
 
 export const MAX_KNOWLEDGE_SCOPE_TENANTS = 128;
 export const MAX_KNOWLEDGE_SCOPE_KNOWLEDGE_BASES = 256;
+export const BUILTIN_WIKI_FIXER_ID = 'builtin-wiki-fixer';
 const MAX_KNOWLEDGE_SCOPE_ID_LENGTH = 128;
 
 export interface KnowledgeScope {
@@ -63,7 +64,10 @@ export type KnowledgeScopeValidationErrorCode =
   | 'too_many_kbs'
   | 'no_active_memberships'
   | 'current_workspace_not_member'
-  | 'unauthorized_workspace';
+  | 'unauthorized_workspace'
+  | 'shared_agent_unauthorized_workspace'
+  | 'shared_agent_scope_mismatch'
+  | 'unauthorized_kb';
 
 export interface KnowledgeScopeValidationResult {
   valid: boolean;
@@ -276,14 +280,215 @@ export function resolveTargetTenantIdsForScope(
 }
 
 /**
+ * Parses a positive safe integer tenant ID. Rejects zero, negative, fractional, or non-numeric strings.
+ */
+export function parsePositiveTenantId(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value > 0 ? value : null;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) return null;
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+  }
+  return null;
+}
+
+/**
+ * Only public/hosted Embed and the locked embedded Wiki fixer retain nil/omitted scope.
+ * Normal authenticated Web shared agents must always submit an explicit server-validated KnowledgeScope.
+ */
+export function isLockedLegacyWebContext(
+  embeddedMode?: boolean,
+  agentId?: string | null,
+): boolean {
+  return Boolean(embeddedMode) || agentId === BUILTIN_WIKI_FIXER_ID;
+}
+
+export interface AgentScopeBoundary {
+  kbSelectionMode?: string | null;
+  knowledgeBases?: string[] | null;
+  isKbCompatible?: ((kb: KnowledgeScopeCatalogKB) => boolean) | null;
+}
+
+export interface ResolveWebScopeOptions {
+  embeddedMode?: boolean;
+  agentId?: string | null;
+  sharedAgentSourceTenantId?: string | number | null;
+  explicitScope?: KnowledgeScope | null;
+  storeScope?: KnowledgeScope | null;
+  memberships: ActiveWorkspaceMembership[];
+  currentTenantId: number | null | undefined;
+}
+
+export interface ResolveWebScopeResult {
+  excluded: boolean;
+  valid: boolean;
+  scope?: KnowledgeScope;
+  errorCode?: KnowledgeScopeValidationErrorCode;
+}
+
+/**
+ * Resolves the authoritative KnowledgeScope to attach to a Web QA / steer / fork / retry request.
+ * Returns { excluded: true, valid: true, scope: undefined } ONLY for Embed or locked Wiki fixer.
+ * For normal Web shared agents, binds to the shared agent's verified active member workspace
+ * and rejects unauthorized source workspaces or stale/out-of-scope tenant IDs before send.
+ */
+export function resolveWebKnowledgeScopeForSubmission(
+  opts: ResolveWebScopeOptions,
+): ResolveWebScopeResult {
+  if (isLockedLegacyWebContext(opts.embeddedMode, opts.agentId)) {
+    return { excluded: true, valid: true, scope: undefined };
+  }
+
+  const rawSource = opts.sharedAgentSourceTenantId;
+  const hasSharedSource =
+    rawSource !== undefined &&
+    rawSource !== null &&
+    String(rawSource).trim() !== '';
+
+  if (hasSharedSource) {
+    const sourceTid = parsePositiveTenantId(rawSource);
+    if (!sourceTid) {
+      return { excluded: false, valid: false, errorCode: 'invalid_tenant_id' };
+    }
+    if (!Array.isArray(opts.memberships) || opts.memberships.length === 0) {
+      return { excluded: false, valid: false, errorCode: 'no_active_memberships' };
+    }
+    const memberIds = new Set(opts.memberships.map((m) => m.tenant_id));
+    if (!memberIds.has(sourceTid)) {
+      return {
+        excluded: false,
+        valid: false,
+        errorCode: 'shared_agent_unauthorized_workspace',
+      };
+    }
+
+    const candidate = opts.explicitScope !== undefined ? opts.explicitScope : opts.storeScope;
+    if (candidate !== undefined && candidate !== null) {
+      const check = validateKnowledgeScopeAgainstMemberships(
+        candidate,
+        opts.memberships,
+        opts.currentTenantId,
+      );
+      if (!check.valid || !check.normalized) {
+        return { excluded: false, valid: false, errorCode: check.errorCode };
+      }
+      if (check.normalized.mode === 'selected') {
+        const tids = check.normalized.tenant_ids || [];
+        if (tids.length === 0 || tids.some((id) => id !== sourceTid)) {
+          return {
+            excluded: false,
+            valid: false,
+            errorCode: 'shared_agent_scope_mismatch',
+          };
+        }
+      } else if (
+        opts.explicitScope !== undefined &&
+        opts.explicitScope !== null &&
+        check.normalized.mode === 'current_workspace' &&
+        Number(opts.currentTenantId) !== sourceTid
+      ) {
+        return {
+          excluded: false,
+          valid: false,
+          errorCode: 'shared_agent_scope_mismatch',
+        };
+      }
+      const kbs = check.normalized.knowledge_base_ids?.length
+        ? [...check.normalized.knowledge_base_ids]
+        : undefined;
+      return {
+        excluded: false,
+        valid: true,
+        scope: {
+          mode: 'selected',
+          tenant_ids: [sourceTid],
+          ...(kbs ? { knowledge_base_ids: kbs } : {}),
+        },
+      };
+    }
+
+    return {
+      excluded: false,
+      valid: true,
+      scope: {
+        mode: 'selected',
+        tenant_ids: [sourceTid],
+      },
+    };
+  }
+
+  const candidate =
+    opts.explicitScope !== undefined && opts.explicitScope !== null
+      ? opts.explicitScope
+      : (opts.storeScope ?? createDefaultWebKnowledgeScope());
+  const check = validateKnowledgeScopeAgainstMemberships(
+    candidate,
+    opts.memberships,
+    opts.currentTenantId,
+  );
+  if (!check.valid || !check.normalized) {
+    return { excluded: false, valid: false, errorCode: check.errorCode };
+  }
+  return { excluded: false, valid: true, scope: check.normalized };
+}
+
+/**
+ * Intersects catalog knowledge bases with an agent's original KB/source boundary.
+ */
+export function intersectCatalogKBsWithAgentBoundary(
+  kbs: KnowledgeScopeCatalogKB[],
+  agentBoundary?: AgentScopeBoundary | null,
+): KnowledgeScopeCatalogKB[] {
+  if (!Array.isArray(kbs) || kbs.length === 0) return [];
+  if (!agentBoundary) return [...kbs];
+
+  const mode = agentBoundary.kbSelectionMode;
+  if (mode === 'none') {
+    return [];
+  }
+  if (mode === 'selected') {
+    const allowed = new Set((agentBoundary.knowledgeBases || []).filter(Boolean));
+    return kbs.filter(
+      (kb) => allowed.has(kb.id) && (!agentBoundary.isKbCompatible || agentBoundary.isKbCompatible(kb)),
+    );
+  }
+  if (agentBoundary.isKbCompatible) {
+    return kbs.filter((kb) => agentBoundary.isKbCompatible!(kb));
+  }
+  return [...kbs];
+}
+
+/**
+ * Rejects any optional knowledge_base_ids filter entry outside the catalog/agent-intersected allow-set.
+ */
+export function validateScopeKbFilterAgainstCatalog(
+  scope: KnowledgeScope | null | undefined,
+  allowedKbIds: Set<string>,
+): KnowledgeScopeValidationResult {
+  if (!scope) return { valid: true, normalized: undefined };
+  if (scope.knowledge_base_ids && scope.knowledge_base_ids.length > 0) {
+    for (const id of scope.knowledge_base_ids) {
+      if (!allowedKbIds.has(id)) {
+        return { valid: false, errorCode: 'unauthorized_kb' };
+      }
+    }
+  }
+  return { valid: true, normalized: scope };
+}
+
+/**
  * Resolves visible workspaces and KBs from the authenticated session catalog,
- * intersected with active memberships and the active KnowledgeScope.
+ * intersected with active memberships, the active KnowledgeScope, and optional agent boundary.
  */
 export function resolveCatalogWorkspacesForScope(
   catalogWorkspaces: KnowledgeScopeCatalogWorkspace[],
   memberships: ActiveWorkspaceMembership[],
   currentTenantId: number | null | undefined,
   scope: KnowledgeScope,
+  agentBoundary?: AgentScopeBoundary | null,
 ): KnowledgeScopeCatalogWorkspace[] {
   const targetTenants = new Set(resolveTargetTenantIdsForScope(scope, memberships, currentTenantId));
   if (targetTenants.size === 0) return [];
@@ -292,9 +497,12 @@ export function resolveCatalogWorkspacesForScope(
   const out: KnowledgeScopeCatalogWorkspace[] = [];
   for (const ws of catalogWorkspaces) {
     if (!targetTenants.has(ws.tenant_id)) continue;
-    const filteredKbs = kbFilter
+    let filteredKbs = kbFilter
       ? ws.knowledge_bases.filter((kb) => kbFilter.has(kb.id))
       : [...ws.knowledge_bases];
+    if (agentBoundary) {
+      filteredKbs = intersectCatalogKBsWithAgentBoundary(filteredKbs, agentBoundary);
+    }
     out.push({
       tenant_id: ws.tenant_id,
       tenant_name: ws.tenant_name,
@@ -352,6 +560,12 @@ export function knowledgeScopeValidationMessageKey(code?: KnowledgeScopeValidati
       return 'knowledgeScope.errors.currentNotMember';
     case 'unauthorized_workspace':
       return 'knowledgeScope.errors.staleSelectedWorkspaces';
+    case 'shared_agent_unauthorized_workspace':
+      return 'knowledgeScope.errors.sharedAgentUnauthorizedWorkspace';
+    case 'shared_agent_scope_mismatch':
+      return 'knowledgeScope.errors.sharedAgentScopeMismatch';
+    case 'unauthorized_kb':
+      return 'knowledgeScope.errors.unauthorizedKb';
     default:
       return 'knowledgeScope.errors.invalidScope';
   }

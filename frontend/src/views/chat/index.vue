@@ -214,16 +214,18 @@ import { persistedAssistantId, previewSteerMessage, discardSteerPreview, reconci
 import { useMenuStore } from '@/stores/menu';
 import { useSettingsStore } from '@/stores/settings';
 import { useAuthStore } from '@/stores/auth';
+import { useOrganizationStore } from '@/stores/organization';
 import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog';
 import {
     cloneKnowledgeScope,
     intersectKnowledgeBaseSelection,
+    isLockedLegacyWebContext,
     knowledgeScopeValidationMessageKey,
     normalizeActiveMemberships,
-    resolveCatalogWorkspacesForScope,
+    resolveWebKnowledgeScopeForSubmission,
     validateKnowledgeScope,
-    validateKnowledgeScopeAgainstMemberships,
 } from '@/types/knowledgeScope';
+import { prepareWebKnowledgeScopeForAction } from '@/utils/webKnowledgeScopeSubmission';
 import { useBrowserConnectionStore } from '@/stores/browserConnection';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
@@ -272,6 +274,7 @@ const props = defineProps({
 const usemenuStore = useMenuStore();
 const useSettingsStoreInstance = useSettingsStore();
 const authStore = useAuthStore();
+const orgStore = useOrganizationStore();
 const scopeCatalogStore = useKnowledgeScopeCatalogStore();
 
 // Whether the active chat session is using the Agent pipeline (not quick-answer).
@@ -417,9 +420,10 @@ function applyForkLanding() {
         return false
     }
     clearForkLanding()
+    const currentAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '')
     if (
         landed.knowledgeScope &&
-        !useSettingsStoreInstance.selectedAgentSourceTenantId &&
+        !isLockedLegacyWebContext(props.embeddedMode, currentAgentId) &&
         !currentSession.value?.last_request_state?.knowledge_scope
     ) {
         useSettingsStoreInstance.setKnowledgeScope(landed.knowledgeScope)
@@ -435,9 +439,21 @@ async function handleFork(messageId) {
     const source = messagesList.find((m) => m.id === messageId)
     if (!source) return
     const sourceSessionId = session_id.value
-    const forkScopeSnapshot = !useSettingsStoreInstance.selectedAgentSourceTenantId
-        ? cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
-        : null
+    const currentAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '')
+    let forkScopeSnapshot = null
+    if (!isLockedLegacyWebContext(props.embeddedMode, currentAgentId)) {
+        const res = resolveWebKnowledgeScopeForSubmission({
+            embeddedMode: props.embeddedMode,
+            agentId: currentAgentId,
+            sharedAgentSourceTenantId: useSettingsStoreInstance.selectedAgentSourceTenantId,
+            storeScope: useSettingsStoreInstance.knowledgeScope,
+            memberships: normalizeActiveMemberships(authStore.memberships),
+            currentTenantId: Number(authStore.effectiveTenantId || authStore.currentTenantId || 0),
+        })
+        forkScopeSnapshot = res.valid && res.scope
+            ? cloneKnowledgeScope(res.scope)
+            : cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
+    }
 
     forkInFlight = true
     try {
@@ -490,9 +506,21 @@ async function handleRewind(messageId) {
     const sourceSessionId = session_id.value
     const sourceRole = source.role
     const sourceContent = source.content
-    const preRewindScope = !useSettingsStoreInstance.selectedAgentSourceTenantId
-        ? cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
-        : null
+    const currentAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '')
+    let preRewindScope = null
+    if (!isLockedLegacyWebContext(props.embeddedMode, currentAgentId)) {
+        const res = resolveWebKnowledgeScopeForSubmission({
+            embeddedMode: props.embeddedMode,
+            agentId: currentAgentId,
+            sharedAgentSourceTenantId: useSettingsStoreInstance.selectedAgentSourceTenantId,
+            storeScope: useSettingsStoreInstance.knowledgeScope,
+            memberships: normalizeActiveMemberships(authStore.memberships),
+            currentTenantId: Number(authStore.effectiveTenantId || authStore.currentTenantId || 0),
+        })
+        preRewindScope = res.valid && res.scope
+            ? cloneKnowledgeScope(res.scope)
+            : cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
+    }
 
     rewindInFlight.value = true
     rewindLockSessionId.value = sourceSessionId
@@ -550,7 +578,7 @@ async function handleRewind(messageId) {
         if (prefill) {
             inputFieldRef.value?.prefill(prefill)
         }
-        if (preRewindScope && !useSettingsStoreInstance.selectedAgentSourceTenantId) {
+        if (preRewindScope && !isLockedLegacyWebContext(props.embeddedMode, currentAgentId)) {
             useSettingsStoreInstance.setKnowledgeScope(preRewindScope)
         }
 
@@ -1136,53 +1164,57 @@ const dropSteerQueueItem = (steerId) => {
 const findSteerQueueItem = (steerId) =>
     steerQueue.value.find((item) => item.steer_id === steerId);
 
-function canProceedSteerWebScope(retryItem, explicitScope) {
+async function resolveSteerWebScope(retryItem, explicitScope) {
     if (typeof props === 'undefined' || typeof useSettingsStoreInstance === 'undefined' || typeof authStore === 'undefined' || typeof scopeCatalogStore === 'undefined') {
-        return true;
+        return { ok: true, excluded: true, scope: explicitScope || retryItem?.knowledge_scope };
     }
-    const isSharedAgent = !props.embeddedMode && Boolean(useSettingsStoreInstance.selectedAgentSourceTenantId);
-    const sourceScope = explicitScope
-        || retryItem?.knowledge_scope
-        || ((!props.embeddedMode && !isSharedAgent) ? useSettingsStoreInstance.knowledgeScope : undefined);
-    if (props.embeddedMode || isSharedAgent || !sourceScope) {
-        return true;
-    }
-    const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
-    const memberships = normalizeActiveMemberships(authStore.memberships);
-    const check = validateKnowledgeScopeAgainstMemberships(sourceScope, memberships, currentTid);
-    if (!check.valid || !check.normalized || useSettingsStoreInstance.knowledgeScopeInvalidReason) {
-        MessagePlugin.warning(t(knowledgeScopeValidationMessageKey(check.errorCode)));
-        return false;
-    }
-    if (scopeCatalogStore.status !== 'ready') {
-        if (scopeCatalogStore.status === 'idle') {
-            void scopeCatalogStore.ensureLoaded();
+    const selectedAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '');
+    const selectedAgentSourceTenantId = props.embeddedMode
+        ? undefined
+        : (useSettingsStoreInstance.selectedAgentSourceTenantId || undefined);
+    const sharedAgentEntry = selectedAgentSourceTenantId && selectedAgentId
+        ? orgStore?.sharedAgents?.find(
+            s => s.agent?.id === selectedAgentId && String(s.source_tenant_id) === String(selectedAgentSourceTenantId)
+        )
+        : undefined;
+    const explicit = explicitScope !== undefined ? explicitScope : retryItem?.knowledge_scope;
+    const check = await prepareWebKnowledgeScopeForAction({
+        embeddedMode: props.embeddedMode,
+        agentId: selectedAgentId,
+        sharedAgentSourceTenantId: selectedAgentSourceTenantId,
+        agentConfig: sharedAgentEntry?.agent?.config ?? null,
+        explicitScope: explicit,
+        storeScope: useSettingsStoreInstance.knowledgeScope,
+        storeInvalidReason: useSettingsStoreInstance.knowledgeScopeInvalidReason,
+        rawMemberships: () => authStore.memberships,
+        ensureAuthMe: () => authStore.ensureAuthMe(),
+        currentTenantId: Number(authStore.effectiveTenantId || authStore.currentTenantId || 0),
+        catalogStatus: () => scopeCatalogStore.status,
+        catalogWorkspaces: () => scopeCatalogStore.workspaces,
+        catalogErrorMessage: () => scopeCatalogStore.errorMessage,
+        ensureCatalogLoaded: () => scopeCatalogStore.ensureLoaded(),
+    });
+    if (!check.ok) {
+        if (check.errorType === 'catalog') {
+            MessagePlugin.error(check.errorMessage || t(check.messageKey));
+        } else {
+            MessagePlugin.warning(t(check.messageKey));
         }
-        MessagePlugin.error(scopeCatalogStore.errorMessage || t('knowledgeScope.errors.sendBlockedCatalog'));
-        return false;
+        return check;
     }
-    return true;
+    return check;
 }
 
 // Enter queues a follow-up; an explicit inject appears in the transcript immediately.
 const handleSteerMsg = async (value, mentionedItems = [], delivery = 'after', retryId = '', explicitScope = undefined) => {
     if (composerLocked.value) return
     if (!session_id.value || !value?.trim()) return;
-    const isSharedAgent = typeof props !== 'undefined' && typeof useSettingsStoreInstance !== 'undefined'
-        ? (!props.embeddedMode && Boolean(useSettingsStoreInstance.selectedAgentSourceTenantId))
-        : false;
     const retryItem = retryId ? findSteerQueueItem(retryId) : null;
-    if (!canProceedSteerWebScope(retryItem, explicitScope)) {
+    const scopeCheck = await resolveSteerWebScope(retryItem, explicitScope);
+    if (!scopeCheck.ok) {
         return;
     }
-    const snapshotSourceScope = explicitScope
-        || retryItem?.knowledge_scope
-        || ((typeof props !== 'undefined' && typeof useSettingsStoreInstance !== 'undefined' && !props.embeddedMode && !isSharedAgent)
-            ? useSettingsStoreInstance.knowledgeScope
-            : undefined);
-    const capturedScope = (snapshotSourceScope && typeof cloneKnowledgeScope === 'function')
-        ? cloneKnowledgeScope(snapshotSourceScope)
-        : snapshotSourceScope;
+    const capturedScope = scopeCheck.excluded ? undefined : cloneKnowledgeScope(scopeCheck.scope);
 
     if (!isReplying.value && !retryId) {
         // 空闲时没有运行中的 turn 可排队：直接走正常发送，而不是把
@@ -1473,39 +1505,42 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
     const selectedAgentSourceTenantId = props.embeddedMode
         ? undefined
         : (useSettingsStoreInstance.selectedAgentSourceTenantId || undefined);
+    const sharedAgentEntry = selectedAgentSourceTenantId && selectedAgentId
+        ? orgStore?.sharedAgents?.find(
+            s => s.agent?.id === selectedAgentId && String(s.source_tenant_id) === String(selectedAgentSourceTenantId)
+        )
+        : undefined;
 
     let validatedWebScope = undefined;
     let scopedAllowedKbSet = null;
-    if (!props.embeddedMode && !selectedAgentSourceTenantId) {
-        if (normalizeActiveMemberships(authStore.memberships).length === 0) {
-            try {
-                await authStore.ensureAuthMe();
-            } catch {
-                // Fail closed below if memberships remain empty
-            }
+    const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
+    const scopeCheck = await prepareWebKnowledgeScopeForAction({
+        embeddedMode: props.embeddedMode,
+        agentId: selectedAgentId,
+        sharedAgentSourceTenantId: selectedAgentSourceTenantId,
+        agentConfig: sharedAgentEntry?.agent?.config ?? null,
+        explicitScope: options?.knowledgeScope,
+        storeScope: useSettingsStoreInstance.knowledgeScope,
+        storeInvalidReason: useSettingsStoreInstance.knowledgeScopeInvalidReason,
+        rawMemberships: () => authStore.memberships,
+        ensureAuthMe: () => authStore.ensureAuthMe(),
+        currentTenantId: currentTid,
+        catalogStatus: () => scopeCatalogStore.status,
+        catalogWorkspaces: () => scopeCatalogStore.workspaces,
+        catalogErrorMessage: () => scopeCatalogStore.errorMessage,
+        ensureCatalogLoaded: () => scopeCatalogStore.ensureLoaded(),
+    });
+    if (!scopeCheck.ok) {
+        if (scopeCheck.errorType === 'catalog') {
+            MessagePlugin.error(scopeCheck.errorMessage || t(scopeCheck.messageKey));
+        } else {
+            MessagePlugin.warning(t(scopeCheck.messageKey));
         }
-        const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
-        const memberships = normalizeActiveMemberships(authStore.memberships);
-        const candidateScope = options?.knowledgeScope
-            ? cloneKnowledgeScope(options.knowledgeScope)
-            : cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope);
-        const validation = validateKnowledgeScopeAgainstMemberships(candidateScope, memberships, currentTid);
-        if (!validation.valid || !validation.normalized || useSettingsStoreInstance.knowledgeScopeInvalidReason) {
-            MessagePlugin.warning(t(knowledgeScopeValidationMessageKey(validation.errorCode)));
-            return;
-        }
-        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
-            await scopeCatalogStore.ensureLoaded();
-        }
-        if (scopeCatalogStore.status !== 'ready') {
-            MessagePlugin.error(scopeCatalogStore.errorMessage || t('knowledgeScope.errors.sendBlockedCatalog'));
-            return;
-        }
-        validatedWebScope = validation.normalized;
-        scopedAllowedKbSet = new Set(
-            resolveCatalogWorkspacesForScope(scopeCatalogStore.workspaces, memberships, currentTid, validatedWebScope)
-                .flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
-        );
+        return;
+    }
+    if (!scopeCheck.excluded) {
+        validatedWebScope = scopeCheck.scope;
+        scopedAllowedKbSet = scopeCheck.allowedKbIds;
     }
 
     const effectiveMentionedItems = scopedAllowedKbSet

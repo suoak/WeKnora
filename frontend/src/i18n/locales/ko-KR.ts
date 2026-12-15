@@ -8237,6 +8237,9 @@ Object.assign(messages, {
       invalidScope: '선택한 지식 검색 범위가 올바르지 않습니다.',
       sendBlockedInvalid: '전송하기 전에 잘못된 워크스페이스 범위를 수정하세요.',
       sendBlockedCatalog: '범위 지식 카탈로그를 사용할 수 없습니다. 다시 시도한 후 전송하세요.',
+      sharedAgentUnauthorizedWorkspace: '공유 에이전트의 소속 워크스페이스가 활성 멤버십에 포함되어 있지 않아 전송이 차단되었습니다.',
+      sharedAgentScopeMismatch: '선택한 범위가 공유 에이전트의 소속 워크스페이스와 일치하지 않습니다.',
+      unauthorizedKb: '필터된 지식베이스에 권한이 없거나 에이전트 범위를 벗어난 항목이 있습니다.',
     },
   },
 })

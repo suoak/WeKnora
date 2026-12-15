@@ -8299,6 +8299,9 @@ export default {
       invalidScope: '当前知识检索范围配置无效。',
       sendBlockedInvalid: '发送前请先修正无效的工作空间范围。',
       sendBlockedCatalog: '跨空间知识目录不可用，请重试加载后再发送。',
+      sharedAgentUnauthorizedWorkspace: '该共享智能体所属工作空间不在您的活跃成员资格范围内，已阻止发送。',
+      sharedAgentScopeMismatch: '当前工作空间范围与该共享智能体所属空间不一致。',
+      unauthorizedKb: '过滤的知识库中包含无权限或超出当前智能体范围的知识库。',
     },
   },
 }

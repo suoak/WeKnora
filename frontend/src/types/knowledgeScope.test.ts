@@ -1,18 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  BUILTIN_WIKI_FIXER_ID,
   MAX_KNOWLEDGE_SCOPE_KNOWLEDGE_BASES,
   MAX_KNOWLEDGE_SCOPE_TENANTS,
   cloneKnowledgeScope,
   createDefaultWebKnowledgeScope,
+  intersectCatalogKBsWithAgentBoundary,
   intersectFileSelection,
   intersectKnowledgeBaseSelection,
   intersectTagSelection,
+  isLockedLegacyWebContext,
   normalizeActiveMemberships,
+  parsePositiveTenantId,
   resolveCatalogWorkspacesForScope,
   resolveTargetTenantIdsForScope,
+  resolveWebKnowledgeScopeForSubmission,
   validateKnowledgeScope,
   validateKnowledgeScopeAgainstMemberships,
+  validateScopeKbFilterAgainstCatalog,
   type KnowledgeScope,
   type KnowledgeScopeCatalogWorkspace,
 } from './knowledgeScope.ts'
@@ -204,4 +210,127 @@ test('validateKnowledgeScopeAgainstMemberships fails closed without synthesized 
     { tenant_id: 2, tenant_name: 'Space B', knowledge_bases: [{ id: 'kb-b', name: 'B', type: 'document', tenant_id: 2 }] },
   ]
   assert.deepEqual(resolveCatalogWorkspacesForScope(catalog, memberships, 1, staleMixedSelected), [])
+})
+
+test('resolveWebKnowledgeScopeForSubmission preserves shared-agent scope and rejects unauthorized/stale workspaces', () => {
+  const memberships = normalizeActiveMemberships([
+    { tenant_id: 1, tenant_name: 'Space A', role: 'admin' },
+    { tenant_id: 2, tenant_name: 'Space B', role: 'viewer' },
+  ])
+
+  assert.equal(parsePositiveTenantId('2'), 2)
+  assert.equal(parsePositiveTenantId('0'), null)
+  assert.equal(parsePositiveTenantId('2abc'), null)
+
+  // Only Embed and locked embedded Wiki fixer retain excluded nil scope.
+  assert.equal(isLockedLegacyWebContext(true, 'builtin-smart-reasoning'), true)
+  assert.equal(isLockedLegacyWebContext(false, BUILTIN_WIKI_FIXER_ID), true)
+  assert.equal(isLockedLegacyWebContext(false, 'builtin-smart-reasoning'), false)
+
+  const embedRes = resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: true,
+    agentId: 'builtin-quick-answer',
+    sharedAgentSourceTenantId: '99',
+    memberships,
+    currentTenantId: 1,
+  })
+  assert.deepEqual(embedRes, { excluded: true, valid: true, scope: undefined })
+
+  const fixerRes = resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: false,
+    agentId: BUILTIN_WIKI_FIXER_ID,
+    sharedAgentSourceTenantId: '99',
+    memberships,
+    currentTenantId: 1,
+  })
+  assert.deepEqual(fixerRes, { excluded: true, valid: true, scope: undefined })
+
+  // Normal shared agent in active member workspace 2 submits selected:[2] even when store is default all.
+  const validShared = resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: false,
+    agentId: 'shared-agent-1',
+    sharedAgentSourceTenantId: '2',
+    storeScope: { mode: 'all_accessible_workspaces', knowledge_base_ids: ['kb-b1'] },
+    memberships,
+    currentTenantId: 1,
+  })
+  assert.deepEqual(validShared, {
+    excluded: false,
+    valid: true,
+    scope: { mode: 'selected', tenant_ids: [2], knowledge_base_ids: ['kb-b1'] },
+  })
+
+  // Shared agent in non-member workspace 3 fails closed before send (no legacy nil fallback).
+  const unauthorizedShared = resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: false,
+    agentId: 'shared-agent-2',
+    sharedAgentSourceTenantId: '3',
+    storeScope: { mode: 'all_accessible_workspaces' },
+    memberships,
+    currentTenantId: 1,
+  })
+  assert.equal(unauthorizedShared.excluded, false)
+  assert.equal(unauthorizedShared.valid, false)
+  assert.equal(unauthorizedShared.errorCode, 'shared_agent_unauthorized_workspace')
+  assert.equal(unauthorizedShared.scope, undefined)
+
+  // Malformed source tenant ID fails closed instead of falling back to no-source-scope.
+  const badSource = resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: false,
+    agentId: 'shared-agent-2',
+    sharedAgentSourceTenantId: 'not-a-number',
+    memberships,
+    currentTenantId: 1,
+  })
+  assert.equal(badSource.valid, false)
+  assert.equal(badSource.errorCode, 'invalid_tenant_id')
+
+  // Stale or mismatched explicit snapshot tenant IDs are rejected fail-closed.
+  const staleSnap = resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: false,
+    agentId: 'shared-agent-1',
+    sharedAgentSourceTenantId: '2',
+    explicitScope: { mode: 'selected', tenant_ids: [2, 999] },
+    memberships,
+    currentTenantId: 1,
+  })
+  assert.equal(staleSnap.valid, false)
+  assert.equal(staleSnap.errorCode, 'unauthorized_workspace')
+
+  const mismatchSnap = resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: false,
+    agentId: 'shared-agent-1',
+    sharedAgentSourceTenantId: '2',
+    explicitScope: { mode: 'selected', tenant_ids: [1] },
+    memberships,
+    currentTenantId: 1,
+  })
+  assert.equal(mismatchSnap.valid, false)
+  assert.equal(mismatchSnap.errorCode, 'shared_agent_scope_mismatch')
+})
+
+test('intersectCatalogKBsWithAgentBoundary and validateScopeKbFilterAgainstCatalog enforce agent KB bounds', () => {
+  const kbs = [
+    { id: 'kb-rag', name: 'RAG', type: 'document', tenant_id: 2, capabilities: { vector: true, keyword: true } },
+    { id: 'kb-wiki', name: 'Wiki', type: 'document', tenant_id: 2, capabilities: { wiki: true } },
+  ]
+  assert.deepEqual(intersectCatalogKBsWithAgentBoundary(kbs, { kbSelectionMode: 'none' }), [])
+  assert.deepEqual(
+    intersectCatalogKBsWithAgentBoundary(kbs, { kbSelectionMode: 'selected', knowledgeBases: ['kb-wiki'] }).map((k) => k.id),
+    ['kb-wiki'],
+  )
+  assert.deepEqual(
+    intersectCatalogKBsWithAgentBoundary(kbs, {
+      kbSelectionMode: 'all',
+      isKbCompatible: (kb) => Boolean(kb.capabilities?.vector),
+    }).map((k) => k.id),
+    ['kb-rag'],
+  )
+
+  const kbCheckFail = validateScopeKbFilterAgainstCatalog(
+    { mode: 'selected', tenant_ids: [2], knowledge_base_ids: ['kb-wiki'] },
+    new Set(['kb-rag']),
+  )
+  assert.equal(kbCheckFail.valid, false)
+  assert.equal(kbCheckFail.errorCode, 'unauthorized_kb')
 })

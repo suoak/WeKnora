@@ -5,7 +5,7 @@
 This document specifies the frontend UI and state-lifecycle implementation for cross-workspace Web QA, matching the backend `types.KnowledgeScope` contract (`internal/types/knowledge_scope.go`) and consuming the authenticated member catalog endpoint (`GET /api/v1/sessions/knowledge-scope/catalog`).
 
 Owned artifacts:
-- `frontend/src/types/knowledgeScope.ts` (+ `knowledgeScope.test.ts`)
+- `frontend/src/types/knowledgeScope.ts` (+ `knowledgeScope.test.ts`), `frontend/src/utils/webKnowledgeScopeSubmission.ts` (+ `webKnowledgeScopeSubmission.test.ts`)
 - `frontend/src/api/chat/knowledgeScopeCatalog.ts` (+ `knowledgeScopeCatalog.test.ts`)
 - `frontend/src/stores/knowledgeScopeCatalog.ts`
 - `frontend/src/stores/knowledgeScopeSession.test.ts`
@@ -89,20 +89,23 @@ Validation invariants mirror `internal/types/knowledge_scope.go`:
 
 ### Entrance & Exclusion Rules
 
-- Rendered inside `Input-field.vue` (`.control-left`) via `<WorkspaceScopeSelector v-if="!props.embeddedMode">`.
-- **Excluded**:
+- Rendered inside `Input-field.vue` (`.control-left`) via `<WorkspaceScopeSelector v-if="!isExcludedLegacyScope">`.
+- **Excluded (nil `knowledge_scope` preserved)**:
   - Public/hosted Embed chat (`EmbedChatCore.vue`, `embeddedMode = true`).
   - Locked embedded Wiki fixer (`WikiBrowser.vue` passes `:embeddedMode="true" agentId="builtin-wiki-fixer"`).
-  - Shared agents (`selectedAgentSourceTenantId && selectedAgentId`): selector renders locked `knowledgeScope.sharedAgentLocked` badge; request omits `knowledge_scope` so shared agents retain their fixed source-workspace restriction and never widen cross-workspace access.
+- **Normal Shared Agents (no nil fallback)**:
+  - Selector renders locked `knowledgeScope.sharedAgentLocked` trigger and binds `knowledge_scope` to `{ mode: 'selected', tenant_ids: [sourceTenantId] }` (optionally narrowed by `knowledge_base_ids` inside the intersection).
+  - Every normal Web `send`, `steer`, `retry`, `fork`, `rewind`, and session-creation `firstQuery` path preserves and submits `knowledge_scope`.
+  - If `selectedAgentSourceTenantId` is invalid or outside the caller's active `/auth/me` memberships, the UI blocks before send visibly with zero catalog/KB/tag/file metadata expansion.
 - **Preserved**:
-  - Normal authenticated Web chat (`globalCreatChat`, `/platform/chat/:chatid`, `builtin-quick-answer`, `builtin-smart-reasoning`, builtin Wiki QA, builtin Analyst). Default Web mode is `all_accessible_workspaces`.
+  - Normal authenticated Web chat (`globalCreatChat`, `/platform/chat/:chatid`, `builtin-quick-answer`, `builtin-smart-reasoning`, builtin Wiki QA, builtin Analyst, custom/shared agents). Default Web mode for non-shared agents is `all_accessible_workspaces`.
 
 ### Resource Intersection & Isolation
 
-When normal Web scope mode is active (`!props.embeddedMode && !isSharedAgentSelected`):
-- Selected KBs (`selectedKbs`), selected tags, selected files (`fileIdToKbId`), and `@mention` items (`@KB`, `@Tag`, `@File`) are resolved exclusively from `resolveCatalogWorkspacesForScope(...)` intersected with active memberships, `knowledge_base_ids`, and (when an agent is selected) `agentKBSelectionMode` / `isKbCompatibleWithAgent`.
-- **No non-member org-shared leakage**: `orgStore.sharedKnowledgeBases` is excluded from `selectedKbs`, `allSelectedItems`, `loadKnowledgeBases`, and `loadMentionItems` in Web scope mode.
-- At send time (`sendMsg` in `views/chat/index.vue`), `knowledge_base_ids`, `knowledge_ids`, `tag_ids`, and `mentioned_items` are intersected with `scopedAllowedKbSet` before dispatching `startStream` with `knowledge_scope`.
+When strict Web scope mode is active (`!isExcludedLegacyScope`, covering both own/builtin and normal shared agents):
+- Selected KBs (`selectedKbs`), selected tags, selected files (`fileIdToKbId`), and `@mention` items (`@KB`, `@Tag`, `@File`) are resolved exclusively from `resolveCatalogWorkspacesForScope(...)` intersected with active memberships, `knowledge_base_ids`, and `agentKBSelectionMode` / `knowledge_bases` / `isKbCompatibleWithAgent`.
+- **No non-member org-shared leakage**: `orgStore.sharedKnowledgeBases` and legacy `listKnowledgeBases({ agent_id })` unverified expansion are excluded from `selectedKbs`, `allSelectedItems`, `loadKnowledgeBases`, and `loadMentionItems`.
+- At send time (`sendMsg` / `handleSteerMsg` / `creatChat.vue`), `prepareWebKnowledgeScopeForAction` validates memberships, source-tenant authorization, catalog readiness, and KB intersections before dispatching `startStream` / `steerSession` with `knowledge_scope`.
 
 ---
 

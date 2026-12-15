@@ -8210,6 +8210,9 @@ Object.assign(messages, {
       invalidScope: '指定されたナレッジ参照範囲は無効です。',
       sendBlockedInvalid: '送信する前に無効なワークスペース範囲を修正してください。',
       sendBlockedCatalog: 'ナレッジ範囲カタログを利用できません。再試行してから送信してください。',
+      sharedAgentUnauthorizedWorkspace: '共有エージェントの所属ワークスペースが有効なメンバーシップに含まれていないため、送信をブロックしました。',
+      sharedAgentScopeMismatch: '選択された範囲が共有エージェントの所属ワークスペースと一致しません。',
+      unauthorizedKb: 'フィルターされたナレッジベースに権限外または範囲外の項目が含まれています。',
     },
   },
 })

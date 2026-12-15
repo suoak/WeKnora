@@ -8303,6 +8303,9 @@ export default {
       invalidScope: 'The selected knowledge scope is invalid.',
       sendBlockedInvalid: 'Please fix the invalid workspace scope before sending.',
       sendBlockedCatalog: 'Scoped knowledge catalog is unavailable. Retry loading before sending.',
+      sharedAgentUnauthorizedWorkspace: 'The shared agent source workspace is not in your active workspace memberships.',
+      sharedAgentScopeMismatch: 'The selected scope does not match the shared agent source workspace.',
+      unauthorizedKb: 'One or more filtered knowledge bases are outside your authorized scope.',
     },
   },
 }

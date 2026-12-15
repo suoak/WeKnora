@@ -3,6 +3,7 @@
     <div style="display: flex; gap: 12px; align-items: center;">
       <WorkspaceScopeSelector
         :is-shared-agent="sharedAgent"
+        :shared-source-tenant-id="sharedAgent ? '2' : null"
         :disabled="false"
       />
       <button type="button" data-testid="toggle-shared" @click="sharedAgent = !sharedAgent">

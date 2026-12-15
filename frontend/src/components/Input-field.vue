@@ -59,11 +59,16 @@ import { formatLocalizedList } from '@/utils/format-list';
 import { SKILL_ICON, type MentionItem, type MentionItemType, type MentionRequestItem } from '@/types/mention';
 import {
   intersectTagSelection,
+  isLockedLegacyWebContext,
   knowledgeScopeValidationMessageKey,
   normalizeActiveMemberships,
   resolveCatalogWorkspacesForScope,
-  validateKnowledgeScopeAgainstMemberships,
+  resolveWebKnowledgeScopeForSubmission,
 } from '@/types/knowledgeScope';
+import {
+  buildAgentScopeBoundary,
+  prepareWebKnowledgeScopeForAction,
+} from '@/utils/webKnowledgeScopeSubmission';
 import { toolboxLocation } from '@/config/toolbox';
 import { supportedLevels, levelLabelKey, levelFromLegacy, clampLevel, type ReasoningLevel } from '@/utils/reasoningEffort';
 
@@ -280,8 +285,20 @@ watch([selectedAgentId, agentKnowledgeBases, agentKBSelectionMode], ([newAgentId
   }
 }, { immediate: true });
 
-// 共享智能体时预取该智能体知识库列表，使已选标签在未打开 @ 时也能显示共享空间角标
+// Web 严格跨空间作用域下不主动拉取非成员共享智能体知识库，避免未授权源空间元数据探测。
 watch([selectedAgentId, () => settingsStore.selectedAgentSourceTenantId], async ([agentId, sourceTenantId]) => {
+  if (!isExcludedLegacyScope.value) {
+    sharedAgentKbList.value = [];
+    if (
+      sourceTenantId &&
+      agentId &&
+      webScopeValidation.value?.valid &&
+      scopeCatalogStore.status === 'idle'
+    ) {
+      void scopeCatalogStore.ensureLoaded(false);
+    }
+    return;
+  }
   if (sourceTenantId && agentId) {
     try {
       const list = await chatResources.ensureAgentKnowledgeBases(agentId, sourceTenantId);
@@ -582,32 +599,55 @@ const fileList = ref<Array<{ id: string; name: string }>>([]);
 const isSharedAgentSelected = computed(() =>
   Boolean(settingsStore.selectedAgentSourceTenantId && settingsStore.selectedAgentId)
 );
-const showWebWorkspaceScopeSelector = computed(() => !props.embeddedMode && !isSharedAgentSelected.value);
+const isExcludedLegacyScope = computed(() =>
+  isLockedLegacyWebContext(props.embeddedMode, selectedAgentId.value)
+);
+const useStrictWebScope = computed(() => !isExcludedLegacyScope.value);
+const showWebWorkspaceScopeSelector = computed(() => useStrictWebScope.value);
 const currentWebTenantId = computed(() => Number(authStore.effectiveTenantId || authStore.currentTenantId || 0));
 const activeScopeMemberships = computed(() => normalizeActiveMemberships(authStore.memberships));
 const currentKnowledgeScope = computed(() => settingsStore.knowledgeScope);
 const webScopeValidation = computed(() =>
-  showWebWorkspaceScopeSelector.value
-    ? validateKnowledgeScopeAgainstMemberships(currentKnowledgeScope.value, activeScopeMemberships.value, currentWebTenantId.value)
+  useStrictWebScope.value
+    ? resolveWebKnowledgeScopeForSubmission({
+        embeddedMode: props.embeddedMode,
+        agentId: selectedAgentId.value,
+        sharedAgentSourceTenantId: settingsStore.selectedAgentSourceTenantId,
+        storeScope: currentKnowledgeScope.value,
+        memberships: activeScopeMemberships.value,
+        currentTenantId: currentWebTenantId.value,
+      })
     : null
 );
 const isWebScopeCatalogBlocked = computed(() =>
-  showWebWorkspaceScopeSelector.value && scopeCatalogStore.status === 'error'
+  useStrictWebScope.value && scopeCatalogStore.status === 'error'
 );
 const isWebScopeInvalidOrBlocked = computed(() =>
-  showWebWorkspaceScopeSelector.value && Boolean(
+  useStrictWebScope.value && Boolean(
     settingsStore.knowledgeScopeInvalidReason ||
     (webScopeValidation.value && !webScopeValidation.value.valid) ||
     isWebScopeCatalogBlocked.value
   )
 );
+const activeAgentScopeBoundary = computed(() => {
+  if (isSharedAgentSelected.value) {
+    return buildAgentScopeBoundary(
+      selectedSharedAgent.value ? selectedSharedAgent.value.agent?.config : null,
+      true,
+    );
+  }
+  return hasAgentConfig.value ? buildAgentScopeBoundary(currentAgentConfig.value, false) : null;
+});
 const resolvedScopeWorkspaces = computed(() => {
-  if (!showWebWorkspaceScopeSelector.value || scopeCatalogStore.status !== 'ready') return [];
+  if (!useStrictWebScope.value || scopeCatalogStore.status !== 'ready') return [];
+  const res = webScopeValidation.value;
+  if (!res || !res.valid || !res.scope) return [];
   return resolveCatalogWorkspacesForScope(
     scopeCatalogStore.workspaces,
     activeScopeMemberships.value,
     currentWebTenantId.value,
-    currentKnowledgeScope.value
+    res.scope,
+    isSharedAgentSelected.value ? activeAgentScopeBoundary.value : null,
   );
 });
 const scopedCatalogKbs = computed(() =>
@@ -628,11 +668,11 @@ const scopedCatalogKbWorkspaceMap = computed(() => {
   return map;
 });
 
-// 选中的知识库：Web 主会话严格按当前 KnowledgeScope + catalog 交集过滤且不混入 org 共享非成员知识库；
-// 共享智能体模式保留其原本的共享空间知识库语义。
+// 选中的知识库：Web 主会话（含普通共享智能体）严格按当前 KnowledgeScope + 成员 catalog 交集过滤，
+// 绝不混入 org 共享非成员知识库或未授权源空间数据；仅 Embed / 锁定 Wiki 修复器保留旧路径。
 const selectedKbs = computed(() => {
-  if (showWebWorkspaceScopeSelector.value) {
-    if (scopeCatalogStore.status !== 'ready') return [];
+  if (useStrictWebScope.value) {
+    if (scopeCatalogStore.status !== 'ready' || !webScopeValidation.value?.valid) return [];
     const ownMetaMap = new Map(knowledgeBases.value.map(kb => [kb.id, kb]));
     return scopedCatalogKbs.value
       .filter(kb => selectedKbIds.value.includes(kb.id))
@@ -845,18 +885,23 @@ const loadKnowledgeBases = async (force = false) => {
     const validKbs = knowledgeBases.value;
 
     const validKbIds = new Set(validKbs.map((kb: any) => kb.id));
-    if (showWebWorkspaceScopeSelector.value) {
+    if (useStrictWebScope.value) {
+      if (isSharedAgentSelected.value && !webScopeValidation.value?.valid) {
+        return;
+      }
       await scopeCatalogStore.ensureLoaded(force);
       const allowedSet = scopeCatalogStore.status === 'ready'
-        ? new Set(
-            resolveCatalogWorkspacesForScope(
-              scopeCatalogStore.workspaces,
-              activeScopeMemberships.value,
-              currentWebTenantId.value,
-              { mode: 'all_accessible_workspaces' }
-            ).flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
-          )
-        : validKbIds;
+        ? (isSharedAgentSelected.value
+            ? scopedCatalogKbIdSet.value
+            : new Set(
+                resolveCatalogWorkspacesForScope(
+                  scopeCatalogStore.workspaces,
+                  activeScopeMemberships.value,
+                  currentWebTenantId.value,
+                  { mode: 'all_accessible_workspaces' }
+                ).flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
+              ))
+        : (isSharedAgentSelected.value ? new Set<string>() : validKbIds);
       const currentSelectedIds = settingsStore.settings.selectedKnowledgeBases || [];
       const validSelectedIds = currentSelectedIds.filter((id: string) => allowedSet.has(id));
       if (validSelectedIds.length !== currentSelectedIds.length) {
@@ -871,7 +916,42 @@ const loadKnowledgeBases = async (force = false) => {
     let sharedAgentKbIdSet = new Set<string>();
     const sourceTenantId = settingsStore.selectedAgentSourceTenantId;
     const agentId = settingsStore.selectedAgentId;
-    if (sourceTenantId && agentId) {
+    if (useStrictWebScope.value) {
+      sharedAgentKbList.value = [];
+      if (activeScopeMemberships.value.length === 0) {
+        try {
+          await authStore.ensureAuthMe();
+        } catch {
+          // Fail closed below
+        }
+      }
+      if (!webScopeValidation.value?.valid) {
+        availableKbs = [];
+      } else {
+        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
+          await scopeCatalogStore.ensureLoaded();
+        }
+        if (scopeCatalogStore.status !== 'ready') {
+          availableKbs = [];
+        } else {
+          const localKbMap = new Map(knowledgeBases.value.map((kb: any) => [kb.id, kb]));
+          availableKbs = scopedCatalogKbs.value.map((kb) => {
+            const local = localKbMap.get(kb.id);
+            return {
+              id: kb.id,
+              name: kb.name,
+              type: kb.type || local?.type || 'document',
+              knowledge_count: local?.knowledge_count,
+              chunk_count: local?.chunk_count,
+              workspace_name: kb.workspace_name,
+              tenant_id: kb.tenant_id,
+              capabilities: kb.capabilities || local?.capabilities,
+              indexing_strategy: kb.indexing_strategy || local?.indexing_strategy,
+            };
+          });
+        }
+      }
+    } else if (sourceTenantId && agentId) {
       try {
         const list = await chatResources.ensureAgentKnowledgeBases(agentId, sourceTenantId, force);
         list.forEach((kb: any) => kb?.id && sharedAgentKbIdSet.add(kb.id));
@@ -895,6 +975,7 @@ const loadKnowledgeBases = async (force = false) => {
 const loadFiles = async () => {
   const ids = selectedFileIds.value;
   if (ids.length === 0) return;
+  if (useStrictWebScope.value && isSharedAgentSelected.value && !webScopeValidation.value?.valid) return;
 
   const missingIds = ids.filter((id: string) => !fileList.value.find(f => f.id === id));
   if (missingIds.length === 0) return;
@@ -1409,7 +1490,42 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
     let availableKbs: any[];
     const sourceTenantId = settingsStore.selectedAgentSourceTenantId;
     const agentId = selectedAgentId.value;
-    if (sourceTenantId && agentId) {
+    if (useStrictWebScope.value) {
+      sharedAgentKbList.value = [];
+      if (activeScopeMemberships.value.length === 0) {
+        try {
+          await authStore.ensureAuthMe();
+        } catch {
+          // Fail closed below
+        }
+      }
+      if (!webScopeValidation.value?.valid) {
+        availableKbs = [];
+      } else {
+        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
+          await scopeCatalogStore.ensureLoaded();
+        }
+        if (scopeCatalogStore.status !== 'ready') {
+          availableKbs = [];
+        } else {
+          const localKbMap = new Map(knowledgeBases.value.map((kb: any) => [kb.id, kb]));
+          availableKbs = scopedCatalogKbs.value.map((kb) => {
+            const local = localKbMap.get(kb.id);
+            return {
+              id: kb.id,
+              name: kb.name,
+              type: kb.type || local?.type || 'document',
+              knowledge_count: local?.knowledge_count,
+              chunk_count: local?.chunk_count,
+              workspace_name: kb.workspace_name,
+              tenant_id: kb.tenant_id,
+              capabilities: kb.capabilities || local?.capabilities,
+              indexing_strategy: kb.indexing_strategy || local?.indexing_strategy,
+            };
+          });
+        }
+      }
+    } else if (sourceTenantId && agentId) {
       // 共享智能体：按 agent_id 拉取该智能体配置的知识库范围（后端从共享关系解析空间）
       try {
         const list = await chatResources.ensureAgentKnowledgeBases(agentId, sourceTenantId);
@@ -1436,30 +1552,6 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
         console.error('[Mention] listKnowledgeBases(agent_id) error:', e);
         availableKbs = [];
         sharedAgentKbList.value = [];
-      }
-    } else if (showWebWorkspaceScopeSelector.value) {
-      sharedAgentKbList.value = [];
-      if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
-        await scopeCatalogStore.ensureLoaded();
-      }
-      if (scopeCatalogStore.status !== 'ready' || (webScopeValidation.value && !webScopeValidation.value.valid)) {
-        availableKbs = [];
-      } else {
-        const localKbMap = new Map(knowledgeBases.value.map((kb: any) => [kb.id, kb]));
-        availableKbs = scopedCatalogKbs.value.map((kb) => {
-          const local = localKbMap.get(kb.id);
-          return {
-            id: kb.id,
-            name: kb.name,
-            type: kb.type || local?.type || 'document',
-            knowledge_count: local?.knowledge_count,
-            chunk_count: local?.chunk_count,
-            workspace_name: kb.workspace_name,
-            tenant_id: kb.tenant_id,
-            capabilities: kb.capabilities || local?.capabilities,
-            indexing_strategy: kb.indexing_strategy || local?.indexing_strategy,
-          };
-        });
       }
     } else {
       sharedAgentKbList.value = [];
@@ -1488,29 +1580,21 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
 
     if (hasAgentConfig.value) {
       const kbMode = agentKBSelectionMode.value;
-      // 共享智能体路径：`availableKbs` 已经来自 `listKnowledgeBases({agent_id})`,
-      // 后端按 kb_selection_mode + allowed_tools 做过权威过滤；前端不再重复一遍。
-      // 本人智能体路径：Web scope 下已通过 catalog + scope 收敛为 member KBs，
-      // 再按 agent kbMode / 工具能力做交集。
-      const isSharedAgent = !!(sourceTenantId && agentId);
+      const applyAgentKbFilter = useStrictWebScope.value || !(sourceTenantId && agentId);
       if (kbMode === 'none') {
         availableKbs = [];
-      } else if (!isSharedAgent) {
+      } else if (applyAgentKbFilter) {
         if (kbMode === 'selected') {
-          // 'selected' 完全信任用户在编辑器里的勾选；编辑器已经用 kb_filter 灰显
-          // 不兼容项，这里不再二次过滤，避免越权擦除用户明确的选择。
           const configuredKbIds = agentKnowledgeBases.value;
           availableKbs = availableKbs.filter((kb: any) => configuredKbIds.includes(kb.id));
         } else if (kbMode === 'all') {
-          // 'all' 的语义是"全部兼容的 KB"——按工具派生的能力集合过滤，
-          // 避免 wiki-qa 选"全部"后 @ 出来一堆 wiki 工具跑不动的 KB。
           availableKbs = availableKbs.filter((kb: any) => isKbCompatibleWithAgent(kb));
         }
       }
     }
 
-    // Web 主会话无论是否选定智能体，@ 提及文件都与当前 KnowledgeScope 交集过滤（fail-closed）
-    mentionAllowedKbIds.value = (hasAgentConfig.value || showWebWorkspaceScopeSelector.value)
+    // Web 主会话无论是否选定自有/共享智能体，@ 提及文件都与当前 KnowledgeScope 交集过滤（fail-closed）
+    mentionAllowedKbIds.value = (hasAgentConfig.value || useStrictWebScope.value)
       ? new Set(availableKbs.map((kb: any) => String(kb.id)))
       : null;
 
@@ -2318,28 +2402,30 @@ function buildSteerMentions(): MentionRequestItem[] {
 }
 
 async function ensureValidWebScopeForSend(): Promise<boolean> {
-  if (typeof showWebWorkspaceScopeSelector === 'undefined' || !showWebWorkspaceScopeSelector.value) return true;
-  if (activeScopeMemberships.value.length === 0) {
-    try {
-      await authStore.ensureAuthMe();
-    } catch {
-      // Fail closed below when memberships remain empty
+  if (typeof useStrictWebScope === 'undefined' || !useStrictWebScope.value) return true;
+  const check = await prepareWebKnowledgeScopeForAction({
+    embeddedMode: props.embeddedMode,
+    agentId: selectedAgentId.value,
+    sharedAgentSourceTenantId: settingsStore.selectedAgentSourceTenantId,
+    agentConfig: isSharedAgentSelected.value
+      ? (selectedSharedAgent.value?.agent?.config ?? null)
+      : (hasAgentConfig.value ? currentAgentConfig.value : null),
+    storeScope: currentKnowledgeScope.value,
+    storeInvalidReason: settingsStore.knowledgeScopeInvalidReason,
+    rawMemberships: () => authStore.memberships,
+    ensureAuthMe: () => authStore.ensureAuthMe(),
+    currentTenantId: currentWebTenantId.value,
+    catalogStatus: () => scopeCatalogStore.status,
+    catalogWorkspaces: () => scopeCatalogStore.workspaces,
+    catalogErrorMessage: () => scopeCatalogStore.errorMessage,
+    ensureCatalogLoaded: () => scopeCatalogStore.ensureLoaded(),
+  });
+  if (!check.ok) {
+    if (check.errorType === 'catalog') {
+      MessagePlugin.error(check.errorMessage || t(check.messageKey));
+    } else {
+      MessagePlugin.warning(t(check.messageKey));
     }
-  }
-  const v = validateKnowledgeScopeAgainstMemberships(
-    currentKnowledgeScope.value,
-    activeScopeMemberships.value,
-    currentWebTenantId.value,
-  );
-  if (!v.valid || settingsStore.knowledgeScopeInvalidReason) {
-    MessagePlugin.warning(t(knowledgeScopeValidationMessageKey(v.errorCode)));
-    return false;
-  }
-  if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
-    await scopeCatalogStore.ensureLoaded();
-  }
-  if (scopeCatalogStore.status !== 'ready') {
-    MessagePlugin.error(scopeCatalogStore.errorMessage || t('knowledgeScope.errors.sendBlockedCatalog'));
     return false;
   }
   return true;
@@ -2977,9 +3063,10 @@ defineExpose({
 
           <!-- Web 工作空间知识范围选择器（排除 Embed 与锁定嵌入的 Wiki 修复器） -->
           <WorkspaceScopeSelector
-            v-if="!props.embeddedMode"
+            v-if="!isExcludedLegacyScope"
             :disabled="composerLocked"
             :is-shared-agent="isSharedAgentSelected"
+            :shared-source-tenant-id="settingsStore.selectedAgentSourceTenantId"
             :is-kb-disabled-by-agent="hasAgentConfig && agentKBSelectionMode === 'none'"
             :agent-allowed-kb-ids="hasAgentConfig && agentKBSelectionMode === 'selected' ? agentKnowledgeBases : null"
             :kb-compatibility-check="hasAgentConfig && agentKBSelectionMode === 'all' ? isKbCompatibleWithAgent : null"

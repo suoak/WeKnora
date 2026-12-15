@@ -82,16 +82,14 @@ import { questionOriginFromSuggestion, type SendMessageOptions } from '@/utils/q
 import { useMenuStore } from '@/stores/menu';
 import { useSettingsStore } from '@/stores/settings';
 import { useAuthStore } from '@/stores/auth';
+import { useOrganizationStore } from '@/stores/organization';
 import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog';
 import {
     cloneKnowledgeScope,
     intersectKnowledgeBaseSelection,
-    knowledgeScopeValidationMessageKey,
-    normalizeActiveMemberships,
-    resolveCatalogWorkspacesForScope,
-    validateKnowledgeScopeAgainstMemberships,
     type KnowledgeScope,
 } from '@/types/knowledgeScope';
+import { prepareWebKnowledgeScopeForAction } from '@/utils/webKnowledgeScopeSubmission';
 import { useUIStore } from '@/stores/ui';
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities';
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router';
@@ -105,6 +103,7 @@ const route = useRoute();
 const usemenuStore = useMenuStore();
 const settingsStore = useSettingsStore();
 const authStore = useAuthStore();
+const orgStore = useOrganizationStore();
 const scopeCatalogStore = useKnowledgeScopeCatalogStore();
 onBeforeRouteLeave((to) => {
     // The first send carries the draft into its new session; abandoning the
@@ -241,43 +240,44 @@ const sendMsg = (value: string, modelId: string, mentionedItems: any[], imageFil
 }
 
 async function createNewSession(value: string, modelId: string, mentionedItems: any[] = [], imageFiles: any[] = [], attachmentFiles: any[] = [], options: SendMessageOptions = {}) {
-    const isSharedAgent = Boolean(settingsStore.selectedAgentSourceTenantId && settingsStore.selectedAgentId);
+    const selectedAgentId = settingsStore.selectedAgentId || '';
+    const selectedAgentSourceTenantId = settingsStore.selectedAgentSourceTenantId || undefined;
+    const sharedAgentEntry = selectedAgentSourceTenantId && selectedAgentId
+        ? orgStore.sharedAgents?.find(
+            s => s.agent?.id === selectedAgentId && String(s.source_tenant_id) === String(selectedAgentSourceTenantId)
+        )
+        : undefined;
     let selectedKbs = settingsStore.settings.selectedKnowledgeBases || [];
     const selectedFiles = settingsStore.settings.selectedFiles || [];
     let initialScope: KnowledgeScope | null = null;
 
-    if (!isSharedAgent) {
-        if (normalizeActiveMemberships(authStore.memberships).length === 0) {
-            try {
-                await authStore.ensureAuthMe();
-            } catch {
-                // Fail closed below if memberships remain empty
-            }
+    const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
+    const scopeCheck = await prepareWebKnowledgeScopeForAction({
+        embeddedMode: false,
+        agentId: selectedAgentId,
+        sharedAgentSourceTenantId: selectedAgentSourceTenantId,
+        agentConfig: sharedAgentEntry?.agent?.config ?? null,
+        storeScope: settingsStore.knowledgeScope,
+        storeInvalidReason: settingsStore.knowledgeScopeInvalidReason,
+        rawMemberships: () => authStore.memberships,
+        ensureAuthMe: () => authStore.ensureAuthMe(),
+        currentTenantId: currentTid,
+        catalogStatus: () => scopeCatalogStore.status,
+        catalogWorkspaces: () => scopeCatalogStore.workspaces,
+        catalogErrorMessage: () => scopeCatalogStore.errorMessage,
+        ensureCatalogLoaded: () => scopeCatalogStore.ensureLoaded(),
+    });
+    if (!scopeCheck.ok) {
+        if (scopeCheck.errorType === 'catalog') {
+            MessagePlugin.error(scopeCheck.errorMessage || t(scopeCheck.messageKey));
+        } else {
+            MessagePlugin.warning(t(scopeCheck.messageKey));
         }
-        const currentTid = Number(authStore.effectiveTenantId || authStore.currentTenantId || 0);
-        const memberships = normalizeActiveMemberships(authStore.memberships);
-        const validation = validateKnowledgeScopeAgainstMemberships(
-            settingsStore.knowledgeScope,
-            memberships,
-            currentTid,
-        );
-        if (!validation.valid || !validation.normalized || settingsStore.knowledgeScopeInvalidReason) {
-            MessagePlugin.warning(t(knowledgeScopeValidationMessageKey(validation.errorCode)));
-            return;
-        }
-        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
-            await scopeCatalogStore.ensureLoaded();
-        }
-        if (scopeCatalogStore.status !== 'ready') {
-            MessagePlugin.error(scopeCatalogStore.errorMessage || t('knowledgeScope.errors.sendBlockedCatalog'));
-            return;
-        }
-        initialScope = cloneKnowledgeScope(validation.normalized) ?? null;
-        const allowedKbSet = new Set(
-            resolveCatalogWorkspacesForScope(scopeCatalogStore.workspaces, memberships, currentTid, validation.normalized)
-                .flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
-        );
-        selectedKbs = intersectKnowledgeBaseSelection(selectedKbs, allowedKbSet);
+        return;
+    }
+    if (!scopeCheck.excluded) {
+        initialScope = cloneKnowledgeScope(scopeCheck.scope) ?? null;
+        selectedKbs = intersectKnowledgeBaseSelection(selectedKbs, scopeCheck.allowedKbIds);
     }
 
     // 构建 session 数据，包含 Agent 配置

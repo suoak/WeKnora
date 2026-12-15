@@ -1,24 +1,35 @@
 <template>
-  <t-tooltip v-if="isSharedAgent" placement="top" theme="light" :popupProps="{ overlayClassName: 'input-field-tooltip' }">
-    <template #content>
-      <span>{{ $t('knowledgeScope.sharedAgentLockedHint') }}</span>
-    </template>
-    <div class="scope-selector-trigger is-locked" :aria-label="$t('knowledgeScope.sharedAgentLocked')">
-      <t-icon name="layers" size="13px" class="scope-selector-trigger__icon" />
-      <span class="scope-selector-trigger__label">{{ $t('knowledgeScope.sharedAgentLocked') }}</span>
-    </div>
-  </t-tooltip>
-
   <t-popup
-    v-else
     v-model:visible="open"
     trigger="click"
     placement="top-left"
-    :disabled="disabled"
+    :disabled="disabled && !hasScopeError"
     :overlay-inner-style="{ padding: '0', borderRadius: 'var(--app-radius-lg)' }"
     @visible-change="onVisibleChange"
   >
     <button
+      v-if="isSharedAgent"
+      type="button"
+      class="scope-selector-trigger is-locked"
+      :class="{
+        'is-error': hasScopeError,
+        'is-disabled': disabled,
+      }"
+      :disabled="disabled && !hasScopeError"
+      :aria-label="sharedTriggerAriaLabel"
+      :title="triggerTitle"
+      aria-haspopup="dialog"
+      :aria-expanded="open"
+      @keydown.esc="open = false"
+    >
+      <t-icon name="layers" size="13px" class="scope-selector-trigger__icon" />
+      <span class="scope-selector-trigger__label">{{ sharedTriggerLabel }}</span>
+      <span v-if="hasKbFilter" class="scope-selector-trigger__badge">{{ kbFilterCount }}</span>
+      <span v-if="hasScopeError" class="scope-selector-trigger__dot" aria-hidden="true" />
+    </button>
+
+    <button
+      v-else
       type="button"
       class="scope-selector-trigger"
       :class="{
@@ -43,75 +54,92 @@
     </button>
 
     <template #content>
-      <div class="scope-popover" role="dialog" :aria-label="$t('knowledgeScope.title')" @click.stop @keydown.esc="open = false">
+      <div class="scope-popover" role="dialog" :aria-label="isSharedAgent ? $t('knowledgeScope.sharedAgentLocked') : $t('knowledgeScope.title')" @click.stop @keydown.esc="open = false">
         <div class="scope-popover__header">
-          <span class="scope-popover__title">{{ $t('knowledgeScope.title') }}</span>
+          <span class="scope-popover__title">{{ isSharedAgent ? $t('knowledgeScope.sharedAgentLocked') : $t('knowledgeScope.title') }}</span>
           <span class="scope-popover__preview-tag">{{ $t('knowledgeScope.previewTag') }}</span>
         </div>
 
-        <div class="scope-popover__section">
-          <div class="scope-popover__section-title">{{ $t('knowledgeScope.workspaceSection') }}</div>
-          <div class="scope-mode-list" role="radiogroup" :aria-label="$t('knowledgeScope.workspaceSection')">
-            <button
-              v-for="option in modeOptions"
-              :key="option.mode"
-              type="button"
-              role="radio"
-              class="scope-mode-option"
-              :class="{ selected: scope.mode === option.mode }"
-              :aria-checked="scope.mode === option.mode"
-              @click="selectMode(option.mode)"
-            >
-              <div class="scope-mode-option__text">
-                <span class="scope-mode-option__label">{{ option.label }}</span>
-                <span class="scope-mode-option__desc">{{ option.desc }}</span>
-              </div>
-              <t-icon v-if="scope.mode === option.mode" name="check" size="14px" class="scope-mode-option__check" />
-            </button>
+        <template v-if="isSharedAgent">
+          <div class="scope-popover__section">
+            <div class="scope-popover__section-title">{{ $t('knowledgeScope.workspaceSection') }}</div>
+            <div class="scope-popover__hint">{{ $t('knowledgeScope.sharedAgentLockedHint') }}</div>
+            <div v-if="!sharedScopeResolution.valid" class="scope-popover__alert scope-popover__alert--error" role="alert">
+              {{ $t(knowledgeScopeValidationMessageKey(sharedScopeResolution.errorCode)) }}
+            </div>
+            <div v-else-if="lockedSharedWorkspaceName" class="scope-check-item checked">
+              <t-icon name="lock-on" size="13px" class="scope-check-item__icon" />
+              <span class="scope-check-item__name" :title="lockedSharedWorkspaceName">{{ lockedSharedWorkspaceName }}</span>
+              <span class="scope-check-item__current">{{ $t('knowledgeScope.sourceSpace') }}</span>
+            </div>
           </div>
-        </div>
+        </template>
 
-        <div v-if="scope.mode === 'selected'" class="scope-popover__section">
-          <div class="scope-popover__section-header">
-            <span class="scope-popover__section-title">{{ $t('knowledgeScope.selectWorkspaces') }}</span>
-            <span v-if="activeMemberships.length > 1" class="scope-popover__count">
-              {{ selectedTenantIds.length }}/{{ activeMemberships.length }}
-            </span>
+        <template v-else>
+          <div class="scope-popover__section">
+            <div class="scope-popover__section-title">{{ $t('knowledgeScope.workspaceSection') }}</div>
+            <div class="scope-mode-list" role="radiogroup" :aria-label="$t('knowledgeScope.workspaceSection')">
+              <button
+                v-for="option in modeOptions"
+                :key="option.mode"
+                type="button"
+                role="radio"
+                class="scope-mode-option"
+                :class="{ selected: scope.mode === option.mode }"
+                :aria-checked="scope.mode === option.mode"
+                @click="selectMode(option.mode)"
+              >
+                <div class="scope-mode-option__text">
+                  <span class="scope-mode-option__label">{{ option.label }}</span>
+                  <span class="scope-mode-option__desc">{{ option.desc }}</span>
+                </div>
+                <t-icon v-if="scope.mode === option.mode" name="check" size="14px" class="scope-mode-option__check" />
+              </button>
+            </div>
           </div>
-          <div v-if="activeMemberships.length === 0" class="scope-popover__alert scope-popover__alert--error" role="alert">
-            {{ $t('knowledgeScope.errors.noActiveMemberships') }}
-          </div>
-          <div v-else class="scope-check-list">
-            <label
-              v-for="m in activeMemberships"
-              :key="m.tenant_id"
-              class="scope-check-item"
-              :class="{ checked: selectedTenantSet.has(m.tenant_id) }"
-            >
-              <input
-                type="checkbox"
-                class="scope-check-item__input"
-                :checked="selectedTenantSet.has(m.tenant_id)"
-                @change="toggleTenant(m.tenant_id)"
-              />
-              <span class="scope-check-item__name" :title="m.tenant_name">{{ m.tenant_name }}</span>
-              <span v-if="m.tenant_id === currentTenantId" class="scope-check-item__current">
-                {{ $t('knowledgeScope.currentBadge') }}
+
+          <div v-if="scope.mode === 'selected'" class="scope-popover__section">
+            <div class="scope-popover__section-header">
+              <span class="scope-popover__section-title">{{ $t('knowledgeScope.selectWorkspaces') }}</span>
+              <span v-if="activeMemberships.length > 1" class="scope-popover__count">
+                {{ selectedTenantIds.length }}/{{ activeMemberships.length }}
               </span>
-            </label>
+            </div>
+            <div v-if="activeMemberships.length === 0" class="scope-popover__alert scope-popover__alert--error" role="alert">
+              {{ $t('knowledgeScope.errors.noActiveMemberships') }}
+            </div>
+            <div v-else class="scope-check-list">
+              <label
+                v-for="m in activeMemberships"
+                :key="m.tenant_id"
+                class="scope-check-item"
+                :class="{ checked: selectedTenantSet.has(m.tenant_id) }"
+              >
+                <input
+                  type="checkbox"
+                  class="scope-check-item__input"
+                  :checked="selectedTenantSet.has(m.tenant_id)"
+                  @change="toggleTenant(m.tenant_id)"
+                />
+                <span class="scope-check-item__name" :title="m.tenant_name">{{ m.tenant_name }}</span>
+                <span v-if="m.tenant_id === currentTenantId" class="scope-check-item__current">
+                  {{ $t('knowledgeScope.currentBadge') }}
+                </span>
+              </label>
+            </div>
+            <div v-if="isSelectedEmpty" class="scope-popover__alert scope-popover__alert--error" role="alert">
+              {{ $t('knowledgeScope.errors.selectedEmpty') }}
+            </div>
+            <div v-else-if="staleSelectedTenantIds.length > 0" class="scope-popover__alert scope-popover__alert--error" role="alert">
+              {{ $t('knowledgeScope.errors.staleSelectedWorkspaces') }}
+            </div>
           </div>
-          <div v-if="isSelectedEmpty" class="scope-popover__alert scope-popover__alert--error" role="alert">
-            {{ $t('knowledgeScope.errors.selectedEmpty') }}
+          <div v-else-if="scope.mode === 'current_workspace' && !scopeMembershipValidation.valid && scopeMembershipValidation.errorCode === 'current_workspace_not_member'" class="scope-popover__alert scope-popover__alert--error" role="alert">
+            {{ $t('knowledgeScope.errors.currentNotMember') }}
           </div>
-          <div v-else-if="staleSelectedTenantIds.length > 0" class="scope-popover__alert scope-popover__alert--error" role="alert">
-            {{ $t('knowledgeScope.errors.staleSelectedWorkspaces') }}
-          </div>
-        </div>
-        <div v-else-if="scope.mode === 'current_workspace' && !scopeMembershipValidation.valid && scopeMembershipValidation.errorCode === 'current_workspace_not_member'" class="scope-popover__alert scope-popover__alert--error" role="alert">
-          {{ $t('knowledgeScope.errors.currentNotMember') }}
-        </div>
+        </template>
 
-        <div class="scope-popover__section scope-popover__section--kb">
+        <div v-if="!isSharedAgent || sharedScopeResolution.valid" class="scope-popover__section scope-popover__section--kb">
           <div class="scope-popover__section-header">
             <span class="scope-popover__section-title">{{ $t('knowledgeScope.optionalKbFilter') }}</span>
             <button
@@ -184,7 +212,9 @@ import { useKnowledgeScopeCatalogStore } from '@/stores/knowledgeScopeCatalog';
 import {
   knowledgeScopeValidationMessageKey,
   normalizeActiveMemberships,
+  parsePositiveTenantId,
   resolveCatalogWorkspacesForScope,
+  resolveWebKnowledgeScopeForSubmission,
   validateKnowledgeScopeAgainstMemberships,
   type KnowledgeScopeCatalogKB,
   type KnowledgeScopeMode,
@@ -193,6 +223,7 @@ import {
 const props = defineProps<{
   disabled?: boolean;
   isSharedAgent?: boolean;
+  sharedSourceTenantId?: string | number | null;
   isKbDisabledByAgent?: boolean;
   agentAllowedKbIds?: string[] | null;
   kbCompatibilityCheck?: ((kb: KnowledgeScopeCatalogKB) => boolean) | null;
@@ -206,6 +237,11 @@ const catalogStore = useKnowledgeScopeCatalogStore();
 const open = ref(false);
 
 const scope = computed(() => settingsStore.knowledgeScope);
+const effectiveSharedSourceTenantId = computed(() =>
+  props.sharedSourceTenantId !== undefined
+    ? props.sharedSourceTenantId
+    : settingsStore.selectedAgentSourceTenantId,
+);
 const currentTenantId = computed(() => Number(authStore.effectiveTenantId || authStore.currentTenantId || 0));
 const activeMemberships = computed(() => normalizeActiveMemberships(authStore.memberships));
 const memberIdSet = computed(() => new Set(activeMemberships.value.map((m) => m.tenant_id)));
@@ -219,6 +255,22 @@ const staleSelectedTenantIds = computed(() =>
 const scopeMembershipValidation = computed(() =>
   validateKnowledgeScopeAgainstMemberships(scope.value, activeMemberships.value, currentTenantId.value),
 );
+const sharedScopeResolution = computed(() => {
+  if (!props.isSharedAgent) {
+    return { excluded: false, valid: true, scope: scope.value };
+  }
+  const sourceTid = effectiveSharedSourceTenantId.value;
+  if (sourceTid == null || String(sourceTid).trim() === '') {
+    return { excluded: false, valid: false, errorCode: 'invalid_tenant_id' as const };
+  }
+  return resolveWebKnowledgeScopeForSubmission({
+    embeddedMode: false,
+    sharedAgentSourceTenantId: sourceTid,
+    storeScope: scope.value,
+    memberships: activeMemberships.value,
+    currentTenantId: currentTenantId.value,
+  });
+});
 
 const selectedKbIds = computed(() => scope.value.knowledge_base_ids || []);
 const selectedKbSet = computed(() => new Set(selectedKbIds.value));
@@ -226,10 +278,22 @@ const hasKbFilter = computed(() => selectedKbIds.value.length > 0);
 const kbFilterCount = computed(() => selectedKbIds.value.length);
 
 const hasScopeError = computed(() =>
-  !scopeMembershipValidation.value.valid ||
+  (props.isSharedAgent ? !sharedScopeResolution.value.valid : !scopeMembershipValidation.value.valid) ||
   Boolean(settingsStore.knowledgeScopeInvalidReason) ||
   catalogStore.status === 'error',
 );
+
+const lockedSharedWorkspaceName = computed(() => {
+  if (!props.isSharedAgent || !sharedScopeResolution.value.valid) return '';
+  const tid = parsePositiveTenantId(effectiveSharedSourceTenantId.value);
+  if (!tid) return '';
+  return activeMemberships.value.find((m) => m.tenant_id === tid)?.tenant_name || `#${tid}`;
+});
+
+const sharedTriggerLabel = computed(() =>
+  lockedSharedWorkspaceName.value || t('knowledgeScope.sharedAgentLocked'),
+);
+const sharedTriggerAriaLabel = computed(() => `${t('knowledgeScope.sharedAgentLocked')}: ${sharedTriggerLabel.value}`);
 
 const modeOptions = computed<Array<{ mode: KnowledgeScopeMode; label: string; desc: string }>>(() => [
   {
@@ -253,15 +317,22 @@ const modeOptions = computed<Array<{ mode: KnowledgeScopeMode; label: string; de
 
 const visibleCatalogWorkspaces = computed(() => {
   if (catalogStore.status !== 'ready') return [];
-  if (!scopeMembershipValidation.value.valid) return [];
+  const effectiveScope = props.isSharedAgent
+    ? sharedScopeResolution.value.valid
+      ? sharedScopeResolution.value.scope
+      : null
+    : scopeMembershipValidation.value.valid
+      ? {
+          mode: scope.value.mode,
+          ...(scope.value.mode === 'selected' ? { tenant_ids: selectedTenantIds.value } : {}),
+        }
+      : null;
+  if (!effectiveScope) return [];
   const base = resolveCatalogWorkspacesForScope(
     catalogStore.workspaces,
     activeMemberships.value,
     currentTenantId.value,
-    {
-      mode: scope.value.mode,
-      ...(scope.value.mode === 'selected' ? { tenant_ids: selectedTenantIds.value } : {}),
-    },
+    effectiveScope,
   );
   const allowed = props.agentAllowedKbIds ? new Set(props.agentAllowedKbIds) : null;
   const compatCheck = props.kbCompatibilityCheck;
@@ -300,6 +371,12 @@ const triggerTitle = computed(() => {
   if (catalogStore.status === 'error') {
     return t('knowledgeScope.errors.catalogUnavailable');
   }
+  if (props.isSharedAgent) {
+    if (!sharedScopeResolution.value.valid) {
+      return t(knowledgeScopeValidationMessageKey(sharedScopeResolution.value.errorCode));
+    }
+    return t('knowledgeScope.sharedAgentLockedHint');
+  }
   if (!scopeMembershipValidation.value.valid) {
     return t(knowledgeScopeValidationMessageKey(scopeMembershipValidation.value.errorCode));
   }
@@ -312,6 +389,9 @@ function onVisibleChange(visible: boolean) {
   if (visible) {
     if (activeMemberships.value.length === 0) {
       void authStore.ensureAuthMe();
+    }
+    if (props.isSharedAgent && !sharedScopeResolution.value.valid) {
+      return;
     }
     if (catalogStore.status === 'idle') {
       void catalogStore.ensureLoaded(false);
@@ -344,10 +424,27 @@ function toggleKB(kbId: string) {
   } else {
     next.add(kbId);
   }
+  if (props.isSharedAgent && sharedScopeResolution.value.valid && sharedScopeResolution.value.scope) {
+    const base = sharedScopeResolution.value.scope;
+    const cleaned = Array.from(next);
+    settingsStore.setKnowledgeScope({
+      mode: 'selected',
+      tenant_ids: [...(base.tenant_ids || [])],
+      ...(cleaned.length > 0 ? { knowledge_base_ids: cleaned } : {}),
+    });
+    return;
+  }
   settingsStore.setKnowledgeScopeKBs(Array.from(next));
 }
 
 function clearKbFilter() {
+  if (props.isSharedAgent && sharedScopeResolution.value.valid && sharedScopeResolution.value.scope) {
+    settingsStore.setKnowledgeScope({
+      mode: 'selected',
+      tenant_ids: [...(sharedScopeResolution.value.scope.tenant_ids || [])],
+    });
+    return;
+  }
   settingsStore.setKnowledgeScopeKBs([]);
 }
 </script>
