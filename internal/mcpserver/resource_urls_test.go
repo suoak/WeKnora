@@ -123,6 +123,7 @@ func newResourceURLFixture(t *testing.T) *resourceURLFixture {
 	// The grant authority adapter composes live identities; the rows it reads
 	// must exist in this fixture exactly as production middleware writes them.
 	require.NoError(t, db.AutoMigrate(&types.Tenant{}, &types.MCPEndpoint{}))
+	require.NoError(t, db.Exec(`CREATE TABLE feishu_private_kbs(kb_id TEXT PRIMARY KEY,owner_id TEXT)`).Error)
 	require.NoError(t, db.Create(&types.Tenant{ID: 1, Status: "active"}).Error)
 	require.NoError(t, db.Create(&types.Tenant{ID: 2, Status: "active"}).Error)
 	kb := &types.KnowledgeBase{ID: "kb-1", TenantID: 2, Name: "Shared"}
@@ -151,7 +152,8 @@ func newResourceURLFixture(t *testing.T) *resourceURLFixture {
 	}
 	ep := &types.MCPEndpoint{
 		ID: "ep", TenantID: 1, KnowledgeBaseIDs: types.StringArray{kb.ID}, Enabled: true,
-		Tools: types.StringArray{types.MCPEndpointToolReadDocument, types.MCPEndpointToolAsk},
+		TokenHash: "synthetic-endpoint-credential",
+		Tools:     types.StringArray{types.MCPEndpointToolReadDocument, types.MCPEndpointToolAsk},
 	}
 	require.NoError(t, db.Create(ep).Error, "redemption re-reads the live endpoint row")
 	ctx := context.WithValue(mcpCallContext(1, ep), types.TenantInfoContextKey, &types.Tenant{ID: 1})

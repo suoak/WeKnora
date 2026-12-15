@@ -303,10 +303,14 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			CredentialKeyID: credentialKeyID,
 			OwnerType:       binding.OwnerType, OwnerID: binding.OwnerID,
 		}
+		machineCtx := fresh
 		if externalMachineGrant(grant) {
-			if _, _, err := l.liveMachineContext(fresh, grant); err != nil {
+			live, _, err := l.liveMachineContext(fresh, grant)
+			if err != nil {
 				return empty, err
 			}
+			machineCtx = live
+			grant.ContentHash = machineCredentialContentHash(live, grant, resource.ContentHash)
 		} else if !l.liveMachineIssuer(db, grant) {
 			if tenantAPIGrant(grant) {
 				// A different owner may independently authorize these same bytes
@@ -317,9 +321,12 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			return empty, access.ErrForbidden
 		}
 		if binding.OwnerType == types.ResourceOwnerKnowledge {
-			kbID, ok := knowledgeBaseOf(db, resource.TenantID, binding.OwnerID)
-			if !ok {
-				continue
+			kbID, err := knowledgeBaseForGrant(db, resource.TenantID, binding.OwnerID)
+			if err != nil {
+				if errors.Is(err, access.ErrForbidden) {
+					continue
+				}
+				return empty, err
 			}
 			grant.ResourceID = resource.ID
 			grant.KnowledgeBaseID = kbID
@@ -328,16 +335,19 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			// same function redemption runs, so it must see the exact hash/version
 			// the issued row will carry. Computing it afterwards would deny every
 			// issuance because an unpinned row is unreadable by definition.
-			contentHash, version, ok := machineGrantContentEvidence(db, resource, binding.OwnerID)
-			if !ok {
-				continue
+			contentHash, version, err := machineGrantContentEvidence(db, resource, binding.OwnerID)
+			if err != nil {
+				if errors.Is(err, access.ErrForbidden) {
+					continue
+				}
+				return empty, err
 			}
 			if externalMachineGrant(grant) {
 				currentHash, err := currentMachineContentHash(db, resource.TenantID, binding.OwnerID, contentHash)
 				if err != nil {
 					return empty, err
 				}
-				contentHash = currentHash
+				contentHash = machineCredentialContentHash(machineCtx, grant, currentHash)
 			}
 			grant.ContentHash = contentHash
 			grant.DocumentVersion = version
@@ -347,6 +357,9 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			// persisted row, so issuance records only what already passes.
 			if externalMachineGrant(grant) {
 				if _, err := l.machineGrantPolicy(fresh, grant, resource); err != nil {
+					if errors.Is(err, access.ErrForbidden) {
+						continue
+					}
 					return empty, err
 				}
 			} else {
@@ -367,6 +380,9 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 		}
 		if externalMachineGrant(grant) {
 			if _, err := l.machineGrantPolicy(fresh, grant, resource); err != nil {
+				if errors.Is(err, access.ErrForbidden) {
+					continue
+				}
 				return empty, err
 			}
 		} else if !l.liveMachineOwner(db, grant, resource.TenantID) ||
@@ -377,7 +393,7 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			PrincipalType: principal.Type, PrincipalID: principal.ID, UserID: issuerUserID,
 			TenantID: caller.TenantID, CredentialKeyID: credentialKeyID,
 			OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
-			ContentHash: resource.ContentHash, Operation: op,
+			ContentHash: grant.ContentHash, Operation: op,
 		}, nil
 	}
 	return empty, access.ErrForbidden
@@ -399,22 +415,30 @@ func grantBindingOperation(bindings []resourceOwnerBinding, owner resourceOwnerB
 // knowledgeBaseOf resolves the KB a knowledge row currently belongs to. A moved
 // document therefore pins its new KB and the old capability stops matching.
 func knowledgeBaseOf(db *gorm.DB, tenantID uint64, knowledgeID string) (string, bool) {
+	kbID, err := knowledgeBaseForGrant(db, tenantID, knowledgeID)
+	return kbID, err == nil
+}
+
+func knowledgeBaseForGrant(db *gorm.DB, tenantID uint64, knowledgeID string) (string, error) {
 	var row struct {
 		KnowledgeBaseID string
 	}
 	if err := db.Table("knowledges").Select("knowledge_base_id").
 		Where("id=? AND tenant_id=? AND deleted_at IS NULL", knowledgeID, tenantID).
-		Take(&row).Error; err != nil || row.KnowledgeBaseID == "" {
-		return "", false
+		Take(&row).Error; err != nil {
+		return "", machineRowError(err)
 	}
-	return row.KnowledgeBaseID, true
+	if row.KnowledgeBaseID == "" {
+		return "", access.ErrForbidden
+	}
+	return row.KnowledgeBaseID, nil
 }
 
 // machineGrantContentEvidence returns the pinned content hash/version for a
 // machine-issued knowledge read, matching the redemption check exactly.
 func machineGrantContentEvidence(
 	db *gorm.DB, resource *types.StoredResource, knowledgeID string,
-) (string, int64, bool) {
+) (string, int64, error) {
 	var life struct {
 		FileHash         string
 		EmbeddingModelID string
@@ -424,11 +448,11 @@ func machineGrantContentEvidence(
 FROM knowledges k LEFT JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id
 WHERE k.id=? AND k.tenant_id=? AND k.deleted_at IS NULL`,
 		knowledgeID, resource.TenantID).Scan(&life).Error; err != nil {
-		return "", 0, false
+		return "", 0, err
 	}
 	if life.UpdatedAt.IsZero() {
-		return "", 0, false
+		return "", 0, access.ErrForbidden
 	}
 	return machineGrantContentHash(resource.ContentHash, life.FileHash, life.UpdatedAt,
-		life.EmbeddingModelID), life.UpdatedAt.UnixNano(), true
+		life.EmbeddingModelID), life.UpdatedAt.UnixNano(), nil
 }

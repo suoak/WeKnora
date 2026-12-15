@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 func machineFixtureContext(t *testing.T, f *grantAuthorityFixture, kind string) context.Context {
@@ -277,4 +279,141 @@ func TestMachineGrantCurrentDocumentPolicyAndDownload(t *testing.T) {
 	require.Error(t, err)
 	_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
 	require.ErrorIs(t, err, access.ErrForbidden)
+}
+
+func bindMachineFixtureOwner(t *testing.T, f *grantAuthorityFixture, ctx context.Context, ownerType string) {
+	t.Helper()
+	p, _ := types.PrincipalFromContext(ctx)
+	sessionID := "embed-session"
+	if p.Type == types.PrincipalMCPEndpoint {
+		sessionID = "endpoint-session"
+		require.NoError(t, f.db.Create(&types.Session{
+			ID: sessionID, TenantID: f.tenantID, UserID: p.StorageID(),
+		}).Error)
+	}
+	ownerID := "independent-owner"
+	if ownerType == types.ResourceOwnerMessage {
+		require.NoError(t, f.db.Create(&types.Message{
+			ID: ownerID, SessionID: sessionID, Role: "assistant", Content: "![](" + f.ref + ")",
+		}).Error)
+	} else {
+		require.NoError(t, f.db.Create(&types.TemporaryDocument{
+			ID: ownerID, TenantID: f.tenantID, SessionID: sessionID, ResourceRef: f.ref,
+			FileName: "image.png", FileType: "png", Status: types.TemporaryDocumentStatusReady,
+			ExpiresAt: time.Now().Add(time.Hour),
+		}).Error)
+	}
+	require.NoError(t, f.catalog.Bind(ctx, f.ref, ownerType, ownerID, types.ResourceRelationExtractedImage))
+}
+
+func TestMachineGrantAskEndpointCanUseIndependentOwner(t *testing.T) {
+	for _, ownerType := range []string{types.ResourceOwnerMessage, types.ResourceOwnerTemporaryDocument} {
+		t.Run(ownerType, func(t *testing.T) {
+			f := newGrantAuthorityFixture(t)
+			ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+			// Production "ask" implies both chat and retrieve. A KB restriction
+			// denies this knowledge owner while its own chat owner remains valid.
+			require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET tools='["ask"]',
+knowledge_base_ids='["other-kb"]'`).Error)
+			bindMachineFixtureOwner(t, f, ctx, ownerType)
+			token := f.issue(ctx, t)
+			require.Equal(t, ownerType, storedMachineGrant(t, f).OwnerType)
+			_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+			require.NoError(t, err)
+			require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET enabled=0`).Error)
+			_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+			require.Error(t, err)
+			_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+			require.ErrorIs(t, err, access.ErrForbidden)
+			require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET enabled=1,token_hash=''`).Error)
+			_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+			require.ErrorIs(t, err, access.ErrForbidden)
+		})
+	}
+}
+
+func TestMachineGrantIndependentSecondKnowledgeOwner(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+	require.NoError(t, f.db.Exec(`INSERT INTO knowledge_bases
+(id,tenant_id,name,type,embedding_model_id,summary_model_id) VALUES('allowed-kb',1,'Allowed','document','','')`).Error)
+	require.NoError(t, f.db.Exec(`INSERT INTO knowledges
+(id,tenant_id,knowledge_base_id,type,title,source,file_name,file_hash,parse_status,enable_status,channel)
+VALUES('z-allowed-doc',1,'allowed-kb','file','Allowed','synthetic-local','allowed.png','allowed-hash',
+'completed','enabled','web')`).Error)
+	require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge,
+		"z-allowed-doc", types.ResourceRelationExtractedImage))
+	require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids='["allowed-kb"]'`).Error)
+	token := f.issue(ctx, t)
+	grant := storedMachineGrant(t, f)
+	require.Equal(t, "z-allowed-doc", grant.OwnerID)
+	require.Equal(t, "allowed-kb", grant.KnowledgeBaseID)
+	_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.NoError(t, err)
+	require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids='["denied-kb"]'`).Error)
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.Error(t, err)
+}
+
+func TestMachineGrantOwnerFallbackPropagatesDependencyAndCancellationErrors(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+	bindMachineFixtureOwner(t, f, ctx, types.ResourceOwnerMessage)
+	dependencyErr := errors.New("synthetic machine policy dependency failure")
+	require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("test:machine-dependency",
+		func(tx *gorm.DB) {
+			if tx.Statement.Table == "knowledges" {
+				tx.AddError(dependencyErr)
+			}
+		}))
+	_, err := f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+	require.ErrorIs(t, err, dependencyErr, "dependency failure cannot fall through to the message owner")
+	require.Zero(t, f.grantCount(t))
+	require.NoError(t, f.db.Callback().Query().Remove("test:machine-dependency"))
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = f.catalog.CreateAccessGrant(cancelled, f.ref, time.Hour)
+	require.ErrorIs(t, err, context.Canceled)
+	require.Zero(t, f.grantCount(t))
+}
+
+func TestMachineGrantCredentialRotationRetractsEveryOwnerClass(t *testing.T) {
+	for _, kind := range []string{types.PrincipalMCPEndpoint, types.PrincipalEmbedSession} {
+		for _, ownerType := range []string{
+			types.ResourceOwnerKnowledge, types.ResourceOwnerMessage, types.ResourceOwnerTemporaryDocument,
+		} {
+			t.Run(kind+"/"+ownerType, func(t *testing.T) {
+				f := newGrantAuthorityFixture(t)
+				ctx := machineFixtureContext(t, f, kind)
+				if ownerType != types.ResourceOwnerKnowledge {
+					ref, err := f.catalog.Register(ctx, f.tenantID, "local://1/credential-image.png",
+						interfaces.ResourceRegistration{OriginalName: "image.png", ContentHash: "credential-image-content"})
+					require.NoError(t, err)
+					f.ref = ref
+					bindMachineFixtureOwner(t, f, ctx, ownerType)
+				}
+				token := f.issue(ctx, t)
+				grant := storedMachineGrant(t, f)
+				require.Equal(t, ownerType, grant.OwnerType)
+				resource, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+				require.NoError(t, err)
+				originalHash := resource.ContentHash
+				require.NotEqual(t, originalHash, grant.ContentHash, "authority pin does not replace the byte hash")
+				if kind == types.PrincipalMCPEndpoint {
+					require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET token_hash='rotated-synthetic-credential'`).Error)
+				} else {
+					require.NoError(t, f.db.Exec(`UPDATE embed_channels SET publish_token='rotated-synthetic-credential'`).Error)
+				}
+				_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+				require.Error(t, err, "a different nonempty credential retracts the previous URL")
+				_, err = f.loader.RevalidateIssuedGrantContext(ctx, grant)
+				require.Error(t, err)
+				newToken := f.issue(ctx, t)
+				require.NotEqual(t, token, newToken)
+				resource, err = f.catalog.ResolveAccessGrant(context.Background(), newToken)
+				require.NoError(t, err)
+				require.Equal(t, originalHash, resource.ContentHash)
+			})
+		}
+	}
 }

@@ -437,6 +437,7 @@ WHERE k.id=? AND k.tenant_id=? AND k.deleted_at IS NULL`,
 	contentHash := machineGrantContentHash(resource.ContentHash, life.FileHash, life.UpdatedAt, life.EmbeddingModelID)
 	if externalMachineGrant(grant) {
 		contentHash = machineLifecycleContentHash(contentHash, life.LifecycleVersion)
+		contentHash = machineCredentialContentHash(db.Statement.Context, grant, contentHash)
 	}
 	if grant.ContentHash == "" || grant.ContentHash != contentHash {
 		return access.ErrForbidden

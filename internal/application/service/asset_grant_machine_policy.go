@@ -17,6 +17,25 @@ func externalMachineGrant(g *types.ResourceAccessGrant) bool {
 		g.IssuerPrincipalType == types.PrincipalEmbedVisitor)
 }
 
+type machineCredentialPinKey struct{}
+
+// Only liveMachineContext installs this server-derived credential digest. The
+// outer authority pin composes it with the existing content/lifecycle pin;
+// StoredResource.ContentHash continues to describe the bytes themselves.
+func machineCredentialContentHash(ctx context.Context, g *types.ResourceAccessGrant, contentHash string) string {
+	if g.IssuerPrincipalType != types.PrincipalMCPEndpoint && g.IssuerPrincipalType != types.PrincipalEmbedSession {
+		return contentHash
+	}
+	credential, _ := ctx.Value(machineCredentialPinKey{}).(string)
+	if credential == "" || contentHash == "" {
+		return ""
+	}
+	return assetFactDigest([]any{
+		"machine-credential-v1", g.IssuerPrincipalType, g.IssuerPrincipalID,
+		contentHash, credential,
+	})
+}
+
 func machineRowError(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return access.ErrForbidden
@@ -80,15 +99,9 @@ func (l *AssetResourceAccessLoader) liveMachineContext(ctx context.Context,
 			return nil, "", access.ErrForbidden
 		}
 		scope := types.MCPEndpointScope(&endpoint)
-		capability := types.APIKeyCapabilityRetrieve
-		if g.OwnerType != types.ResourceOwnerKnowledge {
-			capability = types.APIKeyCapabilityChat
-		}
-		if !scope.HasCapability(capability) {
-			return nil, "", access.ErrForbidden
-		}
 		fresh = types.WithTenantAPIKeyScope(fresh, scope)
 		fresh = context.WithValue(fresh, types.MCPEndpointContextKey, &endpoint)
+		fresh = context.WithValue(fresh, machineCredentialPinKey{}, assetFactDigest([]any{endpoint.TokenHash}))
 	case types.PrincipalIMUser:
 		if len(parts) != 4 || parts[2] == "" || strings.TrimSpace(parts[3]) == "" {
 			return nil, "", access.ErrForbidden
@@ -118,6 +131,7 @@ func (l *AssetResourceAccessLoader) liveMachineContext(ctx context.Context,
 		if !channel.Enabled || channel.PublishToken == "" {
 			return nil, "", access.ErrForbidden
 		}
+		fresh = context.WithValue(fresh, machineCredentialPinKey{}, assetFactDigest([]any{channel.PublishToken}))
 		var session types.Session
 		if err := db.Select("id,user_id,description").Where("id=? AND tenant_id=? AND deleted_at IS NULL",
 			parts[2], g.IssuerTenantID).Take(&session).Error; err != nil {
@@ -153,6 +167,19 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 	}
 	if g.Operation != string(types.ResourceRead) || resource == nil || g.OwnerID == "" {
 		return nil, access.ErrForbidden
+	}
+	if g.IssuerPrincipalType == types.PrincipalMCPEndpoint {
+		scope, _ := types.TenantAPIKeyScopeFromContext(live)
+		capability := types.APIKeyCapabilityRetrieve
+		if g.OwnerType != types.ResourceOwnerKnowledge {
+			capability = types.APIKeyCapabilityChat
+		}
+		if !scope.HasCapability(capability) {
+			return nil, access.ErrForbidden
+		}
+		if g.OwnerType == types.ResourceOwnerKnowledge && !scope.AllowsKnowledgeBases([]string{g.KnowledgeBaseID}) {
+			return nil, access.ErrForbidden
+		}
 	}
 	db := l.db.WithContext(live)
 	if err := requireActiveGrantTenants(db, g.IssuerTenantID, resource.TenantID); err != nil {
@@ -230,7 +257,8 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 func (l *AssetResourceAccessLoader) machineGrantOwner(ctx context.Context, db *gorm.DB,
 	g *types.ResourceAccessGrant, resource *types.StoredResource, agentID string,
 ) error {
-	if resource.TenantID != g.IssuerTenantID || resource.ContentHash == "" || resource.ContentHash != g.ContentHash {
+	if resource.TenantID != g.IssuerTenantID || resource.ContentHash == "" || g.ContentHash == "" ||
+		machineCredentialContentHash(ctx, g, resource.ContentHash) != g.ContentHash {
 		return access.ErrForbidden
 	}
 	var owner struct {
