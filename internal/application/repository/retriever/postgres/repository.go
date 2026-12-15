@@ -255,8 +255,9 @@ func (g *pgRepository) BatchSave(
 }
 
 // DeleteByChunkIDList deletes indices by chunk IDs
+// PostgreSQL cleanup spans every dimension for the admitted rows, as before.
 func (g *pgRepository) DeleteByChunkIDList(ctx context.Context, chunkIDList []string,
-	dimension int, knowledgeType string,
+	_ int, _ string,
 ) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
@@ -270,7 +271,7 @@ func (g *pgRepository) DeleteByChunkIDList(ctx context.Context, chunkIDList []st
 
 // DeleteBySourceIDList deletes indices by source IDs
 func (g *pgRepository) DeleteBySourceIDList(ctx context.Context, sourceIDList []string,
-	dimension int, knowledgeType string,
+	_ int, _ string,
 ) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope
@@ -287,7 +288,7 @@ func (g *pgRepository) DeleteBySourceIDList(ctx context.Context, sourceIDList []
 
 // DeleteByKnowledgeIDList deletes indices by knowledge IDs
 func (g *pgRepository) DeleteByKnowledgeIDList(ctx context.Context, knowledgeIDList []string,
-	dimension int, knowledgeType string,
+	_ int, _ string,
 ) error {
 	if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
 		return types.ErrExactDocumentScope

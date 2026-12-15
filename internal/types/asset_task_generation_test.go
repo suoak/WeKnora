@@ -37,6 +37,8 @@ VALUES('same',1,'a','kb','current'),('b-chunk',1,'b','kb','current'),('foreign',
 	return guarded
 }
 
+type assetUntrustedMetadataKey struct{}
+
 func TestAssetPersistedBatchGenerationAndExactOwners(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
@@ -105,7 +107,7 @@ WHERE knowledge_id='a'`).Error)
 			require.NoError(t, db.Raw("SELECT content FROM chunks WHERE id='same'").Scan(&a).Error)
 			require.Equal(t, "current-generation", a)
 			require.EqualValues(t, 0, persisted.Resources["a"].Version, "retry proof is never restamped")
-			_, ok := types.AssetTaskResources(context.WithValue(ctx, "asset_resources", current.Resources))
+			_, ok := types.AssetTaskResources(context.WithValue(ctx, assetUntrustedMetadataKey{}, current.Resources))
 			require.False(t, ok, "HTTP/metadata values do not install the private fence")
 		})
 	}

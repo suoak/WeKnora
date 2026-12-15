@@ -234,6 +234,8 @@ func TestAssetPostgresSharedSelectorsMutateOnlyAdmittedPrimaryKeys(t *testing.T)
 ('derived',0,'a','b','kb','other-document',0,true,'tag'),
 ('wrong-kb',0,'a','a','foreign','wrong-kb',0,true,'tag'),
 ('sibling',0,'unselected','a','kb','unselected-sibling',0,true,'tag')`).Error)
+			require.NoError(t, db.Exec(`UPDATE embeddings SET dimension=3,embedding='[1,0,0]'::public.halfvec
+WHERE source_id='a' AND source_type=1`).Error)
 			ctx := types.WithExecutionTenant(context.Background(), 1)
 			proof, err := types.CaptureAssetTaskResources(ctx, db, 1, "kb", nil, []string{"a"})
 			require.NoError(t, err)
@@ -245,11 +247,11 @@ func TestAssetPostgresSharedSelectorsMutateOnlyAdmittedPrimaryKeys(t *testing.T)
 			indices := pgretrieve.NewPostgresRetrieveEngineRepository(db)
 			switch operation {
 			case "chunk":
-				err = indices.DeleteByChunkIDList(ctx, []string{"a"}, 0, "")
+				err = indices.DeleteByChunkIDList(ctx, []string{"a"}, 3, "")
 			case "source":
-				err = indices.DeleteBySourceIDList(ctx, []string{"a"}, 0, "")
+				err = indices.DeleteBySourceIDList(ctx, []string{"a"}, 3, "")
 			case "document":
-				err = indices.DeleteByKnowledgeIDList(ctx, []string{"a"}, 0, "")
+				err = indices.DeleteByKnowledgeIDList(ctx, []string{"a"}, 3, "")
 			case "enabled":
 				err = indices.BatchUpdateChunkEnabledStatus(ctx, map[string]bool{"a": false})
 			case "tag":
