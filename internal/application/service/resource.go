@@ -543,6 +543,8 @@ func (s *resourceCatalog) ResolveAccessGrant(ctx context.Context, token string) 
 	return resource, err
 }
 
+// ResolveAccessGrantContext returns verified issuer context for storage reads.
+// Callers must preserve this context through the physical file boundary.
 func (s *resourceCatalog) ResolveAccessGrantContext(
 	ctx context.Context, token string,
 ) (*types.StoredResource, context.Context, error) {

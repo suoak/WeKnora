@@ -41,7 +41,8 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 			case "deleted":
 				require.NoError(t, f.db.Delete(document).Error)
 			case "member_revoked":
-				require.NoError(t, f.db.Exec("UPDATE tenant_members SET status='inactive' WHERE user_id=? AND tenant_id=?",
+				require.NoError(t, f.db.Exec(
+					"UPDATE tenant_members SET status='inactive' WHERE user_id=? AND tenant_id=?",
 					f.userID, f.tenantID).Error)
 			case "content_changed":
 				resource, resolveErr := f.catalog.Resolve(ctx, ref)
