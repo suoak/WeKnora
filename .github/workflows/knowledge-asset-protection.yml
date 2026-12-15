@@ -9,9 +9,14 @@ on:
       - internal/types/asset*.go
       - internal/router/asset*.go
       - internal/application/repository/asset*.go
+      - internal/application/repository/resource*.go
+      - internal/application/service/asset*.go
+      - internal/application/service/resource*.go
+      - internal/types/interfaces/resource.go
+      - internal/types/resource.go
+      - internal/mcpserver/resource_urls*.go
       - internal/application/service/knowledge_delete.go
-      - internal/application/service/file/resource_integrity*.go
-      - internal/application/service/resource_integrity.go
+      - internal/application/service/file/resource*.go
       - internal/application/service/knowledge_process.go
       - internal/application/service/knowledge_reparse_preflight.go
       - internal/application/service/knowledge_asset_safety_test.go
@@ -67,11 +72,11 @@ jobs:
       - name: Real service deletion and reparse regressions
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestResourceGrant|TestMachineGrant|TestRegistered|TestLegacyWebResourceHashInit|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
       - name: Lifecycle read and worker isolation
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/access ./internal/application/repository ./internal/router ./internal/application/service/file -run '^(TestAsset|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations)' | tee asset-protection-evidence/isolation.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/access ./internal/application/repository ./internal/router ./internal/application/service/file ./internal/storageurl ./internal/mcpserver -run '^(TestAsset|TestRegistered|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations)' | tee asset-protection-evidence/isolation.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:
