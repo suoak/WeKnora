@@ -271,12 +271,15 @@ import {
 const props = defineProps<{
   session?: {
     id?: string | number
+    assistant_message_id?: string | number
+    knowledge_scope_bound?: boolean
     agentEventStream?: Array<Record<string, unknown>>
     content?: string
     knowledge_references?: Array<{ chunk_type?: string; knowledge_id?: string; knowledge_title?: string }>
     used_memories?: Array<{ id: string; kind: string; content: string }>
     is_completed?: boolean
   }
+  sessionId?: string
   embeddedMode?: boolean
   // Set by hosts that already render their own timeline (the agent stream) and
   // only need the memory row from here.
@@ -522,7 +525,9 @@ function toggleReferencesDrawer() {
   referencesDrawer.toggle({
     references: refs,
     highlight: null,
-    messageId: props.session?.id ? String(props.session.id) : '',
+    messageId: String(props.session?.assistant_message_id || props.session?.id || ''),
+    sessionId: props.sessionId,
+    knowledgeScoped: props.session?.knowledge_scope_bound === true,
     sourceKey: `rag:${props.session?.id || refs.map((item) => item.knowledge_id || item.knowledge_title).join('|')}`,
   })
 }

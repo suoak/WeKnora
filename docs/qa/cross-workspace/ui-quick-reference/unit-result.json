@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "kind": "executed actual drawer functions, parent bindings and manual preview regression",
+  "tests": 10,
+  "failed": 0,
+  "duration_ms": 2792.6324,
+  "command_from_frontend": "node_modules/.bin/tsx --test --test-concurrency=1 src/views/chat/components/AgentStreamDisplay.sourceAccess.test.ts src/components/ChatReferenceSourceView.manualPreview.test.ts",
+  "live_browser_verified": false,
+  "source_sha256": {
+    "frontend/src/views/chat/components/RagPipelineProgress.vue": "139cb33742f135d1fbfb2e9f3d6a778440fa71719172039d1148ff55a5f1b1ba",
+    "frontend/src/views/chat/components/docInfo.vue": "23bc585d674f506c1f0ecb5c3ad555e8f5643500d2b7626c35de87371ee42a74",
+    "frontend/src/views/chat/components/botmsg.vue": "8bf4ffdb7421b8c037faf0921b1dc2d93611c95a533fba01c13de905d4bb9d32",
+    "frontend/src/views/chat/components/AgentStreamDisplay.sourceAccess.test.ts": "7b28b06f2c95754c248d89a6e900dbbe9836238d9420acd0a00f40cc57bd2918"
+  }
+}
