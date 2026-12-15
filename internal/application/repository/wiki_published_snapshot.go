@@ -63,7 +63,8 @@ func retireWikiPublishedSnapshot(tx *gorm.DB, page *types.WikiPage) error {
 // search, counts and pagination operate on that exact old row, not on the draft.
 // Keep ordinary rows native: serializing complete bodies for count/list
 // projections defeats PostgreSQL column pruning on every polling request.
-// Keep the canonical table alias so all existing source/KB/AfterFind guards run.
+// Explicitly filter the projected row; generic query guards do not identify
+// arbitrary parameterized subqueries. The ordinary AfterFind guards still run.
 // Model and background readers always use the actual candidate page and proof.
 func wikiBrowserPageDB(ctx context.Context, db *gorm.DB) *gorm.DB {
 	tenant := types.WorkspaceWebReadTenant(ctx)
@@ -71,7 +72,7 @@ func wikiBrowserPageDB(ctx context.Context, db *gorm.DB) *gorm.DB {
 	if tenant == 0 || generating || types.WikiVerifiedReadActive(ctx) || db.Name() != "postgres" {
 		return db.WithContext(ctx)
 	}
-	return db.WithContext(ctx).Table(`(
+	projected := db.WithContext(ctx).Table(`(
  SELECT (CASE WHEN p.status='draft' AND s.n=1
   AND s.payload->'page'->>'id'=p.id
   AND s.payload->'page'->>'knowledge_base_id'=p.knowledge_base_id
@@ -88,4 +89,10 @@ func wikiBrowserPageDB(ctx context.Context, db *gorm.DB) *gorm.DB {
    AND task_type='wiki:published_snapshot' AND op='retained' LIMIT 1) s ON true
  WHERE p.tenant_id=? AND p.deleted_at IS NULL
 ) AS wiki_pages`, tenant)
+	visible, err := types.WikiPageReadPredicate(projected, "wiki_pages")
+	if err != nil {
+		_ = projected.AddError(err)
+		return projected
+	}
+	return projected.Where(visible)
 }
