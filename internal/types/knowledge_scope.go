@@ -98,7 +98,11 @@ func (s *KnowledgeScope) Normalize() (*KnowledgeScope, error) {
 		return nil, fmt.Errorf("%w: tenant_ids exceeds max %d", ErrInvalidKnowledgeScope, MaxKnowledgeScopeTenants)
 	}
 	if len(s.KnowledgeBaseIDs) > MaxKnowledgeScopeKnowledgeBases {
-		return nil, fmt.Errorf("%w: knowledge_base_ids exceeds max %d", ErrInvalidKnowledgeScope, MaxKnowledgeScopeKnowledgeBases)
+		return nil, fmt.Errorf(
+			"%w: knowledge_base_ids exceeds max %d",
+			ErrInvalidKnowledgeScope,
+			MaxKnowledgeScopeKnowledgeBases,
+		)
 	}
 
 	switch s.Mode {

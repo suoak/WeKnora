@@ -30,8 +30,8 @@ func (s *stubWebUsers) GetUserByID(_ context.Context, id string) (*types.User, e
 	if u == nil {
 		return nil, nil
 	}
-	copy := *u
-	return &copy, nil
+	userCopy := *u
+	return &userCopy, nil
 }
 
 type stubWebMembers struct {
@@ -46,8 +46,8 @@ func (s *stubWebMembers) GetMembership(_ context.Context, userID string, tenantI
 	}
 	for _, m := range s.members[userID] {
 		if m != nil && m.TenantID == tenantID && !m.DeletedAt.Valid {
-			copy := *m
-			return &copy, nil
+			memberCopy := *m
+			return &memberCopy, nil
 		}
 	}
 	return nil, nil
@@ -63,8 +63,8 @@ func (s *stubWebMembers) ListByUser(_ context.Context, userID string) ([]*types.
 		if m == nil || m.DeletedAt.Valid {
 			continue
 		}
-		copy := *m
-		out = append(out, &copy)
+		memberCopy := *m
+		out = append(out, &memberCopy)
 	}
 	return out, nil
 }
@@ -81,8 +81,8 @@ func (s *stubWebTenants) GetTenantsByIDs(_ context.Context, ids []uint64) (map[u
 	out := make(map[uint64]*types.Tenant, len(ids))
 	for _, id := range ids {
 		if t := s.tenants[id]; t != nil {
-			copy := *t
-			out[id] = &copy
+			tenantCopy := *t
+			out[id] = &tenantCopy
 		}
 	}
 	return out, nil
@@ -113,9 +113,18 @@ func newWebWorkspaceFixture() (*WebWorkspaceAccessResolver, *stubWebUsers, *stub
 	members := &stubWebMembers{
 		members: map[string][]*types.TenantMember{
 			"user-a": {
-				{UserID: "user-a", TenantID: 1, Role: types.TenantRoleAdmin, Status: types.TenantMemberStatusActive},
-				{UserID: "user-a", TenantID: 2, Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive},
-				{UserID: "user-a", TenantID: 3, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+				{
+					UserID: "user-a", TenantID: 1, Role: types.TenantRoleAdmin,
+					Status: types.TenantMemberStatusActive,
+				},
+				{
+					UserID: "user-a", TenantID: 2, Role: types.TenantRoleContributor,
+					Status: types.TenantMemberStatusActive,
+				},
+				{
+					UserID: "user-a", TenantID: 3, Role: types.TenantRoleViewer,
+					Status: types.TenantMemberStatusActive,
+				},
 			},
 		},
 	}
@@ -170,12 +179,20 @@ func TestWebWorkspaceAccess_ModesAndUnauthorizedRejectionWithoutMetadataLeak(t *
 	require.NoError(t, err)
 	require.Equal(t, []uint64{2, 3}, selAccess.TenantIDs())
 	require.False(t, selAccess.AllowsTenant(1))
-	require.Equal(t, types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleAdmin}, types.CallerFromContext(ctx))
+	require.Equal(
+		t,
+		types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleAdmin},
+		types.CallerFromContext(ctx),
+	)
 
 	// KB filter does not mint KB or write grants.
 	scopedCtx, err := allAccess.Context(ctx)
 	require.NoError(t, err)
-	require.Equal(t, types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleAdmin}, types.CallerFromContext(scopedCtx))
+	require.Equal(
+		t,
+		types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleAdmin},
+		types.CallerFromContext(scopedCtx),
+	)
 	require.False(t, HasKBGrant(scopedCtx, "kb-1", 1, types.OrgRoleViewer))
 	require.False(t, HasKBGrant(scopedCtx, "kb-1", 2, types.OrgRoleEditor))
 
@@ -253,9 +270,10 @@ func TestWebWorkspaceAccess_GrantsAddedAndRevoked(t *testing.T) {
 	require.Equal(t, []uint64{1, 2, 3}, accessBefore.TenantIDs())
 	require.False(t, accessBefore.AllowsTenant(4))
 	// Query order changes do not change resource authorization.
-	members.members["user-a"][0], members.members["user-a"][1] = members.members["user-a"][1], members.members["user-a"][0]
+	memberRows := members.members["user-a"]
+	memberRows[0], memberRows[1] = memberRows[1], memberRows[0]
 	require.NoError(t, accessBefore.Revalidate(ctx))
-	members.members["user-a"][0], members.members["user-a"][1] = members.members["user-a"][1], members.members["user-a"][0]
+	memberRows[0], memberRows[1] = memberRows[1], memberRows[0]
 
 	sel4, err := resolver.Resolve(ctx, &types.KnowledgeScope{
 		Mode:      types.KnowledgeScopeModeSelected,
@@ -402,16 +420,24 @@ func TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs(t *testi
 	base := webUserContext("user-a", 1, types.TenantRoleAdmin)
 
 	t.Run("identity mismatches", func(t *testing.T) {
-		missingCaller := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "user-a"})
+		missingCaller := types.WithPrincipal(
+			context.Background(),
+			types.Principal{Type: types.PrincipalWebUser, ID: "user-a"},
+		)
 		missingCaller = context.WithValue(missingCaller, types.UserIDContextKey, "user-a")
 		missingCaller = context.WithValue(missingCaller, types.TenantIDContextKey, uint64(1))
-		_, err := resolver.Resolve(missingCaller, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+		_, err := resolver.Resolve(missingCaller, &types.KnowledgeScope{
+			Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces,
+		})
 		require.ErrorIs(t, err, ErrUnauthorized)
 		_, err = WebWorkspaceAccessFromContext(base)
 		require.ErrorIs(t, err, ErrForbidden)
 
 		noPrincipal := context.WithValue(context.Background(), types.UserIDContextKey, "user-a")
-		noPrincipal = types.WithCaller(noPrincipal, types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleAdmin})
+		noPrincipal = types.WithCaller(
+			noPrincipal,
+			types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRoleAdmin},
+		)
 		_, err = resolver.Resolve(noPrincipal, nil)
 		require.ErrorIs(t, err, ErrUnauthorized)
 
@@ -428,7 +454,10 @@ func TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs(t *testi
 			require.ErrorIs(t, err, ErrUnauthorized)
 		}
 
-		swappedCaller := types.WithCaller(base, types.Caller{TenantID: 1, UserID: "user-b", Role: types.TenantRoleAdmin})
+		swappedCaller := types.WithCaller(
+			base,
+			types.Caller{TenantID: 1, UserID: "user-b", Role: types.TenantRoleAdmin},
+		)
 		_, err = resolver.Resolve(swappedCaller, nil)
 		require.ErrorIs(t, err, ErrUnauthorized)
 
@@ -440,16 +469,25 @@ func TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs(t *testi
 		_, err = resolver.Resolve(swappedUserObj, nil)
 		require.ErrorIs(t, err, ErrUnauthorized)
 
-		zeroCallerTenant := types.WithCaller(base, types.Caller{TenantID: 0, UserID: "user-a", Role: types.TenantRoleAdmin})
+		zeroCallerTenant := types.WithCaller(
+			base,
+			types.Caller{TenantID: 0, UserID: "user-a", Role: types.TenantRoleAdmin},
+		)
 		_, err = resolver.Resolve(zeroCallerTenant, nil)
 		require.ErrorIs(t, err, ErrUnauthorized)
 
 		// Context / Revalidate fail if Caller or Principal changes later.
-		validAccess, err := resolver.Resolve(base, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2}})
+		validAccess, err := resolver.Resolve(base, &types.KnowledgeScope{
+			Mode:      types.KnowledgeScopeModeSelected,
+			TenantIDs: []uint64{2},
+		})
 		require.NoError(t, err)
 		scopedCtx, err := validAccess.Context(base)
 		require.NoError(t, err)
-		hijacked := types.WithCaller(scopedCtx, types.Caller{TenantID: 2, UserID: "user-a", Role: types.TenantRoleAdmin})
+		hijacked := types.WithCaller(
+			scopedCtx,
+			types.Caller{TenantID: 2, UserID: "user-a", Role: types.TenantRoleAdmin},
+		)
 		_, err = WebWorkspaceAccessFromContext(hijacked)
 		require.ErrorIs(t, err, ErrUnauthorized)
 		require.ErrorIs(t, validAccess.Revalidate(hijacked), ErrUnauthorized)
@@ -480,11 +518,19 @@ func TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs(t *testi
 	})
 
 	t.Run("forged identifiers", func(t *testing.T) {
-		paddedPrincipal := context.WithValue(base, types.PrincipalContextKey, types.Principal{Type: types.PrincipalWebUser, ID: " user-a "})
+		paddedPrincipal := context.WithValue(
+			base,
+			types.PrincipalContextKey,
+			types.Principal{Type: types.PrincipalWebUser, ID: " user-a "},
+		)
 		_, err := resolver.Resolve(paddedPrincipal, nil)
 		require.ErrorIs(t, err, ErrUnauthorized)
 
-		forgedRoleCaller := context.WithValue(base, types.CallerContextKey, types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRole("superuser")})
+		forgedRoleCaller := context.WithValue(
+			base,
+			types.CallerContextKey,
+			types.Caller{TenantID: 1, UserID: "user-a", Role: types.TenantRole("superuser")},
+		)
 		_, err = resolver.Resolve(forgedRoleCaller, nil)
 		require.ErrorIs(t, err, ErrUnauthorized)
 
@@ -549,7 +595,10 @@ func TestWebWorkspaceAccess_ServiceErrorsAndImmutability(t *testing.T) {
 		members.listErr = nil
 
 		tenants.err = dbErr
-		_, err = resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{1, 2}})
+		_, err = resolver.Resolve(ctx, &types.KnowledgeScope{
+			Mode:      types.KnowledgeScopeModeSelected,
+			TenantIDs: []uint64{1, 2},
+		})
 		require.ErrorIs(t, err, dbErr)
 	})
 

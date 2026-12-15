@@ -11,6 +11,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -274,6 +275,25 @@ func pagePassesWikiScope(
 	scope WikiScope,
 	fetchTags knowledgeTagsFetcher,
 ) (bool, error) {
+	if readScope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return false, err
+		}
+		if page == nil || isStructuralPage(page) {
+			return false, nil
+		}
+		if err := readScope.CheckSourceDocuments(ctx, scope.KnowledgeBaseID, page.SourceKnowledgeIDs()); err != nil {
+			return false, err
+		}
+		// A mixed-source body cannot be reduced to one matching document.
+		if allowed, constrained := scopeKnowledgeFilter(scope); constrained {
+			for _, id := range page.SourceKnowledgeIDs() {
+				if !allowed[id] {
+					return false, nil
+				}
+			}
+		}
+	}
 	allowed, hasKnowledgeFilter := scopeKnowledgeFilter(scope)
 	tagIDs := dedupNonEmptyStrings(scope.TagIDs)
 	if !hasKnowledgeFilter && len(tagIDs) == 0 {

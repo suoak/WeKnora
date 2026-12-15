@@ -249,6 +249,11 @@ func (p *PluginIntoChatMessage) persistRenderedContent(ctx context.Context, chat
 		"user_message_id":      chatManage.UserMessageID,
 		"rendered_content_len": len(chatManage.UserContent),
 	})
+	if ctx.Value(types.WebWorkspaceAccessContextKey) != nil {
+		// A rendered RAG prompt contains source text. Existing legacy readers
+		// cannot reauthorize that source closure, so never persist it there.
+		return
+	}
 	bgCtx := context.WithoutCancel(ctx)
 	go func() {
 		if err := p.messageService.UpdateMessageRenderedContent(

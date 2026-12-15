@@ -12,6 +12,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/rerank"
@@ -239,6 +240,16 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 
 	allResults, searchFailures, searchCalls, embedFallbacks := t.concurrentSearchByTargets(ctx, query, mode,
 		kbModes, searchTargets, kbList, topK, vectorThreshold, keywordThreshold, kbTypeMap)
+	if scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if scopeErr != nil {
+			return nil, scopeErr
+		}
+		if len(searchFailures) > 0 {
+			scope.RecordCoverageFailure()
+			return &types.ToolResult{Success: false, Error: access.ErrWebKnowledgeCoverageIncomplete.Error()},
+				access.ErrWebKnowledgeCoverageIncomplete
+		}
+	}
 	// A hybrid search that ran keyword-only is reported like any other mode
 	// fallback, so an empty result is not read as "no semantic match".
 	for kbID, reason := range embedFallbacks {

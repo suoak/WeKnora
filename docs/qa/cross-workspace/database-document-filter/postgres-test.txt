@@ -1,0 +1,26 @@
+=== RUN   TestWebKnowledgeDocumentPreFilter
+=== RUN   TestWebKnowledgeDocumentPreFilter/sqlite
+=== RUN   TestWebKnowledgeDocumentPreFilter/postgres
+--- PASS: TestWebKnowledgeDocumentPreFilter (0.66s)
+    --- PASS: TestWebKnowledgeDocumentPreFilter/sqlite (0.13s)
+    --- PASS: TestWebKnowledgeDocumentPreFilter/postgres (0.53s)
+=== RUN   TestWebWorkspaceAccessPersistedMemberships
+=== RUN   TestWebWorkspaceAccessPersistedMemberships/sqlite
+
+2026/12/15 09:51:05 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[0.000ms] [34;1m[rows:0][0m SELECT * FROM `tenant_members` WHERE (user_id = "scope-user" AND tenant_id = 4) AND `tenant_members`.`deleted_at` IS NULL ORDER BY `tenant_members`.`id` LIMIT 1
+
+2026/12/15 09:51:05 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[0.000ms] [34;1m[rows:0][0m SELECT * FROM `tenant_members` WHERE (user_id = "scope-user" AND tenant_id = 2) AND `tenant_members`.`deleted_at` IS NULL ORDER BY `tenant_members`.`id` LIMIT 1
+=== RUN   TestWebWorkspaceAccessPersistedMemberships/postgres
+
+2026/12/15 09:51:05 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[1.081ms] [34;1m[rows:0][0m SELECT * FROM "tenant_members" WHERE (user_id = 'scope-user' AND tenant_id = 4) AND "tenant_members"."deleted_at" IS NULL ORDER BY "tenant_members"."id" LIMIT 1
+
+2026/12/15 09:51:05 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[1.369ms] [34;1m[rows:0][0m SELECT * FROM "tenant_members" WHERE (user_id = 'scope-user' AND tenant_id = 2) AND "tenant_members"."deleted_at" IS NULL ORDER BY "tenant_members"."id" LIMIT 1
+--- PASS: TestWebWorkspaceAccessPersistedMemberships (0.35s)
+    --- PASS: TestWebWorkspaceAccessPersistedMemberships/sqlite (0.06s)
+    --- PASS: TestWebWorkspaceAccessPersistedMemberships/postgres (0.29s)
+PASS
+ok  	github.com/Tencent/WeKnora/internal/application/repository	3.107s

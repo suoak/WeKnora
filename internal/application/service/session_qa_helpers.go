@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -36,6 +37,15 @@ func (s *sessionService) resolveKnowledgeBases(
 	ctx context.Context,
 	req *types.QARequest,
 ) (kbIDs []string, knowledgeIDs []string, err error) {
+	if scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if scopeErr != nil {
+			return nil, nil, scopeErr
+		}
+		if len(req.KnowledgeBaseIDs)+len(req.KnowledgeIDs)+len(req.TagScopes) > 0 {
+			return append([]string(nil), req.KnowledgeBaseIDs...), append([]string(nil), req.KnowledgeIDs...), nil
+		}
+		return scope.KnowledgeBaseIDs(), nil, nil
+	}
 	kbIDs = req.KnowledgeBaseIDs
 	knowledgeIDs = req.KnowledgeIDs
 	requestedKBIDs := append([]string(nil), req.KnowledgeBaseIDs...)

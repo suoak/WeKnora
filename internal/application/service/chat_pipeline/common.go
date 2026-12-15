@@ -2,12 +2,14 @@ package chatpipeline
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
@@ -140,7 +142,19 @@ func loadAndProcessHistory(
 	}
 
 	historyMap := make(map[string]*types.History)
+	webScope, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
 	for _, message := range history {
+		if strictWeb && message.Role != "user" {
+			if err := webScope.CheckReferences(ctx, message.KnowledgeReferences); err != nil {
+				if !errors.Is(err, access.ErrForbidden) && !errors.Is(err, access.ErrNotFound) {
+					return nil, err
+				}
+				continue
+			}
+		}
 		h, ok := historyMap[message.RequestID]
 		if !ok {
 			h = &types.History{}

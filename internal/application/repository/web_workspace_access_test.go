@@ -16,7 +16,11 @@ type webWorkspaceMemberRepository struct {
 	interfaces.TenantMemberRepository
 }
 
-func (r webWorkspaceMemberRepository) GetMembership(ctx context.Context, user string, tenant uint64) (*types.TenantMember, error) {
+func (r webWorkspaceMemberRepository) GetMembership(
+	ctx context.Context,
+	user string,
+	tenant uint64,
+) (*types.TenantMember, error) {
 	return r.Get(ctx, user, tenant)
 }
 
@@ -29,27 +33,44 @@ func TestWebWorkspaceAccessPersistedMemberships(t *testing.T) {
 		users := NewUserRepository(db)
 		members := NewTenantMemberRepository(db)
 		tenants := NewTenantRepository(db)
-		user := &types.User{ID: "scope-user", Username: "scope-user", Email: "scope@example.invalid", PasswordHash: "not-a-login", IsActive: true}
+		user := &types.User{
+			ID:           "scope-user",
+			Username:     "scope-user",
+			Email:        "scope@example.invalid",
+			PasswordHash: "not-a-login",
+			IsActive:     true,
+		}
 		require.NoError(t, users.CreateUser(ctx, user))
 		for _, id := range []uint64{1, 2, 3, 4} {
-			require.NoError(t, tenants.CreateTenant(ctx, &types.Tenant{ID: id, Name: "controlled-space", Status: "active"}))
+			require.NoError(t, tenants.CreateTenant(ctx, &types.Tenant{
+				ID: id, Name: "controlled-space", Status: "active",
+			}))
 			if id < 4 {
-				require.NoError(t, members.Create(ctx, &types.TenantMember{UserID: user.ID, TenantID: id, Role: types.TenantRoleViewer}))
+				require.NoError(t, members.Create(ctx, &types.TenantMember{
+					UserID: user.ID, TenantID: id, Role: types.TenantRoleViewer,
+				}))
 			}
 		}
 		ctx = types.WithCaller(ctx, types.Caller{UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer})
-		ctx = context.WithValue(ctx, types.PrincipalContextKey, types.Principal{Type: types.PrincipalWebUser, ID: user.ID})
+		ctx = context.WithValue(
+			ctx, types.PrincipalContextKey, types.Principal{Type: types.PrincipalWebUser, ID: user.ID},
+		)
 		resolver := access.NewWebWorkspaceAccessResolver(users, webWorkspaceMemberRepository{members}, tenants)
 		all := &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces}
 		grant, err := resolver.Resolve(ctx, all)
 		require.NoError(t, err)
 		require.ElementsMatch(t, []uint64{1, 2, 3}, grant.TenantIDs())
 		require.False(t, grant.AllowsTenant(4), "a non-member space must never be included by public/share policy")
-		_, err = resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{1, 4}})
+		_, err = resolver.Resolve(ctx, &types.KnowledgeScope{
+			Mode:      types.KnowledgeScopeModeSelected,
+			TenantIDs: []uint64{1, 4},
+		})
 		require.ErrorIs(t, err, access.ErrForbidden)
 
 		// A real membership insert, rather than a client selector, adds D.
-		require.NoError(t, members.Create(ctx, &types.TenantMember{UserID: user.ID, TenantID: 4, Role: types.TenantRoleViewer}))
+		require.NoError(t, members.Create(ctx, &types.TenantMember{
+			UserID: user.ID, TenantID: 4, Role: types.TenantRoleViewer,
+		}))
 		grant, err = resolver.Resolve(ctx, all)
 		require.NoError(t, err)
 		require.ElementsMatch(t, []uint64{1, 2, 3, 4}, grant.TenantIDs())
@@ -60,10 +81,15 @@ func TestWebWorkspaceAccessPersistedMemberships(t *testing.T) {
 		fresh, err := resolver.Resolve(ctx, all)
 		require.NoError(t, err)
 		require.ElementsMatch(t, []uint64{1, 3, 4}, fresh.TenantIDs())
-		_, err = resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2}})
+		_, err = resolver.Resolve(ctx, &types.KnowledgeScope{
+			Mode:      types.KnowledgeScopeModeSelected,
+			TenantIDs: []uint64{2},
+		})
 		require.ErrorIs(t, err, access.ErrForbidden)
 
-		require.NoError(t, db.Model(&types.TenantMember{}).Where("user_id = ? AND tenant_id = ?", user.ID, 3).Update("status", types.TenantMemberStatusSuspended).Error)
+		require.NoError(t, db.Model(&types.TenantMember{}).
+			Where("user_id = ? AND tenant_id = ?", user.ID, 3).
+			Update("status", types.TenantMemberStatusSuspended).Error)
 		fresh, err = resolver.Resolve(ctx, all)
 		require.NoError(t, err)
 		require.ElementsMatch(t, []uint64{1, 4}, fresh.TenantIDs())

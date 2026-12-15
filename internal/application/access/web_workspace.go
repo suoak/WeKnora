@@ -86,8 +86,6 @@ type WebWorkspaceAccess struct {
 	kbFilterSet map[string]struct{}
 }
 
-type webWorkspaceAccessKey struct{}
-
 // IsLegacy reports whether this access was resolved from an explicit nil
 // (legacy single-workspace) KnowledgeScope.
 func (a *WebWorkspaceAccess) IsLegacy() bool {
@@ -228,7 +226,7 @@ func (a *WebWorkspaceAccess) Context(ctx context.Context) (context.Context, erro
 	if err := a.MatchesContext(ctx); err != nil {
 		return nil, err
 	}
-	return context.WithValue(ctx, webWorkspaceAccessKey{}, a), nil
+	return context.WithValue(ctx, types.WebWorkspaceAccessContextKey, a), nil
 }
 
 // WebWorkspaceAccessFromContext extracts and identity-validates WebWorkspaceAccess
@@ -237,7 +235,7 @@ func WebWorkspaceAccessFromContext(ctx context.Context) (*WebWorkspaceAccess, er
 	if ctx == nil {
 		return nil, ErrUnauthorized
 	}
-	access, ok := ctx.Value(webWorkspaceAccessKey{}).(*WebWorkspaceAccess)
+	access, ok := ctx.Value(types.WebWorkspaceAccessContextKey).(*WebWorkspaceAccess)
 	if !ok || access == nil {
 		return nil, ErrForbidden
 	}
@@ -253,7 +251,10 @@ func WebWorkspaceAccessFromContext(ctx context.Context) (*WebWorkspaceAccess, er
 // A nil scope explicitly resolves in legacy single-workspace mode (current
 // workspace only) and never expands to all accessible workspaces. Unauthorized,
 // disabled, or missing selections fail closed without leaking workspace metadata.
-func (r *WebWorkspaceAccessResolver) Resolve(ctx context.Context, scope *types.KnowledgeScope) (*WebWorkspaceAccess, error) {
+func (r *WebWorkspaceAccessResolver) Resolve(
+	ctx context.Context,
+	scope *types.KnowledgeScope,
+) (*WebWorkspaceAccess, error) {
 	if r == nil || r.Users == nil || r.Members == nil || r.Tenants == nil {
 		return nil, ErrForbidden
 	}
@@ -303,7 +304,9 @@ func (r *WebWorkspaceAccessResolver) Resolve(ctx context.Context, scope *types.K
 		}}
 
 	case normalized.Mode == types.KnowledgeScopeModeSelected:
-		orderedGrants, err = r.resolveSelectedWorkspaces(ctx, p.ID, caller.TenantID, currentMember, normalized.TenantIDs)
+		orderedGrants, err = r.resolveSelectedWorkspaces(
+			ctx, p.ID, caller.TenantID, currentMember, normalized.TenantIDs,
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -486,7 +489,11 @@ func authenticateWebPrincipal(ctx context.Context) (types.Principal, types.Calle
 		return types.Principal{}, types.Caller{}, ErrUnauthorized
 	}
 	p, ok := ctx.Value(types.PrincipalContextKey).(types.Principal)
-	if !ok || p.Type != types.PrincipalWebUser || p.ID == "" || strings.TrimSpace(p.ID) != p.ID || types.IsSyntheticUserID(p.ID) {
+	if !ok ||
+		p.Type != types.PrincipalWebUser ||
+		p.ID == "" ||
+		strings.TrimSpace(p.ID) != p.ID ||
+		types.IsSyntheticUserID(p.ID) {
 		return types.Principal{}, types.Caller{}, ErrUnauthorized
 	}
 	caller, hasCaller := ctx.Value(types.CallerContextKey).(types.Caller)
@@ -501,10 +508,12 @@ func authenticateWebPrincipal(ctx context.Context) (types.Principal, types.Calle
 	if uid, hasUID := types.UserIDFromContext(ctx); hasUID && uid != p.ID {
 		return types.Principal{}, types.Caller{}, ErrUnauthorized
 	}
-	if ctxUser, hasUser := ctx.Value(types.UserContextKey).(*types.User); hasUser && ctxUser != nil && ctxUser.ID != p.ID {
+	ctxUser, hasUser := ctx.Value(types.UserContextKey).(*types.User)
+	if hasUser && ctxUser != nil && ctxUser.ID != p.ID {
 		return types.Principal{}, types.Caller{}, ErrUnauthorized
 	}
-	if _, keyed := types.TenantAPIKeyScopeFromContext(ctx); keyed || ctx.Value(types.TenantAPIKeyScopeContextKey) != nil {
+	_, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+	if keyed || ctx.Value(types.TenantAPIKeyScopeContextKey) != nil {
 		return types.Principal{}, types.Caller{}, ErrForbidden
 	}
 	if _, audited := types.AuditAPIKeyFromContext(ctx); audited {
