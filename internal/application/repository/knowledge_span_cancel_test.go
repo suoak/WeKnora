@@ -29,6 +29,9 @@ func TestKnowledgeSpanRepo_CancelOpenSpanByIDPreservesContentAndTiming(t *testin
 	}
 	require.NoError(t, repo.Upsert(ctx, root))
 	require.NoError(t, repo.Upsert(ctx, summary))
+	before, err := repo.GetSpan(ctx, "kid", 1, "summary")
+	require.NoError(t, err)
+	require.NotNil(t, before)
 
 	finished := started.Add(1500 * time.Millisecond)
 	affected, err := repo.CancelOpenSpanByID(ctx, "kid", 1, "summary",
@@ -50,7 +53,7 @@ func TestKnowledgeSpanRepo_CancelOpenSpanByIDPreservesContentAndTiming(t *testin
 	assert.True(t, got.StartedAt.Equal(started), "original started_at must be preserved")
 	assert.Equal(t, types.JSONMap{"language": "zh-CN"}, got.Input)
 	assert.Equal(t, types.JSONMap{"partial": true}, got.Output)
-	assert.Equal(t, summary.Metadata, got.Metadata, "revision metadata must survive cancellation")
+	assert.Equal(t, before.Metadata, got.Metadata, "persisted revision metadata must survive cancellation")
 
 	rootAfter, err := repo.GetSpan(ctx, "kid", 1, "root")
 	require.NoError(t, err)
@@ -79,6 +82,9 @@ func TestKnowledgeSpanRepo_CancelOpenSpanByIDRefusesTerminalRootAndMissingRows(t
 		Name: "postprocess.question", Kind: types.SpanKindSubSpan, Status: types.SpanStatusCancelled,
 		ErrorCode: "OLD", ErrorMessage: "old reason", StartedAt: &started,
 	}))
+	doneBefore, err := repo.GetSpan(ctx, "kid", 1, "done")
+	require.NoError(t, err)
+	require.NotNil(t, doneBefore)
 
 	for _, spanID := range []string{"done", "cancelled", "root", "missing"} {
 		affected, err := repo.CancelOpenSpanByID(ctx, "kid", 1, spanID,
@@ -90,7 +96,7 @@ func TestKnowledgeSpanRepo_CancelOpenSpanByIDRefusesTerminalRootAndMissingRows(t
 	require.NoError(t, err)
 	assert.Equal(t, types.SpanStatusDone, done.Status)
 	assert.Equal(t, types.JSONMap{"summary": "kept"}, done.Output)
-	assert.Equal(t, types.JSONMap{"revision": 2}, done.Metadata)
+	assert.Equal(t, doneBefore.Metadata, done.Metadata, "terminal persisted metadata must remain unchanged")
 	assert.Empty(t, done.ErrorCode)
 	cancelled, err := repo.GetSpan(ctx, "kid", 1, "cancelled")
 	require.NoError(t, err)
