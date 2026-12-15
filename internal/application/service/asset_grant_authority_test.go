@@ -90,8 +90,10 @@ VALUES(?,?,?,'file','Grant doc','synthetic-local','grant.md',?,'completed','enab
 		Kind: "file", OriginalName: "grant.md", ContentHash: "fixture-resource-hash",
 	})
 	require.NoError(t, err)
+	// Baseline is a derived image readable by a Viewer. Original files and
+	// attachments have separate download-policy regressions.
 	require.NoError(t, catalog.Bind(ctx, ref, types.ResourceOwnerKnowledge, grantDoc,
-		types.ResourceRelationSourceFile))
+		types.ResourceRelationExtractedImage))
 
 	// A stored resource is only ever minted by the application; give it the
 	// content hash the real upload path would have recorded.

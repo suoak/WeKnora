@@ -38,9 +38,8 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrant(
 		return access.ErrForbidden
 	}
 	op := types.ResourceOperation(grant.Operation)
-	// The catalog issues byte reads only: a row can never redeem as a download,
-	// retrieval, mutation or purge capability on this route.
-	if op != types.ResourceRead || grant.AccessScope != string(op) {
+	// Byte operations come from persisted owner relations, never URL options.
+	if (op != types.ResourceRead && op != types.ResourceDownload) || grant.AccessScope != string(op) {
 		return access.ErrForbidden
 	}
 	if grant.AuthorityVersion != types.ResourceGrantAuthorityVersion {
@@ -65,6 +64,24 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrant(
 	}
 	if err := fresh.Err(); err != nil {
 		return err
+	}
+	if grant.OwnerType != types.ResourceOwnerSystemTask {
+		bindings, err := loadResourceOwnerBindings(db, resource)
+		if err != nil {
+			return err
+		}
+		found := false
+		for _, binding := range bindings {
+			if binding.OwnerType == grant.OwnerType && binding.OwnerID == grant.OwnerID {
+				found = true
+				if grantBindingOperation(bindings, binding) != op {
+					return access.ErrForbidden
+				}
+			}
+		}
+		if !found {
+			return access.ErrForbidden
+		}
 	}
 	fresh = types.WithExecutionTenant(fresh, grant.IssuerTenantID)
 	db = l.db.WithContext(fresh)
@@ -202,7 +219,7 @@ func (l *AssetResourceAccessLoader) revalidateMachineIssuer(
 	fresh context.Context, db *gorm.DB, op types.ResourceOperation,
 	grant *types.ResourceAccessGrant, resource *types.StoredResource, now time.Time,
 ) error {
-	if !assetReadOperation(op) {
+	if op != types.ResourceRead {
 		return access.ErrForbidden
 	}
 	if !l.liveMachineIssuer(db, grant) {

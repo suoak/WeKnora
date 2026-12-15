@@ -186,15 +186,10 @@ func (l *AssetResourceAccessLoader) issueWebAuthority(
 		liveCaller.Role = types.TenantRoleViewer
 	}
 	fresh = types.WithCaller(fresh, liveCaller)
-	keyVersion, keyCtx, err := l.liveAssetCredential(fresh, types.ResourceRead)
-	if err != nil {
-		return empty, err
-	}
 	credentialKeyID := uint64(0)
 	if keyed {
 		credentialKeyID = scope.KeyID
 	}
-	op := types.ResourceRead
 
 	sorted := append([]resourceOwnerBinding(nil), bindings...)
 	sort.Slice(sorted, func(i, j int) bool {
@@ -204,6 +199,11 @@ func (l *AssetResourceAccessLoader) issueWebAuthority(
 		return sorted[i].OwnerID < sorted[j].OwnerID
 	})
 	for _, binding := range sorted {
+		op := grantBindingOperation(bindings, binding)
+		keyVersion, keyCtx, err := l.liveAssetCredential(fresh, op)
+		if err != nil {
+			continue
+		}
 		switch binding.OwnerType {
 		case types.ResourceOwnerKnowledge:
 			kbID, ok := knowledgeBaseOf(db, resource.TenantID, binding.OwnerID)
@@ -289,6 +289,12 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 		return sorted[i].OwnerID < sorted[j].OwnerID
 	})
 	for _, binding := range sorted {
+		op := grantBindingOperation(bindings, binding)
+		// Machine download policy is a separate live authorization decision;
+		// an existing body-read allowlist cannot grant original-file download.
+		if op == types.ResourceDownload {
+			continue
+		}
 		grant := &types.ResourceAccessGrant{
 			IssuerPrincipalType: principal.Type, IssuerPrincipalID: principal.ID,
 			IssuerUserID: issuerUserID, IssuerTenantID: caller.TenantID,
@@ -346,6 +352,18 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 		}, nil
 	}
 	return empty, access.ErrForbidden
+}
+
+// Multiple relations for one owner use the stricter byte operation. A derived
+// image relation must never downgrade an original-file or attachment binding.
+func grantBindingOperation(bindings []resourceOwnerBinding, owner resourceOwnerBinding) types.ResourceOperation {
+	for _, binding := range bindings {
+		if binding.OwnerType == owner.OwnerType && binding.OwnerID == owner.OwnerID &&
+			(binding.Relation == types.ResourceRelationSourceFile || binding.Relation == types.ResourceRelationAttachment) {
+			return types.ResourceDownload
+		}
+	}
+	return types.ResourceRead
 }
 
 // knowledgeBaseOf resolves the KB a knowledge row currently belongs to. A moved

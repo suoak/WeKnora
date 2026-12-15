@@ -132,7 +132,7 @@ type ResourceAccessGrant struct {
 	TokenHash string `json:"-" gorm:"type:varchar(64);not null;uniqueIndex"`
 	// ResourceID is the exact stored object the capability was issued for.
 	ResourceID string `json:"resource_id" gorm:"type:varchar(36);not null;index"`
-	// AccessScope is the operation vocabulary value; always read for file reads.
+	// AccessScope is the server-derived byte operation: read or download.
 	AccessScope string     `json:"access_scope" gorm:"type:varchar(16);not null;default:'read'"`
 	ExpiresAt   time.Time  `json:"expires_at" gorm:"not null;index"`
 	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
