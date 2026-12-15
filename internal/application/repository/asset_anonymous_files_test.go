@@ -23,8 +23,8 @@ func TestAssetAnonymousLegacyLinksCannotReadRegisteredOrOriginalFiles(t *testing
 	resource := &types.StoredResource{ID: "registered", TenantID: 7, Handle: "stable", Provider: "local",
 		StorageBackendID: "backend", PhysicalPath: "storage://backend/local://7/original.png", LocationHash: "location"}
 	require.NoError(t, db.Create(resource).Error)
-	require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,file_path)
-VALUES('legacy',7,'kb','local://7/legacy.pdf')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,file_path,metadata,custom_metadata)
+VALUES('legacy',7,'kb','local://7/legacy.pdf','{}','{}')`).Error)
 	repo := &tenantRepository{db: db}
 	ctx := context.Background()
 	for _, path := range []string{resource.ID, "resource://stable", resource.PhysicalPath,
