@@ -264,6 +264,12 @@ func (t *spanTracker) OpenAttempt(ctx context.Context, knowledgeID, langfuseTrac
 		// The frontend renders a "open in Langfuse" link from this.
 		meta["langfuse_trace_id"] = langfuseTraceID
 	}
+	if binding, ok := ctx.Value(ordinaryManualRevisionKey{}).(ordinaryManualRevisionBinding); ok &&
+		binding.KnowledgeID == knowledgeID && binding.TenantID != 0 && binding.KnowledgeBaseID != "" &&
+		binding.Revision.Version > 0 && binding.Revision.ContentHash != "" {
+		// Only validated ordinary manual task middleware issues this stamp.
+		meta[ordinaryManualSpanRevision] = binding.Revision
+	}
 	row := &types.KnowledgeProcessingSpan{
 		KnowledgeID: knowledgeID,
 		Attempt:     attempt,

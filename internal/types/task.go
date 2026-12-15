@@ -431,6 +431,12 @@ type QuestionGenerationPayload struct {
 type SummaryGenerationPayload struct {
 	// SourceVersion binds managed-source jobs to the publication observed at enqueue.
 	SourceVersion string `json:"source_version,omitempty"`
+	// ManualVersion and ManualContentSHA256 bind an explicit ordinary manual
+	// refresh to the canonical revision it was queued for. They are omitted for
+	// automatic summary fanout and non-ordinary sources, which retain the
+	// original root-span revision gate.
+	ManualVersion       int    `json:"manual_version,omitempty"`
+	ManualContentSHA256 string `json:"manual_content_sha256,omitempty"`
 	TracingContext
 	TenantID        uint64 `json:"tenant_id"`
 	KnowledgeBaseID string `json:"knowledge_base_id"`
@@ -538,6 +544,8 @@ type KnowledgeMoveProgress struct {
 // ManualProcessPayload represents the manual knowledge processing task payload.
 // Used for both create (publish) and update operations.
 type ManualProcessPayload struct {
+	// ManualVersion fences queued updates; zero supports legacy tasks via content equality.
+	ManualVersion int `json:"manual_version,omitempty"`
 	TracingContext
 	RequestId       string `json:"request_id"`
 	TenantID        uint64 `json:"tenant_id"`
