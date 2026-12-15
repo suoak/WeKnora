@@ -23,7 +23,7 @@ func tenantAPIGrant(grant *types.ResourceAccessGrant) bool {
 func (l *AssetResourceAccessLoader) liveTenantAPIGrantContext(
 	ctx context.Context, grant *types.ResourceAccessGrant,
 ) (context.Context, error) {
-	if !tenantAPIGrant(grant) || grant.CredentialKeyID == 0 || grant.IssuerTenantID == 0 {
+	if !tenantAPIGrant(grant) || grant.CredentialKeyID == 0 || grant.IssuerTenantID == 0 || grant.IssuerUserID != "" {
 		return nil, access.ErrForbidden
 	}
 	fresh := freshGrantPolicyContext(ctx)
@@ -91,7 +91,7 @@ func (l *AssetResourceAccessLoader) liveTenantAPIGrantContext(
 	}
 	fresh = types.WithCaller(fresh, types.Caller{
 		TenantID: grant.IssuerTenantID,
-		UserID:   grant.IssuerUserID, Role: role,
+		Role:     role,
 	})
 	fresh = types.WithPrincipal(fresh, types.Principal{Type: grant.IssuerPrincipalType, ID: grant.IssuerPrincipalID})
 	fresh = types.WithTenantAPIKeyScope(fresh, scope)
@@ -109,6 +109,12 @@ func (l *AssetResourceAccessLoader) tenantAPIKnowledgeAllowed(ctx context.Contex
 	var kb types.KnowledgeBase
 	if err := db.Where("id=? AND deleted_at IS NULL", grant.KnowledgeBaseID).Take(&kb).Error; err != nil ||
 		kb.IsTemporary || requireActiveGrantTenants(db, grant.IssuerTenantID, kb.TenantID) != nil {
+		return false
+	}
+	// Private access is a Web-user grant. A compatibility identity or an
+	// optional read-guard plugin must never turn a tenant key into that user.
+	var private int64
+	if err := db.Table("feishu_private_kbs").Where("kb_id=?", kb.ID).Count(&private).Error; err != nil || private != 0 {
 		return false
 	}
 	required := types.OrgRoleViewer

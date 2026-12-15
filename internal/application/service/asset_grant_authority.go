@@ -277,14 +277,9 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 		(principal.Type == types.PrincipalAPITenant || principal.Type == types.PrincipalAPIExternalUser) {
 		return empty, access.ErrForbidden
 	}
-	// A machine request is often attributed to a workspace placeholder account
-	// ("system-<tenant>"). Recording it as IssuerUserID would put a synthetic
-	// user in the capability ledger as if it were an actor; the principal id is
-	// the real attribution for this issuer class.
-	issuerUserID := caller.UserID
-	if types.IsSyntheticUserID(issuerUserID) {
-		issuerUserID = ""
-	}
+	// API middleware can attach an incidental real workspace user as well as
+	// a synthetic compatibility account. Neither is the machine's authority.
+	issuerUserID := ""
 	sorted := append([]resourceOwnerBinding(nil), bindings...)
 	sort.Slice(sorted, func(i, j int) bool {
 		if sorted[i].OwnerType != sorted[j].OwnerType {
@@ -309,6 +304,12 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			OwnerType:       binding.OwnerType, OwnerID: binding.OwnerID,
 		}
 		if !l.liveMachineIssuer(db, grant) {
+			if tenantAPIGrant(grant) {
+				// A different owner may independently authorize these same bytes
+				// (for example a chat-only key's own message). Do not let the
+				// first knowledge binding veto every later owner.
+				continue
+			}
 			return empty, access.ErrForbidden
 		}
 		if binding.OwnerType == types.ResourceOwnerKnowledge {

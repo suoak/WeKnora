@@ -152,3 +152,60 @@ func TestResourceGrantAPIDownloadRetainsExistingKBPolicy(t *testing.T) {
 	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 	require.Error(t, err, "download still requires current key and KB authority")
 }
+
+func TestResourceGrantAPIDiscardsRealCompatibilityUser(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 102)
+	ctx = types.WithCaller(ctx, types.Caller{TenantID: f.tenantID, UserID: f.userID, Role: types.TenantRoleOwner})
+	token := f.issue(ctx, t)
+	var grant types.ResourceAccessGrant
+	require.NoError(t, f.db.Where("credential_key_id=?", 102).Take(&grant).Error)
+	require.Empty(t, grant.IssuerUserID, "the compatibility user must not enter the machine capability ledger")
+	verified, err := f.loader.RevalidateIssuedGrantContext(context.Background(), &grant)
+	require.NoError(t, err)
+	require.Empty(t, types.CallerFromContext(verified).UserID)
+	grant.IssuerUserID = f.userID
+	_, err = f.loader.liveTenantAPIGrantContext(context.Background(), &grant)
+	require.Error(t, err, "old polluted grant identities must not be reconstructed")
+	require.NoError(t, f.db.Exec(`INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES(?,?)`, f.kbID, f.userID).Error)
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.Error(t, err)
+	_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+	require.Error(t, err, "the real compatibility account does not authorize its private KB for an API key")
+}
+
+func TestResourceGrantAPIChatOnlyCanUseIndependentOwnerBinding(t *testing.T) {
+	for _, ownerType := range []string{types.ResourceOwnerMessage, types.ResourceOwnerTemporaryDocument} {
+		t.Run(ownerType, func(t *testing.T) {
+			f := newGrantAuthorityFixture(t)
+			ctx := apiGrantTestKey(t, f, 102)
+			require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET capabilities='["chat"]' WHERE id=102`).Error)
+			session := &types.Session{TenantID: f.tenantID, UserID: types.SessionOwnerIDFromContext(ctx)}
+			require.NoError(t, f.db.Create(session).Error)
+			var ownerID string
+			if ownerType == types.ResourceOwnerMessage {
+				message := &types.Message{SessionID: session.ID, Role: "assistant", Content: "![](" + f.ref + ")"}
+				require.NoError(t, f.db.Create(message).Error)
+				ownerID = message.ID
+			} else {
+				document := &types.TemporaryDocument{
+					ID: "api-multi-owner", TenantID: f.tenantID,
+					SessionID: session.ID, ResourceRef: f.ref, FileName: "image.png", FileType: "png",
+					Status: types.TemporaryDocumentStatusReady, ExpiresAt: time.Now().Add(time.Hour),
+				}
+				require.NoError(t, f.db.Create(document).Error)
+				ownerID = document.ID
+			}
+			require.NoError(t, f.catalog.Bind(ctx, f.ref, ownerType, ownerID, types.ResourceRelationExtractedImage))
+			token := f.issue(ctx, t)
+			var grant types.ResourceAccessGrant
+			require.NoError(t, f.db.Where("credential_key_id=?", 102).Take(&grant).Error)
+			require.Equal(t, ownerType, grant.OwnerType, "denied knowledge access must not veto an authorized independent owner")
+			_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+			require.NoError(t, err)
+			require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET knowledge_base_ids='["other-kb"]' WHERE id=102`).Error)
+			_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+			require.Error(t, err, "KB-restricted chat cannot keep an unrestricted file capability")
+		})
+	}
+}
