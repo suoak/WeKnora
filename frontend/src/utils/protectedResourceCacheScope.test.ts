@@ -451,7 +451,7 @@ test('auth store logout clears and revokes protected resource caches', async t =
   assert.notEqual(env.createdURLs[env.createdURLs.length - 1], blobURL)
 })
 
-function loadAuthStoreForTest(env: { storage: Map<string, string> & { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } }) {
+function loadAuthStoreForTest(env: { storage: Map<string, string> }) {
   const source = readFileSync(new URL('../stores/auth.ts', import.meta.url), 'utf8')
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },

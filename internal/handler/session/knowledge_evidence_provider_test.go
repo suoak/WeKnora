@@ -366,17 +366,27 @@ func TestValidateScopedAgentOwner(t *testing.T) {
 		{name: "nil agent legacy", ws: wsAccess, agent: nil, allowed: true},
 		{name: "builtin flag", ws: wsAccess, agent: &types.CustomAgent{ID: "custom-but-builtin", IsBuiltin: true, TenantID: 3}, allowed: true},
 		{name: "builtin id", ws: wsAccess, agent: &types.CustomAgent{ID: types.BuiltinQuickAnswerID, TenantID: 3}, allowed: true},
-		{name: "current space custom agent A with all scope", ws: wsAccess, allowed: true,
-			agent: &types.CustomAgent{ID: "agent-a", TenantID: 1}},
-		{name: "authorized B custom agent allowed", ws: wsAccess, allowed: true,
-			agent: &types.CustomAgent{ID: "agent-b", TenantID: 2}},
+		{
+			name: "current space custom agent A with all scope", ws: wsAccess, allowed: true,
+			agent: &types.CustomAgent{ID: "agent-a", TenantID: 1},
+		},
+		{
+			name: "authorized B custom agent allowed", ws: wsAccess, allowed: true,
+			agent: &types.CustomAgent{ID: "agent-b", TenantID: 2},
+		},
 		{name: "foreign D custom agent rejected", ws: wsAccess, agent: &types.CustomAgent{ID: "agent-d", TenantID: 3}},
-		{name: "current space agent A with selected B only", ws: wsSelectedB, allowed: true,
-			agent: &types.CustomAgent{ID: "agent-a", TenantID: 1}},
-		{name: "authorized B agent with selected B allowed", ws: wsSelectedB, allowed: true,
-			agent: &types.CustomAgent{ID: "agent-b", TenantID: 2}},
-		{name: "foreign D agent with selected B rejected", ws: wsSelectedB,
-			agent: &types.CustomAgent{ID: "agent-d", TenantID: 3}},
+		{
+			name: "current space agent A with selected B only", ws: wsSelectedB, allowed: true,
+			agent: &types.CustomAgent{ID: "agent-a", TenantID: 1},
+		},
+		{
+			name: "authorized B agent with selected B allowed", ws: wsSelectedB, allowed: true,
+			agent: &types.CustomAgent{ID: "agent-b", TenantID: 2},
+		},
+		{
+			name: "foreign D agent with selected B rejected", ws: wsSelectedB,
+			agent: &types.CustomAgent{ID: "agent-d", TenantID: 3},
+		},
 		{name: "nil workspace preserves legacy pass-through", ws: nil, agent: &types.CustomAgent{ID: "agent-a", TenantID: 1}, allowed: true},
 	}
 	for _, tc := range cases {
@@ -413,10 +423,10 @@ func (s *vlmSessionStub) GetOwnedSession(context.Context, string) (*types.Sessio
 }
 
 type vlmModelStub struct {
-	mu      sync.Mutex
-	calls   int
+	mu       sync.Mutex
+	calls    int
 	captured []context.Context
-	err     error
+	err      error
 }
 
 func (m *vlmModelStub) Predict(ctx context.Context, _ [][]byte, _ string) (string, error) {
@@ -496,8 +506,8 @@ func newVLMAnalysisStreamCtx(ctx context.Context, message *types.Message) *sseSt
 
 func vlmReqCtx(session *types.Session, agent *types.CustomAgent) *qaRequestContext {
 	return &qaRequestContext{
-		sessionID: session.ID,
-		session:   session,
+		sessionID:   session.ID,
+		session:     session,
 		customAgent: agent,
 		knowledgeScope: &types.KnowledgeScope{
 			Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces,
