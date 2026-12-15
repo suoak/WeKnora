@@ -140,9 +140,14 @@ def main():
         # Archive repository LF bytes even when the invoking Windows checkout
         # uses core.autocrlf; dependency integrity and Linux provenance must
         # describe the same committed files, not checkout newline conversion.
-        git = subprocess.Popen(['git', '-c', 'core.autocrlf=false', 'archive', sha, '--', *source_paths],
-                               cwd=root, stdout=subprocess.PIPE)
-        with tarfile.open(fileobj=git.stdout, mode='r|') as original, tarfile.open(archive_path, 'w:gz') as packed:
+        # A streaming tar reader may stop at its end marker before consuming
+        # git's trailing padding. Waiting on that producer can deadlock on a
+        # full Windows pipe. Spool the bounded local source archive first.
+        raw_archive = Path(temporary) / 'committed-source.tar'
+        with raw_archive.open('wb') as raw:
+            subprocess.run(['git', '-c', 'core.autocrlf=false', 'archive', sha, '--', *source_paths],
+                           cwd=root, stdout=raw, check=True, timeout=120)
+        with tarfile.open(raw_archive, 'r:') as original, tarfile.open(archive_path, 'w:gz') as packed:
             for entry in original:
                 name = entry.name
                 included = name in ('go.mod', 'go.sum') or name.startswith((
@@ -154,8 +159,6 @@ def main():
                 data = original.extractfile(entry).read()
                 cfg['source_sha256'][name] = hashlib.sha256(data).hexdigest()
                 packed.addfile(entry, io.BytesIO(data))
-        if git.wait():
-            raise RuntimeError('git archive failed')
         cfg['archive_sha256'] = hashlib.sha256(archive_path.read_bytes()).hexdigest()
         receipt.update(archive_sha256=cfg['archive_sha256'], source_sha256=cfg['source_sha256'])
         with connect() as client:

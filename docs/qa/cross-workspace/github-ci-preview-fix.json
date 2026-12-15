@@ -1,120 +1,30 @@
 {
-  "read_at_utc": "2026-12-15T10:29:11.668796+00:00",
+  "read_at_utc": "2026-12-15T10:32:51.991348+00:00",
   "status": "PENDING_OR_FAILED",
   "branches": [
     {
       "pr": 636,
-      "headRefOid": "c6742714ad224db288d5daa7a997e35f40cb85a7",
+      "headRefOid": "40f6c76223959d58bf6fc69264c4d86dc6cdb15f",
       "isDraft": true,
       "mergeStateStatus": "UNSTABLE",
       "statusCheckRollup": [
         {
           "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:25:33Z",
-          "conclusion": "FAILURE",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130378/job/152450114342",
-          "name": "Test, type-check, and build",
-          "startedAt": "2026-12-15T10:24:22Z",
-          "status": "COMPLETED",
-          "workflowName": "Frontend"
-        },
-        {
-          "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141192/job/152450150763",
-          "name": "Test, type-check, and build",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Frontend"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140999/job/152450149243",
-          "name": "frontend",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Knowledge experience and unified search"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141098/job/152450150019",
-          "name": "backend",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Knowledge ingestion attribution"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140890/job/152450148836",
-          "name": "accounting",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "MCP usage accounting"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141250/job/152450149596",
-          "name": "Audit document change scope",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Portal Final Gate"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140909/job/152450148220",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333807/job/152454331009",
           "name": "profiles",
-          "startedAt": "2026-12-15T10:28:52Z",
-          "status": "IN_PROGRESS",
+          "startedAt": "2026-12-15T10:30:59Z",
+          "status": "QUEUED",
           "workflowName": "Enterprise profiles"
         },
         {
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518143668/job/152450158874",
-          "name": "security",
-          "startedAt": "2026-12-15T10:24:39Z",
-          "status": "IN_PROGRESS",
-          "workflowName": "Platform user management"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:24:23Z",
-          "conclusion": "SKIPPED",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141023/job/152450235011",
-          "name": "verify",
-          "startedAt": "2026-12-15T10:24:32Z",
-          "status": "COMPLETED",
-          "workflowName": "Datasource Sync Execution Gate"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:24:42Z",
-          "conclusion": "SUCCESS",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130356/job/152450128206",
-          "name": "Audit document change scope",
-          "startedAt": "2026-12-15T10:24:24Z",
-          "status": "COMPLETED",
-          "workflowName": "Portal Final Gate"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141192/job/152450149997",
-          "name": "Docker multi-stage image",
-          "startedAt": "2026-12-15T10:24:23Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333851/job/152454344553",
+          "name": "Test, type-check, and build",
+          "startedAt": "2026-12-15T10:31:00Z",
           "status": "QUEUED",
           "workflowName": "Frontend"
         },
@@ -122,19 +32,29 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141098/job/152450150880",
-          "name": "frontend",
-          "startedAt": "2026-12-15T10:24:23Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519314227/job/152454267552",
+          "name": "Test, type-check, and build",
+          "startedAt": "2026-12-15T10:30:53Z",
           "status": "QUEUED",
-          "workflowName": "Knowledge ingestion attribution"
+          "workflowName": "Frontend"
         },
         {
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140890/job/152450148221",
-          "name": "Personal MCP authenticated concurrency and SSE isolation",
-          "startedAt": "2026-12-15T10:24:23Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333840/job/152454341682",
+          "name": "frontend",
+          "startedAt": "2026-12-15T10:31:00Z",
+          "status": "QUEUED",
+          "workflowName": "Knowledge experience and unified search"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333928/job/152454331909",
+          "name": "accounting",
+          "startedAt": "2026-12-15T10:30:59Z",
           "status": "QUEUED",
           "workflowName": "MCP usage accounting"
         },
@@ -142,69 +62,149 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141250/job/152450150513",
-          "name": "Frozen upstream source evidence",
-          "startedAt": "2026-12-15T10:24:23Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333865/job/152454333473",
+          "name": "security",
+          "startedAt": "2026-12-15T10:30:59Z",
+          "status": "QUEUED",
+          "workflowName": "Platform user management"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333934/job/152454494805",
+          "name": "Audit document change scope",
+          "startedAt": "2026-12-15T10:31:14Z",
           "status": "QUEUED",
           "workflowName": "Portal Final Gate"
         },
         {
           "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:24:23Z",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519314233/job/152454446411",
+          "name": "Audit document change scope",
+          "startedAt": "2026-12-15T10:31:09Z",
+          "status": "QUEUED",
+          "workflowName": "Portal Final Gate"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333849/job/152454521202",
+          "name": "backend",
+          "startedAt": "2026-12-15T10:32:43Z",
+          "status": "IN_PROGRESS",
+          "workflowName": "Knowledge ingestion attribution"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:30:59Z",
           "conclusion": "SKIPPED",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141023/job/152450154353",
-          "name": "postgres",
-          "startedAt": "2026-12-15T10:24:24Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333832/job/152454336015",
+          "name": "verify",
+          "startedAt": "2026-12-15T10:30:59Z",
           "status": "COMPLETED",
           "workflowName": "Datasource Sync Execution Gate"
         },
         {
           "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:25:59Z",
-          "conclusion": "SUCCESS",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130378/job/152450113706",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333851/job/152454343793",
           "name": "Docker multi-stage image",
-          "startedAt": "2026-12-15T10:24:22Z",
-          "status": "COMPLETED",
+          "startedAt": "2026-12-15T10:31:00Z",
+          "status": "QUEUED",
           "workflowName": "Frontend"
         },
         {
           "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:28:55Z",
-          "conclusion": "SUCCESS",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140999/job/152450149218",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519314227/job/152454268170",
+          "name": "Docker multi-stage image",
+          "startedAt": "2026-12-15T10:30:53Z",
+          "status": "QUEUED",
+          "workflowName": "Frontend"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333840/job/152454342621",
           "name": "backend",
-          "startedAt": "2026-12-15T10:24:54Z",
-          "status": "COMPLETED",
+          "startedAt": "2026-12-15T10:31:00Z",
+          "status": "QUEUED",
           "workflowName": "Knowledge experience and unified search"
         },
         {
           "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:28:50Z",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333849/job/152454521993",
+          "name": "frontend",
+          "startedAt": "2026-12-15T10:31:16Z",
+          "status": "QUEUED",
+          "workflowName": "Knowledge ingestion attribution"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333928/job/152454331261",
+          "name": "Personal MCP authenticated concurrency and SSE isolation",
+          "startedAt": "2026-12-15T10:30:59Z",
+          "status": "QUEUED",
+          "workflowName": "MCP usage accounting"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333934/job/152454494634",
+          "name": "Frozen upstream source evidence",
+          "startedAt": "2026-12-15T10:31:14Z",
+          "status": "QUEUED",
+          "workflowName": "Portal Final Gate"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519314233/job/152454446238",
+          "name": "Frozen upstream source evidence",
+          "startedAt": "2026-12-15T10:31:09Z",
+          "status": "QUEUED",
+          "workflowName": "Portal Final Gate"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:30:59Z",
+          "conclusion": "SKIPPED",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333832/job/152454427957",
+          "name": "postgres",
+          "startedAt": "2026-12-15T10:31:08Z",
+          "status": "COMPLETED",
+          "workflowName": "Datasource Sync Execution Gate"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:32:41Z",
           "conclusion": "SUCCESS",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518143668/job/152450159296",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333865/job/152454332966",
           "name": "browser",
-          "startedAt": "2026-12-15T10:24:39Z",
+          "startedAt": "2026-12-15T10:31:15Z",
           "status": "COMPLETED",
           "workflowName": "Platform user management"
         },
         {
           "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:24:52Z",
-          "conclusion": "SUCCESS",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130356/job/152450128055",
-          "name": "Frozen upstream source evidence",
-          "startedAt": "2026-12-15T10:24:24Z",
-          "status": "COMPLETED",
-          "workflowName": "Portal Final Gate"
-        },
-        {
-          "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140999/job/152450149364",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333840/job/152454342392",
           "name": "content-clock-postgres",
-          "startedAt": "2026-12-15T10:24:23Z",
+          "startedAt": "2026-12-15T10:31:00Z",
           "status": "QUEUED",
           "workflowName": "Knowledge experience and unified search"
         },
@@ -212,29 +212,29 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141250/job/152450150073",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333934/job/152454494247",
           "name": "Portal contracts, RBAC, race, and branding",
-          "startedAt": "2026-12-15T10:28:24Z",
-          "status": "IN_PROGRESS",
+          "startedAt": "2026-12-15T10:31:14Z",
+          "status": "QUEUED",
           "workflowName": "Portal Final Gate"
         },
         {
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130356/job/152450127472",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519314233/job/152454446303",
           "name": "Portal contracts, RBAC, race, and branding",
-          "startedAt": "2026-12-15T10:24:24Z",
-          "status": "IN_PROGRESS",
+          "startedAt": "2026-12-15T10:31:09Z",
+          "status": "QUEUED",
           "workflowName": "Portal Final Gate"
         },
         {
           "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:24:23Z",
+          "completedAt": "2026-12-15T10:30:59Z",
           "conclusion": "SKIPPED",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141023/job/152450153547",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333832/job/152454435861",
           "name": "Complete resilience race (${{ matrix.repetition }})",
-          "startedAt": "2026-12-15T10:24:24Z",
+          "startedAt": "2026-12-15T10:31:08Z",
           "status": "COMPLETED",
           "workflowName": "Datasource Sync Execution Gate"
         },
@@ -242,40 +242,29 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141250/job/152450150231",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519333934/job/152454494830",
           "name": "PostgreSQL fresh and existing KnowHub upgrade governance",
-          "startedAt": "2026-12-15T10:24:23Z",
+          "startedAt": "2026-12-15T10:31:14Z",
           "status": "QUEUED",
-          "workflowName": "Portal Final Gate"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "2026-12-15T10:26:40Z",
-          "conclusion": "SUCCESS",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130356/job/152450128096",
-          "name": "PostgreSQL fresh and existing KnowHub upgrade governance",
-          "startedAt": "2026-12-15T10:24:29Z",
-          "status": "COMPLETED",
           "workflowName": "Portal Final Gate"
         },
         {
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130356/job/152450348947",
-          "name": "M1 Linux backend and MCP compatibility",
-          "startedAt": "2026-12-15T10:24:42Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49519314233/job/152454445815",
+          "name": "PostgreSQL fresh and existing KnowHub upgrade governance",
+          "startedAt": "2026-12-15T10:31:09Z",
           "status": "QUEUED",
           "workflowName": "Portal Final Gate"
         }
       ],
       "url": "https://github.com/suoak/WeKnora/pull/636",
       "counts": {
-        "FAILURE": 1,
-        "QUEUED": 12,
-        "IN_PROGRESS": 4,
+        "QUEUED": 20,
+        "IN_PROGRESS": 1,
         "SKIPPED": 3,
-        "SUCCESS": 6
+        "SUCCESS": 1
       },
       "all_applicable_checks_passed": false
     },
@@ -324,16 +313,6 @@
           "startedAt": "2026-12-15T10:24:23Z",
           "status": "QUEUED",
           "workflowName": "Feishu resource probes and selective extensions"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141319/job/152450149989",
-          "name": "detect lint modules",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Go Lint"
         },
         {
           "__typename": "CheckRun",
@@ -404,26 +383,6 @@
           "startedAt": "2026-12-15T10:24:23Z",
           "status": "QUEUED",
           "workflowName": "Platform user management"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141575/job/152450150439",
-          "name": "Production OA identity regression",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Production incident regressions"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141339/job/152450150835",
-          "name": "native-policy-and-race",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Rerank enterprise default selection"
         },
         {
           "__typename": "CheckRun",
@@ -519,16 +478,6 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141527/job/152450151275",
-          "name": "Wiki recovery and provenance regression",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Wiki recovery regressions"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
           "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141170/job/152450150075",
           "name": "Format, vet, test, and build",
           "startedAt": "2026-12-15T10:25:35Z",
@@ -569,26 +518,6 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141332/job/152450149530",
-          "name": "backend",
-          "startedAt": "2026-12-15T10:24:46Z",
-          "status": "IN_PROGRESS",
-          "workflowName": "Feishu tenant token and editor sessions"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141344/job/152450150020",
-          "name": "regression",
-          "startedAt": "2026-12-15T10:26:02Z",
-          "status": "IN_PROGRESS",
-          "workflowName": "GitLab admission and Wiki availability"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
           "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141159/job/152450150410",
           "name": "attempt-owner-postgres-and-race",
           "startedAt": "2026-12-15T10:26:25Z",
@@ -599,11 +528,21 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141233/job/152450149443",
-          "name": "shared-queue-safety",
-          "startedAt": "2026-12-15T10:27:35Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141575/job/152450150439",
+          "name": "Production OA identity regression",
+          "startedAt": "2026-12-15T10:32:09Z",
           "status": "IN_PROGRESS",
-          "workflowName": "Shared Sync Queue Recovery Gate"
+          "workflowName": "Production incident regressions"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141339/job/152450150835",
+          "name": "native-policy-and-race",
+          "startedAt": "2026-12-15T10:31:39Z",
+          "status": "IN_PROGRESS",
+          "workflowName": "Rerank enterprise default selection"
         },
         {
           "__typename": "CheckRun",
@@ -614,16 +553,6 @@
           "startedAt": "2026-12-15T10:28:55Z",
           "status": "IN_PROGRESS",
           "workflowName": "Tenant member picker PostgreSQL & full-stack verification"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140859/job/152450148741",
-          "name": "native-confidence-before-after",
-          "startedAt": "2026-12-15T10:24:25Z",
-          "status": "IN_PROGRESS",
-          "workflowName": "Upstream v091 auto-tag confidence policy"
         },
         {
           "__typename": "CheckRun",
@@ -659,11 +588,11 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141227/job/152450149465",
-          "name": "authorization",
-          "startedAt": "2026-12-15T10:26:05Z",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141527/job/152450151275",
+          "name": "Wiki recovery and provenance regression",
+          "startedAt": "2026-12-15T10:31:45Z",
           "status": "IN_PROGRESS",
-          "workflowName": "Web workspace access"
+          "workflowName": "Wiki recovery regressions"
         },
         {
           "__typename": "CheckRun",
@@ -674,6 +603,36 @@
           "startedAt": "2026-12-15T10:24:24Z",
           "status": "COMPLETED",
           "workflowName": "Datasource Sync Execution Gate"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:29:50Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141332/job/152450149530",
+          "name": "backend",
+          "startedAt": "2026-12-15T10:24:46Z",
+          "status": "COMPLETED",
+          "workflowName": "Feishu tenant token and editor sessions"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:32:07Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141344/job/152450150020",
+          "name": "regression",
+          "startedAt": "2026-12-15T10:26:02Z",
+          "status": "COMPLETED",
+          "workflowName": "GitLab admission and Wiki availability"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:30:14Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141319/job/152450149989",
+          "name": "detect lint modules",
+          "startedAt": "2026-12-15T10:29:52Z",
+          "status": "COMPLETED",
+          "workflowName": "Go Lint"
         },
         {
           "__typename": "CheckRun",
@@ -704,6 +663,36 @@
           "startedAt": "2026-12-15T10:24:44Z",
           "status": "COMPLETED",
           "workflowName": "Session SSE keepalive regressions"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:31:13Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141233/job/152450149443",
+          "name": "shared-queue-safety",
+          "startedAt": "2026-12-15T10:27:35Z",
+          "status": "COMPLETED",
+          "workflowName": "Shared Sync Queue Recovery Gate"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:31:43Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518140859/job/152450148741",
+          "name": "native-confidence-before-after",
+          "startedAt": "2026-12-15T10:24:25Z",
+          "status": "COMPLETED",
+          "workflowName": "Upstream v091 auto-tag confidence policy"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:30:03Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141227/job/152450149465",
+          "name": "authorization",
+          "startedAt": "2026-12-15T10:26:05Z",
+          "status": "COMPLETED",
+          "workflowName": "Web workspace access"
         },
         {
           "__typename": "CheckRun",
@@ -739,6 +728,16 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141319/job/152453834407",
+          "name": "golangci-lint (.)",
+          "startedAt": "2026-12-15T10:30:14Z",
+          "status": "QUEUED",
+          "workflowName": "Go Lint"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
           "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141365/job/152450151996",
           "name": "backend",
           "startedAt": "2026-12-15T10:24:23Z",
@@ -754,16 +753,6 @@
           "startedAt": "2026-12-15T10:24:23Z",
           "status": "QUEUED",
           "workflowName": "Knowledge ingestion attribution"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141343/job/152450150359",
-          "name": "browser",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Platform user management"
         },
         {
           "__typename": "CheckRun",
@@ -794,6 +783,16 @@
           "startedAt": "2026-12-15T10:28:57Z",
           "status": "IN_PROGRESS",
           "workflowName": "MCP usage accounting"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141343/job/152450150359",
+          "name": "browser",
+          "startedAt": "2026-12-15T10:31:11Z",
+          "status": "IN_PROGRESS",
+          "workflowName": "Platform user management"
         },
         {
           "__typename": "CheckRun",
@@ -829,16 +828,6 @@
           "__typename": "CheckRun",
           "completedAt": "0001-01-01T00:00:00Z",
           "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141466/job/152450151008",
-          "name": "markdown",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Feishu resource probes and selective extensions"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
           "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141365/job/152450151559",
           "name": "content-clock-postgres",
           "startedAt": "2026-12-15T10:24:23Z",
@@ -851,17 +840,7 @@
           "conclusion": "",
           "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141320/job/152450150022",
           "name": "Portal contracts, RBAC, race, and branding",
-          "startedAt": "2026-12-15T10:24:23Z",
-          "status": "QUEUED",
-          "workflowName": "Portal Final Gate"
-        },
-        {
-          "__typename": "CheckRun",
-          "completedAt": "0001-01-01T00:00:00Z",
-          "conclusion": "",
-          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130442/job/152450116625",
-          "name": "Portal contracts, RBAC, race, and branding",
-          "startedAt": "2026-12-15T10:24:22Z",
+          "startedAt": "2026-12-15T10:32:13Z",
           "status": "IN_PROGRESS",
           "workflowName": "Portal Final Gate"
         },
@@ -874,6 +853,26 @@
           "startedAt": "2026-12-15T10:24:30Z",
           "status": "COMPLETED",
           "workflowName": "Datasource Sync Execution Gate"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:31:37Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518141466/job/152450151008",
+          "name": "markdown",
+          "startedAt": "2026-12-15T10:31:14Z",
+          "status": "COMPLETED",
+          "workflowName": "Feishu resource probes and selective extensions"
+        },
+        {
+          "__typename": "CheckRun",
+          "completedAt": "2026-12-15T10:32:11Z",
+          "conclusion": "SUCCESS",
+          "detailsUrl": "https://github.com/suoak/WeKnora/actions/runs/49518130442/job/152450116625",
+          "name": "Portal contracts, RBAC, race, and branding",
+          "startedAt": "2026-12-15T10:24:22Z",
+          "status": "COMPLETED",
+          "workflowName": "Portal Final Gate"
         },
         {
           "__typename": "CheckRun",
@@ -918,10 +917,10 @@
       ],
       "url": "https://github.com/suoak/WeKnora/pull/637",
       "counts": {
-        "QUEUED": 38,
-        "IN_PROGRESS": 16,
+        "QUEUED": 32,
+        "IN_PROGRESS": 15,
         "SKIPPED": 3,
-        "SUCCESS": 6
+        "SUCCESS": 14
       },
       "all_applicable_checks_passed": false
     }
