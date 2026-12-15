@@ -1,0 +1,269 @@
+{
+  "schema": "cross-workspace-live-derived-state.v1",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "events": [],
+  "operations": [
+    {
+      "name": "create_data_kb",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:25:14.505204+00:00"
+    },
+    {
+      "name": "upload_xlsx",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:25:14.722409+00:00"
+    },
+    {
+      "name": "index_xlsx",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:25:24.834750+00:00"
+    },
+    {
+      "name": "create_data_kb",
+      "status": "REUSED",
+      "at_utc": "2026-12-15T10:25:41.579585+00:00"
+    },
+    {
+      "name": "upload_xlsx",
+      "status": "REUSED",
+      "at_utc": "2026-12-15T10:25:41.592550+00:00"
+    },
+    {
+      "name": "create_wiki_kb",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:25:41.646565+00:00"
+    },
+    {
+      "name": "upload_markdown",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:25:41.687047+00:00"
+    },
+    {
+      "name": "index_markdown",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:27:22.114348+00:00"
+    },
+    {
+      "name": "files.kb_scoped_admin_b",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:07.777187+00:00"
+    },
+    {
+      "name": "files.kb_scoped_missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:07.799654+00:00"
+    },
+    {
+      "name": "files.kb_scoped_traversal",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:07.848674+00:00"
+    },
+    {
+      "name": "files.kb_scoped_subject_a_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:07.926126+00:00"
+    },
+    {
+      "name": "files.raw_admin_b",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:07.938768+00:00"
+    },
+    {
+      "name": "files.raw_unauthenticated_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:07.986483+00:00"
+    },
+    {
+      "name": "files.raw_subject_a_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:07.996562+00:00"
+    },
+    {
+      "name": "files.raw_missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.043602+00:00"
+    },
+    {
+      "name": "files.presigned_missing_params",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.052936+00:00"
+    },
+    {
+      "name": "files.presigned_invalid_tenant",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.098294+00:00"
+    },
+    {
+      "name": "files.presigned_bad_signature",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.106580+00:00"
+    },
+    {
+      "name": "files.presigned_traversal",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.155475+00:00"
+    },
+    {
+      "name": "files.resource_grant_unknown",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.193218+00:00"
+    },
+    {
+      "name": "scope.invalid_mode",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.253408+00:00"
+    },
+    {
+      "name": "scope.selected_empty_tenants",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.261386+00:00"
+    },
+    {
+      "name": "scope.selected_d_tenant",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.311584+00:00"
+    },
+    {
+      "name": "scope.selected_b_top_level_d_kb",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.324551+00:00"
+    },
+    {
+      "name": "scope.selected_d_kb_filter",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.336519+00:00"
+    },
+    {
+      "name": "scope.selected_b_d_knowledge_id_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:08.494431+00:00"
+    },
+    {
+      "name": "qa.quick_attachment_upload",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:25.173063+00:00"
+    },
+    {
+      "name": "qa.quick_attachment_ready",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:27.222689+00:00"
+    },
+    {
+      "name": "message_doc.metadata",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:47.620521+00:00"
+    },
+    {
+      "name": "message_doc.chunk",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:47.677369+00:00"
+    },
+    {
+      "name": "message_doc.preview",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:47.779986+00:00"
+    },
+    {
+      "name": "message_doc.viewer_download_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:47.831166+00:00"
+    },
+    {
+      "name": "message_sources.handle",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:47.983586+00:00"
+    },
+    {
+      "name": "message_sources.missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:47.993561+00:00"
+    },
+    {
+      "name": "message_legacy_files.scoped_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:48.061379+00:00"
+    },
+    {
+      "name": "message_doc.outside_evidence_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:48.103969+00:00"
+    },
+    {
+      "name": "qa.quick_answer",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:53:48.118121+00:00"
+    },
+    {
+      "name": "qa.wiki_researcher",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:16.690936+00:00"
+    },
+    {
+      "name": "wiki.admin_b_stats",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.603851+00:00"
+    },
+    {
+      "name": "wiki.admin_b_index",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.687120+00:00"
+    },
+    {
+      "name": "wiki.admin_b_pages",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.712070+00:00"
+    },
+    {
+      "name": "wiki.admin_b_summary_page",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.773904+00:00"
+    },
+    {
+      "name": "wiki.admin_b_search",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.797840+00:00"
+    },
+    {
+      "name": "wiki.admin_b_wiki_search",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.857802+00:00"
+    },
+    {
+      "name": "wiki.data_kb_disabled_admin",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.873288+00:00"
+    },
+    {
+      "name": "wiki.subject_a_direct_pages_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.929139+00:00"
+    },
+    {
+      "name": "wiki.subject_a_direct_stats_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:21.954695+00:00"
+    },
+    {
+      "name": "wiki.subject_a_wiki_search_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:22.006789+00:00"
+    },
+    {
+      "name": "wiki.subject_a_data_kb_pages_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T10:54:22.028287+00:00"
+    },
+    {
+      "name": "wiki.builtin_wiki_qa_alias",
+      "status": "UNSUPPORTED",
+      "at_utc": "2026-12-15T10:54:22.076127+00:00"
+    }
+  ],
+  "spaces": {
+    "A": 10001,
+    "B": 10002,
+    "C": 10003,
+    "D": 10004
+  },
+  "subject_user_id": "e6f4b631-8a3c-48fc-9278-0241b71f67d2"
+}

@@ -1,0 +1,47 @@
+{
+  "status": "PASS",
+  "evidence_kind": "real browser DOM with mocked source authorization API",
+  "live_backend_acceptance": false,
+  "source_commit": "9bb7ae8ff",
+  "requests": [
+    {
+      "path": "/api/v1/sessions/session-a/messages/answer-a/sources",
+      "account": "a"
+    },
+    {
+      "path": "/api/v1/sessions/session-a/messages/answer-a/sources",
+      "account": "a"
+    },
+    {
+      "path": "/api/v1/sessions/session-b/messages/answer-b/sources",
+      "account": "b"
+    },
+    {
+      "path": "/api/v1/sessions/session-b/messages/answer-b/sources",
+      "account": "b"
+    },
+    {
+      "path": "/api/v1/sessions/session-b/messages/answer-b/sources",
+      "account": "b"
+    },
+    {
+      "path": "/api/v1/sessions/session-a/messages/answer-a/sources",
+      "account": "a"
+    }
+  ],
+  "scenarios": [
+    "scoped card click reauthorizes exact message source",
+    "account and message switch cannot preview previous card bytes",
+    "revoked source click cannot dispatch cached preview",
+    "logout discards in-flight source response"
+  ],
+  "source_sha256": {
+    "frontend/src/utils/security.ts": "c19ac286d1d8f11313038775acffb8b08d84fd0fe67bbb2783c815f54f13a014",
+    "frontend/src/utils/protectedResource.ts": "bd3b1c8e4ede8bc7bd7905d42dc86518f988bbabfb41bd579ad5db9d9da37189",
+    "frontend/src/stores/auth.ts": "a6bb1bf66e3b1525090e8b8b8a3361a726ed704f2451f417e807878ebd1618d4",
+    "frontend/tests/knowledge-source-cache/index.html": "6325bc1e0618c5e901b3d669254b21ca8168774d2390d3f1cf6bebedf8d6fd97",
+    "frontend/tests/knowledge-source-cache/main.ts": "663d14f4b4c0156591b739b2609492f55ade441d4483c4092bee0fca3288f193",
+    "frontend/tests/knowledge-source-cache/browser.mjs": "2e766aa9080342bc04b43c9522bec3a33f1fbcdb77670ffc56fecf83273a02e2"
+  },
+  "fixture_commit_note": "Fixture was uncommitted at execution; exact file hashes recorded after successful run"
+}

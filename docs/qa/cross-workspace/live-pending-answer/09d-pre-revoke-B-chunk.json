@@ -1,0 +1,24 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09d-pre-revoke-B-chunk.json",
+  "timestamp_utc": "2026-12-15T10:59:50.934043+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "OBSERVED_NOT_200",
+  "target_new_user_id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+  "session_id": "a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8",
+  "assistant_message_id": "57bd6937-51db-40a2-8dcb-8ebfa7631cf3",
+  "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+  "chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+  "http_status": 403,
+  "allowed_200": false,
+  "content_length": 0,
+  "content_has_fixture_B_fact": false,
+  "response": {
+    "error": "forbidden"
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/sessions/a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8/messages/57bd6937-51db-40a2-8dcb-8ebfa7631cf3/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/chunks/c0b244d9-e709-412a-bd27-484f1996a3a7",
+    "status": 403
+  }
+}

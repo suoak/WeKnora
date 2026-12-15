@@ -50,11 +50,24 @@ from cross_workspace_live_common import (  # noqa: E402
 PROJECT = "knowhub-cross-space-live-qa-bc3361b2"
 STACK_DIR = REMOTE_BUILDS_ROOT + "/" + PROJECT
 BACKEND_SOURCE_SHA = "bc3361b2f9837d680dcad997f8d31486efc7490b"
-DEFAULT_FRONTEND_REF = "cd9b8781620a32d0edbaec40c2698c3c2a2c2329"
-OLD_FRONTEND_IMAGE = "knowhub-cross-space-ui:f1cdb4db6190"
-OLD_FRONTEND_IMAGE_ID = "sha256:9d5d3628fb8351cbd2f7350d3ad7c17bd99fb928b53c7535efaecd108bd47ec1"
-OLD_FRONTEND_CONTAINER_ID = "a4f7fba1afd6567dfb090d21647c590ccffec92a343969290397a9ef2255b179"
-OLD_COMPOSE_SHA256 = "c6732154a751ee317a72731e0efd838341f3eb086f087f63a6166d1a3de0063d"
+DEFAULT_FRONTEND_REF = "d40db02a5367de51728bc79e9b90b17f3cc7d46e"
+# Baseline is the current isolated stack refreshed with 74520b88 (see
+# ui-source-preview-fix/refreshed-stack-manifest.json).
+OLD_FRONTEND_IMAGE = "knowhub-cross-space-ui:ui-source-preview-fix-0998f5f44b35"
+OLD_FRONTEND_IMAGE_ID = "sha256:983fa2deef7ff41f337fe8708985771a41b5d7d1e243c62d9dfc4352f39018fc"
+OLD_FRONTEND_REVISION = "74520b881174ffbdcf0266c72ff369d8c9c5e3cc"
+OLD_FRONTEND_CONTAINER_ID = "1818aa554e2e6809dc0269349b42c4a62ba02a21f521183f12c124e4fad186c5"
+OLD_COMPOSE_SHA256 = "589f13396e87f8665e57de0b04a503a3c8961153f488233f370f2fffdb486f18"
+ORIGINAL_MANIFEST_FRONTEND_IMAGE = "knowhub-cross-space-ui:f1cdb4db6190"
+ORIGINAL_MANIFEST_SHA256 = "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b"
+BASELINE_REFRESHED_MANIFEST_REL = "docs/qa/cross-workspace/live-acceptance/ui-source-preview-fix/refreshed-stack-manifest.json"
+BASELINE_REFRESHED_MANIFEST_SHA256 = "c9f840f4f43d66d020a3ec44b14059952c3da1f4c883c1b20278d1e1763e0828"
+ALLOWED_FRONTEND_REFS = {
+    "d40db02a5367de51728bc79e9b90b17f3cc7d46e": "ui-manual-preview",
+    "babc82cc421ea1e9a6656b68077f886e010cafdb": "ui-manual-preview-babc",
+    "74520b881174ffbdcf0266c72ff369d8c9c5e3cc": "ui-source-preview-fix",
+    "cd9b8781620a32d0edbaec40c2698c3c2a2c2329": "ui-refresh-cd9",
+}
 APP_IMAGE = "knowhub-cross-space-app:f1cdb4db6190"
 APP_IMAGE_ID = "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0"
 APP_CONTAINER_ID = "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e"
@@ -87,6 +100,9 @@ TARGETED_TEST_FILES = [
     "src/utils/agent-mode.test.mjs",
     "src/components/css/chat-citations.test.mjs",
     "src/views/chat/components/AgentStreamDisplay.style.test.mjs",
+    "src/views/chat/components/AgentStreamDisplay.sourceAccess.test.ts",
+    "src/components/ChatReferenceSourceView.manualPreview.test.ts",
+    "src/views/chat/components/answerToolbarCompletion.test.mjs",
 ]
 
 BUILD_REMOTE = r'''
@@ -131,7 +147,7 @@ def stack_state():
                 'knowhub.task', 'knowhub.run_id', 'knowhub.source_sha',
                 'com.docker.compose.project', 'com.docker.compose.service',
                 'com.docker.compose.config-hash', 'com.docker.compose.image',
-                'org.opencontainers.image.revision')},
+                'org.opencontainers.image.revision', 'knowhub.frontend_source_sha')},
             'Ports': c['NetworkSettings'].get('Ports'),
             'Mounts': [{'Type': m.get('Type'), 'Name': m.get('Name'), 'Source': m.get('Source'),
                         'Destination': m.get('Destination')} for m in c.get('Mounts', [])],
@@ -155,7 +171,8 @@ def verify_stack_pre():
     assert manifest['source_sha'] == exp['backend_source_sha']
     assert manifest['remote_dir'] == exp['stack_dir']
     assert manifest['app_loopback_port'] == exp['app_port'] and manifest['frontend_loopback_port'] == exp['frontend_port']
-    assert manifest['images']['app'] == exp['app_image'] and manifest['images']['frontend'] == exp['old_frontend_image']
+    assert manifest['images']['app'] == exp['app_image'] and manifest['images']['frontend'] == exp['original_manifest_frontend_image']
+    assert manifest_sha == exp['original_manifest_sha256'], 'original stack manifest hash mismatch'
     state = stack_state()
     for name, expected_id in (('app', exp['app_container_id']), ('frontend', exp['old_frontend_container_id']),
                               ('postgres', exp['postgres_container_id']), ('redis', exp['redis_container_id']),
@@ -169,7 +186,9 @@ def verify_stack_pre():
     assert state['app']['Health'] == 'healthy', 'app not healthy'
     assert state['frontend']['ConfigImage'] == exp['old_frontend_image']
     assert state['frontend']['Image'] == exp['old_frontend_image_id']
-    assert state['frontend']['Labels']['org.opencontainers.image.revision'] == exp['backend_source_sha']
+    assert state['frontend']['Labels']['org.opencontainers.image.revision'] == exp['old_frontend_revision']
+    assert state['frontend']['Labels']['knowhub.frontend_source_sha'] == exp['old_frontend_revision']
+    assert state['frontend']['Labels']['com.docker.compose.image'] == exp['old_frontend_image_id']
     for name, port_key, port in (('app', '8080/tcp', exp['app_port']), ('frontend', '80/tcp', exp['frontend_port'])):
         entries = state[name]['Ports'].get(port_key) or []
         assert any(e.get('HostIp') == '127.0.0.1' and int(e.get('HostPort') or 0) == port for e in entries), name + ' port mismatch'
@@ -275,7 +294,7 @@ build_js = "import {build} from 'vite'; await build({css:{preprocessorMaxWorkers
 shell = ('npm cache add /deps/sheetjs.tgz --offline --cache /npm-cache && '
          'npm ci --prefer-offline --no-audit --no-fund --cache /npm-cache && '
          'node --input-type=module -e "$1"')
-container_name = 'knowhub-web-ui-cd9-' + cfg['run_id'] + '-build'
+container_name = 'knowhub-web-ui-' + cfg['source_label'] + '-' + cfg['run_id'] + '-build'
 build_cmd = ['sh', '-c', shell, 'build', build_js]
 # npm needs the artifact mounted at /deps; run a variant command with the extra mount.
 node = inspect_image('node:22-bookworm')
@@ -365,14 +384,14 @@ result['ui_image_inspect'] = {'Id': new_image['Id'], 'tag': cfg['ui_image'], 'la
 runtime_checks = {}
 if cfg.get('run_tests'):
     tests_started = time.monotonic()
-    tests = run_node_container('knowhub-web-ui-cd9-' + cfg['run_id'] + '-tests',
+    tests = run_node_container('knowhub-web-ui-' + cfg['source_label'] + '-' + cfg['run_id'] + '-tests',
                                ['./node_modules/.bin/tsx', '--test', *cfg['targeted_test_files']],
                                420, p / 'targeted-tests.txt')
     tests['elapsed_ms_total'] = round((time.monotonic() - tests_started) * 1000)
     runtime_checks['targeted_tests'] = tests
 if cfg.get('run_typecheck'):
     tc_started = time.monotonic()
-    tc = run_node_container('knowhub-web-ui-cd9-' + cfg['run_id'] + '-typecheck',
+    tc = run_node_container('knowhub-web-ui-' + cfg['source_label'] + '-' + cfg['run_id'] + '-typecheck',
                             ['./node_modules/.bin/vue-tsc', '--build'],
                             480, p / 'typecheck.txt')
     tc['elapsed_ms_total'] = round((time.monotonic() - tc_started) * 1000)
@@ -439,7 +458,8 @@ assert manifest['project'] == exp['project']
 assert manifest['source_sha'] == exp['backend_source_sha']
 assert manifest['remote_dir'] == exp['stack_dir']
 assert manifest['images']['app'] == exp['app_image']
-assert manifest['images']['frontend'] == exp['old_frontend_image']
+assert manifest['images']['frontend'] == exp['original_manifest_frontend_image']
+assert manifest_before_sha == exp['original_manifest_sha256'], 'original stack manifest hash mismatch'
 assert manifest['app_loopback_port'] == exp['app_port'] and manifest['frontend_loopback_port'] == exp['frontend_port']
 
 pre = stack_state()
@@ -455,7 +475,9 @@ assert pre['app']['ConfigImage'] == exp['app_image'] and pre['app']['Image'] == 
 assert pre['app']['Health'] == 'healthy', 'app not healthy before refresh'
 assert pre['frontend']['ConfigImage'] == exp['old_frontend_image']
 assert pre['frontend']['Image'] == exp['old_frontend_image_id']
-assert pre['frontend']['Labels']['org.opencontainers.image.revision'] == exp['backend_source_sha']
+assert pre['frontend']['Labels']['org.opencontainers.image.revision'] == exp['old_frontend_revision']
+assert pre['frontend']['Labels']['knowhub.frontend_source_sha'] == exp['old_frontend_revision']
+assert pre['frontend']['Labels']['com.docker.compose.image'] == exp['old_frontend_image_id']
 assert pre['frontend']['Mounts'] == []
 assert any(e.get('HostIp') == '127.0.0.1' and int(e.get('HostPort') or 0) == exp['app_port']
            for e in (pre['app']['Ports'].get('8080/tcp') or [])), 'app port mismatch'
@@ -636,32 +658,329 @@ def run_remote_script(client, remote_script: str, timeout: int) -> tuple[int, st
     )
 
 
-def load_local_original_manifest(path: Path | None) -> tuple[Path | None, str | None, dict | None]:
-    candidates = []
-    if path is not None:
-        candidates.append(path)
-    else:
-        candidates.append(
-            REPO_ROOT.parent / "跨空间回答/docs/qa/cross-workspace/live-runtime-coordinator/stack-manifest.json"
-        )
-    for candidate in candidates:
-        if candidate.is_file():
-            return candidate, sha256_file(candidate), json.loads(candidate.read_text(encoding="utf-8"))
-    if path is not None:
+def load_baseline_manifest(path: Path) -> tuple[Path, str, dict]:
+    if not path.is_file():
         raise FileNotFoundError(str(path))
-    return None, None, None
+    digest = sha256_file(path)
+    if digest != BASELINE_REFRESHED_MANIFEST_SHA256:
+        raise ValueError("Baseline refreshed manifest sha256 mismatch: " + digest)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    expected = {
+        "project": PROJECT,
+        "source_sha": BACKEND_SOURCE_SHA,
+        "backend_source_sha": BACKEND_SOURCE_SHA,
+        "remote_dir": STACK_DIR,
+        "app_loopback_port": APP_PORT,
+        "frontend_loopback_port": FRONTEND_PORT,
+        "frontend_source_sha": OLD_FRONTEND_REVISION,
+        "frontend_image_revision": OLD_FRONTEND_REVISION,
+        "frontend_image_id": OLD_FRONTEND_IMAGE_ID,
+        "app_image_id": APP_IMAGE_ID,
+        "backend_image_id": APP_IMAGE_ID,
+        "app_container_id": APP_CONTAINER_ID,
+        "original_stack_manifest_sha256": ORIGINAL_MANIFEST_SHA256,
+        "compose_sha256_after": OLD_COMPOSE_SHA256,
+        "refreshed_manifest_path_unused": None,
+    }
+    expected.pop("refreshed_manifest_path_unused")
+    for key, value in expected.items():
+        if manifest.get(key) != value:
+            raise ValueError(f"Baseline refreshed manifest field {key} mismatch")
+    if manifest.get("images", {}).get("app") != APP_IMAGE:
+        raise ValueError("Baseline refreshed manifest app image mismatch")
+    if manifest.get("images", {}).get("frontend") != OLD_FRONTEND_IMAGE:
+        raise ValueError("Baseline refreshed manifest frontend image mismatch")
+    return path, digest, manifest
+
+
+def finalize_refresh_receipt(
+    *,
+    receipt: dict,
+    refresh_result: dict,
+    build_result: dict,
+    baseline_path: Path,
+    baseline_sha: str,
+    out_dir: Path,
+    source_sha: str,
+    ui_image: str,
+    new_image_id: str,
+) -> None:
+    """Validate the completed frontend-only refresh and write final receipts.
+
+    Reads compose_sha256 from restore data where available; the remote refresh
+    script reports compose_before_sha256/compose_after_sha256 at top level and
+    pre/post state without a nested compose hash.
+    """
+    original_remote_manifest = refresh_result["original_manifest"]
+    if original_remote_manifest.get("project") != PROJECT or original_remote_manifest.get("source_sha") != BACKEND_SOURCE_SHA:
+        raise ValueError("Remote original stack manifest identity mismatch")
+    if original_remote_manifest.get("images", {}).get("app") != APP_IMAGE:
+        raise ValueError("Remote original stack manifest app image mismatch")
+    if original_remote_manifest.get("images", {}).get("frontend") != ORIGINAL_MANIFEST_FRONTEND_IMAGE:
+        raise ValueError("Remote original stack manifest frontend image was modified")
+    if refresh_result["post"]["manifest_sha256"] != refresh_result["pre"]["manifest_sha256"]:
+        raise ValueError("Remote original stack manifest changed during refresh")
+    if refresh_result["pre"]["manifest_sha256"] != ORIGINAL_MANIFEST_SHA256:
+        raise ValueError("Remote original stack manifest sha256 mismatch")
+    if sha256_file(baseline_path) != baseline_sha:
+        raise ValueError("Baseline refreshed manifest changed unexpectedly")
+    if refresh_result.get("compose_before_sha256") != OLD_COMPOSE_SHA256:
+        raise ValueError("Baseline compose sha256 mismatch")
+
+    refreshed_manifest = dict(original_remote_manifest)
+    refreshed_manifest["images"] = dict(original_remote_manifest["images"])
+    refreshed_manifest["images"]["frontend"] = ui_image
+    refreshed_manifest.update(
+        {
+            "backend_source_sha": BACKEND_SOURCE_SHA,
+            "source_sha": BACKEND_SOURCE_SHA,
+            "frontend_source_sha": source_sha,
+            "app_image_id": APP_IMAGE_ID,
+            "backend_image_id": APP_IMAGE_ID,
+            "app_container_id": refresh_result["post"]["containers"]["app"]["Id"],
+            "frontend_image_id": new_image_id,
+            "frontend_image_revision": source_sha,
+            "previous_frontend_image": OLD_FRONTEND_IMAGE,
+            "previous_frontend_image_id": OLD_FRONTEND_IMAGE_ID,
+            "previous_frontend_source_sha": OLD_FRONTEND_REVISION,
+            "baseline_refreshed_manifest_sha256": baseline_sha,
+            "refreshed_at_utc": utc_now_iso(),
+            "ui_refresh_run_id": receipt.get("run_id"),
+            "ui_refresh_receipt": "refresh-result.json",
+            "original_stack_manifest_sha256": refresh_result["pre"]["manifest_sha256"],
+            "compose_sha256_before": refresh_result["compose_before_sha256"],
+            "compose_sha256_after": refresh_result["compose_after_sha256"],
+            "compose_frontend_refresh_only": True,
+            "backend_containers_unchanged": True,
+        }
+    )
+    (out_dir / "refreshed-stack-manifest.json").write_text(
+        json.dumps(refreshed_manifest, indent=2) + "\n", encoding="utf-8"
+    )
+
+    runtime_checks = build_result.get("runtime_checks") or {}
+    tests_info = runtime_checks.get("targeted_tests") or {}
+    tc_info = runtime_checks.get("typecheck") or {}
+    receipt.update(
+        {
+            "status": "PASS",
+            "refreshed_manifest_summary": {
+                "path": "refreshed-stack-manifest.json",
+                "project": refreshed_manifest.get("project"),
+                "source_sha": refreshed_manifest.get("source_sha"),
+                "frontend_source_sha": refreshed_manifest.get("frontend_source_sha"),
+                "frontend_image": refreshed_manifest["images"]["frontend"],
+                "frontend_image_id": refreshed_manifest.get("frontend_image_id"),
+            },
+            "targeted_tests": {
+                "ran": bool(tests_info),
+                "exit_code": tests_info.get("exit_code"),
+                "timed_out": tests_info.get("timed_out"),
+                "elapsed_ms": tests_info.get("elapsed_ms"),
+                "log": "targeted-tests.txt" if tests_info else None,
+                "status": (
+                    "NOT_RUN"
+                    if not tests_info
+                    else "PASS"
+                    if tests_info.get("exit_code") == 0
+                    else "TIMEOUT"
+                    if tests_info.get("timed_out")
+                    else "FAIL"
+                ),
+            },
+            "typecheck": {
+                "ran": bool(tc_info),
+                "exit_code": tc_info.get("exit_code"),
+                "timed_out": tc_info.get("timed_out"),
+                "elapsed_ms": tc_info.get("elapsed_ms"),
+                "log": "typecheck.txt" if tc_info else None,
+                "status": (
+                    "NOT_RUN"
+                    if not tc_info
+                    else "PASS"
+                    if tc_info.get("exit_code") == 0
+                    else "TIMEOUT"
+                    if tc_info.get("timed_out")
+                    else "FAIL"
+                ),
+            },
+            "stack_preserved": {
+                "backend_container_ids_unchanged": (
+                    refresh_result["pre"]["containers"]["app"]["Id"]
+                    == refresh_result["post"]["containers"]["app"]["Id"]
+                    and refresh_result["pre"]["containers"]["postgres"]["Id"]
+                    == refresh_result["post"]["containers"]["postgres"]["Id"]
+                    and refresh_result["pre"]["containers"]["redis"]["Id"]
+                    == refresh_result["post"]["containers"]["redis"]["Id"]
+                    and refresh_result["pre"]["containers"]["docreader"]["Id"]
+                    == refresh_result["post"]["containers"]["docreader"]["Id"]
+                ),
+                "stack_config_key_file_sha256_unchanged": (
+                    refresh_result["pre"]["file_sha256"] == refresh_result["post"]["file_sha256"]
+                ),
+                "original_stack_manifest_unchanged": (
+                    refresh_result["pre"]["manifest_sha256"] == refresh_result["post"]["manifest_sha256"]
+                ),
+                "network_id_unchanged": (
+                    refresh_result["pre"]["network_id"] == refresh_result["post"]["network_id"]
+                ),
+                "app_health_unchanged": (
+                    refresh_result["pre"]["app_health"]["sha256"]
+                    == refresh_result["post"]["app_health"]["sha256"]
+                ),
+                "compose_changed_fields": refresh_result["compose_semantic_diff"],
+            },
+        }
+    )
+    receipt.pop("error", None)
+
+
+def verify_and_finalize_existing_receipt(out_dir: Path, source_sha: str) -> int:
+    """Finalize a refresh whose remote build+frontend swap already completed.
+
+    Used only when the local finalization failed after a successful remote
+    refresh. Re-verifies the live isolated stack container ids, labels, image,
+    compose hash, config file hashes, and health against the recorded remote
+    post-state before writing the refreshed manifest and PASS receipt.
+    """
+    receipt_path = out_dir / "refresh-result.json"
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    if receipt.get("schema_version") != "cross-workspace-ui-refresh.v2":
+        raise ValueError("Unexpected receipt schema")
+    if receipt.get("frontend_source_sha") != source_sha:
+        raise ValueError("Existing receipt frontend source mismatch")
+    build_result = receipt.get("build") or {}
+    refresh_result = receipt.get("refresh") or {}
+    if build_result.get("status") != "PASS" or refresh_result.get("status") != "PASS":
+        raise ValueError("Existing receipt does not have PASS build and refresh phases")
+    if build_result.get("run_id") != refresh_result.get("run_id") or build_result.get("run_id") != receipt.get("run_id"):
+        raise ValueError("Existing receipt run id mismatch")
+    if build_result.get("frontend_source_sha") != source_sha:
+        raise ValueError("Existing build receipt frontend source mismatch")
+    new_image_id = build_result.get("ui_image_inspect", {}).get("Id")
+    if new_image_id != receipt.get("new_frontend_image_id"):
+        raise ValueError("Existing build receipt image id mismatch")
+    baseline_path = REPO_ROOT / BASELINE_REFRESHED_MANIFEST_REL
+    baseline_path, baseline_sha, _ = load_baseline_manifest(baseline_path)
+    if sha256_file(baseline_path) != baseline_sha:
+        raise ValueError("Baseline refreshed manifest changed unexpectedly")
+
+    post = refresh_result["post"]
+    expected = post["containers"]
+    expected_files = post["file_sha256"]
+    expected_manifest_sha = post["manifest_sha256"]
+    expected_network = post["network_id"]
+    expected_frontend_image_id = refresh_result["new_frontend_image_id"]
+    expected_frontend_image = refresh_result["new_frontend_image"]
+
+    remote_code = REMOTE_HOST_ASSERT + f"""
+import hashlib, json, pathlib, socket, subprocess, urllib.request
+project = {PROJECT!r}
+def inspect(name):
+    return json.loads(subprocess.check_output(['docker', 'inspect', name], text=True, timeout=20))[0]
+def brief(c):
+    labels = c['Config'].get('Labels') or {{}}
+    return {{'Id': c['Id'], 'Image': c['Image'], 'ConfigImage': c['Config']['Image'],
+            'Running': c['State'].get('Running'), 'Health': (c['State'].get('Health') or {{}}).get('Status'),
+            'Labels': {{k: labels.get(k) for k in ('knowhub.task', 'knowhub.run_id', 'knowhub.source_sha',
+                'com.docker.compose.project', 'com.docker.compose.service', 'com.docker.compose.config-hash',
+                'com.docker.compose.image', 'org.opencontainers.image.revision', 'knowhub.frontend_source_sha')}},
+            'Ports': c['NetworkSettings'].get('Ports'),
+            'Mounts': [{{'Type': m.get('Type'), 'Name': m.get('Name'), 'Source': m.get('Source'),
+                         'Destination': m.get('Destination')}} for m in c.get('Mounts', [])]}}
+state = {{n: brief(inspect(project + '-' + n)) for n in ('app', 'frontend', 'postgres', 'redis', 'docreader')}}
+sd = pathlib.Path({STACK_DIR!r})
+files = {{}}
+for fname in ('app.env', 'postgres.env', 'config.yaml', 'redis.conf', 'root-fixture-private.json', 'stack-manifest.json'):
+    files[fname] = hashlib.sha256((sd / fname).read_bytes()).hexdigest()
+compose_sha = hashlib.sha256((sd / 'compose.json').read_bytes()).hexdigest()
+network_id = subprocess.check_output(['docker', 'network', 'inspect', project + '-net', '--format', '{{{{.Id}}}}'], text=True, timeout=20).strip()
+def http_check(url):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({{}}))
+    with opener.open(url, timeout=15) as resp:
+        data = resp.read(65536)
+        return {{'status': resp.status, 'bytes_len': len(data), 'sha256': hashlib.sha256(data).hexdigest()}}
+print(json.dumps({{'containers': state, 'files': files, 'compose_sha256': compose_sha,
+    'network_id': network_id, 'manifest_sha256': files['stack-manifest.json'],
+    'frontend_root': http_check('http://127.0.0.1:{FRONTEND_PORT}/'),
+    'app_health': http_check('http://127.0.0.1:{APP_PORT}/health')}}))
+"""
+    with connect() as client:
+        _, out, err = client.exec_command("python3 -u -c " + shlex.quote(remote_code), timeout=60)
+        raw = out.read()
+        err_raw = err.read()
+        if out.channel.recv_exit_status() != 0:
+            raise RuntimeError("Live stack verification failed: " + redact_text(err_raw.decode("utf-8", "replace")[-800:]))
+        live = json.loads(raw)
+    if live["compose_sha256"] != refresh_result["compose_after_sha256"]:
+        raise ValueError("Live compose sha256 differs from refresh post-state")
+    if live["files"] != expected_files:
+        raise ValueError("Live stack files differ from refresh post-state")
+    if live["manifest_sha256"] != expected_manifest_sha or live["manifest_sha256"] != ORIGINAL_MANIFEST_SHA256:
+        raise ValueError("Live original stack manifest sha mismatch")
+    if live["network_id"] != expected_network:
+        raise ValueError("Live network id differs from refresh post-state")
+    if live["frontend_root"]["sha256"] != post["frontend_root"]["sha256"]:
+        raise ValueError("Live frontend root differs from refresh post-state")
+    if live["app_health"]["sha256"] != post["app_health"]["sha256"]:
+        raise ValueError("Live app health differs from refresh post-state")
+    for name in ("app", "postgres", "redis", "docreader"):
+        if live["containers"][name]["Id"] != expected[name]["Id"]:
+            raise ValueError(name + " container changed after refresh")
+    fe = live["containers"]["frontend"]
+    if fe["Id"] != expected["frontend"]["Id"] or fe["Image"] != expected_frontend_image_id:
+        raise ValueError("Live frontend differs from refresh post-state")
+    if fe["ConfigImage"] != expected_frontend_image or fe["Labels"]["org.opencontainers.image.revision"] != source_sha:
+        raise ValueError("Live frontend image/revision mismatch")
+    if fe["Labels"]["knowhub.task"] != "cross-workspace-qa" or fe["Labels"]["com.docker.compose.service"] != "frontend":
+        raise ValueError("Live frontend labels mismatch")
+    if not fe["Running"]:
+        raise ValueError("Live frontend is not running")
+
+    finalize_refresh_receipt(
+        receipt=receipt,
+        refresh_result=refresh_result,
+        build_result=build_result,
+        baseline_path=baseline_path,
+        baseline_sha=baseline_sha,
+        out_dir=out_dir,
+        source_sha=source_sha,
+        ui_image=expected_frontend_image,
+        new_image_id=expected_frontend_image_id,
+    )
+    receipt["finalization_mode"] = "verified-existing-post-refresh-state"
+    receipt["finished_at_utc"] = utc_now_iso()
+    receipt_path.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "status": receipt["status"],
+        "run_id": receipt.get("run_id"),
+        "new_frontend_image": receipt.get("new_frontend_image"),
+        "new_frontend_image_id": receipt.get("new_frontend_image_id"),
+        "targeted_tests": receipt.get("targeted_tests"),
+        "typecheck": receipt.get("typecheck"),
+        "refresh_receipt": str(receipt_path),
+        "finalization_mode": receipt["finalization_mode"],
+        "error": receipt.get("error"),
+    }))
+    return 0 if receipt["status"] == "PASS" else 1
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-ref", default=DEFAULT_FRONTEND_REF)
     parser.add_argument(
+        "--baseline-manifest",
+        type=Path,
+        default=REPO_ROOT / BASELINE_REFRESHED_MANIFEST_REL,
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
-        default=REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-refresh",
+        default=REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-manual-preview",
     )
-    parser.add_argument("--original-manifest", type=Path, default=None)
     parser.add_argument("--skip-tests", action="store_true")
+    parser.add_argument("--finalize-existing-receipt", action="store_true",
+                        help="Verify the live stack against an already-completed remote refresh and write the final receipts")
     parser.add_argument("--skip-typecheck", action="store_true")
     args = parser.parse_args()
 
@@ -669,52 +988,61 @@ def main() -> int:
     source_sha = subprocess.check_output(
         ["git", "rev-parse", "--verify", args.source_ref + "^{commit}"], cwd=repo_root, text=True
     ).strip()
-    if source_sha != DEFAULT_FRONTEND_REF:
-        raise ValueError("Expected exact cd9 frontend source commit " + DEFAULT_FRONTEND_REF)
+    if source_sha not in ALLOWED_FRONTEND_REFS:
+        raise ValueError(
+            "Expected exact allowlisted frontend source commit; got "
+            + source_sha
+            + " from "
+            + str(args.source_ref)
+        )
+    source_label = ALLOWED_FRONTEND_REFS[source_sha]
     out_dir: Path = args.output_dir
+    if args.finalize_existing_receipt:
+        return verify_and_finalize_existing_receipt(out_dir, source_sha)
+    baseline_path, baseline_sha, baseline_manifest = load_baseline_manifest(args.baseline_manifest)
+    if out_dir.resolve() in {
+        REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-refresh",
+        REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-source-preview-fix",
+    }:
+        raise ValueError("Refusing to overwrite prior UI evidence directory")
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    local_manifest_path, local_manifest_sha, local_manifest = load_local_original_manifest(args.original_manifest)
-    expected_manifest = {
-        "project": PROJECT,
-        "source_sha": BACKEND_SOURCE_SHA,
-        "remote_dir": STACK_DIR,
-        "app_loopback_port": APP_PORT,
-        "frontend_loopback_port": FRONTEND_PORT,
-        "images": {"app": APP_IMAGE, "frontend": OLD_FRONTEND_IMAGE},
-    }
-    if local_manifest is not None:
-        for key, value in expected_manifest.items():
-            if key == "images":
-                if local_manifest.get("images", {}).get("app") != APP_IMAGE or local_manifest.get("images", {}).get("frontend") != OLD_FRONTEND_IMAGE:
-                    raise ValueError("Local original manifest images do not match expected isolated stack")
-            elif local_manifest.get(key) != value:
-                raise ValueError(f"Local original manifest field {key} mismatch")
-    if local_manifest_path is not None:
-        if sha256_file(local_manifest_path) != local_manifest_sha:
-            raise RuntimeError("Original manifest changed unexpectedly")
-
     run_id = uuid.uuid4().hex[:12]
-    remote_dir = REMOTE_BUILDS_ROOT + "/knowhub-web-ui-cd9-" + run_id
-    ui_image = "knowhub-cross-space-ui:cd9-refresh-" + run_id
+    remote_dir = REMOTE_BUILDS_ROOT + "/knowhub-web-ui-" + source_label + "-" + run_id
+    ui_image = "knowhub-cross-space-ui:" + source_label + "-" + run_id
     started_at = utc_now_iso()
 
     receipt: dict = {
-        "schema_version": "cross-workspace-ui-refresh.v1",
+        "schema_version": "cross-workspace-ui-refresh.v2",
         "status": "FAIL",
         "started_at_utc": started_at,
         "run_id": run_id,
         "backend_source_sha": BACKEND_SOURCE_SHA,
         "frontend_source_sha": source_sha,
+        "source_ref_requested": args.source_ref,
+        "source_label": source_label,
         "remote_directory": remote_dir,
         "new_frontend_image": ui_image,
         "previous_frontend_image": OLD_FRONTEND_IMAGE,
         "previous_frontend_image_id": OLD_FRONTEND_IMAGE_ID,
+        "previous_frontend_revision": OLD_FRONTEND_REVISION,
+        "previous_frontend_container_id": OLD_FRONTEND_CONTAINER_ID,
+        "previous_compose_sha256": OLD_COMPOSE_SHA256,
         "project": PROJECT,
-        "original_manifest": {
-            "local_path": str(local_manifest_path) if local_manifest_path else None,
-            "local_sha256": local_manifest_sha,
+        "baseline_manifest": {
+            "local_path": str(baseline_path),
+            "local_sha256": baseline_sha,
             "overwritten": False,
+            "frontend_image": OLD_FRONTEND_IMAGE,
+            "frontend_image_id": OLD_FRONTEND_IMAGE_ID,
+            "frontend_source_sha": OLD_FRONTEND_REVISION,
+        },
+        "original_manifest": {
+            "local_path": None,
+            "local_sha256": None,
+            "remote_sha256": ORIGINAL_MANIFEST_SHA256,
+            "overwritten": False,
+            "frontend_image": ORIGINAL_MANIFEST_FRONTEND_IMAGE,
         },
         "refreshed_manifest_path": "refreshed-stack-manifest.json",
         "acceptance_only": True,
@@ -753,6 +1081,11 @@ def main() -> int:
                     data = original.extractfile(entry).read()
                     source_hashes[name] = hashlib.sha256(data).hexdigest()
                     packed.addfile(entry, io.BytesIO(data))
+            # Drain any tar end-of-archive padding after tarfile has read all
+            # members; otherwise git archive can block on a full stdout pipe
+            # while we wait for its exit status.
+            while git.stdout.read(1 << 16):
+                pass
             if git.wait() != 0:
                 raise RuntimeError("git archive failed")
             archive_sha = sha256_file(archive_path)
@@ -800,6 +1133,7 @@ def main() -> int:
             cfg = {
                 "run_id": run_id,
                 "source_ref": args.source_ref,
+                "source_label": source_label,
                 "frontend_source_sha": source_sha,
                 "backend_source_sha": BACKEND_SOURCE_SHA,
                 "directory": remote_dir,
@@ -827,8 +1161,11 @@ def main() -> int:
                     "backend_source_sha": BACKEND_SOURCE_SHA,
                     "old_frontend_image": OLD_FRONTEND_IMAGE,
                     "old_frontend_image_id": OLD_FRONTEND_IMAGE_ID,
+                    "old_frontend_revision": OLD_FRONTEND_REVISION,
                     "old_frontend_container_id": OLD_FRONTEND_CONTAINER_ID,
                     "old_compose_sha256": OLD_COMPOSE_SHA256,
+                    "original_manifest_frontend_image": ORIGINAL_MANIFEST_FRONTEND_IMAGE,
+                    "original_manifest_sha256": ORIGINAL_MANIFEST_SHA256,
                     "app_image": APP_IMAGE,
                     "app_image_id": APP_IMAGE_ID,
                     "app_container_id": APP_CONTAINER_ID,
@@ -902,116 +1239,16 @@ def main() -> int:
                     raise RuntimeError("Remote frontend refresh did not report PASS")
                 receipt["refresh"] = refresh_result
 
-        original_remote_manifest = refresh_result["original_manifest"]
-        if local_manifest is not None and original_remote_manifest != local_manifest:
-            raise ValueError("Remote original stack manifest differs from Root original manifest")
-        if refresh_result["post"]["manifest_sha256"] != refresh_result["pre"]["manifest_sha256"]:
-            raise ValueError("Remote original stack manifest changed during refresh")
-        if local_manifest_path is not None and sha256_file(local_manifest_path) != local_manifest_sha:
-            raise ValueError("Local Root original manifest changed unexpectedly")
-
-        refreshed_manifest = dict(original_remote_manifest)
-        refreshed_manifest["images"] = dict(original_remote_manifest["images"])
-        refreshed_manifest["images"]["frontend"] = ui_image
-        refreshed_manifest.update(
-            {
-                "backend_source_sha": BACKEND_SOURCE_SHA,
-                "source_sha": BACKEND_SOURCE_SHA,
-                "frontend_source_sha": source_sha,
-                "app_image_id": APP_IMAGE_ID,
-                "backend_image_id": APP_IMAGE_ID,
-                "app_container_id": refresh_result["post"]["containers"]["app"]["Id"],
-                "frontend_image_id": new_image_id,
-                "frontend_image_revision": source_sha,
-                "previous_frontend_image": OLD_FRONTEND_IMAGE,
-                "previous_frontend_image_id": OLD_FRONTEND_IMAGE_ID,
-                "refreshed_at_utc": utc_now_iso(),
-                "ui_refresh_run_id": run_id,
-                "ui_refresh_receipt": "refresh-result.json",
-                "original_stack_manifest_sha256": refresh_result["pre"]["manifest_sha256"],
-                "compose_sha256_before": refresh_result["compose_before_sha256"],
-                "compose_sha256_after": refresh_result["compose_after_sha256"],
-                "compose_frontend_refresh_only": True,
-                "backend_containers_unchanged": True,
-            }
-        )
-        (out_dir / "refreshed-stack-manifest.json").write_text(
-            json.dumps(refreshed_manifest, indent=2) + "\n", encoding="utf-8"
-        )
-
-        runtime_checks = build_result.get("runtime_checks") or {}
-        tests_info = runtime_checks.get("targeted_tests") or {}
-        tc_info = runtime_checks.get("typecheck") or {}
-        receipt.update(
-            {
-                "status": "PASS",
-                "refreshed_manifest_summary": {
-                    "path": "refreshed-stack-manifest.json",
-                    "project": refreshed_manifest.get("project"),
-                    "source_sha": refreshed_manifest.get("source_sha"),
-                    "frontend_source_sha": refreshed_manifest.get("frontend_source_sha"),
-                    "frontend_image": refreshed_manifest["images"]["frontend"],
-                    "frontend_image_id": refreshed_manifest.get("frontend_image_id"),
-                },
-                "targeted_tests": {
-                    "ran": bool(tests_info),
-                    "exit_code": tests_info.get("exit_code"),
-                    "timed_out": tests_info.get("timed_out"),
-                    "elapsed_ms": tests_info.get("elapsed_ms"),
-                    "log": "targeted-tests.txt" if tests_info else None,
-                    "status": (
-                        "NOT_RUN"
-                        if not tests_info
-                        else "PASS"
-                        if tests_info.get("exit_code") == 0
-                        else "TIMEOUT"
-                        if tests_info.get("timed_out")
-                        else "FAIL"
-                    ),
-                },
-                "typecheck": {
-                    "ran": bool(tc_info),
-                    "exit_code": tc_info.get("exit_code"),
-                    "timed_out": tc_info.get("timed_out"),
-                    "elapsed_ms": tc_info.get("elapsed_ms"),
-                    "log": "typecheck.txt" if tc_info else None,
-                    "status": (
-                        "NOT_RUN"
-                        if not tc_info
-                        else "PASS"
-                        if tc_info.get("exit_code") == 0
-                        else "TIMEOUT"
-                        if tc_info.get("timed_out")
-                        else "FAIL"
-                    ),
-                },
-                "stack_preserved": {
-                    "backend_container_ids_unchanged": (
-                        refresh_result["pre"]["containers"]["app"]["Id"]
-                        == refresh_result["post"]["containers"]["app"]["Id"]
-                        and refresh_result["pre"]["containers"]["postgres"]["Id"]
-                        == refresh_result["post"]["containers"]["postgres"]["Id"]
-                        and refresh_result["pre"]["containers"]["redis"]["Id"]
-                        == refresh_result["post"]["containers"]["redis"]["Id"]
-                        and refresh_result["pre"]["containers"]["docreader"]["Id"]
-                        == refresh_result["post"]["containers"]["docreader"]["Id"]
-                    ),
-                    "stack_config_key_file_sha256_unchanged": (
-                        refresh_result["pre"]["file_sha256"] == refresh_result["post"]["file_sha256"]
-                    ),
-                    "original_stack_manifest_unchanged": (
-                        refresh_result["pre"]["manifest_sha256"] == refresh_result["post"]["manifest_sha256"]
-                    ),
-                    "network_id_unchanged": (
-                        refresh_result["pre"]["network_id"] == refresh_result["post"]["network_id"]
-                    ),
-                    "app_health_unchanged": (
-                        refresh_result["pre"]["app_health"]["sha256"]
-                        == refresh_result["post"]["app_health"]["sha256"]
-                    ),
-                    "compose_changed_fields": refresh_result["compose_semantic_diff"],
-                },
-            }
+        finalize_refresh_receipt(
+            receipt=receipt,
+            refresh_result=refresh_result,
+            build_result=build_result,
+            baseline_path=baseline_path,
+            baseline_sha=baseline_sha,
+            out_dir=out_dir,
+            source_sha=source_sha,
+            ui_image=ui_image,
+            new_image_id=new_image_id,
         )
     except Exception as exc:  # noqa: BLE001
         receipt["status"] = "FAIL"

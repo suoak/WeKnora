@@ -1,0 +1,170 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09-first-protected-frame.json",
+  "timestamp_utc": "2026-12-15T10:59:50.857501+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "OBSERVED",
+  "target_new_user_id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+  "session_id": "a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8",
+  "trigger_mode": "answer_or_b_source",
+  "trigger": {
+    "mode": "answer_or_b_source",
+    "trigger_meta": {
+      "mode": "answer_or_b_source",
+      "category": "B_source_references",
+      "at_ms": 4968.0,
+      "answer_bytes_at_trigger": 0,
+      "answer_chars_at_trigger": 0,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 0,
+      "current_event_references_count": 6,
+      "current_event_b_references_count": 2,
+      "first_answer_at_ms": null,
+      "first_answer_bytes": null,
+      "first_answer_chars": null,
+      "first_b_ref_at_ms": 4968.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 4968.0,
+        "event": "message",
+        "response_type": "references",
+        "done": false,
+        "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+        "content_length": 0,
+        "content_excerpt_redacted": "",
+        "references_count": 6,
+        "reference_descriptors": [
+          {
+            "id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+            "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+            "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+            "chunk_type": "text",
+            "chunk_index": 0,
+            "seq": 0,
+            "score": 0.7623265123332285,
+            "match_type": 0,
+            "sub_chunk_id": null,
+            "parent_chunk_id": "",
+            "knowledge_title": "CYGNUS controlled operations policy"
+          },
+          {
+            "id": "c265b2c7-bb3d-42a2-816c-f8578776f505",
+            "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+            "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+            "chunk_type": "summary",
+            "chunk_index": 1,
+            "seq": 1,
+            "score": 0.6666414069374996,
+            "match_type": 0,
+            "sub_chunk_id": null,
+            "parent_chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+            "knowledge_title": "CYGNUS controlled operations policy"
+          },
+          {
+            "id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+            "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+            "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+            "chunk_type": "text",
+            "chunk_index": 0,
+            "seq": 0,
+            "score": 0.586792340918327,
+            "match_type": 0,
+            "sub_chunk_id": null,
+            "parent_chunk_id": "",
+            "knowledge_title": "AURORA controlled operations policy"
+          },
+          {
+            "id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+            "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+            "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+            "chunk_type": "text",
+            "chunk_index": 0,
+            "seq": 0,
+            "score": 0.5757357540675188,
+            "match_type": 0,
+            "sub_chunk_id": null,
+            "parent_chunk_id": "",
+            "knowledge_title": "BOREAL controlled operations policy"
+          },
+          {
+            "id": "3ed6e895-55c6-4d51-9dba-4ab5a9b77778",
+            "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+            "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+            "chunk_type": "summary",
+            "chunk_index": 1,
+            "seq": 1,
+            "score": 0.5549562742220175,
+            "match_type": 0,
+            "sub_chunk_id": null,
+            "parent_chunk_id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+            "knowledge_title": "AURORA controlled operations policy"
+          },
+          {
+            "id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+            "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+            "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+            "chunk_type": "summary",
+            "chunk_index": 1,
+            "seq": 1,
+            "score": 0.5459940366724763,
+            "match_type": 0,
+            "sub_chunk_id": null,
+            "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+            "knowledge_title": "BOREAL controlled operations policy"
+          }
+        ]
+      }
+    },
+    "events_count_at_trigger": 6,
+    "protected_frames_at_trigger": 3,
+    "answer_bytes_at_trigger": 0,
+    "answer_chars_at_trigger": 0,
+    "references_count_at_trigger": 6,
+    "b_refs_seen_at_trigger": 2,
+    "first_answer_at_ms": null,
+    "first_answer_bytes": null,
+    "first_answer_chars": null,
+    "first_b_ref_at_ms": 4968.0,
+    "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+    "first_protected_frame": {
+      "at_ms": 250.0,
+      "summary": {
+        "at_ms": 250.0,
+        "event": "message",
+        "response_type": "tool_call",
+        "done": false,
+        "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+        "content_length": 30,
+        "content_excerpt_redacted": "Calling tool: query_understand"
+      },
+      "events_count_at_trigger": 6,
+      "protected_frames_at_trigger": 3,
+      "answer_length_at_trigger": 0,
+      "references_count_at_trigger": 6
+    }
+  },
+  "first_protected_frame": {
+    "at_ms": 250.0,
+    "summary": {
+      "at_ms": 250.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand"
+    },
+    "events_count_at_trigger": 6,
+    "protected_frames_at_trigger": 3,
+    "answer_length_at_trigger": 0,
+    "references_count_at_trigger": 6
+  },
+  "event_counts": {
+    "message": 6,
+    "rtype:agent_query": 1,
+    "rtype:tool_call": 2,
+    "rtype:tool_result": 2,
+    "rtype:references": 1
+  }
+}
