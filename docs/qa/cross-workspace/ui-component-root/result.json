@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "checked_at_utc": "2026-12-15T02:54:09.385Z",
+  "evidence_kind": "real browser component rendering with mocked auth/catalog APIs",
+  "live_backend_acceptance": false,
+  "source_commit": "81d23b8e6",
+  "viewport": {
+    "width": 1280,
+    "height": 800
+  },
+  "timings_ms": {
+    "server_ready_ms": 781,
+    "browser_launch_ms": 1158,
+    "page_domcontentloaded_ms": 2251,
+    "scenarios_ms": 3331,
+    "total_ms": 3525
+  },
+  "screenshots": [
+    "all-authorized-popup.png",
+    "empty-selected-popup.png",
+    "stale-member-popup.png",
+    "catalog-failure-popup.png",
+    "shared-agent-locked-popup.png"
+  ]
+}
