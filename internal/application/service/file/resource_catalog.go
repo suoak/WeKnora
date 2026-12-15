@@ -150,11 +150,27 @@ func (s *resourceCatalogFileService) resolve(ctx context.Context, value string) 
 	return physical, resource != nil, err
 }
 
+func (s *resourceCatalogFileService) resolveRead(ctx context.Context, value string) (string, *types.StoredResource, error) {
+	if aliases, ok := s.catalog.(interfaces.RegisteredResourceAliasCatalog); ok {
+		resource, err := aliases.ResolveRegisteredResourceAlias(ctx, value)
+		if err != nil {
+			return "", nil, err
+		}
+		if resource != nil {
+			if !s.matchesExactResourceBackend(resource.StorageBackendID, resource.Provider) {
+				return "", nil, ErrLegacyResourceBackendMismatch
+			}
+			return resource.PhysicalPath, resource, nil
+		}
+	}
+	return s.catalog.ResolvePath(ctx, value)
+}
+
 func (s *resourceCatalogFileService) GetFile(ctx context.Context, filePath string) (io.ReadCloser, error) {
 	if err := s.checkAssetRead(ctx, filePath); err != nil {
 		return nil, err
 	}
-	physical, _, err := s.resolve(ctx, filePath)
+	physical, _, err := s.resolveRead(ctx, filePath)
 	if err != nil {
 		return nil, err
 	}
@@ -188,12 +204,12 @@ func (s *resourceCatalogFileService) GetFileURL(ctx context.Context, filePath st
 	if err := s.checkAssetRead(ctx, filePath); err != nil {
 		return "", err
 	}
-	physical, isResource, err := s.resolve(ctx, filePath)
+	physical, resource, err := s.resolveRead(ctx, filePath)
 	if err != nil {
 		return "", err
 	}
-	if isResource {
-		token, grantErr := s.createAccessGrant(ctx, filePath, 2*time.Hour)
+	if resource != nil {
+		token, grantErr := s.createAccessGrant(ctx, types.BuildResourcePath(resource.Handle), 2*time.Hour)
 		if grantErr != nil {
 			return "", grantErr
 		}
@@ -203,6 +219,11 @@ func (s *resourceCatalogFileService) GetFileURL(ctx context.Context, filePath st
 }
 
 func (s *resourceCatalogFileService) checkAssetRead(ctx context.Context, path string) error {
+	if aliases, ok := s.catalog.(interfaces.RegisteredResourceAliasCatalog); ok {
+		if _, err := aliases.ResolveRegisteredResourceAlias(ctx, path); err != nil {
+			return err
+		}
+	}
 	if guard, ok := s.catalog.(interface {
 		CheckAssetResourceRead(context.Context, string) error
 	}); ok {
@@ -248,7 +269,7 @@ func (s *resourceCatalogFileService) CopyFile(
 	if err := s.checkAssetRead(ctx, filePath); err != nil {
 		return "", err
 	}
-	physical, _, err := s.resolve(ctx, filePath)
+	physical, _, err := s.resolveRead(ctx, filePath)
 	if err != nil {
 		return "", err
 	}
