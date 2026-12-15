@@ -117,18 +117,20 @@ func (s *resourceCatalog) CreateAccessGrantWithLegacyHashInit(
 		return "", err
 	}
 	if resource != nil && resource.ContentHash == "" && hashFn != nil {
-		_, initErr := s.InitializeLegacyContentHash(ctx, reference, hashFn)
-		if initErr != nil {
-			// Non-Web machine principals and knowledge/knowledge_asset-bound
-			// resources are never mutated by H2; delegate to ordinary grant
-			// issuance so existing knowledge grants and machine policy stay
-			// intact. Every other failure (unauthorized Web caller, revoked
-			// session/key/member, expired/deleted owner, backend/size/CAS error)
-			// fails closed without attempting grant creation.
-			if !errors.Is(initErr, errLegacyHashInitNonWeb) &&
-				!errors.Is(initErr, errLegacyHashInitProtected) {
-				return "", initErr
+		authorizer, ok := s.authority.(legacyContentHashInitAuthorizer)
+		if !ok {
+			return "", access.ErrForbidden
+		}
+		if _, err := authorizer.AuthorizeLegacyContentHashInit(ctx, resource); err != nil {
+			// Only owners already outside H2 at entry use ordinary issuance.
+			// An eligibility change during hashing must abort, not change paths.
+			if errors.Is(err, errLegacyHashInitNonWeb) || errors.Is(err, errLegacyHashInitProtected) {
+				return s.CreateAccessGrant(ctx, reference, ttl)
 			}
+			return "", err
+		}
+		if _, err := s.InitializeLegacyContentHash(ctx, reference, hashFn); err != nil {
+			return "", err
 		}
 	}
 	return s.CreateAccessGrant(ctx, reference, ttl)
