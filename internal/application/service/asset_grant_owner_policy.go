@@ -42,6 +42,13 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrantContext(ctx context.Con
 		return nil, err
 	}
 	fresh := freshGrantPolicyContext(ctx)
+	if externalMachineGrant(grant) {
+		resource, err := loadGrantResource(l.db.WithContext(fresh), grant.ResourceID)
+		if err != nil {
+			return nil, err
+		}
+		return l.machineGrantPolicy(fresh, grant, resource)
+	}
 	if tenantAPIGrant(grant) {
 		return l.liveTenantAPIGrantContext(fresh, grant)
 	}

@@ -3,8 +3,6 @@ package service
 import (
 	"context"
 	"errors"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -223,6 +221,10 @@ func (l *AssetResourceAccessLoader) revalidateMachineIssuer(
 	fresh context.Context, db *gorm.DB, op types.ResourceOperation,
 	grant *types.ResourceAccessGrant, resource *types.StoredResource, _ time.Time,
 ) error {
+	if externalMachineGrant(grant) {
+		_, err := l.machineGrantPolicy(fresh, grant, resource)
+		return err
+	}
 	if op != types.ResourceRead && (op != types.ResourceDownload || !tenantAPIGrant(grant)) {
 		return access.ErrForbidden
 	}
@@ -285,48 +287,6 @@ func (l *AssetResourceAccessLoader) revalidateSystemTaskIssuer(
 	return nil
 }
 
-// authorizedKnowledgeBaseForMachine re-applies the per-principal knowledge-base
-// allowlist that bounded the original request. MCP endpoints and tenant API keys
-// carry an explicit allowlist; IM channels and embed channels are scoped through
-// their agent's knowledge selection at request time and are rechecked through
-// the live share requirement below instead.
-func authorizedKnowledgeBaseForMachine(
-	db *gorm.DB, principalType, principalID string, issuerTenant uint64, kbID string,
-) bool {
-	switch principalType {
-	case types.PrincipalMCPEndpoint:
-		endpointID, ok := principalPart(principalID, issuerTenant, 1)
-		if !ok {
-			return false
-		}
-		var row struct {
-			KnowledgeBaseIDs types.StringArray
-			Tools            types.StringArray
-		}
-		if err := db.Table("mcp_endpoints").Select("knowledge_base_ids,tools").
-			Where("id=? AND tenant_id=? AND deleted_at IS NULL", endpointID, issuerTenant).
-			Take(&row).Error; err != nil {
-			return false
-		}
-		// The endpoint's current tool allowlist must still include a reading
-		// capability; a tool removed after issuance retracts the URL.
-		retrieves := false
-		for _, capability := range types.MCPEndpointCapabilitiesForTools(row.Tools) {
-			if capability == string(types.APIKeyCapabilityRetrieve) {
-				retrieves = true
-				break
-			}
-		}
-		return retrieves && (len(row.KnowledgeBaseIDs) == 0 || containsID(row.KnowledgeBaseIDs, kbID))
-	case types.PrincipalAPITenant, types.PrincipalAPIExternalUser:
-		// The credential itself was already required live by liveMachineIssuer.
-		return true
-	case types.PrincipalIMUser, types.PrincipalEmbedSession, types.PrincipalEmbedVisitor:
-		return true
-	}
-	return false
-}
-
 func containsID(ids []string, want string) bool {
 	for _, id := range ids {
 		if id == want {
@@ -336,45 +296,15 @@ func containsID(ids []string, want string) bool {
 	return false
 }
 
-// machineIssuerReachesKnowledgeBase re-checks the tenant-level reachability of a
-// knowledge-bound machine capability. Machine principals have no workspace
-// membership, so the KB either belongs to the issuer's workspace or is one the
-// endpoint/channel/credential is configured for, and a cross-tenant read must
-// still be backed by a live organization share.
+// machineIssuerReachesKnowledgeBase retains the separately owned tenant API policy.
 func (l *AssetResourceAccessLoader) machineIssuerReachesKnowledgeBase(
-	ctx context.Context, db *gorm.DB, grant *types.ResourceAccessGrant,
+	ctx context.Context, _ *gorm.DB, grant *types.ResourceAccessGrant,
 ) bool {
-	if tenantAPIGrant(grant) {
-		return l.tenantAPIKnowledgeAllowed(ctx, grant)
-	}
-	if !authorizedKnowledgeBaseForMachine(db, grant.IssuerPrincipalType, grant.IssuerPrincipalID,
-		grant.IssuerTenantID, grant.KnowledgeBaseID) {
-		return false
-	}
-	var ownerTenant uint64
-	if err := db.Table("knowledge_bases").Select("tenant_id").
-		Where("id=? AND deleted_at IS NULL", grant.KnowledgeBaseID).Scan(&ownerTenant).Error; err != nil {
-		return false
-	}
-	if ownerTenant == 0 {
-		return false
-	}
-	if ownerTenant == grant.IssuerTenantID {
-		return true
-	}
-	// A shared knowledge base is read under the owner's workspace; the share is
-	// the only thing that bridges the two tenants and it must still be live.
-	if l.shares == nil {
-		return false
-	}
-	role, shared, err := l.shares.CheckTenantKBPermission(ctx, grant.KnowledgeBaseID,
-		grant.IssuerTenantID, types.TenantRoleViewer)
-	return err == nil && shared && role.IsValid() && role.HasPermission(types.OrgRoleViewer)
+	return tenantAPIGrant(grant) && l.tenantAPIKnowledgeAllowed(ctx, grant)
 }
 
-// liveMachineIssuer re-applies the exact machine principal policy for the
-// issuer class. These principals have no tenant membership; they are authorized
-// by their own live record (channel/endpoint/key enabled, tenant active).
+// liveMachineIssuer retains the tenant API and trusted task paths. External
+// channel and endpoint grants use machineGrantPolicy instead.
 func (l *AssetResourceAccessLoader) liveMachineIssuer(db *gorm.DB, grant *types.ResourceAccessGrant) bool {
 	var tenantActive int64
 	if err := db.Table("tenants").Where("id=? AND status='active' AND deleted_at IS NULL",
@@ -382,24 +312,6 @@ func (l *AssetResourceAccessLoader) liveMachineIssuer(db *gorm.DB, grant *types.
 		return false
 	}
 	switch grant.IssuerPrincipalType {
-	case types.PrincipalIMUser:
-		channelID, ok := principalPart(grant.IssuerPrincipalID, grant.IssuerTenantID, 1)
-		if !ok {
-			return false
-		}
-		return rowEnabled(db, "im_channels", channelID, grant.IssuerTenantID)
-	case types.PrincipalMCPEndpoint:
-		endpointID, ok := principalPart(grant.IssuerPrincipalID, grant.IssuerTenantID, 1)
-		if !ok {
-			return false
-		}
-		return rowEnabled(db, "mcp_endpoints", endpointID, grant.IssuerTenantID)
-	case types.PrincipalEmbedSession, types.PrincipalEmbedVisitor:
-		channelID, ok := principalPart(grant.IssuerPrincipalID, grant.IssuerTenantID, 1)
-		if !ok {
-			return false
-		}
-		return rowEnabled(db, "embed_channels", channelID, grant.IssuerTenantID)
 	case types.PrincipalAPITenant, types.PrincipalAPIExternalUser:
 		_, err := l.liveTenantAPIGrantContext(db.Statement.Context, grant)
 		return err == nil
@@ -427,29 +339,6 @@ func (l *AssetResourceAccessLoader) liveMachineOwner(
 		return l.tenantAPIOwnerAllowed(db.Statement.Context, grant, ownerTenant)
 	}
 	switch grant.OwnerType {
-	case types.ResourceOwnerMessage:
-		var message struct {
-			ID, SessionID string
-		}
-		if err := db.Table("messages").Select("id,session_id").
-			Where("id=? AND deleted_at IS NULL", grant.OwnerID).Take(&message).Error; err != nil {
-			return false
-		}
-		var live int64
-		if err := db.Table("sessions").Where("id=? AND tenant_id=? AND deleted_at IS NULL",
-			message.SessionID, ownerTenant).Count(&live).Error; err != nil {
-			return false
-		}
-		return live == 1
-	case types.ResourceOwnerTemporaryDocument:
-		var live int64
-		if err := db.Table("temporary_documents").
-			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND "+
-				"status IN ('uploaded','processing','ready') AND expires_at > ?",
-				grant.OwnerID, ownerTenant, time.Now().UTC()).Count(&live).Error; err != nil {
-			return false
-		}
-		return live == 1
 	case types.ResourceOwnerKnowledge:
 		var live int64
 		if err := db.Table("knowledges").Where("id=? AND tenant_id=? AND deleted_at IS NULL",
@@ -495,7 +384,7 @@ func denyIfReferenceDetached(
 			resource.ID, resource.TenantID, types.ResourceOwnerMessage, grant.OwnerID,
 			types.ResourceRelationArtifact).
 		Count(&artifact).Error; err != nil {
-		return access.ErrForbidden
+		return err
 	}
 	if artifact > 0 {
 		return nil
@@ -504,7 +393,7 @@ func denyIfReferenceDetached(
 	if err := db.Table("messages").
 		Select("id,content,knowledge_references,images,agent_steps").
 		Where("id=? AND deleted_at IS NULL", grant.OwnerID).Take(&message).Error; err != nil {
-		return access.ErrForbidden
+		return machineRowError(err)
 	}
 	if !access.MessageReferencesFile(&message, types.BuildResourcePath(resource.Handle)) {
 		return access.ErrForbidden
@@ -527,9 +416,10 @@ func (l *AssetResourceAccessLoader) denyIfResourceNotReadable(
 		FileHash         string
 		EmbeddingModelID string
 		UpdatedAt        time.Time
+		LifecycleVersion int64
 	}
 	if err := db.Raw(`SELECT COALESCE(a.state,'active') AS state,k.knowledge_base_id,k.file_hash,
-k.updated_at,COALESCE(kb.embedding_model_id,'') AS embedding_model_id
+k.updated_at,COALESCE(kb.embedding_model_id,'') AS embedding_model_id,COALESCE(a.version,0) AS lifecycle_version
 FROM knowledges k
 LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
 LEFT JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id
@@ -542,11 +432,14 @@ WHERE k.id=? AND k.tenant_id=? AND k.deleted_at IS NULL`,
 		return access.ErrForbidden
 	}
 	if err := types.CheckKnowledgeSourceAuthority(db, grant.KnowledgeID, grant.KnowledgeBaseID); err != nil {
-		return access.ErrForbidden
+		return err
 	}
-	if grant.ContentHash == "" ||
-		grant.ContentHash != machineGrantContentHash(resource.ContentHash, life.FileHash,
-			life.UpdatedAt, life.EmbeddingModelID) {
+	contentHash := machineGrantContentHash(resource.ContentHash, life.FileHash, life.UpdatedAt, life.EmbeddingModelID)
+	if externalMachineGrant(grant) {
+		contentHash = machineLifecycleContentHash(contentHash, life.LifecycleVersion)
+		contentHash = machineCredentialContentHash(db.Statement.Context, grant, contentHash)
+	}
+	if grant.ContentHash == "" || grant.ContentHash != contentHash {
 		return access.ErrForbidden
 	}
 	if grant.DocumentVersion != 0 && grant.DocumentVersion != life.UpdatedAt.UnixNano() {
@@ -588,31 +481,4 @@ func (l *AssetResourceAccessLoader) liveIssuedCredential(
 			Capabilities: types.StringArray{string(capability)},
 		},
 		grant.IssuerUserID, grant.IssuerTenantID)
-}
-
-func rowEnabled(db *gorm.DB, table, id string, tenantID uint64) bool {
-	// Postgres stores enabled as BOOLEAN and rejects `= 1`; SQLite stores it as
-	// an integer and rejects a bare TRUE only through type affinity, so keep
-	// each dialect literal.
-	enabled := "enabled=1"
-	if db.Name() == "postgres" {
-		enabled = "enabled=TRUE"
-	}
-	var live int64
-	if err := db.Table(table).
-		Where("id=? AND tenant_id=? AND "+enabled+" AND deleted_at IS NULL", id, tenantID).
-		Count(&live).Error; err != nil {
-		return false
-	}
-	return live == 1
-}
-
-// principalPart extracts one colon-separated component of a principal id and
-// verifies the leading tenant component still matches the recorded tenant.
-func principalPart(ownerID string, tenantID uint64, index int) (string, bool) {
-	parts := strings.Split(ownerID, ":")
-	if len(parts) <= index || parts[0] != strconv.FormatUint(tenantID, 10) {
-		return "", false
-	}
-	return parts[index], true
 }
