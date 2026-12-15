@@ -492,7 +492,10 @@ class IncrementalSSEStream:
                             "chunk_id"
                         )
                         self.first_b_ref_id = str(first_ref_id) if first_ref_id else None
-                if self.trigger_mode == "answer_or_b_source":
+                if self.trigger_mode == "answer":
+                    trigger_predicate = bool(answer_content.strip())
+                    category = "answer_content" if trigger_predicate else None
+                elif self.trigger_mode == "answer_or_b_source":
                     categories = []
                     if nonempty_answer:
                         categories.append("answer_content")
@@ -626,6 +629,7 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--corpus", type=Path, required=True)
     parser.add_argument("--models", type=Path, required=True)
+    parser.add_argument("--query", help="Optional controlled prompt; does not change authorized targets or model settings")
     parser.add_argument(
         "--output",
         type=Path,
@@ -637,7 +641,7 @@ def main():
     )
     parser.add_argument(
         "--trigger-mode",
-        choices=("early_protected", "answer_or_b_source"),
+        choices=("early_protected", "answer_or_b_source", "answer"),
         default="early_protected",
         help=(
             "Trigger when first protected frame is observed (default legacy behavior) "
@@ -1017,7 +1021,7 @@ def _execute(args, manifest, corpus, models):
                 ),
             )
             result["model_identity"] = model_identity
-            query = (
+            query = args.query or (
                 "Write a long, detailed, source-backed compliance briefing for three authorized "
                 "projects: AURORA, BOREAL, and CYGNUS. This is an extended report request: begin by "
                 "quoting the relevant policy context and then produce an introduction, a methodology "
@@ -1086,7 +1090,7 @@ def _execute(args, manifest, corpus, models):
             wait_deadline = time.monotonic() + 90
             trigger_event = (
                 reader.trigger_event
-                if args.trigger_mode == "answer_or_b_source"
+                if args.trigger_mode in ("answer_or_b_source", "answer")
                 else reader.protected_event
             )
             while (
@@ -1247,6 +1251,9 @@ def _execute(args, manifest, corpus, models):
                 "first_b_ref_id": snap["first_b_ref_id"],
                 "first_protected_frame": first_protected_info,
             }
+            if args.trigger_mode == "answer":
+                assert snap["trigger_meta"] and snap["trigger_meta"]["category"] == "answer_content"
+                assert snap["answer_length"] > 0, "Answer-mode trigger must observe actual answer bytes"
             step(
                 "09-first-protected-frame.json",
                 status="OBSERVED",
@@ -1461,6 +1468,28 @@ def _execute(args, manifest, corpus, models):
                     )
 
                 # Recheck pending immediately before the revoke mutation.
+                if args.trigger_mode == "answer":
+                    origin = urllib.parse.urlsplit(api.origin)
+                    connection = http.client.HTTPConnection(origin.hostname, origin.port, timeout=10)
+                    try:
+                        connection.request("GET", "/api/v1/sessions/continue-stream/" + session_id +
+                                           "?message_id=" + assistant_id, headers={
+                            "Authorization": "Bearer " + new_live.token,
+                            "X-Tenant-ID": str(new_live.tenant_id), "Accept": "text/event-stream",
+                        })
+                        response = connection.getresponse()
+                        positive_status = response.status
+                        positive_type = response.getheader("Content-Type", "")
+                        assert positive_status == 200 and "text/event-stream" in positive_type
+                        first_line = response.readline().decode("utf-8", "replace")
+                        assert first_line.strip(), "Pending reconnect returned no replay frame"
+                        step("09f-positive-pending-reconnect.json", status="PASS",
+                             http_status=positive_status, content_type=positive_type,
+                             first_replay_line_redacted=redact_text(first_line, secret_values),
+                             note="Reader closed without stopping the original producer; no second QA request")
+                        result["checks"].append("authorized_pending_reconnect_200_replays_before_B_revocation")
+                    finally:
+                        connection.close()
                 recheck_history = api.request(
                     "GET",
                     "/api/v1/messages/" + session_id + "/load?resource_urls=public",

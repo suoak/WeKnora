@@ -7,6 +7,7 @@
 | `task_8081f46db8da` / `ctx_9874cc1a296d` | `f70aa1cec`、`babc82cc4` 的后续产品差异、来源/历史/SSE、实际测试证据 | 手工文档预览没有权限扩大；发现快捷问答进度条遗漏消息范围的功能缺陷 |
 | `task_5965ac953370` / `ctx_14d1c2a9f7cb` | `d40db02a5` 的 RAG、docInfo、父组件与四入口测试 | 确认缺陷修复；未发现新的阻断、缺失绑定或权限扩大；Embed/legacy 保留 false 标记 |
 | `task_1acee4dd63a5` / `ctx_a57b18a65c86` | `21752df4d` 的 main 部署前置检查、原子回滚与镜像构建输入 | 未发现阻断；实际 main 构建、部署、配置/数据复核尚未执行 |
+| `task_b910feae37bc` / `ctx_e09f4548751c` | `9678f545b` 的模型/语料复核工具、SFTP排他写入、加强后的回滚及二进制哈希 | 未发现新阻断；字段与真实收据一致，复核不复制旧QA通过结论；实际main执行仍待完成 |
 
 审查没有编辑产品、运行测试/构建、修改数据库或部署。测试运行结果来自独立的明确标注的执行收据。代码复审不能代替真实运行验收。
 
@@ -16,4 +17,4 @@
 
 Wiki 命名已复核：`builtin-wiki-researcher` 的 `agent_type` 是 `wiki-qa`，中文入口为维基问答。不存在的 `builtin-wiki-qa` 别名404不应描述为产品缺少 Wiki 功能。
 
-早期 pending 测试在 query_understand 时触发；加强测试在实际 B 引用出现时触发，仍未出现回答正文 token。因此它们证明的是执行中/来源已召回后的撤权与重连拒绝，不能描述成已经验证回答 token 输出过程中的撤权。普通消息来源端点要求回答完成，pending 状态下的403是保留的保护机制。
+早期 pending 测试在 query_understand 和实际B引用出现时触发，不证明回答正文期间的撤权。后续 `live-pending-token-emission-short/` 实际观察到非终态回答正文“以下”（6 UTF-8字节），确认数据库仍为pending，撤权前重连200并读到首个SSE帧；撤销B后重连403、历史和B来源被收回，原流明确报错。首次驱动触发错误与长提示耗尽输出预算的两次失败分别保留在 `live-pending-tokens/` 和 `live-pending-token-emission/`，不计为通过。普通消息来源端点要求回答完成，pending状态下的403是保留的保护机制；网络中已经在途的帧无法收回。
