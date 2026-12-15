@@ -1,0 +1,66 @@
+{
+  "status": "FAIL",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "case": "agent",
+  "expected_spaces": [
+    "A",
+    "B",
+    "C"
+  ],
+  "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: AURORA, BOREAL, CYGNUS? Search the authorized knowledge, give each project separately, and cite the policy sources.",
+  "session_id": "9e6761e3-729d-4f90-b975-0b89c139da70",
+  "stream": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 1,
+    "answer_text": "",
+    "references": [],
+    "message_id": "f981463e-4dd3-4b01-bab6-147f7a9e5664",
+    "error_events": [
+      {
+        "id": "f981463e-4dd3-4b01-bab6-147f7a9e5664",
+        "response_type": "error",
+        "content": "Knowledge access changed or source evidence is unavailable; please retry.",
+        "done": true
+      }
+    ],
+    "ttfb_ms": 125.0,
+    "total_ms": 125.0
+  },
+  "assistant_history": [
+    {
+      "id": "6c2ab299-f3cc-4bef-bcf4-4609c774cb5c",
+      "session_id": "9e6761e3-729d-4f90-b975-0b89c139da70",
+      "request_id": "f981463e-4dd3-4b01-bab6-147f7a9e5664",
+      "content": "",
+      "role": "assistant",
+      "knowledge_references": null,
+      "is_completed": true,
+      "knowledge_scope_bound": true,
+      "created_at": "2026-12-15T16:55:44.21225+08:00",
+      "updated_at": "2026-12-15T16:55:44.254921+08:00",
+      "deleted_at": null
+    }
+  ],
+  "fact_hits": {
+    "A": {
+      "incident_code": false,
+      "response_minutes": false,
+      "audit_cycle_days": false
+    },
+    "B": {
+      "incident_code": false,
+      "response_minutes": false,
+      "audit_cycle_days": false
+    },
+    "C": {
+      "incident_code": false,
+      "response_minutes": false,
+      "audit_cycle_days": false
+    }
+  },
+  "excluded_d_canary_absent": true,
+  "cited_knowledge_ids": [],
+  "expected_sources_covered": false,
+  "no_unexpected_citation": true
+}
