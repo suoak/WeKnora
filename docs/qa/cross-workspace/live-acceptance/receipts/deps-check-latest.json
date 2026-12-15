@@ -1,0 +1,59 @@
+{
+  "schema_version": "cross-workspace-live-deps-check.v1",
+  "started_at_utc": "2026-12-15T06:22:35.113867+00:00",
+  "run_id": "b00047c7b5db",
+  "status": "PASS",
+  "live_backend_acceptance": false,
+  "label": "knowhub.task=cross-workspace-qa",
+  "resources": {
+    "network": "knowhub-cross-space-deps-b00047c7b5db-net",
+    "postgres_container": "knowhub-cross-space-pg-b00047c7b5db",
+    "redis_container": "knowhub-cross-space-redis-b00047c7b5db",
+    "postgres_image": "paradedb/paradedb:v0.22.2-pg17",
+    "redis_image": "redis:7.0-alpine"
+  },
+  "existing_services_modified": false,
+  "docker_prune_used": false,
+  "remote_checks": {
+    "subnet": "10.254.224.0/28",
+    "checked_routes_and_networks": 223,
+    "pg_loopback_port": 32798,
+    "redis_loopback_port": 32799,
+    "pg_ready": true,
+    "pg_extensions_verified": [
+      "pg_search",
+      "vector"
+    ],
+    "redis_ping": "PONG",
+    "redis_roundtrip_ok": true
+  },
+  "tunnel_checks": {
+    "postgres_loopback_forward": {
+      "remote_port": 32798,
+      "local_ephemeral_port": 11042,
+      "connected": true,
+      "bytes_received": 1,
+      "expected_matched": true
+    },
+    "redis_loopback_forward": {
+      "remote_port": 32799,
+      "local_ephemeral_port": 11049,
+      "connected": true,
+      "bytes_received": 5,
+      "expected_matched": true
+    }
+  },
+  "cleanup": {
+    "cleanup_verified": true,
+    "removed": {
+      "containers": [
+        "knowhub-cross-space-pg-b00047c7b5db",
+        "knowhub-cross-space-redis-b00047c7b5db"
+      ],
+      "networks": [
+        "knowhub-cross-space-deps-b00047c7b5db-net"
+      ]
+    }
+  },
+  "finished_at_utc": "2026-12-15T06:22:45.426695+00:00"
+}

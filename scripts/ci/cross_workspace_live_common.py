@@ -554,6 +554,50 @@ class LiveHTTPClient:
         finally:
             conn.close()
 
+    def _parse_mcp_payload(self, resp: dict) -> dict:
+        """Extract a JSON-RPC object from JSON or Streamable-HTTP SSE bodies."""
+        body = resp.get("body")
+        if isinstance(body, dict) and "raw_text" in body and body.get("raw_text"):
+            raw = body["raw_text"]
+            decoded = []
+            for line in raw.splitlines():
+                line = line.strip()
+                if not line.startswith("data:"):
+                    continue
+                payload = line[5:].strip()
+                if not payload or payload == "[DONE]":
+                    continue
+                try:
+                    decoded.append(json.loads(payload))
+                except ValueError:
+                    continue
+            if len(decoded) == 1:
+                body = decoded[0]
+            elif decoded:
+                # Prefer the final object carrying a JSON-RPC result/error/id.
+                body = next(
+                    (d for d in reversed(decoded) if isinstance(d, dict) and ("result" in d or "error" in d)),
+                    decoded[-1],
+                )
+        if not isinstance(body, dict):
+            body = {}
+        out = {
+            "status": resp.get("status"),
+            "elapsed_ms": resp.get("elapsed_ms"),
+            "body": body,
+            "error": None,
+            "result": None,
+        }
+        if isinstance(body.get("error"), dict):
+            err = body["error"]
+            out["error"] = {
+                "code": err.get("code"),
+                "message": str(err.get("message", ""))[:500],
+            }
+        if "result" in body:
+            out["result"] = body["result"]
+        return out
+
     def mcp_call(
         self,
         path: str,
@@ -562,12 +606,21 @@ class LiveHTTPClient:
         tool_name: str | None = None,
         arguments: dict | None = None,
         method: str = "tools/call",
+        tenant_id: int | None = None,
     ) -> dict:
+        """Call the isolated Personal MCP endpoint through loopback.
+
+        Personal MCP authenticates the API key as a Bearer token on initialize
+        and on every JSON-RPC request; the server itself moves it to the
+        internal X-API-Key slot. Responses may be JSON or text/event-stream.
+        """
         headers = {
             "Accept": "application/json, text/event-stream",
             "MCP-Protocol-Version": "2024-11-05",
-            "X-API-Key": api_key,
+            "Authorization": "Bearer " + api_key,
         }
+        if tenant_id:
+            headers["X-Tenant-ID"] = str(tenant_id)
         init_resp = self.request_json(
             "POST",
             path,
@@ -584,23 +637,35 @@ class LiveHTTPClient:
             headers=headers,
         )
         if init_resp["status"] != 200:
-            return {"stage": "initialize", **init_resp}
+            return {"stage": "initialize", **self._parse_mcp_payload(init_resp)}
         mcp_sid = next(
             (v for k, v in init_resp["headers"].items() if k.lower() == "mcp-session-id"),
             None,
         )
         if mcp_sid:
             headers["Mcp-Session-Id"] = mcp_sid
-        self.request_json(
+        notif = self.request_json(
             "POST",
             path,
             body={"jsonrpc": "2.0", "method": "notifications/initialized"},
             headers=headers,
         )
-        rpc_params = {"name": tool_name, "arguments": arguments or {}} if method == "tools/call" else {}
-        return self.request_json(
+        if notif["status"] not in (200, 202, 204):
+            return {"stage": "initialized", **self._parse_mcp_payload(notif)}
+        rpc_params: dict = {}
+        if method == "tools/call":
+            rpc_params = {"name": tool_name, "arguments": arguments or {}}
+        elif method == "tools/list":
+            rpc_params = {}
+        elif method == "ping":
+            rpc_params = {}
+        final = self.request_json(
             "POST",
             path,
             body={"jsonrpc": "2.0", "id": 2, "method": method, "params": rpc_params},
             headers=headers,
         )
+        parsed = self._parse_mcp_payload(final)
+        parsed["stage"] = method
+        parsed["initialize_result"] = self._parse_mcp_payload(init_resp).get("result")
+        return parsed
