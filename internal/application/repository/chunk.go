@@ -1603,7 +1603,7 @@ func (r *chunkRepository) UpdateChunkFlagsBatch(
 		}
 
 		nowFunc := "NOW()"
-		if tx.Dialector.Name() == "sqlite" {
+		if tx.Name() == "sqlite" {
 			nowFunc = "datetime('now')"
 		}
 		sql := fmt.Sprintf(`

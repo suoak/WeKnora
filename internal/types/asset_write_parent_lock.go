@@ -117,9 +117,9 @@ func CheckAssetWriteParentsHeld(tx *gorm.DB, tenant uint64, kb, knowledge string
 	}
 	value, exists := tx.Statement.Settings.Load(assetExactParentLeaseKey{})
 	lease, valid := value.(assetExactParentLease)
-	if !(exists && valid && lease.pool != nil && reflect.TypeOf(lease.pool).Comparable() &&
-		tx.Name() == "postgres" && lease.pool == tx.Statement.ConnPool &&
-		lease.tenant == tenant && lease.kb == kb && lease.knowledge == knowledge) {
+	if !exists || !valid || lease.pool == nil || !reflect.TypeOf(lease.pool).Comparable() ||
+		tx.Name() != "postgres" || lease.pool != tx.Statement.ConnPool ||
+		lease.tenant != tenant || lease.kb != kb || lease.knowledge != knowledge {
 		return false, nil
 	}
 	var held bool

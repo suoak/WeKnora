@@ -121,11 +121,12 @@ func TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings(t *testi
 			case "indices_delete", "indices_move", "indices_enabled", "indices_tag":
 				table = "embeddings"
 				condition = "content='bulk'"
-				if operation == "indices_move" {
+				switch operation {
+				case "indices_move":
 					condition += " AND knowledge_base_id='destination'"
-				} else if operation == "indices_enabled" {
+				case "indices_enabled":
 					condition += " AND is_enabled=false"
-				} else if operation == "indices_tag" {
+				case "indices_tag":
 					condition += " AND tag_id='changed'"
 				}
 			}

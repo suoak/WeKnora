@@ -1,20 +1,22 @@
 {
   "snapshot": {
-    "observed_utc": "2026-12-15T19:45:29.531193+00:00",
-    "available_memory": 21251747840,
+    "observed_utc": "2026-12-15T19:59:24.046465+00:00",
+    "available_memory": 21267095552,
     "swap_total": 8589930496,
-    "swap_free": 8162897920,
-    "available_disk": 30648700928,
+    "swap_free": 8156344320,
+    "available_disk": 27848843264,
     "cpu_count": 16,
-    "load1": 0.16,
-    "io_full_avg10": 0.15,
+    "load1": 1.21,
+    "io_full_avg10": 42.89,
     "memory_full_avg10": 0.0,
     "docker_available": true,
     "memory_limit": true,
     "swap_limit": true,
     "active_task_containers": 0
   },
-  "reasons": [],
-  "source_sha": "0b96ca58aadc5dc21b39493fc46accdcd8779c21",
-  "status": "ADMITTED"
+  "reasons": [
+    "host IO or memory stall pressure is high"
+  ],
+  "source_sha": "652b2c1e1e8c8d2673927711f5866ec5ab976a51",
+  "status": "BLOCKED"
 }

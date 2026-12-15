@@ -4,6 +4,11 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测�
 
 ## 最新权威快照（2026-12-16）
 
+- 04:15：652实际P0安全run49633865815/job152862066115 PASS，服务400/PG隔离604/处理器7个终结事件，覆盖所有九种14000行操作、unindexed读取guard/回滚、父锁/savepoint、此前Wiki撤权失败。事件含父子及包级汇总，不是独立场景数。实际lint job152862348472 FAIL3（QF1003/QF1008/QF1001），尽管工作流整体success；根已按语义等价方式修正，nil Statement用例及types/repository vet PASS。其余四项CI在观察时PARTIAL，未冒充通过。证据ci-gates-652b2c1e1-observation-1.json、ci-safety-cases-652b2c1e1.json、ci-lint-652b2c1e1-failure.json。
+
+- 04:10：统一远端候选652b2c1e1e8c8d2673927711f5866ec5ab976a51包含全部当前修复及隔离测试PG2GiB/峰值7GiB预算；代码冻结等待统一验收。该SHA前端构建及版本标记校验PASS。原生attempt1暂存前因I/O PSI42.89被门禁拒绝，0容器/0测试；04:11复测35.65仍BLOCKED，未降低阈值。六项实际CI由task_04dcff6d7e4e/ctx_b1dab73ed607只读观察，未完成不算PASS。
+- 为补齐>20条真实回收记录的分页验收，既有Wiki子工作树task_bf075b0a8d04/ctx_73e9a6b321e6只编写隔离的REST验收脚本，不执行API或读取凭证，不改变冻结应用源码或风险阈值。实际造数、浏览器第二页和恢复均等待统一部署，当前NOT_RUN。
+
 - 04:00：未索引清理修复567b96daa已合入d46efd135并推送，独立Gemini4Hydrogen复核未发现新的阻断缺陷。实际逻辑为候选ID发现→同事务精确owner/版本准入→带原读取guard加载→只删除实际加载的获准行→聚合返回，保留外部归属和回滚断言；真实PG复验尚NOT_RUN。
 - 0b原生因本专项隔离PG的512MiB上限触发OOM，后端PID182于19:52:19被signal9杀死，随后恢复状态导致连锁失败；cgroup oom_kill=1及536883200B峰值已取证。该轮最终869 PASS/72 FAIL事件，构建NOT_RUN；在保留日志及容器后终止已知失败旧候选，未结束的用例NOT_RUN。下一轮仅把隔离应用测试PG设置为2GiB，并将Go+PG峰值预算明确申报7GiB，主机压力/保留阈值不变；不操作生产MySQL或历史队列。证据application-test-postgres-oom-0b96ca58a.json、application-test-superseded-0b96ca58a.json及该SHA原生回执。
 
