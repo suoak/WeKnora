@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/gorm"
 )
 
 // strippedRequestContext keeps the incoming request's cancellation and
@@ -47,4 +49,49 @@ func withWebGrantIdentity(ctx context.Context, userID string, tenantID uint64, r
 	ctx = context.WithValue(ctx, types.UserIDContextKey, userID)
 	ctx = context.WithValue(ctx, types.TenantRoleContextKey, caller.Role)
 	return types.WithExecutionTenant(ctx, tenantID)
+}
+
+// Web-owned chat resources use the same current session policy as chat reads.
+// A live resource handle or governance role alone is never session authority.
+func webGrantOwnerAllowed(ctx context.Context, db *gorm.DB, resource *types.StoredResource,
+	grant *types.ResourceAccessGrant, memberActive bool,
+) bool {
+	if !memberActive || grant.IssuerTenantID != resource.TenantID || grant.IssuerUserID == "" {
+		return false
+	}
+	var owner struct {
+		SessionID, ResourceRef string
+		ImageRefs              types.JSON
+	}
+	switch grant.OwnerType {
+	case types.ResourceOwnerMessage:
+		if db.Table("messages").Select("session_id").Where("id=? AND deleted_at IS NULL", grant.OwnerID).
+			Take(&owner).Error != nil {
+			return false
+		}
+	case types.ResourceOwnerTemporaryDocument:
+		if db.Table("temporary_documents").Select("session_id,resource_ref,image_refs").
+			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND status IN ? AND expires_at>?",
+				grant.OwnerID, resource.TenantID,
+				[]string{types.TemporaryDocumentStatusUploaded, types.TemporaryDocumentStatusProcessing,
+					types.TemporaryDocumentStatusReady}, time.Now().UTC()).Take(&owner).Error != nil {
+			return false
+		}
+		reference := types.BuildResourcePath(resource.Handle)
+		referenced := owner.ResourceRef == reference
+		for _, image := range temporaryDocumentImageRefs(owner.ImageRefs) {
+			referenced = referenced || image.URL == reference || image.OriginalRef == reference
+		}
+		if !referenced {
+			return false
+		}
+	default:
+		return false
+	}
+	if owner.SessionID == "" {
+		return false
+	}
+	_, err := loadSessionForRead(ctx, repository.NewSessionRepository(db), resource.TenantID,
+		types.SessionOwnerIDFromContext(ctx), owner.SessionID)
+	return err == nil
 }

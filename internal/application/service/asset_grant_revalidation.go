@@ -176,7 +176,8 @@ func (l *AssetResourceAccessLoader) revalidateWebIssuer(
 		// Message- and temporary-document-bound capabilities are re-derived
 		// from the live owner record and the exact reference, never from a
 		// borrowed KB membership.
-		if !l.liveMachineOwner(db, grant, resource.TenantID) {
+		if resource.ContentHash == "" || resource.ContentHash != grant.ContentHash ||
+			!webGrantOwnerAllowed(keyCtx, db, resource, grant, memberActive) {
 			return access.ErrForbidden
 		}
 		return denyIfReferenceDetached(db, resource, grant)
@@ -443,7 +444,7 @@ func (l *AssetResourceAccessLoader) liveMachineOwner(
 	case types.ResourceOwnerTemporaryDocument:
 		var live int64
 		if err := db.Table("temporary_documents").
-			Where("id=? AND tenant_id=? AND status IN ('uploaded','processing','ready') AND expires_at > ?",
+			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND status IN ('uploaded','processing','ready') AND expires_at > ?",
 				grant.OwnerID, ownerTenant, time.Now().UTC()).Count(&live).Error; err != nil {
 			return false
 		}

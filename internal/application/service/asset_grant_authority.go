@@ -185,7 +185,8 @@ func (l *AssetResourceAccessLoader) issueWebAuthority(
 	} else {
 		liveCaller.Role = types.TenantRoleViewer
 	}
-	fresh = types.WithCaller(fresh, liveCaller)
+	fresh = withWebGrantIdentity(fresh, principal.ID, caller.TenantID, liveCaller.Role)
+	db = l.db.WithContext(fresh)
 	credentialKeyID := uint64(0)
 	if keyed {
 		credentialKeyID = scope.KeyID
@@ -239,7 +240,7 @@ func (l *AssetResourceAccessLoader) issueWebAuthority(
 			}
 			// Owner rows live under the resource tenant, which can differ from the
 			// caller's workspace when an object is shared.
-			if !l.liveMachineOwner(db, grant, resource.TenantID) ||
+			if resource.ContentHash == "" || !webGrantOwnerAllowed(keyCtx, db, resource, grant, memberActive) ||
 				denyIfReferenceDetached(db, resource, grant) != nil {
 				continue
 			}
