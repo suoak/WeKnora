@@ -129,32 +129,24 @@ func (s *resourceCatalogFileService) matchesExactResourceBackend(
 	if s == nil || s.inner == nil || provider == "" || provider == "dummy" {
 		return false
 	}
-	if backend, ok := s.inner.(*backendScopedFileService); ok {
-		if backend == nil || backend.inner == nil {
-			return false
-		}
-		driverProvider, known := concreteFileServiceProvider(backend.inner)
-		if driverProvider == "dummy" || (known && driverProvider != provider) {
-			return false
-		}
-		if storageBackendID != "" {
-			return backend.backendID == storageBackendID
-		}
-		// An empty storage_backend_id may only read through a backendScopedFileService
-		// when that backend was explicitly verified as a legacy alias for provider.
-		return s.legacyAliasBackendID != "" &&
-			s.legacyAliasBackendID == backend.backendID &&
-			s.legacyAliasProvider == provider
-	}
-	if storageBackendID != "" {
-		// A backend-pinned resource must never fall back to an unscoped driver.
+	// Require a pinned backend-scoped driver (never an unscoped or process-default
+	// FileService) before performing physical hash I/O.
+	backend, ok := s.inner.(*backendScopedFileService)
+	if !ok || backend == nil || backend.inner == nil {
 		return false
 	}
-	driverProvider, known := concreteFileServiceProvider(s.inner)
+	driverProvider, known := concreteFileServiceProvider(backend.inner)
 	if driverProvider == "dummy" || (known && driverProvider != provider) {
 		return false
 	}
-	return true
+	if storageBackendID != "" {
+		return backend.backendID == storageBackendID
+	}
+	// An empty storage_backend_id may only read through a backendScopedFileService
+	// when that backend was explicitly verified as a legacy alias for provider.
+	return s.legacyAliasBackendID != "" &&
+		s.legacyAliasBackendID == backend.backendID &&
+		s.legacyAliasProvider == provider
 }
 
 func concreteFileServiceProvider(svc interfaces.FileService) (string, bool) {

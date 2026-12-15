@@ -204,6 +204,33 @@ func TestHashLegacyResourceRejectsDummyMismatchedBackendSizeAndCancel(t *testing
 		require.Equal(t, 1, physical.reads)
 	})
 
+	t.Run("direct_unscoped_default_rejected_for_empty_backend_id", func(t *testing.T) {
+		physical := &legacyHashPhysicalStub{data: "wrong-default"}
+		res := &types.StoredResource{
+			ID: "r5b", Handle: handle, TenantID: 7, StorageBackendID: "",
+			Provider: "local", PhysicalPath: "local://7/a.png",
+			Size: int64(len("wrong-default")), State: types.ResourceStateActive,
+		}
+		catalog := &bootstrapCatalogStub{catalogStub: catalogStub{resource: res, ref: ref}}
+
+		for _, directSvc := range []interfaces.FileService{
+			NewResourceCatalogFileService(physical, catalog),
+			NewResourceCatalogFileService(NewLocalFileService(t.TempDir(), ""), catalog),
+		} {
+			_, err := directSvc.GetFileURL(context.Background(), ref)
+			require.ErrorIs(t, err, ErrLegacyResourceBackendMismatch)
+			require.Zero(t, physical.reads, "direct unscoped default must fail before physical I/O")
+			require.Empty(t, res.ContentHash)
+		}
+
+		// Already-hashed normal resources still work on direct default FileService.
+		res.ContentHash = strings.Repeat("b", 64)
+		gotURL, err := NewResourceCatalogFileService(physical, catalog).GetFileURL(context.Background(), ref)
+		require.NoError(t, err)
+		require.Contains(t, gotURL, "/r/")
+		require.Zero(t, physical.reads)
+	})
+
 	t.Run("concrete_provider_mismatch_rejected_before_io", func(t *testing.T) {
 		res := &types.StoredResource{
 			ID: "r6", Handle: handle, TenantID: 7, StorageBackendID: "",

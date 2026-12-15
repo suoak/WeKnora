@@ -9,6 +9,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 const resourceOwnerKnowledgeAsset = "knowledge_asset"
@@ -45,6 +46,20 @@ func (r *resourceRepository) InitializeLegacyContentHash(
 
 	var updated bool
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current types.StoredResource
+		if err := tx.Unscoped().Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", expected.ID).Take(&current).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrLegacyResourceHashConflict
+			}
+			return err
+		}
+		// Require exact expiry identity on the locked row before any CAS write
+		// so drift between two future timestamps never mutates the resource.
+		if !sameOptionalTime(expected.ExpiresAt, current.ExpiresAt) {
+			return ErrLegacyResourceHashConflict
+		}
+
 		expiresClause := "AND expires_at IS NULL"
 		args := []any{
 			init.ContentHash,
@@ -61,8 +76,13 @@ func (r *resourceRepository) InitializeLegacyContentHash(
 			types.ResourceStateActive,
 		}
 		if expected.ExpiresAt != nil {
-			expiresClause = "AND expires_at IS NOT NULL AND expires_at > ?"
-			args = append(args, now)
+			if tx.Dialector.Name() == "postgres" {
+				expiresClause = "AND expires_at IS NOT NULL AND expires_at = ? AND expires_at > ?"
+				args = append(args, expected.ExpiresAt.UTC(), now)
+			} else {
+				expiresClause = "AND expires_at IS NOT NULL AND expires_at > ?"
+				args = append(args, now)
+			}
 		}
 		args = append(args,
 			expected.Size,
@@ -107,6 +127,15 @@ WHERE id = ?
 			return result.Error
 		}
 		if result.RowsAffected == 1 {
+			if expected.ExpiresAt != nil && tx.Dialector.Name() != "postgres" {
+				var after types.StoredResource
+				if err := tx.Unscoped().Where("id = ?", expected.ID).Take(&after).Error; err != nil {
+					return err
+				}
+				if !sameOptionalTime(expected.ExpiresAt, after.ExpiresAt) {
+					return ErrLegacyResourceHashConflict
+				}
+			}
 			updated = true
 			return nil
 		}

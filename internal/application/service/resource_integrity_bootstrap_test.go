@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"io"
 	"mime/multipart"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -484,18 +486,27 @@ func TestLegacyWebResourceHashInitRevocationDuringReadPreventsPersistenceAndGran
 }
 
 type testServiceStorageResolver struct {
-	backends map[string]*types.StorageBackend
-	services map[string]interfaces.FileService
+	backends      map[string]*types.StorageBackend
+	legacyAliases map[string]*types.StorageBackend
+	services      map[string]interfaces.FileService
 }
 
 func (r *testServiceStorageResolver) ResolveBackend(
-	_ context.Context, _ *types.Tenant, backendID, _ string,
+	_ context.Context, _ *types.Tenant, backendID, provider string,
 ) (*types.StorageBackend, error) {
-	b := r.backends[backendID]
-	if b == nil {
-		return nil, access.ErrForbidden
+	if backendID != "" {
+		b := r.backends[backendID]
+		if b == nil {
+			return nil, access.ErrForbidden
+		}
+		return b, nil
 	}
-	return b, nil
+	if provider != "" && r.legacyAliases != nil {
+		if b := r.legacyAliases[provider]; b != nil {
+			return b, nil
+		}
+	}
+	return nil, nil
 }
 
 func (r *testServiceStorageResolver) ResolveFileService(
@@ -692,6 +703,126 @@ func TestLegacyWebResourceHashInitExcludesKnowledgeAndPreservesPreHashed(t *test
 		require.Equal(t, existingHash, res.ContentHash)
 		require.EqualValues(t, 15, res.Size)
 
+		_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+		require.NoError(t, err)
+	})
+}
+
+func TestLegacyWebResourceHashInitRejectsDirectDefaultAndChangedOwnerConfig(t *testing.T) {
+	t.Run("direct_default_file_service_empty_backend_id_fails_closed", func(t *testing.T) {
+		f := newGrantAuthorityFixture(t)
+		ctx := grantWebContext(f.userID, f.tenantID)
+
+		ref, _, _ := seedLegacyWebMessageOwner(
+			t, f, "", "local://1/exports/direct-default.txt", 10, "",
+		)
+		defaultPhysical := &legacyBootstrapPhysicalFile{data: "1234567890"}
+		directDefaultSvc := filesvc.NewResourceCatalogFileService(defaultPhysical, f.catalog)
+
+		_, err := directDefaultSvc.GetFileURL(ctx, ref)
+		require.ErrorIs(t, err, filesvc.ErrLegacyResourceBackendMismatch)
+		require.Zero(t, defaultPhysical.reads, "direct default FileService must not read bytes")
+
+		res, err := f.catalog.Resolve(ctx, ref)
+		require.NoError(t, err)
+		require.Empty(t, res.ContentHash, "direct default FileService must not run CAS")
+		require.Zero(t, f.grantCount(t), "direct default FileService must not mint a token")
+
+		// Already-hashed normal resources still work directly on defaultSvc.
+		hashedRef, _, _ := seedLegacyWebMessageOwner(
+			t, f, "", "local://1/exports/already-hashed.txt", 10, legacySHA256Hex("1234567890"),
+		)
+		url, err := directDefaultSvc.GetFileURL(ctx, hashedRef)
+		require.NoError(t, err)
+		token := extractGrantToken(t, url)
+		require.Zero(t, defaultPhysical.reads)
+		_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+		require.NoError(t, err)
+	})
+
+	t.Run("changed_owner_config_same_size_different_bytes_fails_closed", func(t *testing.T) {
+		baseDir := t.TempDir()
+		t.Setenv("LOCAL_STORAGE_BASE_DIR", baseDir)
+		t.Setenv("APP_EXTERNAL_URL", "https://weknora.example.com")
+
+		// Write same-size (10-byte) different bytes into a changed owner local path prefix.
+		changedPath := filepath.Join(baseDir, "changed-owner-dir", "1", "exports", "legacy.txt")
+		require.NoError(t, os.MkdirAll(filepath.Dir(changedPath), 0o755))
+		require.NoError(t, os.WriteFile(changedPath, []byte("CHANGED-10"), 0o644))
+
+		f := newGrantAuthorityFixture(t)
+		ctx := grantWebContext(f.userID, f.tenantID)
+		ref, _, _ := seedLegacyWebMessageOwner(
+			t, f, "", "local://1/exports/legacy.txt", 10, "",
+		)
+
+		defaultPhysical := &legacyBootstrapPhysicalFile{data: "ORIGINAL10"}
+		defaultSvc := filesvc.NewResourceCatalogFileService(defaultPhysical, f.catalog)
+		ownerTenant := &types.Tenant{
+			ID: f.tenantID,
+			StorageEngineConfig: &types.StorageEngineConfig{
+				DefaultProvider: "local",
+				Local:           &types.LocalEngineConfig{PathPrefix: "changed-owner-dir"},
+			},
+		}
+
+		resolver := storageurl.NewFileServiceResolver(
+			ownerTenant, defaultSvc, &testServiceStorageResolver{},
+		).WithContext(ctx)
+		require.Nil(t, resolver.ResolveFileService(ref))
+		rewritten := storageurl.NewRewriter(resolver, "TEST").Ref(ctx, ref)
+		require.Equal(t, ref, rewritten)
+		require.Zero(t, defaultPhysical.reads)
+
+		res, err := f.catalog.Resolve(ctx, ref)
+		require.NoError(t, err)
+		require.Empty(t, res.ContentHash, "changed owner config must never initialize content_hash")
+		require.Zero(t, f.grantCount(t), "changed owner config must never mint a grant")
+	})
+
+	t.Run("verified_legacy_alias_initializes_and_mints_pinned_url", func(t *testing.T) {
+		t.Setenv("APP_EXTERNAL_URL", "https://weknora.example.com")
+		f := newGrantAuthorityFixture(t)
+		ctx := grantWebContext(f.userID, f.tenantID)
+
+		ref, _, _ := seedLegacyWebMessageOwner(
+			t, f, "", "local://1/exports/alias-origin.txt", 10, "",
+		)
+		aliasPhysical := &legacyBootstrapPhysicalFile{data: "ALIAS-ORIG"}
+		defaultPhysical := &legacyBootstrapPhysicalFile{data: "WRONG-DFLT"}
+		defaultSvc := filesvc.NewResourceCatalogFileService(defaultPhysical, f.catalog)
+		aliasBackend := &types.StorageBackend{
+			ID:          "backend-legacy-alias",
+			TenantID:    f.tenantID,
+			Provider:    "local",
+			Status:      types.StorageBackendStatusActive,
+			LegacyAlias: true,
+		}
+		resolver := storageurl.NewFileServiceResolver(
+			&types.Tenant{ID: f.tenantID},
+			defaultSvc,
+			&testServiceStorageResolver{
+				backends:      map[string]*types.StorageBackend{aliasBackend.ID: aliasBackend},
+				legacyAliases: map[string]*types.StorageBackend{"local": aliasBackend},
+				services: map[string]interfaces.FileService{
+					aliasBackend.ID: filesvc.NewResourceCatalogFileService(
+						filesvc.NewBackendScopedFileService(aliasBackend.ID, aliasPhysical), f.catalog,
+					),
+				},
+			},
+		).WithContext(ctx)
+
+		rewritten := storageurl.NewRewriter(resolver, "TEST").Ref(ctx, ref)
+		require.True(t, strings.HasPrefix(rewritten, "https://weknora.example.com/r/"))
+		require.Equal(t, 1, aliasPhysical.reads)
+		require.Zero(t, defaultPhysical.reads)
+
+		res, err := f.catalog.Resolve(ctx, ref)
+		require.NoError(t, err)
+		require.Equal(t, legacySHA256Hex("ALIAS-ORIG"), res.ContentHash)
+		require.EqualValues(t, 10, res.Size)
+
+		token := extractGrantToken(t, rewritten)
 		_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 		require.NoError(t, err)
 	})

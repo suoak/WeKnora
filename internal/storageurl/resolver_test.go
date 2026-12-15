@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -414,6 +416,48 @@ func TestFileServiceResolverEmptyBackendIDUsesVerifiedLegacyAliasOrExplicitConfi
 		require.Equal(t, 1, aliasPhysical.reads)
 		sum := sha256.Sum256([]byte(aliasBody))
 		require.Equal(t, hex.EncodeToString(sum[:]), catalog.resources[ref].ContentHash)
+	})
+
+	t.Run("rejects_changed_owner_storage_engine_config_same_size_different_bytes", func(t *testing.T) {
+		baseDir := t.TempDir()
+		t.Setenv("LOCAL_STORAGE_BASE_DIR", baseDir)
+		changedFile := filepath.Join(baseDir, "changed-prefix", "7", "exports", "a.txt")
+		require.NoError(t, os.MkdirAll(filepath.Dir(changedFile), 0o755))
+		require.NoError(t, os.WriteFile(changedFile, []byte("DIFFERENT!"), 0o644))
+
+		catalog := &resolverCatalogStub{
+			resources: map[string]*types.StoredResource{
+				ref: {
+					ID: "r-mutable-cfg", Handle: handle, TenantID: 7, StorageBackendID: "",
+					Provider: "local", PhysicalPath: "local://7/exports/a.txt",
+					Size: 10, State: types.ResourceStateActive,
+				},
+			},
+		}
+		defaultPhysical := &trackingPhysicalFileService{data: "ORIGINAL!!"}
+		defaultSvc := filesvc.NewResourceCatalogFileService(defaultPhysical, catalog)
+		ownerTenant := &types.Tenant{
+			ID: 7,
+			StorageEngineConfig: &types.StorageEngineConfig{
+				DefaultProvider: "local",
+				Local:           &types.LocalEngineConfig{PathPrefix: "changed-prefix"},
+			},
+		}
+
+		// Neither nil storageResolver nor a resolver with no verified LegacyAlias
+		// may fall back to mutable ownerTenant.StorageEngineConfig.
+		for _, resolvers := range [][]interfaces.StorageBackendResolver{
+			nil,
+			{&fakeStorageBackendResolver{}},
+		} {
+			resolver := NewFileServiceResolver(ownerTenant, defaultSvc, resolvers...)
+			require.Nil(t, resolver.ResolveFileService(ref),
+				"mutable owner StorageEngineConfig without verified LegacyAlias must fail closed")
+			out := NewRewriter(resolver, "TEST").Ref(context.Background(), ref)
+			require.Equal(t, ref, out)
+			require.Empty(t, catalog.resources[ref].ContentHash)
+			require.Zero(t, defaultPhysical.reads)
+		}
 	})
 
 	t.Run("explicit_scoped_non_resource_lookup_error_fails_closed", func(t *testing.T) {

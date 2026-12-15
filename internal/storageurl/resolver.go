@@ -198,56 +198,40 @@ func (r *FileServiceResolver) resolveExactEmptyHashResourceService(
 	}
 
 	// Legacy resource with empty storage_backend_id: accept ONLY an explicitly
-	// verified legacy alias backend or explicit provider config on the owner
-	// tenant, never the process default or a changed non-alias tenant default.
-	if r.storageResolver != nil {
-		backend, err := r.storageResolver.ResolveBackend(r.ctx, ownerTenant, "", provider)
-		if err != nil {
-			logger.Warnf(r.ctx, "resolve legacy resource backend failed: resource_id=%s provider=%s err=%v",
-				resource.ID, provider, err)
-			return nil
-		}
-		if backend != nil && backend.LegacyAlias && backend.TenantID == resource.TenantID &&
-			backend.Status == types.StorageBackendStatusActive && strings.EqualFold(backend.Provider, provider) {
-			cacheKey := "resource-legacy:" + strconv.FormatUint(resource.TenantID, 10) + ":" +
-				backend.ID + ":" + provider
-			if svc, ok := r.cache[cacheKey]; ok {
-				return svc
-			}
-			svc, resolvedProvider, err := r.storageResolver.ResolveFileService(
-				r.ctx, ownerTenant, backend.ID, provider, LocalStorageBaseDir(),
-			)
-			if err != nil || svc == nil || !strings.EqualFold(resolvedProvider, provider) {
-				logger.Warnf(r.ctx,
-					"resolve legacy alias file service failed: resource_id=%s backend_id=%s provider=%s err=%v",
-					resource.ID, backend.ID, provider, err)
-				return nil
-			}
-			if _, wrapped := svc.(resourceCatalogProvider); !wrapped {
-				svc = filesvc.NewResourceCatalogFileService(svc, catalog)
-			}
-			svc = filesvc.WithVerifiedLegacyAlias(svc, backend.ID, provider)
-			r.cache[cacheKey] = svc
-			return svc
-		}
-	}
-
-	if !hasExplicitProviderConfig(ownerTenant.StorageEngineConfig, provider) {
+	// verified legacy alias backend. Mutable owner StorageEngineConfig and
+	// process/tenant defaults carry no provenance proof of the original backend,
+	// so fail closed whenever no verified legacy alias exists.
+	if r.storageResolver == nil {
 		return nil
 	}
-	cacheKey := "resource-config:" + strconv.FormatUint(resource.TenantID, 10) + ":" + provider
-	if svc, ok := r.cache[cacheKey]; ok {
-		return svc
-	}
-	inner, resolvedProvider, err := filesvc.NewFileServiceFromStorageConfig(
-		provider, ownerTenant.StorageEngineConfig, LocalStorageBaseDir(),
-	)
-	if err != nil || inner == nil || !strings.EqualFold(resolvedProvider, provider) {
-		logger.Warnf(r.ctx, "build explicit legacy provider service failed: resource_id=%s provider=%s err=%v",
+	backend, err := r.storageResolver.ResolveBackend(r.ctx, ownerTenant, "", provider)
+	if err != nil {
+		logger.Warnf(r.ctx, "resolve legacy resource backend failed: resource_id=%s provider=%s err=%v",
 			resource.ID, provider, err)
 		return nil
 	}
-	svc := filesvc.NewResourceCatalogFileService(inner, catalog)
+	if backend == nil || !backend.LegacyAlias || backend.TenantID != resource.TenantID ||
+		backend.Status != types.StorageBackendStatusActive || !strings.EqualFold(backend.Provider, provider) {
+		return nil
+	}
+	cacheKey := "resource-legacy:" + strconv.FormatUint(resource.TenantID, 10) + ":" +
+		backend.ID + ":" + provider
+	if svc, ok := r.cache[cacheKey]; ok {
+		return svc
+	}
+	svc, resolvedProvider, err := r.storageResolver.ResolveFileService(
+		r.ctx, ownerTenant, backend.ID, provider, LocalStorageBaseDir(),
+	)
+	if err != nil || svc == nil || !strings.EqualFold(resolvedProvider, provider) {
+		logger.Warnf(r.ctx,
+			"resolve legacy alias file service failed: resource_id=%s backend_id=%s provider=%s err=%v",
+			resource.ID, backend.ID, provider, err)
+		return nil
+	}
+	if _, wrapped := svc.(resourceCatalogProvider); !wrapped {
+		svc = filesvc.NewResourceCatalogFileService(svc, catalog)
+	}
+	svc = filesvc.WithVerifiedLegacyAlias(svc, backend.ID, provider)
 	r.cache[cacheKey] = svc
 	return svc
 }
@@ -260,34 +244,6 @@ func (r *FileServiceResolver) tenantForResource(resource *types.StoredResource) 
 		return r.tenant
 	}
 	return &types.Tenant{ID: resource.TenantID}
-}
-
-func hasExplicitProviderConfig(sec *types.StorageEngineConfig, provider string) bool {
-	if sec == nil {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "local":
-		return sec.Local != nil
-	case "minio":
-		return sec.MinIO != nil
-	case "cos":
-		return sec.COS != nil
-	case "tos":
-		return sec.TOS != nil
-	case "s3":
-		return sec.S3 != nil
-	case "obs":
-		return sec.OBS != nil &&
-			strings.TrimSpace(sec.OBS.Endpoint) != "" &&
-			strings.TrimSpace(sec.OBS.BucketName) != ""
-	case "oss":
-		return sec.OSS != nil
-	case "ks3":
-		return sec.KS3 != nil
-	default:
-		return false
-	}
 }
 
 // BuildFileServiceForProvider selects the FileService for a storage provider.

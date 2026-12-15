@@ -255,6 +255,9 @@ func TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch(t 
 		"deleted_state",
 		"soft_deleted",
 		"expired_resource",
+		"expires_at_drifted_between_future_timestamps",
+		"expires_at_cleared_to_null",
+		"expires_at_added_from_null",
 		"size_mismatch_input",
 		"size_drifted_in_db",
 		"backend_changed",
@@ -278,6 +281,12 @@ func TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch(t 
 			if scenario == "dummy_provider" {
 				provider = "dummy"
 			}
+			var initialExpires *time.Time
+			if scenario == "expires_at_drifted_between_future_timestamps" ||
+				scenario == "expires_at_cleared_to_null" {
+				exp := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+				initialExpires = &exp
+			}
 			res := seedLegacyResource(t, db, &types.StoredResource{
 				ID:               "res-" + scenario,
 				Handle:           "AbCdEfGhIjKlMnOpQrStU5",
@@ -289,6 +298,7 @@ func TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch(t 
 				Size:             initialSize,
 				ContentHash:      "",
 				Lifecycle:        types.ResourceLifecyclePersistent,
+				ExpiresAt:        initialExpires,
 				State:            types.ResourceStateActive,
 			}, types.ResourceOwnerMessage, "msg-1", types.ResourceRelationAttachment)
 
@@ -310,6 +320,17 @@ func TestInitializeLegacyContentHashRejectsDriftDeletedExpiredAndSizeMismatch(t 
 			case "expired_resource":
 				require.NoError(t, db.Exec(`UPDATE resources SET expires_at=? WHERE id=?`,
 					time.Now().UTC().Add(-time.Minute), res.ID).Error)
+			case "expires_at_drifted_between_future_timestamps":
+				later := initialExpires.Add(2 * time.Hour)
+				require.NoError(t, db.Exec(`UPDATE resources SET expires_at=? WHERE id=?`,
+					later, res.ID).Error)
+			case "expires_at_cleared_to_null":
+				require.NoError(t, db.Exec(`UPDATE resources SET expires_at=NULL WHERE id=?`,
+					res.ID).Error)
+			case "expires_at_added_from_null":
+				future := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
+				require.NoError(t, db.Exec(`UPDATE resources SET expires_at=? WHERE id=?`,
+					future, res.ID).Error)
 			case "size_mismatch_input":
 				init.Size = 99
 			case "size_drifted_in_db":
