@@ -1,0 +1,419 @@
+{
+  "status": "PASS",
+  "scope": "read-only actual PostgreSQL P0 schema inventory; no data rows or credentials",
+  "schema_version": "3071",
+  "observed_app_sha": "fecf42d95631e6020bc64ba6770536edf56488c5",
+  "observed_utc": "2026-12-14T08:40:41.214328+00:00",
+  "columns": [
+    {
+      "table_name": "knowledge_asset_actor_locks",
+      "column_name": "tenant_id",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 1
+    },
+    {
+      "table_name": "knowledge_asset_actor_locks",
+      "column_name": "actor_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 2
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "tenant_id",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 1
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "operation_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 2
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "knowledge_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 3
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "actor_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 4
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "request_hash",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 5
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "from_state",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 6
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "to_state",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 7
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "from_version",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 8
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "to_version",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 9
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "cause",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 10
+    },
+    {
+      "table_name": "knowledge_asset_events",
+      "column_name": "created_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 11
+    },
+    {
+      "table_name": "knowledge_asset_lifecycles",
+      "column_name": "tenant_id",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 1
+    },
+    {
+      "table_name": "knowledge_asset_lifecycles",
+      "column_name": "knowledge_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 2
+    },
+    {
+      "table_name": "knowledge_asset_lifecycles",
+      "column_name": "state",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 3
+    },
+    {
+      "table_name": "knowledge_asset_lifecycles",
+      "column_name": "version",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 4
+    },
+    {
+      "table_name": "knowledge_asset_lifecycles",
+      "column_name": "updated_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 5
+    },
+    {
+      "table_name": "knowledge_asset_policies",
+      "column_name": "tenant_id",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 1
+    },
+    {
+      "table_name": "knowledge_asset_policies",
+      "column_name": "knowledge_base_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 2
+    },
+    {
+      "table_name": "knowledge_asset_policies",
+      "column_name": "settings",
+      "data_type": "text",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 3
+    },
+    {
+      "table_name": "knowledge_asset_policies",
+      "column_name": "core_protected",
+      "data_type": "boolean",
+      "is_nullable": "NO",
+      "column_default": "false",
+      "ordinal_position": 4
+    },
+    {
+      "table_name": "knowledge_asset_policies",
+      "column_name": "version",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": "1",
+      "ordinal_position": 5
+    },
+    {
+      "table_name": "knowledge_asset_wiki_holds",
+      "column_name": "tenant_id",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 1
+    },
+    {
+      "table_name": "knowledge_asset_wiki_holds",
+      "column_name": "page_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 2
+    },
+    {
+      "table_name": "knowledge_asset_wiki_holds",
+      "column_name": "trash_record_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 3
+    },
+    {
+      "table_name": "knowledge_asset_wiki_holds",
+      "column_name": "knowledge_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 4
+    },
+    {
+      "table_name": "knowledge_asset_wiki_holds",
+      "column_name": "page_version",
+      "data_type": "integer",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 5
+    },
+    {
+      "table_name": "knowledge_asset_wiki_holds",
+      "column_name": "created_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 6
+    },
+    {
+      "table_name": "knowledge_asset_wiki_holds",
+      "column_name": "resolved_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "YES",
+      "column_default": null,
+      "ordinal_position": 7
+    },
+    {
+      "table_name": "knowledge_sync_suppressions",
+      "column_name": "tenant_id",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 1
+    },
+    {
+      "table_name": "knowledge_sync_suppressions",
+      "column_name": "data_source_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 2
+    },
+    {
+      "table_name": "knowledge_sync_suppressions",
+      "column_name": "external_id",
+      "data_type": "text",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 3
+    },
+    {
+      "table_name": "knowledge_sync_suppressions",
+      "column_name": "knowledge_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 4
+    },
+    {
+      "table_name": "knowledge_sync_suppressions",
+      "column_name": "trash_record_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 5
+    },
+    {
+      "table_name": "knowledge_sync_suppressions",
+      "column_name": "created_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 6
+    },
+    {
+      "table_name": "knowledge_sync_suppressions",
+      "column_name": "released_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "YES",
+      "column_default": null,
+      "ordinal_position": 7
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 1
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "tenant_id",
+      "data_type": "bigint",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 2
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "knowledge_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 3
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "knowledge_base_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 4
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "actor_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 5
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "operation_id",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 6
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "request_hash",
+      "data_type": "character varying",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 7
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "reason",
+      "data_type": "text",
+      "is_nullable": "NO",
+      "column_default": "''::text",
+      "ordinal_position": 8
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "trashed_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 9
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "restored_at",
+      "data_type": "timestamp with time zone",
+      "is_nullable": "YES",
+      "column_default": null,
+      "ordinal_position": 10
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "snapshot",
+      "data_type": "text",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 11
+    },
+    {
+      "table_name": "knowledge_trash_records",
+      "column_name": "manifest",
+      "data_type": "text",
+      "is_nullable": "NO",
+      "column_default": null,
+      "ordinal_position": 12
+    }
+  ],
+  "migrations": [
+    {
+      "path": "migrations/versioned/003068_knowledge_asset_journal.up.sql",
+      "sha256": "12d68363087d1adffbb373355d8ea091ece5412c89f186c9b8c25a2ca6a5f864"
+    },
+    {
+      "path": "migrations/versioned/003069_knowledge_asset_retention.up.sql",
+      "sha256": "54e4742afc8dd36cb477b60c0f9fd1c3796e35425de3b7b25c6b5cf099473ebb"
+    },
+    {
+      "path": "migrations/versioned/003070_knowledge_asset_binding_guard.up.sql",
+      "sha256": "e7c41e7421468a590b5cf7c1b4344ef1a8775cf97c5330255310cc427a1741d2"
+    },
+    {
+      "path": "migrations/versioned/003071_knowledge_asset_wiki_guard.up.sql",
+      "sha256": "19db6ac37c3df76a892447f97375bf20d192d03246f512ea29b9c3b83703d420"
+    }
+  ]
+}

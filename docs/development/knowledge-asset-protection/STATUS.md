@@ -1,36 +1,80 @@
-﻿# P0 交付状态（2026-12-14）
+# P0 交付状态（2026-12-15）
 
-P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `fecf42d95631e6020bc64ba6770536edf56488c5`，数据库为 3071；真实 REST 四格式批量删除恢复、浏览器单文档删除恢复、原始资源保留及新回收站入口已通过。私人知识隔离、MCP 新增与 8443 只读客户端新增实际通过证据。完整端到端验收仍未完成，不能由这些场景替代。
+P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `301a0aa1bb35beba56d8d99ddf5d7d9752b88a11`，数据库为 3071；APP/Worker/Go MCP、Frontend、DocReader 版本一致。侧边栏两个回收站入口均已移除，“更多”菜单及新二级页签已在真实浏览器验收。范围切换、搜索、两份文件批量恢复与原 ID/目录/Chunk/Hash、640px 无横向溢出均通过。完整 P0 端到端验收仍未完成。
 
-用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。回收站入口第一次调整不完整：普通入口移入“更多”，但侧边栏“企业知识资产”仍指向同一回收站。用户再次指出后，已移除此侧边栏入口，普通与企业入口均放入空间知识库“更多”，企业项仅系统管理员可见；6 项导航检查 PASS，实际部署及浏览器复验待完成，不能沿用旧截图宣称本次调整通过。
+用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。回收站入口第一次调整不完整：普通入口移入“更多”，但侧边栏“企业知识资产”仍指向同一回收站。现两个入口均从侧边栏移除，普通与企业入口均放入空间知识库“更多”，企业项仅系统管理员可见；实际入口验证见 `evidence/ui-recycle-entry-complete.json`。后续页签视觉反馈由 Antigravity 实现、Codex 审查并修正设计令牌 CI 问题，已统一部署并真实验收，见 `evidence/ui-scope-tabs.json` 与截图。未修改样式检查基线，也未关闭 CSS 处理或类型检查。
 
 ## 当前统一集成开发
 
+当前集成开发代码为 `cc81bf848a2f3e9552b6304c0e9749acbd716714`，唯一分支仍为 `integration/knowledge-asset-p0`。2026-12-15 已重新 fetch 并正常合入最新 KnowHub main `ba519e5decbd989f01fe3c92fa2de376472d42ca`（合并 `a5839d4fa`）；上游 main 核对为 `e09481552bd15752d450ca08b167d09a75229f5f`，未整包移植新上游修改。实际测试部署仍是 `301a0aa1b` / Schema 3071；新代码迁移上限为 3072，尚未部署。
+
+已完成的隔离 Linux 统一验证 `3179172d5`：407 PASS 事件、0 FAIL、0 SKIP，原生 AnyDoc 应用构建 PASS，二进制 SHA256 为 `92cd2436dc818cbec3679b4e976240c5daaea257d2de763f3fa1a7d0a6c37a5c`，三个合成容器停止并保留，见 `evidence/application-test-host-3179172d5-attempt-1.json`。这是应用服务专项及构建证据，不是完整部署或业务 E2E 通过。
+
+后续修复 `a1dd9bb88` 要求签发及兑换时，issuer/resource 两个空间都 active 且未软删除，并在 /r 增加空间状态防线；独立复审 `task_fb7500d8a838` / `ctx_f72e86fd2a6f` 已确认此前 finding 1 在源码层关闭，测试 NOT_RUN personally，报告 `evidence/active-tenant-fix-verification-a1dd9bb88.md`。其 Linux 结果为 411 PASS 事件、1 FAIL、0 SKIP，构建 NOT_RUN；唯一失败是旧 `TestResourceGrantServesShortPublicURL` 假租户没有声明 active。`a2d324097` 修正正向夹具并增加空状态/disabled 均不得触碰物理存储的断言，尚待新统一运行。`f9eae4b4b`、`cc81bf848` 仅按既有 120 字符行宽整理本轮新增代码，未修改 lint 配置或基线；新增 Go 行静态扫描无超限，配置化 CI 尚待本次推送。
+
+测试部署工具 `60d566557` 改为从固定源提交的版本化迁移计算期望 Schema；本地只读验证对新源返回 3072、对旧部署源返回 3071，保留精确版本一致性校验，没有扩大为任意 Schema 允许集合。新空间状态修复及 main 集成后仍需重新构建、统一部署并验收。历史空 Hash 的消息/临时资源兼容 finding 2 仍 OPEN，CopyFile 未宣称已修复；R4、历史 HMAC/未登记路径以及先前外部索引/批量任务缺口仍 OPEN。新提交未获得完整 P0 批准，尚未合入 main 或发布生产。
+
+三笔 Codex 提交 `0f8b97a69`、`fd4712a4c`、`e15dba8bd` 已正常合入（合并提交 `1a51c6745`），保留原提交；最终失败回调拒绝缺少 AssetTaskContext 或 installed=false。Linux runner 已增加真实持久嵌入、原有 attempt 和 moved-document 回归选择（`f331b409a`），以及文件服务专项（`0efb17d3e`）。
+
+最新已完成运行 `e64623808`：406 PASS 事件、1 FAIL、0 SKIP，原生应用构建 NOT_RUN，原始记录为 `evidence/application-test-host-e64623808-attempt-1.json`。唯一失败为 MCP 旧用例期待在无 APP_EXTERNAL_URL 时仍生成 provider-native URL，与已登记资源必须使用应用授权链接的规则不符。`3179172d5` 更新此用例：缺少外部地址时保留原引用且不调用原生签名；配置外部地址后验证 /r 授权链接仍对应资源租户 2 的 MinIO 对象；原始路径兼容用例继续断言执行租户及 TenantInfo 都为 2。该新提交的统一 Linux 专项及原生构建已发起，最终结果尚未返回。
+
+资源授权独立复审 `task_8d3e744f57c5` / `ctx_dc2cea5ad896` 被 Antigravity 明确报告个人额度限制中断，没有交付审查结果，记 BLOCKED；原 Dispatch 保留，无订阅、账号、供应商或模型配置修改。已实际复用现有授权 Claude 服务进行替代只读复审，Task `task_6bb8a4d5c622` / Dispatch `ctx_1ea0670b51e5`，回执 ready，固定生产源提交 e64623808，尚无报告。实际路由模型 UNKNOWN，不把启动回执或额度错误算作审查完成。
+
+最新已完成统一运行 `81dbdb281`：354 PASS 事件、26 FAIL 事件、0 SKIP，原生构建 NOT_RUN；原始记录为 `evidence/application-test-host-81dbdb281-attempt-1.json`。已核实四类失败：原件路由夹具使用 Viewer 却期待下载、临时会话 BeforeCreate 替换了夹具固定 ID、匿名传输身份误用于私有文档最终存储读取，以及观察上下文断言不成立。修复为真实 Editor 原件夹具、引用实际 Session.ID、贯穿已核验主体的 ResolveAccessGrantContext（`226d9f1bc`）、以及删除前真实读取范围的最终重验（`118199d20`）；仍保留所有撤权和越权拒绝要求。`e64623808` 另为 SaveFile 在上传前计算并登记 Hash，补充上传内容与损坏输入测试。该统一提交的 Linux 专项/原生构建已发起，结果尚未确认；不得把前轮运行中或失败写为通过。
+
+独立复审 `task_7fe71d17f440` / `ctx_163dd0ea99fc` 已交付，报告为 `evidence/task-version-isolation-followup-81dbdb281.md`：F1–F4 CLOSED，本轮 SQL 栅栏、任务版本和失败回调生产差异有界接受；运行测试 NOT_RUN，外部索引及批量任务缺口仍未关闭。该审查还指出观察范围测试错误，已按真实读取范围修复而未改动生产防护。资源授权后续独立复审实际 Task `task_8d3e744f57c5` / Dispatch `ctx_dc2cea5ad896` 已接收，但 turn_start_unobserved，尚未确认开始审查；CLI 超时通过原 request `12e1756a-3fbb-4d6f-84e9-1496f36b3f89` 查询并重放回执，没有重复派发。文件服务专项本地 PASS：URL 旁路变更 7.476s；`e64623808` 对应上传 Hash、不可读上传、授权失败不降级及普通文件服务用例 5.766s，均为 Go 单元测试，非完整应用验收。统一 Linux 运行已通过资源准入，尚无最终结果。R4 机器权限、历史应用 HMAC 及未登记原始路径等 R5 工作仍未完成。
+
+### 前序实施记录（历史快照，当前状态以上文为准）
+
+前轮 `671eb90ac` Linux 仍为 293 PASS 事件、1 FAIL、0 SKIP，构建 NOT_RUN；失败记录为 `evidence/application-test-host-671eb90ac-attempt-1.json`。恢复包含 restoring/active 两次转换，测试不应手算目标版本；修正提交 `8389b0389` 改用 Restore 实际返回版本，继续保留旧请求和旧任务拒绝断言。统一提交的完整专项及原生构建正在发起，未产生 PASS 结论。Web 消息/临时资源所有者适配 `81dbdb281` 已接入既有 loadSessionForRead，补充成员、会话、有效期、DeletedAt、当前引用和内容 Hash 验证及五组临时资源回归；专项未完成，不能据此开放新部署。R4/R5 等仍未完成。
+
+前序验证：`8fb0c94f6` 的隔离 Linux 专项完成 293 PASS 事件、1 FAIL、0 SKIP，原生构建因专项失败未执行；失败记录完整保留在 `evidence/application-test-host-8fb0c94f6-attempt-1.json`。Windows 专项在链接阶段缺少 `-lrstrtmgr`，测试 NOT_RUN；同期 vet 命令 exit 0，但不能代替 Linux 及运行验收。后续 `671eb90ac` 的二次失败及最终测试修正见上一段，旧失败结果不覆盖最新测试状态。
+
+资源授权分支已通过正常合并 `2799d29a9` 收敛，保留 `a2fa0925c`、`1193ddd6c`、`0c219d784`、`591ab245e`、`56fac2c9b`、`1d4c2da88` 原提交，未部署数据库 3072。后续本地提交 `feccc2a8d` 将原件/附件能力绑定当前 download 权限，校验当前关系且混合关系取更严格操作，补充 Viewer/Editor/降权及旧 read 链接拒绝用例；测试待执行，不称已验收。机器主体下载适配仍待 R4 完成，禁止据此部分部署。
+
+Codex 正式交回任务分发修复的实际独立工作树为 `codex-restored-generation`，并非启动回执指向的原工作树；三笔提交已合入 `1a51c6745`。Worker 的 Windows 校验中止且断言 NOT_RUN，报告为 `evidence/codex-restored-generation-handback.md`。独立只读复审已实际派给 Antigravity，Task `task_7fe71d17f440` / Dispatch `ctx_163dd0ea99fc`，固定提交 `81dbdb281`，仅审 SQL 栅栏与本轮任务版本修复，尚未回报。P0 整体验收仍 PARTIAL。
+
 唯一集成分支为 `integration/knowledge-asset-p0`，由 #632 的 22fe1826b 接续并正常合入 #624，保留原有提交。统一草稿 PR 为 [#633](https://github.com/suoak/WeKnora/pull/633)，没有替代或关闭原有 PR。新增代码仍在开发和验证中，不能据此发布或合入 main。
+
+2026-12-15 并行推进：Claude Code 原 Worker 继续 R2–R7，确认当前 HTTP 429 不阻塞工具执行；R1 本地提交 `591ab245e` 的完整授权编码/精确比较/复用重验已完成 Codex 静态复核，真实权限和匿名兑换验收仍 NOT_RUN。主控另完成后台取消补偿本地提交 `b7284bd19`：持久意图、生命周期版本校验、恢复串行化、断开请求期间保持取消栅栏、后台重试、幂等及原始意图保留；Linux 专项 265 PASS、0 FAIL、0 SKIP，原生应用构建 PASS，见 `evidence/application-test-host-b7284bd19.json`。新增五项取消回归使用 SQLite 业务夹具，不能宣称这些场景已在 PostgreSQL 或真实 Worker 验收。
+
+后续提交 `7a28fe297` 修正队列探针把后端故障当作无任务的问题，并扩展 Linux 专项覆盖 Router/MCP 资源链接用例。四项探针父测试及三个子事件本地 PASS；完整 Linux 尝试 1、2 在创建容器前被既有资源准入保护拒绝（I/O 或内存停顿压力升高），两次测试 NOT_RUN，原始记录分别保留在 `evidence/application-test-host-7a28fe297-attempt-1.json`、`evidence/application-test-host-7a28fe297-attempt-2.json`。尝试 3 校验同 SHA 暂存源码并只读复用，避免重复上传，仍执行原始运行准入和互斥租约；294 PASS、0 FAIL、0 SKIP，原生应用构建 PASS，创建的三个容器已停止并保留，见 `evidence/application-test-host-7a28fe297-attempt-3.json`。未更改阈值或操作 MySQL。
+
+Claude Code 的独立补偿审查已交付（Task `task_346a9ff16bef` / Dispatch `ctx_4eb6830e2be8`），结论 FAIL，报告为 `evidence/lifecycle-cancellation-review-7a28fe297.md`：SQL 连接失效后外部按文档 ID 取消可能影响恢复后的新版本，超时不能硬中止底层 Asynq IO，非原子队列扫描不能证明完全没有任务，失败回退记录还需脱离已取消的请求上下文。不得用 294 项通过覆盖这些源码发现。两个补偿提交仅推送原草稿 #633，未部署或合入 main。
+
+Antigravity 已完成独立只读架构审查（Task `task_174f5c63db3f` / Dispatch `ctx_8144354bf189`，实际模型 UNKNOWN）：短 SQL `verify_task_fence` 补偿机制有条件接受，但现有完整任务版本隔离仍 FAIL，存在恢复后任务漏带版本、批量任务、发布和最终失败回调等缺口。Codex 已在集成工作区实际改写补偿，不再调用 Redis 取消或队列扫描；使用当前事务绑定的 Repository、严格检查已安装防护、旧版本拒绝及有界失败记录，并为来源删除/撤权增加原子持久意图。当前修改未提交，专项测试和 vet 尚在运行，不算 PASS；它不证明队列为空或 Wiki 已修复。
+
+Claude Code 已正式交回资源授权修复：`591ab245e`（R1）、`56fac2c9b`（R3 请求值隔离及持久主体重建）、`1d4c2da88`（R7 构造顺序）。这些本地提交尚未集成、部署；R3 Windows 测试最终因 `cannot find -lrstrtmgr` 构建失败，测试 NOT_RUN、环境 BLOCKED，R7 依赖图测试 NOT_RUN。R2/R4/R5/R6 交由 Codex 继续实现。新 Codex Task `task_fa9376e9ad35` 首次 Dispatch `ctx_27bd936489c1` 在工作树创建阶段超过 180 秒，未开始开发，保留失败记录；不将启动失败算作任务研发进展。
+
+主控补偿修复已形成本地提交 `8fb0c94f6`，仅修改五个业务与测试文件；五项专项测试以及来源版本替换断言覆盖无队列 IO、单数据库连接、旧意图不影响恢复版本、损坏意图拒绝、断开请求和失败元数据保留。测试尚未完成，不能标为 PASS。已启动同提交的隔离 Linux 应用测试及原生构建，尚无结果。上述 Codex Task 重试 Dispatch `ctx_102672d9a586` 复用已正式交回且干净的 `recycle-tabs-polish` 工作树，其四个允许修改的生产文件与原规格基线无差异；已明确不得改动授权/容器文件。启动回执仅证明 live、agent_starting，尚未确认接题或产生开发结果，等待自动回报，不重复启动。
+
+用户于 2026-12-15 再次明确授权清理测试环境历史镜像和备份。本轮删除 8 个未被任何运行/停止容器引用的 KnowHub 历史镜像标签，可用磁盘采样增加 1,856,987,136 字节；未使用 force/prune、未删除容器或历史任务/队列。备份归档计划 3 个候选、0 个符合既有清理规则，均保留；MySQL 保持 active、PID 未变，未触碰数据/配置/备份。具体计划、逐项执行结果和已修正的执行前语法错误记录见 `evidence/cleanup-summary-20261215.json`、`evidence/cleanup-image-plan-20261215.json`、`evidence/cleanup-image-20261215-batch-0.json`、`evidence/cleanup-archive-plan-20261215.json`。
 
 已加入真实数据库权限适配器、删除/恢复业务编排、回收站 API 和页面、原始资源治理绑定、旧删除任务载荷保留及隔离，以及已接受来源替换/源删除的保留编排。Wiki 恢复只有在原页面签名、全部当前来源内容证明和回收记录均验证一致时才解除 hold；来源变化仍保持隔离，定向重算路径尚待完成。实际应用依赖图及 Lite/Redis 路由装配已通过 Linux 测试。
 
 | 当前集成验证 | 结果 | 证据与边界 |
 | --- | --- | --- |
-| Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `195509845` 第 2 次运行，257 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED；新增 5 个未完成解析恢复隔离场景及父事件，原生 AnyDoc 构建 PASS。该提交仅完成镜像构建，尚未替换实际应用。首轮网络创建失败、未执行测试，记录保留；第二轮在执行租约下复用经核验的既有内部合成测试网络，未清理历史实例或网络。见 `evidence/application-test-host.json` |
+| 已部署版本 Linux 应用/权限/仓库/生命周期扩展专项 | PASS | `301a0aa1b` 257 个测试及子测试事件 PASS、0 FAIL、0 SKIPPED，原生 AnyDoc 构建 PASS；包括五个未完成解析恢复隔离场景及父事件。前序 `195509845` 首次网络创建失败且未执行测试的记录仍保留，后续复用经核验的既有内部合成测试网络，未清理历史实例或网络。见 `evidence/application-test-host-301a0aa1b.json` |
+| 本轮来源查询优化及回归 | PARTIAL | `a605894d0` Linux 扩展测试 260 PASS、0 FAIL、0 SKIPPED，新增来源权限测试在 SQLite/PostgreSQL 均通过，原生 AnyDoc 应用构建 PASS，三个合成测试容器已停止并保留。本地 types 全量 967 PASS、0 FAIL、23 个 PostgreSQL 事件跳过，跳过项不算通过；`evidence/source-authority-query-regression.json`、`evidence/application-test-host.json`。该提交 CI 曾出现 3 项 FAIL，失败证据保留，不能引用其底层测试作为全 CI 通过。已推送修复 `3c37a227e` 至原 #633：补齐精确发布测试夹具的真实空来源策略表，并修正测试行长；相关 Chunk 回归 PASS、飞书撤权控制用例本地连续 20 次 PASS，CI 中的一次控制器失败尚未稳定复现。新 CI 80 SUCCESS、3 SKIPPED、0 FAILURE，结果 PASS，见 `evidence/ci-3c37a227e.json`；尚未部署 |
 | Wiki 完整来源恢复及变化后继续隔离 | PASS | 本地正式 SQLite 迁移，2 个场景；保留原页面正文并核验完整来源签名，不通过恢复文档直接开放旧正文 |
 | 资源完整性与生命周期包 | PASS | 新增旧物理 URL 必须绑定明确后端的用例；SQLite 历史时间戳比较保持精确 CAS；后续提交须重跑 Linux |
 | 前端类型、生产构建与国际化 | PASS | vue-tsc、Vite 构建、16 项国际化检查 |
 | 前端全量本地测试 | PASS | `5512ac3`：2174 PASS、0 FAIL、1 SKIPPED；类型检查及生产构建 PASS。后续菜单调整另执行导航测试和类型检查 |
-| #633 CI | PARTIAL | `195509845` 最近快照 78 SUCCESS、2 IN_PROGRESS、3 SKIPPED、0 FAILURE；成员邀请完整 PostgreSQL/浏览器 CI 已实际通过，原定位器问题已解决。后继侧边栏修复还需对应提交的 CI，不能沿用旧提交检查；`evidence/ci-195509845.json` |
-| 统一应用部署及运行身份 | PASS | `fecf42d`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致；API 实际 SHA、Schema 与二进制 Hash 核验 PASS。测试 APP 同镜像修正自动 Worker 身份配置，保留前容器；`evidence/worker-identity-refresh.json`、`evidence/application-deployment-verification.json`。旧组件 restart=no，DB 0 与 DB 15 任务保留，MySQL PID 1518 未变 |
+| #633 CI | PASS | `301a0aa1b` 最新查询 80 SUCCESS、3 SKIPPED，0 FAILURE、0 运行中；前端完整检查、全栈浏览器与 Docker 构建均 SUCCESS。3 个工作流跳过项仍明确保留。`201c99790` 曾因过渡时长回退字面值超过样式基线失败，已只移除回退值，保持既有设计令牌和检查基线；本地 10 项样式检查 PASS。见 `evidence/ci-301a0aa1b.json`；此结论仅覆盖当前提交适用 CI，不代表完整 P0 验收通过 |
+| 统一应用部署及运行身份 | PASS | `301a0aa1b`：APP/内置 Worker/Go MCP、Frontend、DocReader 源版本一致，API 与二进制 Hash 核验 PASS。旧组件 restart=no，DB 0 与 DB 15 任务保留，MySQL PID 1518 未变；`evidence/application-deployment-verification.json`。此为运行身份验证，不代表飞书等业务验收通过 |
 | 真实 REST 上传/解析及原件 Hash 基线 | PASS | 新建专用测试 KB，Word/PDF/XLSX/Markdown 全部 completed；上传与下载 SHA256 全部一致；`evidence/rest-upload-baseline.json`、`evidence/rest-before-p0.json` |
 | 真实 REST Word 删除/恢复 | PASS | 删除后的文档、下载、Chunk 列表及 Chunk ID 均 404；三种检索隔离且有效兄弟文档召回完整；恢复原 ID、目录、标签、元数据、创建时间及 Chunk ID，文件 SHA256 一致；`evidence/rest-delete.json`、`evidence/rest-restore.json` |
 | 真实 REST PDF/XLSX/Markdown 批量删除恢复 | PASS | `5512ac3` 三份一批，逐资源下载及 Chunk ID 404，三种检索排除该批并保留正常 Word；恢复原身份、目录、标签、元数据及 Chunk ID，各文件 Hash 与上传一致；`evidence/rest-batch-formats.json` |
 | 磁盘原始资源保留 | PASS | `5512ac3` 四份新建测试文件，删除前、回收期间、恢复后资源 ID、绑定、存储后端、大小及 SHA256 完全一致；期间普通下载拒绝。只读操作员探针只读本专项文件；`evidence/physical-resource-retention.json`。独立附件尚未验收，不能以此替代 |
 | 真实浏览器普通删除及恢复 | PASS | `5512ac3` 实际点击文档菜单删除、回收站恢复及确认；原 ID、目录、标签、元数据和文件 Hash 一致。`evidence/ui-delete-restore.json`、`evidence/ui-recycle-bin-5512ac3.png`。先前 HTTP UUID 失败证据保留；本次仅单 Word 场景 |
 | 真实浏览器批量恢复 | PASS | `fecf42d` 实际勾选 PDF/Markdown 两份记录、点击批量恢复并确认；REST 核验原文档 ID、KB、目录、Chunk ID、文件 Hash 全部一致。`evidence/ui-batch-restore.json`、`evidence/ui-batch-restore-fecf42d.png`；截图仍显示当时尚未移除的企业侧边栏入口，不当作新菜单验收证据 |
+| 回收站二级页签真实 UI | PASS | `301a0aa1b` 实际管理员浏览器切换 mine/space/enterprise、搜索自有测试文件、勾选两份文档批量恢复并确认；原 ID/KB/目录/Chunk/Hash 均一致。下划线实测 2px，搜索与操作另排一行，640px 页面 scrollWidth=640，侧边栏无回收入口。`evidence/ui-scope-tabs.json`、`evidence/ui-scope-tabs-301a0aa1b.png`。其他角色及长时间恢复锁定的实际浏览器场景仍 NOT_RUN；Worker 合成预览不能替代这些实测 |
 | 真实 Personal Go MCP / Codex | PARTIAL | Go SDK 三种检索和 grep 在删除后排除 Word、保留三份兄弟文档，按 ID 读取拒绝；真实 Codex 检索恢复后的四份文档并读取 Word。`evidence/mcp_browser_trashed_sdk.json`、`evidence/codex-restored.json`；完整权限、并发及新增能力回归尚未完成 |
 | 真实角色与撤权 | PASS | `7f439aa` 新建读者、Editor、空间管理员，经真实 API 验证 Editor 删除他人普通团队文档、读者拒绝删除、回收站角色边界、删除人撤权后旧 JWT 拒绝恢复/搜索、当前管理员恢复且不恢复旧授权，原件 Hash 一致；`evidence/rest-role-revocation.json`。私人、跨空间及 Personal Key 撤权尚未纳入这条通过结论 |
-| 私人知识及治理权限隔离 | PASS | `fecf42d` 17 项真实 REST 检查：系统管理员/同空间读者不能读私人正文、附件、Chunk；混合批量删除整体拒绝且公共兄弟文档保持有效；企业回收记录敏感元数据脱敏，当前私人所有者原位置恢复。`evidence/rest-private-isolation.json` |
+| 私人知识及治理权限隔离 | PASS | `301a0aa1b` 部署后重新完成 17 项真实 REST 检查：系统管理员/同空间读者不能读私人正文、附件、Chunk；混合批量删除整体拒绝且公共兄弟文档保持有效；企业回收记录敏感元数据脱敏，当前私人所有者原位置恢复。`evidence/rest-private-isolation.json` |
 | MCP 新增与幂等 | PASS | 实际 Go SDK 新增同一请求两次返回同一知识 ID，完成解析后读取及三种检索成功。`evidence/mcp-add-content.json`。本次未捕获 finalizing 删除，不据此宣称并发场景通过 |
 | Personal Key 当前权限与撤销 | PASS | `fecf42d` 新建受限 Key，实际 Go SDK 拒绝私人文档、允许授权 Word；撤销后同一已初始化客户端及新客户端均拒绝，独立 HTTP 探针 401。仅撤销本专项新 Key，不修改原验收 Key；`evidence/mcp-key-revocation.json`。初次脚本误判 SDK 对 401 的错误映射，FAIL 证据另保留 |
-| 8443 真实 TLS / Go MCP 只读 | PASS | `fecf42d` 实际 SDK 发现 10 个只读工具、检索四份文件、读取 Word；写请求 HTTP 400 拒绝。测试专用 CA 仅此客户端信任、校验原有 Host/SNI，未跳过证书校验，Nginx 路由配置字节不变。SDK 在预期写拒绝时 exit=1 已在证据单独标明；`evidence/mcp-8443-readonly.json`、`evidence/test-tls-renewal.json` |
+| 8443 真实 TLS / Go MCP 只读 | PASS | `301a0aa1b` 部署后重新通过实际 SDK 的 5 项检查：发现 10 个只读工具、检索四份文件、读取 Word；写请求 HTTP 400 拒绝。测试专用 CA 仅此客户端信任、校验原有 Host/SNI，未跳过证书校验，Nginx 路由配置字节不变。SDK 在预期写拒绝时 exit=1 已在证据单独标明；`evidence/mcp-8443-readonly.json`、`evidence/test-tls-renewal.json` |
 | Word 内嵌图片保留 | PASS | 删除前及恢复后 ZIP 中 image1.png 的 70 字节及 SHA256 相同；`evidence/word-embedded-media.json`。不代表独立附件全部通过 |
 | 普通检索召回与耗时对照 | PARTIAL | `fecf42d` 与旧基线同四份文档、同查询参数，各模式预热 1 次及采样 20 次，最低文档召回均 100%。P95：BM25 213→222ms、Vector 5645→9018ms、Hybrid 4456→5629ms；后两项升高，需定位，不能宣称性能通过。旧基线没有 SQL 计数，SQL 前后对比 NOT_RUN；`evidence/retrieval-before-after.json` |
 | GitLab / Confluence 真实数据源 | NOT_RUN | 按用户明确要求延至生产阶段验证；不将既有单元测试当成提供方真实验收 |
@@ -40,9 +84,21 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 同镜像 Worker 重建后再次执行私人文档完整删除/恢复和 8443 Go SDK，分别 17 项及 5 项 PASS。私人脚本最初复用了已恢复记录，导致“回收站应有 1 条”的检查失败；失败证据保存在 `evidence/rest-private-isolation-resume-failure.json`。现新增显式 `--new-run`，旧运行状态加密归档，新运行重新真实删除恢复；FAIL 返回非零退出码，不隐去失败或以旧结果代替复验。
 
-恢复编排复查发现：finalizing 文档已有 Chunk 时，旧条件可能把未完成的派生数据重新发布。已改为旧快照与当前解析都必须 completed、待处理子任务均为 0 才能复用；五个处理中/失败/未完成子任务场景及安全重试已在上述 257 个 Linux 测试事件中通过。实际应用仍为 `fecf42d`，该修复尚待统一部署。隐藏恢复加工路径仍是未完成事项。
+恢复编排复查发现：finalizing 文档已有 Chunk 时，旧条件可能把未完成的派生数据重新发布。已改为旧快照与当前解析都必须 completed、待处理子任务均为 0 才能复用；五个处理中/失败/未完成子任务场景及安全重试已在上述 257 个 Linux 测试事件中通过，并随 `ce87704d` 部署。隐藏恢复加工路径仍是未完成事项，不能把安全拒绝恢复算作完整恢复功能通过。
 
 当前 MCP 分段抽样：keyword/semantic/hybrid 分别执行 547/696/716 次 SQL，存在重复权限查询的优化需求；混合样本嵌入服务占 5363ms，总计 5732ms。详见 `evidence/mcp-current-query-profile.json`，仅三次单样本，不是 SQL 前后回归通过结论。REST 耗时对照期间 KB 已增加 MCP 合成文档及暂停的来源夹具，不能将耗时变化仅归因于代码版本。
+
+来源分类 SQL 合并优化已提交为 `a605894d0c9c7b5de91c5c359719906478d837b2` 并推送原 #633，尚未部署。来源分类 SQL 从 3 条合并为 1 条；合成公共文档夹具的来源权限检查实际执行 2 次 SQL（父提交静态调用链为 4 次，不含私人 KB 等其他权限查询，尚非真实应用前后性能对照）。同一上下文新增待授权凭据、个人来源缺少当前证明、来源撤权及策略存储缺失均拒绝读取，恢复有效来源后重新判断。现有来源撤权及私人投影隔离回归、`go vet ./internal/types` PASS。隔离 PostgreSQL/Linux 扩展 260 项 PASS，原生应用构建 PASS；独立审查因提供方连接故障 BLOCKED，不能算入已部署 `301a0aa1b` 的验收。见 `evidence/source-authority-query-regression.json`。部署提交 257 项 PASS 的原始凭据另存 `evidence/application-test-host-301a0aa1b.json`，与新运行分开。
+
+UI 任务由 Codex 主控、Antigravity 在独立 Orca 子工作树 `recycle-tabs-polish` 实现，仅修改 `KnowledgeRecycleBin.vue`。Run `run_d4f14ad3dba7`，Task `task_e956df05d8e0`，Dispatch `ctx_d5de5da8add4`，已 succeeded，Worker 提交 `6bce8e6b0`，正常 cherry-pick 为 `201c99790`；Codex 修正样式令牌后为运行提交 `301a0aa1b`，现已部署验收。实际模型外部标识未知，in-session 显示 Gemini 4 Neon (High)，不把该显示名当作独立验证的服务端模型 ID。scope 角色可见性、恢复期间禁用、搜索/分页/幂等与接口保留，无权限、共享样式或后端改动；详见 `evidence/orca-recycle-tabs-dispatch.json`。
+
+Resource Catalog 独立静态审查已完成：Task `task_4fbdf2046c6f` / Claude Code Dispatch `ctx_5ee7b7afeaa5` succeeded；报告见 `evidence/resource-grant-review-301a0aa1b.md`。报告交付 PASS，安全闭环仍 FAIL：令牌缺少发放人/凭证/具体来源文档/权限及内容版本绑定，匿名兑换没有实时复核这些授权，旧无绑定令牌需要拒绝，关联资源的整资源撤销还可能影响其他有效文档。真实攻击及业务回归 NOT_RUN，不能将静态调用链当作线上复现。模型只有 session label deepseek-v4.1-flash，实际路由仍 UNKNOWN。此前两个 Antigravity 尝试与失败记录保留。
+
+Claude Code 实现 Task `task_bca313fe81b1` / Dispatch `ctx_dbf17311a22e` 已交付本地提交 `a2fa0925c`、`1193ddd6c`、`0c219d784`，见 `evidence/resource-grant-implementation-0c219d784.md`。三个授权实现提交尚未集成、推送或部署；测试环境仍为 `301a0aa1b` / Schema 3071。集成分支已推进后台补偿至 `7a28fe297`，对应 CI 待完成；此前 `3c37a227e` 的 80 SUCCESS、3 SKIPPED 仅是历史结果，不代表新提交。Worker 的 Windows 局部测试和调整过测试文件的试验不能替代原生 Linux/PG 与真实验收。
+
+Codex 独立源码复核第 1 轮结果 FAIL：令牌复用未绑定 Key/具体来源/内容及生命周期；消息/临时资源仅核验记录存在，缺少真实会话访问权及撤权；匿名兑换未重建私人权限所需的已记录用户/Principal；机器 Key、IM/embed 范围和文档策略未完整复核；应用 presigned 与原生 URL 回退路径未修改；原始文件与嵌入资源操作未分离；容器提前 Invoke 可能在依赖注册前构造 Loader。均为具体源码发现，尚未作为线上攻击复现，详见 `evidence/resource-grant-review-round1-0c219d784.md`。已交回原实现 Worker 修复：Task `task_67d2aa14e041` / Dispatch `ctx_dded480242f6`，在同一工作树追加修复提交，不丢弃原提交。迁移 3072 尚未应用。
+
+实现不得采用“观察模式允许授权失败”，不得回滚到旧鉴权后恢复无绑定令牌。应用自身 `/api/v1/files/presigned` 可以补服务端授权检查，不能与已下发的存储提供方原生签名 URL 一并宣称不可撤销；不擅自轮换凭证或修改存储策略。修复复审和统一 Linux/PG 验证通过后再推进测试部署与真实验收，不作为 P0 已通过依据。
 
 索引失效后的隐藏恢复加工、后台补偿消费、Wiki 多来源定向重算、部分来源清理编排、历史下载链接的当前权限、统一读取权限完整接入仍待完成。当前工作区还在验证回收站元数据权限、治理恢复与正文权限分离、模型指纹跨 Worker 重启及 SQL 数量度量。不得将这些尚未验证的修改或原有底层测试当作 P0 完整验收通过。
 
@@ -68,7 +124,7 @@ P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部�
 
 这些 PR 是有依赖的草稿，不代表任一独立启用后已经具备完整 P0。#625 曾发现三处 staticcheck 问题，已在 96603525b 修复，全部 13 项 CI 已通过；#626 与 #627 各 11 项 CI 已通过。其余新增 PR 仍有完整构建检查运行中，见 evidence/ci-snapshot-20261214.json。#630 的软件源 403 失败作业已在保留签名验证的前提下单独重跑。不能将运行中检查写成通过。
 
-最新重新获取基线：suoak/main 为 b8ce9d2f4bd36825b22fafec3bfed649a5e405e1；Tencent/main 为 a67ae905fea9e95b9068ead3334a2ddebcfd344d。已正常合并最新主仓库 main 到集成分支，保留其提交人 UI 精简和运维修复，后继集成提交 `fecf42d` 已部署。上游文档 ACL 调研与操作授权架构见 RESOURCE_AUTHORIZATION.md；#2024、#4216、#5807 是 issue，不能当成可直接移植的 PR。
+最新重新获取基线：suoak/main 为 b8ce9d2f4bd36825b22fafec3bfed649a5e405e1；Tencent/main 为 f8b6bb11412f0ee43e7c04da90e25b4f06a16685。上游本次新增提交为企业微信 Drive 空间选择修复，非本轮资产保护必要修复，未整包移植。已正常合并当前主仓库 main 到集成分支，保留其提交人 UI 精简和运维修复。上游文档 ACL 调研与操作授权架构见 RESOURCE_AUTHORIZATION.md；#2024、#4216、#5807 是 issue，不能当成可直接移植的 PR。
 
 原 #628→#629→#630→#632 的 Wiki 查询/恢复 CI 修复已按正常合并传播，保留原提交及依赖；验证后只移入三份相关文件，未复制整条业务开发分支，见 `evidence/wiki-ci-chain-repair-phase2.json`。集成分支已再次正常合入更新后的 #632；各草稿仍未合入 main，CI 仍须等待实际结果。
 

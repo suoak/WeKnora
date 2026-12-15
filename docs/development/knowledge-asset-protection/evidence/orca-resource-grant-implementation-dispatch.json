@@ -1,0 +1,34 @@
+{
+  "status": "PARTIAL",
+  "agent": "claude",
+  "actual_model": "UNKNOWN",
+  "model_session_label": "deepseek-v4.1-flash",
+  "run_id": "run_d4f14ad3dba7",
+  "task_id": "task_bca313fe81b1",
+  "dispatch_id": "ctx_dbf17311a22e",
+  "follow_up_of": "ctx_5ee7b7afeaa5",
+  "baseline_sha": "3c37a227ebc8ea18ef93e02409ca6564139faf31",
+  "worker_state": "succeeded",
+  "implementation": "PARTIAL",
+  "deployment": "NOT_RUN",
+  "source_edits_authorized": true,
+  "environment_access_authorized": false,
+  "scope": "P0 resource grant current authority and exact origin/version binding",
+  "independent_review": "FAIL",
+  "observed_utc": "2026-12-14T19:07:19.155134+00:00",
+  "commits": [
+    "a2fa0925c",
+    "1193ddd6c",
+    "0c219d784"
+  ],
+  "integrated": false,
+  "postgres_native_acceptance": "NOT_RUN",
+  "worker_report": "evidence/resource-grant-implementation-0c219d784.md",
+  "review_report": "evidence/resource-grant-review-round1-0c219d784.md",
+  "repair": {
+    "round": 1,
+    "task_id": "task_67d2aa14e041",
+    "dispatch_id": "ctx_dded480242f6",
+    "state": "ready"
+  }
+}

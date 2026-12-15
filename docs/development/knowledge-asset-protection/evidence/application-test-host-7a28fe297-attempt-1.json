@@ -1,0 +1,14 @@
+{
+  "source_sha": "7a28fe297064b11c9ca3de10ab28953812afc663",
+  "scope": "isolated application-service business integration; not application E2E",
+  "admission": null,
+  "started_utc": "2026-12-15T06:10:18.808152+00:00",
+  "status": "FAIL",
+  "created_containers": [],
+  "runner_sha256": "fd07718b519249c0e2148c30383a42b6276bf3ebee8f441e879356a7bed00f83",
+  "error_type": "RuntimeError",
+  "reason": "BLOCKED: test-host resource admission: host IO or memory stall pressure is high",
+  "stopped": [],
+  "finished_utc": "2026-12-15T06:10:19.006756+00:00",
+  "test_log_available": false
+}

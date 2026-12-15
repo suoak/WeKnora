@@ -1,0 +1,21 @@
+{
+  "snapshot": {
+    "observed_utc": "2026-12-15T06:33:35.027802+00:00",
+    "available_memory": 21343596544,
+    "swap_total": 8589930496,
+    "swap_free": 8195141632,
+    "available_disk": 105760931840,
+    "cpu_count": 16,
+    "load1": 1.03,
+    "io_full_avg10": 0.98,
+    "memory_full_avg10": 0.0,
+    "docker_available": true,
+    "memory_limit": true,
+    "swap_limit": true,
+    "active_task_containers": 0
+  },
+  "reasons": [],
+  "source_sha": "7a28fe297064b11c9ca3de10ab28953812afc663",
+  "status": "PASS",
+  "scope": "Read-only host resource preflight; not tests or deployment"
+}
