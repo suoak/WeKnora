@@ -82,6 +82,11 @@ test('cross-turn files hydrate as downloadable preview cards; images remain imag
     const rerenderSource = 'resource://rerender-pptx'
     const first = imageRoot(rerenderSource)
     await hydrateProtectedFileImages(first.root, { mode: 'message', sessionId: 's', messageId: 'm2' })
+    const scopedRewrite = protectProviderImageSrcInHTML(`<img alt="比赛 PPT" src="${rerenderSource}">`)
+    assert.match(scopedRewrite, /data-protected-src/)
+    assert.doesNotMatch(scopedRewrite, /href="blob:/)
+    const legacy = imageRoot(rerenderSource)
+    await hydrateProtectedFileImages(legacy.root)
     const rewritten = protectProviderImageSrcInHTML(`<img alt="比赛 PPT" src="${rerenderSource}">`)
     assert.match(rewritten, /protected-resource-card/)
     assert.match(rewritten, /download=/)

@@ -1,0 +1,57 @@
+{
+  "status": "PASS",
+  "source_commit": "9bb7ae8ff43e54b08c4ce15291ecdd79766f116e",
+  "live_backend_acceptance": false,
+  "evidence_kind": "frontend cache/source integration, no live browser/backend",
+  "checks": {
+    "tests": {
+      "command": [
+        "node",
+        "node_modules/tsx/dist/cli.mjs",
+        "--test",
+        "src/utils/messageKnowledgeSource.test.ts",
+        "src/utils/protectedFileAccess.test.ts",
+        "src/utils/protectedResource.test.ts",
+        "src/utils/protectedResourceCacheScope.test.ts",
+        "src/utils/security.test.ts",
+        "src/composables/useCitationPopover.test.ts",
+        "src/composables/citationPopoverCallers.test.ts",
+        "src/types/knowledgeScope.test.ts",
+        "src/stores/knowledgeScopeSession.test.ts",
+        "src/directives/stableHtml.test.ts",
+        "src/composables/useChatStreamHandler.integration.test.ts"
+      ],
+      "exit_code": 0,
+      "elapsed_ms": 3312,
+      "raw_log_sha256": "6c6c772178b59a46d384893535060208d90393f84d1e02a753a5ca6b19dd75ea"
+    },
+    "typecheck": {
+      "command": [
+        "node",
+        "node_modules/vue-tsc/bin/vue-tsc.js",
+        "--build"
+      ],
+      "exit_code": 0,
+      "elapsed_ms": 36438,
+      "raw_log_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "build": {
+      "command": [
+        "node",
+        "--input-type=module",
+        "-e",
+        "import {build} from 'vite'; await build({css:{preprocessorMaxWorkers:0}})"
+      ],
+      "exit_code": 0,
+      "elapsed_ms": 157812,
+      "raw_log_sha256": "31e52b235b50328cdbe5f2d5c9c38ac3a16aebf2593545b635d3d2401e495567"
+    }
+  },
+  "source_sha256": {
+    "frontend/src/stores/auth.ts": "a6bb1bf66e3b1525090e8b8b8a3361a726ed704f2451f417e807878ebd1618d4",
+    "frontend/src/utils/protectedResource.test.ts": "7f2807bdb80241a0c97808e63a78e2ba3587059db4406c817d45cb8d9d22a58d",
+    "frontend/src/utils/protectedResource.ts": "bd3b1c8e4ede8bc7bd7905d42dc86518f988bbabfb41bd579ad5db9d9da37189",
+    "frontend/src/utils/protectedResourceCacheScope.test.ts": "f4b4c26b5a17d0f653ef48d7ba85c44e44eaed817cab56775a1e0be631c014e3",
+    "frontend/src/utils/security.ts": "c19ac286d1d8f11313038775acffb8b08d84fd0fe67bbb2783c815f54f13a014"
+  }
+}
