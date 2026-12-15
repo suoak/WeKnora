@@ -296,10 +296,13 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 		op := grantBindingOperation(bindings, binding)
 		// Machine download policy is a separate live authorization decision;
 		// an existing body-read allowlist cannot grant original-file download.
-		if op == types.ResourceDownload {
+		if op == types.ResourceDownload && principal.Type != types.PrincipalAPITenant &&
+			principal.Type != types.PrincipalAPIExternalUser {
 			continue
 		}
 		grant := &types.ResourceAccessGrant{
+			ResourceID: resource.ID, ContentHash: resource.ContentHash,
+			Operation:           string(op),
 			IssuerPrincipalType: principal.Type, IssuerPrincipalID: principal.ID,
 			IssuerUserID: issuerUserID, IssuerTenantID: caller.TenantID,
 			CredentialKeyID: credentialKeyID,
@@ -342,7 +345,7 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 				TenantID: caller.TenantID, CredentialKeyID: credentialKeyID,
 				OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
 				KnowledgeBaseID: kbID, KnowledgeID: binding.OwnerID,
-				DocumentVersion: version, ContentHash: contentHash, Operation: types.ResourceRead,
+				DocumentVersion: version, ContentHash: contentHash, Operation: op,
 			}, nil
 		}
 		if !l.liveMachineOwner(db, grant, resource.TenantID) || denyIfReferenceDetached(db, resource, grant) != nil {
@@ -352,7 +355,7 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			PrincipalType: principal.Type, PrincipalID: principal.ID, UserID: issuerUserID,
 			TenantID: caller.TenantID, CredentialKeyID: credentialKeyID,
 			OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
-			ContentHash: resource.ContentHash, Operation: types.ResourceRead,
+			ContentHash: resource.ContentHash, Operation: op,
 		}, nil
 	}
 	return empty, access.ErrForbidden

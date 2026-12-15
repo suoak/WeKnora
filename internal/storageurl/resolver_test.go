@@ -64,6 +64,7 @@ func (c *resolverCatalogStub) CreateAccessGrant(context.Context, string, time.Du
 	}
 	return "GrantTokenResolver1234", nil
 }
+
 func (c *resolverCatalogStub) ResolveAccessGrant(context.Context, string) (*types.StoredResource, error) {
 	return nil, nil
 }

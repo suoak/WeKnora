@@ -1,0 +1,154 @@
+package service
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/stretchr/testify/require"
+)
+
+func apiGrantTestKey(t *testing.T, f *grantAuthorityFixture, id uint64) context.Context {
+	t.Helper()
+	tenantID := f.tenantID
+	require.NoError(t, f.db.Create(&types.TenantAPIKey{
+		ID: id, TenantID: &tenantID, ScopeType: types.APIKeyScopeTenant, Name: "API resource acceptance",
+		KeyHash:      strings.Repeat(strconv.FormatUint(id, 10), 64),
+		Capabilities: types.StringArray{string(types.APIKeyCapabilityRetrieve), string(types.APIKeyCapabilityChat)},
+	}).Error)
+	ctx := types.WithCaller(context.Background(), types.Caller{
+		TenantID: tenantID,
+		UserID:   "system-" + strconv.FormatUint(tenantID, 10), Role: types.TenantRoleOwner,
+	})
+	ctx = types.WithPrincipal(ctx, types.Principal{
+		Type: types.PrincipalAPITenant,
+		ID:   strconv.FormatUint(tenantID, 10),
+	})
+	// Deliberately overstate the cached request: live rows must remain authoritative.
+	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
+		KeyID: id, ScopeType: types.APIKeyScopeTenant, FullAccess: true,
+	})
+	return types.WithExecutionTenant(ctx, tenantID)
+}
+
+func TestResourceGrantAPICredentialRevalidatesCurrentPolicy(t *testing.T) {
+	for _, change := range []string{"capability", "kb_scope", "revoked", "expired", "principal_mode", "document_policy"} {
+		t.Run(change, func(t *testing.T) {
+			f := newGrantAuthorityFixture(t)
+			ctx := apiGrantTestKey(t, f, 2)
+			token := f.issue(ctx, t)
+			_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+			require.NoError(t, err, "valid API reads must survive anonymous capability transport")
+			switch change {
+			case "capability":
+				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET capabilities='[]' WHERE id=2`).Error)
+			case "kb_scope":
+				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET knowledge_base_ids='["other-kb"]' WHERE id=2`).Error)
+			case "revoked":
+				require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET revoked_at=CURRENT_TIMESTAMP WHERE id=2`).Error)
+			case "expired":
+				require.NoError(t, f.db.Model(&types.TenantAPIKey{}).Where("id=2").
+					Update("expires_at", time.Now().Add(-time.Hour)).Error)
+			case "principal_mode":
+				require.NoError(t, f.db.Exec(`UPDATE tenants SET api_principal_config=? WHERE id=?`,
+					`{"mode":"direct_header","require_direct_header":true}`, f.tenantID).Error)
+			case "document_policy":
+				f.loader.document = NewDocumentReadPolicy(true, nil)
+			}
+			_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+			require.Error(t, err, "current policy must retract an already minted URL")
+			_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+			require.Error(t, err, "stale full-access context must not re-mint a URL")
+		})
+	}
+}
+
+func TestResourceGrantAPICredentialCannotBecomePersonalKey(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 2)
+	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
+		KeyID:     1,
+		ScopeType: types.APIKeyScopeTenant, FullAccess: true,
+	})
+	_, err := f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
+	require.Error(t, err, "a Personal Key row cannot authenticate a tenant API principal")
+}
+
+func TestResourceGrantAPIContextUsesCurrentCredential(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 2)
+	token := f.issue(ctx, t)
+	contextual := f.catalog.(interface {
+		ResolveAccessGrantContext(context.Context, string) (*types.StoredResource, context.Context, error)
+	})
+	_, verified, err := contextual.ResolveAccessGrantContext(context.Background(), token)
+	require.NoError(t, err)
+	scope, ok := types.TenantAPIKeyScopeFromContext(verified)
+	require.True(t, ok)
+	require.EqualValues(t, 2, scope.KeyID)
+	require.False(t, scope.FullAccess, "the original request's overstated full-access flag is discarded")
+	require.Equal(t, types.TenantRoleViewer, types.CallerFromContext(verified).Role)
+}
+
+func TestResourceGrantAPIMessageIsolatedByCurrentKeyOwner(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 2)
+	other := apiGrantTestKey(t, f, 3)
+	session := &types.Session{TenantID: f.tenantID, UserID: types.SessionOwnerIDFromContext(ctx)}
+	require.NoError(t, f.db.Create(session).Error)
+	ref, err := f.catalog.Register(ctx, f.tenantID, "local://1/exports/api-image.png",
+		interfaces.ResourceRegistration{Kind: "image", ContentHash: strings.Repeat("a", 64)})
+	require.NoError(t, err)
+	message := &types.Message{SessionID: session.ID, Role: "assistant", Content: "![](" + ref + ")"}
+	require.NoError(t, f.db.Create(message).Error)
+	require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerMessage, message.ID,
+		types.ResourceRelationExtractedImage))
+	token, err := f.catalog.CreateAccessGrant(ctx, ref, time.Hour)
+	require.NoError(t, err)
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.NoError(t, err)
+	_, err = f.catalog.CreateAccessGrant(other, ref, time.Hour)
+	require.Error(t, err, "another valid key in the workspace cannot borrow this API session")
+	require.NoError(t, f.db.Exec(`UPDATE sessions SET deleted_at=CURRENT_TIMESTAMP WHERE id=?`, session.ID).Error)
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.Error(t, err)
+}
+
+func TestResourceGrantAPIExternalIdentityRechecksPrincipalMode(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 2)
+	require.NoError(t, f.db.Exec(`UPDATE tenants SET api_principal_config=? WHERE id=?`,
+		`{"mode":"direct_header","require_direct_header":true}`, f.tenantID).Error)
+	ctx = types.WithPrincipal(ctx, types.Principal{
+		Type: types.PrincipalAPIExternalUser,
+		ID:   strconv.FormatUint(f.tenantID, 10) + ":api-reader",
+	})
+	token := f.issue(ctx, t)
+	_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.NoError(t, err)
+	require.NoError(t, f.db.Exec(`UPDATE tenants SET api_principal_config=NULL WHERE id=?`, f.tenantID).Error)
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.Error(t, err)
+}
+
+func TestResourceGrantAPIDownloadRetainsExistingKBPolicy(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := apiGrantTestKey(t, f, 2)
+	require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge, f.docID,
+		types.ResourceRelationSourceFile))
+	token := f.issue(ctx, t)
+	resource, err := f.catalog.Resolve(ctx, f.ref)
+	require.NoError(t, err)
+	var grant types.ResourceAccessGrant
+	require.NoError(t, f.db.Where("resource_id=?", resource.ID).Take(&grant).Error)
+	require.Equal(t, string(types.ResourceDownload), grant.Operation)
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.NoError(t, err)
+	require.NoError(t, f.db.Exec(`UPDATE tenant_api_keys SET knowledge_base_ids='["other-kb"]' WHERE id=2`).Error)
+	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
+	require.Error(t, err, "download still requires current key and KB authority")
+}

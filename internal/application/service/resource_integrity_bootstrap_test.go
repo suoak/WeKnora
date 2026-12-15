@@ -31,13 +31,16 @@ func (f *legacyBootstrapPhysicalFile) CheckConnectivity(context.Context) error {
 func (f *legacyBootstrapPhysicalFile) SaveFile(context.Context, *multipart.FileHeader, uint64, string) (string, error) {
 	return "", nil
 }
+
 func (f *legacyBootstrapPhysicalFile) SaveBytes(context.Context, []byte, uint64, string, bool) (string, error) {
 	return "", nil
 }
+
 func (f *legacyBootstrapPhysicalFile) GetFile(_ context.Context, _ string) (io.ReadCloser, error) {
 	f.reads++
 	return &legacyBootstrapReadCloser{Reader: strings.NewReader(f.data), onRead: f.onRead}, nil
 }
+
 func (f *legacyBootstrapPhysicalFile) GetFileURL(context.Context, string) (string, error) {
 	return "", nil
 }

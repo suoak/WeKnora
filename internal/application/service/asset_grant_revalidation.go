@@ -107,14 +107,15 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrant(
 func loadGrantResource(db *gorm.DB, resourceID string) (*types.StoredResource, error) {
 	var resource types.StoredResource
 	if err := db.Table("resources").
-		Select("id,tenant_id,handle,state,lifecycle,content_hash,physical_path").
+		Select("id,tenant_id,handle,state,lifecycle,content_hash,physical_path,expires_at").
 		Where("id=?", resourceID).Take(&resource).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, access.ErrForbidden
 		}
 		return nil, err
 	}
-	if resource.TenantID == 0 || resource.State != types.ResourceStateActive {
+	if resource.TenantID == 0 || resource.State != types.ResourceStateActive ||
+		(resource.ExpiresAt != nil && !resource.ExpiresAt.After(nowUTC())) {
 		return nil, access.ErrForbidden
 	}
 	return &resource, nil
@@ -160,7 +161,6 @@ func (l *AssetResourceAccessLoader) revalidateWebIssuer(
 	// private-KB guard and DocumentReader require Principal, UserIDContextKey
 	// and Caller.UserID to agree and never accept an anonymous request context.
 	fresh = withWebGrantIdentity(fresh, grant.IssuerUserID, grant.IssuerTenantID, liveCaller.Role)
-	db = l.db.WithContext(fresh)
 	if err := fresh.Err(); err != nil {
 		return err
 	}
@@ -221,9 +221,9 @@ func (l *AssetResourceAccessLoader) revalidateWebIssuer(
 // never by a blanket exemption.
 func (l *AssetResourceAccessLoader) revalidateMachineIssuer(
 	fresh context.Context, db *gorm.DB, op types.ResourceOperation,
-	grant *types.ResourceAccessGrant, resource *types.StoredResource, now time.Time,
+	grant *types.ResourceAccessGrant, resource *types.StoredResource, _ time.Time,
 ) error {
-	if op != types.ResourceRead {
+	if op != types.ResourceRead && (op != types.ResourceDownload || !tenantAPIGrant(grant)) {
 		return access.ErrForbidden
 	}
 	if !l.liveMachineIssuer(db, grant) {
@@ -344,6 +344,9 @@ func containsID(ids []string, want string) bool {
 func (l *AssetResourceAccessLoader) machineIssuerReachesKnowledgeBase(
 	ctx context.Context, db *gorm.DB, grant *types.ResourceAccessGrant,
 ) bool {
+	if tenantAPIGrant(grant) {
+		return l.tenantAPIKnowledgeAllowed(ctx, grant)
+	}
 	if !authorizedKnowledgeBaseForMachine(db, grant.IssuerPrincipalType, grant.IssuerPrincipalID,
 		grant.IssuerTenantID, grant.KnowledgeBaseID) {
 		return false
@@ -398,17 +401,8 @@ func (l *AssetResourceAccessLoader) liveMachineIssuer(db *gorm.DB, grant *types.
 		}
 		return rowEnabled(db, "embed_channels", channelID, grant.IssuerTenantID)
 	case types.PrincipalAPITenant, types.PrincipalAPIExternalUser:
-		if grant.CredentialKeyID == 0 {
-			return false
-		}
-		var live int64
-		if err := db.Table("tenant_api_keys").
-			Where("id=? AND tenant_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)",
-				grant.CredentialKeyID, grant.IssuerTenantID, time.Now().UTC()).
-			Count(&live).Error; err != nil || live != 1 {
-			return false
-		}
-		return true
+		_, err := l.liveTenantAPIGrantContext(db.Statement.Context, grant)
+		return err == nil
 	case types.PrincipalSystemTask:
 		// Workers have no credential. The tenant record above and the exact
 		// owner binding below are the whole boundary; no human identity is
@@ -428,6 +422,9 @@ func (l *AssetResourceAccessLoader) liveMachineOwner(
 ) bool {
 	if ownerTenant == 0 {
 		return false
+	}
+	if tenantAPIGrant(grant) && grant.OwnerType != types.ResourceOwnerKnowledge {
+		return l.tenantAPIOwnerAllowed(db.Statement.Context, grant, ownerTenant)
 	}
 	switch grant.OwnerType {
 	case types.ResourceOwnerMessage:

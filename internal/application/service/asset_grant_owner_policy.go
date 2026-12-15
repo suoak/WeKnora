@@ -42,6 +42,9 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrantContext(ctx context.Con
 		return nil, err
 	}
 	fresh := freshGrantPolicyContext(ctx)
+	if tenantAPIGrant(grant) {
+		return l.liveTenantAPIGrantContext(fresh, grant)
+	}
 	if grant.IssuerPrincipalType == types.PrincipalWebUser {
 		var member types.TenantMember
 		err := l.db.WithContext(fresh).Where("user_id=? AND tenant_id=? AND deleted_at IS NULL",
@@ -57,8 +60,10 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrantContext(ctx context.Con
 		_, keyed, err := l.liveIssuedCredential(fresh, types.ResourceOperation(grant.Operation), grant)
 		return keyed, err
 	}
-	fresh = types.WithCaller(fresh, types.Caller{TenantID: grant.IssuerTenantID,
-		UserID: grant.IssuerUserID, Role: types.TenantRoleViewer})
+	fresh = types.WithCaller(fresh, types.Caller{
+		TenantID: grant.IssuerTenantID,
+		UserID:   grant.IssuerUserID, Role: types.TenantRoleViewer,
+	})
 	fresh = types.WithPrincipal(fresh, types.Principal{Type: grant.IssuerPrincipalType, ID: grant.IssuerPrincipalID})
 	return types.WithExecutionTenant(fresh, grant.IssuerTenantID), nil
 }
@@ -126,8 +131,10 @@ func webGrantOwnerAllowed(ctx context.Context, db *gorm.DB, resource *types.Stor
 		if db.Table("temporary_documents").Select("session_id,resource_ref,image_refs").
 			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND status IN ? AND expires_at>?",
 				grant.OwnerID, resource.TenantID,
-				[]string{types.TemporaryDocumentStatusUploaded, types.TemporaryDocumentStatusProcessing,
-					types.TemporaryDocumentStatusReady}, time.Now().UTC()).Take(&owner).Error != nil {
+				[]string{
+					types.TemporaryDocumentStatusUploaded, types.TemporaryDocumentStatusProcessing,
+					types.TemporaryDocumentStatusReady,
+				}, time.Now().UTC()).Take(&owner).Error != nil {
 			return false
 		}
 		reference := types.BuildResourcePath(resource.Handle)
