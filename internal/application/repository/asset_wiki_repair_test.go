@@ -97,8 +97,9 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			records := trash("repair-trash")
 			var visible types.WikiPage
 			require.ErrorIs(t, db.First(&visible, "id=?", page.ID).Error, gorm.ErrRecordNotFound)
-			require.NoError(t, db.First(&visible, "id=?", sibling.ID).Error)
-			require.Equal(t, sibling.Content, visible.Content)
+			var readableSibling types.WikiPage
+			require.NoError(t, db.First(&readableSibling, "id=?", sibling.ID).Error)
+			require.Equal(t, sibling.Content, readableSibling.Content)
 			// Normal sources still obtain a guarded generation while A is absent.
 			duringTrash, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "denied-doc")
 			require.NoError(t, err)
@@ -189,7 +190,7 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 					"WHEN NEW.id='held' BEGIN SELECT RAISE(ABORT,'injected page "+
 					"write failure'); END").Error)
 			case "seal_failure":
-				require.NoError(t, db.Exec("CREATE TRIGGER fail_asset_seal BEFORE UPDATE ON "+
+				require.NoError(t, db.Exec("CREATE TRIGGER fail_asset_seal BEFORE INSERT ON "+
 					"wiki_mcp_provenance WHEN NEW.page_id='held' BEGIN SELECT "+
 					"RAISE(ABORT,'injected seal failure'); END").Error)
 			case "dropped_contributor":

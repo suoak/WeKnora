@@ -95,8 +95,9 @@ func TestAssetWikiManualDeleteRetainsBodiesRevisionsAndBacklinks(t *testing.T) {
 			var revision types.WikiPageRevision
 			require.NoError(t, db.First(&revision, "page_id=? AND version=1", page.ID).Error)
 			require.Equal(t, "ORIGINAL_MANUAL_V1 [[concept/neighbor]]", revision.Content)
-			require.NoError(t, db.First(&retained, "id=?", neighbor.ID).Error)
-			require.Contains(t, retained.InLinks, page.Slug, "rejection must precede backlink mutation")
+			var retainedNeighbor types.WikiPage
+			require.NoError(t, db.First(&retainedNeighbor, "id=?", neighbor.ID).Error)
+			require.Contains(t, retainedNeighbor.InLinks, page.Slug, "rejection must precede backlink mutation")
 			// Applicable generic cleanup and even a caller-supplied pruning list
 			// cannot turn authored evidence into disposable generated snapshots.
 			repo := repository.NewWikiPageRepository(db)

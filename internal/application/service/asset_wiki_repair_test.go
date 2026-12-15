@@ -170,6 +170,7 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 					require.NoError(t, json.Unmarshal(source.Metadata, &metadata))
 				}
 				metadata["datasource_id"] = "asset-revoked-source"
+				metadata["external_id"] = "asset-revoked-resource"
 				raw, err := json.Marshal(metadata)
 				require.NoError(t, err)
 				require.NoError(
