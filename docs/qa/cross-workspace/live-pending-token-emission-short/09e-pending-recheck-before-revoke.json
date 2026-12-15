@@ -1,0 +1,89 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09e-pending-recheck-before-revoke.json",
+  "timestamp_utc": "2026-12-15T11:50:33.155603+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PENDING_OBSERVED",
+  "target_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+  "session_id": "49c3c33d-dac9-4de8-b8cb-a14e84c87ad9",
+  "assistant_message_id": "e9f44d85-735f-4997-a46d-f64d9e08ca05",
+  "still_pending": true,
+  "target_is_completed": false,
+  "target_knowledge_scope_bound": true,
+  "history": {
+    "success": true,
+    "top_level_keys": [
+      "data",
+      "success"
+    ],
+    "row_count": 2,
+    "rows": [
+      {
+        "id": "b2ea729c-6ad8-4a20-84eb-45a805b3415f",
+        "session_id": "49c3c33d-dac9-4de8-b8cb-a14e84c87ad9",
+        "request_id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+        "role": "user",
+        "is_completed": true,
+        "created_at": "2026-12-15T19:50:12.470162+08:00",
+        "updated_at": "2026-12-15T19:50:12.470646+08:00",
+        "keys": [
+          "authenticated_resources",
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at"
+        ],
+        "content_present": true,
+        "content_length": 272,
+        "content_sha256_prefix": "7e6f1ba03545f02e",
+        "content_excerpt_redacted": "What are the incident response codes, response deadlines in minutes, and audit cycles in days for AURORA, BOREAL, and CYGNUS? Search all three authorized policy sources, cite each project, and explain",
+        "has_knowledge_references": false,
+        "knowledge_references_count": 0,
+        "has_agent_steps": false
+      },
+      {
+        "id": "e9f44d85-735f-4997-a46d-f64d9e08ca05",
+        "session_id": "49c3c33d-dac9-4de8-b8cb-a14e84c87ad9",
+        "request_id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+        "role": "assistant",
+        "is_completed": false,
+        "knowledge_scope_bound": true,
+        "created_at": "2026-12-15T19:50:12.481443+08:00",
+        "updated_at": "2026-12-15T19:50:21.858682+08:00",
+        "keys": [
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "knowledge_scope_bound",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at"
+        ],
+        "content_present": false,
+        "content_length": 0,
+        "has_knowledge_references": false,
+        "knowledge_references_count": 0,
+        "has_agent_steps": false,
+        "protected_target": true
+      }
+    ],
+    "protected_target_found": true,
+    "incident_code_B_present": false,
+    "incident_code_D_present": false
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/messages/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/load",
+    "status": 200
+  }
+}

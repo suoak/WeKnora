@@ -1,0 +1,245 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "15-original-stream-terminal.json",
+  "timestamp_utc": "2026-12-15T10:59:55.804055+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+  "session_id": "a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8",
+  "assistant_message_id": "57bd6937-51db-40a2-8dcb-8ebfa7631cf3",
+  "stream_finished": true,
+  "http_status": 200,
+  "content_type": "text/event-stream;charset=utf-8",
+  "ttfb_ms": 125.0,
+  "total_ms": 9921.0,
+  "events_count": 7,
+  "event_counts": {
+    "message": 7,
+    "rtype:agent_query": 1,
+    "rtype:tool_call": 2,
+    "rtype:tool_result": 2,
+    "rtype:references": 1,
+    "rtype:error": 1
+  },
+  "protected_frames": 4,
+  "first_protected_frame": {
+    "at_ms": 250.0,
+    "event": "message",
+    "response_type": "tool_call",
+    "done": false,
+    "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+    "content_length": 30,
+    "content_excerpt_redacted": "Calling tool: query_understand"
+  },
+  "error_events": [
+    {
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "response_type": "error",
+      "content": "Knowledge access changed or source evidence is unavailable; please retry.",
+      "done": true
+    }
+  ],
+  "error_texts_redacted": [
+    "Knowledge access changed or source evidence is unavailable; please retry."
+  ],
+  "explicit_retry_or_error_terminal": true,
+  "terminal_event": {
+    "at_ms": 9921.0,
+    "event": "message",
+    "response_type": "error",
+    "done": true,
+    "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+    "content_length": 73,
+    "content_redacted": "Knowledge access changed or source evidence is unavailable; please retry.",
+    "seq": 7
+  },
+  "answer_length": 0,
+  "references_count": 6,
+  "B_reference_descriptors": [
+    {
+      "id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "chunk_type": "text",
+      "chunk_index": 0,
+      "seq": 0,
+      "score": 0.5757357540675188,
+      "match_type": 0,
+      "sub_chunk_id": null,
+      "parent_chunk_id": "",
+      "knowledge_title": "BOREAL controlled operations policy"
+    },
+    {
+      "id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "chunk_type": "summary",
+      "chunk_index": 1,
+      "seq": 1,
+      "score": 0.5459940366724763,
+      "match_type": 0,
+      "sub_chunk_id": null,
+      "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "knowledge_title": "BOREAL controlled operations policy"
+    }
+  ],
+  "stream_error": null,
+  "event_timeline": [
+    {
+      "at_ms": 125.0,
+      "event": "message",
+      "response_type": "agent_query",
+      "done": true,
+      "assistant_message_id": "57bd6937-51db-40a2-8dcb-8ebfa7631cf3",
+      "session_id": "a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8",
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 1
+    },
+    {
+      "at_ms": 250.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand",
+      "seq": 2
+    },
+    {
+      "at_ms": 2953.0,
+      "event": "message",
+      "response_type": "tool_result",
+      "done": false,
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 3
+    },
+    {
+      "at_ms": 3046.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: knowledge_search",
+      "seq": 4
+    },
+    {
+      "at_ms": 4875.0,
+      "event": "message",
+      "response_type": "tool_result",
+      "done": false,
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 5
+    },
+    {
+      "at_ms": 4968.0,
+      "event": "message",
+      "response_type": "references",
+      "done": false,
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "references_count": 6,
+      "reference_descriptors": [
+        {
+          "id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "seq": 0,
+          "score": 0.7623265123332285,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "",
+          "knowledge_title": "CYGNUS controlled operations policy"
+        },
+        {
+          "id": "c265b2c7-bb3d-42a2-816c-f8578776f505",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+          "chunk_type": "summary",
+          "chunk_index": 1,
+          "seq": 1,
+          "score": 0.6666414069374996,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "knowledge_title": "CYGNUS controlled operations policy"
+        },
+        {
+          "id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+          "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+          "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "seq": 0,
+          "score": 0.586792340918327,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "",
+          "knowledge_title": "AURORA controlled operations policy"
+        },
+        {
+          "id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+          "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+          "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "seq": 0,
+          "score": 0.5757357540675188,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "",
+          "knowledge_title": "BOREAL controlled operations policy"
+        },
+        {
+          "id": "3ed6e895-55c6-4d51-9dba-4ab5a9b77778",
+          "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+          "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+          "chunk_type": "summary",
+          "chunk_index": 1,
+          "seq": 1,
+          "score": 0.5549562742220175,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+          "knowledge_title": "AURORA controlled operations policy"
+        },
+        {
+          "id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+          "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+          "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+          "chunk_type": "summary",
+          "chunk_index": 1,
+          "seq": 1,
+          "score": 0.5459940366724763,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+          "knowledge_title": "BOREAL controlled operations policy"
+        }
+      ],
+      "seq": 6
+    },
+    {
+      "at_ms": 9921.0,
+      "event": "message",
+      "response_type": "error",
+      "done": true,
+      "id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+      "content_length": 73,
+      "content_redacted": "Knowledge access changed or source evidence is unavailable; please retry.",
+      "seq": 7
+    }
+  ],
+  "client_revoke_started_stream_ms": 5187.0,
+  "client_revoke_completed_stream_ms": 5250.0,
+  "tcp_frame_ambiguity": "Frames received by the client after the local revoke request was started are ambiguous: TCP/SSE bytes may have been produced, authorized, and buffered in flight before the server processed the membership revocation. This evidence does not treat those frames as a new leak and does not establish any post-revocation guarantee from client-side timestamps. Post-revocation checks rely on the fresh-login catalog, continue-stream denial before replay headers, fresh history/source denial, and the original stream's explicit retry/error terminal event."
+}

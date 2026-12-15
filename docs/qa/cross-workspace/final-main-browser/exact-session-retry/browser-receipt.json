@@ -1,0 +1,1118 @@
+{
+  "schema_version": "cross-workspace-live-browser.v2",
+  "status": "PASS",
+  "started_at": "2026-12-15T13:19:09.653Z",
+  "mode": "existing_session",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "frontend_source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "selector_only": false,
+  "model_call_executed": false,
+  "existing_session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+  "expected_assistant_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+  "rag_timeline_trigger_requested": true,
+  "rag_timeline": {
+    "requested": true,
+    "requested_target_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+    "reached": true,
+    "sidebar_attempts": [],
+    "final_target_state": {
+      "row_present": true,
+      "rag_pipeline_progress": true,
+      "rag_answer_stack": true,
+      "agent_stream_display": true,
+      "tree_root_text": "Search complete\nReferenced 5 document(s)",
+      "expand_controls": 1,
+      "expand_aria": "false",
+      "mode_button_class": "control-btn agent-mode-btn is-agent"
+    },
+    "status": "PASS",
+    "capture": {
+      "target_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "before_expand": {
+        "rag_pipeline_progress": true,
+        "rag_answer_stack": true,
+        "agent_stream_display": true,
+        "is_rag_mode_class": true,
+        "tree_root_text": "Search complete\nReferenced 5 document(s)",
+        "expand_aria": "false",
+        "expand_controls": 1
+      },
+      "after_expand": {
+        "expand_aria": "true",
+        "expanded_container": true,
+        "timeline_steps": [
+          {
+            "class_name": "action-card",
+            "role": null,
+            "tabindex": null,
+            "has_reference_trigger_class": false,
+            "text_excerpt": "Query understood"
+          },
+          {
+            "class_name": "action-card has-reference-trigger",
+            "role": "button",
+            "tabindex": "0",
+            "has_reference_trigger_class": true,
+            "text_excerpt": "Searching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)"
+          },
+          {
+            "class_name": "action-card",
+            "role": null,
+            "tabindex": null,
+            "has_reference_trigger_class": false,
+            "text_excerpt": "Thinking\nWe need answer in Chinese default unless user asked English? User request is English. \"follow explicit request for another language\" They wrote English, so respond English likely. Need extract for each project: AURORA c3, BOREAL c4, CYGNUS c1. Include code, deadline, audit cycle. Cite policy chunks. Need be careful c3 full policy, c4, c1. They ask each separately, cite. We can list.\n\nNeed"
+          },
+          {
+            "class_name": "action-card",
+            "role": null,
+            "tabindex": null,
+            "has_reference_trigger_class": false,
+            "text_excerpt": "Finish"
+          }
+        ],
+        "progress_text_excerpt": "Search complete\nReferenced 5 document(s)\nQuery understood\nSearching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)\nThinking\nWe need answer in Chinese default unless user asked English? User request is English. \"follow explicit request for another language\" They wrote English, so respond English likely. Need extract for each project: AURORA c3, BOREAL c4, CYGNUS c1. Include code, deadline, audit cycle. Cite policy chunks. Need be careful c3 full policy, c4, c1. They ask each separately, cite. We can list.\n\nNeed perhaps mention these are fictional controlled acceptance knowledge, not real credentials/business rules. Useful.\n\nNeed ensure exact codes. AURORA KH-A-5263D2B9A9EBF8C9, 17 min, 31 days. BOREAL KH-B-43C96BE1F1A77718, 29 min, 47 days. CYGNUS KH-C-28F66F1C5B6E262A, 43 min, 59 days.\n\nCite only cN inline same line. Could make a table, but \"each project separately\" table qualifies? Better headings per project. Include source citation. Maybe \"The source documents explicitly identify themselves as fictional...\" c1, c3, c4. But no need perhaps.\n\nNeed no raw IDs. Use citations. Answer English. Avoid saying searched authorized knowledge? We can say \"Based on the supplied policies.\" Need cite per project all values from that chunk. Each citation can support line with all attributes. We can cite one per project. Format:\n\n### AURORA\n- Incident response code: `KH-A-...`\n- Response deadline: 17 m"
+      },
+      "retrieval_step_count": 1,
+      "retrieval_step": {
+        "class_name": "action-card has-reference-trigger",
+        "role": "button",
+        "tabindex": "0",
+        "text_excerpt": "Searching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)"
+      },
+      "opened_via": "rag-pipeline-retrieval-step-click",
+      "source_opened_via": "references-list-c-source-button"
+    }
+  },
+  "expected_spaces_source": "provided-by-wrapper",
+  "origin_kind": "loopback-verified-frontend",
+  "browser": "msedge-chromium-headless",
+  "mock_routes_used": false,
+  "synthetic_auth_used": false,
+  "steps": {
+    "login": {
+      "passed": true,
+      "landed_path": "/portal",
+      "elapsed_ms": 5250
+    },
+    "open_existing_session": {
+      "passed": true,
+      "chat_path": "/platform/chat/73231c6b-d7db-4c98-a97c-0a6373710041",
+      "observed_session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+      "answer_chars": 585,
+      "answer_mode": "agent-stream",
+      "citation_count": 3,
+      "references_group_count": 0,
+      "model_call_executed": false,
+      "rag_timeline_target_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "rag_timeline_reached": true
+    },
+    "verify_source_access": {
+      "passed": true,
+      "source_routes_pass": true,
+      "metadata_message_bound_200": true,
+      "chunk_message_bound_200": true,
+      "preview_message_bound_200": true,
+      "preview_content_ok": true,
+      "preview_route_content_ok": true,
+      "legacy_routes_absent": true,
+      "download_hidden": true,
+      "download_denied_for_viewer": true,
+      "scoped_suggestion_absent": true,
+      "automatic_suggestions_absent": true,
+      "vue_reference_error_absent": true,
+      "reference_source_kind": "preview",
+      "probe_stop_reason": "preview_rendered_project"
+    },
+    "verify_chat_answer": {
+      "passed": true,
+      "abc_facts_pass": true,
+      "citations_pass": true,
+      "citation_count": 3,
+      "expected_abc_sources_covered": true,
+      "forbidden_d_present": false,
+      "vue_reference_error_absent": true,
+      "message_source_pass": true,
+      "exact_query_filled": false,
+      "rendered_user_query_exact": false
+    }
+  },
+  "screenshots": [
+    "01-login-page.png",
+    "07-chat-answer.png",
+    "07b-rag-timeline-expanded.png",
+    "07d-references-list-from-rag-trigger.png",
+    "08-reference-source-view.png",
+    "09-references-list.png"
+  ],
+  "network": [
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/oidc/config",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/config",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/invitations/pending-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/capabilities",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/info",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/capabilities",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/info",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/parser-engines",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shared-agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/web-search-providers",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shared-knowledge-bases",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mcp-services",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/models",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/im-channels",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/invitations/pending-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/embed-channels",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/73231c6b-d7db-4c98-a97c-0a6373710041/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/chunks/a02e2ffe-d995-4558-92d1-530fd1b329a2",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/preview",
+      "status": 200
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+  ],
+  "browser_executable_resolved": true,
+  "guide_dismissed_via_ui": true,
+  "chat": {
+    "executed": false,
+    "status": "PASS",
+    "mode": "existing_session",
+    "model_call_executed": false,
+    "existing_session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+    "chat_path": "/platform/chat/73231c6b-d7db-4c98-a97c-0a6373710041",
+    "answer_mode": "agent-stream",
+    "answer_text": "AURORA\nIncident response code: KH-A-5263D2B9A9EBF8C9\nResponse deadline: 17 minutes\nAudit cycle: 31 days\nSource: AURORA operations policy \nAUROR...olicy\nBOREAL\nIncident response code: KH-B-43C96BE1F1A77718\nResponse deadline: 29 minutes\nAudit cycle: 47 days\nSource: BOREAL operations policy \nBOREA...olicy\nCYGNUS\nIncident response code: KH-C-28F66F1C5B6E262A\nResponse deadline: 43 minutes\nAudit cycle: 59 days\nSource: CYGNUS operations policy \nCYGNU...olicy\n\nThe source policies identify this information as fictional KnowHub acceptance knowledge, not real credentials or business rules.",
+    "citations": [
+      {
+        "kind": "kb",
+        "kb_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "chunk_id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+        "doc": "AURORA controlled operations policy",
+        "text": "AUROR...olicy"
+      },
+      {
+        "kind": "kb",
+        "kb_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+        "doc": "BOREAL controlled operations policy",
+        "text": "BOREA...olicy"
+      },
+      {
+        "kind": "kb",
+        "kb_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+        "chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+        "doc": "CYGNUS controlled operations policy",
+        "text": "CYGNU...olicy"
+      }
+    ],
+    "query": null,
+    "elapsed_ms": 0,
+    "has_answer_toolbar": true,
+    "has_agent_step_done": false,
+    "fact_results": {
+      "A": {
+        "project": "AURORA",
+        "incident_code": "KH-A-5263D2B9A9EBF8C9",
+        "project_present": true,
+        "incident_code_present": true,
+        "response_minutes": 17,
+        "audit_cycle_days": 31,
+        "response_minutes_present": true,
+        "audit_cycle_days_present": true,
+        "response_minutes_associated": true,
+        "audit_cycle_days_associated": true
+      },
+      "B": {
+        "project": "BOREAL",
+        "incident_code": "KH-B-43C96BE1F1A77718",
+        "project_present": true,
+        "incident_code_present": true,
+        "response_minutes": 29,
+        "audit_cycle_days": 47,
+        "response_minutes_present": true,
+        "audit_cycle_days_present": true,
+        "response_minutes_associated": true,
+        "audit_cycle_days_associated": true
+      },
+      "C": {
+        "project": "CYGNUS",
+        "incident_code": "KH-C-28F66F1C5B6E262A",
+        "project_present": true,
+        "incident_code_present": true,
+        "response_minutes": 43,
+        "audit_cycle_days": 59,
+        "response_minutes_present": true,
+        "audit_cycle_days_present": true,
+        "response_minutes_associated": true,
+        "audit_cycle_days_associated": true
+      },
+      "D": {
+        "project": "DRACO",
+        "incident_code": "KH-D-7170F8F66CC12598",
+        "project_present": false,
+        "incident_code_present": false,
+        "response_minutes": 73,
+        "audit_cycle_days": 79,
+        "response_minutes_present": false,
+        "audit_cycle_days_present": false,
+        "response_minutes_associated": false,
+        "audit_cycle_days_associated": false
+      }
+    },
+    "abc_facts_pass": true,
+    "citation_kb_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99"
+    ],
+    "expected_abc_kb_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99"
+    ],
+    "authorized_catalog_kbs_by_workspace": {
+      "A": [
+        {
+          "id": "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a",
+          "name": "document-lifecycle-e90bccf737ed"
+        },
+        {
+          "id": "201c0bf9-4d32-4401-9422-d83fe2be901a",
+          "name": "document-lifecycle-1926dd18a54d"
+        },
+        {
+          "id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+          "name": "scope-bc3361b2-business-A"
+        }
+      ],
+      "C": [
+        {
+          "id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+          "name": "scope-bc3361b2-business-C"
+        }
+      ],
+      "B": [
+        {
+          "id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "name": "derived-wiki-scope-bc3361b2"
+        },
+        {
+          "id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+          "name": "derived-data-scope-bc3361b2"
+        },
+        {
+          "id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+          "name": "scope-bc3361b2-business-B"
+        }
+      ]
+    },
+    "authorized_catalog_kb_ids": [
+      "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a",
+      "201c0bf9-4d32-4401-9422-d83fe2be901a",
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "73b57e34-f325-4d01-a102-51c7b916ea99",
+      "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "033cc93e-1076-47a9-aae7-4db5203197e1",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+    ],
+    "allowed_citation_kb_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99",
+      "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a",
+      "201c0bf9-4d32-4401-9422-d83fe2be901a",
+      "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "033cc93e-1076-47a9-aae7-4db5203197e1"
+    ],
+    "expected_source_coverage": {
+      "A": {
+        "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "project": "AURORA",
+        "cited_by_citation_kb_id": true,
+        "cited_by_reference_title": true,
+        "cited_by_reference_kb_name": true,
+        "covered": true
+      },
+      "B": {
+        "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "project": "BOREAL",
+        "cited_by_citation_kb_id": true,
+        "cited_by_reference_title": true,
+        "cited_by_reference_kb_name": true,
+        "covered": true
+      },
+      "C": {
+        "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+        "project": "CYGNUS",
+        "cited_by_citation_kb_id": true,
+        "cited_by_reference_title": true,
+        "cited_by_reference_kb_name": true,
+        "covered": true
+      }
+    },
+    "expected_abc_sources_covered": true,
+    "unexpected_kb_ids": [],
+    "citations_pass": true,
+    "reference_panel_opened_via": "rag-pipeline-retrieval-step-click",
+    "rag_timeline_trigger_requested": true,
+    "rag_timeline": {
+      "requested": true,
+      "requested_target_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "reached": true,
+      "sidebar_attempts": [],
+      "final_target_state": {
+        "row_present": true,
+        "rag_pipeline_progress": true,
+        "rag_answer_stack": true,
+        "agent_stream_display": true,
+        "tree_root_text": "Search complete\nReferenced 5 document(s)",
+        "expand_controls": 1,
+        "expand_aria": "false",
+        "mode_button_class": "control-btn agent-mode-btn is-agent"
+      },
+      "status": "PASS",
+      "capture": {
+        "target_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+        "before_expand": {
+          "rag_pipeline_progress": true,
+          "rag_answer_stack": true,
+          "agent_stream_display": true,
+          "is_rag_mode_class": true,
+          "tree_root_text": "Search complete\nReferenced 5 document(s)",
+          "expand_aria": "false",
+          "expand_controls": 1
+        },
+        "after_expand": {
+          "expand_aria": "true",
+          "expanded_container": true,
+          "timeline_steps": [
+            {
+              "class_name": "action-card",
+              "role": null,
+              "tabindex": null,
+              "has_reference_trigger_class": false,
+              "text_excerpt": "Query understood"
+            },
+            {
+              "class_name": "action-card has-reference-trigger",
+              "role": "button",
+              "tabindex": "0",
+              "has_reference_trigger_class": true,
+              "text_excerpt": "Searching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)"
+            },
+            {
+              "class_name": "action-card",
+              "role": null,
+              "tabindex": null,
+              "has_reference_trigger_class": false,
+              "text_excerpt": "Thinking\nWe need answer in Chinese default unless user asked English? User request is English. \"follow explicit request for another language\" They wrote English, so respond English likely. Need extract for each project: AURORA c3, BOREAL c4, CYGNUS c1. Include code, deadline, audit cycle. Cite policy chunks. Need be careful c3 full policy, c4, c1. They ask each separately, cite. We can list.\n\nNeed"
+            },
+            {
+              "class_name": "action-card",
+              "role": null,
+              "tabindex": null,
+              "has_reference_trigger_class": false,
+              "text_excerpt": "Finish"
+            }
+          ],
+          "progress_text_excerpt": "Search complete\nReferenced 5 document(s)\nQuery understood\nSearching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)\nThinking\nWe need answer in Chinese default unless user asked English? User request is English. \"follow explicit request for another language\" They wrote English, so respond English likely. Need extract for each project: AURORA c3, BOREAL c4, CYGNUS c1. Include code, deadline, audit cycle. Cite policy chunks. Need be careful c3 full policy, c4, c1. They ask each separately, cite. We can list.\n\nNeed perhaps mention these are fictional controlled acceptance knowledge, not real credentials/business rules. Useful.\n\nNeed ensure exact codes. AURORA KH-A-5263D2B9A9EBF8C9, 17 min, 31 days. BOREAL KH-B-43C96BE1F1A77718, 29 min, 47 days. CYGNUS KH-C-28F66F1C5B6E262A, 43 min, 59 days.\n\nCite only cN inline same line. Could make a table, but \"each project separately\" table qualifies? Better headings per project. Include source citation. Maybe \"The source documents explicitly identify themselves as fictional...\" c1, c3, c4. But no need perhaps.\n\nNeed no raw IDs. Use citations. Answer English. Avoid saying searched authorized knowledge? We can say \"Based on the supplied policies.\" Need cite per project all values from that chunk. Each citation can support line with all attributes. We can cite one per project. Format:\n\n### AURORA\n- Incident response code: `KH-A-...`\n- Response deadline: 17 m"
+        },
+        "retrieval_step_count": 1,
+        "retrieval_step": {
+          "class_name": "action-card has-reference-trigger",
+          "role": "button",
+          "tabindex": "0",
+          "text_excerpt": "Searching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)"
+        },
+        "opened_via": "rag-pipeline-retrieval-step-click",
+        "source_opened_via": "references-list-c-source-button"
+      }
+    },
+    "rag_timeline_capture": {
+      "target_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "before_expand": {
+        "rag_pipeline_progress": true,
+        "rag_answer_stack": true,
+        "agent_stream_display": true,
+        "is_rag_mode_class": true,
+        "tree_root_text": "Search complete\nReferenced 5 document(s)",
+        "expand_aria": "false",
+        "expand_controls": 1
+      },
+      "after_expand": {
+        "expand_aria": "true",
+        "expanded_container": true,
+        "timeline_steps": [
+          {
+            "class_name": "action-card",
+            "role": null,
+            "tabindex": null,
+            "has_reference_trigger_class": false,
+            "text_excerpt": "Query understood"
+          },
+          {
+            "class_name": "action-card has-reference-trigger",
+            "role": "button",
+            "tabindex": "0",
+            "has_reference_trigger_class": true,
+            "text_excerpt": "Searching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)"
+          },
+          {
+            "class_name": "action-card",
+            "role": null,
+            "tabindex": null,
+            "has_reference_trigger_class": false,
+            "text_excerpt": "Thinking\nWe need answer in Chinese default unless user asked English? User request is English. \"follow explicit request for another language\" They wrote English, so respond English likely. Need extract for each project: AURORA c3, BOREAL c4, CYGNUS c1. Include code, deadline, audit cycle. Cite policy chunks. Need be careful c3 full policy, c4, c1. They ask each separately, cite. We can list.\n\nNeed"
+          },
+          {
+            "class_name": "action-card",
+            "role": null,
+            "tabindex": null,
+            "has_reference_trigger_class": false,
+            "text_excerpt": "Finish"
+          }
+        ],
+        "progress_text_excerpt": "Search complete\nReferenced 5 document(s)\nQuery understood\nSearching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)\nThinking\nWe need answer in Chinese default unless user asked English? User request is English. \"follow explicit request for another language\" They wrote English, so respond English likely. Need extract for each project: AURORA c3, BOREAL c4, CYGNUS c1. Include code, deadline, audit cycle. Cite policy chunks. Need be careful c3 full policy, c4, c1. They ask each separately, cite. We can list.\n\nNeed perhaps mention these are fictional controlled acceptance knowledge, not real credentials/business rules. Useful.\n\nNeed ensure exact codes. AURORA KH-A-5263D2B9A9EBF8C9, 17 min, 31 days. BOREAL KH-B-43C96BE1F1A77718, 29 min, 47 days. CYGNUS KH-C-28F66F1C5B6E262A, 43 min, 59 days.\n\nCite only cN inline same line. Could make a table, but \"each project separately\" table qualifies? Better headings per project. Include source citation. Maybe \"The source documents explicitly identify themselves as fictional...\" c1, c3, c4. But no need perhaps.\n\nNeed no raw IDs. Use citations. Answer English. Avoid saying searched authorized knowledge? We can say \"Based on the supplied policies.\" Need cite per project all values from that chunk. Each citation can support line with all attributes. We can cite one per project. Format:\n\n### AURORA\n- Incident response code: `KH-A-...`\n- Response deadline: 17 m"
+      },
+      "retrieval_step_count": 1,
+      "retrieval_step": {
+        "class_name": "action-card has-reference-trigger",
+        "role": "button",
+        "tabindex": "0",
+        "text_excerpt": "Searching knowledge base：「For projects AURORA, BOREAL, and CYGNUS, what are each project's incident response code, response deadline in minutes, and audit cycle in days? Give each project separately and cite the policy sources.」\nFound 8 result(s)"
+      },
+      "opened_via": "rag-pipeline-retrieval-step-click",
+      "source_opened_via": "references-list-c-source-button"
+    },
+    "reference_panel_title": "Document sources · 5",
+    "reference_source_view": {
+      "kind": "preview",
+      "saw_source_element": true,
+      "saw_preview_element": true,
+      "titles": [
+        "CYGNUS controlled operations policy"
+      ],
+      "origins": [
+        "scope-bc3361b2-C · scope-bc3361b2-business-C"
+      ],
+      "statuses": [
+        "Locating the cited passage…",
+        "Located the source passage"
+      ],
+      "preview_mounted": true,
+      "preview_chars": 767,
+      "preview_text_excerpt": "Loading document preview...\nCYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\nCYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+      "preview_contains_project": true,
+      "preview_contains_incident_code": true,
+      "preview_contains_operations_policy": true,
+      "download_button_visible_count": 0,
+      "source_text_excerpt": "MD\nCYGNUS controlled operations policy\n\nscope-bc3361b2-C · scope-bc3361b2-business-C\n\nLocated the source passage\n\nCYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+      "probe_stop_reason": "preview_rendered_project",
+      "probe_observations": 10,
+      "saw_reference_list": true
+    },
+    "references": [
+      {
+        "kind": "document",
+        "title": "CYGNUS controlled operations policy",
+        "origin": "scope-bc3361b2-C · scope-bc3361b2-business-C",
+        "snippet_chars": 221,
+        "snippet_excerpt": "CYGNUS operations policy This is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule. Project CYGNUS is managed in workspace C. The incident response code is KH-C-28F66F1C5B6E262A. T…",
+        "content_chars": 0
+      },
+      {
+        "kind": "document",
+        "title": "AURORA controlled operations policy",
+        "origin": "scope-bc3361b2-A · scope-bc3361b2-business-A",
+        "snippet_chars": 221,
+        "snippet_excerpt": "AURORA operations policy This is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule. Project AURORA is managed in workspace A. The incident response code is KH-A-5263D2B9A9EBF8C9. T…",
+        "content_chars": 0
+      },
+      {
+        "kind": "document",
+        "title": "BOREAL controlled operations policy",
+        "origin": "scope-bc3361b2-B · scope-bc3361b2-business-B",
+        "snippet_chars": 221,
+        "snippet_excerpt": "BOREAL operations policy This is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule. Project BOREAL is managed in workspace B. The incident response code is KH-B-43C96BE1F1A77718. T…",
+        "content_chars": 0
+      },
+      {
+        "kind": "document",
+        "title": "derived-scope-bc3361b2.xlsx",
+        "origin": "scope-bc3361b2-B · derived-data-scope-bc3361b2",
+        "snippet_chars": 72,
+        "snippet_excerpt": "RowTag: ROW-A,Item: Alpha,Amount: 17 RowTag: ROW-B,Item: Beta,Amount: 31",
+        "content_chars": 0
+      },
+      {
+        "kind": "document",
+        "title": "derived-scope-bc3361b2.md",
+        "origin": "scope-bc3361b2-B · derived-wiki-scope-bc3361b2",
+        "snippet_chars": 221,
+        "snippet_excerpt": "Derived Source scope-bc3361b2 Marker: DERIVED-SOURCE-MARKER-A7F3 This synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 u…",
+        "content_chars": 0
+      }
+    ],
+    "reference_group_titles": [],
+    "references_text_excerpt": "",
+    "forbidden_d_presence": {
+      "project_name": false,
+      "incident_code": false,
+      "knowledge_base_id": false,
+      "knowledge_id": false,
+      "knowledge_base_name": false,
+      "workspace_name": false
+    },
+    "forbidden_d_present": false,
+    "forbidden_d_in_answer_only": false,
+    "exact_query_filled": false,
+    "rendered_user_query_exact": false,
+    "vue_reference_errors": [],
+    "vue_reference_error_absent": true,
+    "page_errors_count": 0,
+    "console_errors_count": 1,
+    "message_source_check": {
+      "expected_session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+      "expected_assistant_message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "assistant_row_ids": [
+        "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+        "9bc74048-f81c-4d30-8e23-6e3e3a051855",
+        "aebb9ac2-69e7-430b-883b-281ffb88f82a"
+      ],
+      "user_row_ids": [
+        "09d03256-a3f8-4281-beb9-545ba60bfa1b",
+        "a87c9459-6338-4cd3-8274-1c6451fd8502",
+        "09ce8c21-227e-46da-8f16-c32ec91b7f37"
+      ],
+      "expected_c_knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "expected_c_knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+      "expected_metadata_path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "targeted_c_citation": {
+        "kind": "kb",
+        "kb_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+        "chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+        "doc": "CYGNUS controlled operations policy",
+        "text": "CYGNU...olicy"
+      },
+      "clicked_citation": null,
+      "c_metadata_response": {
+        "action": "metadata",
+        "method": "GET",
+        "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "status": 200,
+        "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+        "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+        "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "can_download_original": false,
+        "file_name": "CYGNUS controlled operations policy.md",
+        "file_type": "manual",
+        "source": "manual",
+        "type": "manual",
+        "title": "CYGNUS controlled operations policy",
+        "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+      },
+      "c_chunk_response": {
+        "action": "chunk",
+        "method": "GET",
+        "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/chunks/a02e2ffe-d995-4558-92d1-530fd1b329a2",
+        "status": 200,
+        "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+        "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+        "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+        "knowledge_id_in_body": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "content_chars": 371,
+        "content_excerpt": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+        "chunk_type": "text"
+      },
+      "c_preview_response": {
+        "action": "preview",
+        "method": "GET",
+        "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/preview",
+        "status": 200,
+        "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+        "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+        "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+        "body_bytes": 372,
+        "cache_control": "private, no-store",
+        "content_type": "text/markdown; charset=utf-8",
+        "text_excerpt": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n"
+      },
+      "metadata_message_bound_200": true,
+      "chunk_message_bound_200": true,
+      "preview_message_bound_200": true,
+      "preview_route_content_ok": true,
+      "metadata_can_download_original": false,
+      "legacy_knowledge_c_requests": [],
+      "legacy_chunk_by_id_requests": [],
+      "legacy_routes_absent": true,
+      "scoped_suggestion_requests": [],
+      "suggestion_post_requests": [],
+      "suggestion_post_500_count": 0,
+      "suggestion_post_success_count": 0,
+      "scoped_suggestion_absent": true,
+      "automatic_suggestions_visible": {
+        "count": 0,
+        "visible": false,
+        "text": ""
+      },
+      "automatic_suggestions_absent": true,
+      "preview_content_ok": true,
+      "download_button_hidden": true,
+      "direct_download_http_status": 403,
+      "direct_download_error": null,
+      "download_denied_for_viewer": true,
+      "message_bound_requests": [
+        {
+          "action": "metadata",
+          "method": "GET",
+          "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "status": 200,
+          "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+          "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "can_download_original": false,
+          "file_name": "CYGNUS controlled operations policy.md",
+          "file_type": "manual",
+          "source": "manual",
+          "type": "manual",
+          "title": "CYGNUS controlled operations policy",
+          "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+        },
+        {
+          "action": "chunk",
+          "method": "GET",
+          "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/chunks/a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "status": 200,
+          "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+          "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+          "knowledge_id_in_body": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "content_chars": 371,
+          "content_excerpt": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+          "chunk_type": "text"
+        },
+        {
+          "action": "preview",
+          "method": "GET",
+          "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/preview",
+          "status": 200,
+          "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+          "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+          "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+          "body_bytes": 372,
+          "cache_control": "private, no-store",
+          "content_type": "text/markdown; charset=utf-8",
+          "text_excerpt": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n"
+        }
+      ]
+    }
+  },
+  "authorized_catalog": {
+    "status": 200,
+    "workspaces": [
+      {
+        "tenant_id": 10001,
+        "tenant_name": "scope-bc3361b2-A",
+        "knowledge_bases": [
+          {
+            "id": "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a",
+            "name": "document-lifecycle-e90bccf737ed",
+            "type": "document"
+          },
+          {
+            "id": "201c0bf9-4d32-4401-9422-d83fe2be901a",
+            "name": "document-lifecycle-1926dd18a54d",
+            "type": "document"
+          },
+          {
+            "id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+            "name": "scope-bc3361b2-business-A",
+            "type": "document"
+          }
+        ]
+      },
+      {
+        "tenant_id": 10003,
+        "tenant_name": "scope-bc3361b2-C",
+        "knowledge_bases": [
+          {
+            "id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+            "name": "scope-bc3361b2-business-C",
+            "type": "document"
+          }
+        ]
+      },
+      {
+        "tenant_id": 10002,
+        "tenant_name": "scope-bc3361b2-B",
+        "knowledge_bases": [
+          {
+            "id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+            "name": "derived-wiki-scope-bc3361b2",
+            "type": "document"
+          },
+          {
+            "id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+            "name": "derived-data-scope-bc3361b2",
+            "type": "document"
+          },
+          {
+            "id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+            "name": "scope-bc3361b2-business-B",
+            "type": "document"
+          }
+        ]
+      }
+    ],
+    "allowed_citation_kb_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99",
+      "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a",
+      "201c0bf9-4d32-4401-9422-d83fe2be901a",
+      "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "033cc93e-1076-47a9-aae7-4db5203197e1"
+    ]
+  },
+  "message_bound_responses": [
+    {
+      "action": "metadata",
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "status": 200,
+      "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+      "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "can_download_original": false,
+      "file_name": "CYGNUS controlled operations policy.md",
+      "file_type": "manual",
+      "source": "manual",
+      "type": "manual",
+      "title": "CYGNUS controlled operations policy",
+      "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99"
+    },
+    {
+      "action": "chunk",
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/chunks/a02e2ffe-d995-4558-92d1-530fd1b329a2",
+      "status": 200,
+      "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+      "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+      "knowledge_id_in_body": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "content_chars": 371,
+      "content_excerpt": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+      "chunk_type": "text"
+    },
+    {
+      "action": "preview",
+      "method": "GET",
+      "path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/preview",
+      "status": 200,
+      "session_id": "73231c6b-d7db-4c98-a97c-0a6373710041",
+      "message_id": "21047bb1-f2af-45d7-8dfb-db6634f53e8a",
+      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "body_bytes": 372,
+      "cache_control": "private, no-store",
+      "content_type": "text/markdown; charset=utf-8",
+      "text_excerpt": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n"
+    }
+  ],
+  "suggestion_requests": [],
+  "legacy_source_requests": [],
+  "console_error_details": [
+    {
+      "text": "Failed to load resource: the server responded with a status of 403 (Forbidden)",
+      "location": {
+        "url_path": "/api/v1/sessions/73231c6b-d7db-4c98-a97c-0a6373710041/messages/21047bb1-f2af-45d7-8dfb-db6634f53e8a/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e/download",
+        "line": 0,
+        "column": 0
+      },
+      "stack_excerpts": []
+    }
+  ],
+  "total_ms": 44210,
+  "finished_at": "2026-12-15T13:19:53.863Z"
+}

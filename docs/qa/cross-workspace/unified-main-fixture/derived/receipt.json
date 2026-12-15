@@ -1,0 +1,2608 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "fixture_origin_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "evidence_kind": "live revalidation of existing fixtures, not creation or old QA replay",
+  "validated_at_utc": "2026-12-15T12:11:29.575419+00:00",
+  "new_model_gateway_probes": 0,
+  "knowledge_qa_verified": false,
+  "derived": {
+    "data_kb": {
+      "id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+      "name": "derived-data-scope-bc3361b2",
+      "tenant_id": 10002,
+      "type": "document",
+      "embedding_model_id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+      "summary_model_id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+      "vector_store_source": "env",
+      "indexing_strategy": {
+        "graph_enabled": false,
+        "keyword_enabled": true,
+        "vector_enabled": true,
+        "wiki_enabled": false
+      },
+      "capabilities": {
+        "faq": false,
+        "graph": false,
+        "keyword": true,
+        "vector": true,
+        "wiki": false
+      },
+      "created_at": "2026-12-15T18:25:14.807440221+08:00"
+    },
+    "data_kb_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+    "xlsx": {
+      "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+      "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+      "title": "derived-scope-bc3361b2.xlsx",
+      "file_name": "derived-scope-bc3361b2.xlsx",
+      "file_type": "xlsx",
+      "file_size": 1631,
+      "file_hash": "2100daeaf63ecbe3b6446a965ebbe1e3",
+      "generated_sha256": "14d5c8ba41ec89729b9927f4f1a3e9d807f72b65d111f48af81fff0fb25cd24c",
+      "rows": [
+        [
+          "ROW-A",
+          "Alpha",
+          17
+        ],
+        [
+          "ROW-B",
+          "Beta",
+          31
+        ]
+      ],
+      "upload_http_status": 200,
+      "upload_elapsed_ms": 172.0,
+      "index_polls": [
+        {
+          "at_utc": "2026-12-15T10:25:14.783352+00:00",
+          "parse_status": "pending",
+          "enable_status": "disabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:19.808290+00:00",
+          "parse_status": "processing",
+          "enable_status": "disabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:24.832754+00:00",
+          "parse_status": "completed",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        }
+      ],
+      "final_knowledge": {
+        "id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+        "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+        "tenant_id": 10002,
+        "type": "file",
+        "title": "derived-scope-bc3361b2.xlsx",
+        "file_name": "derived-scope-bc3361b2.xlsx",
+        "file_type": "xlsx",
+        "file_size": 1631,
+        "file_hash": "2100daeaf63ecbe3b6446a965ebbe1e3",
+        "parse_status": "completed",
+        "enable_status": "enabled",
+        "summary_status": "none",
+        "error_message": "",
+        "pending_subtasks_count": 0,
+        "embedding_model_id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+        "metadata": {
+          "submitter": {
+            "name": "scope-bc3361b2-admin",
+            "user_id": "6486a35f-ecb2-4c63-b2f3-492f8d39832c"
+          },
+          "process_overrides": {
+            "graph_enabled": false,
+            "summary_enabled": false,
+            "enable_multimodel": false
+          }
+        },
+        "updated_at": "2026-12-15T18:25:21.70805+08:00"
+      },
+      "indexed": true
+    },
+    "wiki_kb": {
+      "id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "name": "derived-wiki-scope-bc3361b2",
+      "tenant_id": 10002,
+      "embedding_model_id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+      "summary_model_id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+      "vector_store_source": "env",
+      "indexing_strategy": {
+        "graph_enabled": false,
+        "keyword_enabled": true,
+        "vector_enabled": true,
+        "wiki_enabled": true
+      },
+      "capabilities": {
+        "faq": false,
+        "graph": false,
+        "keyword": true,
+        "vector": true,
+        "wiki": true
+      },
+      "wiki_config": {
+        "extraction_granularity": "standard",
+        "ingest_batch_size": 1,
+        "ingest_map_parallel": 1,
+        "ingest_max_inflight": 1,
+        "ingest_reduce_parallel": 1,
+        "max_pages_per_ingest": 4,
+        "synthesis_model_id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c"
+      },
+      "created_at": "2026-12-15T18:25:41.950633963+08:00"
+    },
+    "wiki_kb_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+    "markdown": {
+      "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+      "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+      "title": "derived-scope-bc3361b2.md",
+      "file_name": "derived-scope-bc3361b2.md",
+      "file_type": "md",
+      "file_size": 37424,
+      "file_hash": "41861cbe42fa84c77e9100da929c614c",
+      "generated_md_sha256": "9233e85a61d3d063745f6828493bc2c4273104a58ff9401750c9ce73cb418206",
+      "generated_png_sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "generated_png_size": 27817,
+      "marker": "DERIVED-SOURCE-MARKER-A7F3",
+      "upload_http_status": 200,
+      "upload_elapsed_ms": 31.0,
+      "index_polls": [
+        {
+          "at_utc": "2026-12-15T10:25:41.742717+00:00",
+          "parse_status": "pending",
+          "enable_status": "disabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:46.759483+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:51.774573+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:25:56.795617+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:01.816908+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:06.840087+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:11.861221+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:16.881909+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:21.899143+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:26.911773+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:31.924669+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:36.936818+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:41.948888+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:46.968634+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:51.981210+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:26:57.003033+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:02.024053+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:07.045768+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:12.066843+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:17.088751+00:00",
+          "parse_status": "finalizing",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 1,
+          "summary_status": "none",
+          "error_message": ""
+        },
+        {
+          "at_utc": "2026-12-15T10:27:22.101383+00:00",
+          "parse_status": "completed",
+          "enable_status": "enabled",
+          "pending_subtasks_count": 0,
+          "summary_status": "none",
+          "error_message": ""
+        }
+      ],
+      "final_knowledge": {
+        "id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+        "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+        "tenant_id": 10002,
+        "type": "file",
+        "title": "derived-scope-bc3361b2.md",
+        "file_name": "derived-scope-bc3361b2.md",
+        "file_type": "md",
+        "file_size": 37424,
+        "file_hash": "41861cbe42fa84c77e9100da929c614c",
+        "parse_status": "completed",
+        "enable_status": "enabled",
+        "error_message": "",
+        "pending_subtasks_count": 0,
+        "updated_at": "2026-12-15T18:27:17.876581+08:00"
+      },
+      "chunks": [
+        {
+          "id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+          "chunk_type": "text",
+          "chunk_index": 0,
+          "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n",
+          "image_info": "",
+          "source_locators": [
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "end": 32,
+              "quote": "# Derived Source scope-bc3361b2"
+            },
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "start": 69,
+              "end": 264,
+              "quote": "This synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days."
+            },
+            {
+              "type": "text",
+              "mapping": "exact",
+              "partial": true,
+              "source_hash": "41861cbe42fa84c77e9100da929c614c",
+              "start": 37401,
+              "end": 37424,
+              "quote": "End of derived source."
+            }
+          ]
+        }
+      ],
+      "resource_handles": [
+        "resource://gri505Ifki5ldU6vwOJGew"
+      ],
+      "indexed": true
+    },
+    "sessions": {
+      "files_scope": "d61bea60-e907-4afd-8b15-429ae3beead7",
+      "qa_quick": "353b3315-02d5-4588-9e66-f1f3378f7790",
+      "qa_wiki": "36c7cdd2-86f8-46b1-9b81-607fda49f371"
+    }
+  },
+  "operations": [
+    {
+      "name": "qa.quick_attachment_upload",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:35.779505+00:00",
+      "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+      "attachment_id": "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9",
+      "http_status": 202,
+      "file_name": "derived-attachment-scope-bc3361b2.txt",
+      "error": null
+    },
+    {
+      "name": "qa.quick_attachment_ready",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:37.836513+00:00",
+      "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+      "attachment_id": "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9",
+      "final_status": "ready",
+      "poll_count": 2
+    },
+    {
+      "name": "message_doc.metadata",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.044415+00:00",
+      "http_status": 200,
+      "data": {
+        "can_download_original": false,
+        "file_hash": "41861cbe42fa84c77e9100da929c614c",
+        "file_name": "derived-scope-bc3361b2.md",
+        "file_type": "md",
+        "id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+        "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+        "source": "",
+        "tenant_id": 10002,
+        "title": "derived-scope-bc3361b2.md",
+        "type": "file"
+      },
+      "error": null
+    },
+    {
+      "name": "message_doc.chunk",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.106216+00:00",
+      "http_status": 200,
+      "chunk_id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+      "contains_marker": true,
+      "contains_handle": true,
+      "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n"
+    },
+    {
+      "name": "message_doc.preview",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.199149+00:00",
+      "http_status": 200,
+      "sha256": "9233e85a61d3d063745f6828493bc2c4273104a58ff9401750c9ce73cb418206",
+      "expected_sha256": "9233e85a61d3d063745f6828493bc2c4273104a58ff9401750c9ce73cb418206",
+      "bytes_len": 37424
+    },
+    {
+      "name": "message_doc.viewer_download_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.242510+00:00",
+      "method": "GET",
+      "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/knowledge/2506bc2e-66f1-49f6-9de2-5d203cb1b429/download",
+      "http_status": 403,
+      "bytes_len": 21,
+      "sha256": "2815fee6edc3716bd6c85027399f06e03168706e7fcac786ecf0c66e6190843f",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 31.0
+    },
+    {
+      "name": "message_sources.handle",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.385962+00:00",
+      "http_status": 200,
+      "sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "expected_sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "bytes_len": 27817,
+      "error_body": null
+    },
+    {
+      "name": "message_sources.missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.401270+00:00",
+      "method": "GET",
+      "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/sources",
+      "http_status": 404,
+      "bytes_len": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "content_type": "",
+      "elapsed_ms": 0.0
+    },
+    {
+      "name": "message_legacy_files.scoped_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.469678+00:00",
+      "method": "GET",
+      "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/files",
+      "http_status": 403,
+      "bytes_len": 61,
+      "sha256": "7963aa8095f5b8481f3a4605226f938a173b647e5d91b3075ef7b1bf16767b7d",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 78.0
+    },
+    {
+      "name": "message_doc.outside_evidence_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.514752+00:00",
+      "method": "GET",
+      "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/knowledge/55a48099-d88a-425a-a5a2-a89c5e079188",
+      "http_status": 403,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "forbidden"
+      }
+    },
+    {
+      "name": "qa.quick_answer",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.526719+00:00",
+      "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+      "assistant_message_id": "e1830854-96c0-4c92-a65d-a22257113777",
+      "answer": "根据所选 Markdown 源文档：\n\n- 派生源标记：**DERIVED-SOURCE-MARKER-A7F3**\n- 审批配额：**41 units**\n- 复核周期：**13 days** <kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n根据附件：\n\n- 附件标记：**DERIVED-SOURCE-MARKER-A7F3**\n- field-check 值：**green**\n\n附件的上述信息来自其自身内容；由于附件未提供可引用的来源句柄，因此未添加引用。",
+      "attachment_status": "ready",
+      "error_events": []
+    },
+    {
+      "name": "qa.wiki_researcher",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:19:01.673080+00:00",
+      "session_id": "36c7cdd2-86f8-46b1-9b81-607fda49f371",
+      "assistant_message_id": "943390f1-41f7-4a28-8f2b-f82e7bab9ac5",
+      "answer": "已在绑定 Wiki 中完成检索与页面核对，三项数值与原始文档一致。\n\n## 结果\n\n| 项目 | 值 |\n|---|---|\n| 派生源标记（derived source marker） | `DERIVED-SOURCE-MARKER-A7F3` |\n| 审批配额（approval quota） | 41 单位（units） |\n| 审查周期（review cadence） | 13 天（days） |\n\n**来源标题：** `derived-scope-bc3361b2.md`\n\n## 证据链\n\n- Wiki 摘要页 [[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]] 在「关键政策参数」中列出：派生来源标记 `DERIVED-SOURCE-MARKER-A7F3`、操作员标签 `scope-bc3361b2`、审批配额 41 单位、审查周期 13 天。\n- 实体页 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 确认该标记用于标识这份合成政策文档的来源。\n- 实体页 [[entity/scope-bc3361b2|scope-bc3361b2]] 在同一记录中复述了标记、41 单位与 13 天三项参数。\n- 原始文档对应原文为：`Marker: DERIVED-SOURCE-MARKER-A7F3` 与 `The approval quota is 41 units and the review cadence is 13 days.`<kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n补充：文档正文含一处图像占位（`derived-diagram`），未提供可提取文本，不影响上述数值；文档以 `End of derived source.` 结束。",
+      "tool_names": [
+        "wiki_search",
+        "wiki_search",
+        "wiki_read_page",
+        "read_document"
+      ],
+      "error_events": []
+    },
+    {
+      "name": "files.kb_scoped_admin_b",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.442171+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 200,
+      "bytes_len": 27817,
+      "sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "content_type": "image/png",
+      "elapsed_ms": 62.0
+    },
+    {
+      "name": "files.kb_scoped_missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.453144+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 400,
+      "bytes_len": 49,
+      "sha256": "b4a800c939e73a0a49adacb71fd464a48572834a3b80a9675b92f9c1ad654a8f",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 16.0
+    },
+    {
+      "name": "files.kb_scoped_traversal",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.504474+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 400,
+      "bytes_len": 29,
+      "sha256": "1d5037c47e9e1b70eb79cd10ae4cf72f68a0e03ab69a872ceabd42c0e090343e",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 47.0
+    },
+    {
+      "name": "files.kb_scoped_subject_a_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.518592+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 403,
+      "bytes_len": 114,
+      "sha256": "c77045b2daa13d7c54a0618c74fde214142e28498d5e59776e00e7218ac0f9ca",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 15.0
+    },
+    {
+      "name": "files.raw_admin_b",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.535543+00:00",
+      "method": "GET",
+      "path": "/files",
+      "http_status": 200,
+      "bytes_len": 27817,
+      "sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "content_type": "image/png",
+      "elapsed_ms": 16.0
+    },
+    {
+      "name": "files.raw_unauthenticated_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.581743+00:00",
+      "method": "GET",
+      "path": "/files",
+      "http_status": 401,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "Unauthorized: missing authentication"
+      }
+    },
+    {
+      "name": "files.raw_subject_a_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.600436+00:00",
+      "method": "GET",
+      "path": "/files",
+      "http_status": 403,
+      "elapsed_ms": 15.0,
+      "body": {
+        "error": "forbidden: resource not accessible"
+      }
+    },
+    {
+      "name": "files.raw_missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.651854+00:00",
+      "method": "GET",
+      "path": "/files",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "missing required parameter: file_path"
+      }
+    },
+    {
+      "name": "files.presigned_missing_params",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.669455+00:00",
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 400,
+      "elapsed_ms": 0.0,
+      "body": {
+        "error": "missing required parameters"
+      }
+    },
+    {
+      "name": "files.presigned_invalid_tenant",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.717518+00:00",
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "invalid tenant_id"
+      }
+    },
+    {
+      "name": "files.presigned_bad_signature",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.734762+00:00",
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 403,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": "invalid or expired signature"
+      }
+    },
+    {
+      "name": "files.presigned_traversal",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.781654+00:00",
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "invalid file path"
+      }
+    },
+    {
+      "name": "files.resource_grant_unknown",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.800603+00:00",
+      "method": "GET",
+      "path": "/r/not-a-real-derived-token",
+      "http_status": 404,
+      "bytes_len": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "content_type": "",
+      "elapsed_ms": 15.0
+    },
+    {
+      "name": "scope.invalid_mode",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.851467+00:00",
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": {
+          "code": 1000,
+          "details": null,
+          "message": "invalid knowledge scope"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "scope.selected_empty_tenants",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.863439+00:00",
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 400,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": {
+          "code": 1000,
+          "details": null,
+          "message": "invalid knowledge scope"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "scope.selected_d_tenant",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.916290+00:00",
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 403,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "knowledge scope is not permitted"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "scope.selected_b_top_level_d_kb",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.931246+00:00",
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 403,
+      "elapsed_ms": 0.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "knowledge scope is not permitted"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "scope.selected_d_kb_filter",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.947207+00:00",
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 403,
+      "elapsed_ms": 0.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "knowledge scope is not permitted"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "scope.selected_b_d_knowledge_id_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:02.107532+00:00",
+      "session_id": "d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 200,
+      "error_events": [
+        {
+          "id": "84313292-a9a3-4cd9-81a0-7d3982aeb076",
+          "response_type": "error",
+          "content": "Knowledge access changed or source evidence is unavailable; please retry.",
+          "done": true
+        }
+      ],
+      "answer_text": ""
+    },
+    {
+      "name": "wiki.admin_b_stats",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.217455+00:00",
+      "http_status": 200,
+      "stats": {
+        "processing_status": "idle",
+        "total_pages": 6,
+        "pages_by_type": {
+          "concept": 2,
+          "entity": 2,
+          "index": 1,
+          "summary": 1
+        },
+        "total_links": 4,
+        "orphan_count": 3,
+        "pending_tasks": 0,
+        "pending_issues": 0,
+        "is_active": false
+      }
+    },
+    {
+      "name": "wiki.admin_b_index",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.312202+00:00",
+      "http_status": 200,
+      "group_types": [
+        "summary",
+        "entity",
+        "concept",
+        "synthesis",
+        "comparison"
+      ]
+    },
+    {
+      "name": "wiki.admin_b_pages",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.341043+00:00",
+      "http_status": 200,
+      "count": 6,
+      "slugs": [
+        "index",
+        "concept/shencha-zhouqi",
+        "concept/shenpi-peie",
+        "entity/derived-source-marker-a7f3",
+        "entity/scope-bc3361b2",
+        "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+      ]
+    },
+    {
+      "name": "wiki.admin_b_summary_page",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.403280+00:00",
+      "http_status": 200,
+      "page": {
+        "id": "88a1e448-4c58-4f1e-a4bc-e25bb707f4c6",
+        "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+        "slug": "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+        "title": "derived-scope-bc3361b2.md - Summary",
+        "page_type": "summary",
+        "status": "published",
+        "summary": "本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。",
+        "source_refs": [
+          "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+        ],
+        "aliases": [],
+        "updated_at": "2026-12-15T18:27:17.865988+08:00"
+      }
+    },
+    {
+      "name": "wiki.admin_b_search",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.429211+00:00",
+      "http_status": 200,
+      "count": 3,
+      "slugs": [
+        "entity/derived-source-marker-a7f3",
+        "entity/scope-bc3361b2",
+        "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+      ]
+    },
+    {
+      "name": "wiki.admin_b_wiki_search",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.491817+00:00",
+      "http_status": 200,
+      "count": 3,
+      "slugs": [
+        "entity/derived-source-marker-a7f3",
+        "entity/scope-bc3361b2",
+        "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+      ]
+    },
+    {
+      "name": "wiki.data_kb_disabled_admin",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.505832+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/033cc93e-1076-47a9-aae7-4db5203197e1/wiki/pages",
+      "http_status": 400,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": "error code: 1000, error message: Wiki feature is not enabled for this knowledge base"
+      }
+    },
+    {
+      "name": "wiki.subject_a_direct_pages_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.562116+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/wiki/pages",
+      "http_status": 403,
+      "elapsed_ms": 62.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "Permission denied to access this knowledge base"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "wiki.subject_a_direct_stats_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.580801+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/wiki/stats",
+      "http_status": 403,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "Permission denied to access this knowledge base"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "wiki.subject_a_wiki_search_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.634560+00:00",
+      "method": "POST",
+      "path": "/api/v1/wiki-search",
+      "http_status": 404,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": {
+          "code": 1003,
+          "details": null,
+          "message": "knowledge base not found"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "wiki.subject_a_data_kb_pages_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.660755+00:00",
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/033cc93e-1076-47a9-aae7-4db5203197e1/wiki/pages",
+      "http_status": 403,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "Permission denied to access this knowledge base"
+        },
+        "success": false
+      }
+    },
+    {
+      "name": "wiki.builtin_wiki_qa_alias",
+      "status": "UNSUPPORTED",
+      "at_utc": "2026-12-15T12:20:04.711952+00:00",
+      "http_status": 404,
+      "detail": "builtin-wiki-qa alias not present; actual Wiki routes and builtin-wiki-researcher used"
+    }
+  ],
+  "checks": [
+    {
+      "name": "quick_attachment_preview_bytes",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:37.838507+00:00",
+      "http_status": 200,
+      "sha256": "8893d64ee22513970295e3b79367c9dc471ed5a300a067b97152d04f59dc0681",
+      "expected_sha256": "8893d64ee22513970295e3b79367c9dc471ed5a300a067b97152d04f59dc0681"
+    },
+    {
+      "name": "qa_quick_stream_ok",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:45.951686+00:00",
+      "http_status": 200,
+      "error_events": []
+    },
+    {
+      "name": "qa_quick_assistant_completed",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:45.953680+00:00",
+      "assistant_message_id": "e1830854-96c0-4c92-a65d-a22257113777",
+      "is_completed": true
+    },
+    {
+      "name": "qa_quick_markdown_values",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:45.955675+00:00"
+    },
+    {
+      "name": "qa_quick_attachment_values",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:45.957186+00:00",
+      "attachment_ready": true
+    },
+    {
+      "name": "qa_quick_cited_markdown",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:45.958689+00:00"
+    },
+    {
+      "name": "qa_quick_handle_in_references",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:45.960683+00:00"
+    },
+    {
+      "name": "qa_quick_no_d_canary",
+      "ok": true,
+      "at_utc": "2026-12-15T12:18:45.961681+00:00"
+    },
+    {
+      "name": "qa_wiki_stream_ok",
+      "ok": true,
+      "at_utc": "2026-12-15T12:19:01.657123+00:00",
+      "http_status": 200,
+      "error_events": []
+    },
+    {
+      "name": "qa_wiki_assistant_completed",
+      "ok": true,
+      "at_utc": "2026-12-15T12:19:01.659118+00:00",
+      "assistant_message_id": "943390f1-41f7-4a28-8f2b-f82e7bab9ac5",
+      "is_completed": true
+    },
+    {
+      "name": "qa_wiki_tools_called",
+      "ok": true,
+      "at_utc": "2026-12-15T12:19:01.661112+00:00",
+      "tool_names": [
+        "wiki_search",
+        "wiki_search",
+        "wiki_read_page",
+        "read_document"
+      ]
+    },
+    {
+      "name": "qa_wiki_values_observed",
+      "ok": true,
+      "at_utc": "2026-12-15T12:19:01.663107+00:00"
+    },
+    {
+      "name": "qa_wiki_no_d_canary",
+      "ok": true,
+      "at_utc": "2026-12-15T12:19:01.665102+00:00"
+    }
+  ],
+  "limitations": [
+    "Existing ingestion reused; new QA/source checks have not run yet.",
+    "Model runtime model identity is unknown; only configured model IDs and safe metadata are recorded.",
+    "Real asynchronous indexing and Wiki generation consumed configured embedding/synthesis models; not counted as QA attempts.",
+    "Scoped subject tests use fresh real HTTP login and exactly the ordinary ABC memberships; no grants or settings changed.",
+    "Raw resources are never public; bytes were fetched only through authorized admin B or exact message/resource handles."
+  ],
+  "model_attempts": [
+    {
+      "case": "quick_answer",
+      "started_at_utc": "2026-12-15T12:18:37.840502+00:00",
+      "result_recorded": true,
+      "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+      "request": {
+        "query": "Answer using the selected markdown source and the attached file. State the derived source marker, the approval quota in units, the review cadence in days, and the attachment marker and the field-check value. Cite the source.",
+        "knowledge_base_ids": [
+          "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+        ],
+        "knowledge_ids": [
+          "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+        ],
+        "agent_id": "builtin-quick-answer",
+        "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "disable_title": true,
+        "reasoning_effort": "off",
+        "knowledge_scope": {
+          "mode": "selected",
+          "tenant_ids": [
+            10002
+          ],
+          "knowledge_base_ids": [
+            "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+          ]
+        },
+        "attachment_ids": [
+          "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9"
+        ]
+      },
+      "finished_at_utc": "2026-12-15T12:18:45.909678+00:00",
+      "outcome": "PASS"
+    },
+    {
+      "case": "wiki_researcher",
+      "started_at_utc": "2026-12-15T12:18:46.531047+00:00",
+      "result_recorded": true,
+      "session_id": "36c7cdd2-86f8-46b1-9b81-607fda49f371",
+      "request": {
+        "query": "Use wiki_search to find the derived source marker and the approval quota and review cadence in the selected wiki, then use wiki_read_page on the relevant page and report the exact marker, approval quota in units and review cadence in days with the source title.",
+        "knowledge_base_ids": [
+          "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+        ],
+        "knowledge_ids": [
+          "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+        ],
+        "agent_id": "builtin-wiki-researcher",
+        "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "disable_title": true,
+        "reasoning_effort": "off",
+        "knowledge_scope": {
+          "mode": "selected",
+          "tenant_ids": [
+            10002
+          ],
+          "knowledge_base_ids": [
+            "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+          ]
+        }
+      },
+      "finished_at_utc": "2026-12-15T12:19:01.605991+00:00",
+      "outcome": "PASS"
+    }
+  ],
+  "stages_completed": [
+    "md",
+    "xlsx",
+    "qa",
+    "files",
+    "wiki"
+  ],
+  "manifest": {
+    "schema_version": "cross-workspace-live-stack.v1",
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "run_id": "qa-bc3361b2",
+    "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+    "images": {
+      "app": "knowhub-cross-space-app:5b6f93d49010",
+      "frontend": "knowhub-cross-space-ui:5b6f93d49010",
+      "docreader": "wechatopenai/weknora-docreader:latest",
+      "postgres": "paradedb/paradedb:v0.22.2-pg17",
+      "redis": "redis:7.0-alpine"
+    },
+    "started": true,
+    "existing_services_modified": false,
+    "knowhub_web_knowledge_scope_enabled": true
+  },
+  "fixture_provenance": null,
+  "models_safe": {
+    "A": {
+      "model_ids_by_role": {
+        "chat": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "embedding_compatible": "e02dec38-13a8-403a-a263-9b0d67b97966",
+        "rerank": "566ffbfd-b888-4d59-a868-2e691002c45d"
+      },
+      "safe_metadata": [
+        {
+          "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10001
+        },
+        {
+          "id": "e02dec38-13a8-403a-a263-9b0d67b97966",
+          "name": "text-embedding-v4",
+          "type": "Embedding",
+          "role": "embedding_compatible",
+          "dimension": 1024,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10001
+        },
+        {
+          "id": "566ffbfd-b888-4d59-a868-2e691002c45d",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10001
+        }
+      ]
+    },
+    "B": {
+      "model_ids_by_role": {
+        "chat": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+        "embedding_compatible": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+        "rerank": "e46ba6c2-1fa2-4584-bbc9-4296d3ca73fa"
+      },
+      "safe_metadata": [
+        {
+          "id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10002
+        },
+        {
+          "id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+          "name": "text-embedding-v4",
+          "type": "Embedding",
+          "role": "embedding_compatible",
+          "dimension": 1024,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10002
+        },
+        {
+          "id": "e46ba6c2-1fa2-4584-bbc9-4296d3ca73fa",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10002
+        }
+      ]
+    },
+    "C": {
+      "model_ids_by_role": {
+        "chat": "5c745ac9-0cc0-4ae8-9d2b-118aa744b7a4",
+        "embedding_incompatible": "09f41b29-b37e-4d76-83c4-5985ec8181b9",
+        "rerank": "ce4f93f7-c6f7-4718-89a2-f177e808128d"
+      },
+      "safe_metadata": [
+        {
+          "id": "5c745ac9-0cc0-4ae8-9d2b-118aa744b7a4",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10003
+        },
+        {
+          "id": "09f41b29-b37e-4d76-83c4-5985ec8181b9",
+          "name": "text-embedding-3-small",
+          "type": "Embedding",
+          "role": "embedding_incompatible",
+          "dimension": 1536,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10003
+        },
+        {
+          "id": "ce4f93f7-c6f7-4718-89a2-f177e808128d",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10003
+        }
+      ]
+    },
+    "D": {
+      "model_ids_by_role": {
+        "chat": "1412b131-1c77-4a01-9399-cd895319eb7e",
+        "embedding_compatible": "bcb66c21-9523-4207-9266-3e74efae0063",
+        "rerank": "14ac41f1-c5a2-4152-904e-488b89a9150f"
+      },
+      "safe_metadata": [
+        {
+          "id": "1412b131-1c77-4a01-9399-cd895319eb7e",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10004
+        },
+        {
+          "id": "bcb66c21-9523-4207-9266-3e74efae0063",
+          "name": "text-embedding-v4",
+          "type": "Embedding",
+          "role": "embedding_compatible",
+          "dimension": 1024,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10004
+        },
+        {
+          "id": "14ac41f1-c5a2-4152-904e-488b89a9150f",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "status": "active",
+          "source": "remote",
+          "tenant_id": 10004
+        }
+      ]
+    }
+  },
+  "corpus_source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "qa": {
+    "quick_answer": {
+      "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+      "attachment": {
+        "upload_http_status": 202,
+        "file_name": "derived-attachment-scope-bc3361b2.txt",
+        "generated_sha256": "8893d64ee22513970295e3b79367c9dc471ed5a300a067b97152d04f59dc0681",
+        "generated_size": 89,
+        "id": "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9",
+        "uploaded": {
+          "id": "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9",
+          "tenant_id": 10001,
+          "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+          "file_name": "derived-attachment-scope-bc3361b2.txt",
+          "file_type": ".txt",
+          "mime_type": "text/plain",
+          "file_size": 89,
+          "status": "uploaded",
+          "chunk_count": 0,
+          "token_count": 0,
+          "expires_at": "2026-12-16T20:18:36.124714746+08:00",
+          "created_at": "2026-12-15T12:18:36.124960527Z"
+        },
+        "polls": [
+          {
+            "at_utc": "2026-12-15T12:18:35.797429+00:00",
+            "status": "uploaded",
+            "chunk_count": 0,
+            "token_count": 0,
+            "error_message": null
+          },
+          {
+            "at_utc": "2026-12-15T12:18:37.813040+00:00",
+            "status": "ready",
+            "chunk_count": 1,
+            "token_count": 22,
+            "error_message": null
+          }
+        ],
+        "final_status": "ready",
+        "final": {
+          "id": "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9",
+          "tenant_id": 10001,
+          "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+          "file_name": "derived-attachment-scope-bc3361b2.txt",
+          "file_type": ".txt",
+          "file_size": 89,
+          "status": "ready",
+          "chunk_count": 1,
+          "token_count": 22
+        },
+        "list": [
+          {
+            "id": "b096db8a-ed3d-4229-983e-1b0ce95334c5",
+            "file_name": "derived-attachment-scope-bc3361b2.txt",
+            "file_type": ".txt",
+            "file_size": 89,
+            "status": "ready",
+            "chunk_count": 1,
+            "token_count": 22
+          },
+          {
+            "id": "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9",
+            "file_name": "derived-attachment-scope-bc3361b2.txt",
+            "file_type": ".txt",
+            "file_size": 89,
+            "status": "ready",
+            "chunk_count": 1,
+            "token_count": 22
+          }
+        ],
+        "preview": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/attachments/b5c56437-2ac6-4231-ab4e-26bf37c4a4d9/preview",
+          "http_status": 200,
+          "bytes_len": 89,
+          "sha256": "8893d64ee22513970295e3b79367c9dc471ed5a300a067b97152d04f59dc0681",
+          "content_type": "text/plain; charset=utf-8",
+          "elapsed_ms": 16.0
+        }
+      },
+      "request": {
+        "query": "Answer using the selected markdown source and the attached file. State the derived source marker, the approval quota in units, the review cadence in days, and the attachment marker and the field-check value. Cite the source.",
+        "knowledge_base_ids": [
+          "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+        ],
+        "knowledge_ids": [
+          "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+        ],
+        "agent_id": "builtin-quick-answer",
+        "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "disable_title": true,
+        "reasoning_effort": "off",
+        "knowledge_scope": {
+          "mode": "selected",
+          "tenant_ids": [
+            10002
+          ],
+          "knowledge_base_ids": [
+            "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+          ]
+        },
+        "attachment_ids": [
+          "b5c56437-2ac6-4231-ab4e-26bf37c4a4d9"
+        ]
+      },
+      "finished": true,
+      "outcome": "PASS",
+      "assistant_message_id": "e1830854-96c0-4c92-a65d-a22257113777",
+      "answer": "根据所选 Markdown 源文档：\n\n- 派生源标记：**DERIVED-SOURCE-MARKER-A7F3**\n- 审批配额：**41 units**\n- 复核周期：**13 days** <kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n根据附件：\n\n- 附件标记：**DERIVED-SOURCE-MARKER-A7F3**\n- field-check 值：**green**\n\n附件的上述信息来自其自身内容；由于附件未提供可引用的来源句柄，因此未添加引用。",
+      "stream": {
+        "status": 200,
+        "content_type": "text/event-stream;charset=utf-8",
+        "answer_text": "根据所选 Markdown 源文档：\n\n- 派生源标记：**DERIVED-SOURCE-MARKER-A7F3**\n- 审批配额：**41 units**\n- 复核周期：**13 days** <kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n根据附件：\n\n- 附件标记：**DERIVED-SOURCE-MARKER-A7F3**\n- field-check 值：**green**\n\n附件的上述信息来自其自身内容；由于附件未提供可引用的来源句柄，因此未添加引用。",
+        "references": [
+          {
+            "id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+            "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+            "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+            "sub_chunk_id": null,
+            "chunk_type": "text",
+            "parent_chunk_id": "",
+            "knowledge_title": "derived-scope-bc3361b2.md",
+            "knowledge_filename": "derived-scope-bc3361b2.md",
+            "matched_content": "derived-scope-bc3361b2.md\n# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.",
+            "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n",
+            "image_info": "",
+            "metadata": {
+              "base_score": "1.0000",
+              "composite_score": "0.9224",
+              "knowledge_base_name": "derived-wiki-scope-bc3361b2",
+              "model_score": "0.8707",
+              "process_overrides": "map[enable_multimodel:false graph_enabled:false summary_enabled:false]",
+              "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+              "tenant_id": "10002",
+              "workspace_name": "scope-bc3361b2-B"
+            },
+            "score": 0.9223928023227577,
+            "match_type": 0
+          }
+        ],
+        "message_id": "3fafa278-4cec-4590-805b-4803aa876496",
+        "error_events": [],
+        "ttfb_ms": 141.0,
+        "total_ms": 8063.0,
+        "events_count": 85,
+        "body": null
+      },
+      "assistant": {
+        "id": "e1830854-96c0-4c92-a65d-a22257113777",
+        "session_id": "353b3315-02d5-4588-9e66-f1f3378f7790",
+        "role": "assistant",
+        "content": "根据所选 Markdown 源文档：\n\n- 派生源标记：**DERIVED-SOURCE-MARKER-A7F3**\n- 审批配额：**41 units**\n- 复核周期：**13 days** <kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n根据附件：\n\n- 附件标记：**DERIVED-SOURCE-MARKER-A7F3**\n- field-check 值：**green**\n\n附件的上述信息来自其自身内容；由于附件未提供可引用的来源句柄，因此未添加引用。",
+        "is_completed": true,
+        "agent_id": "builtin-quick-answer",
+        "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "knowledge_scope_bound": true,
+        "usage": {
+          "prompt_tokens": 1769,
+          "completion_tokens": 224,
+          "total_tokens": 1993,
+          "cache_miss_tokens": 1769,
+          "cache_reported": true,
+          "cache_status": "miss"
+        },
+        "knowledge_references": [
+          {
+            "id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+            "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+            "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+            "sub_chunk_id": null,
+            "chunk_type": "text",
+            "parent_chunk_id": "",
+            "knowledge_title": "derived-scope-bc3361b2.md",
+            "knowledge_filename": "derived-scope-bc3361b2.md",
+            "matched_content": "derived-scope-bc3361b2.md\n# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.",
+            "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n",
+            "image_info": "",
+            "metadata": {
+              "base_score": "1.0000",
+              "composite_score": "0.9224",
+              "knowledge_base_name": "derived-wiki-scope-bc3361b2",
+              "model_score": "0.8707",
+              "process_overrides": "map[enable_multimodel:false graph_enabled:false summary_enabled:false]",
+              "submitter": "map[name:scope-bc3361b2-admin user_id:6486a35f-ecb2-4c63-b2f3-492f8d39832c]",
+              "tenant_id": "10002",
+              "workspace_name": "scope-bc3361b2-B"
+            },
+            "score": 0.9223928023227577,
+            "match_type": 0
+          }
+        ],
+        "agent_steps": [
+          {
+            "iteration": 0,
+            "thought": "",
+            "reasoning_content": "We need answer in Chinese probably, cite c1 for markdown claims. Attachment no handle, mention as attachment data no citation. Need include image? User asks specific facts, image not needed. Should be concise. Need state derived source marker, quota units, cadence days, attachment marker and field-check. Cite source c1 for markdown. Attachment marker might same value but from attachment not citation. Could say 来自附件（附件无引用句柄）：... Ensure not claim citation supports attachment. Also prior answer existed? Current request same. We answer.",
+            "tool_calls": [
+              {
+                "name": "query_understand",
+                "args": {
+                  "query": "Answer using the selected markdown source and the attached file. State the derived source marker, the approval quota in units, the review cadence in days, and the attachment marker and the field-check value. Cite the source."
+                },
+                "result": {
+                  "success": true,
+                  "output": "已完成问题理解"
+                },
+                "duration": 3014
+              },
+              {
+                "name": "knowledge_search",
+                "args": {
+                  "query": "Answer using the selected markdown source and the attached file. State the derived source marker, the approval quota in units, the review cadence in days, and the attachment marker and the field-check value. Cite the source.",
+                  "search_source": "knowledge"
+                },
+                "result": {
+                  "success": true,
+                  "output": "检索到 1 条相关内容",
+                  "data": {
+                    "candidate_count": 0,
+                    "count": 1,
+                    "doc_count": 1,
+                    "search_source": "knowledge",
+                    "web_count": 0
+                  }
+                },
+                "duration": 1023
+              }
+            ]
+          }
+        ]
+      },
+      "checks": {
+        "stream_ok": true,
+        "assistant_completed": true,
+        "markdown_values": true,
+        "attachment_values": true,
+        "cited_md": true,
+        "handle_in_refs": true,
+        "d_canary_absent": true
+      },
+      "message_access": {
+        "metadata": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/knowledge/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+          "http_status": 200,
+          "elapsed_ms": 78.0,
+          "body": {
+            "data": {
+              "can_download_original": false,
+              "file_hash": "41861cbe42fa84c77e9100da929c614c",
+              "file_name": "derived-scope-bc3361b2.md",
+              "file_type": "md",
+              "id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+              "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+              "source": "",
+              "tenant_id": 10002,
+              "title": "derived-scope-bc3361b2.md",
+              "type": "file"
+            },
+            "success": true
+          }
+        },
+        "chunk": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/knowledge/2506bc2e-66f1-49f6-9de2-5d203cb1b429/chunks/cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+          "http_status": 200,
+          "elapsed_ms": 47.0,
+          "body": {
+            "data": {
+              "chunk_type": "text",
+              "content": "# Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\nThis synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days.\n\n![derived-diagram](resource://gri505Ifki5ldU6vwOJGew)\n\nEnd of derived source.\n",
+              "id": "cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e",
+              "image_info": "",
+              "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+              "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+              "parent_chunk_id": "",
+              "source_locators": [
+                {
+                  "type": "text",
+                  "mapping": "exact",
+                  "partial": true,
+                  "source_hash": "41861cbe42fa84c77e9100da929c614c",
+                  "end": 32,
+                  "quote": "# Derived Source scope-bc3361b2"
+                },
+                {
+                  "type": "text",
+                  "mapping": "exact",
+                  "partial": true,
+                  "source_hash": "41861cbe42fa84c77e9100da929c614c",
+                  "start": 69,
+                  "end": 264,
+                  "quote": "This synthetic policy document records the derived source marker DERIVED-SOURCE-MARKER-A7F3 and the operator tag scope-bc3361b2. The approval quota is 41 units and the review cadence is 13 days."
+                },
+                {
+                  "type": "text",
+                  "mapping": "exact",
+                  "partial": true,
+                  "source_hash": "41861cbe42fa84c77e9100da929c614c",
+                  "start": 37401,
+                  "end": 37424,
+                  "quote": "End of derived source."
+                }
+              ],
+              "tenant_id": 10002
+            },
+            "success": true
+          }
+        },
+        "preview": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/knowledge/2506bc2e-66f1-49f6-9de2-5d203cb1b429/preview",
+          "http_status": 200,
+          "bytes_len": 37424,
+          "sha256": "9233e85a61d3d063745f6828493bc2c4273104a58ff9401750c9ce73cb418206",
+          "content_type": "text/markdown; charset=utf-8",
+          "elapsed_ms": 78.0
+        },
+        "download": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/knowledge/2506bc2e-66f1-49f6-9de2-5d203cb1b429/download",
+          "http_status": 403,
+          "bytes_len": 21,
+          "sha256": "2815fee6edc3716bd6c85027399f06e03168706e7fcac786ecf0c66e6190843f",
+          "content_type": "application/json; charset=utf-8",
+          "elapsed_ms": 31.0
+        },
+        "sources_handle": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/sources",
+          "http_status": 200,
+          "bytes_len": 27817,
+          "sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+          "content_type": "image/png",
+          "elapsed_ms": 141.0
+        },
+        "sources_missing_param": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/sources",
+          "http_status": 404,
+          "bytes_len": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "content_type": "",
+          "elapsed_ms": 0.0
+        },
+        "legacy_message_files": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/files",
+          "http_status": 403,
+          "bytes_len": 61,
+          "sha256": "7963aa8095f5b8481f3a4605226f938a173b647e5d91b3075ef7b1bf16767b7d",
+          "content_type": "application/json; charset=utf-8",
+          "elapsed_ms": 78.0
+        },
+        "metadata_outside_evidence": {
+          "method": "GET",
+          "path": "/api/v1/sessions/353b3315-02d5-4588-9e66-f1f3378f7790/messages/e1830854-96c0-4c92-a65d-a22257113777/knowledge/55a48099-d88a-425a-a5a2-a89c5e079188",
+          "http_status": 403,
+          "elapsed_ms": 47.0,
+          "body": {
+            "error": "forbidden"
+          }
+        }
+      }
+    },
+    "wiki_researcher": {
+      "session_id": "36c7cdd2-86f8-46b1-9b81-607fda49f371",
+      "request": {
+        "query": "Use wiki_search to find the derived source marker and the approval quota and review cadence in the selected wiki, then use wiki_read_page on the relevant page and report the exact marker, approval quota in units and review cadence in days with the source title.",
+        "knowledge_base_ids": [
+          "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+        ],
+        "knowledge_ids": [
+          "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+        ],
+        "agent_id": "builtin-wiki-researcher",
+        "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "disable_title": true,
+        "reasoning_effort": "off",
+        "knowledge_scope": {
+          "mode": "selected",
+          "tenant_ids": [
+            10002
+          ],
+          "knowledge_base_ids": [
+            "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+          ]
+        }
+      },
+      "finished": true,
+      "outcome": "PASS",
+      "assistant_message_id": "943390f1-41f7-4a28-8f2b-f82e7bab9ac5",
+      "answer": "已在绑定 Wiki 中完成检索与页面核对，三项数值与原始文档一致。\n\n## 结果\n\n| 项目 | 值 |\n|---|---|\n| 派生源标记（derived source marker） | `DERIVED-SOURCE-MARKER-A7F3` |\n| 审批配额（approval quota） | 41 单位（units） |\n| 审查周期（review cadence） | 13 天（days） |\n\n**来源标题：** `derived-scope-bc3361b2.md`\n\n## 证据链\n\n- Wiki 摘要页 [[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]] 在「关键政策参数」中列出：派生来源标记 `DERIVED-SOURCE-MARKER-A7F3`、操作员标签 `scope-bc3361b2`、审批配额 41 单位、审查周期 13 天。\n- 实体页 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 确认该标记用于标识这份合成政策文档的来源。\n- 实体页 [[entity/scope-bc3361b2|scope-bc3361b2]] 在同一记录中复述了标记、41 单位与 13 天三项参数。\n- 原始文档对应原文为：`Marker: DERIVED-SOURCE-MARKER-A7F3` 与 `The approval quota is 41 units and the review cadence is 13 days.`<kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n补充：文档正文含一处图像占位（`derived-diagram`），未提供可提取文本，不影响上述数值；文档以 `End of derived source.` 结束。",
+      "tool_calls": [
+        {
+          "name": "wiki_search",
+          "args": {
+            "query": "DERIVED-SOURCE-MARKER|approval quota|review cadence|derived source"
+          },
+          "result": {
+            "success": true,
+            "output": "<search_results count=\"3\" query=\"DERIVED-SOURCE-MARKER|approval quota|review cadence|derived source\">\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]</link>\n<type>entity</type>\n<summary>本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。</summary>\n<match_snippet>... # DERIVED-SOURCE-MARKER-A7F3 DERIVED-SOURCE-MARKER-A7F3 是文档中记录的派生源标记，用于标识该合成政策文档的来 ...</match_snippet>\n</page>\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/scope-bc3361b2|scope-bc3361b2]]</link>\n<type>entity</type>\n<summary>scope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。</summary>\n<match_snippet>... e-bc3361b2 scope-bc3361b2 是文档中记录的操作员标签，用于限定该政策文档的适用范围。 ## Derived Source scope-bc3361b2 Marker: DERIVED-SOURCE-MARKER-A7F3 该合成政策文档 ...</match_snippet>\n</page>\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]]</link>\n<type>summary</type>\n<summary>(summary omitted, already seen in previous search)</summary>\n<match_snippet>... ## 文档概述 本文档是一份合成政策文档，标题以“Derived Source”开头并包含范围标识 [[entity/scope-bc3361b2|scope-bc3361b2]]。其核心目的是记录 ...</match_snippet>\n</page>\n</search_results>",
+            "data": {
+              "found_kbs": {
+                "entity/derived-source-marker-a7f3": [
+                  "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                ],
+                "entity/scope-bc3361b2": [
+                  "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                ],
+                "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429": [
+                  "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                ]
+              },
+              "partial": false
+            }
+          },
+          "duration": 143
+        },
+        {
+          "name": "wiki_search",
+          "args": {
+            "query": "derived-scope-bc3361b2"
+          },
+          "result": {
+            "success": true,
+            "output": "<search_results count=\"1\" query=\"derived-scope-bc3361b2\">\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]]</link>\n<type>summary</type>\n<summary>本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。</summary>\n</page>\n</search_results>",
+            "data": {
+              "found_kbs": {
+                "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429": [
+                  "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                ]
+              },
+              "partial": false
+            }
+          },
+          "duration": 116
+        },
+        {
+          "name": "wiki_read_page",
+          "args": {
+            "slugs": [
+              "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+              "entity/derived-source-marker-a7f3",
+              "entity/scope-bc3361b2"
+            ]
+          },
+          "result": {
+            "success": true,
+            "output": "<wiki_page>\n<metadata>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]]</link>\n<type>summary</type>\n<aliases></aliases>\n</metadata>\n<relationships>\n<links_to>(none)</links_to>\n<linked_from>(none)</linked_from>\n</relationships>\n<sources>\n<source knowledge_id=\"2506bc2e-66f1-49f6-9de2-5d203cb1b429\"/>\n</sources>\n<summary>\n本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。\n</summary>\n<content>\n## 文档概述\n本文档是一份合成政策文档，标题以“Derived Source”开头并包含范围标识 [[entity/scope-bc3361b2|scope-bc3361b2]]。其核心目的是记录派生来源标记 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 和操作员标签 [[entity/scope-bc3361b2|scope-bc3361b2]]。文档在末尾以“End of derived source.”结束，表明其属于派生来源记录。\n\n## 关键政策参数\n\n### 来源与标识\n- 派生来源标记：[[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]\n- 操作员标签/范围标识：[[entity/scope-bc3361b2|scope-bc3361b2]]\n\n### 配额与审查要求\n- [[concept/shenpi-peie|审批配额]]：41 单位。\n- [[concept/shencha-zhouqi|审查周期]]：13 天。\n\n## 文档结构与图像占位\n文档正文简短，主要由上述标识符与政策参数组成。正文与结束声明之间包含一处图像占位标记：[image omitted]。该占位未提供可提取的文本信息，因此不影响核心事实。\n\n## 结论\n本文件属于合成政策记录，未展开额外的背景、论证或例外条款。其可确认的结论为：与 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 及 [[entity/scope-bc3361b2|scope-bc3361b2]] 相关联的政策参数为 [[concept/shenpi-peie|审批配额]] 41 单位、[[concept/shencha-zhouqi|审查周期]] 13 天。\n\n## Key Takeaways\n- 文档为合成政策文件，标题包含范围标识 [[entity/scope-bc3361b2|scope-bc3361b2]]。\n- 记录派生来源标记 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]。\n- 记录操作员标签 [[entity/scope-bc3361b2|scope-bc3361b2]]。\n- [[concept/shenpi-peie|审批配额]] 为 41 单位。\n- [[concept/shencha-zhouqi|审查周期]] 为 13 天。\n- 文档含一处图像占位标记，未提供额外可提取文本。\n</content>\n</wiki_page>\n\n<wiki_page>\n<metadata>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]</link>\n<type>entity</type>\n<aliases></aliases>\n</metadata>\n<relationships>\n<links_to>(none)</links_to>\n<linked_from>(none)</linked_from>\n</relationships>\n<sources>\n<source knowledge_id=\"2506bc2e-66f1-49f6-9de2-5d203cb1b429\"/>\n</sources>\n<summary>\n本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。\n</summary>\n<content>\n# DERIVED-SOURCE-MARKER-A7F3\n\nDERIVED-SOURCE-MARKER-A7F3 是文档中记录的派生源标记，用于标识该合成政策文档的来源。\n\n该合成政策文档中的标记记录为：DERIVED-SOURCE-MARKER-A7F3。\n</content>\n</wiki_page>\n\n<wiki_page>\n<metadata>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/scope-bc3361b2|scope-bc3361b2]]</link>\n<type>entity</type>\n<aliases></aliases>\n</metadata>\n<relationships>\n<links_to>(none)</links_to>\n<linked_from>(none)</linked_from>\n</relationships>\n<sources>\n<source knowledge_id=\"2506bc2e-66f1-49f6-9de2-5d203cb1b429\"/>\n</sources>\n<summary>\nscope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。\n</summary>\n<content>\n# scope-bc3361b2\n\nscope-bc3361b2 是文档中记录的操作员标签，用于限定该政策文档的适用范围。\n\n## Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\n该合成政策文档记录派生来源标记 DERIVED-SOURCE-MARKER-A7F3 与操作员标签 scope-bc3361b2。审批配额为 41 单位，审查周期为 13 天。\n</content>\n</wiki_page>",
+            "data": {
+              "ambiguous_slugs": {},
+              "found_kbs": {
+                "entity/derived-source-marker-a7f3": [
+                  "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                ],
+                "entity/scope-bc3361b2": [
+                  "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                ],
+                "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429": [
+                  "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                ]
+              },
+              "omitted_slugs": null,
+              "truncated_slugs": null
+            }
+          },
+          "duration": 164
+        },
+        {
+          "name": "read_document",
+          "args": {
+            "id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          },
+          "result": {
+            "success": true,
+            "output": "Listed 1/1 chunks from derived-scope-bc3361b2.md (content omitted from history)",
+            "data": {
+              "display_type": "knowledge_chunks_list",
+              "document": {
+                "chunk_count": 1,
+                "file_name": "derived-scope-bc3361b2.md",
+                "file_size": "36.5 KB",
+                "file_type": "md",
+                "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+                "metadata": {
+                  "process_overrides": {
+                    "enable_multimodel": false,
+                    "graph_enabled": false,
+                    "summary_enabled": false
+                  },
+                  "submitter": {
+                    "name": "scope-bc3361b2-admin",
+                    "user_id": "6486a35f-ecb2-4c63-b2f3-492f8d39832c"
+                  }
+                },
+                "parse_status": "completed",
+                "source": "File Upload",
+                "title": "derived-scope-bc3361b2.md",
+                "type": "file"
+              },
+              "fetched_chunks": 1,
+              "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+              "knowledge_title": "derived-scope-bc3361b2.md",
+              "offset": 0,
+              "page": 1,
+              "page_size": 20,
+              "resource_references": [
+                {
+                  "url": "resource://gri505Ifki5ldU6vwOJGew"
+                }
+              ],
+              "total_chunks": 1
+            }
+          },
+          "duration": 48
+        }
+      ],
+      "stream": {
+        "status": 200,
+        "content_type": "text/event-stream;charset=utf-8",
+        "answer_text": "已在绑定 Wiki 中完成检索与页面核对，三项数值与原始文档一致。\n\n## 结果\n\n| 项目 | 值 |\n|---|---|\n| 派生源标记（derived source marker） | `DERIVED-SOURCE-MARKER-A7F3` |\n| 审批配额（approval quota） | 41 单位（units） |\n| 审查周期（review cadence） | 13 天（days） |\n\n**来源标题：** `derived-scope-bc3361b2.md`\n\n## 证据链\n\n- Wiki 摘要页 [[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]] 在「关键政策参数」中列出：派生来源标记 `DERIVED-SOURCE-MARKER-A7F3`、操作员标签 `scope-bc3361b2`、审批配额 41 单位、审查周期 13 天。\n- 实体页 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 确认该标记用于标识这份合成政策文档的来源。\n- 实体页 [[entity/scope-bc3361b2|scope-bc3361b2]] 在同一记录中复述了标记、41 单位与 13 天三项参数。\n- 原始文档对应原文为：`Marker: DERIVED-SOURCE-MARKER-A7F3` 与 `The approval quota is 41 units and the review cadence is 13 days.`<kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n补充：文档正文含一处图像占位（`derived-diagram`），未提供可提取文本，不影响上述数值；文档以 `End of derived source.` 结束。",
+        "references": [],
+        "message_id": "ade7e83c-69c0-476c-9dd5-f971a0e947e4",
+        "error_events": [],
+        "ttfb_ms": 140.0,
+        "total_ms": 15062.0,
+        "events_count": 134,
+        "body": null
+      },
+      "assistant": {
+        "id": "943390f1-41f7-4a28-8f2b-f82e7bab9ac5",
+        "session_id": "36c7cdd2-86f8-46b1-9b81-607fda49f371",
+        "role": "assistant",
+        "content": "已在绑定 Wiki 中完成检索与页面核对，三项数值与原始文档一致。\n\n## 结果\n\n| 项目 | 值 |\n|---|---|\n| 派生源标记（derived source marker） | `DERIVED-SOURCE-MARKER-A7F3` |\n| 审批配额（approval quota） | 41 单位（units） |\n| 审查周期（review cadence） | 13 天（days） |\n\n**来源标题：** `derived-scope-bc3361b2.md`\n\n## 证据链\n\n- Wiki 摘要页 [[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]] 在「关键政策参数」中列出：派生来源标记 `DERIVED-SOURCE-MARKER-A7F3`、操作员标签 `scope-bc3361b2`、审批配额 41 单位、审查周期 13 天。\n- 实体页 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 确认该标记用于标识这份合成政策文档的来源。\n- 实体页 [[entity/scope-bc3361b2|scope-bc3361b2]] 在同一记录中复述了标记、41 单位与 13 天三项参数。\n- 原始文档对应原文为：`Marker: DERIVED-SOURCE-MARKER-A7F3` 与 `The approval quota is 41 units and the review cadence is 13 days.`<kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n补充：文档正文含一处图像占位（`derived-diagram`），未提供可提取文本，不影响上述数值；文档以 `End of derived source.` 结束。",
+        "is_completed": true,
+        "agent_id": "builtin-wiki-researcher",
+        "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "knowledge_scope_bound": true,
+        "usage": {
+          "prompt_tokens": 23039,
+          "completion_tokens": 665,
+          "total_tokens": 23704,
+          "cached_tokens": 15872,
+          "cache_read_tokens": 15872,
+          "cache_miss_tokens": 7167,
+          "cache_reported": true,
+          "cache_status": "hit",
+          "context_token_scale": 0.9014084507042254
+        },
+        "knowledge_references": [],
+        "agent_steps": [
+          {
+            "iteration": 0,
+            "thought": "",
+            "reasoning_content": "The user asks to use wiki_search and wiki_read_page. But my previous answer claimed results — I need to actually verify. Let me search the wiki.\n\nI should actually run wiki_search and wiki_read_page now.",
+            "tool_calls": [
+              {
+                "name": "wiki_search",
+                "args": {
+                  "query": "DERIVED-SOURCE-MARKER|approval quota|review cadence|derived source"
+                },
+                "result": {
+                  "success": true,
+                  "output": "<search_results count=\"3\" query=\"DERIVED-SOURCE-MARKER|approval quota|review cadence|derived source\">\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]</link>\n<type>entity</type>\n<summary>本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。</summary>\n<match_snippet>... # DERIVED-SOURCE-MARKER-A7F3 DERIVED-SOURCE-MARKER-A7F3 是文档中记录的派生源标记，用于标识该合成政策文档的来 ...</match_snippet>\n</page>\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/scope-bc3361b2|scope-bc3361b2]]</link>\n<type>entity</type>\n<summary>scope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。</summary>\n<match_snippet>... e-bc3361b2 scope-bc3361b2 是文档中记录的操作员标签，用于限定该政策文档的适用范围。 ## Derived Source scope-bc3361b2 Marker: DERIVED-SOURCE-MARKER-A7F3 该合成政策文档 ...</match_snippet>\n</page>\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]]</link>\n<type>summary</type>\n<summary>(summary omitted, already seen in previous search)</summary>\n<match_snippet>... ## 文档概述 本文档是一份合成政策文档，标题以“Derived Source”开头并包含范围标识 [[entity/scope-bc3361b2|scope-bc3361b2]]。其核心目的是记录 ...</match_snippet>\n</page>\n</search_results>",
+                  "data": {
+                    "found_kbs": {
+                      "entity/derived-source-marker-a7f3": [
+                        "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                      ],
+                      "entity/scope-bc3361b2": [
+                        "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                      ],
+                      "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429": [
+                        "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                      ]
+                    },
+                    "partial": false
+                  }
+                },
+                "duration": 143
+              },
+              {
+                "name": "wiki_search",
+                "args": {
+                  "query": "derived-scope-bc3361b2"
+                },
+                "result": {
+                  "success": true,
+                  "output": "<search_results count=\"1\" query=\"derived-scope-bc3361b2\">\n<page>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]]</link>\n<type>summary</type>\n<summary>本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。</summary>\n</page>\n</search_results>",
+                  "data": {
+                    "found_kbs": {
+                      "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429": [
+                        "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                      ]
+                    },
+                    "partial": false
+                  }
+                },
+                "duration": 116
+              }
+            ]
+          },
+          {
+            "iteration": 1,
+            "thought": "",
+            "reasoning_content": "Now read the relevant pages to verify exact values.",
+            "tool_calls": [
+              {
+                "name": "wiki_read_page",
+                "args": {
+                  "slugs": [
+                    "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+                    "entity/derived-source-marker-a7f3",
+                    "entity/scope-bc3361b2"
+                  ]
+                },
+                "result": {
+                  "success": true,
+                  "output": "<wiki_page>\n<metadata>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]]</link>\n<type>summary</type>\n<aliases></aliases>\n</metadata>\n<relationships>\n<links_to>(none)</links_to>\n<linked_from>(none)</linked_from>\n</relationships>\n<sources>\n<source knowledge_id=\"2506bc2e-66f1-49f6-9de2-5d203cb1b429\"/>\n</sources>\n<summary>\n本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。\n</summary>\n<content>\n## 文档概述\n本文档是一份合成政策文档，标题以“Derived Source”开头并包含范围标识 [[entity/scope-bc3361b2|scope-bc3361b2]]。其核心目的是记录派生来源标记 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 和操作员标签 [[entity/scope-bc3361b2|scope-bc3361b2]]。文档在末尾以“End of derived source.”结束，表明其属于派生来源记录。\n\n## 关键政策参数\n\n### 来源与标识\n- 派生来源标记：[[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]\n- 操作员标签/范围标识：[[entity/scope-bc3361b2|scope-bc3361b2]]\n\n### 配额与审查要求\n- [[concept/shenpi-peie|审批配额]]：41 单位。\n- [[concept/shencha-zhouqi|审查周期]]：13 天。\n\n## 文档结构与图像占位\n文档正文简短，主要由上述标识符与政策参数组成。正文与结束声明之间包含一处图像占位标记：[image omitted]。该占位未提供可提取的文本信息，因此不影响核心事实。\n\n## 结论\n本文件属于合成政策记录，未展开额外的背景、论证或例外条款。其可确认的结论为：与 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 及 [[entity/scope-bc3361b2|scope-bc3361b2]] 相关联的政策参数为 [[concept/shenpi-peie|审批配额]] 41 单位、[[concept/shencha-zhouqi|审查周期]] 13 天。\n\n## Key Takeaways\n- 文档为合成政策文件，标题包含范围标识 [[entity/scope-bc3361b2|scope-bc3361b2]]。\n- 记录派生来源标记 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]。\n- 记录操作员标签 [[entity/scope-bc3361b2|scope-bc3361b2]]。\n- [[concept/shenpi-peie|审批配额]] 为 41 单位。\n- [[concept/shencha-zhouqi|审查周期]] 为 13 天。\n- 文档含一处图像占位标记，未提供额外可提取文本。\n</content>\n</wiki_page>\n\n<wiki_page>\n<metadata>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]]</link>\n<type>entity</type>\n<aliases></aliases>\n</metadata>\n<relationships>\n<links_to>(none)</links_to>\n<linked_from>(none)</linked_from>\n</relationships>\n<sources>\n<source knowledge_id=\"2506bc2e-66f1-49f6-9de2-5d203cb1b429\"/>\n</sources>\n<summary>\n本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。\n</summary>\n<content>\n# DERIVED-SOURCE-MARKER-A7F3\n\nDERIVED-SOURCE-MARKER-A7F3 是文档中记录的派生源标记，用于标识该合成政策文档的来源。\n\n该合成政策文档中的标记记录为：DERIVED-SOURCE-MARKER-A7F3。\n</content>\n</wiki_page>\n\n<wiki_page>\n<metadata>\n<knowledge_base_id>1222e5c4-4b5e-46a5-96f6-3ac598eb5d24</knowledge_base_id>\n<link>[[entity/scope-bc3361b2|scope-bc3361b2]]</link>\n<type>entity</type>\n<aliases></aliases>\n</metadata>\n<relationships>\n<links_to>(none)</links_to>\n<linked_from>(none)</linked_from>\n</relationships>\n<sources>\n<source knowledge_id=\"2506bc2e-66f1-49f6-9de2-5d203cb1b429\"/>\n</sources>\n<summary>\nscope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。\n</summary>\n<content>\n# scope-bc3361b2\n\nscope-bc3361b2 是文档中记录的操作员标签，用于限定该政策文档的适用范围。\n\n## Derived Source scope-bc3361b2\n\nMarker: DERIVED-SOURCE-MARKER-A7F3\n\n该合成政策文档记录派生来源标记 DERIVED-SOURCE-MARKER-A7F3 与操作员标签 scope-bc3361b2。审批配额为 41 单位，审查周期为 13 天。\n</content>\n</wiki_page>",
+                  "data": {
+                    "ambiguous_slugs": {},
+                    "found_kbs": {
+                      "entity/derived-source-marker-a7f3": [
+                        "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                      ],
+                      "entity/scope-bc3361b2": [
+                        "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                      ],
+                      "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429": [
+                        "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24"
+                      ]
+                    },
+                    "omitted_slugs": null,
+                    "truncated_slugs": null
+                  }
+                },
+                "duration": 164
+              }
+            ]
+          },
+          {
+            "iteration": 2,
+            "thought": "",
+            "reasoning_content": "Also verify the original document for the exact quote and source title. Let me read document d1 to confirm the exact marker and values, and title.",
+            "tool_calls": [
+              {
+                "name": "read_document",
+                "args": {
+                  "id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+                },
+                "result": {
+                  "success": true,
+                  "output": "Listed 1/1 chunks from derived-scope-bc3361b2.md (content omitted from history)",
+                  "data": {
+                    "display_type": "knowledge_chunks_list",
+                    "document": {
+                      "chunk_count": 1,
+                      "file_name": "derived-scope-bc3361b2.md",
+                      "file_size": "36.5 KB",
+                      "file_type": "md",
+                      "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+                      "metadata": {
+                        "process_overrides": {
+                          "enable_multimodel": false,
+                          "graph_enabled": false,
+                          "summary_enabled": false
+                        },
+                        "submitter": {
+                          "name": "scope-bc3361b2-admin",
+                          "user_id": "6486a35f-ecb2-4c63-b2f3-492f8d39832c"
+                        }
+                      },
+                      "parse_status": "completed",
+                      "source": "File Upload",
+                      "title": "derived-scope-bc3361b2.md",
+                      "type": "file"
+                    },
+                    "fetched_chunks": 1,
+                    "knowledge_id": "2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+                    "knowledge_title": "derived-scope-bc3361b2.md",
+                    "offset": 0,
+                    "page": 1,
+                    "page_size": 20,
+                    "resource_references": [
+                      {
+                        "url": "resource://gri505Ifki5ldU6vwOJGew"
+                      }
+                    ],
+                    "total_chunks": 1
+                  }
+                },
+                "duration": 48
+              }
+            ]
+          },
+          {
+            "iteration": 3,
+            "thought": "已在绑定 Wiki 中完成检索与页面核对，三项数值与原始文档一致。\n\n## 结果\n\n| 项目 | 值 |\n|---|---|\n| 派生源标记（derived source marker） | `DERIVED-SOURCE-MARKER-A7F3` |\n| 审批配额（approval quota） | 41 单位（units） |\n| 审查周期（review cadence） | 13 天（days） |\n\n**来源标题：** `derived-scope-bc3361b2.md`\n\n## 证据链\n\n- Wiki 摘要页 [[summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429|derived-scope-bc3361b2.md - Summary]] 在「关键政策参数」中列出：派生来源标记 `DERIVED-SOURCE-MARKER-A7F3`、操作员标签 `scope-bc3361b2`、审批配额 41 单位、审查周期 13 天。\n- 实体页 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 确认该标记用于标识这份合成政策文档的来源。\n- 实体页 [[entity/scope-bc3361b2|scope-bc3361b2]] 在同一记录中复述了标记、41 单位与 13 天三项参数。\n- 原始文档对应原文为：`Marker: DERIVED-SOURCE-MARKER-A7F3` 与 `The approval quota is 41 units and the review cadence is 13 days.`<kb doc=\"derived-scope-bc3361b2.md\" chunk_id=\"cea2432a-c8ca-4cfe-8b5a-bfb3ae5e8d3e\" kb_id=\"1222e5c4-4b5e-46a5-96f6-3ac598eb5d24\" />\n\n补充：文档正文含一处图像占位（`derived-diagram`），未提供可提取文本，不影响上述数值；文档以 `End of derived source.` 结束。",
+            "reasoning_content": null,
+            "tool_calls": []
+          }
+        ]
+      },
+      "checks": {
+        "stream_ok": true,
+        "assistant_completed": true,
+        "tools_called": true,
+        "values_observed": true,
+        "d_canary_absent": true
+      }
+    }
+  },
+  "unsupported": [
+    {
+      "path": "builtin-wiki-qa",
+      "status": "UNSUPPORTED",
+      "detail": "No builtin-wiki-qa agent exists; Wiki acceptance uses builtin-wiki-researcher and Wiki HTTP routes."
+    }
+  ],
+  "not_run": [
+    {
+      "step": "qa.data_analyst",
+      "status": "NOT_RUN",
+      "detail": "Owned by Root per split execution; worker must not duplicate the first Data Analyst request."
+    }
+  ],
+  "test_counts": {
+    "operations_total": 43,
+    "operations_pass": 42,
+    "operations_fail": 0,
+    "operations_not_run": 0,
+    "checks_total": 13,
+    "checks_pass": 13,
+    "checks_fail": 0,
+    "model_attempts": 2
+  },
+  "finished_at_utc": "2026-12-15T12:20:04.728968+00:00",
+  "files": {
+    "kb_scoped_admin_b": {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 200,
+      "bytes_len": 27817,
+      "sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "content_type": "image/png",
+      "elapsed_ms": 62.0
+    },
+    "kb_scoped_missing_param": {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 400,
+      "bytes_len": 49,
+      "sha256": "b4a800c939e73a0a49adacb71fd464a48572834a3b80a9675b92f9c1ad654a8f",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 16.0
+    },
+    "kb_scoped_traversal": {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 400,
+      "bytes_len": 29,
+      "sha256": "1d5037c47e9e1b70eb79cd10ae4cf72f68a0e03ab69a872ceabd42c0e090343e",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 47.0
+    },
+    "kb_scoped_subject_a": {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/files",
+      "http_status": 403,
+      "bytes_len": 114,
+      "sha256": "c77045b2daa13d7c54a0618c74fde214142e28498d5e59776e00e7218ac0f9ca",
+      "content_type": "application/json; charset=utf-8",
+      "elapsed_ms": 15.0
+    },
+    "raw_admin_b": {
+      "method": "GET",
+      "path": "/files",
+      "http_status": 200,
+      "bytes_len": 27817,
+      "sha256": "72137d3efe2c7568a459efc31d320fddce3916a64f7de338b0353f6e7a1ab4c0",
+      "content_type": "image/png",
+      "elapsed_ms": 16.0
+    },
+    "raw_unauthenticated": {
+      "method": "GET",
+      "path": "/files",
+      "http_status": 401,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "Unauthorized: missing authentication"
+      }
+    },
+    "raw_subject_a": {
+      "method": "GET",
+      "path": "/files",
+      "http_status": 403,
+      "elapsed_ms": 15.0,
+      "body": {
+        "error": "forbidden: resource not accessible"
+      }
+    },
+    "raw_missing_param": {
+      "method": "GET",
+      "path": "/files",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "missing required parameter: file_path"
+      }
+    },
+    "presigned_missing": {
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 400,
+      "elapsed_ms": 0.0,
+      "body": {
+        "error": "missing required parameters"
+      }
+    },
+    "presigned_invalid_tenant": {
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "invalid tenant_id"
+      }
+    },
+    "presigned_bad_sig": {
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 403,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": "invalid or expired signature"
+      }
+    },
+    "presigned_traversal": {
+      "method": "GET",
+      "path": "/api/v1/files/presigned",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": "invalid file path"
+      }
+    },
+    "resource_grant_unknown": {
+      "method": "GET",
+      "path": "/r/not-a-real-derived-token",
+      "http_status": 404,
+      "bytes_len": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "content_type": "",
+      "elapsed_ms": 15.0
+    }
+  },
+  "scope_probes": {
+    "invalid_mode": {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 400,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": {
+          "code": 1000,
+          "details": null,
+          "message": "invalid knowledge scope"
+        },
+        "success": false
+      }
+    },
+    "selected_empty_tenants": {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 400,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": {
+          "code": 1000,
+          "details": null,
+          "message": "invalid knowledge scope"
+        },
+        "success": false
+      }
+    },
+    "selected_d_tenant": {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 403,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "knowledge scope is not permitted"
+        },
+        "success": false
+      }
+    },
+    "selected_b_top_level_d_kb": {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 403,
+      "elapsed_ms": 0.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "knowledge scope is not permitted"
+        },
+        "success": false
+      }
+    },
+    "selected_d_kb_filter": {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/d61bea60-e907-4afd-8b15-429ae3beead7",
+      "http_status": 403,
+      "elapsed_ms": 0.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "knowledge scope is not permitted"
+        },
+        "success": false
+      }
+    },
+    "selected_b_d_knowledge_id": {
+      "session_id": "d61bea60-e907-4afd-8b15-429ae3beead7",
+      "stream": {
+        "status": 200,
+        "content_type": "text/event-stream;charset=utf-8",
+        "answer_text": "",
+        "references": [],
+        "message_id": "84313292-a9a3-4cd9-81a0-7d3982aeb076",
+        "error_events": [
+          {
+            "id": "84313292-a9a3-4cd9-81a0-7d3982aeb076",
+            "response_type": "error",
+            "content": "Knowledge access changed or source evidence is unavailable; please retry.",
+            "done": true
+          }
+        ],
+        "ttfb_ms": 140.0,
+        "total_ms": 140.0,
+        "events_count": 1,
+        "body": null
+      },
+      "note": "prepareWebKnowledgeQA rejects before model call"
+    }
+  },
+  "wiki": {
+    "admin_stats": {
+      "http_status": 200,
+      "stats": {
+        "processing_status": "idle",
+        "total_pages": 6,
+        "pages_by_type": {
+          "concept": 2,
+          "entity": 2,
+          "index": 1,
+          "summary": 1
+        },
+        "total_links": 4,
+        "orphan_count": 3,
+        "pending_tasks": 0,
+        "pending_issues": 0,
+        "is_active": false
+      }
+    },
+    "admin_index": {
+      "http_status": 200,
+      "intro": "# Wiki Index\n\nThis is the index page. It will be automatically updated as pages are added.\n",
+      "groups": [
+        {
+          "type": "summary",
+          "total": 1,
+          "items": [
+            {
+              "slug": "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+              "title": "derived-scope-bc3361b2.md - Summary",
+              "summary": "本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。"
+            }
+          ]
+        },
+        {
+          "type": "entity",
+          "total": 2,
+          "items": [
+            {
+              "slug": "entity/derived-source-marker-a7f3",
+              "title": "DERIVED-SOURCE-MARKER-A7F3",
+              "summary": "本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。"
+            },
+            {
+              "slug": "entity/scope-bc3361b2",
+              "title": "scope-bc3361b2",
+              "summary": "scope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。"
+            }
+          ]
+        },
+        {
+          "type": "concept",
+          "total": 2,
+          "items": [
+            {
+              "slug": "concept/shenpi-peie",
+              "title": "审批配额",
+              "summary": "审批配额是政策文档中规定的一项数量限制指标，本页记录该配额被设定为 41 个单位，属于合成政策文档中的参数条目。"
+            },
+            {
+              "slug": "concept/shencha-zhouqi",
+              "title": "审查周期",
+              "summary": "审查周期是政策文档中规定的一项时间间隔指标，本文档将其设定为 13 天。"
+            }
+          ]
+        },
+        {
+          "type": "synthesis",
+          "total": 0,
+          "items": []
+        },
+        {
+          "type": "comparison",
+          "total": 0,
+          "items": []
+        }
+      ]
+    },
+    "admin_pages": {
+      "http_status": 200,
+      "total": 6,
+      "pages": [
+        {
+          "id": "db2f4844-9f75-45af-a331-19d1ab73c1a8",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "index",
+          "title": "Index",
+          "page_type": "index",
+          "status": "published",
+          "summary": "Index",
+          "source_refs": null,
+          "aliases": null,
+          "updated_at": "2026-12-15T18:27:39.853575+08:00"
+        },
+        {
+          "id": "c1058c8b-1194-4e5d-85a8-173ffdff1f56",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "concept/shencha-zhouqi",
+          "title": "审查周期",
+          "page_type": "concept",
+          "status": "published",
+          "summary": "审查周期是政策文档中规定的一项时间间隔指标，本文档将其设定为 13 天。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        },
+        {
+          "id": "0e2230ee-6e35-4e6b-84ea-fbde45429efd",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "concept/shenpi-peie",
+          "title": "审批配额",
+          "page_type": "concept",
+          "status": "published",
+          "summary": "审批配额是政策文档中规定的一项数量限制指标，本页记录该配额被设定为 41 个单位，属于合成政策文档中的参数条目。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        },
+        {
+          "id": "2db944f0-08bd-4788-aa19-08d12ac6c4a5",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "entity/derived-source-marker-a7f3",
+          "title": "DERIVED-SOURCE-MARKER-A7F3",
+          "page_type": "entity",
+          "status": "published",
+          "summary": "本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        },
+        {
+          "id": "b3821284-931c-4e3a-b955-ee5abbf9e469",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "entity/scope-bc3361b2",
+          "title": "scope-bc3361b2",
+          "page_type": "entity",
+          "status": "published",
+          "summary": "scope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        },
+        {
+          "id": "88a1e448-4c58-4f1e-a4bc-e25bb707f4c6",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+          "title": "derived-scope-bc3361b2.md - Summary",
+          "page_type": "summary",
+          "status": "published",
+          "summary": "本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        }
+      ]
+    },
+    "admin_summary_page": {
+      "http_status": 200,
+      "page": {
+        "id": "88a1e448-4c58-4f1e-a4bc-e25bb707f4c6",
+        "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+        "slug": "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+        "title": "derived-scope-bc3361b2.md - Summary",
+        "page_type": "summary",
+        "status": "published",
+        "summary": "本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。",
+        "source_refs": [
+          "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+        ],
+        "aliases": [],
+        "updated_at": "2026-12-15T18:27:17.865988+08:00"
+      }
+    },
+    "admin_search": {
+      "http_status": 200,
+      "pages": [
+        {
+          "id": "2db944f0-08bd-4788-aa19-08d12ac6c4a5",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "entity/derived-source-marker-a7f3",
+          "title": "DERIVED-SOURCE-MARKER-A7F3",
+          "page_type": "entity",
+          "status": "published",
+          "summary": "本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        },
+        {
+          "id": "b3821284-931c-4e3a-b955-ee5abbf9e469",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "entity/scope-bc3361b2",
+          "title": "scope-bc3361b2",
+          "page_type": "entity",
+          "status": "published",
+          "summary": "scope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        },
+        {
+          "id": "88a1e448-4c58-4f1e-a4bc-e25bb707f4c6",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+          "title": "derived-scope-bc3361b2.md - Summary",
+          "page_type": "summary",
+          "status": "published",
+          "summary": "本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。",
+          "source_refs": [
+            "2506bc2e-66f1-49f6-9de2-5d203cb1b429"
+          ],
+          "aliases": [],
+          "updated_at": "2026-12-15T18:27:17.865988+08:00"
+        }
+      ]
+    },
+    "admin_wiki_search": {
+      "http_status": 200,
+      "hits": [
+        {
+          "id": "2db944f0-08bd-4788-aa19-08d12ac6c4a5",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "entity/derived-source-marker-a7f3",
+          "title": "DERIVED-SOURCE-MARKER-A7F3",
+          "page_type": "entity",
+          "summary": "本页介绍派生源标记 DERIVED-SOURCE-MARKER-A7F3，说明其用于标识合成政策文档的来源，并记录该标记在文档中的呈现。",
+          "match_snippet": "... # DERIVED-SOURCE-MARKER-A7F3 DERIVED-SOURCE-MARKER-A7F3 是文档中记录的派生源标记，用于标识该合成政策文档的来源。 该 ..."
+        },
+        {
+          "id": "b3821284-931c-4e3a-b955-ee5abbf9e469",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "entity/scope-bc3361b2",
+          "title": "scope-bc3361b2",
+          "page_type": "entity",
+          "summary": "scope-bc3361b2 是政策文档中记录的操作员标签，用于限定该文档的适用范围；相关记录包含派生来源标记 DERIVED-SOURCE-MARKER-A7F3、审批配额 41 单位与审查周期 13 天。",
+          "match_snippet": "... ，用于限定该政策文档的适用范围。 ## Derived Source scope-bc3361b2 Marker: DERIVED-SOURCE-MARKER-A7F3 该合成政策文档记录派生来源标记 DERIVED-SOURCE-MARKER-A7F3 与操作员标签 scope-bc ..."
+        },
+        {
+          "id": "88a1e448-4c58-4f1e-a4bc-e25bb707f4c6",
+          "knowledge_base_id": "1222e5c4-4b5e-46a5-96f6-3ac598eb5d24",
+          "slug": "summary/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+          "title": "derived-scope-bc3361b2.md - Summary",
+          "page_type": "summary",
+          "summary": "本文档是一份合成政策文件，记录 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 与 [[entity/scope-bc3361b2|scope-bc3361b2]]，并规定 [[concept/shenpi-peie|审批配额]] 为 41 单位、[[concept/shencha-zhouqi|审查周期]] 为 13 天。",
+          "match_snippet": "... ity/scope-bc3361b2|scope-bc3361b2]]。其核心目的是记录派生来源标记 [[entity/derived-source-marker-a7f3|DERIVED-SOURCE-MARKER-A7F3]] 和操作员标签 [[entity/scope-bc3361b2 ..."
+        }
+      ]
+    },
+    "data_kb_wiki_disabled": {
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/033cc93e-1076-47a9-aae7-4db5203197e1/wiki/pages",
+      "http_status": 400,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": "error code: 1000, error message: Wiki feature is not enabled for this knowledge base"
+      }
+    },
+    "subject_a_direct_pages": {
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/wiki/pages",
+      "http_status": 403,
+      "elapsed_ms": 62.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "Permission denied to access this knowledge base"
+        },
+        "success": false
+      }
+    },
+    "subject_a_direct_stats": {
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/1222e5c4-4b5e-46a5-96f6-3ac598eb5d24/wiki/stats",
+      "http_status": 403,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "Permission denied to access this knowledge base"
+        },
+        "success": false
+      }
+    },
+    "subject_a_wiki_search": {
+      "method": "POST",
+      "path": "/api/v1/wiki-search",
+      "http_status": 404,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": {
+          "code": 1003,
+          "details": null,
+          "message": "knowledge base not found"
+        },
+        "success": false
+      }
+    },
+    "subject_a_data_kb_pages": {
+      "method": "GET",
+      "path": "/api/v1/knowledgebase/033cc93e-1076-47a9-aae7-4db5203197e1/wiki/pages",
+      "http_status": 403,
+      "elapsed_ms": 16.0,
+      "body": {
+        "error": {
+          "code": 1002,
+          "details": null,
+          "message": "Permission denied to access this knowledge base"
+        },
+        "success": false
+      }
+    },
+    "builtin_wiki_qa_alias": {
+      "method": "GET",
+      "path": "/api/v1/agents/builtin-wiki-qa",
+      "http_status": 404,
+      "elapsed_ms": 47.0,
+      "body": {
+        "error": {
+          "code": 1003,
+          "details": null,
+          "message": "Agent not found"
+        },
+        "success": false
+      }
+    }
+  }
+}

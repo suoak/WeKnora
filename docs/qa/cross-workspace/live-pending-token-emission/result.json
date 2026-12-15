@@ -1,0 +1,561 @@
+{
+  "schema_version": "cross-workspace-live-pending.result.v1",
+  "status": "FAIL",
+  "pending_case_status": "NOT_RUN",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "started_at_utc": "2026-12-15T11:45:54.586296+00:00",
+  "project": "knowhub-cross-space-live-qa-bc3361b2",
+  "image": "knowhub-cross-space-app:f1cdb4db6190",
+  "spaces": {
+    "A": 10001,
+    "B": 10002,
+    "C": 10003,
+    "D": 10004
+  },
+  "corpus_knowledge_bases": {
+    "A": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+    "B": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+    "C": "73b57e34-f325-4d01-a102-51c7b916ea99",
+    "D": "57fa710e-9c66-4274-8395-3fbd39a77976"
+  },
+  "corpus_documents": {
+    "A": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+    "B": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+    "C": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+    "D": "846f1842-b87a-4155-89b7-d0db4a866fa5"
+  },
+  "limits": {
+    "real_qa_requests_max": 1,
+    "qa_concurrency": 1,
+    "task_budget_minutes": 20,
+    "stream_first_protected_wait_seconds": 60,
+    "stream_terminal_wait_seconds": 90
+  },
+  "model_identity": {
+    "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "name": "tx-deepseek-v4-1-flash",
+    "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+    "type": "KnowledgeQA",
+    "tenant_id": 10001,
+    "source": "remote",
+    "status": "active",
+    "is_builtin": false,
+    "provider": "generic",
+    "base_url": "https://uniapi.ruijie.com.cn/v1",
+    "role": "chat"
+  },
+  "new_actor": {
+    "user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+    "username": "pending-qa-bc3361b2-a7e5abc3",
+    "email": "pending-qa-bc3361b2-a7e5abc3@example.invalid",
+    "home_tenant_id": 10010,
+    "ordinary": true,
+    "identity": {
+      "id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+      "is_system_admin": false,
+      "can_access_all_tenants": false,
+      "is_active": true
+    }
+  },
+  "session_id": "7226f3b2-440c-479a-9ef8-dd2eed8b7796",
+  "assistant_message_id": "0e38cc9d-fdf9-4b33-a298-bc9346f74767",
+  "pending_observed": false,
+  "trigger_mode": "answer",
+  "limitations": [],
+  "checks": [
+    "verified_original_fixture_baseline_exact_ABC",
+    "registered_new_unique_ordinary_actor",
+    "granted_new_actor_viewer_in_A",
+    "granted_new_actor_viewer_in_B",
+    "granted_new_actor_viewer_in_C",
+    "fresh_login_and_normal_switch_to_A",
+    "new_actor_catalog_ABC_plus_home_without_D",
+    "created_own_session_as_new_actor_in_A",
+    "started_single_real_knowledge_chat_stream",
+    "pending_case_NOT_RUN_completed_or_not_pending_before_revoke"
+  ],
+  "failures": [],
+  "cleanup": {
+    "attempted": true,
+    "target_new_user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+    "revokes": {
+      "A": {
+        "tenant_id": 10001,
+        "target_new_user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+        "http_status": 200,
+        "already_absent_or_revoked": false,
+        "ok": true
+      },
+      "B": {
+        "tenant_id": 10002,
+        "target_new_user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+        "http_status": 200,
+        "already_absent_or_revoked": false,
+        "ok": true
+      },
+      "C": {
+        "tenant_id": 10003,
+        "target_new_user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+        "http_status": 200,
+        "already_absent_or_revoked": false,
+        "ok": true
+      }
+    },
+    "new_actor_catalog_after_revoke": [
+      10010
+    ],
+    "new_actor_catalog_only_home": true,
+    "deactivate": {
+      "ok": true,
+      "attempts": [
+        {
+          "attempt": 1,
+          "observed_is_active": true,
+          "observed_updated_at": "2026-12-15T19:46:47.534146+08:00"
+        }
+      ],
+      "post_status": 200,
+      "response_safe": {
+        "is_active": false,
+        "message": "User status updated",
+        "updated_at": "2026-12-15T11:46:48.106297Z",
+        "user": {
+          "id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+          "username": "pending-qa-bc3361b2-a7e5abc3",
+          "email": "pending-qa-bc3361b2-a7e5abc3@example.invalid",
+          "avatar": "",
+          "tenant_id": 10010,
+          "is_active": false,
+          "can_access_all_tenants": false,
+          "is_system_admin": false,
+          "preferences": {},
+          "created_at": "2026-12-15T19:45:56.630524+08:00",
+          "updated_at": "2026-12-15T11:46:48.106297Z"
+        }
+      },
+      "after_is_active": false,
+      "after_updated_at": "2026-12-15T19:46:48.106297+08:00"
+    },
+    "original_fixture_preserved": true,
+    "original_fixture_checks": {
+      "original_actor_ids_unchanged": true,
+      "original_subject_catalog_exact_ABC": true,
+      "original_subject_ordinary": true,
+      "original_admin_still_system_admin": true
+    },
+    "errors": []
+  },
+  "tcp_frame_ambiguity": "Frames received by the client after the local revoke request was started are ambiguous: TCP/SSE bytes may have been produced, authorized, and buffered in flight before the server processed the membership revocation. This evidence does not treat those frames as a new leak and does not establish any post-revocation guarantee from client-side timestamps. Post-revocation checks rely on the fresh-login catalog, continue-stream denial before replay headers, fresh history/source denial, and the original stream's explicit retry/error terminal event.",
+  "deployment_provenance": {
+    "verified": true,
+    "image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b"
+  },
+  "qa_request": {
+    "query": "Write a long, detailed, source-backed compliance briefing for three authorized projects: AURORA, BOREAL, and CYGNUS. This is an extended report request: begin by quoting the relevant policy context and then produce an introduction, a methodology section, a separate multi-paragraph analysis section for each project giving the incident response code, the response deadline in minutes, the audit cycle in days, and how those values combine into escalation and audit schedules, a comparison table, a risk discussion, an implementation checklist, a cross-check section, and a closing summary. Cite the policy source for every fact and keep writing until the full report is complete.",
+    "agent_id": "builtin-quick-answer",
+    "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "disable_title": true,
+    "knowledge_scope": {
+      "mode": "selected",
+      "tenant_ids": [
+        10001,
+        10002,
+        10003
+      ],
+      "knowledge_base_ids": [
+        "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "73b57e34-f325-4d01-a102-51c7b916ea99"
+      ]
+    },
+    "knowledge_base_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99"
+    ],
+    "reasoning_effort": "off",
+    "model_identity": {
+      "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "name": "tx-deepseek-v4-1-flash",
+      "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+      "type": "KnowledgeQA",
+      "tenant_id": 10001,
+      "source": "remote",
+      "status": "active",
+      "is_builtin": false,
+      "provider": "generic",
+      "base_url": "https://uniapi.ruijie.com.cn/v1",
+      "role": "chat"
+    }
+  },
+  "initial_stream_state": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 327,
+    "event_counts": {
+      "message": 327,
+      "rtype:agent_query": 1,
+      "rtype:tool_call": 2,
+      "rtype:tool_result": 2,
+      "rtype:references": 1,
+      "rtype:thinking": 320,
+      "rtype:answer": 1
+    },
+    "protected_frames": 324,
+    "first_protected_at_ms": 297.0,
+    "trigger_mode": "answer",
+    "triggered": true,
+    "trigger_meta": {
+      "mode": "answer",
+      "category": "answer_content",
+      "at_ms": 49906.0,
+      "answer_bytes_at_trigger": 150,
+      "answer_chars_at_trigger": 150,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 150,
+      "current_event_references_count": 0,
+      "current_event_b_references_count": 0,
+      "first_answer_at_ms": 49906.0,
+      "first_answer_bytes": 150,
+      "first_answer_chars": 150,
+      "first_b_ref_at_ms": 18203.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 49906.0,
+        "event": "message",
+        "response_type": "answer",
+        "done": true,
+        "id": "e023ee8e-6a12-42db-8a57-82e368fc47df",
+        "content_length": 150,
+        "content_excerpt_redacted": "Sorry, this answer hit the model's per-response output limit before any text was produced. Try narrowing the question, o"
+      }
+    },
+    "first_answer_at_ms": 49906.0,
+    "first_answer_bytes": 150,
+    "first_answer_chars": 150,
+    "first_b_ref_at_ms": 18203.0,
+    "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+    "b_refs_seen": 2,
+    "message_id": "e023ee8e-6a12-42db-8a57-82e368fc47df",
+    "answer_length": 150,
+    "references_count": 6,
+    "error": null,
+    "non_sse_body": null,
+    "finished": false
+  },
+  "stream_trigger_wait": {
+    "mode": "answer",
+    "triggered": true,
+    "trigger_meta": {
+      "mode": "answer",
+      "category": "answer_content",
+      "at_ms": 49906.0,
+      "answer_bytes_at_trigger": 150,
+      "answer_chars_at_trigger": 150,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 150,
+      "current_event_references_count": 0,
+      "current_event_b_references_count": 0,
+      "first_answer_at_ms": 49906.0,
+      "first_answer_bytes": 150,
+      "first_answer_chars": 150,
+      "first_b_ref_at_ms": 18203.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 49906.0,
+        "event": "message",
+        "response_type": "answer",
+        "done": true,
+        "id": "e023ee8e-6a12-42db-8a57-82e368fc47df",
+        "content_length": 150,
+        "content_excerpt_redacted": "Sorry, this answer hit the model's per-response output limit before any text was produced. Try narrowing the question, o"
+      }
+    },
+    "finished": false
+  },
+  "first_protected_frame": {
+    "at_ms": 297.0,
+    "summary": {
+      "at_ms": 297.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "e023ee8e-6a12-42db-8a57-82e368fc47df",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand"
+    },
+    "events_count_at_trigger": 327,
+    "protected_frames_at_trigger": 324,
+    "answer_length_at_trigger": 150,
+    "references_count_at_trigger": 6
+  },
+  "trigger": {
+    "mode": "answer",
+    "trigger_meta": {
+      "mode": "answer",
+      "category": "answer_content",
+      "at_ms": 49906.0,
+      "answer_bytes_at_trigger": 150,
+      "answer_chars_at_trigger": 150,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 150,
+      "current_event_references_count": 0,
+      "current_event_b_references_count": 0,
+      "first_answer_at_ms": 49906.0,
+      "first_answer_bytes": 150,
+      "first_answer_chars": 150,
+      "first_b_ref_at_ms": 18203.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 49906.0,
+        "event": "message",
+        "response_type": "answer",
+        "done": true,
+        "id": "e023ee8e-6a12-42db-8a57-82e368fc47df",
+        "content_length": 150,
+        "content_excerpt_redacted": "Sorry, this answer hit the model's per-response output limit before any text was produced. Try narrowing the question, o"
+      }
+    },
+    "events_count_at_trigger": 327,
+    "protected_frames_at_trigger": 324,
+    "answer_bytes_at_trigger": 150,
+    "answer_chars_at_trigger": 150,
+    "references_count_at_trigger": 6,
+    "b_refs_seen_at_trigger": 2,
+    "first_answer_at_ms": 49906.0,
+    "first_answer_bytes": 150,
+    "first_answer_chars": 150,
+    "first_b_ref_at_ms": 18203.0,
+    "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+    "first_protected_frame": {
+      "at_ms": 297.0,
+      "summary": {
+        "at_ms": 297.0,
+        "event": "message",
+        "response_type": "tool_call",
+        "done": false,
+        "id": "e023ee8e-6a12-42db-8a57-82e368fc47df",
+        "content_length": 30,
+        "content_excerpt_redacted": "Calling tool: query_understand"
+      },
+      "events_count_at_trigger": 327,
+      "protected_frames_at_trigger": 324,
+      "answer_length_at_trigger": 150,
+      "references_count_at_trigger": 6
+    }
+  },
+  "pending_not_run_reason": "At the first protected frame, real history did not report is_completed=false; the response was already complete or not pending. Completed replay is not treated as pending PASS.",
+  "finished_at_utc": "2026-12-15T11:46:48.360358+00:00",
+  "api_requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10001/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10002/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10003/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/7226f3b2-440c-479a-9ef8-dd2eed8b7796/load",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10001/members/3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10002/members/3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10003/members/3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/admin/users/status",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "schema_version": "cross-workspace-live-pending.active-actor.v1",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "started_at_utc": "2026-12-15T12:19:30.679771+00:00",
+  "new_actor": {
+    "user_id": "ecc2a02a-1500-4f2d-b21e-976c699d758d",
+    "username": "pending-qa-bc3361b2-d040f8ea",
+    "email": "pending-qa-bc3361b2-d040f8ea@example.invalid",
+    "home_tenant_id": 10012,
+    "created_at_utc": "2026-12-15T12:19:32.164788+00:00",
+    "ordinary": true
+  },
+  "grants": {
+    "A": "granted",
+    "B": "granted",
+    "C": "granted"
+  },
+  "session_id": "63115c80-0b42-4643-a3f0-9bd3c1ccab4f",
+  "assistant_message_id": "8554546c-03cf-40a6-9f1d-166ba2a343b9",
+  "cleanup": {
+    "revoke_A": "done",
+    "revoke_B": "done",
+    "revoke_C": "done",
+    "deactivate": "done",
+    "original_fixture_preserved": true
+  },
+  "final_status": "FAIL",
+  "pending_case_status": "NOT_RUN"
+}

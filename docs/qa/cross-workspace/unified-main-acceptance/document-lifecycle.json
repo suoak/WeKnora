@@ -1,0 +1,224 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "kind": "real document deletion and prior evidence reauthorization",
+  "checks": [
+    "new_document_real_answer_and_message_source_authorized_before_deletion",
+    "real_async_delete_removes_only_the_new_fixture_document",
+    "deleted_source_metadata_and_preview_denied",
+    "deleted_source_withholds_previously_completed_answer_and_evidence",
+    "deleted_source_cannot_replay_completed_SSE_buffer"
+  ],
+  "knowledge_base_id": "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a",
+  "knowledge_id": "5000df0f-16f7-422a-bd72-1accbe5745da",
+  "session_id": "248bc8bf-f9b2-4660-adbc-dc662bac65d5",
+  "answer": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 62,
+    "answer_text": "The policy states: \u201cThe LYRA response code is LYRA-FIXTURE-F26C4C0621623414.\u201d <kb doc=\"document-lifecycle-e90bccf737ed LYRA\" chunk_id=\"3eed05b6-825a-4ba3-a025-46931d6b0051\" kb_id=\"bf82fbf0-f0d2-43fd-aebe-4b839655ef1a\" />",
+    "references": [
+      {
+        "id": "3eed05b6-825a-4ba3-a025-46931d6b0051",
+        "content": "# LYRA lifecycle policy\n\nFictional test knowledge only.\nThe LYRA response code is LYRA-FIXTURE-F26C4C0621623414.",
+        "knowledge_id": "5000df0f-16f7-422a-bd72-1accbe5745da",
+        "chunk_index": 0,
+        "knowledge_title": "document-lifecycle-e90bccf737ed LYRA",
+        "start_at": 0,
+        "end_at": 112,
+        "seq": 0,
+        "score": 0.9550864937260398,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.9887",
+          "composite_score": "0.9551",
+          "content": "# LYRA lifecycle policy\n\nFictional test knowledge only.\nThe LYRA response code is LYRA-FIXTURE-F26C4C0621623414.\n",
+          "format": "markdown",
+          "knowledge_base_name": "document-lifecycle-e90bccf737ed",
+          "model_score": "0.9308",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-reader user_id:e6f4b631-8a3c-48fc-9278-0241b71f67d2]",
+          "tenant_id": "10001",
+          "updated_at": "2026-12-15T12:32:07Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-A"
+        },
+        "chunk_type": "text",
+        "parent_chunk_id": "",
+        "image_info": "",
+        "knowledge_filename": "document-lifecycle-e90bccf737ed LYRA.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "document-lifecycle-e90bccf737ed LYRA\n# LYRA lifecycle policy\n\nFictional test knowledge only.\nThe LYRA response code is LYRA-FIXTURE-F26C4C0621623414.",
+        "knowledge_description": "\u6587\u6863\u6807\u9898\u4e3a LYRA lifecycle policy\uff0c\u6b63\u6587\u4ec5\u5305\u542b\u4e00\u53e5\u58f0\u660e\u4e0e\u4e00\u4e2a\u6807\u8bc6\u7b26\u3002\u58f0\u660e\u6307\u51fa\u8be5\u5185\u5bb9\u4ec5\u4e3a\u865a\u6784\u7684\u6d4b\u8bd5\u77e5\u8bc6\uff0c\u4e0d\u542b\u771f\u5b9e\u4e1a\u52a1\u4fe1\u606f\uff1b\u968f\u540e\u7ed9\u51fa LYRA \u54cd\u5e94\u4ee3\u7801 LYRA-FIXTURE-F26C4C0621623414\u3002\u5168\u6587\u672a\u5c55\u5f00\u4efb\u4f55\u751f\u547d\u5468\u671f\u9636\u6bb5\u3001\u9002\u7528\u8303\u56f4\u3001\u5ba1\u6279\u6d41\u7a0b\u6216\u66f4\u65b0\u673a\u5236\u7b49\u5177\u4f53\u6761\u6b3e\uff0c\u56e0\u6b64\u65e0\u6cd5\u4ece\u4e2d\u83b7\u53d6\u5b9e\u8d28\u6027\u653f\u7b56\u5185\u5bb9\uff0c\u5176\u4f5c\u7528\u66f4\u63a5\u8fd1\u4e8e\u7528\u4e8e\u6d4b\u8bd5\u68c0\u7d22\u4e0e\u8bc6\u522b\u7684\u5360\u4f4d\u6837\u4f8b\u3002",
+        "knowledge_base_id": "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a"
+      },
+      {
+        "id": "88fbc785-d134-4417-87c0-b46f3d95cd3d",
+        "content": "# Summary\n\u4e00\u4efd\u4ec5\u542b\u865a\u6784\u58f0\u660e\u4e0e LYRA \u54cd\u5e94\u4ee3\u7801\u7684 LYRA \u751f\u547d\u5468\u671f\u7b56\u7565\u5360\u4f4d\u6837\u4f8b\uff0c\u65e0\u5177\u4f53\u653f\u7b56\u6761\u6b3e\u3002\n\n\u6587\u6863\u6807\u9898\u4e3a LYRA lifecycle policy\uff0c\u6b63\u6587\u4ec5\u5305\u542b\u4e00\u53e5\u58f0\u660e\u4e0e\u4e00\u4e2a\u6807\u8bc6\u7b26\u3002\u58f0\u660e\u6307\u51fa\u8be5\u5185\u5bb9\u4ec5\u4e3a\u865a\u6784\u7684\u6d4b\u8bd5\u77e5\u8bc6\uff0c\u4e0d\u542b\u771f\u5b9e\u4e1a\u52a1\u4fe1\u606f\uff1b\u968f\u540e\u7ed9\u51fa LYRA \u54cd\u5e94\u4ee3\u7801 LYRA-FIXTURE-F26C4C0621623414\u3002\u5168\u6587\u672a\u5c55\u5f00\u4efb\u4f55\u751f\u547d\u5468\u671f\u9636\u6bb5\u3001\u9002\u7528\u8303\u56f4\u3001\u5ba1\u6279\u6d41\u7a0b\u6216\u66f4\u65b0\u673a\u5236\u7b49\u5177\u4f53\u6761\u6b3e\uff0c\u56e0\u6b64\u65e0\u6cd5\u4ece\u4e2d\u83b7\u53d6\u5b9e\u8d28\u6027\u653f\u7b56\u5185\u5bb9\uff0c\u5176\u4f5c\u7528\u66f4\u63a5\u8fd1\u4e8e\u7528\u4e8e\u6d4b\u8bd5\u68c0\u7d22\u4e0e\u8bc6\u522b\u7684\u5360\u4f4d\u6837\u4f8b\u3002",
+        "knowledge_id": "5000df0f-16f7-422a-bd72-1accbe5745da",
+        "chunk_index": 1,
+        "knowledge_title": "document-lifecycle-e90bccf737ed LYRA",
+        "start_at": 0,
+        "end_at": 0,
+        "seq": 1,
+        "score": 0.8767726654083093,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.9952",
+          "composite_score": "0.8768",
+          "content": "# LYRA lifecycle policy\n\nFictional test knowledge only.\nThe LYRA response code is LYRA-FIXTURE-F26C4C0621623414.\n",
+          "format": "markdown",
+          "knowledge_base_name": "document-lifecycle-e90bccf737ed",
+          "model_score": "0.7970",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-reader user_id:e6f4b631-8a3c-48fc-9278-0241b71f67d2]",
+          "tenant_id": "10001",
+          "updated_at": "2026-12-15T12:32:07Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-A"
+        },
+        "chunk_type": "summary",
+        "parent_chunk_id": "3eed05b6-825a-4ba3-a025-46931d6b0051",
+        "image_info": "",
+        "knowledge_filename": "document-lifecycle-e90bccf737ed LYRA.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "# Summary\n\u4e00\u4efd\u4ec5\u542b\u865a\u6784\u58f0\u660e\u4e0e LYRA \u54cd\u5e94\u4ee3\u7801\u7684 LYRA \u751f\u547d\u5468\u671f\u7b56\u7565\u5360\u4f4d\u6837\u4f8b\uff0c\u65e0\u5177\u4f53\u653f\u7b56\u6761\u6b3e\u3002\n\n\u6587\u6863\u6807\u9898\u4e3a LYRA lifecycle policy\uff0c\u6b63\u6587\u4ec5\u5305\u542b\u4e00\u53e5\u58f0\u660e\u4e0e\u4e00\u4e2a\u6807\u8bc6\u7b26\u3002\u58f0\u660e\u6307\u51fa\u8be5\u5185\u5bb9\u4ec5\u4e3a\u865a\u6784\u7684\u6d4b\u8bd5\u77e5\u8bc6\uff0c\u4e0d\u542b\u771f\u5b9e\u4e1a\u52a1\u4fe1\u606f\uff1b\u968f\u540e\u7ed9\u51fa LYRA \u54cd\u5e94\u4ee3\u7801 LYRA-FIXTURE-F26C4C0621623414\u3002\u5168\u6587\u672a\u5c55\u5f00\u4efb\u4f55\u751f\u547d\u5468\u671f\u9636\u6bb5\u3001\u9002\u7528\u8303\u56f4\u3001\u5ba1\u6279\u6d41\u7a0b\u6216\u66f4\u65b0\u673a\u5236\u7b49\u5177\u4f53\u6761\u6b3e\uff0c\u56e0\u6b64\u65e0\u6cd5\u4ece\u4e2d\u83b7\u53d6\u5b9e\u8d28\u6027\u653f\u7b56\u5185\u5bb9\uff0c\u5176\u4f5c\u7528\u66f4\u63a5\u8fd1\u4e8e\u7528\u4e8e\u6d4b\u8bd5\u68c0\u7d22\u4e0e\u8bc6\u522b\u7684\u5360\u4f4d\u6837\u4f8b\u3002",
+        "knowledge_description": "\u6587\u6863\u6807\u9898\u4e3a LYRA lifecycle policy\uff0c\u6b63\u6587\u4ec5\u5305\u542b\u4e00\u53e5\u58f0\u660e\u4e0e\u4e00\u4e2a\u6807\u8bc6\u7b26\u3002\u58f0\u660e\u6307\u51fa\u8be5\u5185\u5bb9\u4ec5\u4e3a\u865a\u6784\u7684\u6d4b\u8bd5\u77e5\u8bc6\uff0c\u4e0d\u542b\u771f\u5b9e\u4e1a\u52a1\u4fe1\u606f\uff1b\u968f\u540e\u7ed9\u51fa LYRA \u54cd\u5e94\u4ee3\u7801 LYRA-FIXTURE-F26C4C0621623414\u3002\u5168\u6587\u672a\u5c55\u5f00\u4efb\u4f55\u751f\u547d\u5468\u671f\u9636\u6bb5\u3001\u9002\u7528\u8303\u56f4\u3001\u5ba1\u6279\u6d41\u7a0b\u6216\u66f4\u65b0\u673a\u5236\u7b49\u5177\u4f53\u6761\u6b3e\uff0c\u56e0\u6b64\u65e0\u6cd5\u4ece\u4e2d\u83b7\u53d6\u5b9e\u8d28\u6027\u653f\u7b56\u5185\u5bb9\uff0c\u5176\u4f5c\u7528\u66f4\u63a5\u8fd1\u4e8e\u7528\u4e8e\u6d4b\u8bd5\u68c0\u7d22\u4e0e\u8bc6\u522b\u7684\u5360\u4f4d\u6837\u4f8b\u3002",
+        "knowledge_base_id": "bf82fbf0-f0d2-43fd-aebe-4b839655ef1a"
+      }
+    ],
+    "message_id": "6ea01b59-60c1-4d04-90c8-d7e5b60f390d",
+    "error_events": [],
+    "ttfb_ms": 125.0,
+    "total_ms": 6828.0
+  },
+  "delete_task_id": "5c765017-8957-4538-804a-9d92a4f16045",
+  "delete_submitted_for_this_new_document_only": true,
+  "document_deleted_confirmed": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-bases",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-bases/bf82fbf0-f0d2-43fd-aebe-4b839655ef1a/knowledge/manual",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/248bc8bf-f9b2-4660-adbc-dc662bac65d5/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/messages/ac8e5c71-f36b-4aed-a96f-6312ff138045/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 404
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/messages/ac8e5c71-f36b-4aed-a96f-6312ff138045/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/messages/ac8e5c71-f36b-4aed-a96f-6312ff138045/knowledge/5000df0f-16f7-422a-bd72-1accbe5745da/preview",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/248bc8bf-f9b2-4660-adbc-dc662bac65d5/load",
+      "status": 200
+    }
+  ]
+}

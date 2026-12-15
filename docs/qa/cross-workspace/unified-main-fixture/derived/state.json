@@ -1,0 +1,229 @@
+{
+  "schema": "cross-workspace-live-derived-state.v1",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "events": [],
+  "operations": [
+    {
+      "name": "qa.quick_attachment_upload",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:35.779505+00:00"
+    },
+    {
+      "name": "qa.quick_attachment_ready",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:37.836513+00:00"
+    },
+    {
+      "name": "message_doc.metadata",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.044415+00:00"
+    },
+    {
+      "name": "message_doc.chunk",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.106216+00:00"
+    },
+    {
+      "name": "message_doc.preview",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.199149+00:00"
+    },
+    {
+      "name": "message_doc.viewer_download_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.242510+00:00"
+    },
+    {
+      "name": "message_sources.handle",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.385962+00:00"
+    },
+    {
+      "name": "message_sources.missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.401270+00:00"
+    },
+    {
+      "name": "message_legacy_files.scoped_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.469678+00:00"
+    },
+    {
+      "name": "message_doc.outside_evidence_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.514752+00:00"
+    },
+    {
+      "name": "qa.quick_answer",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:18:46.526719+00:00"
+    },
+    {
+      "name": "qa.wiki_researcher",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:19:01.673080+00:00"
+    },
+    {
+      "name": "files.kb_scoped_admin_b",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.442171+00:00"
+    },
+    {
+      "name": "files.kb_scoped_missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.453144+00:00"
+    },
+    {
+      "name": "files.kb_scoped_traversal",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.504474+00:00"
+    },
+    {
+      "name": "files.kb_scoped_subject_a_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.518592+00:00"
+    },
+    {
+      "name": "files.raw_admin_b",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.535543+00:00"
+    },
+    {
+      "name": "files.raw_unauthenticated_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.581743+00:00"
+    },
+    {
+      "name": "files.raw_subject_a_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.600436+00:00"
+    },
+    {
+      "name": "files.raw_missing_param",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.651854+00:00"
+    },
+    {
+      "name": "files.presigned_missing_params",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.669455+00:00"
+    },
+    {
+      "name": "files.presigned_invalid_tenant",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.717518+00:00"
+    },
+    {
+      "name": "files.presigned_bad_signature",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.734762+00:00"
+    },
+    {
+      "name": "files.presigned_traversal",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.781654+00:00"
+    },
+    {
+      "name": "files.resource_grant_unknown",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.800603+00:00"
+    },
+    {
+      "name": "scope.invalid_mode",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.851467+00:00"
+    },
+    {
+      "name": "scope.selected_empty_tenants",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.863439+00:00"
+    },
+    {
+      "name": "scope.selected_d_tenant",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.916290+00:00"
+    },
+    {
+      "name": "scope.selected_b_top_level_d_kb",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.931246+00:00"
+    },
+    {
+      "name": "scope.selected_d_kb_filter",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:01.947207+00:00"
+    },
+    {
+      "name": "scope.selected_b_d_knowledge_id_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:02.107532+00:00"
+    },
+    {
+      "name": "wiki.admin_b_stats",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.217455+00:00"
+    },
+    {
+      "name": "wiki.admin_b_index",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.312202+00:00"
+    },
+    {
+      "name": "wiki.admin_b_pages",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.341043+00:00"
+    },
+    {
+      "name": "wiki.admin_b_summary_page",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.403280+00:00"
+    },
+    {
+      "name": "wiki.admin_b_search",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.429211+00:00"
+    },
+    {
+      "name": "wiki.admin_b_wiki_search",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.491817+00:00"
+    },
+    {
+      "name": "wiki.data_kb_disabled_admin",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.505832+00:00"
+    },
+    {
+      "name": "wiki.subject_a_direct_pages_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.562116+00:00"
+    },
+    {
+      "name": "wiki.subject_a_direct_stats_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.580801+00:00"
+    },
+    {
+      "name": "wiki.subject_a_wiki_search_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.634560+00:00"
+    },
+    {
+      "name": "wiki.subject_a_data_kb_pages_denied",
+      "status": "PASS",
+      "at_utc": "2026-12-15T12:20:04.660755+00:00"
+    },
+    {
+      "name": "wiki.builtin_wiki_qa_alias",
+      "status": "UNSUPPORTED",
+      "at_utc": "2026-12-15T12:20:04.711952+00:00"
+    }
+  ],
+  "spaces": {
+    "A": 10001,
+    "B": 10002,
+    "C": 10003,
+    "D": 10004
+  },
+  "subject_user_id": "e6f4b631-8a3c-48fc-9278-0241b71f67d2"
+}

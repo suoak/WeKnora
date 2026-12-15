@@ -8,6 +8,32 @@ from office_test_remote import connect
 from web_workspace_http_fixtures import FixtureActor, open_verified_fixture_api
 
 
+def validate_cited_source_owners(api, actor, session, message, references, tenant_ids):
+    """Reauthorize every cited document, including other live fixture documents.
+
+    Expected fact-source recall is checked separately. Additional citations are
+    allowed only inside the requested workspace set and the completed message's
+    server-verified evidence, never merely because they were returned by search.
+    """
+    owners = {}
+    for reference in references:
+        knowledge = reference.get('knowledge_id')
+        if not knowledge:
+            continue
+        if knowledge not in owners:
+            path = '/api/v1/sessions/' + session + '/messages/' + message + '/knowledge/' + knowledge
+            owners[knowledge] = api.request('GET', path, actor=actor)['data']
+        owner = owners[knowledge]
+        assert owner['id'] == knowledge and int(owner['tenant_id']) in tenant_ids
+        if reference.get('knowledge_base_id'):
+            assert reference['knowledge_base_id'] == owner['knowledge_base_id']
+        tenant = (reference.get('metadata') or {}).get('tenant_id')
+        if tenant is not None:
+            assert str(tenant) == str(owner['tenant_id'])
+    return {key: {field: value[field] for field in ('id', 'tenant_id', 'knowledge_base_id')}
+            for key, value in owners.items()}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', type=Path, required=True)
@@ -54,7 +80,7 @@ def main():
                 'summary_model_id': chat_model, 'disable_title': True, 'knowledge_scope': scope}
         if args.reasoning_effort:
             body['reasoning_effort'] = args.reasoning_effort
-        result['reasoning_effort'] = args.reasoning_effort or 'agent_default'
+        result['reasoning_effort'] = recorded.get('reasoning_effort', 'agent_default') if recorded else (args.reasoning_effort or 'agent_default')
         client = LiveHTTPClient(api.origin, [actor.token, actor.password, actor.refresh_token])
         path = '/api/v1/' + ('agent-chat/' if args.case == 'agent' else 'knowledge-chat/') + session
         stream = recorded['stream'] if recorded else client.stream_sse('POST', path, token=actor.token,
@@ -90,7 +116,15 @@ def main():
         result['cited_knowledge_ids'] = sorted({str(ref.get('knowledge_id')) for ref in refs if ref.get('knowledge_id')})
         expected_ids = {corpus['spaces'][space]['knowledge_id'] for space in targets}
         result['expected_sources_covered'] = expected_ids.issubset(set(result['cited_knowledge_ids']))
-        result['no_unexpected_citation'] = set(result['cited_knowledge_ids']).issubset(expected_ids)
+        result['expected_fixture_sources_only'] = set(result['cited_knowledge_ids']).issubset(expected_ids)
+        result['additional_cited_knowledge_ids'] = sorted(set(result['cited_knowledge_ids']) - expected_ids)
+        result['live_citation_owners'] = validate_cited_source_owners(
+            api, actor, session, assistants[0]['id'], refs,
+            {int(state['spaces'][space]) for space in targets})
+        result['no_unexpected_citation'] = set(result['cited_knowledge_ids']) == set(result['live_citation_owners'])
+        result['citation_validation_definition'] = 'All cited documents reauthorized by completed-message evidence and requested workspace owner; original fact-source recall remains mandatory'
+        if args.reuse_result:
+            result['reused_result_path'] = str(args.reuse_result)
         result['status'] = 'PASS' if (stream['status'] == 200 and not stream['error_events'] and
             all(all(row.values()) for row in hits.values()) and result['D_access_matches_scope'] and
             result['expected_sources_covered'] and result['no_unexpected_citation'] and

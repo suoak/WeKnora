@@ -1,0 +1,16 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "05-grant-C-viewer.json",
+  "timestamp_utc": "2026-12-15T11:45:56.844050+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "owner_role": "original_admin",
+  "target_new_user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+  "tenant_id": 10003,
+  "role": "viewer",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/tenants/10003/members",
+    "status": 201
+  }
+}

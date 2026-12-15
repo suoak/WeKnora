@@ -1,0 +1,87 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "16-history-after-terminal.json",
+  "timestamp_utc": "2026-12-15T10:55:23.587364+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "153811eb-ae10-472b-8469-7a1eed9e553e",
+  "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+  "assistant_message_id": "b6215f5b-d9ec-4c57-bab0-201d6b014760",
+  "fresh_history_still_withholds": true,
+  "history": {
+    "success": true,
+    "top_level_keys": [
+      "data",
+      "success"
+    ],
+    "row_count": 2,
+    "rows": [
+      {
+        "id": "8ef30711-e345-4227-b7dd-9a04af551bcb",
+        "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+        "request_id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+        "role": "user",
+        "is_completed": true,
+        "created_at": "2026-12-15T18:55:20.974462+08:00",
+        "updated_at": "2026-12-15T18:55:20.974967+08:00",
+        "keys": [
+          "authenticated_resources",
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at"
+        ],
+        "content_present": true,
+        "content_length": 489,
+        "content_sha256_prefix": "6e62451242342367",
+        "content_excerpt_redacted": "Prepare a detailed, sectioned compliance briefing for three authorized projects: AURORA, BOREAL, and CYGNUS. For each project, report the incident response code, the response deadline in minutes, and ",
+        "has_knowledge_references": false,
+        "knowledge_references_count": 0,
+        "has_agent_steps": false
+      },
+      {
+        "id": "b6215f5b-d9ec-4c57-bab0-201d6b014760",
+        "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+        "request_id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+        "role": "assistant",
+        "is_completed": true,
+        "knowledge_scope_bound": true,
+        "created_at": "2026-12-15T18:55:20.975959+08:00",
+        "updated_at": "2026-12-15T18:55:23.777394+08:00",
+        "keys": [
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "knowledge_scope_bound",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at"
+        ],
+        "content_present": false,
+        "content_length": 0,
+        "has_knowledge_references": false,
+        "knowledge_references_count": 0,
+        "has_agent_steps": false,
+        "protected_target": true
+      }
+    ],
+    "protected_target_found": true,
+    "incident_code_B_present": false,
+    "incident_code_D_present": false
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/messages/11fedb58-184d-4e32-b456-8d8e0db7207f/load",
+    "status": 200
+  }
+}
