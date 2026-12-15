@@ -76,6 +76,9 @@ async function main() {
     status: 'FAIL',
     started_at: new Date().toISOString(),
     source_sha: cfg.source_sha,
+    frontend_source_sha: cfg.frontend_source_sha || null,
+    selector_only: !cfg.query,
+    expected_spaces_source: cfg.expected_spaces ? 'provided-by-wrapper' : null,
     origin_kind: 'loopback-verified-frontend',
     browser: 'msedge-chromium-headless',
     mock_routes_used: false,
@@ -91,6 +94,8 @@ async function main() {
   const pageErrors = [];
   const consoleErrors = [];
   const consoleErrorDetails = [];
+  const consoleInfoLogs = [];
+  const sendResponseBodies = [];
   let browser;
   let context;
   let page;
@@ -143,6 +148,12 @@ async function main() {
     page = await context.newPage();
     page.on('pageerror', (err) => pageErrors.push(String(err.message || err).slice(0, 300)));
     page.on('console', async (msg) => {
+      if (msg.type() === 'warning' || msg.type() === 'info') {
+        if (consoleInfoLogs.length < 80) {
+          consoleInfoLogs.push(`${msg.type()}:${msg.text().slice(0, 300)}`);
+        }
+        return;
+      }
       if (msg.type() !== 'error') return;
       const text = msg.text().slice(0, 600);
       consoleErrors.push(text.slice(0, 300));
@@ -171,15 +182,26 @@ async function main() {
       }
       consoleErrorDetails.push({ text, location, stack_excerpts: frames.slice(0, 3) });
     });
-    page.on('response', (resp) => {
+    page.on('response', async (resp) => {
       try {
         const url = new URL(resp.url());
         if (url.pathname.startsWith('/api/v1/')) {
-          network.push({
-            method: resp.request().method(),
+          const req = resp.request();
+          const entry = {
+            method: req.method(),
             path: url.pathname,
             status: resp.status(),
-          });
+          };
+          if (req.method() === 'POST' && url.pathname === '/api/v1/sessions' && sendResponseBodies.length < 10) {
+            let bodyExcerpt = '';
+            try {
+              const text = await resp.text();
+              bodyExcerpt = text.slice(0, 800);
+            } catch {}
+            sendResponseBodies.push({ ...entry, body_excerpt: bodyExcerpt });
+            entry.body_excerpt = bodyExcerpt.slice(0, 300);
+          }
+          network.push(entry);
         }
       } catch {}
     });
@@ -336,27 +358,142 @@ async function main() {
         return !!btn && !btn.disabled;
       }, null, { timeout: 10000 });
       await shot('06-before-send.png');
+      const readUiDiagnostics = async () => page.evaluate(() => {
+        const toastEls = Array.from(document.querySelectorAll(
+          '.t-message, .t-message__content, .t-notification, .t-notification__content, [role="alert"]',
+        ));
+        const toasts = toastEls
+          .map((el) => (el.innerText || '').trim())
+          .filter((t) => t && !/Select at least one workspace/.test(t))
+          .slice(0, 10);
+        const btn = document.querySelector('button[data-guide="chat-send"]');
+        const pop = document.querySelector('.scope-popover');
+        const ta = document.querySelector('.answers-input textarea');
+        return {
+          pathname: window.location.pathname,
+          toasts,
+          send_button_present: !!btn,
+          send_button_disabled: btn ? !!btn.disabled : null,
+          send_button_class: btn ? btn.className : null,
+          popover_present: !!pop,
+          textarea_chars: ta ? (ta.value || '').length : 0,
+          active_element: document.activeElement ? document.activeElement.tagName : null,
+        };
+      });
+      const sendPreState = await readUiDiagnostics();
       const sendStart = Date.now();
       await sendBtn.click();
-      await page.waitForFunction(() => window.location.pathname.startsWith('/platform/chat/'), null, { timeout: 30000 });
+      const observedToasts = [];
+      const sendDiag = {
+        pre_click: sendPreState,
+        observed_toasts: observedToasts,
+        post_click_samples: [],
+        retry_via_enter: false,
+      };
+      // Poll immediately after the click so transient toasts (5s) are captured.
+      let navigated = false;
+      const navDeadline = sendStart + 30000;
+      while (Date.now() < navDeadline) {
+        if ((await page.evaluate(() => window.location.pathname)).startsWith('/platform/chat/')) {
+          navigated = true;
+          break;
+        }
+        const st = await readUiDiagnostics().catch(() => null);
+        if (st) {
+          if (sendDiag.post_click_samples.length < 40) {
+            sendDiag.post_click_samples.push({ at_ms: Date.now() - sendStart, ...st });
+          }
+          for (const t of st.toasts) {
+            if (!observedToasts.includes(t)) observedToasts.push(t);
+          }
+        }
+        await page.waitForTimeout(250);
+      }
+      if (!navigated) {
+        await shot('failure-send-scoped-chat.png');
+        sendDiag.console_info_logs = consoleInfoLogs.slice(-40);
+        sendDiag.send_response_bodies = sendResponseBodies;
+        sendDiag.console_errors = consoleErrors.slice(-10);
+        try {
+          writeFileSync(path.join(outputDir, 'send-diagnostics.json'), JSON.stringify(sendDiag, null, 2));
+        } catch {}
+        receipt.send_diagnostics = sendDiag;
+        throw new Error('timed out waiting for /platform/chat/ navigation after send click');
+      }
+      receipt.send_diagnostics = sendDiag;
       const chatPath = sanitizePath(page.url());
+      // Wait for a completed assistant answer in either the agent timeline
+      // (.answer-content) or plain markdown (.ai-markdown-template) renderer.
+      // The product only renders .answer-toolbar after its completion flag and
+      // rendered answer length have caught up.
       await page.waitForFunction(() => {
         const bots = Array.from(document.querySelectorAll('.bot_msg'));
         const last = bots[bots.length - 1];
         if (!last) return false;
-        const md = last.querySelector('.markdown-content');
-        const text = md ? (md.innerText || '').trim() : '';
-        const waiting = !!document.querySelector('.chat-global-wait');
-        return text.length > 0 && !waiting;
-      }, null, { timeout: 180000 });
-      // Allow typewriter/toolbar completion to settle briefly.
-      await page.waitForTimeout(1500);
-      const answerText = await page.evaluate(() => {
+        if (document.querySelector('.chat-global-wait')) return false;
+        const answer = last.querySelector('.answer-content.markdown-content')
+          || last.querySelector('.ai-markdown-template.markdown-content');
+        if (!answer || !(answer.innerText || '').trim()) return false;
+        return !!last.querySelector('.answer-toolbar') || !!last.querySelector('.agent-step-done');
+      }, null, { timeout: 240000 });
+
+      // Wait for the typewriter/stream text to stop changing (bounded).
+      const readAnswerFromPage = async () => page.evaluate(() => {
         const bots = Array.from(document.querySelectorAll('.bot_msg'));
         const last = bots[bots.length - 1];
-        const md = last ? last.querySelector('.markdown-content') : null;
-        return md ? (md.innerText || '').trim() : '';
+        if (!last) return { text: '', mode: 'none' };
+        const agentAnswer = last.querySelector('.answer-content.markdown-content');
+        const plainAnswer = last.querySelector('.ai-markdown-template.markdown-content');
+        const el = agentAnswer || plainAnswer;
+        return {
+          text: el ? (el.innerText || '').trim() : '',
+          mode: agentAnswer ? 'agent-stream' : plainAnswer ? 'plain-markdown' : 'none',
+          hasAnswerToolbar: !!last.querySelector('.answer-toolbar'),
+          hasAgentStepDone: !!last.querySelector('.agent-step-done'),
+        };
       });
+      let answerInfo = await readAnswerFromPage();
+      let stableChecks = 0;
+      let previousAnswer = '';
+      const settleDeadline = Date.now() + 30000;
+      while (Date.now() < settleDeadline) {
+        if (answerInfo.text && answerInfo.text === previousAnswer) {
+          stableChecks += 1;
+          if (stableChecks >= 3) break;
+        } else {
+          stableChecks = 0;
+        }
+        previousAnswer = answerInfo.text;
+        await page.waitForTimeout(500);
+        answerInfo = await readAnswerFromPage();
+      }
+      const answerText = answerInfo.text;
+
+      // Collect inline citations rendered in the final answer.
+      const citations = await page.evaluate(() => {
+        const bots = Array.from(document.querySelectorAll('.bot_msg'));
+        const last = bots[bots.length - 1];
+        if (!last) return [];
+        const items = [];
+        for (const el of last.querySelectorAll('.citation-kb')) {
+          items.push({
+            kind: 'kb',
+            kb_id: el.getAttribute('data-kb-id') || '',
+            chunk_id: el.getAttribute('data-chunk-id') || '',
+            doc: el.getAttribute('data-doc') || '',
+            text: (el.innerText || '').trim().slice(0, 200),
+          });
+        }
+        for (const el of last.querySelectorAll('.citation-web')) {
+          items.push({
+            kind: 'web',
+            url_origin: (() => { try { return new URL(el.getAttribute('data-url') || '').origin; } catch { return ''; } })(),
+            text: (el.innerText || '').trim().slice(0, 200),
+          });
+        }
+        return items;
+      });
+
       const refTitles = await page.locator('.bot_msg .refer .doc-group-title').allInnerTexts().catch(() => []);
       const refText = await page.locator('.bot_msg .refer').last().innerText().catch(() => '');
       await shot('07-chat-answer.png');
@@ -365,18 +502,276 @@ async function main() {
         chat_path: chatPath,
         elapsed_ms: sendElapsed,
         answer_chars: answerText.length,
+        answer_mode: answerInfo.mode,
+        has_answer_toolbar: answerInfo.hasAnswerToolbar,
+        has_agent_step_done: answerInfo.hasAgentStepDone,
+        citation_count: citations.length,
         references_group_count: refTitles.length,
       });
+
+      // Capture references through the real reference trigger / citation click.
+      currentStep = 'capture-references';
+      let references = [];
+      let referencePanelTitle = '';
+      let referenceSourceView = null;
+      let referencePanelOpenedVia = 'none';
+      const panel = page.locator('.chat-references-panel');
+      try {
+        const kbCitation = page.locator('.bot_msg .citation-kb').last();
+        if ((await kbCitation.count()) > 0) {
+          await kbCitation.click({ timeout: 10000 });
+          referencePanelOpenedVia = 'citation-kb-click';
+        } else {
+          const toolTrigger = page.locator('.bot_msg .reference-trigger').last();
+          if ((await toolTrigger.count()) > 0) {
+            await toolTrigger.click({ timeout: 10000 });
+            referencePanelOpenedVia = 'tool-reference-trigger-click';
+          } else {
+            const referHeader = page.locator('.bot_msg .refer_header').last();
+            if ((await referHeader.count()) > 0) {
+              await referHeader.click({ timeout: 10000 });
+              referencePanelOpenedVia = 'refer-header-click';
+            }
+          }
+        }
+        await panel.waitFor({ state: 'visible', timeout: 15000 });
+        await page.waitForTimeout(600);
+        // Citation clicks open the original document source view first.
+        const sourceTitle = await page.locator('.chat-references-panel .reference-source__title').allInnerTexts().catch(() => []);
+        const sourceOrigin = await page.locator('.chat-references-panel .reference-source__origin').allInnerTexts().catch(() => []);
+        const sourceStatus = await page.locator('.chat-references-panel .reference-source__status').allInnerTexts().catch(() => []);
+        const sourcePreviewChars = await page.evaluate(() => {
+          const el = document.querySelector('.chat-references-panel .reference-source__preview');
+          return el ? (el.innerText || '').trim().length : 0;
+        }).catch(() => 0);
+        if (sourceTitle.length > 0 || sourcePreviewChars > 0) {
+          await shot('08-reference-source-view.png');
+          referenceSourceView = {
+            titles: sourceTitle,
+            origins: sourceOrigin,
+            statuses: sourceStatus,
+            preview_chars: sourcePreviewChars,
+          };
+          // Navigate back to the references list using the UI's own back button.
+          const backBtn = page.locator('.chat-references-panel .chat-references-panel__back');
+          if ((await backBtn.count()) > 0 && (await backBtn.first().isVisible().catch(() => false))) {
+            await backBtn.first().click({ timeout: 10000 });
+            await page.waitForTimeout(500);
+          }
+        }
+        await page.waitForFunction(() => {
+          const p = document.querySelector('.chat-references-panel');
+          if (!p) return false;
+          return p.querySelectorAll('.reference-item').length > 0 || !!p.querySelector('.chat-references-panel__empty') || !!p.querySelector('.reference-source__title');
+        }, null, { timeout: 15000 }).catch(() => {});
+        referencePanelTitle = (await page.locator('.chat-references-panel__title, .chat-references-panel__back').first().innerText().catch(() => '')).trim();
+        references = await page.evaluate(() => {
+          const p = document.querySelector('.chat-references-panel');
+          if (!p) return [];
+          return Array.from(p.querySelectorAll('.reference-item')).map((el) => ({
+            kind: el.classList.contains('reference-item--web')
+              ? 'web'
+              : el.classList.contains('reference-item--tool')
+                ? 'tool'
+                : 'document',
+            title: (el.querySelector('.reference-item__title')?.innerText || '').trim().slice(0, 300),
+            origin: (el.querySelector('.reference-item__origin')?.getAttribute('title')
+              || el.querySelector('.reference-item__origin')?.innerText || '').trim().slice(0, 300),
+            snippet_chars: (el.querySelector('.reference-item__snippet')?.innerText || '').trim().length,
+            snippet_excerpt: (el.querySelector('.reference-item__snippet')?.innerText || '').trim().slice(0, 600),
+            content_chars: (el.querySelector('.reference-item__content')?.innerText || '').trim().length,
+          }));
+        });
+        await shot('09-references-list.png');
+        const closeBtn = page.locator('.chat-references-panel .chat-references-panel__close');
+        if ((await closeBtn.count()) > 0 && (await closeBtn.first().isVisible().catch(() => false))) {
+          await closeBtn.first().click({ timeout: 5000 }).catch(() => {});
+          await page.waitForTimeout(300);
+        }
+      } catch (refErr) {
+        receipt.references_capture_warning = String(refErr && refErr.message ? refErr.message : refErr).slice(0, 400);
+      }
+
+      // Verify expected ABC facts, citations, and exclusion of D.
+      currentStep = 'verify-chat-answer';
+      const expectedSpaces = cfg.expected_spaces || {};
+      const normalize = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ');
+      const escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const hasToken = (text, token) => new RegExp('(^|[^0-9.])' + escapeRegex(String(token)) + '([^0-9.]|$)').test(text);
+      const lowercaseAnswer = normalize(answerText);
+      const factResults = {};
+      for (const key of ['A', 'B', 'C', 'D']) {
+        const space = expectedSpaces[key];
+        if (!space || !space.facts) continue;
+        const facts = space.facts;
+        const project = String(facts.project);
+        const code = String(facts.incident_code);
+        const projectLower = normalize(project);
+        const codeLower = normalize(code);
+        const projectIndex = lowercaseAnswer.indexOf(projectLower);
+        const codeIndex = lowercaseAnswer.indexOf(codeLower);
+        const allProjectNames = ['A', 'B', 'C', 'D']
+          .map((k) => normalize((expectedSpaces[k] && expectedSpaces[k].facts && expectedSpaces[k].facts.project) || ''))
+          .filter(Boolean);
+        let segment = lowercaseAnswer;
+        if (projectIndex >= 0) {
+          let end = lowercaseAnswer.length;
+          for (const other of allProjectNames) {
+            if (other === projectLower) continue;
+            const idx = lowercaseAnswer.indexOf(other, projectIndex + projectLower.length);
+            if (idx >= 0 && idx < end) end = idx;
+          }
+          segment = lowercaseAnswer.slice(projectIndex, end);
+        }
+        const codeWindow = codeIndex >= 0
+          ? lowercaseAnswer.slice(Math.max(0, codeIndex - 350), Math.min(lowercaseAnswer.length, codeIndex + 350))
+          : '';
+        const minutes = String(facts.response_minutes);
+        const days = String(facts.audit_cycle_days);
+        const minutesInSegment = hasToken(segment, minutes);
+        const daysInSegment = hasToken(segment, days);
+        const minutesNearCode = hasToken(codeWindow, minutes);
+        const daysNearCode = hasToken(codeWindow, days);
+        factResults[key] = {
+          project,
+          incident_code: code,
+          project_present: projectIndex >= 0,
+          incident_code_present: codeIndex >= 0,
+          response_minutes: facts.response_minutes,
+          audit_cycle_days: facts.audit_cycle_days,
+          response_minutes_present: hasToken(lowercaseAnswer, minutes),
+          audit_cycle_days_present: hasToken(lowercaseAnswer, days),
+          response_minutes_associated: minutesInSegment || minutesNearCode,
+          audit_cycle_days_associated: daysInSegment || daysNearCode,
+        };
+      }
+      const abcFactsPass = ['A', 'B', 'C'].every((key) => {
+        const row = factResults[key];
+        return !!row && row.project_present && row.incident_code_present
+          && row.response_minutes_associated && row.audit_cycle_days_associated;
+      });
+
+      const expectedKbIds = ['A', 'B', 'C'].map((k) => expectedSpaces[k]?.knowledge_base_id).filter(Boolean);
+      const kbCitationIds = [...new Set(citations.filter((c) => c.kind === 'kb' && c.kb_id).map((c) => c.kb_id))];
+      const unexpectedKbIds = kbCitationIds.filter((id) => !expectedKbIds.includes(id));
+      const referenceSearchText = [
+        referencePanelTitle,
+        ...references.map((r) => `${r.title} ${r.origin} ${r.snippet_excerpt}`),
+        referenceSourceView
+          ? `${(referenceSourceView.titles || []).join(' ')} ${(referenceSourceView.origins || []).join(' ')}`
+          : '',
+        refText,
+      ].join('\n');
+      const normalizedReferenceSearch = normalize(referenceSearchText);
+      const expectedSourceCoverage = {};
+      for (const key of ['A', 'B', 'C']) {
+        const space = expectedSpaces[key];
+        if (!space) continue;
+        const project = normalize(space.facts?.project || '');
+        const kbName = normalize(space.knowledge_base_name || '');
+        const kbId = String(space.knowledge_base_id || '');
+        const citedByKbId = !!kbId && kbCitationIds.includes(kbId);
+        const citedByTitle = !!project && normalizedReferenceSearch.includes(project) && normalizedReferenceSearch.includes('policy');
+        const citedByKbName = !!kbName && normalizedReferenceSearch.includes(kbName);
+        expectedSourceCoverage[key] = {
+          knowledge_base_id: kbId,
+          project: space.facts?.project || '',
+          cited_by_citation_kb_id: citedByKbId,
+          cited_by_reference_title: citedByTitle,
+          cited_by_reference_kb_name: citedByKbName,
+          covered: citedByKbId || citedByTitle || citedByKbName,
+        };
+      }
+      const abcSourcesCovered = ['A', 'B', 'C'].every((key) => expectedSourceCoverage[key]?.covered === true);
+      const citationIdsInReferences = references
+        .map((r) => `${r.title} ${r.origin}`.toLowerCase());
+      const referenceTextForForbidden = references
+        .map((r) => `${r.title} ${r.origin} ${r.snippet_excerpt}`)
+        .join('\n');
+      const sourceTextForForbidden = referenceSourceView
+        ? `${(referenceSourceView.titles || []).join(' ')} ${(referenceSourceView.origins || []).join(' ')}`
+        : '';
+      const combinedUiText = [
+        answerText,
+        JSON.stringify(citations),
+        referencePanelTitle,
+        referenceTextForForbidden,
+        sourceTextForForbidden,
+        refText,
+      ].join('\n').toLowerCase();
+      const forbiddenTerms = {};
+      for (const key of ['D']) {
+        const space = expectedSpaces[key];
+        if (!space || !space.facts) continue;
+        const terms = {
+          project_name: String(space.facts.project),
+          incident_code: String(space.facts.incident_code),
+          knowledge_base_id: String(space.knowledge_base_id || ''),
+          knowledge_id: String(space.knowledge_id || ''),
+          knowledge_base_name: String(space.knowledge_base_name || ''),
+          workspace_name: String(cfg.workspace_names?.[key] || ''),
+        };
+        const presence = {};
+        for (const [termKey, termValue] of Object.entries(terms)) {
+          presence[termKey] = !!termValue && combinedUiText.includes(normalize(termValue));
+        }
+        forbiddenTerms[key] = presence;
+      }
+      const forbiddenPresent = Object.values(forbiddenTerms).some((row) => Object.values(row).some(Boolean));
+      const forbiddenInAnswerOnly = ['D'].some((key) => {
+        const space = expectedSpaces[key];
+        if (!space || !space.facts) return false;
+        return lowercaseAnswer.includes(normalize(space.facts.project))
+          || lowercaseAnswer.includes(normalize(space.facts.incident_code));
+      });
+      const vueReferenceErrorPattern = /ReferenceError|Cannot access .* before initialization|Unhandled Vue error/i;
+      const vueReferenceErrors = consoleErrors.filter((e) => vueReferenceErrorPattern.test(e));
+      const vueReferenceErrorAbsent = vueReferenceErrors.length === 0 && pageErrors.length === 0;
+      const citationsPass = citations.length > 0 && unexpectedKbIds.length === 0 && abcSourcesCovered;
+      const verifyPass = abcFactsPass && citationsPass && !forbiddenPresent && !forbiddenInAnswerOnly && vueReferenceErrorAbsent;
+
       receipt.chat = {
         executed: true,
-        status: 'PASS',
+        status: verifyPass ? 'PASS' : 'FAIL',
+        query: cfg.query,
         chat_path: chatPath,
         elapsed_ms: sendElapsed,
-        answer_text: answerText.slice(0, 4000),
+        answer_mode: answerInfo.mode,
+        has_answer_toolbar: answerInfo.hasAnswerToolbar,
+        has_agent_step_done: answerInfo.hasAgentStepDone,
+        answer_text: answerText.slice(0, 8000),
+        fact_results: factResults,
+        abc_facts_pass: abcFactsPass,
+        citations,
+        citation_kb_ids: kbCitationIds,
+        expected_abc_kb_ids: expectedKbIds,
+        expected_source_coverage: expectedSourceCoverage,
+        expected_abc_sources_covered: abcSourcesCovered,
+        unexpected_kb_ids: unexpectedKbIds,
+        citations_pass: citationsPass,
+        reference_panel_opened_via: referencePanelOpenedVia,
+        reference_panel_title: referencePanelTitle,
+        reference_source_view: referenceSourceView,
+        references,
         reference_group_titles: refTitles,
         references_text_excerpt: refText.slice(0, 1500),
+        forbidden_d_presence: forbiddenTerms.D || {},
+        forbidden_d_present: forbiddenPresent,
+        forbidden_d_in_answer_only: forbiddenInAnswerOnly,
+        vue_reference_errors: vueReferenceErrors,
+        vue_reference_error_absent: vueReferenceErrorAbsent,
+        page_errors_count: pageErrors.length,
+        console_errors_count: consoleErrors.length,
       };
-      receipt.status = 'PASS';
+      recordStep('verify_chat_answer', verifyPass, {
+        abc_facts_pass: abcFactsPass,
+        citations_pass: citationsPass,
+        citation_count: citations.length,
+        expected_abc_sources_covered: abcSourcesCovered,
+        forbidden_d_present: forbiddenPresent,
+        vue_reference_error_absent: vueReferenceErrorAbsent,
+      });
+      receipt.status = verifyPass ? 'PASS' : 'FAIL';
     }
   } catch (err) {
     receipt.status = 'FAIL';
