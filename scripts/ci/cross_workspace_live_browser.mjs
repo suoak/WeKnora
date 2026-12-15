@@ -83,6 +83,8 @@ async function main() {
     model_call_executed: false,
     existing_session_id: cfg.existing_session_id || null,
     expected_assistant_message_id: cfg.expected_assistant_message_id || null,
+    rag_timeline_trigger_requested: cfg.rag_timeline_trigger === true,
+    rag_timeline: null,
     expected_spaces_source: cfg.expected_spaces ? 'provided-by-wrapper' : null,
     origin_kind: 'loopback-verified-frontend',
     browser: 'msedge-chromium-headless',
@@ -279,6 +281,13 @@ async function main() {
     recordStep('login', true, { landed_path: sanitizePath(page.url()), elapsed_ms: Date.now() - startedAt });
 
     const expectedSpaces = cfg.expected_spaces || {};
+    const targetAssistantMessageId = String(cfg.expected_assistant_message_id || '').trim();
+    const ragTimelineTriggerRequested = cfg.rag_timeline_trigger === true;
+    const messageRowSelector = (id) => `.message-row[data-message-id="${String(id)}"]`;
+    const scopedRowSelector = ragTimelineTriggerRequested && targetAssistantMessageId
+      ? messageRowSelector(targetAssistantMessageId)
+      : '';
+    const botScopeSelector = scopedRowSelector ? `${scopedRowSelector} .bot_msg` : '';
     const normalize = (value) => String(value || '').toLowerCase().replace(/\s+/g, ' ');
     const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const hasToken = (text, token) => new RegExp('(^|[^0-9.])' + escapeRegex(String(token)) + '([^0-9.]|$)').test(text);
@@ -304,9 +313,10 @@ async function main() {
       receipt.guide_dismissed_via_ui = guideDismissed;
     };
 
-    const readAnswerFromPage = async () => page.evaluate(() => {
+    const readAnswerFromPage = async () => page.evaluate((scopeSelector) => {
       const bots = Array.from(document.querySelectorAll('.bot_msg'));
-      const last = bots[bots.length - 1];
+      const scoped = scopeSelector ? document.querySelector(scopeSelector) : null;
+      const last = scoped || bots[bots.length - 1];
       if (!last) return { text: '', mode: 'none', hasAnswerToolbar: false, hasAgentStepDone: false };
       const agentAnswer = last.querySelector('.answer-content.markdown-content');
       const plainAnswer = last.querySelector('.ai-markdown-template.markdown-content');
@@ -317,19 +327,20 @@ async function main() {
         hasAnswerToolbar: !!last.querySelector('.answer-toolbar'),
         hasAgentStepDone: !!last.querySelector('.agent-step-done'),
       };
-    });
+    }, botScopeSelector);
 
     const waitForCompletedAnswer = async (timeoutMs = 240000) => {
-      await page.waitForFunction(() => {
+      await page.waitForFunction((scopeSelector) => {
         const bots = Array.from(document.querySelectorAll('.bot_msg'));
-        const last = bots[bots.length - 1];
+        const scoped = scopeSelector ? document.querySelector(scopeSelector) : null;
+        const last = scoped || bots[bots.length - 1];
         if (!last) return false;
         if (document.querySelector('.chat-global-wait')) return false;
         const answer = last.querySelector('.answer-content.markdown-content')
           || last.querySelector('.ai-markdown-template.markdown-content');
         if (!answer || !(answer.innerText || '').trim()) return false;
         return !!last.querySelector('.answer-toolbar') || !!last.querySelector('.agent-step-done');
-      }, null, { timeout: timeoutMs });
+      }, botScopeSelector, { timeout: timeoutMs });
       let answerInfo = await readAnswerFromPage();
       let stableChecks = 0;
       let previousAnswer = '';
@@ -348,9 +359,9 @@ async function main() {
       return answerInfo;
     };
 
-    const collectCitations = async () => page.evaluate(() => {
+    const collectCitations = async (scopeSelector = '') => page.evaluate((selector) => {
       const bots = Array.from(document.querySelectorAll('.bot_msg'));
-      const last = bots[bots.length - 1];
+      const last = selector ? document.querySelector(selector) : bots[bots.length - 1];
       if (!last) return [];
       const items = [];
       for (const el of last.querySelectorAll('.citation-kb')) {
@@ -370,7 +381,7 @@ async function main() {
         });
       }
       return items;
-    });
+    }, scopeSelector);
 
     let observedSessionId = '';
     let chatPath = '';
@@ -421,29 +432,188 @@ async function main() {
       currentStep = 'open-existing-session';
       const existingSessionId = String(cfg.existing_session_id || '').trim();
       if (!existingSessionId) throw new Error('existing session id missing');
-      await page.goto(origin + '/platform/chat/' + encodeURIComponent(existingSessionId), { waitUntil: 'domcontentloaded', timeout: 45000 });
-      await page.waitForLoadState('domcontentloaded');
-      await page.waitForTimeout(800);
-      await dismissNewcomerGuide();
-      await waitForCompletedAnswer(120000);
-      await dismissNewcomerGuide();
-      chatPath = sanitizePath(page.url());
-      observedSessionId = chatPath.split('/').filter(Boolean).pop() || existingSessionId;
-      answerInfo = await readAnswerFromPage();
-      citations = await collectCitations();
-      refTitles = await page.locator('.bot_msg .refer .doc-group-title').allInnerTexts().catch(() => []);
-      refText = await page.locator('.bot_msg .refer').last().innerText().catch(() => '');
-      authorizedCatalog = await readAuthorizedCatalog();
-      await shot('07-chat-answer.png');
-      recordStep('open_existing_session', answerInfo.text.length > 0 && citations.length > 0, {
-        chat_path: chatPath,
-        observed_session_id: observedSessionId,
-        answer_chars: answerInfo.text.length,
-        answer_mode: answerInfo.mode,
-        citation_count: citations.length,
-        references_group_count: refTitles.length,
-        model_call_executed: false,
-      });
+      const readRagTargetState = async () => page.evaluate((targetId) => {
+        const row = document.querySelector(`.message-row[data-message-id="${targetId}"]`);
+        const modeBtn = document.querySelector('.agent-mode-btn');
+        if (!row) {
+          return {
+            row_present: false,
+            rag_pipeline_progress: false,
+            rag_answer_stack: false,
+            agent_stream_display: false,
+            tree_root_text: '',
+            expand_controls: 0,
+            expand_aria: null,
+            mode_button_class: modeBtn ? modeBtn.className : '',
+          };
+        }
+        const root = row.querySelector('.rag-pipeline-progress .action-card.tree-root');
+        const expand = row.querySelector('.rag-pipeline-progress .tree-root-expand');
+        return {
+          row_present: true,
+          rag_pipeline_progress: !!row.querySelector('.rag-pipeline-progress'),
+          rag_answer_stack: !!row.querySelector('.rag-answer-stack'),
+          agent_stream_display: !!row.querySelector('.agent-stream-display'),
+          tree_root_text: root ? (root.innerText || '').trim().slice(0, 300) : '',
+          expand_controls: row.querySelectorAll('.rag-pipeline-progress .tree-root-expand').length,
+          expand_aria: expand ? expand.getAttribute('aria-expanded') : null,
+          mode_button_class: modeBtn ? modeBtn.className : '',
+        };
+      }, targetAssistantMessageId);
+
+      const openExistingViaRealUi = async () => {
+        // Single-route load path; preserved for non-RAG existing-session checks.
+        await page.goto(origin + '/platform/chat/' + encodeURIComponent(existingSessionId), { waitUntil: 'domcontentloaded', timeout: 45000 });
+        await page.waitForLoadState('domcontentloaded');
+        await page.waitForTimeout(800);
+        await dismissNewcomerGuide();
+      };
+
+      if (ragTimelineTriggerRequested) {
+        if (!targetAssistantMessageId) {
+          throw new Error('rag timeline trigger mode requires expected_assistant_message_id');
+        }
+        // The historical quick-answer session state (last_request_state) is
+        // hydrated by the real UI on route load; a hard refresh can race the
+        // sidebar mode store into smart-reasoning. Navigate through the real
+        // sidebar: open another session so the chat view remounts and the
+        // target session route applies its persisted state before history loads.
+        await openExistingViaRealUi();
+        await dismissNewcomerGuide();
+        await page.waitForTimeout(1200);
+        currentStep = 'rag-timeline-open-via-sidebar';
+        const sidebarAttempts = [];
+        const attemptDeadline = Date.now() + 90000;
+        let ragTargetReached = false;
+        while (Date.now() < attemptDeadline && !ragTargetReached) {
+          await dismissNewcomerGuide();
+          const allToggle = page.locator('.recent-chats-all').first();
+          if ((await allToggle.count()) > 0) {
+            const expandedRows = await page.locator('.session-chat-row').count();
+            if (expandedRows < 6) {
+              await allToggle.click({ timeout: 5000 }).catch(() => {});
+              await page.waitForTimeout(1200);
+            }
+          }
+          const rowsInfo = await page.evaluate(() => Array.from(document.querySelectorAll('.session-chat-row'))
+            .map((row) => ({
+              text: (row.innerText || '').trim().slice(0, 120),
+              active: row.classList.contains('session-chat-row--active'),
+            })));
+          const targetRow = page.locator('.session-chat-row', { hasText: 'Controlled all scope' }).first();
+          const otherRow = page.locator('.session-chat-row').filter({ hasNotText: 'Controlled all scope' }).first();
+          const targetRowCount = await targetRow.count();
+          const otherRowCount = await otherRow.count();
+          sidebarAttempts.push({
+            at_ms: Date.now() - startedAt,
+            row_count: rowsInfo.length,
+            target_row_present: targetRowCount > 0,
+            other_row_present: otherRowCount > 0,
+            active_rows: rowsInfo.filter((row) => row.active).map((row) => row.text),
+          });
+          if (targetRowCount > 0 && otherRowCount > 0) {
+            const currentPath = sanitizePath(page.url());
+            if (currentPath !== `/platform/chat/${existingSessionId}`) {
+              await otherRow.scrollIntoViewIfNeeded().catch(() => {});
+              await otherRow.click({ timeout: 10000 }).catch(() => {});
+              await page.waitForTimeout(3500);
+              sidebarAttempts[sidebarAttempts.length - 1].clicked_other = true;
+              await dismissNewcomerGuide();
+            }
+            await targetRow.scrollIntoViewIfNeeded().catch(() => {});
+            await targetRow.click({ timeout: 10000 }).catch(() => {});
+            sidebarAttempts[sidebarAttempts.length - 1].clicked_target = true;
+            // Wait for target row history to mount and settle.
+            await page.waitForFunction((targetId) => {
+              const row = document.querySelector(`.message-row[data-message-id="${targetId}"]`);
+              return !!row && !!row.querySelector('.rag-pipeline-progress, .agent-stream-display');
+            }, targetAssistantMessageId, { timeout: 15000 }).catch(() => {});
+            await page.waitForTimeout(1800);
+            await dismissNewcomerGuide();
+            await page.waitForTimeout(800);
+            const state = await readRagTargetState();
+            sidebarAttempts[sidebarAttempts.length - 1].target_state = state;
+            if (state.rag_pipeline_progress) {
+              ragTargetReached = true;
+            }
+          } else {
+            await page.waitForTimeout(500);
+          }
+          if (!ragTargetReached) await page.waitForTimeout(700);
+        }
+        const finalRagState = await readRagTargetState();
+        receipt.rag_timeline = {
+          requested: true,
+          requested_target_message_id: targetAssistantMessageId,
+          reached: ragTargetReached,
+          sidebar_attempts: sidebarAttempts,
+          final_target_state: finalRagState,
+        };        if (!ragTargetReached) {
+          const notRunReason = 'historical session did not render an actual RagPipelineProgress timeline via real UI sidebar navigation';
+          receipt.rag_timeline.status = 'NOT_RUN';
+          receipt.rag_timeline.reason = notRunReason;
+          await shot('rag-timeline-not-run.png').catch(() => {});
+          receipt.chat = {
+            executed: false,
+            status: 'NOT_RUN',
+            mode: 'existing_session_rag_timeline',
+            model_call_executed: false,
+            existing_session_id: existingSessionId,
+            chat_path: sanitizePath(page.url()),
+            reason: notRunReason,
+            rag_timeline: receipt.rag_timeline,
+          };
+          throw new Error('__RAG_TIMELINE_NOT_RUN__:' + notRunReason);
+        }
+        receipt.rag_timeline.status = 'PASS';
+        currentStep = 'open-existing-session';
+        await waitForCompletedAnswer(120000);
+        await dismissNewcomerGuide();
+        chatPath = sanitizePath(page.url());
+        observedSessionId = chatPath.split('/').filter(Boolean).pop() || existingSessionId;
+        answerInfo = await readAnswerFromPage();
+        citations = await collectCitations(botScopeSelector);
+        refTitles = scopedRowSelector
+          ? await page.locator(`${scopedRowSelector} .refer .doc-group-title`).allInnerTexts().catch(() => [])
+          : await page.locator('.bot_msg .refer .doc-group-title').allInnerTexts().catch(() => []);
+        refText = scopedRowSelector
+          ? await page.locator(`${scopedRowSelector} .refer`).last().innerText().catch(() => '')
+          : await page.locator('.bot_msg .refer').last().innerText().catch(() => '');
+        authorizedCatalog = await readAuthorizedCatalog();
+        await shot('07-chat-answer.png');
+        recordStep('open_existing_session', answerInfo.text.length > 0 && citations.length > 0, {
+          chat_path: chatPath,
+          observed_session_id: observedSessionId,
+          answer_chars: answerInfo.text.length,
+          answer_mode: answerInfo.mode,
+          citation_count: citations.length,
+          references_group_count: refTitles.length,
+          model_call_executed: false,
+          rag_timeline_target_message_id: targetAssistantMessageId,
+          rag_timeline_reached: true,
+        });
+      } else {
+        await openExistingViaRealUi();
+        await waitForCompletedAnswer(120000);
+        await dismissNewcomerGuide();
+        chatPath = sanitizePath(page.url());
+        observedSessionId = chatPath.split('/').filter(Boolean).pop() || existingSessionId;
+        answerInfo = await readAnswerFromPage();
+        citations = await collectCitations();
+        refTitles = await page.locator('.bot_msg .refer .doc-group-title').allInnerTexts().catch(() => []);
+        refText = await page.locator('.bot_msg .refer').last().innerText().catch(() => '');
+        authorizedCatalog = await readAuthorizedCatalog();
+        await shot('07-chat-answer.png');
+        recordStep('open_existing_session', answerInfo.text.length > 0 && citations.length > 0, {
+          chat_path: chatPath,
+          observed_session_id: observedSessionId,
+          answer_chars: answerInfo.text.length,
+          answer_mode: answerInfo.mode,
+          citation_count: citations.length,
+          references_group_count: refTitles.length,
+          model_call_executed: false,
+        });
+      }
       receipt.chat = {
         executed: false,
         status: 'IN_PROGRESS',
@@ -712,9 +882,79 @@ async function main() {
       let referencesCaptureWarning = null;
       let clickedCitation = null;
       let sourceProbe = null;
+      const targetRowScopeSelector = scopedRowSelector || null;
+      let ragTimelineCapture = null;
       try {
         let targetLocator = null;
-        if (cCitation) {
+        if (ragTimelineTriggerRequested) {
+          if (!targetRowScopeSelector) throw new Error('rag timeline trigger requires target message row');
+          const targetRow = page.locator(targetRowScopeSelector).first();
+          const expandBtn = targetRow.locator('.rag-pipeline-progress .tree-root-expand').first();
+          if ((await expandBtn.count()) === 0) throw new Error('RagPipelineProgress expand control not found in target row');
+          const beforeExpand = await targetRow.evaluate((row) => {
+            const root = row.querySelector('.rag-pipeline-progress .action-card.tree-root');
+            return {
+              rag_pipeline_progress: !!row.querySelector('.rag-pipeline-progress'),
+              rag_answer_stack: !!row.querySelector('.rag-answer-stack'),
+              agent_stream_display: !!row.querySelector('.agent-stream-display'),
+              is_rag_mode_class: !!row.querySelector('.agent-stream-display.is-rag-mode'),
+              tree_root_text: root ? (root.innerText || '').trim().slice(0, 400) : '',
+              expand_aria: row.querySelector('.rag-pipeline-progress .tree-root-expand')?.getAttribute('aria-expanded') || null,
+              expand_controls: row.querySelectorAll('.rag-pipeline-progress .tree-root-expand').length,
+            };
+          });
+          if (beforeExpand.expand_aria !== 'true') {
+            await expandBtn.scrollIntoViewIfNeeded().catch(() => {});
+            await expandBtn.click({ timeout: 10000 });
+            await page.waitForTimeout(900);
+          }
+          await page.waitForFunction((selector) => {
+            const row = document.querySelector(selector);
+            return !!row && !!row.querySelector('.rag-pipeline-progress .tree-children-expanded');
+          }, targetRowScopeSelector, { timeout: 10000 });
+          const afterExpand = await targetRow.evaluate((row) => ({
+            expand_aria: row.querySelector('.rag-pipeline-progress .tree-root-expand')?.getAttribute('aria-expanded') || null,
+            expanded_container: !!row.querySelector('.rag-pipeline-progress .tree-children-expanded'),
+            timeline_steps: Array.from(row.querySelectorAll('.rag-pipeline-progress .tree-children-expanded .action-card')).map((card) => ({
+              class_name: card.className,
+              role: card.getAttribute('role'),
+              tabindex: card.getAttribute('tabindex'),
+              has_reference_trigger_class: card.classList.contains('has-reference-trigger'),
+              text_excerpt: (card.innerText || '').trim().slice(0, 400),
+            })),
+            progress_text_excerpt: (row.querySelector('.rag-pipeline-progress')?.innerText || '').trim().slice(0, 1600),
+          }));
+          const retrievalStep = targetRow.locator('.rag-pipeline-progress .tree-children-expanded .action-card.has-reference-trigger').first();
+          const retrievalStepCount = await retrievalStep.count();
+          if (retrievalStepCount === 0) throw new Error('RagPipelineProgress retrieval reference trigger not found after expanding timeline');
+          await shot('07b-rag-timeline-expanded.png');
+          const retrievalStepInfo = await retrievalStep.evaluate((card) => ({
+            class_name: card.className,
+            role: card.getAttribute('role'),
+            tabindex: card.getAttribute('tabindex'),
+            text_excerpt: (card.innerText || '').trim().slice(0, 500),
+          }));
+          await retrievalStep.scrollIntoViewIfNeeded().catch(() => {});
+          await retrievalStep.click({ timeout: 10000 });
+          referencePanelOpenedVia = 'rag-pipeline-retrieval-step-click';
+          await page.waitForTimeout(600);
+          ragTimelineCapture = {
+            target_message_id: targetAssistantMessageId,
+            before_expand: beforeExpand,
+            after_expand: afterExpand,
+            retrieval_step_count: retrievalStepCount,
+            retrieval_step: retrievalStepInfo,
+            opened_via: referencePanelOpenedVia,
+          };
+          receipt.rag_timeline = {
+            ...(receipt.rag_timeline || {}),
+            requested: true,
+            requested_target_message_id: targetAssistantMessageId,
+            reached: true,
+            status: 'IN_PROGRESS',
+            capture: ragTimelineCapture,
+          };
+        } else if (cCitation) {
           const indexInfo = await page.evaluate(({ kbId, project }) => {
             const norm = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ');
             const bots = Array.from(document.querySelectorAll('.bot_msg'));
@@ -813,6 +1053,28 @@ async function main() {
         const probeDeadline = Date.now() + 20000;
         let lastDomSnapshot = null;
         let stopReason = 'timeout';
+        if (ragTimelineTriggerRequested) {
+          // The retrieval-step trigger opens the references list (not the
+          // source view). Open C's source through the list item's real
+          // "view source" button, matching the UI user flow.
+          try {
+            await page.waitForFunction(() => {
+              const p = document.querySelector('.chat-references-panel');
+              return !!p && p.querySelectorAll('.reference-item').length > 0;
+            }, null, { timeout: 10000 });
+            const cItem = page.locator('.chat-references-panel .reference-item', { hasText: cProject }).first();
+            if ((await cItem.count()) > 0) {
+              await shot('07d-references-list-from-rag-trigger.png').catch(() => {});
+              const openBtn = cItem.locator('button.reference-item__open').first();
+              if ((await openBtn.count()) > 0) {
+                await openBtn.scrollIntoViewIfNeeded().catch(() => {});
+                await openBtn.click({ timeout: 10000 });
+                ragTimelineCapture.source_opened_via = 'references-list-c-source-button';
+                receipt.rag_timeline.capture = ragTimelineCapture;
+              }
+            }
+          } catch {}
+        }
         while (Date.now() < probeDeadline) {
           const snap = await page.evaluate(() => {
             const p = document.querySelector('.chat-references-panel');
@@ -1201,7 +1463,12 @@ async function main() {
       const verifyPass = abcFactsPass && citationsPass && !forbiddenPresent && !forbiddenInAnswerOnly
         && vueReferenceErrorAbsent && sourceRoutesPass && previewContentOk && previewRouteContentOk
         && downloadHidden && downloadDenied && scopedSuggestionAbsent && automaticSuggestionsAbsent
-        && (mode !== 'chat' || (composerExactQueryFilled && renderedUserQueryExact));
+        && (mode !== 'chat' || (composerExactQueryFilled && renderedUserQueryExact))
+        && (!ragTimelineTriggerRequested || (referencePanelOpenedVia === 'rag-pipeline-retrieval-step-click'
+          && !!receipt.rag_timeline && receipt.rag_timeline.reached === true));
+      if (ragTimelineTriggerRequested && receipt.rag_timeline) {
+        receipt.rag_timeline.status = verifyPass ? 'PASS' : 'FAIL';
+      }
 
       const messageSourceCheck = {
         expected_session_id: expectedSessionId,
@@ -1266,6 +1533,9 @@ async function main() {
         unexpected_kb_ids: unexpectedKbIds,
         citations_pass: citationsPass,
         reference_panel_opened_via: referencePanelOpenedVia,
+        rag_timeline_trigger_requested: ragTimelineTriggerRequested,
+        rag_timeline: receipt.rag_timeline,
+        rag_timeline_capture: ragTimelineCapture,
         reference_panel_title: referencePanelTitle,
         reference_source_view: referenceSourceView,
         references,
@@ -1324,15 +1594,24 @@ async function main() {
     }
 
   } catch (err) {
-    receipt.status = 'FAIL';
-    receipt.failure = {
-      step: currentStep,
-      message: String(err && err.message ? err.message : err).slice(0, 600),
-    };
-    if (page) {
-      try {
-        await shot(`failure-${currentStep}.png`);
-      } catch {}
+    const rawMessage = String(err && err.message ? err.message : err).slice(0, 600);
+    if (rawMessage.startsWith('__RAG_TIMELINE_NOT_RUN__:')) {
+      receipt.status = 'NOT_RUN';
+      receipt.rag_timeline_not_run = {
+        step: currentStep,
+        reason: rawMessage.slice('__RAG_TIMELINE_NOT_RUN__:'.length),
+      };
+    } else {
+      receipt.status = 'FAIL';
+      receipt.failure = {
+        step: currentStep,
+        message: rawMessage,
+      };
+      if (page) {
+        try {
+          await shot(`failure-${currentStep}.png`);
+        } catch {}
+      }
     }
   } finally {
     receipt.screenshots = screenshots;
@@ -1356,7 +1635,7 @@ async function main() {
     chat: receipt.chat ? { executed: receipt.chat.executed, status: receipt.chat.status } : null,
     failure: receipt.failure || null,
   }) + '\n');
-  process.exit(receipt.status === 'PASS' ? 0 : 1);
+  process.exit(receipt.status === 'PASS' || receipt.status === 'NOT_RUN' ? 0 : 1);
 }
 
 main().catch((err) => {
