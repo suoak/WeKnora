@@ -53,6 +53,8 @@ func TestAssetCancellationFailureMetadataSurvivesDisconnect(t *testing.T) {
 
 func TestAssetCancellationOldIntentCannotCancelRestoredGeneration(t *testing.T) {
 	s, ctx, _, _, document := assetBusinessFixture(t)
+	oldScope := types.WithLegacyReadScope(ctx)
+	require.NoError(t, types.CheckAssetDocumentRead(s.db.WithContext(oldScope), document.ID, document.KnowledgeBaseID))
 	results, err := s.Trash(ctx, AssetTrashRequest{IDs: []string{document.ID}, OperationID: "fence-before-restore"})
 	require.NoError(t, err)
 	var op types.TaskPendingOp
@@ -72,9 +74,10 @@ func TestAssetCancellationOldIntentCannotCancelRestoredGeneration(t *testing.T) 
 	_, installed, err := guard.AssetTaskContext(ctx, op.TenantID, document.ID, "", results[0].Version-1)
 	require.True(t, installed)
 	require.ErrorIs(t, err, types.ErrAssetTaskSuperseded)
-	_, installed, err = guard.AssetTaskContext(ctx, op.TenantID, document.ID, "", restored[0].Version)
-	require.True(t, installed)
-	require.ErrorIs(t, err, types.ErrAssetTaskSuperseded, "old request observations must remain invalid")
+	require.ErrorIs(t, types.CheckLegacyReadScope(s.db.WithContext(oldScope)), types.ErrAssetTaskSuperseded,
+		"the actual pre-trash response scope must remain invalid after restore")
+	require.ErrorIs(t, types.CheckAssetDocumentRead(s.db.WithContext(oldScope), document.ID, document.KnowledgeBaseID),
+		types.ErrAssetTaskSuperseded)
 	_, installed, err = guard.AssetTaskContext(context.Background(), op.TenantID, document.ID, "", restored[0].Version)
 	require.True(t, installed)
 	require.NoError(t, err)
