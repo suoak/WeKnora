@@ -1,0 +1,353 @@
+{
+  "schema_version": "cross-workspace-model-seed.v1",
+  "generated_at_utc": "2026-12-15T08:56:38.034854+00:00",
+  "status": "PASS",
+  "dry_run": false,
+  "project": "knowhub-cross-space-live-qa-bc3361b2",
+  "run_id": "qa-bc3361b2",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "remote_host": "aqyfzx10",
+  "remote_uid": 1000,
+  "target_app_image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+  "app_loopback_port": 39880,
+  "frontend_loopback_port": 39881,
+  "fixture_prefix": "scope-bc3361b2",
+  "subject_user_id": "e6f4b631-8a3c-48fc-9278-0241b71f67d2",
+  "admin_user_id": "6486a35f-ecb2-4c63-b2f3-492f8d39832c",
+  "source_reference": {
+    "app_container": "knowhub-asset-p0-app-301a0aa1bb35",
+    "pg_container": "knowhub-feishu-v2-d6e99d894d3a-postgres-1",
+    "database": "feishu_reliability_main_retry1_20261211",
+    "read_only_transaction": true,
+    "decryption_algorithm": "enc:v1 AES-256-GCM (raw-url base64 + 12B nonce)",
+    "models_metadata": [
+      {
+        "source_model_id": "94c268bc-508d-4825-a756-5d5e6e90697b",
+        "name": "gpt-4o-mini",
+        "type": "KnowledgeQA",
+        "key_fingerprint": "2c3a50318b81"
+      },
+      {
+        "source_model_id": "ed10353b-5a3f-4263-bec5-a2f1227b2e11",
+        "name": "gpt-4o-mini",
+        "type": "KnowledgeQA",
+        "key_fingerprint": "2c3a50318b81"
+      },
+      {
+        "source_model_id": "7962cbee-fc4a-4fb9-8590-35e3cae6d165",
+        "name": "qwen3-rerank",
+        "type": "Rerank",
+        "key_fingerprint": "2c3a50318b81"
+      },
+      {
+        "source_model_id": "10d7d780-d116-4bfa-8d38-f7815d6101ac",
+        "name": "text-embedding-v4",
+        "type": "Embedding",
+        "key_fingerprint": "2c3a50318b81"
+      },
+      {
+        "source_model_id": "e08bd9f8-e588-4295-b571-9855a82c84ac",
+        "name": "qwen3-rerank",
+        "type": "Rerank",
+        "key_fingerprint": "2c3a50318b81"
+      },
+      {
+        "source_model_id": "67357fd5-d8f5-4465-a603-94183250b583",
+        "name": "tx-deepseek-v4-1-flash",
+        "type": "KnowledgeQA",
+        "key_fingerprint": "2c3a50318b81"
+      },
+      {
+        "source_model_id": "builtin-feishu-v2-embedding",
+        "name": "text-embedding-v4",
+        "type": "Embedding",
+        "key_fingerprint": "2c3a50318b81"
+      }
+    ]
+  },
+  "workspaces": {
+    "A": {
+      "tenant_id": 10001,
+      "owner_role": "subject",
+      "models": [
+        {
+          "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+          "tenant_id": 10001,
+          "name": "tx-deepseek-v4-1-flash",
+          "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T16:11:43.31379+08:00",
+          "space": "A",
+          "owner_role": "subject",
+          "role": "chat",
+          "action": "existing_reused"
+        },
+        {
+          "id": "e02dec38-13a8-403a-a263-9b0d67b97966",
+          "tenant_id": 10001,
+          "name": "text-embedding-v4",
+          "display_name": "QA Space A Embedding (text-embedding-v4)",
+          "type": "Embedding",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 1024,
+          "created_at": "2026-12-15T16:11:43.324822+08:00",
+          "space": "A",
+          "owner_role": "subject",
+          "role": "embedding_compatible",
+          "action": "existing_reused"
+        },
+        {
+          "id": "566ffbfd-b888-4d59-a868-2e691002c45d",
+          "tenant_id": 10001,
+          "name": "qwen3-rerank",
+          "display_name": "QA Space A Rerank (qwen3-rerank)",
+          "type": "Rerank",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T08:56:33.257201446Z",
+          "space": "A",
+          "owner_role": "subject",
+          "role": "rerank",
+          "action": "created"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "embedding_compatible": "e02dec38-13a8-403a-a263-9b0d67b97966",
+        "rerank": "566ffbfd-b888-4d59-a868-2e691002c45d"
+      },
+      "verified_tenant_models_count": 3
+    },
+    "B": {
+      "tenant_id": 10002,
+      "owner_role": "admin",
+      "models": [
+        {
+          "id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+          "tenant_id": 10002,
+          "name": "tx-deepseek-v4-1-flash",
+          "display_name": "QA Space B KnowledgeQA (tx-deepseek-v4-1-flash)",
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T16:11:43.345207+08:00",
+          "space": "B",
+          "owner_role": "admin",
+          "role": "chat",
+          "action": "existing_reused"
+        },
+        {
+          "id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+          "tenant_id": 10002,
+          "name": "text-embedding-v4",
+          "display_name": "QA Space B Embedding (text-embedding-v4)",
+          "type": "Embedding",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 1024,
+          "created_at": "2026-12-15T16:11:43.357238+08:00",
+          "space": "B",
+          "owner_role": "admin",
+          "role": "embedding_compatible",
+          "action": "existing_reused"
+        },
+        {
+          "id": "e46ba6c2-1fa2-4584-bbc9-4296d3ca73fa",
+          "tenant_id": 10002,
+          "name": "qwen3-rerank",
+          "display_name": "QA Space B Rerank (qwen3-rerank)",
+          "type": "Rerank",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T08:56:33.270856009Z",
+          "space": "B",
+          "owner_role": "admin",
+          "role": "rerank",
+          "action": "created"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+        "embedding_compatible": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+        "rerank": "e46ba6c2-1fa2-4584-bbc9-4296d3ca73fa"
+      },
+      "verified_tenant_models_count": 3
+    },
+    "C": {
+      "tenant_id": 10003,
+      "owner_role": "admin",
+      "models": [
+        {
+          "id": "5c745ac9-0cc0-4ae8-9d2b-118aa744b7a4",
+          "tenant_id": 10003,
+          "name": "tx-deepseek-v4-1-flash",
+          "display_name": "QA Space C KnowledgeQA (tx-deepseek-v4-1-flash)",
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T16:11:48.368288+08:00",
+          "space": "C",
+          "owner_role": "admin",
+          "role": "chat",
+          "action": "existing_reused"
+        },
+        {
+          "id": "09f41b29-b37e-4d76-83c4-5985ec8181b9",
+          "tenant_id": 10003,
+          "name": "text-embedding-3-small",
+          "display_name": "QA Space C Embedding (text-embedding-3-small)",
+          "type": "Embedding",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 1536,
+          "created_at": "2026-12-15T16:11:48.379369+08:00",
+          "space": "C",
+          "owner_role": "admin",
+          "role": "embedding_incompatible",
+          "action": "existing_reused"
+        },
+        {
+          "id": "ce4f93f7-c6f7-4718-89a2-f177e808128d",
+          "tenant_id": 10003,
+          "name": "qwen3-rerank",
+          "display_name": "QA Space C Rerank (qwen3-rerank)",
+          "type": "Rerank",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T08:56:33.281651165Z",
+          "space": "C",
+          "owner_role": "admin",
+          "role": "rerank",
+          "action": "created"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "5c745ac9-0cc0-4ae8-9d2b-118aa744b7a4",
+        "embedding_incompatible": "09f41b29-b37e-4d76-83c4-5985ec8181b9",
+        "rerank": "ce4f93f7-c6f7-4718-89a2-f177e808128d"
+      },
+      "verified_tenant_models_count": 3
+    },
+    "D": {
+      "tenant_id": 10004,
+      "owner_role": "admin",
+      "models": [
+        {
+          "id": "1412b131-1c77-4a01-9399-cd895319eb7e",
+          "tenant_id": 10004,
+          "name": "tx-deepseek-v4-1-flash",
+          "display_name": "QA Space D KnowledgeQA (tx-deepseek-v4-1-flash)",
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T16:11:48.390071+08:00",
+          "space": "D",
+          "owner_role": "admin",
+          "role": "chat",
+          "action": "existing_reused"
+        },
+        {
+          "id": "bcb66c21-9523-4207-9266-3e74efae0063",
+          "tenant_id": 10004,
+          "name": "text-embedding-v4",
+          "display_name": "QA Space D Embedding (text-embedding-v4)",
+          "type": "Embedding",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 1024,
+          "created_at": "2026-12-15T16:11:48.401311+08:00",
+          "space": "D",
+          "owner_role": "admin",
+          "role": "embedding_compatible",
+          "action": "existing_reused"
+        },
+        {
+          "id": "14ac41f1-c5a2-4152-904e-488b89a9150f",
+          "tenant_id": 10004,
+          "name": "qwen3-rerank",
+          "display_name": "QA Space D Rerank (qwen3-rerank)",
+          "type": "Rerank",
+          "source": "remote",
+          "status": "active",
+          "is_builtin": false,
+          "provider": "generic",
+          "interface_type": "",
+          "base_url": "https://uniapi.ruijie.com.cn/v1",
+          "dimension": 0,
+          "created_at": "2026-12-15T08:56:38.296051499Z",
+          "space": "D",
+          "owner_role": "admin",
+          "role": "rerank",
+          "action": "created"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "1412b131-1c77-4a01-9399-cd895319eb7e",
+        "embedding_compatible": "bcb66c21-9523-4207-9266-3e74efae0063",
+        "rerank": "14ac41f1-c5a2-4152-904e-488b89a9150f"
+      },
+      "verified_tenant_models_count": 3
+    }
+  },
+  "probes": [],
+  "probe_count": 0,
+  "failed_attempts": [],
+  "model_qa_verified": false,
+  "corpus_ingestion_verified": false,
+  "portal_public_knowledge_verified": false,
+  "browser_acceptance_verified": false
+}

@@ -341,7 +341,7 @@ def cmd_stage_stack(args: argparse.Namespace) -> int:
     sign_key = secrets.token_hex(32)
     secret_tuple = (db_pass, redis_pass, jwt_secret, aes_key, sign_key)
 
-    stage_code = REMOTE_HOST_ASSERT + f'''
+    stage_code = REMOTE_HOST_ASSERT + fr'''
 import datetime, ipaddress, json, os, pathlib, socket, subprocess
 
 project = {project!r}
@@ -607,6 +607,7 @@ write_file(remote_dir / 'stack-manifest.json', json.dumps(manifest, indent=2) + 
 print(json.dumps(manifest))
 '''
 
+    compile(stage_code, 'isolated-stack-stage', 'exec')
     with connect() as client:
         manifest = remote_exec_json(client, stage_code, timeout=300, secrets_to_redact=secret_tuple)
 

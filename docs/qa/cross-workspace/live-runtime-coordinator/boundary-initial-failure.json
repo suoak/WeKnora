@@ -1,0 +1,9 @@
+{
+  "status": "FAIL",
+  "phase": "catalog_after_D_revocation",
+  "observed_status": 401,
+  "reason": "Existing membership revocation invalidates the subject token globally. Test incorrectly expected the old token to remain usable. Corrected test asserts 401 then authenticates normally and checks exact catalog plus forbidden scope.",
+  "D_membership_restored_to_absent": true,
+  "recorded_at_utc": "2026-12-15T07:53:51.620075+00:00",
+  "unused_session_cleanup_complete": true
+}

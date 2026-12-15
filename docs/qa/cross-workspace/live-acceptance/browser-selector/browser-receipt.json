@@ -1,0 +1,260 @@
+{
+  "schema_version": "cross-workspace-live-browser.v1",
+  "status": "PASS",
+  "started_at": "2026-12-15T08:45:51.141Z",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "origin_kind": "loopback-verified-frontend",
+  "browser": "msedge-chromium-headless",
+  "mock_routes_used": false,
+  "synthetic_auth_used": false,
+  "steps": {
+    "login": {
+      "passed": true,
+      "landed_path": "/portal",
+      "elapsed_ms": 5966
+    },
+    "open_composer": {
+      "passed": true,
+      "path": "/platform/creatChat"
+    },
+    "catalog_scope_visibility": {
+      "passed": true,
+      "expected_workspace_keys": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "abc_present_in_popover": {
+        "A": true,
+        "B": true,
+        "C": true
+      },
+      "d_absent_in_popover": {
+        "D": true
+      },
+      "group_titles_count": 3,
+      "group_titles": [
+        "scope-bc3361b2-A",
+        "scope-bc3361b2-C",
+        "scope-bc3361b2-B"
+      ]
+    },
+    "selected_empty_error_and_send_blocked": {
+      "passed": true,
+      "alert_text": "Select at least one workspace before sending.",
+      "trigger_has_error_class": true,
+      "send_disabled_when_selected_empty": true,
+      "membership_checkbox_count": 3
+    },
+    "select_abc_scope": {
+      "passed": true,
+      "selected_workspace_names": [
+        "scope-bc3361b2-A",
+        "scope-bc3361b2-C",
+        "scope-bc3361b2-B"
+      ],
+      "trigger_label": "3 workspaces"
+    }
+  },
+  "screenshots": [
+    "01-login-page.png",
+    "02-composer.png",
+    "03-scope-popover.png",
+    "04-selected-empty-error.png",
+    "05-scope-selected-abc.png"
+  ],
+  "network": [
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/oidc/config",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/config",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/invitations/pending-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/capabilities",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/info",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/capabilities",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/info",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/parser-engines",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shared-agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shared-knowledge-bases",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/web-search-providers",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mcp-services",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/builtin-smart-reasoning/suggested-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/models",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/im-channels",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/invitations/pending-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/embed-channels",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "status": 200
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [
+    "[WeKnora] Unhandled Vue error: ReferenceError: Cannot access 'In' before initialization\n    at De.immediate (http://127.0.0.1:4312/assets/hostWorkspace-CnjvCcUd.js:1:63935)\n    at Jn (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:30029)\n    at At (http://127.0.0.1:4312/assets/vendor-hi"
+  ],
+  "browser_executable_resolved": true,
+  "guide_dismissed_via_ui": true,
+  "chat": {
+    "executed": false,
+    "status": "NOT_RUN",
+    "reason": "selector-only invocation (no query supplied); no model call issued"
+  },
+  "console_error_details": [
+    {
+      "text": "[WeKnora] Unhandled Vue error: ReferenceError: Cannot access 'In' before initialization\n    at De.immediate (http://127.0.0.1:4312/assets/hostWorkspace-CnjvCcUd.js:1:63935)\n    at Jn (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:30029)\n    at At (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:30100)\n    at Hr.s.call (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:34023)\n    at p (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:27929)\n    at of (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:28143)\n    at Hr (http://127.0.0.1:431",
+      "location": {
+        "url_path": "/assets/main-0MfbHeny.js",
+        "line": 33,
+        "column": 117994
+      },
+      "stack_excerpts": [
+        "ReferenceError: Cannot access 'In' before initialization\n    at De.immediate (http://127.0.0.1:4312/assets/hostWorkspace-CnjvCcUd.js:1:63935)\n    at Jn (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:30029)\n    at At (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:30100)\n    at Hr.s.call (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:34023)\n    at p (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:27929)\n    at of (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:28143)\n    at Hr (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:34224)\n    at Gn (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:33730)\n    at setup (http://127.0.0.1:4312/assets/hostWorkspace-CnjvCcUd.js:1:63879)\n    at Jn (http://127.0.0.1:4312/assets/vendor-highlight-Bw7Y-BPw.js:2:30029)"
+      ]
+    }
+  ],
+  "total_ms": 9149,
+  "finished_at": "2026-12-15T08:46:00.290Z"
+}

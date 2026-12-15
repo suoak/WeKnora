@@ -80,7 +80,8 @@ class FixtureAPI:
         return json.loads(data) if data else {}
 
     def register(self, username: str, email: str) -> FixtureActor:
-        password = "Qa!" + secrets.token_urlsafe(30) + "8"
+        # Keep the generated credential inside the server's 8-32 character policy.
+        password = "Qa!" + secrets.token_urlsafe(18) + "8"
         self.request("POST", "/api/v1/auth/register", {
             "username": username, "email": email, "password": password,
         })
@@ -162,11 +163,14 @@ class FourSpaceFixture:
                 "portal_public_knowledge_verified": False, "model_qa_verified": False}
 
 
-def create_four_space_fixture(api: FixtureAPI, bootstrap_email: str, run_id: str) -> FourSpaceFixture:
+def create_four_space_fixture(api: FixtureAPI, bootstrap_email: str, run_id: str,
+                              bootstrap_admin=None) -> FourSpaceFixture:
     if not re.fullmatch(r"[a-z0-9-]{4,24}", run_id):
         raise ValueError("Invalid isolated run ID")
     prefix = "scope-" + run_id
     admin = api.register(prefix + "-admin", bootstrap_email)
+    if bootstrap_admin is not None:
+        bootstrap_admin(api, admin)
     admin_me = api.request("GET", "/api/v1/auth/me", actor=admin)
     admin_identity = admin_me.get("user") or (admin_me.get("data") or {}).get("user") or {}
     if admin_identity.get("is_system_admin") is not True:

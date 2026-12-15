@@ -1,0 +1,217 @@
+{
+  "schema_version": "cross-workspace-live-preflight.v1",
+  "generated_at_utc": "2026-12-15T06:21:14.325762+00:00",
+  "read_only": true,
+  "live_backend_acceptance": false,
+  "acceptance_status": "NOT_RUN",
+  "source": {
+    "source_root": "E:\\AIData\\orca\\WeKnora\\web-access-foundation",
+    "exists": true,
+    "git_head": "19f1f7d7351d1494ea8c9dd2eb05810542b174d4",
+    "git_dirty": true,
+    "scoped_retrieval_wired": null,
+    "contract_sha256": {
+      "internal/types/knowledge_scope.go": "7cfbbcd25cb7f5a1935c79b3c06e2d4f542f4914495383dcf632c44e410ad70f",
+      "internal/handler/session/qa.go": "4760de8b1201389aba452860dfb9c4fd328285b6a3b60b4ad1c95905ce1005ba",
+      "internal/router/routes_chat.go": "a42ab1031bc557e2fc85f86302f0d98452f01ec3268170ca4fd51ac8f9331bcd",
+      "internal/router/files.go": "dbedf1545429aa7dce29c8a11041bb1aea59372c8f2b4dedbbafb8469d75a344"
+    }
+  },
+  "local": {
+    "python_version": "3.9.5",
+    "node_available": true,
+    "node_version": "v22.22.1",
+    "go_available": true,
+    "playwright_in_source_root": true,
+    "playwright_in_worktree": true,
+    "edge_available": true,
+    "chrome_available": true
+  },
+  "remote": {
+    "checked_at_utc": "2026-12-15T06:21:14.575953+00:00",
+    "host_verified": true,
+    "hostname": "aqyfzx10",
+    "euid": 1000,
+    "cpu_count": 16,
+    "disk_sata0_free_gib": 98.94,
+    "mem_available_gib": 20.23,
+    "docker_version": "23.0.1",
+    "compose_version": "5.4.0",
+    "builds_root": "/mnt/sata0/knowhub-feishu-v2-builds",
+    "builds_root_writable": true,
+    "prior_go_cache_exists": true,
+    "prior_go_cache_writable": true,
+    "go_pkg_mod_exists": true,
+    "image_inventory": {
+      "paradedb/paradedb:v0.22.2-pg17": {
+        "present": true,
+        "id": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4"
+      },
+      "redis:7.0-alpine": {
+        "present": true,
+        "id": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548"
+      },
+      "knowhub-cross-space-test:409edc59751f": {
+        "present": true,
+        "id": "sha256:9e41fbe1f5bbcf3a59e02923307c55275d6ddc68e6c940cd06bd1698ce0a0d4f"
+      },
+      "knowhub-build/golang:1.26-bookworm-ustc": {
+        "present": true,
+        "id": "sha256:2b63ff41b02b21d7b302c2d3ba6b4ab43990181fc7d2221585d2cfa5161553fb"
+      },
+      "wechatopenai/weknora-docreader:latest": {
+        "present": true,
+        "id": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9"
+      },
+      "node:22-bookworm": {
+        "present": true,
+        "id": "sha256:6622b5ce13429346f91fcdb936ec2e026ccc28465409fd25b7f79c623e7a20af"
+      },
+      "nginx:1.30.3-alpine": {
+        "present": true,
+        "id": "sha256:d0701bd41f8279135aa6c81e23fbcdae7bcc3df591c47741405412a8dcdb2eab"
+      }
+    },
+    "existing_task_containers": [],
+    "checked_ipv4_routes_and_networks": 223,
+    "verified_free_subnet_28": "10.254.224.0/28",
+    "verified_free_loopback_ports": {
+      "39880": true,
+      "39881": true,
+      "39882": true,
+      "39883": true
+    },
+    "ollama_localhost": {
+      "reachable": false,
+      "error_type": "URLError"
+    },
+    "existing_test_stack_model_catalog": {
+      "read_only": true,
+      "mutations_performed": false,
+      "secrets_emitted": false,
+      "containers": {
+        "knowhub-feishu-v2-d6e99d894d3a-postgres-1": {
+          "databases_with_models_table": 50
+        }
+      },
+      "unique_active_models": [
+        {
+          "type": "Embedding",
+          "source": "remote",
+          "name": "QA upload-tags no-processing model",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "",
+          "dimension": "3",
+          "has_api_key": false,
+          "status": "active",
+          "db_count": 1
+        },
+        {
+          "type": "Embedding",
+          "source": "remote",
+          "name": "text-embedding-v4",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "https://uniapi.ruijie.com.cn",
+          "dimension": "1024",
+          "has_api_key": true,
+          "status": "active",
+          "db_count": 52
+        },
+        {
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "name": "QA upload-tags no-processing summary",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "",
+          "dimension": "0",
+          "has_api_key": false,
+          "status": "active",
+          "db_count": 1
+        },
+        {
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "name": "deepseek-v4.1-flash",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "http://10.51.135.15:8180",
+          "dimension": "0",
+          "has_api_key": true,
+          "status": "active",
+          "db_count": 2
+        },
+        {
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "name": "glm-5.3",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "http://10.51.135.15:8180",
+          "dimension": "0",
+          "has_api_key": true,
+          "status": "active",
+          "db_count": 1
+        },
+        {
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "name": "gpt-4o-mini",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "https://uniapi.ruijie.com.cn",
+          "dimension": "0",
+          "has_api_key": true,
+          "status": "active",
+          "db_count": 4
+        },
+        {
+          "type": "KnowledgeQA",
+          "source": "remote",
+          "name": "tx-deepseek-v4-1-flash",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "https://uniapi.ruijie.com.cn",
+          "dimension": "0",
+          "has_api_key": true,
+          "status": "active",
+          "db_count": 44
+        },
+        {
+          "type": "Rerank",
+          "source": "remote",
+          "name": "qwen3-rerank",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "https://uniapi.ruijie.com.cn",
+          "dimension": "0",
+          "has_api_key": true,
+          "status": "active",
+          "db_count": 41
+        },
+        {
+          "type": "VLLM",
+          "source": "remote",
+          "name": "tx-deepseek-v4-1-flash",
+          "provider": "generic",
+          "interface_type": "",
+          "endpoint_origin": "https://uniapi.ruijie.com.cn",
+          "dimension": "0",
+          "has_api_key": true,
+          "status": "active",
+          "db_count": 1
+        }
+      ]
+    }
+  },
+  "model_binding_validation": {
+    "config_loaded": false
+  },
+  "remaining_gates_and_blockers": [
+    "scopedRetrievalWired is false in inspected source root (HTTP cross-workspace QA fails closed with 503 until Root activates)",
+    "Private model binding config not supplied yet, and existing test PG catalog contains only 1 active real embedding route(s) (['text-embedding-v4(dim=1024)']); need 2 distinct real embedding routes (compatible A/B + incompatible C)",
+    "Candidate app and frontend images must be built and activated only after Root coordination"
+  ]
+}
