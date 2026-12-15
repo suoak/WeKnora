@@ -1,0 +1,9 @@
+{
+  "source_sha": "0b96ca58aadc5dc21b39493fc46accdcd8779c21",
+  "status": "PARTIAL",
+  "reason": "superseded known-failing test source and proved isolated PG OOM; preserve evidence and rerun repaired source with declared resource budget",
+  "remaining_cases": "NOT_RUN",
+  "stopped_test_runner": true,
+  "containers_removed": false,
+  "queues_modified": false
+}

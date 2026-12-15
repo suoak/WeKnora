@@ -4,6 +4,9 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测�
 
 ## 最新权威快照（2026-12-16）
 
+- 04:00：未索引清理修复567b96daa已合入d46efd135并推送，独立Gemini4Hydrogen复核未发现新的阻断缺陷。实际逻辑为候选ID发现→同事务精确owner/版本准入→带原读取guard加载→只删除实际加载的获准行→聚合返回，保留外部归属和回滚断言；真实PG复验尚NOT_RUN。
+- 0b原生因本专项隔离PG的512MiB上限触发OOM，后端PID182于19:52:19被signal9杀死，随后恢复状态导致连锁失败；cgroup oom_kill=1及536883200B峰值已取证。该轮最终869 PASS/72 FAIL事件，构建NOT_RUN；在保留日志及容器后终止已知失败旧候选，未结束的用例NOT_RUN。下一轮仅把隔离应用测试PG设置为2GiB，并将Go+PG峰值预算明确申报7GiB，主机压力/保留阈值不变；不操作生产MySQL或历史队列。证据application-test-postgres-oom-0b96ca58a.json、application-test-superseded-0b96ca58a.json及该SHA原生回执。
+
 - 03:50：资源只读复测恢复后，0b96ca58a完整原生attempt1按原门禁正常准入并运行，源码含fcd45d0b6/08f66ffb3修复。当前已有与d00同源的unindexed单例FAIL，不算通过，仍运行其余完整用例；应用构建/新部署NOT_RUN。0b前端重新构建并校验源码标记PASS。根7625bc6aa另按审查建议统一Finalize预检proof门控，尚待后续统一版本回归；未部署测试或生产。
 - d00实际PG证据已完成：父锁/当前来源/事务savepoint/回滚/处理器鉴权PASS；大文档8种操作PASS、unindexed清理FAIL（入口在精确行准入前加载跨归属Chunk导致拒绝）。原开发者task_7ce977477f88/ctx_ae7c0eec677b只修复该入口的候选发现/准入顺序，原跨租户/跨KB/局部Chunk及大批次断言保留。证据ci-d00c96357-observer.md。GitHub曾出现临时SSL推送失败，readback确认远端d00；待该有界修复集成后统一推送，避免取消未收集完的独立PG证据。
 - Wiki关联生产修复fcd45d0b6/08f66ffb3已合入0b，独立Gemini4Hydrogen复核确认浏览器候选检查、最终原caller文档校验及删除hold后的普通生产者证明边界在源码关闭；作者本地仓库33 PASS/2个PG用例NOT_RUN，不冒充完整服务/PG/应用验收。Wiki读取不赋予原文档、Chunk或资源权限。证据wiki-08f66ffb3-final-review.md。

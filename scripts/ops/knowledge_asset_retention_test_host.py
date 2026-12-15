@@ -50,7 +50,10 @@ save()
 created=[]
 try:
  lease=namespace['acquire_execution_lease'](PARENT)
- result['admission']=namespace['require_admission']('start',12*1024**3 if APPLICATION else 3*1024**3,5*1024**3 if APPLICATION else 3*1024**3)
+ # Large-row owner predicates exceeded the old 512 MiB PG container limit
+ # (0b96ca58a: backend SIGKILL and cgroup oom_kill=1). Reserve the full bounded
+ # Go+PG budget without changing any host pressure or reserve thresholds.
+ result['admission']=namespace['require_admission']('start',12*1024**3 if APPLICATION else 3*1024**3,7*1024**3 if APPLICATION else 3*1024**3)
  if run(['docker','ps','-q','--filter','label='+label]):
   raise RuntimeError('another isolated retention test is active')
  save()
@@ -127,7 +130,8 @@ try:
  result['network_internal']=json.loads(run(['docker','network','inspect',network]))[0]['Internal']
  assert result['network_internal']
  run(['docker','run','-d','--name',pg,'--label',label+'='+SHA,'--network',network,
-  '--memory','512m','--memory-swap','512m','--cpus','1','--pids-limit','256',
+  '--memory',('2g' if APPLICATION else '512m'),'--memory-swap',('2g' if APPLICATION else '512m'),
+  '--cpus','1','--pids-limit','256',
   '-e','POSTGRES_USER=asset_test','-e','POSTGRES_PASSWORD=synthetic-test-password',
   '-e','POSTGRES_DB=asset_journal_test',pg_image])
  created.append(pg);result['created_containers']=created[:];save()
