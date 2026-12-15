@@ -630,6 +630,9 @@ except Exception as error:
         if args.phase == 'inspect':
             params['new_redis_db'] = live['redis']['selected']
             sealed = {'format': 1, 'params': params, 'inventory': live}
+            if live['running_old_apps'] != [live['components']['app']['Id']] or live['target'] or not all(
+                    component['State']['Running'] for component in live['components'].values()):
+                raise Blocked('INSPECT_REQUIRES_EXACT_CURRENT_SOLE_ORIGINAL_STACK')
             sealed['whitelist_sha256'] = digest(auth_checks(live))
             if live['new_db_exists'] or set(live['file_states'].values()) != {'absent'} or not live['redis']['selected']:
                 raise Blocked('PROPOSED_FRESH_DB_REDIS_FILE_NAMESPACE_COLLISION')
