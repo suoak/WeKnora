@@ -40,6 +40,9 @@ func WithRegenerableWikiPageDelete(
 			expected.KnowledgeBaseID,
 			expected.Slug,
 		).Take(&current).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrWikiPageNotFound
+			}
 			return err
 		}
 		if current.Version != expected.Version || current.BodyDependencyETag() != expected.BodyDependencyETag() {

@@ -2,8 +2,11 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/agent"
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -11,46 +14,74 @@ import (
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/hibiken/asynq"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
 // Durable page repair identities survive a lost Redis trigger and do not own
 // a parse slot. The existing ingest consumer re-proves all contributing sources
 // and resolves the exact hold only alongside its replacement page transaction.
-func dispatchAssetWikiRepairs(ctx context.Context, db *gorm.DB, task interfaces.TaskEnqueuer) {
+func dispatchAssetWikiRepairs(
+	ctx context.Context, db *gorm.DB, task interfaces.TaskEnqueuer, clients ...*redis.Client,
+) {
 	if task == nil {
 		return
 	}
-	var scopes []struct {
-		TenantID uint64
-		ScopeID  string
+	var client *redis.Client
+	if len(clients) > 0 {
+		client = clients[0]
 	}
-	err := db.WithContext(ctx).Table("task_pending_ops p").Select("p.tenant_id,p.scope_id").
-		Joins("JOIN knowledge_bases kb ON kb.id=p.scope_id AND kb.tenant_id=p.tenant_id AND kb.deleted_at IS NULL").
-		Where("p.scope='wiki_asset_repair' AND p.task_type='wiki:ingest' AND " +
-			"p.op IN ('repair','reconciled','repaired')").
-		Where("EXISTS(SELECT 1 FROM task_pending_ops live WHERE " +
-			"live.tenant_id=p.tenant_id AND live.scope_id=p.scope_id AND " +
-			"live.scope='knowledge_base' AND live.task_type='wiki:ingest')").
-		Group("p.tenant_id,p.scope_id").Order("p.tenant_id,p.scope_id").Limit(100).Scan(&scopes).Error
+	wakes, err := repository.ClaimWikiAssetRepairWakes(ctx, db, time.Now().UTC(), 100)
 	if err != nil {
 		logger.Warnf(ctx, "asset Wiki repair dispatch scan failed: %v", err)
+	}
+	if ctx.Err() != nil {
 		return
 	}
-	for _, scope := range scopes {
-		if err := enqueueWikiIngestTrigger(ctx, task, scope.TenantID, scope.ScopeID); err != nil {
-			logger.Warnf(ctx, "asset Wiki repair trigger failed: %v", err)
+	grouped := map[string]repository.WikiAssetRepairWake{}
+	var order []string
+	for _, wake := range wakes {
+		key := fmt.Sprintf("%d:%s", wake.TenantID, wake.KBID)
+		prior, exists := grouped[key]
+		if !exists {
+			order = append(order, key)
+		} else {
+			wake.Ingest, wake.Finalize = wake.Ingest || prior.Ingest, wake.Finalize || prior.Finalize
+			if prior.Retry > wake.Retry {
+				wake.ReceiptID, wake.Retry = prior.ReceiptID, prior.Retry
+			}
 		}
-		if err := RearmWikiFinalize(
-			ctx,
-			task,
-			repository.NewTaskPendingOpsRepository(db),
-			nil,
-			WikiIngestPayload{
-				TenantID:        scope.TenantID,
-				KnowledgeBaseID: scope.ScopeID,
-			},
-		); err != nil {
+		grouped[key] = wake
+	}
+	for _, key := range order {
+		wake := grouped[key]
+		if wake.Ingest {
+			if err := enqueueWikiIngestTrigger(ctx, task, wake.TenantID, wake.KBID); err != nil {
+				logger.Warnf(ctx, "asset Wiki repair trigger failed: %v", err)
+			}
+		}
+		if !wake.Finalize {
+			continue
+		}
+		payload := WikiIngestPayload{TenantID: wake.TenantID, KnowledgeBaseID: wake.KBID}
+		if wake.Retry > 0 && client == nil {
+			// No Redis client is exposed by lifecycle/housekeeping composition.
+			// A bounded durable retry ID preserves archived deliveries and avoids
+			// colliding forever with their canonical finalize task identity.
+			raw, marshalErr := json.Marshal(payload)
+			if marshalErr != nil {
+				logger.Warnf(ctx, "asset Wiki finalize payload failed: %v", marshalErr)
+				continue
+			}
+			_, err = task.Enqueue(asynq.NewTask(types.TypeWikiFinalize, raw),
+				asynq.Queue(types.QueueWiki), asynq.MaxRetry(wikiIngestMaxRetry),
+				asynq.Timeout(30*time.Minute), asynq.ProcessIn(wikiFinalizeDelay),
+				asynq.TaskID(fmt.Sprintf("wiki-asset-finalize-%d-%d", wake.ReceiptID, wake.Retry)))
+		} else {
+			err = RearmWikiFinalize(ctx, task, repository.NewTaskPendingOpsRepository(db), client, payload)
+		}
+		if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) && !errors.Is(err, asynq.ErrDuplicateTask) {
 			logger.Warnf(ctx, "asset Wiki finalize trigger failed: %v", err)
 		}
 	}

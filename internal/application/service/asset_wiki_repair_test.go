@@ -474,8 +474,14 @@ func (m assetRepairModelService) GetChatModel(context.Context, string) (chat.Cha
 }
 
 func TestWikiAssetRepairHeldIndexRealFinalizeAndRetry(t *testing.T) {
-	for _, origin := range []string{types.WikiEditSourcePipeline, types.WikiEditSourceUser, ""} {
+	for _, origin := range []string{
+		types.WikiEditSourcePipeline, "pipeline_with_empty_source", types.WikiEditSourceUser, "",
+	} {
 		t.Run("origin_"+origin, func(t *testing.T) {
+			emptySource := origin == "pipeline_with_empty_source"
+			if emptySource {
+				origin = types.WikiEditSourcePipeline
+			}
 			db, svc, _ := wikiPublishedSourceRefreshFixture(t, true)
 			db, err := types.EnableAssetLifecycleGuards(db)
 			require.NoError(t, err)
@@ -484,6 +490,9 @@ func TestWikiAssetRepairHeldIndexRealFinalizeAndRetry(t *testing.T) {
 			svc.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
 			svc.chunkRepo = repository.NewChunkRepository(db)
 			ctx := types.WithExecutionTenant(context.Background(), 1)
+			if emptySource {
+				addWikiVerifiedEmptyGitLabSource(t, db)
+			}
 			initial, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-two", "public-two-doc")
 			require.NoError(t, err)
 			index := &types.WikiPage{

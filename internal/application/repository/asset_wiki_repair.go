@@ -95,7 +95,7 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 			!generatedIndex {
 		return true, nil
 	}
-	if sealErr != nil && !(errors.Is(sealErr, gorm.ErrRecordNotFound) && generatedIndex) {
+	if sealErr != nil && (!errors.Is(sealErr, gorm.ErrRecordNotFound) || !generatedIndex) {
 		if errors.Is(sealErr, gorm.ErrRecordNotFound) {
 			return true, nil
 		}
@@ -142,11 +142,16 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	}
 	if generatedIndex {
 		for id := range proof.Sources {
-			origins[id] = true
+			if !proof.EmptySources[id] {
+				origins[id] = true
+			}
 		}
 	}
 	target.OriginalSources = nil
 	for id := range origins {
+		if generatedIndex && proof.Sources[id] != "" && proof.EmptySources[id] {
+			continue // A verified empty source supplies no index prose.
+		}
 		target.OriginalSources = append(target.OriginalSources, id)
 	}
 	sort.Strings(target.OriginalSources)
@@ -154,6 +159,9 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	target.SourceRefs = nil
 	trigger := false
 	for id := range origins {
+		if generatedIndex && proof.Sources[id] != "" && proof.EmptySources[id] {
+			continue
+		}
 		withdrawn, err := assetWikiSourceWithdrawn(tx, proof.Tenant, proof.KB, id)
 		if err != nil {
 			return true, err
@@ -374,6 +382,9 @@ func settleAssetWikiRepair(ctx context.Context, tx *gorm.DB, previous, next *typ
 		current[id] = true
 	}
 	for _, id := range expected.OriginalSources {
+		if previous.PageType == types.WikiPageTypeIndex && fresh.Sources[id] != "" && fresh.EmptySources[id] {
+			continue // Its current empty version/epoch was independently revalidated above.
+		}
 		withdrawn, err := assetWikiSourceWithdrawn(tx, p.Tenant, p.KB, id)
 		if err != nil {
 			return err
@@ -473,7 +484,15 @@ func enqueueAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, source string) er
 		).Error; err != nil {
 			return err
 		}
-		if page.PageType == types.WikiPageTypeIndex {
+	}
+	if page.PageType == types.WikiPageTypeIndex {
+		var pending int64
+		if err := tx.Table("task_pending_ops").Where(
+			"tenant_id=? AND scope='knowledge_base' AND scope_id=? AND task_type='wiki:finalize' AND dedup_key=?",
+			page.TenantID, page.KnowledgeBaseID, "asset_index:"+key).Count(&pending).Error; err != nil {
+			return err
+		}
+		if pending == 0 {
 			if err := tx.Create(
 				&types.TaskPendingOp{
 					TenantID:   page.TenantID,
@@ -559,6 +578,12 @@ func QueueAssetWikiRepairs(ctx context.Context, tx *gorm.DB, tenant uint64, kb, 
 	if len(pages) == 0 || len(pages) > wikiMCPMaxPages {
 		return ctx.Err()
 	}
+	return queueAssetWikiRepairPages(ctx, tx, tenant, kb, pages)
+}
+
+func queueAssetWikiRepairPages(
+	ctx context.Context, tx *gorm.DB, tenant uint64, kb string, pages []*types.WikiPage,
+) error {
 	candidates := map[string]bool{}
 	for _, page := range pages {
 		for _, ref := range page.SourceRefs {
@@ -624,7 +649,7 @@ func WikiAssetRetentionActive(ctx context.Context, repo interfaces.WikiPageRepos
 	err := r.db.WithContext(ctx).Table("knowledge_asset_wiki_holds h").Joins(
 		"JOIN wiki_pages p ON p.id=h.page_id AND p.tenant_id=h.tenant_id",
 	).Where(
-		"p.knowledge_base_id=?",
+		"p.knowledge_base_id=? AND p.deleted_at IS NULL",
 		kb,
 	).Count(&n).Error
 	return n > 0, err
@@ -665,10 +690,16 @@ func WikiAssetIndexTarget(
 		}
 	}
 	var n int64
-	err := r.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM wiki_pages p JOIN "+
-		"knowledge_asset_wiki_holds h ON h.page_id=p.id AND "+
-		"h.tenant_id=p.tenant_id WHERE p.knowledge_base_id=? AND "+
-		"p.slug='index'", kb).Scan(&n).Error
+	query := "SELECT COUNT(*) FROM wiki_pages p JOIN " +
+		"knowledge_asset_wiki_holds h ON h.page_id=p.id AND " +
+		"h.tenant_id=p.tenant_id WHERE p.knowledge_base_id=? AND " +
+		"p.slug='index' AND p.deleted_at IS NULL AND h.resolved_at IS NULL"
+	args := []any{kb}
+	if tenant, ok := types.TenantIDFromContext(ctx); ok {
+		query += " AND p.tenant_id=?"
+		args = append(args, tenant)
+	}
+	err := r.db.WithContext(ctx).Raw(query, args...).Scan(&n).Error
 	return nil, n > 0, err
 }
 

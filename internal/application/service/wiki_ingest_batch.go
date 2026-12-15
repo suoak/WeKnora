@@ -67,7 +67,12 @@ func (s *wikiIngestService) scheduleFollowUp(
 	}
 	// Proof-backed generation serializes this KB under one renewable lease.
 	// Its follow-ups cannot use the legacy parallel-batch fan-out capacity.
-	if s.personalWikiProofEnabled() {
+	proofRequired, proofErr := s.workerWikiProofRequired(ctx, payload.KnowledgeBaseID)
+	if proofErr != nil {
+		logger.Warnf(ctx, "wiki follow-up proof admission failed: %v", proofErr)
+		return false
+	}
+	if proofRequired {
 		maxInflight = 1
 	}
 	count, err := s.pendingRepo.PendingCount(ctx, wikiTaskType, wikiTaskScope, payload.KnowledgeBaseID)
@@ -535,6 +540,13 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// its cap we schedule a coalesced retry and bail without claiming, so the
 	// rows stay available for whichever running batch frees a slot first.
 	maxInflight := kb.WikiConfig.IngestMaxInflightOrDefault(wikiInflightDefault)
+	proofRequired, err := s.workerWikiProofRequired(ctx, payload.KnowledgeBaseID)
+	if err != nil {
+		return err
+	}
+	if proofRequired {
+		maxInflight = 1
+	}
 	loggedMaxInflight = maxInflight
 	releaseSlot, gotSlot := s.reserveInflightSlot(ctx, payload.KnowledgeBaseID, maxInflight)
 	if !gotSlot {
@@ -1654,6 +1666,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 
 	proofCtx, proofErr := s.personalWikiFinalizeProofContext(ctx, payload.KnowledgeBaseID, affectedSlugs)
 	if proofErr != nil {
+		if proofCtx == nil {
+			return proofErr
+		}
 		_, selected := apprepo.WikiSelectedDocument(proofCtx, "")
 		if (wikiDocumentSelectionEnabled() || selected) && errors.Is(proofErr, apprepo.ErrWikiNoEligibleDocuments) {
 			if err := s.parkWikiFinalize(proofCtx, payload.KnowledgeBaseID, ids); err != nil {
