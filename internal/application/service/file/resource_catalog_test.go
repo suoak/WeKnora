@@ -1,9 +1,13 @@
 package file
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"mime/multipart"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +38,7 @@ func (c *catalogStub) Register(
 		TenantID:     tenantID,
 		PhysicalPath: physicalPath,
 		OriginalName: meta.OriginalName,
+		ContentHash:  meta.ContentHash,
 	}
 	c.ref = types.BuildResourcePath(c.resource.Handle)
 	return c.ref, nil
@@ -68,11 +73,39 @@ type physicalFileStub struct {
 	savedPath string
 	readPath  string
 	urlCalls  int
+	fileCalls int
 }
 
 func (s *physicalFileStub) CheckConnectivity(context.Context) error { return nil }
 func (s *physicalFileStub) SaveFile(context.Context, *multipart.FileHeader, uint64, string) (string, error) {
-	return "", nil
+	s.fileCalls++
+	return s.savedPath, nil
+}
+
+func TestAssetUploadedFileRecordsHashBeforeRegistration(t *testing.T) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreateFormFile("file", "upload.md")
+	require.NoError(t, err)
+	const content = "# stable upload bytes\n"
+	_, err = io.WriteString(part, content)
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+	request := httptest.NewRequest("POST", "/", &body)
+	request.Header.Set("Content-Type", writer.FormDataContentType())
+	require.NoError(t, request.ParseMultipartForm(1<<20))
+	t.Cleanup(func() { require.NoError(t, request.MultipartForm.RemoveAll()) })
+	inner := &physicalFileStub{savedPath: "local://7/exports/upload.md"}
+	catalog := &catalogStub{}
+	svc := NewResourceCatalogFileService(inner, catalog)
+	_, err = svc.SaveFile(context.Background(), request.MultipartForm.File["file"][0], 7, "")
+	require.NoError(t, err)
+	digest := sha256.Sum256([]byte(content))
+	require.Equal(t, hex.EncodeToString(digest[:]), catalog.resource.ContentHash)
+	require.Equal(t, 1, inner.fileCalls)
+	_, err = svc.SaveFile(context.Background(), &multipart.FileHeader{Filename: "missing.md"}, 7, "")
+	require.Error(t, err)
+	require.Equal(t, 1, inner.fileCalls, "unreadable source must fail before storage is written")
 }
 
 func (s *physicalFileStub) SaveBytes(context.Context, []byte, uint64, string, bool) (string, error) {

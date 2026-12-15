@@ -90,11 +90,27 @@ func (s *resourceCatalogFileService) SaveFile(
 	tenantID uint64,
 	knowledgeID string,
 ) (string, error) {
+	if file == nil {
+		return "", fmt.Errorf("file header is required")
+	}
+	input, err := file.Open()
+	if err != nil {
+		return "", fmt.Errorf("open source for resource hash: %w", err)
+	}
+	digest := sha256.New()
+	_, hashErr := io.Copy(digest, input)
+	closeErr := input.Close()
+	if hashErr != nil {
+		return "", fmt.Errorf("hash uploaded resource: %w", hashErr)
+	}
+	if closeErr != nil {
+		return "", fmt.Errorf("close uploaded resource: %w", closeErr)
+	}
 	physical, err := s.inner.SaveFile(ctx, file, tenantID, knowledgeID)
 	if err != nil {
 		return "", err
 	}
-	ref, err := s.register(ctx, physical, tenantID, file.Filename, file.Size, false, "")
+	ref, err := s.register(ctx, physical, tenantID, file.Filename, file.Size, false, hex.EncodeToString(digest.Sum(nil)))
 	if err != nil {
 		return "", err
 	}
