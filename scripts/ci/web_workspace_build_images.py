@@ -5,10 +5,12 @@ config, migrations and scripts. This is an acceptance image, not a production
 release build. Container credentials and environment are never copied.
 """
 import argparse
+import base64
 import datetime
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -25,6 +27,7 @@ assert socket.gethostname()=='aqyfzx10' and os.geteuid()==1000
 p=pathlib.Path(cfg['directory'])
 assert p.parent==pathlib.Path('/mnt/sata0/knowhub-feishu-v2-builds')
 assert hashlib.sha256((p/'source.tar.gz').read_bytes()).hexdigest()==cfg['archive_sha256']
+assert hashlib.sha512((p/'sheetjs.tgz').read_bytes()).hexdigest()==cfg['sheetjs_sha512']
 with tarfile.open(p/'source.tar.gz') as archive:
  assert all(m.isfile() and not m.name.startswith('/') and '..' not in pathlib.PurePosixPath(m.name).parts for m in archive.getmembers())
  archive.extractall(p/'source')
@@ -90,12 +93,15 @@ run('app-image',['docker','build','--pull=false','--memory','2g','--cpu-period',
  '--label','knowhub.task=cross-workspace-qa','-t',app_image,str(app_context)],300)
 frontend=p/'source'/'frontend'
 build_js="import {build} from 'vite'; await build({css:{preprocessorMaxWorkers:0}});"
-frontend_command=['sh','-c','npm ci --no-audit --no-fund --cache /npm-cache && node --input-type=module -e "$1"','build',build_js]
+frontend_command=['sh','-c','npm cache add /deps/sheetjs.tgz --offline --cache /npm-cache && '
+ 'npm ci --prefer-offline --no-audit --no-fund --cache /npm-cache && '
+ 'node --input-type=module -e "$1"','build',build_js]
 run('frontend-build',['docker','run','--rm','--name','knowhub-web-build-'+cfg['run_id']+'-frontend-build',*labels,
  '--memory','5g','--memory-swap','5g','--cpus','2','--pids-limit','512',
  '-e','NODE_OPTIONS=--max-old-space-size=4096','-e','VITE_IS_DOCKER=true',
  '-e','VITE_FRONTEND_COMMIT='+cfg['source_sha'][:12],'-v',str(frontend)+':/frontend',
- '-v',str(p/'npm-cache')+':/npm-cache','-w','/frontend',node['Id'],*frontend_command],1800)
+ '-v',str(p/'npm-cache')+':/npm-cache','-v',str(p/'sheetjs.tgz')+':/deps/sheetjs.tgz:ro',
+ '-w','/frontend',node['Id'],*frontend_command],1800)
 ui_context=p/'ui';ui_context.mkdir()
 shutil.copytree(frontend/'dist',ui_context/'dist')
 for filename in ('nginx.conf','nginx-api-proxy.conf','nginx-http.conf','docker-entrypoint.sh'):
@@ -129,10 +135,24 @@ def main():
     run_id = uuid.uuid4().hex[:12]
     directory = '/mnt/sata0/knowhub-feishu-v2-builds/knowhub-web-image-' + run_id
     cfg = {'source_sha': sha, 'run_id': run_id, 'directory': directory, 'source_sha256': {}}
+    lock = json.loads(subprocess.check_output(['git', 'show', sha + ':frontend/package-lock.json'], cwd=root))
+    dependency = lock['packages']['node_modules/xlsx']
+    if dependency['resolved'] != 'https://cdn.sheetjs.com/xlsx-0.20.2/xlsx-0.20.2.tgz':
+        raise ValueError('Unexpected SheetJS dependency route')
+    algorithm, encoded = dependency['integrity'].split('-', 1)
+    if algorithm != 'sha512':
+        raise ValueError('SheetJS SHA512 lock integrity required')
+    digest = base64.b64decode(encoded, validate=True).hex()
+    sheetjs = Path(os.environ['LOCALAPPDATA']) / 'npm-cache/_cacache/content-v2/sha512' / digest[:2] / digest[2:4] / digest[4:]
+    if not sheetjs.is_file() or hashlib.sha512(sheetjs.read_bytes()).hexdigest() != digest:
+        raise ValueError('Cached SheetJS tarball does not match the committed lockfile')
+    cfg['sheetjs_sha512'] = digest
     args.output.mkdir(parents=True, exist_ok=True)
     receipt = {'status': 'FAIL', 'source_sha': sha, 'run_id': run_id, 'remote_directory': directory,
                'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                'live_backend_acceptance': False}
+    receipt['dependency_integrity'] = {'sheetjs_integrity': dependency['integrity'],
+                                     'cache_tarball_verified': True, 'tls_verification_disabled': False}
     with tempfile.TemporaryDirectory(prefix='knowhub-web-image-') as temporary:
         archive_path = Path(temporary) / 'source.tar.gz'
         source_paths = ['cmd', 'internal', 'docreader/client', 'docreader/proto', 'third_party', 'config', 'migrations',
@@ -169,6 +189,7 @@ def main():
                 raise RuntimeError('Isolated image workspace setup failed')
             with client.open_sftp() as sftp:
                 sftp.put(str(archive_path), directory + '/source.tar.gz')
+                sftp.put(str(sheetjs), directory + '/sheetjs.tgz')
                 with sftp.file(directory + '/build-config.json', 'w') as config_file:
                     config_file.write(json.dumps(cfg))
                 script = ('import json,pathlib\n'
