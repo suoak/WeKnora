@@ -64,7 +64,7 @@ verification) and `agent-model-binding-summary.json`.
   `browser-chat/07-chat-answer.png` and
   `browser-chat/09-references-list.png`.
 
-Non-blocking console observations during the run (recorded honestly in the
+Source-preview acceptance blockers observed during the run (recorded in the
 receipt): one HTTP 500 from the post-answer suggested-questions endpoint, and
 two HTTP 403s when the reference source preview tried to fetch Spaces C
 knowledge/chunk detail as the fixture subject. No Vue `ReferenceError` and no
