@@ -1,5 +1,5 @@
 {
-  "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
   "scope": "real Go SDK, pinned SSH forward, unchanged readonly 8443 test proxy",
   "status": "PASS",
   "checks": [

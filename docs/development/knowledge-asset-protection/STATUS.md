@@ -1,8 +1,33 @@
-# P0 交付状态（2026-12-15）
+# P0 交付状态（2026-12-16）
 
-P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境已统一部署 58ae9a2d7495a864e8942c13aa7da716c7564b3d，实际数据库 Schema 3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、实际镜像和应用二进制已核验一致。以下最新验收表为权威状态，旧表及演进记录仅保留对应历史版本的结果。
+P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前代码与统一测试部署均为 2dfd17fb42384b63abae228f4383f38f966f89e3 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。替换前后 RedisDB15 的71个键保留，旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
 
-## 当前候选代码与本轮验证（2026-12-15 21:40）
+## 最新权威快照（2026-12-16）
+
+- 2df 原样 Linux/race/真实 PostgreSQL：926 PASS、0 FAIL、0 SKIP事件，AnyDoc应用构建 PASS；事件含父子测试，不等于独立场景数。日志及二进制Hash见 application-test-host-2dfd17fb4-attempt-1.json。
+- 2df CI：GoLint49577428702、P0安全49577427657、前端49577428249均 PASS；核验实际lint、Docker及类型检查构建job，未依赖工作流容错状态。证据 ci-gates-2dfd17fb4.json。
+- 2df 四格式新上传、Hash/Chunk及三种召回 PASS；Word普通删除9项、原位置恢复14项、物理资源前后Hash/ID/关系保持 PASS；PDF/XLSX/Markdown批量23项及三份Hash PASS。真实Go SDK删除和恢复各6项 PASS；实际Codex CLI删除和恢复各5项 PASS。删除时返回明确资源拒绝，Codex以failed事件表达该预期拒绝，初始脚本仅收completed造成误判；原始误判receipt及加密执行轨迹保留，重验仅接受精确拒绝文本、不接受传输错误。
+- 2df 真实REST读者/Editor/空间管理员和旧JWT撤权16项 PASS，包含Editor删除他人团队文档、撤权后拒绝恢复和元数据泄露、现任管理员原ID恢复、原件Hash不变。私人权限17项 PASS；真实8443 Go SDK只读5项 PASS，含写入Key也不能新增。外部Personal MCP新增、幂等重试、精确单KB可写范围、解析完成及正文/检索均 PASS。各项见对应 *2dfd17fb4*.json。
+- 新增实际内嵌PNG的DOCX上传 PASS，原文件和ZIP中PNG各自Hash已记录；生命周期验收 PARTIAL。文件处于finalizing、摘要completed、仅一个Wiki子任务待处理；只读核查知识库Wiki状态 verified_regeneration_required，保留原任务并交定向修复任务处理，不强制完成、不关闭Wiki、不清队列。首次状态脚本把尚未完成判为FAIL的receipt另存status-attempt-1，当前状态明确PARTIAL，尚未执行恢复检查。
+- aec 历史版本真实浏览器单份及两份批量上传、删除、回收站和恢复 PASS；原ID/目录/标题/内容不变，侧边栏无固定回收站，截图见 ui-aec7b9c7c/、ui-batch-aec7b9c7c/。aec 四格式REST、真实Go SDK删除/恢复、私人隔离及8443只读 PASS；实际Codex恢复后检索 PASS，删除阶段因模型容量超时 BLOCKED。不将这些结果冒充2df完整验收。
+- b90新回归在旧代码上的尝试因双重指针编译错误 FAIL：服务断言 NOT_RUN，其他548 PASS事件，不作为动态复现越权的证据。35ca修正指针后原样Linux925 PASS；2df新增错误保留回归后926 PASS。旧失败证据保留。
+- 2df机器资源授权边界已获不同模型独立源码复核，runtime由上述Linux执行；不代表全部资源入口或整体P0批准。剩余Wiki变更来源的定向安全修复 task_e19c75847495、PostgreSQL索引/批量任务持久代际隔离 task_eaf61af403b6 正在独立工作树实施；飞书既有自动服务控制状态恢复 task_16a5e5bbf2ed 仅只读准备可审查方案，不复制Redis授权、不清队列。
+- 最新fetch：origin/main 62b81cd181bf1e4a37c91c49e0b4aae5b0b5d7de，上游 main e09481552bd15752d450ca08b167d09a75229f5f。origin新增独立QA验收提交尚未合入当前候选，最终集成前检查差异；保持运行中的独立跨空间QA及生产MySQL不变。
+- 本轮最终统一版本的附件/图片、Wiki定向修复、数据源同步、并发重启、迁移安全回滚及完整真实客户端验收尚未全部完成，不批准合入main或生产发布。GitLab/Confluence真实验证按用户要求留待生产，明确 NOT_RUN。
+
+## 历史过程记录（以下结果以各自提交为准）
+
+## 当前候选代码与本轮验证（2026-12-15 22:35）
+
+23:08 后续：498de8df2 已合入 faec128f9，来源限制只允许继续尝试独立知识来源，不能转到消息或临时资源，并保留原来源错误、依赖和取消错误；Wiki 新增真实严格Web/完整来源/别名回归 b21a8d145 同步合入。faec 原样 Linux/race/PG、应用构建正在运行；前端本地构建 PASS（source-stamped footer），远端安全49570623813、lint49570623646、前端49570624914 均尚待最终结果。独立复核 ctx_65d8d6138dd6 额外检查“受限A和独立B均不在当前端点范围时的历史消息资源”边界，不能因已完成有范围A的回归就认定该额外边界通过。
+
+aec 新版真实验收：四格式均completed，原件Hash/Chunk和BM25/Vector/Hybrid四份完整召回 PASS；Word普通删除、直接文档/Chunk/下载拒绝、兄弟文档召回和删除期间物理字节保留 PASS；原ID/目录/标签/提交人元数据/Chunk/Hash恢复14项 PASS。真实Go SDK删除阶段6项 PASS；Codex CLI删除阶段240秒超时，BLOCKED，不算通过，原始输出保留在加密状态。私人治理/当前授权17项与8443真实Go SDK只读5项 PASS。真实浏览器UI单Markdown上传、普通删除确认、回收站记录、行恢复、相同ID/标题/目录/正文与无侧边栏入口 PASS，见 ui-aec7b9c7c-report.md 和9张截图；该报告不是全部角色/批量/完整P0批准。
+
+Antigravity浏览器任务 ctx_b4d00ff468ec 在执行前因modelUnavailable（gemini-4-neon-high）失败，按回执释放失败会话；同一Task task_08eb0a93f496 换现有Claude ctx_afed32305106，已真实执行上述UI写入验收。未更改账户、API、供应商或模型配置，未用模拟预览替代真实界面。
+
+当前候选 aec7b9c7c0db612d731828ee920be731799361d1，包含 R5 lint 修正 ab9d97bb9 和 R4 残余策略修正39d2c9416。R4 新增 MCP 只接受直接 KB 共享、按实际能力判断当前 ask Agent、IM/embed 自有 Agent 旧空模式按配置列表解释；不吞掉来源撤权错误。独立复核 task_b77d8083c32d / ctx_66f00d809061 已静态关闭 B/C/D，runtime NOT_RUN；剩余非撤销来源限制的多知识来源兼容问题交原 Codex task_5a2a85beb931 / ctx_152c20e624fd，禁止向消息/临时资源降级开放。Wiki 合并回归 b21a8d145 已交回，尚未集成；其临时 overlay SQLite 结果不代替原样 Linux 验证。
+
+aec 原生第二次尝试：897 PASS、0 FAIL、0 SKIP，AnyDoc 应用构建与前端6961模块构建 PASS，实际日志 SHA256 已核对；第一次启动因瞬时I/O压力被门禁拒绝，0容器/0测试，独立保留 application-test-host-aec7b9c7c-attempt-1.json。第二次复用同SHA已校验源码，按相同门禁正常准入，未调整阈值、清理任务或变更MySQL。证据 application-test-host-aec7b9c7c-attempt-2.json、application-test-cases-aec7b9c7c.json。安全 CI49564118962 PASS；lint工作流49564118940总体success但实际 golangci-lint(.) job152619287463 FAIL，剩2项（ownerID无效初始赋值、测试行宽122），按实际job记FAIL，正在修复。镜像暂存 PASS，统一测试部署进行中，不把镜像暂存或HTTP200当作业务验收。以下历史结果只覆盖其自身源码，不覆盖后续候选。
 
 R4 bd92aba696/12250ec926 与 R5 7d1384808/3a220da32 已正常合入集成分支181992d1f。重新读取远端发现 main 更新到 b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec，上游 main 仍为 e09481552bd15752d450ca08b167d09a75229f5f；从最新 main 正常合入集成分支 f9819a51d，未把 P0 合入 main。唯一文本冲突是 Wiki 查询：保留生命周期候选上下文，在选择 page_validation_inputs 别名之后再应用完整来源 Web 授权约束，避免任一保护被覆盖。e88128965 增加了相关 Web/access/会话回归及专用 PostgreSQL Schema 测试参数；058585f73 仅格式化两个新增别名测试夹具。
 
@@ -11,13 +36,19 @@ R4 bd92aba696/12250ec926 与 R5 7d1384808/3a220da32 已正常合入集成分支1
 | 181992d1f 原生测试启动 | BLOCKED | application-test-host-181992d1f-attempt-1.json；资源准入因 I/O/内存压力拒绝，0 容器、0 测试，原始 FAIL receipt 保留 |
 | e88128965 前端生产构建与类型检查 | PASS | 源码标记构建 PASS，6961 模块，vue-tsc --build --pretty false exit0；不代表新候选应用部署或完整前端 CI |
 | e88128965 扩充的 Linux/race/PG 测试 | FAIL | 最终795 PASS、56 FAIL、0 SKIP（含父子事件，不是56个独立根因）；应用构建 NOT_RUN；application-test-host-e88128965-attempt-1.json 和 application-test-cases-e88128965.json，日志SHA256已核对，不沿用旧572 PASS |
-| e88128965 远端 P0 安全与 lint | PARTIAL | run49552111334、run49552120667 仍排队；排队不算通过 |
+| e88128965 远端 P0 安全与 lint | FAIL | safety run49552111334、lint run49552120667 均已实际失败；安全失败集中于后来3b71修正的机器主体持久ID夹具，新8de原生测试已通过，但不是远端CI通过 |
 | R5 最终独立源码复核 | PASS | final-verification-registered-alias-3a220da32.md；删除多余持久任务读取分支、空适配器拒绝及 Viewer 差异已复核，runtime NOT_RUN，不代表全部P0 |
 | 实际应用及 MySQL 隔离复查 | PASS | 仍58ae/Schema3072，三组件一致、旧Worker停止、RedisDB15任务保留，MySQL PID1518未变；未部署失败候选 |
 
 当前失败已按根因处理：R4 新增有效 embed、机器消息/临时所有者初始签发被拒绝，已交原 Codex 在当前主线基础上修复（ctx_2d09e6699a01），不得关闭校验或伪造人类身份。/r 测试的未绑定后端裸 stub 已改为明确验证的 legacy-alias 后端夹具；MCP 已登记裸路径不再应返回提供方原生签名 URL，测试正在改为核验受控/r能力、原所属租户及不调用原生签名。原有撤权和错误拒绝断言保留，修改后尚未运行 Linux，不标PASS。
 
 该轮实际根因已进一步确认：Session.BeforeCreate 与 Message.BeforeCreate 会替换传入 ID，R4 新夹具原先继续用旧常量构造 Principal、所有者和变更条件，导致有效签发找不到对应行。3b71f7825 统一使用钩子返回的持久 ID，每次会话变更要求 RowsAffected=1，并修正生产查询 DB 在机器身份重建后重新绑定当前上下文。0eba7561c 改正 /r/MCP 的后端夹具和原生 URL 旧预期，原调用者、撤权、来源及物理绑定检查未放宽。两项已合入统一候选8de9de39281f2d5ab9225a8248ab65a8273be952，并重新发起完整 Linux/race/PG 验证；结果仍未完成。旧e881的FAIL证据和795/56事件清单保留，不覆盖、不改名为PASS。新候选尚未部署，实际应用继续58ae。
+
+8de9de392 的该次运行现已结束：852 PASS、0 FAIL、0 SKIP，原生 AnyDoc 应用构建 PASS，二进制 SHA256 为9a56f4842ff3c145392ac72da363d15d24121003e068882f9c915b0f11c98fce。原生日志 SHA256 已核对，证据为 application-test-host-8de9de392-attempt-1.json、application-test-cases-8de9de392.json。测试容器正常停止并保留；这不是实际部署/E2E通过，也不覆盖后续审查发现。
+
+独立 Claude 最终源码报告 r4-final-3b71f7825-review.md 确认原凭证轮换、多所有者、重建上下文及持久ID修正，但发现 MCP 的共享 Agent 回退超过实际 MCP 请求策略、仅ask能力的默认Agent有效性未检查、旧空KB模式兼容问题，已交原 Codex ctx_7f96839059a2 修正并补回归。对于报告A的来源限制错误，不采用泛化吞掉后转消息/临时资源的做法；要求真实 catalog 的撤权拒绝及独立有效来源回归，保持“撤权后不能从历史消息/资源继续读”的产品约束。IM 临时Token正常刷新不等同于来源撤权，不额外引入全凭证JSON固定规则。
+
+e881 的远端 lint run49552120667 实际19项FAIL（返回值、格式、行宽、上下文参数、switch），当前正在修正，不套用旧640的PASS。部分格式已在058585f73完成；R5分支剩余行宽与Close返回值由协调者修正，机器测试文件交其当前文件所有者修正。行宽按仓库 tab-width=4 计算，不能用原始字符长度代替。
 
 Antigravity 在恢复后接续 R4 审查，但 ctx_e1af92cf83f1 出现10分钟无模型输出；协调者核实 live/waiting 后 guarded stop 确认关闭，没有重复启动或改账户配置。同一任务已转 Claude ctx_cdc340ea1080，最终目标12250ec926仍在复核。另 Claude ctx_7bd4615ec0ef 在既有子工作树补 Wiki 生命周期与完整 Web 来源约束的真实回归，限定新测试文件，不改生产策略。源码修复、运行验证、未完成审查均分开记录。
 

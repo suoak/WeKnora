@@ -1,0 +1,89 @@
+{
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "status": "PASS",
+  "scope": "unified test deployment; not business E2E acceptance",
+  "started_utc": "2026-12-15T15:57:12.895032+00:00",
+  "components": {
+    "docreader": {
+      "id": "2a167d94957a7ed78d12f8de4cc954fb6ea3f414f840b5c21fb20d256beced14",
+      "name": "knowhub-asset-p0-docreader-2dfd17fb4238",
+      "image": "sha256:f8d23336578321f4c6e67b25d37db95e228b0434ab61eeb82495570a41c43a65",
+      "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+      "health": "healthy"
+    },
+    "app": {
+      "id": "759b29195838f6ac2b5936e722d7a6ad219c8c276bc7e15c18a10f7834177247",
+      "name": "knowhub-asset-p0-app-2dfd17fb4238",
+      "image": "sha256:48e84c6c23329328d75dd606082dc9acac60daf7eeb4162d113a197511f432af",
+      "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+      "health": "running"
+    },
+    "frontend": {
+      "id": "8300c34feec9244d8bd2244af23fc55b5c40b19319cb69ea8d3d95dd3db35da3",
+      "name": "knowhub-asset-p0-frontend-2dfd17fb4238",
+      "image": "sha256:c04280c3d9848f83620b9550ea457cf06a843e18c44f440f902740c4202fbcc5",
+      "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+      "health": "running"
+    }
+  },
+  "stopped_legacy_workers": [
+    {
+      "component": "app",
+      "id": "8a540c1628220961a455b5aae8f9afd84aa80e4e29d96a48cb387882218777e5",
+      "image": "sha256:1608bc62c170773f39288defe32c0ecd0330d9240eaf9e190161b09672b2f576",
+      "prior_restart_policy": {
+        "Name": "unless-stopped",
+        "MaximumRetryCount": 0
+      }
+    },
+    {
+      "component": "frontend",
+      "id": "d3c7a9b31a32bba44d16ce117f46edb001f469816f1d7afb34bd87419d7e7dc6",
+      "image": "sha256:fd748f62f6595eb68b1ed06e37500ae9dc3a6c175c260b82a9da04ed8b9b6977",
+      "prior_restart_policy": {
+        "Name": "unless-stopped",
+        "MaximumRetryCount": 0
+      }
+    },
+    {
+      "component": "docreader",
+      "id": "3fa711cd6ef70a21fb13c61b959d376c0b2228debc62e383aa6feab118def5cd",
+      "image": "sha256:7c68b394faff205d50a57148ea586c0f2de4f8575ceea0fd0cee38fa9612e0f3",
+      "prior_restart_policy": {
+        "Name": "unless-stopped",
+        "MaximumRetryCount": 0
+      }
+    }
+  ],
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-15T15:57:12.896603+00:00",
+      "available_memory": 21066518528,
+      "swap_total": 8589930496,
+      "swap_free": 8333004800,
+      "available_disk": 43211108352,
+      "cpu_count": 16,
+      "load1": 1.17,
+      "io_full_avg10": 0.1,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 8589934592,
+    "peak_memory_bytes": 10737418240
+  },
+  "legacy_redis": {
+    "db": 15,
+    "keys_before": 71,
+    "keys_after": 71
+  },
+  "new_redis_db": 15,
+  "mysql_pid_before": "1518",
+  "database_backup_sha256": "dfc70218d5f856c5678b506e9a7f049aa9745738d68796f6a111c6d677216b02",
+  "mysql_pid_after": "1518",
+  "finished_utc": "2026-12-15T15:57:34.446223+00:00"
+}

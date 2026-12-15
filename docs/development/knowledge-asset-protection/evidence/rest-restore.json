@@ -1,6 +1,6 @@
 {
   "scope": "real REST single Word restore; not complete P0 acceptance",
-  "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
   "upload_sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
   "restored_download_sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
   "checks": [

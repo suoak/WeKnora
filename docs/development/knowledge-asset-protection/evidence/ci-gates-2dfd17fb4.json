@@ -1,0 +1,53 @@
+{
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "scope": "actual remote jobs, not workflow aggregate alone; not E2E",
+  "go_lint": {
+    "run_id": 49577428702,
+    "status": "PASS",
+    "jobs": [
+      {
+        "name": "detect lint modules",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49577428702/job/152659240851"
+      },
+      {
+        "name": "golangci-lint (.)",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49577428702/job/152670962949"
+      }
+    ]
+  },
+  "p0_safety": {
+    "run_id": 49577427657,
+    "status": "PASS",
+    "jobs": [
+      {
+        "name": "safety",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49577427657/job/152659229507"
+      }
+    ]
+  },
+  "frontend": {
+    "run_id": 49577428249,
+    "status": "PASS",
+    "jobs": [
+      {
+        "name": "Docker multi-stage image",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49577428249/job/152659246522"
+      },
+      {
+        "name": "Test, type-check, and build",
+        "status": "completed",
+        "conclusion": "success",
+        "url": "https://github.com/suoak/WeKnora/actions/runs/49577428249/job/152659247213"
+      }
+    ]
+  },
+  "status": "PASS"
+}

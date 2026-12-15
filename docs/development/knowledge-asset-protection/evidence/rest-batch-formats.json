@@ -1,5 +1,5 @@
 {
-  "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
   "scope": "real REST batch PDF/XLSX/Markdown delete and original-location restore",
   "status": "PASS",
   "checks": [
@@ -9,73 +9,73 @@
     },
     {
       "file": "asset-p0-original.pdf",
-      "check": "/api/v1/knowledge/30afa182-fbd3-44fa-bcac-bda8a0c3cdc3",
+      "check": "/api/v1/knowledge/f89f5f62-bb37-46bf-9988-167941b6462f",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.pdf",
-      "check": "/api/v1/knowledge/30afa182-fbd3-44fa-bcac-bda8a0c3cdc3/download",
+      "check": "/api/v1/knowledge/f89f5f62-bb37-46bf-9988-167941b6462f/download",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.pdf",
-      "check": "/api/v1/chunks/30afa182-fbd3-44fa-bcac-bda8a0c3cdc3",
+      "check": "/api/v1/chunks/f89f5f62-bb37-46bf-9988-167941b6462f",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.pdf",
-      "check": "/api/v1/chunks/by-id/5fc89b65-5da1-42b7-a538-d08a92b98538",
+      "check": "/api/v1/chunks/by-id/13d8e588-e44c-4848-ae6e-469ea2a0e163",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.xlsx",
-      "check": "/api/v1/knowledge/b2189dbe-7137-41b9-9344-bd16dad094e7",
+      "check": "/api/v1/knowledge/74b3b26c-4493-4a67-b422-414da77f37d2",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.xlsx",
-      "check": "/api/v1/knowledge/b2189dbe-7137-41b9-9344-bd16dad094e7/download",
+      "check": "/api/v1/knowledge/74b3b26c-4493-4a67-b422-414da77f37d2/download",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.xlsx",
-      "check": "/api/v1/chunks/b2189dbe-7137-41b9-9344-bd16dad094e7",
+      "check": "/api/v1/chunks/74b3b26c-4493-4a67-b422-414da77f37d2",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.xlsx",
-      "check": "/api/v1/chunks/by-id/27992bb7-e468-468d-94cc-abeaf8fc00b2",
+      "check": "/api/v1/chunks/by-id/7ef5e0f0-e4e2-435d-9b99-638e724e3b12",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.md",
-      "check": "/api/v1/knowledge/b15acba5-f9bb-44bc-8100-316c0fd3d773",
+      "check": "/api/v1/knowledge/e10b05dc-9e5e-4f41-b91a-28f13daa82ac",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.md",
-      "check": "/api/v1/knowledge/b15acba5-f9bb-44bc-8100-316c0fd3d773/download",
+      "check": "/api/v1/knowledge/e10b05dc-9e5e-4f41-b91a-28f13daa82ac/download",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.md",
-      "check": "/api/v1/chunks/b15acba5-f9bb-44bc-8100-316c0fd3d773",
+      "check": "/api/v1/chunks/e10b05dc-9e5e-4f41-b91a-28f13daa82ac",
       "http_status": 404,
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.md",
-      "check": "/api/v1/chunks/by-id/3afb121d-f149-46d4-908d-ba07a19baab6",
+      "check": "/api/v1/chunks/by-id/afb54fc9-539a-4d1c-bdf5-98bbd28c506c",
       "http_status": 404,
       "status": "PASS"
     },
@@ -129,21 +129,21 @@
   "hashes": [
     {
       "file": "asset-p0-original.pdf",
-      "knowledge_id": "30afa182-fbd3-44fa-bcac-bda8a0c3cdc3",
+      "knowledge_id": "f89f5f62-bb37-46bf-9988-167941b6462f",
       "upload_sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8",
       "restored_sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8",
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.xlsx",
-      "knowledge_id": "b2189dbe-7137-41b9-9344-bd16dad094e7",
+      "knowledge_id": "74b3b26c-4493-4a67-b422-414da77f37d2",
       "upload_sha256": "2e650ed0e363ee569d3e665635933edff18010aa871be7aa996662f597c1b8ec",
       "restored_sha256": "2e650ed0e363ee569d3e665635933edff18010aa871be7aa996662f597c1b8ec",
       "status": "PASS"
     },
     {
       "file": "asset-p0-original.md",
-      "knowledge_id": "b15acba5-f9bb-44bc-8100-316c0fd3d773",
+      "knowledge_id": "e10b05dc-9e5e-4f41-b91a-28f13daa82ac",
       "upload_sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374",
       "restored_sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374",
       "status": "PASS"

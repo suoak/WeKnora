@@ -1,0 +1,42 @@
+{
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "phase": "trashed",
+  "status": "PASS",
+  "scope": "actual Codex CLI completed tool results; encrypted execution trace revalidated",
+  "exit_code": 0,
+  "checks": [
+    {
+      "tool": "read_document",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "keyword",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "semantic",
+      "status": "PASS"
+    },
+    {
+      "tool": "grep_chunks",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "hybrid",
+      "status": "PASS"
+    }
+  ],
+  "discovery": [
+    {
+      "tool": "list_knowledge_bases",
+      "status": "PASS"
+    }
+  ],
+  "completed_calls": 6,
+  "validator_correction": "terminal results only; explicit resource denial is expected for trashed read; transport errors and other failed calls remain failures"
+}
