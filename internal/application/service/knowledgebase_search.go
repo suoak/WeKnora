@@ -36,6 +36,14 @@ func (s *knowledgeBaseService) GetQueryEmbedding(ctx context.Context, kbID strin
 	if err != nil {
 		return nil, err
 	}
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		if err := scope.CheckKnowledgeBase(ctx, kb.ID, kb.TenantID); err != nil {
+			return nil, err
+		}
+	}
 
 	currentTenantID := types.MustTenantIDFromContext(ctx)
 	var embeddingModel embedding.Embedder
@@ -145,7 +153,27 @@ func (s *knowledgeBaseService) HybridSearch(ctx context.Context,
 	id string,
 	params types.SearchParams,
 ) ([]*types.SearchResult, error) {
+	webScope, strictWeb, webErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	if strictWeb {
+		if webErr != nil {
+			return nil, webErr
+		}
+		if len(params.KnowledgeBaseIDs) > 1 {
+			return s.searchWebKnowledgeBases(ctx, id, params.KnowledgeBaseIDs, params)
+		}
+		if len(params.KnowledgeBaseIDs) == 1 && params.KnowledgeBaseIDs[0] != id {
+			return nil, access.ErrForbidden
+		}
+		var empty bool
+		ctx, params, empty, webErr = s.constrainWebSearch(ctx, webScope, id, params)
+		if webErr != nil || empty {
+			return nil, webErr
+		}
+	}
 	if handled, results, err := s.exactRecoveryHybridSearch(ctx, id, params); handled {
+		if strictWeb && err == nil {
+			return s.validateWebSearchResults(ctx, webScope, results)
+		}
 		return results, err
 	}
 
@@ -176,6 +204,9 @@ func (s *knowledgeBaseService) HybridSearch(ctx context.Context,
 	}
 	if _, err := types.CheckExactPublishedDocumentRead(ctx); err != nil {
 		return nil, err
+	}
+	if strictWeb {
+		return s.validateWebSearchResults(ctx, webScope, results)
 	}
 	return results, nil
 }

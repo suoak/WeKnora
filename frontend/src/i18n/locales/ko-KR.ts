@@ -8197,4 +8197,51 @@ Object.assign(messages.portal.stages, {
 })
 messages.portalExperience.heroDescription = '시장 통찰, R&D 및 수명주기 관리를 연결하여 지식을 지속적으로 축적, 연결, 검색, 질의 및 재사용합니다.'
 
+Object.assign(messages, {
+  knowledgeScope: {
+    title: '지식 검색 범위',
+    previewTag: '미리보기',
+    workspaceSection: '워크스페이스 범위',
+    selectWorkspaces: '워크스페이스 선택',
+    currentBadge: '현재',
+    optionalKbFilter: '선택적 지식베이스 필터',
+    loadingCatalog: '워크스페이스 지식 카탈로그 불러오는 중...',
+    noCatalogKbs: '이 범위에서 사용할 수 있는 지식베이스가 없습니다.',
+    workspaceNoKbs: '이 워크스페이스에 지식베이스가 없습니다.',
+    emptySelectedLabel: '워크스페이스 선택',
+    sharedAgentLocked: '공유 에이전트 범위',
+    sharedAgentLockedHint: '이 공유 에이전트는 고정된 워크스페이스 지식 구성을 사용합니다.',
+    sourceSpace: '소속 워크스페이스',
+    short: {
+      all: '모든 워크스페이스',
+      current: '현재 워크스페이스',
+      selectedCount: '{count}개 워크스페이스',
+    },
+    modes: {
+      allAccessible: '접근 가능한 모든 워크스페이스',
+      allAccessibleDesc: '소속된 모든 활성 워크스페이스에서 검색합니다.',
+      currentWorkspace: '현재 워크스페이스',
+      currentWorkspaceDesc: '현재 활성 워크스페이스로 답변을 제한합니다.',
+      currentWorkspaceNamed: '"{name}" 워크스페이스로 답변을 제한합니다.',
+      selected: '선택한 워크스페이스',
+      selectedDesc: '하나 이상의 소속 워크스페이스를 선택하세요.',
+    },
+    errors: {
+      selectedEmpty: '전송하기 전에 워크스페이스를 하나 이상 선택하세요.',
+      noActiveMemberships: '활성 워크스페이스 멤버십이 없습니다.',
+      currentNotMember: '현재 워크스페이스가 활성 멤버십에 포함되지 않습니다.',
+      staleSelectedWorkspaces: '선택한 워크스페이스 중 만료되었거나 권한이 없는 항목이 있습니다. 선택을 업데이트하세요.',
+      catalogUnavailable: '접근 가능한 워크스페이스 및 지식베이스를 확인할 수 없습니다.',
+      tooManyWorkspaces: '선택한 워크스페이스 수가 제한을 초과했습니다.',
+      tooManyKbs: '범위 필터의 지식베이스 수가 제한을 초과했습니다.',
+      invalidScope: '선택한 지식 검색 범위가 올바르지 않습니다.',
+      sendBlockedInvalid: '전송하기 전에 잘못된 워크스페이스 범위를 수정하세요.',
+      sendBlockedCatalog: '범위 지식 카탈로그를 사용할 수 없습니다. 다시 시도한 후 전송하세요.',
+      sharedAgentUnauthorizedWorkspace: '공유 에이전트의 소속 워크스페이스가 활성 멤버십에 포함되어 있지 않아 전송이 차단되었습니다.',
+      sharedAgentScopeMismatch: '선택한 범위가 공유 에이전트의 소속 워크스페이스와 일치하지 않습니다.',
+      unauthorizedKb: '필터된 지식베이스에 권한이 없거나 에이전트 범위를 벗어난 항목이 있습니다.',
+    },
+  },
+})
+
 export default messages

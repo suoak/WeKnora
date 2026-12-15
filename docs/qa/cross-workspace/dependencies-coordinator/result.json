@@ -1,0 +1,65 @@
+{
+  "schema_version": "cross-workspace-live-deps-check.v1",
+  "started_at_utc": "2026-12-15T05:27:05.727274+00:00",
+  "run_id": "40f7768e9b4b",
+  "status": "PASS",
+  "live_backend_acceptance": false,
+  "label": "knowhub.task=cross-workspace-qa",
+  "resources": {
+    "network": "knowhub-cross-space-deps-40f7768e9b4b-net",
+    "postgres_container": "knowhub-cross-space-pg-40f7768e9b4b",
+    "redis_container": "knowhub-cross-space-redis-40f7768e9b4b",
+    "postgres_image": "paradedb/paradedb:v0.22.2-pg17",
+    "redis_image": "redis:7.0-alpine"
+  },
+  "existing_services_modified": false,
+  "docker_prune_used": false,
+  "remote_checks": {
+    "subnet": "10.254.224.0/28",
+    "checked_routes_and_networks": 223,
+    "pg_loopback_port": 32796,
+    "redis_loopback_port": 32797,
+    "pg_ready": true,
+    "pg_extensions_verified": [
+      "pg_search",
+      "vector"
+    ],
+    "redis_ping": "PONG",
+    "redis_roundtrip_ok": true
+  },
+  "tunnel_checks": {
+    "postgres_loopback_forward": {
+      "remote_port": 32796,
+      "local_ephemeral_port": 1087,
+      "connected": true,
+      "bytes_received": 1,
+      "expected_matched": true
+    },
+    "redis_loopback_forward": {
+      "remote_port": 32797,
+      "local_ephemeral_port": 1092,
+      "connected": true,
+      "bytes_received": 5,
+      "expected_matched": true
+    }
+  },
+  "cleanup": {
+    "cleanup_verified": true,
+    "removed": {
+      "containers": [
+        "knowhub-cross-space-pg-40f7768e9b4b",
+        "knowhub-cross-space-redis-40f7768e9b4b"
+      ],
+      "networks": [
+        "knowhub-cross-space-deps-40f7768e9b4b-net"
+      ]
+    }
+  },
+  "finished_at_utc": "2026-12-15T05:27:15.223828+00:00",
+  "runner_source_sha256": {
+    "E:\\AIData\\orca\\WeKnora\\web-access-foundation\\scripts\\ci\\cross_workspace_live_env.py": "918273537b3a5535a4cefc5524f0bb390e603432c0845b7c0152a53f867ae6fb",
+    "E:\\AIData\\orca\\WeKnora\\web-access-foundation\\scripts\\ci\\cross_workspace_live_common.py": "ebb05469b01157b665ed87943e1264ab3610d79528e271a6c0e54da4b8def221"
+  },
+  "executed_probe_sha256": "58db1c2326617640d710924c71b16967dfc70cbd5a7e262749c772e4ba607153",
+  "runner_source_state": "temporary copy corrects JSON braces and Docker23 internal-network loopback publication; worker source unchanged, matching before/after hashes"
+}

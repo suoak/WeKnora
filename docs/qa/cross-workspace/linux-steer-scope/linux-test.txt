@@ -1,0 +1,90 @@
+=== RUN   TestSteerKnowledgeScopeJSONAndQueueRoundTrip
+--- PASS: TestSteerKnowledgeScopeJSONAndQueueRoundTrip (0.00s)
+=== RUN   TestSteerKnowledgeScopeAdmissionAndFrozenInject
+--- PASS: TestSteerKnowledgeScopeAdmissionAndFrozenInject (0.00s)
+=== RUN   TestSteerKnowledgeScopeFollowUpRefreshesMemberships
+--- PASS: TestSteerKnowledgeScopeFollowUpRefreshesMemberships (0.00s)
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+=== RUN   TestPollSteerSkipsAfterDeliveryAndAdvancesOffset
+--- PASS: TestPollSteerSkipsAfterDeliveryAndAdvancesOffset (0.00s)
+=== RUN   TestPollSteerPicksUpAfterPromotedToInject
+--- PASS: TestPollSteerPicksUpAfterPromotedToInject (0.00s)
+=== RUN   TestPollSteerMarksConsumedDurably
+--- PASS: TestPollSteerMarksConsumedDurably (0.00s)
+=== RUN   TestPollSteerDoesNotMutateAlreadyReadEvents
+--- PASS: TestPollSteerDoesNotMutateAlreadyReadEvents (0.00s)
+=== RUN   TestSteerEventCarriesDelivery
+=== PAUSE TestSteerEventCarriesDelivery
+=== RUN   TestSteerMessageLiveRunLookupFailureReturns503
+ERROR[2026-12-15 03:41:35.446] [error=redis timeout session_id=sess-1] steer.go:357[resolveLiveAgentRun] | 发生错误
+--- PASS: TestSteerMessageLiveRunLookupFailureReturns503 (0.00s)
+=== RUN   TestSteerMessageMessageLookupFailureReturns503
+ERROR[2026-12-15 03:41:35.447] [error=db timeout session_id=sess-1] steer.go:357[resolveLiveAgentRun] | 发生错误
+--- PASS: TestSteerMessageMessageLookupFailureReturns503 (0.00s)
+=== RUN   TestSteerMessageNoLiveRunStillReturnsNewRun
+--- PASS: TestSteerMessageNoLiveRunStillReturnsNewRun (0.00s)
+=== RUN   TestSteerMessageCompletedLiveRunStillReturnsNewRun
+--- PASS: TestSteerMessageCompletedLiveRunStillReturnsNewRun (0.00s)
+=== RUN   TestSteerMessageQueuesWhenLiveRunIsVerified
+INFO [2026-12-15 03:41:35.447] [] steer.go:611[SteerMessage] | Steer message queued for session=sess-1 run=assist-1 steer_id=f07afbf8-9b38-4ad5-a856-57ab45e93db0 delivery=after queue_len=1
+--- PASS: TestSteerMessageQueuesWhenLiveRunIsVerified (0.00s)
+=== RUN   TestSteerFollowUpHandoffKeepsSessionLiveAcrossPreviousClear
+INFO [2026-12-15 03:41:35.447] [] steer.go:950[claimNextSteerFollowUp] | Steer backlog detected after run completion, session=sess-1, count=2, injected=0
+--- FAIL: TestSteerFollowUpHandoffKeepsSessionLiveAcrossPreviousClear (0.00s)
+panic: runtime error: invalid memory address or nil pointer dereference [recovered, repanicked]
+[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x26b2d1d]
+
+goroutine 159 [running]:
+testing.tRunner.func1.2({0x2c719a0, 0x53272d0})
+    /usr/local/go/src/testing/testing.go:1974 +0x232
+testing.tRunner.func1()
+    /usr/local/go/src/testing/testing.go:1977 +0x349
+panic({0x2c719a0?, 0x53272d0?})
+    /usr/local/go/src/runtime/panic.go:860 +0x13a
+github.com/Tencent/WeKnora/internal/handler/session.(*Handler).claimNextSteerFollowUp(0x3e577aff08c0, {0x34087c8, 0x3e577ad04aa0}, 0x3e577a581b68, 0x3e577ae0def0)
+    /work/internal/handler/session/steer.go:977 +0xa3d
+github.com/Tencent/WeKnora/internal/handler/session.TestSteerFollowUpHandoffKeepsSessionLiveAcrossPreviousClear(0x3e577ac7cfc8)
+    /work/internal/handler/session/steer_live_run_test.go:248 +0x61e
+testing.tRunner(0x3e577ac7cfc8, 0x33aba80)
+    /usr/local/go/src/testing/testing.go:2036 +0xea
+created by testing.(*T).Run in goroutine 1
+    /usr/local/go/src/testing/testing.go:2101 +0x4c5
+FAIL    github.com/Tencent/WeKnora/internal/handler/session 0.797s
+FAIL

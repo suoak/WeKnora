@@ -420,6 +420,12 @@ type Message struct {
 	// ExecutionContext stores the non-secret per-turn scope required to safely
 	// generate contextual follow-up questions after the main stream completes.
 	ExecutionContext MessageExecutionContext `json:"-" gorm:"type:jsonb;column:execution_context"`
+	// KnowledgeScopeBound directs Web clients to message-bound source routes.
+	// It is projected from server execution metadata and conveys no permission.
+	KnowledgeScopeBound bool `json:"knowledge_scope_bound,omitempty" gorm:"-"`
+	// AuthenticatedResources preserves authenticated handles for scoped user uploads.
+	// It is a presentation restriction, never a content access grant.
+	AuthenticatedResources bool `json:"authenticated_resources,omitempty" gorm:"-"`
 	// KnowledgeID links this message to a Knowledge entry in the chat history knowledge base
 	// Used for vector search indexing: when set, the message content has been indexed as a Knowledge passage
 	KnowledgeID string `json:"knowledge_id,omitempty" gorm:"type:varchar(36);index"`
@@ -450,24 +456,44 @@ type Message struct {
 // MessageExecutionContext is a message-level snapshot of the non-secret
 // request state used by derived experiences such as follow-up suggestions.
 type MessageExecutionContext struct {
-	AgentConfigHash       string                    `json:"agent_config_hash,omitempty"`
-	QuestionSuggestions   *QuestionSuggestionConfig `json:"question_suggestions,omitempty"`
-	KnowledgeBaseIDs      []string                  `json:"knowledge_base_ids,omitempty"`
-	KnowledgeIDs          []string                  `json:"knowledge_ids,omitempty"`
-	TagIDs                []string                  `json:"tag_ids,omitempty"`
-	TagScopes             []TagScope                `json:"tag_scopes,omitempty"`
-	MCPServiceIDs         []string                  `json:"mcp_service_ids,omitempty"`
-	SkillNames            []string                  `json:"skill_names,omitempty"`
-	LocalBrowserEnabled   bool                      `json:"local_browser_enabled,omitempty"`
-	WebSearchEnabled      bool                      `json:"web_search_enabled"`
-	Locale                string                    `json:"locale,omitempty"`
-	SuggestionAttribution *SuggestionAttribution    `json:"suggestion_attribution,omitempty"`
+	// AuthenticatedResources restricts URL presentation without marking user input
+	// as a knowledge-derived assistant answer or granting source access.
+	AuthenticatedResources bool                      `json:"authenticated_resources,omitempty"`
+	AgentConfigHash        string                    `json:"agent_config_hash,omitempty"`
+	QuestionSuggestions    *QuestionSuggestionConfig `json:"question_suggestions,omitempty"`
+	KnowledgeBaseIDs       []string                  `json:"knowledge_base_ids,omitempty"`
+	KnowledgeIDs           []string                  `json:"knowledge_ids,omitempty"`
+	TagIDs                 []string                  `json:"tag_ids,omitempty"`
+	TagScopes              []TagScope                `json:"tag_scopes,omitempty"`
+	MCPServiceIDs          []string                  `json:"mcp_service_ids,omitempty"`
+	SkillNames             []string                  `json:"skill_names,omitempty"`
+	LocalBrowserEnabled    bool                      `json:"local_browser_enabled,omitempty"`
+	WebSearchEnabled       bool                      `json:"web_search_enabled"`
+	Locale                 string                    `json:"locale,omitempty"`
+	SuggestionAttribution  *SuggestionAttribution    `json:"suggestion_attribution,omitempty"`
 	// LangfuseTraceparent is the W3C traceparent of the originating chat
 	// request. Follow-up suggestion generation often runs on a later HTTP
 	// call (or after the SSE handler has already finished the root span);
 	// without this the LLM wrapper auto-creates an orphan chat.completion
 	// trace instead of nesting under the agent turn.
 	LangfuseTraceparent string `json:"langfuse_traceparent,omitempty"`
+	// KnowledgeScope is the server-persisted selection memo for a scoped
+	// cross-workspace Web turn. It is an untrusted hint when read later, never a
+	// durable permission or admission proof: message source access must resolve
+	// live workspace membership and exact KB/document read scope again. Nil
+	// means a legacy single-workspace turn and preserves legacy semantics.
+	KnowledgeScope *KnowledgeScope `json:"knowledge_scope,omitempty"`
+	// KnowledgeEvidence is the server-produced, non-secret, content-free full
+	// source closure observed by the round (including uncited sources). It is
+	// an untrusted memo when read later, never a durable permission: source and
+	// history access must revalidate live workspace membership and exact
+	// KB/document read scope. Nil means no proof was persisted.
+	KnowledgeEvidence References `json:"knowledge_evidence,omitempty"`
+	// KnowledgeEvidenceVerified is true only when the server provider resolved
+	// and live-validated the full evidence snapshot before marking the message
+	// completed, including a proven empty set. It is false when the message is
+	// legacy, interrupted, or proof was unavailable/errored; clients never set it.
+	KnowledgeEvidenceVerified bool `json:"knowledge_evidence_verified,omitempty"`
 }
 
 func (c MessageExecutionContext) Value() (driver.Value, error) {

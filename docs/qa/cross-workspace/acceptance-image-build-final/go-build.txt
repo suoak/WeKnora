@@ -1,0 +1,4 @@
+internal/infrastructure/docparser/grpc_parser.go:10:2: no required module provides package github.com/Tencent/WeKnora/docreader/client; to add it:
+	go get github.com/Tencent/WeKnora/docreader/client
+internal/infrastructure/docparser/grpc_parser.go:11:2: no required module provides package github.com/Tencent/WeKnora/docreader/proto; to add it:
+	go get github.com/Tencent/WeKnora/docreader/proto

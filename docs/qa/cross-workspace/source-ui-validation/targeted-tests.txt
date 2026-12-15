@@ -1,0 +1,402 @@
+TAP version 13
+# Subtest: citation popover callers are discovered
+ok 1 - citation popover callers are discovered
+  ---
+  duration_ms: 2.722
+  type: 'test'
+  ...
+# Subtest: views\\chat\\components\\AgentStreamDisplay.vue: citation popover options can be read during setup
+ok 2 - views\\chat\\components\\AgentStreamDisplay.vue: citation popover options can be read during setup
+  ---
+  duration_ms: 1254.4775
+  type: 'test'
+  ...
+# Subtest: views\\chat\\components\\botmsg.vue: citation popover options can be read during setup
+ok 3 - views\\chat\\components\\botmsg.vue: citation popover options can be read during setup
+  ---
+  duration_ms: 186.4903
+  type: 'test'
+  ...
+# Subtest: views\\embed\\EmbedBotMessage.vue: citation popover options can be read during setup
+ok 4 - views\\embed\\EmbedBotMessage.vue: citation popover options can be read during setup
+  ---
+  duration_ms: 99.5723
+  type: 'test'
+  ...
+# Subtest: scoped source hovers reauthorize and keep message bindings out of the legacy cache
+ok 5 - scoped source hovers reauthorize and keep message bindings out of the legacy cache
+  ---
+  duration_ms: 71.3886
+  type: 'test'
+  ...
+# Subtest: chat: hover delay, positioning, cancellation and popup close share one timer
+ok 6 - chat: hover delay, positioning, cancellation and popup close share one timer
+  ---
+  duration_ms: 8.9778
+  type: 'test'
+  ...
+# Subtest: chat: late responses cannot overwrite newer citations or cached results
+ok 7 - chat: late responses cannot overwrite newer citations or cached results
+  ---
+  duration_ms: 9.9056
+  type: 'test'
+  ...
+# Subtest: chat: concurrent opens share one request and 404 remains cached
+ok 8 - chat: concurrent opens share one request and 404 remains cached
+  ---
+  duration_ms: 7.8979
+  type: 'test'
+  ...
+# Subtest: chat: hover retries a transient failure only after cooldown
+ok 9 - chat: hover retries a transient failure only after cooldown
+  ---
+  duration_ms: 14.5766
+  type: 'test'
+  ...
+# Subtest: chat: a scope change cannot reuse or cache an older request
+ok 10 - chat: a scope change cannot reuse or cache an older request
+  ---
+  duration_ms: 7.3277
+  type: 'test'
+  ...
+# Subtest: chat: root replacement detaches listeners and discards pending hovers and loads
+ok 11 - chat: root replacement detaches listeners and discards pending hovers and loads
+  ---
+  duration_ms: 8.5903
+  type: 'test'
+  ...
+# Subtest: chat: unmount clears timers and listeners and ignores late responses
+ok 12 - chat: unmount clears timers and listeners and ignores late responses
+  ---
+  duration_ms: 7.1572
+  type: 'test'
+  ...
+# Subtest: chat: drawer resolves aliases and web highlights while preserving wiki policy
+ok 13 - chat: drawer resolves aliases and web highlights while preserving wiki policy
+  ---
+  duration_ms: 10.154
+  type: 'test'
+  ...
+# Subtest: chat: opening the drawer cancels pending and in-flight popovers
+ok 14 - chat: opening the drawer cancels pending and in-flight popovers
+  ---
+  duration_ms: 8.8162
+  type: 'test'
+  ...
+# Subtest: chat: hover ID resolution and empty/error cache policies remain compatible
+ok 15 - chat: hover ID resolution and empty/error cache policies remain compatible
+  ---
+  duration_ms: 10.1325
+  type: 'test'
+  ...
+# Subtest: embed: hover delay, positioning, cancellation and popup close share one timer
+ok 16 - embed: hover delay, positioning, cancellation and popup close share one timer
+  ---
+  duration_ms: 8.5695
+  type: 'test'
+  ...
+# Subtest: embed: late responses cannot overwrite newer citations or cached results
+ok 17 - embed: late responses cannot overwrite newer citations or cached results
+  ---
+  duration_ms: 7.27
+  type: 'test'
+  ...
+# Subtest: embed: concurrent opens share one request and 404 remains cached
+ok 18 - embed: concurrent opens share one request and 404 remains cached
+  ---
+  duration_ms: 6.7242
+  type: 'test'
+  ...
+# Subtest: embed: hover retries a transient failure only after cooldown
+ok 19 - embed: hover retries a transient failure only after cooldown
+  ---
+  duration_ms: 6.0261
+  type: 'test'
+  ...
+# Subtest: embed: a scope change cannot reuse or cache an older request
+ok 20 - embed: a scope change cannot reuse or cache an older request
+  ---
+  duration_ms: 6.326
+  type: 'test'
+  ...
+# Subtest: embed: root replacement detaches listeners and discards pending hovers and loads
+ok 21 - embed: root replacement detaches listeners and discards pending hovers and loads
+  ---
+  duration_ms: 6.6517
+  type: 'test'
+  ...
+# Subtest: embed: unmount clears timers and listeners and ignores late responses
+ok 22 - embed: unmount clears timers and listeners and ignores late responses
+  ---
+  duration_ms: 5.4792
+  type: 'test'
+  ...
+# Subtest: embed: drawer resolves aliases and web highlights while preserving wiki policy
+ok 23 - embed: drawer resolves aliases and web highlights while preserving wiki policy
+  ---
+  duration_ms: 5.2382
+  type: 'test'
+  ...
+# Subtest: embed: opening the drawer cancels pending and in-flight popovers
+ok 24 - embed: opening the drawer cancels pending and in-flight popovers
+  ---
+  duration_ms: 8.0558
+  type: 'test'
+  ...
+# Subtest: embed: hover ID resolution and empty/error cache policies remain compatible
+ok 25 - embed: hover ID resolution and empty/error cache policies remain compatible
+  ---
+  duration_ms: 7.0354
+  type: 'test'
+  ...
+# Subtest: chat sessions isolate cached content and invalidate in-flight requests on scope change
+ok 26 - chat sessions isolate cached content and invalidate in-flight requests on scope change
+  ---
+  duration_ms: 6.8488
+  type: 'test'
+  ...
+# Subtest: embed scopes include channel and token for both entry points and preserve API routing
+ok 27 - embed scopes include channel and token for both entry points and preserve API routing
+  ---
+  duration_ms: 13.1977
+  type: 'test'
+  ...
+# Subtest: only chat observes viewport changes and keeps hovered popups open
+ok 28 - only chat observes viewport changes and keeps hovered popups open
+  ---
+  duration_ms: 9.6947
+  type: 'test'
+  ...
+# Subtest: session last_request_state hydrate, restore, and firstQuery snapshot stay off localStorage
+ok 29 - session last_request_state hydrate, restore, and firstQuery snapshot stay off localStorage
+  ---
+  duration_ms: 2571.1185
+  type: 'test'
+  ...
+# Subtest: knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate
+ok 30 - knowledgeScopeCatalogStore fails closed on endpoint error and resets on invalidate
+  ---
+  duration_ms: 2.8781
+  type: 'test'
+  ...
+# Subtest: validateKnowledgeScope treats null/undefined as explicit legacy and rejects invalid modes
+ok 31 - validateKnowledgeScope treats null/undefined as explicit legacy and rejects invalid modes
+  ---
+  duration_ms: 8.4316
+  type: 'test'
+  ...
+# Subtest: validateKnowledgeScope enforces selected non-empty tenant_ids, zero IDs, and caps
+ok 32 - validateKnowledgeScope enforces selected non-empty tenant_ids, zero IDs, and caps
+  ---
+  duration_ms: 1.5783
+  type: 'test'
+  ...
+# Subtest: cloneKnowledgeScope and default scope isolate array mutations
+ok 33 - cloneKnowledgeScope and default scope isolate array mutations
+  ---
+  duration_ms: 2.3471
+  type: 'test'
+  ...
+# Subtest: catalog workspace filtering and mention intersections exclude non-member and out-of-scope resources
+ok 34 - catalog workspace filtering and mention intersections exclude non-member and out-of-scope resources
+  ---
+  duration_ms: 4.7439
+  type: 'test'
+  ...
+# Subtest: validateKnowledgeScopeAgainstMemberships fails closed without synthesized fallback or stale workspace drop
+ok 35 - validateKnowledgeScopeAgainstMemberships fails closed without synthesized fallback or stale workspace drop
+  ---
+  duration_ms: 0.6437
+  type: 'test'
+  ...
+# Subtest: resolveWebKnowledgeScopeForSubmission preserves shared-agent scope and rejects unauthorized/stale workspaces
+ok 36 - resolveWebKnowledgeScopeForSubmission preserves shared-agent scope and rejects unauthorized/stale workspaces
+  ---
+  duration_ms: 3.1991
+  type: 'test'
+  ...
+# Subtest: intersectCatalogKBsWithAgentBoundary and validateScopeKbFilterAgainstCatalog enforce agent KB bounds
+ok 37 - intersectCatalogKBsWithAgentBoundary and validateScopeKbFilterAgainstCatalog enforce agent KB bounds
+  ---
+  duration_ms: 0.7779
+  type: 'test'
+  ...
+# Subtest: source context encodes every selector within its message-bound route
+ok 38 - source context encodes every selector within its message-bound route
+  ---
+  duration_ms: 1.8733
+  type: 'test'
+  ...
+# Subtest: missing or traversal selectors never fall back to a tenant or KB route
+ok 39 - missing or traversal selectors never fall back to a tenant or KB route
+  ---
+  duration_ms: 1.3749
+  type: 'test'
+  ...
+# Subtest: scoped message images use only the Web source proxy and never widen missing context
+ok 40 - scoped message images use only the Web source proxy and never widen missing context
+  ---
+  duration_ms: 17.9451
+  type: 'test'
+  ...
+# Subtest: tenant access routes through the tenant-scoped proxy
+ok 41 - tenant access routes through the tenant-scoped proxy
+  ---
+  duration_ms: 0.6681
+  type: 'test'
+  ...
+# Subtest: embed access routes through the channel-scoped proxy with the Embed header
+ok 42 - embed access routes through the channel-scoped proxy with the Embed header
+  ---
+  duration_ms: 0.4317
+  type: 'test'
+  ...
+# Subtest: knowledge-base access routes through the KB-scoped proxy
+ok 43 - knowledge-base access routes through the KB-scoped proxy
+  ---
+  duration_ms: 0.6483
+  type: 'test'
+  ...
+# Subtest: message access routes through the session-message-scoped proxy
+ok 44 - message access routes through the session-message-scoped proxy
+  ---
+  duration_ms: 1.0773
+  type: 'test'
+  ...
+# Subtest: an embed context without a token yields no request instead of an unauthenticated one
+ok 45 - an embed context without a token yields no request instead of an unauthenticated one
+  ---
+  duration_ms: 0.9232
+  type: 'test'
+  ...
+# Subtest: non-storage sources are not proxied
+ok 46 - non-storage sources are not proxied
+  ---
+  duration_ms: 1.3161
+  type: 'test'
+  ...
+# Subtest: the registered embed plane wins over a component-level knowledge-base scope
+ok 47 - the registered embed plane wins over a component-level knowledge-base scope
+  ---
+  duration_ms: 1.2497
+  type: 'test'
+  ...
+# Subtest: a component scope refines the default tenant plane
+ok 48 - a component scope refines the default tenant plane
+  ---
+  duration_ms: 0.833
+  type: 'test'
+  ...
+# Subtest: all file proxies are recognized as protected proxy paths
+ok 49 - all file proxies are recognized as protected proxy paths
+  ---
+  duration_ms: 0.8126
+  type: 'test'
+  ...
+# [security] hydrateProtectedFileImages failed: Error: HTTP 403
+#     at <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:689:21)
+#     at async <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:709:20)
+#     at async Promise.all (index 0)
+#     at async hydrateProtectedFileImages (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:623:3)
+#     at async TestContext.<anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\protectedResource.test.ts:79:5)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# [security] hydrateProtectedFileImages failed: Error: HTTP 403
+#     at <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:689:21)
+#     at async <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:709:20)
+#     at async Promise.all (index 0)
+#     at async hydrateProtectedFileImages (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:623:3)
+#     at async TestContext.<anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\protectedResource.test.ts:125:3)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# [security] hydrateProtectedFileImages failed: Error: HTTP 403
+#     at <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:689:21)
+#     at async <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:709:20)
+#     at async Promise.all (index 0)
+#     at async hydrateProtectedFileImages (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:623:3)
+#     at async TestContext.<anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\protectedResource.test.ts:166:3)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# [security] hydrateProtectedFileImages failed: Error: HTTP 403
+#     at <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:689:21)
+#     at async <anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:709:20)
+#     at async Promise.all (index 0)
+#     at async hydrateProtectedFileImages (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\security.ts:623:3)
+#     at async TestContext.<anonymous> (E:\\AIData\\orca\\WeKnora\\跨空间回答\\frontend\\src\\utils\\protectedResource.test.ts:244:3)
+#     at async Test.run (node:internal/test_runner/test:1054:7)
+#     at async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+# Subtest: completion updates both streaming timeline and persisted-style content
+ok 50 - completion updates both streaming timeline and persisted-style content
+  ---
+  duration_ms: 2.5215
+  type: 'test'
+  ...
+# Subtest: download filenames preserve Unicode and remove path components
+ok 51 - download filenames preserve Unicode and remove path components
+  ---
+  duration_ms: 1.1572
+  type: 'test'
+  ...
+# Subtest: cross-turn files hydrate as downloadable preview cards; images remain images; denied requests do not render files
+ok 52 - cross-turn files hydrate as downloadable preview cards; images remain images; denied requests do not render files
+  ---
+  duration_ms: 70.616
+  type: 'test'
+  ...
+# Subtest: scoped source images require a fresh authorization for each new DOM instance
+ok 53 - scoped source images require a fresh authorization for each new DOM instance
+  ---
+  duration_ms: 4.4151
+  type: 'test'
+  ...
+# Subtest: completion retries an in-flight 403 and hydrates all waiting image elements
+ok 54 - completion retries an in-flight 403 and hydrates all waiting image elements
+  ---
+  duration_ms: 3.078
+  type: 'test'
+  ...
+# Subtest: completion retries an in-flight 404 and hydrates all waiting image elements
+ok 55 - completion retries an in-flight 404 and hydrates all waiting image elements
+  ---
+  duration_ms: 3.1591
+  type: 'test'
+  ...
+# Subtest: completion clears a settled failure cooldown without waiting for another render
+ok 56 - completion clears a settled failure cooldown without waiting for another render
+  ---
+  duration_ms: 3.0078
+  type: 'test'
+  ...
+# Subtest: a settled 404 recovers on the same DOM node without a Markdown change
+ok 57 - a settled 404 recovers on the same DOM node without a Markdown change
+  ---
+  duration_ms: 3.697
+  type: 'test'
+  ...
+# Subtest: a stale message 404 cannot remove an image loaded with the corrected message ID
+ok 58 - a stale message 404 cannot remove an image loaded with the corrected message ID
+  ---
+  duration_ms: 2.5254
+  type: 'test'
+  ...
+# Subtest: a missing request does not suppress the same source under another message
+ok 59 - a missing request does not suppress the same source under another message
+  ---
+  duration_ms: 3.3567
+  type: 'test'
+  ...
+# Subtest: revoked sharing remains denied and completion retries are bounded
+ok 60 - revoked sharing remains denied and completion retries are bounded
+  ---
+  duration_ms: 1.5832
+  type: 'test'
+  ...
+1..60
+# tests 60
+# suites 0
+# pass 60
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4848.9323

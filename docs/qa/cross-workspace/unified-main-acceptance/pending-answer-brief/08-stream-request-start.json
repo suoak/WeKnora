@@ -1,0 +1,57 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "08-stream-request-start.json",
+  "timestamp_utc": "2026-12-15T12:21:11.590097+00:00",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "status": "STARTED",
+  "target_new_user_id": "7e680ec9-e130-40e4-9296-6d6599c769b9",
+  "session_id": "96dae18e-be35-42e2-a939-e378cd43fb5d",
+  "method": "POST",
+  "path": "/api/v1/knowledge-chat/96dae18e-be35-42e2-a939-e378cd43fb5d",
+  "model_identity": {
+    "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "name": "tx-deepseek-v4-1-flash",
+    "type": "KnowledgeQA",
+    "tenant_id": 10001,
+    "source": "remote",
+    "status": "active",
+    "role": "chat"
+  },
+  "qa_request": {
+    "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: AURORA, BOREAL, and CYGNUS? Search the authorized knowledge, give each project separately in three concise rows, and cite the policy sources.",
+    "agent_id": "builtin-quick-answer",
+    "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "disable_title": true,
+    "knowledge_scope": {
+      "mode": "selected",
+      "tenant_ids": [
+        10001,
+        10002,
+        10003
+      ],
+      "knowledge_base_ids": [
+        "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "73b57e34-f325-4d01-a102-51c7b916ea99"
+      ]
+    },
+    "knowledge_base_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99"
+    ],
+    "reasoning_effort": "off",
+    "model_identity": {
+      "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "name": "tx-deepseek-v4-1-flash",
+      "type": "KnowledgeQA",
+      "tenant_id": 10001,
+      "source": "remote",
+      "status": "active",
+      "role": "chat"
+    }
+  },
+  "trigger_mode": "answer",
+  "max_real_qa_requests": 1,
+  "concurrency": 1
+}

@@ -1,4 +1,5 @@
 import { del, get, post } from "../../utils/request";
+import type { KnowledgeScope } from "@/types/knowledgeScope";
 
 export type SteerDelivery = 'inject' | 'after'
 
@@ -15,6 +16,7 @@ export type SteerQueueItem = {
   failed?: boolean
   expected_assistant_message_id?: string
   client_id?: string
+  knowledge_scope?: KnowledgeScope
 }
 
 /**
@@ -33,12 +35,14 @@ export async function steerSession(
   delivery: SteerDelivery = 'after',
   expectedAssistantMessageId?: string,
   steerId?: string,
+  knowledgeScope?: KnowledgeScope,
 ) {
   return post(`/api/v1/sessions/${session_id}/steer`, {
     query,
     expected_assistant_message_id: expectedAssistantMessageId,
     steer_id: steerId,
     mentioned_items: mentionedItems,
+    ...(knowledgeScope ? { knowledge_scope: knowledgeScope } : {}),
     channel: 'web',
     delivery,
   });

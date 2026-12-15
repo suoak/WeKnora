@@ -1,0 +1,17 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "06b-catalog-after-grants.json",
+  "timestamp_utc": "2026-12-15T11:45:57.005018+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+  "catalog_tenant_ids": [
+    10001,
+    10002,
+    10003,
+    10010
+  ],
+  "personal_home_tenant_id": 10010,
+  "selected_scope_explicitly_only": "ABC",
+  "excluded_D_absent": true
+}

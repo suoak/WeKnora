@@ -1,0 +1,88 @@
+{
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "kind": "real empty workspace lifecycle and admission, no source-backed QA",
+  "model_calls": 0,
+  "checks": [
+    "new_actor_sees_exactly_its_real_home_and_new_owned_space",
+    "deleted_space_excluded_after_fresh_login_and_remaining_home_preserved",
+    "client_selected_deleted_space_rejected_403_before_model_or_SSE"
+  ],
+  "actor_id": "466a2a75-5289-4f50-9504-f8e89ed4da8b",
+  "home_tenant_id": 10005,
+  "new_empty_tenant_id": 10006,
+  "empty_space_deleted_via_real_owner_API": true,
+  "new_test_actor_deactivated": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10006",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/b697814b-32dd-494c-bc60-b13dacada13c",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/admin/users/status",
+      "status": 200
+    }
+  ]
+}

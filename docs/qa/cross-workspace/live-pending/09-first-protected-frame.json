@@ -1,0 +1,30 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09-first-protected-frame.json",
+  "timestamp_utc": "2026-12-15T10:55:20.903406+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "OBSERVED",
+  "target_new_user_id": "153811eb-ae10-472b-8469-7a1eed9e553e",
+  "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+  "first_protected_frame": {
+    "at_ms": 250.0,
+    "summary": {
+      "at_ms": 250.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand"
+    },
+    "events_count_at_trigger": 2,
+    "protected_frames_at_trigger": 1,
+    "answer_length_at_trigger": 0,
+    "references_count_at_trigger": 0
+  },
+  "event_counts": {
+    "message": 2,
+    "rtype:agent_query": 1,
+    "rtype:tool_call": 1
+  }
+}

@@ -10,6 +10,7 @@
       </template>
       <template v-else>
         <div class="chat-citation-float__title">{{ float.title }}</div>
+        <div v-if="float.originLabel" class="chat-citation-float__origin">{{ float.originLabel }}</div>
         <div v-if="float.loading" class="chat-citation-float__muted">{{ loadingText }}</div>
         <div v-else-if="float.error" class="chat-citation-float__error">{{ float.error }}</div>
         <div v-else class="chat-citation-float__body">{{ float.content }}</div>

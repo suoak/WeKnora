@@ -1,0 +1,65 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "08-stream-request-start.json",
+  "timestamp_utc": "2026-12-15T11:50:12.109817+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "STARTED",
+  "target_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+  "session_id": "49c3c33d-dac9-4de8-b8cb-a14e84c87ad9",
+  "method": "POST",
+  "path": "/api/v1/knowledge-chat/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9",
+  "model_identity": {
+    "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "name": "tx-deepseek-v4-1-flash",
+    "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+    "type": "KnowledgeQA",
+    "tenant_id": 10001,
+    "source": "remote",
+    "status": "active",
+    "is_builtin": false,
+    "provider": "generic",
+    "base_url": "https://uniapi.ruijie.com.cn/v1",
+    "role": "chat"
+  },
+  "qa_request": {
+    "query": "What are the incident response codes, response deadlines in minutes, and audit cycles in days for AURORA, BOREAL, and CYGNUS? Search all three authorized policy sources, cite each project, and explain each project in a separate paragraph with its operational implications.",
+    "agent_id": "builtin-quick-answer",
+    "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "disable_title": true,
+    "knowledge_scope": {
+      "mode": "selected",
+      "tenant_ids": [
+        10001,
+        10002,
+        10003
+      ],
+      "knowledge_base_ids": [
+        "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "73b57e34-f325-4d01-a102-51c7b916ea99"
+      ]
+    },
+    "knowledge_base_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99"
+    ],
+    "reasoning_effort": "off",
+    "model_identity": {
+      "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "name": "tx-deepseek-v4-1-flash",
+      "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+      "type": "KnowledgeQA",
+      "tenant_id": 10001,
+      "source": "remote",
+      "status": "active",
+      "is_builtin": false,
+      "provider": "generic",
+      "base_url": "https://uniapi.ruijie.com.cn/v1",
+      "role": "chat"
+    }
+  },
+  "trigger_mode": "answer",
+  "max_real_qa_requests": 1,
+  "concurrency": 1
+}

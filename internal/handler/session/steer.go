@@ -46,6 +46,7 @@ type SteerMessageRequest struct {
 	Query                      string                 `json:"query" binding:"required"`
 	MentionedItems             []MentionedItemRequest `json:"mentioned_items,omitempty"`
 	Channel                    string                 `json:"channel,omitempty"`
+	KnowledgeScope             *types.KnowledgeScope  `json:"knowledge_scope,omitempty"`
 	// Delivery is "after" (default) or "inject". See the constants above.
 	Delivery string `json:"delivery,omitempty"`
 }
@@ -116,6 +117,13 @@ func (s *steerSink) PollSteer(
 		}
 		if s.hasInjected(evt.ID) || steerEventConsumed(evt) {
 			continue
+		}
+		if s.assistantMessage != nil {
+			scope, err := steerKnowledgeScope(evt.Data)
+			if err != nil || (scope != nil &&
+				!knowledgeScopesEquivalent(scope, s.assistantMessage.ExecutionContext.KnowledgeScope)) {
+				return nil, lastOffset, fmt.Errorf("queued knowledge scope differs from the running turn")
+			}
 		}
 		if len(out) >= steerDrainBatchLimit {
 			break
@@ -196,6 +204,9 @@ func steerEventToRaw(evt interfaces.StreamEvent) map[string]interface{} {
 	if d, ok := evt.Data["delivery"].(string); ok {
 		raw["delivery"] = d
 	}
+	if scope, ok := evt.Data["knowledge_scope"]; ok {
+		raw["knowledge_scope"] = scope
+	}
 	return raw
 }
 
@@ -235,6 +246,10 @@ func (s *steerSink) PersistSteerMessage(
 		CreatedAt:      time.Now(),
 		IsCompleted:    true,
 		Channel:        channel,
+		ExecutionContext: types.MessageExecutionContext{
+			AuthenticatedResources: ctx.Value(types.WebWorkspaceAccessContextKey) != nil ||
+				ctx.Value(types.WebKnowledgeAccessContextKey) != nil,
+		},
 	})
 	if err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
@@ -432,6 +447,9 @@ func pendingSteerQueueItems(events []interfaces.StreamEvent, injectedIDs map[str
 		if m, ok := evt.Data["mentioned_items"]; ok && m != nil {
 			item["mentioned_items"] = m
 		}
+		if scope, ok := evt.Data["knowledge_scope"]; ok {
+			item["knowledge_scope"] = scope
+		}
 		out = append(out, item)
 	}
 	return out
@@ -527,6 +545,10 @@ func (h *Handler) SteerMessage(c *gin.Context) {
 		c.JSON(200, gin.H{"success": true, "status": "new_run"})
 		return
 	}
+	if err := h.admitSteerKnowledgeScope(ctx, sessionID, assistantID, &req, delivery); err != nil {
+		_ = c.Error(err)
+		return
+	}
 
 	// Queue depth guard: refuse rather than silently accumulate. Only pending
 	// messages count — a turn that already absorbed ten injects still has an
@@ -548,7 +570,9 @@ func (h *Handler) SteerMessage(c *gin.Context) {
 	}
 	for _, existingEvent := range existing {
 		if existingEvent.ID == steerID {
-			if existingEvent.Content != query {
+			existingScope, scopeErr := steerKnowledgeScope(existingEvent.Data)
+			if existingEvent.Content != query || scopeErr != nil ||
+				!knowledgeScopesEquivalent(existingScope, req.KnowledgeScope) {
 				_ = c.Error(errors.NewConflictError("steer_id already belongs to another message"))
 				return
 			}
@@ -567,6 +591,9 @@ func (h *Handler) SteerMessage(c *gin.Context) {
 
 	evt := steerEvent(steerID, query, convertMentionedItems(req.MentionedItems), req.Channel)
 	evt.Data["delivery"] = delivery
+	if req.KnowledgeScope != nil {
+		evt.Data["knowledge_scope"] = req.KnowledgeScope.Clone()
+	}
 	if err := h.streamManager.AppendSteerEvents(ctx, sessionID, assistantID,
 		[]interfaces.StreamEvent{evt}); err != nil {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{"session_id": sessionID})
@@ -642,6 +669,20 @@ func (h *Handler) PromoteSteerMessage(c *gin.Context) {
 		return
 	}
 	for _, evt := range events {
+		if evt.ID == steerID && !steerEventConsumed(evt) {
+			scope, err := steerKnowledgeScope(evt.Data)
+			if err != nil {
+				_ = c.Error(errors.NewBadRequestError("invalid knowledge scope"))
+				return
+			}
+			request := SteerMessageRequest{KnowledgeScope: scope}
+			if err := h.admitSteerKnowledgeScope(
+				ctx, sessionID, assistantID, &request, steerDeliveryInject,
+			); err != nil {
+				_ = c.Error(err)
+				return
+			}
+		}
 		if evt.ID == steerID && steerEventConsumed(evt) {
 			c.JSON(200, gin.H{
 				"success":  true,
@@ -924,13 +965,35 @@ func (h *Handler) claimNextSteerFollowUp(
 	if followUp.channel == "" {
 		followUp.channel = "web"
 	}
+	if requested, err := steerKnowledgeScope(first.Data); err == nil && requested != nil &&
+		!knowledgeScopesEquivalent(requested, followUp.knowledgeScope) {
+		// A different range starts a new selection. Previous @ targets must
+		// not force that range back into the preceding round's documents.
+		followUp.knowledgeBaseIDs = nil
+		followUp.knowledgeIDs = nil
+		followUp.tagIDs = nil
+		followUp.tagScopes = nil
+	}
 	h.applyFollowUpMentions(ctx, &followUp, first.Data["mentioned_items"])
+	if err := h.refreshSteerKnowledgeScope(ctx, &followUp, first.Data); err != nil {
+		logger.Warn(ctx, "Steer follow-up knowledge access could not be verified")
+		return nil, false
+	}
+	ctx = followUp.ctx
+	executionContext := types.MessageExecutionContext{}
+	if prevStreamCtx.assistantMessage != nil {
+		executionContext = prevStreamCtx.assistantMessage.ExecutionContext
+	}
+	attachKnowledgeScopeSnapshot(&executionContext, followUp.knowledgeScope)
+	executionContext.KnowledgeEvidence = nil
+	executionContext.KnowledgeEvidenceVerified = false
 	followUp.assistantMessage = &types.Message{
-		SessionID:   prevReqCtx.sessionID,
-		Role:        "assistant",
-		IsCompleted: false,
-		RequestID:   followUp.requestID,
-		CreatedAt:   time.Now(),
+		SessionID:        prevReqCtx.sessionID,
+		Role:             "assistant",
+		IsCompleted:      false,
+		RequestID:        followUp.requestID,
+		CreatedAt:        time.Now(),
+		ExecutionContext: executionContext,
 	}
 	followUp.suggestionAttribution = nil
 	followUp.userMessageID = ""

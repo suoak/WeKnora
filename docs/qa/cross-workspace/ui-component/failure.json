@@ -1,0 +1,8 @@
+{
+  "status": "FAIL",
+  "checked_at_utc": "2026-12-15T01:57:48.187Z",
+  "message": "Error: Vite unavailable: ",
+  "pending_requests": [],
+  "vite_logs": [],
+  "live_backend_acceptance": false
+}

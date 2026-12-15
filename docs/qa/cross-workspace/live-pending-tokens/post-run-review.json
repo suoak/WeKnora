@@ -1,0 +1,10 @@
+{
+  "status": "FAIL",
+  "evidence_kind": "review of initial token-trigger harness attempt",
+  "original_harness_result_preserved": "result.json",
+  "original_harness_verdict": "PASS",
+  "qualifies_as_answer_token_revocation": false,
+  "reason": "The new reader predicate was added, but the controller still waited on protected_event. The trigger metadata was null and answer byte count was zero; this remains an early-pending run, not token-emission evidence.",
+  "fix": "Wait on trigger_event for answer mode and assert answer_content category plus nonzero answer length before continuing.",
+  "separate_replacement_run_required": true
+}

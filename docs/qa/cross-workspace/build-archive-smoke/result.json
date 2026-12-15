@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "kind": "actual local image-helper archive path only",
+  "remote_access_performed": false,
+  "image_build_performed": false,
+  "source_sha": "74520b881174ffbdcf0266c72ff369d8c9c5e3cc",
+  "file_count": 6562,
+  "archive_sha256": "e38d70582f9919c34d66f5e3e275fa20f230a95e38c9910ae70f75042fe3a976",
+  "helper_sha256": "77c15ba8ef5015d21f03448bb8a5d27c5d007d3c87615f1f29b3e0a37b1c8a20",
+  "duration_seconds": 25.688
+}

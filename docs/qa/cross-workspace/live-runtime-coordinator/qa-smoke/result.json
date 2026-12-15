@@ -1,0 +1,20 @@
+{
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "knowledge_recall_verified": false,
+  "session_id": "c70a70d4-7e5f-4133-a986-16919fb64d6b",
+  "stream": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 14,
+    "answer_text": "\u4f60\u597d\uff01\u6211\u662f KnowHub\uff0c\u5f88\u9ad8\u5174\u4e3a\u4f60\u63d0\u4f9b\u7814\u53d1\u77e5\u8bc6\u68c0\u7d22\u65b9\u9762\u7684\u5e2e\u52a9\u3002\u6709\u4ec0\u4e48\u95ee\u9898\u968f\u65f6\u95ee\u6211\u3002",
+    "references": [],
+    "message_id": "ab946321-cc4c-4001-ac82-0e2ca318ac70",
+    "error_events": [],
+    "ttfb_ms": 203.0,
+    "total_ms": 10359.0
+  },
+  "history_reauthorization_passed": true,
+  "assistant_message_id": "ea50b4fd-e379-4604-820b-217b130f360b",
+  "model_pipeline_liveness": true
+}

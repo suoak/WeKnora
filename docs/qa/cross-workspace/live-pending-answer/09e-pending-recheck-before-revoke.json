@@ -1,0 +1,89 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "09e-pending-recheck-before-revoke.json",
+  "timestamp_utc": "2026-12-15T10:59:50.986041+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PENDING_OBSERVED",
+  "target_new_user_id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+  "session_id": "a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8",
+  "assistant_message_id": "57bd6937-51db-40a2-8dcb-8ebfa7631cf3",
+  "still_pending": true,
+  "target_is_completed": false,
+  "target_knowledge_scope_bound": true,
+  "history": {
+    "success": true,
+    "top_level_keys": [
+      "data",
+      "success"
+    ],
+    "row_count": 2,
+    "rows": [
+      {
+        "id": "61f7a14d-969a-4b4c-aa99-a25bac24aa58",
+        "session_id": "a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8",
+        "request_id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+        "role": "user",
+        "is_completed": true,
+        "created_at": "2026-12-15T18:59:46.206258+08:00",
+        "updated_at": "2026-12-15T18:59:46.206672+08:00",
+        "keys": [
+          "authenticated_resources",
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at"
+        ],
+        "content_present": true,
+        "content_length": 679,
+        "content_sha256_prefix": "dbcc3aae5b76ae82",
+        "content_excerpt_redacted": "Write a long, detailed, source-backed compliance briefing for three authorized projects: AURORA, BOREAL, and CYGNUS. This is an extended report request: begin by quoting the relevant policy context an",
+        "has_knowledge_references": false,
+        "knowledge_references_count": 0,
+        "has_agent_steps": false
+      },
+      {
+        "id": "57bd6937-51db-40a2-8dcb-8ebfa7631cf3",
+        "session_id": "a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8",
+        "request_id": "b07679c0-c892-41bc-ab35-2f72de3f370c",
+        "role": "assistant",
+        "is_completed": false,
+        "knowledge_scope_bound": true,
+        "created_at": "2026-12-15T18:59:46.207489+08:00",
+        "updated_at": "2026-12-15T18:59:50.965847+08:00",
+        "keys": [
+          "content",
+          "created_at",
+          "deleted_at",
+          "id",
+          "is_completed",
+          "knowledge_references",
+          "knowledge_scope_bound",
+          "request_id",
+          "role",
+          "session_id",
+          "updated_at"
+        ],
+        "content_present": false,
+        "content_length": 0,
+        "has_knowledge_references": false,
+        "knowledge_references_count": 0,
+        "has_agent_steps": false,
+        "protected_target": true
+      }
+    ],
+    "protected_target_found": true,
+    "incident_code_B_present": false,
+    "incident_code_D_present": false
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/messages/a6422227-bf2e-45fb-9eaa-fa59f8d4b6e8/load",
+    "status": 200
+  }
+}

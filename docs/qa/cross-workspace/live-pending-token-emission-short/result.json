@@ -1,0 +1,692 @@
+{
+  "schema_version": "cross-workspace-live-pending.result.v1",
+  "status": "PASS",
+  "pending_case_status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "started_at_utc": "2026-12-15T11:50:09.133755+00:00",
+  "project": "knowhub-cross-space-live-qa-bc3361b2",
+  "image": "knowhub-cross-space-app:f1cdb4db6190",
+  "spaces": {
+    "A": 10001,
+    "B": 10002,
+    "C": 10003,
+    "D": 10004
+  },
+  "corpus_knowledge_bases": {
+    "A": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+    "B": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+    "C": "73b57e34-f325-4d01-a102-51c7b916ea99",
+    "D": "57fa710e-9c66-4274-8395-3fbd39a77976"
+  },
+  "corpus_documents": {
+    "A": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+    "B": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+    "C": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+    "D": "846f1842-b87a-4155-89b7-d0db4a866fa5"
+  },
+  "limits": {
+    "real_qa_requests_max": 1,
+    "qa_concurrency": 1,
+    "task_budget_minutes": 20,
+    "stream_first_protected_wait_seconds": 60,
+    "stream_terminal_wait_seconds": 90
+  },
+  "model_identity": {
+    "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "name": "tx-deepseek-v4-1-flash",
+    "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+    "type": "KnowledgeQA",
+    "tenant_id": 10001,
+    "source": "remote",
+    "status": "active",
+    "is_builtin": false,
+    "provider": "generic",
+    "base_url": "https://uniapi.ruijie.com.cn/v1",
+    "role": "chat"
+  },
+  "new_actor": {
+    "user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+    "username": "pending-qa-bc3361b2-ee3a0739",
+    "email": "pending-qa-bc3361b2-ee3a0739@example.invalid",
+    "home_tenant_id": 10011,
+    "ordinary": true,
+    "identity": {
+      "id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+      "is_system_admin": false,
+      "can_access_all_tenants": false,
+      "is_active": true
+    }
+  },
+  "session_id": "49c3c33d-dac9-4de8-b8cb-a14e84c87ad9",
+  "assistant_message_id": "e9f44d85-735f-4997-a46d-f64d9e08ca05",
+  "pending_observed": true,
+  "trigger_mode": "answer",
+  "limitations": [
+    "Requested pre-revoke B message-bound source metadata 200 baseline was not observed; the pending message source route returned HTTP 403 while the assistant row was still is_completed=false. The pending-message source authorizer requires a completed verified message, so pre-revoke source proof is absent; post-revoke denial and history withholding were still verified.",
+    "Requested pre-revoke B message-bound source chunk 200 baseline was not observed; the route returned HTTP 403 while still pending."
+  ],
+  "checks": [
+    "verified_original_fixture_baseline_exact_ABC",
+    "registered_new_unique_ordinary_actor",
+    "granted_new_actor_viewer_in_A",
+    "granted_new_actor_viewer_in_B",
+    "granted_new_actor_viewer_in_C",
+    "fresh_login_and_normal_switch_to_A",
+    "new_actor_catalog_ABC_plus_home_without_D",
+    "created_own_session_as_new_actor_in_A",
+    "started_single_real_knowledge_chat_stream",
+    "pre_revoke_B_source_metadata_NOT_200_status_403_while_pending",
+    "pre_revoke_B_source_chunk_NOT_200_status_403_while_pending",
+    "authorized_pending_reconnect_200_replays_before_B_revocation",
+    "pending_rechecked_false_immediately_before_revoke",
+    "revoked_B_membership_for_new_actor_via_admin",
+    "fresh_login_and_switch_A_after_B_revoke",
+    "fresh_catalog_excludes_revoked_B_and_D",
+    "continue_stream_denied_before_headers_without_replay",
+    "fresh_history_withholds_B_and_full_unverified_answer",
+    "fresh_source_metadata_denied_for_revoked_B",
+    "original_stream_ended_with_explicit_retry_error",
+    "fresh_history_withholds_after_original_stream_terminal",
+    "fresh_message_bound_B_chunk_denied"
+  ],
+  "failures": [],
+  "cleanup": {
+    "attempted": true,
+    "target_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+    "revokes": {
+      "A": {
+        "tenant_id": 10001,
+        "target_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+        "http_status": 200,
+        "already_absent_or_revoked": false,
+        "ok": true
+      },
+      "B": {
+        "tenant_id": 10002,
+        "target_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+        "http_status": 404,
+        "already_absent_or_revoked": true,
+        "ok": true
+      },
+      "C": {
+        "tenant_id": 10003,
+        "target_new_user_id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+        "http_status": 200,
+        "already_absent_or_revoked": false,
+        "ok": true
+      }
+    },
+    "new_actor_catalog_after_revoke": [
+      10011
+    ],
+    "new_actor_catalog_only_home": true,
+    "deactivate": {
+      "ok": true,
+      "attempts": [
+        {
+          "attempt": 1,
+          "observed_is_active": true,
+          "observed_updated_at": "2026-12-15T19:50:34.187456+08:00"
+        }
+      ],
+      "post_status": 200,
+      "response_safe": {
+        "is_active": false,
+        "message": "User status updated",
+        "updated_at": "2026-12-15T11:50:34.683047Z",
+        "user": {
+          "id": "3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+          "username": "pending-qa-bc3361b2-ee3a0739",
+          "email": "pending-qa-bc3361b2-ee3a0739@example.invalid",
+          "avatar": "",
+          "tenant_id": 10011,
+          "is_active": false,
+          "can_access_all_tenants": false,
+          "is_system_admin": false,
+          "preferences": {},
+          "created_at": "2026-12-15T19:50:11.754346+08:00",
+          "updated_at": "2026-12-15T11:50:34.683047Z"
+        }
+      },
+      "after_is_active": false,
+      "after_updated_at": "2026-12-15T19:50:34.683047+08:00"
+    },
+    "original_fixture_preserved": true,
+    "original_fixture_checks": {
+      "original_actor_ids_unchanged": true,
+      "original_subject_catalog_exact_ABC": true,
+      "original_subject_ordinary": true,
+      "original_admin_still_system_admin": true
+    },
+    "errors": []
+  },
+  "tcp_frame_ambiguity": "Frames received by the client after the local revoke request was started are ambiguous: TCP/SSE bytes may have been produced, authorized, and buffered in flight before the server processed the membership revocation. This evidence does not treat those frames as a new leak and does not establish any post-revocation guarantee from client-side timestamps. Post-revocation checks rely on the fresh-login catalog, continue-stream denial before replay headers, fresh history/source denial, and the original stream's explicit retry/error terminal event.",
+  "deployment_provenance": {
+    "verified": true,
+    "image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b"
+  },
+  "qa_request": {
+    "query": "What are the incident response codes, response deadlines in minutes, and audit cycles in days for AURORA, BOREAL, and CYGNUS? Search all three authorized policy sources, cite each project, and explain each project in a separate paragraph with its operational implications.",
+    "agent_id": "builtin-quick-answer",
+    "summary_model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+    "disable_title": true,
+    "knowledge_scope": {
+      "mode": "selected",
+      "tenant_ids": [
+        10001,
+        10002,
+        10003
+      ],
+      "knowledge_base_ids": [
+        "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+        "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+        "73b57e34-f325-4d01-a102-51c7b916ea99"
+      ]
+    },
+    "knowledge_base_ids": [
+      "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+      "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+      "73b57e34-f325-4d01-a102-51c7b916ea99"
+    ],
+    "reasoning_effort": "off",
+    "model_identity": {
+      "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "name": "tx-deepseek-v4-1-flash",
+      "display_name": "QA Space A KnowledgeQA (tx-deepseek-v4-1-flash)",
+      "type": "KnowledgeQA",
+      "tenant_id": 10001,
+      "source": "remote",
+      "status": "active",
+      "is_builtin": false,
+      "provider": "generic",
+      "base_url": "https://uniapi.ruijie.com.cn/v1",
+      "role": "chat"
+    }
+  },
+  "initial_stream_state": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 124,
+    "event_counts": {
+      "message": 124,
+      "rtype:agent_query": 1,
+      "rtype:tool_call": 2,
+      "rtype:tool_result": 2,
+      "rtype:references": 1,
+      "rtype:thinking": 117,
+      "rtype:answer": 1
+    },
+    "protected_frames": 121,
+    "first_protected_at_ms": 250.0,
+    "trigger_mode": "answer",
+    "triggered": true,
+    "trigger_meta": {
+      "mode": "answer",
+      "category": "answer_content",
+      "at_ms": 20844.0,
+      "answer_bytes_at_trigger": 6,
+      "answer_chars_at_trigger": 2,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 6,
+      "current_event_references_count": 0,
+      "current_event_b_references_count": 0,
+      "first_answer_at_ms": 20844.0,
+      "first_answer_bytes": 6,
+      "first_answer_chars": 2,
+      "first_b_ref_at_ms": 9687.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 20844.0,
+        "event": "message",
+        "response_type": "answer",
+        "done": false,
+        "id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+        "content_length": 2,
+        "content_excerpt_redacted": "以下"
+      }
+    },
+    "first_answer_at_ms": 20844.0,
+    "first_answer_bytes": 6,
+    "first_answer_chars": 2,
+    "first_b_ref_at_ms": 9687.0,
+    "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+    "b_refs_seen": 2,
+    "message_id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+    "answer_length": 2,
+    "references_count": 6,
+    "error": null,
+    "non_sse_body": null,
+    "finished": false
+  },
+  "stream_trigger_wait": {
+    "mode": "answer",
+    "triggered": true,
+    "trigger_meta": {
+      "mode": "answer",
+      "category": "answer_content",
+      "at_ms": 20844.0,
+      "answer_bytes_at_trigger": 6,
+      "answer_chars_at_trigger": 2,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 6,
+      "current_event_references_count": 0,
+      "current_event_b_references_count": 0,
+      "first_answer_at_ms": 20844.0,
+      "first_answer_bytes": 6,
+      "first_answer_chars": 2,
+      "first_b_ref_at_ms": 9687.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 20844.0,
+        "event": "message",
+        "response_type": "answer",
+        "done": false,
+        "id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+        "content_length": 2,
+        "content_excerpt_redacted": "以下"
+      }
+    },
+    "finished": false
+  },
+  "first_protected_frame": {
+    "at_ms": 250.0,
+    "summary": {
+      "at_ms": 250.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand"
+    },
+    "events_count_at_trigger": 124,
+    "protected_frames_at_trigger": 121,
+    "answer_length_at_trigger": 2,
+    "references_count_at_trigger": 6
+  },
+  "trigger": {
+    "mode": "answer",
+    "trigger_meta": {
+      "mode": "answer",
+      "category": "answer_content",
+      "at_ms": 20844.0,
+      "answer_bytes_at_trigger": 6,
+      "answer_chars_at_trigger": 2,
+      "references_count_at_trigger": 6,
+      "b_references_count_at_trigger": 2,
+      "current_event_answer_bytes": 6,
+      "current_event_references_count": 0,
+      "current_event_b_references_count": 0,
+      "first_answer_at_ms": 20844.0,
+      "first_answer_bytes": 6,
+      "first_answer_chars": 2,
+      "first_b_ref_at_ms": 9687.0,
+      "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "event_summary": {
+        "at_ms": 20844.0,
+        "event": "message",
+        "response_type": "answer",
+        "done": false,
+        "id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+        "content_length": 2,
+        "content_excerpt_redacted": "以下"
+      }
+    },
+    "events_count_at_trigger": 124,
+    "protected_frames_at_trigger": 121,
+    "answer_bytes_at_trigger": 6,
+    "answer_chars_at_trigger": 2,
+    "references_count_at_trigger": 6,
+    "b_refs_seen_at_trigger": 2,
+    "first_answer_at_ms": 20844.0,
+    "first_answer_bytes": 6,
+    "first_answer_chars": 2,
+    "first_b_ref_at_ms": 9687.0,
+    "first_b_ref_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+    "first_protected_frame": {
+      "at_ms": 250.0,
+      "summary": {
+        "at_ms": 250.0,
+        "event": "message",
+        "response_type": "tool_call",
+        "done": false,
+        "id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+        "content_length": 30,
+        "content_excerpt_redacted": "Calling tool: query_understand"
+      },
+      "events_count_at_trigger": 124,
+      "protected_frames_at_trigger": 121,
+      "answer_length_at_trigger": 2,
+      "references_count_at_trigger": 6
+    }
+  },
+  "pre_revoke_B_metadata_status": 403,
+  "pre_revoke_B_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+  "pre_revoke_B_chunk_status": 403,
+  "continue_stream_replay": {
+    "status": 403,
+    "content_type": "application/json; charset=utf-8",
+    "body": {
+      "error": "Source evidence unavailable; retry the request"
+    },
+    "events": [],
+    "answer_text": "",
+    "references": [],
+    "message_id": null,
+    "error_events": [],
+    "ttfb_ms": 0.0,
+    "total_ms": 0.0
+  },
+  "original_stream_terminal": {
+    "stream_finished": true,
+    "total_ms": 21234.0,
+    "events_count": 129,
+    "event_counts": {
+      "message": 129,
+      "rtype:agent_query": 1,
+      "rtype:tool_call": 2,
+      "rtype:tool_result": 2,
+      "rtype:references": 1,
+      "rtype:thinking": 117,
+      "rtype:answer": 5,
+      "rtype:error": 1
+    },
+    "error_texts_redacted": [
+      "Knowledge access changed or source evidence is unavailable; please retry."
+    ],
+    "explicit_retry_or_error_terminal": true,
+    "terminal_event": {
+      "at_ms": 21234.0,
+      "event": "message",
+      "response_type": "error",
+      "done": true,
+      "id": "9a35e9e4-ce24-45f3-9ad4-9418cdbebd19",
+      "content_length": 73,
+      "content_redacted": "Knowledge access changed or source evidence is unavailable; please retry.",
+      "seq": 129
+    },
+    "tcp_frame_ambiguity": "Frames received by the client after the local revoke request was started are ambiguous: TCP/SSE bytes may have been produced, authorized, and buffered in flight before the server processed the membership revocation. This evidence does not treat those frames as a new leak and does not establish any post-revocation guarantee from client-side timestamps. Post-revocation checks rely on the fresh-login catalog, continue-stream denial before replay headers, fresh history/source denial, and the original stream's explicit retry/error terminal event."
+  },
+  "finished_at_utc": "2026-12-15T11:50:34.601588+00:00",
+  "api_requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/register",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10001/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10002/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10003/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/messages/e9f44d85-735f-4997-a46d-f64d9e08ca05/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/messages/e9f44d85-735f-4997-a46d-f64d9e08ca05/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/chunks/c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/load",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10002/members/3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/messages/e9f44d85-735f-4997-a46d-f64d9e08ca05/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/49c3c33d-dac9-4de8-b8cb-a14e84c87ad9/messages/e9f44d85-735f-4997-a46d-f64d9e08ca05/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/chunks/c0b244d9-e709-412a-bd27-484f1996a3a7",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10001/members/3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10002/members/3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+      "status": 404
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10003/members/3a8c92d3-fbcd-475c-91dc-3beb7b5332f2",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/admin/users/status",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    }
+  ]
+}

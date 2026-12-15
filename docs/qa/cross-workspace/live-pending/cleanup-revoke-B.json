@@ -1,0 +1,24 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "cleanup-revoke-B.json",
+  "timestamp_utc": "2026-12-15T10:55:23.881762+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "owner_role": "admin",
+  "target_new_user_id": "153811eb-ae10-472b-8469-7a1eed9e553e",
+  "tenant_id": 10002,
+  "http_status": 404,
+  "response": {
+    "error": {
+      "code": 1003,
+      "details": null,
+      "message": "membership not found"
+    },
+    "success": false
+  },
+  "request": {
+    "method": "DELETE",
+    "path": "/api/v1/tenants/10002/members/153811eb-ae10-472b-8469-7a1eed9e553e",
+    "status": 404
+  }
+}

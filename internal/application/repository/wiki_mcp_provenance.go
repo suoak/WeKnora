@@ -856,6 +856,18 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 	if err != nil {
 		return nil, false, err
 	}
+	webScope, strictWeb, err := access.WebKnowledgeReadScopeFromContext(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if strictWeb {
+		if err := webScope.CheckKnowledgeBase(ctx, kb, tenant); err != nil {
+			return nil, false, err
+		}
+		if len(authorized) == 0 {
+			return nil, false, nil
+		}
+	}
 	if limit < 1 || limit > 200 || len(slug) > 255 {
 		return nil, false, ErrWikiMCPUnverified
 	}
@@ -886,6 +898,28 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 		var total int64
 		countQuery := tx.Model(&types.WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND status=?",
 			tenant, kb, types.WikiPageStatusPublished)
+		// Web ACLs constrain the SQL body candidate set using the persisted
+		// full-source seal. The ordinary seal/version checks below remain
+		// necessary to prove that this source set still describes the page.
+		var webPageIDs *gorm.DB
+		if strictWeb {
+			webPageIDs = tx.Model(&WikiMCPProvenance{}).Select("page_id").
+				Where("tenant_id=? AND knowledge_base_id=?", tenant, kb)
+			switch tx.Name() {
+			case "postgres":
+				webPageIDs = webPageIDs.Where("jsonb_typeof(source_versions::jsonb)='object' AND "+
+					"source_versions::jsonb <> '{}'::jsonb").Where(
+					"NOT EXISTS (SELECT 1 FROM jsonb_object_keys(source_versions::jsonb) AS source_id(id) "+
+						"WHERE source_id.id NOT IN ?)", authorized)
+			case "sqlite":
+				webPageIDs = webPageIDs.Where("json_valid(source_versions) AND json_type(source_versions)='object'").
+					Where("EXISTS (SELECT 1 FROM json_each(source_versions))").Where(
+					"NOT EXISTS (SELECT 1 FROM json_each(source_versions) WHERE key NOT IN ?)", authorized)
+			default:
+				return access.ErrDocumentFilterDenied
+			}
+			countQuery = countQuery.Where("id IN (?)", webPageIDs)
+		}
 		if slug != "" {
 			countQuery = countQuery.Where("slug=?", slug)
 		}
@@ -909,6 +943,9 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 		}
 		var pages []*types.WikiPage
 		pageQuery := tx
+		if strictWeb {
+			pageQuery = pageQuery.Where("id IN (?)", webPageIDs)
+		}
 		pageTable := "wiki_pages"
 		if types.LocalSourceContentRead(ctx) || WikiDocumentSelectionForKB(kb) {
 			pageTable = "page_validation_inputs"

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -104,6 +105,18 @@ func NewSearchConversationsTool(
 func (t *SearchConversationsTool) Execute(
 	ctx context.Context, args json.RawMessage,
 ) (*types.ToolResult, error) {
+	if _, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		// The legacy transcript index has no complete source closure or
+		// pre-search document ACL filter. Ownership alone cannot reauthorize
+		// knowledge embedded in an old answer after workspace/doc revocation.
+		return &types.ToolResult{
+			Success: false,
+			Error:   "Conversation search is unavailable: its sources cannot be verified for this scope.",
+		}, nil
+	}
 	var input SearchConversationsInput
 	if err := json.Unmarshal(args, &input); err != nil {
 		return &types.ToolResult{

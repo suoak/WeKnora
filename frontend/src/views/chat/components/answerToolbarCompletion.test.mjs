@@ -81,15 +81,24 @@ test('conversation timestamps insert into the message flow instead of each bubbl
   assert.doesNotMatch(embedChat, /align="start"/)
 })
 
-test('follow-up suggestions wait until the answer is fully rendered', () => {
+test('follow-up suggestions require a rendered legacy answer', () => {
   assert.match(
     chatView,
     /@render-complete-change="\(ready\) => handleAnswerRenderComplete\(session, ready\)"/,
   )
-  assert.match(
-    chatView,
-    /<FollowUpSuggestions v-if="session\.answerFullyRendered && !session\.steerForked && !session\.suggestionsDismissed"/,
-  )
+  const guard = chatView.match(/<FollowUpSuggestions v-if="([^"]+)"/)?.[1]
+  assert.ok(guard, 'the follow-up component must have an explicit visibility guard')
+  const visible = (session) => Function('session', `return (${guard})`)(session)
+  const legacy = { answerFullyRendered: true }
+  assert.equal(visible(legacy), true)
+  for (const blocked of [
+    { answerFullyRendered: false },
+    { ...legacy, knowledge_scope_bound: true },
+    { ...legacy, steerForked: true },
+    { ...legacy, suggestionsDismissed: true },
+  ]) {
+    assert.equal(visible(blocked), false)
+  }
   assert.match(botMessage, /emit\('render-complete-change', ready\)/)
   assert.match(agentStream, /emit\('render-complete-change', ready\)/)
 })

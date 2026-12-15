@@ -1,0 +1,150 @@
+{
+  "status": "PASS",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "fixture_origin_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "predecessor_source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "evidence_kind": "live revalidation of existing fixtures, not creation or old QA replay",
+  "validated_at_utc": "2026-12-15T13:09:37.561445+00:00",
+  "new_model_gateway_probes": 0,
+  "knowledge_qa_verified": false,
+  "checks": [
+    "ordinary_subject_live_catalog_remains_exact_ABC",
+    "live_model_owner_dimension_and_document_hash_A",
+    "live_model_owner_dimension_and_document_hash_B",
+    "live_model_owner_dimension_and_document_hash_C",
+    "live_model_owner_dimension_and_document_hash_D",
+    "existing_derived_xlsx_live_owner_and_bytes_revalidated",
+    "existing_derived_markdown_live_owner_and_bytes_revalidated"
+  ],
+  "provenance": {
+    "verified": true,
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+    "frontend_source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+    "app_image_id": "sha256:9f50adc8f0891ebd2c4d5d048b7e378c4e6a29444707520878b8ae6b5b9a1b15",
+    "frontend_image_id": "sha256:f0248f7d31ed68eefee7e137615b815e3fb57ca51dbe6682d45394191e255f41",
+    "app_container_id": "c47f38e366eaeabf059042b040547bb130c305942ebf663809bb6668ba94d495",
+    "frontend_container_id": "7fd530ef7ec15c4fb29618979121a4591ec56b91ac071191d0d6042d4af8e58f",
+    "app": {
+      "container_id": "c47f38e366eaeabf059042b040547bb130c305942ebf663809bb6668ba94d495",
+      "image_id": "sha256:9f50adc8f0891ebd2c4d5d048b7e378c4e6a29444707520878b8ae6b5b9a1b15",
+      "image_ref": "knowhub-cross-space-app:6d2d8384ef2a",
+      "image_revision_label": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+      "task_label": "cross-workspace-qa",
+      "compose_project": "knowhub-cross-space-live-qa-bc3361b2",
+      "compose_config_hash": "f4af7e8e0ec0d86c3f4866aa65c7659ccfbf02d37916193cedfbcc74e2bffd47"
+    },
+    "frontend": {
+      "container_id": "7fd530ef7ec15c4fb29618979121a4591ec56b91ac071191d0d6042d4af8e58f",
+      "image_id": "sha256:f0248f7d31ed68eefee7e137615b815e3fb57ca51dbe6682d45394191e255f41",
+      "image_ref": "knowhub-cross-space-ui:6d2d8384ef2a",
+      "image_revision_label": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+      "task_label": "cross-workspace-qa",
+      "compose_project": "knowhub-cross-space-live-qa-bc3361b2",
+      "compose_config_hash": "39990426e673664c75ecc4909b00eac952373fd999b87c3709b205b98d478052"
+    }
+  },
+  "private_metadata_rebound": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/models",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/827d2273-28b8-4ad1-99dd-8aa32623fb38",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/models",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/models",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/models",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/846f1842-b87a-4155-89b7-d0db4a866fa5",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/55a48099-d88a-425a-a5a2-a89c5e079188",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/2506bc2e-66f1-49f6-9de2-5d203cb1b429",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    }
+  ]
+}

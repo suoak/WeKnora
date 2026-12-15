@@ -1,0 +1,275 @@
+{
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "checks": [
+    "real_data_schema_and_data_analysis_return_sum_48_for_B_XLSX_from_A_session",
+    "persisted_message_proves_B_source_owner_and_viewer_download_boundary",
+    "message_bound_XLSX_preview_bytes_equal_uploaded_fixture",
+    "B_viewer_original_download_remains_denied"
+  ],
+  "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+  "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+  "qa_requests": 1,
+  "citation_browser_verified": false,
+  "session_id": "a625e537-8411-425d-bcaa-eaf50a76011a",
+  "stream": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 160,
+    "answer_text": "\u8ba1\u7b97\u5b8c\u6210\u3002\n\n| \u9879\u76ee | \u7ed3\u679c |\n|---|---|\n| \u6587\u4ef6 | derived-scope-bc3361b2.xlsx\uff08\u552f\u4e00\u5de5\u4f5c\u8868\uff1aRows\uff09 |\n| \u6570\u636e\u884c\u6570 | 2 \u884c\uff08ROW-A: Alpha = 17\uff1bROW-B: Beta = 31\uff09 |\n| **SUM(Amount)** | **48** |\n| \u4f9d\u636e\u8303\u56f4 | \u6700\u5c0f\u503c 17\uff0c\u6700\u5927\u503c 31\uff0c\u65e0\u7a7a\u503c\uff1b\u4e24\u884c\u91d1\u989d\u5747\u4e3a\u6574\u6570\u6587\u672c\uff0c\u53ef\u76f4\u63a5\u8f6c\u6362\u540e\u6c42\u548c |\n\n\u8bf4\u660e\uff1a`Amount` \u5217\u5728\u8868\u4e2d\u4ee5\u6587\u672c\uff08VARCHAR\uff09\u5b58\u50a8\uff0c\u6211\u5c06\u5176\u8f6c\u6362\u4e3a\u6570\u503c\u540e\u6c42\u548c\u5e94\u7528 `SUM`\uff0c\u56e0\u6b64\u7ed3\u679c\u4e3a\u7cbe\u786e\u7684\u6570\u503c 48\uff1b\u6ca1\u6709\u53d1\u751f\u5c0f\u6570\u53d6\u820d\u95ee\u9898\u3002\u8868\u4e2d\u6ca1\u6709\u5176\u4ed6\u5de5\u4f5c\u8868\u6216\u6570\u636e\u884c\uff0c\u6545\u8be5\u5408\u8ba1\u5373\u4e3a\u6574\u4efd\u6587\u4ef6\u7684\u6570\u636e\u884c\u603b\u989d\u3002\n\n\u6765\u6e90\uff1a\u672c\u6b21\u552f\u4e00\u4f7f\u7528\u7684\u6587\u6863\u4e3a pinned \u7684 derived-scope-bc3361b2.xlsx\uff08\u7ecf data_schema \u4e0e data_analysis \u6838\u9a8c\uff09\u3002",
+    "references": [],
+    "message_id": "3ba2a8bc-8ac6-4da8-8e1b-9cafcb0d6f1b",
+    "error_events": [],
+    "ttfb_ms": 297.0,
+    "total_ms": 18063.0
+  },
+  "assistant_history": [
+    {
+      "id": "dfce1344-6af4-4d30-989a-083e0c91eec5",
+      "session_id": "a625e537-8411-425d-bcaa-eaf50a76011a",
+      "request_id": "3ba2a8bc-8ac6-4da8-8e1b-9cafcb0d6f1b",
+      "content": "\u8ba1\u7b97\u5b8c\u6210\u3002\n\n| \u9879\u76ee | \u7ed3\u679c |\n|---|---|\n| \u6587\u4ef6 | derived-scope-bc3361b2.xlsx\uff08\u552f\u4e00\u5de5\u4f5c\u8868\uff1aRows\uff09 |\n| \u6570\u636e\u884c\u6570 | 2 \u884c\uff08ROW-A: Alpha = 17\uff1bROW-B: Beta = 31\uff09 |\n| **SUM(Amount)** | **48** |\n| \u4f9d\u636e\u8303\u56f4 | \u6700\u5c0f\u503c 17\uff0c\u6700\u5927\u503c 31\uff0c\u65e0\u7a7a\u503c\uff1b\u4e24\u884c\u91d1\u989d\u5747\u4e3a\u6574\u6570\u6587\u672c\uff0c\u53ef\u76f4\u63a5\u8f6c\u6362\u540e\u6c42\u548c |\n\n\u8bf4\u660e\uff1a`Amount` \u5217\u5728\u8868\u4e2d\u4ee5\u6587\u672c\uff08VARCHAR\uff09\u5b58\u50a8\uff0c\u6211\u5c06\u5176\u8f6c\u6362\u4e3a\u6570\u503c\u540e\u6c42\u548c\u5e94\u7528 `SUM`\uff0c\u56e0\u6b64\u7ed3\u679c\u4e3a\u7cbe\u786e\u7684\u6570\u503c 48\uff1b\u6ca1\u6709\u53d1\u751f\u5c0f\u6570\u53d6\u820d\u95ee\u9898\u3002\u8868\u4e2d\u6ca1\u6709\u5176\u4ed6\u5de5\u4f5c\u8868\u6216\u6570\u636e\u884c\uff0c\u6545\u8be5\u5408\u8ba1\u5373\u4e3a\u6574\u4efd\u6587\u4ef6\u7684\u6570\u636e\u884c\u603b\u989d\u3002\n\n\u6765\u6e90\uff1a\u672c\u6b21\u552f\u4e00\u4f7f\u7528\u7684\u6587\u6863\u4e3a pinned \u7684 derived-scope-bc3361b2.xlsx\uff08\u7ecf data_schema \u4e0e data_analysis \u6838\u9a8c\uff09\u3002",
+      "role": "assistant",
+      "knowledge_references": [],
+      "agent_steps": [
+        {
+          "iteration": 0,
+          "thought": "",
+          "reasoning_content": "Let me inspect the schema first.",
+          "tool_calls": [
+            {
+              "id": "call_00_0rrnhv273t3zhidpgvthr71o",
+              "name": "data_schema",
+              "args": {
+                "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188"
+              },
+              "result": {
+                "success": true,
+                "output": "# Table Summary\n\nTable name: dataset\n\n**Table Metadata Description**\n\n**Data Subject:**  \nThe `dataset` table records compact, row-level structured data representing generic item-related records with associated amounts and row identifiers. The data appears to be\n\n# Table Column Information\n\nTable name: dataset\n\n**RowTag** (VARCHAR / string)\n- Field Meaning: A short text label or tag assigned to each row/record, likely acting as a row identifier or row-level classification.\n- Business Purpose: Used to reference, distinguish, trace, or group records within the dataset; may support row-level lookup, reconciliation, or reporting.\n- Data Characteristics: Text-based, likely categorical or semi-unique, with a visible prefix-style labeling convention. No nulls observed in the sample; uniqueness and nullability should be validated in the source.\n\n**Item** (VARCHAR / string)\n- Field Meaning: The name or category of the item/entity associated with each record.\n- Business Purpose: Used to identify, group, filter, or report on the item being measured or listed; supports business analysis by item/category.\n- Data Characteristics: Categorical text field with likely low-to-moderate cardinality. Values appear descriptive rather than numeric; no units are indicated. No nulls observed in the sample.\n\n**Amount** (VARCHAR / string; numeric-looking)\n- Field Meaning: The quantitative amount or value associated with the item/row.\n- Business Purpose: Used for measurement, comparison, aggregation, and calculation; may feed summaries, totals, or financial/operational analysis.\n- Data Characteristics: Stored as text in table metadata even though values appear numeric. May require casting or validation before arithmetic operations; units/currency are not specified. No nulls observed in the sample, but non-numeric or formatted values should be checked.\n\n**__sheet_name** (VARCHAR / string)\n- Field Meaning: Technical metadata indicating the source worksheet or sheet name from which the record was ingested.\n- Business Purpose: Provides provenance and traceability for imported spreadsheet data; helps identify and separate records by source sheet, especially in multi-sheet ingestion.\n- Data Characteristics: System/ingestion metadata field, typically categorical and repeated across records from the same source sheet. Prefix-style naming suggests it is generated or reserved metadata rather than a business attribute; nullability should be confirmed.\n\nQuery this document with data_analysis as the table \"dataset\".",
+                "data": {
+                  "columns": "# Table Column Information\n\nTable name: dataset\n\n**RowTag** (VARCHAR / string)\n- Field Meaning: A short text label or tag assigned to each row/record, likely acting as a row identifier or row-level classification.\n- Business Purpose: Used to reference, distinguish, trace, or group records within the dataset; may support row-level lookup, reconciliation, or reporting.\n- Data Characteristics: Text-based, likely categorical or semi-unique, with a visible prefix-style labeling convention. No nulls observed in the sample; uniqueness and nullability should be validated in the source.\n\n**Item** (VARCHAR / string)\n- Field Meaning: The name or category of the item/entity associated with each record.\n- Business Purpose: Used to identify, group, filter, or report on the item being measured or listed; supports business analysis by item/category.\n- Data Characteristics: Categorical text field with likely low-to-moderate cardinality. Values appear descriptive rather than numeric; no units are indicated. No nulls observed in the sample.\n\n**Amount** (VARCHAR / string; numeric-looking)\n- Field Meaning: The quantitative amount or value associated with the item/row.\n- Business Purpose: Used for measurement, comparison, aggregation, and calculation; may feed summaries, totals, or financial/operational analysis.\n- Data Characteristics: Stored as text in table metadata even though values appear numeric. May require casting or validation before arithmetic operations; units/currency are not specified. No nulls observed in the sample, but non-numeric or formatted values should be checked.\n\n**__sheet_name** (VARCHAR / string)\n- Field Meaning: Technical metadata indicating the source worksheet or sheet name from which the record was ingested.\n- Business Purpose: Provides provenance and traceability for imported spreadsheet data; helps identify and separate records by source sheet, especially in multi-sheet ingestion.\n- Data Characteristics: System/ingestion metadata field, typically categorical and repeated across records from the same source sheet. Prefix-style naming suggests it is generated or reserved metadata rather than a business attribute; nullability should be confirmed.",
+                  "summary": "# Table Summary\n\nTable name: dataset\n\n**Table Metadata Description**\n\n**Data Subject:**  \nThe `dataset` table records compact, row-level structured data representing generic item-related records with associated amounts and row identifiers. The data appears to be"
+                }
+              },
+              "duration": 48
+            }
+          ],
+          "timestamp": "2026-12-15T18:52:51.967606778+08:00"
+        },
+        {
+          "iteration": 1,
+          "thought": "",
+          "reasoning_content": "Amount is VARCHAR numeric-looking. Need to check values, sheets.",
+          "tool_calls": [
+            {
+              "id": "call_00_llj0bhk0tw346m416f1mnljt",
+              "name": "data_analysis",
+              "args": {
+                "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+                "sql": "SELECT \"__sheet_name\" AS sheet, COUNT(*) AS n, COUNT(\"Amount\") AS n_amount, COUNT_IF(TRY_CAST(TRIM(\"Amount\") AS DOUBLE) IS NULL) AS n_nonnumeric FROM dataset GROUP BY 1"
+              },
+              "result": {
+                "success": false,
+                "output": "",
+                "error": "SQL validation failed: [{parse_error Failed to parse SQL SQL parse error: syntax error at or near \"AS\"}]"
+              },
+              "duration": 74
+            },
+            {
+              "id": "call_01_mea6rzkg51oyu7k49rxx8iy5",
+              "name": "data_analysis",
+              "args": {
+                "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+                "sql": "SELECT \"RowTag\", \"Item\", \"Amount\", \"__sheet_name\" FROM dataset ORDER BY 1"
+              },
+              "result": {
+                "success": true,
+                "output": "Tool completed (data_analysis; payload omitted from history)",
+                "data": {
+                  "display_type": "data_analysis",
+                  "query": "SELECT \"RowTag\", \"Item\", \"Amount\", \"__sheet_name\" FROM dataset ORDER BY 1",
+                  "row_count": 2,
+                  "rows": [
+                    {
+                      "Amount": "17",
+                      "Item": "Alpha",
+                      "RowTag": "ROW-A",
+                      "__sheet_name": "Rows"
+                    },
+                    {
+                      "Amount": "31",
+                      "Item": "Beta",
+                      "RowTag": "ROW-B",
+                      "__sheet_name": "Rows"
+                    }
+                  ],
+                  "session_id": "a625e537-8411-425d-bcaa-eaf50a76011a"
+                }
+              },
+              "duration": 191
+            }
+          ],
+          "timestamp": "2026-12-15T18:52:54.559710819+08:00"
+        },
+        {
+          "iteration": 2,
+          "thought": "",
+          "reasoning_content": "Only 2 rows. Amount values 17, 31 \u2192 48. Let me verify aggregate with SQL and numeric casting.\n\nThe first query failed due to COUNT_IF parsing? Possibly COUNT_IF(condition) parses issue... Actually error \"syntax error at or near AS\" - maybe COUNT_IF with alias \"n_nonnumeric\"? Let me do simpler query.",
+          "tool_calls": [
+            {
+              "id": "call_00_ixxln2v8ahlpkltxwkjzr0tu",
+              "name": "data_analysis",
+              "args": {
+                "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+                "sql": "SELECT COUNT(*) AS n_rows, SUM(TRY_CAST(\"Amount\" AS DOUBLE)) AS total_amount, MIN(TRY_CAST(\"Amount\" AS DOUBLE)) AS min_amount, MAX(TRY_CAST(\"Amount\" AS DOUBLE)) AS max_amount FROM dataset"
+              },
+              "result": {
+                "success": false,
+                "output": "",
+                "error": "SQL validation failed: [{parse_error Failed to parse SQL SQL parse error: syntax error at or near \"AS\"}]"
+              },
+              "duration": 81
+            }
+          ],
+          "timestamp": "2026-12-15T18:52:57.904849206+08:00"
+        },
+        {
+          "iteration": 3,
+          "thought": "",
+          "reasoning_content": "Hmm parse error at \"AS\". Maybe the validator disallows TRY_CAST ... AS DOUBLE? Or disallows alias? First query had aliases too. Second query had no aliases and worked. Let's test simple SUM(CAST). Maybe \"AS\" inside TRY_CAST is the problem.",
+          "tool_calls": [
+            {
+              "id": "call_00_5o2n7aty2vevdwwkgo2gn7wb",
+              "name": "data_analysis",
+              "args": {
+                "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+                "sql": "SELECT COUNT(*) , SUM(TRY_CAST(\"Amount\" AS DOUBLE)) , MIN(TRY_CAST(\"Amount\" AS DOUBLE)) , MAX(TRY_CAST(\"Amount\" AS DOUBLE)) FROM dataset"
+              },
+              "result": {
+                "success": false,
+                "output": "",
+                "error": "SQL validation failed: [{parse_error Failed to parse SQL SQL parse error: syntax error at or near \"AS\"}]"
+              },
+              "duration": 51
+            }
+          ],
+          "timestamp": "2026-12-15T18:53:00.817253249+08:00"
+        },
+        {
+          "iteration": 4,
+          "thought": "",
+          "reasoning_content": "So TRY_CAST(\"Amount\" AS DOUBLE) causes parse error likely due to sqlglot dialect handling? Try CAST(\"Amount\" AS DECIMAL) or \"Amount\"::DOUBLE.",
+          "tool_calls": [
+            {
+              "id": "call_00_vdsyf43otovpi80p2grrhlql",
+              "name": "data_analysis",
+              "args": {
+                "knowledge_id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+                "sql": "SELECT COUNT(*), SUM(CAST(\"Amount\" AS DOUBLE)), MIN(CAST(\"Amount\" AS DOUBLE)), MAX(CAST(\"Amount\" AS DOUBLE)) FROM dataset"
+              },
+              "result": {
+                "success": true,
+                "output": "Tool completed (data_analysis; payload omitted from history)",
+                "data": {
+                  "display_type": "data_analysis",
+                  "query": "SELECT COUNT(*), SUM(CAST(\"Amount\" AS DOUBLE)), MIN(CAST(\"Amount\" AS DOUBLE)), MAX(CAST(\"Amount\" AS DOUBLE)) FROM dataset",
+                  "row_count": 1,
+                  "rows": [
+                    {
+                      "count_star()": "2",
+                      "max(CAST(Amount AS \"DOUBLE\"))": "31",
+                      "min(CAST(Amount AS \"DOUBLE\"))": "17",
+                      "sum(CAST(Amount AS \"DOUBLE\"))": "48"
+                    }
+                  ],
+                  "session_id": "a625e537-8411-425d-bcaa-eaf50a76011a"
+                }
+              },
+              "duration": 121
+            }
+          ],
+          "timestamp": "2026-12-15T18:53:03.417911513+08:00"
+        },
+        {
+          "iteration": 5,
+          "thought": "\u8ba1\u7b97\u5b8c\u6210\u3002\n\n| \u9879\u76ee | \u7ed3\u679c |\n|---|---|\n| \u6587\u4ef6 | derived-scope-bc3361b2.xlsx\uff08\u552f\u4e00\u5de5\u4f5c\u8868\uff1aRows\uff09 |\n| \u6570\u636e\u884c\u6570 | 2 \u884c\uff08ROW-A: Alpha = 17\uff1bROW-B: Beta = 31\uff09 |\n| **SUM(Amount)** | **48** |\n| \u4f9d\u636e\u8303\u56f4 | \u6700\u5c0f\u503c 17\uff0c\u6700\u5927\u503c 31\uff0c\u65e0\u7a7a\u503c\uff1b\u4e24\u884c\u91d1\u989d\u5747\u4e3a\u6574\u6570\u6587\u672c\uff0c\u53ef\u76f4\u63a5\u8f6c\u6362\u540e\u6c42\u548c |\n\n\u8bf4\u660e\uff1a`Amount` \u5217\u5728\u8868\u4e2d\u4ee5\u6587\u672c\uff08VARCHAR\uff09\u5b58\u50a8\uff0c\u6211\u5c06\u5176\u8f6c\u6362\u4e3a\u6570\u503c\u540e\u6c42\u548c\u5e94\u7528 `SUM`\uff0c\u56e0\u6b64\u7ed3\u679c\u4e3a\u7cbe\u786e\u7684\u6570\u503c 48\uff1b\u6ca1\u6709\u53d1\u751f\u5c0f\u6570\u53d6\u820d\u95ee\u9898\u3002\u8868\u4e2d\u6ca1\u6709\u5176\u4ed6\u5de5\u4f5c\u8868\u6216\u6570\u636e\u884c\uff0c\u6545\u8be5\u5408\u8ba1\u5373\u4e3a\u6574\u4efd\u6587\u4ef6\u7684\u6570\u636e\u884c\u603b\u989d\u3002\n\n\u6765\u6e90\uff1a\u672c\u6b21\u552f\u4e00\u4f7f\u7528\u7684\u6587\u6863\u4e3a pinned \u7684 derived-scope-bc3361b2.xlsx\uff08\u7ecf data_schema \u4e0e data_analysis \u6838\u9a8c\uff09\u3002",
+          "tool_calls": [],
+          "timestamp": "2026-12-15T18:53:07.447843318+08:00"
+        }
+      ],
+      "is_completed": true,
+      "agent_duration_ms": 17652,
+      "usage": {
+        "prompt_tokens": 23162,
+        "completion_tokens": 913,
+        "total_tokens": 24075,
+        "cached_tokens": 18432,
+        "cache_read_tokens": 18432,
+        "cache_miss_tokens": 4730,
+        "cache_reported": true,
+        "cache_status": "hit",
+        "context_token_scale": 1.0291583830351225
+      },
+      "agent_id": "builtin-data-analyst",
+      "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "knowledge_scope_bound": true,
+      "created_at": "2026-12-15T18:52:49.728465+08:00",
+      "updated_at": "2026-12-15T18:53:07.491047+08:00",
+      "deleted_at": null
+    }
+  ],
+  "tool_names": [
+    "data_schema",
+    "data_analysis",
+    "data_analysis",
+    "data_analysis",
+    "data_analysis",
+    "data_analysis"
+  ],
+  "source_metadata": {
+    "can_download_original": false,
+    "file_hash": "2100daeaf63ecbe3b6446a965ebbe1e3",
+    "file_name": "derived-scope-bc3361b2.xlsx",
+    "file_type": "xlsx",
+    "id": "55a48099-d88a-425a-a5a2-a89c5e079188",
+    "knowledge_base_id": "033cc93e-1076-47a9-aae7-4db5203197e1",
+    "source": "",
+    "tenant_id": 10002,
+    "title": "derived-scope-bc3361b2.xlsx",
+    "type": "file"
+  },
+  "preview": {
+    "status": 200,
+    "bytes_len": 1631,
+    "sha256": "14d5c8ba41ec89729b9927f4f1a3e9d807f72b65d111f48af81fff0fb25cd24c",
+    "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "elapsed_ms": 94.0
+  },
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/sessions",
+      "status": 201
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/a625e537-8411-425d-bcaa-eaf50a76011a/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/a625e537-8411-425d-bcaa-eaf50a76011a/messages/dfce1344-6af4-4d30-989a-083e0c91eec5/knowledge/55a48099-d88a-425a-a5a2-a89c5e079188",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/a625e537-8411-425d-bcaa-eaf50a76011a/messages/dfce1344-6af4-4d30-989a-083e0c91eec5/knowledge/55a48099-d88a-425a-a5a2-a89c5e079188/download",
+      "status": 403
+    }
+  ]
+}

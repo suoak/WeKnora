@@ -1,0 +1,60 @@
+{
+  "status": "FAIL",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "spaces": {
+    "A": {
+      "tenant_id": 10001,
+      "knowledge_base_name": "scope-bc3361b2-business-A",
+      "facts": {
+        "project": "AURORA",
+        "response_minutes": 17,
+        "audit_cycle_days": 31,
+        "incident_code": "KH-A-5263D2B9A9EBF8C9"
+      },
+      "content_sha256": "62b074d41c95a922b6ed97f6595a3336fef991e514fdf5924e0128d860aa2f58",
+      "embedding_dimension": 1024,
+      "indexing_strategy": {
+        "vector_enabled": true,
+        "keyword_enabled": true,
+        "wiki_enabled": false,
+        "graph_enabled": false
+      }
+    }
+  },
+  "fictional_business_fixture": true,
+  "portal_public_verified": false,
+  "knowledge_qa_verified": false,
+  "failure": "Fixture HTTP POST /api/v1/knowledge-bases returned 400",
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-bases",
+      "status": 400
+    }
+  ]
+}

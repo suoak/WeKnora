@@ -1,0 +1,254 @@
+vite v7.3.6 building client environment for production...
+transforming...
+✓ 6956 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/embed.html                                                                  1.50 kB │ gzip:     0.70 kB
+dist/assets/KaTeX_Size3-Regular-CTq5MqoE.woff                                    4.42 kB
+dist/assets/setting-green-3aMhjP7j.svg                                           4.45 kB │ gzip:     1.91 kB
+dist/assets/setting-tNA2sME1.svg                                                 4.46 kB │ gzip:     1.92 kB
+dist/assets/google-D0PZP9s8.svg                                                  4.54 kB │ gzip:     1.63 kB
+dist/assets/screenshot-4-zM_NSO4D.svg                                            4.56 kB │ gzip:     1.34 kB
+dist/assets/searxng-BrM4fgdN.svg                                                 4.88 kB │ gzip:     2.21 kB
+dist/assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2                                   4.93 kB
+dist/assets/screenshot-1-BKyK8Z1i.svg                                            5.07 kB │ gzip:     1.39 kB
+dist/index.html                                                                  5.16 kB │ gzip:     2.05 kB
+dist/assets/KaTeX_Size2-Regular-Dy4dx90m.woff2                                   5.21 kB
+dist/assets/screenshot-2-DMYuKNyb.svg                                            5.38 kB │ gzip:     1.34 kB
+dist/assets/KaTeX_Size1-Regular-mCD8mA8B.woff2                                   5.47 kB
+dist/assets/upload-mask-CXovx3bg.svg                                             5.81 kB │ gzip:     1.76 kB
+dist/assets/screenshot-3-GAVkb9Cw.svg                                            5.83 kB │ gzip:     1.42 kB
+dist/assets/KaTeX_Size4-Regular-BF-4gkZK.woff                                    5.98 kB
+dist/assets/KaTeX_Size2-Regular-oD1tc_U0.woff                                    6.19 kB
+dist/assets/mattermost-CevsdWTW.svg                                              6.41 kB │ gzip:     2.76 kB
+dist/assets/KaTeX_Size1-Regular-C195tn64.woff                                    6.50 kB
+dist/assets/KaTeX_Caligraphic-Regular-Di6jR-x-.woff2                             6.91 kB
+dist/assets/KaTeX_Caligraphic-Bold-Dq_IR9rO.woff2                                6.91 kB
+dist/assets/bing-DyPZT28B.svg                                                    7.23 kB │ gzip:     3.38 kB
+dist/assets/weknora-BoLwP3xK.png                                                 7.30 kB
+dist/assets/KaTeX_Size3-Regular-DgpXs0kz.ttf                                     7.59 kB
+dist/assets/KaTeX_Caligraphic-Regular-CTRA-rTL.woff                              7.66 kB
+dist/assets/KaTeX_Caligraphic-Bold-BEiXGLvX.woff                                 7.72 kB
+dist/assets/duckduckgo-DCuc5BNO.svg                                              8.31 kB │ gzip:     2.98 kB
+dist/assets/ollama-dalUZNda.svg                                                  8.58 kB │ gzip:     3.91 kB
+dist/assets/KaTeX_Script-Regular-D3wIWfF6.woff2                                  9.64 kB
+dist/assets/datasource-feishu-C4OMrjCW.ico                                       9.66 kB
+dist/assets/KaTeX_SansSerif-Regular-DDBCnlJ7.woff2                              10.34 kB
+dist/assets/KaTeX_Size4-Regular-DWFBv043.ttf                                    10.36 kB
+dist/assets/upload-C_yVEICD.svg                                                 10.53 kB │ gzip:     2.99 kB
+dist/assets/KaTeX_Script-Regular-D5yQViql.woff                                  10.59 kB
+dist/assets/yunzhijia-BhMP_CUi.svg                                              10.76 kB │ gzip:     8.16 kB
+dist/assets/qdrant-ZFnN4lfC.svg                                                 10.88 kB │ gzip:     4.52 kB
+dist/assets/milvus-tnduJAvh.svg                                                 11.19 kB │ gzip:     4.59 kB
+dist/assets/KaTeX_Fraktur-Regular-CTYiF6lA.woff2                                11.32 kB
+dist/assets/KaTeX_Fraktur-Bold-CL6g_b3V.woff2                                   11.35 kB
+dist/assets/KaTeX_Size2-Regular-B7gKUWhC.ttf                                    11.51 kB
+dist/assets/sqlite-BBNzwdMx.svg                                                 11.64 kB │ gzip:     4.89 kB
+dist/assets/KaTeX_SansSerif-Italic-C3H0VqGB.woff2                               12.03 kB
+dist/assets/opensearch-BLBYpkXj.svg                                             12.08 kB │ gzip:     4.95 kB
+dist/assets/KaTeX_SansSerif-Bold-D1sUS0GD.woff2                                 12.22 kB
+dist/assets/KaTeX_Size1-Regular-Dbsnue_I.ttf                                    12.23 kB
+dist/assets/KaTeX_SansSerif-Regular-CS6fqUqJ.woff                               12.32 kB
+dist/assets/KaTeX_Caligraphic-Regular-wX97UBjC.ttf                              12.34 kB
+dist/assets/KaTeX_Caligraphic-Bold-ATXxdsX0.ttf                                 12.37 kB
+dist/assets/KaTeX_Fraktur-Regular-Dxdc4cR9.woff                                 13.21 kB
+dist/assets/postgres-D-vtYnT7.svg                                               13.23 kB │ gzip:     6.22 kB
+dist/assets/KaTeX_Fraktur-Bold-BsDP51OF.woff                                    13.30 kB
+dist/assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2                             13.57 kB
+dist/assets/vscode-xh1mGbX0.png                                                 13.84 kB
+dist/assets/KaTeX_SansSerif-Italic-DN2j7dab.woff                                14.11 kB
+dist/assets/KaTeX_SansSerif-Bold-DbIhKOiC.woff                                  14.41 kB
+dist/assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff                              16.03 kB
+dist/assets/KaTeX_Math-BoldItalic-CZnvNsCZ.woff2                                16.40 kB
+dist/assets/KaTeX_Math-Italic-t53AETM-.woff2                                    16.44 kB
+dist/assets/KaTeX_Script-Regular-C5JkGWo-.ttf                                   16.65 kB
+dist/assets/KaTeX_Main-BoldItalic-DxDJ3AOS.woff2                                16.78 kB
+dist/assets/KaTeX_Main-Italic-NWA7e6Wa.woff2                                    16.99 kB
+dist/assets/KaTeX_Math-BoldItalic-iY-2wyZ7.woff                                 18.67 kB
+dist/assets/KaTeX_Math-Italic-DA0__PXp.woff                                     18.75 kB
+dist/assets/KaTeX_Main-BoldItalic-SpSLRI95.woff                                 19.41 kB
+dist/assets/KaTeX_SansSerif-Regular-BNo7hRIc.ttf                                19.44 kB
+dist/assets/KaTeX_Fraktur-Regular-CB_wures.ttf                                  19.57 kB
+dist/assets/KaTeX_Fraktur-Bold-BdnERNNW.ttf                                     19.58 kB
+dist/assets/KaTeX_Main-Italic-BMLOBm91.woff                                     19.68 kB
+dist/assets/datasource-ima-F8Hh7NkT.png                                         20.92 kB
+dist/assets/KaTeX_SansSerif-Italic-YYjJ1zSn.ttf                                 22.36 kB
+dist/assets/logo-CgXhuibh.png                                                   22.49 kB
+dist/assets/KaTeX_SansSerif-Bold-CFMepnvq.ttf                                   24.50 kB
+dist/assets/KaTeX_Main-Bold-Cx986IdX.woff2                                      25.32 kB
+dist/assets/KaTeX_Main-Regular-B22Nviop.woff2                                   26.27 kB
+dist/assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf                               27.56 kB
+dist/assets/KaTeX_AMS-Regular-BQhdFMY1.woff2                                    28.08 kB
+dist/assets/KaTeX_Main-Bold-Jm3AIy58.woff                                       29.91 kB
+dist/assets/KaTeX_Main-Regular-Dr94JaBh.woff                                    30.77 kB
+dist/assets/KaTeX_Math-BoldItalic-B3XSjfu4.ttf                                  31.20 kB
+dist/assets/KaTeX_Math-Italic-flOr_0UB.ttf                                      31.31 kB
+dist/assets/datasource-notion-BcmA6aa5.ico                                      32.04 kB
+dist/assets/KaTeX_Main-BoldItalic-DzxPMmG6.ttf                                  32.97 kB
+dist/assets/workbuddy-Imtex1mJ.png                                              33.08 kB
+dist/assets/KaTeX_AMS-Regular-DMm9YOAa.woff                                     33.52 kB
+dist/assets/KaTeX_Main-Italic-3WenGoN9.ttf                                      33.58 kB
+dist/assets/KaTeX_Main-Bold-waoOVXN0.ttf                                        51.34 kB
+dist/assets/KaTeX_Main-Regular-ypZvNtVU.ttf                                     53.58 kB
+dist/assets/KaTeX_AMS-Regular-DRggAlZN.ttf                                      63.63 kB
+dist/assets/think-BeVQQp84.gif                                                 342.33 kB
+dist/assets/botanswer_loading-B46raelc.gif                                     555.93 kB
+dist/assets/pdf.worker.min-Zjv_ImBW.js                                       1,247.24 kB
+dist/assets/ShareToSpaceOrgSelect-Df39BHqo.css                                   0.05 kB │ gzip:     0.07 kB
+dist/assets/ResourceIcon-Dq_fOv6I.css                                            0.27 kB │ gzip:     0.17 kB
+dist/assets/CreateTenantDialog-Cli4_-4A.css                                      0.47 kB │ gzip:     0.25 kB
+dist/assets/PortalPublicKnowledge-CgGurMME.css                                   0.59 kB │ gzip:     0.30 kB
+dist/assets/SystemSettingsPage-CppDxFY2.css                                      0.94 kB │ gzip:     0.44 kB
+dist/assets/FeishuCallback-DS8rsl2C.css                                          0.95 kB │ gzip:     0.43 kB
+dist/assets/useResourcePins-CEJke_AB.css                                         0.97 kB │ gzip:     0.35 kB
+dist/assets/BrandLogo-BZ_6WuUB.css                                               0.99 kB │ gzip:     0.38 kB
+dist/assets/EmptyState-BSlxBex8.css                                              1.05 kB │ gzip:     0.40 kB
+dist/assets/tool-capabilities-BA-9JuaA.css                                       1.09 kB │ gzip:     0.38 kB
+dist/assets/PanelResizeHandle-BRTr7QSi.css                                       1.31 kB │ gzip:     0.47 kB
+dist/assets/vendor-highlight-BiJVEjr2.css                                        1.42 kB │ gzip:     0.61 kB
+dist/assets/organization-green-CEk1C44m.css                                      1.48 kB │ gzip:     0.46 kB
+dist/assets/ArtifactFileIcon-B6Hw9OI-.css                                        1.53 kB │ gzip:     0.42 kB
+dist/assets/FeishuImportManagement-CZM5kaQn.css                                  1.67 kB │ gzip:     0.61 kB
+dist/assets/ContentPopup-Bg-aYCu-.css                                            1.74 kB │ gzip:     0.60 kB
+dist/assets/kbPermission-I-X1a7qZ.css                                            1.78 kB │ gzip:     0.64 kB
+dist/assets/MyInvitationsDialog-CYw_-ECW.css                                     2.08 kB │ gzip:     0.59 kB
+dist/assets/ChatReferenceSourceView-Ha6Y7pEj.css                                 2.12 kB │ gzip:     0.63 kB
+dist/assets/embed-GH-DjcVX.css                                                   2.14 kB │ gzip:     0.62 kB
+dist/assets/WorkspaceOnboarding-b1ynLGnQ.css                                     2.29 kB │ gzip:     0.75 kB
+dist/assets/EvaluationCenter-C9rqPHsh.css                                        2.33 kB │ gzip:     0.74 kB
+dist/assets/agent-tool-display-CWIB2TvM.css                                      2.36 kB │ gzip:     0.71 kB
+dist/assets/PdfSourceViewer-B79ycvYu.css                                         3.04 kB │ gzip:     0.99 kB
+dist/assets/deepThink-BOmu-bdy.css                                               3.21 kB │ gzip:     0.91 kB
+dist/assets/SystemPortalSettings-D-Md50fo.css                                    3.78 kB │ gzip:     1.01 kB
+dist/assets/SpotlightGuide-B2mxeUL4.css                                          3.82 kB │ gzip:     1.01 kB
+dist/assets/card-list-badge-DG0V2o2D.css                                         4.03 kB │ gzip:     1.10 kB
+dist/assets/SandboxBackendBadge-hn6CcR0l.css                                     4.38 kB │ gzip:     1.04 kB
+dist/assets/RagPipelineProgress-CkCzKa7P.css                                     5.28 kB │ gzip:     1.33 kB
+dist/assets/SettingsModalShell-f93FOH0U.css                                      5.57 kB │ gzip:     1.23 kB
+dist/assets/ArtifactLibrary-CLowvMHz.css                                         6.44 kB │ gzip:     1.43 kB
+dist/assets/docInfo-wlk8aExd.css                                                 6.60 kB │ gzip:     1.31 kB
+dist/assets/creatChat-CSwXvkqy.css                                               7.45 kB │ gzip:     1.68 kB
+dist/assets/DocumentProgress-DjGkhT14.css                                        9.81 kB │ gzip:     1.78 kB
+dist/assets/MessageTimestamp-RYn-7FW6.css                                       10.48 kB │ gzip:     2.17 kB
+dist/assets/UserMenu-COUzxAuG.css                                               13.07 kB │ gzip:     2.05 kB
+dist/assets/MCPAccessKeys-BEsYa0fw.css                                          14.40 kB │ gzip:     2.71 kB
+dist/assets/SystemSettings-CT1UB5Nn.css                                         19.17 kB │ gzip:     3.09 kB
+dist/assets/SandboxSkillsPanel-lxW236Lw.css                                     20.71 kB │ gzip:     3.56 kB
+dist/assets/Login-CtpxHQ95.css                                                  27.88 kB │ gzip:     5.10 kB
+dist/assets/KnowledgeBaseList-Byl_Czi8.css                                      28.65 kB │ gzip:     4.69 kB
+dist/assets/PortalHome-B8HKHSy_.css                                             29.25 kB │ gzip:     4.91 kB
+dist/assets/vendor-markdown-CfVKi3_s.css                                        29.27 kB │ gzip:     8.05 kB
+dist/assets/EmbedChatCore-CfaZOHZt.css                                          39.50 kB │ gzip:     6.42 kB
+dist/assets/OrganizationList-CdH-slZv.css                                       53.18 kB │ gzip:     7.25 kB
+dist/assets/hostWorkspace-BBoZPDxV.css                                          53.75 kB │ gzip:     7.61 kB
+dist/assets/NotificationBell-C5D_bcW6.css                                       61.41 kB │ gzip:    10.06 kB
+dist/assets/AgentList-CK_DIxlF.css                                              62.28 kB │ gzip:     8.90 kB
+dist/assets/Toolbox-BZa2mFqT.css                                                85.16 kB │ gzip:    11.59 kB
+dist/assets/index-B6Omfyk6.css                                                  85.99 kB │ gzip:    13.52 kB
+dist/assets/KnowledgeBaseEditorModal-BGyxULA6.css                               86.46 kB │ gzip:    12.13 kB
+dist/assets/AgentStreamDisplay-CKTlJHPR.css                                    196.61 kB │ gzip:    19.29 kB
+dist/assets/KnowledgeBase-CNfe0H9s.css                                         266.37 kB │ gzip:    35.23 kB
+dist/assets/index-B04557-L.css                                                 282.98 kB │ gzip:    34.08 kB
+dist/assets/tdesign-icon-offline-aM86DvvQ.css                                  489.02 kB │ gzip:    56.42 kB
+dist/assets/main-DUPmlrQ8.css                                                  533.91 kB │ gzip:    62.52 kB
+dist/assets/upload-htaizZk5.js                                                   0.05 kB │ gzip:     0.07 kB
+dist/assets/more-TTDKSztq.js                                                     0.22 kB │ gzip:     0.21 kB
+dist/assets/skillTarget-DJouRzMX.js                                              0.26 kB │ gzip:     0.18 kB
+dist/assets/steerId-BDKRHpuh.js                                                  0.27 kB │ gzip:     0.21 kB
+dist/assets/useConfirmDelete-DCM3tnP1.js                                         0.39 kB │ gzip:     0.26 kB
+dist/assets/ArtifactFileIcon-ZMpZ8t3T.js                                         0.45 kB │ gzip:     0.33 kB
+dist/assets/zoom-CKZoQ0nm.js                                                     0.46 kB │ gzip:     0.29 kB
+dist/assets/loadErrorPresentation-Bh8XrKhc.js                                    0.60 kB │ gzip:     0.34 kB
+dist/assets/BrowserIcon.vue_vue_type_script_setup_true_lang-CvbETao_.js          0.61 kB │ gzip:     0.41 kB
+dist/assets/useHighlight-BxuyEHsH.js                                             0.64 kB │ gzip:     0.39 kB
+dist/assets/artifactFileIcon-CFSw1gRu.js                                         0.66 kB │ gzip:     0.45 kB
+dist/assets/passwordPolicy-DviL7E9h.js                                           0.81 kB │ gzip:     0.31 kB
+dist/assets/dingtalk-BkgsUMVj.js                                                 0.84 kB │ gzip:     0.49 kB
+dist/assets/commandPalette-Gi-R3am_.js                                           1.05 kB │ gzip:     0.60 kB
+dist/assets/SystemSettingsPage-C_m5BMkS.js                                       1.06 kB │ gzip:     0.63 kB
+dist/assets/browserConnection-C_d2vLAT.js                                        1.08 kB │ gzip:     0.55 kB
+dist/assets/ContextualGuide.vue_vue_type_script_setup_true_lang-DFFAwT6n.js      1.16 kB │ gzip:     0.63 kB
+dist/assets/EmptyState-DUm0tjRw.js                                               1.20 kB │ gzip:     0.59 kB
+dist/assets/sessionArtifacts-BizRpHSh.js                                         1.22 kB │ gzip:     0.65 kB
+dist/assets/agent-qeSD1il7.js                                                    1.31 kB │ gzip:     0.51 kB
+dist/assets/BrandLogo-DA3CfBpq.js                                                1.32 kB │ gzip:     0.65 kB
+dist/assets/Frame3718-DBacJbod.js                                                1.39 kB │ gzip:     0.53 kB
+dist/assets/deepThink-Biz2zQSy.js                                                1.75 kB │ gzip:     0.85 kB
+dist/assets/memory-Cx3j3516.js                                                   1.84 kB │ gzip:     0.53 kB
+dist/assets/invitations-E-bePyEh.js                                              1.88 kB │ gzip:     0.67 kB
+dist/assets/ShareToSpaceOrgSelect-GSuItFHb.js                                    1.89 kB │ gzip:     1.03 kB
+dist/assets/envVarState-CQ62ANtB.js                                              1.93 kB │ gzip:     0.88 kB
+dist/assets/feishuOAuthFlow-Bnwvhg4O.js                                          2.07 kB │ gzip:     1.16 kB
+dist/assets/contextualGuides-DawRyscg.js                                         2.29 kB │ gzip:     0.70 kB
+dist/assets/ContentPopup-BvlUD5-e.js                                             2.32 kB │ gzip:     1.07 kB
+dist/assets/sessionActivity-QHebBPlX.js                                          2.34 kB │ gzip:     1.24 kB
+dist/assets/menu-DayCMkNc.js                                                     2.39 kB │ gzip:     1.05 kB
+dist/assets/organization-green-llRX3zNA.js                                       3.33 kB │ gzip:     1.47 kB
+dist/assets/auditActionLabel-BZaGQPic.js                                         3.49 kB │ gzip:     1.41 kB
+dist/assets/WorkspaceOnboarding-BQIMCWmJ.js                                      3.75 kB │ gzip:     1.46 kB
+dist/assets/SettingsModalShell.vue_vue_type_style_index_0_lang-2Qj8zkHS.js       4.00 kB │ gzip:     1.83 kB
+dist/assets/PortalPublicKnowledge-B_kxV_w6.js                                    4.06 kB │ gzip:     2.03 kB
+dist/assets/index-BpWaWKLl.js                                                    4.12 kB │ gzip:     1.29 kB
+dist/assets/FeishuCallback-CF2pyf1h.js                                           4.34 kB │ gzip:     2.07 kB
+dist/assets/manualKnowledgeDraft-B9ZWvwEE.js                                     4.51 kB │ gzip:     1.64 kB
+dist/assets/steerStreamFork-CIvhGV9C.js                                          4.92 kB │ gzip:     1.86 kB
+dist/assets/CreateTenantDialog-Dpx2yvzB.js                                       5.10 kB │ gzip:     1.78 kB
+dist/assets/MyInvitationsDialog-BFtfL0gU.js                                      5.27 kB │ gzip:     1.90 kB
+dist/assets/docInfo-D_D_XD3a.js                                                  5.37 kB │ gzip:     2.28 kB
+dist/assets/tool-capabilities-B1lcOXYe.js                                        5.58 kB │ gzip:     2.31 kB
+dist/assets/useResourcePins-hHvzTLhe.js                                          5.74 kB │ gzip:     2.28 kB
+dist/assets/ResourceIcon-DFSKWYY9.js                                             6.85 kB │ gzip:     2.27 kB
+dist/assets/referenceSources-D_buX-eh.js                                         6.99 kB │ gzip:     2.42 kB
+dist/assets/SpotlightGuide-DvoVyjHF.js                                           7.19 kB │ gzip:     2.91 kB
+dist/assets/agent-tool-display-e5ZHglJ7.js                                       7.67 kB │ gzip:     2.87 kB
+dist/assets/card-list-badge-oP6eZtlY.js                                          7.74 kB │ gzip:     2.90 kB
+dist/assets/creatChat-Bdb3Mcqs.js                                                8.59 kB │ gzip:     3.69 kB
+dist/assets/ChatReferenceSourceView-BIi3Wvwp.js                                  9.78 kB │ gzip:     3.68 kB
+dist/assets/UserMenu-B6dSAfH7.js                                                10.09 kB │ gzip:     3.74 kB
+dist/assets/SystemPortalSettings-cPOZsIh5.js                                    10.10 kB │ gzip:     3.24 kB
+dist/assets/index--J3Ea9zK.js                                                   11.09 kB │ gzip:     3.62 kB
+dist/assets/ArtifactLibrary-C5FXr_rD.js                                         12.01 kB │ gzip:     4.34 kB
+dist/assets/RagPipelineProgress-CVYiGNVz.js                                     12.38 kB │ gzip:     3.80 kB
+dist/assets/FeishuImportManagement-Dxh2hemn.js                                  14.08 kB │ gzip:     5.79 kB
+dist/assets/PdfSourceViewer-DYB2F6fK.js                                         14.83 kB │ gzip:     6.21 kB
+dist/assets/DocumentProgress-CCyE6ZDo.js                                        15.73 kB │ gzip:     4.95 kB
+dist/assets/kbPermission-DW5tp0HY.js                                            17.35 kB │ gzip:     7.01 kB
+dist/assets/MessageTimestamp-D-hg5jlS.js                                        18.93 kB │ gzip:     6.90 kB
+dist/assets/SandboxBackendBadge-iG1K557u.js                                     21.89 kB │ gzip:     7.98 kB
+dist/assets/PortalHome-DMj0sHSH.js                                              24.22 kB │ gzip:     8.08 kB
+dist/assets/EmbedChatCore-BJw3V_LK.js                                           29.19 kB │ gzip:    10.40 kB
+dist/assets/EvaluationCenter-CxRQ42xe.js                                        32.76 kB │ gzip:    12.43 kB
+dist/assets/SandboxSkillsPanel-CBOtmEqv.js                                      41.39 kB │ gzip:    11.99 kB
+dist/assets/ziliao-DdHcx7xC.js                                                  42.48 kB │ gzip:     8.51 kB
+dist/assets/KnowledgeBaseList-DGlu2Ct1.js                                       47.78 kB │ gzip:    11.69 kB
+dist/assets/useChatStreamHandler-BTPeBW_V.js                                    48.35 kB │ gzip:    17.28 kB
+dist/assets/SystemSettings-OAAP1UBG.js                                          62.42 kB │ gzip:    17.39 kB
+dist/assets/MCPAccessKeys-y5i5eMMf.js                                           63.16 kB │ gzip:    21.41 kB
+dist/assets/docx-preview-Dlz9OoZm.js                                            75.43 kB │ gzip:    20.38 kB
+dist/assets/OrganizationList-BFDNdd-6.js                                        76.96 kB │ gzip:    18.27 kB
+dist/assets/files-B9cz0xC0.js                                                   88.93 kB │ gzip:    24.16 kB
+dist/assets/embed-B0JWSb9d.js                                                   89.19 kB │ gzip:    27.14 kB
+dist/assets/NotificationBell-C-284GJ7.js                                       101.64 kB │ gzip:    34.57 kB
+dist/assets/Toolbox-D5wSnCrs.js                                                103.06 kB │ gzip:    29.75 kB
+dist/assets/hostWorkspace-B3J_z5XC.js                                          113.46 kB │ gzip:    33.69 kB
+dist/assets/Login-BGWi4pub.js                                                  129.22 kB │ gzip:    38.45 kB
+dist/assets/AgentStreamDisplay-B7zJKHJB.js                                     150.55 kB │ gzip:    41.91 kB
+dist/assets/AgentList-LAzreMYd.js                                              198.88 kB │ gzip:    44.67 kB
+dist/assets/KnowledgeBaseEditorModal-X3czmL7g.js                               256.80 kB │ gzip:    74.66 kB
+dist/assets/main-CCUvfPM3.js                                                   258.65 kB │ gzip:    80.78 kB
+dist/assets/vendor-markdown-FnlRGoNt.js                                        301.32 kB │ gzip:    90.03 kB
+dist/assets/KnowledgeBase-580OdcHC.js                                          475.55 kB │ gzip:   134.91 kB
+dist/assets/xlsx-X-X5Jt5r.js                                                   493.82 kB │ gzip:   161.04 kB
+dist/assets/pdf-BvzXhdT2.js                                                    495.65 kB │ gzip:   151.46 kB
+dist/assets/index-0oSFr_bw.js                                                  589.01 kB │ gzip:   165.51 kB
+dist/assets/index-Bxh0S5u0.js                                                  629.37 kB │ gzip:   157.08 kB
+dist/assets/vendor-highlight-Bw7Y-BPw.js                                     1,095.90 kB │ gzip:   361.74 kB
+dist/assets/index-CXVqPAOl.js                                                1,430.52 kB │ gzip:   459.66 kB
+dist/assets/vendor-mermaid-DVRos9pE.js                                       2,901.82 kB │ gzip:   793.11 kB
+dist/assets/tdesign-icon-offline-kSNz0Mk5.js                                 3,787.25 kB │ gzip: 1,093.98 kB
+✓ built in 1m 42s
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.

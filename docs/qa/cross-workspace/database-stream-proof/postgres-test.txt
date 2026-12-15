@@ -1,0 +1,26 @@
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary/sqlite
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary/postgres
+--- PASS: TestWebPendingStreamEvidenceAtomicBoundary (0.21s)
+    --- PASS: TestWebPendingStreamEvidenceAtomicBoundary/sqlite (0.06s)
+    --- PASS: TestWebPendingStreamEvidenceAtomicBoundary/postgres (0.15s)
+=== RUN   TestWebWorkspaceAccessPersistedMemberships
+=== RUN   TestWebWorkspaceAccessPersistedMemberships/sqlite
+
+2026/12/15 12:52:21 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[0.512ms] [34;1m[rows:0][0m SELECT * FROM `tenant_members` WHERE (user_id = "scope-user" AND tenant_id = 4) AND `tenant_members`.`deleted_at` IS NULL ORDER BY `tenant_members`.`id` LIMIT 1
+
+2026/12/15 12:52:21 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[0.007ms] [34;1m[rows:0][0m SELECT * FROM `tenant_members` WHERE (user_id = "scope-user" AND tenant_id = 2) AND `tenant_members`.`deleted_at` IS NULL ORDER BY `tenant_members`.`id` LIMIT 1
+=== RUN   TestWebWorkspaceAccessPersistedMemberships/postgres
+
+2026/12/15 12:52:21 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[1.138ms] [34;1m[rows:0][0m SELECT * FROM "tenant_members" WHERE (user_id = 'scope-user' AND tenant_id = 4) AND "tenant_members"."deleted_at" IS NULL ORDER BY "tenant_members"."id" LIMIT 1
+
+2026/12/15 12:52:21 [31;1mE:/AIData/orca/WeKnora/跨空间回答/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[1.009ms] [34;1m[rows:0][0m SELECT * FROM "tenant_members" WHERE (user_id = 'scope-user' AND tenant_id = 2) AND "tenant_members"."deleted_at" IS NULL ORDER BY "tenant_members"."id" LIMIT 1
+--- PASS: TestWebWorkspaceAccessPersistedMemberships (0.33s)
+    --- PASS: TestWebWorkspaceAccessPersistedMemberships/sqlite (0.06s)
+    --- PASS: TestWebWorkspaceAccessPersistedMemberships/postgres (0.27s)
+PASS
+ok  	github.com/Tencent/WeKnora/internal/application/repository	2.518s

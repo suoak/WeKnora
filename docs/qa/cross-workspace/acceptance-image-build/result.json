@@ -1,0 +1,8 @@
+{
+  "status": "FAIL",
+  "phase": "local_source_archive",
+  "reason": "Whole-repository git archive stalled before upload; coordinator stopped only the verified build process tree and changed to an explicit source path list.",
+  "remote_build_started": false,
+  "app_started": false,
+  "recorded_at_utc": "2026-12-15T07:18:47.341778+00:00"
+}

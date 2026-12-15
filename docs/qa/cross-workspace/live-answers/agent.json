@@ -1,0 +1,326 @@
+{
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "case": "agent",
+  "expected_spaces": [
+    "A",
+    "B",
+    "C"
+  ],
+  "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: AURORA, BOREAL, CYGNUS? Search the authorized knowledge, give each project separately, and cite the policy sources.",
+  "session_id": "fcb89f06-2762-4e9e-9233-a2f45a42442e",
+  "reused_recorded_model_run": true,
+  "stream": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 136,
+    "answer_text": "I'll search each project's policy document.The BOREAL result only returned a summary chunk — let me read the full source text to verify.All three policies were found and verified against their full source text.\n\n## AURORA — *AURORA controlled operations policy* (workspace A)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-A-5263D2B9A9EBF8C9 |\n| Response deadline | 17 minutes |\n| Audit cycle | 31 days |\n\n<kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n\n## BOREAL — *BOREAL controlled operations policy* (workspace B)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-B-43C96BE1F1A77718 |\n| Response deadline | 29 minutes |\n| Audit cycle | 47 days |\n\n<kb doc=\"BOREAL controlled operations policy\" chunk_id=\"c0b244d9-e709-412a-bd27-484f1996a3a7\" kb_id=\"df1b5f67-5ad3-48fd-8f4e-33c9c5517b78\" />\n\n## CYGNUS — *CYGNUS controlled operations policy* (workspace C)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-C-28F66F1C5B6E262A |\n| Response deadline | 43 minutes |\n| Audit cycle | 59 days |\n\n<kb doc=\"CYGNUS controlled operations policy\" chunk_id=\"a02e2ffe-d995-4558-92d1-530fd1b329a2\" kb_id=\"73b57e34-f325-4d01-a102-51c7b916ea99\" />\n\nNote: each policy states it is fictional KnowHub acceptance knowledge rather than a real credential or business rule, so these values should be treated as test data rather than operative policy.",
+    "references": [],
+    "message_id": "2955e3e6-8e66-4932-8da3-2d8cdec03dc7",
+    "error_events": [],
+    "ttfb_ms": 109.0,
+    "total_ms": 18750.0
+  },
+  "assistant_history": [
+    {
+      "id": "4faf9dfb-8110-4156-af30-1be9c20af9b8",
+      "session_id": "fcb89f06-2762-4e9e-9233-a2f45a42442e",
+      "request_id": "2955e3e6-8e66-4932-8da3-2d8cdec03dc7",
+      "content": "All three policies were found and verified against their full source text.\n\n## AURORA — *AURORA controlled operations policy* (workspace A)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-A-5263D2B9A9EBF8C9 |\n| Response deadline | 17 minutes |\n| Audit cycle | 31 days |\n\n<kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n\n## BOREAL — *BOREAL controlled operations policy* (workspace B)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-B-43C96BE1F1A77718 |\n| Response deadline | 29 minutes |\n| Audit cycle | 47 days |\n\n<kb doc=\"BOREAL controlled operations policy\" chunk_id=\"c0b244d9-e709-412a-bd27-484f1996a3a7\" kb_id=\"df1b5f67-5ad3-48fd-8f4e-33c9c5517b78\" />\n\n## CYGNUS — *CYGNUS controlled operations policy* (workspace C)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-C-28F66F1C5B6E262A |\n| Response deadline | 43 minutes |\n| Audit cycle | 59 days |\n\n<kb doc=\"CYGNUS controlled operations policy\" chunk_id=\"a02e2ffe-d995-4558-92d1-530fd1b329a2\" kb_id=\"73b57e34-f325-4d01-a102-51c7b916ea99\" />\n\nNote: each policy states it is fictional KnowHub acceptance knowledge rather than a real credential or business rule, so these values should be treated as test data rather than operative policy.",
+      "role": "assistant",
+      "knowledge_references": [],
+      "agent_steps": [
+        {
+          "iteration": 0,
+          "thought": "I'll search each project's policy document.",
+          "reasoning_content": "The user asks for incident response code, response deadline in minutes, and audit cycle in days for three projects. I should search each knowledge base.\n\nLet me search all three in parallel.",
+          "tool_calls": [
+            {
+              "id": "call_00_q5xtj7unopclqwcodt4r4i4a",
+              "name": "search_knowledge",
+              "args": {
+                "knowledge_base_ids": [
+                  "c1c19088-d74d-4c89-9b13-8dd8695c4123"
+                ],
+                "query": "AURORA incident response code, response deadline in minutes, and audit cycle in days"
+              },
+              "result": {
+                "success": true,
+                "output": "Knowledge search returned 1 result(s) (details omitted from history)",
+                "data": {
+                  "count": 1,
+                  "display_type": "search_results",
+                  "kb_counts": {
+                    "c1c19088-d74d-4c89-9b13-8dd8695c4123": 1
+                  },
+                  "knowledge_base_ids": [
+                    "c1c19088-d74d-4c89-9b13-8dd8695c4123"
+                  ],
+                  "mode": "hybrid",
+                  "queries": [
+                    "AURORA incident response code, response deadline in minutes, and audit cycle in days"
+                  ],
+                  "query": "AURORA incident response code, response deadline in minutes, and audit cycle in days",
+                  "requested_mode": "hybrid",
+                  "results": [
+                    {
+                      "chunk_id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+                      "chunk_index": 0,
+                      "chunk_type": "text",
+                      "content": "# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+                      "end_at": 371,
+                      "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123",
+                      "knowledge_base_type": "document",
+                      "knowledge_filename": "AURORA controlled operations policy.md",
+                      "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+                      "knowledge_metadata": "",
+                      "knowledge_source": "manual",
+                      "knowledge_title": "AURORA controlled operations policy",
+                      "match_snippet": "... # AURORA operations policy This is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule. Project AURORA is managed in workspace A. The incident response code is KH-A-5263 ...",
+                      "match_type": 0,
+                      "parent_chunk_id": "",
+                      "query_type": "hybrid",
+                      "result_index": 1,
+                      "score": 0.9730271967031552,
+                      "source_locators": null,
+                      "source_query": "AURORA incident response code, response deadline in minutes, and audit cycle in days",
+                      "start_at": 0,
+                      "sub_chunk_id": [
+                        "3ed6e895-55c6-4d51-9dba-4ab5a9b77778"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "duration": 1296
+            },
+            {
+              "id": "call_01_derbr4n36lzfm2cqa9c4loqo",
+              "name": "search_knowledge",
+              "args": {
+                "knowledge_base_ids": [
+                  "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+                ],
+                "query": "BOREAL incident response code, response deadline in minutes, and audit cycle in days"
+              },
+              "result": {
+                "success": true,
+                "output": "Knowledge search returned 1 result(s) (details omitted from history)",
+                "data": {
+                  "count": 1,
+                  "display_type": "search_results",
+                  "kb_counts": {
+                    "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78": 1
+                  },
+                  "knowledge_base_ids": [
+                    "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78"
+                  ],
+                  "mode": "hybrid",
+                  "queries": [
+                    "BOREAL incident response code, response deadline in minutes, and audit cycle in days"
+                  ],
+                  "query": "BOREAL incident response code, response deadline in minutes, and audit cycle in days",
+                  "requested_mode": "hybrid",
+                  "results": [
+                    {
+                      "chunk_id": "f3af43be-e94d-47ae-a863-225c28a81b89",
+                      "chunk_index": 1,
+                      "chunk_type": "summary",
+                      "content": "# Summary\nProject BOREAL 运营政策，含事件响应代码、29 分钟响应截止时间与 47 天审计周期。\n\n该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+                      "end_at": 0,
+                      "knowledge_base_id": "df1b5f67-5ad3-48fd-8f4e-33c9c5517b78",
+                      "knowledge_base_type": "document",
+                      "knowledge_filename": "BOREAL controlled operations policy.md",
+                      "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+                      "knowledge_metadata": "",
+                      "knowledge_source": "manual",
+                      "knowledge_title": "BOREAL controlled operations policy",
+                      "match_snippet": "... # Summary Project BOREAL 运营政策，含事件响应代码、29 分钟响应截止时间与 47 天审计周期。 该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。 ...",
+                      "match_type": 0,
+                      "parent_chunk_id": "c0b244d9-e709-412a-bd27-484f1996a3a7",
+                      "query_type": "hybrid",
+                      "result_index": 1,
+                      "score": 0.9740989277864724,
+                      "source_locators": null,
+                      "source_query": "BOREAL incident response code, response deadline in minutes, and audit cycle in days",
+                      "start_at": 0,
+                      "sub_chunk_id": [
+                        "c0b244d9-e709-412a-bd27-484f1996a3a7"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "duration": 1070
+            },
+            {
+              "id": "call_02_vxvioim7q1u97invgn2hbc1q",
+              "name": "search_knowledge",
+              "args": {
+                "knowledge_base_ids": [
+                  "73b57e34-f325-4d01-a102-51c7b916ea99"
+                ],
+                "query": "CYGNUS incident response code, response deadline in minutes, and audit cycle in days"
+              },
+              "result": {
+                "success": true,
+                "output": "Knowledge search returned 1 result(s) (details omitted from history)",
+                "data": {
+                  "count": 1,
+                  "display_type": "search_results",
+                  "kb_counts": {
+                    "73b57e34-f325-4d01-a102-51c7b916ea99": 1
+                  },
+                  "knowledge_base_ids": [
+                    "73b57e34-f325-4d01-a102-51c7b916ea99"
+                  ],
+                  "mode": "hybrid",
+                  "queries": [
+                    "CYGNUS incident response code, response deadline in minutes, and audit cycle in days"
+                  ],
+                  "query": "CYGNUS incident response code, response deadline in minutes, and audit cycle in days",
+                  "requested_mode": "hybrid",
+                  "results": [
+                    {
+                      "chunk_id": "a02e2ffe-d995-4558-92d1-530fd1b329a2",
+                      "chunk_index": 0,
+                      "chunk_type": "text",
+                      "content": "# CYGNUS operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject CYGNUS is managed in workspace C.\nThe incident response code is KH-C-28F66F1C5B6E262A.\nThe incident response deadline is 43 minutes.\nThe audit cycle is 59 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+                      "end_at": 371,
+                      "knowledge_base_id": "73b57e34-f325-4d01-a102-51c7b916ea99",
+                      "knowledge_base_type": "document",
+                      "knowledge_filename": "CYGNUS controlled operations policy.md",
+                      "knowledge_id": "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+                      "knowledge_metadata": "",
+                      "knowledge_source": "manual",
+                      "knowledge_title": "CYGNUS controlled operations policy",
+                      "match_snippet": "... # CYGNUS operations policy This is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule. Project CYGNUS is managed in workspace C. The incident response code is KH-C-28F6 ...",
+                      "match_type": 0,
+                      "parent_chunk_id": "",
+                      "query_type": "hybrid",
+                      "result_index": 1,
+                      "score": 0.8931116411635885,
+                      "source_locators": null,
+                      "source_query": "CYGNUS incident response code, response deadline in minutes, and audit cycle in days",
+                      "start_at": 0,
+                      "sub_chunk_id": [
+                        "c265b2c7-bb3d-42a2-816c-f8578776f505"
+                      ]
+                    }
+                  ]
+                }
+              },
+              "duration": 4699
+            }
+          ],
+          "timestamp": "2026-12-15T16:57:15.875478474+08:00"
+        },
+        {
+          "iteration": 1,
+          "thought": "The BOREAL result only returned a summary chunk — let me read the full source text to verify.",
+          "reasoning_content": "The BOREAL result only returned a summary chunk. I should read the actual full text of the BOREAL document to verify exact values, per instruction to verify underlying source passage rather than metadata/summary.\n\nLet me read d3.",
+          "tool_calls": [
+            {
+              "id": "call_00_77qc8sljlqeu4tumqp7h9mh7",
+              "name": "read_document",
+              "args": {
+                "id": "37d34b2d-4934-4cb9-aca8-9f468add106c"
+              },
+              "result": {
+                "success": true,
+                "output": "Listed 1/1 chunks from BOREAL controlled operations policy (content omitted from history)",
+                "data": {
+                  "display_type": "knowledge_chunks_list",
+                  "document": {
+                    "chunk_count": 1,
+                    "description": "该文档是 Project BOREAL 的运营政策说明，明确项目在 workspace B 中管理。文档列出事件响应代码 KH-B-43C96BE1F1A77718、事件响应截止时间为 29 分钟，以及审计周期为 47 天。文档还要求回答运营政策问题时引用该政策作为证据。",
+                    "file_name": "BOREAL controlled operations policy.md",
+                    "file_size": "Unknown",
+                    "file_type": "manual",
+                    "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+                    "metadata": {
+                      "content": "# BOREAL operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject BOREAL is managed in workspace B.\nThe incident response code is KH-B-43C96BE1F1A77718.\nThe incident response deadline is 29 minutes.\nThe audit cycle is 47 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+                      "format": "markdown",
+                      "status": "publish",
+                      "submitter": {
+                        "name": "scope-bc3361b2-admin",
+                        "user_id": "6486a35f-ecb2-4c63-b2f3-492f8d39832c"
+                      },
+                      "updated_at": "2026-12-15T08:49:53Z",
+                      "version": 1
+                    },
+                    "parse_status": "completed",
+                    "source": "manual",
+                    "title": "BOREAL controlled operations policy",
+                    "type": "manual"
+                  },
+                  "fetched_chunks": 1,
+                  "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+                  "knowledge_title": "BOREAL controlled operations policy",
+                  "offset": 0,
+                  "page": 1,
+                  "page_size": 20,
+                  "resource_references": null,
+                  "total_chunks": 1
+                }
+              },
+              "duration": 112
+            }
+          ],
+          "timestamp": "2026-12-15T16:57:24.499614594+08:00"
+        },
+        {
+          "iteration": 2,
+          "thought": "All three policies were found and verified against their full source text.\n\n## AURORA — *AURORA controlled operations policy* (workspace A)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-A-5263D2B9A9EBF8C9 |\n| Response deadline | 17 minutes |\n| Audit cycle | 31 days |\n\n<kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n\n## BOREAL — *BOREAL controlled operations policy* (workspace B)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-B-43C96BE1F1A77718 |\n| Response deadline | 29 minutes |\n| Audit cycle | 47 days |\n\n<kb doc=\"BOREAL controlled operations policy\" chunk_id=\"c0b244d9-e709-412a-bd27-484f1996a3a7\" kb_id=\"df1b5f67-5ad3-48fd-8f4e-33c9c5517b78\" />\n\n## CYGNUS — *CYGNUS controlled operations policy* (workspace C)\n\n| Item | Value |\n|---|---|\n| Incident response code | KH-C-28F66F1C5B6E262A |\n| Response deadline | 43 minutes |\n| Audit cycle | 59 days |\n\n<kb doc=\"CYGNUS controlled operations policy\" chunk_id=\"a02e2ffe-d995-4558-92d1-530fd1b329a2\" kb_id=\"73b57e34-f325-4d01-a102-51c7b916ea99\" />\n\nNote: each policy states it is fictional KnowHub acceptance knowledge rather than a real credential or business rule, so these values should be treated as test data rather than operative policy.",
+          "reasoning_content": "All three verified. Now present per project.\n\nNote: the documents say \"This is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\" Worth noting briefly.\n\nPresent table per project separately.",
+          "tool_calls": [],
+          "timestamp": "2026-12-15T16:57:31.821299731+08:00"
+        }
+      ],
+      "is_completed": true,
+      "agent_duration_ms": 18386,
+      "usage": {
+        "prompt_tokens": 14636,
+        "completion_tokens": 665,
+        "total_tokens": 15301,
+        "cached_tokens": 8960,
+        "cache_read_tokens": 8960,
+        "cache_miss_tokens": 5676,
+        "cache_reported": true,
+        "cache_status": "hit",
+        "context_token_scale": 0.9221698113207547
+      },
+      "agent_id": "builtin-smart-reasoning",
+      "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "knowledge_scope_bound": true,
+      "created_at": "2026-12-15T16:57:13.348894+08:00",
+      "updated_at": "2026-12-15T16:57:31.923719+08:00",
+      "deleted_at": null
+    }
+  ],
+  "fact_hits": {
+    "A": {
+      "incident_code": true,
+      "response_minutes": true,
+      "audit_cycle_days": true
+    },
+    "B": {
+      "incident_code": true,
+      "response_minutes": true,
+      "audit_cycle_days": true
+    },
+    "C": {
+      "incident_code": true,
+      "response_minutes": true,
+      "audit_cycle_days": true
+    }
+  },
+  "excluded_d_canary_absent": true,
+  "cited_knowledge_ids": [
+    "0a7d9440-3cea-4c1e-96d2-4c22940fb28e",
+    "37d34b2d-4934-4cb9-aca8-9f468add106c",
+    "827d2273-28b8-4ad1-99dd-8aa32623fb38"
+  ],
+  "expected_sources_covered": true,
+  "no_unexpected_citation": true
+}

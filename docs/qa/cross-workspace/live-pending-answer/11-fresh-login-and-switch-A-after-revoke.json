@@ -1,0 +1,20 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "11-fresh-login-and-switch-A-after-revoke.json",
+  "timestamp_utc": "2026-12-15T10:59:51.235391+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+  "active_tenant_id": 10001,
+  "identity": {
+    "id": "8dfc0e4b-f014-4200-92cb-1fe9e3a13ab8",
+    "is_system_admin": false,
+    "can_access_all_tenants": false,
+    "is_active": true
+  },
+  "request": {
+    "method": "GET",
+    "path": "/api/v1/auth/me",
+    "status": 200
+  }
+}

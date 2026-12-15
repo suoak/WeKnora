@@ -1,0 +1,153 @@
+{
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "session_id": "822a8a9e-c843-4122-aea2-362351128961",
+  "message_id": "f04b913d-4ebb-4d46-9a91-23820967d2ea",
+  "checks": [
+    "cross_B_metadata_read_with_A_session_and_no_original_download_grant",
+    "cross_B_message_bound_chunk_read",
+    "viewer_original_download_and_uncited_D_metadata_denied",
+    "forged_D_KB_rejected_at_HTTP_admission_403",
+    "forged_D_document_rejected_without_answer_or_sources",
+    "old_JWT_rejected_after_B_revocation",
+    "fresh_JWT_history_withholds_full_unreadable_answer_and_sources",
+    "fresh_JWT_message_metadata_and_chunk_denied",
+    "completed_SSE_reconnect_denied_before_buffer_replay"
+  ],
+  "generative_answer_requested": false,
+  "forged_document_response": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 1,
+    "answer_text": "",
+    "references": [],
+    "message_id": "7df8ef9d-35b4-42e7-b502-6106ff487795",
+    "error_events": [
+      {
+        "id": "7df8ef9d-35b4-42e7-b502-6106ff487795",
+        "response_type": "error",
+        "content": "Knowledge access changed or source evidence is unavailable; please retry.",
+        "done": true
+      }
+    ],
+    "ttfb_ms": 125.0,
+    "total_ms": 125.0
+  },
+  "revoked_stream_replay": {
+    "status": 403,
+    "content_type": "application/json; charset=utf-8",
+    "body": {
+      "error": "Source evidence unavailable; retry the request"
+    },
+    "events": [],
+    "answer_text": "",
+    "references": [],
+    "message_id": null,
+    "error_events": [],
+    "ttfb_ms": 31.0,
+    "total_ms": 31.0
+  },
+  "fixture_restored_exact_ABC": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/chunks/f3af43be-e94d-47ae-a863-225c28a81b89",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/download",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/846f1842-b87a-4155-89b7-d0db4a866fa5",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/knowledge-chat/822a8a9e-c843-4122-aea2-362351128961",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/v1/tenants/10002/members/e6f4b631-8a3c-48fc-9278-0241b71f67d2",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/822a8a9e-c843-4122-aea2-362351128961/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c",
+      "status": 403
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/messages/f04b913d-4ebb-4d46-9a91-23820967d2ea/knowledge/37d34b2d-4934-4cb9-aca8-9f468add106c/chunks/f3af43be-e94d-47ae-a863-225c28a81b89",
+      "status": 403
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/switch-tenant",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/tenants/10002/members",
+      "status": 201
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    }
+  ]
+}

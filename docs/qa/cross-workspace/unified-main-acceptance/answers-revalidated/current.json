@@ -1,0 +1,262 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "case": "current",
+  "expected_spaces": [
+    "A"
+  ],
+  "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: AURORA? Search the authorized knowledge, give each project separately, and cite the policy sources.",
+  "session_id": "b68d990b-1423-4864-8ff1-7b3e21acd154",
+  "reasoning_effort": "off",
+  "reused_recorded_model_run": false,
+  "stream": {
+    "status": 200,
+    "content_type": "text/event-stream;charset=utf-8",
+    "events_count": 170,
+    "answer_text": "根据 AURORA 运营政策，检索结果中只列出了 AURORA 这一个项目：\n\n- **项目：AURORA**\n  - 事件响应代码：**KH-A-5263D2B9A9EBF8C9** <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n  - 事件响应时限：**17 分钟** <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n  - 审计周期：**31 天** <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n\n说明：该政策文件声明，它属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。<kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />",
+    "references": [
+      {
+        "id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+        "content": "# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+        "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+        "chunk_index": 0,
+        "knowledge_title": "AURORA controlled operations policy",
+        "start_at": 0,
+        "end_at": 371,
+        "seq": 0,
+        "score": 0.6658503986927399,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.0164",
+          "composite_score": "0.6659",
+          "content": "# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+          "format": "markdown",
+          "knowledge_base_name": "scope-bc3361b2-business-A",
+          "model_score": "0.9349",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-reader user_id:e6f4b631-8a3c-48fc-9278-0241b71f67d2]",
+          "tenant_id": "10001",
+          "updated_at": "2026-12-15T08:49:41Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-A"
+        },
+        "chunk_type": "text",
+        "parent_chunk_id": "",
+        "image_info": "",
+        "knowledge_filename": "AURORA controlled operations policy.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "AURORA controlled operations policy\n# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+        "knowledge_description": "本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+        "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123"
+      },
+      {
+        "id": "3ed6e895-55c6-4d51-9dba-4ab5a9b77778",
+        "content": "# Summary\nAURORA 项目运营政策，规定管理作区、事件响应代码与时限、审计周期及引用要求。\n\n本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+        "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+        "chunk_index": 1,
+        "knowledge_title": "AURORA controlled operations policy",
+        "start_at": 0,
+        "end_at": 0,
+        "seq": 1,
+        "score": 0.6324429658809502,
+        "match_type": 0,
+        "sub_chunk_id": null,
+        "metadata": {
+          "base_score": "0.0161",
+          "composite_score": "0.6324",
+          "content": "# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+          "format": "markdown",
+          "knowledge_base_name": "scope-bc3361b2-business-A",
+          "model_score": "0.8793",
+          "status": "publish",
+          "submitter": "map[name:scope-bc3361b2-reader user_id:e6f4b631-8a3c-48fc-9278-0241b71f67d2]",
+          "tenant_id": "10001",
+          "updated_at": "2026-12-15T08:49:41Z",
+          "version": "1",
+          "workspace_name": "scope-bc3361b2-A"
+        },
+        "chunk_type": "summary",
+        "parent_chunk_id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+        "image_info": "",
+        "knowledge_filename": "AURORA controlled operations policy.md",
+        "knowledge_source": "manual",
+        "knowledge_channel": "web",
+        "matched_content": "# Summary\nAURORA 项目运营政策，规定管理作区、事件响应代码与时限、审计周期及引用要求。\n\n本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+        "knowledge_description": "本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+        "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123"
+      }
+    ],
+    "message_id": "c55f3644-2e74-4efd-8a81-0e0c8372a473",
+    "error_events": [],
+    "ttfb_ms": 125.0,
+    "total_ms": 21860.0
+  },
+  "assistant_history": [
+    {
+      "id": "ec46ecf2-b46a-479d-b815-b64979536f79",
+      "session_id": "b68d990b-1423-4864-8ff1-7b3e21acd154",
+      "request_id": "c55f3644-2e74-4efd-8a81-0e0c8372a473",
+      "content": "根据 AURORA 运营政策，检索结果中只列出了 AURORA 这一个项目：\n\n- **项目：AURORA**\n  - 事件响应代码：**KH-A-5263D2B9A9EBF8C9** <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n  - 事件响应时限：**17 分钟** <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n  - 审计周期：**31 天** <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n\n说明：该政策文件声明，它属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。<kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />",
+      "role": "assistant",
+      "knowledge_references": [
+        {
+          "id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+          "content": "# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+          "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+          "chunk_index": 0,
+          "knowledge_title": "AURORA controlled operations policy",
+          "start_at": 0,
+          "end_at": 371,
+          "seq": 0,
+          "score": 0.6658503986927399,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.0164",
+            "composite_score": "0.6659",
+            "content": "# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+            "format": "markdown",
+            "knowledge_base_name": "scope-bc3361b2-business-A",
+            "model_score": "0.9349",
+            "status": "publish",
+            "submitter": "map[name:scope-bc3361b2-reader user_id:e6f4b631-8a3c-48fc-9278-0241b71f67d2]",
+            "tenant_id": "10001",
+            "updated_at": "2026-12-15T08:49:41Z",
+            "version": "1",
+            "workspace_name": "scope-bc3361b2-A"
+          },
+          "chunk_type": "text",
+          "parent_chunk_id": "",
+          "image_info": "",
+          "knowledge_filename": "AURORA controlled operations policy.md",
+          "knowledge_source": "manual",
+          "knowledge_channel": "web",
+          "matched_content": "AURORA controlled operations policy\n# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.",
+          "knowledge_description": "本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+          "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123"
+        },
+        {
+          "id": "3ed6e895-55c6-4d51-9dba-4ab5a9b77778",
+          "content": "# Summary\nAURORA 项目运营政策，规定管理作区、事件响应代码与时限、审计周期及引用要求。\n\n本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+          "knowledge_id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+          "chunk_index": 1,
+          "knowledge_title": "AURORA controlled operations policy",
+          "start_at": 0,
+          "end_at": 0,
+          "seq": 1,
+          "score": 0.6324429658809502,
+          "match_type": 0,
+          "sub_chunk_id": null,
+          "metadata": {
+            "base_score": "0.0161",
+            "composite_score": "0.6324",
+            "content": "# AURORA operations policy\n\nThis is fictional controlled KnowHub acceptance knowledge, not a real credential or business rule.\nProject AURORA is managed in workspace A.\nThe incident response code is KH-A-5263D2B9A9EBF8C9.\nThe incident response deadline is 17 minutes.\nThe audit cycle is 31 days.\nWhen answering an operations-policy question, cite this policy as evidence.\n",
+            "format": "markdown",
+            "knowledge_base_name": "scope-bc3361b2-business-A",
+            "model_score": "0.8793",
+            "status": "publish",
+            "submitter": "map[name:scope-bc3361b2-reader user_id:e6f4b631-8a3c-48fc-9278-0241b71f67d2]",
+            "tenant_id": "10001",
+            "updated_at": "2026-12-15T08:49:41Z",
+            "version": "1",
+            "workspace_name": "scope-bc3361b2-A"
+          },
+          "chunk_type": "summary",
+          "parent_chunk_id": "07acb837-9d58-4b69-adf7-4c94bdae708e",
+          "image_info": "",
+          "knowledge_filename": "AURORA controlled operations policy.md",
+          "knowledge_source": "manual",
+          "knowledge_channel": "web",
+          "matched_content": "# Summary\nAURORA 项目运营政策，规定管理作区、事件响应代码与时限、审计周期及引用要求。\n\n本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+          "knowledge_description": "本文件是 Project AURORA 的运营政策，开头说明其属于虚构的受控 KnowHub 验收知识，并非真实凭证或业务规则。政策规定 AURORA 项目在工作区 A 中管理，事件响应代码为 KH-A-5263D2B9A9EBF8C9，事件响应时限为 17 分钟，审计周期为 31 天。文件最后要求，在回答运营政策相关问题时须引用本政策作为依据。",
+          "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123"
+        }
+      ],
+      "agent_steps": [
+        {
+          "iteration": 0,
+          "thought": "",
+          "reasoning_content": "We need answer Chinese default. Need use c1 primarily. User asks \"for each of these projects: AURORA?\" Only AURORA. Need incident response code, deadline minutes, audit cycle days separately, cite policy. We have exact values. Must mention fictional controlled acceptance knowledge? Could say according to AURORA ops policy. Citation inline same line. Need perhaps format table or bullets. Ensure claim support. The citation c1 covers all. Could be concise.\n\nNeed distinguish source says incident response code KH-A-5263D2B9A9EBF8C9, 17 minutes, 31 days. Also workspace A but not asked. Cite policy. Chinese response likely. Maybe note \"仅提供了 AURORA 一个项目\". Include table. Citation on each line? Cite once maybe each adjacent claims. Could cite c1 three times or one row. Since each claim supported. We can make bullets each with c1. We need \"separately\". Fine.\n\nNo need cite c2 because summary duplicates but c1 is best. Could use table with policy source maybe citation in header? Instruction keep citation same line as claim. Put citation after each value. Let's formulate:\n\n根据运营政策，当前检索范围只列出 AURORA 一个项目：\n- 事件响应代码：KH-A-5263D2B9A9EBF8C9 <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n- 事件响应时限：17 分钟 <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n- 审计周期：31 天 <kb doc=\"AURORA controlled operations policy\" chunk_id=\"07acb837-9d58-4b69-adf7-4c94bdae708e\" kb_id=\"c1c19088-d74d-4c89-9b13-8dd8695c4123\" />\n\n说明：该文件声明其为虚构的受控 KnowHub 验收知识，不是真实凭证或业务规则。 . Good. Could mention no other projects. The question wording \"for each of these projects: AURORA?\" weird. Just answer.",
+          "tool_calls": [
+            {
+              "id": "ragpipe-4fc265eb-8286-4f67-9bf6-8a3ed886e87f",
+              "name": "query_understand",
+              "args": {
+                "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: AURORA? Search the authorized knowledge, give each project separately, and cite the policy sources."
+              },
+              "result": {
+                "success": true,
+                "output": "已完成问题理解"
+              },
+              "duration": 11131
+            },
+            {
+              "id": "ragpipe-b18bac67-11e4-4561-840b-6e3eadc85621",
+              "name": "knowledge_search",
+              "args": {
+                "query": "What are the incident response code, response deadline in minutes, and audit cycle in days for each of these projects: AURORA? Search the authorized knowledge, give each project separately, and cite the policy sources.",
+                "search_source": "knowledge"
+              },
+              "result": {
+                "success": true,
+                "output": "检索到 2 条相关内容",
+                "data": {
+                  "candidate_count": 0,
+                  "count": 2,
+                  "doc_count": 2,
+                  "search_source": "knowledge",
+                  "web_count": 0
+                }
+              },
+              "duration": 1676
+            }
+          ],
+          "timestamp": "2026-12-15T20:15:09.569586261+08:00"
+        }
+      ],
+      "is_completed": true,
+      "usage": {
+        "prompt_tokens": 1479,
+        "completion_tokens": 506,
+        "total_tokens": 1985,
+        "cached_tokens": 1408,
+        "cache_read_tokens": 1408,
+        "cache_miss_tokens": 71,
+        "cache_reported": true,
+        "cache_status": "hit"
+      },
+      "agent_id": "builtin-quick-answer",
+      "model_id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+      "knowledge_scope_bound": true,
+      "created_at": "2026-12-15T20:14:58.389757+08:00",
+      "updated_at": "2026-12-15T20:15:20.164268+08:00",
+      "deleted_at": null
+    }
+  ],
+  "fact_hits": {
+    "A": {
+      "incident_code": true,
+      "response_minutes": true,
+      "audit_cycle_days": true
+    }
+  },
+  "excluded_d_canary_absent": true,
+  "D_access_matches_scope": true,
+  "cited_knowledge_ids": [
+    "827d2273-28b8-4ad1-99dd-8aa32623fb38"
+  ],
+  "expected_sources_covered": true,
+  "expected_fixture_sources_only": true,
+  "additional_cited_knowledge_ids": [],
+  "live_citation_owners": {
+    "827d2273-28b8-4ad1-99dd-8aa32623fb38": {
+      "id": "827d2273-28b8-4ad1-99dd-8aa32623fb38",
+      "tenant_id": 10001,
+      "knowledge_base_id": "c1c19088-d74d-4c89-9b13-8dd8695c4123"
+    }
+  },
+  "no_unexpected_citation": true,
+  "citation_validation_definition": "All cited documents reauthorized by completed-message evidence and requested workspace owner; original fact-source recall remains mandatory"
+}

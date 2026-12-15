@@ -12,6 +12,16 @@ import {
 
 const RESOURCE = 'resource://AbCdEfGhIjKlMnOpQrStUv'
 
+test('scoped message images use only the Web source proxy and never widen missing context', () => {
+  const access = { mode: 'message' as const, sessionId: 's', messageId: 'm', knowledgeScoped: true }
+  assert.equal(buildProtectedFileRequest(RESOURCE, access)?.url,
+    `/api/v1/sessions/s/messages/m/sources?file_path=${encodeURIComponent(RESOURCE)}`)
+  assert.equal(isProtectedFileProxyPath('/api/v1/sessions/s/messages/m/sources'), true)
+  const missing = { ...access, messageId: '' }
+  assert.deepEqual(resolveProtectedFileAccess(missing), missing)
+  assert.equal(buildProtectedFileRequest(RESOURCE, resolveProtectedFileAccess(missing)), null)
+})
+
 test.afterEach(() => {
   setDefaultProtectedFileAccess(null)
 })

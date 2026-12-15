@@ -1,0 +1,15 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "07-create-own-session.json",
+  "timestamp_utc": "2026-12-15T12:21:11.589059+00:00",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "status": "PASS",
+  "target_new_user_id": "7e680ec9-e130-40e4-9296-6d6599c769b9",
+  "active_tenant_id": 10001,
+  "session_id": "96dae18e-be35-42e2-a939-e378cd43fb5d",
+  "request": {
+    "method": "POST",
+    "path": "/api/v1/sessions",
+    "status": 201
+  }
+}

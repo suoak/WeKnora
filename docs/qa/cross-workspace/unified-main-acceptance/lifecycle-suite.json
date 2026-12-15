@@ -1,0 +1,84 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "exclusive_primary_fixture_window": true,
+  "steps": [
+    {
+      "command": [
+        "--manifest",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\stack-manifest.json",
+        "--corpus",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\corpus.json",
+        "--answer",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\answers-revalidated\\all.json",
+        "--models",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\models.json",
+        "--output",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\revocation-continuation.json"
+      ],
+      "status": "PASS",
+      "exit_code": 0,
+      "stdout": "{\"status\": \"PASS\", \"checks\": [\"cross_B_metadata_read_with_A_session_and_no_original_download_grant\", \"cross_B_message_bound_chunk_read\", \"viewer_original_download_and_uncited_D_metadata_denied\", \"forged_D_KB_rejected_at_HTTP_admission_403\", \"forged_D_document_rejected_without_answer_or_sources\", \"old_JWT_rejected_after_B_revocation\", \"fresh_JWT_history_withholds_full_unreadable_answer_and_sources\", \"fresh_JWT_message_metadata_and_chunk_denied\", \"completed_SSE_reconnect_denied_before_buffer_replay\", \"same_session_continues_with_C_but_does_not_quote_revoked_B_history\"], \"fixture_restored_exact_ABC\": true}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "--manifest",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\stack-manifest.json",
+        "--answer",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\answers-revalidated\\all.json",
+        "--exclusive-fixture-window",
+        "--output",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\account-lifecycle.json"
+      ],
+      "status": "PASS",
+      "exit_code": 0,
+      "stdout": "{\"status\": \"PASS\", \"checks\": [\"real_admin_API_deactivates_ordinary_subject\", \"disabled_account_catalog_history_and_fresh_login_denied\", \"disabled_account_cannot_replay_completed_SSE\"], \"subject_restored_active_exact_ABC\": true}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "--manifest",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\stack-manifest.json",
+        "--corpus",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\corpus.json",
+        "--models",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\models.json",
+        "--exclusive-fixture-window",
+        "--output",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\D-grant-cycle.json"
+      ],
+      "status": "PASS",
+      "exit_code": 0,
+      "stdout": "{\"status\": \"PASS\", \"checks\": [\"live_D_membership_addition_expands_catalog_without_switching_A\", \"all_accessible_ABCD_returns_12_exact_facts_and_four_sources_with_A_model\", \"D_revocation_withholds_the_previously_authorized_ABCD_answer\"], \"fixture_restored_exact_ABC\": true}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "--manifest",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\stack-manifest.json",
+        "--models",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\models.json",
+        "--output",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\document-lifecycle.json"
+      ],
+      "status": "PASS",
+      "exit_code": 0,
+      "stdout": "{\"status\": \"PASS\", \"checks\": [\"new_document_real_answer_and_message_source_authorized_before_deletion\", \"real_async_delete_removes_only_the_new_fixture_document\", \"deleted_source_metadata_and_preview_denied\", \"deleted_source_withholds_previously_completed_answer_and_evidence\", \"deleted_source_cannot_replay_completed_SSE_buffer\"], \"knowledge_id\": \"5000df0f-16f7-422a-bd72-1accbe5745da\"}\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "--manifest",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\stack-manifest.json",
+        "--output",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\space-lifecycle.json"
+      ],
+      "status": "PASS",
+      "exit_code": 0,
+      "stdout": "{\"status\": \"PASS\", \"checks\": [\"new_actor_sees_exactly_its_real_home_and_new_owned_space\", \"deleted_space_excluded_after_fresh_login_and_remaining_home_preserved\", \"client_selected_deleted_space_rejected_403_before_model_or_SSE\"], \"new_empty_tenant_id\": 10015, \"new_test_actor_deactivated\": true}\n",
+      "stderr": ""
+    }
+  ],
+  "finished_at_utc": "2026-12-15T12:32:29.084626+00:00"
+}

@@ -1,0 +1,10 @@
+{
+  "status": "FAIL",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "activated": false,
+  "fixture_revalidation_required": true,
+  "final_acceptance_passed": false,
+  "started_at_utc": "2026-12-15T13:02:42.312699+00:00",
+  "failure": "[WinError 10054] \u8fdc\u7a0b\u4e3b\u673a\u5f3a\u8feb\u5173\u95ed\u4e86\u4e00\u4e2a\u73b0\u6709\u7684\u8fde\u63a5\u3002",
+  "finished_at_utc": "2026-12-15T13:02:43.216190+00:00"
+}

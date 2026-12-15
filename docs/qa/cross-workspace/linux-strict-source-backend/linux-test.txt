@@ -1,0 +1,36 @@
+=== RUN   TestWebWorkspaceAccessRejectsStaleCallerRole
+--- PASS: TestWebWorkspaceAccessRejectsStaleCallerRole (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.742s
+=== RUN   TestWebKnowledgeFileUsesSourceStorageTenantAndLiveProof
+--- PASS: TestWebKnowledgeFileUsesSourceStorageTenantAndLiveProof (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.894s
+=== RUN   TestWebMessageDocumentRoutesUseEvidenceAndActualReadRoles
+ERROR[2026-12-15 05:20:12.440] [] rbac.go:331[func1]   | [rbac] middleware constructed with nil/incomplete config (cfg=<nil>); enforcement is permanently disabled. This is almost certainly a wiring bug.
+--- PASS: TestWebMessageDocumentRoutesUseEvidenceAndActualReadRoles (0.00s)
+=== RUN   TestWebMessageSourceRouteServesAllowedWorkspaceBSource
+WARNING[2026-12-15 05:20:12.442] [] resolve_tenant.go:45[ResolveTenantFileServiceWithFallback] | [Router] web message sources tenant storage config missing or invalid, fallback to global file service: tenant_id=2 provider=local err=http: no such file
+--- PASS: TestWebMessageSourceRouteServesAllowedWorkspaceBSource (0.00s)
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/workspace_D_and_Portal-public_denial
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/disabled_user
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/revoked_B_membership
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/unverified_scoped_message
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/document_restrictions
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/forged_source_resource
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/non-web_principal
+--- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/workspace_D_and_Portal-public_denial (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/disabled_user (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/revoked_B_membership (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/unverified_scoped_message (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/document_restrictions (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/forged_source_resource (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/non-web_principal (0.00s)
+=== RUN   TestWebMessageSourceLegacyRouteDoesNotServeScopedMarker
+--- PASS: TestWebMessageSourceLegacyRouteDoesNotServeScopedMarker (0.00s)
+=== RUN   TestWebMessageSourceRouteIsWebOnlyAndDefaultDenyForAPIKeys
+--- PASS: TestWebMessageSourceRouteIsWebOnlyAndDefaultDenyForAPIKeys (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/router  0.818s

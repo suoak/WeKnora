@@ -6,6 +6,8 @@ codes, RBAC rollout behavior, and response projection at their existing boundari
 
 | Entry point | Shared rule | Additional boundary |
 | --- | --- | --- |
+| Scoped interactive Web QA | `WebWorkspaceAccessResolver`: live Web user and actual active memberships only | No Portal, organization-share, shared-agent or administrator workspace expansion; omitted scope preserves legacy admission |
+| Scoped KB/document/derived evidence | `WebKnowledgeReadScope`: exact owner binding, server ACL policy and full source closure | Inherit/explicit/none remain distinct; current-round grants cannot expand; live model/output rechecks and typed context clone decisions |
 | Resource mutations with URL/body KB selectors | `CheckOwnershipOrRole`: creator or sufficient tenant role | API-key capabilities, KB scope and tenant visibility remain separate checks |
 | KB/document detail and content routes | `ResolveKB`: own tenant, organization share, then read-only shared agent | Tenant role/ownership guards and API-key capabilities |
 | Shared documents, chunks, search targets and suggestions | `KBSharePermissions`: organization grants only | Existing user requirements and caller-specific filtering/error behavior |
@@ -33,6 +35,19 @@ policy denials. Body-based handlers retain their existing 404/403/500 mapping.
 KB, initialization, Wiki and body-based KB lookups share the same tenant check.
 
 ## Caller and resource tenant
+
+Scoped Web reads preserve UserID, SessionTenantID, AgentTenantID and chat model
+ownership while using the independently verified KnowledgeTenantID for storage
+and retrieval. `Caller.Role` belongs to the authenticated current workspace; it
+is not a role in a foreign knowledge workspace. Future `WebKnowledgePolicy`
+adapters must use the live `WebWorkspaceGrant` for the KB owner and must not infer
+an administrator bypass from the caller's current-space role. The policy is
+selected by server wiring; request IDs and filters never prove authorization.
+
+Personal MCP retains its separate Portal/public, private-user, key-scope and
+capability strategy. The scoped Web context keys and read policy are not minted
+by the Personal MCP entry point, and no synthetic MCP key or HTTP self-call is
+used for Web QA.
 
 `types.Caller` holds the authenticated tenant, user and tenant role. Auth records
 it once; `KBRequest.Caller` and `KBAccess.Caller` use that same identity. The

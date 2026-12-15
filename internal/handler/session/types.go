@@ -85,6 +85,11 @@ type CreateKnowledgeQARequest struct {
 	SuggestionAttribution *types.SuggestionAttribution `json:"suggestion_attribution,omitempty"`
 	// QuestionOrigin is the knowledge source of a picked suggested question.
 	QuestionOrigin *types.QuestionOrigin `json:"question_origin,omitempty"`
+	// KnowledgeScope is the optional cross-workspace selection for Web users.
+	// Omitted (nil) preserves legacy single-workspace behavior exactly. The
+	// server decides policy from the authenticated principal; this field is a
+	// request, never a grant.
+	KnowledgeScope *types.KnowledgeScope `json:"knowledge_scope,omitempty"`
 
 	// ReasoningEffort overrides thinking for this request; empty inherits the agent configuration.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`

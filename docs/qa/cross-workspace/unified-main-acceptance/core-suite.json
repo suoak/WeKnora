@@ -1,0 +1,29 @@
+{
+  "status": "FAIL",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "steps": [
+    {
+      "command": [
+        "--manifest",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\stack-manifest.json",
+        "--corpus",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\corpus.json",
+        "--models",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-fixture\\models.json",
+        "--case",
+        "all",
+        "--reasoning-effort",
+        "off",
+        "--output",
+        "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\unified-main-acceptance\\answers"
+      ],
+      "status": "FAIL",
+      "exit_code": 1,
+      "stdout": "{\"status\": \"FAIL\", \"case\": \"all\", \"session_id\": \"73231c6b-d7db-4c98-a97c-0a6373710041\", \"fact_hits\": {\"A\": {\"incident_code\": true, \"response_minutes\": true, \"audit_cycle_days\": true}, \"B\": {\"incident_code\": true, \"response_minutes\": true, \"audit_cycle_days\": true}, \"C\": {\"incident_code\": true, \"response_minutes\": true, \"audit_cycle_days\": true}}, \"cited_knowledge_ids\": [\"0a7d9440-3cea-4c1e-96d2-4c22940fb28e\", \"2506bc2e-66f1-49f6-9de2-5d203cb1b429\", \"37d34b2d-4934-4cb9-aca8-9f468add106c\", \"55a48099-d88a-425a-a5a2-a89c5e079188\", \"827d2273-28b8-4ad1-99dd-8aa32623fb38\"]}\n",
+      "stderr": ""
+    }
+  ],
+  "started_at_utc": "2026-12-15T12:11:39.004910+00:00",
+  "failure": "web_workspace_live_answers.py failed; inspect saved command result",
+  "finished_at_utc": "2026-12-15T12:12:31.703961+00:00"
+}

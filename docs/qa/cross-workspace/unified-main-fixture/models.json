@@ -1,0 +1,183 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "fixture_origin_source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "evidence_kind": "live revalidation of existing fixtures, not creation or old QA replay",
+  "validated_at_utc": "2026-12-15T12:11:29.575419+00:00",
+  "new_model_gateway_probes": 0,
+  "knowledge_qa_verified": false,
+  "workspaces": {
+    "A": {
+      "tenant_id": 10001,
+      "models": [
+        {
+          "id": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "space": "A",
+          "tenant_id": 10001,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "e02dec38-13a8-403a-a263-9b0d67b97966",
+          "name": "text-embedding-v4",
+          "type": "Embedding",
+          "role": "embedding_compatible",
+          "dimension": 1024,
+          "space": "A",
+          "tenant_id": 10001,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "566ffbfd-b888-4d59-a868-2e691002c45d",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "space": "A",
+          "tenant_id": 10001,
+          "status": "active",
+          "source": "remote"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "8ed4f860-c38e-43e9-b106-06bf81d31d18",
+        "embedding_compatible": "e02dec38-13a8-403a-a263-9b0d67b97966",
+        "rerank": "566ffbfd-b888-4d59-a868-2e691002c45d"
+      }
+    },
+    "B": {
+      "tenant_id": 10002,
+      "models": [
+        {
+          "id": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "space": "B",
+          "tenant_id": 10002,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+          "name": "text-embedding-v4",
+          "type": "Embedding",
+          "role": "embedding_compatible",
+          "dimension": 1024,
+          "space": "B",
+          "tenant_id": 10002,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "e46ba6c2-1fa2-4584-bbc9-4296d3ca73fa",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "space": "B",
+          "tenant_id": 10002,
+          "status": "active",
+          "source": "remote"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "9ebe6c47-2c47-4279-9c43-c6c38a99178c",
+        "embedding_compatible": "50bfe04b-6a7e-4fbf-9cde-a91074dd4441",
+        "rerank": "e46ba6c2-1fa2-4584-bbc9-4296d3ca73fa"
+      }
+    },
+    "C": {
+      "tenant_id": 10003,
+      "models": [
+        {
+          "id": "5c745ac9-0cc0-4ae8-9d2b-118aa744b7a4",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "space": "C",
+          "tenant_id": 10003,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "09f41b29-b37e-4d76-83c4-5985ec8181b9",
+          "name": "text-embedding-3-small",
+          "type": "Embedding",
+          "role": "embedding_incompatible",
+          "dimension": 1536,
+          "space": "C",
+          "tenant_id": 10003,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "ce4f93f7-c6f7-4718-89a2-f177e808128d",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "space": "C",
+          "tenant_id": 10003,
+          "status": "active",
+          "source": "remote"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "5c745ac9-0cc0-4ae8-9d2b-118aa744b7a4",
+        "embedding_incompatible": "09f41b29-b37e-4d76-83c4-5985ec8181b9",
+        "rerank": "ce4f93f7-c6f7-4718-89a2-f177e808128d"
+      }
+    },
+    "D": {
+      "tenant_id": 10004,
+      "models": [
+        {
+          "id": "1412b131-1c77-4a01-9399-cd895319eb7e",
+          "name": "tx-deepseek-v4-1-flash",
+          "type": "KnowledgeQA",
+          "role": "chat",
+          "dimension": 0,
+          "space": "D",
+          "tenant_id": 10004,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "bcb66c21-9523-4207-9266-3e74efae0063",
+          "name": "text-embedding-v4",
+          "type": "Embedding",
+          "role": "embedding_compatible",
+          "dimension": 1024,
+          "space": "D",
+          "tenant_id": 10004,
+          "status": "active",
+          "source": "remote"
+        },
+        {
+          "id": "14ac41f1-c5a2-4152-904e-488b89a9150f",
+          "name": "qwen3-rerank",
+          "type": "Rerank",
+          "role": "rerank",
+          "dimension": 0,
+          "space": "D",
+          "tenant_id": 10004,
+          "status": "active",
+          "source": "remote"
+        }
+      ],
+      "model_ids_by_role": {
+        "chat": "1412b131-1c77-4a01-9399-cd895319eb7e",
+        "embedding_compatible": "bcb66c21-9523-4207-9266-3e74efae0063",
+        "rerank": "14ac41f1-c5a2-4152-904e-488b89a9150f"
+      }
+    }
+  }
+}

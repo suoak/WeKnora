@@ -1,0 +1,44 @@
+name: Web workspace access
+
+on:
+  pull_request:
+    paths:
+      - 'internal/application/access/**'
+      - 'internal/application/repository/web_workspace_access_test.go'
+      - 'internal/types/knowledge_scope*'
+      - '.github/workflows/web-workspace-access.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-workspace-access-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  authorization:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: workspace-test-fixture
+          POSTGRES_DB: workspace_access_test
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 10
+    env:
+      CGO_ENABLED: '1'
+      WEKNORA_REPOSITORY_TEST_POSTGRES_DSN: postgres://postgres:workspace-test-fixture@127.0.0.1:5432/workspace_access_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Authorization and request contract race tests
+        run: go test -race -count=1 ./internal/types/... ./internal/application/access/...
+      - name: Persisted memberships and revocation on SQLite and PostgreSQL
+        run: go test -race -v -count=1 ./internal/application/repository -run '^TestWebWorkspaceAccessPersistedMemberships$'
+      - name: Static checks
+        run: go vet ./internal/types/... ./internal/application/access/...

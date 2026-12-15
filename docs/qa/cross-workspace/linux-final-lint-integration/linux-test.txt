@@ -1,0 +1,853 @@
+=== RUN   TestWebKnowledgeGraphRequiresFullSourceClosure
+--- PASS: TestWebKnowledgeGraphRequiresFullSourceClosure (0.00s)
+=== RUN   TestWebKnowledgeReadScopeAuthorizationAndDetach
+--- PASS: TestWebKnowledgeReadScopeAuthorizationAndDetach (0.00s)
+=== RUN   TestWebKnowledgeReadScopeDocumentACLAndEmptySet
+--- PASS: TestWebKnowledgeReadScopeDocumentACLAndEmptySet (0.00s)
+=== RUN   TestWebKnowledgeReadScopeMalformedContextCannotFallBack
+--- PASS: TestWebKnowledgeReadScopeMalformedContextCannotFallBack (0.00s)
+=== RUN   TestWebKnowledgeCoverageFailureRemainsIncomplete
+--- PASS: TestWebKnowledgeCoverageFailureRemainsIncomplete (0.00s)
+=== RUN   TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner
+--- PASS: TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner (0.00s)
+=== RUN   TestWebKnowledgeDocumentGrantAdditionsDoNotWidenRound
+--- PASS: TestWebKnowledgeDocumentGrantAdditionsDoNotWidenRound (0.00s)
+=== RUN   TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions
+--- PASS: TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions (0.00s)
+=== RUN   TestWebMessageFileAllowsLiveWorkspaceBSource
+--- PASS: TestWebMessageFileAllowsLiveWorkspaceBSource (0.00s)
+=== RUN   TestWebMessageFileDeniesWorkspaceDAndPortalPublic
+--- PASS: TestWebMessageFileDeniesWorkspaceDAndPortalPublic (0.00s)
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/reference_not_in_stored_message
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/tool_argument_is_not_evidence
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/raw_locator_without_catalog_resource
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_document_kb_mismatch
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_snapshot_kb_filter
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/malformed_snapshot_mode
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/resource_tenant_outside_verified_kb
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/kb_binding_denied
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/message_binding_missing_kb
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/missing_server_deps_fails_closed
+--- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/reference_not_in_stored_message (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/tool_argument_is_not_evidence (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/raw_locator_without_catalog_resource (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_document_kb_mismatch (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_snapshot_kb_filter (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/malformed_snapshot_mode (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/resource_tenant_outside_verified_kb (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/kb_binding_denied (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/message_binding_missing_kb (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/missing_server_deps_fails_closed (0.00s)
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_closure_with_uncited_source_allows_cited_B
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_empty_closure_cannot_back_a_cited_source
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/missing_verified_flag_with_evidence_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_revoked_B_document_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_metadata_tenant_mismatch_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_updated_at_mismatch_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/cited_document_outside_verified_closure_fails_closed
+--- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_closure_with_uncited_source_allows_cited_B (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_empty_closure_cannot_back_a_cited_source (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/missing_verified_flag_with_evidence_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_revoked_B_document_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_metadata_tenant_mismatch_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_updated_at_mismatch_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/cited_document_outside_verified_closure_fails_closed (0.00s)
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/revoked_B_membership
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/removed_B_membership_selected_mode
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/disabled_user
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/api_key_principal
+--- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/revoked_B_membership (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/removed_B_membership_selected_mode (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/disabled_user (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/api_key_principal (0.00s)
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_disabled
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_deleted
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_selects_other_document
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_empty_selected_is_none
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/binding_lookup_error_is_not_ignored
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/file_binding_lookup_error_is_not_ignored
+--- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_disabled (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_deleted (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_selects_other_document (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_empty_selected_is_none (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/binding_lookup_error_is_not_ignored (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/file_binding_lookup_error_is_not_ignored (0.00s)
+=== RUN   TestWebReferenceMetadataCannotContradictFullEvidence
+--- PASS: TestWebReferenceMetadataCannotContradictFullEvidence (0.00s)
+=== RUN   TestWebWorkspaceAccessRejectsStaleCallerRole
+--- PASS: TestWebWorkspaceAccessRejectsStaleCallerRole (0.00s)
+=== RUN   TestWebWorkspaceAccess_ModesAndUnauthorizedRejectionWithoutMetadataLeak
+--- PASS: TestWebWorkspaceAccess_ModesAndUnauthorizedRejectionWithoutMetadataLeak (0.00s)
+=== RUN   TestWebWorkspaceAccess_NilLegacyCompatibilityAndSelectedEmpty
+--- PASS: TestWebWorkspaceAccess_NilLegacyCompatibilityAndSelectedEmpty (0.00s)
+=== RUN   TestWebWorkspaceAccess_GrantsAddedAndRevoked
+--- PASS: TestWebWorkspaceAccess_GrantsAddedAndRevoked (0.00s)
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_user
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_current_workspace_blocks_all_modes
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_secondary_workspace
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/suspended_invited_or_deleted_memberships
+--- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_user (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_current_workspace_blocks_all_modes (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_secondary_workspace (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/suspended_invited_or_deleted_memberships (0.00s)
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/identity_mismatches
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/API_key_credentials_rejected_including_user_mcp
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/forged_identifiers
+--- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs (0.00s)
+    --- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/identity_mismatches (0.00s)
+    --- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/API_key_credentials_rejected_including_user_mcp (0.00s)
+    --- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/forged_identifiers (0.00s)
+=== RUN   TestWebWorkspaceAccess_ServiceErrorsAndImmutability
+=== RUN   TestWebWorkspaceAccess_ServiceErrorsAndImmutability/service_errors_fail_closed_and_propagate
+=== RUN   TestWebWorkspaceAccess_ServiceErrorsAndImmutability/scope_mutation_and_aliasing_cannot_alter_authorization
+--- PASS: TestWebWorkspaceAccess_ServiceErrorsAndImmutability (0.00s)
+    --- PASS: TestWebWorkspaceAccess_ServiceErrorsAndImmutability/service_errors_fail_closed_and_propagate (0.00s)
+    --- PASS: TestWebWorkspaceAccess_ServiceErrorsAndImmutability/scope_mutation_and_aliasing_cannot_alter_authorization (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.743s
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary/sqlite
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebPendingStreamEvidenceAtomicBoundary (0.04s)
+    --- PASS: TestWebPendingStreamEvidenceAtomicBoundary/sqlite (0.04s)
+    --- SKIP: TestWebPendingStreamEvidenceAtomicBoundary/postgres (0.00s)
+=== RUN   TestWebCompletedStreamEvidenceSurvivesLateClear
+=== RUN   TestWebCompletedStreamEvidenceSurvivesLateClear/sqlite
+=== RUN   TestWebCompletedStreamEvidenceSurvivesLateClear/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebCompletedStreamEvidenceSurvivesLateClear (0.03s)
+    --- PASS: TestWebCompletedStreamEvidenceSurvivesLateClear/sqlite (0.03s)
+    --- SKIP: TestWebCompletedStreamEvidenceSurvivesLateClear/postgres (0.00s)
+=== RUN   TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary
+=== RUN   TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/sqlite
+=== RUN   TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary (0.04s)
+    --- PASS: TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/sqlite (0.04s)
+    --- SKIP: TestWebKnowledgeHistoryMarkerDetectsLegacyReplayBoundary/postgres (0.00s)
+=== RUN   TestWebKnowledgeDocumentPreFilter
+=== RUN   TestWebKnowledgeDocumentPreFilter/sqlite
+=== RUN   TestWebKnowledgeDocumentPreFilter/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebKnowledgeDocumentPreFilter (0.08s)
+    --- PASS: TestWebKnowledgeDocumentPreFilter/sqlite (0.08s)
+    --- SKIP: TestWebKnowledgeDocumentPreFilter/postgres (0.00s)
+=== RUN   TestWebWorkspaceAccessPersistedMemberships
+=== RUN   TestWebWorkspaceAccessPersistedMemberships/sqlite
+
+2026/12/15 07:34:06 [31;1m/work/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[0.060ms] [34;1m[rows:0][0m SELECT * FROM `tenant_members` WHERE (user_id = "scope-user" AND tenant_id = 4) AND `tenant_members`.`deleted_at` IS NULL ORDER BY `tenant_members`.`id` LIMIT 1
+
+2026/12/15 07:34:06 [31;1m/work/internal/application/repository/tenant_member.go:58 [35;1mrecord not found
+[0m[33m[0.062ms] [34;1m[rows:0][0m SELECT * FROM `tenant_members` WHERE (user_id = "scope-user" AND tenant_id = 2) AND `tenant_members`.`deleted_at` IS NULL ORDER BY `tenant_members`.`id` LIMIT 1
+=== RUN   TestWebWorkspaceAccessPersistedMemberships/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebWorkspaceAccessPersistedMemberships (0.05s)
+    --- PASS: TestWebWorkspaceAccessPersistedMemberships/sqlite (0.05s)
+    --- SKIP: TestWebWorkspaceAccessPersistedMemberships/postgres (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/repository  1.001s
+=== RUN   TestWebPageReaderRegistrationPreservesExistingReader
+--- PASS: TestWebPageReaderRegistrationPreservesExistingReader (0.00s)
+=== RUN   TestWebKnowledgeFileUsesSourceStorageTenantAndLiveProof
+--- PASS: TestWebKnowledgeFileUsesSourceStorageTenantAndLiveProof (0.00s)
+=== RUN   TestWebPendingStreamEvidenceLiveGateAndProjection
+--- PASS: TestWebPendingStreamEvidenceLiveGateAndProjection (0.00s)
+=== RUN   TestScopedSuggestionsStopBeforeCacheOrModelAccess
+--- PASS: TestScopedSuggestionsStopBeforeCacheOrModelAccess (0.00s)
+=== RUN   TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination
+--- PASS: TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination (0.00s)
+=== RUN   TestWebSearchTargetsDocumentACLAndEmptyIntersection
+--- PASS: TestWebSearchTargetsDocumentACLAndEmptyIntersection (0.00s)
+=== RUN   TestWebKnowledgeModelGuardRevocation
+=== RUN   TestWebKnowledgeModelGuardRevocation/chat
+=== RUN   TestWebKnowledgeModelGuardRevocation/stream
+--- PASS: TestWebKnowledgeModelGuardRevocation (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/chat (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/stream (0.00s)
+=== RUN   TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce
+INFO [2026-12-15 07:35:17.148] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: shared query
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.148] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: shared query
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.148] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: shared query
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce (0.00s)
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_api_keys
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.149] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_base_urls
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.150] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_routing_headers
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.151] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare (0.00s)
+    --- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_api_keys (0.00s)
+    --- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_base_urls (0.00s)
+    --- PASS: TestWebEmbeddingScopeIncompatibleCredentialsDoNotShare/different_routing_headers (0.00s)
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/unauthorized_D
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_not_requested
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_target
+=== RUN   TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_in_ids
+--- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/unauthorized_D (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_not_requested (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_target (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnauthorizedTargetFailsBeforeModelCalls/forged_primary_in_ids (0.00s)
+=== RUN   TestWebEmbeddingScopePreprovidedVectorIdentityBoundary
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: q
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopePreprovidedVectorIdentityBoundary (0.00s)
+=== RUN   TestWebEmbeddingScopePreprovidedVectorIgnoredWhenPrimaryIsNotVector
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [kw], query text: q
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.152] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: q
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopePreprovidedVectorIgnoredWhenPrimaryIsNotVector (0.00s)
+=== RUN   TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector
+=== RUN   TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/unresolved_beside_resolved
+WARNING[2026-12-15 07:35:17.153] [] knowledgebase_search.go:126[ResolveEmbeddingModelKeys] | ResolveEmbeddingModelKeys: cannot resolve model m-missing for tenant 2: model m-missing not found
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.153] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/two_unresolved_identities_are_not_shared
+WARNING[2026-12-15 07:35:17.153] [] knowledgebase_search.go:126[ResolveEmbeddingModelKeys] | ResolveEmbeddingModelKeys: cannot resolve model m-missing for tenant 2: model m-missing not found
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [c], query text: q
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/unresolved_beside_resolved (0.00s)
+    --- PASS: TestWebEmbeddingScopeUnresolvedIdentityDoesNotReuseVector/two_unresolved_identities_are_not_shared (0.00s)
+=== RUN   TestWebEmbeddingScopeEmbeddingFailureFailsClosedOnce
+--- PASS: TestWebEmbeddingScopeEmbeddingFailureFailsClosedOnce (0.00s)
+=== RUN   TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed
+=== RUN   TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/keyword_only_and_wiki_only
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [wiki], query text: q
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [kw], query text: q
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:347[hybridSearchCandidates] | No retrievable indexing pipelines across 1 KBs
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 07:35:17.154] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/disable_vector_match
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:597[buildRetrievalParams] | Keyword retrieval supported, preparing keyword retrieval parameters
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:608[buildRetrievalParams] | Keyword retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: keywords, count: 0
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed (0.00s)
+    --- PASS: TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/keyword_only_and_wiki_only (0.00s)
+    --- PASS: TestWebEmbeddingScopeKeywordOnlyAndNoVectorPathsDoNotEmbed/disable_vector_match (0.00s)
+=== RUN   TestWebEmbeddingScopeCacheCopiesVectorsPerBranch
+--- PASS: TestWebEmbeddingScopeCacheCopiesVectorsPerBranch (0.00s)
+=== RUN   TestWebSearchRevalidatesRevocationAfterEmptyBranch
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.155] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebSearchRevalidatesRevocationAfterEmptyBranch (0.00s)
+=== RUN   TestWebSearchDocumentScopeSplitsExplicitDocumentsByAuthoritativeKB
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebSearchDocumentScopeSplitsExplicitDocumentsByAuthoritativeKB (0.00s)
+=== RUN   TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary
+=== RUN   TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary/primary_inherited
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.156] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+=== RUN   TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary/primary_has_selected_ACL
+INFO [2026-12-15 07:35:17.157] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.157] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.157] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.157] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.157] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.157] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.157] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary (0.00s)
+    --- PASS: TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary/primary_inherited (0.00s)
+    --- PASS: TestWebSearchDocumentScopeExplicitDocumentsOnlyForSecondarySkipPrimary/primary_has_selected_ACL (0.00s)
+=== RUN   TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall
+=== RUN   TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/unknown_document
+=== RUN   TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_from_unauthorized_KB_not_in_requested_targets
+=== RUN   TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_tenant_does_not_match_its_KB_owner
+=== RUN   TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_outside_selected_ACL
+--- PASS: TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall (0.00s)
+    --- PASS: TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/unknown_document (0.00s)
+    --- PASS: TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_from_unauthorized_KB_not_in_requested_targets (0.00s)
+    --- PASS: TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_tenant_does_not_match_its_KB_owner (0.00s)
+    --- PASS: TestWebSearchDocumentScopeForgedDocumentFailsBeforeAnyModelCall/document_outside_selected_ACL (0.00s)
+=== RUN   TestWebSearchDocumentScopeDocumentsNoneSkipsModelAndRetrieval
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebSearchDocumentScopeDocumentsNoneSkipsModelAndRetrieval (0.00s)
+=== RUN   TestWebSearchDocumentScopeCompatibleActiveBranchesShareOneVector
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [b], query text: q
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:230[hybridSearchCandidates] | Hybrid search parameters, knowledge base IDs: [a], query text: q
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:559[buildRetrievalParams] | Vector retrieval supported, preparing vector retrieval parameters
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:646[resolveQueryEmbedding] | Using pre-computed query embedding, vector length: 3
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:590[buildRetrievalParams] | Vector retrieval parameters setup completed
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:353[hybridSearchCandidates] | Starting multi-store retrieval, group count: 1
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search_fusion.go:22[classifyRetrievalResults] | Retrieval results, engine: postgres, retriever: vector, count: 0
+INFO [2026-12-15 07:35:17.158] [] knowledgebase_search.go:390[hybridSearchCandidates] | No search results found
+--- PASS: TestWebSearchDocumentScopeCompatibleActiveBranchesShareOneVector (0.00s)
+=== RUN   TestWebSearchServiceRejectsUnsupportedFilters
+--- PASS: TestWebSearchServiceRejectsUnsupportedFilters (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.960s
+=== RUN   TestMessageExecutionContextEvidenceRoundTripAndLegacyOmission
+--- PASS: TestMessageExecutionContextEvidenceRoundTripAndLegacyOmission (0.00s)
+=== RUN   TestBuildQARequestBindsServerEvidenceProvider
+--- PASS: TestBuildQARequestBindsServerEvidenceProvider (0.00s)
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/verified_provider_is_resolved_before_persistence_and_deep-copied
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/proven_empty_closure_persists_non-nil_evidence_and_verified_flag
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/nil_provider_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/nil_evidence_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/provider_error_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/cancelled_context_provider_cannot_prove_evidence
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/stop_path_without_stream_context_leaves_scoped_proof_unverified
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/legacy_message_keeps_legacy_fields_untouched
+--- PASS: TestCompleteAssistantMessagePersistsServerEvidence (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/verified_provider_is_resolved_before_persistence_and_deep-copied (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/proven_empty_closure_persists_non-nil_evidence_and_verified_flag (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/nil_provider_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/nil_evidence_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/provider_error_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/cancelled_context_provider_cannot_prove_evidence (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/stop_path_without_stream_context_leaves_scoped_proof_unverified (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/legacy_message_keeps_legacy_fields_untouched (0.00s)
+=== RUN   TestScopedCompletionSkipsLegacyDerivedWrites
+=== RUN   TestScopedCompletionSkipsLegacyDerivedWrites/scoped_skips_legacy_transcript_index_and_derived_writes
+=== RUN   TestScopedCompletionSkipsLegacyDerivedWrites/legacy_indexes_and_generates_suggestions
+--- PASS: TestScopedCompletionSkipsLegacyDerivedWrites (0.15s)
+    --- PASS: TestScopedCompletionSkipsLegacyDerivedWrites/scoped_skips_legacy_transcript_index_and_derived_writes (0.15s)
+    --- PASS: TestScopedCompletionSkipsLegacyDerivedWrites/legacy_indexes_and_generates_suggestions (0.00s)
+=== RUN   TestValidateScopedAgentOwner
+=== RUN   TestValidateScopedAgentOwner/nil_agent_legacy
+=== RUN   TestValidateScopedAgentOwner/builtin_flag
+=== RUN   TestValidateScopedAgentOwner/builtin_id
+=== RUN   TestValidateScopedAgentOwner/current_space_custom_agent_A_with_all_scope
+=== RUN   TestValidateScopedAgentOwner/authorized_B_custom_agent_allowed
+=== RUN   TestValidateScopedAgentOwner/foreign_D_custom_agent_rejected
+=== RUN   TestValidateScopedAgentOwner/current_space_agent_A_with_selected_B_only
+=== RUN   TestValidateScopedAgentOwner/authorized_B_agent_with_selected_B_allowed
+=== RUN   TestValidateScopedAgentOwner/foreign_D_agent_with_selected_B_rejected
+=== RUN   TestValidateScopedAgentOwner/nil_workspace_preserves_legacy_pass-through
+--- PASS: TestValidateScopedAgentOwner (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/nil_agent_legacy (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/builtin_flag (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/builtin_id (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/current_space_custom_agent_A_with_all_scope (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/authorized_B_custom_agent_allowed (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/foreign_D_custom_agent_rejected (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/current_space_agent_A_with_selected_B_only (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/authorized_B_agent_with_selected_B_allowed (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/foreign_D_agent_with_selected_B_rejected (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/nil_workspace_preserves_legacy_pass-through (0.00s)
+=== RUN   TestScopedVLMAnalysisUsesLocalEmptyKBChildScope
+=== RUN   TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/all_accessible_workspaces
+=== RUN   TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/selected_workspaces
+--- PASS: TestScopedVLMAnalysisUsesLocalEmptyKBChildScope (0.00s)
+    --- PASS: TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/all_accessible_workspaces (0.00s)
+    --- PASS: TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/selected_workspaces (0.00s)
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/workspace-only_context_fails_the_model_guard
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_service_reports_revoked_or_foreign_session
+WARNING[2026-12-15 07:35:29.642] [] qa.go:1772[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_lookup_error_fails_closed
+WARNING[2026-12-15 07:35:29.643] [] qa.go:1772[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/mismatched_session_tenant_fails_closed
+WARNING[2026-12-15 07:35:29.643] [] qa.go:1772[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/missing_session_id_context_fails_closed
+WARNING[2026-12-15 07:35:29.643] [] qa.go:1772[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session other-session: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/disabled_user_fails_closed
+WARNING[2026-12-15 07:35:29.643] [] qa.go:1772[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/existing_strict_scope_context_is_reused_without_widening
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/analysis_failure_does_not_synthesize_scope
+WARNING[2026-12-15 07:35:29.643] [] image_upload.go:88[analyzeImageAttachments] | VLM analysis failed for image 0: provider unavailable
+--- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/workspace-only_context_fails_the_model_guard (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_service_reports_revoked_or_foreign_session (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_lookup_error_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/mismatched_session_tenant_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/missing_session_id_context_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/disabled_user_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/existing_strict_scope_context_is_reused_without_widening (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/analysis_failure_does_not_synthesize_scope (0.00s)
+=== RUN   TestAttachKnowledgeScopeSnapshotPersistsIndependentClone
+--- PASS: TestAttachKnowledgeScopeSnapshotPersistsIndependentClone (0.00s)
+=== RUN   TestAttachKnowledgeScopeSnapshotPreservesLegacyMessages
+--- PASS: TestAttachKnowledgeScopeSnapshotPreservesLegacyMessages (0.00s)
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+=== RUN   TestPersistTurnMessagesStoresWhatTheUserTyped
+--- PASS: TestPersistTurnMessagesStoresWhatTheUserTyped (0.00s)
+=== RUN   TestScopedStreamProducerPersistsBeforeAppendAndSealsLateWriters
+--- PASS: TestScopedStreamProducerPersistsBeforeAppendAndSealsLateWriters (0.00s)
+=== RUN   TestScopedStreamProducerRevocationStopsBeforeProtectedAppend
+--- PASS: TestScopedStreamProducerRevocationStopsBeforeProtectedAppend (0.00s)
+=== RUN   TestScopedStreamLivePollingWithholdsRevokedFrames
+INFO [2026-12-15 07:35:29.649] []                      | Starting pull-based SSE streaming for session=s, message=m
+--- PASS: TestScopedStreamLivePollingWithholdsRevokedFrames (0.10s)
+=== RUN   TestScopedStreamSealedCompletionDoesNotInvokeEvidenceProvider
+--- PASS: TestScopedStreamSealedCompletionDoesNotInvokeEvidenceProvider (0.00s)
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/pending_proof_fails_before_SSE
+INFO [2026-12-15 07:35:29.751] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 07:35:29.751] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/revoked_user_cannot_discover_pending_status
+INFO [2026-12-15 07:35:29.751] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 07:35:29.751] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/proven_pending_replay_and_per_frame_revoke
+INFO [2026-12-15 07:35:29.751] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 07:35:29.751] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+INFO [2026-12-15 07:35:29.751] [] stream.go:145[ContinueStream] | Preparing to replay 3 events and continue streaming, session ID: s, message ID: m
+DEBUG[2026-12-15 07:35:29.751] [] stream.go:164[ContinueStream] | Replaying 3 existing events as 3 frames
+=== RUN   TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/completed_scoped_replay_never_creates_public_signed_links
+INFO [2026-12-15 07:35:29.751] [] stream.go:39[ContinueStream] | Start continuing stream response processing
+INFO [2026-12-15 07:35:29.751] [] stream.go:57[ContinueStream] | Continuing stream, session ID: s, message ID: m
+INFO [2026-12-15 07:35:29.751] [] stream.go:145[ContinueStream] | Preparing to replay 2 events and continue streaming, session ID: s, message ID: m
+DEBUG[2026-12-15 07:35:29.751] [] stream.go:164[ContinueStream] | Replaying 2 existing events as 2 frames
+INFO [2026-12-15 07:35:29.751] [] stream.go:173[ContinueStream] | Stream already completed, session ID: s, message ID: m
+--- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/pending_proof_fails_before_SSE (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/revoked_user_cannot_discover_pending_status (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/proven_pending_replay_and_per_frame_revoke (0.00s)
+    --- PASS: TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame/completed_scoped_replay_never_creates_public_signed_links (0.00s)
+=== RUN   TestScopedStreamCompletedProducerCannotAppendOrClearFinalProof
+--- PASS: TestScopedStreamCompletedProducerCannotAppendOrClearFinalProof (0.00s)
+=== RUN   TestScopedUserMessageResourceRestrictionDoesNotGrantKnowledgeScope
+=== RUN   TestScopedUserMessageResourceRestrictionDoesNotGrantKnowledgeScope/legacy
+=== RUN   TestScopedUserMessageResourceRestrictionDoesNotGrantKnowledgeScope/scoped
+--- PASS: TestScopedUserMessageResourceRestrictionDoesNotGrantKnowledgeScope (0.00s)
+    --- PASS: TestScopedUserMessageResourceRestrictionDoesNotGrantKnowledgeScope/legacy (0.00s)
+    --- PASS: TestScopedUserMessageResourceRestrictionDoesNotGrantKnowledgeScope/scoped (0.00s)
+=== RUN   TestScopedStreamReadFailureWithholdsWithoutClearingFinalEvidence
+--- PASS: TestScopedStreamReadFailureWithholdsWithoutClearingFinalEvidence (0.00s)
+=== RUN   TestPersistScopedSteerRetainsAuthenticatedResourceHandles
+--- PASS: TestPersistScopedSteerRetainsAuthenticatedResourceHandles (0.00s)
+=== RUN   TestPersistTurnMessagesSkipsWhenAlreadyClaimed
+--- PASS: TestPersistTurnMessagesSkipsWhenAlreadyClaimed (0.00s)
+=== RUN   TestCompleteAssistantMessagePersistsUsageThenRecordsFrozenSessionTenant
+--- PASS: TestCompleteAssistantMessagePersistsUsageThenRecordsFrozenSessionTenant (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 1.075s
+=== RUN   TestKnowledgeScopeCatalogRouteIsWebOnlyAndStatic
+ERROR[2026-12-15 07:35:47.714] [] rbac.go:331[func1]   | [rbac] middleware constructed with nil/incomplete config (cfg=<nil>); enforcement is permanently disabled. This is almost certainly a wiring bug.
+--- PASS: TestKnowledgeScopeCatalogRouteIsWebOnlyAndStatic (0.00s)
+=== RUN   TestWebMessageDocumentRoutesUseEvidenceAndActualReadRoles
+--- PASS: TestWebMessageDocumentRoutesUseEvidenceAndActualReadRoles (0.00s)
+=== RUN   TestWebMessageSourceRouteServesAllowedWorkspaceBSource
+--- PASS: TestWebMessageSourceRouteServesAllowedWorkspaceBSource (0.00s)
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/workspace_D_and_Portal-public_denial
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/disabled_user
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/revoked_B_membership
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/unverified_scoped_message
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/document_restrictions
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/forged_source_resource
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/non-web_principal
+--- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/workspace_D_and_Portal-public_denial (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/disabled_user (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/revoked_B_membership (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/unverified_scoped_message (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/document_restrictions (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/forged_source_resource (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/non-web_principal (0.00s)
+=== RUN   TestWebMessageSourceLegacyRouteDoesNotServeScopedMarker
+--- PASS: TestWebMessageSourceLegacyRouteDoesNotServeScopedMarker (0.00s)
+=== RUN   TestWebMessageSourceRouteIsWebOnlyAndDefaultDenyForAPIKeys
+--- PASS: TestWebMessageSourceRouteIsWebOnlyAndDefaultDenyForAPIKeys (0.00s)
+=== RUN   TestWebMessageSourceStorageFailureCannotUseGlobalFallback
+--- PASS: TestWebMessageSourceStorageFailureCannotUseGlobalFallback (0.00s)
+=== RUN   TestWebMessageSourceRevalidatesAfterEveryStorageRead
+--- PASS: TestWebMessageSourceRevalidatesAfterEveryStorageRead (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/router  0.831s
+=== RUN   TestScopedMessageHistoryNeverMintsPublicResourceURLs
+INFO [2026-12-15 07:35:50.884] [] storageurl.go:148[resolve] | [TEST] storage URL rewrite: src=resource://xifDo7NTSL300Lp1goVutw
+DEBUG[2026-12-15 07:35:50.884] [] storageurl.go:149[resolve] | [TEST] storage URL rewrite dst=https://cdn.example.com/permanent-source.png
+--- PASS: TestScopedMessageHistoryNeverMintsPublicResourceURLs (0.00s)
+=== RUN   TestScopedUserUploadsKeepAuthenticatedHandlesWithoutAssistantScope
+INFO [2026-12-15 07:35:50.884] [] storageurl.go:148[resolve] | [TEST] storage URL rewrite: src=resource://xifDo7NTSL300Lp1goVutw
+DEBUG[2026-12-15 07:35:50.884] [] storageurl.go:149[resolve] | [TEST] storage URL rewrite dst=https://cdn.example.com/permanent-upload.png
+--- PASS: TestScopedUserUploadsKeepAuthenticatedHandlesWithoutAssistantScope (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/storageurl  0.748s
+=== RUN   TestWebDatabaseQueryUsesActualOwnersAndDocumentACL
+INFO [2026-12-15 07:36:00.699] [] database_query.go:128[execute] | [Tool][DatabaseQuery] Execute started
+INFO [2026-12-15 07:36:00.699] [] database_query.go:154[execute] | [Tool][DatabaseQuery] Original SQL query:
+SELECT id, title FROM knowledges ORDER BY id
+INFO [2026-12-15 07:36:00.699] [] database_query.go:155[execute] | [Tool][DatabaseQuery] Tenant ID: 1
+DEBUG[2026-12-15 07:36:00.699] [] database_query.go:158[execute] | [Tool][DatabaseQuery] Validating and securing SQL...
+INFO [2026-12-15 07:36:00.702] [] database_query.go:168[execute] | [Tool][DatabaseQuery] Secured SQL query:
+SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'a' AND knowledges.id IN ('a-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 1) ORDER BY id
+INFO [2026-12-15 07:36:00.703] [] database_query.go:169[execute] | Executing secured SQL query - original: SELECT id, title FROM knowledges ORDER BY id, secured: SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'a' AND knowledges.id IN ('a-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 1) ORDER BY id, tenant_id: 1
+INFO [2026-12-15 07:36:00.703] [] database_query.go:173[execute] | [Tool][DatabaseQuery] Executing query against database...
+DEBUG[2026-12-15 07:36:00.703] [] database_query.go:184[execute] | [Tool][DatabaseQuery] Query executed successfully, processing rows...
+INFO [2026-12-15 07:36:00.703] [] database_query.go:243[execute] | [Tool][DatabaseQuery] Retrieved 1 rows with 2 columns
+DEBUG[2026-12-15 07:36:00.703] [] database_query.go:244[execute] | [Tool][DatabaseQuery] Columns: [id title]
+DEBUG[2026-12-15 07:36:00.703] [] database_query.go:248[execute] | [Tool][DatabaseQuery] First row sample:
+DEBUG[2026-12-15 07:36:00.703] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   id: a-allowed
+DEBUG[2026-12-15 07:36:00.703] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   title: allowed A
+DEBUG[2026-12-15 07:36:00.703] [] database_query.go:255[execute] | [Tool][DatabaseQuery] Formatting query results...
+INFO [2026-12-15 07:36:00.703] [] database_query.go:258[execute] | [Tool][DatabaseQuery] Execute completed successfully: 1 rows returned
+INFO [2026-12-15 07:36:00.704] [] database_query.go:128[execute] | [Tool][DatabaseQuery] Execute started
+INFO [2026-12-15 07:36:00.704] [] database_query.go:154[execute] | [Tool][DatabaseQuery] Original SQL query:
+SELECT id, title FROM knowledges ORDER BY id
+INFO [2026-12-15 07:36:00.704] [] database_query.go:155[execute] | [Tool][DatabaseQuery] Tenant ID: 2
+DEBUG[2026-12-15 07:36:00.704] [] database_query.go:158[execute] | [Tool][DatabaseQuery] Validating and securing SQL...
+INFO [2026-12-15 07:36:00.705] [] database_query.go:168[execute] | [Tool][DatabaseQuery] Secured SQL query:
+SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'b' AND knowledges.id IN ('b-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 2) ORDER BY id
+INFO [2026-12-15 07:36:00.705] [] database_query.go:169[execute] | Executing secured SQL query - original: SELECT id, title FROM knowledges ORDER BY id, secured: SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'b' AND knowledges.id IN ('b-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 2) ORDER BY id, tenant_id: 2
+INFO [2026-12-15 07:36:00.705] [] database_query.go:173[execute] | [Tool][DatabaseQuery] Executing query against database...
+DEBUG[2026-12-15 07:36:00.705] [] database_query.go:184[execute] | [Tool][DatabaseQuery] Query executed successfully, processing rows...
+INFO [2026-12-15 07:36:00.705] [] database_query.go:243[execute] | [Tool][DatabaseQuery] Retrieved 1 rows with 2 columns
+DEBUG[2026-12-15 07:36:00.705] [] database_query.go:244[execute] | [Tool][DatabaseQuery] Columns: [id title]
+DEBUG[2026-12-15 07:36:00.705] [] database_query.go:248[execute] | [Tool][DatabaseQuery] First row sample:
+DEBUG[2026-12-15 07:36:00.705] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   id: b-allowed
+DEBUG[2026-12-15 07:36:00.705] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   title: allowed B
+DEBUG[2026-12-15 07:36:00.705] [] database_query.go:255[execute] | [Tool][DatabaseQuery] Formatting query results...
+INFO [2026-12-15 07:36:00.705] [] database_query.go:258[execute] | [Tool][DatabaseQuery] Execute completed successfully: 1 rows returned
+--- PASS: TestWebDatabaseQueryUsesActualOwnersAndDocumentACL (0.02s)
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/shell_exec
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="shell_exec"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="shell_exec"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="shell_exec"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/read_file
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="read_file"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="read_file"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="read_file"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/call_mcp_tool
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="call_mcp_tool"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="call_mcp_tool"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="call_mcp_tool"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/wiki_write_page
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="wiki_write_page"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="wiki_write_page"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="wiki_write_page"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/search_memory
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="search_memory"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="search_memory"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="search_memory"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/todo_write
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="todo_write"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="todo_write"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="todo_write"
+=== RUN   TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/unreviewed_external_tool
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="unreviewed_external_tool"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_start args={} tool="unreviewed_external_tool"
+INFO [2026-12-15 07:36:00.718] []                      | [PIPELINE] stage=AgentTool action=execute_done args={} success=true tool="unreviewed_external_tool"
+--- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/shell_exec (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/read_file (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/call_mcp_tool (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/wiki_write_page (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/search_memory (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/todo_write (0.00s)
+    --- PASS: TestWebRegistryBlocksUnprovenPersistentAndExternalToolsBeforeExecution/unreviewed_external_tool (0.00s)
+=== RUN   TestWebRegistryRetainsReviewedKnowledgeReadTools
+--- PASS: TestWebRegistryRetainsReviewedKnowledgeReadTools (0.00s)
+=== RUN   TestWebFetchSchemaExposesOnlyPageReadParameters
+--- PASS: TestWebFetchSchemaExposesOnlyPageReadParameters (0.00s)
+=== RUN   TestWebFetchToolReturnsPageWithoutSummaryModel
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+--- PASS: TestWebFetchToolReturnsPageWithoutSummaryModel (0.00s)
+=== RUN   TestWebFetchToolPreservesPartialSuccess
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=1 skipped=0
+--- PASS: TestWebFetchToolPreservesPartialSuccess (0.00s)
+=== RUN   TestWebFetchToolAllFailuresReturnStructuredFallback
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=2 skipped=0
+--- PASS: TestWebFetchToolAllFailuresReturnStructuredFallback (0.00s)
+=== RUN   TestWebFetchToolDeduplicatesURLsWithinBatch
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=1
+--- PASS: TestWebFetchToolDeduplicatesURLsWithinBatch (0.00s)
+=== RUN   TestWebFetchToolDeduplicatesGitHubBlobAndRawURLs
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=1
+--- PASS: TestWebFetchToolDeduplicatesGitHubBlobAndRawURLs (0.00s)
+=== RUN   TestWebFetchToolUnwrapsDoubleEncodedItemsString
+INFO [2026-12-15 07:36:00.728] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+WARNING[2026-12-15 07:36:00.728] [] web_fetch.go:209[Execute] | [Tool][WebFetch] Unwrapped double-encoded items string (1 item(s))
+INFO [2026-12-15 07:36:00.729] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+--- PASS: TestWebFetchToolUnwrapsDoubleEncodedItemsString (0.00s)
+=== RUN   TestWebFetchPaginationUsesSnapshotAndUnicodeOffsets
+INFO [2026-12-15 07:36:00.729] []                      | [PIPELINE] stage=AgentTool action=execute_start args={"items":[{"url":"https://example.com/page","limit":3}]} tool="web_fetch"
+INFO [2026-12-15 07:36:00.729] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.729] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.729] []                      | [PIPELINE] stage=AgentTool action=execute_done args={"items":[{"url":"https://example.com/page","limit":3}]} success=true tool="web_fetch"
+INFO [2026-12-15 07:36:00.729] []                      | [PIPELINE] stage=AgentTool action=execute_start args={"items":[{"url":"https://example.com/page","offset":3}]} tool="web_fetch"
+INFO [2026-12-15 07:36:00.729] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.729] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.729] []                      | [PIPELINE] stage=AgentTool action=execute_done args={"items":[{"url":"https://example.com/page","offset":3}]} success=true tool="web_fetch"
+--- PASS: TestWebFetchPaginationUsesSnapshotAndUnicodeOffsets (0.00s)
+=== RUN   TestWebFetchBatchRetainsEveryPageWithinBudget
+INFO [2026-12-15 07:36:00.729] []                      | [PIPELINE] stage=AgentTool action=execute_start args={"items":[{"url":"https://example.com/0"},{"url":"https://example.com/1"},{"url":"https://example.com/2"},{"url":"https://example.com/3"},{"url":"https://example.com/4"},{"url":"https://example.com/5"},{"url":"https://example.com/6"},{"url":"https://example.com/7"}]} tool="web_fetch"
+INFO [2026-12-15 07:36:00.729] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=8 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.731] []                      | [PIPELINE] stage=AgentTool action=execute_done args={"items":[{"url":"https://example.com/0"},{"url":"https://example.com/1"},{"url":"https://example.com/2"},{"url":"https://example.com/3"},{"url":"https://example.com/4"},{"url":"https://example.com/5"},{"url":"https://example.com/6"},{"url":"https://example.com/7"}]} success=true tool="web_fetch"
+--- PASS: TestWebFetchBatchRetainsEveryPageWithinBudget (0.00s)
+=== RUN   TestWebFetchRejectsInvalidRequestsWithoutNetwork
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.731] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+--- PASS: TestWebFetchRejectsInvalidRequestsWithoutNetwork (0.00s)
+=== RUN   TestWebFetchHandleRoundTripAndContinuation
+INFO [2026-12-15 07:36:00.732] []                      | [PIPELINE] stage=AgentTool action=execute_start args={"items":[{"limit":5,"url":"https://example.com/guide"}]} tool="web_fetch"
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.732] []                      | [PIPELINE] stage=AgentTool action=execute_done args={"items":[{"limit":5,"url":"https://example.com/guide"}]} success=true tool="web_fetch"
+--- PASS: TestWebFetchHandleRoundTripAndContinuation (0.00s)
+=== RUN   TestWebFetchDoesNotCacheFailuresAndBoundsSnapshots
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.732] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+--- PASS: TestWebFetchDoesNotCacheFailuresAndBoundsSnapshots (0.00s)
+=== RUN   TestWebFetchBatchContinuationWaitsForInFlightSnapshot
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.733] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=2 failed=0 skipped=0
+--- PASS: TestWebFetchBatchContinuationWaitsForInFlightSnapshot (0.00s)
+=== RUN   TestWebFetchContinuationDoesNotCancelSharedFetch
+INFO [2026-12-15 07:36:00.734] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.734] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.784] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.784] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+--- PASS: TestWebFetchContinuationDoesNotCancelSharedFetch (0.05s)
+=== RUN   TestWebFetchOwnerTimeoutDoesNotCancelSharedFetch
+INFO [2026-12-15 07:36:00.784] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.784] [] web_fetch.go:199[Execute] | [Tool][WebFetch] Execute started
+INFO [2026-12-15 07:36:00.834] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=0 failed=1 skipped=0
+INFO [2026-12-15 07:36:00.834] [] web_fetch.go:389[buildWebFetchToolResult] | [Tool][WebFetch] completed success=1 failed=0 skipped=0
+--- PASS: TestWebFetchOwnerTimeoutDoesNotCancelSharedFetch (0.05s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/agent/tools 0.917s

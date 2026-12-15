@@ -1,0 +1,56 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "cleanup-deactivate-new-actor.json",
+  "timestamp_utc": "2026-12-15T11:46:47.823717+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+  "http_status": 200,
+  "requests_snapshot": [
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/admin/users/status",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    }
+  ],
+  "details": {
+    "attempts": [
+      {
+        "attempt": 1,
+        "observed_is_active": true,
+        "observed_updated_at": "2026-12-15T19:46:47.534146+08:00"
+      }
+    ],
+    "post_status": 200,
+    "response_safe": {
+      "is_active": false,
+      "message": "User status updated",
+      "updated_at": "2026-12-15T11:46:48.106297Z",
+      "user": {
+        "id": "3ab56f0d-5bc4-4c67-995f-72b5f37f4c73",
+        "username": "pending-qa-bc3361b2-a7e5abc3",
+        "email": "pending-qa-bc3361b2-a7e5abc3@example.invalid",
+        "avatar": "",
+        "tenant_id": 10010,
+        "is_active": false,
+        "can_access_all_tenants": false,
+        "is_system_admin": false,
+        "preferences": {},
+        "created_at": "2026-12-15T19:45:56.630524+08:00",
+        "updated_at": "2026-12-15T11:46:48.106297Z"
+      }
+    },
+    "after_is_active": false,
+    "after_updated_at": "2026-12-15T19:46:48.106297+08:00"
+  }
+}

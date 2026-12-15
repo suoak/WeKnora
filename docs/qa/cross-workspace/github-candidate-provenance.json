@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "tls_verification_disabled": false,
+  "credentials_kept_local": true,
+  "relay_bound_to_loopback": true,
+  "branches": [
+    {
+      "pr": 0,
+      "branch": "feat/web-qa-integration-candidate",
+      "old_remote": null,
+      "local": "f3ae028f4fff3533418a747de1dcbf14944a8728",
+      "tls_verified": true,
+      "pushed": true
+    }
+  ]
+}

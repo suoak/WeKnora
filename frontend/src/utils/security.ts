@@ -3,7 +3,9 @@
  */
 
 import DOMPurify from 'dompurify';
+import { watch } from 'vue';
 import { applyProtectedFile, responseFileName, RESOURCE_PREVIEW_EVENT, type LoadedProtectedFile } from './protectedResource.ts';
+import { portalSessionRevision } from '../stores/portalEvents.ts';
 import type { Config, NodeHook } from 'dompurify';
 import {
   domPurifySecurityHooks,
@@ -203,6 +205,14 @@ function buildProtectedFileCardTag(file: LoadedProtectedFile, source: string, al
   return `<a href="${escapeAttr(file.blobURL)}" download="${escapeAttr(name)}" class="protected-resource-card" data-protected-resource="${escapeAttr(source)}" title="${escapeAttr(name)}">${escapeHTML(label)}</a>`;
 }
 
+function protectedRequestKey(request: { url: string; headers: Record<string, string> } | null): string | null {
+  return request ? JSON.stringify([request.url, request.headers]) : null;
+}
+
+function protectedFileCacheKey(source: string, requestKey: string): string {
+  return JSON.stringify([source, requestKey]);
+}
+
 function buildProtectedImageTag(
   before: string,
   quote: string,
@@ -211,9 +221,16 @@ function buildProtectedImageTag(
 ): string {
   // Reuse the already-hydrated file if we have one, so repeated re-renders
   // (typewriter streaming) keep the same stable image or download card
-  // instead of flashing back to the placeholder every frame.
-  const cached = protectedFileBySource.get(protectedSrc);
-  if (cached) {
+  // instead of flashing back to the placeholder every frame. The cache scope
+  // includes the exact proxy route and current credential headers so a file
+  // loaded for another message/account can never be substituted here.
+  const request = buildProtectedFileRequest(protectedSrc, resolveProtectedFileAccess());
+  const requestKey = protectedRequestKey(request);
+  const cached = requestKey
+    ? protectedFileBySource.get(protectedFileCacheKey(protectedSrc, requestKey))
+    : undefined;
+  if (cached && !cached.requiresRevalidation && requestKey &&
+      cached.authorizationScope === requestKey) {
     if (isRasterProtectedImage(cached)) {
       return `<img${before} src=${quote}${cached.blobURL}${quote} data-protected-src=${quote}${protectedSrc}${quote}${after}>`;
     }
@@ -428,12 +445,21 @@ export function createSafeImage(src: string, alt: string = '', title: string = '
 type ProtectedFileLoadResult =
   | ({ status: 'loaded' } & LoadedProtectedFile)
   | { status: 'missing' }
-  | { status: 'failed' };
+  | { status: 'failed' }
+  | { status: 'cancelled' };
 
 type HiddenProtectedImage = {
   display: string;
   parent: HTMLElement | null;
   parentDisplay: string;
+};
+
+type ProtectedCardBinding = {
+  source: string;
+  access: ProtectedFileAccessContext;
+  requestKey: string;
+  generation: number;
+  requiresRevalidation: boolean;
 };
 
 type ProtectedFileCacheState = {
@@ -443,7 +469,12 @@ type ProtectedFileCacheState = {
   failures: Map<string, number>;
   inflight: Map<string, Promise<ProtectedFileLoadResult>>;
   retryGeneration: number;
+  sessionGeneration: number;
+  ownedBlobURLs: Set<string>;
+  abortControllers: Set<AbortController>;
+  cardBindings: WeakMap<Element, ProtectedCardBinding>;
   imageRequests: WeakMap<HTMLImageElement, string>;
+  imageGenerations: WeakMap<HTMLImageElement, number>;
   hiddenImages: WeakMap<HTMLImageElement, HiddenProtectedImage>;
 };
 
@@ -458,15 +489,27 @@ const protectedFileCacheState = (() => {
     failures: new Map(),
     inflight: new Map(),
     retryGeneration: 0,
+    sessionGeneration: 1,
+    ownedBlobURLs: new Set(),
+    abortControllers: new Set(),
+    cardBindings: new WeakMap(),
     imageRequests: new WeakMap(),
+    imageGenerations: new WeakMap(),
     hiddenImages: new WeakMap(),
   });
   if (typeof window === 'undefined') return fresh();
   const scope = window as typeof window & {
-    __weknoraProtectedFileCacheV4__?: ProtectedFileCacheState;
+    __weknoraProtectedFileCacheV4__?: Partial<ProtectedFileCacheState>;
   };
-  scope.__weknoraProtectedFileCacheV4__ ||= fresh();
-  return scope.__weknoraProtectedFileCacheV4__;
+  const freshState = fresh();
+  scope.__weknoraProtectedFileCacheV4__ ||= freshState;
+  return Object.assign(scope.__weknoraProtectedFileCacheV4__, {
+    sessionGeneration: scope.__weknoraProtectedFileCacheV4__.sessionGeneration ?? freshState.sessionGeneration,
+    ownedBlobURLs: scope.__weknoraProtectedFileCacheV4__.ownedBlobURLs ?? freshState.ownedBlobURLs,
+    abortControllers: scope.__weknoraProtectedFileCacheV4__.abortControllers ?? freshState.abortControllers,
+    cardBindings: scope.__weknoraProtectedFileCacheV4__.cardBindings ?? freshState.cardBindings,
+    imageGenerations: scope.__weknoraProtectedFileCacheV4__.imageGenerations ?? freshState.imageGenerations,
+  }) as ProtectedFileCacheState;
 })();
 
 const protectedFileBlobCache = protectedFileCacheState.blobByRequest;
@@ -487,7 +530,52 @@ const protectedFileFailureCache = protectedFileCacheState.failures;
 const protectedFileInflight = protectedFileCacheState.inflight;
 const PROTECTED_FILE_RETRY_COOLDOWN_MS = 5000;
 const protectedImageRequests = protectedFileCacheState.imageRequests;
+const protectedImageGenerations = protectedFileCacheState.imageGenerations;
 const hiddenProtectedImages = protectedFileCacheState.hiddenImages;
+const protectedFileOwnedBlobURLs = protectedFileCacheState.ownedBlobURLs;
+const protectedFileAbortControllers = protectedFileCacheState.abortControllers;
+const protectedCardBindings = protectedFileCacheState.cardBindings;
+
+function revokeProtectedBlobURL(blobURL: string | undefined): void {
+  if (!blobURL || typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+  try {
+    URL.revokeObjectURL(blobURL);
+  } catch {
+    // Best-effort revocation; the cache is already cleared.
+  }
+}
+
+/**
+ * Invalidate every protected-resource byte cache and cancel stale in-flight
+ * requests on logout/account or authorization-plane changes. Unrelated app
+ * state is owned by other stores and is intentionally left untouched.
+ */
+export function clearProtectedResourceSessionCache(): void {
+  protectedFileCacheState.sessionGeneration++;
+  protectedFileCacheState.retryGeneration++;
+  for (const controller of protectedFileAbortControllers) {
+    try {
+      controller.abort();
+    } catch {
+      // ignore abort errors from already settled requests
+    }
+  }
+  protectedFileAbortControllers.clear();
+  for (const blobURL of protectedFileOwnedBlobURLs) {
+    revokeProtectedBlobURL(blobURL);
+  }
+  protectedFileOwnedBlobURLs.clear();
+  protectedFileBlobCache.clear();
+  protectedFileBySource.clear();
+  protectedFileMissingRequests.clear();
+  protectedFileFailureCache.clear();
+  protectedFileInflight.clear();
+}
+
+// Auth/session resets (logout, account or tenant switch, token rotation or a
+// failed refresh) all bump portalSessionRevision. Clear globally owned blobs
+// even when a reset is triggered outside the auth store.
+watch(portalSessionRevision, () => clearProtectedResourceSessionCache(), { flush: 'sync' });
 
 /**
  * 将 Markdown 里通过 /files 代理的图片，改为用带鉴权 Header 的 fetch 拉取后再显示。
@@ -546,7 +634,14 @@ function hideMissingProtectedImages(root: ParentNode, sourceURL: string, request
   });
 }
 
-function applyHydratedProtectedImage(root: ParentNode, sourceURL: string, file: LoadedProtectedFile, requestKey: string): void {
+function applyHydratedProtectedImage(
+  root: ParentNode,
+  sourceURL: string,
+  file: LoadedProtectedFile,
+  requestKey: string,
+  access: ProtectedFileAccessContext,
+  generation: number,
+): void {
   forEachProtectedImageWithSource(root, sourceURL, requestKey, (img) => {
     const hidden = hiddenProtectedImages.get(img);
     if (hidden) {
@@ -559,13 +654,75 @@ function applyHydratedProtectedImage(root: ParentNode, sourceURL: string, file: 
       hiddenProtectedImages.delete(img);
     }
     if (!isRasterProtectedImage(file)) {
-      applyProtectedFile(img, file, sourceURL);
+      const requiresRevalidation = Boolean(file.requiresRevalidation);
+      const link = applyProtectedFile(img, file, sourceURL, { requiresRevalidation });
+      protectedCardBindings.set(link, {
+        source: sourceURL,
+        access,
+        requestKey,
+        generation,
+        requiresRevalidation,
+      });
       return;
     }
     img.src = file.blobURL;
     img.dataset.authHydrated = '1';
     img.removeAttribute('data-img-loading');
   });
+}
+
+function dispatchResourcePreview(file: LoadedProtectedFile): boolean {
+  const preview = new CustomEvent(RESOURCE_PREVIEW_EVENT, {
+    detail: file,
+    cancelable: true,
+  });
+  return window.dispatchEvent(preview);
+}
+
+async function revalidateProtectedResourceCard(
+  source: string,
+  access: ProtectedFileAccessContext,
+  isRevalidation: boolean,
+): Promise<void> {
+  const request = buildProtectedFileRequest(source, access);
+  if (!request) return;
+  if (isRevalidation) {
+    // Scoped resource cards must use only their exact message-bound /sources
+    // route. Never fall back to a sourceURL-only cache entry or legacy route.
+    if (access.mode !== 'message' || access.knowledgeScoped !== true || !request.url.includes('/sources?')) {
+      return;
+    }
+  }
+  const requestKey = JSON.stringify([request.url, request.headers]);
+  const sessionGeneration = protectedFileCacheState.sessionGeneration;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  if (controller) protectedFileAbortControllers.add(controller);
+  try {
+    const resp = await fetch(request.url, {
+      method: 'GET',
+      headers: request.headers,
+      credentials: 'include',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (sessionGeneration !== protectedFileCacheState.sessionGeneration) return;
+    if (!resp.ok) return;
+    const blob = await resp.blob();
+    if (sessionGeneration !== protectedFileCacheState.sessionGeneration) return;
+    const blobURL = URL.createObjectURL(blob);
+    protectedFileOwnedBlobURLs.add(blobURL);
+    const file: LoadedProtectedFile = {
+      blob,
+      blobURL,
+      fileName: responseFileName(resp.headers.get('Content-Disposition'), source),
+      authorizationScope: requestKey,
+      requiresRevalidation: isRevalidation,
+    };
+    dispatchResourcePreview(file);
+  } catch {
+    // A denied/failed/cancelled fresh authorization must not dispatch a preview.
+  } finally {
+    if (controller) protectedFileAbortControllers.delete(controller);
+  }
 }
 
 function ensureProtectedResourceCardClicks(): void {
@@ -575,18 +732,61 @@ function ensureProtectedResourceCardClicks(): void {
   scope.__weknoraProtectedCardClicks__ = true;
   window.addEventListener('click', (event) => {
     const target = event.target as Element | null;
-    const link = target?.closest?.('a.protected-resource-card');
-    if (!(link instanceof HTMLAnchorElement)) return;
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = target?.closest?.('a.protected-resource-card') as HTMLAnchorElement | null;
+    if (!link || link.tagName !== 'A') return;
     const source = link.dataset.protectedResource || '';
-    const file = protectedFileBySource.get(source);
-    if (!file) return;
-    const preview = new CustomEvent(RESOURCE_PREVIEW_EVENT, {
-      detail: file,
-      cancelable: true,
-    });
-    if (!window.dispatchEvent(preview)) event.preventDefault();
+    if (!source) return;
+    const binding = protectedCardBindings.get(link);
+    const requiresRevalidation = link.dataset.protectedRevalidation === '1' || Boolean(binding?.requiresRevalidation);
+    // A card bound to an older auth generation is stale even if its element
+    // survived the logout/account switch. Never navigate its blob href or
+    // dispatch its old bytes.
+    const staleBinding = Boolean(binding && binding.generation !== protectedFileCacheState.sessionGeneration);
+    // A scoped card without its exact bound context must fail closed instead
+    // of falling back to a sourceURL map or the legacy tenant route.
+    if ((requiresRevalidation && !binding) || staleBinding) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const access = binding?.access ?? resolveProtectedFileAccess();
+    const isRevalidation = requiresRevalidation
+      || (access.mode === 'message' && access.knowledgeScoped === true);
+    if (isRevalidation && access.mode !== 'message') {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const modifierClick = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+    if (modifierClick) {
+      // Legacy/Embed cards keep native open-in-new-tab behavior. Scoped cards
+      // have no blob href and must never expose or dispatch stale bytes via
+      // a modifier click. A revoked/foreign blob href is never navigated.
+      if (!requiresRevalidation && !isRevalidation) {
+        const href = link.getAttribute?.('href') || '';
+        if (!href.startsWith('blob:') || protectedFileOwnedBlobURLs.has(href)) return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
     event.stopPropagation();
+    if (!isRevalidation) {
+      const request = buildProtectedFileRequest(source, access);
+      const requestKey = protectedRequestKey(request);
+      const currentGeneration = protectedFileCacheState.sessionGeneration;
+      const boundCurrent = !binding
+        || (binding.requestKey === requestKey && binding.generation === currentGeneration);
+      if (requestKey && boundCurrent) {
+        const cached = protectedFileBySource.get(protectedFileCacheKey(source, requestKey));
+        if (cached && !cached.requiresRevalidation && cached.authorizationScope === requestKey) {
+          dispatchResourcePreview(cached);
+          return;
+        }
+      }
+    }
+    void revalidateProtectedResourceCard(source, access, isRevalidation);
   }, true);
 }
 
@@ -616,8 +816,10 @@ export async function hydrateProtectedFileImages(
   }
 
   const resolvedAccess = resolveProtectedFileAccess(access);
+  const scopedKnowledge = resolvedAccess.mode === 'message' && resolvedAccess.knowledgeScoped === true;
 
   await Promise.all(Array.from(images).map(async (img) => {
+    const sessionGeneration = protectedFileCacheState.sessionGeneration;
     const normalizedSourceURL = normalizeProtectedImageElement(img);
     const protectedSrc = (img.getAttribute('data-protected-src') || '').trim();
     const src = (img.getAttribute('src') || '').trim();
@@ -630,24 +832,32 @@ export async function hydrateProtectedFileImages(
     // yet). Leave the placeholder so a later pass can retry.
     const request = buildProtectedFileRequest(sourceURL, resolvedAccess);
     if (!request) {
+      if (scopedKnowledge) img.src = PROVIDER_IMAGE_PLACEHOLDER;
       img.dataset.authHydrated = '0';
       return;
     }
     const { url: requestURL, headers } = request;
     const requestKey = JSON.stringify([requestURL, headers]);
-    if (img.dataset.authHydrated === '1' && src.startsWith('blob:') && protectedImageRequests.get(img) === requestKey) {
+    if (img.dataset.authHydrated === '1' && src.startsWith('blob:')
+        && protectedImageRequests.get(img) === requestKey
+        && protectedImageGenerations.get(img) === sessionGeneration) {
       return;
     }
+    if (scopedKnowledge) {
+      img.src = PROVIDER_IMAGE_PLACEHOLDER;
+      img.dataset.imgLoading = '1';
+    }
     protectedImageRequests.set(img, requestKey);
-    if (protectedFileMissingRequests.has(requestKey)) {
+    protectedImageGenerations.set(img, sessionGeneration);
+    if (!scopedKnowledge && protectedFileMissingRequests.has(requestKey)) {
       hideMissingProtectedImages(root, sourceURL, requestKey);
       return;
     }
     img.dataset.authHydrated = '1';
 
-    const cachedBlobURL = protectedFileBlobCache.get(requestKey);
+    const cachedBlobURL = scopedKnowledge ? undefined : protectedFileBlobCache.get(requestKey);
     if (cachedBlobURL) {
-      applyHydratedProtectedImage(root, sourceURL, cachedBlobURL, requestKey);
+      applyHydratedProtectedImage(root, sourceURL, cachedBlobURL, requestKey, resolvedAccess, sessionGeneration);
       return;
     }
 
@@ -663,15 +873,22 @@ export async function hydrateProtectedFileImages(
     // occurrences stuck on the transparent placeholder forever.
     let loadTask = protectedFileInflight.get(requestKey);
     if (!loadTask) {
+      const taskGeneration = protectedFileCacheState.sessionGeneration;
       loadTask = (async (): Promise<ProtectedFileLoadResult> => {
         for (let attempt = 0; ; attempt++) {
           const generation = protectedFileCacheState.retryGeneration;
+          const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          if (controller) protectedFileAbortControllers.add(controller);
           try {
             const resp = await fetch(requestURL, {
               method: 'GET',
               headers,
               credentials: 'include',
+              ...(controller ? { signal: controller.signal } : {}),
             });
+            if (taskGeneration !== protectedFileCacheState.sessionGeneration) {
+              return { status: 'cancelled' };
+            }
             if (!resp.ok) {
               if (attempt === 0 && generation !== protectedFileCacheState.retryGeneration) continue;
               if (resp.status === 404) {
@@ -681,34 +898,52 @@ export async function hydrateProtectedFileImages(
               throw new Error(`HTTP ${resp.status}`);
             }
             const blob = await resp.blob();
+            if (taskGeneration !== protectedFileCacheState.sessionGeneration) {
+              return { status: 'cancelled' };
+            }
             const blobURL = URL.createObjectURL(blob);
-            const file = { blobURL, blob, fileName: responseFileName(resp.headers.get("Content-Disposition"), sourceURL) };
-            protectedFileBlobCache.set(requestKey, file);
+            protectedFileOwnedBlobURLs.add(blobURL);
+            const file = { blobURL, blob, fileName: responseFileName(resp.headers.get("Content-Disposition"), sourceURL),
+              authorizationScope: requestKey, requiresRevalidation: scopedKnowledge };
+            if (!scopedKnowledge) protectedFileBlobCache.set(requestKey, file);
             protectedFileFailureCache.delete(requestKey);
             return { status: 'loaded', ...file };
           } catch (error) {
+            if (taskGeneration !== protectedFileCacheState.sessionGeneration) {
+              return { status: 'cancelled' };
+            }
             if (attempt === 0 && generation !== protectedFileCacheState.retryGeneration) continue;
             console.warn('[security] hydrateProtectedFileImages failed:', error);
             protectedFileFailureCache.set(requestKey, Date.now());
             return { status: 'failed' };
+          } finally {
+            if (controller) protectedFileAbortControllers.delete(controller);
           }
         }
-      })().finally(() => protectedFileInflight.delete(requestKey));
+      })().finally(() => {
+        if (protectedFileInflight.get(requestKey) === loadTask) protectedFileInflight.delete(requestKey);
+      });
       protectedFileInflight.set(requestKey, loadTask);
     }
 
     const result = await loadTask;
+    // A late response from a previous auth generation must never populate
+    // caches or re-render DOM nodes from the old session/account.
+    if (sessionGeneration !== protectedFileCacheState.sessionGeneration) return;
     // A late response for an old message ID must not remove or overwrite an
     // image that has since been reauthorized under its persisted message ID.
-    if (protectedImageRequests.get(img) !== requestKey) return;
+    if (protectedImageRequests.get(img) !== requestKey
+        || protectedImageGenerations.get(img) !== sessionGeneration) return;
     if (result.status === 'loaded') {
-      protectedFileBySource.set(sourceURL, result);
+      if (!scopedKnowledge && !result.requiresRevalidation) {
+        protectedFileBySource.set(protectedFileCacheKey(sourceURL, requestKey), result);
+      }
       protectedFileMissingRequests.delete(requestKey);
-      applyHydratedProtectedImage(root, sourceURL, result, requestKey);
+      applyHydratedProtectedImage(root, sourceURL, result, requestKey, resolvedAccess, sessionGeneration);
       return;
     }
     if (result.status === 'missing') {
-      protectedFileMissingRequests.add(requestKey);
+      if (!scopedKnowledge) protectedFileMissingRequests.add(requestKey);
       hideMissingProtectedImages(root, sourceURL, requestKey);
       return;
     }

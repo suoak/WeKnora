@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	chatpipeline "github.com/Tencent/WeKnora/internal/application/service/chat_pipeline"
 	"github.com/Tencent/WeKnora/internal/common"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -26,6 +27,11 @@ func (s *sessionService) KnowledgeQA(
 	req *types.QARequest,
 	eventBus *event.EventBus,
 ) error {
+	scopedCtx, scopeErr := s.prepareWebKnowledgeQA(ctx, req)
+	if scopeErr != nil {
+		return scopeErr
+	}
+	ctx = scopedCtx
 	// Direct IM/MCP callers serve the same platform content as HTTP requests.
 	ctx = types.WithLocalSourceContentRead(ctx)
 	webSearchEnabled := resolveWebSearchEnabled(req)
@@ -408,6 +414,12 @@ func (s *sessionService) buildSearchTargets(
 	knowledgeIDs []string,
 	tagScopes []types.TagScope,
 ) (types.SearchTargets, error) {
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		return s.buildWebSearchTargets(ctx, scope, knowledgeBaseIDs, knowledgeIDs, tagScopes)
+	}
 	caller := types.CallerFromContext(ctx)
 	var targets types.SearchTargets
 	tagIDsByKB := mergeTagScopesByKB(tagScopes)

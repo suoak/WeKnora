@@ -182,6 +182,12 @@ func ResolveMessageFile(ctx context.Context, sessionID, messageID, reference str
 	if err != nil || message == nil {
 		return FileAccess{}, ErrNotFound
 	}
+	// A message carrying a server-written cross-workspace selection memo must
+	// never use legacy Portal/org-share/shared-agent fallbacks. Callers that can
+	// supply server deps use ResolveWebMessageFile; legacy callers fail closed.
+	if IsScopedMessage(message) {
+		return FileAccess{}, ErrForbidden
+	}
 	return AuthorizeMessageFile(ctx, message, reference, agents, catalog, kbShares)
 }
 
@@ -193,6 +199,9 @@ func AuthorizeMessageFile(ctx context.Context, message *types.Message, reference
 	caller := types.CallerFromContext(ctx)
 	if caller.TenantID == 0 {
 		return FileAccess{}, ErrUnauthorized
+	}
+	if IsScopedMessage(message) {
+		return FileAccess{}, ErrForbidden
 	}
 	if !MessageReferencesFile(message, reference) {
 		return FileAccess{}, ErrForbidden
@@ -274,6 +283,9 @@ func ResolveMessageArtifact(ctx context.Context, message *types.Message, index i
 	}
 	if message == nil || index < 0 || index >= len(message.Artifacts) {
 		return FileAccess{}, ErrNotFound
+	}
+	if IsScopedMessage(message) {
+		return FileAccess{}, ErrForbidden
 	}
 	artifact := message.Artifacts[index]
 	// Tombstones keep their slot so the indices of later artifacts stay put;

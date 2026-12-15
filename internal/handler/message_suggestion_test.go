@@ -1,14 +1,32 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
+
+func TestMessageSuggestionWriteErrorMapsForbiddenTo403(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, err := range []error{access.ErrForbidden, fmt.Errorf("private source detail: %w", access.ErrForbidden)} {
+		h := NewMessageSuggestionHandler(nil)
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
+		h.writeError(c, err)
+
+		require.Len(t, c.Errors, 1)
+		var appErr *apperrors.AppError
+		require.ErrorAs(t, c.Errors[0].Err, &appErr)
+		require.Equal(t, http.StatusForbidden, appErr.HTTPCode)
+		require.NotContains(t, appErr.Error(), "private source detail")
+	}
+}
 
 // When the suggestion pipeline bubbles up a session-not-found (e.g. an embed
 // Viewer whose session read was rejected), the response must be a 404, not a

@@ -1,0 +1,43 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "receipts": [
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/answers-revalidated/all.json",
+      "status": "PASS"
+    },
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/answers-revalidated/current.json",
+      "status": "PASS"
+    },
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/answers-revalidated/selected.json",
+      "status": "PASS"
+    },
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/answers-revalidated/agent.json",
+      "status": "PASS"
+    },
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/database-oracle.json",
+      "status": "PASS"
+    },
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/source-bytes.json",
+      "status": "PASS"
+    },
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/portal-mcp.json",
+      "status": "PASS"
+    },
+    {
+      "receipt": "docs/qa/cross-workspace/unified-main-acceptance/data-analyst.json",
+      "status": "PASS"
+    }
+  ],
+  "instrumentation_failures_preserved": [
+    "core-suite.json",
+    "core-suite-revalidated.json"
+  ],
+  "note": "Original model answer reused for all case; added B fixtures authorized individually, full stored evidence owner/KB/version verified read-only."
+}

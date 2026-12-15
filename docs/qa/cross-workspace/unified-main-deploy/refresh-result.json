@@ -1,0 +1,145 @@
+{
+  "status": "PASS",
+  "source_sha": "ba233ca25acbd54a01e4b79d504a9245454ba63f",
+  "activated": true,
+  "fixture_revalidation_required": true,
+  "final_acceptance_passed": false,
+  "started_at_utc": "2026-12-15T12:10:52.700355+00:00",
+  "remote_stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "before": {
+    "app": {
+      "id": "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e",
+      "image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+      "image_ref": "knowhub-cross-space-app:f1cdb4db6190",
+      "health": "healthy",
+      "env_sha256": "6b0fc00249739db22fa2a2879bbbf86f329233d0c65a45219b57a55295d485c4",
+      "ports": {
+        "8080/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "39880"
+          }
+        ]
+      }
+    },
+    "frontend": {
+      "id": "142e6b8ac99580bdc0f8a861224d3da97cd844bc5b37219b4367386f56b77468",
+      "image_id": "sha256:10bcdbb3ea04d38f31c16c21a00274385c6c85ac9ca93614225830dd9b3b94ac",
+      "image_ref": "knowhub-cross-space-ui:ui-manual-preview-40383a687421",
+      "health": null,
+      "env_sha256": "242d606082476573b73a2892587430e5011a5524d3bd1248c03e4e96363a5163",
+      "ports": {
+        "80/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "39881"
+          }
+        ]
+      }
+    },
+    "postgres": {
+      "id": "73fe77f7402d7e4f03a49b1dd35ed47840ccee96420eba6651228a3022df804a",
+      "image_id": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "image_ref": "paradedb/paradedb:v0.22.2-pg17",
+      "health": "healthy",
+      "env_sha256": "d74db7fd24273c89832fe5c858ff0c77f98d7d3dcc8b9a664d7b3bd530267fa9",
+      "ports": {
+        "5432/tcp": null
+      }
+    },
+    "redis": {
+      "id": "35be08e9413fe806e77a5968c6f17e9a30cb22fff8bb5c49c1f8a3f84cf80793",
+      "image_id": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "image_ref": "redis:7.0-alpine",
+      "health": null,
+      "env_sha256": "559a892926658bc36481431c5f12584ba91c5e320c83910fedd47b58a4bf059c",
+      "ports": {
+        "6379/tcp": null
+      }
+    },
+    "docreader": {
+      "id": "9bf477848e48734c60164265678a602b27a9d5e29934b930fbb7dc5a1e23229f",
+      "image_id": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+      "image_ref": "wechatopenai/weknora-docreader:latest",
+      "health": null,
+      "env_sha256": "98251205c0afdac6775160a83e912d5eed48635a64a8efc05c1c8256babb5e30",
+      "ports": {
+        "50051/tcp": null
+      }
+    }
+  },
+  "protected_file_sha256": {
+    "app.env": "b8dd766e648606e0fe2297ac9a3280dc9f1e93c0cdd8a502deababeb5422a980",
+    "postgres.env": "25408add7c75e0efad2ac4c12605aab8307a2040125b9427dd046c25bbd7089a",
+    "root-fixture-private.json": "0fd8fc340e53a6aa56d4296626750748f22d10a14da1d74c6e59239af8a42bef",
+    "config.yaml": "20ee059a4e8d0c60ff5d6a7f8ffc3a1ff1666cb87f8fe70c0f8f22ec4a09e4b6"
+  },
+  "compose_sha256_before": "97840f2bb47ae14773c262015a015a8ba3574abc28dc4393971716f143443036",
+  "only_app_frontend_images_and_revision_labels_change": true,
+  "after": {
+    "app": {
+      "id": "e6c67faedf6e94c3a1b3b620d5da52317535eacca1914085e866437e354bd505",
+      "image_id": "sha256:ad5a7cc56a3cee0e085a7d2e3fdd3b72a240c0d290bed0da949ea04b5639b8fa",
+      "image_ref": "knowhub-cross-space-app:5b6f93d49010",
+      "health": "healthy",
+      "env_sha256": "6b0fc00249739db22fa2a2879bbbf86f329233d0c65a45219b57a55295d485c4",
+      "ports": {
+        "8080/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "39880"
+          }
+        ]
+      }
+    },
+    "frontend": {
+      "id": "daf7201c12e5f8403f5d65fd14fa48c0489b7bdda867cb19b8376187de41e487",
+      "image_id": "sha256:62ae0411d195dee379c56443348864bf9494c53748a77357b70994815a35a4ef",
+      "image_ref": "knowhub-cross-space-ui:5b6f93d49010",
+      "health": null,
+      "env_sha256": "242d606082476573b73a2892587430e5011a5524d3bd1248c03e4e96363a5163",
+      "ports": {
+        "80/tcp": [
+          {
+            "HostIp": "127.0.0.1",
+            "HostPort": "39881"
+          }
+        ]
+      }
+    },
+    "postgres": {
+      "id": "73fe77f7402d7e4f03a49b1dd35ed47840ccee96420eba6651228a3022df804a",
+      "image_id": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "image_ref": "paradedb/paradedb:v0.22.2-pg17",
+      "health": "healthy",
+      "env_sha256": "d74db7fd24273c89832fe5c858ff0c77f98d7d3dcc8b9a664d7b3bd530267fa9",
+      "ports": {
+        "5432/tcp": null
+      }
+    },
+    "redis": {
+      "id": "35be08e9413fe806e77a5968c6f17e9a30cb22fff8bb5c49c1f8a3f84cf80793",
+      "image_id": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "image_ref": "redis:7.0-alpine",
+      "health": null,
+      "env_sha256": "559a892926658bc36481431c5f12584ba91c5e320c83910fedd47b58a4bf059c",
+      "ports": {
+        "6379/tcp": null
+      }
+    },
+    "docreader": {
+      "id": "9bf477848e48734c60164265678a602b27a9d5e29934b930fbb7dc5a1e23229f",
+      "image_id": "sha256:1f520c9e7c5890c6a97997523e536e9e312065548aeed826eb8ef600ce988ba9",
+      "image_ref": "wechatopenai/weknora-docreader:latest",
+      "health": null,
+      "env_sha256": "98251205c0afdac6775160a83e912d5eed48635a64a8efc05c1c8256babb5e30",
+      "ports": {
+        "50051/tcp": null
+      }
+    }
+  },
+  "binary_sha256": "0dbb139707f6fbd55f7996f60031dff5feb56afd68b581afeba2c0a396f4bbcf",
+  "compose_sha256_after": "313230a28ae95c1d4ad7d761c5dfc8f0a8c4d3c5c5c925941278c58a07425261",
+  "rollback_compose": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-cross-space-live-qa-bc3361b2/compose-before-main-cb485ba51e25.json",
+  "finished_at_utc": "2026-12-15T12:11:21.560983+00:00"
+}
