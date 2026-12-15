@@ -62,6 +62,9 @@ func (l *AssetResourceAccessLoader) RevalidateIssuedGrant(
 	if err != nil {
 		return err
 	}
+	if err := requireActiveGrantTenants(db, grant.IssuerTenantID, resource.TenantID); err != nil {
+		return err
+	}
 	if err := fresh.Err(); err != nil {
 		return err
 	}

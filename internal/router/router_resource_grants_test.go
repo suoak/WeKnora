@@ -268,6 +268,36 @@ VALUES('route-message','req','route-session','assistant','hello')`).Error)
 	require.NotContains(t, f.fetch(t, url).Body.String(), routeBody)
 }
 
+func TestResourceGrantRouteMessageStopsWhenWorkspaceIsUnavailable(t *testing.T) {
+	for _, mutation := range []string{"disabled", "deleted"} {
+		t.Run(mutation, func(t *testing.T) {
+			f := newGrantRouteFixture(t)
+			ctx := routeWebContext(routeUser, routeTenant)
+			require.NoError(t, f.db.Exec(`INSERT INTO sessions(id,tenant_id,user_id,title)
+VALUES('status-session',1,?,'t')`, routeUser).Error)
+			require.NoError(t, f.db.Exec(`INSERT INTO messages(id,request_id,session_id,role,content)
+VALUES('status-message','req','status-session','assistant','hello')`).Error)
+			ref, err := f.catalog.Register(ctx, routeTenant, "local://1/exports/workspace-status.png",
+				interfaces.ResourceRegistration{Kind: "image", OriginalName: "status.png", ContentHash: "status-image-hash"})
+			require.NoError(t, err)
+			require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerMessage, "status-message", types.ResourceRelationArtifact))
+			url, err := f.files.GetFileURL(ctx, ref)
+			require.NoError(t, err)
+			require.Equal(t, http.StatusOK, f.fetch(t, url).Code)
+			if mutation == "disabled" {
+				require.NoError(t, f.db.Exec("UPDATE tenants SET status='disabled' WHERE id=?", routeTenant).Error)
+			} else {
+				require.NoError(t, f.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", routeTenant).Error)
+			}
+			response := f.fetch(t, url)
+			require.Equal(t, http.StatusNotFound, response.Code)
+			require.NotContains(t, response.Body.String(), routeBody)
+			_, err = f.files.GetFileURL(ctx, ref)
+			require.Error(t, err, "a cached web identity cannot mint after workspace suspension")
+		})
+	}
+}
+
 // The same bytes can be claimed by two documents. Trashing the origin of one
 // capability revokes only that capability; the other document's link keeps
 // serving, and a fresh render after restore mints a new working URL.

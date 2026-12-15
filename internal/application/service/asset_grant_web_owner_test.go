@@ -11,7 +11,7 @@ import (
 )
 
 func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
-	for _, mutation := range []string{"deleted", "member_revoked", "content_changed", "detached", "expired"} {
+	for _, mutation := range []string{"deleted", "member_revoked", "content_changed", "detached", "expired", "tenant_disabled", "tenant_deleted"} {
 		t.Run(mutation, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
 			ctx := grantWebContext(f.userID, f.tenantID)
@@ -46,6 +46,10 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 				require.NoError(t, f.db.Model(document).Update("resource_ref", "resource://other").Error)
 			case "expired":
 				require.NoError(t, f.db.Model(document).Update("expires_at", time.Now().Add(-time.Minute)).Error)
+			case "tenant_disabled":
+				require.NoError(t, f.db.Exec("UPDATE tenants SET status='disabled' WHERE id=?", f.tenantID).Error)
+			case "tenant_deleted":
+				require.NoError(t, f.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", f.tenantID).Error)
 			}
 			_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 			require.Error(t, err)

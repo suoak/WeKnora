@@ -43,6 +43,9 @@ func (l *AssetResourceAccessLoader) IssueGrantAuthority(
 	fresh := types.WithPrivateKBOwnerReadFactLoader(types.WithLegacyReadScope(ctx), nil)
 	fresh = access.WithoutPortalReadFactReuse(access.WithoutPortalSnapshotReads(fresh))
 	db := l.db.WithContext(fresh)
+	if err := requireActiveGrantTenants(db, caller.TenantID, resource.TenantID); err != nil {
+		return empty, err
+	}
 
 	if principal.Type == types.PrincipalSystemTask {
 		return l.issueSystemTaskAuthority(fresh, db, resource, principal, caller)

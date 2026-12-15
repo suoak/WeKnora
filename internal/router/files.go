@@ -292,7 +292,7 @@ func serveResourceGrants(
 		}
 		c.Request = c.Request.WithContext(ctx)
 		tenant, err := tenantService.GetTenantByID(ctx, resource.TenantID)
-		if err != nil || tenant == nil {
+		if err != nil || tenant == nil || tenant.Status != "active" {
 			c.Status(http.StatusNotFound)
 			return
 		}

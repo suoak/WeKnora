@@ -11,6 +11,27 @@ import (
 	"gorm.io/gorm"
 )
 
+// Both the issuer workspace and the resource workspace must still be active.
+// Membership alone cannot keep an anonymous capability alive after suspension.
+func requireActiveGrantTenants(db *gorm.DB, issuer, owner uint64) error {
+	if db == nil || issuer == 0 || owner == 0 {
+		return access.ErrForbidden
+	}
+	wanted := int64(2)
+	if issuer == owner {
+		wanted = 1
+	}
+	var live int64
+	if err := db.Table("tenants").Where("id IN ? AND status='active' AND deleted_at IS NULL",
+		[]uint64{issuer, owner}).Count(&live).Error; err != nil {
+		return err
+	}
+	if live != wanted {
+		return access.ErrForbidden
+	}
+	return nil
+}
+
 // RevalidateIssuedGrantContext carries the verified server identity through the
 // storage boundary. An anonymous transport context must not replace the issuer
 // after the authority check and break private-document reads.
