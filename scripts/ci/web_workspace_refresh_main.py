@@ -132,6 +132,10 @@ if cfg['activate']:
    time.sleep(1)
   for service in ('app','frontend'):
    assert restored[service]['image_id']==before[service]['image_id']
+   assert restored[service]['env_sha256']==before[service]['env_sha256']
+   assert restored[service]['ports']==before[service]['ports']
+  for service in ('postgres','redis','docreader'): assert restored[service]==before[service]
+  assert files()==secret_hashes
   rollback_succeeded=True
   raise
 print(json.dumps(result))
@@ -195,6 +199,7 @@ def main():
                              frontend_source_sha=args.source_sha, frontend_image_revision=args.source_sha,
                              app_image_id=build['app_image_id'], backend_image_id=build['app_image_id'],
                              frontend_image_id=build['frontend_image_id'],
+                             binary_sha256=build['binary_sha256'],
                              app_container_id=receipt['after']['app']['id'],
                              frontend_container_id=receipt['after']['frontend']['id'],
                              fixture_origin_source_sha=manifest.get('fixture_origin_source_sha', manifest['source_sha']),

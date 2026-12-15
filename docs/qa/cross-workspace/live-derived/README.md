@@ -60,8 +60,9 @@ checks PASS, 2 model-backed QA attempts on this worker.
 3. **Data Analyst** — NOT_RUN on this worker; Root executed the first `builtin-data-analyst`
    request per split execution (session `a625e537-8411-425d-bcaa-eaf50a76011a`, assistant
    `dfce1344-6af4-4d30-989a-083e0c91eec5`, 48 from the B XLSX). No duplicate call made here.
-4. `builtin-wiki-qa` is **UNSUPPORTED/does not exist** (agent lookup 404). Acceptance used the
-   actual `builtin-wiki-researcher` agent plus the Wiki HTTP routes instead.
+4. The guessed alias `builtin-wiki-qa` does not exist (agent lookup404). The actual existing
+   Wiki entry is `builtin-wiki-researcher`, whose configuration has `agent_type: wiki-qa`
+   and UI name维基问答. That existing entry was exercised, along with Wiki HTTP routes.
 
 ### Message-bound document/source evidence
 
@@ -92,7 +93,9 @@ For the quick-answer message above, as subject A (Viewer) via Web Viewer routes:
   `GET .../wiki/search` 200 (3 hits), `POST /api/v1/wiki-search` 200 (3 hits).
 - Admin B on wiki-disabled data KB: 400 `Wiki feature is not enabled for this knowledge base`.
 - Subject A direct B wiki pages/stats: 403; subject A direct data KB wiki pages: 403; subject A
-  `POST /api/v1/wiki-search` for B KB: 404 `knowledge base not found` (non-member tenant scope).
+  `POST /api/v1/wiki-search` for B KB:404 `knowledge base not found` on the legacy current-space
+  route. Subject A does have actual B membership; cross-space QA uses its separate authorized
+  tool context and message-bound sources rather than widening this management route.
 
 ## Limitations and explicit NOT_RUN
 
