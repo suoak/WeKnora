@@ -2,6 +2,8 @@ package repository_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"testing"
 	"time"
 
@@ -123,12 +125,12 @@ func TestAssetWikiIndexTargetIgnoresResolvedAndDeletedHolds(t *testing.T) {
 	page := &types.WikiPage{
 		ID: "filter-index", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "index",
 		PageType: types.WikiPageTypeIndex, Status: "published", Version: 1, Content: "retained",
-		SourceRefs: types.StringArray{"public-doc"}, LastEditSource: types.WikiEditSourceUser,
+		SourceRefs: types.StringArray{"public-doc"}, LastEditSource: types.WikiEditSourcePipeline,
 	}
 	require.NoError(t, repo.Create(proof, page))
 	var source types.Knowledge
 	require.NoError(t, db.First(&source, "id=?", "public-doc").Error)
-	_, err = recycle.New(db).Trash(ctx, recycle.TrashCommand{
+	records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{
 		TenantID: 99, KBID: "public-kb", ActorID: "C",
 		OperationID: "filter-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}},
 	})
@@ -137,14 +139,51 @@ func TestAssetWikiIndexTargetIgnoresResolvedAndDeletedHolds(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, target)
 	require.True(t, held)
-	require.NoError(t, db.Table("knowledge_asset_wiki_holds").Where("page_id=?", page.ID).
-		Update("resolved_at", time.Now().UTC()).Error)
+	// An unresolved hold forbids retiring the page before reconciliation.
+	require.ErrorContains(t, db.Table("wiki_pages").Where("id=?", page.ID).
+		Update("deleted_at", time.Now().UTC()).Error, "Wiki contribution reconciliation required")
+	_, held, err = repository.WikiAssetIndexTarget(ctx, repo, "public-kb")
+	require.NoError(t, err)
+	require.True(t, held, "an invalid early deletion must leave the index held")
+	digest := sha256.Sum256([]byte(records[0].Manifest))
+	restore := recycle.RestoreCommand{
+		TenantID: 99, KBID: "public-kb", ActorID: "C", RecordID: records[0].ID,
+		OperationID: "filter-restore", ExpectedVersion: 1,
+		ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true,
+	}
+	_, err = recycle.New(db).BeginRestore(ctx, restore)
+	require.NoError(t, err)
+	restore.ExpectedVersion++
+	_, err = recycle.New(db).FinishRestore(ctx, restore)
+	require.NoError(t, err)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return repository.ReconcileRestoredAssetWiki(ctx, tx, 99, "public-kb", source.ID)
+	}))
+	var unresolved int64
+	require.NoError(t, db.Table("knowledge_asset_wiki_holds").Where("page_id=? AND resolved_at IS NULL", page.ID).
+		Count(&unresolved).Error)
+	require.Zero(t, unresolved, "the unchanged current proof legitimately settles the hold")
 	_, held, err = repository.WikiAssetIndexTarget(ctx, repo, "public-kb")
 	require.NoError(t, err)
 	require.False(t, held)
-	require.NoError(t, db.Table("knowledge_asset_wiki_holds").Where("page_id=?", page.ID).
-		Update("resolved_at", nil).Error)
-	require.NoError(t, db.Table("wiki_pages").Where("id=?", page.ID).Update("deleted_at", time.Now().UTC()).Error)
+	// Delete only after reconciliation, through the persisted regenerable-page
+	// check. A later ordinary source trash retains lineage even for this deleted
+	// page; its unresolved historical hold must not become a live index target.
+	require.NoError(t, repository.WithRegenerableWikiPageDelete(ctx, repo, page,
+		func(pages interfaces.WikiPageRepository) error { return pages.Delete(ctx, "public-kb", page.Slug) }))
+	var restoredSource types.Knowledge
+	require.NoError(t, db.First(&restoredSource, "id=?", source.ID).Error)
+	var version int64
+	require.NoError(t, db.Table("knowledge_asset_lifecycles").Select("version").
+		Where("tenant_id=? AND knowledge_id=?", 99, source.ID).Scan(&version).Error)
+	_, err = recycle.New(db).Trash(ctx, recycle.TrashCommand{
+		TenantID: 99, KBID: "public-kb", ActorID: "C", OperationID: "filter-retrash",
+		Items: []recycle.Selection{{ID: source.ID, Version: version, UpdatedAt: restoredSource.UpdatedAt}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.Table("knowledge_asset_wiki_holds").Where("page_id=? AND resolved_at IS NULL", page.ID).
+		Count(&unresolved).Error)
+	require.Positive(t, unresolved, "deleted-page filtering is exercised with an actual unresolved hold")
 	_, held, err = repository.WikiAssetIndexTarget(ctx, repo, "public-kb")
 	require.NoError(t, err)
 	require.False(t, held)
