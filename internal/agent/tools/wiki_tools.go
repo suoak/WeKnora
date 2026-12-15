@@ -11,6 +11,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/searchutil"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -274,6 +275,25 @@ func pagePassesWikiScope(
 	scope WikiScope,
 	fetchTags knowledgeTagsFetcher,
 ) (bool, error) {
+	if readScope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return false, err
+		}
+		if page == nil || isStructuralPage(page) {
+			return false, nil
+		}
+		if err := readScope.CheckSourceDocuments(ctx, scope.KnowledgeBaseID, page.SourceKnowledgeIDs()); err != nil {
+			return false, err
+		}
+		// A mixed-source body cannot be reduced to one matching document.
+		if allowed, constrained := scopeKnowledgeFilter(scope); constrained {
+			for _, id := range page.SourceKnowledgeIDs() {
+				if !allowed[id] {
+					return false, nil
+				}
+			}
+		}
+	}
 	allowed, hasKnowledgeFilter := scopeKnowledgeFilter(scope)
 	tagIDs := dedupNonEmptyStrings(scope.TagIDs)
 	if !hasKnowledgeFilter && len(tagIDs) == 0 {
@@ -299,6 +319,12 @@ func pagePassesWikiScope(
 	matches, err := knowledgeIDsMatchingAnyTag(ctx, sourceKnowledgeIDs, tagIDs, fetchTags)
 	if err != nil {
 		return false, err
+	}
+	if _, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return false, err
+		}
+		return len(matches) == len(dedupNonEmptyStrings(sourceKnowledgeIDs)), nil
 	}
 	return len(matches) > 0, nil
 }
@@ -651,6 +677,11 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 				// exposed to the model as a tool argument).
 				passesScope, scopeErr := pagePassesWikiScope(ctx, page, sc, fetchTags)
 				if scopeErr != nil {
+					if !errors.Is(scopeErr, access.ErrForbidden) &&
+						!errors.Is(scopeErr, access.ErrDocumentFilterDenied) &&
+						!errors.Is(scopeErr, access.ErrNotFound) {
+						lookupFailed[slug] = true
+					}
 					errs = append(errs, fmt.Sprintf("Failed to validate wiki scope for '%s' in KB %s: %v", slug, actualKBID, scopeErr))
 					continue
 				}
@@ -696,6 +727,24 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 		}
 	}
 
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		for _, failed := range lookupFailed {
+			if failed {
+				scope.RecordCoverageFailure()
+				return nil, access.ErrWebKnowledgeCoverageIncomplete
+			}
+		}
+		if len(errs) > 0 {
+			// Unreadable/unknown pages are an opaque tool failure. Do not emit
+			// the successful subset alongside restricted-page existence clues.
+			return &types.ToolResult{
+				Success: false, Error: "Wiki pages could not be verified for the selected scope",
+			}, nil
+		}
+	}
 	if len(pending) == 0 {
 		return &types.ToolResult{Success: false, Error: strings.Join(errs, "; ")}, nil
 	}
@@ -992,6 +1041,15 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 		allOutputs = append(allOutputs, sb.String())
 	}
 
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		if partialSearch || len(searchErrors) > 0 {
+			scope.RecordCoverageFailure()
+			return nil, access.ErrWebKnowledgeCoverageIncomplete
+		}
+	}
 	if successfulSearchCalls == 0 && len(searchErrors) > 0 {
 		return &types.ToolResult{Success: false, Error: strings.Join(searchErrors, "; ")}, nil
 	}

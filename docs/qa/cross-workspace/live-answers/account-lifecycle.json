@@ -1,0 +1,77 @@
+{
+  "status": "PASS",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "checks": [
+    "real_admin_API_deactivates_ordinary_subject",
+    "disabled_account_catalog_history_and_fresh_login_denied",
+    "disabled_account_cannot_replay_completed_SSE"
+  ],
+  "subject_restored_active_exact_ABC": true,
+  "requests": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/admin/users/status",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/822a8a9e-c843-4122-aea2-362351128961/load",
+      "status": 401
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 401
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/admin/users",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/admin/users/status",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    }
+  ]
+}

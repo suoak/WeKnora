@@ -7,6 +7,11 @@
 docs/qa/office-encryption-evidence/**/*.jsonl linguist-generated=true
 docs/qa/office-encryption-evidence/**/*.txt linguist-generated=true
 docs/qa/office-encryption-evidence/ci-logs/** linguist-generated=true
+
+# Keep raw cross-workspace receipts and execution logs available while folding
+# generated evidence in review diffs; narrative findings remain ordinary files.
+docs/qa/cross-workspace/**/*.json linguist-generated=true
+docs/qa/cross-workspace/**/*.txt linguist-generated=true
 cli/acceptance/testdata/**/*.json text eol=lf
 
 # Trellis: append-only developer journals should merge cleanly across

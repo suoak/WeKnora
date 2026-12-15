@@ -1,0 +1,44 @@
+{
+  "schema_version": "cross-workspace-live-browser-wrapper.v1",
+  "status": "PASS",
+  "started_at": "2026-12-15T08:45:49.548962+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "project": "knowhub-cross-space-live-qa-bc3361b2",
+  "selector_only": true,
+  "mock_routes_used": false,
+  "provenance": {
+    "verified": true,
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+    "app_image_id": "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e",
+    "frontend_image_id": "a4f7fba1afd6567dfb090d21647c590ccffec92a343969290397a9ef2255b179"
+  },
+  "frontend_origin_kind": "loopback-verified-frontend",
+  "app_tunnel_ready": true,
+  "driver_exit_code": 0,
+  "driver_summary": {
+    "status": "PASS",
+    "receipt_path": "E:\\AIData\\orca\\WeKnora\\web-access-foundation\\docs\\qa\\cross-workspace\\live-acceptance\\browser-selector\\browser-receipt.json",
+    "steps": {
+      "login": true,
+      "open_composer": true,
+      "catalog_scope_visibility": true,
+      "selected_empty_error_and_send_blocked": true,
+      "select_abc_scope": true
+    },
+    "screenshots": [
+      "01-login-page.png",
+      "02-composer.png",
+      "03-scope-popover.png",
+      "04-selected-empty-error.png",
+      "05-scope-selected-abc.png"
+    ],
+    "chat": {
+      "executed": false,
+      "status": "NOT_RUN"
+    },
+    "failure": null
+  },
+  "browser_receipt_present": true,
+  "finished_at": "2026-12-15T08:46:01.575982+00:00"
+}

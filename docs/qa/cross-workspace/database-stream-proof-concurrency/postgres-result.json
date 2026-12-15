@@ -1,0 +1,17 @@
+{
+  "started_at_utc": "2026-12-15T04:58:57.965906+00:00",
+  "container": "knowhub-cross-space-pg-e821431808f8",
+  "status": "PASS",
+  "source_sha256": {
+    "internal/application/access/web_workspace.go": "6bccc730d40d7eef016c1fa9d0eb74b6feefee36899b169de2aacd2a62fe7a84",
+    "internal/types/knowledge_scope.go": "bf8e0f19843c879c9e9e8d0cba4500cbf572660d123c3e6858c1d1a335879d29",
+    "internal/application/repository/web_workspace_access_test.go": "005043719104c6ffb743d075e792eb78f5945e3935c9a6f9974500034844637b",
+    "internal/application/repository/message_stream_evidence.go": "e69a4c8e65e6e4c32a79d4f79e7bd5c40108517f5991c9129e09695fe437e9e4",
+    "internal/application/repository/message_stream_evidence_test.go": "ec18e56f8d1be2856893bb2be1cd13cb60006ac802720bd73ce1aa515e260c83",
+    "internal/application/repository/message.go": "fcfd84ef5cfcc1146be78f69a3499e8d0acf4f7cef9aa64558ac2ea38dbbc8e2",
+    "internal/types/message_stream_evidence.go": "c2957c094af5309beb21245fa974a70cc7167ddf88e7eeabfdaa872c2642adde"
+  },
+  "exit_code": 0,
+  "test_container_removed": true,
+  "finished_at_utc": "2026-12-15T05:02:03.876625+00:00"
+}

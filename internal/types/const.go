@@ -8,6 +8,11 @@ const (
 	TenantIDContextKey ContextKey = "TenantID"
 	// CallerContextKey captures the authenticated resource caller.
 	CallerContextKey ContextKey = "ResourceCaller"
+	// WebWorkspaceAccessContextKey carries server-resolved, live-revalidated
+	// workspace restrictions for interactive Web QA only.
+	WebWorkspaceAccessContextKey ContextKey = "WebWorkspaceAccess"
+	// WebKnowledgeAccessContextKey carries exact read-only KB/document scope.
+	WebKnowledgeAccessContextKey ContextKey = "WebKnowledgeAccess"
 	// KBGrantsContextKey carries immutable operation grants.
 	KBGrantsContextKey ContextKey = "ResourceKBGrants"
 	// KBTransferContextKey carries one admitted resource pair.

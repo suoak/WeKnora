@@ -32,9 +32,30 @@ type WebTenantLookup interface {
 // no client policy selector, admin bypass, org-share expansion, Portal public
 // fallback, or synthetic API key issuance.
 type WebWorkspaceAccessResolver struct {
-	Users   WebUserLookup
-	Members WebMembershipLookup
-	Tenants WebTenantLookup
+	Users           WebUserLookup
+	Members         WebMembershipLookup
+	Tenants         WebTenantLookup
+	knowledgePolicy WebKnowledgePolicy
+}
+
+// WithKnowledgePolicy returns a configured server-side resolver copy. Inject
+// the same configured resolver into QA, history and source-file adapters so
+// document policy does not depend on which Web read surface was used.
+func (r *WebWorkspaceAccessResolver) WithKnowledgePolicy(policy WebKnowledgePolicy) *WebWorkspaceAccessResolver {
+	if r == nil {
+		return nil
+	}
+	configured := *r
+	configured.knowledgePolicy = policy
+	return &configured
+}
+
+// KnowledgePolicy returns the server-configured shared KB/document policy.
+func (r *WebWorkspaceAccessResolver) KnowledgePolicy() WebKnowledgePolicy {
+	if r == nil {
+		return nil
+	}
+	return r.knowledgePolicy
 }
 
 // NewWebWorkspaceAccessResolver constructs a server-side WebWorkspaceAccessResolver.
@@ -85,8 +106,6 @@ type WebWorkspaceAccess struct {
 	kbFilter    []string
 	kbFilterSet map[string]struct{}
 }
-
-type webWorkspaceAccessKey struct{}
 
 // IsLegacy reports whether this access was resolved from an explicit nil
 // (legacy single-workspace) KnowledgeScope.
@@ -228,7 +247,7 @@ func (a *WebWorkspaceAccess) Context(ctx context.Context) (context.Context, erro
 	if err := a.MatchesContext(ctx); err != nil {
 		return nil, err
 	}
-	return context.WithValue(ctx, webWorkspaceAccessKey{}, a), nil
+	return context.WithValue(ctx, types.WebWorkspaceAccessContextKey, a), nil
 }
 
 // WebWorkspaceAccessFromContext extracts and identity-validates WebWorkspaceAccess
@@ -237,7 +256,7 @@ func WebWorkspaceAccessFromContext(ctx context.Context) (*WebWorkspaceAccess, er
 	if ctx == nil {
 		return nil, ErrUnauthorized
 	}
-	access, ok := ctx.Value(webWorkspaceAccessKey{}).(*WebWorkspaceAccess)
+	access, ok := ctx.Value(types.WebWorkspaceAccessContextKey).(*WebWorkspaceAccess)
 	if !ok || access == nil {
 		return nil, ErrForbidden
 	}
@@ -287,6 +306,11 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 		return nil, err
 	}
 	if !isActiveWebMembership(currentMember, p.ID, caller.TenantID) {
+		return nil, ErrForbidden
+	}
+	if currentMember.Role != caller.Role {
+		// Never hand an ACL policy a stale higher role from authentication.
+		// Caller stays immutable; a new authenticated request must refresh it.
 		return nil, ErrForbidden
 	}
 

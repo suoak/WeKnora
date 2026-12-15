@@ -1,0 +1,58 @@
+=== RUN   TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions
+--- PASS: TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.748s
+=== RUN   TestLoadAgentHistoryTagsEveryMessageWithItsTurn
+INFO [2026-12-15 03:20:52.249] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryTagsEveryMessageWithItsTurn (0.01s)
+=== RUN   TestLoadAgentHistoryAsksTheUploadOnlyQuestionForAnImageOnlyTurn
+INFO [2026-12-15 03:20:52.249] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~36 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryAsksTheUploadOnlyQuestionForAnImageOnlyTurn (0.00s)
+=== RUN   TestLoadAgentHistoryIsNotCappedByTurnCount
+INFO [2026-12-15 03:20:52.250] [] agent_history.go:176[LoadAgentHistory] | Agent history: 40 turn(s), ~563 of 1073741824 tokens (scale 1.00), 80 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryIsNotCappedByTurnCount (0.00s)
+=== RUN   TestLoadAgentHistoryResumesFromTheCheckpoint
+INFO [2026-12-15 03:20:52.251] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~64 of 1073741824 tokens (scale 1.00), 8 row(s) read, checkpoint="a2", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryResumesFromTheCheckpoint (0.00s)
+=== RUN   TestLoadAgentHistoryStopsReadingAtTheCheckpoint
+INFO [2026-12-15 03:20:52.252] [] agent_history.go:176[LoadAgentHistory] | Agent history: 50 turn(s), ~736 of 1073741824 tokens (scale 1.00), 200 row(s) read, checkpoint="a250", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryStopsReadingAtTheCheckpoint (0.00s)
+=== RUN   TestLoadAgentHistoryStopsReadingOnceTheBudgetIsFull
+INFO [2026-12-15 03:20:52.262] [] agent_history.go:176[LoadAgentHistory] | Agent history: 5 turn(s), ~5073 of 5500 tokens (scale 1.00), 200 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryStopsReadingOnceTheBudgetIsFull (0.01s)
+=== RUN   TestLoadAgentHistoryKeepsAnOversizedNewestTurn
+INFO [2026-12-15 03:20:52.266] [] agent_history.go:176[LoadAgentHistory] | Agent history: 1 turn(s), ~1017 of 100 tokens (scale 1.00), 6 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryKeepsAnOversizedNewestTurn (0.00s)
+=== RUN   TestLoadAgentHistoryBudgetsTurnsAfterTheCheckpoint
+INFO [2026-12-15 03:20:52.272] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~2061 of 2500 tokens (scale 1.00), 12 row(s) read, checkpoint="a1", older turns dropped for the budget=true
+WARNING[2026-12-15 03:20:52.272] [] agent_history.go:183[LoadAgentHistory] | Agent history after checkpoint a1 exceeds the budget; older turns after it were dropped
+--- PASS: TestLoadAgentHistoryBudgetsTurnsAfterTheCheckpoint (0.01s)
+=== RUN   TestLoadAgentHistoryReturnsTurnsAsTheEngineSendsThem
+INFO [2026-12-15 03:20:52.273] [] agent_history.go:176[LoadAgentHistory] | Agent history: 5 turn(s), ~313 of 1500 tokens (scale 1.00), 10 row(s) read, checkpoint="", older turns dropped for the budget=false
+INFO [2026-12-15 03:20:52.279] [] agent_history.go:176[LoadAgentHistory] | Agent history: 1 turn(s), ~2048 of 1500 tokens (scale 1.00), 10 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryReturnsTurnsAsTheEngineSendsThem (0.01s)
+=== RUN   TestLoadAgentHistoryWithoutABudgetLoadsNothing
+--- PASS: TestLoadAgentHistoryWithoutABudgetLoadsNothing (0.00s)
+=== RUN   TestLoadAgentHistoryWithoutACheckpointWhenTheLookupFails
+WARNING[2026-12-15 03:20:52.279] [] agent_history.go:404[loadContextCheckpoint] | Failed to load the context checkpoint of session s1, loading history without it: db down
+INFO [2026-12-15 03:20:52.279] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryWithoutACheckpointWhenTheLookupFails (0.00s)
+=== RUN   TestLoadAgentHistoryIgnoresAnEmptyCheckpoint
+INFO [2026-12-15 03:20:52.279] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryIgnoresAnEmptyCheckpoint (0.00s)
+=== RUN   TestPrepareWebKnowledgeQAScopeAndForgery
+--- PASS: TestPrepareWebKnowledgeQAScopeAndForgery (0.00s)
+=== RUN   TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+--- PASS: TestPrepareWebKnowledgeQARequiresServerAdmissionProof (0.00s)
+=== RUN   TestPrepareWebKnowledgeQABindsLiveEvidenceProvider
+--- PASS: TestPrepareWebKnowledgeQABindsLiveEvidenceProvider (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACustomAgentIntersection
+--- PASS: TestPrepareWebKnowledgeQACustomAgentIntersection (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection
+--- PASS: TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.908s
+=== RUN   TestLoadAndProcessHistoryKeepsImageOnlyTurn
+--- PASS: TestLoadAndProcessHistoryKeepsImageOnlyTurn (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service/chat_pipeline   0.765s

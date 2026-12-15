@@ -1,0 +1,177 @@
+=== RUN   TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions
+--- PASS: TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions (0.00s)
+=== RUN   TestWebWorkspaceAccess_ModesAndUnauthorizedRejectionWithoutMetadataLeak
+--- PASS: TestWebWorkspaceAccess_ModesAndUnauthorizedRejectionWithoutMetadataLeak (0.00s)
+=== RUN   TestWebWorkspaceAccess_NilLegacyCompatibilityAndSelectedEmpty
+--- PASS: TestWebWorkspaceAccess_NilLegacyCompatibilityAndSelectedEmpty (0.00s)
+=== RUN   TestWebWorkspaceAccess_GrantsAddedAndRevoked
+--- PASS: TestWebWorkspaceAccess_GrantsAddedAndRevoked (0.00s)
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_user
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_current_workspace_blocks_all_modes
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_secondary_workspace
+=== RUN   TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/suspended_invited_or_deleted_memberships
+--- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_user (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_current_workspace_blocks_all_modes (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/disabled_or_deleted_secondary_workspace (0.00s)
+    --- PASS: TestWebWorkspaceAccess_DisabledUserTenantAndSuspendedDeletedMemberships/suspended_invited_or_deleted_memberships (0.00s)
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/identity_mismatches
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/API_key_credentials_rejected_including_user_mcp
+=== RUN   TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/forged_identifiers
+--- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs (0.00s)
+    --- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/identity_mismatches (0.00s)
+    --- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/API_key_credentials_rejected_including_user_mcp (0.00s)
+    --- PASS: TestWebWorkspaceAccess_IdentityMismatchAPIKeyRejectionAndForgedIDs/forged_identifiers (0.00s)
+=== RUN   TestWebWorkspaceAccess_ServiceErrorsAndImmutability
+=== RUN   TestWebWorkspaceAccess_ServiceErrorsAndImmutability/service_errors_fail_closed_and_propagate
+=== RUN   TestWebWorkspaceAccess_ServiceErrorsAndImmutability/scope_mutation_and_aliasing_cannot_alter_authorization
+--- PASS: TestWebWorkspaceAccess_ServiceErrorsAndImmutability (0.00s)
+    --- PASS: TestWebWorkspaceAccess_ServiceErrorsAndImmutability/service_errors_fail_closed_and_propagate (0.00s)
+    --- PASS: TestWebWorkspaceAccess_ServiceErrorsAndImmutability/scope_mutation_and_aliasing_cannot_alter_authorization (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.744s
+=== RUN   TestLoadAgentHistoryTagsEveryMessageWithItsTurn
+INFO [2026-12-15 03:54:27.292] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryTagsEveryMessageWithItsTurn (0.01s)
+=== RUN   TestLoadAgentHistoryAsksTheUploadOnlyQuestionForAnImageOnlyTurn
+INFO [2026-12-15 03:54:27.292] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~36 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryAsksTheUploadOnlyQuestionForAnImageOnlyTurn (0.00s)
+=== RUN   TestLoadAgentHistoryIsNotCappedByTurnCount
+INFO [2026-12-15 03:54:27.293] [] agent_history.go:176[LoadAgentHistory] | Agent history: 40 turn(s), ~563 of 1073741824 tokens (scale 1.00), 80 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryIsNotCappedByTurnCount (0.00s)
+=== RUN   TestLoadAgentHistoryResumesFromTheCheckpoint
+INFO [2026-12-15 03:54:27.293] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~64 of 1073741824 tokens (scale 1.00), 8 row(s) read, checkpoint="a2", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryResumesFromTheCheckpoint (0.00s)
+=== RUN   TestLoadAgentHistoryStopsReadingAtTheCheckpoint
+INFO [2026-12-15 03:54:27.295] [] agent_history.go:176[LoadAgentHistory] | Agent history: 50 turn(s), ~736 of 1073741824 tokens (scale 1.00), 200 row(s) read, checkpoint="a250", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryStopsReadingAtTheCheckpoint (0.00s)
+=== RUN   TestLoadAgentHistoryStopsReadingOnceTheBudgetIsFull
+INFO [2026-12-15 03:54:27.305] [] agent_history.go:176[LoadAgentHistory] | Agent history: 5 turn(s), ~5073 of 5500 tokens (scale 1.00), 200 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryStopsReadingOnceTheBudgetIsFull (0.01s)
+=== RUN   TestLoadAgentHistoryKeepsAnOversizedNewestTurn
+INFO [2026-12-15 03:54:27.309] [] agent_history.go:176[LoadAgentHistory] | Agent history: 1 turn(s), ~1017 of 100 tokens (scale 1.00), 6 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryKeepsAnOversizedNewestTurn (0.00s)
+=== RUN   TestLoadAgentHistoryBudgetsTurnsAfterTheCheckpoint
+INFO [2026-12-15 03:54:27.318] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~2061 of 2500 tokens (scale 1.00), 12 row(s) read, checkpoint="a1", older turns dropped for the budget=true
+WARNING[2026-12-15 03:54:27.318] [] agent_history.go:183[LoadAgentHistory] | Agent history after checkpoint a1 exceeds the budget; older turns after it were dropped
+--- PASS: TestLoadAgentHistoryBudgetsTurnsAfterTheCheckpoint (0.01s)
+=== RUN   TestLoadAgentHistoryReturnsTurnsAsTheEngineSendsThem
+INFO [2026-12-15 03:54:27.319] [] agent_history.go:176[LoadAgentHistory] | Agent history: 5 turn(s), ~313 of 1500 tokens (scale 1.00), 10 row(s) read, checkpoint="", older turns dropped for the budget=false
+INFO [2026-12-15 03:54:27.324] [] agent_history.go:176[LoadAgentHistory] | Agent history: 1 turn(s), ~2048 of 1500 tokens (scale 1.00), 10 row(s) read, checkpoint="", older turns dropped for the budget=true
+--- PASS: TestLoadAgentHistoryReturnsTurnsAsTheEngineSendsThem (0.01s)
+=== RUN   TestLoadAgentHistoryWithoutABudgetLoadsNothing
+--- PASS: TestLoadAgentHistoryWithoutABudgetLoadsNothing (0.00s)
+=== RUN   TestLoadAgentHistoryWithoutACheckpointWhenTheLookupFails
+WARNING[2026-12-15 03:54:27.324] [] agent_history.go:406[loadContextCheckpoint] | Failed to load the context checkpoint of session s1, loading history without it: db down
+INFO [2026-12-15 03:54:27.324] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryWithoutACheckpointWhenTheLookupFails (0.00s)
+=== RUN   TestLoadAgentHistoryIgnoresAnEmptyCheckpoint
+INFO [2026-12-15 03:54:27.324] [] agent_history.go:176[LoadAgentHistory] | Agent history: 2 turn(s), ~31 of 1073741824 tokens (scale 1.00), 4 row(s) read, checkpoint="", older turns dropped for the budget=false
+--- PASS: TestLoadAgentHistoryIgnoresAnEmptyCheckpoint (0.00s)
+=== RUN   TestScopedSuggestionsStopBeforeCacheOrModelAccess
+--- PASS: TestScopedSuggestionsStopBeforeCacheOrModelAccess (0.00s)
+=== RUN   TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination
+--- PASS: TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination (0.00s)
+=== RUN   TestPrepareWebKnowledgeQAScopeAndForgery
+--- PASS: TestPrepareWebKnowledgeQAScopeAndForgery (0.00s)
+=== RUN   TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+--- PASS: TestPrepareWebKnowledgeQARequiresServerAdmissionProof (0.00s)
+=== RUN   TestPrepareWebKnowledgeQABindsLiveEvidenceProvider
+--- PASS: TestPrepareWebKnowledgeQABindsLiveEvidenceProvider (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACustomAgentIntersection
+--- PASS: TestPrepareWebKnowledgeQACustomAgentIntersection (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection
+--- PASS: TestPrepareWebKnowledgeQACurrentAgentOwnerOutsideSearchSelection (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.966s
+=== RUN   TestSteerKnowledgeScopeJSONAndQueueRoundTrip
+--- PASS: TestSteerKnowledgeScopeJSONAndQueueRoundTrip (0.00s)
+=== RUN   TestSteerKnowledgeScopeAdmissionAndFrozenInject
+--- PASS: TestSteerKnowledgeScopeAdmissionAndFrozenInject (0.00s)
+=== RUN   TestSteerKnowledgeScopeFollowUpRefreshesMemberships
+--- PASS: TestSteerKnowledgeScopeFollowUpRefreshesMemberships (0.00s)
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+=== RUN   TestPollSteerSkipsAfterDeliveryAndAdvancesOffset
+--- PASS: TestPollSteerSkipsAfterDeliveryAndAdvancesOffset (0.00s)
+=== RUN   TestPollSteerPicksUpAfterPromotedToInject
+--- PASS: TestPollSteerPicksUpAfterPromotedToInject (0.00s)
+=== RUN   TestPollSteerMarksConsumedDurably
+--- PASS: TestPollSteerMarksConsumedDurably (0.00s)
+=== RUN   TestPollSteerDoesNotMutateAlreadyReadEvents
+--- PASS: TestPollSteerDoesNotMutateAlreadyReadEvents (0.00s)
+=== RUN   TestSteerEventCarriesDelivery
+=== PAUSE TestSteerEventCarriesDelivery
+=== RUN   TestSteerMessageLiveRunLookupFailureReturns503
+ERROR[2026-12-15 03:54:37.487] [error=redis timeout session_id=sess-1] steer.go:357[resolveLiveAgentRun] | 发生错误
+--- PASS: TestSteerMessageLiveRunLookupFailureReturns503 (0.00s)
+=== RUN   TestSteerMessageMessageLookupFailureReturns503
+ERROR[2026-12-15 03:54:37.487] [error=db timeout session_id=sess-1] steer.go:357[resolveLiveAgentRun] | 发生错误
+--- PASS: TestSteerMessageMessageLookupFailureReturns503 (0.00s)
+=== RUN   TestSteerMessageNoLiveRunStillReturnsNewRun
+--- PASS: TestSteerMessageNoLiveRunStillReturnsNewRun (0.00s)
+=== RUN   TestSteerMessageCompletedLiveRunStillReturnsNewRun
+--- PASS: TestSteerMessageCompletedLiveRunStillReturnsNewRun (0.00s)
+=== RUN   TestSteerMessageQueuesWhenLiveRunIsVerified
+INFO [2026-12-15 03:54:37.488] [] steer.go:611[SteerMessage] | Steer message queued for session=sess-1 run=assist-1 steer_id=08e8dfba-2935-42f4-ae12-4161883adb38 delivery=after queue_len=1
+--- PASS: TestSteerMessageQueuesWhenLiveRunIsVerified (0.00s)
+=== RUN   TestSteerFollowUpHandoffKeepsSessionLiveAcrossPreviousClear
+INFO [2026-12-15 03:54:37.488] [] steer.go:950[claimNextSteerFollowUp] | Steer backlog detected after run completion, session=sess-1, count=2, injected=0
+INFO [2026-12-15 03:54:37.488] [] steer.go:611[SteerMessage] | Steer message queued for session=sess-1 run=msg-2 steer_id=5ce9c3e4-7867-4c04-97f7-8021f9ae2da4 delivery=after queue_len=2
+--- PASS: TestSteerFollowUpHandoffKeepsSessionLiveAcrossPreviousClear (0.00s)
+=== RUN   TestClaimNextSteerFollowUpNoBacklogLeavesMarkerUntouched
+--- PASS: TestClaimNextSteerFollowUpNoBacklogLeavesMarkerUntouched (0.00s)
+=== RUN   TestClaimNextSteerFollowUpPersistFailureLeavesBacklog
+INFO [2026-12-15 03:54:37.488] [] steer.go:950[claimNextSteerFollowUp] | Steer backlog detected after run completion, session=sess-1, count=1, injected=0
+ERROR[2026-12-15 03:54:37.488] [error=db down session_id=sess-1] steer.go:1003[claimNextSteerFollowUp] | 发生错误
+--- PASS: TestClaimNextSteerFollowUpPersistFailureLeavesBacklog (0.00s)
+=== RUN   TestClaimNextSteerFollowUpClaimFailureRollsBackMessages
+INFO [2026-12-15 03:54:37.489] [] steer.go:950[claimNextSteerFollowUp] | Steer backlog detected after run completion, session=sess-1, count=1, injected=0
+ERROR[2026-12-15 03:54:37.489] [error=redis down session_id=sess-1] steer.go:1016[claimNextSteerFollowUp] | 发生错误
+--- PASS: TestClaimNextSteerFollowUpClaimFailureRollsBackMessages (0.00s)
+=== RUN   TestSteerMessageRejectsDifferentExpectedRun
+--- PASS: TestSteerMessageRejectsDifferentExpectedRun (0.00s)
+=== RUN   TestSteerRetryFindsConsumedReceiptAfterRunCompleted
+--- PASS: TestSteerRetryFindsConsumedReceiptAfterRunCompleted (0.00s)
+=== CONT  TestSteerEventCarriesDelivery
+--- PASS: TestSteerEventCarriesDelivery (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 0.804s

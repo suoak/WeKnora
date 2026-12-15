@@ -1,0 +1,817 @@
+{
+  "schema_version": "cross-workspace-live-browser.v1",
+  "status": "FAIL",
+  "started_at": "2026-12-15T09:25:37.079Z",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+  "selector_only": false,
+  "expected_spaces_source": "provided-by-wrapper",
+  "origin_kind": "loopback-verified-frontend",
+  "browser": "msedge-chromium-headless",
+  "mock_routes_used": false,
+  "synthetic_auth_used": false,
+  "steps": {
+    "login": {
+      "passed": true,
+      "landed_path": "/portal",
+      "elapsed_ms": 2814
+    },
+    "open_composer": {
+      "passed": true,
+      "path": "/platform/creatChat"
+    },
+    "catalog_scope_visibility": {
+      "passed": true,
+      "expected_workspace_keys": [
+        "A",
+        "B",
+        "C",
+        "D"
+      ],
+      "abc_present_in_popover": {
+        "A": true,
+        "B": true,
+        "C": true
+      },
+      "d_absent_in_popover": {
+        "D": true
+      },
+      "group_titles_count": 3,
+      "group_titles": [
+        "scope-bc3361b2-A",
+        "scope-bc3361b2-C",
+        "scope-bc3361b2-B"
+      ]
+    },
+    "selected_empty_error_and_send_blocked": {
+      "passed": true,
+      "alert_text": "Select at least one workspace before sending.",
+      "trigger_has_error_class": true,
+      "send_disabled_when_selected_empty": true,
+      "membership_checkbox_count": 4
+    },
+    "select_abc_scope": {
+      "passed": true,
+      "selected_workspace_names": [
+        "scope-bc3361b2-A",
+        "scope-bc3361b2-C",
+        "scope-bc3361b2-B"
+      ],
+      "trigger_label": "3 workspaces"
+    }
+  },
+  "screenshots": [
+    "01-login-page.png",
+    "02-composer.png",
+    "03-scope-popover.png",
+    "04-selected-empty-error.png",
+    "05-scope-selected-abc.png",
+    "06-before-send.png",
+    "failure-send-scoped-chat.png",
+    "failure-send-scoped-chat.png"
+  ],
+  "network": [
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/oidc/config",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/config",
+      "status": 200
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/invitations/pending-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/capabilities",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/info",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/me",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/capabilities",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/notifications/unread-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/info",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/web-search-providers",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shared-agents",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/parser-engines",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/mcp-services",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge-bases",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/shared-knowledge-bases",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/models",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/im-channels",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/knowledge-scope/catalog",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/builtin-smart-reasoning/suggested-questions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/invitations/pending-count",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/embed-channels",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "browser_executable_resolved": true,
+  "guide_dismissed_via_ui": true,
+  "send_diagnostics": {
+    "pre_click": {
+      "pathname": "/platform/creatChat",
+      "toasts": [],
+      "send_button_present": true,
+      "send_button_disabled": false,
+      "send_button_class": "control-btn send-btn",
+      "popover_present": true,
+      "textarea_chars": 153,
+      "active_element": "TEXTAREA"
+    },
+    "observed_toasts": [
+      "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+    ],
+    "post_click_samples": [
+      {
+        "at_ms": 40,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 296,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 551,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 805,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 1059,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 1313,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 1567,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 1821,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 2077,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 2332,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 2585,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 2839,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 3093,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 3347,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 3601,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 3854,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 4110,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 4364,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 4617,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 4871,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 5125,
+        "pathname": "/platform/creatChat",
+        "toasts": [
+          "Agent \"Smart Reasoning\" is not ready. Please configure: Chat model and Rerank model\nGo to configure →"
+        ],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 5380,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 5635,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 5889,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 6142,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 6396,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 6649,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 6904,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 7157,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 7411,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 7666,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 7921,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 8175,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 8428,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 8682,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 8935,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 9190,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 9445,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 9698,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      },
+      {
+        "at_ms": 9955,
+        "pathname": "/platform/creatChat",
+        "toasts": [],
+        "send_button_present": true,
+        "send_button_disabled": false,
+        "send_button_class": "control-btn send-btn",
+        "popover_present": true,
+        "textarea_chars": 153,
+        "active_element": "BUTTON"
+      }
+    ],
+    "retry_via_enter": false,
+    "console_info_logs": [
+      "info:Autofocus processing was blocked because a document already has a focused element.",
+      "info:Autofocus processing was blocked because a document already has a focused element."
+    ],
+    "send_response_bodies": [],
+    "console_errors": []
+  },
+  "failure": {
+    "step": "send-scoped-chat",
+    "message": "timed out waiting for /platform/chat/ navigation after send click"
+  },
+  "console_error_details": [],
+  "total_ms": 37059,
+  "finished_at": "2026-12-15T09:26:14.138Z"
+}

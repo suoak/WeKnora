@@ -1,0 +1,72 @@
+{
+  "schema_version": "cross-workspace-live-browser-wrapper.v1",
+  "status": "FAIL",
+  "started_at": "2026-12-15T09:25:35.478416+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+  "frontend_image": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+  "frontend_image_id": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+  "project": "knowhub-cross-space-live-qa-bc3361b2",
+  "selector_only": false,
+  "mock_routes_used": false,
+  "expected_spaces_source": "E:\\AIData\\orca\\WeKnora\\\u8de8\u7a7a\u95f4\u56de\u7b54\\docs\\qa\\cross-workspace\\corpus-seed\\corpus.json",
+  "provenance": {
+    "verified": true,
+    "project": "knowhub-cross-space-live-qa-bc3361b2",
+    "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+    "frontend_source_sha": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+    "app_image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+    "frontend_image_id": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+    "app_container_id": "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e",
+    "frontend_container_id": "2a938f196d006fd5c1de245e03aea62f515393ec47c9ced325eab5e1b92b577c",
+    "app": {
+      "container_id": "2c244be649ef41227147d6c1bb2c1ec631c6acf1e1ba1efcbc0feadf8e433a5e",
+      "image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+      "image_ref": "knowhub-cross-space-app:f1cdb4db6190",
+      "image_revision_label": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+      "task_label": "cross-workspace-qa",
+      "compose_project": "knowhub-cross-space-live-qa-bc3361b2",
+      "compose_config_hash": "79335f464622e43c47762006afc478d6c9edfcd1f5bd4ceeb95d0c5d00c1b295"
+    },
+    "frontend": {
+      "container_id": "2a938f196d006fd5c1de245e03aea62f515393ec47c9ced325eab5e1b92b577c",
+      "image_id": "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f",
+      "image_ref": "knowhub-cross-space-ui:cd9-refresh-318f567d93b6",
+      "image_revision_label": "cd9b8781620a32d0edbaec40c2698c3c2a2c2329",
+      "task_label": "cross-workspace-qa",
+      "compose_project": "knowhub-cross-space-live-qa-bc3361b2",
+      "compose_config_hash": "5817ebc2bbe5ed44077f72179df58603599129dec9e9c9efa114d941c2a57e7c"
+    }
+  },
+  "frontend_origin_kind": "loopback-verified-frontend",
+  "app_tunnel_ready": true,
+  "driver_exit_code": 1,
+  "driver_summary": {
+    "status": "FAIL",
+    "receipt_path": "E:\\AIData\\orca\\WeKnora\\web-access-foundation\\docs\\qa\\cross-workspace\\live-acceptance\\ui-refresh\\browser-chat\\browser-receipt.json",
+    "steps": {
+      "login": true,
+      "open_composer": true,
+      "catalog_scope_visibility": true,
+      "selected_empty_error_and_send_blocked": true,
+      "select_abc_scope": true
+    },
+    "screenshots": [
+      "01-login-page.png",
+      "02-composer.png",
+      "03-scope-popover.png",
+      "04-selected-empty-error.png",
+      "05-scope-selected-abc.png",
+      "06-before-send.png",
+      "failure-send-scoped-chat.png",
+      "failure-send-scoped-chat.png"
+    ],
+    "chat": null,
+    "failure": {
+      "step": "send-scoped-chat",
+      "message": "timed out waiting for /platform/chat/ navigation after send click"
+    }
+  },
+  "browser_receipt_present": true,
+  "finished_at": "2026-12-15T09:26:14.561272+00:00"
+}

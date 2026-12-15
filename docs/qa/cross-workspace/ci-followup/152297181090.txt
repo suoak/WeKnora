@@ -1,0 +1,710 @@
+﻿2026-12-15T05:41:11.2279993Z Current runner version: '2.338.2'
+2026-12-15T05:41:11.2303637Z ##[group]Runner Image Provisioner
+2026-12-15T05:41:11.2304521Z Hosted Compute Agent
+2026-12-15T05:41:11.2305262Z Version: 20261111.635
+2026-12-15T05:41:11.2305955Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-15T05:41:11.2306769Z Build Date: 2026-11-11T01:49:01Z
+2026-12-15T05:41:11.2307451Z Worker ID: {525afe44-85d5-406f-b19e-832967947e01}
+2026-12-15T05:41:11.2308148Z Region: centralus
+2026-12-15T05:41:11.2308777Z Cloud: Azure
+2026-12-15T05:41:11.2309359Z ##[endgroup]
+2026-12-15T05:41:11.2310844Z ##[group]Operating System
+2026-12-15T05:41:11.2311715Z Ubuntu
+2026-12-15T05:41:11.2312250Z 26.04.1
+2026-12-15T05:41:11.2312863Z LTS
+2026-12-15T05:41:11.2313423Z ##[endgroup]
+2026-12-15T05:41:11.2314001Z ##[group]Runner Image
+2026-12-15T05:41:11.2314616Z Image: ubuntu-26.04
+2026-12-15T05:41:11.2315178Z Version: 20261129.15.1
+2026-12-15T05:41:11.2316579Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-15T05:41:11.2318266Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+2026-12-15T05:41:11.2319327Z ##[endgroup]
+2026-12-15T05:41:11.2320555Z ##[group]GITHUB_TOKEN Permissions
+2026-12-15T05:41:11.2323132Z Contents: read
+2026-12-15T05:41:11.2323731Z Metadata: read
+2026-12-15T05:41:11.2324394Z ##[endgroup]
+2026-12-15T05:41:11.2326673Z Secret source: Actions
+2026-12-15T05:41:11.2327733Z Cache mode: write
+2026-12-15T05:41:11.2328861Z Prepare workflow directory
+2026-12-15T05:41:11.2857920Z Prepare all required actions
+2026-12-15T05:41:11.2898281Z Getting action download info
+2026-12-15T05:41:11.6242269Z Download action repository 'actions/checkout@v6' (SHA:d23441a48e516b6c34aea4fa41551a30e30af803)
+2026-12-15T05:41:11.6965143Z Download action repository 'actions/setup-go@v6' (SHA:924ae3a1cded613372ab5595356fb5720e22ba16)
+2026-12-15T05:41:12.1845419Z Complete job name: Format, vet, test, and build
+2026-12-15T05:41:12.2491824Z ##[group]Run actions/checkout@v6
+2026-12-15T05:41:12.2492432Z with:
+2026-12-15T05:41:12.2492739Z   fetch-depth: 0
+2026-12-15T05:41:12.2493078Z   repository: suoak/WeKnora
+2026-12-15T05:41:12.2495725Z   token: ***
+2026-12-15T05:41:12.2496038Z   ssh-strict: true
+2026-12-15T05:41:12.2496361Z   ssh-user: git
+2026-12-15T05:41:12.2496697Z   persist-credentials: true
+2026-12-15T05:41:12.2497053Z   clean: true
+2026-12-15T05:41:12.2497377Z   sparse-checkout-cone-mode: true
+2026-12-15T05:41:12.2497756Z   fetch-tags: false
+2026-12-15T05:41:12.2498091Z   show-progress: true
+2026-12-15T05:41:12.2498430Z   lfs: false
+2026-12-15T05:41:12.2498742Z   submodules: false
+2026-12-15T05:41:12.2499075Z   set-safe-directory: true
+2026-12-15T05:41:12.2499460Z   allow-unsafe-pr-checkout: false
+2026-12-15T05:41:12.2499919Z env:
+2026-12-15T05:41:12.2500213Z   GO_VERSION: 1.26
+2026-12-15T05:41:12.2500580Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:41:12.2501093Z   LOG_FORMAT: 
+2026-12-15T05:41:12.2501487Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:41:12.2501920Z ##[endgroup]
+2026-12-15T05:41:12.4452468Z Syncing repository: suoak/WeKnora
+2026-12-15T05:41:12.4454509Z ##[group]Getting Git version info
+2026-12-15T05:41:12.4455286Z Working directory is '/home/runner/work/WeKnora/WeKnora'
+2026-12-15T05:41:12.4456401Z [command]/usr/bin/git version
+2026-12-15T05:41:12.4482179Z git version 2.56.1
+2026-12-15T05:41:12.4484485Z ##[endgroup]
+2026-12-15T05:41:12.4498404Z Temporarily overriding HOME='/home/runner/work/_temp/5609f557-f26c-4900-bc43-5d4562fcbc20' before making global git config changes
+2026-12-15T05:41:12.4499942Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-15T05:41:12.4504414Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/WeKnora/WeKnora
+2026-12-15T05:41:12.4567464Z Deleting the contents of '/home/runner/work/WeKnora/WeKnora'
+2026-12-15T05:41:12.4570426Z ##[group]Determining repository object format
+2026-12-15T05:41:12.4572741Z ##[endgroup]
+2026-12-15T05:41:12.4573913Z ##[group]Initializing the repository
+2026-12-15T05:41:12.4576559Z [command]/usr/bin/git init /home/runner/work/WeKnora/WeKnora
+2026-12-15T05:41:12.4657723Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-15T05:41:12.4658850Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-15T05:41:12.4659630Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-15T05:41:12.4660239Z hint: call:
+2026-12-15T05:41:12.4660544Z hint:
+2026-12-15T05:41:12.4661133Z hint: 	git config --global init.defaultBranch <name>
+2026-12-15T05:41:12.4661583Z hint:
+2026-12-15T05:41:12.4662108Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-15T05:41:12.4662883Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-15T05:41:12.4663503Z hint:
+2026-12-15T05:41:12.4663831Z hint: 	git branch -m <name>
+2026-12-15T05:41:12.4664267Z hint:
+2026-12-15T05:41:12.4664906Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-15T05:41:12.4666095Z Initialized empty Git repository in /home/runner/work/WeKnora/WeKnora/.git/
+2026-12-15T05:41:12.4677695Z [command]/usr/bin/git remote add origin https://github.com/suoak/WeKnora
+2026-12-15T05:41:12.4729853Z ##[endgroup]
+2026-12-15T05:41:12.4730447Z ##[group]Disabling automatic garbage collection
+2026-12-15T05:41:12.4733960Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-15T05:41:12.4788188Z ##[endgroup]
+2026-12-15T05:41:12.4789043Z ##[group]Setting up auth
+2026-12-15T05:41:12.4789683Z Removing SSH command configuration
+2026-12-15T05:41:12.4799350Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-15T05:41:12.4833170Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-15T05:41:12.5269490Z Removing HTTP extra header
+2026-12-15T05:41:12.5275170Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-15T05:41:12.5310336Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-15T05:41:12.5567766Z Removing includeIf entries pointing to credentials config files
+2026-12-15T05:41:12.5573885Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-15T05:41:12.5608400Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-15T05:41:12.5875800Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-15T05:41:12.5916416Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path /home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:41:12.5949389Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:41:12.5987440Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:41:12.6018949Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:41:12.6048183Z ##[endgroup]
+2026-12-15T05:41:12.6049027Z ##[group]Fetching the repository
+2026-12-15T05:41:12.6056453Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules origin +refs/heads/*:refs/remotes/origin/* +refs/tags/*:refs/tags/* +f6655490a6e397339532e86f329f6554aa10d14b:refs/remotes/pull/637/merge
+2026-12-15T05:41:23.1981935Z From https://github.com/suoak/WeKnora
+2026-12-15T05:41:23.1984735Z  * [new branch]          acceptance/feishu-final-131513319        -> origin/acceptance/feishu-final-131513319
+2026-12-15T05:41:23.1985587Z  * [new branch]          acceptance/feishu-final-1bd713001        -> origin/acceptance/feishu-final-1bd713001
+2026-12-15T05:41:23.1986410Z  * [new branch]          acceptance/feishu-reliability-20261210   -> origin/acceptance/feishu-reliability-20261210
+2026-12-15T05:41:23.1987327Z  * [new branch]          audit/approved-sync-snapshot-startup-20261201 -> origin/audit/approved-sync-snapshot-startup-20261201
+2026-12-15T05:41:23.1988192Z  * [new branch]          audit/approved-sync-startup-20261201     -> origin/audit/approved-sync-startup-20261201
+2026-12-15T05:41:23.1989114Z  * [new branch]          audit/wiki-gateway-id-smoke-20261201     -> origin/audit/wiki-gateway-id-smoke-20261201
+2026-12-15T05:41:23.1990050Z  * [new branch]          chore/knowledge-asset-test-consolidation-p0 -> origin/chore/knowledge-asset-test-consolidation-p0
+2026-12-15T05:41:23.1991136Z  * [new branch]          feat/feishu-final-ci-format              -> origin/feat/feishu-final-ci-format
+2026-12-15T05:41:23.1992037Z  * [new branch]          feat/feishu-upstream-batch4-probes       -> origin/feat/feishu-upstream-batch4-probes
+2026-12-15T05:41:23.1992868Z  * [new branch]          feat/feishu-wiki-explicit-target         -> origin/feat/feishu-wiki-explicit-target
+2026-12-15T05:41:23.1993699Z  * [new branch]          feat/knowledge-asset-journal-p0          -> origin/feat/knowledge-asset-journal-p0
+2026-12-15T05:41:23.1994697Z  * [new branch]          feat/knowledge-asset-lifecycle-p0        -> origin/feat/knowledge-asset-lifecycle-p0
+2026-12-15T05:41:23.1995939Z  * [new branch]          feat/knowledge-asset-recovery-p0         -> origin/feat/knowledge-asset-recovery-p0
+2026-12-15T05:41:23.1996785Z  * [new branch]          feat/knowledge-asset-runtime-p0          -> origin/feat/knowledge-asset-runtime-p0
+2026-12-15T05:41:23.1997601Z  * [new branch]          feat/knowledge-asset-test-host-p0        -> origin/feat/knowledge-asset-test-host-p0
+2026-12-15T05:41:23.1998508Z  * [new branch]          feat/knowledge-resource-authorizer-p0    -> origin/feat/knowledge-resource-authorizer-p0
+2026-12-15T05:41:23.1999365Z  * [new branch]          feat/web-knowledge-access-core           -> origin/feat/web-knowledge-access-core
+2026-12-15T05:41:23.2000150Z  * [new branch]          feat/web-knowledge-scope-ui              -> origin/feat/web-knowledge-scope-ui
+2026-12-15T05:41:23.2001111Z  * [new branch]          feat/web-workspace-access-foundation     -> origin/feat/web-workspace-access-foundation
+2026-12-15T05:41:23.2001954Z  * [new branch]          fix/feishu-expired-worker-convergence    -> origin/fix/feishu-expired-worker-convergence
+2026-12-15T05:41:23.2002938Z  * [new branch]          fix/feishu-upstream-batch1-security-checkpoints -> origin/fix/feishu-upstream-batch1-security-checkpoints
+2026-12-15T05:41:23.2003890Z  * [new branch]          fix/feishu-upstream-batch2-token-editor  -> origin/fix/feishu-upstream-batch2-token-editor
+2026-12-15T05:41:23.2004756Z  * [new branch]          fix/feishu-upstream-batch3-content       -> origin/fix/feishu-upstream-batch3-content
+2026-12-15T05:41:23.2005576Z  * [new branch]          fix/knowledge-asset-manifest-scope-p0    -> origin/fix/knowledge-asset-manifest-scope-p0
+2026-12-15T05:41:23.2006428Z  * [new branch]          fix/knowledge-asset-owner-version-p0     -> origin/fix/knowledge-asset-owner-version-p0
+2026-12-15T05:41:23.2007268Z  * [new branch]          fix/knowledge-asset-query-alias-p0       -> origin/fix/knowledge-asset-query-alias-p0
+2026-12-15T05:41:23.2008342Z  * [new branch]          fix/knowledge-asset-response-fence-p0    -> origin/fix/knowledge-asset-response-fence-p0
+2026-12-15T05:41:23.2009295Z  * [new branch]          fix/knowledge-asset-source-query-scope-p0 -> origin/fix/knowledge-asset-source-query-scope-p0
+2026-12-15T05:41:23.2010339Z  * [new branch]          fix/knowledge-asset-wiki-holds-p0        -> origin/fix/knowledge-asset-wiki-holds-p0
+2026-12-15T05:41:23.2011164Z  * [new branch]          fix/knowledge-asset-wiki-retention-guard-p0 -> origin/fix/knowledge-asset-wiki-retention-guard-p0
+2026-12-15T05:41:23.2011751Z  * [new branch]          fix/knowledge-asset-wiki-source-shape-p0 -> origin/fix/knowledge-asset-wiki-source-shape-p0
+2026-12-15T05:41:23.2012346Z  * [new branch]          fix/phase3-personal-cancel-isolation-20261130 -> origin/fix/phase3-personal-cancel-isolation-20261130
+2026-12-15T05:41:23.2012902Z  * [new branch]          fix/retention-receipts-20261214          -> origin/fix/retention-receipts-20261214
+2026-12-15T05:41:23.2013411Z  * [new branch]          fix/wiki-derived-output-contract         -> origin/fix/wiki-derived-output-contract
+2026-12-15T05:41:23.2013930Z  * [new branch]          fix/wiki-derived-page-refresh            -> origin/fix/wiki-derived-page-refresh
+2026-12-15T05:41:23.2014468Z  * [new branch]          fix/wiki-historical-topic-revalidation   -> origin/fix/wiki-historical-topic-revalidation
+2026-12-15T05:41:23.2015003Z  * [new branch]          fix/wiki-verified-source-refresh         -> origin/fix/wiki-verified-source-refresh
+2026-12-15T05:41:23.2015510Z  * [new branch]          integration/knowledge-asset-p0           -> origin/integration/knowledge-asset-p0
+2026-12-15T05:41:23.2016031Z  * [new branch]          integration/upstream-v091-p0-candidate   -> origin/integration/upstream-v091-p0-candidate
+2026-12-15T05:41:23.2016483Z  * [new branch]          main                                     -> origin/main
+2026-12-15T05:41:23.2017100Z  * [new branch]          ops/platform-users-docreader-material    -> origin/ops/platform-users-docreader-material
+2026-12-15T05:41:23.2018134Z  * [new branch]          release/knowhub-wiki-6408f529c           -> origin/release/knowhub-wiki-6408f529c
+2026-12-15T05:41:23.2018904Z  * [new branch]          suoak/gitlab-admission-p0                -> origin/suoak/gitlab-admission-p0
+2026-12-15T05:41:23.2019561Z  * [new branch]          suoak/gitlab-durable-only-settlement     -> origin/suoak/gitlab-durable-only-settlement
+2026-12-15T05:41:23.2020070Z  * [new branch]          suoak/gitlab-p0-release                  -> origin/suoak/gitlab-p0-release
+2026-12-15T05:41:23.2020567Z  * [new branch]          suoak/gitlab-status-audit-compat         -> origin/suoak/gitlab-status-audit-compat
+2026-12-15T05:41:23.2021282Z  * [new branch]          suoak/historical-owner-audit-evidence    -> origin/suoak/historical-owner-audit-evidence
+2026-12-15T05:41:23.2021835Z  * [new branch]          suoak/history-attribution-supplement     -> origin/suoak/history-attribution-supplement
+2026-12-15T05:41:23.2022431Z  * [new branch]          suoak/production-retention-alerts-20261213 -> origin/suoak/production-retention-alerts-20261213
+2026-12-15T05:41:23.2022974Z  * [new branch]          suoak/submitter-ui-simplify              -> origin/suoak/submitter-ui-simplify
+2026-12-15T05:41:23.2023507Z  * [new branch]          suoak/wiki-bookkeeping-proof-retention   -> origin/suoak/wiki-bookkeeping-proof-retention
+2026-12-15T05:41:23.2024042Z  * [new branch]          suoak/wiki-durable-map-stages            -> origin/suoak/wiki-durable-map-stages
+2026-12-15T05:41:23.2024565Z  * [new branch]          suoak/wiki-finalize-proof-preflight      -> origin/suoak/wiki-finalize-proof-preflight
+2026-12-15T05:41:23.2025091Z  * [new branch]          suoak/wiki-known-result-rebuild          -> origin/suoak/wiki-known-result-rebuild
+2026-12-15T05:41:23.2025694Z  * [new branch]          suoak/wiki-manifest-finalize-release-a02392fb7a6f -> origin/suoak/wiki-manifest-finalize-release-a02392fb7a6f
+2026-12-15T05:41:23.2026365Z  * [new branch]          suoak/wiki-ordinary-closeout-release-0ff8669433bd -> origin/suoak/wiki-ordinary-closeout-release-0ff8669433bd
+2026-12-15T05:41:23.2027036Z  * [new branch]          suoak/wiki-ordinary-closeout-release-83ae2a6b89d0 -> origin/suoak/wiki-ordinary-closeout-release-83ae2a6b89d0
+2026-12-15T05:41:23.2027826Z  * [new branch]          suoak/wiki-ordinary-closeout-release-a063686ac228 -> origin/suoak/wiki-ordinary-closeout-release-a063686ac228
+2026-12-15T05:41:23.2028415Z  * [new branch]          suoak/wiki-ordinary-durable-resume       -> origin/suoak/wiki-ordinary-durable-resume
+2026-12-15T05:41:23.2113016Z  * [new branch]          suoak/wiki-ordinary-promotion-proof      -> origin/suoak/wiki-ordinary-promotion-proof
+2026-12-15T05:41:23.2114191Z  * [new branch]          suoak/wiki-page-epoch-release-0b4251f77e2e -> origin/suoak/wiki-page-epoch-release-0b4251f77e2e
+2026-12-15T05:41:23.2114894Z  * [new branch]          suoak/wiki-page-epoch-timezone           -> origin/suoak/wiki-page-epoch-timezone
+2026-12-15T05:41:23.2115420Z  * [new branch]          suoak/wiki-preserve-reparse-pages        -> origin/suoak/wiki-preserve-reparse-pages
+2026-12-15T05:41:23.2116009Z  * [new branch]          suoak/wiki-producer-page-proof-scope     -> origin/suoak/wiki-producer-page-proof-scope
+2026-12-15T05:41:23.2116585Z  * [new branch]          suoak/wiki-proof-batch-convergence       -> origin/suoak/wiki-proof-batch-convergence
+2026-12-15T05:41:23.2117205Z  * [new branch]          suoak/wiki-publication-convergence       -> origin/suoak/wiki-publication-convergence
+2026-12-15T05:41:23.2117713Z  * [new branch]          suoak/wiki-rearm-fresh-spans             -> origin/suoak/wiki-rearm-fresh-spans
+2026-12-15T05:41:23.2118247Z  * [new branch]          suoak/wiki-recovery-claim-budget-fence   -> origin/suoak/wiki-recovery-claim-budget-fence
+2026-12-15T05:41:23.2118785Z  * [new branch]          suoak/wiki-refresh-bounded-scope         -> origin/suoak/wiki-refresh-bounded-scope
+2026-12-15T05:41:23.2119341Z  * [new branch]          suoak/wiki-replacement-generation-inputs -> origin/suoak/wiki-replacement-generation-inputs
+2026-12-15T05:41:23.2120223Z  * [new branch]          suoak/wiki-replacement-generation-scope  -> origin/suoak/wiki-replacement-generation-scope
+2026-12-15T05:41:23.2121135Z  * [new branch]          suoak/wiki-single-page-refresh-release-fab8e1129559 -> origin/suoak/wiki-single-page-refresh-release-fab8e1129559
+2026-12-15T05:41:23.2121781Z  * [new branch]          suoak/wiki-single-page-repair            -> origin/suoak/wiki-single-page-repair
+2026-12-15T05:41:23.2122320Z  * [new branch]          suoak/wiki-source-trigger-reconciliation -> origin/suoak/wiki-source-trigger-reconciliation
+2026-12-15T05:41:23.2122893Z  * [new branch]          suoak/wiki-stable-recovery-prompts       -> origin/suoak/wiki-stable-recovery-prompts
+2026-12-15T05:41:23.2123430Z  * [new branch]          suoak/wiki-stable-recovery-release-7e69  -> origin/suoak/wiki-stable-recovery-release-7e69
+2026-12-15T05:41:23.2124354Z  * [new branch]          suoak/提交人优化                    -> origin/suoak/提交人优化
+2026-12-15T05:41:23.2124802Z  * [new branch]          suoak/版本优化1213                   -> origin/suoak/版本优化1213
+2026-12-15T05:41:23.2125319Z  * [new branch]          wip/feishu-docx-drawing-descr-normalization -> origin/wip/feishu-docx-drawing-descr-normalization
+2026-12-15T05:41:23.2125817Z  * [new tag]             v0.1.0-custom.1                          -> v0.1.0-custom.1
+2026-12-15T05:41:23.2126211Z  * [new tag]             v0.8.0-knowhub.23-rc2                    -> v0.8.0-knowhub.23-rc2
+2026-12-15T05:41:23.2126606Z  * [new tag]             v0.8.0-knowhub.7-fad357ba                -> v0.8.0-knowhub.7-fad357ba
+2026-12-15T05:41:23.2126993Z  * [new ref]             f6655490a6e397339532e86f329f6554aa10d14b -> pull/637/merge
+2026-12-15T05:41:23.2128137Z ##[endgroup]
+2026-12-15T05:41:23.2128473Z ##[group]Determining the checkout info
+2026-12-15T05:41:23.2128811Z ##[endgroup]
+2026-12-15T05:41:23.2129080Z [command]/usr/bin/git sparse-checkout disable
+2026-12-15T05:41:23.2129645Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-15T05:41:23.2130346Z ##[group]Checking out the ref
+2026-12-15T05:41:23.2130658Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/637/merge
+2026-12-15T05:41:24.3207828Z Updating files:  19% (2290/11820)
+2026-12-15T05:41:24.3698491Z Updating files:  20% (2364/11820)
+2026-12-15T05:41:24.3749245Z Updating files:  21% (2483/11820)
+2026-12-15T05:41:24.3816467Z Updating files:  22% (2601/11820)
+2026-12-15T05:41:24.3860317Z Updating files:  23% (2719/11820)
+2026-12-15T05:41:24.3928495Z Updating files:  24% (2837/11820)
+2026-12-15T05:41:24.4041657Z Updating files:  25% (2955/11820)
+2026-12-15T05:41:24.4105955Z Updating files:  26% (3074/11820)
+2026-12-15T05:41:24.4191063Z Updating files:  27% (3192/11820)
+2026-12-15T05:41:24.4265535Z Updating files:  28% (3310/11820)
+2026-12-15T05:41:24.4342504Z Updating files:  29% (3428/11820)
+2026-12-15T05:41:24.4451188Z Updating files:  30% (3546/11820)
+2026-12-15T05:41:24.4503001Z Updating files:  31% (3665/11820)
+2026-12-15T05:41:24.4552598Z Updating files:  32% (3783/11820)
+2026-12-15T05:41:24.4667482Z Updating files:  33% (3901/11820)
+2026-12-15T05:41:24.4747716Z Updating files:  34% (4019/11820)
+2026-12-15T05:41:24.4802664Z Updating files:  35% (4137/11820)
+2026-12-15T05:41:24.4880605Z Updating files:  36% (4256/11820)
+2026-12-15T05:41:24.4954316Z Updating files:  37% (4374/11820)
+2026-12-15T05:41:24.5275156Z Updating files:  38% (4492/11820)
+2026-12-15T05:41:24.5419309Z Updating files:  39% (4610/11820)
+2026-12-15T05:41:24.5872381Z Updating files:  40% (4728/11820)
+2026-12-15T05:41:24.6066289Z Updating files:  41% (4847/11820)
+2026-12-15T05:41:24.6189286Z Updating files:  42% (4965/11820)
+2026-12-15T05:41:24.6271523Z Updating files:  43% (5083/11820)
+2026-12-15T05:41:24.6369089Z Updating files:  44% (5201/11820)
+2026-12-15T05:41:24.6452202Z Updating files:  45% (5319/11820)
+2026-12-15T05:41:24.6597373Z Updating files:  46% (5438/11820)
+2026-12-15T05:41:24.6649107Z Updating files:  47% (5556/11820)
+2026-12-15T05:41:24.6703216Z Updating files:  48% (5674/11820)
+2026-12-15T05:41:24.6802553Z Updating files:  49% (5792/11820)
+2026-12-15T05:41:24.6893989Z Updating files:  50% (5910/11820)
+2026-12-15T05:41:24.7003018Z Updating files:  51% (6029/11820)
+2026-12-15T05:41:24.7061299Z Updating files:  52% (6147/11820)
+2026-12-15T05:41:24.7143092Z Updating files:  53% (6265/11820)
+2026-12-15T05:41:24.7217174Z Updating files:  54% (6383/11820)
+2026-12-15T05:41:24.7283205Z Updating files:  55% (6501/11820)
+2026-12-15T05:41:24.7349670Z Updating files:  56% (6620/11820)
+2026-12-15T05:41:24.7417380Z Updating files:  57% (6738/11820)
+2026-12-15T05:41:24.7487206Z Updating files:  58% (6856/11820)
+2026-12-15T05:41:24.7555691Z Updating files:  59% (6974/11820)
+2026-12-15T05:41:24.7620834Z Updating files:  60% (7092/11820)
+2026-12-15T05:41:24.7690239Z Updating files:  61% (7211/11820)
+2026-12-15T05:41:24.7756219Z Updating files:  62% (7329/11820)
+2026-12-15T05:41:24.7826822Z Updating files:  63% (7447/11820)
+2026-12-15T05:41:24.7907806Z Updating files:  64% (7565/11820)
+2026-12-15T05:41:24.7985239Z Updating files:  65% (7683/11820)
+2026-12-15T05:41:24.8056271Z Updating files:  66% (7802/11820)
+2026-12-15T05:41:24.8127813Z Updating files:  67% (7920/11820)
+2026-12-15T05:41:24.8222976Z Updating files:  68% (8038/11820)
+2026-12-15T05:41:24.8308693Z Updating files:  69% (8156/11820)
+2026-12-15T05:41:24.8371785Z Updating files:  70% (8274/11820)
+2026-12-15T05:41:24.8438556Z Updating files:  71% (8393/11820)
+2026-12-15T05:41:24.8502522Z Updating files:  72% (8511/11820)
+2026-12-15T05:41:24.8567395Z Updating files:  73% (8629/11820)
+2026-12-15T05:41:24.8630390Z Updating files:  74% (8747/11820)
+2026-12-15T05:41:24.8700235Z Updating files:  75% (8865/11820)
+2026-12-15T05:41:24.8777862Z Updating files:  76% (8984/11820)
+2026-12-15T05:41:24.8875780Z Updating files:  77% (9102/11820)
+2026-12-15T05:41:24.8947512Z Updating files:  78% (9220/11820)
+2026-12-15T05:41:24.9025350Z Updating files:  79% (9338/11820)
+2026-12-15T05:41:24.9084017Z Updating files:  80% (9456/11820)
+2026-12-15T05:41:24.9141331Z Updating files:  81% (9575/11820)
+2026-12-15T05:41:24.9208526Z Updating files:  82% (9693/11820)
+2026-12-15T05:41:24.9269188Z Updating files:  83% (9811/11820)
+2026-12-15T05:41:24.9324922Z Updating files:  84% (9929/11820)
+2026-12-15T05:41:24.9390010Z Updating files:  85% (10047/11820)
+2026-12-15T05:41:24.9459279Z Updating files:  86% (10166/11820)
+2026-12-15T05:41:24.9527312Z Updating files:  87% (10284/11820)
+2026-12-15T05:41:24.9584773Z Updating files:  88% (10402/11820)
+2026-12-15T05:41:24.9645566Z Updating files:  89% (10520/11820)
+2026-12-15T05:41:24.9712745Z Updating files:  90% (10638/11820)
+2026-12-15T05:41:24.9796597Z Updating files:  91% (10757/11820)
+2026-12-15T05:41:24.9846100Z Updating files:  92% (10875/11820)
+2026-12-15T05:41:24.9885177Z Updating files:  93% (10993/11820)
+2026-12-15T05:41:24.9923119Z Updating files:  94% (11111/11820)
+2026-12-15T05:41:24.9968912Z Updating files:  95% (11229/11820)
+2026-12-15T05:41:25.0034931Z Updating files:  96% (11348/11820)
+2026-12-15T05:41:25.0102144Z Updating files:  97% (11466/11820)
+2026-12-15T05:41:25.0212849Z Updating files:  98% (11584/11820)
+2026-12-15T05:41:25.1725726Z Updating files:  99% (11702/11820)
+2026-12-15T05:41:25.1726315Z Updating files: 100% (11820/11820)
+2026-12-15T05:41:25.1726671Z Updating files: 100% (11820/11820), done.
+2026-12-15T05:41:25.1823700Z Note: switching to 'refs/remotes/pull/637/merge'.
+2026-12-15T05:41:25.1824005Z 
+2026-12-15T05:41:25.1824224Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-15T05:41:25.1824608Z changes and commit them, and you can discard any commits you make in this
+2026-12-15T05:41:25.1824979Z state without impacting any branches by switching back to a branch.
+2026-12-15T05:41:25.1825273Z 
+2026-12-15T05:41:25.1825465Z If you want to create a new branch to retain commits you create, you may
+2026-12-15T05:41:25.1825945Z do so (now or later) by using -c with the switch command. Example:
+2026-12-15T05:41:25.1826218Z 
+2026-12-15T05:41:25.1826342Z   git switch -c <new-branch-name>
+2026-12-15T05:41:25.1826529Z 
+2026-12-15T05:41:25.1826915Z Or undo this operation with:
+2026-12-15T05:41:25.1827102Z 
+2026-12-15T05:41:25.1827211Z   git switch -
+2026-12-15T05:41:25.1827349Z 
+2026-12-15T05:41:25.1827575Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-15T05:41:25.1827886Z 
+2026-12-15T05:41:25.1828227Z HEAD is now at f6655490a Merge 7095948b94143441be003e92432c335455a619ac into ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:41:25.1933515Z ##[endgroup]
+2026-12-15T05:41:25.1983759Z [command]/usr/bin/git log -1 --format=%H
+2026-12-15T05:41:25.2009991Z f6655490a6e397339532e86f329f6554aa10d14b
+2026-12-15T05:41:25.2245063Z ##[group]Run actions/setup-go@v6
+2026-12-15T05:41:25.2245257Z with:
+2026-12-15T05:41:25.2245408Z   go-version: 1.26
+2026-12-15T05:41:25.2245557Z   cache: true
+2026-12-15T05:41:25.2245709Z   check-latest: false
+2026-12-15T05:41:25.2247345Z   token: ***
+2026-12-15T05:41:25.2247489Z env:
+2026-12-15T05:41:25.2247628Z   GO_VERSION: 1.26
+2026-12-15T05:41:25.2247811Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:41:25.2248038Z   LOG_FORMAT: 
+2026-12-15T05:41:25.2248232Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:41:25.2248450Z ##[endgroup]
+2026-12-15T05:41:25.3267763Z Setup go version spec 1.26
+2026-12-15T05:41:25.3312623Z Found in cache @ /opt/hostedtoolcache/go/1.26.11/x64
+2026-12-15T05:41:25.3314570Z Added go to the path
+2026-12-15T05:41:25.3317432Z Successfully set up Go version 1.26
+2026-12-15T05:41:25.3831357Z [command]/opt/hostedtoolcache/go/1.26.11/x64/bin/go env GOMODCACHE
+2026-12-15T05:41:25.3865559Z [command]/opt/hostedtoolcache/go/1.26.11/x64/bin/go env GOCACHE
+2026-12-15T05:41:25.3918717Z /home/runner/go/pkg/mod
+2026-12-15T05:41:25.3923712Z /home/runner/.cache/go-build
+2026-12-15T05:41:25.5384075Z Cache hit for: setup-go-Linux-x64-ubuntu26-go-1.26.11-be01dbd27392d9581e90ee3f29ed2e0b79929896d9e691d2406840619e0d726d
+2026-12-15T05:41:26.7048919Z Received 130023424 of 834434320 (15.6%), 124.0 MBs/sec
+2026-12-15T05:41:27.7032238Z Received 297795584 of 834434320 (35.7%), 142.0 MBs/sec
+2026-12-15T05:41:28.6998479Z Received 465567744 of 834434320 (55.8%), 148.0 MBs/sec
+2026-12-15T05:41:29.7046950Z Received 633339904 of 834434320 (75.9%), 150.8 MBs/sec
+2026-12-15T05:41:30.7157847Z Received 801112064 of 834434320 (96.0%), 152.6 MBs/sec
+2026-12-15T05:41:31.0039769Z Received 834434320 of 834434320 (100.0%), 150.0 MBs/sec
+2026-12-15T05:41:31.0040728Z Cache Size: ~796 MB (834434320 B)
+2026-12-15T05:41:31.0183058Z [command]/usr/bin/tar -xf /home/runner/work/_temp/1dd39ae0-3b9e-4bbf-bf9f-41f5dfc2759c/cache.tzst -P -C /home/runner/work/WeKnora/WeKnora --use-compress-program unzstd
+2026-12-15T05:41:43.6606517Z Cache restored successfully
+2026-12-15T05:41:43.7079109Z Cache restored from key: setup-go-Linux-x64-ubuntu26-go-1.26.11-be01dbd27392d9581e90ee3f29ed2e0b79929896d9e691d2406840619e0d726d
+2026-12-15T05:41:43.7099710Z go version go1.26.11 linux/amd64
+2026-12-15T05:41:43.7099874Z 
+2026-12-15T05:41:43.7100153Z ##[group]go env
+2026-12-15T05:41:43.7848196Z AR='ar'
+2026-12-15T05:41:43.7848474Z CC='gcc'
+2026-12-15T05:41:43.7848724Z CGO_CFLAGS='-O2 -g'
+2026-12-15T05:41:43.7849061Z CGO_CPPFLAGS=''
+2026-12-15T05:41:43.7849371Z CGO_CXXFLAGS='-O2 -g'
+2026-12-15T05:41:43.7849626Z CGO_ENABLED='1'
+2026-12-15T05:41:43.7849825Z CGO_FFLAGS='-O2 -g'
+2026-12-15T05:41:43.7850011Z CGO_LDFLAGS='-O2 -g'
+2026-12-15T05:41:43.7850176Z CXX='g++'
+2026-12-15T05:41:43.7850322Z GCCGO='gccgo'
+2026-12-15T05:41:43.7850474Z GO111MODULE=''
+2026-12-15T05:41:43.7850622Z GOAMD64='v1'
+2026-12-15T05:41:43.7850766Z GOARCH='amd64'
+2026-12-15T05:41:43.7851125Z GOAUTH='netrc'
+2026-12-15T05:41:43.7851359Z GOBIN=''
+2026-12-15T05:41:43.7851586Z GOCACHE='/home/runner/.cache/go-build'
+2026-12-15T05:41:43.7851791Z GOCACHEPROG=''
+2026-12-15T05:41:43.7851939Z GODEBUG=''
+2026-12-15T05:41:43.7852101Z GOENV='/home/runner/.config/go/env'
+2026-12-15T05:41:43.7852287Z GOEXE=''
+2026-12-15T05:41:43.7852427Z GOEXPERIMENT=''
+2026-12-15T05:41:43.7852577Z GOFIPS140='off'
+2026-12-15T05:41:43.7852727Z GOFLAGS=''
+2026-12-15T05:41:43.7853190Z GOGCCFLAGS='-fPIC -m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=/tmp/go-build1640777532=/tmp/go-build -gno-record-gcc-switches'
+2026-12-15T05:41:43.7853646Z GOHOSTARCH='amd64'
+2026-12-15T05:41:43.7853798Z GOHOSTOS='linux'
+2026-12-15T05:41:43.7853956Z GOINSECURE=''
+2026-12-15T05:41:43.7854139Z GOMOD='/home/runner/work/WeKnora/WeKnora/go.mod'
+2026-12-15T05:41:43.7854372Z GOMODCACHE='/home/runner/go/pkg/mod'
+2026-12-15T05:41:43.7854559Z GONOPROXY=''
+2026-12-15T05:41:43.7854705Z GONOSUMDB=''
+2026-12-15T05:41:43.7854845Z GOOS='linux'
+2026-12-15T05:41:43.7855227Z GOPATH='/home/runner/go'
+2026-12-15T05:41:43.7855392Z GOPRIVATE=''
+2026-12-15T05:41:43.7855591Z GOPROXY='https://proxy.golang.org,direct'
+2026-12-15T05:41:43.7855819Z GOROOT='/opt/hostedtoolcache/go/1.26.11/x64'
+2026-12-15T05:41:43.7856042Z GOSUMDB='sum.golang.org'
+2026-12-15T05:41:43.7856208Z GOTELEMETRY='local'
+2026-12-15T05:41:43.7856404Z GOTELEMETRYDIR='/home/runner/.config/go/telemetry'
+2026-12-15T05:41:43.7856618Z GOTMPDIR=''
+2026-12-15T05:41:43.7856765Z GOTOOLCHAIN='local'
+2026-12-15T05:41:43.7857003Z GOTOOLDIR='/opt/hostedtoolcache/go/1.26.11/x64/pkg/tool/linux_amd64'
+2026-12-15T05:41:43.7857253Z GOVCS=''
+2026-12-15T05:41:43.7857405Z GOVERSION='go1.26.11'
+2026-12-15T05:41:43.7857565Z GOWORK=''
+2026-12-15T05:41:43.7857716Z PKG_CONFIG='pkg-config'
+2026-12-15T05:41:43.7857826Z 
+2026-12-15T05:41:43.7858110Z ##[endgroup]
+2026-12-15T05:41:43.8452173Z ##[group]Run go mod download
+2026-12-15T05:41:43.8452517Z go mod download
+2026-12-15T05:41:43.8491526Z shell: /usr/bin/bash -e {0}
+2026-12-15T05:41:43.8491726Z env:
+2026-12-15T05:41:43.8491878Z   GO_VERSION: 1.26
+2026-12-15T05:41:43.8492073Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:41:43.8492290Z   LOG_FORMAT: 
+2026-12-15T05:41:43.8492478Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:41:43.8492703Z   GOTOOLCHAIN: local
+2026-12-15T05:41:43.8492868Z ##[endgroup]
+2026-12-15T05:42:16.0549343Z ##[group]Run bash ./scripts/check-license-bundle.sh
+2026-12-15T05:42:16.0549680Z bash ./scripts/check-license-bundle.sh
+2026-12-15T05:42:16.0550076Z bash ./scripts/test-license-bundle.sh
+2026-12-15T05:42:16.0582236Z shell: /usr/bin/bash -e {0}
+2026-12-15T05:42:16.0582429Z env:
+2026-12-15T05:42:16.0582585Z   GO_VERSION: 1.26
+2026-12-15T05:42:16.0582791Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:42:16.0583005Z   LOG_FORMAT: 
+2026-12-15T05:42:16.0583196Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:42:16.0583418Z   GOTOOLCHAIN: local
+2026-12-15T05:42:16.0583586Z ##[endgroup]
+2026-12-15T05:42:16.1579494Z mysql-v1.10.0.zip: OK
+2026-12-15T05:42:16.1629633Z go-m1cpu-v0.1.6.zip: OK
+2026-12-15T05:42:16.1843031Z mysql-v1.10.0.zip: OK
+2026-12-15T05:42:16.1892220Z go-m1cpu-v0.1.6.zip: OK
+2026-12-15T05:42:16.2669677Z License bundle packaging tests passed
+2026-12-15T05:42:16.2753409Z ##[group]Run if [ "pull_request" = "pull_request" ]; then
+2026-12-15T05:42:16.2753742Z if [ "pull_request" = "pull_request" ]; then
+2026-12-15T05:42:16.2754040Z   # Compare base..head, not the PR merge commit, so files changed only
+2026-12-15T05:42:16.2754390Z   # on main after the branch point are not attributed to this PR.
+2026-12-15T05:42:16.2754810Z   diff_range="ba519e5decbd989f01fe3c92fa2de376472d42ca...7095948b94143441be003e92432c335455a619ac"
+2026-12-15T05:42:16.2755153Z else
+2026-12-15T05:42:16.2755313Z   base="$BASE_SHA"
+2026-12-15T05:42:16.2755533Z   if [ -z "$base" ] || [[ "$base" =~ ^0+$ ]]; then
+2026-12-15T05:42:16.2755772Z     base=$(git rev-parse HEAD^)
+2026-12-15T05:42:16.2755959Z   fi
+2026-12-15T05:42:16.2756126Z   diff_range="$base..$GITHUB_SHA"
+2026-12-15T05:42:16.2756322Z fi
+2026-12-15T05:42:16.2756472Z unformatted=$(
+2026-12-15T05:42:16.2756776Z   git diff --name-only --diff-filter=ACMR -z "$diff_range" -- '*.go' ':!cli/**' |
+2026-12-15T05:42:16.2757075Z     xargs -0 -r gofmt -l
+2026-12-15T05:42:16.2757255Z )
+2026-12-15T05:42:16.2757414Z if [ -n "$unformatted" ]; then
+2026-12-15T05:42:16.2757661Z   echo "The following Go files are not gofmt-formatted:"
+2026-12-15T05:42:16.2757906Z   echo "$unformatted"
+2026-12-15T05:42:16.2758078Z   exit 1
+2026-12-15T05:42:16.2758225Z fi
+2026-12-15T05:42:16.2791512Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-15T05:42:16.2791751Z env:
+2026-12-15T05:42:16.2791894Z   GO_VERSION: 1.26
+2026-12-15T05:42:16.2792090Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:42:16.2792294Z   LOG_FORMAT: 
+2026-12-15T05:42:16.2792478Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:42:16.2792695Z   GOTOOLCHAIN: local
+2026-12-15T05:42:16.2792858Z ##[endgroup]
+2026-12-15T05:42:16.5958418Z ##[group]Run python3 scripts/model-catalog/generate.py --check
+2026-12-15T05:42:16.5958763Z python3 scripts/model-catalog/generate.py --check
+2026-12-15T05:42:16.5990359Z shell: /usr/bin/bash -e {0}
+2026-12-15T05:42:16.5990553Z env:
+2026-12-15T05:42:16.5990706Z   GO_VERSION: 1.26
+2026-12-15T05:42:16.5991032Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:42:16.5991348Z   LOG_FORMAT: 
+2026-12-15T05:42:16.5991550Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:42:16.5991776Z   GOTOOLCHAIN: local
+2026-12-15T05:42:16.5991937Z ##[endgroup]
+2026-12-15T05:42:16.6396761Z Verified 27 providers and 343 catalog rules
+2026-12-15T05:42:16.6473007Z ##[group]Run bash ./scripts/test-git-hooks.sh
+2026-12-15T05:42:16.6473288Z bash ./scripts/test-git-hooks.sh
+2026-12-15T05:42:16.6503017Z shell: /usr/bin/bash -e {0}
+2026-12-15T05:42:16.6503199Z env:
+2026-12-15T05:42:16.6503344Z   GO_VERSION: 1.26
+2026-12-15T05:42:16.6503539Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:42:16.6503745Z   LOG_FORMAT: 
+2026-12-15T05:42:16.6503930Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:42:16.6504147Z   GOTOOLCHAIN: local
+2026-12-15T05:42:16.6504309Z ##[endgroup]
+2026-12-15T05:42:16.6796989Z → go vet (all app packages, like CI)
+2026-12-15T05:42:16.6831432Z ✓ go vet
+2026-12-15T05:42:16.6831925Z → go test (2 app package(s), like CI)
+2026-12-15T05:42:16.6869185Z ✓ go test
+2026-12-15T05:42:16.6998693Z → go vet (all app packages, like CI)
+2026-12-15T05:42:16.7034809Z ✓ go vet
+2026-12-15T05:42:16.7035433Z → HOOK_SKIP_TEST=1; skip go test
+2026-12-15T05:42:16.7557213Z Git hook coverage checks passed
+2026-12-15T05:42:16.7605685Z ##[group]Run mapfile -t pkgs < <(go list ./... | grep -v '/docreader/')
+2026-12-15T05:42:16.7606050Z mapfile -t pkgs < <(go list ./... | grep -v '/docreader/')
+2026-12-15T05:42:16.7606306Z go vet "${pkgs[@]}"
+2026-12-15T05:42:16.7606560Z # The service package contains over 3,000 cases, including SQLite
+2026-12-15T05:42:16.7606897Z # migrations. Give the complete suite an explicit bounded budget;
+2026-12-15T05:42:16.7607231Z # Go's default 10m can expire while individual tests still progress.
+2026-12-15T05:42:16.7607524Z go test -timeout 20m "${pkgs[@]}"
+2026-12-15T05:42:16.7607756Z go test -tags desktop ./internal/container
+2026-12-15T05:42:16.7637427Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-15T05:42:16.7637664Z env:
+2026-12-15T05:42:16.7637816Z   GO_VERSION: 1.26
+2026-12-15T05:42:16.7638009Z   GOPROXY: https://proxy.golang.org,direct
+2026-12-15T05:42:16.7638217Z   LOG_FORMAT: 
+2026-12-15T05:42:16.7638429Z   BASE_SHA: ba519e5decbd989f01fe3c92fa2de376472d42ca
+2026-12-15T05:42:16.7638645Z   GOTOOLCHAIN: local
+2026-12-15T05:42:16.7638815Z   FEISHU_SYNC_SAFETY_ENABLED: false
+2026-12-15T05:42:16.7639001Z ##[endgroup]
+2026-12-15T05:43:36.9172376Z # github.com/mattn/go-sqlite3
+2026-12-15T05:43:36.9202302Z sqlite3-binding.c: In function ‘sqlite3ShadowTableName’:
+2026-12-15T05:43:36.9233233Z sqlite3-binding.c:123934:9: warning: assignment discards ‘const’ qualifier from pointer target type [-Wdiscarded-qualifiers]
+2026-12-15T05:43:36.9261463Z 123934 |   zTail = strrchr(zName, '_');
+2026-12-15T05:43:36.9291495Z        |         ^
+2026-12-15T05:45:39.9286255Z ok  	github.com/Tencent/WeKnora/cmd/desktop	1.005s
+2026-12-15T05:45:39.9288246Z ?   	github.com/Tencent/WeKnora/cmd/download/duckdb	[no test files]
+2026-12-15T05:45:39.9289139Z ?   	github.com/Tencent/WeKnora/cmd/feishu-diagnostic	[no test files]
+2026-12-15T05:45:39.9290028Z ?   	github.com/Tencent/WeKnora/cmd/feishu-sync-control	[no test files]
+2026-12-15T05:45:41.1472569Z ok  	github.com/Tencent/WeKnora/cmd/knowledge-delete-recover	0.693s
+2026-12-15T05:45:41.1474830Z ?   	github.com/Tencent/WeKnora/cmd/milvus-migrate	[no test files]
+2026-12-15T05:45:41.8948188Z ok  	github.com/Tencent/WeKnora/cmd/schema-upgrade	0.743s
+2026-12-15T05:45:46.1473617Z ok  	github.com/Tencent/WeKnora/cmd/server	0.806s
+2026-12-15T05:45:46.1493912Z ?   	github.com/Tencent/WeKnora/cmd/sourceid-binding	[no test files]
+2026-12-15T05:45:46.8995343Z ok  	github.com/Tencent/WeKnora/cmd/sourceid-enroll	0.747s
+2026-12-15T05:45:47.1574301Z ok  	github.com/Tencent/WeKnora/cmd/sourceid-ownership	0.933s
+2026-12-15T05:45:48.2485000Z ok  	github.com/Tencent/WeKnora/cmd/sourceid-probe	1.739s
+2026-12-15T05:45:51.1961471Z ok  	github.com/Tencent/WeKnora/cmd/sourceid-test-account	4.446s
+2026-12-15T05:45:51.1968851Z ?   	github.com/Tencent/WeKnora/cmd/wiki-finalize-recover	[no test files]
+2026-12-15T05:45:51.1969629Z ok  	github.com/Tencent/WeKnora/cmd/wiki-folder-quality	0.005s
+2026-12-15T05:45:51.1970568Z ?   	github.com/Tencent/WeKnora/cmd/wiki-recovery-audit	[no test files]
+2026-12-15T05:45:51.1971547Z ?   	github.com/Tencent/WeKnora/cmd/wiki-regenerate	[no test files]
+2026-12-15T05:45:51.1972311Z ok  	github.com/Tencent/WeKnora/cmd/wiki-source-recover	0.761s
+2026-12-15T05:45:51.1973002Z ok  	github.com/Tencent/WeKnora/docs	0.366s
+2026-12-15T05:45:51.1973771Z ?   	github.com/Tencent/WeKnora/docs/integration/rc2-20261020/tools/migrate	[no test files]
+2026-12-15T05:45:51.1974697Z ?   	github.com/Tencent/WeKnora/docs/security/personal-mcp-content/seed	[no test files]
+2026-12-15T05:45:54.9745942Z ok  	github.com/Tencent/WeKnora/internal/accountprep	1.816s
+2026-12-15T05:45:55.3075254Z ok  	github.com/Tencent/WeKnora/internal/agent	2.116s
+2026-12-15T05:45:56.3713610Z ok  	github.com/Tencent/WeKnora/internal/agent/approval	2.721s
+2026-12-15T05:45:56.8828659Z ok  	github.com/Tencent/WeKnora/internal/agent/compaction	2.475s
+2026-12-15T05:45:56.8852720Z ok  	github.com/Tencent/WeKnora/internal/agent/skills	1.135s
+2026-12-15T05:45:58.2996013Z ok  	github.com/Tencent/WeKnora/internal/agent/token	0.804s
+2026-12-15T05:46:13.0562851Z ok  	github.com/Tencent/WeKnora/internal/agent/tools	6.942s
+2026-12-15T05:46:13.0571663Z --- FAIL: TestWebKnowledgeGraphRequiresFullSourceClosure (0.00s)
+2026-12-15T05:46:13.0582010Z     web_graph_test.go:53: 
+2026-12-15T05:46:13.0612138Z         	Error Trace:	/home/runner/work/WeKnora/WeKnora/internal/application/access/web_graph_test.go:53
+2026-12-15T05:46:13.0631458Z         	Error:      	Received unexpected error:
+2026-12-15T05:46:13.0661495Z         	            	kb_access: forbidden
+2026-12-15T05:46:13.0690279Z         	Test:       	TestWebKnowledgeGraphRequiresFullSourceClosure
+2026-12-15T05:46:13.0721446Z --- FAIL: TestWebKnowledgeReadScopeDocumentACLAndEmptySet (0.00s)
+2026-12-15T05:46:13.0722232Z     web_knowledge_test.go:84: 
+2026-12-15T05:46:13.0751965Z         	Error Trace:	/home/runner/work/WeKnora/WeKnora/internal/application/access/web_knowledge_test.go:84
+2026-12-15T05:46:13.0781583Z         	Error:      	Received unexpected error:
+2026-12-15T05:46:13.0811396Z         	            	kb_access: forbidden
+2026-12-15T05:46:13.0812198Z         	Test:       	TestWebKnowledgeReadScopeDocumentACLAndEmptySet
+2026-12-15T05:46:13.0841578Z --- FAIL: TestWebKnowledgeCoverageFailureRemainsIncomplete (0.00s)
+2026-12-15T05:46:13.0871315Z     web_knowledge_test.go:123: 
+2026-12-15T05:46:13.0872354Z         	Error Trace:	/home/runner/work/WeKnora/WeKnora/internal/application/access/web_knowledge_test.go:123
+2026-12-15T05:46:13.0901469Z         	Error:      	Received unexpected error:
+2026-12-15T05:46:13.0988919Z         	            	kb_access: forbidden
+2026-12-15T05:46:13.1011501Z         	Test:       	TestWebKnowledgeCoverageFailureRemainsIncomplete
+2026-12-15T05:46:13.1012099Z FAIL
+2026-12-15T05:46:13.1041486Z FAIL	github.com/Tencent/WeKnora/internal/application/access	0.880s
+2026-12-15T05:46:13.1071618Z ?   	github.com/Tencent/WeKnora/internal/application/access/httpboundary	[no test files]
+2026-12-15T05:47:01.3845004Z ok  	github.com/Tencent/WeKnora/internal/application/repository	54.937s
+2026-12-15T05:47:01.3846073Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/doris	1.050s
+2026-12-15T05:47:01.3847230Z ?   	github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch	[no test files]
+2026-12-15T05:47:01.3848308Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v7	0.915s
+2026-12-15T05:47:01.3849249Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v8	0.773s
+2026-12-15T05:47:01.3850144Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/milvus	0.683s
+2026-12-15T05:47:01.3851099Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/neo4j	0.665s
+2026-12-15T05:47:01.3851959Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/opensearch	0.714s
+2026-12-15T05:47:01.3852659Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres	0.860s
+2026-12-15T05:47:01.3853391Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/qdrant	0.833s
+2026-12-15T05:47:01.3854165Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/sqlite	0.765s
+2026-12-15T05:47:01.3854905Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/tencentvectordb	0.679s
+2026-12-15T05:47:01.3855567Z ok  	github.com/Tencent/WeKnora/internal/application/repository/retriever/weaviate	1.425s
+2026-12-15T05:51:26.2514751Z ok  	github.com/Tencent/WeKnora/internal/application/service	301.513s
+2026-12-15T05:51:26.2515933Z ok  	github.com/Tencent/WeKnora/internal/application/service/chat_pipeline	0.842s
+2026-12-15T05:51:26.2516699Z ok  	github.com/Tencent/WeKnora/internal/application/service/file	3.651s
+2026-12-15T05:51:26.2517295Z ok  	github.com/Tencent/WeKnora/internal/application/service/memory	4.380s
+2026-12-15T05:51:26.2518116Z ok  	github.com/Tencent/WeKnora/internal/application/service/metric	0.973s
+2026-12-15T05:51:26.2518618Z ok  	github.com/Tencent/WeKnora/internal/application/service/retriever	3.768s
+2026-12-15T05:51:26.2519009Z ?   	github.com/Tencent/WeKnora/internal/application/spreadsheetquery	[no test files]
+2026-12-15T05:51:26.2519368Z ?   	github.com/Tencent/WeKnora/internal/assets	[no test files]
+2026-12-15T05:51:26.2519671Z ok  	github.com/Tencent/WeKnora/internal/browserskill	0.066s
+2026-12-15T05:51:26.2519949Z ok  	github.com/Tencent/WeKnora/internal/common	0.570s
+2026-12-15T05:51:26.2520234Z ok  	github.com/Tencent/WeKnora/internal/common/redislock	0.063s
+2026-12-15T05:51:26.2520540Z ok  	github.com/Tencent/WeKnora/internal/common/wikilock	0.044s
+2026-12-15T05:51:26.2520825Z ok  	github.com/Tencent/WeKnora/internal/config	0.763s
+2026-12-15T05:51:26.2521305Z ok  	github.com/Tencent/WeKnora/internal/container	3.623s
+2026-12-15T05:51:26.2521575Z ok  	github.com/Tencent/WeKnora/internal/database	13.342s
+2026-12-15T05:51:26.2521847Z ok  	github.com/Tencent/WeKnora/internal/datasource	4.439s
+2026-12-15T05:51:26.2522179Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/confluence	0.945s
+2026-12-15T05:51:26.2522546Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/dingtalk	0.762s
+2026-12-15T05:51:26.2522913Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/feishu/core	3.989s
+2026-12-15T05:51:26.2523298Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/feishu/drive	63.564s
+2026-12-15T05:51:26.2523674Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/feishu/wiki	136.239s
+2026-12-15T05:51:26.2524036Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/gitlab	1.457s
+2026-12-15T05:51:26.2524380Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/ima	0.481s
+2026-12-15T05:51:26.2524726Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/notion	1.156s
+2026-12-15T05:51:26.2525065Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/rss	0.510s
+2026-12-15T05:51:26.2525403Z ok  	github.com/Tencent/WeKnora/internal/datasource/connector/yuque	15.046s
+2026-12-15T05:51:26.2525716Z ok  	github.com/Tencent/WeKnora/internal/embedpolicy	0.003s
+2026-12-15T05:51:26.2526009Z ?   	github.com/Tencent/WeKnora/internal/errors	[no test files]
+2026-12-15T05:51:26.2526320Z ok  	github.com/Tencent/WeKnora/internal/evaluation/dataset	0.045s
+2026-12-15T05:51:26.2526618Z ok  	github.com/Tencent/WeKnora/internal/evaluation/runs	0.151s
+2026-12-15T05:51:26.2526896Z ok  	github.com/Tencent/WeKnora/internal/event	0.643s
+2026-12-15T05:51:26.2527164Z ok  	github.com/Tencent/WeKnora/internal/feishudocx	14.201s
+2026-12-15T05:51:26.2527450Z ok  	github.com/Tencent/WeKnora/internal/feishusafety	8.669s
+2026-12-15T05:51:26.2527753Z ok  	github.com/Tencent/WeKnora/internal/feishusynccontrol	35.882s
+2026-12-15T05:51:26.2528060Z ok  	github.com/Tencent/WeKnora/internal/filetransport	0.006s
+2026-12-15T05:51:26.2528336Z ok  	github.com/Tencent/WeKnora/internal/handler	7.774s
+2026-12-15T05:51:26.2528606Z ok  	github.com/Tencent/WeKnora/internal/handler/dto	0.546s
+2026-12-15T05:51:26.2528894Z ok  	github.com/Tencent/WeKnora/internal/handler/session	2.485s
+2026-12-15T05:51:26.2529160Z ok  	github.com/Tencent/WeKnora/internal/im	0.636s
+2026-12-15T05:51:26.2529421Z ok  	github.com/Tencent/WeKnora/internal/im/dingtalk	0.500s
+2026-12-15T05:51:26.2529692Z ok  	github.com/Tencent/WeKnora/internal/im/feishu	0.606s
+2026-12-15T05:51:26.2529974Z ok  	github.com/Tencent/WeKnora/internal/im/mattermost	0.622s
+2026-12-15T05:51:26.2530250Z ok  	github.com/Tencent/WeKnora/internal/im/qqbot	0.548s
+2026-12-15T05:51:26.2530662Z ok  	github.com/Tencent/WeKnora/internal/im/slack	0.605s
+2026-12-15T05:51:26.2531112Z ok  	github.com/Tencent/WeKnora/internal/im/telegram	0.632s
+2026-12-15T05:51:26.2531484Z ?   	github.com/Tencent/WeKnora/internal/im/wechat	[no test files]
+2026-12-15T05:51:26.2531770Z ok  	github.com/Tencent/WeKnora/internal/im/wecom	0.640s
+2026-12-15T05:51:26.2532142Z ok  	github.com/Tencent/WeKnora/internal/im/yunzhijia	1.700s
+2026-12-15T05:51:26.2532443Z ok  	github.com/Tencent/WeKnora/internal/infrastructure/chunker	0.574s
+2026-12-15T05:51:26.2532776Z ok  	github.com/Tencent/WeKnora/internal/infrastructure/docparser	1.605s
+2026-12-15T05:51:26.2533130Z ok  	github.com/Tencent/WeKnora/internal/infrastructure/docparser/anydoc	0.002s
+2026-12-15T05:51:26.2533503Z ?   	github.com/Tencent/WeKnora/internal/infrastructure/gitlabauth	[no test files]
+2026-12-15T05:51:26.2533853Z ok  	github.com/Tencent/WeKnora/internal/infrastructure/web_fetch	0.510s
+2026-12-15T05:51:26.2534189Z ok  	github.com/Tencent/WeKnora/internal/infrastructure/web_search	0.541s
+2026-12-15T05:51:26.2534494Z ok  	github.com/Tencent/WeKnora/internal/ipclass	0.003s
+2026-12-15T05:51:26.2534765Z ok  	github.com/Tencent/WeKnora/internal/localsandbox	0.696s
+2026-12-15T05:51:26.2535064Z ok  	github.com/Tencent/WeKnora/internal/localsandbox/adapter	0.731s
+2026-12-15T05:51:26.2535381Z ok  	github.com/Tencent/WeKnora/internal/localsandbox/core	0.593s
+2026-12-15T05:51:26.2535693Z ok  	github.com/Tencent/WeKnora/internal/localsandbox/seatbelt	0.545s
+2026-12-15T05:51:26.2536017Z ok  	github.com/Tencent/WeKnora/internal/localsandbox/skilltree	0.011s
+2026-12-15T05:51:26.2536308Z ok  	github.com/Tencent/WeKnora/internal/logger	0.489s
+2026-12-15T05:51:26.2536568Z ok  	github.com/Tencent/WeKnora/internal/mcp	3.111s
+2026-12-15T05:51:26.2536832Z ok  	github.com/Tencent/WeKnora/internal/mcpserver	3.668s
+2026-12-15T05:51:26.2537102Z ok  	github.com/Tencent/WeKnora/internal/middleware	0.648s
+2026-12-15T05:51:26.2537398Z ok  	github.com/Tencent/WeKnora/internal/middleware/asynqdl	0.556s
+2026-12-15T05:51:26.2537695Z ok  	github.com/Tencent/WeKnora/internal/modelcontext	0.663s
+2026-12-15T05:51:26.2537983Z ?   	github.com/Tencent/WeKnora/internal/models	[no test files]
+2026-12-15T05:51:26.2538259Z ok  	github.com/Tencent/WeKnora/internal/models/api	0.676s
+2026-12-15T05:51:26.2538583Z ok  	github.com/Tencent/WeKnora/internal/models/api/anthropicmessages	0.611s
+2026-12-15T05:51:26.2538939Z ok  	github.com/Tencent/WeKnora/internal/models/api/arkembeddings	0.538s
+2026-12-15T05:51:26.2539274Z ok  	github.com/Tencent/WeKnora/internal/models/api/cohererank	0.578s
+2026-12-15T05:51:26.2539621Z ok  	github.com/Tencent/WeKnora/internal/models/api/dashscopeembeddings	0.560s
+2026-12-15T05:51:26.2540030Z ok  	github.com/Tencent/WeKnora/internal/models/api/dashscoperank	0.628s
+2026-12-15T05:51:26.2540559Z ok  	github.com/Tencent/WeKnora/internal/models/api/googleembeddings	0.592s
+2026-12-15T05:51:26.2541046Z ok  	github.com/Tencent/WeKnora/internal/models/api/googlegenai	0.600s
+2026-12-15T05:51:26.2541441Z ok  	github.com/Tencent/WeKnora/internal/models/api/nimrerank	0.590s
+2026-12-15T05:51:26.2541779Z ok  	github.com/Tencent/WeKnora/internal/models/api/openaichataudio	0.622s
+2026-12-15T05:51:26.2542130Z ok  	github.com/Tencent/WeKnora/internal/models/api/openaicompletions	0.710s
+2026-12-15T05:51:26.2542485Z ok  	github.com/Tencent/WeKnora/internal/models/api/openaiembeddings	0.707s
+2026-12-15T05:51:26.2542837Z ok  	github.com/Tencent/WeKnora/internal/models/api/openairesponses	0.733s
+2026-12-15T05:51:26.2543203Z ok  	github.com/Tencent/WeKnora/internal/models/api/openaitranscriptions	0.725s
+2026-12-15T05:51:26.2543573Z ?   	github.com/Tencent/WeKnora/internal/models/api/tencentlkeap	[no test files]
+2026-12-15T05:51:26.2543939Z ok  	github.com/Tencent/WeKnora/internal/models/api/volcengineknowledge	0.695s
+2026-12-15T05:51:26.2544265Z ok  	github.com/Tencent/WeKnora/internal/models/asr	1.125s
+2026-12-15T05:51:26.2544566Z ?   	github.com/Tencent/WeKnora/internal/models/catalog	[no test files]
+2026-12-15T05:51:26.2544991Z ok  	github.com/Tencent/WeKnora/internal/models/chat	0.801s
+2026-12-15T05:51:26.2545279Z ok  	github.com/Tencent/WeKnora/internal/models/embedding	3.148s
+2026-12-15T05:51:26.2545624Z ?   	github.com/Tencent/WeKnora/internal/models/internal/configcopy	[no test files]
+2026-12-15T05:51:26.2545964Z ok  	github.com/Tencent/WeKnora/internal/models/limiter	1.322s
+2026-12-15T05:51:26.2546352Z ok  	github.com/Tencent/WeKnora/internal/models/parity	1.607s
+2026-12-15T05:51:26.2546657Z ok  	github.com/Tencent/WeKnora/internal/models/physicalcall	0.439s
+2026-12-15T05:51:26.2546965Z ok  	github.com/Tencent/WeKnora/internal/models/providers	0.815s
+2026-12-15T05:51:26.2547260Z ok  	github.com/Tencent/WeKnora/internal/models/rerank	0.857s
+2026-12-15T05:51:26.2547551Z ok  	github.com/Tencent/WeKnora/internal/models/runtime	1.048s
+2026-12-15T05:51:26.2547837Z ok  	github.com/Tencent/WeKnora/internal/models/utils	0.005s
+2026-12-15T05:51:26.2548156Z ?   	github.com/Tencent/WeKnora/internal/models/utils/ollama	[no test files]
+2026-12-15T05:51:26.2548475Z ok  	github.com/Tencent/WeKnora/internal/models/vlm	1.824s
+2026-12-15T05:51:26.2548750Z ok  	github.com/Tencent/WeKnora/internal/officeguard	0.012s
+2026-12-15T05:51:26.2549024Z ok  	github.com/Tencent/WeKnora/internal/perftrace	0.006s
+2026-12-15T05:51:26.2549296Z ok  	github.com/Tencent/WeKnora/internal/ratelimit	0.009s
+2026-12-15T05:51:26.2549563Z ok  	github.com/Tencent/WeKnora/internal/reranking	2.175s
+2026-12-15T05:51:26.2549826Z ok  	github.com/Tencent/WeKnora/internal/router	9.542s
+2026-12-15T05:51:26.2550082Z ok  	github.com/Tencent/WeKnora/internal/runtime	0.698s
+2026-12-15T05:51:26.2550352Z ok  	github.com/Tencent/WeKnora/internal/sandbox	15.908s
+2026-12-15T05:51:26.2550619Z ok  	github.com/Tencent/WeKnora/internal/searchutil	0.608s
+2026-12-15T05:51:26.2551033Z ok  	github.com/Tencent/WeKnora/internal/sourceid	0.006s
+2026-12-15T05:51:26.2551321Z ok  	github.com/Tencent/WeKnora/internal/sourceloc	0.619s
+2026-12-15T05:51:26.2551594Z ok  	github.com/Tencent/WeKnora/internal/spreadsheet	0.571s
+2026-12-15T05:51:26.2551888Z ok  	github.com/Tencent/WeKnora/internal/storageallowlist	0.004s
+2026-12-15T05:51:26.2552171Z ok  	github.com/Tencent/WeKnora/internal/storageurl	0.515s
+2026-12-15T05:51:26.2552440Z ok  	github.com/Tencent/WeKnora/internal/stream	0.613s
+2026-12-15T05:51:26.2552752Z ?   	github.com/Tencent/WeKnora/internal/testutil/documentaccess	[no test files]
+2026-12-15T05:51:26.2553149Z ?   	github.com/Tencent/WeKnora/internal/testutil/feishucontinuity	[no test files]
+2026-12-15T05:51:26.2553516Z ?   	github.com/Tencent/WeKnora/internal/testutil/feishulegacy	[no test files]
+2026-12-15T05:51:26.2553877Z ?   	github.com/Tencent/WeKnora/internal/testutil/privatefile	[no test files]
+2026-12-15T05:51:26.2554218Z ?   	github.com/Tencent/WeKnora/internal/testutil/syncdb	[no test files]
+2026-12-15T05:51:26.2554516Z ok  	github.com/Tencent/WeKnora/internal/textconv	0.008s
+2026-12-15T05:51:26.2554796Z ok  	github.com/Tencent/WeKnora/internal/tracing/langfuse	0.696s
+2026-12-15T05:51:26.2555079Z ok  	github.com/Tencent/WeKnora/internal/types	1.255s
+2026-12-15T05:51:26.2555373Z ?   	github.com/Tencent/WeKnora/internal/types/interfaces	[no test files]
+2026-12-15T05:51:26.2555666Z ok  	github.com/Tencent/WeKnora/internal/utils	2.920s
+2026-12-15T05:51:26.2555935Z ok  	github.com/Tencent/WeKnora/internal/wiki/tableguard	0.007s
+2026-12-15T05:51:26.2556246Z ok  	github.com/Tencent/WeKnora/packages/dsh-weknora/contract	0.579s
+2026-12-15T05:51:26.2556577Z ?   	github.com/Tencent/WeKnora/scripts/officeguard-probe	[no test files]
+2026-12-15T05:51:26.2556831Z FAIL
+2026-12-15T05:51:26.8413202Z ##[error]Process completed with exit code 1.
+2026-12-15T05:51:26.8526153Z Post job cleanup.
+2026-12-15T05:51:26.9207661Z [command]/usr/bin/git version
+2026-12-15T05:51:26.9246682Z git version 2.56.1
+2026-12-15T05:51:26.9278252Z Temporarily overriding HOME='/home/runner/work/_temp/220b8ade-1808-4033-9640-6de26a4ca01c' before making global git config changes
+2026-12-15T05:51:26.9278889Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-15T05:51:26.9282485Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/WeKnora/WeKnora
+2026-12-15T05:51:26.9319131Z Removing SSH command configuration
+2026-12-15T05:51:26.9324703Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-15T05:51:26.9360816Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-15T05:51:26.9682189Z Removing HTTP extra header
+2026-12-15T05:51:26.9702450Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-15T05:51:26.9742920Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-15T05:51:27.0042012Z Removing includeIf entries pointing to credentials config files
+2026-12-15T05:51:27.0049748Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-15T05:51:27.0077013Z includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path
+2026-12-15T05:51:27.0077577Z includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path
+2026-12-15T05:51:27.0078051Z includeif.gitdir:/github/workspace/.git.path
+2026-12-15T05:51:27.0078462Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-15T05:51:27.0086142Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path
+2026-12-15T05:51:27.0109524Z /home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0119256Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git.path /home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0155633Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path
+2026-12-15T05:51:27.0180337Z /home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0187756Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/WeKnora/WeKnora/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0219287Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-15T05:51:27.0241240Z /github/runner_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0248180Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0279897Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-15T05:51:27.0301511Z /github/runner_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0315026Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config
+2026-12-15T05:51:27.0345440Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-15T05:51:27.0612996Z Removing credentials config '/home/runner/work/_temp/git-credentials-fd98bc1b-df88-4715-8f4c-c1395a12f1a1.config'
+2026-12-15T05:51:27.0779794Z Cleaning up orphan processes

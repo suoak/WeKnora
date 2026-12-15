@@ -29,6 +29,15 @@ type historyRepo struct {
 	pages         int
 }
 
+func (r *historyRepo) HasScopedKnowledgeHistory(context.Context, string) (bool, error) {
+	for _, message := range r.rows {
+		if message.ExecutionContext.KnowledgeScope != nil {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (r *historyRepo) ListMessagesBySessionBeforeCursor(
 	_ context.Context, _ string, before time.Time, beforeID string, limit int,
 ) ([]*types.Message, error) {

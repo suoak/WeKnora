@@ -1,0 +1,404 @@
+=== RUN   TestEveryContextKeyDeclaresACloneDecision
+=== PAUSE TestEveryContextKeyDeclaresACloneDecision
+=== RUN   TestKnowledgeScopeNilIsExplicitlyLegacy
+--- PASS: TestKnowledgeScopeNilIsExplicitlyLegacy (0.00s)
+=== RUN   TestKnowledgeScopeModesAndValidationFailClosed
+=== RUN   TestKnowledgeScopeModesAndValidationFailClosed/valid_modes
+=== RUN   TestKnowledgeScopeModesAndValidationFailClosed/invalid_modes
+=== RUN   TestKnowledgeScopeModesAndValidationFailClosed/selected_empty_tenant_ids_is_invalid
+=== RUN   TestKnowledgeScopeModesAndValidationFailClosed/unexpected_tenant_ids_outside_selected_mode
+=== RUN   TestKnowledgeScopeModesAndValidationFailClosed/zero_and_malformed_identifiers_fail_closed
+=== RUN   TestKnowledgeScopeModesAndValidationFailClosed/oversize_requests_fail_closed_before_deduplication
+--- PASS: TestKnowledgeScopeModesAndValidationFailClosed (0.00s)
+    --- PASS: TestKnowledgeScopeModesAndValidationFailClosed/valid_modes (0.00s)
+    --- PASS: TestKnowledgeScopeModesAndValidationFailClosed/invalid_modes (0.00s)
+    --- PASS: TestKnowledgeScopeModesAndValidationFailClosed/selected_empty_tenant_ids_is_invalid (0.00s)
+    --- PASS: TestKnowledgeScopeModesAndValidationFailClosed/unexpected_tenant_ids_outside_selected_mode (0.00s)
+    --- PASS: TestKnowledgeScopeModesAndValidationFailClosed/zero_and_malformed_identifiers_fail_closed (0.00s)
+    --- PASS: TestKnowledgeScopeModesAndValidationFailClosed/oversize_requests_fail_closed_before_deduplication (0.00s)
+=== RUN   TestKnowledgeScopeImmutabilityAndJSON
+--- PASS: TestKnowledgeScopeImmutabilityAndJSON (0.00s)
+=== CONT  TestEveryContextKeyDeclaresACloneDecision
+--- PASS: TestEveryContextKeyDeclaresACloneDecision (0.64s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/types   1.398s
+=== RUN   TestWebDatabaseQueryUsesActualOwnersAndDocumentACL
+INFO [2026-12-15 02:17:22.749] [] database_query.go:128[execute] | [Tool][DatabaseQuery] Execute started
+INFO [2026-12-15 02:17:22.749] [] database_query.go:154[execute] | [Tool][DatabaseQuery] Original SQL query:
+SELECT id, title FROM knowledges ORDER BY id
+INFO [2026-12-15 02:17:22.749] [] database_query.go:155[execute] | [Tool][DatabaseQuery] Tenant ID: 1
+DEBUG[2026-12-15 02:17:22.749] [] database_query.go:158[execute] | [Tool][DatabaseQuery] Validating and securing SQL...
+INFO [2026-12-15 02:17:22.753] [] database_query.go:168[execute] | [Tool][DatabaseQuery] Secured SQL query:
+SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'a' AND knowledges.id IN ('a-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 1) ORDER BY id
+INFO [2026-12-15 02:17:22.753] [] database_query.go:169[execute] | Executing secured SQL query - original: SELECT id, title FROM knowledges ORDER BY id, secured: SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'a' AND knowledges.id IN ('a-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 1) ORDER BY id, tenant_id: 1
+INFO [2026-12-15 02:17:22.753] [] database_query.go:173[execute] | [Tool][DatabaseQuery] Executing query against database...
+DEBUG[2026-12-15 02:17:22.753] [] database_query.go:184[execute] | [Tool][DatabaseQuery] Query executed successfully, processing rows...
+INFO [2026-12-15 02:17:22.753] [] database_query.go:243[execute] | [Tool][DatabaseQuery] Retrieved 1 rows with 2 columns
+DEBUG[2026-12-15 02:17:22.753] [] database_query.go:244[execute] | [Tool][DatabaseQuery] Columns: [id title]
+DEBUG[2026-12-15 02:17:22.753] [] database_query.go:248[execute] | [Tool][DatabaseQuery] First row sample:
+DEBUG[2026-12-15 02:17:22.753] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   id: a-allowed
+DEBUG[2026-12-15 02:17:22.753] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   title: allowed A
+DEBUG[2026-12-15 02:17:22.753] [] database_query.go:255[execute] | [Tool][DatabaseQuery] Formatting query results...
+INFO [2026-12-15 02:17:22.753] [] database_query.go:258[execute] | [Tool][DatabaseQuery] Execute completed successfully: 1 rows returned
+INFO [2026-12-15 02:17:22.755] [] database_query.go:128[execute] | [Tool][DatabaseQuery] Execute started
+INFO [2026-12-15 02:17:22.755] [] database_query.go:154[execute] | [Tool][DatabaseQuery] Original SQL query:
+SELECT id, title FROM knowledges ORDER BY id
+INFO [2026-12-15 02:17:22.755] [] database_query.go:155[execute] | [Tool][DatabaseQuery] Tenant ID: 2
+DEBUG[2026-12-15 02:17:22.755] [] database_query.go:158[execute] | [Tool][DatabaseQuery] Validating and securing SQL...
+INFO [2026-12-15 02:17:22.755] [] database_query.go:168[execute] | [Tool][DatabaseQuery] Secured SQL query:
+SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'b' AND knowledges.id IN ('b-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 2) ORDER BY id
+INFO [2026-12-15 02:17:22.755] [] database_query.go:169[execute] | Executing secured SQL query - original: SELECT id, title FROM knowledges ORDER BY id, secured: SELECT id, title FROM knowledges WHERE knowledges.knowledge_base_id = 'b' AND knowledges.id IN ('b-allowed') AND (knowledges.deleted_at IS NULL AND knowledges.tenant_id = 2) ORDER BY id, tenant_id: 2
+INFO [2026-12-15 02:17:22.755] [] database_query.go:173[execute] | [Tool][DatabaseQuery] Executing query against database...
+DEBUG[2026-12-15 02:17:22.755] [] database_query.go:184[execute] | [Tool][DatabaseQuery] Query executed successfully, processing rows...
+INFO [2026-12-15 02:17:22.755] [] database_query.go:243[execute] | [Tool][DatabaseQuery] Retrieved 1 rows with 2 columns
+DEBUG[2026-12-15 02:17:22.755] [] database_query.go:244[execute] | [Tool][DatabaseQuery] Columns: [id title]
+DEBUG[2026-12-15 02:17:22.755] [] database_query.go:248[execute] | [Tool][DatabaseQuery] First row sample:
+DEBUG[2026-12-15 02:17:22.755] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   id: b-allowed
+DEBUG[2026-12-15 02:17:22.755] [] database_query.go:250[execute] | [Tool][DatabaseQuery]   title: allowed B
+DEBUG[2026-12-15 02:17:22.756] [] database_query.go:255[execute] | [Tool][DatabaseQuery] Formatting query results...
+INFO [2026-12-15 02:17:22.756] [] database_query.go:258[execute] | [Tool][DatabaseQuery] Execute completed successfully: 1 rows returned
+--- PASS: TestWebDatabaseQueryUsesActualOwnersAndDocumentACL (0.02s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/agent/tools 0.822s
+=== RUN   TestWebKnowledgeGraphRequiresFullSourceClosure
+--- PASS: TestWebKnowledgeGraphRequiresFullSourceClosure (0.00s)
+=== RUN   TestWebKnowledgeReadScopeAuthorizationAndDetach
+--- PASS: TestWebKnowledgeReadScopeAuthorizationAndDetach (0.00s)
+=== RUN   TestWebKnowledgeReadScopeDocumentACLAndEmptySet
+--- PASS: TestWebKnowledgeReadScopeDocumentACLAndEmptySet (0.00s)
+=== RUN   TestWebKnowledgeReadScopeMalformedContextCannotFallBack
+--- PASS: TestWebKnowledgeReadScopeMalformedContextCannotFallBack (0.00s)
+=== RUN   TestWebKnowledgeCoverageFailureRemainsIncomplete
+--- PASS: TestWebKnowledgeCoverageFailureRemainsIncomplete (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.746s
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/allowed
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/denied
+WARNING[2026-12-15 02:18:35.291] [caller_tenant_id=2 kb_id=public-two kb_tenant_id=1 reason=tenant lacks viewer permission for foreign-tenant KB] kb_search.go:55[AuthorizeKBAccess] | search scope rejected: unauthorized foreign-tenant KB
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/revoked-during-read
+WARNING[2026-12-15 02:18:35.291] [caller_tenant_id=2 kb_id=public-two kb_tenant_id=1 reason=tenant lacks viewer permission for foreign-tenant KB] kb_search.go:55[AuthorizeKBAccess] | search scope rejected: unauthorized foreign-tenant KB
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/changed-source
+=== RUN   TestAgentSharedWikiRequiresGrantAndFreshPageProof/foreign-page
+--- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/allowed (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/denied (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/revoked-during-read (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/changed-source (0.00s)
+    --- PASS: TestAgentSharedWikiRequiresGrantAndFreshPageProof/foreign-page (0.00s)
+=== RUN   TestAgentSharedWikiPreservesOnlyVerifiedLinkLabelsAndPartialStatus
+--- PASS: TestAgentSharedWikiPreservesOnlyVerifiedLinkLabelsAndPartialStatus (0.00s)
+=== RUN   TestAgentSharedWikiPostgres
+    agent_shared_wiki_test.go:127: requires isolated migrated PostgreSQL
+--- SKIP: TestAgentSharedWikiPostgres (0.00s)
+=== RUN   TestResolveKnowledgeBaseIDsFromAgent
+--- PASS: TestResolveKnowledgeBaseIDsFromAgent (0.00s)
+=== RUN   TestResolveKnowledgeBasesAnchorsOnQuestionOriginWhenRetrievingOnlyOnMention
+INFO [2026-12-15 02:18:35.386] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=true, KBSelectionMode=selected
+INFO [2026-12-15 02:18:35.386] [] session_knowledge_qa.go:390[resolveKnowledgeBasesFromAgent] | KBSelectionMode=selected: using 2 configured knowledge bases
+INFO [2026-12-15 02:18:35.386] [] session_qa_helpers.go:75[resolveKnowledgeBases] | RetrieveKBOnlyWhenMentioned: retrieving from the picked suggestion's knowledge base kb-b
+INFO [2026-12-15 02:18:35.386] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=true, KBSelectionMode=selected
+INFO [2026-12-15 02:18:35.386] [] session_knowledge_qa.go:390[resolveKnowledgeBasesFromAgent] | KBSelectionMode=selected: using 2 configured knowledge bases
+INFO [2026-12-15 02:18:35.386] [] session_qa_helpers.go:78[resolveKnowledgeBases] | RetrieveKBOnlyWhenMentioned is enabled and no @ mention found, KB retrieval disabled for this request
+INFO [2026-12-15 02:18:35.386] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=true, KBSelectionMode=selected
+INFO [2026-12-15 02:18:35.386] [] session_qa_helpers.go:78[resolveKnowledgeBases] | RetrieveKBOnlyWhenMentioned is enabled and no @ mention found, KB retrieval disabled for this request
+--- PASS: TestResolveKnowledgeBasesAnchorsOnQuestionOriginWhenRetrievingOnlyOnMention (0.00s)
+=== RUN   TestResolveKnowledgeBasesFiltersImplicitAgentDefaultsForRestrictedAPIKey
+INFO [2026-12-15 02:18:35.394] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=false, RetrieveKBOnlyWhenMentioned=false, KBSelectionMode=selected
+INFO [2026-12-15 02:18:35.394] [] session_knowledge_qa.go:390[resolveKnowledgeBasesFromAgent] | KBSelectionMode=selected: using 2 configured knowledge bases
+--- PASS: TestResolveKnowledgeBasesFiltersImplicitAgentDefaultsForRestrictedAPIKey (0.00s)
+=== RUN   TestResolveKnowledgeBasesRejectsExplicitOutOfScopeKBForRestrictedAPIKey
+INFO [2026-12-15 02:18:35.394] [] session_qa_helpers.go:56[resolveKnowledgeBases] | KB resolution: hasExplicitMention=true, RetrieveKBOnlyWhenMentioned=false, KBSelectionMode=selected
+INFO [2026-12-15 02:18:35.394] [] session_qa_helpers.go:61[resolveKnowledgeBases] | Using request-specified targets: kbs=[kb-blocked], docs=[]
+--- PASS: TestResolveKnowledgeBasesRejectsExplicitOutOfScopeKBForRestrictedAPIKey (0.00s)
+=== RUN   TestResolveKnowledgeQARerankModel
+=== RUN   TestResolveKnowledgeQARerankModel/agent_override
+=== RUN   TestResolveKnowledgeQARerankModel/tenant_default
+=== RUN   TestResolveKnowledgeQARerankModel/enterprise_default
+=== RUN   TestResolveKnowledgeQARerankModel/active_legacy_only
+=== RUN   TestResolveKnowledgeQARerankModel/no_available_model
+=== RUN   TestResolveKnowledgeQARerankModel/catalog_failure
+WARNING[2026-12-15 02:18:35.395] [] session_qa_helpers.go:195[resolveKnowledgeQARerankModel] | Cannot list fallback rerank models; KnowledgeQA continues without rerank: catalog unavailable
+--- PASS: TestResolveKnowledgeQARerankModel (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/agent_override (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/tenant_default (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/enterprise_default (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/active_legacy_only (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/no_available_model (0.00s)
+    --- PASS: TestResolveKnowledgeQARerankModel/catalog_failure (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeResolvesKnowledgeIDs
+INFO [2026-12-15 02:18:35.402] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_DocumentTagScopeResolvesKnowledgeIDs (0.00s)
+=== RUN   TestBuildSearchTargets_ExplicitKnowledgeScopeDisablesRecallThresholds
+INFO [2026-12-15 02:18:35.402] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 0 full KB, 1 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_ExplicitKnowledgeScopeDisablesRecallThresholds (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeIntersectsExplicitKnowledgeIDs
+INFO [2026-12-15 02:18:35.403] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_DocumentTagScopeIntersectsExplicitKnowledgeIDs (0.00s)
+=== RUN   TestBuildSearchTargets_FAQTagScopeKeepsIndexTagFilter
+INFO [2026-12-15 02:18:35.403] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[faq-kb:100]
+--- PASS: TestBuildSearchTargets_FAQTagScopeKeepsIndexTagFilter (0.00s)
+=== RUN   TestBuildSearchTargets_FullKBWithTagScopeSkipsFullKBTarget
+INFO [2026-12-15 02:18:35.403] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_FullKBWithTagScopeSkipsFullKBTarget (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeWithMissingKBMetadata
+WARNING[2026-12-15 02:18:35.403] [] session_knowledge_qa.go:545[buildSearchTargets] | Knowledge base metadata missing for tag scope, kb_id=doc-kb, using document tag resolution
+INFO [2026-12-15 02:18:35.403] [] session_knowledge_qa.go:586[buildSearchTargets] | Built 1 search targets: 1 full KB, 0 partial/tag KB, kbTenantMap=map[doc-kb:100]
+--- PASS: TestBuildSearchTargets_DocumentTagScopeWithMissingKBMetadata (0.00s)
+=== RUN   TestBuildSearchTargets_DocumentTagScopeResolutionError
+--- PASS: TestBuildSearchTargets_DocumentTagScopeResolutionError (0.00s)
+=== RUN   TestPrepareWebKnowledgeQAScopeAndForgery
+--- PASS: TestPrepareWebKnowledgeQAScopeAndForgery (0.00s)
+=== RUN   TestPrepareWebKnowledgeQARequiresServerAdmissionProof
+--- PASS: TestPrepareWebKnowledgeQARequiresServerAdmissionProof (0.00s)
+=== RUN   TestPrepareWebKnowledgeQACustomAgentIntersection
+--- PASS: TestPrepareWebKnowledgeQACustomAgentIntersection (0.00s)
+=== RUN   TestWebSearchTargetsDocumentACLAndEmptyIntersection
+--- PASS: TestWebSearchTargetsDocumentACLAndEmptyIntersection (0.00s)
+=== RUN   TestWebKnowledgeModelGuardRevocation
+=== RUN   TestWebKnowledgeModelGuardRevocation/chat
+=== RUN   TestWebKnowledgeModelGuardRevocation/stream
+--- PASS: TestWebKnowledgeModelGuardRevocation (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/chat (0.00s)
+    --- PASS: TestWebKnowledgeModelGuardRevocation/stream (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.995s
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+=== RUN   TestQAQueryValidation
+=== RUN   TestQAQueryValidation/knowledge-chat
+=== RUN   TestQAQueryValidation/knowledge-chat/empty
+INFO [2026-12-15 02:18:46.747] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126747
+ERROR[2026-12-15 02:18:46.747] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidation/knowledge-chat/whitespace
+INFO [2026-12-15 02:18:46.748] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126748
+ERROR[2026-12-15 02:18:46.748] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidation/knowledge-chat/unicode_whitespace
+INFO [2026-12-15 02:18:46.748] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126748
+ERROR[2026-12-15 02:18:46.748] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidation/knowledge-chat/null_byte
+INFO [2026-12-15 02:18:46.748] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126748
+ERROR[2026-12-15 02:18:46.748] [] qa.go:200[parseQARequest] | Query content is invalid
+=== RUN   TestQAQueryValidation/knowledge-chat/escape_character
+INFO [2026-12-15 02:18:46.748] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126748
+ERROR[2026-12-15 02:18:46.748] [] qa.go:200[parseQARequest] | Query content is invalid
+=== RUN   TestQAQueryValidation/knowledge-chat/script_element
+INFO [2026-12-15 02:18:46.748] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126748
+INFO [2026-12-15 02:18:46.748] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"\u003cscript\u003ealert(1)\u003c/script\u003e","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.748] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/event_handler
+INFO [2026-12-15 02:18:46.749] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126749
+INFO [2026-12-15 02:18:46.749] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"\u003cimg src=x onerror=\"alert(1)\"\u003e","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.749] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/script_URL
+INFO [2026-12-15 02:18:46.749] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126749
+INFO [2026-12-15 02:18:46.749] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"javascript:alert(1)","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.749] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/agent_frontend_snippet
+INFO [2026-12-15 02:18:46.749] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126749
+INFO [2026-12-15 02:18:46.749] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"Why doesn't my \u003cbutton onclick=\"save()\"\u003eSave\u003c/button\u003e fire?","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.749] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/agent_javascript_snippet
+INFO [2026-12-15 02:18:46.749] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126749
+INFO [2026-12-15 02:18:46.749] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"What does javascript:void(0) do?","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.749] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/English
+INFO [2026-12-15 02:18:46.749] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126749
+INFO [2026-12-15 02:18:46.749] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"What is retrieval augmented generation?","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.749] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/Unicode
+INFO [2026-12-15 02:18:46.750] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126750
+INFO [2026-12-15 02:18:46.750] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"请解释厄尔尼诺现象 🌊","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.750] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/multiline
+INFO [2026-12-15 02:18:46.750] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126750
+INFO [2026-12-15 02:18:46.750] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"Compare:\n\tGo\r\n\tPython","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.750] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/knowledge-chat/padded_text
+INFO [2026-12-15 02:18:46.750] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126750
+INFO [2026-12-15 02:18:46.750] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"  Explain retrieval.\n","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.750] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat
+=== RUN   TestQAQueryValidation/agent-chat/empty
+INFO [2026-12-15 02:18:46.750] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126750
+ERROR[2026-12-15 02:18:46.750] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidation/agent-chat/whitespace
+INFO [2026-12-15 02:18:46.750] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126750
+ERROR[2026-12-15 02:18:46.751] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidation/agent-chat/unicode_whitespace
+INFO [2026-12-15 02:18:46.751] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126751
+ERROR[2026-12-15 02:18:46.751] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidation/agent-chat/null_byte
+INFO [2026-12-15 02:18:46.751] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126751
+ERROR[2026-12-15 02:18:46.751] [] qa.go:200[parseQARequest] | Query content is invalid
+=== RUN   TestQAQueryValidation/agent-chat/escape_character
+INFO [2026-12-15 02:18:46.751] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126751
+ERROR[2026-12-15 02:18:46.751] [] qa.go:200[parseQARequest] | Query content is invalid
+=== RUN   TestQAQueryValidation/agent-chat/script_element
+INFO [2026-12-15 02:18:46.751] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126751
+INFO [2026-12-15 02:18:46.751] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"\u003cscript\u003ealert(1)\u003c/script\u003e","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.751] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/event_handler
+INFO [2026-12-15 02:18:46.752] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126752
+INFO [2026-12-15 02:18:46.752] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"\u003cimg src=x onerror=\"alert(1)\"\u003e","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.752] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/script_URL
+INFO [2026-12-15 02:18:46.752] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126752
+INFO [2026-12-15 02:18:46.752] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"javascript:alert(1)","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.752] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/agent_frontend_snippet
+INFO [2026-12-15 02:18:46.752] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126752
+INFO [2026-12-15 02:18:46.752] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"Why doesn't my \u003cbutton onclick=\"save()\"\u003eSave\u003c/button\u003e fire?","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.752] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/agent_javascript_snippet
+INFO [2026-12-15 02:18:46.752] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126752
+INFO [2026-12-15 02:18:46.752] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"What does javascript:void(0) do?","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.752] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/English
+INFO [2026-12-15 02:18:46.752] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126752
+INFO [2026-12-15 02:18:46.752] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"What is retrieval augmented generation?","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.752] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/Unicode
+INFO [2026-12-15 02:18:46.753] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126753
+INFO [2026-12-15 02:18:46.753] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"请解释厄尔尼诺现象 🌊","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.753] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/multiline
+INFO [2026-12-15 02:18:46.753] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126753
+INFO [2026-12-15 02:18:46.753] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"Compare:\n\tGo\r\n\tPython","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.753] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidation/agent-chat/padded_text
+INFO [2026-12-15 02:18:46.753] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126753
+INFO [2026-12-15 02:18:46.753] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"  Explain retrieval.\n","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"channel":""}
+ERROR[2026-12-15 02:18:46.753] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+--- PASS: TestQAQueryValidation (0.01s)
+    --- PASS: TestQAQueryValidation/knowledge-chat (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/empty (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/whitespace (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/unicode_whitespace (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/null_byte (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/escape_character (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/script_element (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/event_handler (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/script_URL (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/agent_frontend_snippet (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/agent_javascript_snippet (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/English (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/Unicode (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/multiline (0.00s)
+        --- PASS: TestQAQueryValidation/knowledge-chat/padded_text (0.00s)
+    --- PASS: TestQAQueryValidation/agent-chat (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/empty (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/whitespace (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/unicode_whitespace (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/null_byte (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/escape_character (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/script_element (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/event_handler (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/script_URL (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/agent_frontend_snippet (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/agent_javascript_snippet (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/English (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/Unicode (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/multiline (0.00s)
+        --- PASS: TestQAQueryValidation/agent-chat/padded_text (0.00s)
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/image_only
+INFO [2026-12-15 02:18:46.753] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126753
+INFO [2026-12-15 02:18:46.753] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":[{"data":"data:image/png;base64,aGk="}],"channel":""}
+ERROR[2026-12-15 02:18:46.753] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/whitespace_with_image
+INFO [2026-12-15 02:18:46.754] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126754
+INFO [2026-12-15 02:18:46.754] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":[{"data":"data:image/png;base64,aGk="}],"channel":""}
+ERROR[2026-12-15 02:18:46.754] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/attachment_upload_only
+INFO [2026-12-15 02:18:46.754] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126754
+INFO [2026-12-15 02:18:46.754] [] qa.go:236[parseQARequest] | [KnowledgeQA] Request: session_id=session-1, request={"query":"","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"attachment_uploads":[{"data":"aGk=","file_name":"a.txt","file_size":0}],"channel":""}
+ERROR[2026-12-15 02:18:46.754] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/url-only_image
+INFO [2026-12-15 02:18:46.754] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126754
+ERROR[2026-12-15 02:18:46.754] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/attachment_id_only
+INFO [2026-12-15 02:18:46.754] [] qa.go:170[parseQARequest] | [KnowledgeQA] TTFB:start request_id= received_at=1797301126754
+ERROR[2026-12-15 02:18:46.754] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/agent-chat
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/image_only
+INFO [2026-12-15 02:18:46.754] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126754
+INFO [2026-12-15 02:18:46.755] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":[{"data":"data:image/png;base64,aGk="}],"channel":""}
+ERROR[2026-12-15 02:18:46.755] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/whitespace_with_image
+INFO [2026-12-15 02:18:46.755] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126755
+INFO [2026-12-15 02:18:46.755] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":[{"data":"data:image/png;base64,aGk="}],"channel":""}
+ERROR[2026-12-15 02:18:46.755] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/attachment_upload_only
+INFO [2026-12-15 02:18:46.755] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126755
+INFO [2026-12-15 02:18:46.755] [] qa.go:236[parseQARequest] | [AgentQA] Request: session_id=session-1, request={"query":"","knowledge_base_ids":null,"knowledge_ids":null,"agent_enabled":false,"agent_id":"","local_browser_enabled":false,"web_search_enabled":false,"summary_model_id":"","mcp_service_ids":null,"skill_names":null,"tag_ids":null,"mentioned_items":null,"disable_title":false,"images":null,"attachment_uploads":[{"data":"aGk=","file_name":"a.txt","file_size":0}],"channel":""}
+ERROR[2026-12-15 02:18:46.755] [] qa.go:246[parseQARequest] | Failed to get session, session ID: session-1, error: stop at session lookup
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/url-only_image
+INFO [2026-12-15 02:18:46.755] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126755
+ERROR[2026-12-15 02:18:46.755] [] qa.go:207[parseQARequest] | Query content is empty
+=== RUN   TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/attachment_id_only
+INFO [2026-12-15 02:18:46.755] [] qa.go:170[parseQARequest] | [AgentQA] TTFB:start request_id= received_at=1797301126755
+ERROR[2026-12-15 02:18:46.755] [] qa.go:207[parseQARequest] | Query content is empty
+--- PASS: TestQAQueryValidationAcceptsUploadWithoutText (0.00s)
+    --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/image_only (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/whitespace_with_image (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/attachment_upload_only (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/url-only_image (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/knowledge-chat/attachment_id_only (0.00s)
+    --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/agent-chat (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/image_only (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/whitespace_with_image (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/attachment_upload_only (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/url-only_image (0.00s)
+        --- PASS: TestQAQueryValidationAcceptsUploadWithoutText/agent-chat/attachment_id_only (0.00s)
+=== RUN   TestPersistTurnMessagesStoresWhatTheUserTyped
+--- PASS: TestPersistTurnMessagesStoresWhatTheUserTyped (0.00s)
+=== RUN   TestUploadOnlyQuery
+--- PASS: TestUploadOnlyQuery (0.00s)
+=== RUN   TestPersistTurnMessagesSkipsWhenAlreadyClaimed
+--- PASS: TestPersistTurnMessagesSkipsWhenAlreadyClaimed (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 0.830s
+=== RUN   TestKnowledgeScopeCatalogRouteIsWebOnlyAndStatic
+ERROR[2026-12-15 02:19:15.967] [] rbac.go:331[func1]   | [rbac] middleware constructed with nil/incomplete config (cfg=<nil>); enforcement is permanently disabled. This is almost certainly a wiring bug.
+--- PASS: TestKnowledgeScopeCatalogRouteIsWebOnlyAndStatic (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/router  0.813s

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -16,11 +17,36 @@ import (
 
 // ToolRegistry manages the registration and retrieval of tools
 type ToolRegistry struct {
-	tools             map[string]types.Tool
-	deferred          map[string]bool
-	mcpDirect         bool // Full exposure is an explicit compatibility path.
-	mcpPrepared       bool
-	maxToolOutputSize int // maximum chars for tool output (0 = use DefaultMaxToolOutput)
+	tools                map[string]types.Tool
+	deferred             map[string]bool
+	mcpDirect            bool // Full exposure is an explicit compatibility path.
+	mcpPrepared          bool
+	maxToolOutputSize    int // maximum chars for tool output (0 = use DefaultMaxToolOutput)
+	webKnowledgeReadOnly bool
+}
+
+// RestrictToWebKnowledgeReads excludes tools whose persistent files, external
+// MCP results or mutations cannot prove a current knowledge source closure.
+// Legacy and Personal MCP registries retain their existing tool capabilities.
+func (r *ToolRegistry) RestrictToWebKnowledgeReads() {
+	r.webKnowledgeReadOnly = true
+	for name := range r.tools {
+		if !webKnowledgeReadTool(name) {
+			delete(r.tools, name)
+			delete(r.deferred, name)
+		}
+	}
+}
+
+func webKnowledgeReadTool(name string) bool {
+	switch name {
+	case ToolThinking, ToolSearchKnowledge, ToolReadDocument, ToolListDocuments,
+		ToolQueryKnowledgeGraph, ToolDatabaseQuery, ToolDataAnalysis, ToolDataSchema,
+		ToolWikiReadPage, ToolWikiSearch, ToolWebSearch, ToolWebFetch:
+		return true
+	default:
+		return false
+	}
 }
 
 // outputLimitProvider is implemented by tools that expose a caller-configurable
@@ -66,6 +92,9 @@ func (r *ToolRegistry) RegisterDeferredTool(tool types.Tool) {
 }
 
 func (r *ToolRegistry) registerTool(tool types.Tool, deferred bool) {
+	if r.webKnowledgeReadOnly && !webKnowledgeReadTool(tool.Name()) {
+		return
+	}
 	name := tool.Name()
 	if _, exists := r.tools[name]; exists {
 		logger.Warnf(context.Background(),
@@ -201,6 +230,20 @@ func (r *ToolRegistry) ExecuteTool(
 // must validate the target schema and retain the original result, not just
 // validate its outer arguments or bypass the execution pipeline.
 func (r *ToolRegistry) execute(ctx context.Context, tool types.Tool, args json.RawMessage) (*types.ToolResult, error) {
+	webScope, strictWeb, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	if scopeErr != nil {
+		return &types.ToolResult{Success: false, Error: "Knowledge access cannot be verified"}, scopeErr
+	}
+	if strictWeb {
+		if !webKnowledgeReadTool(tool.Name()) {
+			return &types.ToolResult{
+				Success: false, Error: "Tool unavailable for this knowledge scope",
+			}, access.ErrForbidden
+		}
+		if err := webScope.ValidateOutput(ctx); err != nil {
+			return &types.ToolResult{Success: false, Error: "Knowledge access changed; retry this question"}, err
+		}
+	}
 	if err := ctx.Err(); err != nil {
 		return &types.ToolResult{Success: false, Error: err.Error()}, err
 	}
@@ -249,6 +292,11 @@ func (r *ToolRegistry) execute(ctx context.Context, tool types.Tool, args json.R
 		}
 	}
 	result, execErr := executeRecovered(WithOutputBudget(ctx, maxOutput), tool, args)
+	if strictWeb {
+		if err := webScope.ValidateOutput(ctx); err != nil {
+			return &types.ToolResult{Success: false, Error: "Knowledge access changed; tool output was withheld"}, err
+		}
+	}
 	if result == nil {
 		result = &types.ToolResult{Success: false, Error: "tool returned no result"}
 	}

@@ -1,0 +1,144 @@
+{
+  "checked_at_utc": "2026-12-15T07:22:28.168453+00:00",
+  "pr": 636,
+  "head": "a33c51296818e3b7e22c667583b04600f39ba281",
+  "checks": [
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125339/job/152324612000",
+      "name": "backend",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125274/job/152324938436",
+      "name": "M1 Linux backend and MCP compatibility",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125339/job/152324612007",
+      "name": "frontend",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125185/job/152324611507",
+      "name": "browser",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125339/job/152324611643",
+      "name": "content-clock-postgres",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125274/job/152324611505",
+      "name": "Portal contracts, RBAC, race, and branding",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125349/job/152324611787",
+      "name": "frontend",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481118159/job/152324769138",
+      "name": "M1 Linux backend and MCP compatibility",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125349/job/152324611500",
+      "name": "backend",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125274/job/152324611464",
+      "name": "Frozen upstream source evidence",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125287/job/152324611344",
+      "name": "Test, type-check, and build",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125167/job/152324610904",
+      "name": "accounting",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125352/job/152324611361",
+      "name": "profiles",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125274/job/152324611431",
+      "name": "PostgreSQL fresh and existing KnowHub upgrade governance",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125185/job/152324611166",
+      "name": "security",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125287/job/152324610945",
+      "name": "Docker multi-stage image",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125274/job/152324611116",
+      "name": "Audit document change scope",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125259/job/152324677540",
+      "name": "verify",
+      "state": "SKIPPED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125167/job/152324610570",
+      "name": "Personal MCP authenticated concurrency and SSE isolation",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125259/job/152324612654",
+      "name": "Complete resilience race (${{ matrix.repetition }})",
+      "state": "SKIPPED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481125259/job/152324613529",
+      "name": "postgres",
+      "state": "SKIPPED"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481118165/job/152324586769",
+      "name": "Docker multi-stage image",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481118159/job/152324587186",
+      "name": "Portal contracts, RBAC, race, and branding",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481118159/job/152324587369",
+      "name": "Frozen upstream source evidence",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481118159/job/152324587353",
+      "name": "PostgreSQL fresh and existing KnowHub upgrade governance",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481118159/job/152324586986",
+      "name": "Audit document change scope",
+      "state": "SUCCESS"
+    },
+    {
+      "link": "https://github.com/suoak/WeKnora/actions/runs/49481118165/job/152324586279",
+      "name": "Test, type-check, and build",
+      "state": "SUCCESS"
+    }
+  ],
+  "failed": [],
+  "live_backend_acceptance": false
+}

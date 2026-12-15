@@ -42,6 +42,10 @@ func (s *sessionService) resolveChatModelForOwner(
 	if configuredAgentModelID != "" {
 		return configuredAgentModelID, tenant, nil
 	}
+	if ctx.Value(types.WebWorkspaceAccessContextKey) != nil {
+		// Retrieval owners must not select the conversation's chat model.
+		return s.selectChatModelForOwner(ctx, nil, nil)
+	}
 	return s.selectChatModelForOwner(ctx, knowledgeBaseIDs, knowledgeIDs)
 }
 

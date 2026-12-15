@@ -1,0 +1,252 @@
+=== RUN   TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions
+--- PASS: TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions (0.00s)
+=== RUN   TestWebMessageFileAllowsLiveWorkspaceBSource
+--- PASS: TestWebMessageFileAllowsLiveWorkspaceBSource (0.00s)
+=== RUN   TestWebMessageFileDeniesWorkspaceDAndPortalPublic
+--- PASS: TestWebMessageFileDeniesWorkspaceDAndPortalPublic (0.00s)
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/reference_not_in_stored_message
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/tool_argument_is_not_evidence
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/raw_locator_without_catalog_resource
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_document_kb_mismatch
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_snapshot_kb_filter
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/malformed_snapshot_mode
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/resource_tenant_outside_verified_kb
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/kb_binding_denied
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/message_binding_missing_kb
+=== RUN   TestWebMessageFileDeniesForgedSourceResourcesAndScopes/missing_server_deps_fails_closed
+--- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/reference_not_in_stored_message (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/tool_argument_is_not_evidence (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/raw_locator_without_catalog_resource (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_document_kb_mismatch (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/forged_snapshot_kb_filter (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/malformed_snapshot_mode (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/resource_tenant_outside_verified_kb (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/kb_binding_denied (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/message_binding_missing_kb (0.00s)
+    --- PASS: TestWebMessageFileDeniesForgedSourceResourcesAndScopes/missing_server_deps_fails_closed (0.00s)
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_closure_with_uncited_source_allows_cited_B
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_empty_closure_cannot_back_a_cited_source
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/missing_verified_flag_with_evidence_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_revoked_B_document_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_metadata_tenant_mismatch_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_updated_at_mismatch_fails_closed
+=== RUN   TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/cited_document_outside_verified_closure_fails_closed
+--- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_closure_with_uncited_source_allows_cited_B (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_empty_closure_cannot_back_a_cited_source (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/missing_verified_flag_with_evidence_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_revoked_B_document_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_metadata_tenant_mismatch_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/verified_evidence_updated_at_mismatch_fails_closed (0.00s)
+    --- PASS: TestWebMessageFileRequiresCompleteVerifiedEvidenceClosure/cited_document_outside_verified_closure_fails_closed (0.00s)
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/revoked_B_membership
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/removed_B_membership_selected_mode
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/disabled_user
+=== RUN   TestWebMessageFileRevokedMembershipAndDisabledUser/api_key_principal
+--- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/revoked_B_membership (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/removed_B_membership_selected_mode (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/disabled_user (0.00s)
+    --- PASS: TestWebMessageFileRevokedMembershipAndDisabledUser/api_key_principal (0.00s)
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_disabled
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_deleted
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_selects_other_document
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_empty_selected_is_none
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/binding_lookup_error_is_not_ignored
+=== RUN   TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/file_binding_lookup_error_is_not_ignored
+--- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_disabled (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/document_deleted (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_selects_other_document (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/policy_empty_selected_is_none (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/binding_lookup_error_is_not_ignored (0.00s)
+    --- PASS: TestWebMessageFileDocumentRestrictionsAndCollaboratorErrors/file_binding_lookup_error_is_not_ignored (0.00s)
+=== RUN   TestAuthorizeScopedMessageSharedSeam
+=== RUN   TestAuthorizeScopedMessageSharedSeam/completed_verified_B_message_returns_live_scope
+=== RUN   TestAuthorizeScopedMessageSharedSeam/proven_empty_closure_allows_body-only_authorization
+=== RUN   TestAuthorizeScopedMessageSharedSeam/proven_empty_closure_cannot_back_citations
+=== RUN   TestAuthorizeScopedMessageSharedSeam/pending_message_is_not_replay_authorized
+=== RUN   TestAuthorizeScopedMessageSharedSeam/user_role_is_not_body_authorized
+=== RUN   TestAuthorizeScopedMessageSharedSeam/unverified_proof_is_denied
+=== RUN   TestAuthorizeScopedMessageSharedSeam/revoked_B_membership_stops_body_authorization
+=== RUN   TestAuthorizeScopedMessageSharedSeam/disabled_user_is_denied
+=== RUN   TestAuthorizeScopedMessageSharedSeam/api_key_principal_is_denied
+=== RUN   TestAuthorizeScopedMessageSharedSeam/nil_policy_fails_closed_when_document_ACL_reads_are_enabled
+=== RUN   TestAuthorizeScopedMessageSharedSeam/resolver_policy_getter_would_satisfy_nil-policy_ACL_gate
+--- PASS: TestAuthorizeScopedMessageSharedSeam (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/completed_verified_B_message_returns_live_scope (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/proven_empty_closure_allows_body-only_authorization (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/proven_empty_closure_cannot_back_citations (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/pending_message_is_not_replay_authorized (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/user_role_is_not_body_authorized (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/unverified_proof_is_denied (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/revoked_B_membership_stops_body_authorization (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/disabled_user_is_denied (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/api_key_principal_is_denied (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/nil_policy_fails_closed_when_document_ACL_reads_are_enabled (0.00s)
+    --- PASS: TestAuthorizeScopedMessageSharedSeam/resolver_policy_getter_would_satisfy_nil-policy_ACL_gate (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/access  0.744s
+=== RUN   TestScopedSuggestionsStopBeforeCacheOrModelAccess
+--- PASS: TestScopedSuggestionsStopBeforeCacheOrModelAccess (0.00s)
+=== RUN   TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination
+--- PASS: TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.978s
+=== RUN   TestKnowledgeScopeCatalogRouteIsWebOnlyAndStatic
+ERROR[2026-12-15 04:41:52.968] [] rbac.go:331[func1]   | [rbac] middleware constructed with nil/incomplete config (cfg=<nil>); enforcement is permanently disabled. This is almost certainly a wiring bug.
+--- PASS: TestKnowledgeScopeCatalogRouteIsWebOnlyAndStatic (0.00s)
+=== RUN   TestWebMessageDocumentRoutesUseEvidenceAndActualReadRoles
+--- PASS: TestWebMessageDocumentRoutesUseEvidenceAndActualReadRoles (0.00s)
+=== RUN   TestWebMessageSourceRouteServesAllowedWorkspaceBSource
+WARNING[2026-12-15 04:41:52.977] [] resolve_tenant.go:45[ResolveTenantFileServiceWithFallback] | [Router] web message sources tenant storage config missing or invalid, fallback to global file service: tenant_id=2 provider=local err=http: no such file
+--- PASS: TestWebMessageSourceRouteServesAllowedWorkspaceBSource (0.00s)
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/workspace_D_and_Portal-public_denial
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/disabled_user
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/revoked_B_membership
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/unverified_scoped_message
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/document_restrictions
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/forged_source_resource
+=== RUN   TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/non-web_principal
+--- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/workspace_D_and_Portal-public_denial (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/disabled_user (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/revoked_B_membership (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/unverified_scoped_message (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/document_restrictions (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/forged_source_resource (0.00s)
+    --- PASS: TestWebMessageSourceRouteDeniesWorkspaceDAndRevocationsOpaquely/non-web_principal (0.00s)
+=== RUN   TestWebMessageSourceLegacyRouteDoesNotServeScopedMarker
+--- PASS: TestWebMessageSourceLegacyRouteDoesNotServeScopedMarker (0.00s)
+=== RUN   TestWebMessageSourceRouteIsWebOnlyAndDefaultDenyForAPIKeys
+--- PASS: TestWebMessageSourceRouteIsWebOnlyAndDefaultDenyForAPIKeys (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/router  0.786s
+=== RUN   TestMessageExecutionContextEvidenceRoundTripAndLegacyOmission
+--- PASS: TestMessageExecutionContextEvidenceRoundTripAndLegacyOmission (0.00s)
+=== RUN   TestBuildQARequestBindsServerEvidenceProvider
+--- PASS: TestBuildQARequestBindsServerEvidenceProvider (0.00s)
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/verified_provider_is_resolved_before_persistence_and_deep-copied
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/proven_empty_closure_persists_non-nil_evidence_and_verified_flag
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/provider_error_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/nil_provider_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/nil_evidence_clears_preexisting_proof
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/cancelled_context_provider_cannot_prove_evidence
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/stop_path_without_stream_context_leaves_scoped_proof_unverified
+=== RUN   TestCompleteAssistantMessagePersistsServerEvidence/legacy_message_keeps_legacy_fields_untouched
+--- PASS: TestCompleteAssistantMessagePersistsServerEvidence (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/verified_provider_is_resolved_before_persistence_and_deep-copied (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/proven_empty_closure_persists_non-nil_evidence_and_verified_flag (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/provider_error_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/nil_provider_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/nil_evidence_clears_preexisting_proof (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/cancelled_context_provider_cannot_prove_evidence (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/stop_path_without_stream_context_leaves_scoped_proof_unverified (0.00s)
+    --- PASS: TestCompleteAssistantMessagePersistsServerEvidence/legacy_message_keeps_legacy_fields_untouched (0.00s)
+=== RUN   TestScopedCompletionSkipsLegacyDerivedWrites
+=== RUN   TestScopedCompletionSkipsLegacyDerivedWrites/scoped_skips_legacy_transcript_index_and_derived_writes
+=== RUN   TestScopedCompletionSkipsLegacyDerivedWrites/legacy_indexes_and_generates_suggestions
+--- PASS: TestScopedCompletionSkipsLegacyDerivedWrites (0.15s)
+    --- PASS: TestScopedCompletionSkipsLegacyDerivedWrites/scoped_skips_legacy_transcript_index_and_derived_writes (0.15s)
+    --- PASS: TestScopedCompletionSkipsLegacyDerivedWrites/legacy_indexes_and_generates_suggestions (0.00s)
+=== RUN   TestValidateScopedAgentOwner
+=== RUN   TestValidateScopedAgentOwner/nil_agent_legacy
+=== RUN   TestValidateScopedAgentOwner/builtin_flag
+=== RUN   TestValidateScopedAgentOwner/builtin_id
+=== RUN   TestValidateScopedAgentOwner/current_space_custom_agent_A_with_all_scope
+=== RUN   TestValidateScopedAgentOwner/authorized_B_custom_agent_allowed
+=== RUN   TestValidateScopedAgentOwner/foreign_D_custom_agent_rejected
+=== RUN   TestValidateScopedAgentOwner/current_space_agent_A_with_selected_B_only
+=== RUN   TestValidateScopedAgentOwner/authorized_B_agent_with_selected_B_allowed
+=== RUN   TestValidateScopedAgentOwner/foreign_D_agent_with_selected_B_rejected
+=== RUN   TestValidateScopedAgentOwner/nil_workspace_preserves_legacy_pass-through
+--- PASS: TestValidateScopedAgentOwner (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/nil_agent_legacy (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/builtin_flag (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/builtin_id (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/current_space_custom_agent_A_with_all_scope (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/authorized_B_custom_agent_allowed (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/foreign_D_custom_agent_rejected (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/current_space_agent_A_with_selected_B_only (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/authorized_B_agent_with_selected_B_allowed (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/foreign_D_agent_with_selected_B_rejected (0.00s)
+    --- PASS: TestValidateScopedAgentOwner/nil_workspace_preserves_legacy_pass-through (0.00s)
+=== RUN   TestScopedVLMAnalysisUsesLocalEmptyKBChildScope
+=== RUN   TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/all_accessible_workspaces
+=== RUN   TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/selected_workspaces
+--- PASS: TestScopedVLMAnalysisUsesLocalEmptyKBChildScope (0.00s)
+    --- PASS: TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/all_accessible_workspaces (0.00s)
+    --- PASS: TestScopedVLMAnalysisUsesLocalEmptyKBChildScope/selected_workspaces (0.00s)
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/workspace-only_context_fails_the_model_guard
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_service_reports_revoked_or_foreign_session
+WARNING[2026-12-15 04:42:00.923] [] qa.go:1741[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_lookup_error_fails_closed
+WARNING[2026-12-15 04:42:00.923] [] qa.go:1741[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/mismatched_session_tenant_fails_closed
+WARNING[2026-12-15 04:42:00.924] [] qa.go:1741[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/missing_session_id_context_fails_closed
+WARNING[2026-12-15 04:42:00.924] [] qa.go:1741[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session other-session: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/disabled_user_fails_closed
+WARNING[2026-12-15 04:42:00.924] [] qa.go:1741[runVLMAnalysisIfNeeded] | Skipping VLM analysis under unverified Web scope for session session-1: kb_access: forbidden
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/existing_strict_scope_context_is_reused_without_widening
+=== RUN   TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/analysis_failure_does_not_synthesize_scope
+WARNING[2026-12-15 04:42:00.924] [] image_upload.go:88[analyzeImageAttachments] | VLM analysis failed for image 0: provider unavailable
+--- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/workspace-only_context_fails_the_model_guard (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_service_reports_revoked_or_foreign_session (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/session_lookup_error_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/mismatched_session_tenant_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/missing_session_id_context_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/disabled_user_fails_closed (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/existing_strict_scope_context_is_reused_without_widening (0.00s)
+    --- PASS: TestScopedVLMAnalysisDeniesWithoutOwnedSessionAndKeepsGuardStrict/analysis_failure_does_not_synthesize_scope (0.00s)
+=== RUN   TestAgentGateRejectsForeignAgentWhenScopeIncludesOtherWorkspace
+--- PASS: TestAgentGateRejectsForeignAgentWhenScopeIncludesOtherWorkspace (0.00s)
+=== RUN   TestKnowledgeScopeNilBypassesResolverEntirely
+--- PASS: TestKnowledgeScopeNilBypassesResolverEntirely (0.00s)
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/unknown_mode
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_selected
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/zero_tenant
+=== RUN   TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id
+--- PASS: TestKnowledgeScopeRejectsInvalidRequest (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/unknown_mode (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_selected (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/tenant_in_all (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/zero_tenant (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsInvalidRequest/empty_kb_id (0.00s)
+=== RUN   TestKnowledgeScopeRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces
+=== RUN   TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones
+--- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_in_non-member_workspace (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/another_user's_private_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/temporary_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/unknown_kb (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/kb_filter_outside_workspaces (0.00s)
+    --- PASS: TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases/resolved_scope_attaches_and_clones (0.00s)
+=== RUN   TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate
+--- PASS: TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate (0.00s)
+=== RUN   TestKnowledgeScopeCatalogRejectsNonWebPrincipal
+--- PASS: TestKnowledgeScopeCatalogRejectsNonWebPrincipal (0.00s)
+=== RUN   TestKnowledgeScopeRequestAndMemoRoundTrip
+--- PASS: TestKnowledgeScopeRequestAndMemoRoundTrip (0.00s)
+=== RUN   TestKnowledgeScopeLegacyQARequestStaysNil
+--- PASS: TestKnowledgeScopeLegacyQARequestStaysNil (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/handler/session 0.962s

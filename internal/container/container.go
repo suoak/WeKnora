@@ -38,6 +38,7 @@ import (
 	gormlog "gorm.io/gorm/logger"
 
 	"github.com/Tencent/WeKnora/internal/agent/approval"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	dorisRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/doris"
 	elasticsearchRepoV7 "github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v7"
@@ -279,6 +280,16 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(service.NewDatasetService))
 	must(container.Provide(service.NewEvaluationService))
 	must(container.Provide(service.NewUserService))
+	// Cross-workspace Web QA resolves read-only workspace access from live
+	// user, membership and tenant facts. The services already registered above
+	// satisfy the narrow lookup interfaces directly.
+	must(container.Provide(func(
+		users interfaces.UserService,
+		members interfaces.TenantMemberService,
+		tenants interfaces.TenantService,
+	) *access.WebWorkspaceAccessResolver {
+		return access.NewWebWorkspaceAccessResolver(users, members, tenants)
+	}))
 	must(container.Provide(service.NewSystemSettingService))
 	must(container.Provide(service.NewFeishuPersonalService))
 	must(container.Provide(service.NewModelPolicyService))

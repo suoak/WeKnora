@@ -1,0 +1,6 @@
+=== RUN   TestScopedSuggestionsStopBeforeCacheOrModelAccess
+--- PASS: TestScopedSuggestionsStopBeforeCacheOrModelAccess (0.00s)
+=== RUN   TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination
+--- PASS: TestScopedMessageBodiesRevalidateFullEvidenceAndPreservePagination (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/service 0.828s

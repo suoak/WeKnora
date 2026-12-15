@@ -1,0 +1,16 @@
+{
+  "directory": "/mnt/sata0/knowhub-feishu-v2-builds/knowhub-web-image-f1cdb4db6190",
+  "run_id": "f1cdb4db6190",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "integrity": "sha512-+nKZ39+nvK7Qq6i0PvWWRA4j/EkfWOtkP/YhMtupm+lJIiHxUrgTr1CcKv1nBk1rHtkRRQ3O2+Ih/q/sA+FXZA==",
+  "status": "PASS",
+  "live_backend_acceptance": false,
+  "app_image": "knowhub-cross-space-app:f1cdb4db6190",
+  "frontend_image": "knowhub-cross-space-ui:f1cdb4db6190",
+  "app_image_id": "sha256:f8325610bda19a3731d553699927b6652c1689d3a603a79fa347d5db22e12aa0",
+  "frontend_image_id": "sha256:9d5d3628fb8351cbd2f7350d3ad7c17bd99fb928b53c7535efaecd108bd47ec1",
+  "binary_sha256": "23c1f4d85233a9db4241eeba8d5f8cdad1a965d71234261de6284ea2ee9979b6",
+  "lock_verified_tarball_integrity": "sha512-+nKZ39+nvK7Qq6i0PvWWRA4j/EkfWOtkP/YhMtupm+lJIiHxUrgTr1CcKv1nBk1rHtkRRQ3O2+Ih/q/sA+FXZA==",
+  "production_release_build": false,
+  "app_started": false
+}

@@ -1,0 +1,136 @@
+TAP version 13
+# Subtest: Input-field and WikiBrowser exclude embeddedMode/Wiki fixer and preserve builtin & shared agent boundaries
+ok 1 - Input-field and WikiBrowser exclude embeddedMode/Wiki fixer and preserve builtin & shared agent boundaries
+  ---
+  duration_ms: 1112.1334
+  type: 'test'
+  ...
+# Subtest: chat view preserves snapshot knowledge_scope across firstQuery, fork, rewind, and steer retry paths
+ok 2 - chat view preserves snapshot knowledge_scope across firstQuery, fork, rewind, and steer retry paths
+  ---
+  duration_ms: 658.5258
+  type: 'test'
+  ...
+# Subtest: WorkspaceScopeSelector never synthesizes memberships or touches portal/spaces
+ok 3 - WorkspaceScopeSelector never synthesizes memberships or touches portal/spaces
+  ---
+  duration_ms: 402.4519
+  type: 'test'
+  ...
+# Subtest: source context encodes every selector within its message-bound route
+ok 4 - source context encodes every selector within its message-bound route
+  ---
+  duration_ms: 1.816
+  type: 'test'
+  ...
+# Subtest: missing or traversal selectors never fall back to a tenant or KB route
+ok 5 - missing or traversal selectors never fall back to a tenant or KB route
+  ---
+  duration_ms: 1.2462
+  type: 'test'
+  ...
+# Subtest: buildReferenceList separates web and document references
+ok 6 - buildReferenceList separates web and document references
+  ---
+  duration_ms: 6.9231
+  type: 'test'
+  ...
+# Subtest: buildReferenceList aggregates chunks from the same document
+ok 7 - buildReferenceList aggregates chunks from the same document
+  ---
+  duration_ms: 34.3928
+  type: 'test'
+  ...
+# Subtest: buildReferenceList opens a document at its first chunk with positions
+ok 8 - buildReferenceList opens a document at its first chunk with positions
+  ---
+  duration_ms: 0.488
+  type: 'test'
+  ...
+# Subtest: buildReferenceSections keeps tool results in their own section
+ok 9 - buildReferenceSections keeps tool results in their own section
+  ---
+  duration_ms: 0.4607
+  type: 'test'
+  ...
+# Subtest: resolveReferenceHighlightKey matches web url
+ok 10 - resolveReferenceHighlightKey matches web url
+  ---
+  duration_ms: 16.3777
+  type: 'test'
+  ...
+# Subtest: resolveReferenceHighlightKey matches any chunk merged into a document item
+ok 11 - resolveReferenceHighlightKey matches any chunk merged into a document item
+  ---
+  duration_ms: 0.3985
+  type: 'test'
+  ...
+# Subtest: resolveReferenceHighlightKey falls back to document title and knowledge base
+ok 12 - resolveReferenceHighlightKey falls back to document title and knowledge base
+  ---
+  duration_ms: 0.4999
+  type: 'test'
+  ...
+# Subtest: normalizeReferenceUrl trims trailing slash
+ok 13 - normalizeReferenceUrl trims trailing slash
+  ---
+  duration_ms: 0.3874
+  type: 'test'
+  ...
+# Subtest: buildReferenceList uses domain instead of raw url title
+ok 14 - buildReferenceList uses domain instead of raw url title
+  ---
+  duration_ms: 0.9138
+  type: 'test'
+  ...
+# Subtest: buildReferenceList prefers metadata title for web references
+ok 15 - buildReferenceList prefers metadata title for web references
+  ---
+  duration_ms: 0.9165
+  type: 'test'
+  ...
+# Subtest: formatReferenceSnippet strips markdown noise from preview text
+ok 16 - formatReferenceSnippet strips markdown noise from preview text
+  ---
+  duration_ms: 16.1881
+  type: 'test'
+  ...
+# Subtest: getDomainFromUrl strips www prefix
+ok 17 - getDomainFromUrl strips www prefix
+  ---
+  duration_ms: 0.5103
+  type: 'test'
+  ...
+# Subtest: reference origin preserves workspace and knowledge base provenance
+ok 18 - reference origin preserves workspace and knowledge base provenance
+  ---
+  duration_ms: 4.275
+  type: 'test'
+  ...
+# Subtest: citation drawer keeps the persisted assistant and scoped source authorization
+ok 19 - citation drawer keeps the persisted assistant and scoped source authorization
+  ---
+  duration_ms: 59.6511
+  type: 'test'
+  ...
+# Subtest: tool drawer keeps the persisted assistant and scoped source authorization
+ok 20 - tool drawer keeps the persisted assistant and scoped source authorization
+  ---
+  duration_ms: 7.6487
+  type: 'test'
+  ...
+# Subtest: scoped completed answers do not start a legacy suggestion request
+ok 21 - scoped completed answers do not start a legacy suggestion request
+  ---
+  duration_ms: 13.4522
+  type: 'test'
+  ...
+1..21
+# tests 21
+# suites 0
+# pass 21
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 5449.8007

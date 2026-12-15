@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 )
@@ -22,6 +23,29 @@ func NewMessageRepository(db *gorm.DB) interfaces.MessageRepository {
 	return &messageRepository{
 		db: db,
 	}
+}
+
+// HasScopedKnowledgeHistory is restriction discovery, not a content read or
+// grant. Legacy compaction cannot safely summarize scoped answers whose source
+// closure it does not carry, even when a later caller omits knowledge_scope.
+func (r *messageRepository) HasScopedKnowledgeHistory(ctx context.Context, session string) (bool, error) {
+	query := r.db.WithContext(ctx).Model(&types.Message{}).Where("session_id=?", session)
+	switch r.db.Name() {
+	case "postgres":
+		query = query.Where("execution_context->'knowledge_scope' IS NOT NULL AND " +
+			"execution_context->'knowledge_scope' <> 'null'::jsonb")
+	case "sqlite":
+		query = query.Where("CASE WHEN json_valid(execution_context) " +
+			"THEN json_extract(execution_context,'$.knowledge_scope') ELSE NULL END IS NOT NULL")
+	case "mysql":
+		query = query.Where("JSON_EXTRACT(execution_context,'$.knowledge_scope') IS NOT NULL AND " +
+			"JSON_TYPE(JSON_EXTRACT(execution_context,'$.knowledge_scope')) <> 'NULL'")
+	default:
+		return false, access.ErrForbidden
+	}
+	var count int64
+	err := query.Count(&count).Error
+	return count > 0, err
 }
 
 // CreateMessage creates a new message
@@ -262,9 +286,13 @@ func (r *messageRepository) ListAssistantCheckpointsUpTo(
 // when message.Artifacts is non-nil (see writeMessageArtifacts).
 func (r *messageRepository) UpdateMessage(ctx context.Context, message *types.Message) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		protected, err := retainStreamProof(tx, message)
+		if err != nil {
+			return err
+		}
 		if err := tx.Model(&types.Message{}).Where(
 			"id = ? AND session_id = ?", message.ID, message.SessionID,
-		).Updates(message).Error; err != nil {
+		).Updates(protected).Error; err != nil {
 			return err
 		}
 		return writeMessageArtifacts(tx, message)
@@ -383,6 +411,21 @@ func (r *messageRepository) SearchMessagesByKeyword(
 		Where("sessions.tenant_id = ?", tenantID).
 		Where("messages.deleted_at IS NULL").
 		Where(contentLikeExpr, "%"+escapeLikeKeyword(keyword)+"%", likeEscapeChar)
+	// This legacy search index has no source-closure prefilter. Scoped turns
+	// remain available through their separately reauthorized session reads.
+	switch r.db.Name() {
+	case "postgres":
+		query = query.Where("messages.execution_context->'knowledge_scope' IS NULL OR " +
+			"messages.execution_context->'knowledge_scope' = 'null'::jsonb")
+	case "sqlite":
+		query = query.Where("CASE WHEN json_valid(messages.execution_context) " +
+			"THEN json_extract(messages.execution_context,'$.knowledge_scope') ELSE NULL END IS NULL")
+	case "mysql":
+		query = query.Where("JSON_EXTRACT(messages.execution_context,'$.knowledge_scope') IS NULL OR " +
+			"JSON_TYPE(JSON_EXTRACT(messages.execution_context,'$.knowledge_scope')) = 'NULL'")
+	default:
+		return nil, access.ErrForbidden
+	}
 
 	// Matches the scoping used when listing sessions, including the legacy
 	// allowance for tenant-level sessions created before per-user ownership.
