@@ -2,6 +2,25 @@
 
 P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境已统一部署 58ae9a2d7495a864e8942c13aa7da716c7564b3d，实际数据库 Schema 3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、实际镜像和应用二进制已核验一致。以下最新验收表为权威状态，旧表及演进记录仅保留对应历史版本的结果。
 
+## 当前候选代码与本轮验证（2026-12-15 21:40）
+
+R4 bd92aba696/12250ec926 与 R5 7d1384808/3a220da32 已正常合入集成分支181992d1f。重新读取远端发现 main 更新到 b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec，上游 main 仍为 e09481552bd15752d450ca08b167d09a75229f5f；从最新 main 正常合入集成分支 f9819a51d，未把 P0 合入 main。唯一文本冲突是 Wiki 查询：保留生命周期候选上下文，在选择 page_validation_inputs 别名之后再应用完整来源 Web 授权约束，避免任一保护被覆盖。e88128965 增加了相关 Web/access/会话回归及专用 PostgreSQL Schema 测试参数；058585f73 仅格式化两个新增别名测试夹具。
+
+| 当前候选验证 | 结果 | 证据与边界 |
+| --- | --- | --- |
+| 181992d1f 原生测试启动 | BLOCKED | application-test-host-181992d1f-attempt-1.json；资源准入因 I/O/内存压力拒绝，0 容器、0 测试，原始 FAIL receipt 保留 |
+| e88128965 前端生产构建与类型检查 | PASS | 源码标记构建 PASS，6961 模块，vue-tsc --build --pretty false exit0；不代表新候选应用部署或完整前端 CI |
+| e88128965 扩充的 Linux/race/PG 测试 | FAIL | 最终795 PASS、56 FAIL、0 SKIP（含父子事件，不是56个独立根因）；应用构建 NOT_RUN；application-test-host-e88128965-attempt-1.json 和 application-test-cases-e88128965.json，日志SHA256已核对，不沿用旧572 PASS |
+| e88128965 远端 P0 安全与 lint | PARTIAL | run49552111334、run49552120667 仍排队；排队不算通过 |
+| R5 最终独立源码复核 | PASS | final-verification-registered-alias-3a220da32.md；删除多余持久任务读取分支、空适配器拒绝及 Viewer 差异已复核，runtime NOT_RUN，不代表全部P0 |
+| 实际应用及 MySQL 隔离复查 | PASS | 仍58ae/Schema3072，三组件一致、旧Worker停止、RedisDB15任务保留，MySQL PID1518未变；未部署失败候选 |
+
+当前失败已按根因处理：R4 新增有效 embed、机器消息/临时所有者初始签发被拒绝，已交原 Codex 在当前主线基础上修复（ctx_2d09e6699a01），不得关闭校验或伪造人类身份。/r 测试的未绑定后端裸 stub 已改为明确验证的 legacy-alias 后端夹具；MCP 已登记裸路径不再应返回提供方原生签名 URL，测试正在改为核验受控/r能力、原所属租户及不调用原生签名。原有撤权和错误拒绝断言保留，修改后尚未运行 Linux，不标PASS。
+
+该轮实际根因已进一步确认：Session.BeforeCreate 与 Message.BeforeCreate 会替换传入 ID，R4 新夹具原先继续用旧常量构造 Principal、所有者和变更条件，导致有效签发找不到对应行。3b71f7825 统一使用钩子返回的持久 ID，每次会话变更要求 RowsAffected=1，并修正生产查询 DB 在机器身份重建后重新绑定当前上下文。0eba7561c 改正 /r/MCP 的后端夹具和原生 URL 旧预期，原调用者、撤权、来源及物理绑定检查未放宽。两项已合入统一候选8de9de39281f2d5ab9225a8248ab65a8273be952，并重新发起完整 Linux/race/PG 验证；结果仍未完成。旧e881的FAIL证据和795/56事件清单保留，不覆盖、不改名为PASS。新候选尚未部署，实际应用继续58ae。
+
+Antigravity 在恢复后接续 R4 审查，但 ctx_e1af92cf83f1 出现10分钟无模型输出；协调者核实 live/waiting 后 guarded stop 确认关闭，没有重复启动或改账户配置。同一任务已转 Claude ctx_cdc340ea1080，最终目标12250ec926仍在复核。另 Claude ctx_7bd4615ec0ef 在既有子工作树补 Wiki 生命周期与完整 Web 来源约束的真实回归，限定新测试文件，不改生产策略。源码修复、运行验证、未完成审查均分开记录。
+
 ## 最新统一版本验收（2026-12-15 20:37 起）
 
 | 验收范围 | 结果 | 证据与边界 |
