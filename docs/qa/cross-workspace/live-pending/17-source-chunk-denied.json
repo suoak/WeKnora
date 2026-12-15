@@ -1,0 +1,12 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "17-source-chunk-denied.json",
+  "timestamp_utc": "2026-12-15T10:55:23.590353+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "NOT_RUN",
+  "target_new_user_id": "153811eb-ae10-472b-8469-7a1eed9e553e",
+  "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+  "assistant_message_id": "b6215f5b-d9ec-4c57-bab0-201d6b014760",
+  "knowledge_id": "37d34b2d-4934-4cb9-aca8-9f468add106c",
+  "reason": "No B chunk id observed in stream references; chunk check not run"
+}

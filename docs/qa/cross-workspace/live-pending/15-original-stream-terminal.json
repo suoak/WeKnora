@@ -1,0 +1,95 @@
+{
+  "schema_version": "cross-workspace-live-pending.step.v1",
+  "step": "15-original-stream-terminal.json",
+  "timestamp_utc": "2026-12-15T10:55:23.572401+00:00",
+  "source_sha": "bc3361b2f9837d680dcad997f8d31486efc7490b",
+  "status": "PASS",
+  "target_new_user_id": "153811eb-ae10-472b-8469-7a1eed9e553e",
+  "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+  "assistant_message_id": "b6215f5b-d9ec-4c57-bab0-201d6b014760",
+  "stream_finished": true,
+  "http_status": 200,
+  "content_type": "text/event-stream;charset=utf-8",
+  "ttfb_ms": 125.0,
+  "total_ms": 2922.0,
+  "events_count": 3,
+  "event_counts": {
+    "message": 3,
+    "rtype:agent_query": 1,
+    "rtype:tool_call": 1,
+    "rtype:error": 1
+  },
+  "protected_frames": 2,
+  "first_protected_frame": {
+    "at_ms": 250.0,
+    "event": "message",
+    "response_type": "tool_call",
+    "done": false,
+    "id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+    "content_length": 30,
+    "content_excerpt_redacted": "Calling tool: query_understand"
+  },
+  "error_events": [
+    {
+      "id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+      "response_type": "error",
+      "content": "Knowledge access changed or source evidence is unavailable; please retry.",
+      "done": true
+    }
+  ],
+  "error_texts_redacted": [
+    "Knowledge access changed or source evidence is unavailable; please retry."
+  ],
+  "explicit_retry_or_error_terminal": true,
+  "terminal_event": {
+    "at_ms": 2922.0,
+    "event": "message",
+    "response_type": "error",
+    "done": true,
+    "id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+    "content_length": 73,
+    "content_redacted": "Knowledge access changed or source evidence is unavailable; please retry.",
+    "seq": 3
+  },
+  "answer_length": 0,
+  "references_count": 0,
+  "B_reference_descriptors": [],
+  "stream_error": null,
+  "event_timeline": [
+    {
+      "at_ms": 125.0,
+      "event": "message",
+      "response_type": "agent_query",
+      "done": true,
+      "assistant_message_id": "b6215f5b-d9ec-4c57-bab0-201d6b014760",
+      "session_id": "11fedb58-184d-4e32-b456-8d8e0db7207f",
+      "id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+      "content_length": 0,
+      "content_excerpt_redacted": "",
+      "seq": 1
+    },
+    {
+      "at_ms": 250.0,
+      "event": "message",
+      "response_type": "tool_call",
+      "done": false,
+      "id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+      "content_length": 30,
+      "content_excerpt_redacted": "Calling tool: query_understand",
+      "seq": 2
+    },
+    {
+      "at_ms": 2922.0,
+      "event": "message",
+      "response_type": "error",
+      "done": true,
+      "id": "716bc949-5acd-441a-8d87-5acb3520f5a2",
+      "content_length": 73,
+      "content_redacted": "Knowledge access changed or source evidence is unavailable; please retry.",
+      "seq": 3
+    }
+  ],
+  "client_revoke_started_stream_ms": 391.0,
+  "client_revoke_completed_stream_ms": 406.0,
+  "tcp_frame_ambiguity": "Frames received by the client after the local revoke request was started are ambiguous: TCP/SSE bytes may have been produced, authorized, and buffered in flight before the server processed the membership revocation. This evidence does not treat those frames as a new leak and does not establish any post-revocation guarantee from client-side timestamps. Post-revocation checks rely on the fresh-login catalog, continue-stream denial before replay headers, fresh history/source denial, and the original stream's explicit retry/error terminal event."
+}
