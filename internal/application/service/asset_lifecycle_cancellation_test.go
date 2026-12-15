@@ -73,6 +73,9 @@ func TestAssetCancellationOldIntentCannotCancelRestoredGeneration(t *testing.T) 
 	require.ErrorIs(t, err, types.ErrAssetTaskSuperseded)
 	_, installed, err = guard.AssetTaskContext(ctx, op.TenantID, document.ID, "", results[0].Version+1)
 	require.True(t, installed)
+	require.ErrorIs(t, err, types.ErrAssetTaskSuperseded, "old request observations must remain invalid")
+	_, installed, err = guard.AssetTaskContext(context.Background(), op.TenantID, document.ID, "", results[0].Version+1)
+	require.True(t, installed)
 	require.NoError(t, err)
 }
 
