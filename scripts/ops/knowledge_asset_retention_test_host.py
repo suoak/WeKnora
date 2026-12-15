@@ -138,6 +138,9 @@ try:
   # Existing Wiki fixtures require this exact disposable admin database name
   # and create/drop only their own synthetic child databases in this container.
   run(['docker','exec',pg,'createdb','-U','asset_test','feishu_atomic_test'])
+  run(['docker','exec',pg,'createdb','-U','asset_test','weknora_evaluation_dataset_test'])
+  run(['docker','exec',pg,'psql','-X','-U','asset_test','-d','weknora_evaluation_dataset_test',
+   '-v','ON_ERROR_STOP=1','-c','CREATE EXTENSION IF NOT EXISTS vector'])
   result['wiki_selection_native']=True;save()
  if not CACHE_FROM:
   (cache_root/'go-cache').mkdir();(cache_root/'go-mod').mkdir()
@@ -160,7 +163,8 @@ try:
   '-e','WIKI_HISTORY_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
   '-e','SYNC_EXECUTION_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
-   ':5432/asset_journal_test?sslmode=disable',
+   ':5432/'+('weknora_evaluation_dataset_test' if APPLICATION else 'asset_journal_test')+'?sslmode=disable',
+  '-e','SYNC_EXECUTION_POSTGRES_PUBLIC_EXTENSIONS=1','-e','REQUIRE_SYNC_EXECUTION_POSTGRES=1',
   '-e','WEKNORA_REPOSITORY_TEST_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_SELECTION_NATIVE_TEST='+('true' if APPLICATION else 'false'),
