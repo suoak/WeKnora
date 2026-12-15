@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -49,7 +50,7 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			// Normal sources still obtain a guarded generation while A is absent.
 			duringTrash, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "denied-doc")
 			require.NoError(t, err)
-			require.Empty(t, repository.WikiDerivedRefreshTargets(duringTrash, "denied-doc"))
+			require.Len(t, repository.WikiDerivedRefreshTargets(duringTrash, "denied-doc"), 1, "a surviving contributor now has a fresh reduced-source repair route")
 			require.NoError(t, db.Exec("UPDATE chunks SET content=? WHERE knowledge_id=?", "CURRENT_B", "denied-doc").Error)
 			// B's own normal publication completes while A remains trashed. Its
 			// healthy sibling is refreshed without reading the held shared page.
@@ -133,4 +134,115 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			require.Empty(t, repository.WikiDerivedRefreshTargets(fresh, source.ID), "a restart must not regenerate a settled page")
 		})
 	}
+}
+
+func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
+	f := documentaccess.New(t)
+	db, err := types.EnableAssetLifecycleGuards(f.DB)
+	require.NoError(t, err)
+	ctx := types.WithExecutionTenant(context.Background(), 99)
+	repo := repository.NewWikiPageRepository(db)
+	initial, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc", "denied-doc")
+	require.NoError(t, err)
+	shared := &types.WikiPage{ID: "reduced-shared", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "concept/reduced", Title: "Subject", PageType: "concept", Status: "published", Version: 1, Content: "OLD_COMBINED_A_PRIVATE_TEXT", SourceRefs: types.StringArray{"public-doc", "denied-doc"}}
+	require.NoError(t, repo.Create(initial, shared))
+	onlyA := &types.WikiPage{ID: "a-only", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "summary/a-only", Title: "A", PageType: "summary", Status: "published", Version: 1, Content: "A_ONLY_PRIVATE_BODY", SourceRefs: types.StringArray{"public-doc"}}
+	traceA, _ := repository.StartWikiInputTrace(initial, "public-doc")
+	require.NoError(t, repo.Create(traceA, onlyA))
+	var source types.Knowledge
+	require.NoError(t, db.First(&source, "id=?", "public-doc").Error)
+	records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", OperationID: "reduced-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+	require.NoError(t, err)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return repository.QueueAssetWikiRepairs(ctx, tx, 99, "public-kb", source.ID) }))
+	work, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-kb", "denied-doc")
+	require.NoError(t, err)
+	targets := repository.WikiDerivedRefreshTargets(work, "denied-doc")
+	require.Len(t, targets, 1)
+	require.Equal(t, []string{"denied-doc"}, targets[0].Sources)
+	var hidden types.WikiPage
+	require.ErrorIs(t, db.First(&hidden, "id=?", onlyA.ID).Error, gorm.ErrRecordNotFound)
+	next := *shared
+	next.SourceRefs = targets[0].SourceRefs
+	next.Content = "FRESH_B_ONLY_BODY"
+	traceB, _ := repository.StartWikiInputTrace(work, "denied-doc")
+	require.NoError(t, repo.Create(traceB, &next))
+	var page types.WikiPage
+	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
+	require.Equal(t, "FRESH_B_ONLY_BODY", page.Content)
+	var seal repository.WikiMCPProvenance
+	require.NoError(t, db.First(&seal, "page_id=?", shared.ID).Error)
+	var versions map[string]string
+	require.NoError(t, json.Unmarshal([]byte(seal.SourceVersions), &versions))
+	require.Len(t, versions, 1)
+	require.Contains(t, versions, "denied-doc")
+	var audit struct {
+		PageVersion int
+		KnowledgeID string
+	}
+	require.NoError(t, db.Raw("SELECT page_version,knowledge_id FROM knowledge_asset_wiki_holds WHERE page_id=?", shared.ID).Scan(&audit).Error)
+	require.Equal(t, 1, audit.PageVersion)
+	require.Equal(t, "public-doc", audit.KnowledgeID)
+	var revision types.WikiPageRevision
+	require.NoError(t, db.Raw("SELECT * FROM wiki_page_revisions WHERE page_id=? AND version=1", shared.ID).Scan(&revision).Error)
+	require.Equal(t, "OLD_COMBINED_A_PRIVATE_TEXT", revision.Content)
+	digest := sha256.Sum256([]byte(records[0].Manifest))
+	restore := recycle.RestoreCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", RecordID: records[0].ID, OperationID: "reduced-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+	_, err = recycle.New(db).BeginRestore(ctx, restore)
+	require.NoError(t, err)
+	restore.ExpectedVersion++
+	_, err = recycle.New(db).FinishRestore(ctx, restore)
+	require.NoError(t, err)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return repository.ReconcileRestoredAssetWiki(ctx, tx, 99, "public-kb", source.ID)
+	}))
+	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
+	require.Equal(t, "FRESH_B_ONLY_BODY", page.Content, "the current B-only page stays readable until fresh A+B reconstruction commits")
+	fresh, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-kb", source.ID)
+	require.NoError(t, err)
+	restored := repository.WikiDerivedRefreshTargets(fresh, source.ID)
+	require.Len(t, restored, 1)
+	require.ElementsMatch(t, []string{"public-doc", "denied-doc"}, restored[0].Sources)
+	final := next
+	final.SourceRefs = restored[0].SourceRefs
+	final.Content = "FRESH_RECONSTRUCTED_A_AND_B"
+	traceBoth, _ := repository.StartWikiInputTrace(fresh, restored[0].Sources...)
+	require.NoError(t, repo.Create(traceBoth, &final))
+	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
+	require.Equal(t, 3, page.Version)
+	require.Equal(t, "FRESH_RECONSTRUCTED_A_AND_B", page.Content)
+}
+
+func TestAssetWikiUnchangedReleaseRetiresRepairReceipt(t *testing.T) {
+	f := documentaccess.New(t)
+	db, err := types.EnableAssetLifecycleGuards(f.DB)
+	require.NoError(t, err)
+	ctx := types.WithExecutionTenant(context.Background(), 99)
+	repo := repository.NewWikiPageRepository(db)
+	generation, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc", "denied-doc")
+	require.NoError(t, err)
+	page := &types.WikiPage{ID: "receipt-page", TenantID: 99, KnowledgeBaseID: "public-kb", Slug: "concept/receipt", Title: "Subject", PageType: "concept", Status: "published", Version: 1, Content: "UNCHANGED_VERIFIED_BODY", SourceRefs: types.StringArray{"public-doc", "denied-doc"}}
+	require.NoError(t, repo.Create(generation, page))
+	var source types.Knowledge
+	require.NoError(t, db.First(&source, "id=?", "public-doc").Error)
+	records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", OperationID: "receipt-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+	require.NoError(t, err)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return repository.QueueAssetWikiRepairs(ctx, tx, 99, "public-kb", source.ID) }))
+	var n int64
+	require.NoError(t, db.Table("task_pending_ops").Where("scope='wiki_asset_repair' AND op='repair'").Count(&n).Error)
+	require.EqualValues(t, 1, n)
+	digest := sha256.Sum256([]byte(records[0].Manifest))
+	restore := recycle.RestoreCommand{TenantID: 99, KBID: "public-kb", ActorID: "C", RecordID: records[0].ID, OperationID: "receipt-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+	_, err = recycle.New(db).BeginRestore(ctx, restore)
+	require.NoError(t, err)
+	restore.ExpectedVersion++
+	_, err = recycle.New(db).FinishRestore(ctx, restore)
+	require.NoError(t, err)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return repository.ReconcileRestoredAssetWiki(ctx, tx, 99, "public-kb", source.ID)
+	}))
+	require.NoError(t, db.Table("task_pending_ops").Where("scope='wiki_asset_repair' AND op='repair'").Count(&n).Error)
+	require.Zero(t, n)
+	var visible types.WikiPage
+	require.NoError(t, db.First(&visible, "id=?", page.ID).Error)
+	require.Equal(t, page.Content, visible.Content)
 }

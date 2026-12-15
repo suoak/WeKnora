@@ -4,11 +4,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/recycle"
+	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/hibiken/asynq"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -77,6 +81,246 @@ func TestWikiAssetRepairUsesCurrentSourcesAndAtomicPublication(t *testing.T) {
 			require.NoError(t, db.Table("task_pending_ops").Where("scope='wiki_asset_repair' AND op='repair'").Count(&remaining).Error)
 			require.Zero(t, remaining)
 			require.NoError(t, svc.publishDraftPages(work, "public-two", []string{old.Slug}))
+		})
+	}
+}
+
+func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
+	for _, mode := range []string{"trashed", "revoked", "revocation_restored", "revocation_rejoin", "provider_retry"} {
+		t.Run(mode, func(t *testing.T) {
+			db, svc, old := wikiPublishedSourceRefreshFixture(t, true)
+			db, err := types.EnableAssetLifecycleGuards(db)
+			require.NoError(t, err)
+			svc.wikiService.(*wikiPageService).repo = repository.NewWikiPageRepository(db)
+			svc.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
+			svc.chunkRepo = repository.NewChunkRepository(db)
+			ctx := types.WithExecutionTenant(context.Background(), 1)
+			if mode == "revoked" || mode == "revocation_restored" || mode == "revocation_rejoin" {
+				require.NoError(t, db.Exec(`INSERT INTO data_sources(id,tenant_id,knowledge_base_id,name,type,config,status,legacy_access_state) VALUES('asset-revoked-source',1,'public-two','Synthetic source','feishu_drive','{}','active','unmanaged')`).Error)
+				var source types.Knowledge
+				require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
+				metadata := map[string]any{}
+				if len(source.Metadata) > 0 {
+					require.NoError(t, json.Unmarshal(source.Metadata, &metadata))
+				}
+				metadata["datasource_id"] = "asset-revoked-source"
+				raw, err := json.Marshal(metadata)
+				require.NoError(t, err)
+				require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", source.ID).Update("metadata", types.JSON(raw)).Error)
+			}
+			require.NoError(t, db.Exec("UPDATE chunks SET content=? WHERE knowledge_id=?", "PRIVATE_INVALID_SOURCE_A_MARKER", "public-two-doc").Error)
+			var source types.Knowledge
+			require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
+			records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 1, KBID: "public-two", ActorID: "A", OperationID: "reduced-model-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+			require.NoError(t, err)
+			if mode == "revoked" || mode == "revocation_restored" || mode == "revocation_rejoin" {
+				require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='revoked' WHERE id='asset-revoked-source'").Error)
+				digest := sha256.Sum256([]byte(records[0].Manifest))
+				restore := recycle.RestoreCommand{TenantID: 1, KBID: "public-two", ActorID: "A", RecordID: records[0].ID, OperationID: "revoked-model-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+				_, err = recycle.New(db).BeginRestore(ctx, restore)
+				require.NoError(t, err)
+				restore.ExpectedVersion++
+				_, err = recycle.New(db).FinishRestore(ctx, restore)
+				require.NoError(t, err)
+			}
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return repository.QueueAssetWikiRepairs(ctx, tx, 1, "public-two", source.ID) }))
+			work, err := svc.personalWikiProofContext(ctx, "public-two", "other-current")
+			require.NoError(t, err)
+			updates := reconcileWikiDerivedRefresh(work, WikiPendingOp{KnowledgeID: "other-current", Op: WikiOpIngest, DerivedRefreshOnly: true}, nil)
+			require.Len(t, updates, 1)
+			model := &derivedRefreshModel{answer: `{"supported":true,"summary":"B only","markdown":"# Subject\nCURRENT_B_ONLY_BODY"}`, fail: mode == "provider_retry"}
+			if mode == "revocation_restored" {
+				model.hook = func() {
+					require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='unmanaged' WHERE id='asset-revoked-source'").Error)
+				}
+			}
+			var result *types.WikiPage
+			changed, _, _, err := svc.refreshDerivedWikiPage(work, model, "public-two", old.Slug, updates, 1, nil, &result)
+			if mode == "revocation_restored" {
+				require.Error(t, err)
+				require.False(t, changed)
+				var hidden types.WikiPage
+				require.ErrorIs(t, db.First(&hidden, "id=?", old.ID).Error, gorm.ErrRecordNotFound)
+				return
+			}
+			if mode == "provider_retry" {
+				require.Error(t, err)
+				var hidden types.WikiPage
+				require.ErrorIs(t, db.First(&hidden, "id=?", old.ID).Error, gorm.ErrRecordNotFound)
+				work, err = svc.personalWikiProofContext(ctx, "public-two", "other-current")
+				require.NoError(t, err)
+				updates = reconcileWikiDerivedRefresh(work, WikiPendingOp{KnowledgeID: "other-current", Op: WikiOpIngest, DerivedRefreshOnly: true}, nil)
+				model.fail = false
+				changed, _, _, err = svc.refreshDerivedWikiPage(work, model, "public-two", old.Slug, updates, 1, nil, &result)
+			}
+			require.NoError(t, err)
+			require.True(t, changed)
+			for _, message := range model.messages {
+				require.NotContains(t, message.Content, old.Content)
+				require.NotContains(t, message.Content, "PRIVATE_INVALID_SOURCE_A_MARKER")
+			}
+			var page types.WikiPage
+			require.NoError(t, db.First(&page, "id=?", old.ID).Error)
+			require.Equal(t, types.StringArray{"other-current"}, page.SourceRefs)
+			require.Contains(t, page.Content, "CURRENT_B_ONLY_BODY")
+			var seal repository.WikiMCPProvenance
+			require.NoError(t, db.First(&seal, "page_id=?", old.ID).Error)
+			var versions map[string]string
+			require.NoError(t, json.Unmarshal([]byte(seal.SourceVersions), &versions))
+			require.Len(t, versions, 1)
+			require.Contains(t, versions, "other-current")
+			fresh, err := svc.personalWikiProofContext(ctx, "public-two", "other-current")
+			require.NoError(t, err)
+			require.Empty(t, repository.WikiDerivedRefreshTargets(fresh, "other-current"), "restart must reuse only the newly verified B contribution")
+			if mode == "revocation_rejoin" {
+				require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='unmanaged' WHERE id='asset-revoked-source'").Error)
+				rejoin, err := svc.personalWikiProofContext(ctx, "public-two", source.ID)
+				require.NoError(t, err)
+				targets := repository.WikiDerivedRefreshTargets(rejoin, source.ID)
+				require.Len(t, targets, 1)
+				require.ElementsMatch(t, []string{source.ID, "other-current"}, targets[0].Sources)
+				var current types.WikiPage
+				require.NoError(t, db.First(&current, "id=?", old.ID).Error)
+				require.Contains(t, current.Content, "CURRENT_B_ONLY_BODY")
+				updates := reconcileWikiDerivedRefresh(rejoin, WikiPendingOp{KnowledgeID: source.ID, Op: WikiOpIngest, DerivedRefreshOnly: true}, nil)
+				model := &derivedRefreshModel{answer: `{"supported":true,"summary":"Restored A and B","markdown":"# Subject\nFRESH_A_AND_B_AFTER_REAUTHORIZATION"}`}
+				changed, _, _, err := svc.refreshDerivedWikiPage(rejoin, model, "public-two", old.Slug, updates, 1, nil, &result)
+				require.NoError(t, err)
+				require.True(t, changed)
+				require.NoError(t, db.First(&current, "id=?", old.ID).Error)
+				require.Contains(t, current.Content, "FRESH_A_AND_B_AFTER_REAUTHORIZATION")
+				require.ElementsMatch(t, []string{source.ID, "other-current"}, current.SourceRefs)
+			}
+		})
+	}
+}
+
+func TestWikiAssetRepairNonglobalProofGapRetainsComposite(t *testing.T) {
+	for _, gap := range []string{"disabled", "temporarily_unparsed"} {
+		t.Run(gap, func(t *testing.T) {
+			db, svc, old := wikiPublishedSourceRefreshFixture(t, true)
+			db, err := types.EnableAssetLifecycleGuards(db)
+			require.NoError(t, err)
+			repo := repository.NewWikiPageRepository(db)
+			svc.wikiService.(*wikiPageService).repo = repo
+			svc.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
+			svc.chunkRepo = repository.NewChunkRepository(db)
+			ctx := types.WithExecutionTenant(context.Background(), 1)
+			var source types.Knowledge
+			require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
+			records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 1, KBID: "public-two", ActorID: "A", OperationID: "nonglobal-gap-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+			require.NoError(t, err)
+			digest := sha256.Sum256([]byte(records[0].Manifest))
+			restore := recycle.RestoreCommand{TenantID: 1, KBID: "public-two", ActorID: "A", RecordID: records[0].ID, OperationID: "nonglobal-gap-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+			_, err = recycle.New(db).BeginRestore(ctx, restore)
+			require.NoError(t, err)
+			restore.ExpectedVersion++
+			_, err = recycle.New(db).FinishRestore(ctx, restore)
+			require.NoError(t, err)
+			if gap == "disabled" {
+				require.NoError(t, db.Exec("UPDATE knowledges SET enable_status='disabled' WHERE id=?", source.ID).Error)
+			} else {
+				require.NoError(t, db.Exec("UPDATE knowledges SET parse_status='running' WHERE id=?", source.ID).Error)
+			}
+			work, err := svc.personalWikiProofContext(ctx, "public-two", "other-current")
+			require.NoError(t, err)
+			require.Empty(t, repository.WikiDerivedRefreshTargets(work, "other-current"), "missing active contributor authority cannot become global deletion")
+			var hidden types.WikiPage
+			require.ErrorIs(t, db.First(&hidden, "id=?", old.ID).Error, gorm.ErrRecordNotFound)
+			// An unrelated normal publication remains possible under exactly B's
+			// live current proof, while the composite stays inaccessible.
+			fresh := &types.WikiPage{ID: "new-healthy-page", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "summary/new-healthy", Title: "Healthy", PageType: types.WikiPageTypeSummary, Status: types.WikiPageStatusPublished, Version: 1, Content: "NEW_HEALTHY_CURRENT_B", SourceRefs: types.StringArray{"other-current"}}
+			trace, _ := repository.StartWikiInputTrace(work, "other-current")
+			require.NoError(t, repo.Create(trace, fresh))
+			require.NoError(t, db.First(&hidden, "id=?", fresh.ID).Error)
+			require.Equal(t, fresh.Content, hidden.Content)
+		})
+	}
+}
+
+type assetRepairModelService struct {
+	interfaces.ModelService
+	model chat.Chat
+}
+
+func (m assetRepairModelService) GetChatModel(context.Context, string) (chat.Chat, error) {
+	return m.model, nil
+}
+
+func TestWikiAssetRepairHeldIndexRealFinalizeAndRetry(t *testing.T) {
+	for _, origin := range []string{types.WikiEditSourcePipeline, types.WikiEditSourceUser, ""} {
+		t.Run("origin_"+origin, func(t *testing.T) {
+			db, svc, _ := wikiPublishedSourceRefreshFixture(t, true)
+			db, err := types.EnableAssetLifecycleGuards(db)
+			require.NoError(t, err)
+			repo := repository.NewWikiPageRepository(db)
+			svc.wikiService.(*wikiPageService).repo = repo
+			svc.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
+			svc.chunkRepo = repository.NewChunkRepository(db)
+			ctx := types.WithExecutionTenant(context.Background(), 1)
+			initial, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-two", "public-two-doc")
+			require.NoError(t, err)
+			index := &types.WikiPage{ID: "held-generated-index", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "index", Title: "Index", PageType: types.WikiPageTypeIndex, Status: types.WikiPageStatusPublished, Version: 1, Content: "OLD_INDEX_CONTAINS_PRIVATE_A", SourceRefs: types.StringArray{"public-two-doc", "other-current"}, LastEditSource: origin}
+			require.NoError(t, repo.Create(initial, index))
+			if origin == types.WikiEditSourcePipeline {
+				// A known pipeline index may predate provenance. Its old body still
+				// never enters a prompt and is not retrospectively certified.
+				require.NoError(t, db.Delete(&repository.WikiMCPProvenance{}, "page_id=?", index.ID).Error)
+			}
+			summary := &types.WikiPage{ID: "healthy-summary-b", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "summary/healthy-b", Title: "Healthy B", PageType: types.WikiPageTypeSummary, Status: types.WikiPageStatusPublished, Version: 1, Content: "CURRENT_B_BODY", Summary: "CURRENT_B_INDEX_INPUT", SourceRefs: types.StringArray{"other-current"}}
+			traceB, _ := repository.StartWikiInputTrace(initial, "other-current")
+			require.NoError(t, repo.Create(traceB, summary))
+			var source types.Knowledge
+			require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
+			_, err = recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 1, KBID: "public-two", ActorID: "A", OperationID: "index-repair-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+			require.NoError(t, err)
+			require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return repository.QueueAssetWikiRepairs(ctx, tx, 1, "public-two", source.ID) }))
+			// Human/unknown index bodies are deliberately unsupported by automatic
+			// regeneration. A normal upload's existing finalize change must still drain.
+			if origin != types.WikiEditSourcePipeline {
+				raw, _ := json.Marshal(wikiFinalizeRow{Change: &wikiFinalizeChange{Action: wikiFinalizeAdded}})
+				require.NoError(t, db.Create(&types.TaskPendingOp{TenantID: 1, TaskType: wikiFinalizeTaskType, Scope: wikiTaskScope, ScopeID: "public-two", Op: wikiFinalizeOpChange, Payload: raw}).Error)
+			}
+			svc.pendingRepo = repository.NewTaskPendingOpsRepository(db)
+			svc.kbService = &wikiGuardKBService{kb: &types.KnowledgeBase{ID: "public-two", TenantID: 1, SummaryModelID: "asset-index-model", IndexingStrategy: types.IndexingStrategy{WikiEnabled: true}}}
+			svc.task = &wikiGuardTaskQueue{}
+			if origin == types.WikiEditSourcePipeline {
+				svc.knowledgeSvc.(*knowledgeService).config.PersonalMCP.Enabled = false
+			}
+			model := &derivedRefreshModel{answer: "NEW_INDEX_FROM_CURRENT_B", fail: origin == types.WikiEditSourcePipeline}
+			svc.modelService = assetRepairModelService{model: model}
+			raw, _ := json.Marshal(WikiIngestPayload{TenantID: 1, KnowledgeBaseID: "public-two"})
+			task := asynq.NewTask(types.TypeWikiFinalize, raw)
+			err = svc.processWikiFinalize(ctx, task)
+			if origin == types.WikiEditSourcePipeline {
+				require.Error(t, err)
+				var hidden types.WikiPage
+				require.ErrorIs(t, db.First(&hidden, "id=?", index.ID).Error, gorm.ErrRecordNotFound)
+				var rows int64
+				require.NoError(t, db.Table("task_pending_ops").Where("task_type=? AND scope=?", wikiFinalizeTaskType, wikiTaskScope).Count(&rows).Error)
+				require.Greater(t, rows, int64(0))
+				// New worker context after the failed delivery reuses durable work.
+				model.fail = false
+				err = svc.processWikiFinalize(ctx, task)
+			}
+			require.NoError(t, err)
+			var rows int64
+			require.NoError(t, db.Table("task_pending_ops").Where("task_type=? AND scope=?", wikiFinalizeTaskType, wikiTaskScope).Count(&rows).Error)
+			require.Zero(t, rows, "normal finalize must complete and drain its original lane")
+			var visible types.WikiPage
+			if origin != types.WikiEditSourcePipeline {
+				require.Zero(t, model.calls)
+				require.ErrorIs(t, db.First(&visible, "id=?", index.ID).Error, gorm.ErrRecordNotFound)
+				return
+			}
+			require.NoError(t, db.First(&visible, "id=?", index.ID).Error)
+			require.Equal(t, "NEW_INDEX_FROM_CURRENT_B", visible.Content)
+			require.Equal(t, types.StringArray{"other-current"}, visible.SourceRefs)
+			require.Equal(t, types.WikiPageStatusPublished, visible.Status)
+			for _, message := range model.messages {
+				require.Contains(t, message.Content, "CURRENT_B_INDEX_INPUT")
+				require.NotContains(t, message.Content, "OLD_INDEX_CONTAINS_PRIVATE_A")
+			}
 		})
 	}
 }

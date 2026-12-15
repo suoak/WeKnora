@@ -232,6 +232,9 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 			return err
 		}
 		for i, record := range records {
+			if err := repository.QueueAssetWikiRepairs(ctx, tx, record.TenantID, record.KnowledgeBaseID, record.KnowledgeID); err != nil {
+				return err
+			}
 			results = append(results, AssetOperationResult{
 				record.KnowledgeID, record.ID,
 				assetlifecycle.Trashed, command.Items[i].Version + 1,
@@ -261,6 +264,7 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 	if err := drainAssetTaskCancellations(ctx, s.db, s.inspector, recordIDs); err != nil {
 		logger.Warnf(ctx, "Asset cancellation retained for background retry: %v", err)
 	}
+	dispatchAssetWikiRepairs(ctx, s.db, s.task)
 	return results, nil
 }
 

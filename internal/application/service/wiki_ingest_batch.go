@@ -742,8 +742,12 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		followUpScheduled = s.scheduleFollowUp(ctx, payload, wikiFollowUpDelay, batchSize, maxInflight, false)
 		return nil
 	}
-	if proofErr := s.checkPersonalWikiPending(pendingOps); proofErr != nil {
-		return proofErr
+	if _, proved := apprepo.WikiMCPGenerationTenant(ctx); proved {
+		if err := checkWikiProvedPending(pendingOps); err != nil {
+			return err
+		}
+	} else if err := s.checkPersonalWikiPending(pendingOps); err != nil {
+		return err
 	}
 	if err := s.clearWikiBlock(ctx, payload); err != nil {
 		return err
@@ -1605,7 +1609,16 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 
 	synthesisModelID := ""
 	firstAddFinalize := false
-	if !s.personalWikiProofEnabled() {
+	assetProofRequired := false
+	if pages, ok := s.wikiService.(*wikiPageService); ok {
+		var err error
+		assetProofRequired, err = apprepo.WikiAssetRetentionActive(ctx, pages.repo, payload.KnowledgeBaseID)
+		if err != nil {
+			return err
+		}
+	}
+	proofRequired := s.personalWikiProofEnabled() || assetProofRequired
+	if !proofRequired {
 		// Proof-backed finalization below already requires a synthesis model
 		// and a fresh generation proof regardless of first-add markers. Do not
 		// read every affected body just to compute an unused marker flag.
@@ -1627,7 +1640,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		synthesisModelID = kb.SummaryModelID
 	}
 	if synthesisModelID == "" {
-		if firstAddFinalize || changeDesc.Len() > 0 || s.personalWikiProofEnabled() {
+		if firstAddFinalize || changeDesc.Len() > 0 || proofRequired {
 			return errors.New("wiki first-add synthesis model unavailable")
 		}
 		// No model to rebuild the index with; still run the pure-text passes,
@@ -1641,7 +1654,8 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 
 	proofCtx, proofErr := s.personalWikiFinalizeProofContext(ctx, payload.KnowledgeBaseID, affectedSlugs)
 	if proofErr != nil {
-		if wikiDocumentSelectionEnabled() && errors.Is(proofErr, apprepo.ErrWikiNoEligibleDocuments) {
+		_, selected := apprepo.WikiSelectedDocument(proofCtx, "")
+		if (wikiDocumentSelectionEnabled() || selected) && errors.Is(proofErr, apprepo.ErrWikiNoEligibleDocuments) {
 			if err := s.parkWikiFinalize(proofCtx, payload.KnowledgeBaseID, ids); err != nil {
 				return err
 			}
@@ -1656,6 +1670,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	batchCtx := s.newWikiBatchContext(payload.KnowledgeBaseID, kb.WikiConfig)
 	lang := types.LanguageNameFromContext(ctx)
 	verifiedDescription, verifiedRefs := s.personalWikiFinalizeInputs(changeDesc.String(), freshRefs)
+	if _, proved := apprepo.WikiMCPGenerationTenant(ctx); proved {
+		verifiedDescription, verifiedRefs = wikiCurrentFinalizeDescription, nil
+	}
 	changeDesc.Reset()
 	changeDesc.WriteString(verifiedDescription)
 	freshRefs = verifiedRefs
