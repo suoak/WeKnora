@@ -1,12 +1,15 @@
 # P0 交付状态（2026-12-16）
 
-P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测试部署为 2dfd17fb42384b63abae228f4383f38f966f89e3 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。替换前后 RedisDB15 的71个键保留，旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。草稿PR633已推送整合修复ba78585b1bc068145644e225cf0d295a9fb2d44b，尚未部署或批准；此前26eca60bd被源码审查拒绝。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
+P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测试部署为 2dfd17fb42384b63abae228f4383f38f966f89e3 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。替换前后 RedisDB15 的71个键保留，旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。草稿PR633已推送Wiki整合候选4b9c18b57，后续本地锁证明修复为9a1cb97c2；新候选原生回归已有失败，禁止部署或合入main。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
 
 ## 最新权威快照（2026-12-16）
 
 - 02:45 最新进展：统一候选4b9c18b57已合入Wiki 6ce24e3c0/f950e6331/42145cfe6并推送PR633，Linux/真实PG/race与远端CI运行中，未部署。ba78585b1实际golangci-lint job、P0安全及Personal MCP相关完整包CI均PASS。Antigravity独立审查确认原四项任务栅栏问题在源码关闭，但确认ordinary失败回调、exact Chunk入口、workspace快照仍有锁顺序遗漏，以及savepoint回滚可能保留失效锁证明；新候选不获批准。原开发者task_05a98f7b9712/ctx_59294070f8b7修复三条遗漏路径，协调者9a1cb97c2通过SQL事务标记核验锁证明真实存续并补嵌套回滚回归，后者PG运行尚NOT_RUN，本地nil Statement用例PASS。Wiki独立审查task_7177672e7e29/ctx_3614e51b3b04和限定格式修复task_721c47b84784/ctx_18ac89f33081分别进行中。
 - 1d1原生attempt2最终FAIL：820个PASS事件、1个FAIL事件，另有服务整包10分钟超时（最后PG测试启动仅1秒即到全包预算）。监听回调问题已由ba修正；37a83c053保留全部失败证据并为扩充的完整race回归设置20分钟整包及30分钟编译运行预算，所有用例、断言和主机资源上限保留。不将旧结果当新候选通过。
 - Wiki新实现覆盖全局撤销后的B-only定向重建、恢复A后的重新合成、真实finalize索引修复、旧回执退役及手工/未知正文不可恢复删除保护（HTTP409）；手工页面完整恢复UI/API未实现，不声称已完成。原生产KB破坏性删除与旧KB删除任务已受治理服务隔离，另行核查内部bulk路径的实际可达性。
+- 02:50 Wiki独立审查完成，确认锁顺序、>2048文档普通删除误阻断、默认关闭PersonalMCP时队列/租约未联动、空源及已结算索引hold、历史回执重复调度和HTTP冲突映射六项问题。原开发者在既有task_721c47b84784/ctx_18ac89f33081处理中；没有新建堆叠分支。4b9原生尚运行，已记录841 PASS/14 FAIL父子事件，失败涉及目标修复/重试、手工历史检查及缺稳定来源身份的撤权夹具；不算通过，保留所有原断言和失败证据。根锁证明9a1独立审查为task_5853ede2b076/ctx_e3d5127645c7；PG回滚/重新证明仍NOT_RUN。
+
+### 先前快照（已被上面的最新结果覆盖）
 
 - 1d1b6cf37整合了精确PK/当前owner SQL谓词、整批重解析前检、保留诊断的outbox分页恢复、真实移动处理器快照夹具和根事务锁修复。四项原GoLint问题已处理；该轮实际lint仍FAIL（新增谓词需tagged switch），P0安全FAIL（新增锁竞争测试监听了Raw而非Scan真实使用的Row回调）。ba78585b1只修正该测试监听与lint形态，真实锁竞争/源权限/事务绑定断言保留，未放宽生产校验；最新CI仍在验证，不沿用旧PASS。前一轮真实PG两个事务/owner及共享锁用例单独PASS，不等于全部P0批准。
 - 1d1原生attempt1在暂存前被I/O门禁拒绝，0容器/0测试，保留application-test-host-admission-1d1b6cf37-attempt-1.json。只读复测负载恢复后，attempt2按相同门禁正常准入并运行，结果尚未完成。没有降低阈值、清理任务或操作MySQL。
