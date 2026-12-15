@@ -31,7 +31,7 @@ func withAssetTaskFence(
 			types.TypeKnowledgeAutoTag, types.TypeKnowledgeListDelete, types.TypeKBDelete,
 			types.TypeKnowledgeListReparse, types.TypeKnowledgeMove, types.TypeWikiIngest,
 			types.TypeWikiPageRefresh, types.TypeWikiFinalize, types.TypeDataSourceSync, types.TypeFAQImport,
-			types.TypeKnowledgeBaseProfile:
+			types.TypeKnowledgeBaseProfile, types.TypeIndexDelete:
 		default:
 			return next(ctx, task)
 		}
@@ -45,15 +45,68 @@ func withAssetTaskFence(
 			return next(ctx, task)
 		}
 		var payload struct {
-			TenantID         uint64   `json:"tenant_id"`
-			KnowledgeID      string   `json:"knowledge_id"`
-			ChunkID          string   `json:"chunk_id"`
-			LifecycleVersion int64    `json:"lifecycle_version"`
-			KnowledgeIDs     []string `json:"knowledge_ids"`
-			KnowledgeBaseID  string   `json:"knowledge_base_id"`
+			types.AssetTaskContext
+			TenantID        uint64   `json:"tenant_id"`
+			KnowledgeID     string   `json:"knowledge_id"`
+			ChunkID         string   `json:"chunk_id"`
+			KnowledgeIDs    []string `json:"knowledge_ids"`
+			ChunkIDs        []string `json:"chunk_ids"`
+			SourceKBID      string   `json:"source_kb_id"`
+			TargetKBID      string   `json:"target_kb_id"`
+			TaskID          string   `json:"task_id"`
+			Mode            string   `json:"mode"`
+			KnowledgeBaseID string   `json:"knowledge_base_id"`
 		}
 		if err := json.Unmarshal(task.Payload(), &payload); err != nil {
 			return next(ctx, task)
+		}
+		// Index cleanup owns per-chunk admission and durable-outbox completion,
+		// including superseded no-ops; do not bypass its completion callback.
+		if task.Type() == types.TypeIndexDelete {
+			return next(ctx, task)
+		}
+		if task.Type() == types.TypeKnowledgeListReparse ||
+			task.Type() == types.TypeKnowledgeMove || len(payload.Resources) != 0 {
+			batch, ok := svc.GetRepository().(interface {
+				AssetBatchTaskContext(
+					context.Context, uint64, string, []string, []string, types.AssetTaskContext,
+				) (context.Context, []string, []string, error)
+			})
+			if !ok {
+				return types.ErrAssetTaskSuperseded
+			}
+			kb := payload.KnowledgeBaseID
+			if task.Type() == types.TypeKnowledgeMove {
+				kb = payload.SourceKBID
+			}
+			if task.Type() == types.TypeKnowledgeMove {
+				payload.AssetTaskContext, payload.KnowledgeIDs = types.BindAssetMoveTask(payload.AssetTaskContext,
+					payload.TenantID, payload.SourceKBID, payload.TargetKBID,
+					payload.TaskID, payload.Mode, payload.KnowledgeIDs)
+			}
+			ids := payload.KnowledgeIDs
+			if payload.KnowledgeID != "" {
+				ids = []string{payload.KnowledgeID}
+			}
+			guarded, allowed, _, err := batch.AssetBatchTaskContext(ctx, payload.TenantID, kb,
+				ids, payload.ChunkIDs, payload.AssetTaskContext)
+			if errors.Is(err, types.ErrAssetTaskSuperseded) || errors.Is(err, types.ErrAssetNotVisible) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if len(allowed) == 0 {
+				return nil
+			}
+			if payload.KnowledgeID != "" {
+				guarded = types.AssetTaskResourceContext(guarded, payload.KnowledgeID)
+			}
+			err = next(guarded, task)
+			if errors.Is(err, types.ErrAssetTaskSuperseded) || errors.Is(err, types.ErrAssetNotVisible) {
+				return nil
+			}
+			return err
 		}
 		if task.Type() == types.TypeKnowledgeListDelete || task.Type() == types.TypeKBDelete {
 			if destructive, ok := svc.GetRepository().(interface {

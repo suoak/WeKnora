@@ -5336,17 +5336,18 @@ func (s *knowledgeService) ProcessKnowledgeListReparse(ctx context.Context, t *a
 	ctx = payload.Initiator.Apply(ctx)
 	taskID, _ := asynq.GetTaskID(ctx)
 	ctx = withKBActivityTask(ctx, taskID, kbActivityTrigger(ctx))
+	ctx, admitted, admissionErr := s.admitAssetBatch(ctx, payload.TenantID, payload.KnowledgeBaseID,
+		payload.KnowledgeIDs, payload.AssetTaskContext)
+	if admissionErr != nil || len(admitted) == 0 {
+		return admissionErr
+	}
+	payload.KnowledgeIDs = admitted
 
 	logger.Infof(
 		ctx,
 		"Processing knowledge list reparse task for %d knowledge items",
 		len(payload.KnowledgeIDs),
 	)
-
-	ctx, ids, err := s.reparseTaskScope(ctx, payload)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
 
 	tenant, err := s.tenantRepo.GetTenantByID(ctx, payload.TenantID)
 	if err != nil {
@@ -5357,8 +5358,21 @@ func (s *knowledgeService) ProcessKnowledgeListReparse(ctx context.Context, t *a
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, payload.TenantID)
 	ctx = context.WithValue(ctx, types.TenantInfoContextKey, tenant)
 
-	outcome, err := runKnowledgeListReparseSubmissions(ids, func(id string) error {
-		_, err := s.ReparseKnowledge(ctx, id, payload.ProcessConfig)
+	outcome, err := runKnowledgeListReparseSubmissions(payload.KnowledgeIDs, func(id string) error {
+		itemCtx := types.AssetTaskResourceContext(ctx, id)
+		item := payload
+		item.KnowledgeIDs = []string{id}
+		itemCtx, ids, err := s.reparseTaskScope(itemCtx, item)
+		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			return nil
+		}
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		_, err = s.ReparseKnowledge(itemCtx, id, payload.ProcessConfig)
+		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			return nil
+		}
 		return err
 	})
 	logger.Infof(ctx, "Knowledge list reparse task finished: %d submitted, %d failed",
