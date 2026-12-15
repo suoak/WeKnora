@@ -24,6 +24,7 @@ func machineFixtureContext(t *testing.T, f *grantAuthorityFixture, kind string) 
 	case types.PrincipalMCPEndpoint:
 		require.NoError(t, f.db.Create(&types.MCPEndpoint{
 			ID: "endpoint-1", TenantID: f.tenantID, Enabled: true, TokenHash: "fixture-endpoint-token-hash",
+			DefaultAgentID:   "agent-1",
 			KnowledgeBaseIDs: types.StringArray{f.kbID}, Tools: types.StringArray{"search_knowledge", "ask"},
 		}).Error)
 		principal = types.MCPEndpointPrincipal(f.tenantID, "endpoint-1")
@@ -33,7 +34,8 @@ VALUES('channel-1',1,'agent-1','feishu',1)`).Error)
 		principal = types.Principal{Type: kind, ID: "1:channel-1:feishu:external-user"}
 	case types.PrincipalEmbedSession:
 		require.NoError(t, f.db.Create(&types.EmbedChannel{
-			ID: "embed-1", TenantID: f.tenantID, AgentID: "agent-1", Enabled: true, PublishToken: "fixture-publish-token",
+			ID: "embed-1", TenantID: f.tenantID, AgentID: "agent-1", Enabled: true,
+			PublishToken: "fixture-publish-token",
 		}).Error)
 		session := &types.Session{
 			TenantID:    f.tenantID,
@@ -48,7 +50,9 @@ VALUES('channel-1',1,'agent-1','feishu',1)`).Error)
 	// An incidental administrator and an overstated request key scope must
 	// disappear when persisted machine policy is reconstructed.
 	ctx := types.WithPrincipal(grantWebContext(f.userID, f.tenantID), principal)
-	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{ScopeType: types.APIKeyScopeTenant, FullAccess: true})
+	ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
+		ScopeType: types.APIKeyScopeTenant, FullAccess: true,
+	})
 	return ctx
 }
 
@@ -66,7 +70,8 @@ func TestMachineGrantLivePolicyMutations(t *testing.T) {
 				"inactive tenant": `UPDATE tenants SET status='inactive' WHERE id=1`,
 				"private KB":      `INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES('grant-kb','A')`,
 				"changed content": `UPDATE knowledges SET file_hash='changed' WHERE id='grant-doc'`,
-				"trashed source":  `UPDATE knowledge_asset_lifecycles SET state='trashed' WHERE knowledge_id='grant-doc'`,
+				"trashed source": `UPDATE knowledge_asset_lifecycles SET state='trashed'
+WHERE knowledge_id='grant-doc'`,
 				"lifecycle generation": `UPDATE knowledge_asset_lifecycles SET version=version+2
 WHERE knowledge_id='grant-doc'`,
 				"revoked source": `INSERT INTO feishu_legacy_resources
@@ -92,7 +97,8 @@ VALUES('revoked-source',1,'grant-kb','source','external','grant-doc','revoked')`
 				mutations["changed session owner"] = `UPDATE sessions SET user_id='other' WHERE id=?`
 				mutations["changed channel marker"] = `UPDATE sessions SET description='other' WHERE id=?`
 				mutations["missing agent"] = `UPDATE embed_channels SET agent_id='missing'`
-				mutations["removed KB"] = `UPDATE custom_agents SET config='{"kb_selection_mode":"selected","knowledge_bases":[]}'`
+				mutations["removed KB"] = `UPDATE custom_agents
+SET config='{"kb_selection_mode":"selected","knowledge_bases":[]}'`
 			}
 			for name, sql := range mutations {
 				t.Run(name, func(t *testing.T) {
@@ -179,7 +185,7 @@ func TestMachineGrantEmbedSessionQueryUsesRebuiltIdentity(t *testing.T) {
 			caller := types.CallerFromContext(tx.Statement.Context)
 			if !ok || loaded != principal || caller.TenantID != f.tenantID || caller.UserID != "" ||
 				caller.Role != types.TenantRoleViewer {
-				tx.AddError(access.ErrForbidden)
+				_ = tx.AddError(access.ErrForbidden)
 			}
 		}))
 	t.Cleanup(func() { require.NoError(t, f.db.Callback().Query().Remove("test:embed-machine-identity")) })
@@ -279,9 +285,10 @@ VALUES('mapping','feishu','external-user','chat',?,1,'agent-1','channel-1','acti
 				require.Equal(t, string(types.ResourceRead), issued.Operation, "the fixture binds a derived image")
 				_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 				require.NoError(t, err)
-				if kind == types.PrincipalIMUser {
+				switch kind {
+				case types.PrincipalIMUser:
 					require.NoError(t, f.db.Exec(`UPDATE im_channel_sessions SET user_id='other-user'`).Error)
-				} else if kind == types.PrincipalEmbedSession {
+				case types.PrincipalEmbedSession:
 					other := &types.Session{
 						TenantID: 1, UserID: p.StorageID(),
 						Description: EmbedSessionDescription("embed-1"),
@@ -293,8 +300,9 @@ VALUES('mapping','feishu','external-user','chat',?,1,'agent-1','channel-1','acti
 					}
 					require.NoError(t, f.db.Table(ownerTable).Where("id=?", ownerID).
 						Update("session_id", other.ID).Error)
-				} else {
-					require.NoError(t, f.db.Exec(`UPDATE sessions SET user_id='other-owner' WHERE id=?`, sessionID).Error)
+				default:
+					require.NoError(t, f.db.Exec(
+						`UPDATE sessions SET user_id='other-owner' WHERE id=?`, sessionID).Error)
 				}
 				_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 				require.Error(t, err)
@@ -321,14 +329,15 @@ func TestMachineGrantCurrentDocumentPolicyAndDownload(t *testing.T) {
 	_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
 	require.ErrorIs(t, err, access.ErrUnauthorized, "an incidental human is not stable machine delegation")
 	f.loader.document = NewDocumentReadPolicy(false, nil)
-	require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge, f.docID, types.ResourceRelationSourceFile))
+	require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge,
+		f.docID, types.ResourceRelationSourceFile))
 	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 	require.Error(t, err)
 	_, err = f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
 	require.ErrorIs(t, err, access.ErrForbidden)
 }
 
-func bindMachineFixtureOwner(t *testing.T, f *grantAuthorityFixture, ctx context.Context, ownerType string) {
+func bindMachineFixtureOwner(ctx context.Context, t *testing.T, f *grantAuthorityFixture, ownerType string) {
 	t.Helper()
 	p, _ := types.PrincipalFromContext(ctx)
 	sessionID := ""
@@ -363,7 +372,7 @@ func TestMachineGrantAskEndpointCanUseIndependentOwner(t *testing.T) {
 			// denies this knowledge owner while its own chat owner remains valid.
 			require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET tools='["ask"]',
 knowledge_base_ids='["other-kb"]'`).Error)
-			bindMachineFixtureOwner(t, f, ctx, ownerType)
+			bindMachineFixtureOwner(ctx, t, f, ownerType)
 			token := f.issue(ctx, t)
 			require.Equal(t, ownerType, storedMachineGrant(t, f).OwnerType)
 			_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
@@ -406,12 +415,12 @@ VALUES('z-allowed-doc',1,'allowed-kb','file','Allowed','synthetic-local','allowe
 func TestMachineGrantOwnerFallbackPropagatesDependencyAndCancellationErrors(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
 	ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
-	bindMachineFixtureOwner(t, f, ctx, types.ResourceOwnerMessage)
+	bindMachineFixtureOwner(ctx, t, f, types.ResourceOwnerMessage)
 	dependencyErr := errors.New("synthetic machine policy dependency failure")
 	require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("test:machine-dependency",
 		func(tx *gorm.DB) {
 			if tx.Statement.Table == "knowledges" {
-				tx.AddError(dependencyErr)
+				_ = tx.AddError(dependencyErr)
 			}
 		}))
 	_, err := f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
@@ -435,10 +444,12 @@ func TestMachineGrantCredentialRotationRetractsEveryOwnerClass(t *testing.T) {
 				ctx := machineFixtureContext(t, f, kind)
 				if ownerType != types.ResourceOwnerKnowledge {
 					ref, err := f.catalog.Register(ctx, f.tenantID, "local://1/credential-image.png",
-						interfaces.ResourceRegistration{OriginalName: "image.png", ContentHash: "credential-image-content"})
+						interfaces.ResourceRegistration{
+							OriginalName: "image.png", ContentHash: "credential-image-content",
+						})
 					require.NoError(t, err)
 					f.ref = ref
-					bindMachineFixtureOwner(t, f, ctx, ownerType)
+					bindMachineFixtureOwner(ctx, t, f, ownerType)
 				}
 				token := f.issue(ctx, t)
 				grant := storedMachineGrant(t, f)
@@ -448,9 +459,11 @@ func TestMachineGrantCredentialRotationRetractsEveryOwnerClass(t *testing.T) {
 				originalHash := resource.ContentHash
 				require.NotEqual(t, originalHash, grant.ContentHash, "authority pin does not replace the byte hash")
 				if kind == types.PrincipalMCPEndpoint {
-					require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET token_hash='rotated-synthetic-credential'`).Error)
+					require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints
+SET token_hash='rotated-synthetic-credential'`).Error)
 				} else {
-					require.NoError(t, f.db.Exec(`UPDATE embed_channels SET publish_token='rotated-synthetic-credential'`).Error)
+					require.NoError(t, f.db.Exec(`UPDATE embed_channels
+SET publish_token='rotated-synthetic-credential'`).Error)
 				}
 				_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 				require.Error(t, err, "a different nonempty credential retracts the previous URL")

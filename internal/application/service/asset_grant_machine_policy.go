@@ -59,6 +59,46 @@ func currentMachineContentHash(db *gorm.DB, tenant uint64, knowledgeID, contentH
 	return machineLifecycleContentHash(contentHash, lifecycle.Version), nil
 }
 
+// A knowledge read supplied by a separate retrieve/wiki tool does not depend
+// on ask's agent. Chat owners always depend on ask, as does ask-only retrieval.
+func requireMachineMCPAskAgent(ctx context.Context, db *gorm.DB, g *types.ResourceAccessGrant) error {
+	endpoint, _ := ctx.Value(types.MCPEndpointContextKey).(*types.MCPEndpoint)
+	if endpoint == nil {
+		return access.ErrForbidden
+	}
+	if g.OwnerType == types.ResourceOwnerKnowledge {
+		independent := make([]string, 0, len(endpoint.Tools))
+		for _, tool := range endpoint.Tools {
+			if strings.TrimSpace(tool) != types.MCPEndpointToolAsk {
+				independent = append(independent, tool)
+			}
+		}
+		capabilities := types.MCPEndpointCapabilitiesForTools(independent)
+		if containsID(capabilities, string(types.APIKeyCapabilityRetrieve)) {
+			return nil
+		}
+	}
+	if !endpoint.HasTool(types.MCPEndpointToolAsk) {
+		return access.ErrForbidden
+	}
+	agentID := strings.TrimSpace(endpoint.DefaultAgentID)
+	if agentID == "" {
+		agentID = types.BuiltinQuickAnswerID
+	}
+	var row types.CustomAgent
+	agent := &row
+	err := db.Where("id=? AND tenant_id=? AND deleted_at IS NULL", agentID, endpoint.TenantID).Take(agent).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) && types.IsBuiltinAgentID(agentID) {
+		agent = types.GetBuiltinAgentWithContext(ctx, agentID, endpoint.TenantID)
+	} else if err != nil {
+		return machineRowError(err)
+	}
+	if !types.MCPEndpointAgentAllowed(agent, endpoint.TenantID) {
+		return access.ErrForbidden
+	}
+	return nil
+}
+
 // liveMachineContext reconstructs only production machine identity and scope.
 // Endpoint tokens authenticate the endpoint itself: they have no tenant API key
 // row, so a nonzero CredentialKeyID is an invalid credential linkage.
@@ -185,6 +225,11 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 		}
 	}
 	db := l.db.WithContext(live)
+	if g.IssuerPrincipalType == types.PrincipalMCPEndpoint {
+		if err := requireMachineMCPAskAgent(live, db, g); err != nil {
+			return nil, err
+		}
+	}
 	if err := requireActiveGrantTenants(db, g.IssuerTenantID, resource.TenantID); err != nil {
 		return nil, err
 	}
@@ -231,14 +276,23 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 		}
 		// "all" follows the caller's currently reachable KBs; an explicit
 		// selection is an additional constraint, including for shared KBs.
-		if agent.Config.KBSelectionMode != "all" &&
-			(agent.Config.KBSelectionMode != "selected" || !containsID(agent.Config.KnowledgeBases, kb.ID)) {
+		mode := agent.Config.KBSelectionMode
+		if mode == "" {
+			mode = "selected" // Owned agents historically stored only the configured KB list.
+		}
+		if mode != "all" && (mode != "selected" || !containsID(agent.Config.KnowledgeBases, kb.ID)) {
 			return nil, access.ErrForbidden
 		}
 	}
+	var agents access.AgentShareLookup = l.agents
+	if g.IssuerPrincipalType == types.PrincipalMCPEndpoint {
+		// Match mcpserver.resolveKB: endpoint reads require a direct KB share,
+		// never an unrelated shared agent that remains after share withdrawal.
+		agents = nil
+	}
 	resolved, err := access.ResolveKB(live, access.KBRequest{
 		Caller: types.CallerFromContext(live), AgentID: agentID,
-	}, &kb, types.OrgRoleViewer, l.shares, l.agents)
+	}, &kb, types.OrgRoleViewer, l.shares, agents)
 	if err != nil {
 		return nil, err
 	}
