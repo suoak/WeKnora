@@ -4,6 +4,10 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测�
 
 ## 最新权威快照（2026-12-16）
 
+- 03:25：Wiki四项后续提交c29a4808e/05c09c97a/aa7fac3ce/9e5467bf4及大文档同事务分批修复a900ff535已合入并推送统一候选f11b70f00f77bb584bee2d7473bc1875162987da。不同模型复核确认Wiki六项原问题、Finalize nil context、原夹具问题及19处批量回调的新增精确PK绑定上限问题在源码关闭；新PG/CI/应用验收尚未通过，不批准部署或main合并。
+- f11本地原样Windows/SQLite仓库Wiki回归：20 PASS、1 FAIL、2个PG用例NOT_RUN事件。唯一失败TestAssetWikiIndexTargetIgnoresResolvedAndDeletedHolds直接结算仍受保护的hold，被现有保护正确拒绝；原开发者修正代表性历史状态夹具，不关闭guard或删除原断言。证据wiki-repository-windows-f11b70f00.json，日志Hash7c7ce34c7420bd1893fbace25c983a876a2047ac256d579561947937e7855d86。
+- f11实际P0安全49624937420、lint49624939072、前端49624939058、Personal MCP49624937738等CI重新运行；只读观察task_44f783590bfe/ctx_cf87b0f729ce核对实际job和失败日志。测试宿主机只读探测数据盘sdb忙碌约98%、持续读约50–58MB/s，I/O PSI仍超过门禁；未放宽限制，未改生产MySQL、无历史任务恢复或清理。
+
 - 03:00：普通失败回调、exact Chunk源优先写入、workspace快照锁顺序三项修复a40fe2d77/922b38ef3/2633b4bcb已合入4ecc523c7，不同模型复核确认原High及路由竞态在源码关闭；事务savepoint修复9a1亦获独立源码复核。原生专项d1402812b attempt1被主机I/O门禁拒绝（BLOCKED，0容器/0测试），复测I/O avg10=34.54仍BLOCKED，保留原始回执。没有降低阈值或清理任务。尚待实际PG/race通过，不能算P0批准。
 - 4b9完整原生最终FAIL：993 PASS、14 FAIL、0 SKIP父子事件，日志Hash a419fc58dfe4674782a43421997b9e948e3a91585a8f70d7f93d275778ad22c7；应用构建NOT_RUN。实际远端P0安全49616865439、Personal MCP相关包49616865570、Wiki恢复49616865752均FAIL；后者另外捕获失败预检返回nil context导致Finalize panic。GoLint49616865183实际golangci-lint(.) job FAIL（50处lll及1处QF1001），尽管工作流整体success。上述问题均已交原Wiki开发者修复，原安全断言保留。
 - 大文档精确PK谓词超过PG绑定参数上限的兼容性问题，由既有原开发者task_7365e0943d6d/ctx_04672504c100有界修复；同一事务内分批精确行写入、保留全批失败回滚及外部owner隔离，不引入文档数量限制或新Schema。
