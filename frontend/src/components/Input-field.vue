@@ -285,38 +285,6 @@ watch([selectedAgentId, agentKnowledgeBases, agentKBSelectionMode], ([newAgentId
   }
 }, { immediate: true });
 
-// Web 严格跨空间作用域下不主动拉取非成员共享智能体知识库，避免未授权源空间元数据探测。
-watch([selectedAgentId, () => settingsStore.selectedAgentSourceTenantId], async ([agentId, sourceTenantId]) => {
-  if (!isExcludedLegacyScope.value) {
-    sharedAgentKbList.value = [];
-    if (
-      sourceTenantId &&
-      agentId &&
-      webScopeValidation.value?.valid &&
-      scopeCatalogStore.status === 'idle'
-    ) {
-      void scopeCatalogStore.ensureLoaded(false);
-    }
-    return;
-  }
-  if (sourceTenantId && agentId) {
-    try {
-      const list = await chatResources.ensureAgentKnowledgeBases(agentId, sourceTenantId);
-      sharedAgentKbList.value = list.map((kb: any) => ({
-        id: kb.id,
-        name: kb.name,
-        type: kb.type || 'document',
-        knowledge_count: kb.knowledge_count,
-        chunk_count: kb.chunk_count
-      }));
-    } catch {
-      sharedAgentKbList.value = [];
-    }
-  } else {
-    sharedAgentKbList.value = [];
-  }
-}, { immediate: true });
-
 // 智能体是否启用了网络搜索（仅显式开启才算支持）
 const isWebSearchEnabledByAgent = computed(() => {
   if (!hasAgentConfig.value) return null;
@@ -619,6 +587,38 @@ const webScopeValidation = computed(() =>
       })
     : null
 );
+// Web 严格跨空间作用域下不主动拉取非成员共享智能体知识库，避免未授权源空间元数据探测。
+watch([selectedAgentId, () => settingsStore.selectedAgentSourceTenantId], async ([agentId, sourceTenantId]) => {
+  if (!isExcludedLegacyScope.value) {
+    sharedAgentKbList.value = [];
+    if (
+      sourceTenantId &&
+      agentId &&
+      webScopeValidation.value?.valid &&
+      scopeCatalogStore.status === 'idle'
+    ) {
+      void scopeCatalogStore.ensureLoaded(false);
+    }
+    return;
+  }
+  if (sourceTenantId && agentId) {
+    try {
+      const list = await chatResources.ensureAgentKnowledgeBases(agentId, sourceTenantId);
+      sharedAgentKbList.value = list.map((kb: any) => ({
+        id: kb.id,
+        name: kb.name,
+        type: kb.type || 'document',
+        knowledge_count: kb.knowledge_count,
+        chunk_count: kb.chunk_count
+      }));
+    } catch {
+      sharedAgentKbList.value = [];
+    }
+  } else {
+    sharedAgentKbList.value = [];
+  }
+}, { immediate: true });
+
 const isWebScopeCatalogBlocked = computed(() =>
   useStrictWebScope.value && scopeCatalogStore.status === 'error'
 );
