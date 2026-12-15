@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "test_kind": "VM-executed actual component handlers and scope/source regressions, not live-browser acceptance",
+  "tests": 21,
+  "failed": 0,
+  "source_sha256": {
+    "frontend/src/views/chat/components/AgentStreamDisplay.vue": "8db6064a7f663c5ba90bed56a6da15310828b6403fb346bfd87f80f23cbdfc81",
+    "frontend/src/views/chat/index.vue": "a7c657ff79001ad00742129dd12fcf48fe176721440492a6e46d5810db81cd65",
+    "frontend/src/views/chat/components/AgentStreamDisplay.sourceAccess.test.ts": "d9bd37b5d1f54d0f56688518fa1c27a579157678ee3af80fb9a208b79cad2e8d"
+  }
+}
