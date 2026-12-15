@@ -238,6 +238,13 @@ async function loadMeta(version: number) {
     meta.knowledgeSource = meta.knowledgeSource || data.source || ''
     meta.knowledgeType = data.type || ''
     meta.title = meta.title || data.title || ''
+    // Scoped manual documents have an authorized Markdown preview endpoint,
+    // even though they have no uploaded filename. Keep legacy handling intact.
+    if (props.target.knowledgeScoped && data.type !== 'faq' &&
+        (data.type === 'manual' || data.source === 'manual')) {
+      meta.fileType = 'md'
+      meta.fileName = meta.fileName || `${meta.title || props.target.knowledgeId}.md`
+    }
   } catch {
     if (props.target.knowledgeScoped) sourceAccessFailed = true
     // Without details the file name from the reference decides below.
@@ -333,7 +340,8 @@ async function loadChunk(version: number) {
 
 function resolveMode(): Mode {
   const type = (meta.knowledgeType || meta.fileType || '').toLowerCase()
-  if (meta.knowledgeSource === 'manual' || type === 'manual' || type === 'faq' || props.target.chunkType === 'faq') return 'none'
+  if (type === 'faq' || props.target.chunkType === 'faq') return 'none'
+  if (meta.knowledgeSource === 'manual' || type === 'manual') return props.target.knowledgeScoped ? 'file' : 'none'
   if (meta.fileName && isKnownPreviewableFile(meta.fileName, meta.fileType)) return 'file'
   if (isWebUrl(meta.knowledgeSource)) return 'web'
   return 'none'
