@@ -127,8 +127,8 @@ func wikiAssetWebStrictScope(
 }
 
 func wikiAssetWebAuthorized(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	scope *access.WebKnowledgeReadScope,
 ) []string {
 	t.Helper()
@@ -148,8 +148,8 @@ func wikiAssetWebPageIDs(pages []*types.WikiPage) []string {
 }
 
 func wikiAssetWebCreatePage(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	repo interfaces.WikiPageRepository,
 	id string,
 	content string,
@@ -193,7 +193,7 @@ func TestWikiAssetWebStrictScopeSealHidesNarrowVisibleSourceRefs(t *testing.T) {
 	gen1, selection, err := repository.BeginWikiDocumentGeneration(context.Background(), repo, "public-two")
 	require.NoError(t, err)
 	require.True(t, selection.Eligible["public-two-doc"])
-	sibling := wikiAssetWebCreatePage(t, gen1, repo, wikiAssetWebSiblingID,
+	sibling := wikiAssetWebCreatePage(gen1, t, repo, wikiAssetWebSiblingID,
 		wikiAssetWebSharedToken+" "+wikiAssetWebSiblingToken, "public-two-doc")
 
 	// Complete one generation while both documents are eligible. The page's
@@ -205,7 +205,7 @@ func TestWikiAssetWebStrictScopeSealHidesNarrowVisibleSourceRefs(t *testing.T) {
 	require.True(t, selection.Eligible["public-two-doc"])
 	require.True(t, selection.Eligible[wikiAssetWebHiddenDocID])
 	hiddenContent := wikiAssetWebSharedToken + " " + wikiAssetWebHiddenToken
-	hidden := wikiAssetWebCreatePage(t, gen2, repo, wikiAssetWebHiddenID,
+	hidden := wikiAssetWebCreatePage(gen2, t, repo, wikiAssetWebHiddenID,
 		hiddenContent, "public-two-doc")
 	require.Equal(t, types.StringArray{"public-two-doc"}, hidden.SourceRefs)
 	hiddenSeal := wikiAssetWebSealSources(t, db, hidden.ID)
@@ -217,7 +217,7 @@ func TestWikiAssetWebStrictScopeSealHidesNarrowVisibleSourceRefs(t *testing.T) {
 		Mode: access.WebDocumentsSelected, IDs: []string{"public-two-doc"},
 	}}
 	ctx, scope := wikiAssetWebStrictScope(t, db, policy)
-	authorized := wikiAssetWebAuthorized(t, ctx, scope)
+	authorized := wikiAssetWebAuthorized(ctx, t, scope)
 	require.Equal(t, []string{"public-two-doc"}, authorized)
 
 	pages, partial, err := store.VerifiedPages(ctx, 1, "public-two", authorized)
@@ -259,7 +259,7 @@ func TestWikiAssetWebLostLifecycleVisibilityKeepsSiblingReadable(t *testing.T) {
 	gen1, selection, err := repository.BeginWikiDocumentGeneration(context.Background(), repo, "public-two")
 	require.NoError(t, err)
 	require.True(t, selection.Eligible["public-two-doc"])
-	sibling := wikiAssetWebCreatePage(t, gen1, repo, wikiAssetWebSiblingID,
+	sibling := wikiAssetWebCreatePage(gen1, t, repo, wikiAssetWebSiblingID,
 		wikiAssetWebSharedToken+" "+wikiAssetWebSiblingToken, "public-two-doc")
 
 	addWikiSelectionDocument(t, db, wikiAssetWebHiddenDocID, "web", "completed", "enabled")
@@ -268,7 +268,7 @@ func TestWikiAssetWebLostLifecycleVisibilityKeepsSiblingReadable(t *testing.T) {
 	require.True(t, selection.Eligible["public-two-doc"])
 	require.True(t, selection.Eligible[wikiAssetWebHiddenDocID])
 	affectedContent := wikiAssetWebSharedToken + " " + wikiAssetWebLifecycleToken
-	affected := wikiAssetWebCreatePage(t, gen2, repo, wikiAssetWebLifecycleID,
+	affected := wikiAssetWebCreatePage(gen2, t, repo, wikiAssetWebLifecycleID,
 		affectedContent, "public-two-doc", wikiAssetWebHiddenDocID)
 	require.Len(t, wikiAssetWebSealSources(t, db, affected.ID), 2)
 
@@ -277,7 +277,7 @@ func TestWikiAssetWebLostLifecycleVisibilityKeepsSiblingReadable(t *testing.T) {
 		IDs:  []string{"public-two-doc", wikiAssetWebHiddenDocID},
 	}}
 	ctx, scope := wikiAssetWebStrictScope(t, db, policy)
-	authorized := wikiAssetWebAuthorized(t, ctx, scope)
+	authorized := wikiAssetWebAuthorized(ctx, t, scope)
 	require.ElementsMatch(t, []string{"public-two-doc", wikiAssetWebHiddenDocID}, authorized)
 
 	before, partial, err := store.VerifiedPages(ctx, 1, "public-two", authorized)
@@ -293,7 +293,7 @@ func TestWikiAssetWebLostLifecycleVisibilityKeepsSiblingReadable(t *testing.T) {
 		1, wikiAssetWebHiddenDocID, "trashed", 1, time.Now().UTC(),
 	).Error)
 	require.ElementsMatch(t, []string{"public-two-doc", wikiAssetWebHiddenDocID},
-		wikiAssetWebAuthorized(t, ctx, scope),
+		wikiAssetWebAuthorized(ctx, t, scope),
 		"the document policy still grants both IDs; lifecycle visibility must do the suppression")
 
 	pages, partial, err := store.VerifiedPages(ctx, 1, "public-two", authorized)
@@ -335,7 +335,7 @@ func TestWikiAssetWebLostSourceAuthorizationKeepsSiblingReadable(t *testing.T) {
 	gen1, selection, err := repository.BeginWikiDocumentGeneration(context.Background(), repo, "public-two")
 	require.NoError(t, err)
 	require.True(t, selection.Eligible["public-two-doc"])
-	sibling := wikiAssetWebCreatePage(t, gen1, repo, wikiAssetWebSiblingID,
+	sibling := wikiAssetWebCreatePage(gen1, t, repo, wikiAssetWebSiblingID,
 		wikiAssetWebSharedToken+" "+wikiAssetWebSiblingToken, "public-two-doc")
 
 	addWikiSelectionDocument(t, db, wikiAssetWebHiddenDocID, "web", "completed", "enabled")
@@ -344,7 +344,7 @@ func TestWikiAssetWebLostSourceAuthorizationKeepsSiblingReadable(t *testing.T) {
 	require.True(t, selection.Eligible["public-two-doc"])
 	require.True(t, selection.Eligible[wikiAssetWebHiddenDocID])
 	hiddenContent := wikiAssetWebSharedToken + " " + wikiAssetWebHiddenToken
-	hidden := wikiAssetWebCreatePage(t, gen2, repo, wikiAssetWebHiddenID,
+	hidden := wikiAssetWebCreatePage(gen2, t, repo, wikiAssetWebHiddenID,
 		hiddenContent, "public-two-doc")
 	require.Equal(t, types.StringArray{"public-two-doc"}, hidden.SourceRefs)
 	hiddenSeal := wikiAssetWebSealSources(t, db, hidden.ID)
@@ -357,7 +357,7 @@ func TestWikiAssetWebLostSourceAuthorizationKeepsSiblingReadable(t *testing.T) {
 		IDs:  []string{"public-two-doc", wikiAssetWebHiddenDocID},
 	}}
 	ctx, scope := wikiAssetWebStrictScope(t, db, policy)
-	authorized := wikiAssetWebAuthorized(t, ctx, scope)
+	authorized := wikiAssetWebAuthorized(ctx, t, scope)
 	require.ElementsMatch(t, []string{"public-two-doc", wikiAssetWebHiddenDocID}, authorized)
 	before, partial, err := store.VerifiedPages(ctx, 1, "public-two", authorized)
 	require.NoError(t, err)
@@ -370,7 +370,7 @@ func TestWikiAssetWebLostSourceAuthorizationKeepsSiblingReadable(t *testing.T) {
 	policy.selection = access.WebDocumentSelection{
 		Mode: access.WebDocumentsSelected, IDs: []string{"public-two-doc"},
 	}
-	narrowed := wikiAssetWebAuthorized(t, ctx, scope)
+	narrowed := wikiAssetWebAuthorized(ctx, t, scope)
 	require.Equal(t, []string{"public-two-doc"}, narrowed)
 
 	pages, partial, err := store.VerifiedPages(ctx, 1, "public-two", narrowed)
