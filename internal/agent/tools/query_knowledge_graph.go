@@ -312,6 +312,15 @@ func (t *QueryKnowledgeGraphTool) Execute(ctx context.Context, args json.RawMess
 		}
 	}
 
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		if len(errs) > 0 {
+			scope.RecordCoverageFailure()
+			return nil, access.ErrWebKnowledgeCoverageIncomplete
+		}
+	}
 	sort.SliceStable(textHits, func(i, j int) bool {
 		return textHits[i].Score > textHits[j].Score
 	})

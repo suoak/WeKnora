@@ -9,12 +9,14 @@ import (
 
 const MaxDocumentAllowSet = 256
 
-type documentSearchContextKey struct{}
-type documentSearchScope struct {
-	grants []*DocumentReadGrant
-	tenant uint64
-	kb     string
-}
+type (
+	documentSearchContextKey struct{}
+	documentSearchScope      struct {
+		grants []*DocumentReadGrant
+		tenant uint64
+		kb     string
+	}
+)
 
 // WithDocumentSearch carries opaque live leases. An empty slice is DENY_ALL.
 // No header, metadata, request filter or exported string key can mint a scope.

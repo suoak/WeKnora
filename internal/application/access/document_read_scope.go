@@ -70,12 +70,14 @@ func (r *DocumentReader) AuthorizeKBReads(ctx context.Context, kb string) (*Docu
 func (s *DocumentReadScope) Context(ctx context.Context) context.Context {
 	return context.WithValue(ctx, documentReadScopeKey{}, s)
 }
+
 func (s *DocumentReadScope) TenantID() uint64 {
 	if s == nil {
 		return 0
 	}
 	return s.tenant
 }
+
 func (s *DocumentReadScope) Validate(ctx context.Context) error {
 	if s == nil || s.reader == nil || s.tenant == 0 {
 		return ErrForbidden
@@ -116,6 +118,7 @@ func (s *DocumentReadScope) Validate(ctx context.Context) error {
 	}
 	return nil
 }
+
 func GuardDocumentReadQuery(ctx context.Context, tenant uint64, kb string) ([]string, bool, error) {
 	if web, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
 		if err != nil {

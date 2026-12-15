@@ -33,7 +33,9 @@ type webScopeMembers struct {
 	rows []*types.TenantMember
 }
 
-func (s *webScopeMembers) GetMembership(_ context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+func (s *webScopeMembers) GetMembership(_ context.Context, userID string,
+	tenantID uint64,
+) (*types.TenantMember, error) {
 	for _, row := range s.rows {
 		if row.UserID == userID && row.TenantID == tenantID {
 			return row, nil
@@ -107,17 +109,25 @@ func webScopeFixture() (*Handler, *webScopeKBs) {
 	kbs := &webScopeKBs{
 		byTenant: map[uint64][]*types.KnowledgeBase{
 			1: {
-				{ID: "kb-a1", Name: "A1", Type: types.KnowledgeBaseTypeDocument, TenantID: 1,
-					IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true}},
-				{ID: "kb-a-private", Name: "Mine", Type: types.KnowledgeBaseTypeDocument, TenantID: 1,
-					PrivateOwnerID: "user-a"},
-				{ID: "kb-a-foreign-private", Name: "Theirs", Type: types.KnowledgeBaseTypeDocument, TenantID: 1,
-					PrivateOwnerID: "someone-else"},
+				{
+					ID: "kb-a1", Name: "A1", Type: types.KnowledgeBaseTypeDocument, TenantID: 1,
+					IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+				},
+				{
+					ID: "kb-a-private", Name: "Mine", Type: types.KnowledgeBaseTypeDocument, TenantID: 1,
+					PrivateOwnerID: "user-a",
+				},
+				{
+					ID: "kb-a-foreign-private", Name: "Theirs", Type: types.KnowledgeBaseTypeDocument, TenantID: 1,
+					PrivateOwnerID: "someone-else",
+				},
 				{ID: "kb-a-temp", Name: "Temp", Type: types.KnowledgeBaseTypeDocument, TenantID: 1, IsTemporary: true},
 			},
 			2: {
-				{ID: "kb-b1", Name: "B1", Type: types.KnowledgeBaseTypeFAQ, TenantID: 2,
-					IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true}},
+				{
+					ID: "kb-b1", Name: "B1", Type: types.KnowledgeBaseTypeFAQ, TenantID: 2,
+					IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+				},
 			},
 			3: {
 				{ID: "kb-c1", Name: "C1", Type: types.KnowledgeBaseTypeDocument, TenantID: 3},
@@ -178,7 +188,9 @@ func TestKnowledgeScopeRejectsInvalidRequest(t *testing.T) {
 		"empty selected": {Mode: types.KnowledgeScopeModeSelected},
 		"tenant in all":  {Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces, TenantIDs: []uint64{2}},
 		"zero tenant":    {Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{0}},
-		"empty kb id":    {Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2}, KnowledgeBaseIDs: []string{""}},
+		"empty kb id": {
+			Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{2}, KnowledgeBaseIDs: []string{""},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, _, err := h.admitKnowledgeScope(ctx, &CreateKnowledgeQARequest{KnowledgeScope: scope}, nil)
@@ -211,12 +223,14 @@ func TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, mustAppError(t, err).HTTPCode)
 	})
 	t.Run("another user's private kb", func(t *testing.T) {
-		_, _, _, err := h.admitKnowledgeScope(ctx, &CreateKnowledgeQARequest{KnowledgeScope: all}, []string{"kb-a-foreign-private"})
+		request := &CreateKnowledgeQARequest{KnowledgeScope: all}
+		_, _, _, err := h.admitKnowledgeScope(ctx, request, []string{"kb-a-foreign-private"})
 		require.Error(t, err)
 		assert.Equal(t, http.StatusForbidden, mustAppError(t, err).HTTPCode)
 	})
 	t.Run("temporary kb", func(t *testing.T) {
-		_, _, _, err := h.admitKnowledgeScope(ctx, &CreateKnowledgeQARequest{KnowledgeScope: all}, []string{"kb-a-temp"})
+		request := &CreateKnowledgeQARequest{KnowledgeScope: all}
+		_, _, _, err := h.admitKnowledgeScope(ctx, request, []string{"kb-a-temp"})
 		require.Error(t, err)
 		assert.Equal(t, http.StatusBadRequest, mustAppError(t, err).HTTPCode)
 	})

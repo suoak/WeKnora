@@ -136,7 +136,10 @@ func (s *WebKnowledgeReadScope) Context(ctx context.Context) (context.Context, e
 // WebKnowledgeReadScopeFromContext distinguishes absent legacy scope from a
 // malformed strict scope. A present-but-invalid value must never fall back.
 func WebKnowledgeReadScopeFromContext(ctx context.Context) (*WebKnowledgeReadScope, bool, error) {
-	if ctx == nil || ctx.Value(types.WebWorkspaceAccessContextKey) == nil && ctx.Value(types.WebKnowledgeAccessContextKey) == nil {
+	if ctx == nil {
+		return nil, false, nil
+	}
+	if ctx.Value(types.WebWorkspaceAccessContextKey) == nil && ctx.Value(types.WebKnowledgeAccessContextKey) == nil {
 		return nil, false, nil
 	}
 	s, ok := ctx.Value(types.WebKnowledgeAccessContextKey).(*WebKnowledgeReadScope)
@@ -212,8 +215,10 @@ func (s *WebKnowledgeReadScope) SourceMetadata(ctx context.Context, id string) (
 	if err := s.workspaces.Revalidate(ctx); err != nil {
 		return nil, err
 	}
-	return map[string]string{"tenant_id": strconv.FormatUint(owner, 10),
-		"workspace_name": tenant.Name, "knowledge_base_name": kb.Name}, nil
+	return map[string]string{
+		"tenant_id":      strconv.FormatUint(owner, 10),
+		"workspace_name": tenant.Name, "knowledge_base_name": kb.Name,
+	}, nil
 }
 
 func (s *WebKnowledgeReadScope) Documents(ctx context.Context, id string, tenant uint64) (WebDocumentSelection, error) {
@@ -249,6 +254,26 @@ func (s *WebKnowledgeReadScope) Documents(ctx context.Context, id string, tenant
 	default:
 		return WebDocumentSelection{}, ErrForbidden
 	}
+	// Permission additions apply on the next round. A live policy may only
+	// narrow this round's original selection, including an original DENY_ALL.
+	if original, exists := s.selections[id]; exists {
+		switch original.Mode {
+		case WebDocumentsNone:
+			return WebDocumentSelection{Mode: WebDocumentsNone}, nil
+		case WebDocumentsSelected:
+			if selection.Mode == WebDocumentsInherit {
+				return WebDocumentSelection{Mode: WebDocumentsSelected, IDs: slices.Clone(original.IDs)}, nil
+			}
+			if selection.Mode == WebDocumentsSelected {
+				selection.IDs = slices.DeleteFunc(slices.Clone(original.IDs), func(document string) bool {
+					return !slices.Contains(selection.IDs, document)
+				})
+				if len(selection.IDs) == 0 {
+					selection.Mode = WebDocumentsNone
+				}
+			}
+		}
+	}
 	return selection, nil
 }
 
@@ -261,7 +286,8 @@ func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Know
 	if err != nil {
 		return err
 	}
-	if selection.Mode == WebDocumentsNone || selection.Mode == WebDocumentsSelected && !slices.Contains(selection.IDs, k.ID) {
+	if selection.Mode == WebDocumentsNone ||
+		selection.Mode == WebDocumentsSelected && !slices.Contains(selection.IDs, k.ID) {
 		return ErrForbidden
 	}
 	s.observedMu.Lock()

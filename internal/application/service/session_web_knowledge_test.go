@@ -26,8 +26,10 @@ func (s webQAMembers) GetMembership(_ context.Context, user string, tenant uint6
 	if tenant == 0 || tenant > 3 {
 		return nil, nil
 	}
-	return &types.TenantMember{UserID: user, TenantID: tenant,
-		Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive}, nil
+	return &types.TenantMember{
+		UserID: user, TenantID: tenant,
+		Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive,
+	}, nil
 }
 
 func (s webQAMembers) ListByUser(ctx context.Context, user string) ([]*types.TenantMember, error) {
@@ -96,6 +98,7 @@ type webQAPolicy map[string]access.WebDocumentSelection
 func (webQAPolicy) CheckKnowledgeBaseRead(context.Context, types.Caller, *types.KnowledgeBase) error {
 	return nil
 }
+
 func (p webQAPolicy) ResolveDocuments(_ context.Context, _ types.Caller,
 	kb *types.KnowledgeBase,
 ) (access.WebDocumentSelection, error) {
@@ -247,6 +250,7 @@ func (c *webQAGuardChat) Chat(context.Context, []chat.Message, *chat.ChatOptions
 	c.hook()
 	return &types.ChatResponse{}, nil
 }
+
 func (c *webQAGuardChat) ChatStream(context.Context, []chat.Message, *chat.ChatOptions) (
 	<-chan types.StreamResponse, error,
 ) {

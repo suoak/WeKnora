@@ -76,6 +76,9 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 					CheckLegacyKBRead(context.Context, string) error
 				}); ok {
 					if err := gate.CheckLegacyKBRead(ctx, knowledgeBaseID); err != nil {
+						if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+							scope.RecordCoverageFailure()
+						}
 						return
 					}
 				}
@@ -85,6 +88,9 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 					Knowledge:     knowledgeID,
 				}, entity)
 				if err != nil {
+					if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+						scope.RecordCoverageFailure()
+					}
 					logger.Errorf(ctx, "Failed to search entity in Knowledge %s: %v", knowledgeID, err)
 					return
 				}
@@ -114,6 +120,9 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 					CheckLegacyKBRead(context.Context, string) error
 				}); ok {
 					if err := gate.CheckLegacyKBRead(ctx, knowledgeBaseID); err != nil {
+						if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+							scope.RecordCoverageFailure()
+						}
 						return
 					}
 				}
@@ -121,6 +130,9 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 				graph, err := access.SearchWebKnowledgeGraph(ctx, p.graphRepo, p.chunkRepo,
 					types.NameSpace{KnowledgeBase: knowledgeBaseID}, entity)
 				if err != nil {
+					if scope, strict, _ := access.WebKnowledgeReadScopeFromContext(ctx); strict && scope != nil {
+						scope.RecordCoverageFailure()
+					}
 					logger.Errorf(ctx, "Failed to search entity in KB %s: %v", knowledgeBaseID, err)
 					return
 				}
@@ -142,6 +154,14 @@ func (p *PluginSearchEntity) OnEvent(ctx context.Context,
 	}
 
 	wg.Wait()
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return ErrSearch.WithError(err)
+		}
+		if err := scope.ValidateOutput(ctx); err != nil {
+			return ErrSearch.WithError(err)
+		}
+	}
 
 	// Merge graph data
 	chatManage.GraphResult = &types.GraphData{

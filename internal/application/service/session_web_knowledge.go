@@ -13,7 +13,9 @@ import (
 
 // ConfigureSessionWebKnowledgePolicy is a server-only decoration seam for
 // future KB/document ACL implementations. Request JSON cannot select a policy.
-func ConfigureSessionWebKnowledgePolicy(service interfaces.SessionService, policy access.WebKnowledgePolicy) interfaces.SessionService {
+func ConfigureSessionWebKnowledgePolicy(service interfaces.SessionService,
+	policy access.WebKnowledgePolicy,
+) interfaces.SessionService {
 	if s, ok := service.(*sessionService); ok {
 		s.webKnowledgePolicy = policy
 	}
@@ -28,7 +30,8 @@ func (s *sessionService) prepareWebKnowledgeQA(ctx context.Context, req *types.Q
 	if req == nil {
 		return nil, access.ErrForbidden
 	}
-	if req.KnowledgeScope != nil && (!req.KnowledgeScopeAdmitted || ctx.Value(types.WebWorkspaceAccessContextKey) == nil) {
+	if req.KnowledgeScope != nil &&
+		(!req.KnowledgeScopeAdmitted || ctx.Value(types.WebWorkspaceAccessContextKey) == nil) {
 		return nil, access.ErrForbidden
 	}
 	if ctx.Value(types.WebWorkspaceAccessContextKey) == nil {
@@ -161,7 +164,8 @@ func (s *sessionService) prepareWebKnowledgeQA(ctx context.Context, req *types.Q
 	for _, kb := range selected {
 		kbs = append(kbs, kb)
 	}
-	readScope, err := access.NewWebKnowledgeReadScope(ctx, ws, kbs, s.knowledgeBaseService, s.webKnowledgePolicy, s.knowledgeService)
+	readScope, err := access.NewWebKnowledgeReadScope(ctx, ws, kbs,
+		s.knowledgeBaseService, s.webKnowledgePolicy, s.knowledgeService)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +236,8 @@ func (s *sessionService) buildWebSearchTargets(ctx context.Context, scope *acces
 			whole = false
 		}
 		if tagIDs := tagsByKB[id]; len(tagIDs) > 0 {
-			tagDocs, err := s.knowledgeService.ListKnowledgeIDsByTagIDs(types.WithExecutionTenant(ctx, kb.TenantID), kb.TenantID, id, tagIDs)
+			tagDocs, err := s.knowledgeService.ListKnowledgeIDsByTagIDs(
+				types.WithExecutionTenant(ctx, kb.TenantID), kb.TenantID, id, tagIDs)
 			if err != nil {
 				return nil, err
 			}
@@ -244,10 +249,15 @@ func (s *sessionService) buildWebSearchTargets(ctx context.Context, scope *acces
 			whole = false
 		}
 		if whole {
-			targets = append(targets, &types.SearchTarget{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: id, TenantID: kb.TenantID})
+			targets = append(targets, &types.SearchTarget{
+				Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: id, TenantID: kb.TenantID,
+			})
 		} else if len(docs) > 0 {
-			targets = append(targets, &types.SearchTarget{Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: id,
-				TenantID: kb.TenantID, KnowledgeIDs: uniqueNonEmptyStrings(docs), ScopeTagIDs: append([]string(nil), tagsByKB[id]...), DisableRecallThresholds: true})
+			targets = append(targets, &types.SearchTarget{
+				Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: id,
+				TenantID: kb.TenantID, KnowledgeIDs: uniqueNonEmptyStrings(docs),
+				ScopeTagIDs: append([]string(nil), tagsByKB[id]...), DisableRecallThresholds: true,
+			})
 		}
 	}
 	return targets, nil

@@ -54,7 +54,8 @@ func TestWebKnowledgeGraphRequiresFullSourceClosure(t *testing.T) {
 	kb := &types.KnowledgeBase{ID: "kb", TenantID: 1}
 	policy := &webTestPolicy{selection: WebDocumentSelection{Mode: WebDocumentsSelected, IDs: []string{"allowed"}}}
 	documents := webGraphDocuments{"allowed": {ID: "allowed", TenantID: 1, KnowledgeBaseID: kb.ID}}
-	scope, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, webKBLookup{kb.ID: kb}, policy, documents)
+	scope, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb},
+		webKBLookup{kb.ID: kb}, policy, documents)
 	require.NoError(t, err)
 	ctx, err = scope.Context(ctx)
 	require.NoError(t, err)
@@ -67,8 +68,10 @@ func TestWebKnowledgeGraphRequiresFullSourceClosure(t *testing.T) {
 		},
 		Relation: []*types.GraphRelation{{Node1: "allowed node", Node2: "restricted node", Type: "uncertified edge"}},
 	}}
-	chunks := webGraphChunkStore{rows: []*types.Chunk{{ID: "allowed-chunk", KnowledgeID: "allowed",
-		KnowledgeBaseID: kb.ID, TenantID: 1, IsEnabled: true}}}
+	chunks := webGraphChunkStore{rows: []*types.Chunk{{
+		ID: "allowed-chunk", KnowledgeID: "allowed",
+		KnowledgeBaseID: kb.ID, TenantID: 1, IsEnabled: true,
+	}}}
 	result, err := SearchWebKnowledgeGraph(ctx, store, chunks, types.NameSpace{KnowledgeBase: kb.ID}, []string{"node"})
 	require.NoError(t, err)
 	require.Len(t, store.calls, 1)

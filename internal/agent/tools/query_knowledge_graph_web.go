@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -12,6 +13,11 @@ func (t *QueryKnowledgeGraphTool) searchGraphInTargets(ctx context.Context, kb s
 	terms []string,
 ) (*types.GraphData, error) {
 	scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx)
+	if strict {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
 	if !strict || !t.scopeEnforced || searchTargetsCoverWholeKB(t.searchTargets, kb) {
 		return access.SearchWebKnowledgeGraph(ctx, t.graphRepo, t.chunkRepo, types.NameSpace{KnowledgeBase: kb}, terms)
 	}
@@ -28,12 +34,15 @@ func (t *QueryKnowledgeGraphTool) searchGraphInTargets(ctx context.Context, kb s
 			if t.scopeKnowledgeService == nil {
 				return nil, access.ErrForbidden
 			}
-			tagged, err := t.scopeKnowledgeService.ListKnowledgeIDsByTagIDs(ctx, scope.KnowledgeBaseTenant(kb), kb, tags)
+			tagged, err := t.scopeKnowledgeService.ListKnowledgeIDsByTagIDs(
+				ctx, scope.KnowledgeBaseTenant(kb), kb, tags)
 			if err != nil {
 				return nil, err
 			}
 			if len(documents) > 0 {
-				documents = slices.DeleteFunc(slices.Clone(documents), func(id string) bool { return !slices.Contains(tagged, id) })
+				documents = slices.DeleteFunc(slices.Clone(documents), func(id string) bool {
+					return !slices.Contains(tagged, id)
+				})
 			} else {
 				documents = tagged
 			}

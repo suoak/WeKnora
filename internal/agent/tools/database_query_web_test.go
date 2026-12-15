@@ -23,9 +23,12 @@ func (f *webSQLFixture) GetMembership(_ context.Context, user string, tenant uin
 	if tenant < 1 || tenant > 2 || tenant == 2 && f.revoked {
 		return nil, nil
 	}
-	return &types.TenantMember{UserID: user, TenantID: tenant, Role: types.TenantRoleViewer,
-		Status: types.TenantMemberStatusActive}, nil
+	return &types.TenantMember{
+		UserID: user, TenantID: tenant, Role: types.TenantRoleViewer,
+		Status: types.TenantMemberStatusActive,
+	}, nil
 }
+
 func (f *webSQLFixture) ListByUser(ctx context.Context, user string) ([]*types.TenantMember, error) {
 	var out []*types.TenantMember
 	for _, tenant := range []uint64{1, 2} {
@@ -36,6 +39,7 @@ func (f *webSQLFixture) ListByUser(ctx context.Context, user string) ([]*types.T
 	}
 	return out, nil
 }
+
 func (*webSQLFixture) GetTenantsByIDs(_ context.Context, ids []uint64) (map[uint64]*types.Tenant, error) {
 	out := map[uint64]*types.Tenant{}
 	for _, id := range ids {
@@ -43,19 +47,23 @@ func (*webSQLFixture) GetTenantsByIDs(_ context.Context, ids []uint64) (map[uint
 	}
 	return out, nil
 }
+
 func (f *webSQLFixture) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (*types.KnowledgeBase, error) {
 	var kb types.KnowledgeBase
 	err := f.db.WithContext(ctx).First(&kb, "id=?", id).Error
 	return &kb, err
 }
+
 func (f *webSQLFixture) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
 	var document types.Knowledge
 	err := f.db.WithContext(ctx).First(&document, "id=?", id).Error
 	return &document, err
 }
+
 func (*webSQLFixture) CheckKnowledgeBaseRead(context.Context, types.Caller, *types.KnowledgeBase) error {
 	return nil
 }
+
 func (f *webSQLFixture) ResolveDocuments(_ context.Context, _ types.Caller,
 	kb *types.KnowledgeBase,
 ) (access.WebDocumentSelection, error) {
@@ -73,8 +81,10 @@ func TestWebDatabaseQueryUsesActualOwnersAndDocumentACL(t *testing.T) {
 	connection.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = connection.Close() })
 	require.NoError(t, db.AutoMigrate(&types.KnowledgeBase{}, &types.Knowledge{}))
-	f := &webSQLFixture{db: db, user: &types.User{ID: "sql-user", IsActive: true},
-		selection: access.WebDocumentSelection{Mode: access.WebDocumentsSelected, IDs: []string{"b-allowed"}}}
+	f := &webSQLFixture{
+		db: db, user: &types.User{ID: "sql-user", IsActive: true},
+		selection: access.WebDocumentSelection{Mode: access.WebDocumentsSelected, IDs: []string{"b-allowed"}},
+	}
 	kbs := []*types.KnowledgeBase{{ID: "a", TenantID: 1}, {ID: "b", TenantID: 2}, {ID: "d", TenantID: 4}}
 	for _, kb := range kbs {
 		require.NoError(t, db.Create(kb).Error)
@@ -87,7 +97,9 @@ func TestWebDatabaseQueryUsesActualOwnersAndDocumentACL(t *testing.T) {
 	} {
 		require.NoError(t, db.Create(document).Error)
 	}
-	ctx := types.WithCaller(context.Background(), types.Caller{UserID: f.user.ID, TenantID: 1, Role: types.TenantRoleViewer})
+	ctx := types.WithCaller(context.Background(), types.Caller{
+		UserID: f.user.ID, TenantID: 1, Role: types.TenantRoleViewer,
+	})
 	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: f.user.ID})
 	ctx = types.WithExecutionTenant(ctx, 1)
 	ws, err := access.NewWebWorkspaceAccessResolver(f, f, f).Resolve(ctx,

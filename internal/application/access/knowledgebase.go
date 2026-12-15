@@ -121,8 +121,10 @@ func ResolveKB(ctx context.Context, request KBRequest, kb *types.KnowledgeBase, 
 		if err := scope.CheckKnowledgeBase(ctx, kb.ID, kb.TenantID); err != nil {
 			return nil, err
 		}
-		return &KBAccess{KnowledgeBase: kb, Caller: request.Caller, EffectiveTenantID: kb.TenantID,
-			Permission: types.OrgRoleViewer, operationPermission: types.OrgRoleViewer}, nil
+		return &KBAccess{
+			KnowledgeBase: kb, Caller: request.Caller, EffectiveTenantID: kb.TenantID,
+			Permission: types.OrgRoleViewer, operationPermission: types.OrgRoleViewer,
+		}, nil
 	}
 	grant := func(permission types.OrgMemberRole) (*KBAccess, error) {
 		return &KBAccess{

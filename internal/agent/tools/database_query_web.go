@@ -43,7 +43,9 @@ func (t *DatabaseQueryTool) executeWeb(ctx context.Context, scope *access.WebKno
 		constrained := !searchTargetIsWholeKB(target)
 		if selection.Mode == access.WebDocumentsSelected {
 			if constrained && len(ids) > 0 {
-				ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !slices.Contains(selection.IDs, id) })
+				ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool {
+					return !slices.Contains(selection.IDs, id)
+				})
 				if len(ids) == 0 {
 					continue
 				}
@@ -57,7 +59,8 @@ func (t *DatabaseQueryTool) executeWeb(ctx context.Context, scope *access.WebKno
 		}
 		query := t.db.WithContext(ctx).Model(&types.Knowledge{}).Select("id").
 			Where("tenant_id=? AND knowledge_base_id=?", tenant, target.KnowledgeBaseID).
-			Where("parse_status <> ? AND (enable_status IS NULL OR enable_status <> ?)", types.ParseStatusDeleting, "disabled")
+			Where("parse_status <> ? AND (enable_status IS NULL OR enable_status <> ?)",
+				types.ParseStatusDeleting, "disabled")
 		if len(ids) > 0 {
 			query = query.Where("id IN ?", ids)
 		}
@@ -112,6 +115,8 @@ func (t *DatabaseQueryTool) executeWeb(ctx context.Context, scope *access.WebKno
 	if len(owners) == 0 {
 		output.WriteString("No accessible documents match the selected knowledge scope.")
 	}
-	return &types.ToolResult{Success: true, Output: output.String(),
-		Data: map[string]interface{}{"workspace_results": results, "display_type": "database_query"}}, nil
+	return &types.ToolResult{
+		Success: true, Output: output.String(),
+		Data: map[string]interface{}{"workspace_results": results, "display_type": "database_query"},
+	}, nil
 }

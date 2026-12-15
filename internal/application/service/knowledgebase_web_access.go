@@ -13,7 +13,9 @@ import (
 
 // Web searches split by authoritative KB owner and policy before reaching a
 // driver. The caller and chat-model contexts stay attached to every branch.
-func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, ids []string, params types.SearchParams) ([]*types.SearchResult, error) {
+func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, ids []string,
+	params types.SearchParams,
+) ([]*types.SearchResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var mu sync.Mutex

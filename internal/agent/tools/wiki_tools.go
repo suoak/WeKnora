@@ -677,6 +677,11 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 				// exposed to the model as a tool argument).
 				passesScope, scopeErr := pagePassesWikiScope(ctx, page, sc, fetchTags)
 				if scopeErr != nil {
+					if !errors.Is(scopeErr, access.ErrForbidden) &&
+						!errors.Is(scopeErr, access.ErrDocumentFilterDenied) &&
+						!errors.Is(scopeErr, access.ErrNotFound) {
+						lookupFailed[slug] = true
+					}
 					errs = append(errs, fmt.Sprintf("Failed to validate wiki scope for '%s' in KB %s: %v", slug, actualKBID, scopeErr))
 					continue
 				}
@@ -722,6 +727,24 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 		}
 	}
 
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(ctx); strict {
+		if err != nil {
+			return nil, err
+		}
+		for _, failed := range lookupFailed {
+			if failed {
+				scope.RecordCoverageFailure()
+				return nil, access.ErrWebKnowledgeCoverageIncomplete
+			}
+		}
+		if len(errs) > 0 {
+			// Unreadable/unknown pages are an opaque tool failure. Do not emit
+			// the successful subset alongside restricted-page existence clues.
+			return &types.ToolResult{
+				Success: false, Error: "Wiki pages could not be verified for the selected scope",
+			}, nil
+		}
+	}
 	if len(pending) == 0 {
 		return &types.ToolResult{Success: false, Error: strings.Join(errs, "; ")}, nil
 	}

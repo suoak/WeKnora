@@ -42,8 +42,10 @@ func TestWebKnowledgeDocumentPreFilter(t *testing.T) {
 		tenants := NewTenantRepository(db)
 		kbRepo := NewKnowledgeBaseRepository(db)
 		documents := NewKnowledgeRepository(db)
-		user := &types.User{ID: "scope-doc-user", Username: "scope-doc-user",
-			Email: "scope-doc@example.invalid", PasswordHash: "not-a-login", IsActive: true}
+		user := &types.User{
+			ID: "scope-doc-user", Username: "scope-doc-user",
+			Email: "scope-doc@example.invalid", PasswordHash: "not-a-login", IsActive: true,
+		}
 		require.NoError(t, users.CreateUser(ctx, user))
 		for _, tenant := range []uint64{1, 2} {
 			require.NoError(t, tenants.CreateTenant(ctx, &types.Tenant{
@@ -104,7 +106,8 @@ func TestWebKnowledgeDocumentPreFilter(t *testing.T) {
 		require.ErrorIs(t, scope.CheckSourceDocuments(ctx, kb.ID,
 			[]string{"allowed-document", "denied-document"}), access.ErrForbidden)
 		require.ErrorIs(t, scope.CheckSourceDocuments(ctx, kb.ID, nil), access.ErrDocumentFilterDenied)
-		require.NoError(t, db.Model(&types.Chunk{}).Where("id=?", "allowed-document-chunk").Update("is_enabled", false).Error)
+		update := db.Model(&types.Chunk{}).Where("id=?", "allowed-document-chunk").Update("is_enabled", false)
+		require.NoError(t, update.Error)
 		found, err = chunks.ListChunksByIDOnly(ctx, []string{"allowed-document-chunk"})
 		require.NoError(t, err)
 		require.Empty(t, found, "disabled chunks cannot return through neighbor expansion")

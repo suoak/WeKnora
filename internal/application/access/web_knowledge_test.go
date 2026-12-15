@@ -28,7 +28,10 @@ type webTestPolicy struct {
 func (p *webTestPolicy) CheckKnowledgeBaseRead(context.Context, types.Caller, *types.KnowledgeBase) error {
 	return p.err
 }
-func (p *webTestPolicy) ResolveDocuments(context.Context, types.Caller, *types.KnowledgeBase) (WebDocumentSelection, error) {
+
+func (p *webTestPolicy) ResolveDocuments(context.Context, types.Caller,
+	*types.KnowledgeBase,
+) (WebDocumentSelection, error) {
 	return p.selection, p.err
 }
 
@@ -84,8 +87,10 @@ func TestWebKnowledgeReadScopeDocumentACLAndEmptySet(t *testing.T) {
 	require.NoError(t, err)
 	allowed := &types.Knowledge{ID: "allowed", KnowledgeBaseID: "kb", TenantID: 1}
 	require.NoError(t, scope.CheckDocument(ctx, allowed))
-	require.ErrorIs(t, scope.CheckDocument(ctx, &types.Knowledge{ID: "denied", KnowledgeBaseID: "kb", TenantID: 1}), ErrForbidden)
-	require.ErrorIs(t, scope.CheckDocument(ctx, &types.Knowledge{ID: "allowed", KnowledgeBaseID: "kb", TenantID: 4}), ErrForbidden)
+	denied := &types.Knowledge{ID: "denied", KnowledgeBaseID: "kb", TenantID: 1}
+	foreign := &types.Knowledge{ID: "allowed", KnowledgeBaseID: "kb", TenantID: 4}
+	require.ErrorIs(t, scope.CheckDocument(ctx, denied), ErrForbidden)
+	require.ErrorIs(t, scope.CheckDocument(ctx, foreign), ErrForbidden)
 	policy.selection.IDs = nil
 	selection, err := scope.Documents(ctx, "kb", 1)
 	require.NoError(t, err)
@@ -104,7 +109,8 @@ func TestWebKnowledgeReadScopeMalformedContextCannotFallBack(t *testing.T) {
 	_, strict, err := WebKnowledgeReadScopeFromContext(ctx)
 	require.True(t, strict)
 	require.ErrorIs(t, err, ErrForbidden)
-	allowed, err := NewKBPermissions(ctx, &shareLookup{permission: types.OrgRoleAdmin}).Check("own-kb", 1, types.OrgRoleViewer)
+	permissions := NewKBPermissions(ctx, &shareLookup{permission: types.OrgRoleAdmin})
+	allowed, err := permissions.Check("own-kb", 1, types.OrgRoleViewer)
 	require.False(t, allowed)
 	require.ErrorIs(t, err, ErrForbidden)
 }
@@ -137,8 +143,10 @@ func TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner(t *testing.T) {
 	require.NoError(t, err)
 	metadata, err := scope.SourceMetadata(ctx, kb.ID)
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{"tenant_id": "2", "workspace_name": "Workspace B",
-		"knowledge_base_name": kb.Name}, metadata)
+	require.Equal(t, map[string]string{
+		"tenant_id": "2", "workspace_name": "Workspace B",
+		"knowledge_base_name": kb.Name,
+	}, metadata)
 	metadata, err = scope.SourceMetadata(ctx, "d-public")
 	require.ErrorIs(t, err, ErrForbidden)
 	require.Nil(t, metadata)
@@ -150,4 +158,38 @@ func TestWebKnowledgeSourceMetadataUsesLiveAuthorizedOwner(t *testing.T) {
 	metadata, err = scope.SourceMetadata(ctx, kb.ID)
 	require.ErrorIs(t, err, ErrForbidden)
 	require.Nil(t, metadata)
+}
+
+func TestWebKnowledgeDocumentGrantAdditionsDoNotWidenRound(t *testing.T) {
+	resolver, _, _, _ := newWebWorkspaceFixture()
+	ctx := webUserContext("user-a", 1, types.TenantRoleAdmin)
+	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace})
+	require.NoError(t, err)
+	kb := &types.KnowledgeBase{ID: "a", TenantID: 1}
+	lookup := webKBLookup{kb.ID: kb}
+	policy := &webTestPolicy{selection: WebDocumentSelection{Mode: WebDocumentsSelected, IDs: []string{"original"}}}
+	scope, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, lookup, policy)
+	require.NoError(t, err)
+	for _, fresh := range []WebDocumentSelection{
+		{Mode: WebDocumentsInherit},
+		{Mode: WebDocumentsSelected, IDs: []string{"added", "original"}},
+	} {
+		policy.selection = fresh
+		selection, err := scope.Documents(ctx, kb.ID, kb.TenantID)
+		require.NoError(t, err)
+		require.Equal(t, WebDocumentsSelected, selection.Mode)
+		require.Equal(t, []string{"original"}, selection.IDs)
+		require.NoError(t, scope.ValidateOutput(ctx))
+	}
+	policy.selection = WebDocumentSelection{Mode: WebDocumentsSelected, IDs: []string{"added"}}
+	require.ErrorIs(t, scope.ValidateOutput(ctx), ErrForbidden, "removing an original grant invalidates output")
+	policy.selection = WebDocumentSelection{Mode: WebDocumentsNone}
+	empty, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, lookup, policy)
+	require.NoError(t, err)
+	policy.selection = WebDocumentSelection{Mode: WebDocumentsInherit}
+	selection, err := empty.Documents(ctx, kb.ID, kb.TenantID)
+	require.NoError(t, err)
+	require.Equal(t, WebDocumentsNone, selection.Mode)
+	require.Empty(t, selection.IDs)
+	require.NoError(t, empty.ValidateOutput(ctx))
 }
