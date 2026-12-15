@@ -1,10 +1,29 @@
 # P0 交付状态（2026-12-15）
 
-P0 尚未完成，尚未合入 main 或发布生产。测试环境已统一部署 `301a0aa1bb35beba56d8d99ddf5d7d9752b88a11`，数据库为 3071；APP/Worker/Go MCP、Frontend、DocReader 版本一致。侧边栏两个回收站入口均已移除，“更多”菜单及新二级页签已在真实浏览器验收。范围切换、搜索、两份文件批量恢复与原 ID/目录/Chunk/Hash、640px 无横向溢出均通过。完整 P0 端到端验收仍未完成。
+P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境现已统一部署 ec72d4ec4e1e4f9e61349a8f3bc732c0ac8d3066，实际数据库 Schema 3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交和镜像已核验一致。以下当前验收表为权威状态；后续演进记录保留各历史提交当时的结果。
 
 用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。回收站入口第一次调整不完整：普通入口移入“更多”，但侧边栏“企业知识资产”仍指向同一回收站。现两个入口均从侧边栏移除，普通与企业入口均放入空间知识库“更多”，企业项仅系统管理员可见；实际入口验证见 `evidence/ui-recycle-entry-complete.json`。后续页签视觉反馈由 Antigravity 实现、Codex 审查并修正设计令牌 CI 问题，已统一部署并真实验收，见 `evidence/ui-scope-tabs.json` 与截图。未修改样式检查基线，也未关闭 CSS 处理或类型检查。
 
-## 当前统一集成开发
+## 当前部署和真实验收（2026-12-15）
+
+| 验收范围 | 结果 | 证据与边界 |
+| --- | --- | --- |
+| ec72d4ec4 隔离 Linux 专项、原生应用构建 | PASS | 415 个通过事件，0 FAIL、0 SKIP；application-test-host-ec72d4ec4-attempt-1.json，不代表完整业务验收 |
+| 统一测试部署及实际 Schema 3072 | PASS | application-deployment-verification.json；旧组件停止、restart=no；MySQL PID 1518 未变，Redis DB15 历史任务保留 |
+| 当前版本私人权限 REST 专项 | PASS | rest-private-isolation.json，17 项；历史资源链接及私人 MCP Key 不在该次范围 |
+| 8443 真实 Go SDK、TLS 验证及只读写入拒绝 | PASS | mcp-8443-readonly.json，5 项；SDK 非零退出来自预期写入拒绝 |
+| 新上传 Word/PDF/XLSX/Markdown 解析、Hash、三种召回 | PASS | fresh-upload-ec72d4ec4.json、fresh-upload-ec72d4ec4-baseline.json；四份全召回，未测 P95 和 SQL 次数 |
+| 新 Word 普通删除、原 ID/目录/标签/Chunk/Hash 恢复 | PASS | fresh-upload-ec72d4ec4-trash.json、fresh-upload-ec72d4ec4-restore.json；删除时直接文档/Chunk/下载拒绝，三种检索保留正常兄弟文档 |
+| 新 PDF/XLSX/Markdown 批量删除和恢复 | PASS | fresh-upload-ec72d4ec4-batch-formats.json；幂等、直接读取拒绝、正常 Word 召回及恢复 Hash |
+| 新资产物理字节保留 | PASS | fresh-upload-ec72d4ec4-physical.json；删除期间四份原文件仍在，恢复前后资源关系及 Hash 相同；独立附件 NOT_RUN |
+| 停用空间资源链接审查 finding 1 | PASS | a1dd9bb88 源码复审关闭，后续 ec72 Linux 运行包含修正后的正负例；不代表全 P0 审查通过 |
+| 历史空 Hash 兼容、机器主体 R4、旧 HMAC/未登记链接 R5 | PARTIAL | 仍有未完成项；CopyFile Hash/大小修复已在 5b04770c6，本次新修复尚未部署，不宣称历史兼容已关闭 |
+| 完整浏览器/MCP/Codex/Wiki/来源同步/并发/回滚验收 | PARTIAL | 各旧版本证据保留；不可用本轮 REST 场景替代所有真实客户端和故障场景 |
+| 新提交远端 CI | BLOCKED | github.com TLS 握手失败，GraphQL EOF；未关闭 TLS 验证，未强推；远端旧 7a28fe297 CI 不覆盖当前代码 |
+
+一次旧版 Worker 身份纠正工具在已使用自动身份的新部署上被前置断言拒绝，未创建、停止或替换组件，失败证据 worker-identity-refresh.json 保留为 FAIL。正式版本校验独立核验实际镜像、源 SHA、二进制、自动身份和旧 Worker 隔离，PASS 不覆盖该失败操作。
+
+## 集成演进记录（历史结果，非当前部署状态）
 
 当前集成开发代码为 `cc81bf848a2f3e9552b6304c0e9749acbd716714`，唯一分支仍为 `integration/knowledge-asset-p0`。2026-12-15 已重新 fetch 并正常合入最新 KnowHub main `ba519e5decbd989f01fe3c92fa2de376472d42ca`（合并 `a5839d4fa`）；上游 main 核对为 `e09481552bd15752d450ca08b167d09a75229f5f`，未整包移植新上游修改。实际测试部署仍是 `301a0aa1b` / Schema 3071；新代码迁移上限为 3072，尚未部署。
 

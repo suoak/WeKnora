@@ -264,6 +264,14 @@ root=pathlib.Path(ROOT);r=json.loads((root/'deployment.json').read_text())
 rows=[]
 refresh_path=root.parent/('asset-worker-identity-'+r['source_sha'][:12])/'receipt.json'
 refresh=json.loads(refresh_path.read_text()) if refresh_path.exists() else None
+refresh_preflight_rejected=False
+if refresh and refresh.get('status')=='FAIL':
+ # A legacy corrective attempt can reject an already-automatic deployment
+ # before it identifies or creates any component. Retain that failed receipt;
+ # all real runtime, image, identity and old-worker checks still run below.
+ assert refresh['source_sha']==r['source_sha'] and refresh.get('error_type')=='AssertionError'
+ assert not refresh.get('old_app_id') and not refresh.get('new_app_id')
+ refresh_preflight_rejected=True;refresh=None
 for key,c in r['components'].items():
  if key=='app' and refresh:
   assert refresh['status']=='PASS' and refresh['source_sha']==r['source_sha']
@@ -277,9 +285,17 @@ for key,c in r['components'].items():
   assert not prior['State']['Running'] and prior['HostConfig']['RestartPolicy']['Name']=='no'
   c=dict(c,id=refresh['new_app_id'])
  x=json.loads(subprocess.check_output(['docker','inspect',c['id']]))[0]
+ assert x['Image']==c['image']
  row={'component':key,'container_id':x['Id'],'image':x['Image'],'running':x['State']['Running'],
   'health':x['State'].get('Health',{}).get('Status'),'source_sha':x['Config']['Labels']['org.opencontainers.image.revision']}
  if key=='app':
+  runtime_env=dict(v.split('=',1) for v in x['Config']['Env'] if '=' in v)
+  assert runtime_env.get('FEISHU_SYNC_SOURCE_SHA')==r['source_sha']
+  assert int(runtime_env.get('REDIS_DB') or '0')==r['new_redis_db']
+  if runtime_env.get('FEISHU_SYNC_SAFETY_MODE','automatic') in ('','automatic'):
+   assert not runtime_env.get('FEISHU_SYNC_WORKER_ID') and not runtime_env.get('FEISHU_SYNC_EXPECTED_WORKERS')
+   row['worker_identity_mode']='automatic-host-pid'
+  row['redis_db']=r['new_redis_db']
   row['entrypoint']=x['Path'];row['working_directory']=x['Config']['WorkingDir']
   row['binary_sha256']=subprocess.check_output(['docker','exec',c['id'],'sha256sum','/app/WeKnora'],text=True).split()[0]
  rows.append(row)
@@ -291,6 +307,7 @@ if refresh:
  old.append({'id':prior['Id'],'running':prior['State']['Running'],
   'restart_policy':prior['HostConfig']['RestartPolicy']['Name']})
 print(json.dumps({'components':rows,'old_components':old,'mysql_pid_before':r['mysql_pid_before'],
+ 'legacy_identity_refresh_rejected_before_mutation':refresh_preflight_rejected,
  'mysql_pid':subprocess.check_output(['systemctl','show','mysql.service','--property=MainPID','--value'],text=True).strip()}))
 '''
     with host.connect() as connection:

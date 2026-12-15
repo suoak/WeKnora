@@ -116,7 +116,8 @@ func (s *resourceCatalogFileService) SaveFile(
 		return "", err
 	}
 	if knowledgeID != "" {
-		if err := s.catalog.Bind(ctx, ref, types.ResourceOwnerKnowledge, knowledgeID, types.ResourceRelationSourceFile); err != nil {
+		if err := s.catalog.Bind(ctx, ref, types.ResourceOwnerKnowledge, knowledgeID,
+			types.ResourceRelationSourceFile); err != nil {
 			_ = s.DeleteFile(ctx, ref)
 			return "", fmt.Errorf("bind stored resource: %w", err)
 		}
@@ -277,12 +278,14 @@ func (s *resourceCatalogFileService) CopyFile(
 		cleanupCopy()
 		return "", err
 	}
-	ref, err := s.register(ctx, copied, tenantID, filepath.Base(physical), size, false, hex.EncodeToString(digest.Sum(nil)))
+	ref, err := s.register(ctx, copied, tenantID, filepath.Base(physical), size, false,
+		hex.EncodeToString(digest.Sum(nil)))
 	if err != nil {
 		return "", err
 	}
 	if knowledgeID != "" {
-		if err := s.catalog.Bind(ctx, ref, types.ResourceOwnerKnowledge, knowledgeID, types.ResourceRelationSourceFile); err != nil {
+		if err := s.catalog.Bind(ctx, ref, types.ResourceOwnerKnowledge, knowledgeID,
+			types.ResourceRelationSourceFile); err != nil {
 			_ = s.DeleteFile(ctx, ref)
 			return "", fmt.Errorf("bind copied resource: %w", err)
 		}

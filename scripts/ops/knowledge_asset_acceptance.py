@@ -216,7 +216,8 @@ def asset_runtime(session, state, sha):
         raise ValueError('mutating acceptance requires the exact deployed P0 SHA')
     info = call(session, state, 'GET', '/api/v1/system/info')
     info = info.get('data', info)
-    if info.get('commit_id') != sha or info.get('db_version') != '3071':
+    from knowledge_asset_deploy_application import expected_schema
+    if info.get('commit_id') != sha or info.get('db_version') != expected_schema(sha):
         raise RuntimeError('P0 runtime/schema mismatch; never delete using an old application')
     call(session, state, 'GET', '/api/v1/knowledge-assets/recycle-bin?scope=mine&page_size=100')
 
