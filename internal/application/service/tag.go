@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -478,7 +479,22 @@ func (s *knowledgeTagService) ProcessIndexDelete(ctx context.Context, t *asynq.T
 		return err
 	}
 	defer func() {
-		if result != nil || payload.DispatchKey == "" {
+		if payload.DispatchKey == "" {
+			return
+		}
+		if errors.Is(result, asynq.SkipRetry) {
+			if outbox, ok := s.knowledgeRepo.(interface {
+				TerminalAssetIndexDispatch(context.Context, uint64, string) error
+			}); ok {
+				if err := outbox.TerminalAssetIndexDispatch(ctx, payload.TenantID, payload.DispatchKey); err != nil {
+					// Keep dependency/cancellation failures retryable until the
+					// permanent denial is durable; SkipRetry would strand it.
+					result = fmt.Errorf("record permanent index cleanup denial: %w", err)
+				}
+			}
+			return
+		}
+		if result != nil {
 			return
 		}
 		if outbox, ok := s.knowledgeRepo.(interface {
