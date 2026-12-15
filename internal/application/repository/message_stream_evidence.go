@@ -95,6 +95,9 @@ func retainStreamProof(tx *gorm.DB, message *types.Message) (*types.Message, err
 		result.ExecutionContext.KnowledgeEvidence = stored.ExecutionContext.KnowledgeEvidence
 		result.ExecutionContext.KnowledgeEvidenceVerified = stored.ExecutionContext.KnowledgeEvidenceVerified
 	} else if message.ExecutionContext.KnowledgeEvidenceVerified {
+		if message.ExecutionContext.KnowledgeEvidence == nil {
+			return nil, access.ErrForbidden
+		}
 		clean, err := types.CanonicalKnowledgeEvidence(message.ExecutionContext.KnowledgeEvidence)
 		if err != nil || (stored.ExecutionContext.KnowledgeEvidenceVerified &&
 			!types.KnowledgeEvidenceExtends(stored.ExecutionContext.KnowledgeEvidence, clean)) {

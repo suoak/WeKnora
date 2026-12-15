@@ -426,23 +426,31 @@ func checkEvidenceMetadata(
 // evidence closure for the same document binding. Content and citation-only
 // fields may differ, but the identity cannot be invented outside the closure.
 func checkCitedReferencesInEvidence(cited, evidence types.References) error {
-	known := map[string]string{}
+	known := map[string]*types.SearchResult{}
 	for _, ref := range evidence {
 		if ref == nil || ref.KnowledgeID == "" || ref.KnowledgeBaseID == "" {
 			return ErrForbidden
 		}
-		if previous, exists := known[ref.KnowledgeID]; exists && previous != ref.KnowledgeBaseID {
+		if previous, exists := known[ref.KnowledgeID]; exists && previous.KnowledgeBaseID != ref.KnowledgeBaseID {
 			return ErrForbidden
 		}
-		known[ref.KnowledgeID] = ref.KnowledgeBaseID
+		known[ref.KnowledgeID] = ref
 	}
 	var check func(*types.SearchResult) error
 	check = func(ref *types.SearchResult) error {
 		if ref == nil || ref.KnowledgeID == "" || ref.KnowledgeBaseID == "" {
 			return ErrForbidden
 		}
-		if kb, ok := known[ref.KnowledgeID]; !ok || kb != ref.KnowledgeBaseID {
+		source, ok := known[ref.KnowledgeID]
+		if !ok || source.KnowledgeBaseID != ref.KnowledgeBaseID {
 			return ErrForbidden
+		}
+		// The full server closure supplies mandatory owner/version authority.
+		// Display references may omit it, but may never contradict it.
+		for _, key := range []string{"tenant_id", "web_source_updated_at"} {
+			if value := ref.Metadata[key]; value != "" && value != source.Metadata[key] {
+				return ErrForbidden
+			}
 		}
 		for _, source := range ref.CitationSources {
 			if err := check(source); err != nil {

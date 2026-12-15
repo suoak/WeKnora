@@ -308,6 +308,11 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 	if !isActiveWebMembership(currentMember, p.ID, caller.TenantID) {
 		return nil, ErrForbidden
 	}
+	if currentMember.Role != caller.Role {
+		// Never hand an ACL policy a stale higher role from authentication.
+		// Caller stays immutable; a new authenticated request must refresh it.
+		return nil, ErrForbidden
+	}
 
 	var orderedGrants []WebWorkspaceGrant
 	switch {

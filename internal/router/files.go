@@ -508,7 +508,15 @@ func newWebMessageSourceServeHandler(
 			writeWebSourceError(c, err)
 			return
 		}
-		serveAuthorizedFile(c, file, tenantService, globalFileService, storageResolver, "web message sources")
+		live, scope, err := access.AuthorizeScopedMessage(ctx, message, access.WebScopedMessageDeps{
+			Resolver: resolver, KnowledgeBases: kbLookup, Documents: documentLookup, Policy: policy,
+		})
+		if err != nil {
+			writeWebSourceError(c, err)
+			return
+		}
+		c.Request = c.Request.WithContext(live)
+		serveStrictWebSourceFile(c, file, tenantService, storageResolver, scope)
 	}
 }
 
