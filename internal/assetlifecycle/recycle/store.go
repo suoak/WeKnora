@@ -407,7 +407,8 @@ func retainResources(tx *gorm.DB, tenant uint64, item Selection) (string, error)
 }
 
 func protectBindings(tx *gorm.DB, tenant uint64, record, knowledgeID string,
-	receipts []ResourceReceipt) error {
+	receipts []ResourceReceipt,
+) error {
 	for _, r := range receipts {
 		if err := tx.Exec(`INSERT INTO resource_bindings
 (id,resource_id,tenant_id,owner_type,owner_id,relation,created_at)
