@@ -85,6 +85,19 @@ type webSourceTestHooks struct {
 	mutateUsers   func(*webSourceUsers)
 	mutateMembers func(*webSourceMembers)
 	mutateDocs    func(*webSourceKnowledge)
+	storageError  error
+}
+
+type webSourceStorageResolver struct {
+	interfaces.StorageBackendResolver
+	files interfaces.FileService
+	err   error
+}
+
+func (r webSourceStorageResolver) ResolveFileService(context.Context, *types.Tenant, string, string, string) (
+	interfaces.FileService, string, error,
+) {
+	return r.files, "local", r.err
 }
 
 func newWebSourceTestEngine(
@@ -177,7 +190,7 @@ func newWebSourceTestEngineWithHooks(
 			return &types.Tenant{ID: id, Name: "tenant", Status: "active"}, nil
 		}},
 		storage,
-		nil,
+		webSourceStorageResolver{files: storage, err: hooks.storageError},
 		catalog,
 		webSourceKBService{kbs: kbs},
 		docs,
@@ -234,6 +247,7 @@ type webSourcePolicy struct {
 func (*webSourcePolicy) CheckKnowledgeBaseRead(context.Context, types.Caller, *types.KnowledgeBase) error {
 	return nil
 }
+
 func (p *webSourcePolicy) ResolveDocuments(context.Context, types.Caller, *types.KnowledgeBase) (access.WebDocumentSelection, error) {
 	return p.selection, nil
 }

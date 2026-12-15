@@ -406,27 +406,8 @@ func (s *WebKnowledgeReadScope) CheckEvidenceReferences(ctx context.Context, ver
 	if err := s.CheckEvidence(ctx, verified, evidence); err != nil {
 		return err
 	}
-	closure := make(map[string]string, len(evidence))
-	for _, source := range evidence {
-		closure[source.KnowledgeID] = source.KnowledgeBaseID
-	}
-	var check func(*types.SearchResult) error
-	check = func(reference *types.SearchResult) error {
-		if reference == nil || reference.KnowledgeID == "" || reference.KnowledgeBaseID == "" ||
-			closure[reference.KnowledgeID] != reference.KnowledgeBaseID {
-			return ErrForbidden
-		}
-		for _, nested := range reference.CitationSources {
-			if err := check(nested); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	for _, reference := range references {
-		if err := check(reference); err != nil {
-			return err
-		}
+	if err := checkCitedReferencesInEvidence(references, evidence); err != nil {
+		return err
 	}
 	if len(references) > 0 {
 		return s.CheckReferences(ctx, references)

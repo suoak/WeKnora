@@ -23,6 +23,12 @@ func TestWebPendingStreamEvidenceAtomicBoundary(t *testing.T) {
 			}},
 		}
 		require.NoError(t, db.Create(message).Error)
+		message.IsCompleted = true
+		message.ExecutionContext.KnowledgeEvidenceVerified = true
+		require.ErrorIs(t, r.UpdateMessage(ctx, message), access.ErrForbidden,
+			"a verified flag without an explicit provider snapshot is not proof")
+		message.IsCompleted = false
+		message.ExecutionContext.KnowledgeEvidenceVerified = false
 		binding := func(id string) *types.SearchResult {
 			return &types.SearchResult{
 				KnowledgeID: id, KnowledgeBaseID: "kb", Content: "source body",
