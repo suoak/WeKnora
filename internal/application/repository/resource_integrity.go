@@ -54,6 +54,12 @@ func (r *resourceRepository) InitializeLegacyContentHash(
 			}
 			return err
 		}
+		// The row lock may have waited past the resource's TTL. Use the time
+		// after lock acquisition for both validation and the conditional write.
+		now = time.Now().UTC()
+		if current.ExpiresAt != nil && !current.ExpiresAt.After(now) {
+			return ErrLegacyResourceHashConflict
+		}
 		// Require exact expiry identity on the locked row before any CAS write
 		// so drift between two future timestamps never mutates the resource.
 		if !sameOptionalTime(expected.ExpiresAt, current.ExpiresAt) {
