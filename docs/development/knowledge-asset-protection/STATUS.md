@@ -21,7 +21,7 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境已�
 | API 授权缺陷与覆盖独立源码复核 | PASS | fix-verification-58ae9a2d.md；机器主体用户身份污染、私人 KB、混合 owner、流中撤权及 H2 hash 期间绑定变化已在源码关闭；审查者 runtime NOT_RUN，模型 UNKNOWN；不授予整体 P0 通过 |
 | 远端 Go Lint CI | PASS | 640124442 的 run49543597981，实际 golangci-lint(.) job success，未依赖 continue-on-error；58ae 的21项与 f0 的1项失败记录保留在 GitHub |
 | 远端 P0 保护 CI | PASS | 640124442 的 run49544650325 / safety job152542603017 success，真实 Linux/PostgreSQL/race 工作流；不代替外部来源与完整业务验收 |
-| 远端前端完整 CI | PARTIAL | run49544805059 的 Docker multi-stage image success，Test/type-check/build job152543161259 仍运行；不以本地构建代替最终结果 |
+| 远端前端完整 CI | PASS | 640124442 的 run49544805059，Docker multi-stage image 和 Test/type-check/build 两个实际 job 均 success；见 ci-gates-640124442.json，不覆盖尚未集成的新修复 |
 | 远端运维脚本与证据 CI | PASS | e913a46b2 的 run49545025563 success，新客户端脚本与 JSON 证据语法、空白检查通过 |
 | CI 修复后的原生 Linux 业务专项和构建 | PASS | f0f505380 的 application-test-host-f0f505380-attempt-1.json；572 PASS、0 FAIL、0 SKIP，原生应用构建 PASS；测试应用仍58ae，不冒充已部署新提交 |
 | 最新浏览器、四格式删除恢复、Wiki/同步/并发/回滚 | PARTIAL | 浏览器已派 Antigravity 实际验收，其余继续执行；既有 ec72 证据仅属于旧版本 |
@@ -35,6 +35,12 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境已�
 R5 实现已交付7d1384808，文件服务及仓库专项、build/vet由 Codex Worker 报告 PASS，完整文件包受测试端点 DNS 环境限制，服务包 Linux 仍 NOT_RUN；尚未集成或部署。独立 Antigravity 复核为 task_6803f129ff85 / ctx_3cbd21e19872，固定审查该提交，等待回报。未登记历史原生 URL 的剩余缺口明确保留。
 
 后续编排校正：上述两个 Antigravity Dispatch 均因 Individual quota reached 停止产出，协调者按原任务核实 idle/live 并 guarded stop，已确认关闭。没有更改模型、供应商或账户配置，也没有清理任务或源码。R4 task_154c8b2a0839 复用相同干净工作树640124442，改由 Codex / ctx_8f54eade14b7 承接；已回复匿名访客资源链接拒绝、合法 IM Agent 夹具和当前 MCP Scope 重建三项具体设计及最小文件所有权扩展。R5 独立审查 task_6803f129ff85 改由 Claude / ctx_31752693b7b1 复用同一任务只读审查。两项仍未回报完成，不把额度错误或重新启动算作开发完成。
+
+R4 后续交付 bd92aba696（六个限定文件，尚未集成），Worker 编译/vet/格式 PASS，运行测试因 Windows DuckDB 链接限制 NOT_RUN。Codex 协调者复核发现按首个来源提前拒绝的多 owner 回归，并要求补凭证轮换失效证明及 MCP 真实夹具；已交原 Worker task_daa34909df2d / ctx_5572fbb76e91 修复，保留原提交。
+
+R5 独立 Claude 审查完成：未确认七文件差异中存在生产绕过；四项条件性源码/兼容顾虑见 review-registered-alias-7d1384808.md，runtime NOT_RUN，实际模型 UNKNOWN。协调者要求删除当前生产无调用点却放宽持久 SystemTask 读取的新增分支、证明生产适配器装配和补正常 Viewer/派生资源差异用例；原 Codex 在既有子工作树 task_2618369a63d4 / ctx_cdbbcee1ca45 继续小范围修正，尚未完成。未把“未发现已确认绕过”当成整体 P0 通过。
+
+集成提交351797dd7已扩充原生 Linux 与 GitHub P0 安全门禁的测试选择及路径触发：实际运行新增 TestMachineGrant、TestRegistered、H2 和 MCP 资源回归，避免只编译不执行新增用例。新候选集成后需运行这些扩充后的门禁，旧640 CI不代替新测试。
 
 用户于 2026-12-14 明确将 GitLab、Confluence 真实数据源验证延后到生产阶段，本轮记为 NOT_RUN，不再等待测试地址，也不因这两项延期单独阻塞 P0 合入；生产验证及发布仍需对应上线授权。回收站入口第一次调整不完整：普通入口移入“更多”，但侧边栏“企业知识资产”仍指向同一回收站。现两个入口均从侧边栏移除，普通与企业入口均放入空间知识库“更多”，企业项仅系统管理员可见；实际入口验证见 `evidence/ui-recycle-entry-complete.json`。后续页签视觉反馈由 Antigravity 实现、Codex 审查并修正设计令牌 CI 问题，已统一部署并真实验收，见 `evidence/ui-scope-tabs.json` 与截图。未修改样式检查基线，也未关闭 CSS 处理或类型检查。
 

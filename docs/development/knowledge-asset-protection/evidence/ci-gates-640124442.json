@@ -1,0 +1,43 @@
+{
+  "source_sha": "640124442dadec1b4f2a765708b7a70b09c721c4",
+  "scope": "completed GitHub jobs for the prior integrated application candidate; excludes unmerged R4/R5 follow-ups",
+  "status": "PASS",
+  "checks": [
+    {
+      "name": "Go Lint",
+      "run_id": 49543597981,
+      "status": "PASS",
+      "evidence": "https://github.com/suoak/WeKnora/actions/runs/49543597981",
+      "actual_lint_job_conclusion": "success",
+      "continue_on_error_not_used_as_acceptance": true
+    },
+    {
+      "name": "Knowledge asset protection P0 safety",
+      "run_id": 49544650325,
+      "job_id": 152542603017,
+      "status": "PASS",
+      "evidence": "https://github.com/suoak/WeKnora/actions/runs/49544650325/job/152542603017"
+    },
+    {
+      "name": "Frontend Test, type-check, and build",
+      "run_id": 49544805059,
+      "job_id": 152543161259,
+      "status": "PASS",
+      "evidence": "https://github.com/suoak/WeKnora/actions/runs/49544805059/job/152543161259"
+    },
+    {
+      "name": "Frontend Docker multi-stage image",
+      "run_id": 49544805059,
+      "job_id": 152543160614,
+      "status": "PASS",
+      "evidence": "https://github.com/suoak/WeKnora/actions/runs/49544805059/job/152543160614"
+    }
+  ],
+  "operation_scripts_and_receipts": {
+    "source_sha": "e913a46b2775a059260dcdd87836f28595946d1d",
+    "run_id": 49545025563,
+    "status": "PASS",
+    "evidence": "https://github.com/suoak/WeKnora/actions/runs/49545025563"
+  },
+  "full_p0_business_acceptance": "PARTIAL"
+}
