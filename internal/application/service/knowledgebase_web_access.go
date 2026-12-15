@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -11,11 +13,170 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+var errWebQueryEmbeddingEmpty = errors.New("embedding model returned an empty query vector")
+
+// webEmbeddingCacheEntry computes one query vector at most once across the
+// compatible knowledge-base branches that share an opaque embedding identity.
+type webEmbeddingCacheEntry struct {
+	once   sync.Once
+	vector []float32
+	err    error
+}
+
+// webEmbeddingCache is scoped to one strict multi-KB search call.
+type webEmbeddingCache struct {
+	mu      sync.Mutex
+	entries map[string]*webEmbeddingCacheEntry
+}
+
+func newWebEmbeddingCache() *webEmbeddingCache {
+	return &webEmbeddingCache{entries: map[string]*webEmbeddingCacheEntry{}}
+}
+
+func (c *webEmbeddingCache) entry(key string) *webEmbeddingCacheEntry {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.entries[key]
+	if entry == nil {
+		entry = &webEmbeddingCacheEntry{}
+		c.entries[key] = entry
+	}
+	return entry
+}
+
+func (c *webEmbeddingCache) seed(key string, vector []float32) {
+	entry := c.entry(key)
+	entry.once.Do(func() {
+		entry.vector = slices.Clone(vector)
+	})
+}
+
+func (c *webEmbeddingCache) get(key string, load func() ([]float32, error)) ([]float32, error) {
+	entry := c.entry(key)
+	entry.once.Do(func() {
+		entry.vector, entry.err = load()
+	})
+	if entry.err != nil {
+		return nil, entry.err
+	}
+	if len(entry.vector) == 0 {
+		return nil, errWebQueryEmbeddingEmpty
+	}
+	// Drivers may retain and mutate RetrieveParams.Embedding, so every branch
+	// receives its own copy of the shared vector.
+	return slices.Clone(entry.vector), nil
+}
+
+// shareableWebEmbeddingKey reports whether an embedding identity key proves a
+// compatible vector space. Unresolved identities are never shared.
+func shareableWebEmbeddingKey(key string) bool {
+	return key != "" && !strings.HasPrefix(key, "unresolved:")
+}
+
+func (s *knowledgeBaseService) computeWebQueryEmbedding(
+	ctx context.Context, kb *types.KnowledgeBase, queryText string,
+) ([]float32, error) {
+	if kb == nil {
+		return nil, access.ErrForbidden
+	}
+	// Only verified KB owner execution changes tenant scope; WithExecutionTenant
+	// preserves the authenticated caller, session, agent and chat-model context.
+	ownerCtx := types.WithExecutionTenant(ctx, kb.TenantID)
+	vector, err := s.GetQueryEmbedding(ownerCtx, kb.ID, queryText)
+	if err != nil {
+		return nil, err
+	}
+	if len(vector) == 0 {
+		return nil, errWebQueryEmbeddingEmpty
+	}
+	return vector, nil
+}
+
 // Web searches split by authoritative KB owner and policy before reaching a
 // driver. The caller and chat-model contexts stay attached to every branch.
-func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, ids []string,
-	params types.SearchParams,
+func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, primaryID string,
+	ids []string, params types.SearchParams,
 ) ([]*types.SearchResult, error) {
+	scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
+	if scopeErr != nil {
+		return nil, scopeErr
+	}
+	if !strict || scope == nil {
+		return nil, access.ErrForbidden
+	}
+	targetIDs := uniqueNonEmptyStrings(ids)
+	if primaryID == "" || !slices.Contains(targetIDs, primaryID) {
+		return nil, access.ErrForbidden
+	}
+
+	// Verify every requested KB owner binding and load its metadata before any
+	// model metadata or retrieval call. An unauthorized target fails the whole
+	// search closed rather than silently narrowing coverage.
+	loaded := make(map[string]*types.KnowledgeBase, len(targetIDs))
+	for _, id := range targetIDs {
+		owner := scope.KnowledgeBaseTenant(id)
+		if owner == 0 {
+			return nil, access.ErrForbidden
+		}
+		if err := scope.CheckKnowledgeBase(ctx, id, owner); err != nil {
+			return nil, err
+		}
+		kb, err := s.GetKnowledgeBaseByIDOnly(ctx, id)
+		if err != nil || kb == nil || kb.ID != id || kb.TenantID != owner {
+			return nil, access.ErrForbidden
+		}
+		loaded[id] = kb
+	}
+
+	// Resolve opaque routing identities only for KBs that will run vector
+	// retrieval, and only after all owner bindings above were verified.
+	needsVector := make(map[string]bool, len(targetIDs))
+	vectorKBs := make([]*types.KnowledgeBase, 0, len(targetIDs))
+	for _, id := range targetIDs {
+		kb := loaded[id]
+		if !params.DisableVectorMatch && hasEmbeddingModel(kb) {
+			needsVector[id] = true
+			vectorKBs = append(vectorKBs, kb)
+		}
+	}
+	keys := map[string]string{}
+	if len(vectorKBs) > 0 {
+		keys = s.ResolveEmbeddingModelKeys(ctx, vectorKBs)
+	}
+
+	// Pick one deterministic representative per compatible identity: the primary
+	// KB when it belongs to that vector space, otherwise the first requested KB
+	// in the group. This decides which owner context loads the model without
+	// depending on goroutine scheduling.
+	representative := make(map[string]*types.KnowledgeBase, len(vectorKBs))
+	if needsVector[primaryID] {
+		if key := keys[primaryID]; shareableWebEmbeddingKey(key) {
+			representative[key] = loaded[primaryID]
+		}
+	}
+	for _, id := range targetIDs {
+		if !needsVector[id] {
+			continue
+		}
+		key := keys[id]
+		if !shareableWebEmbeddingKey(key) {
+			continue
+		}
+		if _, ok := representative[key]; !ok {
+			representative[key] = loaded[id]
+		}
+	}
+
+	cache := newWebEmbeddingCache()
+	// A preprovided vector is trusted only when the primary KB itself needs
+	// vector retrieval and its identity key is compatible/resolved. Compatible
+	// branches reuse it; incompatible or unresolved identities compute their own.
+	if len(params.QueryEmbedding) > 0 && needsVector[primaryID] {
+		if key := keys[primaryID]; shareableWebEmbeddingKey(key) {
+			cache.seed(key, params.QueryEmbedding)
+		}
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var mu sync.Mutex
@@ -23,7 +184,7 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, ids 
 	var firstErr error
 	var results []*types.SearchResult
 	semaphore := make(chan struct{}, 4)
-	for _, id := range uniqueNonEmptyStrings(ids) {
+	for _, id := range targetIDs {
 		wg.Add(1)
 		go func(id string) {
 			defer wg.Done()
@@ -40,6 +201,29 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, ids 
 			}
 			branch := params
 			branch.KnowledgeBaseIDs = []string{id}
+			if needsVector[id] {
+				key := keys[id]
+				cacheKey := "isolated:" + id
+				kb := loaded[id]
+				if shareableWebEmbeddingKey(key) {
+					cacheKey = key
+					kb = representative[key]
+				}
+				vector, err := cache.get(cacheKey, func() ([]float32, error) {
+					return s.computeWebQueryEmbedding(ctx, kb, params.QueryText)
+				})
+				if err != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					mu.Unlock()
+					return
+				}
+				branch.QueryEmbedding = vector
+			} else {
+				branch.QueryEmbedding = nil
+			}
 			rows, err := s.HybridSearch(ctx, id, branch)
 			mu.Lock()
 			defer mu.Unlock()
@@ -51,9 +235,9 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, ids 
 			}
 			for rank, row := range rows {
 				if row != nil {
-					copy := *row
-					copy.Score = 1 / float64(60+rank+1)
-					results = append(results, &copy)
+					resultCopy := *row
+					resultCopy.Score = 1 / float64(60+rank+1)
+					results = append(results, &resultCopy)
 				}
 			}
 		}(id)

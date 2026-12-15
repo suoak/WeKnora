@@ -159,7 +159,7 @@ func (s *knowledgeBaseService) HybridSearch(ctx context.Context,
 			return nil, webErr
 		}
 		if len(params.KnowledgeBaseIDs) > 1 {
-			return s.searchWebKnowledgeBases(ctx, params.KnowledgeBaseIDs, params)
+			return s.searchWebKnowledgeBases(ctx, id, params.KnowledgeBaseIDs, params)
 		}
 		if len(params.KnowledgeBaseIDs) == 1 && params.KnowledgeBaseIDs[0] != id {
 			return nil, access.ErrForbidden
