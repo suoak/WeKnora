@@ -25,6 +25,10 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。测试环境现�
 
 2026-12-15 后续实际开发：新候选代码为58f71ca2c；已增加旧 HMAC 对已登记/知识原文件的拒绝、当前空间状态/租户路径检查、流读取前后重验及禁止缓存。CopyFile 注册/绑定失败保护已修复独立审查 CF-1，文件服务专项 PASS（2.366s），流读取助手单元测试 PASS（0.778s），不等于完整路由包或 HTTP 验收。621ec78a4 原生 Linux 为419PASS事件、0FAIL、0SKIP，应用构建PASS；6bfb37dfa 原生尝试在启动测试前遇到另一个存活任务持有执行锁，创建0容器，测试NOT_RUN，汇总状态BLOCKED，原始FAIL/BlockingIOError记录保留。MySQL PID1518不变。独立 Antigravity H2/CopyFile 报告见 evidence/resource-authority-copyfile-h2-review-621ec78a4.md；H2实现、R4、R5其余入口及完整业务验收仍未完成，不合入main或发布生产。
 
+后续权威状态：当前业务候选为e7d289b2d24f562bac200de9f424440375a55e70，已正常推送原草稿#633，未合入main。H2三项提交dd6458e64/11f852fc0/5aec4187b已正常合入465f4a448；复审发现的原后端证明和到期时间CAS已修复，新增锁等待后重新检查TTL。H2 Windows文件服务/资源仓库/storageurl测试由Antigravity报告PASS；服务/路由及真实PG仍需Coordinator验证，不算完整验收。Claude的R4任务只读调查、0修改、0测试、0提交，已正式交回；Codex在174c1848a实现租户API凭证当前能力/KB/身份模式/会话隔离及DocumentReadPolicy接入，54bf1f8bd增加/r流读取的签发者重验，4a86b83dc隔离新增测试Key102/103，保留原Personal Key夹具。新增用例结果尚未确认，不标PASS。其余IM/embed/MCP机器策略仍待处理。
+
+远端621ec78a4曾报13项golangci-lint错误；9e4b05a5d及174c1848a完成返回值、参数、上下文顺序、无用代码和gofumpt修正，未改配置。新e7 CI已触发，结果PARTIAL。a3247f2e5原生为437PASS、1FAIL、0SKIP，唯一失败是新仓库测试夹具缺少custom_metadata，2474f8e53修复；原始失败证据保留。54bf1f8bd原生测试进行中，包含后来修正的测试Key冲突旧版本，不能代表e7通过。实际统一应用仍为ec72d4ec4/Schema3072，未把新代码或旧HTTP200误记为部署完成。
+
 ## 集成演进记录（历史结果，非当前部署状态）
 
 当前集成开发代码为 `cc81bf848a2f3e9552b6304c0e9749acbd716714`，唯一分支仍为 `integration/knowledge-asset-p0`。2026-12-15 已重新 fetch 并正常合入最新 KnowHub main `ba519e5decbd989f01fe3c92fa2de376472d42ca`（合并 `a5839d4fa`）；上游 main 核对为 `e09481552bd15752d450ca08b167d09a75229f5f`，未整包移植新上游修改。实际测试部署仍是 `301a0aa1b` / Schema 3071；新代码迁移上限为 3072，尚未部署。
