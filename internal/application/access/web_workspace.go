@@ -32,9 +32,30 @@ type WebTenantLookup interface {
 // no client policy selector, admin bypass, org-share expansion, Portal public
 // fallback, or synthetic API key issuance.
 type WebWorkspaceAccessResolver struct {
-	Users   WebUserLookup
-	Members WebMembershipLookup
-	Tenants WebTenantLookup
+	Users           WebUserLookup
+	Members         WebMembershipLookup
+	Tenants         WebTenantLookup
+	knowledgePolicy WebKnowledgePolicy
+}
+
+// WithKnowledgePolicy returns a configured server-side resolver copy. Inject
+// the same configured resolver into QA, history and source-file adapters so
+// document policy does not depend on which Web read surface was used.
+func (r *WebWorkspaceAccessResolver) WithKnowledgePolicy(policy WebKnowledgePolicy) *WebWorkspaceAccessResolver {
+	if r == nil {
+		return nil
+	}
+	configured := *r
+	configured.knowledgePolicy = policy
+	return &configured
+}
+
+// KnowledgePolicy returns the server-configured shared KB/document policy.
+func (r *WebWorkspaceAccessResolver) KnowledgePolicy() WebKnowledgePolicy {
+	if r == nil {
+		return nil
+	}
+	return r.knowledgePolicy
 }
 
 // NewWebWorkspaceAccessResolver constructs a server-side WebWorkspaceAccessResolver.
