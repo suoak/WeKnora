@@ -143,3 +143,34 @@ func (r *tenantRepository) CheckLegacyFileRead(ctx context.Context, tenant uint6
 	legacyManaged, err := r.checkLegacySourceFileRead(ctx, tenant, path)
 	return assetManaged || legacyManaged, err
 }
+
+// CheckAnonymousFileRead rejects legacy HMAC links for catalogued or original
+// knowledge bytes. Those signatures contain no issuer/owner/version evidence;
+// current authorization must instead be replayed by the /r capability route.
+// Unregistered legacy renderings retain their existing signed-link behavior.
+func (r *tenantRepository) CheckAnonymousFileRead(ctx context.Context, tenant uint64, path string) error {
+	if !types.AssetLifecycleGuardsEnabled(r.db) {
+		return nil
+	}
+	if tenant == 0 || path == "" {
+		return types.ErrAssetNotVisible
+	}
+	providerPath := path
+	if _, inner, scoped := types.ParseStorageBackendPath(path); scoped {
+		providerPath = inner
+	}
+	var protected bool
+	err := r.db.WithContext(ctx).Raw(`SELECT
+EXISTS(SELECT 1 FROM resources r WHERE r.tenant_id=? AND
+ (r.id=? OR ('resource://' || r.handle)=? OR r.physical_path IN (?,?) OR
+ r.physical_path=('storage://' || r.storage_backend_id || '/' || ?))) OR
+EXISTS(SELECT 1 FROM knowledges k WHERE k.tenant_id=? AND k.file_path IN (?,?))`,
+		tenant, path, path, path, providerPath, providerPath, tenant, path, providerPath).Scan(&protected).Error
+	if err != nil {
+		return err
+	}
+	if protected {
+		return types.ErrAssetNotVisible
+	}
+	return nil
+}

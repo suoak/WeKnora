@@ -622,6 +622,26 @@ func presignedFileHandler(tenantService interfaces.TenantService, absDir string,
 			c.Status(http.StatusNotFound)
 			return
 		}
+		if tenant == nil || tenant.Status != "active" || tenant.DeletedAt.Valid {
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
+		// A path/expiry HMAC cannot prove current document or session access.
+		// Registered and original knowledge resources require issuer-bound /r.
+		gate, ok := tenantService.(interface {
+			CheckAnonymousFileRead(context.Context, uint64, string) error
+		})
+		if !ok || gate.CheckAnonymousFileRead(ctx, tenantID, filePath) != nil {
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
+		if err := secutils.ValidateStoragePathTenant(filePath, tenantID); err != nil {
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
 
 		backendID, provider := parseStorageTarget(filePath)
 		fileSvc, resolvedProvider, err := resolveFileService(ctx, tenant, backendID, provider, absDir, storageResolver)

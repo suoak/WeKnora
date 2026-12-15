@@ -42,6 +42,15 @@ func (s *tenantService) CheckLegacyFileRead(ctx context.Context, tenant uint64, 
 	return false, nil
 }
 
+func (s *tenantService) CheckAnonymousFileRead(ctx context.Context, tenant uint64, path string) error {
+	if gate, ok := s.repo.(interface {
+		CheckAnonymousFileRead(context.Context, uint64, string) error
+	}); ok {
+		return gate.CheckAnonymousFileRead(ctx, tenant, path)
+	}
+	return types.ErrAssetNotVisible
+}
+
 // NewTenantService creates a new tenant service instance
 func NewTenantService(repo interfaces.TenantRepository, storageRepo interfaces.StorageBackendRepository) interfaces.TenantService {
 	return &tenantService{repo: repo, storageRepo: storageRepo}
