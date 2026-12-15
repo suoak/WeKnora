@@ -3,7 +3,7 @@
   "kind": "actual generated remote program rejects local unverified host",
   "deployment_activated": false,
   "remote_access_performed": false,
-  "helper_sha256": "e83620fb85a729a6a8ef778fcb8a6505311312f4632048f13624c7bdb39af1d8",
+  "helper_sha256": "0df3b5f6204c37f85b366277d02ee122621797cb5dd055289fab58c53c7a8f4c",
   "expected_rejection": {
     "status": "FAIL",
     "failure_kind": "AssertionError",

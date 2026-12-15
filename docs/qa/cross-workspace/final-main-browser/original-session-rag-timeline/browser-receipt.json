@@ -1,0 +1,651 @@
+{
+  "schema_version": "cross-workspace-live-browser.v2",
+  "status": "NOT_RUN",
+  "started_at": "2026-12-15T13:11:05.708Z",
+  "mode": "existing_session",
+  "source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "frontend_source_sha": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "selector_only": false,
+  "model_call_executed": false,
+  "existing_session_id": "822a8a9e-c843-4122-aea2-362351128961",
+  "expected_assistant_message_id": "f04b913d-4ebb-4d46-9a91-23820967d2ea",
+  "rag_timeline_trigger_requested": true,
+  "rag_timeline": {
+    "requested": true,
+    "requested_target_message_id": "f04b913d-4ebb-4d46-9a91-23820967d2ea",
+    "reached": false,
+    "sidebar_attempts": [
+      {
+        "at_ms": 13480,
+        "row_count": 30,
+        "target_row_present": true,
+        "other_row_present": true,
+        "active_rows": [],
+        "clicked_target": true,
+        "target_state": {
+          "row_present": false,
+          "rag_pipeline_progress": false,
+          "rag_answer_stack": false,
+          "agent_stream_display": false,
+          "tree_root_text": "",
+          "expand_controls": 0,
+          "expand_aria": null,
+          "mode_button_class": "control-btn agent-mode-btn is-normal"
+        }
+      },
+      {
+        "at_ms": 33161,
+        "row_count": 30,
+        "target_row_present": true,
+        "other_row_present": true,
+        "active_rows": [
+          "Controlled all scope"
+        ],
+        "clicked_other": true,
+        "clicked_target": true,
+        "target_state": {
+          "row_present": false,
+          "rag_pipeline_progress": false,
+          "rag_answer_stack": false,
+          "agent_stream_display": false,
+          "tree_root_text": "",
+          "expand_controls": 0,
+          "expand_aria": null,
+          "mode_button_class": "control-btn agent-mode-btn is-normal"
+        }
+      },
+      {
+        "at_ms": 57089,
+        "row_count": 30,
+        "target_row_present": true,
+        "other_row_present": true,
+        "active_rows": [
+          "Controlled all scope"
+        ],
+        "clicked_other": true,
+        "clicked_target": true,
+        "target_state": {
+          "row_present": false,
+          "rag_pipeline_progress": false,
+          "rag_answer_stack": false,
+          "agent_stream_display": false,
+          "tree_root_text": "",
+          "expand_controls": 0,
+          "expand_aria": null,
+          "mode_button_class": "control-btn agent-mode-btn is-normal"
+        }
+      },
+      {
+        "at_ms": 80991,
+        "row_count": 30,
+        "target_row_present": true,
+        "other_row_present": true,
+        "active_rows": [
+          "Controlled all scope"
+        ],
+        "clicked_other": true,
+        "clicked_target": true,
+        "target_state": {
+          "row_present": false,
+          "rag_pipeline_progress": false,
+          "rag_answer_stack": false,
+          "agent_stream_display": false,
+          "tree_root_text": "",
+          "expand_controls": 0,
+          "expand_aria": null,
+          "mode_button_class": "control-btn agent-mode-btn is-normal"
+        }
+      }
+    ],
+    "final_target_state": {
+      "row_present": false,
+      "rag_pipeline_progress": false,
+      "rag_answer_stack": false,
+      "agent_stream_display": false,
+      "tree_root_text": "",
+      "expand_controls": 0,
+      "expand_aria": null,
+      "mode_button_class": "control-btn agent-mode-btn is-normal"
+    },
+    "status": "NOT_RUN",
+    "reason": "historical session did not render an actual RagPipelineProgress timeline via real UI sidebar navigation"
+  },
+  "expected_spaces_source": "provided-by-wrapper",
+  "origin_kind": "loopback-verified-frontend",
+  "browser": "msedge-chromium-headless",
+  "mock_routes_used": false,
+  "synthetic_auth_used": false,
+  "steps": {
+    "login": {
+      "passed": true,
+      "landed_path": "/portal",
+      "elapsed_ms": 7739
+    }
+  },
+  "screenshots": [
+    "01-login-page.png",
+    "rag-timeline-not-run.png"
+  ],
+  "network": [
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/organizations",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/822a8a9e-c843-4122-aea2-362351128961/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/822a8a9e-c843-4122-aea2-362351128961/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/31193f4e-e3fe-4fd6-bc2a-0050327cff84/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/batch",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/248bc8bf-f9b2-4660-adbc-dc662bac65d5/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/31193f4e-e3fe-4fd6-bc2a-0050327cff84/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/batch",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/248bc8bf-f9b2-4660-adbc-dc662bac65d5/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/31193f4e-e3fe-4fd6-bc2a-0050327cff84/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/knowledge/batch",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/248bc8bf-f9b2-4660-adbc-dc662bac65d5/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/248bc8bf-f9b2-4660-adbc-dc662bac65d5/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/messages/31193f4e-e3fe-4fd6-bc2a-0050327cff84/load",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/steer",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/sessions/31193f4e-e3fe-4fd6-bc2a-0050327cff84/local-browser",
+      "status": 200
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/me/browser",
+      "status": 200
+    }
+  ],
+  "page_errors": [],
+  "console_errors": [],
+  "browser_executable_resolved": true,
+  "guide_dismissed_via_ui": true,
+  "chat": {
+    "executed": false,
+    "status": "NOT_RUN",
+    "mode": "existing_session_rag_timeline",
+    "model_call_executed": false,
+    "existing_session_id": "822a8a9e-c843-4122-aea2-362351128961",
+    "chat_path": "/platform/chat/31193f4e-e3fe-4fd6-bc2a-0050327cff84",
+    "reason": "historical session did not render an actual RagPipelineProgress timeline via real UI sidebar navigation",
+    "rag_timeline": {
+      "requested": true,
+      "requested_target_message_id": "f04b913d-4ebb-4d46-9a91-23820967d2ea",
+      "reached": false,
+      "sidebar_attempts": [
+        {
+          "at_ms": 13480,
+          "row_count": 30,
+          "target_row_present": true,
+          "other_row_present": true,
+          "active_rows": [],
+          "clicked_target": true,
+          "target_state": {
+            "row_present": false,
+            "rag_pipeline_progress": false,
+            "rag_answer_stack": false,
+            "agent_stream_display": false,
+            "tree_root_text": "",
+            "expand_controls": 0,
+            "expand_aria": null,
+            "mode_button_class": "control-btn agent-mode-btn is-normal"
+          }
+        },
+        {
+          "at_ms": 33161,
+          "row_count": 30,
+          "target_row_present": true,
+          "other_row_present": true,
+          "active_rows": [
+            "Controlled all scope"
+          ],
+          "clicked_other": true,
+          "clicked_target": true,
+          "target_state": {
+            "row_present": false,
+            "rag_pipeline_progress": false,
+            "rag_answer_stack": false,
+            "agent_stream_display": false,
+            "tree_root_text": "",
+            "expand_controls": 0,
+            "expand_aria": null,
+            "mode_button_class": "control-btn agent-mode-btn is-normal"
+          }
+        },
+        {
+          "at_ms": 57089,
+          "row_count": 30,
+          "target_row_present": true,
+          "other_row_present": true,
+          "active_rows": [
+            "Controlled all scope"
+          ],
+          "clicked_other": true,
+          "clicked_target": true,
+          "target_state": {
+            "row_present": false,
+            "rag_pipeline_progress": false,
+            "rag_answer_stack": false,
+            "agent_stream_display": false,
+            "tree_root_text": "",
+            "expand_controls": 0,
+            "expand_aria": null,
+            "mode_button_class": "control-btn agent-mode-btn is-normal"
+          }
+        },
+        {
+          "at_ms": 80991,
+          "row_count": 30,
+          "target_row_present": true,
+          "other_row_present": true,
+          "active_rows": [
+            "Controlled all scope"
+          ],
+          "clicked_other": true,
+          "clicked_target": true,
+          "target_state": {
+            "row_present": false,
+            "rag_pipeline_progress": false,
+            "rag_answer_stack": false,
+            "agent_stream_display": false,
+            "tree_root_text": "",
+            "expand_controls": 0,
+            "expand_aria": null,
+            "mode_button_class": "control-btn agent-mode-btn is-normal"
+          }
+        }
+      ],
+      "final_target_state": {
+        "row_present": false,
+        "rag_pipeline_progress": false,
+        "rag_answer_stack": false,
+        "agent_stream_display": false,
+        "tree_root_text": "",
+        "expand_controls": 0,
+        "expand_aria": null,
+        "mode_button_class": "control-btn agent-mode-btn is-normal"
+      },
+      "status": "NOT_RUN",
+      "reason": "historical session did not render an actual RagPipelineProgress timeline via real UI sidebar navigation"
+    }
+  },
+  "rag_timeline_not_run": {
+    "step": "rag-timeline-open-via-sidebar",
+    "reason": "historical session did not render an actual RagPipelineProgress timeline via real UI sidebar navigation"
+  },
+  "console_error_details": [],
+  "total_ms": 104278,
+  "finished_at": "2026-12-15T13:12:49.986Z"
+}

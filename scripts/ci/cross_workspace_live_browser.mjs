@@ -473,74 +473,18 @@ async function main() {
         if (!targetAssistantMessageId) {
           throw new Error('rag timeline trigger mode requires expected_assistant_message_id');
         }
-        // The historical quick-answer session state (last_request_state) is
-        // hydrated by the real UI on route load; a hard refresh can race the
-        // sidebar mode store into smart-reasoning. Navigate through the real
-        // sidebar: open another session so the chat view remounts and the
-        // target session route applies its persisted state before history loads.
+        // Pin navigation to the requested session ID. Titles are not unique,
+        // and an unrelated sidebar row must never replace the requested target.
         await openExistingViaRealUi();
-        await dismissNewcomerGuide();
-        await page.waitForTimeout(1200);
-        currentStep = 'rag-timeline-open-via-sidebar';
+        currentStep = 'rag-timeline-open-exact-session';
+        await page.waitForFunction((targetId) => {
+          const row = document.querySelector(`.message-row[data-message-id="${targetId}"]`);
+          return !!row && !!row.querySelector('.rag-pipeline-progress');
+        }, targetAssistantMessageId, { timeout: 20000 }).catch(() => {});
         const sidebarAttempts = [];
-        const attemptDeadline = Date.now() + 90000;
-        let ragTargetReached = false;
-        while (Date.now() < attemptDeadline && !ragTargetReached) {
-          await dismissNewcomerGuide();
-          const allToggle = page.locator('.recent-chats-all').first();
-          if ((await allToggle.count()) > 0) {
-            const expandedRows = await page.locator('.session-chat-row').count();
-            if (expandedRows < 6) {
-              await allToggle.click({ timeout: 5000 }).catch(() => {});
-              await page.waitForTimeout(1200);
-            }
-          }
-          const rowsInfo = await page.evaluate(() => Array.from(document.querySelectorAll('.session-chat-row'))
-            .map((row) => ({
-              text: (row.innerText || '').trim().slice(0, 120),
-              active: row.classList.contains('session-chat-row--active'),
-            })));
-          const targetRow = page.locator('.session-chat-row', { hasText: 'Controlled all scope' }).first();
-          const otherRow = page.locator('.session-chat-row').filter({ hasNotText: 'Controlled all scope' }).first();
-          const targetRowCount = await targetRow.count();
-          const otherRowCount = await otherRow.count();
-          sidebarAttempts.push({
-            at_ms: Date.now() - startedAt,
-            row_count: rowsInfo.length,
-            target_row_present: targetRowCount > 0,
-            other_row_present: otherRowCount > 0,
-            active_rows: rowsInfo.filter((row) => row.active).map((row) => row.text),
-          });
-          if (targetRowCount > 0 && otherRowCount > 0) {
-            const currentPath = sanitizePath(page.url());
-            if (currentPath !== `/platform/chat/${existingSessionId}`) {
-              await otherRow.scrollIntoViewIfNeeded().catch(() => {});
-              await otherRow.click({ timeout: 10000 }).catch(() => {});
-              await page.waitForTimeout(3500);
-              sidebarAttempts[sidebarAttempts.length - 1].clicked_other = true;
-              await dismissNewcomerGuide();
-            }
-            await targetRow.scrollIntoViewIfNeeded().catch(() => {});
-            await targetRow.click({ timeout: 10000 }).catch(() => {});
-            sidebarAttempts[sidebarAttempts.length - 1].clicked_target = true;
-            // Wait for target row history to mount and settle.
-            await page.waitForFunction((targetId) => {
-              const row = document.querySelector(`.message-row[data-message-id="${targetId}"]`);
-              return !!row && !!row.querySelector('.rag-pipeline-progress, .agent-stream-display');
-            }, targetAssistantMessageId, { timeout: 15000 }).catch(() => {});
-            await page.waitForTimeout(1800);
-            await dismissNewcomerGuide();
-            await page.waitForTimeout(800);
-            const state = await readRagTargetState();
-            sidebarAttempts[sidebarAttempts.length - 1].target_state = state;
-            if (state.rag_pipeline_progress) {
-              ragTargetReached = true;
-            }
-          } else {
-            await page.waitForTimeout(500);
-          }
-          if (!ragTargetReached) await page.waitForTimeout(700);
-        }
+        const initialTargetState = await readRagTargetState();
+        const ragTargetReached = initialTargetState.rag_pipeline_progress
+          && sanitizePath(page.url()) === `/platform/chat/${existingSessionId}`;
         const finalRagState = await readRagTargetState();
         receipt.rag_timeline = {
           requested: true,
@@ -549,7 +493,7 @@ async function main() {
           sidebar_attempts: sidebarAttempts,
           final_target_state: finalRagState,
         };        if (!ragTargetReached) {
-          const notRunReason = 'historical session did not render an actual RagPipelineProgress timeline via real UI sidebar navigation';
+          const notRunReason = 'requested session did not render its actual RagPipelineProgress target message';
           receipt.rag_timeline.status = 'NOT_RUN';
           receipt.rag_timeline.reason = notRunReason;
           await shot('rag-timeline-not-run.png').catch(() => {});
