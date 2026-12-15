@@ -60,6 +60,7 @@ func TestMachineGrantMCPAskRequiresCurrentEffectiveAgent(t *testing.T) {
 				ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
 				require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET tools='["ask"]'`).Error)
 				if ownerType != types.ResourceOwnerKnowledge {
+					useIndependentMachineChatResource(ctx, t, f)
 					bindMachineFixtureOwner(ctx, t, f, ownerType)
 					require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids='["other"]'`).Error)
 				}
@@ -180,10 +181,13 @@ func TestMachineGrantRevokedBytesCannotReviveThroughChatOwner(t *testing.T) {
 		t.Run(ownerType, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
 			ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
+			useIndependentMachineChatResource(ctx, t, f)
 			bindMachineFixtureOwner(ctx, t, f, ownerType)
 			require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET knowledge_base_ids='["other"]'`).Error)
 			token := f.issue(ctx, t)
 			require.Equal(t, ownerType, storedMachineGrant(t, f).OwnerType)
+			require.NoError(t, f.catalog.Bind(ctx, f.ref, types.ResourceOwnerKnowledge,
+				f.docID, types.ResourceRelationExtractedImage))
 			revokeMachineFixtureSource(t, f)
 			guard, ok := f.catalog.(interface {
 				CheckAssetResourceRead(context.Context, string) error

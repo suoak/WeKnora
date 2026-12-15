@@ -369,8 +369,9 @@ func TestMachineGrantAskEndpointCanUseIndependentOwner(t *testing.T) {
 		t.Run(ownerType, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
 			ctx := machineFixtureContext(t, f, types.PrincipalMCPEndpoint)
-			// Production "ask" implies both chat and retrieve. A KB restriction
-			// denies this knowledge owner while its own chat owner remains valid.
+			// A scoped endpoint can still serve its own independent chat upload;
+			// that upload does not claim bytes from an out-of-scope knowledge.
+			useIndependentMachineChatResource(ctx, t, f)
 			require.NoError(t, f.db.Exec(`UPDATE mcp_endpoints SET tools='["ask"]',
 knowledge_base_ids='["other-kb"]'`).Error)
 			bindMachineFixtureOwner(ctx, t, f, ownerType)

@@ -211,6 +211,14 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 	if g.Operation != string(types.ResourceRead) || resource == nil || g.OwnerID == "" {
 		return nil, access.ErrForbidden
 	}
+	db := l.db.WithContext(live)
+	if g.OwnerType == types.ResourceOwnerKnowledge {
+		// Source denial must be observed even when this origin is outside the
+		// endpoint scope. Otherwise a later chat owner could hide that denial.
+		if err := l.denyIfResourceNotReadable(db, g); err != nil {
+			return nil, err
+		}
+	}
 	if g.IssuerPrincipalType == types.PrincipalMCPEndpoint {
 		scope, _ := types.TenantAPIKeyScopeFromContext(live)
 		capability := types.APIKeyCapabilityRetrieve
@@ -224,7 +232,6 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 			return nil, access.ErrForbidden
 		}
 	}
-	db := l.db.WithContext(live)
 	if g.IssuerPrincipalType == types.PrincipalMCPEndpoint {
 		if err := requireMachineMCPAskAgent(live, db, g); err != nil {
 			return nil, err
@@ -246,6 +253,9 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 			return nil, access.ErrForbidden
 		}
 		if err := l.machineGrantOwner(live, db, g, resource, agentID); err != nil {
+			return nil, err
+		}
+		if err := l.machineChatKnowledgeOrigin(live, g, resource); err != nil {
 			return nil, err
 		}
 		return live, nil
@@ -297,9 +307,6 @@ func (l *AssetResourceAccessLoader) machineGrantPolicy(ctx context.Context, g *t
 		return nil, err
 	}
 	live = resolved.Context(live)
-	if err := l.denyIfResourceNotReadable(db, g); err != nil {
-		return nil, err
-	}
 	if l.document != nil && l.document.enabled {
 		if l.document.reader == nil {
 			return nil, access.ErrForbidden
