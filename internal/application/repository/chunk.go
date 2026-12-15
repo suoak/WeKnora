@@ -1546,62 +1546,71 @@ func (r *chunkRepository) UpdateChunkFlagsBatch(
 		return nil
 	}
 
-	// Build CASE expression for flags update
-	// flags = (flags | setFlag) & ~clearFlag
-	var setCases, clearCases []string
-	var args []interface{}
-
-	// Build SET cases: flags | value
-	for id, flag := range setFlags {
-		setCases = append(setCases, "WHEN id = ? THEN ?")
-		args = append(args, id, int(flag))
-	}
-
-	// Build CLEAR cases: flags & ~value
-	for id, flag := range clearFlags {
-		clearCases = append(clearCases, "WHEN id = ? THEN ?")
-		args = append(args, id, int(flag))
-	}
-
-	setExpr := "0"
-	clearExpr := "0"
-
-	if len(setCases) > 0 {
-		setExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(setCases, " "))
-	}
-
-	if len(clearCases) > 0 {
-		clearExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(clearCases, " "))
-	}
-
-	// Build IN clause placeholders manually for raw SQL
-	inPlaceholders := make([]string, len(allIDs))
-	for i := range allIDs {
-		inPlaceholders[i] = "?"
-	}
-
-	nowFunc := "NOW()"
-	if r.db.Dialector.Name() == "sqlite" {
-		nowFunc = "datetime('now')"
-	}
-	sql := fmt.Sprintf(`
-	UPDATE chunks
-    SET flags = (flags | (%s)) & ~(%s),
-        updated_at = %s
-    WHERE tenant_id = ?
-      AND knowledge_base_id = ?
-      AND id IN (%s)
-`, setExpr, clearExpr, nowFunc, strings.Join(inPlaceholders, ","))
-
-	args = append(args, tenantID, kbID)
-	for _, id := range allIDs {
-		args = append(args, id)
-	}
-
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "id", allIDs, func(tx *gorm.DB, allowed []string) error {
+		if len(allowed) == 0 {
+			return nil
+		}
+		// Build CASE expression for flags update
+		// flags = (flags | setFlag) & ~clearFlag
+		var setCases, clearCases []string
+		var args []interface{}
+
+		// Build SET cases: flags | value
+		for _, id := range allowed {
+			flag, exists := setFlags[id]
+			if !exists {
+				continue
+			}
+			setCases = append(setCases, "WHEN id = ? THEN ?")
+			args = append(args, id, int(flag))
+		}
+
+		// Build CLEAR cases: flags & ~value
+		for _, id := range allowed {
+			flag, exists := clearFlags[id]
+			if !exists {
+				continue
+			}
+			clearCases = append(clearCases, "WHEN id = ? THEN ?")
+			args = append(args, id, int(flag))
+		}
+
+		setExpr := "0"
+		clearExpr := "0"
+
+		if len(setCases) > 0 {
+			setExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(setCases, " "))
+		}
+
+		if len(clearCases) > 0 {
+			clearExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(clearCases, " "))
+		}
+
+		// Build IN clause placeholders manually for raw SQL
+		inPlaceholders := make([]string, len(allowed))
+		for i := range allowed {
+			inPlaceholders[i] = "?"
+		}
+
+		nowFunc := "NOW()"
+		if tx.Dialector.Name() == "sqlite" {
+			nowFunc = "datetime('now')"
+		}
+		sql := fmt.Sprintf(`
+		UPDATE chunks
+	    SET flags = (flags | (%s)) & ~(%s),
+	        updated_at = %s
+	    WHERE tenant_id = ?
+	      AND knowledge_base_id = ?
+	      AND id IN (%s)
+	`, setExpr, clearExpr, nowFunc, strings.Join(inPlaceholders, ","))
+
+		args = append(args, tenantID, kbID)
+		for _, id := range allowed {
+			args = append(args, id)
+		}
 		owned := tx.Table("chunks").Select("id").Where(types.AssetTaskRowPredicate(tx, "chunks", allowed))
-		values := append(append([]interface{}{}, args...), owned)
-		return tx.Exec(sql+" AND id IN (?)", values...).Error
+		return tx.Exec(sql+" AND id IN (?)", append(args, owned)...).Error
 	})
 }
 
@@ -1666,7 +1675,7 @@ func (r *chunkRepository) UpdateChunkFieldsByTagID(
 	var admittedIDs []string
 	if err := types.WithAssetTaskRows(ctx, r.db, "chunks", "id", affectedIDs,
 		func(tx *gorm.DB, allowed []string) error {
-			admittedIDs = allowed
+			admittedIDs = append(admittedIDs, allowed...)
 			query := tx.Model(&types.Chunk{}).
 				Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
 				Where("tenant_id=? AND knowledge_base_id=? AND chunk_type=? AND id IN ?",

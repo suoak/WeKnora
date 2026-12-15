@@ -1036,11 +1036,23 @@ func (g *pgRepository) BatchUpdateChunkEnabledStatus(ctx context.Context, chunkS
 	}
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", ids,
 		func(locked *gorm.DB, allowed []string) error {
+			var batchChunks []string
+			if err := locked.Model(&pgVector{}).Where(types.AssetTaskRowPredicate(locked, "embeddings", allowed)).
+				Pluck("chunk_id", &batchChunks).Error; err != nil {
+				return err
+			}
+			permitted := make(map[string]bool, len(batchChunks))
+			for _, chunk := range batchChunks {
+				permitted[chunk] = true
+			}
 			// Group chunks by enabled status for batch updates
 			enabledChunkIDs := make([]string, 0)
 			disabledChunkIDs := make([]string, 0)
 
 			for chunkID, enabled := range chunkStatusMap {
+				if !permitted[chunkID] {
+					continue
+				}
 				if enabled {
 					enabledChunkIDs = append(enabledChunkIDs, chunkID)
 				} else {
@@ -1100,9 +1112,21 @@ func (g *pgRepository) BatchUpdateChunkTagID(ctx context.Context, chunkTagMap ma
 	}
 	return types.WithAssetTaskRows(ctx, g.db, "embeddings", "chunk_id", ids,
 		func(locked *gorm.DB, allowed []string) error {
+			var batchChunks []string
+			if err := locked.Model(&pgVector{}).Where(types.AssetTaskRowPredicate(locked, "embeddings", allowed)).
+				Pluck("chunk_id", &batchChunks).Error; err != nil {
+				return err
+			}
+			permitted := make(map[string]bool, len(batchChunks))
+			for _, chunk := range batchChunks {
+				permitted[chunk] = true
+			}
 			// Group chunks by tag ID for batch updates
 			tagGroups := make(map[string][]string)
 			for chunkID, tagID := range chunkTagMap {
+				if !permitted[chunkID] {
+					continue
+				}
 				tagGroups[tagID] = append(tagGroups[tagID], chunkID)
 			}
 
