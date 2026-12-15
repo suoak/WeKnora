@@ -303,7 +303,11 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			CredentialKeyID: credentialKeyID,
 			OwnerType:       binding.OwnerType, OwnerID: binding.OwnerID,
 		}
-		if !l.liveMachineIssuer(db, grant) {
+		if externalMachineGrant(grant) {
+			if _, _, err := l.liveMachineContext(fresh, grant); err != nil {
+				return empty, err
+			}
+		} else if !l.liveMachineIssuer(db, grant) {
 			if tenantAPIGrant(grant) {
 				// A different owner may independently authorize these same bytes
 				// (for example a chat-only key's own message). Do not let the
@@ -328,18 +332,30 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 			if !ok {
 				continue
 			}
+			if externalMachineGrant(grant) {
+				currentHash, err := currentMachineContentHash(db, resource.TenantID, binding.OwnerID, contentHash)
+				if err != nil {
+					return empty, err
+				}
+				contentHash = currentHash
+			}
 			grant.ContentHash = contentHash
 			grant.DocumentVersion = version
 			// The issuer's own live allowlist and, for a shared knowledge base,
 			// the live organization share must still admit this document. The
 			// request path checked them once; redemption re-derives them from the
 			// persisted row, so issuance records only what already passes.
-			if !authorizedKnowledgeBaseForMachine(db, principal.Type, principal.ID,
-				caller.TenantID, kbID) || !l.machineIssuerReachesKnowledgeBase(fresh, db, grant) {
-				continue
-			}
-			if l.denyIfResourceNotReadable(db, grant) != nil {
-				continue
+			if externalMachineGrant(grant) {
+				if _, err := l.machineGrantPolicy(fresh, grant, resource); err != nil {
+					return empty, err
+				}
+			} else {
+				if !l.machineIssuerReachesKnowledgeBase(fresh, db, grant) {
+					continue
+				}
+				if err := l.denyIfResourceNotReadable(db, grant); err != nil {
+					continue
+				}
 			}
 			return access.GrantAuthority{
 				PrincipalType: principal.Type, PrincipalID: principal.ID, UserID: issuerUserID,
@@ -349,7 +365,12 @@ func (l *AssetResourceAccessLoader) issueMachineAuthority(
 				DocumentVersion: version, ContentHash: contentHash, Operation: op,
 			}, nil
 		}
-		if !l.liveMachineOwner(db, grant, resource.TenantID) || denyIfReferenceDetached(db, resource, grant) != nil {
+		if externalMachineGrant(grant) {
+			if _, err := l.machineGrantPolicy(fresh, grant, resource); err != nil {
+				return empty, err
+			}
+		} else if !l.liveMachineOwner(db, grant, resource.TenantID) ||
+			denyIfReferenceDetached(db, resource, grant) != nil {
 			continue
 		}
 		return access.GrantAuthority{

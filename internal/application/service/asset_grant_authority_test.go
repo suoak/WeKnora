@@ -59,6 +59,11 @@ func newGrantAuthorityFixture(t *testing.T) *grantAuthorityFixture {
 	f := documentaccess.New(t)
 	db, err := types.EnableAssetLifecycleGuards(f.DB)
 	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&types.CustomAgent{}))
+	require.NoError(t, db.Create(&types.CustomAgent{
+		ID: "agent-1", TenantID: grantTenant, Name: "Grant machine fixture",
+		Config: types.CustomAgentConfig{KBSelectionMode: "selected", KnowledgeBases: []string{grantKB}},
+	}).Error)
 	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases
 (id,tenant_id,name,type,embedding_model_id,summary_model_id)
 VALUES(?,?,?,'document','','')`, grantKB, grantTenant, "Grant fixture").Error)
