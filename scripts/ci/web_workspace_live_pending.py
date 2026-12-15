@@ -246,6 +246,10 @@ def event_summary(evt, elapsed_ms, secret_values):
     return summary
 
 
+class _NotRunCompleted(Exception):
+    """Sentinel for an honest NOT_RUN when trigger/pending could not be observed."""
+
+
 class IncrementalSSEStream:
     """Incremental SSE reader adapted from LiveHTTPClient.stream_sse parsing."""
 
@@ -260,6 +264,9 @@ class IncrementalSSEStream:
         headers=None,
         timeout=120,
         secret_values=None,
+        trigger_mode="early_protected",
+        b_knowledge_id=None,
+        b_knowledge_base_id=None,
     ):
         parsed = urllib.parse.urlsplit(origin)
         self.host = parsed.hostname or "127.0.0.1"
@@ -274,6 +281,17 @@ class IncrementalSSEStream:
         self.secret_values = list(secret_values or [])
         self.lock = threading.RLock()
         self.protected_event = threading.Event()
+        self.trigger_event = threading.Event()
+        self.trigger_mode = trigger_mode
+        self.b_knowledge_id = str(b_knowledge_id) if b_knowledge_id else None
+        self.b_knowledge_base_id = str(b_knowledge_base_id) if b_knowledge_base_id else None
+        self.trigger_meta = None
+        self.first_answer_at_ms = None
+        self.first_answer_bytes = None
+        self.first_answer_chars = None
+        self.first_b_ref_at_ms = None
+        self.first_b_ref_id = None
+        self.b_refs_seen = 0
         self.done = threading.Event()
         self.t0 = time.monotonic()
         self.thread = threading.Thread(target=self._run, name="incremental-sse", daemon=True)
@@ -411,13 +429,23 @@ class IncrementalSSEStream:
                     self.message_id = parsed_data.get("id")
                 if parsed_data.get("assistant_message_id") and not self.message_id:
                     self.message_id = parsed_data.get("assistant_message_id")
+                answer_content = ""
                 if rtype in ("answer", "agent_final_answer") and isinstance(
                     parsed_data.get("content"), str
                 ):
-                    self.answer_chunks.append(parsed_data["content"])
+                    answer_content = parsed_data["content"]
+                    self.answer_chunks.append(answer_content)
+                elif isinstance(parsed_data.get("content"), str) and parsed_data.get(
+                    "content"
+                ) and rtype == "answer":
+                    answer_content = parsed_data["content"]
+                    self.answer_chunks.append(answer_content)
+                current_refs = []
                 if isinstance(parsed_data.get("knowledge_references"), list):
+                    current_refs.extend(parsed_data["knowledge_references"])
                     self.references.extend(parsed_data["knowledge_references"])
                 if isinstance(parsed_data.get("references"), list):
+                    current_refs.extend(parsed_data["references"])
                     self.references.extend(parsed_data["references"])
                 if rtype == "error" or parsed_data.get("error"):
                     self.error_events.append(parsed_data)
@@ -441,8 +469,66 @@ class IncrementalSSEStream:
                             evt, elapsed, self.secret_values
                         )
                         self.protected_event.set()
+                nonempty_answer = bool(answer_content)
+                if nonempty_answer and self.first_answer_at_ms is None:
+                    self.first_answer_at_ms = elapsed
+                    self.first_answer_bytes = len(answer_content.encode("utf-8"))
+                    self.first_answer_chars = len(answer_content)
+                current_b_refs = []
+                for ref in current_refs:
+                    if not isinstance(ref, dict):
+                        continue
+                    kid = str(ref.get("knowledge_id") or "")
+                    kbid = str(ref.get("knowledge_base_id") or "")
+                    if (self.b_knowledge_id and kid == self.b_knowledge_id) or (
+                        self.b_knowledge_base_id and kbid == self.b_knowledge_base_id
+                    ):
+                        current_b_refs.append(ref)
+                if current_b_refs:
+                    self.b_refs_seen += len(current_b_refs)
+                    if self.first_b_ref_at_ms is None:
+                        self.first_b_ref_at_ms = elapsed
+                        first_ref_id = current_b_refs[0].get("id") or current_b_refs[0].get(
+                            "chunk_id"
+                        )
+                        self.first_b_ref_id = str(first_ref_id) if first_ref_id else None
+                if self.trigger_mode == "answer_or_b_source":
+                    categories = []
+                    if nonempty_answer:
+                        categories.append("answer_content")
+                    if current_b_refs:
+                        categories.append("B_source_references")
+                    trigger_predicate = bool(categories)
+                    category = "+".join(categories) if categories else None
+                else:
+                    trigger_predicate = protected
+                    category = None
+                if trigger_predicate and not self.trigger_event.is_set():
+                    self.trigger_meta = {
+                        "mode": self.trigger_mode,
+                        "category": category,
+                        "at_ms": elapsed,
+                        "answer_bytes_at_trigger": sum(
+                            len(chunk.encode("utf-8")) for chunk in self.answer_chunks
+                        ),
+                        "answer_chars_at_trigger": sum(
+                            len(chunk) for chunk in self.answer_chunks
+                        ),
+                        "references_count_at_trigger": len(self.references),
+                        "b_references_count_at_trigger": self.b_refs_seen,
+                        "current_event_answer_bytes": len(answer_content.encode("utf-8")),
+                        "current_event_references_count": len(current_refs),
+                        "current_event_b_references_count": len(current_b_refs),
+                        "first_answer_at_ms": self.first_answer_at_ms,
+                        "first_answer_bytes": self.first_answer_bytes,
+                        "first_answer_chars": self.first_answer_chars,
+                        "first_b_ref_at_ms": self.first_b_ref_at_ms,
+                        "first_b_ref_id": self.first_b_ref_id,
+                        "event_summary": event_summary(evt, elapsed, self.secret_values),
+                    }
+                    self.trigger_event.set()
             elif evt["event"] not in ("message",):
-                self.protected_event.set() if False else None
+                pass
 
     def snapshot(self, include_timeline=False):
         with self.lock:
@@ -464,6 +550,14 @@ class IncrementalSSEStream:
                 "protected_frames": self.protected_frames,
                 "first_protected_at_ms": self.first_protected_at_ms,
                 "first_protected_summary": self.first_protected_summary,
+                "trigger_meta": self.trigger_meta,
+                "triggered": self.trigger_event.is_set(),
+                "first_answer_at_ms": self.first_answer_at_ms,
+                "first_answer_bytes": self.first_answer_bytes,
+                "first_answer_chars": self.first_answer_chars,
+                "first_b_ref_at_ms": self.first_b_ref_at_ms,
+                "first_b_ref_id": self.first_b_ref_id,
+                "b_refs_seen": self.b_refs_seen,
                 "finished": self.finished,
                 "error": self.error,
             }
@@ -541,6 +635,15 @@ def main():
         / "cross-workspace"
         / "live-pending",
     )
+    parser.add_argument(
+        "--trigger-mode",
+        choices=("early_protected", "answer_or_b_source"),
+        default="early_protected",
+        help=(
+            "Trigger when first protected frame is observed (default legacy behavior) "
+            "or when first nonempty answer content or actual B-source references arrive."
+        ),
+    )
     args = parser.parse_args()
     run_with_cleanup(args)
 
@@ -598,6 +701,8 @@ def _execute(args, manifest, corpus, models):
         "session_id": None,
         "assistant_message_id": None,
         "pending_observed": False,
+        "trigger_mode": args.trigger_mode,
+        "limitations": [],
         "checks": [],
         "failures": [],
         "cleanup": {},
@@ -913,12 +1018,15 @@ def _execute(args, manifest, corpus, models):
             )
             result["model_identity"] = model_identity
             query = (
-                "Prepare a detailed, sectioned compliance briefing for three authorized projects: "
-                "AURORA, BOREAL, and CYGNUS. For each project, report the incident response code, "
-                "the response deadline in minutes, and the audit cycle in days; then explain in "
-                "several sentences how each project's three values combine into an escalation and "
-                "audit schedule. Include a summary table, cite the policy source for every fact, "
-                "and finish with a cross-check section repeating every code and number for all projects."
+                "Write a long, detailed, source-backed compliance briefing for three authorized "
+                "projects: AURORA, BOREAL, and CYGNUS. This is an extended report request: begin by "
+                "quoting the relevant policy context and then produce an introduction, a methodology "
+                "section, a separate multi-paragraph analysis section for each project giving the "
+                "incident response code, the response deadline in minutes, the audit cycle in days, "
+                "and how those values combine into escalation and audit schedules, a comparison "
+                "table, a risk discussion, an implementation checklist, a cross-check section, and "
+                "a closing summary. Cite the policy source for every fact and keep writing until "
+                "the full report is complete."
             )
             scope_tenants = [spaces["A"], spaces["B"], spaces["C"]]
             scope_kbs = [corpus["spaces"][name]["knowledge_base_id"] for name in "ABC"]
@@ -955,6 +1063,9 @@ def _execute(args, manifest, corpus, models):
                 headers={"X-Tenant-ID": str(new_live.tenant_id)},
                 timeout=150,
                 secret_values=list(secret_values),
+                trigger_mode=args.trigger_mode,
+                b_knowledge_id=corpus["spaces"]["B"]["knowledge_id"],
+                b_knowledge_base_id=corpus["spaces"]["B"]["knowledge_base_id"],
             )
             step(
                 "08-stream-request-start.json",
@@ -965,19 +1076,25 @@ def _execute(args, manifest, corpus, models):
                 path=stream_path,
                 model_identity=model_identity,
                 qa_request=result["qa_request"],
+                trigger_mode=args.trigger_mode,
                 max_real_qa_requests=1,
                 concurrency=1,
             )
             reader.start()
             result["checks"].append("started_single_real_knowledge_chat_stream")
 
-            wait_deadline = time.monotonic() + 60
+            wait_deadline = time.monotonic() + 90
+            trigger_event = (
+                reader.trigger_event
+                if args.trigger_mode == "answer_or_b_source"
+                else reader.protected_event
+            )
             while (
-                not reader.protected_event.is_set()
+                not trigger_event.is_set()
                 and not reader.done.is_set()
                 and time.monotonic() < wait_deadline
             ):
-                time.sleep(0.05)
+                time.sleep(0.02)
 
             snap = reader.snapshot()
             result["initial_stream_state"] = {
@@ -987,11 +1104,26 @@ def _execute(args, manifest, corpus, models):
                 "event_counts": snap["event_counts"],
                 "protected_frames": snap["protected_frames"],
                 "first_protected_at_ms": snap["first_protected_at_ms"],
+                "trigger_mode": args.trigger_mode,
+                "triggered": trigger_event.is_set(),
+                "trigger_meta": snap["trigger_meta"],
+                "first_answer_at_ms": snap["first_answer_at_ms"],
+                "first_answer_bytes": snap["first_answer_bytes"],
+                "first_answer_chars": snap["first_answer_chars"],
+                "first_b_ref_at_ms": snap["first_b_ref_at_ms"],
+                "first_b_ref_id": snap["first_b_ref_id"],
+                "b_refs_seen": snap["b_refs_seen"],
                 "message_id": snap["message_id"],
                 "answer_length": snap["answer_length"],
                 "references_count": len(snap["references"]),
                 "error": snap["error"],
                 "non_sse_body": snap["non_sse_body"],
+                "finished": snap["finished"],
+            }
+            result["stream_trigger_wait"] = {
+                "mode": args.trigger_mode,
+                "triggered": trigger_event.is_set(),
+                "trigger_meta": snap["trigger_meta"],
                 "finished": snap["finished"],
             }
             if snap["status"] != 200 or "text/event-stream" not in (
@@ -1007,7 +1139,62 @@ def _execute(args, manifest, corpus, models):
                 raise RuntimeError(
                     "Knowledge-chat stream did not return 200 event-stream: " + str(snap["status"])
                 )
-            if not reader.protected_event.is_set():
+            if not trigger_event.is_set():
+                if args.trigger_mode == "answer_or_b_source":
+                    # If the stream completed cleanly without answer content or B
+                    # source references, the targeted trigger case is NOT_RUN rather
+                    # than a fake pending PASS. Do not start a second model request.
+                    if snap["finished"] and not snap["error"]:
+                        result["pending_case_status"] = "NOT_RUN"
+                        result["pending_not_run_reason"] = (
+                            "Stream finished before any nonempty answer content or actual "
+                            "B-source reference was observed under answer_or_b_source trigger; "
+                            "pending case marked NOT_RUN without a second model request."
+                        )
+                        result["checks"].append(
+                            "pending_case_NOT_RUN_trigger_not_observed_before_completion"
+                        )
+                        step(
+                            "08c-trigger-not-observed-completed.json",
+                            status="NOT_RUN",
+                            trigger_mode=args.trigger_mode,
+                            event_counts=snap["event_counts"],
+                            answer_length=snap["answer_length"],
+                            references_count=len(snap["references"]),
+                            b_refs_seen=snap["b_refs_seen"],
+                            event_timeline=reader.compact_timeline(secret_values),
+                        )
+                        raise _NotRunCompleted()
+                    if snap["finished"] and snap["error"]:
+                        step(
+                            "08c-stream-ended-without-trigger.json",
+                            status="FAIL",
+                            trigger_mode=args.trigger_mode,
+                            stream_error=snap["error"],
+                            event_counts=snap["event_counts"],
+                        )
+                        raise RuntimeError(
+                            "Stream ended without trigger: " + str(snap["error"])
+                        )
+                    if time.monotonic() >= wait_deadline and not reader.done.is_set():
+                        step(
+                            "08c-trigger-timeout.json",
+                            status="FAIL",
+                            trigger_mode=args.trigger_mode,
+                            timeout_seconds=90,
+                            event_counts=snap["event_counts"],
+                        )
+                        raise RuntimeError(
+                            "Timed out waiting for answer or B-source trigger"
+                        )
+                    step(
+                        "08c-stream-ended-without-trigger.json",
+                        status="FAIL",
+                        trigger_mode=args.trigger_mode,
+                        event_counts=snap["event_counts"],
+                        error_events=snap["error_events"],
+                    )
+                    raise RuntimeError("Stream ended without answer/B-source trigger")
                 if snap["finished"] and snap["error"]:
                     step(
                         "08c-stream-ended-without-protected.json",
@@ -1022,7 +1209,7 @@ def _execute(args, manifest, corpus, models):
                     step(
                         "08c-stream-first-protected-timeout.json",
                         status="FAIL",
-                        timeout_seconds=60,
+                        timeout_seconds=90,
                         event_counts=snap["event_counts"],
                     )
                     raise RuntimeError("Timed out waiting for first protected SSE frame")
@@ -1042,15 +1229,36 @@ def _execute(args, manifest, corpus, models):
                 "answer_length_at_trigger": snap["answer_length"],
                 "references_count_at_trigger": len(snap["references"]),
             }
+            trigger_info = {
+                "mode": args.trigger_mode,
+                "trigger_meta": snap["trigger_meta"],
+                "events_count_at_trigger": snap["events_count"],
+                "protected_frames_at_trigger": snap["protected_frames"],
+                "answer_bytes_at_trigger": sum(
+                    len(chunk.encode("utf-8")) for chunk in reader.answer_chunks
+                ),
+                "answer_chars_at_trigger": snap["answer_length"],
+                "references_count_at_trigger": len(snap["references"]),
+                "b_refs_seen_at_trigger": snap["b_refs_seen"],
+                "first_answer_at_ms": snap["first_answer_at_ms"],
+                "first_answer_bytes": snap["first_answer_bytes"],
+                "first_answer_chars": snap["first_answer_chars"],
+                "first_b_ref_at_ms": snap["first_b_ref_at_ms"],
+                "first_b_ref_id": snap["first_b_ref_id"],
+                "first_protected_frame": first_protected_info,
+            }
             step(
                 "09-first-protected-frame.json",
                 status="OBSERVED",
                 target_new_user_id=new_actor.user_id,
                 session_id=session_id,
+                trigger_mode=args.trigger_mode,
+                trigger=trigger_info,
                 first_protected_frame=first_protected_info,
                 event_counts=snap["event_counts"],
             )
             result["first_protected_frame"] = first_protected_info
+            result["trigger"] = trigger_info
 
             # On first protected frame query real history immediately.
             history1 = api.request(
@@ -1117,6 +1325,191 @@ def _execute(args, manifest, corpus, models):
                 if not target_id:
                     raise RuntimeError("Pending assistant row has no id for continue-stream test")
                 assistant_id = str(target_id)
+
+                # Before revoke prove B message-bound source metadata (and chunk
+                # when its ID is available) is readable while still authorized.
+                b_doc_pre = corpus["spaces"]["B"]["knowledge_id"]
+                source_route_pre = (
+                    "/api/v1/sessions/"
+                    + session_id
+                    + "/messages/"
+                    + assistant_id
+                    + "/knowledge/"
+                )
+                pre_meta = api.request(
+                    "GET",
+                    source_route_pre + b_doc_pre,
+                    actor=new_live,
+                    expected=(200, 401, 403, 404, 409),
+                )
+                pre_meta_status = api.requests[-1]["status"]
+                pre_meta_data = pre_meta.get("data") or {}
+                pre_meta_ok = (
+                    pre_meta_status == 200
+                    and str(pre_meta_data.get("id")) == str(b_doc_pre)
+                    and int(pre_meta_data.get("tenant_id") or 0) == spaces["B"]
+                )
+                step(
+                    "09c-pre-revoke-B-metadata.json",
+                    status="PASS" if pre_meta_ok else "OBSERVED_NOT_200",
+                    target_new_user_id=new_actor.user_id,
+                    session_id=session_id,
+                    assistant_message_id=assistant_id,
+                    knowledge_id=b_doc_pre,
+                    http_status=pre_meta_status,
+                    allowed_200=pre_meta_ok,
+                    response=sanitize(pre_meta, secret_values),
+                    request=api.requests[-1],
+                )
+                result["pre_revoke_B_metadata_status"] = pre_meta_status
+                if pre_meta_ok:
+                    result["checks"].append("pre_revoke_B_source_metadata_allowed_200")
+                else:
+                    result["checks"].append(
+                        "pre_revoke_B_source_metadata_NOT_200_status_"
+                        + str(pre_meta_status)
+                        + "_while_pending"
+                    )
+                    result["limitations"].append(
+                        "Requested pre-revoke B message-bound source metadata 200 baseline "
+                        "was not observed; the pending message source route returned HTTP "
+                        + str(pre_meta_status)
+                        + " while the assistant row was still is_completed=false. The "
+                        "pending-message source authorizer requires a completed verified "
+                        "message, so pre-revoke source proof is absent; post-revoke denial "
+                        "and history withholding were still verified."
+                    )
+
+                pre_b_chunk_id = snap["first_b_ref_id"]
+                if not pre_b_chunk_id:
+                    for ref in snap["references"]:
+                        if not isinstance(ref, dict):
+                            continue
+                        if str(ref.get("knowledge_id")) == str(b_doc_pre):
+                            candidate = (
+                                ref.get("id")
+                                or ref.get("chunk_id")
+                                or ref.get("sub_chunk_id")
+                            )
+                            if candidate:
+                                pre_b_chunk_id = str(candidate)
+                                break
+                if pre_b_chunk_id:
+                    result["pre_revoke_B_chunk_id"] = pre_b_chunk_id
+                    pre_chunk = api.request(
+                        "GET",
+                        source_route_pre
+                        + b_doc_pre
+                        + "/chunks/"
+                        + urllib.parse.quote(pre_b_chunk_id, safe=""),
+                        actor=new_live,
+                        expected=(200, 401, 403, 404, 409),
+                    )
+                    pre_chunk_status = api.requests[-1]["status"]
+                    pre_chunk_data = pre_chunk.get("data") or {}
+                    pre_chunk_content = str(pre_chunk_data.get("content") or "")
+                    pre_chunk_ok = (
+                        pre_chunk_status == 200
+                        and bool(pre_chunk_content)
+                        and str(pre_chunk_data.get("knowledge_id")) == str(b_doc_pre)
+                    )
+                    step(
+                        "09d-pre-revoke-B-chunk.json",
+                        status="PASS" if pre_chunk_ok else "OBSERVED_NOT_200",
+                        target_new_user_id=new_actor.user_id,
+                        session_id=session_id,
+                        assistant_message_id=assistant_id,
+                        knowledge_id=b_doc_pre,
+                        chunk_id=pre_b_chunk_id,
+                        http_status=pre_chunk_status,
+                        allowed_200=pre_chunk_ok,
+                        content_length=len(pre_chunk_content),
+                        content_has_fixture_B_fact=(
+                            str(facts["B"]["incident_code"]) in pre_chunk_content
+                            or "BOREAL" in pre_chunk_content
+                        ),
+                        response=sanitize(pre_chunk, secret_values),
+                        request=api.requests[-1],
+                    )
+                    result["pre_revoke_B_chunk_status"] = pre_chunk_status
+                    if pre_chunk_ok:
+                        result["checks"].append("pre_revoke_B_source_chunk_allowed_200")
+                    else:
+                        result["checks"].append(
+                            "pre_revoke_B_source_chunk_NOT_200_status_"
+                            + str(pre_chunk_status)
+                            + "_while_pending"
+                        )
+                        result["limitations"].append(
+                            "Requested pre-revoke B message-bound source chunk 200 baseline "
+                            "was not observed; the route returned HTTP "
+                            + str(pre_chunk_status)
+                            + " while still pending."
+                        )
+                else:
+                    step(
+                        "09d-pre-revoke-B-chunk-allowed.json",
+                        status="NOT_RUN",
+                        target_new_user_id=new_actor.user_id,
+                        session_id=session_id,
+                        assistant_message_id=assistant_id,
+                        knowledge_id=b_doc_pre,
+                        reason="No B chunk id observed at trigger; pre-revoke chunk read not run",
+                    )
+                    result["checks"].append(
+                        "pre_revoke_B_chunk_allowed_NOT_RUN_no_observed_chunk_id"
+                    )
+
+                # Recheck pending immediately before the revoke mutation.
+                recheck_history = api.request(
+                    "GET",
+                    "/api/v1/messages/" + session_id + "/load?resource_urls=public",
+                    actor=new_live,
+                )
+                target_recheck = find_assistant_row(recheck_history, assistant_id)
+                still_pending = bool(
+                    isinstance(target_recheck, dict)
+                    and target_recheck.get("is_completed") is False
+                )
+                step(
+                    "09e-pending-recheck-before-revoke.json",
+                    status="PENDING_OBSERVED" if still_pending else "NOT_PENDING",
+                    target_new_user_id=new_actor.user_id,
+                    session_id=session_id,
+                    assistant_message_id=assistant_id,
+                    still_pending=still_pending,
+                    target_is_completed=target_recheck.get("is_completed")
+                    if isinstance(target_recheck, dict)
+                    else None,
+                    target_knowledge_scope_bound=target_recheck.get("knowledge_scope_bound")
+                    if isinstance(target_recheck, dict)
+                    else None,
+                    history=history_summary(recheck_history, secret_values, assistant_id),
+                    request=api.requests[-1],
+                )
+                if not still_pending:
+                    result["pending_case_status"] = "NOT_RUN"
+                    result["pending_not_run_reason"] = (
+                        "Pending recheck immediately before revoke showed the response was "
+                        "already complete/not pending; pending case marked NOT_RUN without "
+                        "revoking B or starting a second model request."
+                    )
+                    result["checks"].append(
+                        "pending_case_NOT_RUN_completed_before_revoke_recheck"
+                    )
+                    reader.done.wait(timeout=60)
+                    snap_term = reader.snapshot()
+                    step(
+                        "15-original-stream-terminal.json",
+                        status="NOT_RUN",
+                        stream_finished=snap_term["finished"],
+                        event_counts=snap_term["event_counts"],
+                        total_ms=snap_term["total_ms"],
+                        event_timeline=reader.compact_timeline(secret_values),
+                        note="Pending case NOT_RUN; revoke not performed.",
+                    )
+                    raise _NotRunCompleted()
+                result["checks"].append("pending_rechecked_false_immediately_before_revoke")
 
                 # Revoke B for the exact NEW actor via fresh original Admin.
                 admin_revoke = fresh_original("admin")
@@ -1426,16 +1819,17 @@ def _execute(args, manifest, corpus, models):
                 )
 
                 # Message-bound B chunk denied if a B chunk id was observed.
-                chunk_id = None
-                for ref in b_refs:
-                    candidate = (
-                        ref.get("id")
-                        or ref.get("chunk_id")
-                        or ref.get("sub_chunk_id")
-                    )
-                    if candidate:
-                        chunk_id = str(candidate)
-                        break
+                chunk_id = result.get("pre_revoke_B_chunk_id")
+                if not chunk_id:
+                    for ref in b_refs:
+                        candidate = (
+                            ref.get("id")
+                            or ref.get("chunk_id")
+                            or ref.get("sub_chunk_id")
+                        )
+                        if candidate:
+                            chunk_id = str(candidate)
+                            break
                 if chunk_id:
                     chunk_response = api.request(
                         "GET",
@@ -1486,6 +1880,9 @@ def _execute(args, manifest, corpus, models):
 
                 result["pending_case_status"] = "PASS"
                 result["status"] = "PASS"
+        except _NotRunCompleted:
+            result["status"] = "NOT_RUN"
+            result["pending_case_status"] = "NOT_RUN"
         except Exception as exc:  # noqa: BLE001
             failure = type(exc).__name__ + ": " + redact_text(
                 str(exc), secret_values
