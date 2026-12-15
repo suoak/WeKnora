@@ -1,0 +1,19 @@
+=== RUN   TestWebPendingStreamEvidenceLiveGateAndProjection
+    message_stream_evidence_test.go:67:
+            Error Trace:    /work/internal/application/service/message_stream_evidence_test.go:67
+            Error:          Received unexpected error:
+                            kb_access: forbidden
+            Test:           TestWebPendingStreamEvidenceLiveGateAndProjection
+--- FAIL: TestWebPendingStreamEvidenceLiveGateAndProjection (0.00s)
+FAIL
+FAIL    github.com/Tencent/WeKnora/internal/application/service 0.802s
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary/sqlite
+=== RUN   TestWebPendingStreamEvidenceAtomicBoundary/postgres
+    user_status_test.go:32: set WEKNORA_REPOSITORY_TEST_POSTGRES_DSN for PostgreSQL locking tests
+--- PASS: TestWebPendingStreamEvidenceAtomicBoundary (0.04s)
+    --- PASS: TestWebPendingStreamEvidenceAtomicBoundary/sqlite (0.04s)
+    --- SKIP: TestWebPendingStreamEvidenceAtomicBoundary/postgres (0.00s)
+PASS
+ok      github.com/Tencent/WeKnora/internal/application/repository  0.790s
+FAIL

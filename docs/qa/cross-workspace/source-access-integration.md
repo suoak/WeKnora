@@ -27,8 +27,9 @@ Actual backend evidence:
   contains the manifest digest and hashes of the bytes actually archived/tested.
 
 Frontend targeted tests passed 60/60 and `vue-tsc --build` passed. Production
-bundle execution and a final durable frontend receipt are being captured
-separately. Existing browser component screenshots use mocked auth/catalog;
+build passed with 6,956 modules and process exit 0; bundle size warnings remain.
+Logs, command and changed frontend hashes are in `source-ui-validation/`.
+Existing browser component screenshots use mocked auth/catalog;
 they are not acceptance evidence for live source routes or model-backed QA.
 
 ## Activation and rollback
@@ -53,3 +54,21 @@ so a late producer cannot reestablish replay authority. These APIs do not expose
 a new client proof-writing endpoint. SSE append/reconnect integration and live
 concurrent browser acceptance remain separate gates; API tests alone do not
 establish that reconnection is complete.
+
+Actual stream API evidence:
+
+- `database-stream-proof/postgres-result.json`: PASS for actual PostgreSQL 17
+  and SQLite pending proof extension, shrink/version conflict denial, stale
+  partial saves, terminal clearing and late producer denial. The task-owned
+  disposable PostgreSQL container was removed. Source hashes identify this
+  tested snapshot, before the later valid zero-timestamp compatibility change.
+- `linux-stream-proof-complete/linux-result.json`: PASS for the canonical binding
+  test, service metadata projection/live inactive-user denial and repository
+  proof boundary after the compatibility change. Its PostgreSQL subtest is
+  explicitly skipped without a DSN; the actual PG run is the separate receipt.
+- `linux-stream-proof-service/`, `linux-stream-proof-service-final/`, and
+  `linux-stream-proof-service-validated/` retain failed attempts: missing
+  `GetIMPlatform` fixture method, rejection of a valid legacy zero timestamp,
+  and a missing persisted scope memo in the fixture respectively. These are
+  not counted as passing. A local types-test attempt also failed native linking
+  without the required Windows `-lssp`; final types validation ran on Linux.

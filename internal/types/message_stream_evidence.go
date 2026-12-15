@@ -21,7 +21,7 @@ func CanonicalKnowledgeEvidence(input References) (References, error) {
 			return nil, errors.New("invalid knowledge evidence owner")
 		}
 		stamp, err := time.Parse(time.RFC3339Nano, ref.Metadata["web_source_updated_at"])
-		if err != nil || stamp.IsZero() {
+		if err != nil {
 			return nil, errors.New("invalid knowledge evidence version")
 		}
 		clean := &SearchResult{

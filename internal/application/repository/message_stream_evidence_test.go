@@ -42,18 +42,22 @@ func TestWebPendingStreamEvidenceAtomicBoundary(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, projection.ExecutionContext.KnowledgeEvidenceVerified)
 		require.Len(t, projection.ExecutionContext.KnowledgeEvidence, 1)
-		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{}), access.ErrForbidden)
+		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{}),
+			access.ErrForbidden)
 		changed := binding("a")
 		changed.Metadata["web_source_updated_at"] = "2026-12-15T02:00:00Z"
-		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{changed}), access.ErrForbidden)
+		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{changed}),
+			access.ErrForbidden)
 		require.NoError(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{a, b}))
 		message.IsCompleted = true
 		message.ExecutionContext.KnowledgeEvidenceVerified = true
 		message.ExecutionContext.KnowledgeEvidence = types.References{a}
 		require.ErrorIs(t, r.UpdateMessage(ctx, message), access.ErrForbidden, "completion cannot shrink shared proof")
 		require.NoError(t, r.ClearMessageEvidence(ctx, message.SessionID, message.ID))
-		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{a, b}), access.ErrForbidden)
-		require.ErrorIs(t, r.UpdateMessage(ctx, message), access.ErrForbidden, "a late producer cannot resurrect a sealed turn")
+		require.ErrorIs(t, r.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, types.References{a, b}),
+			access.ErrForbidden)
+		require.ErrorIs(t, r.UpdateMessage(ctx, message), access.ErrForbidden,
+			"a late producer cannot resurrect a sealed turn")
 		projection, err = r.GetMessageStreamAuth(ctx, message.SessionID, message.ID)
 		require.NoError(t, err)
 		require.True(t, projection.IsCompleted)

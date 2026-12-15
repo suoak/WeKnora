@@ -16,6 +16,12 @@ type streamProofRepo struct {
 	writes  int
 }
 
+type streamProofSessionRepo struct{ deleteSessionRepo }
+
+func (*streamProofSessionRepo) GetIMPlatform(context.Context, uint64, string) (string, error) {
+	return "", nil
+}
+
 func (r *streamProofRepo) GetMessageStreamAuth(context.Context, string, string) (*types.Message, error) {
 	return r.message, nil
 }
@@ -43,11 +49,12 @@ func TestWebPendingStreamEvidenceLiveGateAndProjection(t *testing.T) {
 	repo := &streamProofRepo{message: &types.Message{
 		ID: "answer", SessionID: "session", Role: "assistant",
 		Content: "secret answer", ExecutionContext: types.MessageExecutionContext{
-			KnowledgeScope: req.KnowledgeScope.Clone(), KnowledgeEvidence: evidence, KnowledgeEvidenceVerified: true,
+			KnowledgeScope:    &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
+			KnowledgeEvidence: evidence, KnowledgeEvidenceVerified: true,
 		}, KnowledgeReferences: types.References{{KnowledgeID: "a-allowed", KnowledgeBaseID: "a", Content: "secret source"}},
 	}}
 	service := &messageService{
-		messageRepo: repo, sessionRepo: &deleteSessionRepo{},
+		messageRepo: repo, sessionRepo: &streamProofSessionRepo{},
 		kbService: kbs, knowService: session.knowledgeService,
 		webWorkspaces: access.NewWebWorkspaceAccessResolver(webQAUser{user: user}, webQAMembers{}, webQATenants{}),
 	}

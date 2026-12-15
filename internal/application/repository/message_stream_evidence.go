@@ -10,7 +10,8 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const streamAuthColumns = "id, session_id, request_id, role, is_completed, agent_tenant_id, knowledge_references, execution_context"
+const streamAuthColumns = "id, session_id, request_id, role, is_completed, agent_tenant_id, " +
+	"knowledge_references, execution_context"
 
 func loadStreamAuth(tx *gorm.DB, session, id string, lock bool) (*types.Message, error) {
 	query := tx.Select(streamAuthColumns).Where("session_id = ? AND id = ?", session, id)
