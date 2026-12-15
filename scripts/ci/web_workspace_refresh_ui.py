@@ -50,18 +50,21 @@ from cross_workspace_live_common import (  # noqa: E402
 PROJECT = "knowhub-cross-space-live-qa-bc3361b2"
 STACK_DIR = REMOTE_BUILDS_ROOT + "/" + PROJECT
 BACKEND_SOURCE_SHA = "bc3361b2f9837d680dcad997f8d31486efc7490b"
-DEFAULT_FRONTEND_REF = "74520b881174ffbdcf0266c72ff369d8c9c5e3cc"
-# Baseline is the current cd9-refreshed isolated stack (see ui-refresh/refreshed-stack-manifest.json).
-OLD_FRONTEND_IMAGE = "knowhub-cross-space-ui:cd9-refresh-318f567d93b6"
-OLD_FRONTEND_IMAGE_ID = "sha256:cb76224255b229bbfa0c0c923016c8dc0c196169b7c70c957c7d8ee236f8da8f"
-OLD_FRONTEND_REVISION = "cd9b8781620a32d0edbaec40c2698c3c2a2c2329"
-OLD_FRONTEND_CONTAINER_ID = "2a938f196d006fd5c1de245e03aea62f515393ec47c9ced325eab5e1b92b577c"
-OLD_COMPOSE_SHA256 = "2667d4be51ff54035dcb888ae0a19e36bb4e658f1f324fb3b4be2b47a7ba729e"
+DEFAULT_FRONTEND_REF = "d40db02a5367de51728bc79e9b90b17f3cc7d46e"
+# Baseline is the current isolated stack refreshed with 74520b88 (see
+# ui-source-preview-fix/refreshed-stack-manifest.json).
+OLD_FRONTEND_IMAGE = "knowhub-cross-space-ui:ui-source-preview-fix-0998f5f44b35"
+OLD_FRONTEND_IMAGE_ID = "sha256:983fa2deef7ff41f337fe8708985771a41b5d7d1e243c62d9dfc4352f39018fc"
+OLD_FRONTEND_REVISION = "74520b881174ffbdcf0266c72ff369d8c9c5e3cc"
+OLD_FRONTEND_CONTAINER_ID = "1818aa554e2e6809dc0269349b42c4a62ba02a21f521183f12c124e4fad186c5"
+OLD_COMPOSE_SHA256 = "589f13396e87f8665e57de0b04a503a3c8961153f488233f370f2fffdb486f18"
 ORIGINAL_MANIFEST_FRONTEND_IMAGE = "knowhub-cross-space-ui:f1cdb4db6190"
 ORIGINAL_MANIFEST_SHA256 = "42273906d474dc8d5a68a7906ba4f485029ae7ef132f326d093e1676e181769b"
-BASELINE_REFRESHED_MANIFEST_REL = "docs/qa/cross-workspace/live-acceptance/ui-refresh/refreshed-stack-manifest.json"
-BASELINE_REFRESHED_MANIFEST_SHA256 = "7d2536069f261b63677a5a29d485b4828ac4657c7793bd6598c9a02fc1594ad7"
+BASELINE_REFRESHED_MANIFEST_REL = "docs/qa/cross-workspace/live-acceptance/ui-source-preview-fix/refreshed-stack-manifest.json"
+BASELINE_REFRESHED_MANIFEST_SHA256 = "c9f840f4f43d66d020a3ec44b14059952c3da1f4c883c1b20278d1e1763e0828"
 ALLOWED_FRONTEND_REFS = {
+    "d40db02a5367de51728bc79e9b90b17f3cc7d46e": "ui-manual-preview",
+    "babc82cc421ea1e9a6656b68077f886e010cafdb": "ui-manual-preview-babc",
     "74520b881174ffbdcf0266c72ff369d8c9c5e3cc": "ui-source-preview-fix",
     "cd9b8781620a32d0edbaec40c2698c3c2a2c2329": "ui-refresh-cd9",
 }
@@ -98,6 +101,8 @@ TARGETED_TEST_FILES = [
     "src/components/css/chat-citations.test.mjs",
     "src/views/chat/components/AgentStreamDisplay.style.test.mjs",
     "src/views/chat/components/AgentStreamDisplay.sourceAccess.test.ts",
+    "src/components/ChatReferenceSourceView.manualPreview.test.ts",
+    "src/views/chat/components/answerToolbarCompletion.test.mjs",
 ]
 
 BUILD_REMOTE = r'''
@@ -971,7 +976,7 @@ def main() -> int:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-source-preview-fix",
+        default=REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-manual-preview",
     )
     parser.add_argument("--skip-tests", action="store_true")
     parser.add_argument("--finalize-existing-receipt", action="store_true",
@@ -995,8 +1000,11 @@ def main() -> int:
     if args.finalize_existing_receipt:
         return verify_and_finalize_existing_receipt(out_dir, source_sha)
     baseline_path, baseline_sha, baseline_manifest = load_baseline_manifest(args.baseline_manifest)
-    if out_dir.resolve() == REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-refresh":
-        raise ValueError("Refusing to overwrite prior ui-refresh evidence directory")
+    if out_dir.resolve() in {
+        REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-refresh",
+        REPO_ROOT / "docs/qa/cross-workspace/live-acceptance/ui-source-preview-fix",
+    }:
+        raise ValueError("Refusing to overwrite prior UI evidence directory")
     out_dir.mkdir(parents=True, exist_ok=True)
 
     run_id = uuid.uuid4().hex[:12]
