@@ -157,8 +157,8 @@ func ordinaryKnowledge(
 	// Read only the routing identity first. Lock KB then document before any
 	// processing/source locks, matching lifecycle Trash and PG index writes.
 	var identity struct{ KnowledgeBaseID string }
-	if err := tx.Model(&types.Knowledge{}).Select("knowledge_base_id").
-		Where("id=? AND tenant_id=?", id, tenant).Take(&identity).Error; err != nil {
+	if err := tx.Raw(`SELECT knowledge_base_id FROM knowledges
+WHERE id=? AND tenant_id=? AND deleted_at IS NULL`, id, tenant).Scan(&identity).Error; err != nil {
 		return nil, nil, err
 	}
 	if err := types.LockAssetWriteParents(tx.Statement.Context, tx, tenant, identity.KnowledgeBaseID, id); err != nil {
