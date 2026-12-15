@@ -55,9 +55,24 @@ const updateByIDsBatchSize = 5000
 // for every chunk doubled the insert volume and the TOAST footprint for no
 // benefit.
 func (r *chunkRepository) CreateChunks(ctx context.Context, chunks []*types.Chunk) error {
-	return withAssetChunkInputs(ctx, r.db, chunks, func(tx *gorm.DB, admitted []*types.Chunk) error {
-		return (&chunkRepository{db: tx}).createChunksAdmitted(ctx, admitted)
-	})
+	if len(chunks) == 0 {
+		return nil
+	}
+	write := func(db *gorm.DB) error {
+		return withAssetChunkInputs(ctx, db, chunks, func(tx *gorm.DB, admitted []*types.Chunk) error {
+			return (&chunkRepository{db: tx}).createChunksAdmitted(ctx, admitted)
+		})
+	}
+	if tenant, knowledge, kb, exact := types.ExactDocumentIdentity(ctx); exact {
+		for _, chunk := range chunks {
+			if chunk == nil || chunk.TenantID != tenant || chunk.KnowledgeID != knowledge ||
+				chunk.KnowledgeBaseID != kb {
+				return types.ErrExactDocumentScope
+			}
+		}
+		return types.WithExactDocumentWrite(ctx, r.db, tenant, knowledge, kb, write)
+	}
+	return write(r.db)
 }
 
 func withAssetChunkInputs(ctx context.Context, db *gorm.DB, chunks []*types.Chunk,
@@ -697,21 +712,25 @@ func (r *chunkRepository) ListChunksByParentIDsOnly(
 // except SeqID (auto-increment, must not be overwritten).
 // Make sure the chunk object is complete (e.g., fetched from DB) before calling this method.
 func (r *chunkRepository) UpdateChunk(ctx context.Context, chunk *types.Chunk) error {
-	return withAssetChunkInputs(ctx, r.db, []*types.Chunk{chunk}, func(parent *gorm.DB, _ []*types.Chunk) error {
-		return types.WithExactDocumentWrite(ctx, parent, chunk.TenantID, chunk.KnowledgeID, chunk.KnowledgeBaseID,
-			func(tx *gorm.DB) error {
-				stored := chunk
-				if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
-					if err := checkExactChunkRows(tx, []string{chunk.ID}); err != nil {
-						return err
+	if chunk == nil {
+		return types.ErrAssetTaskSuperseded
+	}
+	return types.WithExactDocumentWrite(ctx, r.db, chunk.TenantID, chunk.KnowledgeID, chunk.KnowledgeBaseID,
+		func(parent *gorm.DB) error {
+			return withAssetChunkInputs(ctx, parent, []*types.Chunk{chunk},
+				func(tx *gorm.DB, _ []*types.Chunk) error {
+					stored := chunk
+					if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
+						if err := checkExactChunkRows(tx, []string{chunk.ID}); err != nil {
+							return err
+						}
+						stagedChunk := *chunk
+						stagedChunk.IsEnabled = false
+						stored = &stagedChunk
 					}
-					stagedChunk := *chunk
-					stagedChunk.IsEnabled = false
-					stored = &stagedChunk
-				}
-				return tx.Omit("SeqID").Save(stored).Error
-			})
-	})
+					return tx.Omit("SeqID").Save(stored).Error
+				})
+		})
 }
 
 // Lock persisted identity, not just caller-supplied fields. A forged Chunk with
