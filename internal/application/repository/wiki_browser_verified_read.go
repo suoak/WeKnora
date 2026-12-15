@@ -44,9 +44,19 @@ func BeginVerifiedWikiBrowserRead(
 		proof = captured
 		partial = len(selection.Skipped) > 0
 		var pages []*types.WikiPage
-		if err := tx.Session(&gorm.Session{SkipHooks: true}).
-			Table("wiki_pages AS browser_validation_inputs").Where("tenant_id=? AND knowledge_base_id=?",
-			tenant, kb).Order("id").Limit(wikiMCPMaxPages + 1).Find(&pages).Error; err != nil {
+		// Private candidates are not reads authorized for the caller. Find's
+		// projection callbacks would exclude every page in a KB containing a
+		// revoked source before we can independently prove healthy contributors.
+		// Keep lifecycle holds explicit here; only current sealed pages enter
+		// the scope below, and ordinary guarded reads still check all authority.
+		query := "SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=? " +
+			"AND p.deleted_at IS NULL"
+		if types.AssetLifecycleGuardsEnabled(tx) {
+			query += " AND NOT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h " +
+				"WHERE h.tenant_id=p.tenant_id AND h.page_id=p.id AND h.resolved_at IS NULL)"
+		}
+		if err := tx.Raw(query+" ORDER BY p.id LIMIT ?", tenant, kb, wikiMCPMaxPages+1).
+			Scan(&pages).Error; err != nil {
 			return err
 		}
 		if len(pages) > wikiMCPMaxPages {
