@@ -16,11 +16,13 @@ import { useSettingsStore } from '@/stores/settings'
 import { createSequencedRefresh } from '@/stores/sequencedRefresh'
 import { useNotificationsStore } from '@/stores/notifications'
 import { clearPortalIntent } from '@/utils/portalIntent'
+import { clearProtectedResourceSessionCache } from '@/utils/security'
 import { invalidatePortalAssets, resetPortalSession } from './portalEvents'
 
 /** 登出时丢弃 Pinia 内的空间级资源缓存，避免 SPA 重登复用上一账号数据。 */
 function clearSessionResourceCaches() {
   resetPortalSession()
+  clearProtectedResourceSessionCache()
   useChatResourcesStore().invalidate()
   useEditorResourcesStore().invalidate()
   useKnowledgeScopeCatalogStore().invalidate()
