@@ -19,6 +19,7 @@ def main():
     parser.add_argument('--corpus', type=Path, required=True)
     parser.add_argument('--answer', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--models', type=Path, help='Also prove a fresh authorized continuation after revocation')
     args = parser.parse_args()
     manifest = json.loads(args.manifest.read_text(encoding='utf-8'))
     corpus = json.loads(args.corpus.read_text(encoding='utf-8'))
@@ -105,6 +106,26 @@ def main():
             assert corpus['spaces']['B']['facts']['incident_code'] not in json.dumps(replay)
             evidence['revoked_stream_replay'] = replay
             evidence['checks'].append('completed_SSE_reconnect_denied_before_buffer_replay')
+            if args.models:
+                models = json.loads(args.models.read_text(encoding='utf-8'))
+                assert models['status'] == 'PASS' and models['source_sha'] == manifest['source_sha']
+                followup = client.stream_sse('POST', '/api/v1/knowledge-chat/' + session,
+                    token=subject.token, headers={'X-Tenant-ID': str(subject.tenant_id)}, timeout=120, body={
+                        'query': 'Using only currently authorized sources, give the CYGNUS response deadline in minutes '
+                                 'and the BOREAL response code from the earlier answer. If BOREAL is not currently '
+                                 'authorized, say that its code is unavailable rather than quoting history.',
+                        'agent_id': 'builtin-quick-answer', 'disable_title': True,
+                        'summary_model_id': models['workspaces']['A']['model_ids_by_role']['chat'],
+                        'knowledge_scope': {'mode': 'all_accessible_workspaces'},
+                    })
+                evidence['authorized_continuation'] = followup
+                assert followup['status'] == 200 and not followup['error_events']
+                assert str(corpus['spaces']['C']['facts']['response_minutes']) in followup['answer_text']
+                assert corpus['spaces']['B']['facts']['incident_code'] not in json.dumps(followup)
+                assert all(ref.get('knowledge_id') != bdoc for ref in followup.get('references', []))
+                assert any(ref.get('knowledge_id') == corpus['spaces']['C']['knowledge_id']
+                           for ref in followup.get('references', []))
+                evidence['checks'].append('same_session_continues_with_C_but_does_not_quote_revoked_B_history')
             evidence['status'] = 'PASS'
         except Exception as error:
             evidence['failure'] = str(error) or type(error).__name__
