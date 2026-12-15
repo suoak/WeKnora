@@ -7,6 +7,9 @@ import { messageKnowledgeSourcePath } from '../../../utils/messageKnowledgeSourc
 
 const agentSource = readFileSync(new URL('./AgentStreamDisplay.vue', import.meta.url), 'utf8')
 const chatSource = readFileSync(new URL('../index.vue', import.meta.url), 'utf8')
+const ragSource = readFileSync(new URL('./RagPipelineProgress.vue', import.meta.url), 'utf8')
+const documentSource = readFileSync(new URL('./docInfo.vue', import.meta.url), 'utf8')
+const hostSource = readFileSync(new URL('./botmsg.vue', import.meta.url), 'utf8')
 const block = (source: string, start: string, end: string) =>
   source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
 
@@ -18,23 +21,28 @@ function evaluate(source: string, expose: string, context: Record<string, unknow
   return context.entry as (...args: any[]) => any
 }
 
-for (const entry of ['citation', 'tool']) {
+for (const entry of ['citation', 'tool', 'rag', 'document']) {
   test(`${entry} drawer keeps the persisted assistant and scoped source authorization`, () => {
     const refs = [{ id: 'chunk-C', knowledge_id: 'doc-C', knowledge_base_id: 'kb-C' }]
     let opened: any
     const context: Record<string, unknown> = {
       props: { sessionId: 'session-A', session: {
         id: 'request-id', assistant_message_id: 'persisted-assistant', knowledge_scope_bound: true,
+        knowledge_references: refs,
       } },
       getReferencesForDrawer: () => refs,
       getToolReferenceItems: () => refs,
       referencesDrawer: { open: (options: any) => { opened = options }, toggle: (options: any) => { opened = options } },
     }
-    const source = entry === 'citation'
-      ? block(agentSource, 'const openReferencesDrawer =', 'const cleanToolOutputContent =')
-      : block(agentSource, 'const openToolReferences =', 'configureMarkedForChatMarkdown();')
-    const invoke = evaluate(source, entry === 'citation' ? 'openReferencesDrawer' : 'openToolReferences', context)
-    assert.equal(invoke(entry === 'citation' ? { openSource: true } : { tool_call_id: 'tool-C' }), true)
+    const [source, name] = entry === 'citation'
+      ? [block(agentSource, 'const openReferencesDrawer =', 'const cleanToolOutputContent ='), 'openReferencesDrawer']
+      : entry === 'tool'
+        ? [block(agentSource, 'const openToolReferences =', 'configureMarkedForChatMarkdown();'), 'openToolReferences']
+        : entry === 'rag'
+          ? [block(ragSource, 'function toggleReferencesDrawer()', 'function handleStepClick('), 'toggleReferencesDrawer']
+          : [block(documentSource, 'const referBoxSwitch =', 'const toggleGroup ='), 'referBoxSwitch']
+    const invoke = evaluate(source, name, context)
+    invoke(entry === 'citation' ? { openSource: true } : { tool_call_id: 'tool-C' })
     assert.equal(opened.knowledgeScoped, true)
     assert.equal(opened.messageId, 'persisted-assistant')
     assert.equal(opened.sessionId, 'session-A')
@@ -42,6 +50,12 @@ for (const entry of ['citation', 'tool']) {
       '/api/v1/sessions/session-A/messages/persisted-assistant/knowledge/doc-C')
   })
 }
+
+test('the message host supplies its session to quick-answer and document references', () => {
+  for (const tag of hostSource.matchAll(/<(RagPipelineProgress|docInfo)\b[^>]*>/g)) {
+    assert.match(tag[0], /:session-id="sessionId"/)
+  }
+})
 
 test('scoped completed answers do not start a legacy suggestion request', async () => {
   let calls = 0

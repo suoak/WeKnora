@@ -84,6 +84,10 @@ const props = defineProps({
         type: Object,
         required: false
     },
+    sessionId: {
+        type: String,
+        default: ''
+    },
     embeddedMode: {
         type: Boolean,
         default: false
@@ -106,6 +110,7 @@ const referBoxSwitch = () => {
     if (referencesDrawer && refs?.length) {
         referencesDrawer.open({ references: refs,
             messageId: props.session?.assistant_message_id || props.session?.id,
+            sessionId: props.sessionId,
             knowledgeScoped: props.session?.knowledge_scope_bound === true });
         return;
     }
