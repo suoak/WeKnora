@@ -142,7 +142,16 @@ func beginWikiDocumentGeneration(
 			return ErrWikiMCPUnverified
 		}
 		now := time.Now().UTC()
+		inputs := map[string]bool{}
+		for _, id := range activeInputs {
+			inputs[id] = true
+		}
 		for _, page := range pages {
+			if held, err := captureAssetWikiRepair(tx, page, proof, inputs, state); err != nil {
+				return err
+			} else if held {
+				continue
+			}
 			err := verifyWikiProof(tx, page, proof, false, nil)
 			if err == nil {
 				if modelInputs != nil {

@@ -161,6 +161,7 @@ func (h *HousekeepingService) runSweep(ctx context.Context) {
 	threshold := h.staleThreshold()
 	cutoff := time.Now().Add(-threshold)
 	h.rearmWikiFinalizers(ctx, threshold)
+	dispatchAssetWikiRepairs(ctx, h.db, h.task)
 
 	// Sweep A: knowledge stuck in "pending", "processing", or "finalizing".
 	//

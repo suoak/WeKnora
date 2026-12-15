@@ -568,6 +568,9 @@ func (s *AssetLifecycleService) Restore(
 		}
 		return nil
 	})
+	if err == nil {
+		dispatchAssetWikiRepairs(ctx, s.db, s.task)
+	}
 	return results, err
 }
 

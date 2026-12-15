@@ -15,12 +15,13 @@ import (
 )
 
 type wikiPreservingGeneration struct {
-	mu        sync.Mutex
-	selected  bool // ordinary guarded generation, rather than full-inventory operator recovery
-	readable  map[string]bool
-	mapInputs map[string]bool                     // narrower prompt inputs; shared pages remain readable by Reduce
-	stale     map[string]string                   // slug -> exact previous row snapshot; never model input
-	refresh   map[string]WikiDerivedRefreshTarget // verified identity and dependency metadata only
+	mu           sync.Mutex
+	selected     bool // ordinary guarded generation, rather than full-inventory operator recovery
+	readable     map[string]bool
+	mapInputs    map[string]bool                     // narrower prompt inputs; shared pages remain readable by Reduce
+	stale        map[string]string                   // slug -> exact previous row snapshot; never model input
+	refresh      map[string]WikiDerivedRefreshTarget // verified identity and dependency metadata only
+	assetRepairs map[string]string                   // exact unresolved hold/lifecycle snapshot, server captured
 }
 
 func (p *wikiPreservingGeneration) pages() []string {
@@ -142,6 +143,11 @@ WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL ORDER BY id LIM
 			}
 		}
 		for _, page := range pages {
+			if held, err := captureAssetWikiRepair(tx, page, proof, published, state); err != nil {
+				return err
+			} else if held {
+				continue
+			}
 			if ordinary && isWikiDerivedHistory(page) {
 				// Archived lifecycle notices are not current generation inputs.
 				// Verify their exact retained seal, but never certify old source
@@ -259,8 +265,10 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 	if err := checkStrictWikiTables(ctx, tx, &previous, page); err != nil {
 		return false, err
 	}
-	if err := retainWikiPublishedSnapshot(ctx, tx, &previous, page); err != nil {
-		return false, err
+	if state.assetRepairs[previous.ID] == "" {
+		if err := retainWikiPublishedSnapshot(ctx, tx, &previous, page); err != nil {
+			return false, err
+		}
 	}
 	revision := types.WikiPageRevision{
 		ID: uuid.NewString(), TenantID: previous.TenantID, KnowledgeBaseID: previous.KnowledgeBaseID,
@@ -301,6 +309,9 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 	page.SortOrder, page.ParentSlug = previous.SortOrder, previous.ParentSlug
 	parts := append([]string{page.PageType}, page.CategoryPath...)
 	page.WikiPath = strings.Join(append(parts, page.Title), "/")
+	if err := settleAssetWikiRepair(ctx, tx, &previous, page); err != nil {
+		return false, err
+	}
 	if err := updateWikiPageRow(tx, page); err != nil {
 		return false, err
 	}

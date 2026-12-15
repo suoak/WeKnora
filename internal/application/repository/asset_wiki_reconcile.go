@@ -73,6 +73,13 @@ AND (h.page_version<>? OR r.restored_at IS NULL OR a.state IS NULL OR a.state<>'
 		}
 		if err := verifyWikiProof(tx.WithContext(ctx), &page, proof, false, nil); err != nil {
 			if errors.Is(err, ErrWikiMCPUnverified) {
+				// Reuse the source-driven derived reducer. The exact retained page
+				// is durable evidence; the old body remains held until replacement.
+				if IsWikiSourceVersionChanged(err) {
+					if err := enqueueAssetWikiRepair(tx, &page, knowledge); err != nil {
+						return err
+					}
+				}
 				continue
 			}
 			return err

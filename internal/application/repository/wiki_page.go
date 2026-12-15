@@ -103,6 +103,9 @@ func (r *wikiPageRepository) Create(ctx context.Context, page *types.WikiPage) (
 	return withWikiMCPProofWrite(ctx, func() error {
 		original := *page
 		err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := lockAssetWikiRepair(ctx, tx); err != nil {
+				return err
+			}
 			if err := beforeWikiMCPMutation(tx, ctx); err != nil {
 				return err
 			}
