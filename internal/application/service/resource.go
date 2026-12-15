@@ -491,7 +491,7 @@ func derivedGrantToken(
 		strconv.FormatInt(windowStart.Unix(), 10),
 	}
 	for _, field := range fields {
-		fmt.Fprintf(mac, "%d:%s|", len(field), field)
+		_, _ = fmt.Fprintf(mac, "%d:%s|", len(field), field)
 	}
 	token := base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
 	return token, windowStart.Add(ttl), true

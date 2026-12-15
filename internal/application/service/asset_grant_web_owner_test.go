@@ -23,9 +23,11 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 			ref, err := f.catalog.Register(ctx, f.tenantID, "local://1/exports/temporary.md",
 				interfaces.ResourceRegistration{Kind: "file", ContentHash: "temporary-hash"})
 			require.NoError(t, err)
-			document := &types.TemporaryDocument{ID: "grant-temporary", TenantID: f.tenantID,
+			document := &types.TemporaryDocument{
+				ID: "grant-temporary", TenantID: f.tenantID,
 				SessionID: session.ID, ResourceRef: ref, FileName: "temporary.md", FileType: "md",
-				Status: types.TemporaryDocumentStatusReady, ExpiresAt: time.Now().Add(time.Hour)}
+				Status: types.TemporaryDocumentStatusReady, ExpiresAt: time.Now().Add(time.Hour),
+			}
 			require.NoError(t, f.db.Create(document).Error)
 			require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerTemporaryDocument,
 				document.ID, types.ResourceRelationAttachment))
@@ -34,7 +36,7 @@ func TestResourceGrantWebTemporaryOwnerUsesCurrentSessionPolicy(t *testing.T) {
 				"VALUES('B',1,'viewer','active')").Error)
 			_, err = f.catalog.CreateAccessGrant(grantWebContext("B", f.tenantID), ref, time.Hour)
 			require.Error(t, err, "another active workspace member cannot mint a known temporary handle")
-			token := f.issue(t, ctx)
+			token := f.issue(ctx, t)
 			_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 			require.NoError(t, err)
 			switch mutation {

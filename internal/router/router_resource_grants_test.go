@@ -121,7 +121,7 @@ WHERE physical_path=?`, path).Error)
 
 // link mints a /r/ URL for the bound resource as the authenticated user, failing
 // the test if issuance is denied.
-func (f *grantRouteFixture) link(t *testing.T, ctx context.Context) string {
+func (f *grantRouteFixture) link(ctx context.Context, t *testing.T) string {
 	t.Helper()
 	url, err := f.files.GetFileURL(ctx, f.ref)
 	require.NoError(t, err)
@@ -149,7 +149,7 @@ func routeWebContext(user string, tenant uint64) context.Context {
 
 func TestResourceGrantRouteServesBoundDocument(t *testing.T) {
 	f := newGrantRouteFixture(t)
-	url := f.link(t, routeWebContext(routeUser, routeTenant))
+	url := f.link(routeWebContext(routeUser, routeTenant), t)
 
 	recorder := f.fetch(t, url)
 	require.Equal(t, http.StatusOK, recorder.Code)
@@ -217,7 +217,7 @@ VALUES('route-moved',1,'Moved','document','','')`).Error)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGrantRouteFixture(t)
-			url := f.link(t, routeWebContext(routeUser, routeTenant))
+			url := f.link(routeWebContext(routeUser, routeTenant), t)
 			require.Equal(t, http.StatusOK, f.fetch(t, url).Code, "precondition: link works")
 
 			tc.lose(t, f)
@@ -232,7 +232,7 @@ VALUES('route-moved',1,'Moved','document','','')`).Error)
 // row itself is untouched.
 func TestResourceGrantRouteHidesRevokedSource(t *testing.T) {
 	f := newGrantRouteFixture(t)
-	url := f.link(t, routeWebContext(routeUser, routeTenant))
+	url := f.link(routeWebContext(routeUser, routeTenant), t)
 	require.Equal(t, http.StatusOK, f.fetch(t, url).Code)
 
 	require.NoError(t, f.db.Exec(`INSERT INTO feishu_legacy_resources
@@ -318,7 +318,7 @@ VALUES('route-doc-2',1,?,'file','Second','synthetic-local','second.md','route-fi
 SELECT 'route-binding-2',id,tenant_id,'knowledge','route-doc-2','source_file' FROM resources WHERE physical_path=?`,
 		f.path).Error)
 
-	first := f.link(t, ctx)
+	first := f.link(ctx, t)
 	var firstGrant types.ResourceAccessGrant
 	require.NoError(t, f.db.First(&firstGrant).Error)
 	require.Equal(t, routeDoc, firstGrant.OwnerID)
@@ -329,7 +329,7 @@ WHERE owner_type='knowledge' AND owner_id=?`, routeDoc).Error)
 	require.Equal(t, http.StatusNotFound, f.fetch(t, first).Code)
 
 	// The second document still claims the bytes, so a fresh render succeeds.
-	second := f.link(t, ctx)
+	second := f.link(ctx, t)
 	require.NotEqual(t, first, second)
 	recorder := f.fetch(t, second)
 	require.Equal(t, http.StatusOK, recorder.Code)

@@ -23,7 +23,7 @@ func TestResourceGrantRevalidationReconstructsPrivateKBOwnerIdentity(t *testing.
 		KeyID: 1, ScopeType: types.APIKeyScopeUserMCP,
 		Capabilities: types.StringArray{string(types.APIKeyCapabilityRetrieve)},
 	})
-	token := f.issue(t, keyed)
+	token := f.issue(keyed, t)
 
 	var stored types.ResourceAccessGrant
 	require.NoError(t, f.db.First(&stored).Error)
@@ -72,7 +72,7 @@ VALUES('B',1,'viewer','active')`).Error)
 
 	// A link minted for the owner stops resolving when the persisted private
 	// owner changes to someone else.
-	token := f.issue(t, grantWebContext(f.userID, f.tenantID))
+	token := f.issue(grantWebContext(f.userID, f.tenantID), t)
 	require.NoError(t, f.db.Exec(`UPDATE feishu_private_kbs SET owner_id='B' WHERE kb_id=?`, f.kbID).Error)
 	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 	require.Error(t, err)
@@ -82,7 +82,7 @@ VALUES('B',1,'viewer','active')`).Error)
 // policy work when the download was aborted.
 func TestResourceGrantRevalidationPreservesCancellation(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
-	f.issue(t, grantWebContext(f.userID, f.tenantID))
+	f.issue(grantWebContext(f.userID, f.tenantID), t)
 	var stored types.ResourceAccessGrant
 	require.NoError(t, f.db.First(&stored).Error)
 

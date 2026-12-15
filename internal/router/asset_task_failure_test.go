@@ -64,14 +64,16 @@ func TestAssetFinalFailureRequiresPersistedTaskGeneration(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 			require.NoError(t, db.AutoMigrate(&types.Knowledge{}, &journal.Record{}))
-			require.NoError(t, db.Create(&types.Knowledge{ID: "doc", TenantID: 7, KnowledgeBaseID: "kb",
-				ParseStatus: types.ParseStatusProcessing}).Error)
+			require.NoError(t, db.Create(&types.Knowledge{
+				ID: "doc", TenantID: 7, KnowledgeBaseID: "kb",
+				ParseStatus: types.ParseStatusProcessing,
+			}).Error)
 			require.NoError(t, db.Create(&journal.Record{
 				TenantID: 7, KnowledgeID: "doc", State: assetlifecycle.Active, Version: 3,
 			}).Error)
 			db, err = types.EnableAssetLifecycleGuards(db)
 			require.NoError(t, err)
-			var repo interfaces.KnowledgeRepository = repository.NewKnowledgeRepository(db)
+			repo := repository.NewKnowledgeRepository(db)
 			if tc.race {
 				repo = assetFailureRaceRepository{KnowledgeRepository: repo, db: db}
 			}
@@ -121,17 +123,21 @@ func TestAssetFinalFailureFailsClosedWithoutInstalledGuard(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 			require.NoError(t, db.AutoMigrate(&types.Knowledge{}))
-			require.NoError(t, db.Create(&types.Knowledge{ID: "doc", TenantID: 7, KnowledgeBaseID: "kb",
-				ParseStatus: types.ParseStatusProcessing}).Error)
-			var repo interfaces.KnowledgeRepository = repository.NewKnowledgeRepository(db)
+			require.NoError(t, db.Create(&types.Knowledge{
+				ID: "doc", TenantID: 7, KnowledgeBaseID: "kb",
+				ParseStatus: types.ParseStatusProcessing,
+			}).Error)
+			repo := repository.NewKnowledgeRepository(db)
 			if absent {
 				// Expose the repository contract without the optional lifecycle guard.
 				repo = struct{ interfaces.KnowledgeRepository }{repo}
 			}
 			tracker := &attemptTracker{latest: 2}
 			callback := newDeadLetterKnowledgeFailer(transferFailureKnowledge{repo: repo}, tracker)
-			payload, err := json.Marshal(types.DocumentProcessPayload{TenantID: 7, KnowledgeID: "doc",
-				KnowledgeBaseID: "kb", Attempt: 2})
+			payload, err := json.Marshal(types.DocumentProcessPayload{
+				TenantID: 7, KnowledgeID: "doc",
+				KnowledgeBaseID: "kb", Attempt: 2,
+			})
 			require.NoError(t, err)
 			callback(context.Background(), asynq.NewTask(types.TypeDocumentProcess, payload), errors.New("timeout"))
 			var row types.Knowledge

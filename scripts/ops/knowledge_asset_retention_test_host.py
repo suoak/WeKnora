@@ -169,9 +169,9 @@ try:
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
   'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
  if APPLICATION:
-  command+=['-run','^(TestAsset|TestResourceGrant|TestResourceCatalogFileService|TestPresignedFile|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
+  command+=['-run','^(TestAsset|TestResourceGrant|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
    './internal/application/service','./internal/application/service/file','./internal/application/repository','./internal/types','./internal/container',
-   './internal/router','./internal/mcpserver','./internal/assetlifecycle/...']
+   './internal/router','./internal/mcpserver','./internal/storageurl','./internal/assetlifecycle/...']
  else:
   command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()

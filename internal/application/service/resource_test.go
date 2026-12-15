@@ -367,7 +367,7 @@ func TestResourceCatalogDerivationBindsSharedOrigin(t *testing.T) {
 
 	resource, err := catalog.ResolveAccessGrant(ctx, chat)
 	require.NoError(t, err)
-	require.Equal(t, refResourceID(t, catalog, ctx, ref), resource.ID)
+	require.Equal(t, refResourceID(ctx, t, catalog, ref), resource.ID)
 
 	var stored types.ResourceAccessGrant
 	require.NoError(t, db.Where("token_hash = ?", resourceLocationHash(chat)).Take(&stored).Error)
@@ -391,7 +391,7 @@ func TestResourceCatalogDerivationDoesNotReuseMismatchedRow(t *testing.T) {
 	ctx := context.Background()
 	ref, err := catalog.Register(ctx, 9, "local://9/exports/a.png", interfaces.ResourceRegistration{})
 	require.NoError(t, err)
-	resourceID := refResourceID(t, catalog, ctx, ref)
+	resourceID := refResourceID(ctx, t, catalog, ref)
 
 	derived, expiresAt, ok := derivedGrantToken(resourceID, web, fixedDerivationWindow)
 	require.True(t, ok)
@@ -409,7 +409,7 @@ func TestResourceCatalogDerivationDoesNotReuseMismatchedRow(t *testing.T) {
 	require.Equal(t, resourceID, resource.ID)
 }
 
-func refResourceID(t *testing.T, catalog interfaces.ResourceCatalog, ctx context.Context, ref string) string {
+func refResourceID(ctx context.Context, t *testing.T, catalog interfaces.ResourceCatalog, ref string) string {
 	t.Helper()
 	resource, err := catalog.Resolve(ctx, ref)
 	require.NoError(t, err)

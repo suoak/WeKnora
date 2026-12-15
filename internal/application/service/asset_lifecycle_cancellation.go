@@ -61,7 +61,7 @@ func recordAssetTaskFenceFailure(ctx context.Context, db *gorm.DB, id int64) err
 }
 
 func confirmAssetTaskCancellation(ctx context.Context, db *gorm.DB,
-	inspector interfaces.TaskInspector, id int64,
+	_ interfaces.TaskInspector, id int64,
 ) error {
 	// No external IO runs while the transaction owns database locks.
 	work, cancel := context.WithTimeout(ctx, 5*time.Second)

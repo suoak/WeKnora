@@ -12,7 +12,7 @@ import (
 func TestResourceGrantOriginalDownloadUsesCurrentEditorPermission(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
 	ctx := grantWebContext(f.userID, f.tenantID)
-	imageToken := f.issue(t, ctx)
+	imageToken := f.issue(ctx, t)
 	resource, err := f.catalog.Resolve(ctx, f.ref)
 	require.NoError(t, err)
 	// Keep the derived-image relation too: it cannot downgrade the original.
@@ -24,7 +24,7 @@ func TestResourceGrantOriginalDownloadUsesCurrentEditorPermission(t *testing.T) 
 	require.Error(t, err, "viewer body access does not confer original-file download")
 	require.NoError(t, f.db.Exec("UPDATE tenant_members SET role='contributor' WHERE user_id=? AND tenant_id=?",
 		f.userID, f.tenantID).Error)
-	token := f.issue(t, ctx)
+	token := f.issue(ctx, t)
 	var grant types.ResourceAccessGrant
 	require.NoError(t, f.db.Where("resource_id=? AND operation=?", resource.ID,
 		string(types.ResourceDownload)).Take(&grant).Error)

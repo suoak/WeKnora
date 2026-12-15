@@ -44,14 +44,6 @@ func (s *grantShares) CheckTenantKBPermission(
 	return role, ok, nil
 }
 
-func (s *grantShares) share(kbID string, role types.OrgMemberRole) {
-	if role == "" {
-		delete(s.shared, kbID)
-		return
-	}
-	s.shared[kbID] = role
-}
-
 const (
 	grantTenant  = uint64(1)
 	grantKB      = "grant-kb"
@@ -116,7 +108,7 @@ func grantWebContext(user string, tenant uint64) context.Context {
 	return types.WithExecutionTenant(ctx, tenant)
 }
 
-func (f *grantAuthorityFixture) issue(t *testing.T, ctx context.Context) string {
+func (f *grantAuthorityFixture) issue(ctx context.Context, t *testing.T) string {
 	t.Helper()
 	token, err := f.catalog.CreateAccessGrant(ctx, f.ref, time.Hour)
 	require.NoError(t, err)
@@ -137,7 +129,7 @@ func (f *grantAuthorityFixture) grantCount(t *testing.T) int64 {
 func TestResourceGrantAuthorityIssuesAndRedeemsFromLivePolicy(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
 	ctx := grantWebContext(f.userID, f.tenantID)
-	token := f.issue(t, ctx)
+	token := f.issue(ctx, t)
 
 	var stored types.ResourceAccessGrant
 	require.NoError(t, f.db.First(&stored).Error)
@@ -173,7 +165,7 @@ func TestResourceGrantAuthorityDeniesUnboundReference(t *testing.T) {
 // every URL already handed out.
 func TestResourceGrantAuthorityDeniedAfterUserDeactivation(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
-	token := f.issue(t, grantWebContext(f.userID, f.tenantID))
+	token := f.issue(grantWebContext(f.userID, f.tenantID), t)
 	require.NoError(t, f.db.Exec(`UPDATE users SET is_active=0 WHERE id=?`, f.userID).Error)
 
 	_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
@@ -186,12 +178,14 @@ func TestResourceGrantAuthorityDeniedAfterMemberRemoval(t *testing.T) {
 		sql  string
 	}{
 		{"suspended membership", `UPDATE tenant_members SET status='suspended' WHERE user_id='A' AND tenant_id=1`},
-		{"deleted membership",
-			`UPDATE tenant_members SET deleted_at=CURRENT_TIMESTAMP WHERE user_id='A' AND tenant_id=1`},
+		{
+			"deleted membership",
+			`UPDATE tenant_members SET deleted_at=CURRENT_TIMESTAMP WHERE user_id='A' AND tenant_id=1`,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
-			token := f.issue(t, grantWebContext(f.userID, f.tenantID))
+			token := f.issue(grantWebContext(f.userID, f.tenantID), t)
 			require.NoError(t, f.db.Exec(tc.sql).Error)
 			_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
 			require.EqualError(t, err, "resource access grant is invalid or expired")
@@ -207,7 +201,7 @@ func TestResourceGrantAuthorityDeniedAfterCredentialRevocation(t *testing.T) {
 		KeyID: 1, ScopeType: types.APIKeyScopeUserMCP,
 		Capabilities: types.StringArray{string(types.APIKeyCapabilityRetrieve)},
 	})
-	token := f.issue(t, ctx)
+	token := f.issue(ctx, t)
 
 	var stored types.ResourceAccessGrant
 	require.NoError(t, f.db.First(&stored).Error)
@@ -222,7 +216,7 @@ func TestResourceGrantAuthorityDeniedAfterCredentialRevocation(t *testing.T) {
 // old link stops resolving instead of quietly serving the new bytes.
 func TestResourceGrantAuthorityDeniedOnContentDrift(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
-	token := f.issue(t, grantWebContext(f.userID, f.tenantID))
+	token := f.issue(grantWebContext(f.userID, f.tenantID), t)
 
 	require.NoError(t, f.db.Exec(`UPDATE knowledges SET file_hash='rewritten', updated_at=CURRENT_TIMESTAMP
 WHERE id=?`, f.docID).Error)
@@ -235,7 +229,7 @@ WHERE id=?`, f.docID).Error)
 // granted.
 func TestResourceGrantAuthorityDeniedAfterDocumentMoved(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
-	token := f.issue(t, grantWebContext(f.userID, f.tenantID))
+	token := f.issue(grantWebContext(f.userID, f.tenantID), t)
 
 	require.NoError(t, f.db.Exec(`INSERT INTO knowledge_bases
 (id,tenant_id,name,type,embedding_model_id,summary_model_id)
@@ -252,7 +246,7 @@ VALUES('moved-kb',1,'Moved','document','','')`).Error)
 func TestResourceGrantAuthorityTrashDeniesAndRestoreDoesNotRevive(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
 	ctx := grantWebContext(f.userID, f.tenantID)
-	token := f.issue(t, ctx)
+	token := f.issue(ctx, t)
 
 	require.NoError(t, f.db.Exec(`UPDATE resources SET state='deleted' WHERE physical_path=?`,
 		"local://1/exports/grant.md").Error)
@@ -271,7 +265,7 @@ WHERE id=?`, f.docID).Error)
 	_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 	require.EqualError(t, err, "resource access grant is invalid or expired")
 
-	fresh := f.issue(t, ctx)
+	fresh := f.issue(ctx, t)
 	require.NotEqual(t, token, fresh)
 	resource, err := f.catalog.ResolveAccessGrant(context.Background(), fresh)
 	require.NoError(t, err)
@@ -284,14 +278,14 @@ func TestResourceGrantAuthorityTokensAreIssuerIsolated(t *testing.T) {
 	t.Setenv("SYSTEM_SIGNING_KEY", "")
 	t.Setenv("SYSTEM_AES_KEY", "weknora-test-aes-key-32bytes!!!")
 	f := newGrantAuthorityFixture(t)
-	first := f.issue(t, grantWebContext(f.userID, f.tenantID))
+	first := f.issue(grantWebContext(f.userID, f.tenantID), t)
 
 	// User B (a fixture account) joins the workspace as a live second member and
 	// must receive a token of their own, never this user's.
 	other := "B"
 	require.NoError(t, f.db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status)
 VALUES('B',1,'viewer','active')`).Error)
-	second := f.issue(t, grantWebContext(other, f.tenantID))
+	second := f.issue(grantWebContext(other, f.tenantID), t)
 	require.NotEqual(t, first, second)
 
 	var stored types.ResourceAccessGrant
@@ -402,7 +396,7 @@ VALUES('grant-doc-2',1,?,'file','Second doc','synthetic-local','second.md','fixt
 SELECT 'binding-doc-2',id,tenant_id,'knowledge','grant-doc-2','source_file' FROM resources WHERE physical_path=?`,
 		"local://1/exports/grant.md").Error)
 
-	first := f.issue(t, grantWebContext(f.userID, f.tenantID))
+	first := f.issue(grantWebContext(f.userID, f.tenantID), t)
 	var firstGrant types.ResourceAccessGrant
 	require.NoError(t, f.db.First(&firstGrant).Error)
 	require.Equal(t, f.docID, firstGrant.OwnerID)
@@ -445,7 +439,7 @@ func TestResourceGrantAuthorityRejectsTamperedRows(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newGrantAuthorityFixture(t)
-			token := f.issue(t, grantWebContext(f.userID, f.tenantID))
+			token := f.issue(grantWebContext(f.userID, f.tenantID), t)
 			require.NoError(t, f.db.Exec(tc.mutate).Error)
 			_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
 			require.EqualError(t, err, "resource access grant is invalid or expired")
@@ -457,7 +451,7 @@ func TestResourceGrantAuthorityRejectsTamperedRows(t *testing.T) {
 // denial is indistinguishable from any other invalid token.
 func TestResourceGrantAuthorityNeverWidensOperation(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
-	token := f.issue(t, grantWebContext(f.userID, f.tenantID))
+	token := f.issue(grantWebContext(f.userID, f.tenantID), t)
 
 	var stored types.ResourceAccessGrant
 	require.NoError(t, f.db.First(&stored).Error)
