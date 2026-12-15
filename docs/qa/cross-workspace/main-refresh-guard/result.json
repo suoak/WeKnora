@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "kind": "actual generated remote program rejects local unverified host",
+  "deployment_activated": false,
+  "remote_access_performed": false,
+  "helper_sha256": "7e884cadb8a667e3fbfcad622426ed4d6798ddfadecdba248deb534568bcd34e",
+  "expected_rejection": {
+    "status": "FAIL",
+    "failure_kind": "AssertionError",
+    "failure_stage": "host_or_path_verification",
+    "rollback_attempted": false,
+    "rollback_succeeded": false
+  }
+}

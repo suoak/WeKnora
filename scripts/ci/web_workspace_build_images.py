@@ -12,6 +12,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import tarfile
@@ -37,9 +38,13 @@ def inspect_image(ref):
  return json.loads(subprocess.check_output(['docker','image','inspect',ref],text=True,timeout=20))[0]
 builder=inspect_image('knowhub-cross-space-test:6c67ad5be33c')
 assert builder['Config']['Labels'].get('knowhub.task')=='cross-workspace-qa'
-existing=json.loads(subprocess.check_output(['docker','inspect','knowhub-asset-p0-app-301a0aa1bb35'],text=True,timeout=20))[0]
-assert existing['State']['Running']
-runtime=inspect_image(existing['Image'])
+if cfg.get('runtime_base_image'):
+ runtime=inspect_image(cfg['runtime_base_image'])
+ assert runtime['Config']['Labels'].get('knowhub.task')=='cross-workspace-qa'
+else:
+ existing=json.loads(subprocess.check_output(['docker','inspect','knowhub-asset-p0-app-301a0aa1bb35'],text=True,timeout=20))[0]
+ assert existing['State']['Running']
+ runtime=inspect_image(existing['Image'])
 node=inspect_image('node:22-bookworm')
 nginx=inspect_image('nginx:1.30.3-alpine')
 runtime_tag='knowhub-cross-space-runtime-base:'+cfg['run_id']
@@ -129,12 +134,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--runtime-base-image', help='Immutable existing task image ID for a reproducible main refresh')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     sha = subprocess.check_output(['git', 'rev-parse', '--verify', args.source + '^{commit}'], cwd=root).decode().strip()
     run_id = uuid.uuid4().hex[:12]
     directory = '/mnt/sata0/knowhub-feishu-v2-builds/knowhub-web-image-' + run_id
     cfg = {'source_sha': sha, 'run_id': run_id, 'directory': directory, 'source_sha256': {}}
+    if args.runtime_base_image:
+        if not re.fullmatch(r'sha256:[0-9a-f]{64}', args.runtime_base_image):
+            raise ValueError('Runtime base must be an immutable task image ID')
+        cfg['runtime_base_image'] = args.runtime_base_image
     lock = json.loads(subprocess.check_output(['git', 'show', sha + ':frontend/package-lock.json'], cwd=root))
     dependency = lock['packages']['node_modules/xlsx']
     if dependency['resolved'] != 'https://cdn.sheetjs.com/xlsx-0.20.2/xlsx-0.20.2.tgz':
