@@ -1,0 +1,386 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"sort"
+	"strconv"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/gorm"
+)
+
+// IssueGrantAuthority derives the server-owned issuance evidence for one stored
+// resource from the authenticated caller and the live policies that let that
+// caller read the bytes. It never reads identity from the request body and never
+// falls back to a shared or synthetic identity: an unattributable request is
+// denied, so the catalog refuses to mint a capability row for it.
+//
+// The result pins the exact owner binding, tenant, document/KB, content version
+// and credential that justified the read. Redemption replays those parts against
+// current state; the token itself proves nothing.
+func (l *AssetResourceAccessLoader) IssueGrantAuthority(
+	ctx context.Context, resource *types.StoredResource,
+) (access.GrantAuthority, error) {
+	var empty access.GrantAuthority
+	if l == nil || l.db == nil || resource == nil || resource.ID == "" || resource.TenantID == 0 ||
+		resource.State != types.ResourceStateActive {
+		return empty, access.ErrForbidden
+	}
+	principal, ok := types.PrincipalFromContext(ctx)
+	if !ok || !principal.Valid() {
+		return empty, access.ErrUnauthorized
+	}
+	caller := types.CallerFromContext(ctx)
+	if caller.TenantID == 0 {
+		return empty, access.ErrUnauthorized
+	}
+
+	// A fresh policy phase: no cached portal snapshot and no legacy read scope
+	// carried over from the caller's earlier work.
+	fresh := types.WithPrivateKBOwnerReadFactLoader(types.WithLegacyReadScope(ctx), nil)
+	fresh = access.WithoutPortalReadFactReuse(access.WithoutPortalSnapshotReads(fresh))
+	db := l.db.WithContext(fresh)
+
+	if principal.Type == types.PrincipalSystemTask {
+		return l.issueSystemTaskAuthority(fresh, db, resource, principal, caller)
+	}
+
+	bindings, err := loadResourceOwnerBindings(db, resource)
+	if err != nil {
+		return empty, err
+	}
+	scope, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+
+	switch principal.Type {
+	case types.PrincipalWebUser:
+		if principal.ID != caller.UserID || types.IsSyntheticUserID(principal.ID) {
+			return empty, access.ErrUnauthorized
+		}
+		return l.issueWebAuthority(fresh, db, resource, bindings, principal, caller, scope, keyed)
+	case types.PrincipalIMUser, types.PrincipalMCPEndpoint, types.PrincipalAPITenant,
+		types.PrincipalAPIExternalUser, types.PrincipalEmbedSession, types.PrincipalEmbedVisitor:
+		// Machine principals are authorized by their own live record and the
+		// exact owner binding, never by a borrowed human membership.
+		return l.issueMachineAuthority(fresh, db, resource, bindings, principal, caller, scope, keyed)
+	default:
+		return empty, access.ErrForbidden
+	}
+}
+
+// issueSystemTaskAuthority gives a worker rendering (an admitted task's report
+// download) narrowly scoped provenance. The proof is the task grant the worker
+// itself installed with access.WithKBTaskWrite, never a request value; it must
+// name the resource's workspace and knowledge base. Only an unbound temporary
+// object qualifies, and the row is keyed to that exact object, so a worker can
+// never obtain capability on a document, message or persistent asset.
+func (l *AssetResourceAccessLoader) issueSystemTaskAuthority(
+	fresh context.Context, db *gorm.DB, resource *types.StoredResource,
+	principal types.Principal, caller types.Caller,
+) (access.GrantAuthority, error) {
+	var empty access.GrantAuthority
+	kbID, tenantID, ok := access.TaskKBGrant(fresh)
+	if !ok || tenantID != resource.TenantID || tenantID != caller.TenantID || kbID == "" ||
+		principal.ID != tenantIDString(tenantID)+":"+kbID {
+		return empty, access.ErrForbidden
+	}
+	if resource.Lifecycle != types.ResourceLifecycleTemporary || resource.State != types.ResourceStateActive ||
+		resource.ContentHash == "" {
+		return empty, access.ErrForbidden
+	}
+	var bound int64
+	if err := db.Table("resource_bindings").Where("resource_id=?", resource.ID).Count(&bound).Error; err != nil {
+		return empty, err
+	}
+	// A temporary object that gained an owner is no longer a worker rendering;
+	// it must be read through that owner's own policy.
+	if bound != 0 {
+		return empty, access.ErrForbidden
+	}
+	live, err := knowledgeBaseLive(db, kbID, tenantID)
+	if err != nil {
+		return empty, err
+	}
+	if !live {
+		return empty, access.ErrForbidden
+	}
+	return access.GrantAuthority{
+		PrincipalType: principal.Type, PrincipalID: principal.ID,
+		TenantID: tenantID, OwnerType: types.ResourceOwnerSystemTask, OwnerID: resource.ID,
+		KnowledgeBaseID: kbID, ContentHash: resource.ContentHash, Operation: types.ResourceRead,
+	}, nil
+}
+
+func tenantIDString(tenantID uint64) string {
+	return strconv.FormatUint(tenantID, 10)
+}
+
+func knowledgeBaseLive(db *gorm.DB, kbID string, tenantID uint64) (bool, error) {
+	if kbID == "" || tenantID == 0 {
+		return false, nil
+	}
+	var live int64
+	err := db.Table("knowledge_bases kb").
+		Joins("JOIN tenants t ON t.id=kb.tenant_id AND t.status='active' AND t.deleted_at IS NULL").
+		Where("kb.id=? AND kb.tenant_id=? AND kb.deleted_at IS NULL", kbID, tenantID).
+		Count(&live).Error
+	return live == 1, err
+}
+
+// resourceOwnerBindings lists the durable claims on a resource, deterministically
+// ordered so issuance and redemption agree on which binding was used.
+type resourceOwnerBinding struct {
+	OwnerType string
+	OwnerID   string
+	Relation  string
+}
+
+func loadResourceOwnerBindings(db *gorm.DB, resource *types.StoredResource) ([]resourceOwnerBinding, error) {
+	var bindings []resourceOwnerBinding
+	if err := db.Table("resource_bindings").Select("owner_type,owner_id,relation").
+		Where("resource_id=? AND tenant_id=?", resource.ID, resource.TenantID).
+		Order("owner_type,owner_id").Find(&bindings).Error; err != nil {
+		return nil, err
+	}
+	// A resource always carries at least one owner; an unbound object has no
+	// attributable origin.
+	if len(bindings) == 0 {
+		return nil, access.ErrForbidden
+	}
+	return bindings, nil
+}
+
+// issueWebAuthority composes the human identity chain for issuance: account
+// active, tenant membership live, Personal MCP key still owned by that user, then
+// the ordinary KB share / source / document composition for the exact binding.
+func (l *AssetResourceAccessLoader) issueWebAuthority(
+	fresh context.Context, db *gorm.DB, resource *types.StoredResource,
+	bindings []resourceOwnerBinding, principal types.Principal, caller types.Caller,
+	scope types.TenantAPIKeyScope, keyed bool,
+) (access.GrantAuthority, error) {
+	var empty access.GrantAuthority
+	var identity assetAccessIdentity
+	if err := db.Table("users").Select("id,is_active,is_system_admin,updated_at").
+		Where("id=? AND deleted_at IS NULL", principal.ID).Take(&identity).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return empty, access.ErrForbidden
+		}
+		return empty, err
+	}
+	if !identity.IsActive {
+		return empty, access.ErrUnauthorized
+	}
+	var member types.TenantMember
+	err := db.Table("tenant_members").Where("user_id=? AND tenant_id=? AND deleted_at IS NULL",
+		principal.ID, caller.TenantID).Take(&member).Error
+	memberActive := err == nil && member.Status == types.TenantMemberStatusActive && member.Role.IsValid()
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return empty, err
+	}
+	liveCaller := caller
+	if memberActive {
+		liveCaller.Role = member.Role
+	} else {
+		liveCaller.Role = types.TenantRoleViewer
+	}
+	fresh = types.WithCaller(fresh, liveCaller)
+	keyVersion, keyCtx, err := l.liveAssetCredential(fresh, types.ResourceRead)
+	if err != nil {
+		return empty, err
+	}
+	credentialKeyID := uint64(0)
+	if keyed {
+		credentialKeyID = scope.KeyID
+	}
+	op := types.ResourceRead
+
+	sorted := append([]resourceOwnerBinding(nil), bindings...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].OwnerType != sorted[j].OwnerType {
+			return sorted[i].OwnerType < sorted[j].OwnerType
+		}
+		return sorted[i].OwnerID < sorted[j].OwnerID
+	})
+	for _, binding := range sorted {
+		switch binding.OwnerType {
+		case types.ResourceOwnerKnowledge:
+			kbID, ok := knowledgeBaseOf(db, resource.TenantID, binding.OwnerID)
+			if !ok {
+				continue
+			}
+			ref := access.ResourceRef{TenantID: resource.TenantID, KBID: kbID, KnowledgeID: binding.OwnerID}
+			batch, loadErr := l.loadFacts(keyCtx, op, []access.ResourceRef{ref}, liveCaller, member,
+				memberActive, identity, keyVersion)
+			if loadErr != nil || batch == nil || len(batch.Facts) != 1 {
+				continue
+			}
+			fact := batch.Facts[0]
+			if fact.Versions.Content == "" {
+				continue
+			}
+			if !access.ResourceOperationAllowed(op, fact, nowUTC()) {
+				continue
+			}
+			return access.GrantAuthority{
+				PrincipalType: principal.Type, PrincipalID: principal.ID, UserID: caller.UserID,
+				TenantID: caller.TenantID, CredentialKeyID: credentialKeyID,
+				OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
+				KnowledgeBaseID: kbID, KnowledgeID: binding.OwnerID,
+				DocumentVersion: fact.Versions.Lifecycle, ContentHash: fact.Versions.Content,
+				Operation: op,
+			}, nil
+		case types.ResourceOwnerMessage, types.ResourceOwnerTemporaryDocument:
+			grant := &types.ResourceAccessGrant{
+				IssuerPrincipalType: principal.Type, IssuerPrincipalID: principal.ID,
+				IssuerUserID: caller.UserID, IssuerTenantID: caller.TenantID,
+				OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
+			}
+			// Owner rows live under the resource tenant, which can differ from the
+			// caller's workspace when an object is shared.
+			if !l.liveMachineOwner(db, grant, resource.TenantID) ||
+				denyIfReferenceDetached(db, resource, grant) != nil {
+				continue
+			}
+			return access.GrantAuthority{
+				PrincipalType: principal.Type, PrincipalID: principal.ID, UserID: caller.UserID,
+				TenantID: caller.TenantID, CredentialKeyID: credentialKeyID,
+				OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
+				ContentHash: resource.ContentHash, Operation: op,
+			}, nil
+		}
+	}
+	return empty, access.ErrForbidden
+}
+
+// issueMachineAuthority applies the machine principal policy for issuance: the
+// live record plus the exact durable owner binding. Knowledge-bound machine
+// reads also pin the document content version so a republished document
+// invalidates old links.
+func (l *AssetResourceAccessLoader) issueMachineAuthority(
+	fresh context.Context, db *gorm.DB, resource *types.StoredResource,
+	bindings []resourceOwnerBinding, principal types.Principal, caller types.Caller,
+	scope types.TenantAPIKeyScope, keyed bool,
+) (access.GrantAuthority, error) {
+	var empty access.GrantAuthority
+	credentialKeyID := uint64(0)
+	if keyed && (principal.Type == types.PrincipalAPITenant || principal.Type == types.PrincipalAPIExternalUser ||
+		principal.Type == types.PrincipalMCPEndpoint || scope.ScopeType == types.APIKeyScopeUserMCP) {
+		credentialKeyID = scope.KeyID
+	}
+	if scope.KeyID != 0 && credentialKeyID == 0 &&
+		(principal.Type == types.PrincipalAPITenant || principal.Type == types.PrincipalAPIExternalUser) {
+		return empty, access.ErrForbidden
+	}
+	// A machine request is often attributed to a workspace placeholder account
+	// ("system-<tenant>"). Recording it as IssuerUserID would put a synthetic
+	// user in the capability ledger as if it were an actor; the principal id is
+	// the real attribution for this issuer class.
+	issuerUserID := caller.UserID
+	if types.IsSyntheticUserID(issuerUserID) {
+		issuerUserID = ""
+	}
+	sorted := append([]resourceOwnerBinding(nil), bindings...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].OwnerType != sorted[j].OwnerType {
+			return sorted[i].OwnerType < sorted[j].OwnerType
+		}
+		return sorted[i].OwnerID < sorted[j].OwnerID
+	})
+	for _, binding := range sorted {
+		grant := &types.ResourceAccessGrant{
+			IssuerPrincipalType: principal.Type, IssuerPrincipalID: principal.ID,
+			IssuerUserID: issuerUserID, IssuerTenantID: caller.TenantID,
+			CredentialKeyID: credentialKeyID,
+			OwnerType:       binding.OwnerType, OwnerID: binding.OwnerID,
+		}
+		if !l.liveMachineIssuer(db, grant) {
+			return empty, access.ErrForbidden
+		}
+		if binding.OwnerType == types.ResourceOwnerKnowledge {
+			kbID, ok := knowledgeBaseOf(db, resource.TenantID, binding.OwnerID)
+			if !ok {
+				continue
+			}
+			grant.ResourceID = resource.ID
+			grant.KnowledgeBaseID = kbID
+			grant.KnowledgeID = binding.OwnerID
+			// Pin the content evidence first: the readability check below is the
+			// same function redemption runs, so it must see the exact hash/version
+			// the issued row will carry. Computing it afterwards would deny every
+			// issuance because an unpinned row is unreadable by definition.
+			contentHash, version, ok := machineGrantContentEvidence(db, resource, binding.OwnerID)
+			if !ok {
+				continue
+			}
+			grant.ContentHash = contentHash
+			grant.DocumentVersion = version
+			// The issuer's own live allowlist and, for a shared knowledge base,
+			// the live organization share must still admit this document. The
+			// request path checked them once; redemption re-derives them from the
+			// persisted row, so issuance records only what already passes.
+			if !authorizedKnowledgeBaseForMachine(db, principal.Type, principal.ID,
+				caller.TenantID, kbID) || !l.machineIssuerReachesKnowledgeBase(fresh, db, grant) {
+				continue
+			}
+			if l.denyIfResourceNotReadable(db, grant) != nil {
+				continue
+			}
+			return access.GrantAuthority{
+				PrincipalType: principal.Type, PrincipalID: principal.ID, UserID: issuerUserID,
+				TenantID: caller.TenantID, CredentialKeyID: credentialKeyID,
+				OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
+				KnowledgeBaseID: kbID, KnowledgeID: binding.OwnerID,
+				DocumentVersion: version, ContentHash: contentHash, Operation: types.ResourceRead,
+			}, nil
+		}
+		if !l.liveMachineOwner(db, grant, resource.TenantID) || denyIfReferenceDetached(db, resource, grant) != nil {
+			continue
+		}
+		return access.GrantAuthority{
+			PrincipalType: principal.Type, PrincipalID: principal.ID, UserID: issuerUserID,
+			TenantID: caller.TenantID, CredentialKeyID: credentialKeyID,
+			OwnerType: binding.OwnerType, OwnerID: binding.OwnerID,
+			ContentHash: resource.ContentHash, Operation: types.ResourceRead,
+		}, nil
+	}
+	return empty, access.ErrForbidden
+}
+
+// knowledgeBaseOf resolves the KB a knowledge row currently belongs to. A moved
+// document therefore pins its new KB and the old capability stops matching.
+func knowledgeBaseOf(db *gorm.DB, tenantID uint64, knowledgeID string) (string, bool) {
+	var row struct {
+		KnowledgeBaseID string
+	}
+	if err := db.Table("knowledges").Select("knowledge_base_id").
+		Where("id=? AND tenant_id=? AND deleted_at IS NULL", knowledgeID, tenantID).
+		Take(&row).Error; err != nil || row.KnowledgeBaseID == "" {
+		return "", false
+	}
+	return row.KnowledgeBaseID, true
+}
+
+// machineGrantContentEvidence returns the pinned content hash/version for a
+// machine-issued knowledge read, matching the redemption check exactly.
+func machineGrantContentEvidence(
+	db *gorm.DB, resource *types.StoredResource, knowledgeID string,
+) (string, int64, bool) {
+	var life struct {
+		FileHash         string
+		EmbeddingModelID string
+		UpdatedAt        time.Time
+	}
+	if err := db.Raw(`SELECT k.file_hash,k.updated_at,COALESCE(kb.embedding_model_id,'') AS embedding_model_id
+FROM knowledges k LEFT JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id AND kb.tenant_id=k.tenant_id
+WHERE k.id=? AND k.tenant_id=? AND k.deleted_at IS NULL`,
+		knowledgeID, resource.TenantID).Scan(&life).Error; err != nil {
+		return "", 0, false
+	}
+	if life.UpdatedAt.IsZero() {
+		return "", 0, false
+	}
+	return machineGrantContentHash(resource.ContentHash, life.FileHash, life.UpdatedAt,
+		life.EmbeddingModelID), life.UpdatedAt.UnixNano(), true
+}

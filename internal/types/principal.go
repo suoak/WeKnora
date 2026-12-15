@@ -16,6 +16,11 @@ const (
 	PrincipalEmbedSession    = "embed_session"
 	PrincipalEmbedVisitor    = "embed_visitor"
 	PrincipalMCPEndpoint     = "mcp_endpoint"
+	// PrincipalSystemTask is the narrow provenance for server-side worker
+	// rendering (for example a generated import report) that has no human
+	// issuer. It carries no membership, KB or credential authority of its own;
+	// redemption re-checks the recorded owner and the live source policy.
+	PrincipalSystemTask = "system_task"
 )
 
 // EmbedVisitorHeader is sent by the embed widget to identify a browser visitor
@@ -114,6 +119,17 @@ func MCPEndpointPrincipal(tenantID uint64, endpointID string) Principal {
 	return Principal{
 		Type: PrincipalMCPEndpoint,
 		ID:   fmt.Sprintf("%d:%s", tenantID, endpointID),
+	}
+}
+
+// SystemTaskPrincipal identifies a server-side worker rendering. Its only
+// provenance is the admitted task's workspace and knowledge base: redemption
+// re-checks both live, and grants a temporary, unbound object only. It carries
+// no membership, role or credential authority.
+func SystemTaskPrincipal(tenantID uint64, kbID string) Principal {
+	return Principal{
+		Type: PrincipalSystemTask,
+		ID:   fmt.Sprintf("%d:%s", tenantID, kbID),
 	}
 }
 

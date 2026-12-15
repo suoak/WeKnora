@@ -258,6 +258,13 @@ func faqImportEntriesFileName(taskID string, enqueuedAt int64) (string, error) {
 func (s *knowledgeService) generateFailedEntriesCSV(ctx context.Context,
 	tenantID uint64, taskID string, failedEntries []types.FAQFailedEntry,
 ) (string, error) {
+	// The report is rendered for a task that was admitted to write into one
+	// knowledge base. Attribute the resulting temporary object to that task's
+	// workspace/KB instead of borrowing a human identity; the capability only
+	// covers this unbound temporary object.
+	if kbID, grantTenant, ok := access.TaskKBGrant(ctx); ok && grantTenant == tenantID {
+		ctx = types.WithPrincipal(ctx, types.SystemTaskPrincipal(tenantID, kbID))
+	}
 	// 生成 CSV 内容
 	var buf strings.Builder
 

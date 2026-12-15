@@ -38,6 +38,7 @@ import (
 	gormlog "gorm.io/gorm/logger"
 
 	"github.com/Tencent/WeKnora/internal/agent/approval"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	dorisRepo "github.com/Tencent/WeKnora/internal/application/repository/retriever/doris"
 	elasticsearchRepoV7 "github.com/Tencent/WeKnora/internal/application/repository/retriever/elasticsearch/v7"
@@ -268,9 +269,6 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Decorate(service.ConfigureChunkDocumentReads))
 	must(container.Decorate(service.ConfigureKnowledgeBaseDocumentReads))
 	must(container.Provide(middleware.NewDocumentCoreReadBoundary))
-	must(container.Provide(service.NewPortalPersonalKnowledge))
-	must(container.Provide(service.NewAssetResourceAccessLoader))
-	must(container.Provide(service.NewAssetLifecycleService))
 	must(container.Provide(mcpserver.NewConfiguredPersonalServer))
 	must(container.Provide(service.NewPersonalContent))
 	must(container.Decorate(mcpserver.ConfigurePersonalContentServer))
@@ -333,10 +331,34 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(repository.NewStorageBackendRepository))
 	must(container.Provide(repository.NewResourceRepository))
 	must(container.Provide(repository.NewTemporaryDocumentRepository))
-	must(container.Provide(service.NewResourceCatalog))
 	// TenantStoreOwnership adapter used by the retriever factory functions
 	// to verify that a resolved VectorStore belongs to the caller's tenant.
+	// Register it (and every service the grant-authority adapter composes)
+	// before any provider resolves the resource catalog: the loader pulls in
+	// PortalPersonalKnowledge, which requires this ownership adapter.
 	must(container.Provide(retriever.NewVectorStoreRepoOwnership))
+	must(container.Provide(service.NewPortalPersonalKnowledge))
+	must(container.Provide(service.NewAssetResourceAccessLoader))
+	must(container.Provide(service.NewAssetLifecycleService))
+	// The catalog mints and redeems resource capability URLs. Its authority
+	// adapter is wired at construction, before the catalog is ever handed to a
+	// caller, so there is no interval in which a live catalog lacks an adapter
+	// and the many direct NewResourceCatalog test/worker call sites keep
+	// working with a fail-closed default.
+	must(container.Provide(func(
+		repo interfaces.ResourceRepository,
+		loader *service.AssetResourceAccessLoader,
+	) (interfaces.ResourceCatalog, error) {
+		catalog := service.NewResourceCatalog(repo)
+		setter, ok := catalog.(interface {
+			SetGrantAuthority(access.GrantAuthorityIssuer, access.IssuedGrantRevalidator)
+		})
+		if !ok {
+			return nil, fmt.Errorf("resource catalog does not accept a grant authority adapter")
+		}
+		setter.SetGrantAuthority(loader, loader)
+		return catalog, nil
+	}))
 	must(container.Provide(service.NewWebSearchService))
 	must(container.Provide(service.NewWebSearchProviderService))
 	must(container.Provide(NewEngineFactory))
