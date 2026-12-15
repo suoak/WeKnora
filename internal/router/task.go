@@ -417,6 +417,7 @@ func startAsynqPool(
 // document-related asynq payload. Kept narrow so we don't accidentally
 // depend on the full payload schema and survive future field churn.
 type deadLetterKnowledgePayload struct {
+	types.AssetTaskContext
 	TenantID        uint64 `json:"tenant_id"`
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	KnowledgeID     string `json:"knowledge_id,omitempty"`
@@ -499,7 +500,8 @@ func newDeadLetterKnowledgeFailer(
 		return nil
 	}
 	return func(ctx context.Context, t *asynq.Task, taskErr error) {
-		if t == nil || taskErr == nil || errors.Is(taskErr, asynq.SkipRetry) {
+		if t == nil || taskErr == nil || errors.Is(taskErr, asynq.SkipRetry) ||
+			errors.Is(taskErr, types.ErrAssetNotVisible) || errors.Is(taskErr, types.ErrAssetTaskSuperseded) {
 			return
 		}
 		if t.Type() == types.TypeKnowledgeListDelete {
@@ -520,6 +522,18 @@ func newDeadLetterKnowledgeFailer(
 		// only that reconciler may fail the parent after its bounded budget.
 		if probe.OrdinaryEmbeddingID != 0 {
 			return
+		}
+		// Reconstruct the exact persisted task authority independently of the
+		// handler/request context. The returned fence also protects the status CAS
+		// if a lifecycle transition races this callback's read.
+		if guard, ok := repo.(interface {
+			AssetTaskContext(context.Context, uint64, string, string, int64) (context.Context, bool, error)
+		}); ok {
+			guarded, _, err := guard.AssetTaskContext(ctx, probe.TenantID, probe.KnowledgeID, "", probe.LifecycleVersion)
+			if err != nil {
+				return
+			}
+			ctx = guarded
 		}
 		row, err := repo.GetKnowledgeByID(ctx, probe.TenantID, probe.KnowledgeID)
 		if err != nil || row == nil || row.ID != probe.KnowledgeID || row.TenantID != probe.TenantID ||

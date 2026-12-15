@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/middleware/asynqdl"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/hibiken/asynq"
@@ -94,5 +95,31 @@ func TestAssetWorkerBlocksLegacyDestructionBeforeHandler(t *testing.T) {
 	for _, kind := range []string{types.TypeKnowledgeListDelete, types.TypeKBDelete} {
 		require.NoError(t, handler(context.Background(), asynq.NewTask(kind,
 			[]byte(`{"tenant_id":7,"knowledge_ids":["doc"],"knowledge_base_id":"kb"}`))))
+	}
+}
+
+func TestAssetWorkerMidHandlerSupersededSkipsFailureCallback(t *testing.T) {
+	for _, failure := range []error{types.ErrAssetNotVisible, types.ErrAssetTaskSuperseded, errors.New("provider unavailable")} {
+		t.Run(failure.Error(), func(t *testing.T) {
+			repo := &assetTaskTestRepository{admit: func(ctx context.Context, _ uint64, id, _ string, version int64) (context.Context, bool, error) {
+				return types.WithAssetTaskFence(ctx, id, version), true, nil
+			}}
+			calls, callbacks := 0, 0
+			handler := withAssetTaskFence(assetTaskTestService{repo: repo}, func(context.Context, *asynq.Task) error {
+				calls++
+				return errors.Join(errors.New("write rejected"), failure)
+			})
+			wrapped := asynqdl.MiddlewareWithCallback(nil, func(context.Context, *asynq.Task, error) { callbacks++ })(asynq.HandlerFunc(handler))
+			err := wrapped.ProcessTask(context.Background(), asynq.NewTask(types.TypeDocumentProcess,
+				[]byte(`{"tenant_id":7,"knowledge_id":"doc","lifecycle_version":3}`)))
+			require.Equal(t, 1, calls)
+			if errors.Is(failure, types.ErrAssetNotVisible) || errors.Is(failure, types.ErrAssetTaskSuperseded) {
+				require.NoError(t, err)
+				require.Zero(t, callbacks)
+			} else {
+				require.ErrorIs(t, err, failure)
+				require.Equal(t, 1, callbacks)
+			}
+		})
 	}
 }
