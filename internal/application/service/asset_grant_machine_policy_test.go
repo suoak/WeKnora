@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,11 +35,13 @@ VALUES('channel-1',1,'agent-1','feishu',1)`).Error)
 		require.NoError(t, f.db.Create(&types.EmbedChannel{
 			ID: "embed-1", TenantID: f.tenantID, AgentID: "agent-1", Enabled: true, PublishToken: "fixture-publish-token",
 		}).Error)
-		principal = types.EmbedSessionPrincipal(f.tenantID, "embed-1", "embed-session")
-		require.NoError(t, f.db.Create(&types.Session{
-			ID: "embed-session", TenantID: f.tenantID, UserID: principal.StorageID(),
+		session := &types.Session{
+			TenantID:    f.tenantID,
 			Description: EmbedSessionDescription("embed-1"),
-		}).Error)
+		}
+		require.NoError(t, f.db.Create(session).Error)
+		principal = types.EmbedSessionPrincipal(f.tenantID, "embed-1", session.ID)
+		require.NoError(t, f.db.Model(session).Update("user_id", principal.StorageID()).Error)
 	default:
 		t.Fatalf("unsupported machine fixture %q", kind)
 	}
@@ -85,9 +88,9 @@ VALUES('revoked-source',1,'grant-kb','source','external','grant-doc','revoked')`
 			case types.PrincipalEmbedSession:
 				mutations["disabled channel"] = `UPDATE embed_channels SET enabled=0`
 				mutations["removed publish token"] = `UPDATE embed_channels SET publish_token=''`
-				mutations["deleted session"] = `UPDATE sessions SET deleted_at=CURRENT_TIMESTAMP WHERE id='embed-session'`
-				mutations["changed session owner"] = `UPDATE sessions SET user_id='other' WHERE id='embed-session'`
-				mutations["changed channel marker"] = `UPDATE sessions SET description='other' WHERE id='embed-session'`
+				mutations["deleted session"] = `UPDATE sessions SET deleted_at=CURRENT_TIMESTAMP WHERE id=?`
+				mutations["changed session owner"] = `UPDATE sessions SET user_id='other' WHERE id=?`
+				mutations["changed channel marker"] = `UPDATE sessions SET description='other' WHERE id=?`
 				mutations["missing agent"] = `UPDATE embed_channels SET agent_id='missing'`
 				mutations["removed KB"] = `UPDATE custom_agents SET config='{"kb_selection_mode":"selected","knowledge_bases":[]}'`
 			}
@@ -104,7 +107,16 @@ ON CONFLICT DO NOTHING`).Error)
 					require.Empty(t, grant.IssuerUserID)
 					_, err := f.catalog.ResolveAccessGrant(context.Background(), token)
 					require.NoError(t, err)
-					require.NoError(t, f.db.Exec(sql).Error)
+					var args []any
+					if strings.Contains(sql, "?") {
+						principal, _ := types.PrincipalFromContext(ctx)
+						args = append(args, strings.SplitN(principal.ID, ":", 3)[2])
+					}
+					mutation := f.db.Exec(sql, args...)
+					require.NoError(t, mutation.Error)
+					if len(args) != 0 {
+						require.EqualValues(t, 1, mutation.RowsAffected, "the mutation targets the live embed session")
+					}
 					_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 					require.Error(t, err)
 					_, err = f.loader.RevalidateIssuedGrantContext(ctx, storedMachineGrant(t, f))
@@ -152,13 +164,41 @@ func TestMachineGrantContextUsesLiveEndpointScope(t *testing.T) {
 	require.ErrorIs(t, live.Err(), context.Canceled)
 }
 
+func TestMachineGrantEmbedSessionQueryUsesRebuiltIdentity(t *testing.T) {
+	f := newGrantAuthorityFixture(t)
+	ctx := machineFixtureContext(t, f, types.PrincipalEmbedSession)
+	principal, _ := types.PrincipalFromContext(ctx)
+	queries := 0
+	require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("test:embed-machine-identity",
+		func(tx *gorm.DB) {
+			if tx.Statement.Table != "sessions" {
+				return
+			}
+			queries++
+			loaded, ok := types.PrincipalFromContext(tx.Statement.Context)
+			caller := types.CallerFromContext(tx.Statement.Context)
+			if !ok || loaded != principal || caller.TenantID != f.tenantID || caller.UserID != "" ||
+				caller.Role != types.TenantRoleViewer {
+				tx.AddError(access.ErrForbidden)
+			}
+		}))
+	t.Cleanup(func() { require.NoError(t, f.db.Callback().Query().Remove("test:embed-machine-identity")) })
+	_, _, err := f.loader.liveMachineContext(ctx, &types.ResourceAccessGrant{
+		IssuerPrincipalType: principal.Type, IssuerPrincipalID: principal.ID, IssuerTenantID: f.tenantID,
+	})
+	require.NoError(t, err)
+	require.Positive(t, queries, "the session policy must run with server-rebuilt machine identity")
+}
+
 func TestMachineGrantVisitorAndForgedSessionDenied(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
 	ctx := machineFixtureContext(t, f, types.PrincipalEmbedSession)
+	current, _ := types.PrincipalFromContext(ctx)
+	sessionID := strings.SplitN(current.ID, ":", 3)[2]
 	for _, principal := range []types.Principal{
 		types.EmbedVisitorPrincipal(1, "embed-1", "forged-visitor"),
 		types.EmbedSessionPrincipal(1, "embed-1", "other-session"),
-		types.EmbedSessionPrincipal(1, "other-channel", "embed-session"),
+		types.EmbedSessionPrincipal(1, "other-channel", sessionID),
 	} {
 		_, err := f.catalog.CreateAccessGrant(types.WithPrincipal(ctx, principal), f.ref, time.Hour)
 		require.ErrorIs(t, err, access.ErrForbidden)
@@ -202,12 +242,13 @@ func TestMachineGrantMessageAndTemporaryOwnerIsolation(t *testing.T) {
 				f := newGrantAuthorityFixture(t)
 				ctx := machineFixtureContext(t, f, kind)
 				p, _ := types.PrincipalFromContext(ctx)
-				sessionID := "embed-session"
+				sessionID := ""
 				if kind != types.PrincipalEmbedSession {
-					sessionID = "machine-session"
-					require.NoError(t, f.db.Create(&types.Session{
-						ID: sessionID, TenantID: 1, UserID: p.StorageID(),
-					}).Error)
+					session := &types.Session{TenantID: 1, UserID: p.StorageID()}
+					require.NoError(t, f.db.Create(session).Error)
+					sessionID = session.ID
+				} else {
+					sessionID = strings.SplitN(p.ID, ":", 3)[2]
 				}
 				if kind == types.PrincipalIMUser {
 					require.NoError(t, f.db.Exec(`INSERT INTO im_channel_sessions
@@ -226,26 +267,32 @@ VALUES('mapping','feishu','external-user','chat',?,1,'agent-1','channel-1','acti
 						Status: types.TemporaryDocumentStatusReady, ExpiresAt: time.Now().Add(time.Hour),
 					}).Error)
 				} else {
-					require.NoError(t, f.db.Create(&types.Message{ID: ownerID, SessionID: sessionID, Content: ref}).Error)
+					message := &types.Message{SessionID: sessionID, Content: ref}
+					require.NoError(t, f.db.Create(message).Error)
+					ownerID = message.ID
 				}
 				require.NoError(t, f.catalog.Bind(ctx, ref, ownerType, ownerID, types.ResourceRelationExtractedImage))
 				token, err := f.catalog.CreateAccessGrant(ctx, ref, time.Hour)
 				require.NoError(t, err)
+				issued := storedMachineGrant(t, f)
+				require.Equal(t, ownerID, issued.OwnerID, "the capability names the row created by the real hook")
+				require.Equal(t, string(types.ResourceRead), issued.Operation, "the fixture binds a derived image")
 				_, err = f.catalog.ResolveAccessGrant(context.Background(), token)
 				require.NoError(t, err)
 				if kind == types.PrincipalIMUser {
 					require.NoError(t, f.db.Exec(`UPDATE im_channel_sessions SET user_id='other-user'`).Error)
 				} else if kind == types.PrincipalEmbedSession {
-					require.NoError(t, f.db.Create(&types.Session{
-						ID: "other-session", TenantID: 1, UserID: p.StorageID(),
+					other := &types.Session{
+						TenantID: 1, UserID: p.StorageID(),
 						Description: EmbedSessionDescription("embed-1"),
-					}).Error)
+					}
+					require.NoError(t, f.db.Create(other).Error)
 					ownerTable := "messages"
 					if temporary {
 						ownerTable = "temporary_documents"
 					}
 					require.NoError(t, f.db.Table(ownerTable).Where("id=?", ownerID).
-						Update("session_id", "other-session").Error)
+						Update("session_id", other.ID).Error)
 				} else {
 					require.NoError(t, f.db.Exec(`UPDATE sessions SET user_id='other-owner' WHERE id=?`, sessionID).Error)
 				}
@@ -284,18 +331,19 @@ func TestMachineGrantCurrentDocumentPolicyAndDownload(t *testing.T) {
 func bindMachineFixtureOwner(t *testing.T, f *grantAuthorityFixture, ctx context.Context, ownerType string) {
 	t.Helper()
 	p, _ := types.PrincipalFromContext(ctx)
-	sessionID := "embed-session"
+	sessionID := ""
 	if p.Type == types.PrincipalMCPEndpoint {
-		sessionID = "endpoint-session"
-		require.NoError(t, f.db.Create(&types.Session{
-			ID: sessionID, TenantID: f.tenantID, UserID: p.StorageID(),
-		}).Error)
+		session := &types.Session{TenantID: f.tenantID, UserID: p.StorageID()}
+		require.NoError(t, f.db.Create(session).Error)
+		sessionID = session.ID
+	} else {
+		sessionID = strings.SplitN(p.ID, ":", 3)[2]
 	}
 	ownerID := "independent-owner"
 	if ownerType == types.ResourceOwnerMessage {
-		require.NoError(t, f.db.Create(&types.Message{
-			ID: ownerID, SessionID: sessionID, Role: "assistant", Content: "![](" + f.ref + ")",
-		}).Error)
+		message := &types.Message{SessionID: sessionID, Role: "assistant", Content: "![](" + f.ref + ")"}
+		require.NoError(t, f.db.Create(message).Error)
+		ownerID = message.ID
 	} else {
 		require.NoError(t, f.db.Create(&types.TemporaryDocument{
 			ID: ownerID, TenantID: f.tenantID, SessionID: sessionID, ResourceRef: f.ref,
