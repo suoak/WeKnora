@@ -4,6 +4,10 @@ P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测�
 
 ## 最新权威快照（2026-12-16）
 
+- 03:50：资源只读复测恢复后，0b96ca58a完整原生attempt1按原门禁正常准入并运行，源码含fcd45d0b6/08f66ffb3修复。当前已有与d00同源的unindexed单例FAIL，不算通过，仍运行其余完整用例；应用构建/新部署NOT_RUN。0b前端重新构建并校验源码标记PASS。根7625bc6aa另按审查建议统一Finalize预检proof门控，尚待后续统一版本回归；未部署测试或生产。
+- d00实际PG证据已完成：父锁/当前来源/事务savepoint/回滚/处理器鉴权PASS；大文档8种操作PASS、unindexed清理FAIL（入口在精确行准入前加载跨归属Chunk导致拒绝）。原开发者task_7ce977477f88/ctx_ae7c0eec677b只修复该入口的候选发现/准入顺序，原跨租户/跨KB/局部Chunk及大批次断言保留。证据ci-d00c96357-observer.md。GitHub曾出现临时SSL推送失败，readback确认远端d00；待该有界修复集成后统一推送，避免取消未收集完的独立PG证据。
+- Wiki关联生产修复fcd45d0b6/08f66ffb3已合入0b，独立Gemini4Hydrogen复核确认浏览器候选检查、最终原caller文档校验及删除hold后的普通生产者证明边界在源码关闭；作者本地仓库33 PASS/2个PG用例NOT_RUN，不冒充完整服务/PG/应用验收。Wiki读取不赋予原文档、Chunk或资源权限。证据wiki-08f66ffb3-final-review.md。
+
 - 03:30：已合入fixture-only 7b7be78f0，经真实回收/恢复/贡献核验及受控删除构建索引历史状态。更正此前定位：原始失败在held页面deleted_at更新，不能声称resolved_at元数据本身被触发器禁止。d00c96357原样本地仓库Wiki重跑21 PASS、0 FAIL、2个PG用例NOT_RUN，整体PARTIAL，证据wiki-repository-windows-d00c96357.json。
 - f11实际P0安全CI49624937420仍FAIL：/revoked及/revocation_rejoin在成功B-only生成后读取页面record not found（service测试317行）。原开发者task_d54ae7c86a45/ctx_ad01b2cbb835与独立Antigravity task_60965a7e749e/ctx_9485ac750fcb分别追踪当前正常Wiki读取权限/来源证明，禁止用Raw私有读取替换可见性证明。证据ci-gates-f11b70f00-observation-1.json、ci-safety-f11b70f00-failure.json。
 - 最新远端候选d00c9635737e74f069d994828f68be71aa8939dc仅加fixture修正及CI执行条件：在PG夹具准备成功后，即使服务测试失败也继续独立PG隔离与处理器用例，整轮仍保留FAIL。该条件不忽略失败、不绕过校验。f11未完成job可能被新候选取消，不能算PASS。03:28主机I/O PSI=56.73，资源门禁继续BLOCKED，测试应用仍2df。

@@ -1,0 +1,1402 @@
+{
+  "head_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+  "observed_at": "2026-12-15T19:43:43.223847+00:00",
+  "model": "UNKNOWN",
+  "role": "read-only CI observer",
+  "repository": "suoak/WeKnora",
+  "pr": 633,
+  "overall": "FAIL; no P0 approval",
+  "gate_results": [
+    {
+      "gate": "Knowledge asset protection P0",
+      "result": "FAIL",
+      "run_id": 49627329744,
+      "head_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+      "status": "completed",
+      "conclusion": "failure",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T19:42:38Z",
+          "conclusion": "failure",
+          "databaseId": 152838613735,
+          "name": "safety",
+          "startedAt": "2026-12-15T19:27:19Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:27:22Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:27:20Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:28:03Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "startedAt": "2026-12-15T19:27:22Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:28:13Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v4",
+              "number": 3,
+              "startedAt": "2026-12-15T19:28:03Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:28:49Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v5",
+              "number": 4,
+              "startedAt": "2026-12-15T19:28:13Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:29:04Z",
+              "conclusion": "success",
+              "name": "Native dependencies",
+              "number": 5,
+              "startedAt": "2026-12-15T19:28:49Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:29:05Z",
+              "conclusion": "success",
+              "name": "Prepare isolated PostgreSQL vector mutation fixtures",
+              "number": 6,
+              "startedAt": "2026-12-15T19:29:04Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:29:05Z",
+              "conclusion": "success",
+              "name": "Format and whitespace",
+              "number": 7,
+              "startedAt": "2026-12-15T19:29:05Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:29:11Z",
+              "conclusion": "success",
+              "name": "Policy boundaries and lifecycle visibility",
+              "number": 8,
+              "startedAt": "2026-12-15T19:29:05Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:34:21Z",
+              "conclusion": "failure",
+              "name": "Real service deletion and reparse regressions",
+              "number": 9,
+              "startedAt": "2026-12-15T19:29:11Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:17Z",
+              "conclusion": "failure",
+              "name": "Lifecycle read and worker isolation",
+              "number": 10,
+              "startedAt": "2026-12-15T19:34:21Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:32Z",
+              "conclusion": "success",
+              "name": "Real move and copy enqueue authorization",
+              "number": 11,
+              "startedAt": "2026-12-15T19:42:17Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:33Z",
+              "conclusion": "success",
+              "name": "Run actions/upload-artifact@v4",
+              "number": 12,
+              "startedAt": "2026-12-15T19:42:32Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:33Z",
+              "conclusion": "skipped",
+              "name": "Post Run actions/setup-go@v5",
+              "number": 22,
+              "startedAt": "2026-12-15T19:42:33Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:33Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v4",
+              "number": 23,
+              "startedAt": "2026-12-15T19:42:33Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:34Z",
+              "conclusion": "success",
+              "name": "Stop containers",
+              "number": 24,
+              "startedAt": "2026-12-15T19:42:33Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:34Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 25,
+              "startedAt": "2026-12-15T19:42:34Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627329744/job/152838613735"
+        }
+      ]
+    },
+    {
+      "gate": "Go Lint",
+      "result": "PARTIAL",
+      "run_id": 49627329173,
+      "head_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+      "status": "in_progress",
+      "conclusion": "",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T19:38:43Z",
+          "conclusion": "success",
+          "databaseId": 152838646063,
+          "name": "detect lint modules",
+          "startedAt": "2026-12-15T19:38:22Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:38:23Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:38:23Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:38:40Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T19:38:23Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:38:41Z",
+              "conclusion": "success",
+              "name": "Detect changed modules",
+              "number": 3,
+              "startedAt": "2026-12-15T19:38:40Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:38:41Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 6,
+              "startedAt": "2026-12-15T19:38:41Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:38:41Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 7,
+              "startedAt": "2026-12-15T19:38:41Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627329173/job/152838646063"
+        },
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "databaseId": 152847179092,
+          "name": "golangci-lint (.)",
+          "startedAt": "2026-12-15T19:41:44Z",
+          "status": "in_progress",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:41:47Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:41:45Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:01Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T19:41:47Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:32Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T19:42:01Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Run golangci/golangci-lint-action@v9",
+              "number": 4,
+              "startedAt": "2026-12-15T19:42:32Z",
+              "status": "in_progress"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run golangci/golangci-lint-action@v9",
+              "number": 6,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 7,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/checkout@v6",
+              "number": 8,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627329173/job/152847179092"
+        }
+      ]
+    },
+    {
+      "gate": "Frontend",
+      "result": "PARTIAL",
+      "run_id": 49627329251,
+      "head_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+      "status": "in_progress",
+      "conclusion": "",
+      "jobs": [
+        {
+          "completedAt": "2026-12-15T19:31:17Z",
+          "conclusion": "success",
+          "databaseId": 152838830485,
+          "name": "Docker multi-stage image",
+          "startedAt": "2026-12-15T19:29:30Z",
+          "status": "completed",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:29:32Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:29:31Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:29:41Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T19:29:32Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:31:13Z",
+              "conclusion": "success",
+              "name": "Build UI image",
+              "number": 3,
+              "startedAt": "2026-12-15T19:29:41Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:31:14Z",
+              "conclusion": "success",
+              "name": "Test embed and MCP proxy routes",
+              "number": 4,
+              "startedAt": "2026-12-15T19:31:13Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:31:14Z",
+              "conclusion": "success",
+              "name": "Post Run actions/checkout@v6",
+              "number": 8,
+              "startedAt": "2026-12-15T19:31:14Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:31:14Z",
+              "conclusion": "success",
+              "name": "Complete job",
+              "number": 9,
+              "startedAt": "2026-12-15T19:31:14Z",
+              "status": "completed"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627329251/job/152838830485"
+        },
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "databaseId": 152838831121,
+          "name": "Test, type-check, and build",
+          "startedAt": "2026-12-15T19:38:42Z",
+          "status": "in_progress",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:38:44Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:38:43Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:38:56Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T19:38:44Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:38:58Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-node@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T19:38:56Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:39:09Z",
+              "conclusion": "success",
+              "name": "Install dependencies",
+              "number": 4,
+              "startedAt": "2026-12-15T19:38:58Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:40:30Z",
+              "conclusion": "success",
+              "name": "Run tests",
+              "number": 5,
+              "startedAt": "2026-12-15T19:39:09Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:41:19Z",
+              "conclusion": "success",
+              "name": "Folder catalog browser regression",
+              "number": 6,
+              "startedAt": "2026-12-15T19:40:30Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:41:24Z",
+              "conclusion": "success",
+              "name": "Office preflight browser regression",
+              "number": 7,
+              "startedAt": "2026-12-15T19:41:19Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:41:57Z",
+              "conclusion": "success",
+              "name": "Type-check",
+              "number": 8,
+              "startedAt": "2026-12-15T19:41:24Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:17Z",
+              "conclusion": "success",
+              "name": "Portal silent refresh browser regression",
+              "number": 9,
+              "startedAt": "2026-12-15T19:41:57Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:43:13Z",
+              "conclusion": "success",
+              "name": "Build",
+              "number": 10,
+              "startedAt": "2026-12-15T19:42:17Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Upload reliability browser regression",
+              "number": 11,
+              "startedAt": "2026-12-15T19:43:13Z",
+              "status": "in_progress"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Upload reliability browser evidence",
+              "number": 12,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/setup-node@v6",
+              "number": 23,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/checkout@v6",
+              "number": 24,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627329251/job/152838831121"
+        }
+      ]
+    },
+    {
+      "gate": "Personal MCP content validation",
+      "result": "PARTIAL",
+      "run_id": 49627329730,
+      "head_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+      "status": "in_progress",
+      "conclusion": "",
+      "jobs": [
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "databaseId": 152838614803,
+          "name": "linux",
+          "startedAt": "2026-12-15T19:37:26Z",
+          "status": "in_progress",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:37:29Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:37:26Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:37:39Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T19:37:29Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:38:03Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T19:37:39Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:41:44Z",
+              "conclusion": "success",
+              "name": "Format and build",
+              "number": 4,
+              "startedAt": "2026-12-15T19:38:03Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Full related package regression",
+              "number": 5,
+              "startedAt": "2026-12-15T19:41:44Z",
+              "status": "in_progress"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Content admission race regression",
+              "number": 6,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Vet",
+              "number": 7,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 13,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/checkout@v6",
+              "number": 14,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627329730/job/152838614803"
+        }
+      ]
+    },
+    {
+      "gate": "Wiki recovery regressions",
+      "result": "PARTIAL",
+      "run_id": 49627329381,
+      "head_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+      "status": "in_progress",
+      "conclusion": "",
+      "jobs": [
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "databaseId": 152838761949,
+          "name": "Wiki recovery and provenance regression",
+          "startedAt": "2026-12-15T19:39:57Z",
+          "status": "in_progress",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:39:59Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:39:58Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:40:26Z",
+              "conclusion": "success",
+              "name": "Initialize containers",
+              "number": 2,
+              "startedAt": "2026-12-15T19:39:59Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:40:36Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T19:40:26Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:41:01Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 4,
+              "startedAt": "2026-12-15T19:40:36Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Run Wiki recovery and provenance regressions with race detection",
+              "number": 5,
+              "startedAt": "2026-12-15T19:41:01Z",
+              "status": "in_progress"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Run historical regeneration and snapshot cases on real PostgreSQL",
+              "number": 6,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Retain native Wiki scope, routing and partial-result regressions",
+              "number": 7,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Verify default published-source refresh on real PostgreSQL",
+              "number": 8,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Verify exact single-page archive continuation on PostgreSQL and Redis",
+              "number": 9,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Verify atomic finalize batches on real PostgreSQL",
+              "number": 10,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Verify authenticated manual Wiki provenance on real PostgreSQL",
+              "number": 11,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Build operator regeneration command",
+              "number": 12,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Verify traced inputs and reversible directory governance on PostgreSQL",
+              "number": 13,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Run actions/upload-artifact@v6",
+              "number": 14,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 26,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/checkout@v6",
+              "number": 27,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Stop containers",
+              "number": 28,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627329381/job/152838761949"
+        }
+      ]
+    },
+    {
+      "gate": "App",
+      "result": "PARTIAL",
+      "run_id": 49627330000,
+      "head_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+      "status": "in_progress",
+      "conclusion": "",
+      "jobs": [
+        {
+          "completedAt": "0001-01-01T00:00:00Z",
+          "conclusion": "",
+          "databaseId": 152838817102,
+          "name": "Format, vet, test, and build",
+          "startedAt": "2026-12-15T19:42:39Z",
+          "status": "in_progress",
+          "steps": [
+            {
+              "completedAt": "2026-12-15T19:42:41Z",
+              "conclusion": "success",
+              "name": "Set up job",
+              "number": 1,
+              "startedAt": "2026-12-15T19:42:40Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:42:58Z",
+              "conclusion": "success",
+              "name": "Run actions/checkout@v6",
+              "number": 2,
+              "startedAt": "2026-12-15T19:42:41Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:43:08Z",
+              "conclusion": "success",
+              "name": "Run actions/setup-go@v6",
+              "number": 3,
+              "startedAt": "2026-12-15T19:42:58Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:43:34Z",
+              "conclusion": "success",
+              "name": "Download modules",
+              "number": 4,
+              "startedAt": "2026-12-15T19:43:08Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:43:34Z",
+              "conclusion": "success",
+              "name": "Verify third-party notices and source bundle",
+              "number": 5,
+              "startedAt": "2026-12-15T19:43:34Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:43:35Z",
+              "conclusion": "success",
+              "name": "Check formatting",
+              "number": 6,
+              "startedAt": "2026-12-15T19:43:34Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:43:35Z",
+              "conclusion": "success",
+              "name": "Verify generated model catalog",
+              "number": 7,
+              "startedAt": "2026-12-15T19:43:35Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "2026-12-15T19:43:35Z",
+              "conclusion": "success",
+              "name": "Verify Git hook test coverage",
+              "number": 8,
+              "startedAt": "2026-12-15T19:43:35Z",
+              "status": "completed"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Vet and test",
+              "number": 9,
+              "startedAt": "2026-12-15T19:43:35Z",
+              "status": "in_progress"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Build server",
+              "number": 10,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/setup-go@v6",
+              "number": 19,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            },
+            {
+              "completedAt": "0001-01-01T00:00:00Z",
+              "conclusion": "",
+              "name": "Post Run actions/checkout@v6",
+              "number": 20,
+              "startedAt": "0001-01-01T00:00:00Z",
+              "status": "pending"
+            }
+          ],
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49627330000/job/152838817102"
+        }
+      ]
+    }
+  ],
+  "critical_steps": [
+    {
+      "completedAt": "2026-12-15T19:29:05Z",
+      "conclusion": "success",
+      "name": "Prepare isolated PostgreSQL vector mutation fixtures",
+      "number": 6,
+      "startedAt": "2026-12-15T19:29:04Z",
+      "status": "completed"
+    },
+    {
+      "completedAt": "2026-12-15T19:34:21Z",
+      "conclusion": "failure",
+      "name": "Real service deletion and reparse regressions",
+      "number": 9,
+      "startedAt": "2026-12-15T19:29:11Z",
+      "status": "completed"
+    },
+    {
+      "completedAt": "2026-12-15T19:42:17Z",
+      "conclusion": "failure",
+      "name": "Lifecycle read and worker isolation",
+      "number": 10,
+      "startedAt": "2026-12-15T19:34:21Z",
+      "status": "completed"
+    },
+    {
+      "completedAt": "2026-12-15T19:42:32Z",
+      "conclusion": "success",
+      "name": "Real move and copy enqueue authorization",
+      "number": 11,
+      "startedAt": "2026-12-15T19:42:17Z",
+      "status": "completed"
+    }
+  ],
+  "actual_failed_events": [
+    {
+      "step": "Real service deletion and reparse regressions",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiAssetRepairReducedSourceModelInputs/revoked",
+      "result": "fail",
+      "elapsed": 1.66,
+      "time": "2026-12-15T19:33:21.722711784Z"
+    },
+    {
+      "step": "Real service deletion and reparse regressions",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin",
+      "result": "fail",
+      "elapsed": 2.89,
+      "time": "2026-12-15T19:33:26.516953447Z"
+    },
+    {
+      "step": "Real service deletion and reparse regressions",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": "TestWikiAssetRepairReducedSourceModelInputs",
+      "result": "fail",
+      "elapsed": 9.83,
+      "time": "2026-12-15T19:33:28.641740114Z"
+    },
+    {
+      "step": "Real service deletion and reparse regressions",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "test": null,
+      "result": "fail",
+      "elapsed": 248.923,
+      "time": "2026-12-15T19:34:20.924167238Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/unindexed",
+      "result": "fail",
+      "elapsed": 8.61,
+      "time": "2026-12-15T19:35:19.490676152Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings",
+      "result": "fail",
+      "elapsed": 402.42,
+      "time": "2026-12-15T19:41:23.997343559Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": null,
+      "result": "fail",
+      "elapsed": 458.728,
+      "time": "2026-12-15T19:42:17.400943246Z"
+    }
+  ],
+  "bounded_failure_excerpts": [
+    {
+      "step": "Real service deletion and reparse regressions",
+      "test": "TestWikiAssetRepairReducedSourceModelInputs/revoked",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "lines": [
+        "    asset_wiki_repair_test.go:317: ",
+        "        \tError Trace:\t/home/runner/work/WeKnora/WeKnora/internal/application/service/asset_wiki_repair_test.go:317",
+        "        \tError:      \tReceived unexpected error:",
+        "        \t            \trecord not found",
+        "        \tTest:       \tTestWikiAssetRepairReducedSourceModelInputs/revoked",
+        "--- FAIL: TestWikiAssetRepairReducedSourceModelInputs/revoked (1.66s)"
+      ]
+    },
+    {
+      "step": "Real service deletion and reparse regressions",
+      "test": "TestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "lines": [
+        "    asset_wiki_repair_test.go:317: ",
+        "        \tError Trace:\t/home/runner/work/WeKnora/WeKnora/internal/application/service/asset_wiki_repair_test.go:317",
+        "        \tError:      \tReceived unexpected error:",
+        "        \t            \trecord not found",
+        "        \tTest:       \tTestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin",
+        "--- FAIL: TestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin (2.89s)"
+      ]
+    },
+    {
+      "step": "Real service deletion and reparse regressions",
+      "test": "TestWikiAssetRepairReducedSourceModelInputs",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "lines": [
+        "=== RUN   TestWikiAssetRepairReducedSourceModelInputs",
+        "--- FAIL: TestWikiAssetRepairReducedSourceModelInputs (9.83s)"
+      ]
+    },
+    {
+      "step": "Real service deletion and reparse regressions",
+      "test": null,
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "lines": []
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/unindexed",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "lines": [
+        "    asset_large_task_batch_test.go:107: ",
+        "        \tError Trace:\t/home/runner/work/WeKnora/WeKnora/internal/application/repository/asset_large_task_batch_test.go:107",
+        "        \tError:      \tReceived unexpected error:",
+        "        \t            \tknowledge asset is not active",
+        "        \tTest:       \tTestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/unindexed",
+        "--- FAIL: TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/unindexed (8.61s)"
+      ]
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "lines": [
+        "=== RUN   TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings",
+        "--- FAIL: TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings (402.42s)"
+      ]
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "test": null,
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "lines": []
+    }
+  ],
+  "focused_actual_events": [
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkSourceLocksPrecedeLifecycleParents/create",
+      "result": "pass",
+      "elapsed": 0.14,
+      "time": "2026-12-15T19:34:39.681364815Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkSourceLocksPrecedeLifecycleParents/update",
+      "result": "pass",
+      "elapsed": 0.16,
+      "time": "2026-12-15T19:34:39.835194793Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkSourceLocksPrecedeLifecycleParents",
+      "result": "pass",
+      "elapsed": 0.3,
+      "time": "2026-12-15T19:34:39.835357078Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkRevocationRollsBackAndRejectsOtherOwners/create/before",
+      "result": "pass",
+      "elapsed": 0.22,
+      "time": "2026-12-15T19:34:40.05799219Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkRevocationRollsBackAndRejectsOtherOwners/create/after",
+      "result": "pass",
+      "elapsed": 0.58,
+      "time": "2026-12-15T19:34:40.638399507Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkRevocationRollsBackAndRejectsOtherOwners/create/owner",
+      "result": "pass",
+      "elapsed": 0.4,
+      "time": "2026-12-15T19:34:41.03466783Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkRevocationRollsBackAndRejectsOtherOwners/update/before",
+      "result": "pass",
+      "elapsed": 0.12,
+      "time": "2026-12-15T19:34:41.15059102Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkRevocationRollsBackAndRejectsOtherOwners/update/after",
+      "result": "pass",
+      "elapsed": 0.15,
+      "time": "2026-12-15T19:34:41.306297714Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkRevocationRollsBackAndRejectsOtherOwners/update/owner",
+      "result": "pass",
+      "elapsed": 0.28,
+      "time": "2026-12-15T19:34:41.584030259Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetExactChunkRevocationRollsBackAndRejectsOtherOwners",
+      "result": "pass",
+      "elapsed": 1.75,
+      "time": "2026-12-15T19:34:41.584047024Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetExactParentLeaseRejectsAbsentStatement",
+      "result": "pass",
+      "elapsed": 0,
+      "time": "2026-12-15T19:34:44.58535536Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetExactParentLeaseTracksSavepointRollback",
+      "result": "pass",
+      "elapsed": 0.15,
+      "time": "2026-12-15T19:34:44.742296579Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetExactParentLeaseIsTransactionAndOwnerBound",
+      "result": "pass",
+      "elapsed": 0.11,
+      "time": "2026-12-15T19:34:44.848496197Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/types",
+      "test": "TestAssetExactParentShareLeaseDoesNotUpgradeAgainstSiblingWriter",
+      "result": "pass",
+      "elapsed": 0.19,
+      "time": "2026-12-15T19:34:45.041328761Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/chunks_delete",
+      "result": "pass",
+      "elapsed": 16.86,
+      "time": "2026-12-15T19:34:58.442028397Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/chunks_move",
+      "result": "pass",
+      "elapsed": 12.44,
+      "time": "2026-12-15T19:35:10.88285323Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/unindexed",
+      "result": "fail",
+      "elapsed": 8.61,
+      "time": "2026-12-15T19:35:19.490676152Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/tag_fields",
+      "result": "pass",
+      "elapsed": 11.85,
+      "time": "2026-12-15T19:35:31.342536535Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/flags",
+      "result": "pass",
+      "elapsed": 15.39,
+      "time": "2026-12-15T19:35:46.731667864Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/indices_delete",
+      "result": "pass",
+      "elapsed": 58.38,
+      "time": "2026-12-15T19:36:45.108844705Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/indices_move",
+      "result": "pass",
+      "elapsed": 57.42,
+      "time": "2026-12-15T19:37:42.533275024Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/indices_enabled",
+      "result": "pass",
+      "elapsed": 110.49,
+      "time": "2026-12-15T19:39:33.021422385Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings/indices_tag",
+      "result": "pass",
+      "elapsed": 110.98,
+      "time": "2026-12-15T19:41:23.997253508Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeDocumentMutationsBoundOwnerPredicatesAndKeepSiblings",
+      "result": "fail",
+      "elapsed": 402.42,
+      "time": "2026-12-15T19:41:23.997343559Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeMutationLateBatchFailureRollsBackAllEarlierWrites/chunks_delete",
+      "result": "pass",
+      "elapsed": 10.04,
+      "time": "2026-12-15T19:41:34.032927436Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeMutationLateBatchFailureRollsBackAllEarlierWrites/indices_move",
+      "result": "pass",
+      "elapsed": 13.52,
+      "time": "2026-12-15T19:41:47.556228224Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeMutationLateBatchFailureRollsBackAllEarlierWrites/chunks_delete_cancel",
+      "result": "pass",
+      "elapsed": 10.23,
+      "time": "2026-12-15T19:41:57.789091903Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetLargeMutationLateBatchFailureRollsBackAllEarlierWrites",
+      "result": "pass",
+      "elapsed": 33.79,
+      "time": "2026-12-15T19:41:57.789154818Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetTaskMutationBatchingPreservesKnowledgeAndEmptyCallbackContracts",
+      "result": "pass",
+      "elapsed": 1.16,
+      "time": "2026-12-15T19:41:58.949963944Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryFailureCallbackLocksParentsBeforeDocumentAgainstTrash/release",
+      "result": "pass",
+      "elapsed": 0.1,
+      "time": "2026-12-15T19:41:59.050737527Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryFailureCallbackLocksParentsBeforeDocumentAgainstTrash/reject",
+      "result": "pass",
+      "elapsed": 0.09,
+      "time": "2026-12-15T19:41:59.144124729Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryFailureCallbackLocksParentsBeforeDocumentAgainstTrash",
+      "result": "pass",
+      "elapsed": 0.19,
+      "time": "2026-12-15T19:41:59.144147784Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryRoutingRaceIsPermanentChange/move",
+      "result": "pass",
+      "elapsed": 0.07,
+      "time": "2026-12-15T19:41:59.219211556Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryRoutingRaceIsPermanentChange/trash",
+      "result": "pass",
+      "elapsed": 0.07,
+      "time": "2026-12-15T19:41:59.291918697Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryRoutingRaceIsPermanentChange",
+      "result": "pass",
+      "elapsed": 0.15,
+      "time": "2026-12-15T19:41:59.291937435Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryFailurePreservesNewAttemptAndMarksCurrentAttempt/1",
+      "result": "pass",
+      "elapsed": 0.09,
+      "time": "2026-12-15T19:41:59.379091455Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryFailurePreservesNewAttemptAndMarksCurrentAttempt/2",
+      "result": "pass",
+      "elapsed": 0.09,
+      "time": "2026-12-15T19:41:59.466017555Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinaryFailurePreservesNewAttemptAndMarksCurrentAttempt",
+      "result": "pass",
+      "elapsed": 0.17,
+      "time": "2026-12-15T19:41:59.466036073Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetOrdinarySupersededFailureKeepsAttentionWithoutFailingRestoredRun",
+      "result": "pass",
+      "elapsed": 0.08,
+      "time": "2026-12-15T19:41:59.549882744Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotLocksTenantThenKBThenDocument",
+      "result": "pass",
+      "elapsed": 0.07,
+      "time": "2026-12-15T19:42:01.651485386Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotRetainsParentAndManifestGuards/tenant",
+      "result": "pass",
+      "elapsed": 0.06,
+      "time": "2026-12-15T19:42:01.713647299Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotRetainsParentAndManifestGuards/kb",
+      "result": "pass",
+      "elapsed": 0.06,
+      "time": "2026-12-15T19:42:01.776400881Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotRetainsParentAndManifestGuards/manifest",
+      "result": "pass",
+      "elapsed": 0.09,
+      "time": "2026-12-15T19:42:01.863191106Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotRetainsParentAndManifestGuards/file",
+      "result": "pass",
+      "elapsed": 0.06,
+      "time": "2026-12-15T19:42:01.927077244Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotRetainsParentAndManifestGuards/owner",
+      "result": "pass",
+      "elapsed": 0.07,
+      "time": "2026-12-15T19:42:01.99253724Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotRetainsParentAndManifestGuards/dispatch",
+      "result": "pass",
+      "elapsed": 0.07,
+      "time": "2026-12-15T19:42:02.057739967Z"
+    },
+    {
+      "step": "Lifecycle read and worker isolation",
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWorkspaceSnapshotRetainsParentAndManifestGuards",
+      "result": "pass",
+      "elapsed": 0.41,
+      "time": "2026-12-15T19:42:02.057756572Z"
+    }
+  ],
+  "evidence_files": [
+    "C:\\Users\\admin\\AppData\\Roaming\\orca\\chat-scratch\\11cc3c3b8f17f7479ed865851a4a920c\\d00c96357-ci-observer-20261215T193437Z-8abe6e5b-states006.json",
+    "C:\\Users\\admin\\AppData\\Roaming\\orca\\chat-scratch\\11cc3c3b8f17f7479ed865851a4a920c\\d00c96357-ci-observer-20261215T193437Z-8abe6e5b-case-events.json",
+    "C:\\Users\\admin\\AppData\\Roaming\\orca\\chat-scratch\\11cc3c3b8f17f7479ed865851a4a920c\\d00c96357-ci-observer-20261215T193437Z-8abe6e5b-diagnosis.json",
+    "C:\\Users\\admin\\AppData\\Roaming\\orca\\chat-scratch\\11cc3c3b8f17f7479ed865851a4a920c\\d00c96357-ci-observer-20261215T193437Z-8abe6e5b-event007.log"
+  ],
+  "child_verification": {
+    "head": "a900ff5352b127542e045d4feb075a37b1be2a58",
+    "git_status_short": "",
+    "source_mutations": false
+  },
+  "method": "Read actual jobs/steps and terminal go test JSON events; check-suite event listener drove updates; stopped after PG and handler settled. No unrelated gate wait. Initial listener syntax error corrected once. Live logs unavailable while running; fetched after completion.",
+  "remaining": "Root owns diagnosis/repairs and later CI/native/deployment; five unrelated gates unsettled at snapshot. No source cause inferred from assertion alone.",
+  "historical_results": "Prior 4b9 native 993 PASS / 14 FAIL, lint 51 issues, prior Wiki failures and nil proofCtx panic remain rejected history; no relabeling."
+}
