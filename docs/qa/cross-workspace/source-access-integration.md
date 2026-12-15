@@ -57,6 +57,12 @@ establish that reconnection is complete.
 
 Actual stream API evidence:
 
+- `database-stream-proof-concurrency/postgres-result.json`: PASS on the updated
+  canonicalization snapshot. PostgreSQL executes twelve concurrent producer
+  updates racing terminal clearing across database connections; the final row
+  remains completed with no verified evidence. SQLite runs the serial boundary
+  cases. The disposable task-owned container was removed.
+
 - `database-stream-proof/postgres-result.json`: PASS for actual PostgreSQL 17
   and SQLite pending proof extension, shrink/version conflict denial, stale
   partial saves, terminal clearing and late producer denial. The task-owned
