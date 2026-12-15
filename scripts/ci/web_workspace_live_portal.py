@@ -57,10 +57,42 @@ def main():
                 tool_name='list_knowledge_bases', arguments={})
             raw = json.dumps(receipt['mcp_catalog'])
             assert corpus['spaces']['D']['knowledge_base_id'] in raw
+            receipt['mcp_D_keyword_search'] = client.mcp_call('/api/v1/mcp/personal', api_key=key,
+                tool_name='search_knowledge', arguments={'query': 'DRACO', 'mode': 'keyword',
+                    'knowledge_base_ids': [corpus['spaces']['D']['knowledge_base_id']]})
+            assert corpus['spaces']['D']['facts']['incident_code'] in json.dumps(receipt['mcp_D_keyword_search'])
+            receipt['mcp_D_document_read'] = client.mcp_call('/api/v1/mcp/personal', api_key=key,
+                tool_name='read_document', arguments={'knowledge_id': corpus['spaces']['D']['knowledge_id']})
+            assert corpus['spaces']['D']['facts']['incident_code'] in json.dumps(receipt['mcp_D_document_read'])
             receipt['status'] = 'PASS'
         finally:
             api.request('DELETE', '/api/v1/mcp-api-keys/' + str(key_id), actor=subject)
             receipt['key_revoked_after_test'] = True
+            receipt['requests'] = api.requests
+            args.output.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        fixed = api.request('POST', '/api/v1/mcp-api-keys', {
+            'name': 'Controlled fixed A scope regression', 'personal_scope_mode': 'fixed',
+            'client_type': 'generic', 'capabilities': ['retrieve'],
+            'tenant_scopes': [{'tenant_id': state['spaces']['A'], 'kb_scope_mode': 'all'}],
+        }, subject)['data']
+        receipt['status'] = 'FAIL'
+        try:
+            fixed_client = LiveHTTPClient(api.origin, [subject.token, subject.password, fixed['token']])
+            catalog = fixed_client.mcp_call('/api/v1/mcp/personal', api_key=fixed['token'],
+                                            tool_name='list_knowledge_bases', arguments={})
+            receipt['fixed_A_catalog'] = catalog
+            raw = json.dumps(catalog)
+            assert corpus['spaces']['A']['knowledge_base_id'] in raw
+            assert all(corpus['spaces'][space]['knowledge_base_id'] not in raw for space in 'BCD')
+            denied = fixed_client.mcp_call('/api/v1/mcp/personal', api_key=fixed['token'],
+                tool_name='read_document', arguments={'knowledge_id': corpus['spaces']['D']['knowledge_id']})
+            receipt['fixed_A_D_read_denied'] = denied
+            assert corpus['spaces']['D']['facts']['incident_code'] not in json.dumps(denied)
+            assert denied.get('error') or (denied.get('result') or {}).get('isError') or denied.get('status') in (401, 403)
+            receipt['status'] = 'PASS'
+        finally:
+            api.request('DELETE', '/api/v1/mcp-api-keys/' + str(fixed['id']), actor=subject)
+            receipt['fixed_key_revoked_after_test'] = True
             receipt['requests'] = api.requests
             args.output.write_text(json.dumps(receipt, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     print(json.dumps({'status': receipt['status'], 'portal_public_d': True,
