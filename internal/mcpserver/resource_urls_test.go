@@ -72,7 +72,15 @@ func (s *resourceURLStorage) ResolveFileService(
 	s.tenant = tenant.ID
 	s.backend = backend
 	// Like StorageBackendService, wrap per call so APP_EXTERNAL_URL is read then.
-	return filesvc.NewResourceCatalogFileService(s.files, s.catalog), provider, s.err
+	selected := backend
+	if selected == "" {
+		selected = "fixture-legacy-" + provider
+	}
+	svc := filesvc.NewResourceCatalogFileService(filesvc.NewBackendScopedFileService(selected, s.files), s.catalog)
+	if backend == "" {
+		svc = filesvc.WithVerifiedLegacyAlias(svc, selected, provider)
+	}
+	return svc, provider, s.err
 }
 
 // catalogWrapped mirrors initFileService, which decorates the global service.
@@ -323,14 +331,25 @@ func TestMCPResourceURLsLegacyGlobalFallbackUsesOwner(t *testing.T) {
 	require.Zero(t, f.files.calls, "grant creation must not call native URL signing")
 }
 
-func TestMCPResourceURLsLegacyPathsAndSafeFallback(t *testing.T) {
+func TestMCPResourceURLsRegisteredAliasesAndSafeFallback(t *testing.T) {
 	f := newResourceURLFixture(t)
 	t.Setenv("APP_EXTERNAL_URL", "")
 	result := f.rewrite(mcp.NewToolResultText(f.path))
-	require.Equal(t, f.files.url, result.Content[0].(mcp.TextContent).Text)
-	require.Equal(t, f.path, f.files.path)
-	require.Equal(t, uint64(2), f.files.tenant)
-	require.Equal(t, uint64(2), f.files.tenantInfo)
+	require.Equal(t, f.path, result.Content[0].(mcp.TextContent).Text,
+		"registered aliases cannot disclose native signed URLs without an application base")
+	require.Zero(t, f.files.calls, "registered alias signing must not call the provider")
+	require.Equal(t, uint64(2), f.storage.tenant, "storage selection still uses the resource owner")
+	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example")
+	result = f.rewrite(mcp.NewToolResultText(f.path))
+	url := result.Content[0].(mcp.TextContent).Text
+	require.True(t, strings.HasPrefix(url, "https://weknora.example/r/"))
+	resource, err := f.srv.resourceCatalog.ResolveAccessGrant(context.Background(),
+		strings.TrimPrefix(url, "https://weknora.example/r/"))
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), resource.TenantID)
+	require.Equal(t, f.path, resource.PhysicalPath)
+	require.Zero(t, f.files.calls, "the current-authority URL must not be a native provider capability")
+	t.Setenv("APP_EXTERNAL_URL", "")
 	f.files.url = f.path
 	result = f.rewrite(mcp.NewToolResultText(f.ref))
 	require.Equal(t, f.ref, result.Content[0].(mcp.TextContent).Text, "no public URL leaves reference intact")

@@ -103,11 +103,15 @@ WHERE physical_path=?`, path).Error)
 
 	f := &grantRouteFixture{db: db}
 	f.catalog, f.shares, f.ref, f.path = catalog, shares, ref, path
-	f.files = filesvc.NewResourceCatalogFileService(&stubFileService{
+	physicalFiles := filesvc.NewBackendScopedFileService("route-fixture-backend", &stubFileService{
 		getFile: func(_ context.Context, _ string) (io.ReadCloser, error) {
 			return io.NopCloser(strings.NewReader(routeBody)), nil
 		},
-	}, catalog)
+	})
+	// Legacy rows have no backend ID. Model the verified legacy-alias adapter
+	// the production resolver supplies, rather than an unpinned default driver.
+	f.files = filesvc.WithVerifiedLegacyAlias(
+		filesvc.NewResourceCatalogFileService(physicalFiles, catalog), "route-fixture-backend", "local")
 
 	engine := gin.New()
 	serveResourceGrants(engine, catalog, &stubTenantService{
