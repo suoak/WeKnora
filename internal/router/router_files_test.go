@@ -218,6 +218,27 @@ func TestServeFilesRejectsCrossTenantResourceReference(t *testing.T) {
 	}
 }
 
+func TestResourceGrantRejectsUnavailableTenantSnapshot(t *testing.T) {
+	for _, status := range []string{"", "disabled"} {
+		t.Run("status="+status, func(t *testing.T) {
+			engine := gin.New()
+			serveResourceGrants(engine, &stubResourceCatalog{resource: &types.StoredResource{
+				ID: "resource-1", TenantID: 42, PhysicalPath: "local://42/exports/a.png",
+			}}, &stubTenantService{get: func(context.Context, uint64) (*types.Tenant, error) {
+				return &types.Tenant{ID: 42, Status: status}, nil
+			}}, &stubFileService{getFile: func(context.Context, string) (io.ReadCloser, error) {
+				t.Fatal("unavailable tenant must be rejected before physical storage access")
+				return nil, nil
+			}}, nil)
+			recorder := httptest.NewRecorder()
+			engine.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/r/GrantTokenAbCdEfGhIjKlM", nil))
+			if recorder.Code != http.StatusNotFound {
+				t.Fatalf("status=%d body=%q", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+}
+
 func TestResourceGrantServesShortPublicURL(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	physical := "local://42/exports/a.png"
@@ -232,7 +253,7 @@ func TestResourceGrantServesShortPublicURL(t *testing.T) {
 			MimeType:     "image/png",
 		}},
 		&stubTenantService{get: func(_ context.Context, id uint64) (*types.Tenant, error) {
-			return &types.Tenant{ID: id}, nil
+			return &types.Tenant{ID: id, Status: "active"}, nil
 		}},
 		&stubFileService{getFile: func(_ context.Context, path string) (io.ReadCloser, error) {
 			if path != physical {
