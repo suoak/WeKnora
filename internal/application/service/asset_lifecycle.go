@@ -243,8 +243,8 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 			}
 			if err := tx.Create(&types.TaskPendingOp{
 				TenantID: record.TenantID,
-				TaskType: "asset:lifecycle", Scope: "knowledge_asset", ScopeID: record.KnowledgeID,
-				Op: "trash", DedupKey: record.ID, Payload: payload,
+				TaskType: assetCancellationTask, Scope: "knowledge_asset", ScopeID: record.KnowledgeID,
+				Op: "cancel_tasks", DedupKey: record.ID, Payload: payload, EnqueuedAt: time.Now().UTC(),
 			}).Error; err != nil {
 				return err
 			}
@@ -254,12 +254,12 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 	if err != nil {
 		return nil, err
 	}
+	recordIDs := make([]string, 0, len(results))
 	for _, result := range results {
-		if s.inspector != nil {
-			if _, _, err := s.inspector.CancelTasksForKnowledge(ctx, result.KnowledgeID); err != nil {
-				logger.Warnf(ctx, "Asset cancellation retained for retry: %s", result.KnowledgeID)
-			}
-		}
+		recordIDs = append(recordIDs, result.RecordID)
+	}
+	if err := drainAssetTaskCancellations(ctx, s.db, s.inspector, recordIDs); err != nil {
+		logger.Warnf(ctx, "Asset cancellation retained for background retry: %v", err)
 	}
 	return results, nil
 }
