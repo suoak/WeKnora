@@ -7,7 +7,8 @@ Auth and catalog APIs are mocked by Playwright routes.
 - `live_backend_acceptance`: **false** (this is not live backend acceptance)
 - `evidence_kind`: real browser component rendering with mocked auth/catalog APIs
 - Worktree base source commit: `8354a7361` (merge of coordinator `364b208aa`)
-- Fixture changes are in the local commit following `8354a7361`.
+- Fixture commit: `8680e7ddb` (`fix(frontend): make knowledge-scope fixture startup lean and deterministic`)
+- Evidence commit follows `8680e7ddb`; `result.json.source_commit` is `8680e7ddb`.
 
 ## Startup diagnosis
 
@@ -73,9 +74,10 @@ PLAYWRIGHT_BROWSERS_PATH=0 node tests/knowledge-scope/browser.mjs
 Results:
 
 - Final cold cache (`rm -rf` cache first, `KNOWLEDGE_SCOPE_SOURCE_COMMIT` set):
-  `KNOWLEDGE_SCOPE_BROWSER_UI_PASS`, exit 0, total ~4s (`server_ready_ms`
-  1316, `page_domcontentloaded_ms` 2757). Earlier pre-fix-cache runs took
-  ~54s for the full browser run.
+  `KNOWLEDGE_SCOPE_BROWSER_UI_PASS`, exit 0, total 5266ms (`server_ready_ms`
+  2863, `browser_launch_ms` 3201, `page_domcontentloaded_ms` 4068,
+  `scenarios_ms` 5099). Earlier pre-fix-cache runs took ~54s for the full
+  browser run; a prior cold run with warm OS file cache took ~3.6s total.
 - Stability: 5/5 cold-cache runs and 3/3 warm-cache runs passed after the
   `--disable-gpu` change.
 - Warm cache: `KNOWLEDGE_SCOPE_BROWSER_UI_PASS`, exit 0; server READY reached

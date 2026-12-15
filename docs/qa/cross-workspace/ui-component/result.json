@@ -1,19 +1,19 @@
 {
   "status": "PASS",
-  "checked_at_utc": "2026-12-15T02:47:54.440Z",
+  "checked_at_utc": "2026-12-15T02:50:28.693Z",
   "evidence_kind": "real browser component rendering with mocked auth/catalog APIs",
   "live_backend_acceptance": false,
-  "source_commit": "8354a73617839a9f30edea48e9bb3d79b2c646e2",
+  "source_commit": "8680e7ddb3f57b6eda5eae92e6cdc57ba73dfa46",
   "viewport": {
     "width": 1280,
     "height": 800
   },
   "timings_ms": {
-    "server_ready_ms": 1316,
-    "browser_launch_ms": 1725,
-    "page_domcontentloaded_ms": 2757,
-    "scenarios_ms": 3725,
-    "total_ms": 3985
+    "server_ready_ms": 2863,
+    "browser_launch_ms": 3201,
+    "page_domcontentloaded_ms": 4068,
+    "scenarios_ms": 5099,
+    "total_ms": 5266
   },
   "screenshots": [
     "all-authorized-popup.png",
