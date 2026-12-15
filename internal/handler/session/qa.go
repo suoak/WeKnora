@@ -67,17 +67,25 @@ type qaRequestContext struct {
 	localBrowserEnabled    bool
 	webSearchEnabled       bool
 	mentionedItems         types.MentionedItems
-	effectiveTenantID      uint64                   // when using shared agent, tenant ID for model/KB/MCP resolution; 0 = use context tenant
-	sharedAgentReadOnly    bool                     // access was granted by a read-only agent share
-	images                 []ImageAttachment        // Uploaded images with analysis text
-	userMessageID          string                   // Created user message ID (populated after createUserMessage)
-	userCreatedAt          time.Time                // Persisted user message timestamp, echoed on agent_query
-	channel                string                   // Source channel: "web", "api", "im", etc.
-	attachments            types.MessageAttachments // Processed base64 file attachments (legacy inline uploads)
-	attachmentIDs          []string                 // Pre-uploaded session-scoped document IDs, resolved after SSE starts
-	attachmentMetas        types.MessageAttachments // Metadata-only view of attachmentIDs for the persisted user message
-	suggestionAttribution  *types.SuggestionAttribution
-	questionOrigin         *types.QuestionOrigin
+	// effectiveTenantID is the shared agent's tenant for model/KB/MCP
+	// resolution; 0 means use the context tenant.
+	effectiveTenantID uint64
+	// sharedAgentReadOnly reports access granted by a read-only agent share.
+	sharedAgentReadOnly bool
+	// images holds uploaded images with analysis text.
+	images        []ImageAttachment
+	userMessageID string // Created user message ID (populated after createUserMessage)
+	userCreatedAt time.Time
+	channel       string                   // Source channel: "web", "api", "im", etc.
+	attachments   types.MessageAttachments // Processed base64 file attachments (legacy inline uploads)
+	// attachmentIDs are pre-uploaded session-scoped document IDs, resolved
+	// after SSE starts.
+	attachmentIDs []string
+	// attachmentMetas is the metadata-only view of attachmentIDs for the
+	// persisted user message.
+	attachmentMetas       types.MessageAttachments
+	suggestionAttribution *types.SuggestionAttribution
+	questionOrigin        *types.QuestionOrigin
 	// resourceRewriter turns internal storage references in the outbound stream
 	// into directly loadable URLs when the caller asks for `resource_urls=public`.
 	// Disabled (a pass-through) in the default handle mode.
@@ -87,6 +95,9 @@ type qaRequestContext struct {
 	// sub-list and user-row persistence. Set by setupSSEStream for agent
 	// runs only.
 	steerSink *steerSink
+	// streamCtx is the stream context whose evidence-provider slot receives the
+	// server-bound live evidence snapshot callback from the QA service.
+	streamCtx *sseStreamContext
 
 	// Snapshot of the request fields needed to persist the input-bar state
 	// for session restoration. Kept verbatim from the request so we record
@@ -139,6 +150,12 @@ func (rc *qaRequestContext) buildQARequest() *types.QARequest {
 	}
 	if rc.steerSink != nil {
 		req.SteerSink = rc.steerSink
+	}
+	if rc.streamCtx != nil {
+		streamCtx := rc.streamCtx
+		req.BindKnowledgeEvidence = func(provider types.KnowledgeEvidenceProvider) {
+			streamCtx.setKnowledgeEvidenceProvider(provider)
+		}
 	}
 	return req
 }
@@ -263,9 +280,19 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 	// Web user; the server resolves it from live memberships and rejects any
 	// forged workspace/KB ID before a model call. A nil scope returns ctx
 	// unchanged and leaves the legacy path byte-identical.
-	ctx, requestScope, _, scopeErr := h.admitKnowledgeScope(ctx, &request, kbIDs)
+	ctx, requestScope, wsAccess, scopeErr := h.admitKnowledgeScope(ctx, &request, kbIDs)
 	if scopeErr != nil {
 		return nil, nil, scopeErr
+	}
+	// A custom agent from the caller's current space may run while the selected
+	// search scope covers only other authorized spaces; its owner need not be
+	// among the search targets. Any other non-builtin agent must belong to a
+	// workspace the live resolver granted, so a foreign/non-member agent can
+	// never proceed to image/VLM preprocessing through scope admission.
+	if requestScope != nil && wsAccess != nil {
+		if err := validateScopedAgentOwner(wsAccess, customAgent); err != nil {
+			return nil, nil, err
+		}
 	}
 	if requestScope != nil && !scopedRetrievalWired {
 		// Resolution and validation succeeded, but retrieval does not yet
@@ -466,6 +493,7 @@ func (h *Handler) parseQARequest(c *gin.Context, logPrefix string) (*qaRequestCo
 	)
 
 	executionContext.LocalBrowserEnabled = request.LocalBrowserEnabled
+	attachKnowledgeScopeSnapshot(&executionContext, requestScope)
 
 	// Build request context
 	reqCtx := &qaRequestContext{
@@ -545,6 +573,32 @@ func decodeAndValidateAttachmentUploads(
 		decoded[i] = data
 	}
 	return decoded, nil
+}
+
+// attachKnowledgeScopeSnapshot persists the normalized selection memo for a
+// scoped turn on the assistant message, independent of session
+// last_request_state. It is only a hint for later live reauthorization and
+// never stores an admission proof; nil scope leaves legacy messages untouched.
+func attachKnowledgeScopeSnapshot(executionContext *types.MessageExecutionContext, scope *types.KnowledgeScope) {
+	if executionContext == nil || scope == nil {
+		return
+	}
+	executionContext.KnowledgeScope = scope.Clone()
+}
+
+// validateScopedAgentOwner keeps a custom agent from the caller's current
+// workspace runnable even when the selected search scope targets other
+// authorized workspaces only. Any other non-builtin agent must belong to a
+// workspace granted by the live Web resolver; foreign/non-member agents fail
+// before image preprocessing or any model call.
+func validateScopedAgentOwner(wsAccess *access.WebWorkspaceAccess, agent *types.CustomAgent) error {
+	if wsAccess == nil || agent == nil || agent.IsBuiltin || types.IsBuiltinAgentID(agent.ID) {
+		return nil
+	}
+	if agent.TenantID != wsAccess.Caller().TenantID && !wsAccess.AllowsTenant(agent.TenantID) {
+		return errors.NewForbiddenError("knowledge scope is not permitted")
+	}
+	return nil
 }
 
 func buildMessageExecutionContext(
@@ -747,6 +801,90 @@ type sseStreamContext struct {
 	// mode releases on completion (the pipeline returns before the stream
 	// finishes); agent mode releases when AgentQA returns.
 	releaseTurn func()
+	// evidenceMu guards evidenceProvider, the server-bound callback that
+	// returns the round's live-validated, content-free full source closure.
+	evidenceMu       sync.Mutex
+	evidenceProvider types.KnowledgeEvidenceProvider
+}
+
+// setKnowledgeEvidenceProvider records the server callback bound by the QA
+// service. It is never read from request data or serialized.
+func (s *sseStreamContext) setKnowledgeEvidenceProvider(provider types.KnowledgeEvidenceProvider) {
+	if s == nil {
+		return
+	}
+	s.evidenceMu.Lock()
+	s.evidenceProvider = provider
+	s.evidenceMu.Unlock()
+}
+
+// resolveKnowledgeEvidence invokes the bound provider at completion, returning
+// a deep private copy plus whether a non-nil snapshot was proven. Empty proven
+// closures are non-nil slices; nil/error/cancelled rounds are unproven.
+func (s *sseStreamContext) resolveKnowledgeEvidence(ctx context.Context) (types.References, bool) {
+	if s == nil || ctx == nil {
+		return nil, false
+	}
+	s.evidenceMu.Lock()
+	provider := s.evidenceProvider
+	s.evidenceMu.Unlock()
+	if provider == nil {
+		return nil, false
+	}
+	refs, err := provider(ctx)
+	if err != nil || refs == nil {
+		return nil, false
+	}
+	return cloneEvidenceReferences(refs), true
+}
+
+// cloneEvidenceReferences copies the server-produced evidence snapshot so later
+// mutation or callers cannot alter what is persisted on the message.
+func cloneEvidenceReferences(refs types.References) types.References {
+	out := make(types.References, 0, len(refs))
+	for _, ref := range refs {
+		out = append(out, cloneEvidenceResult(ref))
+	}
+	return out
+}
+
+func cloneEvidenceResult(ref *types.SearchResult) *types.SearchResult {
+	if ref == nil {
+		return nil
+	}
+	copyRef := *ref
+	if ref.SubChunkID != nil {
+		copyRef.SubChunkID = append([]string(nil), ref.SubChunkID...)
+	}
+	if ref.Metadata != nil {
+		copyRef.Metadata = make(map[string]string, len(ref.Metadata))
+		for key, value := range ref.Metadata {
+			copyRef.Metadata[key] = value
+		}
+	}
+	if ref.EvidenceHandles != nil {
+		copyRef.EvidenceHandles = append([]string(nil), ref.EvidenceHandles...)
+	}
+	if ref.ChunkMetadata != nil {
+		copyRef.ChunkMetadata = append(types.JSON(nil), ref.ChunkMetadata...)
+	}
+	if ref.SourceLocators != nil {
+		copyRef.SourceLocators = make(types.SourceLocators, 0, len(ref.SourceLocators))
+		for _, locator := range ref.SourceLocators {
+			copyLocator := locator
+			if locator.BBox != nil {
+				copyLocator.BBox = append([]float64(nil), locator.BBox...)
+			}
+			copyRef.SourceLocators = append(copyRef.SourceLocators, copyLocator)
+		}
+	}
+	if ref.CitationSources != nil {
+		copyRef.CitationSources = make([]*types.SearchResult, 0, len(ref.CitationSources))
+		for _, source := range ref.CitationSources {
+			copyRef.CitationSources = append(copyRef.CitationSources, cloneEvidenceResult(source))
+		}
+	}
+	return &copyRef
 }
 
 // setupSSEStream sets up the SSE streaming context
@@ -792,6 +930,9 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 		cancel:           cancel,
 		assistantMessage: reqCtx.assistantMessage,
 	}
+	// Let buildQARequest bind the server evidence provider directly to this
+	// stream context before the async service call.
+	reqCtx.streamCtx = streamCtx
 
 	// Mid-run steering: only ReAct agent turns (qaModeAgent) have an engine
 	// loop to drain at and a teardown that ClearLiveRun / kick / discard.
@@ -1586,6 +1727,23 @@ func (h *Handler) runVLMAnalysisIfNeeded(streamCtx *sseStreamContext, reqCtx *qa
 	toolCallID := uuid.New().String()
 	iteration := 0 // agent mode uses iteration field
 
+	// VLM analysis reads only the user's uploaded images, never knowledge
+	// evidence. Under a scoped Web turn the async context intentionally lacks
+	// the strict knowledge scope until the QA service prepares retrieval; a
+	// workspace grant alone would fail the model guard closed. Build a local
+	// empty-KB read scope child for this call only after revalidating the live
+	// workspace grant and the owned session/upload state. Never relax the
+	// general model guard or attach this child back onto streamCtx.asyncCtx.
+	vlmCtx := streamCtx.asyncCtx
+	if reqCtx.knowledgeScope != nil {
+		scopedCtx, err := h.emptyKnowledgeScopeForVLM(vlmCtx, reqCtx)
+		if err != nil {
+			logger.Warnf(vlmCtx, "Skipping VLM analysis under unverified Web scope for session %s: %v", sessionID, err)
+			return
+		}
+		vlmCtx = scopedCtx
+	}
+
 	streamCtx.eventBus.Emit(streamCtx.asyncCtx, event.Event{
 		Type:      event.EventAgentToolCall,
 		SessionID: sessionID,
@@ -1597,7 +1755,7 @@ func (h *Handler) runVLMAnalysisIfNeeded(streamCtx *sseStreamContext, reqCtx *qa
 	})
 
 	vlmStart := time.Now()
-	h.analyzeImageAttachments(streamCtx.asyncCtx, reqCtx.images,
+	h.analyzeImageAttachments(vlmCtx, reqCtx.images,
 		reqCtx.customAgent.Config.VLMModelID, reqCtx.query)
 
 	outputMsg := "已分析图片内容"
@@ -1616,6 +1774,61 @@ func (h *Handler) runVLMAnalysisIfNeeded(streamCtx *sseStreamContext, reqCtx *qa
 			Iteration:  iteration,
 		},
 	})
+}
+
+// emptyKnowledgeScopeForVLM validates the live Web workspace grant and the
+// owned session/image-upload state, then returns a local child context carrying
+// an empty-KB strict read scope for user-upload-only VLM analysis. It never
+// replaces the async execution context and never admits knowledge evidence.
+func (h *Handler) emptyKnowledgeScopeForVLM(
+	vlmCtx context.Context, reqCtx *qaRequestContext,
+) (context.Context, error) {
+	if scope, strict, err := access.WebKnowledgeReadScopeFromContext(vlmCtx); strict {
+		if err != nil || scope == nil {
+			return nil, access.ErrForbidden
+		}
+		if err := scope.ValidateOutput(vlmCtx); err != nil {
+			return nil, err
+		}
+		return vlmCtx, nil
+	}
+	ws, err := access.WebWorkspaceAccessFromContext(vlmCtx)
+	if err != nil {
+		return nil, err
+	}
+	if !ws.ReadOnly() {
+		return nil, access.ErrForbidden
+	}
+	if err := ws.Revalidate(vlmCtx); err != nil {
+		return nil, err
+	}
+	if reqCtx == nil || reqCtx.session == nil || reqCtx.sessionID == "" ||
+		reqCtx.session.ID != reqCtx.sessionID || len(reqCtx.images) == 0 {
+		return nil, access.ErrForbidden
+	}
+	if h.sessionService == nil {
+		return nil, access.ErrForbidden
+	}
+	owned, err := h.sessionService.GetOwnedSession(vlmCtx, reqCtx.sessionID)
+	if err != nil || owned == nil || owned.ID != reqCtx.sessionID ||
+		owned.TenantID != reqCtx.session.TenantID || owned.UserID != "" && owned.UserID != ws.Caller().UserID {
+		return nil, access.ErrForbidden
+	}
+	if h.knowledgebaseService == nil {
+		return nil, access.ErrForbidden
+	}
+	scope, err := access.NewWebKnowledgeReadScope(vlmCtx, ws, nil, h.knowledgebaseService, nil)
+	if err != nil {
+		return nil, err
+	}
+	child, err := scope.Context(vlmCtx)
+	if err != nil {
+		return nil, err
+	}
+	if err := scope.ValidateOutput(child); err != nil {
+		return nil, err
+	}
+	return child, nil
 }
 
 // defaultAttachmentParseWaitTimeout bounds how long a QA turn waits for
@@ -1962,7 +2175,9 @@ func (h *Handler) sessionTenantInfoContext(ctx context.Context) (context.Context
 func (h *Handler) completeStreamAssistantMessage(
 	ctx context.Context, streamCtx *sseStreamContext, query, userMessageID string,
 ) {
-	if err := h.completeAssistantMessage(ctx, streamCtx.assistantMessage, query, userMessageID); err != nil {
+	if err := h.completeAssistantMessageWithEvidence(
+		ctx, streamCtx, streamCtx.assistantMessage, query, userMessageID,
+	); err != nil {
 		if streamCtx.streamHandler != nil {
 			_ = streamCtx.streamHandler.handleError(ctx, event.Event{
 				ID: uuid.New().String(), Type: event.EventError, SessionID: streamCtx.assistantMessage.SessionID,
@@ -1980,9 +2195,35 @@ func (h *Handler) completeStreamAssistantMessage(
 
 // completeAssistantMessage marks an assistant message as complete, updates it,
 // and asynchronously indexes the Q&A pair into the chat history knowledge base.
+// Callers without a stream evidence provider (for example stop handlers) leave
+// scoped messages unverified rather than synthesizing proof.
 func (h *Handler) completeAssistantMessage(
 	ctx context.Context, assistantMessage *types.Message, userQuery, userMessageID string,
 ) error {
+	return h.completeAssistantMessageWithEvidence(ctx, nil, assistantMessage, userQuery, userMessageID)
+}
+
+// completeAssistantMessageWithEvidence resolves and persists the full observed
+// source closure before marking the message completed. Only the server provider
+// bound by the QA service can produce evidence; a nil provider, cancelled
+// context, or provider error leaves KnowledgeEvidenceVerified false.
+func (h *Handler) completeAssistantMessageWithEvidence(
+	ctx context.Context, streamCtx *sseStreamContext,
+	assistantMessage *types.Message, userQuery, userMessageID string,
+) error {
+	if assistantMessage == nil {
+		return nil
+	}
+	scoped := assistantMessage.ExecutionContext.KnowledgeScope != nil
+	if scoped {
+		// Never carry over a preexisting or client-supplied proof flag.
+		assistantMessage.ExecutionContext.KnowledgeEvidence = nil
+		assistantMessage.ExecutionContext.KnowledgeEvidenceVerified = false
+		if refs, proven := streamCtx.resolveKnowledgeEvidence(ctx); proven {
+			assistantMessage.ExecutionContext.KnowledgeEvidence = refs
+			assistantMessage.ExecutionContext.KnowledgeEvidenceVerified = true
+		}
+	}
 	assistantMessage.UpdatedAt = time.Now()
 	assistantMessage.IsCompleted = true
 	if err := h.messageService.UpdateMessage(ctx, assistantMessage); err != nil {
@@ -2002,12 +2243,16 @@ func (h *Handler) completeAssistantMessage(
 
 	// Asynchronously index the Q&A pair into the chat history knowledge base for vector search.
 	// Use WithoutCancel so the goroutine survives after the HTTP request context is done.
+	// Scoped answers embed workspace-specific evidence and are never sent to the
+	// legacy transcript index, which cannot prefilter document permissions.
 	bgCtx := context.WithoutCancel(ctx)
-	if indexCtx, ok := h.sessionTenantInfoContext(bgCtx); ok {
-		go h.messageService.IndexMessageToKB(
-			indexCtx, userQuery, assistantMessage.Content, assistantMessage.ID, assistantMessage.SessionID)
+	if !scoped {
+		if indexCtx, ok := h.sessionTenantInfoContext(bgCtx); ok {
+			go h.messageService.IndexMessageToKB(
+				indexCtx, userQuery, assistantMessage.Content, assistantMessage.ID, assistantMessage.SessionID)
+		}
 	}
-	if userQuery != "" && h.suggestionService != nil {
+	if !scoped && userQuery != "" && h.suggestionService != nil {
 		go func() {
 			if _, err := h.suggestionService.EnsureFollowUps(
 				bgCtx, assistantMessage.SessionID, assistantMessage.ID, false,
@@ -2016,7 +2261,7 @@ func (h *Handler) completeAssistantMessage(
 			}
 		}()
 	}
-	if userQuery != "" {
+	if !scoped && userQuery != "" {
 		go h.recordTurnMemory(bgCtx, assistantMessage, userQuery, userMessageID)
 	}
 	return nil
