@@ -54,7 +54,7 @@ Windows 默认 Go 为 1.24.5，项目要求 1.26.0。使用已缓存的 Go 1.26.
 | Coordinator：`go test -count=1 ./internal/types/... ./internal/application/access/...` | PASS | types 15.511s，access 6.748s；当前集成提交独立运行 |
 | Coordinator：`TestWebWorkspaceAccessPersistedMemberships/sqlite` | PASS | 实际 repository + SQLite，覆盖 A/B/C、伪造 D、增加 D、撤销 B、暂停成员、停用空间、停用账号 |
 | 同一测试 PostgreSQL 分支首次本地运行 | SKIP | 未配置测试 DSN；不得计为通过 |
-| 独立临时 PG17/ParadeDB：同一实际 repository 测试 | PASS | 独立容器、临时 schema、SSH loopback 转发，未访问现有数据库；[结果](database/postgres-result.json)、[日志](database/postgres-test.log)；容器已清理 |
+| 独立临时 PG17/ParadeDB：同一实际 repository 测试 | PASS | 独立容器、临时 schema、SSH loopback 转发，未访问现有数据库；[结果](database/postgres-result.json)、[日志](database/postgres-test.txt)；容器已清理 |
 | 修正 Caller 与新增成员兼容后：`go test -race -count=1 ./internal/types/... ./internal/application/access/...` | PASS | types 9.179s，access 5.347s |
 | 修正后的 `go vet ./internal/types/... ./internal/application/access/...` | PASS | exit 0 |
 | 测试主机只读预检 | PASS | [preflight.json](preflight.json)，只证明身份、资源和工具，不是业务验收 |

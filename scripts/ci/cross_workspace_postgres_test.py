@@ -111,7 +111,7 @@ def main():
                        '-run', '^TestWebWorkspaceAccessPersistedMemberships$']
             completed = subprocess.run(command, cwd=root, env=environment, capture_output=True, timeout=600)
             output = (completed.stdout + completed.stderr).decode('utf-8', 'replace').replace(password, '[redacted]')
-            (args.output / 'postgres-test.log').write_text(output, encoding='utf-8')
+            (args.output / 'postgres-test.txt').write_text(output, encoding='utf-8')
             receipt.update(exit_code=completed.returncode,
                            status='PASS' if completed.returncode == 0 and
                            'PASS: TestWebWorkspaceAccessPersistedMemberships/postgres' in output else 'FAIL')
