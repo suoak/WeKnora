@@ -1624,7 +1624,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	assetProofRequired := false
 	if pages, ok := s.wikiService.(*wikiPageService); ok {
 		var err error
-		assetProofRequired, err = apprepo.WikiAssetRetentionActive(ctx, pages.repo, payload.KnowledgeBaseID)
+		assetProofRequired, err = apprepo.WikiAssetGenerationProofRequired(ctx, pages.repo, payload.KnowledgeBaseID)
 		if err != nil {
 			return err
 		}
