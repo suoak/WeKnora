@@ -4,6 +4,7 @@ Does not modify the shared base image or any running application container.
 """
 import argparse
 import datetime
+import hashlib
 import json
 from pathlib import Path
 import shlex
@@ -52,7 +53,9 @@ def main():
         else:
             result = json.loads(result)
             output = result.pop('build_output')
-            (args.output / 'image-build.txt').write_bytes(output.encode('utf-8'))
+            receipt['raw_build_output_sha256'] = hashlib.sha256(output.encode('utf-8')).hexdigest()
+            normalized = '\n'.join(line.rstrip() for line in output.expandtabs(4).splitlines()) + '\n'
+            (args.output / 'image-build.txt').write_bytes(normalized.encode('utf-8'))
             receipt.update(result)
             receipt['status'] = 'PASS' if receipt['exit_code'] == 0 else 'FAIL'
     receipt['finished_at_utc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()

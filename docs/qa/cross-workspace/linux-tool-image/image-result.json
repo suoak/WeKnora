@@ -4,5 +4,7 @@
   "started_at_utc": "2026-12-15T02:45:26.354808+00:00",
   "exit_code": 0,
   "image_id": "sha256:9e41fbe1f5bbcf3a59e02923307c55275d6ddc68e6c940cd06bd1698ce0a0d4f",
-  "finished_at_utc": "2026-12-15T02:45:51.713510+00:00"
+  "finished_at_utc": "2026-12-15T02:45:51.713510+00:00",
+  "raw_build_output_sha256": "9d22dafb6997edf0377d8d684a0ce469432dea4d2c44c2e20a465824ca21bb9f",
+  "log_normalization": "Expand tabs, split CR progress updates and remove trailing whitespace; result unchanged."
 }
