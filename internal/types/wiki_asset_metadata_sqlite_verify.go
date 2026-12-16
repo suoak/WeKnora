@@ -24,6 +24,11 @@ type wikiSQLiteMetadataProof struct {
 // approved-set constructor. The operation preflight must separately prove its
 // COMPLETE filter/candidate set under the same owned transaction and budget.
 func wikiSQLiteVerifyMetadata(db *gorm.DB, p *WikiPage, budget *wikiMetadataProofBudget) (proof *wikiSQLiteMetadataProof, verifyErr error) {
+	return wikiSQLiteVerifyMetadataWork(db, p, budget, true)
+}
+
+// Reverification charges all bytes/time but not another distinct candidate.
+func wikiSQLiteVerifyMetadataWork(db *gorm.DB, p *WikiPage, budget *wikiMetadataProofBudget, countCandidate bool) (proof *wikiSQLiteMetadataProof, verifyErr error) {
 	if db == nil || db.Statement == nil || db.Statement.Context == nil || p == nil || budget == nil {
 		return nil, ErrAssetNotVisible
 	}
@@ -43,7 +48,11 @@ func wikiSQLiteVerifyMetadata(db *gorm.DB, p *WikiPage, budget *wikiMetadataProo
 	if err := db.Statement.Context.Err(); err != nil {
 		return nil, err
 	}
-	if err := budget.consume(db.Statement.Context, 1, 0, 0, 0); err != nil {
+	count := 0
+	if countCandidate {
+		count = 1
+	}
+	if err := budget.consume(db.Statement.Context, count, 0, 0, 0); err != nil {
 		return nil, err
 	}
 	if err := wikiSQLiteBoundNavigation(db, WikiAssetMetadataNavigation{Kind: "page", ID: p.ID}, p, budget); err != nil {
