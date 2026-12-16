@@ -365,7 +365,7 @@ test('B2 loadMentionItems falls back to legacy own/org/shared-agent mentions aft
   })
   await harness.loadMentionItems('', true, false)
   assert.deepEqual(
-    harness.mentionItems.value.filter((item) => item.type === 'kb').map((item) => item.id),
+    Array.from(harness.mentionItems.value.filter((item) => item.type === 'kb'), (item) => item.id),
     ['own-1', 'shared-1'],
   )
 
@@ -385,7 +385,7 @@ test('B2 loadMentionItems falls back to legacy own/org/shared-agent mentions aft
   })
   await harness.loadMentionItems('', true, false)
   assert.deepEqual(
-    harness.mentionItems.value.filter((item) => item.type === 'kb').map((item) => item.id),
+    Array.from(harness.mentionItems.value.filter((item) => item.type === 'kb'), (item) => item.id),
     ['own-1', 'shared-1'],
   )
 
@@ -405,9 +405,9 @@ test('B2 loadMentionItems falls back to legacy own/org/shared-agent mentions aft
   })
   await harness.loadMentionItems('', true, false)
   assert.deepEqual(harness.agentCalls, [{ id: 'shared-agent-1', tenant: '2' }])
-  assert.deepEqual(harness.sharedAgentKbList.value.map((kb) => kb.id), ['agent-kb'])
+  assert.deepEqual(Array.from(harness.sharedAgentKbList.value, (kb) => kb.id), ['agent-kb'])
   assert.deepEqual(
-    harness.mentionItems.value.filter((item) => item.type === 'kb').map((item) => item.id),
+    Array.from(harness.mentionItems.value.filter((item) => item.type === 'kb'), (item) => item.id),
     ['agent-kb'],
   )
 })
@@ -431,8 +431,8 @@ test('B2 loadMentionItems keeps strict catalog filtering when enabled=true and s
     sharedKbs: [{ id: 'shared-1', name: 'Shared' }],
   })
   await strictHarness.loadMentionItems('', true, false)
-  const strictIds = strictHarness.mentionItems.value
-    .filter((item) => item.type === 'kb').map((item) => item.id)
+  const strictIds = Array.from(strictHarness.mentionItems.value
+    .filter((item) => item.type === 'kb'), (item) => item.id)
   assert.deepEqual(strictIds, ['own-1', 'catalog-2'])
   assert.ok(!strictIds.includes('shared-1'), 'strict mode must exclude org-shared non-catalog KBs')
 

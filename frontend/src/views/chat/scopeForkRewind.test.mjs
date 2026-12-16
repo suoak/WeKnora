@@ -82,7 +82,7 @@ test('chat fork payload keeps legacy provenance and explicit scopes are restored
       `let forkScopeSnapshotExplicit = ${explicit ? 'true' : 'false'}`,
     )
     return vm.runInNewContext(
-      ts.transpile(`${code}\n({ stashForkLanding, applyForkLanding })`),
+      ts.transpile(`(() => {\n${code}\nreturn { stashForkLanding, applyForkLanding };\n})()`),
       context,
     )
   }
@@ -93,7 +93,7 @@ test('chat fork payload keeps legacy provenance and explicit scopes are restored
   const storedLegacy = JSON.parse(sessionStorage.getItem('weknora:fork-prefill'))
   assert.equal(storedLegacy.knowledgeScopeExplicit, false)
   assert.equal(helpers.applyForkLanding(), true)
-  assert.deepEqual(settingsCalls.pop(), ['legacy', { mode: 'current_workspace' }])
+  assert.deepEqual(structuredClone(settingsCalls.pop()), ['legacy', { mode: 'current_workspace' }])
   assert.deepEqual(prefillCalls, ['legacy question'])
   assert.equal(sessionStorage.getItem('weknora:fork-prefill'), null)
 
@@ -105,7 +105,7 @@ test('chat fork payload keeps legacy provenance and explicit scopes are restored
   const storedExplicit = JSON.parse(sessionStorage.getItem('weknora:fork-prefill'))
   assert.equal(storedExplicit.knowledgeScopeExplicit, true)
   assert.equal(helpers.applyForkLanding(), true)
-  assert.deepEqual(settingsCalls.pop(), [
+  assert.deepEqual(structuredClone(settingsCalls.pop()), [
     'explicit',
     { mode: 'selected', tenant_ids: [2], knowledge_base_ids: ['kb-1'] },
   ])
@@ -174,26 +174,28 @@ test('rewind restores legacy provenance without explicit promotion and keeps exp
   }
   const handleRewind = vm.runInNewContext(
     ts.transpile(`${rewindScopeCode}\nhandleRewind`),
-    context,
+    history,
   )
   history.messagesList.push({ id: 'm1', role: 'user', content: 'hi' })
 
   // Untouched legacy: no persisted scope, explicit false -> restore legacy provenance.
   await handleRewind('m1')
-  assert.deepEqual(settingsCalls.pop(), ['legacy', { mode: 'current_workspace' }])
+  assert.deepEqual(structuredClone(settingsCalls.pop()), ['legacy', { mode: 'current_workspace' }])
 
   // Explicit store scope: remains explicit.
   history.useSettingsStoreInstance.knowledgeScope = { mode: 'selected', tenant_ids: [1] }
   history.useSettingsStoreInstance.knowledgeScopeExplicit = true
+  history.messagesList.push({ id: 'm1', role: 'user', content: 'hi' })
   await handleRewind('m1')
-  assert.deepEqual(settingsCalls.pop(), ['explicit', { mode: 'selected', tenant_ids: [1] }])
+  assert.deepEqual(structuredClone(settingsCalls.pop()), ['explicit', { mode: 'selected', tenant_ids: [1] }])
 
   // Persisted historical scope on current session: remains explicit even if store flag false.
   history.useSettingsStoreInstance.knowledgeScope = { mode: 'current_workspace' }
   history.useSettingsStoreInstance.knowledgeScopeExplicit = false
   history.currentSession.value = { last_request_state: { knowledge_scope: { mode: 'selected', tenant_ids: [1] } } }
+  history.messagesList.push({ id: 'm1', role: 'user', content: 'hi' })
   await handleRewind('m1')
-  assert.deepEqual(settingsCalls.pop(), ['explicit', { mode: 'selected', tenant_ids: [1] }])
+  assert.deepEqual(structuredClone(settingsCalls.pop()), ['explicit', { mode: 'selected', tenant_ids: [1] }])
 })
 
 test('helper edge cases stay fail-closed for known enabled/error and missing legacy callback', async () => {
