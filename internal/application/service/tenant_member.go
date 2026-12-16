@@ -254,13 +254,13 @@ func (s *tenantMemberService) GetMembership(
 	userID string,
 	tenantID uint64,
 ) (*types.TenantMember, error) {
-	return s.repo.Get(ctx, userID, tenantID)
+	return nativeA0GetMembership(ctx, s.repo, userID, tenantID)
 }
 
 // ListByUser proxies to the repository; included on the service so HTTP
 // handlers depend only on the service interface.
 func (s *tenantMemberService) ListByUser(ctx context.Context, userID string) ([]*types.TenantMember, error) {
-	return s.repo.ListByUser(ctx, userID)
+	return nativeA0ListMemberships(ctx, s.repo, userID)
 }
 
 // ListByTenant proxies to the repository.

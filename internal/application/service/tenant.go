@@ -145,7 +145,7 @@ func (s *tenantService) GetTenantByID(ctx context.Context, id uint64) (*types.Te
 
 // GetTenantsByIDs batches GetTenantByID; returns a map keyed by tenant ID.
 func (s *tenantService) GetTenantsByIDs(ctx context.Context, ids []uint64) (map[uint64]*types.Tenant, error) {
-	return s.repo.GetTenantsByIDs(ctx, ids)
+	return nativeA0GetTenants(ctx, s.repo, ids)
 }
 
 // ListTenants retrieves a list of all tenants
