@@ -45,7 +45,12 @@ func wikiSQLiteMetadataSelectionScope(query *gorm.DB) *gorm.DB {
 		_ = query.AddError(err)
 		return query
 	}
-	return query.WithContext(prepared.Statement.Context)
+	// Preserve the selected key on this executing statement. Returning a
+	// WithContext clone would consume the original query's scope but leave its
+	// context unchanged; reusing that base for Find after Count would then lose
+	// the complete approval set and incorrectly exclude its affected rows.
+	query.Statement.Context = prepared.Statement.Context
+	return query
 }
 
 // Ordinary proof for the private SQLite pre-count engine. This does not grant

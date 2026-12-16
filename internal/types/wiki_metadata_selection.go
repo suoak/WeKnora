@@ -173,6 +173,9 @@ func PrepareWikiAssetMetadataRead(query *gorm.DB, alias string, ordinary func(*g
 	if query.Name() != "sqlite" || !AssetLifecycleGuardsEnabled(query) {
 		return query, nil
 	}
+	if query.Statement.SkipHooks {
+		return nil, ErrAssetNotVisible // never silently inherit/reset a caller's hook bypass
+	}
 	ctx := query.Statement.Context
 	owner, ok := ctx.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
 	if !ok || !owner.owns(query) || ordinary == nil || !assetSQLIdentifier.MatchString(alias) {
