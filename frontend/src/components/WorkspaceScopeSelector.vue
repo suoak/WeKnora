@@ -1,5 +1,12 @@
 <template>
-  <t-popup
+  <span
+    v-if="catalogStore.status === 'ready' && !catalogStore.scopedRetrievalEnabled"
+    class="scope-selector-trigger is-locked"
+    :title="$t('knowledgeScope.errors.sendBlockedCatalog')"
+  >
+    {{ settingsStore.knowledgeScopeExplicit ? $t('knowledgeScope.errors.sendBlockedCatalog') : $t('knowledgeScope.modes.currentWorkspace') }}
+  </span>
+  <t-popup v-else
     v-model:visible="open"
     trigger="click"
     placement="top-left"

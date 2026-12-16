@@ -468,9 +468,9 @@ func withDocumentTaskFailureContext(
 			return nil
 		})
 		if err := wrapped(ctx, task); err != nil {
-			// Preserve the original best-effort behavior for rejected or missing
-			// task bindings. Failure handling cannot release their source holds.
-			callback(ctx, task, taskErr)
+			// A rejected or unverifiable binding cannot authorize a detached write
+			// that could mark a newer edit failed. The dead letter remains recorded.
+			logger.Warnf(ctx, "dead-letter callback: scope unavailable for %s; status update deferred", task.Type())
 		}
 	}
 }

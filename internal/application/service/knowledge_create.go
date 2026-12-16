@@ -1437,6 +1437,9 @@ func (s *knowledgeService) enqueueManualProcessing(ctx context.Context,
 		Content:         content,
 		NeedCleanup:     needCleanup,
 	}
+	if meta, err := knowledge.ManualMetadata(); err == nil && meta != nil {
+		payload.ManualVersion = meta.Version
+	}
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {

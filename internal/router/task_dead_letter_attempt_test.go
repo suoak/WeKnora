@@ -64,6 +64,70 @@ func TestDeadLetterOrdinaryUploadInMixedKBDoesNotRemainPending(t *testing.T) {
 	require.Equal(t, "hold", sourceState, "status reporting cannot release source protection")
 }
 
+func TestDeadLetterAPIManualWithRevokedSiblingDoesNotRemainPending(t *testing.T) {
+	f := fixture.New(t)
+	db := f.DB
+	require.NoError(t, db.Create(&types.Knowledge{
+		ID: "upload", TenantID: 99, KnowledgeBaseID: "public-kb", Channel: "api", Type: "manual", Source: "manual",
+		ParseStatus: "pending", Metadata: types.JSON(`{"content":"manual text","version":1}`),
+	}).Error)
+	require.NoError(t, db.Create(&types.DataSource{
+		ID: "source", TenantID: 99, KnowledgeBaseID: "public-kb", Type: "feishu", Status: "error",
+		LegacyAccessState: "revoked", Config: types.JSON(`{}`),
+	}).Error)
+	require.NoError(t, db.Exec("UPDATE data_sources SET deleted_at=CURRENT_TIMESTAMP WHERE id='source'").Error)
+	db = types.EnableLegacyReadGuards(types.EnablePrivateKBGuards(db))
+	repo := repository.NewKnowledgeRepository(db)
+	callback := newDeadLetterKnowledgeFailer(transferFailureKnowledge{repo: repo}, nil)
+	payload, err := json.Marshal(types.ManualProcessPayload{
+		TenantID: 99, KnowledgeID: "upload", KnowledgeBaseID: "public-kb", Content: "manual text", ManualVersion: 1,
+	})
+	require.NoError(t, err)
+	task := asynq.NewTask(types.TypeManualProcess, payload)
+	callback(context.Background(), task, errors.New("parser unavailable"))
+	var status string
+	require.NoError(t, db.Table("knowledges").Select("parse_status").Where("id='upload'").Scan(&status).Error)
+	require.Equal(t, "pending", status, "the original failure callback cannot load this row")
+	personal := service.NewFeishuPersonalService(db, nil, nil, nil, nil)
+	withDocumentTaskFailureContext(callback, personal)(context.Background(), task, errors.New("parser unavailable"))
+	var row struct{ ParseStatus, ErrorMessage string }
+	require.NoError(
+		t,
+		db.Table("knowledges").Select("parse_status,error_message").Where("id='upload'").Scan(&row).Error,
+	)
+	require.Equal(t, "failed", row.ParseStatus)
+	require.Contains(t, row.ErrorMessage, "parser unavailable")
+	var sourceState string
+	require.NoError(
+		t,
+		db.Table("data_sources").Select("legacy_access_state").Where("id='source'").Scan(&sourceState).Error,
+	)
+	require.Equal(t, "revoked", sourceState, "status reporting cannot release source protection")
+}
+
+func TestDeadLetterRejectedManualRevisionDoesNotFailNewEdit(t *testing.T) {
+	f := fixture.New(t)
+	db := f.DB
+	require.NoError(t, db.Create(&types.Knowledge{
+		ID: "upload", TenantID: 99, KnowledgeBaseID: "public-kb", Channel: "api", Type: "manual", Source: "manual",
+		ParseStatus: "pending", Metadata: types.JSON(`{"content":"same text","version":3}`),
+	}).Error)
+	// With no held source an unscoped fallback would successfully overwrite the newer edit.
+	db = types.EnableLegacyReadGuards(types.EnablePrivateKBGuards(db))
+	repo := repository.NewKnowledgeRepository(db)
+	payload, err := json.Marshal(types.ManualProcessPayload{
+		TenantID: 99, KnowledgeID: "upload", KnowledgeBaseID: "public-kb", Content: "same text", ManualVersion: 2,
+	})
+	require.NoError(t, err)
+	callback := newDeadLetterKnowledgeFailer(transferFailureKnowledge{repo: repo}, nil)
+	personal := service.NewFeishuPersonalService(db, nil, nil, nil, nil)
+	withDocumentTaskFailureContext(callback, personal)(context.Background(), asynq.NewTask(types.TypeManualProcess, payload), errors.New("old parser failed"))
+	var row struct{ ParseStatus, ErrorMessage string }
+	require.NoError(t, db.Table("knowledges").Select("parse_status,error_message").Where("id='upload'").Scan(&row).Error)
+	require.Equal(t, "pending", row.ParseStatus)
+	require.Empty(t, row.ErrorMessage)
+}
+
 // attemptTracker is a SpanTracker stub: only the two methods the dead-letter
 // callback uses are implemented; anything else panics via the nil embed.
 type attemptTracker struct {

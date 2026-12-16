@@ -78,7 +78,9 @@ test('session last_request_state hydrate, restore, and firstQuery snapshot stay 
 
   // Web default starts at all_accessible_workspaces and never writes knowledge_scope into localStorage.
   assert.deepEqual(settingsStore.knowledgeScope, { mode: 'all_accessible_workspaces' })
+  assert.equal(settingsStore.knowledgeScopeExplicit, false)
   settingsStore.setKnowledgeScope({ mode: 'selected', tenant_ids: [1, 2], knowledge_base_ids: ['kb-1'] })
+  assert.equal(settingsStore.knowledgeScopeExplicit, true)
   const persisted = rawStorage.get('WeKnora_settings') || ''
   assert.ok(!persisted.includes('knowledgeScope') && !persisted.includes('knowledge_scope'))
 
@@ -96,10 +98,12 @@ test('session last_request_state hydrate, restore, and firstQuery snapshot stay 
     knowledge_base_ids: ['kb-2'],
   })
   assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
+  assert.equal(settingsStore.knowledgeScopeExplicit, true)
 
   // Historical sessions omitting knowledge_scope hydrate cleanly to current_workspace (not all_accessible_workspaces).
   settingsStore.hydrateSessionInputState({ agent_id: 'builtin-quick-answer' }, false)
   assert.deepEqual(settingsStore.knowledgeScope, { mode: 'current_workspace' })
+  assert.equal(settingsStore.knowledgeScopeExplicit, false)
   assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
 
   // Corrupted/invalid last_request_state fails closed instead of falling back.
@@ -167,8 +171,37 @@ test('knowledgeScopeCatalogStore fails closed on endpoint error and resets on in
   assert.equal(catalogStore.verified, true)
   assert.equal(catalogStore.workspaces.length, 1)
 
+  catalogMockImpl = async () => ({ workspaces: [], scoped_retrieval_enabled: false })
+  await catalogStore.ensureLoaded(true)
+  assert.equal(catalogStore.status, 'ready')
+  assert.equal(catalogStore.verified, true)
+  assert.equal(catalogStore.scopedRetrievalEnabled, false)
+  assert.deepEqual(catalogStore.workspaces, [])
+
   catalogStore.invalidate()
   assert.equal(catalogStore.status, 'idle')
   assert.equal(catalogStore.verified, false)
   assert.deepEqual(catalogStore.workspaces, [])
+})
+
+test('legacy scope restoration after fork/rewind keeps explicit flag false while explicit restoration keeps true', () => {
+  const pinia = createPiniaFn()
+  setActivePiniaFn(pinia)
+  const settingsStore = useSettingsStore(pinia)
+
+  settingsStore.setKnowledgeScope({ mode: 'selected', tenant_ids: [1] })
+  assert.equal(settingsStore.knowledgeScopeExplicit, true)
+  // Fork/rewind restoring a legacy scope must not promote it to explicit.
+  settingsStore.restoreLegacyKnowledgeScope({ mode: 'current_workspace' })
+  assert.deepEqual(settingsStore.knowledgeScope, { mode: 'current_workspace' })
+  assert.equal(settingsStore.knowledgeScopeExplicit, false)
+  assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
+
+  // Explicit restoration remains explicit; invalid values stay fail-closed.
+  settingsStore.restoreLegacyKnowledgeScope({ mode: 'selected', tenant_ids: [] })
+  assert.equal(settingsStore.knowledgeScopeExplicit, false)
+  assert.ok(settingsStore.knowledgeScopeInvalidReason)
+  settingsStore.setKnowledgeScope({ mode: 'current_workspace' })
+  assert.equal(settingsStore.knowledgeScopeExplicit, true)
+  assert.equal(settingsStore.knowledgeScopeInvalidReason, '')
 })

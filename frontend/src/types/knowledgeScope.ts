@@ -45,6 +45,7 @@ export interface KnowledgeScopeCatalogWorkspace {
 }
 
 export interface KnowledgeScopeCatalogResponse {
+  scoped_retrieval_enabled: boolean;
   workspaces: KnowledgeScopeCatalogWorkspace[];
 }
 
