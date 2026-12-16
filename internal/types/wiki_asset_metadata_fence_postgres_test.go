@@ -10,9 +10,10 @@ import (
 	"gorm.io/gorm"
 )
 
-// This differential fixture tests the serving fence against a valid OLD
-// ordinary seal. It does not claim to execute the production reconstruction
-// issuer; that distinct repository/service integration remains mandatory.
+// This SQL differential fixture uses a structurally present legacy seal with
+// synthetic hashes. It does NOT prove a production-valid old seal/current
+// source closure or execute reconstruction. That repository/service integration
+// is a separate mandatory test before any acceptance claim.
 func TestWikiAssetMetadataPostgresSettledLegacyBeforeCountAndLimit(t *testing.T) {
 	db := wikiMetadataTupleDB(t)
 	require.NoError(t, db.AutoMigrate(&WikiFolder{}))
@@ -50,7 +51,7 @@ func TestWikiAssetMetadataPostgresSettledLegacyBeforeCountAndLimit(t *testing.T)
 			require.Equal(t, []string{"row"}, ids)
 		}
 	}
-	read(db, 1) // A valid old seal is insufficient fresh-metadata evidence.
+	read(db, 1) // Legacy seal presence is insufficient fresh-metadata evidence.
 
 	// Fixture-only private receipt permits precise SQL/row differential cases.
 	// A production receipt may only originate from the opaque parsed issuer.
