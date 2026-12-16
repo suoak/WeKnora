@@ -365,6 +365,25 @@ no runtime User/security settings. Malformed/missing/duplicate identity metadata
 denied reads and invalid/mismatched hashes block; there is no installed-file
 fallback. Exact target image/source/config and final binary hash checks remain.
 
+Root's reviewed executor must build creation HostConfig through
+`rewrite_isolation_hostconfig(original_HostConfig, changes)`. It rewrites BOTH
+string Binds and typed Mounts sources, requires exact old source and bind type,
+applies every declared destination exactly once and rejects duplicate/shadowed
+or unknown destinations. All mode/read-only/propagation/security/resource fields
+are preserved. `verify_isolation_mounts(prior_record, actual_record, changes)`
+checks the resulting HostConfig AND Docker's complete resolved Mounts, so a
+descriptor-only success is insufficient.
+
+Strictly after CREATE and all network CONNECT operations, BEFORE first START,
+call `pre_start_mount_gate(prior_record, created_record, changes,
+expected_Config, expected_image_id, target_name)`. It requires a never-started
+created container (Running false, PID0, RestartCount0, zero StartedAt), exact
+image/name, complete Config except generated Hostname, network identity/aliases,
+HostConfig and resolved mounts. Failure leaves the new stopped container as
+evidence; no retry, automatic cleanup or START is authorized. This mount gate
+is necessary but does not replace current authorization, incident clearance or
+the independent old-root audit. Retained failed APP1 must never be restarted.
+
 
 ## Resume the already migrated, still pristine owned database
 
