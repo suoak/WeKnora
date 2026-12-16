@@ -667,6 +667,7 @@ func (t *spanTracker) CancelSpan(ctx context.Context, span *Span, errorCode, err
 	}
 	t.touchKnowledgeHeartbeat(ctx, existing.KnowledgeID, existing.Kind)
 }
+
 func (t *spanTracker) LookupStage(ctx context.Context, knowledgeID string, attempt int, stage string) *Span {
 	rows, err := t.repo.ListByAttempt(ctx, knowledgeID, attempt)
 	if err != nil {

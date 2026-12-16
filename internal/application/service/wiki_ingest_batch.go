@@ -3054,9 +3054,6 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 					}
 					recordWikiRowRefusalKey(ctx, apprepo.WikiSessionRefusedCheckpointKey(ctx))
 				}
-				if len(additions) > 0 {
-					additionFailed = true
-				}
 			}
 		} else {
 			_, err = s.wikiService.CreatePage(ctx, page)

@@ -155,11 +155,11 @@ func TestWikiSettlementDeadLetterRollback(t *testing.T) {
 		}
 		var count int64
 		if err := tx.Session(&gorm.Session{NewDB: true}).Model(&types.TaskDeadLetter{}).Count(&count).Error; err != nil {
-			tx.AddError(err)
+			_ = tx.AddError(err)
 			return
 		}
 		insertObserved = count == 1
-		tx.AddError(injected)
+		_ = tx.AddError(injected)
 	}))
 	require.ErrorIs(t, settleFixture(ctx, db, id, true, 1), injected)
 	require.True(t, insertObserved, "native DL insert must succeed before injected delete failure")

@@ -252,7 +252,7 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	failDLInsert := false
 	require.NoError(t, f.DB.Callback().Create().Before("gorm:create").Register("test:fail_dead_letter", func(tx *gorm.DB) {
 		if failDLInsert && tx.Statement.Table == "task_dead_letters" {
-			tx.AddError(errors.New("dead letter insert failed"))
+			_ = tx.AddError(errors.New("dead letter insert failed"))
 		}
 	}))
 	wikiRepo := repository.NewWikiPageRepository(f.DB)

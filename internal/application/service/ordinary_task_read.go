@@ -115,7 +115,9 @@ func (s *FeishuPersonalService) ordinaryTaskReadContext(
 		projection := "metadata"
 		if db.Dialector.Name() == "postgres" {
 			// Inspect source keys and a digest, never project the manual body before admission.
-			projection = "(metadata::jsonb - 'content') AS metadata, encode(sha256(convert_to(COALESCE(metadata::jsonb->>'content',''),'UTF8')),'hex') AS content_hash, COALESCE(jsonb_typeof(metadata::jsonb->'content') = 'string', false) AS content_is_string"
+			projection = "(metadata::jsonb - 'content') AS metadata, " +
+				"encode(sha256(convert_to(COALESCE(metadata::jsonb->>'content',''),'UTF8')),'hex') AS content_hash, " +
+				"COALESCE(jsonb_typeof(metadata::jsonb->'content') = 'string', false) AS content_is_string"
 		}
 		err := db.Table("knowledges").Select(
 			`id,tenant_id,knowledge_base_id,channel,type,source,file_path,parse_status,`+projection+`,

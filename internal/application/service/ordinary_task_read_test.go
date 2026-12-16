@@ -579,8 +579,10 @@ func TestOrdinaryManualRefreshScopeHasNoPrincipalOrKBGrant(t *testing.T) {
 }
 
 func TestOrdinaryManualRefreshProducerRefusesNonCompletedDocuments(t *testing.T) {
-	for _, status := range []string{types.ParseStatusPending, types.ParseStatusProcessing,
-		types.ParseStatusFinalizing, types.ManualKnowledgeStatusDraft} {
+	for _, status := range []string{
+		types.ParseStatusPending, types.ParseStatusProcessing,
+		types.ParseStatusFinalizing, types.ManualKnowledgeStatusDraft,
+	} {
 		t.Run(status, func(t *testing.T) {
 			db, _, web := seedOrdinaryCompletedManualFixture(t,
 				`{"content":"canonical manual body","version":2}`, 1)
