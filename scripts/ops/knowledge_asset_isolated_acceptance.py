@@ -39,7 +39,7 @@ EMPTY_TABLES = ['knowledge_bases', 'knowledges', 'chunks', 'resources', 'resourc
                 'feishu_personal_attempts', 'feishu_legacy_resources', 'tenant_api_keys',
                 'feishu_personal_resources', 'feishu_personal_grant_epochs', 'feishu_legacy_attempts',
                 'vector_stores', 'task_dead_letters', 'knowledge_asset_lifecycles', 'knowledge_asset_wiki_holds']
-PHASES = ['inspect', 'validate-prepare', 'validate-cutover', 'verify']
+PHASES = ['inspect', 'reinspect-prepared', 'validate-prepare', 'validate-cutover', 'verify']
 SEED_ROWS = {
     'model_catalog_configs': {'id': 1, 'version': 0, 'overlay': {'providers': {}}, 'history': [], 'updated_by': ''},
     'source_id_link_policy_state': {'id': 1, 'enabled': True},
@@ -48,6 +48,294 @@ SEED_ROWS = {
 ENDPOINT_KEYS = ['REDIS_ADDR', 'REDIS_URL', 'REDIS_DB', 'DB_HOST', 'DB_PORT', 'DB_NAME',
                  'PGHOST', 'PGPORT', 'PGDATABASE', 'DATABASE_URL', 'POSTGRES_DSN', 'PGVECTOR_DSN', 'DB_DSN', 'PG_DSN']
 READINESS_ORIGIN = 'http://172.30.232.42:8080'
+
+
+# These are complete-definition byte hashes, not SQL canonicalization rules.
+# Source chain000000..003072; audited18 CRLF functions /33 enum CHECK forms /
+# 000002 embeddings BM25 JSON formatting only. Every unlisted byte difference fails.
+SOURCE_CHAIN_LF_SHA256 = '8f46054daae9d6152f9a415a0b4280ddae80e704ee72a8d724031e800e5e9020'
+ATTESTED_SCHEMA_FORMS = {
+    'functions': {
+        'CREATE OR REPLACE FUNCTION public.chunk_images_sync()': (
+            '9490e93a8558b0716338a4ddf4efaf790d7c0ff868347d6cbb7463f636cd5d6b',
+            '1b1fb59cecd088eeedc8f487b268292a7f8505f9c4b24c57e13578fe63ef2e6f'),
+        'CREATE OR REPLACE FUNCTION public.chunk_images_try_jsonb(raw text)': (
+            'cd4d55fee9514fc7fb60c98e2770ae6210a79a8648265035ebcacb3cfe4ff638',
+            '2e23001ce5fe7b8ceae4959f1d1d96abf07fed8e09d00bd5b04fce99a7aeead9'),
+        'CREATE OR REPLACE FUNCTION public.feishu_enforce_current_attempt_principal()': (
+            'beef679720b74dce80890fdf41a87f68bee9e902aff3794d4b37db35bba7742d',
+            '2c595ffd6c9d74e650a4b25b4075ba8ad1afcdde356e5664a222b3c42b2e5d00'),
+        'CREATE OR REPLACE FUNCTION public.feishu_record_import_principal()': (
+            '2e1571a8713e2f10c357a47dae6ff5e4836be18e2109c0a73a68021634485fb4',
+            '2df32683ebe65273a229101b4137800a226140c6654b258590b53f325087e1fc'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_content_digest(k knowledges)': (
+            'e9947b7909af47eff031cc9324e654ebef52be3ed0362bf6c7e63980621e39c6',
+            'be7e6553d6d0e123e672b5627ed9afe31ee24c899746d668b06430c7d55ab70a'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_document_epoch()': (
+            'ebffdf9c28e1593362ef05cebc6a99ab2a714e7a690988a883ca3d334e7ce6f8',
+            '4ca6714f85ba58c26346fa01544c5a0d9ae2265f1c3d84c33331077c07b717d6'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_document_epoch_truncate()': (
+            'ce6ad7f7e1216b3714b72be4f35ae148a31fc276f83616ee147ce7514e312f0d',
+            'ea2b0b09203604eaa4eb374b1e49015d8533ad0848a20d33279f12fb91d1ba80'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_faq_content_change()': (
+            'ad6ce33f63f815be7012201f595a4eabdd2517049d07e27e80d7bec1a39876ae',
+            '1a65c3e179b529b56e4a693c6b8db3bd4d221ca972045ffe16bf3fbfd555de41'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_faq_digest(c chunks)': (
+            '613f3925678eb9653ad4136c4c7633f87acea042bb0a81ba597fa59108e543a5',
+            'e7e38489c2d2208f74e38d7f9d9665cf3c11b68cd9b5016dad29a29da1232716'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_feishu_legacy_write_fence()': (
+            'e3e1f8d458f5cc20b73c45c11e251a0f7a8ca2e1681d4ee88b73397f1ac362c8',
+            '6d8875a16b644ae535ccdb936543fff5c9b99150e175d37f1f431f8d270299a4'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_knowledge_content_change()': (
+            '66502dad812bf8d7fe04b78da427906b0dbef09980777bec38beea9343593cab',
+            'dd968a8ab4c58aa8884a259ef7ffadde8679eca8e98922daaaf5978523d935dd'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_personal_content_change()': (
+            '1c0a372cd5ea23ffffc5030fe6d409ab7f8814b13bfd31edcf5ecb9056928ba7',
+            'd9c9e6498e6caa1d3c3eb88ab18b77fae020aa570800e3814a8c3a8f51b6e1d4'),
+        'CREATE OR REPLACE FUNCTION public.knowhub_record_content_change(entry text, kb character varying, d text, gone boolean)': (
+            'e733b363350826b8f9f56921565f6bfa288c94fb67af0fb977ee169202125e69',
+            'fbd493087fbf744803a99bdbe7d35325387145cbe95cf114269cf522eb8ffe00'),
+        'CREATE OR REPLACE FUNCTION public.unify_prompt_placeholder(input text)': (
+            '2a90a6ad354d66411f23c44d7270b98b869c96fb28df88bab241b7c4da44a284',
+            '6d73c1e1ad4a91e7d6956348970004fb1f2cc40ef4b644c3d44ab564d3866c54'),
+        'CREATE OR REPLACE FUNCTION public.update_mcp_services_updated_at()': (
+            '54ea01faa283703ab90115bb7b1c771d35e248c269156b36d9aee1432f6c5e89',
+            'f54890aaef966b1cd3e7d9180bf7c5581687beec2441a79c67da79de42a1691d'),
+        'CREATE OR REPLACE FUNCTION public.validate_api_key_kb_scope()': (
+            '59151019f1cfe0f4642e60b5fe98c9f7097d2d34590276c1be39641c8c60d534',
+            '3402a9303eeccb11152d4e5a421e77812f75feba3a151569b7c9597c17f3551e'),
+        'CREATE OR REPLACE FUNCTION public.validate_api_key_tenant_scope()': (
+            'a87a355a3a12173fff7fac1497c3e8be97cab4e95ac0bbe3391f132f2742035b',
+            '960c99a714b91b78c1482abbf418044ab2c0d480e90194315b17b146efc31ef4'),
+        'CREATE OR REPLACE FUNCTION public.wiki_mcp_invalidate()': (
+            '3fe93b8068879a7142222fc1aee1ae9039a2bac5fdcb17c55353805ccb6259ee',
+            'ba4b9c45107cf3bd541e246a1ac1955c81c666e08534c63ac2e3a85ca7788677'),
+    },
+    'constraints': {
+        ('api_key_kb_scopes', 'api_key_kb_scopes_source_type_check'): (
+            '8126c383bb43ebba5797d6718ed3858b46d1750aacdc914e5b8d2b61848349a9',
+            'e19bc73f74eaf768ea1dcff70a7cc9701ffb5aeb3c29cae84c7727a27298d590'),
+        ('api_key_tenant_scopes', 'api_key_tenant_scopes_kb_scope_mode_check'): (
+            '26bb3219f84d1d19a4a44e17ef74fa50b1b14000cc08c90ae35e3ca8ad988820',
+            'b56d37fd5d141434aa2eae00c03934512f51e4ed69826934ed1c19e39c474abb'),
+        ('document_subject_grants', 'document_subject_grants_operation_check'): (
+            '1daff3206b99ac11f5c1724743293fcb4a499de6021c2e868fb687cb58319aeb',
+            '1904b1a021518bbecabf0a4539996ab5859ad5fa89486a32e853876ef919657f'),
+        ('document_subject_grants', 'document_subject_grants_state_check'): (
+            '6984d339e1800d441c73206b50deb01cde1676e4e5e8411ee9914c83398e6802',
+            '412fde3071a6f4b89c28f8b4aa9615bea0c4430bb5a775b7c714b712a9a848e5'),
+        ('enterprise_space_policies', 'enterprise_space_policies_content_class_check'): (
+            'd0b03535c442fac5a08f4c4ef092765c6d00a5745db54f25628e88891c94cb01',
+            '084fc7d1fb3364db74ec10052e2a779fb5517bf004c6305f26e5dbfca8b4ef8b'),
+        ('enterprise_space_policies', 'enterprise_space_policies_policy_check'): (
+            '2333be83b6a70f2db4659870883b692de046de65366a4e58229c1e30955d2e3a',
+            '749037bb7f460c7f9510abb5c96ff993dec2e10ce83ddd11034e532573a43071'),
+        ('enterprise_space_policies', 'enterprise_space_policies_source_acl_state_check'): (
+            '4aafbf5d49a14faf3bddca60d49915f3d2c7f8fe3aeebc122ecce092a2fd2f2d',
+            'a2fc97791b80e94807bf3a0d52519e6caaaaf736ba0dc7ea9fb67db3d63b421c'),
+        ('enterprise_space_policies', 'enterprise_space_policies_state_check'): (
+            '972478c27e3f84a9584cb4844c965f8e618473a363ec796aaaf0913c565c4c61',
+            '257e1a3964cc7906c7ba934c57044dfbd7baff7c501b53b1a861f13213f9b602'),
+        ('feishu_collections', 'feishu_collections_auth_mode_check'): (
+            '971c1b647f5ac973a22245815ac77cec2ae0480b2bd038d02bb227f2d942f4f3',
+            'd249ebc603ce15f4cee1b254fc7b2bc7e17711e8e0acc52e164edc857a69fe98'),
+        ('feishu_collections', 'feishu_collections_kind_check'): (
+            '12bf8807f754bcd68d07cce6d92737b8578e89d49450f3ea404cdd99b0db6030',
+            '7440b66c3b8c200256e4c8561ce6d6e48341dde34041cb9dca07c563c4cfd72d'),
+        ('feishu_collections', 'feishu_collections_state_check'): (
+            '3b27c76825ad1ceb658ab657b9d1344a66059ead9e11176bd314156e3f770b65',
+            '7130b79983f853db7800cb13128973af224801dd098c8ac589bf022e71a5ae5a'),
+        ('feishu_import_batches', 'feishu_import_batches_auth_mode_check'): (
+            '971c1b647f5ac973a22245815ac77cec2ae0480b2bd038d02bb227f2d942f4f3',
+            'd249ebc603ce15f4cee1b254fc7b2bc7e17711e8e0acc52e164edc857a69fe98'),
+        ('feishu_import_principal_history', 'feishu_import_principal_history_auth_mode_check'): (
+            '971c1b647f5ac973a22245815ac77cec2ae0480b2bd038d02bb227f2d942f4f3',
+            'd249ebc603ce15f4cee1b254fc7b2bc7e17711e8e0acc52e164edc857a69fe98'),
+        ('feishu_permission_collaboration', 'feishu_permission_collaboration_action_check'): (
+            '8a95299a6c6cf8ed6bc9d64e2c2c5fd301e96f2eb6d6b1d058c1c1d8966cd85e',
+            '6444ab61e7ac0148c37724647156f006c071c2a19522ae031298d76a3d1e2ecc'),
+        ('feishu_sharing_approvals', 'feishu_sharing_approvals_state_check'): (
+            '6984d339e1800d441c73206b50deb01cde1676e4e5e8411ee9914c83398e6802',
+            '412fde3071a6f4b89c28f8b4aa9615bea0c4430bb5a775b7c714b712a9a848e5'),
+        ('im_channels', 'chk_im_channels_session_mode'): (
+            '403f319cb0ce2645ff310a527010ba05f110303cfbf513ade2f9b0253653d67f',
+            '0d837e19b5898ef031c46aeab661aeadbb2acc181803689ce41385698475b9ec'),
+        ('kb_publication_policies', 'kb_publication_policies_content_class_check'): (
+            'd0b03535c442fac5a08f4c4ef092765c6d00a5745db54f25628e88891c94cb01',
+            '084fc7d1fb3364db74ec10052e2a779fb5517bf004c6305f26e5dbfca8b4ef8b'),
+        ('kb_publication_policies', 'kb_publication_policies_policy_check'): (
+            '2333be83b6a70f2db4659870883b692de046de65366a4e58229c1e30955d2e3a',
+            '749037bb7f460c7f9510abb5c96ff993dec2e10ce83ddd11034e532573a43071'),
+        ('kb_publication_policies', 'kb_publication_policies_source_acl_state_check'): (
+            '4aafbf5d49a14faf3bddca60d49915f3d2c7f8fe3aeebc122ecce092a2fd2f2d',
+            'a2fc97791b80e94807bf3a0d52519e6caaaaf736ba0dc7ea9fb67db3d63b421c'),
+        ('kb_publication_policies', 'kb_publication_policies_state_check'): (
+            '972478c27e3f84a9584cb4844c965f8e618473a363ec796aaaf0913c565c4c61',
+            '257e1a3964cc7906c7ba934c57044dfbd7baff7c501b53b1a861f13213f9b602'),
+        ('knowledge_access_policies', 'knowledge_access_policies_content_class_check'): (
+            'd0b03535c442fac5a08f4c4ef092765c6d00a5745db54f25628e88891c94cb01',
+            '084fc7d1fb3364db74ec10052e2a779fb5517bf004c6305f26e5dbfca8b4ef8b'),
+        ('knowledge_access_policies', 'knowledge_access_policies_policy_check'): (
+            '2333be83b6a70f2db4659870883b692de046de65366a4e58229c1e30955d2e3a',
+            '749037bb7f460c7f9510abb5c96ff993dec2e10ce83ddd11034e532573a43071'),
+        ('knowledge_access_policies', 'knowledge_access_policies_source_acl_state_check'): (
+            '4aafbf5d49a14faf3bddca60d49915f3d2c7f8fe3aeebc122ecce092a2fd2f2d',
+            'a2fc97791b80e94807bf3a0d52519e6caaaaf736ba0dc7ea9fb67db3d63b421c'),
+        ('knowledge_access_policies', 'knowledge_access_policies_state_check'): (
+            '972478c27e3f84a9584cb4844c965f8e618473a363ec796aaaf0913c565c4c61',
+            '257e1a3964cc7906c7ba934c57044dfbd7baff7c501b53b1a861f13213f9b602'),
+        ('mcp_usage_events', 'mcp_usage_events_direction_check'): (
+            'f99ba9402d8ba24e434fb235a1b4541c15e3d382e2cbff03a853f0bf243bf7c1',
+            '841aef93408b0b4d671bfbd8fb0a6a68d4822d55bfac786f6f4dbd12557e46a3'),
+        ('model_usage_events', 'model_usage_events_usage_source_check'): (
+            '2ce8425cf9a6ad064d915bbd4dcd111bdb587305741cc233c1bb8a1d5b5fac0a',
+            '2c17f7e051cc8a936f232b875414f1fe2731d04c763702fa2b0965e7efab1a2f'),
+        ('tenant_access_requests', 'tenant_access_requests_status_check'): (
+            '2e842237d6d8b112a226637a2afe6d1d9ed8c2063691ce45dbb7f966632f5e5e',
+            'f211fd2ef6681b9331f208866888a7f4f4d03cf28201ce8dee0c684512d8de13'),
+        ('tenant_api_keys', 'tenant_api_keys_personal_scope_mode_check'): (
+            '02c7be6359de348ab1bbe0b9326282948c7ff31cc1d9ffda27f7e32d9cb2ab5b',
+            'dd53e0c34bae0cc6ed2d84f6259b6597003e26357398310e5eb97745e52dd94e'),
+        ('tenant_portal_configs', 'tenant_portal_configs_category_check'): (
+            'a09871ecceecb38da8d6e089a010c897f4fe89320e401c9ac5ce8df6bdf74d88',
+            'eb1daa7697d16f46fdc7099d67151082f5dbd6c376443b90787a78661ee5a3ab'),
+        ('tenant_portal_configs', 'tenant_portal_configs_status_check'): (
+            '46a8ec19512e56dcea6bb186935071aac08f4871f2f003874d04052050fe10c0',
+            '7123d0eaeacd483e9ddddfa8f77906d7a978b844d95808b4ddd582b0c593b6ae'),
+        ('usage_resource_links', 'usage_resource_links_event_kind_check'): (
+            '27d25c2dfe07263dd3f2f01740bc40fe9195e4cdb685f89967db001f5ff8950c',
+            '3e38ae8ab3e1ad1d6b27a9a005d1a627db2c27549bdf6c8e15ccc32445a1489c'),
+        ('usage_resource_links', 'usage_resource_links_resource_type_check'): (
+            '8ee54807de5f32e04b6c4d10ffcf83e6bdbcf60d69a1e06d87d283438a5c24ff',
+            '2d1be50fa15fc32b31dafa560a466ddd588cc08158e309d83694a54ddcc2253e'),
+        ('wiki_generation_checkpoints', 'wiki_generation_checkpoints_state_check'): (
+            '6219bdcc3a6baa081b29055bf6e013e66849d2cfdb6603e548b0565633d83f97',
+            'ed37934a9ae3d9dc52a0c9d160b2b521c7745d3271243211a2326fed618534fc'),
+    },
+    'indexes': {
+        ('embeddings', 'embeddings_search_idx'): (
+            '37a980432594a9442d300b0d887dfe2b50fb96aaba5cbfc964ab76fdd406c513',
+            'da5a7677ab8c5d079c2c1d8e3c6d79ae9f08b8d6edeb0422ac2311a592b8b8d6'),
+    },
+}
+
+
+VENDOR_EXTENSIONS = {'fuzzystrmatch': '1.2',
+ 'pg_ivm': '1.13',
+ 'pg_stat_statements': '1.11',
+ 'postgis': '3.6.2',
+ 'postgis_tiger_geocoder': '3.6.2',
+ 'postgis_topology': '3.6.2'}
+VENDOR_RELATIONS = [{'extension': 'pg_ivm', 'schema': 'pgivm', 'name': 'pg_ivm_immv', 'kind': 'r'},
+ {'extension': 'postgis', 'schema': 'public', 'name': 'spatial_ref_sys', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'addr', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'addrfeat', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'bg', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'county', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'county_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'countysub_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'cousub', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'direction_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'edges', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'faces', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'featnames', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'geocode_settings', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder',
+  'schema': 'tiger',
+  'name': 'geocode_settings_default',
+  'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'loader_lookuptables', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'loader_platform', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'loader_variables', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'pagc_gaz', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'pagc_lex', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'pagc_rules', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'place', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'place_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'secondary_unit_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'state', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'state_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'street_type_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'tabblock', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'tabblock20', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'tract', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'zcta5', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'zip_lookup', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'zip_lookup_all', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'zip_lookup_base', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'zip_state', 'kind': 'r'},
+ {'extension': 'postgis_tiger_geocoder', 'schema': 'tiger', 'name': 'zip_state_loc', 'kind': 'r'},
+ {'extension': 'postgis_topology', 'schema': 'topology', 'name': 'layer', 'kind': 'r'},
+ {'extension': 'postgis_topology', 'schema': 'topology', 'name': 'topology', 'kind': 'r'}]
+VENDOR_ARTIFACTS = [{'path': '/usr/share/postgresql/17/extension/fuzzystrmatch--1.1--1.2.sql',
+  'size': 351,
+  'sha256': '69c66f21261fb48cf64bbcfccc204a5f5bb078d0d3dbd1bdbb3f2fc7fd99ea31'},
+ {'path': '/usr/share/postgresql/17/extension/fuzzystrmatch--1.1.sql',
+  'size': 1576,
+  'sha256': '84009c54e3756973a0e8c5786161eb5bbd1d45b83d2f1c717ecac2917ae6cf06'},
+ {'path': '/usr/share/postgresql/17/extension/fuzzystrmatch.control',
+  'size': 190,
+  'sha256': '03cb75eb2e7602c93bae23f6912a9cb6728229c1118434505ff26958829045d4'},
+ {'path': '/usr/share/postgresql/17/extension/pg_ivm--1.10--1.11.sql',
+  'size': 0,
+  'sha256': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'},
+ {'path': '/usr/share/postgresql/17/extension/pg_ivm--1.10.sql',
+  'size': 1317,
+  'sha256': '37d0dc1d878f7f0ac2ba13826c0a7dc1a4c0892cd72776767f838bd842d0c02c'},
+ {'path': '/usr/share/postgresql/17/extension/pg_ivm--1.11--1.12.sql',
+  'size': 0,
+  'sha256': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'},
+ {'path': '/usr/share/postgresql/17/extension/pg_ivm--1.12--1.13.sql',
+  'size': 0,
+  'sha256': 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'},
+ {'path': '/usr/share/postgresql/17/extension/pg_ivm.control',
+  'size': 212,
+  'sha256': 'e519e78d812bf6b30e450b8261f6d7a319cfd268c432b71e3b9e7f9113b091b6'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.10--1.11.sql',
+  'size': 2644,
+  'sha256': '91165d66ca91a64c6fee227e601641cc35771ddebc6213f9162eefaffdc5b0aa'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.4--1.5.sql',
+  'size': 305,
+  'sha256': '2f0256a0f057d6bbf62fec58045f06e31974d8d391f553b6ba48fb8583962b86'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.4.sql',
+  'size': 1427,
+  'sha256': '2bf423c3cebe2fcce8ac589f4b12cbdd6c4e678520d5d8bd76bbf21d7d86a185'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.5--1.6.sql',
+  'size': 376,
+  'sha256': '7c537b11d4bb551208b8f61ecc240ab8af9ba779b76fbd653bd12f38bfe28dc6'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.6--1.7.sql',
+  'size': 806,
+  'sha256': '7a5ffffffbff4eab6dff365f8cdb63fd5b675674e2ab52a53adf705aec45fc73'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.7--1.8.sql',
+  'size': 1744,
+  'sha256': '049ebb696bfbd46fe5b9695a3b44aa6f4059e360e1edd2c047f9c0a0d5f619dd'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.8--1.9.sql',
+  'size': 2128,
+  'sha256': '56b838f8d2eb7dcad313370d656fc6a8d886574e93ddc1d942c6d9af85b89d57'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements--1.9--1.10.sql',
+  'size': 2114,
+  'sha256': 'cfb235d790cceb4bb64dc1e23211114324a978b6ea874fe143bf6acc64bc6171'},
+ {'path': '/usr/share/postgresql/17/extension/pg_stat_statements.control',
+  'size': 205,
+  'sha256': 'def533a679b8033cffb2e07949c8f65b13805c3a13de2d4b3218a6404eee51c9'},
+ {'path': '/usr/share/postgresql/17/extension/postgis--3.6.2.sql',
+  'size': 7478096,
+  'sha256': '75c0e6e535172a4c3b270a58c5a6854c4403a979168f9ba42cb93eb222a34d83'},
+ {'path': '/usr/share/postgresql/17/extension/postgis.control',
+  'size': 175,
+  'sha256': '2802c2bb571cf648daafb834a452a7dc884ef359116a1b17ab4c4acd6155e699'},
+ {'path': '/usr/share/postgresql/17/extension/postgis_tiger_geocoder--3.6.2.sql',
+  'size': 1071027,
+  'sha256': 'b5b0d2a149e8c76dba2088f46542632dd520ada200e392368ca21e6f4d6c80ad'},
+ {'path': '/usr/share/postgresql/17/extension/postgis_tiger_geocoder.control',
+  'size': 242,
+  'sha256': '06de017001724d948e8fcd786bcfb7b557e2015d64b5c35964f52bf3aa108455'},
+ {'path': '/usr/share/postgresql/17/extension/postgis_topology--3.6.2.sql',
+  'size': 257451,
+  'sha256': 'b25dec795e33f0963c71fa5ebf0211cd7b6315dfc2ab1af2b9b7d882889342d0'},
+ {'path': '/usr/share/postgresql/17/extension/postgis_topology.control',
+  'size': 169,
+  'sha256': '20b2dbe09b5ae8fa3eb5130173c6e4af5873f1de464ab84d5aca4babef6e6c86'}]
 
 
 class Blocked(Exception):
@@ -59,13 +347,262 @@ def digest(value):
                                      ensure_ascii=False).encode()).hexdigest()
 
 
+def verify_schema_forms(expected, actual):
+    """Only the two fully attested definitions per exact identity are equivalent.
+
+    Hashing the complete definition avoids accepting any new SQL token, quoted
+    literal, comment, cast or whitespace variation through a general parser.
+    Duplicate identities and unlisted schema categories are rejected as well.
+    """
+    if set(expected) != set(actual):
+        raise Blocked('SCHEMA_CATEGORY_MISMATCH')
+    for category in expected:
+        if category not in ATTESTED_SCHEMA_FORMS:
+            if expected[category] != actual[category]:
+                raise Blocked('EXACT_SCHEMA_METADATA_MISMATCH')
+            continue
+        def keyed(rows):
+            result = {}
+            if not isinstance(rows, list) or len(rows) > 4096:
+                raise Blocked('SCHEMA_DEFINITION_BOUND')
+            for row in rows:
+                if category == 'functions':
+                    if not isinstance(row, str) or not row.startswith('CREATE OR REPLACE FUNCTION public.'):
+                        # Procedures and other unlisted definitions still compare
+                        # exactly; use their complete first line as identity.
+                        if not isinstance(row, str) or not row:
+                            raise Blocked('INVALID_SCHEMA_DEFINITION')
+                    identity, definition = row.splitlines()[0], row
+                else:
+                    if not isinstance(row, list) or len(row) != 3 or not all(isinstance(v, str) for v in row):
+                        raise Blocked('INVALID_SCHEMA_DEFINITION')
+                    identity, definition = tuple(row[:2]), row[2]
+                if identity in result or len(definition.encode()) > 262144:
+                    raise Blocked('DUPLICATE_OR_OVERSIZED_SCHEMA_DEFINITION')
+                result[identity] = definition
+            return result
+        left, right = keyed(expected[category]), keyed(actual[category])
+        if set(left) != set(right):
+            raise Blocked('SCHEMA_OBJECT_IDENTITY_MISMATCH')
+        for identity, definition in left.items():
+            if definition == right[identity]:
+                continue
+            approved = ATTESTED_SCHEMA_FORMS[category].get(identity)
+            hashes = [hashlib.sha256(value.encode()).hexdigest() for value in [definition, right[identity]]]
+            if not approved or set(hashes) != set(approved):
+                raise Blocked('UNATTESTED_SCHEMA_DEFINITION_DIFFERENCE')
+
+
+def vendor_snapshot(sql, name):
+    """Read only six extension catalogs and their exact attested base relations.
+
+    Complete vendor rows stay inside PostgreSQL; only counts and SHA256 leave.
+    The same canonical framing is independently used by root's pristine reference.
+    """
+    import json
+
+    names = ','.join("'" + key + "'" for key in VENDOR_EXTENSIONS)
+    extensions = sql(name, "SELECT COALESCE(jsonb_agg(jsonb_build_object('name',e.extname,"
+        "'version',e.extversion,'namespace',n.nspname,'relocatable',e.extrelocatable,"
+        "'config',CASE WHEN e.extconfig IS NULL THEN NULL ELSE (SELECT jsonb_agg("
+        "cn.nspname||'.'||c.relname ORDER BY u.ord) FROM unnest(e.extconfig) WITH ORDINALITY u(oid,ord) "
+        "JOIN pg_class c ON c.oid=u.oid JOIN pg_namespace cn ON cn.oid=c.relnamespace) END,"
+        "'condition',to_jsonb(e.extcondition)) ORDER BY e.extname),'[]'::jsonb) "
+        "FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname IN (" + names + ')')
+    relations = sql(name, "SELECT COALESCE(jsonb_agg(jsonb_build_object('extension',e.extname,"
+        "'schema',n.nspname,'name',c.relname,'kind',c.relkind,'columns',(SELECT jsonb_agg("
+        "jsonb_build_array(a.attnum,a.attname,tn.nspname,t.typname,a.atttypmod,a.attnotnull,"
+        "pg_get_expr(ad.adbin,ad.adrelid),a.attidentity,a.attgenerated) ORDER BY a.attnum) "
+        "FROM pg_attribute a JOIN pg_type t ON t.oid=a.atttypid JOIN pg_namespace tn ON tn.oid=t.typnamespace "
+        "LEFT JOIN pg_attrdef ad ON ad.adrelid=a.attrelid AND ad.adnum=a.attnum "
+        "WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped)) "
+        "ORDER BY n.nspname,c.relname),'[]'::jsonb) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace "
+        "JOIN pg_depend d ON d.classid='pg_class'::regclass AND d.objid=c.oid "
+        "AND d.refclassid='pg_extension'::regclass AND d.deptype='e' "
+        "JOIN pg_extension e ON e.oid=d.refobjid WHERE c.relkind IN ('r','p') AND e.extname IN (" + names + ')')
+    expected = {(r['schema'], r['name']): r for r in VENDOR_RELATIONS}
+    seen, total_bytes = set(), 0
+    for relation in relations:
+        key = (relation['schema'], relation['name'])
+        if key in seen or key not in expected or any(relation[k] != expected[key][k]
+                                                   for k in ['extension', 'kind']):
+            raise Blocked('UNATTESTED_VENDOR_RELATION_IDENTITY')
+        seen.add(key)
+        # Names originate only from the finite catalog identity set above.
+        table = '"' + key[0] + '"."' + key[1] + '"'
+        size = sql(name, "SELECT jsonb_build_object('count',count(*),'bytes',COALESCE(sum("
+                   "octet_length(convert_to(to_jsonb(r)::text,'UTF8'))),0)) FROM " + table + ' r')
+        if size['count'] > 100000 or size['bytes'] > 16 * 1024**2:
+            raise Blocked('VENDOR_ROW_INVENTORY_BOUND')
+        total_bytes += size['bytes']
+        if total_bytes > 32 * 1024**2:
+            raise Blocked('VENDOR_AGGREGATE_INVENTORY_BOUND')
+        result = sql(name, "SELECT jsonb_build_object('count',count(*),'rows_sha256',"
+            "encode(sha256(convert_to(COALESCE(string_agg(octet_length(convert_to(rowtext,'UTF8'))::text"
+            "||':'||rowtext,'' ORDER BY rowtext COLLATE \"C\"),''),'UTF8')),'hex')) "
+            "FROM (SELECT to_jsonb(r)::text AS rowtext FROM " + table + ' r) framed')
+        if result['count'] != size['count']:
+            raise Blocked('VENDOR_ROWS_CHANGED_DURING_OBSERVATION')
+        relation.update(result)
+    return {'extensions': extensions, 'relations': relations}
+
+
+def validate_vendor_proof(proof, live):
+    """A reviewed independent reference is required; target cannot certify itself."""
+    if not isinstance(proof, dict) or proof.get('protocol') != 'knowhub-vendor-reference/v1' or \
+            proof.get('row_rule') != 'utf8-length-colon-jsonb-C/v1' or proof.get('status') != 'PASS':
+        raise Blocked('INDEPENDENT_VENDOR_REFERENCE_REQUIRED')
+    if proof.get('postgres') != live['postgres'] or proof.get('artifacts') != VENDOR_ARTIFACTS or \
+            live.get('vendor_artifacts') != VENDOR_ARTIFACTS:
+        raise Blocked('PINNED_VENDOR_IMAGE_OR_ARTIFACT_DRIFT')
+    reference = proof.get('reference_database', {})
+    actual = live['new'].get('database_identity', {})
+    if not re.fullmatch(r'asset_vendor_reference_[0-9a-f]{32}', reference.get('name', '')) or \
+            not re.fullmatch(r'[1-9][0-9]*', reference.get('oid', '')) or \
+            reference.get('oid') == actual.get('oid') or reference.get('name') == actual.get('name'):
+        raise Blocked('INDEPENDENT_VENDOR_REFERENCE_DATABASE_REQUIRED')
+    for key in ['owner', 'encoding', 'collation', 'ctype']:
+        if reference.get(key) != live['new']['database_info'].get(key):
+            raise Blocked('VENDOR_REFERENCE_OWNER_OR_LOCALE_MISMATCH')
+    execution = proof.get('execution', {})
+    admission = execution.get('admission', {})
+    if not isinstance(execution.get('lease_pid'), int) or execution['lease_pid'] < 2 or \
+            admission.get('status') != 'ADMITTED' or admission.get('planned_disk_bytes') != 8 * 1024**3 or \
+            admission.get('peak_memory_bytes') != 10 * 1024**3 or not isinstance(admission.get('snapshot'), dict):
+        raise Blocked('VENDOR_REFERENCE_EXECUTION_EVIDENCE_REQUIRED')
+    if not parse_timestamp(proof['started_utc']) <= parse_timestamp(proof['finished_utc']) <= \
+            parse_timestamp(live['observed_utc']):
+        raise Blocked('VENDOR_REFERENCE_TIME_WINDOW_INVALID')
+    vendor = proof.get('vendor', {})
+    exts = vendor.get('extensions', [])
+    if len(exts) != 6 or {r['name']: r['version'] for r in exts} != VENDOR_EXTENSIONS:
+        raise Blocked('VENDOR_REFERENCE_EXACT_SIX_EXTENSIONS_REQUIRED')
+    expected_namespace = {'fuzzystrmatch': ('public', True), 'pg_ivm': ('pg_catalog', False),
+                          'pg_stat_statements': ('public', True), 'postgis': ('public', False),
+                          'postgis_tiger_geocoder': ('tiger', False), 'postgis_topology': ('topology', False)}
+    if any((row['namespace'], row['relocatable']) != expected_namespace[row['name']] for row in exts):
+        raise Blocked('VENDOR_EXTENSION_NAMESPACE_OR_RELOCATABILITY_MISMATCH')
+    expected = {(r['schema'], r['name']): r for r in VENDOR_RELATIONS}
+    relations = vendor.get('relations', [])
+    if len(relations) != len(expected):
+        raise Blocked('VENDOR_REFERENCE_RELATION_SET_MISMATCH')
+    for row in relations:
+        key = (row['schema'], row['name'])
+        if key not in expected or any(row[k] != expected[key][k] for k in ['extension', 'kind']) or \
+                not isinstance(row.get('count'), int) or isinstance(row['count'], bool) or row['count'] < 0 or \
+                not re.fullmatch('[0-9a-f]{64}', row.get('rows_sha256', '')) or not row.get('columns'):
+            raise Blocked('VENDOR_REFERENCE_RELATION_PROOF_INVALID')
+        del expected[key]
+    # Stable catalog ordering is part of the contract, including NULL versus [].
+    if live['new'].get('vendor') != vendor:
+        raise Blocked('VENDOR_RELATION_SCHEMA_MEMBERSHIP_OR_SEED_DIGEST_MISMATCH')
+    return {r['name']: r['count'] for r in relations if r['schema'] == 'public'}
+
+
+def read_pinned_json(path, expected_sha256, limit=16 * 1024**2):
+    """Local evidence only; caller must explicitly pin each immutable file's bytes."""
+    if not re.fullmatch('[0-9a-f]{64}', expected_sha256 or ''):
+        raise Blocked('EVIDENCE_BYTE_DIGEST_REQUIRED')
+    source = Path(path)
+    if source.is_symlink() or not source.is_file() or source.stat().st_size > limit:
+        raise Blocked('EVIDENCE_FILE_BOUND_OR_SYMLINK')
+    content = source.read_bytes()
+    if len(content) > limit or hashlib.sha256(content).hexdigest() != expected_sha256:
+        raise Blocked('EVIDENCE_BYTE_DIGEST_MISMATCH')
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise Blocked('DUPLICATE_EVIDENCE_JSON_KEY')
+            result[key] = value
+        return result
+    return json.loads(content.decode('utf-8-sig'), object_pairs_hook=unique)
+
+
+def preparation_link(packet, sealed, original_digest):
+    """The historical receipt has NO OID: mark the later first witness honestly."""
+    if set(packet) != {'protocol', 'inspect_receipt', 'preparation_receipt', 'first_oid_evidence'} or \
+            packet.get('protocol') != 'knowhub-prepared-reinspection/v1' or sealed.get('reinspection'):
+        raise Blocked('EXPLICIT_ORIGINAL_PREPARATION_LINEAGE_REQUIRED')
+    evidence = {}
+    for key in ['inspect_receipt', 'preparation_receipt', 'first_oid_evidence']:
+        item = packet[key]
+        if set(item) != {'path', 'sha256'}:
+            raise Blocked('EXACT_PREPARATION_EVIDENCE_REFERENCE_REQUIRED')
+        evidence[key] = read_pinned_json(item['path'], item['sha256'])
+    prior, created, first = (evidence[key] for key in
+                             ['inspect_receipt', 'preparation_receipt', 'first_oid_evidence'])
+    params, baseline = sealed['params'], sealed['inventory']
+    if prior.get('phase') != 'inspect' or prior.get('status') != 'PASS' or \
+            prior.get('manifest_sha256') != original_digest or prior.get('run_id') != params['run_id'] or \
+            prior.get('proposed_database') != params['new_db'] or baseline['new_db_exists'] or \
+            set(baseline['file_states'].values()) != {'absent'} or baseline.get('target'):
+        raise Blocked('ORIGINAL_NO_COLLISION_INSPECTION_REQUIRED')
+    expected_steps = ['created own new empty directories',
+                      'created new template0 database with original owner and locale',
+                      'official target-image migration exited zero']
+    if created.get('status') != 'BLOCKED' or created.get('safe_code') != 'FRESH_MIGRATION_SCHEMA_MISMATCH' or \
+            created.get('steps') != expected_steps or created.get('run_id') != params['run_id'] or \
+            created.get('source_sha') != params['old_sha'] or created.get('target_sha') != params['target_sha'] or \
+            created.get('admission', {}).get('status') != 'ADMITTED' or not re.fullmatch(
+                '[0-9a-f]{64}', created.get('migration_container_id', '')):
+        raise Blocked('EXACT_PARTIAL_PREPARATION_RECEIPT_REQUIRED')
+    begin, finish = parse_timestamp(created['started_utc']), parse_timestamp(created['finished_utc'])
+    if not parse_timestamp(baseline['old']['server_now']) <= begin <= finish <= \
+            parse_timestamp(first['observed_utc']):
+        raise Blocked('PREPARATION_RECEIPT_TIME_LINEAGE_INVALID')
+    witness = first.get('metadata', {}).get(params['new_db'], {}).get('database', {})
+    # This is explicitly NOT an OID attested at creation. Root first witnessed
+    # it later; linkage also requires unique name, seed window and container.
+    oid = str(witness.get('oid', ''))
+    if first.get('status') != 'READ_ONLY_VENDOR_EVIDENCE' or first.get('postgres') != baseline['postgres'] or \
+            witness.get('name') != params['new_db'] or \
+            witness.get('owner') != baseline['old']['database_info']['owner'] or \
+            not re.fullmatch('[1-9][0-9]*', oid):
+        raise Blocked('FIRST_POST_CREATION_OID_WITNESS_REQUIRED')
+    return {'original_manifest_sha256': original_digest,
+            'original_issued_utc': baseline['old']['server_now'],
+            'creation_started_utc': created['started_utc'], 'creation_finished_utc': created['finished_utc'],
+            'migration_container_id': created['migration_container_id'],
+            'oid_attestation': 'first_observed_after_creation', 'oid': oid,
+            'first_oid_observed_utc': first['observed_utc'],
+            'evidence_sha256': {key: packet[key]['sha256'] for key in evidence}}
+
+
+def validate_prepared_lineage(link, live):
+    identity = live['new']['database_identity']
+    if identity.get('oid') != link['oid'] or identity.get('name') != live['new']['database_info']['name']:
+        raise Blocked('FIRST_OBSERVED_DATABASE_IDENTITY_DRIFT')
+    migration = live.get('preparation_migration', {})
+    start, finish = parse_timestamp(link['creation_started_utc']), parse_timestamp(link['creation_finished_utc'])
+    if migration.get('id') != link['migration_container_id'] or \
+            migration.get('image') != live['stage']['images']['app']['id'] or \
+            migration.get('exit_code') != 0 or migration.get('running') is not False or \
+            migration.get('database') != identity['name'] or migration.get('direction') != 'up':
+        raise Blocked('ORIGINAL_SUCCESSFUL_MIGRATION_CONTAINER_REQUIRED')
+    if not start <= parse_timestamp(migration['finished_utc']) <= finish:
+        raise Blocked('ORIGINAL_MIGRATION_CONTAINER_TIME_MISMATCH')
+    # Both fresh-generated timestamps are independently migration-defined.
+    stamps = [live['new']['migration_seeds']['model_catalog_configs'][0]['updated_at']]
+    stamps += [live['new']['fresh_rollout'][0][key] for key in ['value', 'created_at', 'updated_at']]
+    if any(not start <= parse_timestamp(stamp) <= finish for stamp in stamps):
+        raise Blocked('ORIGINAL_MIGRATION_SEED_TIME_WINDOW_MISMATCH')
+
+
 def parse_timestamp(value):
     """Python 3.9-compatible, timezone-aware parsing for every serving timestamp."""
     import datetime
+    import re
 
     if not isinstance(value, str):
         raise ValueError('INVALID_TIMESTAMP')
-    stamp = datetime.datetime.fromisoformat(value[:-1] + '+00:00' if value.endswith('Z') else value)
+    value = value[:-1] + '+00:00' if value.endswith('Z') else value
+    # Docker uses nanoseconds; Python3.9 accepts only 3/6 fractional digits.
+    # Truncate sub-microsecond precision consistently, including expiry values.
+    fraction = re.fullmatch(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)\.(\d{1,9})([+-]\d\d:\d\d)', value)
+    if fraction:
+        value = fraction[1] + '.' + fraction[2][:6].ljust(6, '0') + fraction[3]
+    stamp = datetime.datetime.fromisoformat(value)
     if stamp.tzinfo is None or stamp.utcoffset() is None:
         raise ValueError('TIMESTAMP_ZONE_REQUIRED')
     return stamp
@@ -584,6 +1121,9 @@ def remote_probe():
 
     def database(name, count_empty=False):
         pairs = ["'schema'," + metadata]
+        pairs.append("'database_identity',(SELECT jsonb_build_object('name',datname,'oid',oid::text,"
+                     "'xmin',xmin::text,'owner',pg_get_userbyid(datdba)) FROM pg_database "
+                     "WHERE datname=current_database())")
         pairs.append("'database_info',(SELECT jsonb_build_object('name',datname,'owner',pg_get_userbyid(datdba),"
                      "'encoding',pg_encoding_to_char(encoding),'collation',datcollate,'ctype',datctype,"
                      "'acl',datacl::text,'allow_connections',datallowconn,'connection_limit',datconnlimit) "
@@ -612,7 +1152,17 @@ def remote_probe():
                 "'" + table + "',(SELECT count(*) FROM " + table + ')' for table in selectors) + ')')
             pairs.append("'extra_setting_keys',COALESCE((SELECT jsonb_agg(key ORDER BY key) FROM system_settings "
                          "WHERE key NOT IN (" + ','.join("'" + key + "'" for key in p['settings']) + ")),'[]'::jsonb)")
-        return sql(name, 'SELECT jsonb_build_object(' + ','.join(pairs) + ')')
+        result = sql(name, 'SELECT jsonb_build_object(' + ','.join(pairs) + ')')
+        if count_empty:
+            result['vendor'] = vendor_snapshot(sql, name)
+        return result
+
+    vendor_artifacts = []
+    for artifact in VENDOR_ARTIFACTS:
+        path = artifact['path']
+        sha = run(['docker', 'exec', p['pg'], 'sha256sum', path]).decode().split()[0]
+        size = int(run(['docker', 'exec', p['pg'], 'stat', '-c', '%s', path]).decode().strip())
+        vendor_artifacts.append({'path': path, 'size': size, 'sha256': sha})
 
     old = database(p['old_db'])
     exists = sql('postgres', "SELECT to_jsonb(EXISTS(SELECT 1 FROM pg_database WHERE datname='" + p['new_db'] + "'))")
@@ -633,6 +1183,8 @@ def remote_probe():
         assert binary.resolve() == binary and migrations.resolve() == migrations
         assert all(not file.is_symlink() for file in migrations.glob('*.up.sql'))
         staged = {'images': result['images'], 'binary_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
+                  'source_migrations_lf_sha256': {f.name: hashlib.sha256(f.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+                                                  for f in sorted(migrations.glob('*.up.sql'))},
                   'migrations': {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
                                  for f in sorted(migrations.glob('*.up.sql'))}, 'stage': str(stage)}
     installed_migrations = {}
@@ -674,6 +1226,22 @@ def remote_probe():
     target_binary = None
     if target.get('app', {}).get('State', {}).get('Running'):
         target_binary = run(['docker', 'exec', target['app']['Id'], 'sha256sum', '/proc/1/exe']).decode().split()[0]
+    preparation_migration = None
+    if p.get('migration_container_id'):
+        import urllib.parse
+        record = docker(p['migration_container_id'])
+        arguments = (record['Config'].get('Entrypoint') or []) + (record['Config'].get('Cmd') or [])
+        if '-database' not in arguments or len(arguments) <= arguments.index('-database') + 1:
+            raise Blocked('ORIGINAL_MIGRATION_DATABASE_ARGUMENT_REQUIRED')
+        parsed = urllib.parse.urlsplit(arguments[arguments.index('-database') + 1])
+        if parsed.scheme not in ['postgres', 'postgresql'] or parsed.path != '/' + p['new_db'] or \
+                arguments[-1] != 'up':
+            raise Blocked('ORIGINAL_MIGRATION_TARGET_OR_DIRECTION_MISMATCH')
+        preparation_migration = {'id': record['Id'], 'image': record['Image'],
+                                 'exit_code': record['State']['ExitCode'], 'running': record['State']['Running'],
+                                 'finished_utc': record['State']['FinishedAt'],
+                                 'database': parsed.path[1:], 'direction': arguments[-1]}
+
     readiness = None
     if p['phase'] == 'verify':
         import urllib.request
@@ -715,6 +1283,7 @@ def remote_probe():
             file_states[leaf] = empty_root_state(path, os.geteuid())
     output = {'observed_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'components': components, 'postgres': {'id': pg['Id'], 'image': pg['Image']},
+              'vendor_artifacts': vendor_artifacts,
               'redis': {'id': redis['Id'], 'image': redis['Image'], 'sizes': sizes, 'clients': clients,
                         'configured_dbs': sorted(configured), 'consumers': consumers,
                         'candidates': candidates, 'selected': number},
@@ -724,7 +1293,7 @@ def remote_probe():
               'stage': staged, 'target_names': target_names, 'target': target,
               'target_binary_sha256': target_binary,
               'inventory_bounds': inventory_bounds,
-              'http_readiness': readiness,
+              'http_readiness': readiness, 'preparation_migration': preparation_migration,
               'installed_migrations': installed_migrations, 'migration_tools': migration_tools, 'migrate': migrate,
               'namespace_config': namespaces, 'resources': resources,
               'mysql_pid': run(['systemctl', 'show', 'mysql.service', '--property=MainPID', '--value']).decode().strip()}
@@ -803,7 +1372,10 @@ def validate(phase, sealed, live):
     current = auth_checks(live)
     if digest(current) != sealed['whitelist_sha256']:
         raise Blocked('SOURCE_WHITELIST_OR_AUTHORITY_DRIFT_REINSPECT')
-    if live['old']['schema'] != baseline['old']['schema'] or live['stage'] != baseline['stage']:
+    def stage_identity(stage):
+        return {key: value for key, value in (stage or {}).items() if key != 'source_migrations_lf_sha256'}
+    if live['old']['schema'] != baseline['old']['schema'] or \
+            stage_identity(live['stage']) != stage_identity(baseline['stage']):
         raise Blocked('SOURCE_SCHEMA_OR_STAGED_IMAGE_DRIFT')
     if live['old']['database_info'] != baseline['old']['database_info']:
         raise Blocked('ORIGINAL_DATABASE_OWNER_LOCALE_OR_ACCESS_DRIFT')
@@ -811,10 +1383,13 @@ def validate(phase, sealed, live):
         raise Blocked('CONFIG_BYTES_OR_FILE_BIND_PLAN_DRIFT')
     if not live['stage']:
         raise Blocked('VALIDATED_TARGET_IMAGES_NOT_STAGED')
+    if digest(live['stage'].get('source_migrations_lf_sha256')) != SOURCE_CHAIN_LF_SHA256:
+        raise Blocked('SOURCE_ATTESTED_MIGRATION_CHAIN_REQUIRED')
     if live['stage']['migrations'] != live['installed_migrations']:
         raise Blocked('TARGET_MIGRATION_CHAIN_DIFF_REQUIRES_NEW_SCHEMA_REVIEW')
-    elapsed = (parse_timestamp(live['old']['server_now']) - parse_timestamp(baseline['old']['server_now'])).total_seconds()
-    if not 0 <= elapsed <= 3600:
+    issued = sealed.get('reinspection', {}).get('validated_at', baseline['old']['server_now'])
+    elapsed = (parse_timestamp(live['old']['server_now']) - parse_timestamp(issued)).total_seconds()
+    if elapsed < 0 or phase != 'reinspect-prepared' and elapsed > 3600:
         raise Blocked('MANIFEST_EXPIRED_REINSPECT')
     old = live['components']
     for key, original in baseline['components'].items():
@@ -836,10 +1411,14 @@ def validate(phase, sealed, live):
         raise Blocked('REDIS_NOT_UNUSED')
     validate_file_policy(live, phase)
     new = live['new']
+    if sealed.get('preparation_link'):
+        validate_prepared_lineage(sealed['preparation_link'], live)
+    if sealed.get('prepared_identity') and new['database_identity'] != sealed['prepared_identity']:
+        raise Blocked('ATTESTED_PREPARED_DATABASE_IDENTITY_DRIFT')
     if new['database_info'] != {**baseline['old']['database_info'], 'name': sealed['params']['new_db']}:
         raise Blocked('FRESH_DATABASE_OWNER_LOCALE_OR_ACCESS_MISMATCH')
-    if new['schema'] != baseline['old']['schema']:
-        raise Blocked('SCHEMA_VERSION_COLUMNS_CONSTRAINTS_INDEXES_TRIGGERS_FUNCTIONS_MISMATCH')
+    vendor_counts = validate_vendor_proof(sealed.get('vendor_proof'), live)
+    verify_schema_forms(baseline['old']['schema'], new['schema'])
     if new['schema']['version'] != {'version': 3072, 'dirty': False}:
         raise Blocked('SCHEMA_3072_CLEAN_REQUIRED')
     if any(new['empty_counts'].values()):
@@ -847,7 +1426,8 @@ def validate(phase, sealed, live):
     validate_seeds(new, baseline['old']['server_now'])
     allowed_tables = set(current) | {'schema_migrations', 'storage_backends'} | set(SEED_ROWS)
     if new['all_table_counts'].get('schema_migrations') != 1 or any(
-            count for table, count in new['all_table_counts'].items() if table not in allowed_tables):
+            count for table, count in new['all_table_counts'].items() if table not in allowed_tables and
+            (table not in vendor_counts or count != vendor_counts[table])):
         raise Blocked('NON_WHITELISTED_TABLE_ROWS_IN_FRESH_DATABASE')
     extras = set(new['extra_setting_keys'])
     rollout_key = 'usage.analytics.mcp_server_collecting_since'
@@ -857,6 +1437,8 @@ def validate(phase, sealed, live):
             'integration.feishu.automatic_service_v1') for key in extras):
         raise Blocked('UNEXPECTED_POST_START_CONFIGURATION_ROWS')
     for table, expected in current.items():
+        if phase == 'reinspect-prepared':
+            expected = []
         expected_count = len(expected) + (len(extras) if table == 'system_settings' else 0)
         if new[table] != expected or new['bootstrap_counts'][table] != expected_count:
             raise Blocked('EXACT_DESTINATION_WHITELIST_MISMATCH_' + table.upper())
@@ -876,7 +1458,7 @@ def validate(phase, sealed, live):
             raise Blocked('FRESH_TENANT_STORAGE_BINDING_MISMATCH')
     if new['bootstrap_counts']['source_id_local_sessions']:
         raise Blocked('UNREVIEWED_LOCAL_SESSION_ROWS')
-    if phase == 'validate-prepare':
+    if phase in ['validate-prepare', 'reinspect-prepared']:
         if live['target'] or running != [old['app']['Id']]:
             raise Blocked('PREPARE_REQUIRES_ORIGINAL_SOLE_APP_AND_NO_TARGET_CONTAINERS')
         return
@@ -955,6 +1537,10 @@ def main():
     parser.add_argument('--output-dir', type=Path, required=True, help='existing private directory outside repository')
     parser.add_argument('--manifest', type=Path)
     parser.add_argument('--manifest-sha256')
+    parser.add_argument('--vendor-proof', type=Path)
+    parser.add_argument('--vendor-proof-sha256')
+    parser.add_argument('--preparation-evidence', type=Path)
+    parser.add_argument('--preparation-evidence-sha256')
     parser.add_argument('--lease-pid', type=int, help='actual root lease-holding process PID; validators check /proc/locks')
     args = parser.parse_args()
     for sha in [args.source_sha, args.target_sha]:
@@ -987,11 +1573,24 @@ def main():
             if digest(sealed) != args.manifest_sha256 or sealed['params']['old_sha'] != args.source_sha or \
                     sealed['params']['target_sha'] != args.target_sha:
                 raise Blocked('MANIFEST_DIGEST_OR_SOURCE_PIN_MISMATCH')
+            if args.vendor_proof:
+                proof = read_pinned_json(args.vendor_proof, args.vendor_proof_sha256)
+                if sealed.get('vendor_proof') and proof != sealed['vendor_proof']:
+                    raise Blocked('SEALED_VENDOR_REFERENCE_DRIFT')
+                sealed['vendor_proof'] = proof
+            if args.phase == 'reinspect-prepared':
+                if not args.preparation_evidence:
+                    raise Blocked('EXPLICIT_PREPARATION_EVIDENCE_PACKET_REQUIRED')
+                packet = read_pinned_json(args.preparation_evidence, args.preparation_evidence_sha256)
+                sealed['preparation_link'] = preparation_link(packet, sealed, args.manifest_sha256)
+                sealed['preparation_link']['packet_sha256'] = args.preparation_evidence_sha256
             params = sealed['params']
             check_params(params, args, host)
             if not args.lease_pid or args.lease_pid < 2:
                 raise Blocked('ROOT_HELD_EXECUTION_LEASE_REQUIRED')
             params = {**params, 'phase': args.phase, 'lease_pid': args.lease_pid}
+            if sealed.get('preparation_link'):
+                params['migration_container_id'] = sealed['preparation_link']['migration_container_id']
         else:
             stored = json.loads(acceptance.crypto.crypt(acceptance.PRIVATE.read_bytes(), False))
             login = stored['login']
@@ -1010,8 +1609,10 @@ def main():
             stored = login = None
         definitions = '\n'.join(inspect.getsource(function) for function in [
             Blocked, parse_timestamp, published_bindings, service_endpoint, classify_consumers,
-            consumer_state, target_ready, empty_root_state, collect_inventory, remote_probe])
-        code = 'PARAMS=' + repr(params) + '\n' + definitions + '''
+            consumer_state, target_ready, empty_root_state, collect_inventory, vendor_snapshot, remote_probe])
+        code = ('PARAMS=' + repr(params) + '\nVENDOR_EXTENSIONS=' + repr(VENDOR_EXTENSIONS) +
+                '\nVENDOR_RELATIONS=' + repr(VENDOR_RELATIONS) + '\nVENDOR_ARTIFACTS=' + repr(VENDOR_ARTIFACTS) +
+                '\n') + definitions + '''
 try:
     remote_probe()
 except Exception as error:
@@ -1038,6 +1639,8 @@ except Exception as error:
                 raise Blocked('PROPOSED_FRESH_DB_REDIS_FILE_NAMESPACE_COLLISION')
             if live['mysql_pid'] != '1518':
                 raise Blocked('MYSQL_BASELINE_PID_MISMATCH')
+            if live['stage'] and digest(live['stage'].get('source_migrations_lf_sha256')) != SOURCE_CHAIN_LF_SHA256:
+                raise Blocked('SOURCE_ATTESTED_MIGRATION_CHAIN_REQUIRED')
             if live['stage'] and live['stage']['migrations'] != live['installed_migrations']:
                 raise Blocked('TARGET_MIGRATION_CHAIN_DIFF_REQUIRES_NEW_SCHEMA_REVIEW')
             receipt['status'] = 'PARTIAL' if live['stage'] is None else 'PASS'
@@ -1045,6 +1648,15 @@ except Exception as error:
         else:
             validate(args.phase, sealed, live)
             receipt['status'] = 'PASS'
+            if args.phase == 'reinspect-prepared':
+                # Keep original inventory, timestamps and hashes intact. Only
+                # independently checked remaining-operation validity is new.
+                sealed['reinspection'] = {'validated_at': live['old']['server_now'],
+                                          'original_expiry_unchanged': True,
+                                          'scope': 'remaining fresh-isolation operations only'}
+                sealed['prepared_identity'] = live['new']['database_identity']
+                receipt['oid_attestation'] = 'first_observed_after_creation'
+                receipt['preparation_evidence_sha256'] = args.preparation_evidence_sha256
         receipt.update(run_id=params['run_id'], proposed_database=params['new_db'],
                        proposed_redis_db=params['new_redis_db'], proposed_file_roots=live['file_roots'],
                        schema_sha256=digest(live['old']['schema']), whitelist_sha256=sealed['whitelist_sha256'],
@@ -1055,8 +1667,9 @@ except Exception as error:
                        migration_tool=live['migrate'] or sealed['inventory']['migrate'],
                        migration_files_sha256=digest(live['installed_migrations']),
                        whitelist_counts={key: len(value) for key, value in auth_checks(live).items()})
-        if args.phase == 'inspect':
-            path = output / ('isolation-manifest-' + params['run_id'] + '.dpapi')
+        if args.phase in ['inspect', 'reinspect-prepared']:
+            suffix = params['run_id'] if args.phase == 'inspect' else params['run_id'] + '-reinspected-' + uuid.uuid4().hex
+            path = output / ('isolation-manifest-' + suffix + '.dpapi')
             with path.open('xb') as stream:
                 stream.write(acceptance.crypto.crypt(json.dumps(sealed).encode(), True))
             receipt.update(private_manifest=str(path), manifest_sha256=digest(sealed))

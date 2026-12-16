@@ -328,3 +328,109 @@ Proxy discovery and cross-origin redirects are disabled; responses are bounded
 and raw bodies/tokens are not reported. This HTTP proof supplements, never
 replaces, the running binary/image and namespace/config attestation. No live
 readiness or corrected container-inventory execution was performed in this fix.
+
+
+## Resume the already migrated, still pristine owned database
+
+This is an explicit read-only validation path, not a migration/create/copy action.
+The original no-collision inspect and failed preparation receipts remain immutable.
+The preparation stopped at schema comparison AFTER directory creation, template0
+DB creation and successful pinned-image official migration. Do not rerun migrations,
+drop/recreate the database, import old extension tables, or reinterpret that receipt
+as overall PASS. The original manifest still expires one hour after its original
+server timestamp; it is never restamped.
+
+Root alone may restore the six missing, already-installed vendor capabilities in
+the SAME new DB after independent review: fuzzystrmatch1.2, pg_ivm1.13,
+pg_stat_statements1.11, postgis/postgis_tiger_geocoder/postgis_topology3.6.2.
+Use exact VERSION pins and verified dependency order (fuzzystrmatch, postgis,
+tiger, topology; pg_ivm/stat independently), no CASCADE/package installation,
+old/template writes or implicit migration replay. Check exact installed state before
+any action; partial/unknown outcomes stop for fresh explicit review. Existing up
+migrations reference none of these six, so adding them after official migration
+changes no application migration branch.
+
+Source comparison remains exact except the two audited complete-definition byte
+forms per explicit identity in `ATTESTED_SCHEMA_FORMS`:18 functions,33 CHECK
+constraints, and public.embeddings/embeddings_search_idx. Each pair is pinned by
+SHA256, so there is NO regex/token/whitespace normalization at runtime. This rejects
+changed quoted strings, SQL terms, enum values, tokenizer options, duplicate objects,
+new identities and all other formatting variants. The full normalized-LF official
+migration chain000000..003072 is independently pinned by
+`SOURCE_CHAIN_LF_SHA256`; normalization of source-file line endings does not grant
+normalization of database definitions. Legacy write-fence source is its final003051
+replacement, not003047. All schema categories,30 triggers, clean3072, columns,
+constraints/indexes/functions outside the finite pairs remain exact.
+
+Independent vendor proof is mandatory (`--vendor-proof PATH` plus its exact file-byte
+`--vendor-proof-sha256`). The accepted protocol is `knowhub-vendor-reference/v1`,
+row rule `utf8-length-colon-jsonb-C/v1`. Root's separate reviewed template0 reference
+DB uses the SAME pinned PostgreSQL container/image and23 installed artifact
+path/size/SHA256 tuples, ONLY the six vendor extensions, no APP/migrations/old rows.
+It has a separate name and OID; it never becomes the acceptance database. Original
+execution admission is `ADMITTED` with its actual snapshot,8GiB disk and10GiB peak,
+not a fabricated PASS admission. Proof records exact extension versions/namespaces/
+relocatability, ordered logical extconfig schema.relation names and conditions
+(NULL stays NULL), and all38 six-extension base relations INCLUDING zero-row tables.
+Columns include ordinal/name/type namespace/type name/typmod/null/default/identity/
+generated. For every table the proof has count and SHA256 of concatenated canonical
+rows: `to_jsonb(row)::text`, sorted `COLLATE "C"`, each framed as decimal UTF8 byte
+length + colon + rowtext, duplicates preserved, JSON null retained; zero rows hash
+empty bytes. Target collects the same bounded metadata/digests independently.
+No source rows leave PostgreSQL. Root reference proof, never old spatial_ref_sys or
+target observations, supplies expected vendor counts/hashes. The collector caps
+100000 rows/16MiB per relation and32MiB aggregate canonical row bytes.
+
+This includes8500 pristine public.spatial_ref_sys rows and all Tiger/Topology
+vendor seeds and empty tables; no generic extension-owned-table exemption exists.
+The pg_search internal cache is outside the SIX-extension reference and remains
+under official application migration behavior; this does not permit old cache/data
+copying. All existing public application table/seed/whitelist checks remain active.
+Changing a vendor membership, column, null/empty config distinction or one row
+blocks. Missing independent proof blocks; the helper cannot certify target content
+against itself.
+
+If the original preparation manifest has expired, root has explicitly authorized
+ONE linked `reinspect-prepared` observation before any whitelist copy or target
+start. Supply ORIGINAL manifest/digest, current actual lease PID, vendor proof,
+and `--preparation-evidence PATH --preparation-evidence-sha256 BYTE_SHA256`.
+The local evidence packet uses these exact fields (each referenced file is byte
+pinned and duplicate JSON keys are rejected):
+
+```json
+{
+  "protocol": "knowhub-prepared-reinspection/v1",
+  "inspect_receipt": {"path": "original-inspect-PASS.json", "sha256": "64hex"},
+  "preparation_receipt": {"path": "original-partial-prepare.json", "sha256": "64hex"},
+  "first_oid_evidence": {"path": "original-read-only-vendor-evidence.json", "sha256": "64hex"}
+}
+```
+
+The first-OID evidence is the independently captured `READ_ONLY_VENDOR_EVIDENCE`
+packet with postgres identity, observed_utc and metadata[exact_new_db].database.
+The creation receipt DID NOT capture OID. The helper explicitly records
+`first_observed_after_creation`; it does not invent historical OID proof. It combines
+that first witness with original unique-name/no-collision manifest, successful
+exact migration container/image/exit/direction/database and original creation
+start/finish window. Both fresh generated seed timestamps must remain in that
+original migration window. Current DB OID/name/owner/locale/ACL, empty roots, all
+pristine application/vendor rows, current unchanged auth/config, current Redis
+isolation and source/image/migration pins are independently rechecked under the
+real currently held lease and fresh resource admission. No target may exist and
+only the original APP may run. No auth/business/control/task rows may yet be copied.
+
+On PASS the helper writes a NEW uniquely named private DPAPI linked manifest and
+separate immutable receipt/observation. It retains original inventory, issued time,
+receipt hashes and original expiry; its distinct checked-at timestamp permits only
+remaining operations for one hour and does not refresh identity/session expiry,
+old task authority or prior resource proof. It binds the complete current prepared
+DB identity for every subsequent validate-prepare/validate-cutover/verify. A linked
+manifest cannot renew itself again, and any copied rows or unknown partial state
+prevents this pristine reinspection. A later independently reviewed phase is needed
+if that distinct window expires. Never overwrite the original failure or first-OID
+witness. Root must use the newly emitted manifest/digest for later phases, perform
+the exact current whitelist copy separately, then run ordinary validate-prepare.
+
+Offline validator results are not runtime acceptance. All remote collection,
+extension installation, whitelist copy, lease acquisition and cutover remain
+root-owned. Retained old A/hold/revision evidence stays untouched and read-only.
