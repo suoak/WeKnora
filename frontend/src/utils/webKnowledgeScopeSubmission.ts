@@ -250,8 +250,9 @@ export function snapshotWebKnowledgeScopeForNavigation(
     : null;
   // A real persisted scope is never replaced by a synthesized store fallback.
   const snapshot = resolved
-    ?? cloneKnowledgeScope(persistedScope) ?? null
-    ?? cloneKnowledgeScope(opts.storeScope) ?? null;
+    ?? cloneKnowledgeScope(persistedScope)
+    ?? cloneKnowledgeScope(opts.storeScope)
+    ?? null;
   return {
     knowledgeScope: snapshot,
     knowledgeScopeExplicit: explicit,
