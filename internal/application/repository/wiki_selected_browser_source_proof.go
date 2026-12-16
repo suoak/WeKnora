@@ -23,7 +23,7 @@ func newWikiSelectedBrowserSourceVerifier(db *gorm.DB, tenant uint64, kb string)
 	}
 	ctx := db.Statement.Context
 	owner, ok := ctx.Value(wikiSQLiteSnapshotKey{}).(*wikiSQLiteSnapshot)
-	if !ok || !owner.accepts(ctx, db) || owner.originalContext == nil || owner.tenant != tenant ||
+	if !ok || !owner.executes(ctx, db) || owner.originalContext == nil || owner.tenant != tenant ||
 		types.WikiVerifiedReadActive(ctx) || types.WikiVerifiedReadActive(owner.originalContext) {
 		return nil, types.ErrAssetNotVisible
 	}
@@ -50,7 +50,7 @@ func newWikiSelectedBrowserSourceVerifier(db *gorm.DB, tenant uint64, kb string)
 // expired header/page phase is never captured by a completion callback.
 func (v *wikiSelectedBrowserSourceVerifier) originalDB(work *gorm.DB) (*gorm.DB, func(), error) {
 	if v == nil || v.owner == nil || work == nil || work.Statement == nil || work.Statement.Context == nil ||
-		!v.owner.accepts(work.Statement.Context, work) || !v.owner.authority.Matches(v.owner.originalContext) {
+		!v.owner.executes(work.Statement.Context, work) || !v.owner.authority.Matches(v.owner.originalContext) {
 		return nil, nil, types.ErrAssetNotVisible
 	}
 	current := work.Statement.Context
@@ -83,27 +83,11 @@ func (v *wikiSelectedBrowserSourceVerifier) proof(work *gorm.DB, page *types.Wik
 	if err := types.CheckPrivateKBRead(db, "", v.kb); err != nil {
 		return nil, err
 	}
-	// Bound persisted seal transport BEFORE Take/JSON decoding, including a
-	// hostile oversized source-version string. This is an observation, not a
-	// provenance capability; the normal persisted seal verifier still runs.
-	var sealSizes []struct{ Bytes int64 }
-	if err := db.Raw(`SELECT COALESCE(length(CAST(source_versions AS BLOB)),0) AS bytes
- FROM wiki_mcp_provenance WHERE page_id=? AND tenant_id=? AND knowledge_base_id=? LIMIT 2`,
-		page.ID, v.tenant, v.kb).Scan(&sealSizes).Error; err != nil {
+	seal, versions, err := readWikiMetadataSeal(db, work, page)
+	if err != nil {
 		return nil, err
 	}
-	if len(sealSizes) != 1 || sealSizes[0].Bytes < 0 || sealSizes[0].Bytes > 256<<10 {
-		return nil, types.ErrAssetNotVisible
-	}
-	if err := types.ReserveWikiMetadataSourceBytes(work, sealSizes[0].Bytes+512); err != nil {
-		return nil, err
-	}
-	var seal WikiMCPProvenance
-	if err := db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=? AND COALESCE(length(CAST(source_versions AS BLOB)),0)=?",
-		page.ID, v.tenant, v.kb, sealSizes[0].Bytes).Take(&seal).Error; err != nil {
-		return nil, err
-	}
-	if isWikiManualSeal(&seal) {
+	if versions[wikiManualProofKey] != "" {
 		affected, err := types.WikiAssetMetadataAffected(work, page)
 		if err != nil {
 			return nil, err
@@ -115,13 +99,19 @@ func (v *wikiSelectedBrowserSourceVerifier) proof(work *gorm.DB, page *types.Wik
 		// denial is not converted into generated-source permission.
 		proof, err := wikiManualReadProof(db, page)
 		if err == nil {
-			err = verifyWikiManualSeal(page, &seal)
+			err = verifyWikiManualSeal(page, seal)
+		}
+		if err == nil {
+			err = verifyWikiMetadataSealUnchanged(db, work, page, seal)
+		}
+		if err == nil && (!v.owner.executes(work.Statement.Context, work) || !v.owner.authority.Matches(v.owner.originalContext)) {
+			err = types.ErrAssetNotVisible
 		}
 		return proof, err
 	}
-	ids, err := wikiSelectedSealSources(seal.SourceVersions)
-	if err != nil {
-		return nil, err
+	ids := make(map[string]bool, len(versions))
+	for id := range versions {
+		ids[id] = true
 	}
 	for _, id := range wikiSelectionIDs(ids) {
 		var rows []struct{ Tenant uint64 }
@@ -160,7 +150,7 @@ func (v *wikiSelectedBrowserSourceVerifier) proof(work *gorm.DB, page *types.Wik
 			return nil, types.ErrAssetNotVisible
 		}
 	}
-	if err := verifyWikiSeal(page, fresh, &seal, ids, true); err != nil {
+	if err := verifyWikiSeal(page, fresh, seal, ids, true); err != nil {
 		return nil, err
 	}
 	affected, err := types.WikiAssetMetadataAffected(work, page)
@@ -174,10 +164,13 @@ func (v *wikiSelectedBrowserSourceVerifier) proof(work *gorm.DB, page *types.Wik
 			return nil, types.ErrAssetNotVisible
 		}
 	}
-	if !v.owner.accepts(work.Statement.Context, work) || !v.owner.authority.Matches(v.owner.originalContext) {
+	if !v.owner.executes(work.Statement.Context, work) || !v.owner.authority.Matches(v.owner.originalContext) {
 		return nil, types.ErrAssetNotVisible
 	}
 	if err := db.Statement.Context.Err(); err != nil {
+		return nil, err
+	}
+	if err := verifyWikiMetadataSealUnchanged(db, work, page, seal); err != nil {
 		return nil, err
 	}
 	return fresh, nil
@@ -201,6 +194,18 @@ func (v *wikiSelectedBrowserSourceVerifier) ordinary(db *gorm.DB, page *types.Wi
 		// COMPLETE existing verifier, including unresolved holds and current
 		// private metadata staging/receipt. Source proof alone cannot release.
 		err = verifyWikiProof(db, page, proof, false, nil)
+	}
+	if err == nil {
+		original, release, currentErr := v.originalDB(db)
+		if currentErr != nil {
+			return currentErr
+		}
+		defer release()
+		seal, _, currentErr := readWikiMetadataSeal(original, db, page)
+		if currentErr == nil {
+			currentErr = verifyWikiSeal(page, proof, seal, nil, true)
+		}
+		err = currentErr
 	}
 	return selectedBrowserSourceError(err)
 }

@@ -41,6 +41,14 @@ func (s *wikiSQLiteSnapshot) accepts(ctx context.Context, db *gorm.DB) bool {
 		s.authority.Matches(ctx)
 }
 
+// Routing may accept the original pool solely to forward a nested adapter to
+// its owner tx. Executing a private phase is stricter: never run proof/output
+// SQL on that original pool while the owned single connection is held.
+func (s *wikiSQLiteSnapshot) executes(ctx context.Context, db *gorm.DB) bool {
+	return s != nil && s.tx != nil && s.tx.Statement != nil && s.accepts(ctx, db) &&
+		wikiSamePool(db.Statement.ConnPool, s.tx.Statement.ConnPool)
+}
+
 // WithWikiInteractiveSnapshot is an INTERNAL server callback boundary, never
 // request/model input. The callback must buffer all values: it may not emit an
 // HTTP/MCP body. Only the outer operation owns transaction completion. Native

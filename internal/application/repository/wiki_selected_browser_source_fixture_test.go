@@ -15,3 +15,15 @@ func PrepareSelectedSQLiteWikiMetadataForTest(query *gorm.DB, tenant uint64, kb 
 	}
 	return types.PrepareWikiMetadataReadVerifiedPages(query, "wiki_pages", pages, verifier.before, verifier.ordinary, verifier.ordinary)
 }
+
+func VerifyOriginalWikiMetadataSourceForTest(db *gorm.DB, page *types.WikiPage) error {
+	return verifyWikiMetadataSelectionSource(db, page)
+}
+
+func VerifyPrivateSelectedWikiMetadataSourceForTest(db *gorm.DB, page *types.WikiPage) error {
+	verifier, err := newWikiSelectedBrowserSourceVerifier(db, page.TenantID, page.KnowledgeBaseID)
+	if err != nil {
+		return err
+	}
+	return verifier.before(db, page)
+}

@@ -2,8 +2,6 @@ package repository
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -68,15 +66,14 @@ func verifyWikiMetadataSelectionSourceCached(db *gorm.DB, page *types.WikiPage, 
 	if err := types.CheckPrivateKBRead(db, "", page.KnowledgeBaseID); err != nil {
 		return err
 	}
-	var seal WikiMCPProvenance
-	if err := db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, page.TenantID,
-		page.KnowledgeBaseID).Take(&seal).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+	seal, versions, err := readWikiMetadataSeal(db, db, page)
+	if err != nil {
+		if WikiLinkReadDenied(err) {
 			return types.ErrAssetNotVisible
 		}
 		return err
 	}
-	if isWikiManualSeal(&seal) {
+	if versions[wikiManualProofKey] != "" {
 		// A legitimate unaffected manual parent keeps its existing authority
 		// protocol. This never mints a fresh-metadata receipt or recertifies an
 		// affected manual target (the metadata verifier already refuses it).
@@ -84,15 +81,13 @@ func verifyWikiMetadataSelectionSourceCached(db *gorm.DB, page *types.WikiPage, 
 		if err == nil {
 			err = verifyWikiProof(db, page, proof, false, nil)
 		}
+		if err == nil {
+			err = verifyWikiMetadataSealUnchanged(db, db, page, seal)
+		}
 		if WikiLinkReadDenied(err) {
 			return types.ErrAssetNotVisible
 		}
 		return err
-	}
-	var versions map[string]string
-	if len(seal.SourceVersions) > 256<<10 || json.Unmarshal([]byte(seal.SourceVersions), &versions) != nil ||
-		len(versions) == 0 || len(versions) > 2048 {
-		return types.ErrAssetNotVisible
 	}
 	selected := make(map[string]bool, len(versions))
 	for id := range versions {
@@ -151,7 +146,7 @@ func verifyWikiMetadataSelectionSourceCached(db *gorm.DB, page *types.WikiPage, 
 		}
 		return err
 	}
-	return nil
+	return verifyWikiMetadataSealUnchanged(work, db, page, seal)
 }
 
 func prepareWikiSQLiteMetadataRead(query *gorm.DB, alias string) (*gorm.DB, error) {
