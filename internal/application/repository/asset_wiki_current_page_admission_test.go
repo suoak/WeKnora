@@ -18,6 +18,10 @@ import (
 // Every page/source seal is produced by the real selected producer entry.
 // The unrelated revoked connector is intentionally not bound to B or C.
 func wikiSelectedAdmissionFixture(t *testing.T) (*gorm.DB, context.Context, context.Context, *types.WikiPage, *types.WikiPage) {
+	return wikiSelectedAdmissionFixtureWithManual(t, false)
+}
+
+func wikiSelectedAdmissionFixtureWithManual(t *testing.T, manual bool) (*gorm.DB, context.Context, context.Context, *types.WikiPage, *types.WikiPage) {
 	t.Helper()
 	f := documentaccess.New(t)
 	f.PreparePublished(t)
@@ -65,6 +69,14 @@ func wikiSelectedAdmissionFixture(t *testing.T) (*gorm.DB, context.Context, cont
 		require.NotEmpty(t, closure[id])
 		pages = append(pages, page)
 	}
+	if manual {
+		human := types.WithWikiEditSource(documentaccess.Web("A", 1), types.WikiEditSourceUser)
+		require.NoError(t, repo.Create(human, &types.WikiPage{
+			ID: "phase-manual", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/manual",
+			Title: "Human authored", Content: "HUMAN_ONLY_TEXT", PageType: "concept", Status: "published", Version: 1,
+			LastEditSource: types.WikiEditSourceUser, LastEditorID: "A",
+		}))
+	}
 	require.NoError(t, db.Exec(`INSERT INTO data_sources
  (id,tenant_id,knowledge_base_id,name,type,config,status,legacy_access_state)
  VALUES('phase-unrelated-revoked',1,'public-two','Synthetic unrelated','feishu_drive','{}','active','revoked')`).Error)
@@ -73,12 +85,36 @@ func wikiSelectedAdmissionFixture(t *testing.T) (*gorm.DB, context.Context, cont
 	return db, original, producer, pages[0], pages[1]
 }
 
+func TestWikiSelectedCurrentPageAdmissionDoesNotAdoptHumanSeal(t *testing.T) {
+	db, original, producer, _, _ := wikiSelectedAdmissionFixtureWithManual(t, true)
+	var page types.WikiPage
+	require.NoError(t, db.Raw("SELECT * FROM wiki_pages WHERE id='phase-manual' AND tenant_id=1").Scan(&page).Error)
+	var seal repository.WikiMCPProvenance
+	require.NoError(t, db.Where("page_id=?", page.ID).Take(&seal).Error)
+	var versions map[string]string
+	require.NoError(t, json.Unmarshal([]byte(seal.SourceVersions), &versions))
+	require.Len(t, versions, 1)
+	require.NotEmpty(t, versions["knowhub:manual-page:v1"], "manual seal must come from actual authenticated authoring")
+	phaseSeen := false
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:manual_not_selected", func(tx *gorm.DB) {
+		if types.WikiVerifiedReadActive(tx.Statement.Context) {
+			phaseSeen = true
+		}
+	}))
+	require.Error(t, repository.VerifySelectedWikiCaptureForTest(original, producer, db, &page, nil, nil))
+	require.False(t, phaseSeen, "human lineage never enters the selected-source grant phase")
+	var unchanged repository.WikiMCPProvenance
+	require.NoError(t, db.Where("page_id=?", page.ID).Take(&unchanged).Error)
+	require.Equal(t, seal, unchanged)
+}
+
 func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) {
 	for _, mode := range []string{
 		"current", "bad_seal", "duplicate_sources", "missing_seal", "wrong_tenant", "source_revoked",
 		"source_trashed", "dependency_error", "changed_page", "changed_source_same_epoch", "changed_seal",
 		"end_source_change", "phase_refusals", "cancel", "task_callback_valid", "task_callback_changed",
 		"source_tenant", "caller_tenant", "execution_tenant", "panic", "phase_private_changed",
+		"exact_valid", "exact_changed", "exact_wrong_source",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			db, original, producer, page, healthyC := wikiSelectedAdmissionFixture(t)
@@ -94,6 +130,24 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 						return taskFailure
 					}
 					return nil
+				})
+				require.NoError(t, err)
+			}
+			if strings.HasPrefix(mode, "exact_") {
+				id := "phase-b"
+				if mode == "exact_wrong_source" {
+					id = "phase-c"
+				}
+				var err error
+				original, err = types.WithExactDocumentScope(original, types.ExactDocumentScope{
+					TenantID: 1, KnowledgeID: id, KBID: "public-two",
+					Read: func(context.Context) error {
+						if !taskAllowed {
+							return taskFailure
+						}
+						return nil
+					},
+					Commit: func(*gorm.DB) error { return errors.New("read admission must not invoke a write capability") },
 				})
 				require.NoError(t, err)
 			}
@@ -167,7 +221,7 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 				phaseSeen, observed = true, tx.Statement.Context
 				clean := tx.Session(&gorm.Session{NewDB: true, Context: tx.Statement.Context, Initialized: true}).Session(&gorm.Session{})
 				observedDB = clean
-				if mode == "phase_refusals" || mode == "task_callback_valid" {
+				if mode == "phase_refusals" || mode == "task_callback_valid" || mode == "exact_valid" {
 					ok, err := types.CheckWikiVerifiedRead(clean, "", "public-two", page)
 					require.True(t, ok)
 					require.NoError(t, err)
@@ -204,7 +258,7 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 					_ = tx.AddError(changeSource(clean, true))
 				case "cancel":
 					cancel()
-				case "task_callback_changed":
+				case "task_callback_changed", "exact_changed":
 					taskAllowed = false
 				case "panic":
 					panic(failure)
@@ -220,7 +274,7 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 			} else {
 				err = repository.VerifySelectedWikiCaptureForTest(original, producer, db, page, nil, after)
 			}
-			if mode == "current" || mode == "phase_refusals" || mode == "task_callback_valid" {
+			if mode == "current" || mode == "phase_refusals" || mode == "task_callback_valid" || mode == "exact_valid" {
 				require.NoError(t, err)
 				require.True(t, phaseSeen)
 			} else if mode != "panic" {
@@ -231,7 +285,7 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 				if mode == "cancel" {
 					require.ErrorIs(t, err, context.Canceled)
 				}
-				if mode == "task_callback_changed" {
+				if mode == "task_callback_changed" || mode == "exact_changed" {
 					require.ErrorIs(t, err, taskFailure)
 				}
 			}
