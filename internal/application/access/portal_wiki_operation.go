@@ -99,6 +99,27 @@ func (op *portalWikiOperation) matches(ctx context.Context, db *gorm.DB, target 
 	return nil
 }
 
+// Pure final fences run after each live callback and once over ALL targets.
+// A later target's callback may mutate an earlier one. No new original-DB
+// Revalidate call or permission is introduced by these identity checks.
+func (op *portalWikiOperation) finalIdentity(ctx context.Context, target *PortalKBTarget) error {
+	if ctx == nil {
+		return ErrForbidden
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if op == nil || op.root == nil || op.root.Statement == nil ||
+		!portalWikiSamePool(op.rootPool, op.root.Statement.ConnPool) || !op.authority.Matches(ctx) {
+		return ErrForbidden
+	}
+	identity, found := op.targets[target]
+	if !found || !identity.matches(target) {
+		return ErrForbidden
+	}
+	return verifyPortalWikiPolicyPools(target, op.root)
+}
+
 // WithPortalWikiSnapshot is an optional INTERNAL composition, not public
 // routing. Targets must be actual independently resolved objects. The callback
 // must buffer its output and use the supplied transaction/target contexts only.
@@ -229,15 +250,15 @@ func WithPortalWikiSnapshot(ctx context.Context, db *gorm.DB, targets []*PortalK
 	// or snapshot cache can suppress a check. Failures only discard the buffer.
 	var failures []error
 	for _, target := range ordered {
-		if !op.targets[target].matches(target) {
-			failures = append(failures, ErrForbidden)
+		if err := op.finalIdentity(work, target); err != nil {
+			failures = append(failures, err)
 			continue // never invoke a mutated/malformed opaque target
 		}
-		if err := verifyPortalWikiPolicyPools(target, op.root); err != nil {
-			failures = append(failures, err)
-			continue
-		}
 		failures = append(failures, target.Revalidate(WithoutPortalSnapshotReads(op.original)))
+		failures = append(failures, op.finalIdentity(work, target))
+	}
+	for _, target := range ordered {
+		failures = append(failures, op.finalIdentity(work, target))
 	}
 	failures = append(failures, ctx.Err())
 	return errors.Join(failures...)
