@@ -86,7 +86,7 @@ jobs:
       - name: Real service deletion and reparse regressions
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestWeb|TestWikiAsset|TestResourceGrant|TestMachineGrant|TestRegistered|TestLegacyWebResourceHashInit|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestWeb|TestWikiAsset|TestWikiSelected|TestWikiRecoveryAndPageRefresh|TestResourceGrant|TestMachineGrant|TestRegistered|TestLegacyWebResourceHashInit|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
       - name: Lifecycle read and worker isolation
         if: ${{ !cancelled() && steps.pg_fixtures.outcome == 'success' }}
         run: |
