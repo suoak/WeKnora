@@ -22,6 +22,7 @@ type wikiSelectedCapture struct {
 	proof       *wikiGenerationProof
 	authority   types.WikiProducerAuthoritySnapshot
 	admitted    map[string]*wikiSelectedAdmission
+	folders     map[string]*wikiSelectedFolderAdmission
 	start       wikiMCPEpoch
 	initialized bool
 }
@@ -51,7 +52,7 @@ func newWikiSelectedCapture(db *gorm.DB, proof *wikiGenerationProof) (*wikiSelec
 	}
 	return &wikiSelectedCapture{
 		db: clean, proof: proof,
-		admitted: map[string]*wikiSelectedAdmission{}, start: start,
+		admitted: map[string]*wikiSelectedAdmission{}, folders: map[string]*wikiSelectedFolderAdmission{}, start: start,
 	}, nil
 }
 
@@ -367,6 +368,16 @@ func (c *wikiSelectedCapture) finish() error {
 	sort.Strings(ids)
 	for _, id := range ids {
 		if err := c.recheck(c.admitted[id]); err != nil {
+			return err
+		}
+	}
+	keys := make([]string, 0, len(c.folders))
+	for key := range c.folders {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if err := c.recheckFolders(c.folders[key]); err != nil {
 			return err
 		}
 	}
