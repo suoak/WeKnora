@@ -93,19 +93,21 @@ func TestWikiSelectedFolderGenuineRepairAndCurrentChainRefusals(t *testing.T) {
 			case "wrong_path":
 				require.NoError(t, db.Exec("UPDATE wiki_folders SET path='Root/Wrong' WHERE id=?", leaf.ID).Error)
 			case "over_depth":
-				// Negative storage only: a 64-ancestor chain must stop boundedly,
-				// not be accepted on the basis of an old valid page seal.
-				for i := range 63 {
-					parent := ""
-					if i < 62 {
-						parent = fmt.Sprintf("folder-over-%02d", i+1)
-					}
+				// Negative storage only: extend the existing root into a valid
+				// distinct 64-row chain, retaining sibling uniqueness, canonical
+				// paths/depths and source-supported names at each level.
+				parent, path, depth := root.ID, root.Path, root.Depth
+				for i := range 62 {
+					id := fmt.Sprintf("folder-over-%02d", i)
+					path, depth = path+"/Root", depth+1
 					require.NoError(t, db.Create(&types.WikiFolder{
-						ID: fmt.Sprintf("folder-over-%02d", i), TenantID: 1,
-						KnowledgeBaseID: "public-two", ParentID: parent, Name: "Root", Path: "Root", Depth: 1,
+						ID: id, TenantID: 1,
+						KnowledgeBaseID: "public-two", ParentID: parent, Name: "Root", Path: path, Depth: depth,
 					}).Error)
+					parent = id
 				}
-				require.NoError(t, db.Exec("UPDATE wiki_folders SET parent_id='folder-over-00' WHERE id=?", leaf.ID).Error)
+				require.Equal(t, 63, depth)
+				require.NoError(t, db.Exec("UPDATE wiki_folders SET parent_id=?,path=?,depth=64 WHERE id=?", parent, path+"/Child", leaf.ID).Error)
 			case "dependency", "cancel":
 				require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:folder_operational", func(tx *gorm.DB) {
 					if tx.Statement.Table != "wiki_folders" {

@@ -70,12 +70,18 @@ func wikiSelectedAdmissionFixtureWithManual(t *testing.T, manual bool) (*gorm.DB
 		pages = append(pages, page)
 	}
 	if manual {
-		human := types.WithWikiEditSource(documentaccess.Web("A", 1), types.WikiEditSourceUser)
+		// Actual HTTP authoring carries the author key consumed by the manual
+		// issuer as well as its authenticated principal/caller. Web() alone
+		// intentionally models read authority, not that authoring identity.
+		human := types.WithWikiEditSource(context.WithValue(documentaccess.Web("A", 1), types.UserIDContextKey, "A"), types.WikiEditSourceUser)
 		require.NoError(t, repo.Create(human, &types.WikiPage{
 			ID: "phase-manual", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/manual",
 			Title: "Human authored", Content: "HUMAN_ONLY_TEXT", PageType: "concept", Status: "published", Version: 1,
 			LastEditSource: types.WikiEditSourceUser, LastEditorID: "A",
 		}))
+		var authored repository.WikiMCPProvenance
+		require.NoError(t, db.Where("page_id='phase-manual' AND tenant_id=1 AND knowledge_base_id='public-two'").Take(&authored).Error,
+			"actual authoring must issue a seal before unrelated source withdrawal")
 	}
 	require.NoError(t, db.Exec(`INSERT INTO data_sources
  (id,tenant_id,knowledge_base_id,name,type,config,status,legacy_access_state)
