@@ -6,11 +6,17 @@ import { createServer } from 'vite'
 import vue from '@vitejs/plugin-vue'
 
 const enabled = process.env.BROWSERSKILL_TEST_CHROMIUM && process.env.BROWSERSKILL_TEST_PLAYWRIGHT
+if (process.env.BROWSERSKILL_TEST_REQUIRED === '1') {
+  assert.ok(enabled, 'Required browser test runtime is missing; run tests/browser-runtime.mjs after installing Chromium')
+}
 
-test('human handoff expands, stays reachable on narrow screens, focuses the browser, and collapses after completion', { skip: !enabled }, async () => {
+test('human handoff expands, stays reachable on narrow screens, focuses the browser, and collapses after completion', { skip: !enabled, timeout: 120000 }, async (t) => {
+  t.diagnostic('initializing isolated Vite fixture')
   const root = fileURLToPath(new URL('../../../../', import.meta.url))
   const server = await createServer({
-    root, cacheDir: root+'/node_modules/.vite-browser-preview-test', configFile: false, plugins: [vue(), {
+    root, cacheDir: root+'/node_modules/.vite-browser-preview-test', configFile: false,
+    optimizeDeps: { noDiscovery: true, include: ['vue', 'pinia', 'vue-router', 'vue-i18n', 'tdesign-vue-next'] },
+    plugins: [vue(), {
       name: 'preview-fixture',
       enforce: 'pre',
       transform(code, id) {
@@ -20,7 +26,7 @@ test('human handoff expands, stays reachable on narrow screens, focuses the brow
         server.middlewares.use((req, res, next) => {
           if (req.url === '/fixture') {
             res.setHeader('Content-Type', 'text/html')
-            res.end('<div id="app"></div><script type="module" src="/fixture-entry.js"></script>')
+            res.end('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module" src="/fixture-entry.js"></script></body></html>')
           } else next()
         })
       },
@@ -40,22 +46,28 @@ test('human handoff expands, stays reachable on narrow screens, focuses the brow
           import Preview from '/src/views/chat/components/BrowserTaskPreview.vue';
           import zh from '/src/i18n/locales/zh-CN.ts';
           window.fixtureActions=[];
+          window.fixtureBorrowHint=zh.localBrowser.borrowHint;
           window.fixtureStatus={enabled:true,selected:true,connected:true,task_id:'fixture',needs_help:false};
           createApp(Preview,{sessionId:'fixture'}).use(createPinia()).use(createRouter({history:createMemoryHistory(),routes:[{path:'/:p(.*)*',component:{render:()=>null}}]})).use(TDesign).use(createI18n({legacy:false,locale:'zh-CN',messages:{'zh-CN':zh}})).mount('#app');`
       },
-    }], resolve: {alias: {'@': root+'/src'}}, server: {host:'127.0.0.1',port:0},
+    }], resolve: {alias: {'@': root+'/src'}}, server: {host:'127.0.0.1',port:45271,strictPort:true,watch:null},
   })
   const { chromium } = await import(pathToFileURL(process.env.BROWSERSKILL_TEST_PLAYWRIGHT).href)
   let browser
   try {
     await server.listen()
-    browser = await chromium.launch({executablePath:process.env.BROWSERSKILL_TEST_CHROMIUM,headless:true})
+    t.diagnostic('fixture listening; launching browser')
+    browser = await chromium.launch({executablePath:process.env.BROWSERSKILL_TEST_CHROMIUM,headless:true,
+      ...(process.platform === 'win32' ? {args:['--no-proxy-server']} : {})})
     const page = await browser.newPage({viewport:{width:1100,height:800}})
+    t.diagnostic('browser launched; loading fixture')
     page.on('pageerror', error => console.error(error.message))
     page.on('console', message => { if (message.type() === 'error') console.error(message.text()) })
-    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/fixture`)
+    await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/fixture`, {waitUntil:'domcontentloaded'})
+    assert.equal(await page.evaluate(() => document.compatMode), 'CSS1Compat', 'match the production standards-mode document')
     const card = page.locator('.browser-task-preview')
     await card.waitFor()
+    t.diagnostic('production preview component mounted')
     assert.equal(Math.round((await card.boundingBox()).width),320)
     // A new frame can change aspect ratio when the source browser is resized.
     for (const [width, height] of [[1200, 600], [600, 900]]) {
@@ -83,15 +95,26 @@ test('human handoff expands, stays reachable on narrow screens, focuses the brow
     await focus.click()
     assert.ok(await page.evaluate(() => window.fixtureActions.includes('focus')))
     await page.setViewportSize({width:320,height:480})
-    await page.waitForTimeout(200)
+    await page.waitForFunction(() => {
+      const bounds = document.querySelector('.browser-task-preview')?.getBoundingClientRect()
+      return bounds && bounds.x >= 0 && bounds.right <= window.innerWidth
+    }, undefined, {timeout:5000})
     const bounds = await card.boundingBox()
-    assert.ok(bounds.x >= 0 && bounds.x+bounds.width <= 320)
+    const layout = await card.evaluate(element => ({
+      viewport: window.innerWidth,
+      rect: element.getBoundingClientRect().toJSON(),
+      parent: element.offsetParent?.getBoundingClientRect().toJSON(),
+      style: element.getAttribute('style'),
+    }))
+    if (process.env.BROWSERSKILL_TEST_PREVIEW_FILE) await page.screenshot({path:process.env.BROWSERSKILL_TEST_PREVIEW_FILE})
+    assert.ok(bounds.x >= 0 && bounds.x+bounds.width <= 320, JSON.stringify(layout))
     await focus.click()
     const buttonBounds = await focus.boundingBox()
     assert.ok(buttonBounds.y >= 0 && buttonBounds.y+buttonBounds.height <= 480)
     if (process.env.BROWSERSKILL_TEST_PREVIEW_FILE) await page.screenshot({path:process.env.BROWSERSKILL_TEST_PREVIEW_FILE})
     await page.evaluate(() => { window.fixtureStatus.action='tab_borrow'; window.fixtureStatus.help_prompt='' })
-    await page.waitForFunction(() => document.querySelector('.preview-handoff')?.textContent.includes('不代替借用授权'))
+    await page.waitForFunction(() => typeof window.fixtureBorrowHint === 'string' && window.fixtureBorrowHint.length > 0 &&
+      document.querySelector('.preview-handoff')?.textContent.includes(window.fixtureBorrowHint))
     assert.equal(await page.locator('.preview-handoff button').count(),0)
     assert.equal(await page.locator('.preview-image').count(),0,'do not focus the unrelated task blank tab during borrow confirmation')
     await page.evaluate(() => { window.fixtureStatus.needs_help=false; window.fixtureStatus.help_prompt='' })
