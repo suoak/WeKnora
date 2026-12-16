@@ -261,7 +261,7 @@ def consumer_state(consumers, phase, target, target_name, number):
     others = [row for row in consumers if not (row['id'] == excluded and row['name'] == target_name)]
     configured = {row['redis_db'] for row in others if row['redis_db'] is not None}
     running = sorted(row['id'] for row in others if row['running'] and (
-        row['namespace_app'] or row['redis_db'] == number))
+        row['namespace_app'] or number is not None and row['redis_db'] == number))
     return configured, running
 
 
