@@ -85,7 +85,7 @@ REDIS_PREFIX and WEKNORA_REDIS_NAMESPACE bytes unchanged. Old key-count changes
 can reflect expiry or prior consumer activity: counts alone do not prove task
 preservation, and the helper never reads task payloads or old control values.
 
-The corrected scanner enumerates actual existing container IDs (maximum256),
+The corrected scanner enumerates actual existing container IDs (maximum1024),
 then projects only ID/name/running/network metadata and narrow Redis/PG endpoint
 ENV selectors. It does not inspect a guessed historical name or read unrelated
 password ENV. Endpoint URLs/DSNs are parsed privately and never printed; only
@@ -99,6 +99,19 @@ their Redis DB. During verify ONLY the exact target APP ID AND manifest name are
 excluded from competitor checks; all image/binary/config/mount pins still apply.
 Any other configured consumer of the reserved DB blocks, including alternate names
 or aliases. Containers with no endpoint selectors are not assumed to use DB0.
+
+Root's prior read-only inspect was BLOCKED at the former256-ID bound; its receipt
+`isolation-inspect-e2e24df2abdf405db38f3c5bc0fbbada.json` remains immutable.
+Root independently observed398unique IDs/25870bytes; this follow-up does not
+repeat that live observation. The capacity correction still scans EVERY ID:
+ASCII lowercase64-hex IDs, unique, at most1024 and66560input bytes; batches of64
+through the same narrow template. Each batch must return exactly its requested
+ID set with no missing/duplicate/extra/malformed IDs. Per-batch projection cap is
+1MiB, combined ID+projection cap8MiB, inventory deadline60seconds, each Docker
+command at most15seconds and never beyond the remaining deadline. Counts/bytes/
+batches/elapsed are recorded; unknown partial inventory blocks. No name filter,
+new competitor exemption, cleanup or mutation is introduced. Corrected live
+inventory is NOT_RUN by this worker; root must re-inspect independently.
 
 Published endpoint matching uses Docker's actual `NetworkSettings.Ports`, never
 an empty/requested ephemeral `HostConfig.PortBindings` port. Unresolved, malformed
