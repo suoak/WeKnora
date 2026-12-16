@@ -188,6 +188,12 @@ func PrepareWikiMetadataReadVerifiedPages(query *gorm.DB, alias string, pages []
 		return nil, ErrAssetNotVisible
 	}
 	ctx := query.Statement.Context
+	// Page guards reach Count/Scan through the installed legacy Query/Row
+	// plugin. Never enter a phase on a partial DB where those execution hooks
+	// are absent: calling the guard manually is not an execution fence.
+	if !LegacyReadGuardsEnabled(query) {
+		return nil, fmt.Errorf("Wiki metadata preparation requires installed source read guards")
+	}
 	owner, ok := ctx.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
 	if !ok || !owner.owns(query) || WikiVerifiedReadActive(ctx) {
 		return nil, ErrAssetNotVisible

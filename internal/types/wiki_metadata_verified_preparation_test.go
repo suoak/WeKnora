@@ -11,6 +11,52 @@ import (
 	"gorm.io/gorm"
 )
 
+func wikiMetadataVerifiedPreparationFixture(t *testing.T) (*gorm.DB, *WikiPage) {
+	t.Helper()
+	db, page := wikiMetadataSelectionFixture(t)
+	// Execution-hook coverage requires the same installed guard plugin used
+	// by the real repository fixture. The older protocol-only fixture did not
+	// install it, so Model.Count never invoked the temporary phase guard.
+	for _, statement := range []string{
+		`CREATE TABLE data_sources(id TEXT,knowledge_base_id TEXT,type TEXT,legacy_access_state TEXT,deleted_at DATETIME)`,
+		`CREATE TABLE feishu_legacy_resources(knowledge_id TEXT,knowledge_base_id TEXT,state TEXT)`,
+	} {
+		require.NoError(t, db.Exec(statement).Error)
+	}
+	return EnableLegacyReadGuards(db), page
+}
+
+func TestWikiMetadataVerifiedPreparationMissingExecutionGuardsAndEmptyCancel(t *testing.T) {
+	for _, mode := range []string{"missing_execution_guards", "empty_cancel"} {
+		t.Run(mode, func(t *testing.T) {
+			db, page := wikiMetadataSelectionFixture(t)
+			tx := db.Begin()
+			require.NoError(t, tx.Error)
+			defer tx.Rollback()
+			base, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			err := WithWikiAssetMetadataSnapshot(base, tx, func(ctx context.Context) error {
+				if mode == "empty_cancel" {
+					cancel()
+					return nil // even an empty buffer must preserve cancellation
+				}
+				proof := func(*gorm.DB, *WikiPage) error {
+					t.Fatal("no phase or proof callback may run without actual execution hooks")
+					return nil
+				}
+				_, err := PrepareWikiMetadataReadVerifiedPages(tx.WithContext(ctx).Model(&WikiPage{}), "wiki_pages", []*WikiPage{page}, proof, proof, proof)
+				return err
+			})
+			require.Error(t, err)
+			if mode == "empty_cancel" {
+				require.ErrorIs(t, err, context.Canceled)
+			} else {
+				require.Contains(t, err.Error(), "requires installed source read guards")
+			}
+		})
+	}
+}
+
 func TestWikiMetadataCandidateHeadersArePrivateBoundedAndHoldAware(t *testing.T) {
 	db, _ := wikiMetadataSelectionFixture(t)
 	require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
@@ -55,7 +101,7 @@ func TestWikiMetadataCandidateHeadersArePrivateBoundedAndHoldAware(t *testing.T)
 // production source authorization. Genuine selected producer/source callback
 // tests belong in repository before any public adapter may be routed.
 func TestWikiMetadataVerifiedPreparationExpiresPhaseAndKeepsOriginalSelection(t *testing.T) {
-	db, page := wikiMetadataSelectionFixture(t)
+	db, page := wikiMetadataVerifiedPreparationFixture(t)
 	tx := db.Begin()
 	require.NoError(t, tx.Error)
 	defer tx.Rollback()
@@ -118,7 +164,7 @@ func TestWikiMetadataVerifiedPreparationExpiresPhaseAndKeepsOriginalSelection(t 
 func TestWikiMetadataVerifiedPreparationFinalFailureAndPhasePanicDiscard(t *testing.T) {
 	for _, mode := range []string{"phase_panic", "final_error", "final_row_mutation", "final_before_mutation", "final_source_revoked", "final_cancel"} {
 		t.Run(mode, func(t *testing.T) {
-			db, page := wikiMetadataSelectionFixture(t)
+			db, page := wikiMetadataVerifiedPreparationFixture(t)
 			tx := db.Begin()
 			require.NoError(t, tx.Error)
 			defer tx.Rollback()
@@ -205,7 +251,7 @@ func TestWikiMetadataVerifiedPreparationFinalFailureAndPhasePanicDiscard(t *test
 func TestWikiMetadataVerifiedPreparationRefusesBeforeCountAndCarriesNoStaging(t *testing.T) {
 	for _, mode := range []string{"source_denied", "source_error", "changed_grant", "row_mutation", "panic", "cancel", "duplicate", "unknown_row", "foreign_pool", "count_before_complete", "provided_row_mismatch", "stored_row_mismatch_before_guard"} {
 		t.Run(mode, func(t *testing.T) {
-			db, page := wikiMetadataSelectionFixture(t)
+			db, page := wikiMetadataVerifiedPreparationFixture(t)
 			other, _ := wikiMetadataSelectionFixture(t)
 			tx := db.Begin()
 			require.NoError(t, tx.Error)
@@ -322,13 +368,16 @@ func TestWikiMetadataVerifiedPreparationRefusesBeforeCountAndCarriesNoStaging(t 
 					_, expired := CheckWikiVerifiedRead(tx.WithContext(retained), "", "kb", nil)
 					require.Error(t, expired)
 				}
-				if mode == "row_mutation" {
+				if mode == "row_mutation" || mode == "cancel" {
 					return err
 				}
 				return nil
 			})
-			if mode == "row_mutation" {
+			if mode == "row_mutation" || mode == "cancel" {
 				require.Error(t, err)
+				if mode == "cancel" {
+					require.ErrorIs(t, err, context.Canceled)
+				}
 			} else {
 				require.NoError(t, err)
 			}

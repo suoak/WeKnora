@@ -140,6 +140,9 @@ func WithWikiAssetMetadataSnapshot(ctx context.Context, tx *gorm.DB, read func(c
 	}
 	// Even a known-empty selection must not survive an in-place caller-policy
 	// change. No per-row finish callback exists in that case.
+	if err := scoped.Err(); err != nil {
+		return err // cancellation is operational, not an authority mismatch
+	}
 	if !owner.owns(tx.WithContext(scoped)) {
 		return ErrAssetNotVisible
 	}
