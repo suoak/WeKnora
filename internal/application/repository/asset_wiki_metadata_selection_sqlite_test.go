@@ -17,7 +17,7 @@ import (
 // targeted parsed B-only output -> actual private issuer. No synthetic hash,
 // copied receipt, trigger disable, model mock or observed-row certification.
 func TestWikiMetadataSQLiteGenuineIssuerBeforeCountAndSourceContentProof(t *testing.T) {
-	for _, mode := range []string{"current", "same_epoch_content", "wrong_seal", "source_revoked", "final_same_epoch_content"} {
+	for _, mode := range []string{"current", "conservative_kb_scope", "same_epoch_content", "wrong_seal", "source_revoked", "final_same_epoch_content"} {
 		t.Run(mode, func(t *testing.T) {
 			db, repo, page, _ := assetWikiRevokedBrowserFixture(t, false)
 			var epoch struct {
@@ -48,7 +48,14 @@ func TestWikiMetadataSQLiteGenuineIssuerBeforeCountAndSourceContentProof(t *test
 			case "source_revoked":
 				require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='revoked' WHERE id='browser-b-source'").Error)
 			}
-			ctx := repository.WithWikiInteractiveRead(documentaccess.Web("A", 1))
+			base := documentaccess.Web("A", 1)
+			if mode != "conservative_kb_scope" {
+				// Existing local browser serving mode is established before the
+				// owner, not invented by preflight. Explicit source revocation
+				// and complete ordinary proof remain mandatory in that mode.
+				base = types.WithLocalSourceContentRead(base)
+			}
+			ctx := repository.WithWikiInteractiveRead(base)
 			var buffered int64
 			err := repository.WithWikiInteractiveSnapshot(ctx, repo,
 				func(scoped context.Context, _ interfaces.WikiPageRepository, tx *gorm.DB) error {
@@ -107,7 +114,7 @@ func TestWikiMetadataSQLiteGenuineParentProofAndDependencyFailure(t *testing.T) 
 					}
 				}
 			}))
-			ctx := repository.WithWikiInteractiveRead(documentaccess.Web("A", 1))
+			ctx := repository.WithWikiInteractiveRead(types.WithLocalSourceContentRead(documentaccess.Web("A", 1)))
 			var buffered int64
 			err := repository.WithWikiInteractiveSnapshot(ctx, repo, func(scoped context.Context, _ interfaces.WikiPageRepository, tx *gorm.DB) error {
 				query := tx.WithContext(scoped).Model(&types.WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND id=?", 1, "public-two", page.ID)
