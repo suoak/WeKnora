@@ -112,7 +112,10 @@ AND (h.page_version<>? OR r.restored_at IS NULL OR a.state IS NULL OR a.state<>'
 			}
 			continue
 		}
-		if err := verifyWikiProof(tx.WithContext(ctx), &page, proof, false, nil); err != nil {
+		// Verify complete CURRENT source authority/integrity before deciding
+		// whether to release the hold. The serving verifier intentionally
+		// rejects this still-held row and cannot perform lifecycle admission.
+		if err := verifyWikiSourceProof(tx.WithContext(ctx), &page, proof, false, nil); err != nil {
 			if errors.Is(err, ErrWikiMCPUnverified) {
 				// Reuse the source-driven derived reducer. The exact retained page
 				// is durable evidence; the old body remains held until replacement.
