@@ -24,7 +24,10 @@ import (
 // branch. Every seal below is issued by the production generation/seal code;
 // no test computes or assigns a source/content seal hash.
 func TestWikiMetadataGenuineLegacySealRecapturePostgres(t *testing.T) {
-	for _, mode := range []string{"success", "receipt_failure", "missing_repaired_receipt", "reconciled_receipt"} {
+	for _, mode := range []string{
+		"success", "receipt_failure", "missing_repaired_receipt", "reconciled_receipt",
+		"transfer_rollback", "transfer_receipt_conflict", "transfer_missing_endpoint",
+	} {
 		t.Run(mode, func(t *testing.T) { wikiMetadataGenuineLifecycle(t, mode) })
 	}
 }
@@ -189,6 +192,10 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	require.Equal(t, types.StringArray{b.ID}, visible.SourceRefs)
 	require.NotContains(t, visible.Aliases, "A_ONLY_REVOKED_ALIAS")
 	require.NoError(t, types.CheckLegacyReadScope(db.WithContext(read)))
+	if mode == "transfer_rollback" || mode == "transfer_receipt_conflict" || mode == "transfer_missing_endpoint" {
+		wikiMetadataGenuineTransferBoundary(t, mode, db, repo, read, &next, sibling)
+		read = types.WithLegacyReadScope(read)
+	}
 	if mode == "success" {
 		linker := repo.(interface {
 			UpdateBacklink(context.Context, string, string, string, bool) error
