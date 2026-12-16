@@ -239,18 +239,14 @@ func wikiOriginPort(raw string) (int, error) {
 }
 
 func wikiOriginCanonicalHost(raw string) (string, error) {
-	decoded, err := wikiOriginPercentDecode(raw)
-	if err != nil {
-		return "", err
-	}
-	if len(decoded) > wikiOriginMaxHostBytes || !utf8.ValidString(decoded) {
-		return "", ErrWikiInteractiveOrigin
-	}
-	if strings.HasPrefix(decoded, "[") {
-		if !strings.HasSuffix(decoded, "]") {
+	// WHATWG parses an IPv6-literal host from the literal bracket form before
+	// percent-decoding. Percent-encoded brackets or colons decode to forbidden
+	// host code points and are rejected, never treated as an IPv6 address.
+	if strings.HasPrefix(raw, "[") {
+		if !strings.HasSuffix(raw, "]") {
 			return "", ErrWikiInteractiveOrigin
 		}
-		inner := decoded[1 : len(decoded)-1]
+		inner := raw[1 : len(raw)-1]
 		if inner == "" || strings.Contains(inner, "%") || strings.Contains(inner, "]") {
 			return "", ErrWikiInteractiveOrigin
 		}
@@ -259,6 +255,13 @@ func wikiOriginCanonicalHost(raw string) (string, error) {
 			return "", ErrWikiInteractiveOrigin
 		}
 		return "[" + wikiOriginIPv6String(addr) + "]", nil
+	}
+	decoded, err := wikiOriginPercentDecode(raw)
+	if err != nil {
+		return "", err
+	}
+	if len(decoded) > wikiOriginMaxHostBytes || !utf8.ValidString(decoded) {
+		return "", ErrWikiInteractiveOrigin
 	}
 	for _, r := range decoded {
 		if r <= 0x20 || r == 0x7f {
@@ -358,14 +361,24 @@ func wikiOriginEndsInNumber(host string) bool {
 	if wikiOriginAllDigits(last) {
 		return true
 	}
-	// WHATWG "ends in a number" also treats a last component that parses as an
-	// IPv4 number (for example 0x10) as numeric-looking. The exact IPv4 parser
-	// below accepts or rejects the complete host; a failed parse is a safe
-	// whole-read error, never an external hostname.
-	if _, ok := wikiOriginIPv4Number(last); ok {
-		return true
+	// WHATWG "ends in a number" also treats a 0x/0X-numbered component as
+	// numeric-looking, including bare "0x" (which is IPv4 zero) and values
+	// whose overflow makes the exact IPv4 parser fail. A failed parse is a
+	// safe whole-read error, never an external hostname.
+	if len(last) >= 2 && last[0] == '0' && (last[1] == 'x' || last[1] == 'X') {
+		return wikiOriginAllHexDigits(last[2:])
 	}
 	return false
+}
+
+func wikiOriginAllHexDigits(value string) bool {
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+			return false
+		}
+	}
+	return true
 }
 
 func wikiOriginAllDigits(value string) bool {
@@ -394,6 +407,11 @@ func wikiOriginIPv4Number(token string) (uint64, bool) {
 		digits = token[1:]
 	}
 	if digits == "" {
+		// WHATWG IPv4 number parser returns zero for the bare "0x"/"0X"
+		// prefix; the octal branch only strips "0" when another byte exists.
+		if radix == 16 {
+			return 0, true
+		}
 		return 0, false
 	}
 	var value uint64

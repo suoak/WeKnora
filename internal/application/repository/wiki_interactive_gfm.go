@@ -99,7 +99,11 @@ func wikiInteractiveGFMURLs(ctx context.Context, text, kb string) ([]wikiURLLink
 		if end-i > 4096 {
 			// A long external URL is unrelated content, not a reason to hold
 			// this page. Certify only its bounded configured origin; never fetch.
-			if wikiMarkedExternalOrigin(ctx, text[i:end], www) {
+			external, oerr := wikiMarkedExternalOrigin(ctx, text[i:end], www)
+			if oerr != nil {
+				return nil, oerr
+			}
+			if external {
 				i = end - 1
 				continue
 			}
@@ -686,35 +690,41 @@ func wikiMarkedAutolinkURI(raw string) bool {
 	return true
 }
 
-func wikiMarkedExternalOrigin(ctx context.Context, raw string, www bool) bool {
+func wikiMarkedExternalOrigin(ctx context.Context, raw string, www bool) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	if www {
 		raw = "http://" + raw
 	}
 	colon := strings.Index(raw, "://")
 	if colon < 0 {
-		return false
+		return false, nil
 	}
 	end := colon + 3
-	for end < len(raw) && !strings.ContainsRune("/?#", rune(raw[end])) {
+	for end < len(raw) && !strings.ContainsRune("/?#\\", rune(raw[end])) {
 		end++
 		if end > 512 {
-			return false
+			return false, nil
 		}
 	}
-	origin := wikiLinkOrigin(raw[:end])
-	if origin == "" {
-		return strings.EqualFold(raw[:colon], "ftp")
+	if strings.EqualFold(raw[:colon], "ftp") {
+		return true, nil
+	}
+	origin, err := wikiCanonicalOrigin(raw[:end])
+	if err != nil {
+		return false, err
 	}
 	known, _ := ctx.Value(wikiInteractiveOriginsKey{}).([]string)
 	if len(known) == 0 {
-		return false
+		return false, nil
 	}
 	for _, value := range known {
 		if value == origin {
-			return false
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 // marked repeatedly applies its _backpedal prefix regex until stable. Track
