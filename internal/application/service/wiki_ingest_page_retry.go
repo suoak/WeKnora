@@ -67,8 +67,10 @@ func buildWikiRowCorrectionPrompt(approvedContent string) string {
 	return fmt.Sprintf(
 		"Your previous rewrite dropped table rows that exist in <existing_page_content> "+
 			"(which currently contains %d distinct table row identities). "+
-			"Preserve ALL existing table rows and their first-column subject identifiers verbatim from <existing_page_content>, "+
-			"and merge only the newly supported additions from <new_information> without dropping or truncating existing rows.",
+			"Preserve ALL existing table rows and their first-column subject identifiers verbatim from "+
+			"<existing_page_content>, "+
+			"and merge only the newly supported additions from <new_information> "+
+			"without dropping or truncating existing rows.",
 		storedRows,
 	)
 }

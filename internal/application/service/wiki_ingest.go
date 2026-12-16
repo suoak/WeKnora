@@ -1675,7 +1675,8 @@ func (s *wikiIngestService) requeueConflictOps(
 		}
 		if !exhausted {
 			var relErr error
-			if _, hasOwner := types.WikiClaimOwnerFromContext(ctx); hasOwner && repository.IsTaskPendingOpsDBRepo(s.pendingRepo) {
+			if _, hasOwner := types.WikiClaimOwnerFromContext(ctx); hasOwner &&
+				repository.IsTaskPendingOpsDBRepo(s.pendingRepo) {
 				relErr = repository.ReleaseOwnedWikiPendingOp(
 					ctx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, op.dbID,
 				)
@@ -1765,7 +1766,8 @@ func (s *wikiIngestService) requeueConflictOps(
 			); settleErr != nil {
 				logger.Warnf(ctx, "wiki ingest: atomic conflict archive/settlement failed id=%d: %v",
 					op.dbID, settleErr)
-				settleErrs = append(settleErrs, fmt.Errorf("archive conflict dead letter id=%d: %w", op.dbID, settleErr))
+				settleErrs = append(settleErrs,
+					fmt.Errorf("archive conflict dead letter id=%d: %w", op.dbID, settleErr))
 				continue
 			}
 		} else {

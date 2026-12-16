@@ -486,7 +486,8 @@ func SettleConsumedWikiPendingOps(
 		for _, opID := range uniqueOps {
 			delOp := tx.Where(
 				"id=? AND tenant_id=? AND scope=? AND scope_id=? AND task_type=? AND scope <> ?",
-				opID, tenantID, types.TaskScopeKnowledgeBase, kbID, types.TypeWikiIngest, types.PersonalExactReceiptScope,
+				opID, tenantID, types.TaskScopeKnowledgeBase, kbID,
+				types.TypeWikiIngest, types.PersonalExactReceiptScope,
 			)
 			if hasOwner {
 				stamp, ok := owner.Claims[opID]

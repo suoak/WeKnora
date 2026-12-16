@@ -121,9 +121,12 @@ func TestDeadLetterRejectedManualRevisionDoesNotFailNewEdit(t *testing.T) {
 	require.NoError(t, err)
 	callback := newDeadLetterKnowledgeFailer(transferFailureKnowledge{repo: repo}, nil)
 	personal := service.NewFeishuPersonalService(db, nil, nil, nil, nil)
-	withDocumentTaskFailureContext(callback, personal)(context.Background(), asynq.NewTask(types.TypeManualProcess, payload), errors.New("old parser failed"))
+	withDocumentTaskFailureContext(callback, personal)(
+		context.Background(), asynq.NewTask(types.TypeManualProcess, payload), errors.New("old parser failed"),
+	)
 	var row struct{ ParseStatus, ErrorMessage string }
-	require.NoError(t, db.Table("knowledges").Select("parse_status,error_message").Where("id='upload'").Scan(&row).Error)
+	query := db.Table("knowledges").Select("parse_status,error_message").Where("id='upload'")
+	require.NoError(t, query.Scan(&row).Error)
 	require.Equal(t, "pending", row.ParseStatus)
 	require.Empty(t, row.ErrorMessage)
 }

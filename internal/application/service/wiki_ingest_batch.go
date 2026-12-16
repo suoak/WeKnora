@@ -2044,7 +2044,9 @@ func (s *wikiIngestService) mapOneDocumentRecovered(
 						"Source input snapshot changed before map checkpoint save; retryable", saveErr,
 					)
 				} else {
-					s.failWikiSourceRecoveryDocs(ctx, []*docIngestResult{result}, "MAP_CHECKPOINT_PERSIST_FAILED", saveErr)
+					s.failWikiSourceRecoveryDocs(
+						ctx, []*docIngestResult{result}, "MAP_CHECKPOINT_PERSIST_FAILED", saveErr,
+					)
 				}
 			}
 			return nil, nil, saveErr
@@ -2882,7 +2884,8 @@ func (s *wikiIngestService) reduceSlugUpdates(
 		attemptCtx, refusalTracker := withWikiRowRefusalTracker(ctx)
 		changed, affectedType, additionFailed, err = s.reduceSlugUpdatesOnce(
 			attemptCtx, chatModel, kbID, slug, updates, tenantID, batchCtx, &page)
-		if !rowCorrectionAttempted && s.canAttemptWikiRowRefusalCorrection(ctx, kbID, tenantID, updates, batchCtx, err) {
+		if !rowCorrectionAttempted &&
+			s.canAttemptWikiRowRefusalCorrection(ctx, kbID, tenantID, updates, batchCtx, err) {
 			rowCorrectionAttempted = true
 			if sourceErr := s.checkWikiPageRetrySources(ctx, kbID, updates); sourceErr != nil {
 				return false, affectedType, additionFailed, sourceErr
@@ -3272,7 +3275,8 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 			kbID, stableIDs, contributors)
 		if exists && len(retracts) == 0 && len(additions) > 0 {
 			usageCtx = withWikiCheckpointRowValidator(
-				usageCtx, firstAddPreviousBody, firstAddPreviousBody, len(firstAddSources) > 0, slugHandles.decodeContent,
+				usageCtx, firstAddPreviousBody, firstAddPreviousBody,
+				len(firstAddSources) > 0, slugHandles.decodeContent,
 			)
 		}
 		templateData := map[string]string{
@@ -3292,7 +3296,8 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 			"CustomInstructions":      batchCtx.ContentInstructions,
 			"InstructionScope":        "wiki_content",
 		}
-		if corr, isCorr := wikiRowCorrectionFromContext(ctx); isCorr && exists && len(retracts) == 0 && len(additions) > 0 {
+		if corr, isCorr := wikiRowCorrectionFromContext(ctx); isCorr && exists &&
+			len(retracts) == 0 && len(additions) > 0 {
 			templateData["RowPreservationCorrection"] = buildWikiRowCorrectionPrompt(firstAddPreviousBody)
 			usageCtx = withWikiCheckpointRetryOptions(usageCtx, apprepo.WikiCheckpointOptions{
 				MaxGenerationAttempts:     1,
