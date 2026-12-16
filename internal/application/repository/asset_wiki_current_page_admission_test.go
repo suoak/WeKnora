@@ -77,7 +77,7 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 	for _, mode := range []string{
 		"current", "bad_seal", "duplicate_sources", "missing_seal", "wrong_tenant", "source_revoked",
 		"source_trashed", "dependency_error", "changed_page", "changed_source_same_epoch", "changed_seal",
-		"end_source_change", "affected_without_snapshot", "phase_refusals", "cancel", "task_callback_valid", "task_callback_changed",
+		"end_source_change", "phase_refusals", "cancel", "task_callback_valid", "task_callback_changed",
 		"source_tenant", "caller_tenant", "execution_tenant", "panic", "phase_private_changed",
 	} {
 		t.Run(mode, func(t *testing.T) {
@@ -147,11 +147,6 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 				require.NoError(t, db.Exec(`UPDATE data_sources SET legacy_access_state='revoked' WHERE id='phase-b-source'`).Error)
 			case "source_trashed":
 				trash("phase-b")
-			case "affected_without_snapshot":
-				record := trash("public-two-doc")
-				require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
- (tenant_id,page_id,trash_record_id,knowledge_id,page_version,resolved_at)
- VALUES(1,?,?,'public-two-doc',1,CURRENT_TIMESTAMP)`, page.ID, record).Error)
 			}
 			failure := errors.New("synthetic original source dependency unavailable")
 			if mode == "dependency_error" {
@@ -250,4 +245,25 @@ func TestWikiSelectedCurrentPageAdmissionGenuineSourceAndRefusals(t *testing.T) 
 			}
 		})
 	}
+}
+
+func TestWikiSelectedCaptureAffectedSQLiteWithoutSnapshot(t *testing.T) {
+	// This fixture performs actual v1 Trash/restore and current B-only
+	// reconstruction, retaining the real hold and a genuine current seal.
+	db, repo, page, _ := assetWikiRevokedBrowserFixture(t, false)
+	var held int64
+	require.NoError(t, db.Raw(`SELECT COUNT(*) FROM knowledge_asset_wiki_holds
+ WHERE tenant_id=1 AND page_id=? AND page_version<? AND resolved_at IS NOT NULL`, page.ID, page.Version).Scan(&held).Error)
+	require.Positive(t, held)
+	original := types.WithExecutionTenant(context.Background(), 1)
+	producer, _, err := repository.BeginWikiDocumentRefreshGeneration(original, repo, "public-two", "browser-current-b")
+	require.NoError(t, err)
+	// Negative storage fault only: no fabricated hold, source proof or seal.
+	removed := db.Exec(`DELETE FROM task_pending_ops WHERE tenant_id=1 AND scope=? AND scope_id='public-two'`,
+		types.WikiAssetMetadataAttestationScope)
+	require.NoError(t, removed.Error)
+	require.Positive(t, removed.RowsAffected)
+	require.NoError(t, repository.CheckOrdinarySourceSealForTest(producer, db, page))
+	require.Error(t, repository.VerifySelectedWikiCaptureForTest(original, producer, db, page, nil, nil),
+		"selected producer phase cannot supply a missing SQLite metadata operation/receipt")
 }

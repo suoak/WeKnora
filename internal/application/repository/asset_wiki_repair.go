@@ -41,7 +41,7 @@ ORDER BY h.trash_record_id,h.knowledge_id`, page.TenantID, page.ID).Scan(&holds)
 // currently valid seal cannot make a held body readable. Incomplete source
 // authorization keeps the page held without blocking healthy sibling pages.
 func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenerationProof,
-	inputs map[string]bool, state *wikiPreservingGeneration,
+	inputs map[string]bool, state *wikiPreservingGeneration, capture *wikiSelectedCapture,
 ) (bool, error) {
 	if !types.AssetLifecycleGuardsEnabled(tx) {
 		return false, nil
@@ -203,7 +203,7 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	if len(target.Sources) == 0 {
 		return true, nil
 	}
-	snapshot, err := assetWikiRepairSnapshot(tx, page, target.Sources, holds)
+	snapshot, err := assetWikiRepairSnapshotSelected(tx, page, target.Sources, holds, capture)
 	if errors.Is(err, errAssetWikiNavigationUnsupported) {
 		return true, nil // Only this unsupported page stays held; healthy work proceeds.
 	}
@@ -298,6 +298,14 @@ func assetWikiRepairSnapshot(
 	string,
 	error,
 ) {
+	return assetWikiRepairSnapshotSelected(tx, page, sources, holds, nil)
+}
+
+// The optional capture belongs only to the selected generation transaction.
+// Publication and ordinary preserving reads retain their original proof path.
+func assetWikiRepairSnapshotSelected(tx *gorm.DB, page *types.WikiPage, sources []string,
+	holds []assetWikiHold, capture *wikiSelectedCapture,
+) (string, error) {
 	var versions []struct {
 		ID              string
 		TenantID        uint64
@@ -317,7 +325,7 @@ func assetWikiRepairSnapshot(
 	if len(versions) != len(sources) {
 		return "", ErrWikiMCPInputsChanged
 	}
-	navigation, err := assetWikiRepairNavigation(tx, page, sources)
+	navigation, err := assetWikiRepairNavigationSelected(tx, page, sources, capture)
 	if err != nil {
 		return "", err
 	}
@@ -675,7 +683,7 @@ func queueAssetWikiRepairPages(
 	}
 	state := &wikiPreservingGeneration{stale: map[string]string{}, refresh: map[string]WikiDerivedRefreshTarget{}}
 	for _, page := range pages {
-		if _, err := captureAssetWikiRepair(tx, page, proof, nil, state); err != nil {
+		if _, err := captureAssetWikiRepair(tx, page, proof, nil, state, nil); err != nil {
 			return err
 		}
 		if t, ok := state.refresh[page.Slug]; ok && page.PageType == types.WikiPageTypeIndex && len(t.Sources) > 0 {

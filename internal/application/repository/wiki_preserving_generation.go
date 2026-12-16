@@ -143,7 +143,7 @@ WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL ORDER BY id LIM
 			}
 		}
 		for _, page := range pages {
-			if held, err := captureAssetWikiRepair(tx, page, proof, published, state); err != nil {
+			if held, err := captureAssetWikiRepair(tx, page, proof, published, state, nil); err != nil {
 				return err
 			} else if held {
 				continue

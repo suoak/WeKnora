@@ -154,7 +154,7 @@ func beginWikiDocumentGeneration(
 			if page.DeletedAt.Valid {
 				continue // Retained deleted identities are not live repair or model inputs.
 			}
-			if held, err := captureAssetWikiRepair(tx, page, proof, inputs, state); err != nil {
+			if held, err := captureAssetWikiRepair(tx, page, proof, inputs, state, capture); err != nil {
 				return err
 			} else if held {
 				continue
