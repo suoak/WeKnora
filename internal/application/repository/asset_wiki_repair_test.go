@@ -119,7 +119,7 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 				t,
 				db.Exec(
 					"UPDATE chunks SET content=? WHERE knowledge_id=?",
-					"CURRENT_B",
+					"CURRENT_B held",
 					"denied-doc",
 				).Error,
 			)

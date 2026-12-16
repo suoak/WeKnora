@@ -56,6 +56,9 @@ func (s *retryReadWiki) ListPages(ctx context.Context, _ *types.WikiPageListRequ
 	*types.WikiPageListResponse, error,
 ) {
 	s.readCalls++
+	if !repository.WikiInteractiveReadActive(ctx) {
+		return nil, fmt.Errorf("interactive presentation marker missing")
+	}
 	// Returning a non-nil partial response with the error catches accidental
 	// serialization of stale content when a proof or a later attempt fails.
 	title := "discarded-old-result"

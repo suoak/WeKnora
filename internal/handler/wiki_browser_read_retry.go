@@ -29,7 +29,11 @@ func readWikiBrowserSnapshot[T any](
 		if err := c.Request.Context().Err(); err != nil {
 			return zero, err
 		}
-		result, err := read(c.Request.Context())
+		ctx := c.Request.Context()
+		if c.Request.Method == http.MethodGet {
+			ctx = repository.WithWikiInteractiveRead(ctx)
+		}
+		result, err := read(ctx)
 		if err == nil {
 			if err := c.Request.Context().Err(); err != nil {
 				return zero, err

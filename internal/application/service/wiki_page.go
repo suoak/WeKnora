@@ -366,6 +366,11 @@ func (s *wikiPageService) GetPageBySlug(ctx context.Context, kbID string, slug s
 	if err != nil {
 		return nil, err
 	}
+	projected, err := s.projectWikiPages(ctx, []*types.WikiPage{page})
+	if err != nil {
+		return nil, err
+	}
+	page = projected[0]
 	stripWikiPageInlineChunkCitations(page)
 	return page, nil
 }
@@ -376,6 +381,11 @@ func (s *wikiPageService) GetPageByID(ctx context.Context, id string) (*types.Wi
 	if err != nil {
 		return nil, err
 	}
+	projected, err := s.projectWikiPages(ctx, []*types.WikiPage{page})
+	if err != nil {
+		return nil, err
+	}
+	page = projected[0]
 	stripWikiPageInlineChunkCitations(page)
 	return page, nil
 }
@@ -389,6 +399,10 @@ func (s *wikiPageService) ListPages(
 	error,
 ) {
 	pages, total, err := s.repo.List(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	pages, err = s.projectWikiPages(ctx, pages)
 	if err != nil {
 		return nil, err
 	}
@@ -507,6 +521,12 @@ func (s *wikiPageService) GetIndexView(
 		return nil, fmt.Errorf("load index page: %w", err)
 	}
 
+	projected, err := s.projectWikiPages(ctx, []*types.WikiPage{indexPage})
+	if err != nil {
+		return nil, err
+	}
+	indexPage = projected[0]
+
 	if limit <= 0 {
 		limit = 50
 	}
@@ -537,6 +557,10 @@ func (s *wikiPageService) GetIndexView(
 		entries, total, listErr := s.repo.ListByTypeLight(ctx, kbID, pt, limit, offset)
 		if listErr != nil {
 			return nil, fmt.Errorf("list %s pages: %w", pt, listErr)
+		}
+		entries, listErr = s.projectWikiEntries(ctx, kbID, entries)
+		if listErr != nil {
+			return nil, listErr
 		}
 		if entries == nil {
 			entries = []types.WikiIndexEntry{}
@@ -611,6 +635,10 @@ func (s *wikiPageService) GetGraph(ctx context.Context, req *types.WikiGraphRequ
 	}
 
 	pages, err := s.repo.ListAll(ctx, req.KnowledgeBaseID)
+	if err != nil {
+		return nil, err
+	}
+	pages, err = s.projectWikiPages(ctx, pages)
 	if err != nil {
 		return nil, err
 	}
@@ -889,6 +917,10 @@ func (s *wikiPageService) GetStats(ctx context.Context, kbID string) (*types.Wik
 	if err != nil {
 		return nil, err
 	}
+	recentPages, err = s.projectWikiPages(ctx, recentPages)
+	if err != nil {
+		return nil, err
+	}
 
 	var pendingTasks int64
 	var pendingIssues int64
@@ -1067,14 +1099,22 @@ func wikiLinkSetsEqual(a, b types.StringArray) bool {
 
 // ListAllPages retrieves all non-archived wiki pages without pagination.
 func (s *wikiPageService) ListAllPages(ctx context.Context, kbID string) ([]*types.WikiPage, error) {
-	return s.repo.ListAll(ctx, kbID)
+	pages, err := s.repo.ListAll(ctx, kbID)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 // ListByType returns every wiki page of a given type for a KB. Exposed so
 // callers like intro regeneration can load only the page type they need
 // (summaries) instead of paying for the full ListAll scan.
 func (s *wikiPageService) ListByType(ctx context.Context, kbID string, pageType string) ([]*types.WikiPage, error) {
-	return s.repo.ListByType(ctx, kbID, pageType)
+	pages, err := s.repo.ListByType(ctx, kbID, pageType)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 // ListPagesBySourceRef exposes the repository's source-ref lookup so higher
@@ -1088,7 +1128,11 @@ func (s *wikiPageService) ListPagesBySourceRef(
 	[]*types.WikiPage,
 	error,
 ) {
-	return s.repo.ListBySourceRef(ctx, kbID, knowledgeID)
+	pages, err := s.repo.ListBySourceRef(ctx, kbID, knowledgeID)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 // ListSlugsBySourceRef returns just the slugs of pages that cite the given
@@ -1154,7 +1198,12 @@ func (s *wikiPageService) ListPagesCursor(
 	string,
 	error,
 ) {
-	return s.repo.ListPagesCursor(ctx, kbID, cursor, limit)
+	pages, next, err := s.repo.ListPagesCursor(ctx, kbID, cursor, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	pages, err = s.projectWikiPages(ctx, pages)
+	return pages, next, err
 }
 
 // ListByTypeRecent caps the page count for first-time index intro
@@ -1168,7 +1217,11 @@ func (s *wikiPageService) ListByTypeRecent(
 	[]types.WikiIndexEntry,
 	error,
 ) {
-	return s.repo.ListByTypeRecent(ctx, kbID, pageType, limit)
+	entries, err := s.repo.ListByTypeRecent(ctx, kbID, pageType, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiEntries(ctx, kbID, entries)
 }
 
 // FindSimilarPages performs a pg_trgm similarity search; used by the
@@ -1243,7 +1296,11 @@ func (s *wikiPageService) SearchPages(
 	[]*types.WikiPage,
 	error,
 ) {
-	return s.repo.Search(ctx, kbID, query, limit)
+	pages, err := s.repo.Search(ctx, kbID, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 func (s *wikiPageService) SearchPagesAcross(
@@ -1317,7 +1374,7 @@ func (s *wikiPageService) SearchPagesAcross(
 	if pages == nil {
 		return []*types.WikiPage{}, nil
 	}
-	return pages, nil
+	return s.projectWikiPages(ctx, pages)
 }
 
 func uniqueNonEmptyWikiSearchKBIDs(ids []string) []string {

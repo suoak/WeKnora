@@ -511,6 +511,7 @@ func seenLinkKey(kbID, slug string) string {
 }
 
 func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*types.ToolResult, error) {
+	ctx = repository.WithWikiInteractiveRead(ctx)
 	var params struct {
 		Slug  any `json:"slug"`
 		Slugs any `json:"slugs"`
@@ -536,11 +537,21 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 	// multiple KBs when the agent has several wiki KBs in scope.
 	foundKBs := make(map[string][]string)
 
+	var fetchTags knowledgeTagsFetcher
+	if t.knowledgeService != nil {
+		fetchTags = t.knowledgeService.GetKnowledgeTags
+	}
+	projection := &wikiToolLinkProjection{service: t.wikiService, scopes: t.scopes, tags: fetchTags}
+	var projectionFailure error
 	formatLinks := func(slugs []string, kbID string) []string {
 		var descs []string
 		inlined := 0
 		for _, s := range slugs {
 			if s == "" {
+				continue
+			}
+			linkPage := projection.visible[seenLinkKey(kbID, s)]
+			if linkPage == nil {
 				continue
 			}
 			// Past the cap the slug alone is enough: the model can always read
@@ -561,12 +572,14 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 				continue
 			}
 
-			linkPage, err := t.wikiService.GetPageBySlug(ctx, kbID, s)
-			if err != nil || linkPage == nil || linkPage.Summary == "" {
+			// Nested links in an endpoint summary have not been independently
+			// traversed. Omit that markup rather than echoing hidden neighbours.
+			summary := repository.ProjectWikiPageEndpoints(linkPage, nil).Summary
+			if summary == "" {
 				descs = append(descs, fmt.Sprintf("[[%s]]", s))
 				continue
 			}
-			descs = append(descs, fmt.Sprintf("[[%s]] (%s)", s, truncateRunes(linkPage.Summary, wikiLinkSummaryMaxRunes)))
+			descs = append(descs, fmt.Sprintf("[[%s]] (%s)", s, truncateRunes(summary, wikiLinkSummaryMaxRunes)))
 			inlined++
 			t.mu.Lock()
 			t.seenLinks[key] = true
@@ -628,10 +641,6 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 	// knowledge_ids whitelist, so we can surface a clearer error.
 	filteredOut := make(map[string][]string) // slug -> list of KB IDs where filtered
 	lookupFailed := make(map[string]bool)
-	var fetchTags knowledgeTagsFetcher
-	if t.knowledgeService != nil {
-		fetchTags = t.knowledgeService.GetKnowledgeTags
-	}
 	for _, slug := range slugsToFetch {
 		var hits []struct {
 			page *types.WikiPage
@@ -671,6 +680,11 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 					))
 					continue
 				}
+				page, err = projection.project(ctx, page, kbID)
+				if err != nil {
+					projectionFailure = err
+					return
+				}
 				actualKBID := kbID
 
 				// Apply server-enforced source-document / tag scope (silent; never
@@ -707,6 +721,9 @@ func (t *wikiReadPageTool) Execute(ctx context.Context, args json.RawMessage) (*
 		}
 
 		lookupScopes(effectiveScopes)
+		if projectionFailure != nil {
+			return nil, projectionFailure
+		}
 
 		if len(hits) == 0 {
 			if kbs := filteredOut[slug]; len(kbs) > 0 {
@@ -848,6 +865,7 @@ func NewWikiSearchTool(
 }
 
 func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*types.ToolResult, error) {
+	ctx = repository.WithWikiInteractiveRead(ctx)
 	var params struct {
 		Query            any      `json:"query"`
 		Queries          any      `json:"queries"` // legacy alias
@@ -923,6 +941,7 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 	if t.knowledgeService != nil {
 		fetchTags = t.knowledgeService.GetKnowledgeTags
 	}
+	projection := &wikiToolLinkProjection{service: t.wikiService, scopes: t.scopes, tags: fetchTags}
 
 	for _, query := range queriesToRun {
 		var allHits []searchHit
@@ -982,6 +1001,10 @@ func (t *wikiSearchTool) Execute(ctx context.Context, args json.RawMessage) (*ty
 						p.Slug, p.KnowledgeBaseID, kbID,
 					))
 					continue
+				}
+				p, err = projection.project(ctx, p, kbID)
+				if err != nil {
+					return nil, err
 				}
 				actualKBID := kbID
 				kept++

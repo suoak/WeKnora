@@ -116,7 +116,7 @@ func assetWikiRepairNavigation(tx *gorm.DB, page *types.WikiPage, sources []stri
 		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where(
 			"id=? AND tenant_id=? AND knowledge_base_id=?", page.FolderID, page.TenantID, page.KnowledgeBaseID,
 		).Take(&folder).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if WikiLinkReadDenied(err) {
 			return "", errAssetWikiNavigationUnsupported
 		}
 		if err != nil {
@@ -136,8 +136,7 @@ func assetWikiRepairNavigation(tx *gorm.DB, page *types.WikiPage, sources []stri
 		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where(
 			"slug=? AND tenant_id=? AND knowledge_base_id=?", page.ParentSlug, page.TenantID, page.KnowledgeBaseID,
 		).Take(&parent).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, types.ErrAssetNotVisible) ||
-			errors.Is(err, types.ErrLegacySourceRestricted) {
+		if WikiLinkReadDenied(err) {
 			return "", errAssetWikiNavigationUnsupported
 		}
 		if err != nil {
@@ -151,7 +150,7 @@ func assetWikiRepairNavigation(tx *gorm.DB, page *types.WikiPage, sources []stri
 			return "", err
 		}
 		if err := verifyWikiProof(tx, &parent, proof, false, nil); err != nil {
-			if errors.Is(err, ErrWikiMCPUnverified) {
+			if WikiLinkReadDenied(err) {
 				return "", errAssetWikiNavigationUnsupported
 			}
 			return "", err
