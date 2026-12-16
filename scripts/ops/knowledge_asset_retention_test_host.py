@@ -201,7 +201,7 @@ try:
  if METADATA_SEARCH_PLAN:
   command+=['-run','^TestWikiSearchPartitionPostgresProbe$','./internal/application/repository']
  elif METADATA_LIFECYCLE:
-  command+=['-run','^(TestWikiMetadataGenuineLegacySealRecapturePostgres|TestWikiAssetInteractiveProjectionRetainsSealAndHealthyEndpoints|TestWikiAssetInteractiveMountedRealPublicationPostgres|TestWikiAssetLocalBrowserHeldProjectionMountedPostgres|TestWikiMetadataBrowserProjectionGORMOuterAlias|TestWikiBrowserSnapshotPostgresStatistics)$',
+  command+=['-run','^(TestWikiMetadataGenuineLegacySealRecapturePostgres|TestWikiAssetInteractiveProjectionRetainsSealAndHealthyEndpoints|TestWikiAssetInteractiveMountedRealPublicationPostgres|TestWikiAssetLocalBrowserHeldProjectionMountedPostgres|TestWikiMetadataBrowserProjectionGORMOuterAlias|TestWikiBrowserSnapshotPostgresStatistics|TestWikiAssetInteractiveSealedProducerClosurePostgres)$',
    './internal/application/repository','./internal/application/service','./internal/handler']
  elif METADATA_SQL:
   command+=['-run','^(TestWikiAssetMetadata|TestWikiMetadata|TestWikiPublishedNullExtraction|TestAssetWikiExplicitProjectionPredicate)',
