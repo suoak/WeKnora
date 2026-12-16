@@ -1020,6 +1020,30 @@ def load_mount_incident(packet, sealed, original_manifest_digest, decrypt_bytes)
             'evidence_sha256': dict(MOUNT_INCIDENT_FILES), 'historical_full_tree_bytes': 'NOT_PROVEN'}
 
 
+def mounts_equal_by_destination(expected, actual):
+    """Ignore only list order, retaining every mount field and refusing duplicates."""
+    import json
+
+    def ordered(rows):
+        if not isinstance(rows, list):
+            raise Blocked('MALFORMED_RETAINED_MOUNT_METADATA')
+        seen = set()
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get('Destination'), str) or \
+                    not row['Destination'].startswith('/'):
+                raise Blocked('MALFORMED_RETAINED_MOUNT_METADATA')
+            if row['Destination'] in seen:
+                raise Blocked('DUPLICATE_RETAINED_MOUNT_DESTINATION')
+            seen.add(row['Destination'])
+        try:
+            return json.dumps(sorted(rows, key=lambda row: row['Destination']),
+                              sort_keys=True, separators=(',', ':'), allow_nan=False)
+        except (TypeError, ValueError):
+            raise Blocked('MALFORMED_RETAINED_MOUNT_METADATA') from None
+
+    return ordered(expected) == ordered(actual)
+
+
 def validate_mount_incident_current(sealed, live):
     """Validate actual retained APP1 and fresh current authority, never its old mounts as safe."""
     import copy
@@ -1053,7 +1077,8 @@ def validate_mount_incident_current(sealed, live):
             app['Name'].lstrip('/') not in {original['Name'].lstrip('/'), incident['app1_evidence_name']} or \
             app['State']['Running'] is not False or app['State']['StartedAt'] != original['State']['StartedAt'] or \
             app['State']['FinishedAt'] != incident['contained_record']['State']['FinishedAt'] or \
-            app['Config'] != original['Config'] or app['HostConfig'] != expected_host or app['Mounts'] != original['Mounts']:
+            app['Config'] != original['Config'] or app['HostConfig'] != expected_host or \
+            not mounts_equal_by_destination(original['Mounts'], app['Mounts']):
         raise Blocked('RETAINED_CONTAINED_APP1_DRIFT')
     if live['new']['startup_usage_marker'] != incident['startup_usage_marker']:
         raise Blocked('ORIGINAL_T1_STARTUP_MARKER_DRIFT')
