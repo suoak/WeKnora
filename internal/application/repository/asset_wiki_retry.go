@@ -25,8 +25,9 @@ type WikiAssetRepairWake struct {
 	Ingest, Finalize bool
 }
 
-// ClaimWikiAssetRepairWakes throttles only pending repair receipts. Completed
-// receipts never wake ordinary uploads. Orphan admission is bounded, captures
+// ClaimWikiAssetRepairWakes throttles pending repair receipts and recaptures
+// completed asset lineage only when its fresh metadata proof is missing.
+// Healthy completed receipts never wake uploads. Orphan admission is bounded, captures
 // fresh current authority, and never deletes/resets source work or dead letters.
 func ClaimWikiAssetRepairWakes(
 	ctx context.Context, db *gorm.DB, now time.Time, limit int,
@@ -34,6 +35,7 @@ func ClaimWikiAssetRepairWakes(
 	if limit < 1 || limit > 100 {
 		return nil, ErrWikiMCPUnverified
 	}
+	recaptureErr := recaptureWikiMetadataLineage(ctx, db, now, limit)
 	cutoff := now.Add(-assetWikiRetryDelay)
 	var ids []int64
 	err := db.WithContext(ctx).Table("task_pending_ops p").Select("p.id").
@@ -45,10 +47,13 @@ func ClaimWikiAssetRepairWakes(
 			"AND live.scope_id=p.scope_id AND live.scope='knowledge_base' AND live.task_type='wiki:ingest')",
 			assetWikiMaxOrphanRetries).Order("p.id").Limit(limit).Pluck("p.id", &ids).Error
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(recaptureErr, err)
 	}
 	var wakes []WikiAssetRepairWake
 	var failures []error
+	if recaptureErr != nil {
+		failures = append(failures, recaptureErr)
+	}
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return wakes, errors.Join(append(failures, err)...)

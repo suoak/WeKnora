@@ -18,6 +18,15 @@ func withWikiDependencies(db *gorm.DB, page *types.WikiPage, mutatesBody bool, w
 	}
 	originalETag, originalVersion := page.ReadETag, page.Version
 	err := db.Transaction(func(tx *gorm.DB) error {
+		bookkeeping, err := beginWikiMetadataBookkeeping(tx, page, mutatesBody)
+		if err != nil {
+			return err
+		}
+		// The untrusted pre-read is used only for the complete established
+		// authority->epoch->page lock set; validation happened under those locks.
+		if bookkeeping != nil {
+			tx = tx.WithContext(context.WithValue(tx.Statement.Context, wikiMetadataBookkeepingKey{}, bookkeeping))
+		}
 		if tx.Name() == "sqlite" {
 			// Acquire the SQLite writer reservation before reading dependencies.
 			// A zero-row UPDATE reserves the writer without firing page mutation
@@ -139,10 +148,13 @@ func (r *wikiPageRepository) guardedWikiWrite(
 				return err
 			}
 			var saved types.WikiPage
+			bookkeeping, _ := tx.Statement.Context.Value(wikiMetadataBookkeepingKey{}).(*wikiMetadataBookkeeping)
 			if preservingGeneration(ctx) != nil {
 				// The row has just changed inside this fenced transaction. Read
 				// it only for sealing; its previous seal cannot validate new bytes.
 				err = readPreservingOutput(tx, page.ID, &saved)
+			} else if bookkeeping != nil {
+				err = readWikiMetadataBookkeepingOutput(tx, bookkeeping, &saved)
 			} else {
 				err = tx.Where("id=?", page.ID).First(&saved).Error
 			}
@@ -178,6 +190,9 @@ func (r *wikiPageRepository) guardedWikiWrite(
 				return err
 			}
 			if err := sealWikiRecoveryPage(ctx, tx, &saved); err != nil {
+				return err
+			}
+			if err := finishWikiMetadataBookkeeping(tx, bookkeeping, &saved); err != nil {
 				return err
 			}
 			return advanceWikiRecoveryPostprocess(ctx, tx, recoveryBefore, &saved)

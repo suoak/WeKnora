@@ -139,6 +139,9 @@ func (r *wikiPageRepository) Create(ctx context.Context, page *types.WikiPage) (
 			if err := sealWikiRecoveryPage(ctx, tx, &saved); err != nil {
 				return err
 			}
+			if err := issueWikiAssetMetadata(ctx, tx, &saved); err != nil {
+				return err
+			}
 			*page = saved
 			return nil
 		})

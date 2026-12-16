@@ -17,6 +17,7 @@ type (
 		handoffs      map[string]string
 		documents     map[string]string
 		assetVersions map[string]assetReadVersion
+		wikiMetadata  map[string]wikiMetadataObservation
 		assetConflict bool
 		excluded      bool
 	}
@@ -51,6 +52,7 @@ func DiscardLegacyReadAttempt(ctx context.Context) {
 		scope.handoffs = map[string]string{}
 		scope.documents = map[string]string{}
 		scope.assetVersions = map[string]assetReadVersion{}
+		scope.wikiMetadata = map[string]wikiMetadataObservation{}
 		scope.assetConflict = false
 		scope.excluded = true
 		scope.mu.Unlock()
@@ -153,6 +155,16 @@ func MergeLegacyReadScope(dst, src context.Context) {
 		}
 	}
 	to.assetConflict = to.assetConflict || from.assetConflict
+	if to.wikiMetadata == nil {
+		to.wikiMetadata = map[string]wikiMetadataObservation{}
+	}
+	for key, observed := range from.wikiMetadata {
+		if previous, exists := to.wikiMetadata[key]; exists && previous != observed {
+			to.assetConflict = true
+		} else {
+			to.wikiMetadata[key] = observed
+		}
+	}
 	to.excluded = to.excluded || from.excluded
 }
 
@@ -178,6 +190,9 @@ func legacyReadKBs(ctx context.Context) []string {
 // owned by another tenant. This never widens the original read authorization.
 func CheckLegacyReadScope(db *gorm.DB) error {
 	if err := CheckAssetObservedVersions(db); err != nil {
+		return err
+	}
+	if err := checkWikiMetadataObserved(db); err != nil {
 		return err
 	}
 	if !LegacyReadGuardsEnabled(db) && !PrivateKBGuardsEnabled(db) && !AssetLifecycleGuardsEnabled(db) {

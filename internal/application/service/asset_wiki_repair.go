@@ -155,6 +155,15 @@ func (s *wikiIngestService) rebuildAssetWikiIndex(
 		return true, repository.ErrWikiMCPUnverified
 	}
 	target.Content, target.Summary, target.SourceRefs = answer, answer, sources
+	output, err := repository.ParseWikiAssetIndexReconstructionOutput(ctx, answer)
+	if err != nil {
+		return true, err
+	}
+	_, target.Title, target.Aliases, _, _ = output.Values()
+	ctx, err = repository.WithParsedWikiAssetReconstruction(ctx, target, output)
+	if err != nil {
+		return true, err
+	}
 	_, err = pages.CreatePage(types.WithWikiEditSource(ctx, types.WikiEditSourcePipeline), target)
 	return true, err
 }

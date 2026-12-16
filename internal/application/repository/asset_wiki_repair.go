@@ -58,6 +58,18 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 		unresolved = unresolved || hold.ResolvedAt == nil
 	}
 	if !unresolved && !generatedIndex {
+		needsMetadata := false
+		affected, err := types.WikiAssetMetadataAffected(tx, page)
+		if err != nil {
+			return true, err
+		}
+		if affected {
+			err := types.CheckWikiAssetMetadataAttestation(tx, page)
+			if err != nil && !WikiLinkReadDenied(err) {
+				return true, err
+			}
+			needsMetadata = err != nil
+		}
 		var pending int64
 		key := wikiDigest([]any{page.ID, page.Version, page.BodyDependencyETag()})
 		if err := tx.Table("task_pending_ops").Where("tenant_id=? AND scope='wiki_asset_repair' AND scope_id=? AND "+
@@ -72,7 +84,7 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 		for _, hold := range holds {
 			rejoining = rejoining || inputs[hold.KnowledgeID] && !present[hold.KnowledgeID]
 		}
-		if pending == 0 && !rejoining {
+		if pending == 0 && !rejoining && !needsMetadata {
 			return false, nil
 		}
 	}
@@ -323,6 +335,27 @@ func lockAssetWikiRepair(ctx context.Context, tx *gorm.DB) error {
 	if p == nil || p.Tenant == 0 || p.KB == "" || len(p.Sources) == 0 {
 		return ErrWikiMCPUnverified
 	}
+	ids := make([]string, 0, len(p.Sources))
+	for id := range p.Sources {
+		ids = append(ids, id)
+	}
+	return lockWikiAssetAuthority(tx, p.Tenant, p.KB, ids)
+}
+
+// Shared only by asset reconstruction and exact fresh-receipt bookkeeping.
+// Acquiring these locks confers no authority. Both callers independently
+// revalidate their complete source/receipt sets AFTER this established order.
+func lockWikiAssetAuthority(tx *gorm.DB, tenant uint64, kb string, ids []string) error {
+	if tenant == 0 || kb == "" || len(ids) == 0 || len(ids) > 2048 {
+		return ErrWikiMCPUnverified
+	}
+	ids = append([]string(nil), ids...)
+	sort.Strings(ids)
+	for i, id := range ids {
+		if id == "" || len(id) > 36 || i > 0 && ids[i-1] == id {
+			return ErrWikiMCPUnverified
+		}
+	}
 	// Connector revocation is independent of document content epochs. Hold its
 	// current authority rows too; a revoke cannot pass the final proof/commit gap.
 	// Match connector publication's source -> resource -> KB -> epoch order.
@@ -331,8 +364,8 @@ func lockAssetWikiRepair(ctx context.Context, tx *gorm.DB) error {
 		Strength: "UPDATE",
 	}).Where(
 		"tenant_id=? AND knowledge_base_id=?",
-		p.Tenant,
-		p.KB,
+		tenant,
+		kb,
 	).Order("id").Find(&authorities).Error; err != nil {
 		return err
 	}
@@ -340,21 +373,16 @@ func lockAssetWikiRepair(ctx context.Context, tx *gorm.DB) error {
 		Strength: "UPDATE",
 	}).Where(
 		"tenant_id=? AND knowledge_base_id=?",
-		p.Tenant,
-		p.KB,
+		tenant,
+		kb,
 	).Order("id").Find(&authorities).Error; err != nil {
 		return err
 	}
 	var anchor struct{ ID string }
 	if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("id=? AND tenant_id=?", p.KB, p.Tenant).Take(&anchor).Error; err != nil {
+		Where("id=? AND tenant_id=?", kb, tenant).Take(&anchor).Error; err != nil {
 		return err
 	}
-	ids := make([]string, 0, len(p.Sources))
-	for id := range p.Sources {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
 	var epochs []struct{ KnowledgeID string }
 	return tx.Table("document_access_epochs").Select("knowledge_id").Clauses(clause.Locking{
 		Strength: "UPDATE",
