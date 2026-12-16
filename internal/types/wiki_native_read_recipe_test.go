@@ -13,25 +13,27 @@ import (
 func TestWikiNativeReadClosedRecipeShapes(t *testing.T) {
 	db := assetReadFixture(t)
 	for _, kind := range []wikiNativeReadKind{wikiNativeGetID, wikiNativeGetSlug, wikiNativeCount, wikiNativeFind} {
-		r := wikiNativeReadRecipe{kind: kind, tenant: 1, kb: "kb"}
-		switch kind {
-		case wikiNativeGetID:
-			r.id = "page"
-		case wikiNativeGetSlug:
-			r.slug = "concept/page"
-		case wikiNativeFind:
-			r.offset, r.limit = 3, 10
-		}
-		q, err := r.build(db.Session(&gorm.Session{NewDB: true, Initialized: true}))
-		require.NoError(t, err)
-		require.NoError(t, q.Statement.Parse(q.Statement.Model))
-		if kind == wikiNativeCount {
-			q.Statement.AddClause(clause.Select{Expression: clause.Expr{SQL: "count(*)"}})
-			q.Statement.Dest = new(int64)
-		} else {
-			q.Statement.Dest = new([]*WikiPage)
-		}
-		require.NoError(t, r.matches(q.Statement))
+		t.Run(map[wikiNativeReadKind]string{wikiNativeGetID: "id", wikiNativeGetSlug: "slug", wikiNativeCount: "count", wikiNativeFind: "find"}[kind], func(t *testing.T) {
+			r := wikiNativeReadRecipe{kind: kind, tenant: 1, kb: "kb"}
+			switch kind {
+			case wikiNativeGetID:
+				r.id = "page"
+			case wikiNativeGetSlug:
+				r.slug = "concept/page"
+			case wikiNativeFind:
+				r.offset, r.limit = 3, 10
+			}
+			q, err := r.build(db.Session(&gorm.Session{NewDB: true, Initialized: true}))
+			require.NoError(t, err)
+			require.NoError(t, q.Statement.Parse(q.Statement.Model))
+			if kind == wikiNativeCount {
+				q.Statement.AddClause(clause.Select{Expression: clause.Expr{SQL: "count(*)"}})
+				q.Statement.Dest = new(int64)
+			} else {
+				q.Statement.Dest = new([]*WikiPage)
+			}
+			require.NoError(t, r.matches(q.Statement))
+		})
 	}
 }
 
@@ -91,6 +93,45 @@ func TestWikiNativeReadClosedRecipeRefusesTypedBuilderEscapes(t *testing.T) {
 			}
 			require.NoError(t, q.Statement.Parse(q.Statement.Model))
 			require.ErrorIs(t, r.matches(q.Statement), errWikiNativeReadUnsupported)
+		})
+	}
+}
+
+func TestWikiNativeCountRecipeRequiresExactMergedCountExpression(t *testing.T) {
+	for _, mode := range []string{"current", "wrapper", "column", "distinct", "subquery", "parameter", "without_parentheses"} {
+		t.Run(mode, func(t *testing.T) {
+			db := assetReadFixture(t)
+			r := wikiNativeReadRecipe{kind: wikiNativeCount, tenant: 1, kb: "kb"}
+			q, err := r.build(db.Session(&gorm.Session{NewDB: true, Initialized: true}))
+			require.NoError(t, err)
+			require.NoError(t, q.Statement.Parse(q.Statement.Model))
+			q.Statement.Dest = new(int64)
+			q.Statement.AddClause(clause.Select{Expression: clause.Expr{SQL: "count(*)"}})
+			require.IsType(t, clause.Expr{}, q.Statement.Clauses["SELECT"].Expression,
+				"pinned GORM Select.MergeClause unwraps its Expression before Query callbacks")
+			expression := clause.Expr{SQL: "count(*)"}
+			switch mode {
+			case "wrapper":
+				q.Statement.Clauses["SELECT"] = clause.Clause{Expression: clause.Select{Expression: expression}}
+			case "column":
+				expression.SQL = "COUNT(content)"
+			case "distinct":
+				expression.SQL = "COUNT(DISTINCT(id))"
+			case "subquery":
+				expression.SQL = "(SELECT content FROM knowledges LIMIT 1)"
+			case "parameter":
+				expression.Vars = []any{"unused foreign value"}
+			case "without_parentheses":
+				expression.WithoutParentheses = true
+			}
+			if mode != "wrapper" {
+				q.Statement.Clauses["SELECT"] = clause.Clause{Expression: expression}
+			}
+			if mode == "current" {
+				require.NoError(t, r.matches(q.Statement))
+			} else {
+				require.ErrorIs(t, r.matches(q.Statement), errWikiNativeReadUnsupported)
+			}
 		})
 	}
 }

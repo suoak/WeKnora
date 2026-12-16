@@ -144,12 +144,13 @@ func (r wikiNativeReadRecipe) matches(stmt *gorm.Statement) error {
 		}
 	}
 	if r.kind == wikiNativeCount {
-		selectClause, ok := stmt.Clauses["SELECT"].Expression.(clause.Select)
-		expression, exprOK := selectClause.Expression.(clause.Expr)
+		// Pinned GORM Count adds Select{Expression: Expr{"count(*)"}},
+		// whose MergeClause stores the Expr DIRECTLY in Clause.Expression.
+		// Accept only that exact constant expression, not arbitrary SELECTs.
+		expression, ok := stmt.Clauses["SELECT"].Expression.(clause.Expr)
 		_, ordered := stmt.Clauses["ORDER BY"]
 		_, limited := stmt.Clauses["LIMIT"]
-		if !ok || !exprOK || selectClause.Distinct || len(selectClause.Columns) != 0 ||
-			expression.SQL != "count(*)" || len(expression.Vars) != 0 || expression.WithoutParentheses || ordered || limited {
+		if !ok || expression.SQL != "count(*)" || len(expression.Vars) != 0 || expression.WithoutParentheses || ordered || limited {
 			return errWikiNativeReadUnsupported
 		}
 		return nil
