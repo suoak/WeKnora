@@ -307,7 +307,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
     archive = local / ("retention-" + sha + ".tar")
     # tarfile.open auto-detects gzip. Preserve the pinned archive digest and
     # extraction checks while reducing staging space; admission is unchanged.
-    subprocess.run(["git", "archive", "--format=tar.gz", "--output=" + str(archive), sha,
+    subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=tar.gz", "--output=" + str(archive), sha,
                     * ([] if application else ["go.mod", "go.sum", "internal/assetlifecycle", "migrations", "third_party/anydoc-go"])],
                    cwd=ROOT, check=True)
     archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
