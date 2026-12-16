@@ -14,14 +14,30 @@ import (
 // It never writes a caller's stale body, status, sources or other metadata.
 func (r *wikiPageRepository) UpdateBacklink(ctx context.Context, kb, target, source string, add bool) error {
 	return withWikiMCPProofWrite(ctx, func() error {
-		return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Write-internal reads must not append old/new versions to a caller's
+		// shared response observation ledger. This changes no caller authority.
+		writeCtx := types.WithWikiMetadataWriteRead(types.WithLegacyReadScope(ctx))
+		return r.db.WithContext(writeCtx).Transaction(func(tx *gorm.DB) error {
 			var bookkeeping *wikiMetadataBookkeeping
 			if types.AssetLifecycleGuardsEnabled(tx) && tx.Name() == "postgres" {
+				tenant, _ := types.TenantIDFromContext(ctx)
+				if proof, ok := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof); ok {
+					if tenant != 0 && tenant != proof.Tenant {
+						return ErrWikiMCPUnverified
+					}
+					tenant = proof.Tenant
+				}
+				if tenant == 0 {
+					tenant = types.CallerFromContext(ctx).TenantID
+				}
+				if tenant == 0 {
+					return types.ErrLegacySourceRestricted
+				}
 				// Untrusted lock discovery only. The normal caller-bound read
 				// below and exact current receipt validation remain mandatory.
 				var proposed types.WikiPage
-				if err := tx.Raw("SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND slug=? AND deleted_at IS NULL",
-					kb, target).Scan(&proposed).Error; err != nil {
+				if err := tx.Raw("SELECT * FROM wiki_pages WHERE tenant_id=? AND knowledge_base_id=? "+
+					"AND slug=? AND deleted_at IS NULL", tenant, kb, target).Scan(&proposed).Error; err != nil {
 					return err
 				}
 				if proposed.ID == "" {
@@ -104,7 +120,13 @@ func (r *wikiPageRepository) UpdateBacklink(ctx context.Context, kb, target, sou
 				if err := finishWikiMetadataBookkeeping(tx, bookkeeping, &saved); err != nil {
 					return err
 				}
-				return tx.Where("id=?", saved.ID).Take(&saved).Error
+				finalCtx := types.WithLegacyReadScope(ctx)
+				check := tx.WithContext(finalCtx).Session(&gorm.Session{NewDB: true})
+				if err := check.Where("id=? AND tenant_id=? AND knowledge_base_id=?",
+					saved.ID, saved.TenantID, saved.KnowledgeBaseID).Take(&saved).Error; err != nil {
+					return err
+				}
+				return types.CheckLegacyReadScope(check)
 			}
 			return nil
 		})

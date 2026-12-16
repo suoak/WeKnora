@@ -17,6 +17,13 @@ func WithWikiMetadataOutputRead(ctx context.Context) context.Context {
 	return context.WithValue(ctx, wikiMetadataOutputKey{}, true)
 }
 
+// WithWikiMetadataWriteRead suppresses only response-ledger observations for
+// private pre-write reads. All row/receipt/source/private guards still execute.
+// A write must revalidate its exact output and caller before committing.
+func WithWikiMetadataWriteRead(ctx context.Context) context.Context {
+	return context.WithValue(ctx, wikiMetadataOutputKey{}, false)
+}
+
 type wikiMetadataObservation struct {
 	Tenant                  uint64
 	KB, Page, Key, GoSHA256 string
