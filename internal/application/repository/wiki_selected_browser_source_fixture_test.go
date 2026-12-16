@@ -27,3 +27,11 @@ func VerifyPrivateSelectedWikiMetadataSourceForTest(db *gorm.DB, page *types.Wik
 	}
 	return verifier.before(db, page)
 }
+
+func VerifyPrivateSelectedWikiMetadataOrdinaryForTest(db *gorm.DB, page *types.WikiPage) error {
+	verifier, err := newWikiSelectedBrowserSourceVerifier(db, page.TenantID, page.KnowledgeBaseID)
+	if err != nil {
+		return err
+	}
+	return verifier.ordinary(db, page)
+}

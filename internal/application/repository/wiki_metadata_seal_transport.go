@@ -95,3 +95,8 @@ func verifyWikiMetadataSealUnchanged(sourceDB, budgetDB *gorm.DB, page *types.Wi
 	}
 	return sourceDB.Statement.Context.Err()
 }
+
+func readBoundedWikiMetadataOrdinarySeal(db *gorm.DB, page *types.WikiPage) (*WikiMCPProvenance, error) {
+	seal, _, err := readWikiMetadataSeal(db, db, page)
+	return seal, err
+}

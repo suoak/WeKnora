@@ -79,7 +79,7 @@ func verifyWikiMetadataSelectionSourceCached(db *gorm.DB, page *types.WikiPage, 
 		// affected manual target (the metadata verifier already refuses it).
 		proof, err := wikiManualReadProof(db, page)
 		if err == nil {
-			err = verifyWikiProof(db, page, proof, false, nil)
+			err = verifyWikiProofWithSealReader(db, page, proof, false, nil, readBoundedWikiMetadataOrdinarySeal)
 		}
 		if err == nil {
 			err = verifyWikiMetadataSealUnchanged(db, db, page, seal)
@@ -140,7 +140,7 @@ func verifyWikiMetadataSelectionSourceCached(db *gorm.DB, page *types.WikiPage, 
 	}
 	// Unaffected parents retain ordinary current-input alias semantics; the
 	// existing verifier recomputes those aliases from complete current inputs.
-	if err := verifyWikiProof(work, page, proof, false, selected); err != nil {
+	if err := verifyWikiProofWithSealReader(work, page, proof, false, selected, readBoundedWikiMetadataOrdinarySeal); err != nil {
 		if WikiLinkReadDenied(err) {
 			return types.ErrAssetNotVisible
 		}

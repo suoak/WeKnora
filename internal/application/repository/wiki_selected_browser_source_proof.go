@@ -193,7 +193,7 @@ func (v *wikiSelectedBrowserSourceVerifier) ordinary(db *gorm.DB, page *types.Wi
 	if err == nil {
 		// COMPLETE existing verifier, including unresolved holds and current
 		// private metadata staging/receipt. Source proof alone cannot release.
-		err = verifyWikiProof(db, page, proof, false, nil)
+		err = verifyWikiProofWithSealReader(db, page, proof, false, nil, readBoundedWikiMetadataOrdinarySeal)
 	}
 	if err == nil {
 		original, release, currentErr := v.originalDB(db)

@@ -594,6 +594,17 @@ func verifyWikiProof(
 	published bool,
 	allowed map[string]bool,
 ) error {
+	return verifyWikiProofWithSealReader(db, page, p, published, allowed, nil)
+}
+
+// The private metadata reader may narrow transport without replacing any
+// ordinary row, lifecycle/hold/metadata, source or manual authority check.
+// No caller outside this package can supply a seal reader or proof issuer.
+type wikiProvenanceSealReader func(*gorm.DB, *types.WikiPage) (*WikiMCPProvenance, error)
+
+func verifyWikiProofWithSealReader(db *gorm.DB, page *types.WikiPage, p *wikiGenerationProof,
+	published bool, allowed map[string]bool, reader wikiProvenanceSealReader,
+) error {
 	if page == nil || page.DeletedAt.Valid || page.KnowledgeBaseID != p.KB || page.TenantID != p.Tenant ||
 		published && page.Status != types.WikiPageStatusPublished {
 		return ErrWikiMCPUnverified
@@ -601,7 +612,7 @@ func verifyWikiProof(
 	if err := types.CheckAssetWikiPageRead(db, page); err != nil {
 		return err
 	}
-	return verifyWikiSourceProof(db, page, p, published, allowed)
+	return verifyWikiSourceProofWithSealReader(db, page, p, published, allowed, reader)
 }
 
 // Source verification for private lifecycle admission. Serving callers must
@@ -611,28 +622,44 @@ func verifyWikiProof(
 func verifyWikiSourceProof(db *gorm.DB, page *types.WikiPage, p *wikiGenerationProof,
 	published bool, allowed map[string]bool,
 ) error {
+	return verifyWikiSourceProofWithSealReader(db, page, p, published, allowed, nil)
+}
+
+func verifyWikiSourceProofWithSealReader(db *gorm.DB, page *types.WikiPage, p *wikiGenerationProof,
+	published bool, allowed map[string]bool, reader wikiProvenanceSealReader,
+) error {
 	if p == nil || page == nil || page.DeletedAt.Valid || page.KnowledgeBaseID != p.KB || page.TenantID != p.Tenant ||
 		published && page.Status != types.WikiPageStatusPublished {
 		return ErrWikiMCPUnverified
 	}
-	var seal WikiMCPProvenance
-	if e := db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, p.Tenant, p.KB).
-		Take(&seal).Error; e != nil {
+	var seal *WikiMCPProvenance
+	var e error
+	if reader == nil {
+		// Ordinary/global callers retain their exact existing load behavior.
+		seal = &WikiMCPProvenance{}
+		e = db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, p.Tenant, p.KB).Take(seal).Error
+	} else {
+		seal, e = reader(db, page)
+	}
+	if e != nil {
 		if errors.Is(e, gorm.ErrRecordNotFound) {
 			return wikiVerificationError("missing_provenance")
 		}
 		return e
 	}
-	if isWikiManualSeal(&seal) {
+	if seal == nil {
+		return ErrWikiMCPUnverified
+	}
+	if isWikiManualSeal(seal) {
 		if _, err := wikiManualReadProof(db, page); err != nil {
 			return err
 		}
-		return verifyWikiManualSeal(page, &seal)
+		return verifyWikiManualSeal(page, seal)
 	}
 	if len(page.SourceRefs) == 0 && page.PageType != types.WikiPageTypeIndex {
 		return ErrWikiMCPUnverified
 	}
-	return verifyWikiSeal(page, p, &seal, allowed, true)
+	return verifyWikiSeal(page, p, seal, allowed, true)
 }
 
 // Verify the persisted page seal before loading any current source bodies.
