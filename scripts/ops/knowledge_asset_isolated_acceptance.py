@@ -905,7 +905,8 @@ def verify_isolation_mounts(prior, target, changes, create_only=False):
         raise Blocked('TARGET_HOST_NETWORK_SECURITY_RESOURCE_OR_BIND_SETTINGS_DRIFT')
 
 
-def pre_start_mount_gate(prior, created, changes, expected_config, expected_image, target_name, create_only=False):
+def pre_start_mount_gate(prior, created, changes, expected_config, expected_image, target_name,
+                         create_only=False, network_records=None):
     """Root calls after CREATE/NETWORK CONNECT, strictly BEFORE its first START."""
     state = created['State']
     if state.get('Running') is not False or state.get('Status') != 'created' or state.get('Pid') != 0 or \
@@ -926,11 +927,26 @@ def pre_start_mount_gate(prior, created, changes, expected_config, expected_imag
     verify_isolation_mounts(prior, created, changes, create_only=create_only)
     if set(created['NetworkSettings']['Networks']) != set(prior['NetworkSettings']['Networks']):
         raise Blocked('TARGET_PRE_START_NETWORK_MISMATCH')
+    if network_records is not None:
+        if not isinstance(network_records, dict) or set(network_records) != set(prior['NetworkSettings']['Networks']):
+            raise Blocked('EXACT_INDEPENDENT_CREATED_NETWORK_PROOF_REQUIRED')
+        ids = set()
+        for name, record in network_records.items():
+            if not isinstance(record, dict) or record.get('Name') != name or not re.fullmatch(
+                    '[0-9a-f]{64}', record.get('Id', '')) or record['Id'] in ids or \
+                    record['Id'] != prior['NetworkSettings']['Networks'][name]['NetworkID']:
+                raise Blocked('INDEPENDENT_CREATED_NETWORK_IDENTITY_MISMATCH')
+            ids.add(record['Id'])
     for network, attached in created['NetworkSettings']['Networks'].items():
         original = prior['NetworkSettings']['Networks'][network]
+        if not re.fullmatch('[0-9a-f]{64}', original.get('NetworkID', '')):
+            raise Blocked('TARGET_PRE_START_BASELINE_NETWORK_ID_REQUIRED')
         def aliases(entry):
             return {value for value in entry.get('Aliases') or [] if not re.fullmatch('[0-9a-f]{12,64}', value)}
-        if attached['NetworkID'] != original['NetworkID'] or aliases(attached) != aliases(original) | {target_name}:
+        endpoint_id = attached.get('NetworkID')
+        if endpoint_id != original['NetworkID'] and (endpoint_id != '' or network_records is None):
+            raise Blocked('TARGET_PRE_START_NETWORK_MISMATCH')
+        if aliases(attached) != aliases(original) | {target_name}:
             raise Blocked('TARGET_PRE_START_NETWORK_MISMATCH')
 
 
@@ -1670,6 +1686,16 @@ def remote_probe():
     for key, name in target_names.items():
         if name in all_names:
             target[key] = docker(name)
+    target_network_records = {}
+    for name in sorted({name for record in target.values() for name in record['NetworkSettings']['Networks']}):
+        if not re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.-]{0,127}', name):
+            raise Blocked('TARGET_NETWORK_NAME_INVALID')
+        records = json.loads(run(['docker', 'network', 'inspect', name]))
+        if len(records) != 1 or records[0].get('Name') != name or not re.fullmatch(
+                '[0-9a-f]{64}', records[0].get('Id', '')) or records[0]['Id'] in {
+                    record['Id'] for record in target_network_records.values()}:
+            raise Blocked('TARGET_NETWORK_INSPECT_IDENTITY_MISMATCH')
+        target_network_records[name] = {'Name': name, 'Id': records[0]['Id']}
     incident_app = None
     if p.get('incident_app_id'):
         if p['phase'] != 'attest-mount-repair' or p['incident_app_id'] != \
@@ -1744,6 +1770,7 @@ def remote_probe():
               'file_roots': file_roots, 'file_states': file_states, 'bind_deltas': binds,
               'config_file_sha256': config_files,
               'stage': staged, 'target_names': target_names, 'target': target,
+              'target_network_records': target_network_records,
               'target_binary_sha256': target_binary,
               'inventory_bounds': inventory_bounds,
               'http_readiness': readiness, 'preparation_migration': preparation_migration,
@@ -1977,7 +2004,10 @@ def validate(phase, sealed, live):
         changes = baseline['bind_deltas'][component]
         if repair and component == 'app':
             pre_start_mount_gate(prior, target, changes, expected, live['stage']['images'][component]['id'],
-                                 live['target_names'][component], create_only=True)
+                                 live['target_names'][component], create_only=True,
+                                 network_records={name: live.get('target_network_records', {}).get(name)
+                                                  for name in target['NetworkSettings']['Networks']})
+            continue  # Created-only gate checked aliases and independently attested empty IDs.
         else:
             verify_isolation_mounts(prior, target, changes)
         if set(target['NetworkSettings']['Networks']) != set(prior['NetworkSettings']['Networks']):

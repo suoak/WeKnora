@@ -552,3 +552,14 @@ rewritten to APP2 time. Its presence in this post-start database does not imply
 pristine preparation. Full historical byte evidence or separate explicit user
 acceptance of evidence gaps is required before any further START authorization;
 none exists in this contract. Actual creation and forensic review remain root-owned.
+
+A never-started created container may expose empty endpoint NetworkID fields.
+Only the pre-start gate accepts those empty strings with explicit optional
+`network_records={exact_name: independent_docker_network_inspect_record}` proof.
+Every Name/Id must match the baseline exactly; all expected names and unique IDs
+are required. Missing/duplicate/wrong proof, a nonempty mismatching endpoint ID,
+changed aliases, or any non-created/previously-started state blocks. The collector
+independently executes network inspect for exact target endpoint names and stores
+only Name/Id as target_network_records. Created-only repair passes this proof to
+the gate; ordinary running verification still requires exact endpoint IDs and
+does not use this exception. No network connect/create/START is performed.
