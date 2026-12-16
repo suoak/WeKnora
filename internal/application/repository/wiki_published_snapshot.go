@@ -82,6 +82,11 @@ func wikiBrowserPageDB(ctx context.Context, db *gorm.DB) *gorm.DB {
 		return db.WithContext(ctx)
 	}
 	projected := db.WithContext(ctx).Table(types.WikiCanonicalPublishedRowsSQL(), tenant)
+	// GORM's Table alias regexp can select the INNER "AS selected_row,"
+	// instead of this fixed factory's outer alias. Keep the original bound
+	// TableExpr intact, but pin ORM primary-key ordering/field qualification
+	// to the actual selected row. This grants no generic subquery trust.
+	projected.Statement.Table = "wiki_pages"
 	visible, err := types.WikiPageReadPredicate(projected, "wiki_pages")
 	if err != nil {
 		_ = projected.AddError(err)
