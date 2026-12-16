@@ -15,6 +15,7 @@ import (
 const wikiMetadataScanScope = "wiki_asset_metadata_scan"
 
 func recaptureWikiMetadataHolds(ctx context.Context, db *gorm.DB, now time.Time, limit int) error {
+	db = db.WithContext(ctx)
 	affected, err := types.WikiAssetMetadataAffectedSQL(db, "p")
 	if err != nil {
 		return err
