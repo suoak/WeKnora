@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"reflect"
+	"sync"
 	"sync/atomic"
 
 	"gorm.io/gorm"
@@ -15,6 +16,19 @@ type wikiMetadataSnapshot struct {
 	active    atomic.Bool
 	budget    wikiMetadataProofBudget
 	authority WikiReadAuthoritySnapshot
+	finish    []func(*gorm.DB) error
+	finishMu  sync.Mutex
+	closing   bool
+}
+
+func (s *wikiMetadataSnapshot) addFinish(finish func(*gorm.DB) error) error {
+	s.finishMu.Lock()
+	defer s.finishMu.Unlock()
+	if s.closing || !s.active.Load() {
+		return ErrAssetNotVisible
+	}
+	s.finish = append(s.finish, finish)
+	return nil
 }
 
 func (s *wikiMetadataSnapshot) owns(db *gorm.DB) bool {
@@ -67,6 +81,23 @@ func WithWikiAssetMetadataSnapshot(ctx context.Context, tx *gorm.DB, read func(c
 	scoped := context.WithValue(ctx, wikiMetadataSnapshotKey{}, owner)
 	if err := read(scoped); err != nil {
 		return err
+	}
+	owner.finishMu.Lock()
+	owner.closing = true
+	finishes := append([]func(*gorm.DB) error(nil), owner.finish...)
+	owner.finishMu.Unlock()
+	for _, finish := range finishes {
+		if err := scoped.Err(); err != nil {
+			return err
+		}
+		if err := finish(tx.WithContext(scoped)); err != nil {
+			return err
+		}
+	}
+	// Even a known-empty selection must not survive an in-place caller-policy
+	// change. No per-row finish callback exists in that case.
+	if !owner.owns(tx.WithContext(scoped)) {
+		return ErrAssetNotVisible
 	}
 	return scoped.Err()
 }

@@ -21,6 +21,12 @@ import (
 func assetWikiRevokedBrowserFixture(
 	t *testing.T, deleteAOnly bool,
 ) (*gorm.DB, interfaces.WikiPageRepository, *types.WikiPage, *types.Knowledge) {
+	return assetWikiRevokedBrowserFixtureParent(t, deleteAOnly, false)
+}
+
+func assetWikiRevokedBrowserFixtureParent(
+	t *testing.T, deleteAOnly, withParent bool,
+) (*gorm.DB, interfaces.WikiPageRepository, *types.WikiPage, *types.Knowledge) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
@@ -42,9 +48,13 @@ func assetWikiRevokedBrowserFixture(
 		Title: "Current B", ParseStatus: "completed", EnableStatus: "enabled",
 		Metadata: types.JSON(`{"datasource_id":"browser-b-source","external_id":"browser-b-resource"}`),
 	}).Error)
+	currentText := "CURRENT_B_SOURCE repaired"
+	if withParent {
+		currentText += " parent"
+	}
 	require.NoError(t, db.Create(&types.Chunk{
 		ID: "browser-b-chunk", TenantID: 1, KnowledgeBaseID: "public-two", KnowledgeID: "browser-current-b",
-		Content: "CURRENT_B_SOURCE repaired", ChunkType: "text", ContentRevision: 1, IsEnabled: true,
+		Content: currentText, ChunkType: "text", ContentRevision: 1, IsEnabled: true,
 	}).Error)
 	require.NoError(t, db.Create(&types.StoredResource{
 		ID: "browser-b-resource", Handle: "abcdefghijklmnopqrstuv", TenantID: 1, Provider: "local",
@@ -60,12 +70,24 @@ func assetWikiRevokedBrowserFixture(
 	initial, err := repository.BeginWikiPublishedSourceRefresh(
 		ctx, repo, "public-two", "public-two-doc", "browser-current-b")
 	require.NoError(t, err)
+	if withParent {
+		parentTrace, _ := repository.StartWikiInputTrace(initial, "browser-current-b")
+		require.NoError(t, repo.Create(parentTrace, &types.WikiPage{
+			ID: "browser-parent", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/parent",
+			Title: "Parent", PageType: "concept", Status: "published", Version: 1,
+			LastEditSource: types.WikiEditSourcePipeline, Content: "CURRENT_PARENT_B_BODY",
+			SourceRefs: types.StringArray{"browser-current-b"},
+		}))
+	}
 	shared := &types.WikiPage{
 		ID: "browser-repaired", TenantID: 1, KnowledgeBaseID: "public-two",
 		Slug: "concept/repaired", Title: "Subject", PageType: "concept", Status: "published", Version: 1,
 		LastEditSource: types.WikiEditSourcePipeline,
 		Content:        "OLD_COMBINED_PRIVATE_A_BODY",
 		SourceRefs:     types.StringArray{"public-two-doc", "browser-current-b"},
+	}
+	if withParent {
+		shared.ParentSlug = "concept/parent"
 	}
 	require.NoError(t, repo.Create(initial, shared))
 	onlyA := &types.WikiPage{

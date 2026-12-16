@@ -70,6 +70,8 @@ func wikiReadAuthorityKeys() []any {
 		legacyWikiCleanupKey{},
 		evaluationCorpusScopeKey{},
 		TenantRoleContextKey, SystemAdminContextKey,
+		exactDocumentScopeKey{},
+		ordinaryTaskReadKey{},
 	}
 }
 

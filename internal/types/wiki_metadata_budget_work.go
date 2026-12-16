@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 const (
@@ -22,6 +24,19 @@ type wikiMetadataProofBudget struct {
 	candidates   int
 	raw, encoded int64
 	work         time.Duration
+}
+
+// ReserveWikiMetadataSourceBytes is internal accounting, never a read grant.
+// The fixed repository verifier sizes its exact source rows before hydration.
+func ReserveWikiMetadataSourceBytes(db *gorm.DB, raw int64) error {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return ErrAssetNotVisible
+	}
+	owner, ok := db.Statement.Context.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
+	if !ok || !owner.owns(db) {
+		return ErrAssetNotVisible
+	}
+	return owner.budget.consume(db.Statement.Context, 0, raw, 0, 0)
 }
 
 func (b *wikiMetadataProofBudget) consume(ctx context.Context, candidates int, raw, encoded int64, work time.Duration) error {

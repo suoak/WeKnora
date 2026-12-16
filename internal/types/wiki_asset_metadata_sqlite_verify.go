@@ -29,6 +29,12 @@ func wikiSQLiteVerifyMetadata(db *gorm.DB, p *WikiPage, budget *wikiMetadataProo
 
 // Reverification charges all bytes/time but not another distinct candidate.
 func wikiSQLiteVerifyMetadataWork(db *gorm.DB, p *WikiPage, budget *wikiMetadataProofBudget, countCandidate bool) (proof *wikiSQLiteMetadataProof, verifyErr error) {
+	return wikiSQLiteVerifyMetadataReserved(db, p, budget, countCandidate, false)
+}
+
+// rowReserved is private budget bookkeeping only: the selection loader must
+// reserve the exact physical header size BEFORE hydrating a candidate body.
+func wikiSQLiteVerifyMetadataReserved(db *gorm.DB, p *WikiPage, budget *wikiMetadataProofBudget, countCandidate, rowReserved bool) (proof *wikiSQLiteMetadataProof, verifyErr error) {
 	if db == nil || db.Statement == nil || db.Statement.Context == nil || p == nil || budget == nil {
 		return nil, ErrAssetNotVisible
 	}
@@ -55,8 +61,10 @@ func wikiSQLiteVerifyMetadataWork(db *gorm.DB, p *WikiPage, budget *wikiMetadata
 	if err := budget.consume(db.Statement.Context, count, 0, 0, 0); err != nil {
 		return nil, err
 	}
-	if err := wikiSQLiteBoundNavigation(db, WikiAssetMetadataNavigation{Kind: "page", ID: p.ID}, p, budget); err != nil {
-		return nil, err
+	if !rowReserved {
+		if err := wikiSQLiteBoundNavigation(db, WikiAssetMetadataNavigation{Kind: "page", ID: p.ID}, p, budget); err != nil {
+			return nil, err
+		}
 	}
 	goHash, err := WikiAssetMetadataGoDigest(p)
 	if err != nil {
