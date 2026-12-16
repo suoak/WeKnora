@@ -523,6 +523,15 @@ roots, exact retained peers and namespace consumers are independently rechecked.
 Only the exact stopped, restart=no, receipt-linked APP1 may be excluded as a
 reserved namespace consumer. Missing APP1 or a restart/config change blocks.
 
+Retained resolved Mounts are compared with
+`mounts_equal_by_destination(expected, actual)`: both lists require unique
+absolute Destination keys, then complete mount objects are destination-sorted
+and compared without dropping any field or changing any Source/options/type.
+Duplicate/malformed metadata still blocks. Root's immediate pre-write caller
+must use this same function for Mounts while keeping Image/Config/HostConfig
+comparisons exact. This handles only the proven actual list permutation; it
+does not make old mount sources valid for a running or repaired APP.
+
 The safe result protocol is knowhub-create-only-mount-repair/v1 with original
 manifest and packet hashes, app1_id/evidence_name, fixed deadline_utc, validated_utc,
 replacement_id, allowed_operations=[CREATE_ONLY], start_allowed=false,
