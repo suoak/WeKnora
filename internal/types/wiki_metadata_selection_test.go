@@ -56,6 +56,7 @@ func TestWikiMetadataSelectionRejectsUnknownScopeAndExpiredProbe(t *testing.T) {
 		for _, query := range []*gorm.DB{
 			tx.WithContext(ctx).Table("(SELECT * FROM wiki_pages WHERE tenant_id=?) AS p", 1),
 			tx.WithContext(ctx).Model(&WikiPage{}).Group("knowledge_base_id"),
+			tx.WithContext(ctx).Session(&gorm.Session{SkipHooks: true}).Model(&WikiPage{}),
 		} {
 			_, err := PrepareWikiAssetMetadataRead(query, "wiki_pages", callback)
 			require.Error(t, err)
