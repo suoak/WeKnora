@@ -834,6 +834,101 @@ def validate_seeds(new, earliest):
         raise Blocked('FRESH_ROLLOUT_SEMANTIC_MISMATCH')
 
 
+def rewrite_isolation_hostconfig(original, changes):
+    """Pure exact delta for BOTH Docker mount representations; never creates anything."""
+    import copy
+    import posixpath
+
+    controlled = {'/data/files', '/data/feishu-staging', '/tmp/docreader'}
+    configs = {'/app/config/config.yaml', '/app/config/builtin_models.yaml'}
+    if not isinstance(changes, dict) or not set(changes) <= controlled:
+        raise Blocked('UNREVIEWED_BIND_DELTA_DESTINATION')
+    for delta in changes.values():
+        if set(delta) != {'old', 'new'} or delta['old'] == delta['new'] or any(
+                not isinstance(value, str) or not value.startswith('/') or ':' in value or
+                posixpath.normpath(value) != value for value in delta.values()):
+            raise Blocked('BIND_DELTA_PATH_INVALID')
+    result = copy.deepcopy(original)
+    seen, rewritten = set(), set()
+
+    def replace(source, destination):
+        if destination in seen or destination not in controlled | configs:
+            raise Blocked('DUPLICATE_OR_UNREVIEWED_MOUNT_DESTINATION')
+        seen.add(destination)
+        if destination in controlled and destination not in changes:
+            raise Blocked('UNDECLARED_CONTROLLED_MOUNT')
+        if destination in changes:
+            if source != changes[destination]['old']:
+                raise Blocked('ORIGINAL_HOST_BIND_SOURCE_DRIFT')
+            rewritten.add(destination)
+            return changes[destination]['new']
+        if source in {delta['old'] for delta in changes.values()}:
+            raise Blocked('OLD_BIND_SOURCE_AT_UNREVIEWED_DESTINATION')
+        return source
+
+    for index, binding in enumerate(result.get('Binds') or []):
+        if not isinstance(binding, str) or len(binding.split(':')) not in [2, 3]:
+            raise Blocked('HOST_BIND_SYNTAX_INVALID')
+        source, destination, *mode = binding.split(':')
+        result['Binds'][index] = ':'.join([replace(source, destination), destination, *mode])
+    for mount in result.get('Mounts') or []:
+        if not isinstance(mount, dict) or mount.get('Type') != 'bind':
+            raise Blocked('HOST_TYPED_MOUNT_MUST_BE_BIND')
+        mount['Source'] = replace(mount.get('Source'), mount.get('Target'))
+    if rewritten != set(changes):
+        raise Blocked('INCOMPLETE_BIND_DELTA_APPLICATION')
+    return result
+
+
+def verify_isolation_mounts(prior, target, changes):
+    """Compare Docker's ACTUAL resolved mounts as well as its creation descriptor."""
+    import copy
+
+    expected = copy.deepcopy(prior['Mounts'])
+    seen = set()
+    for mount in expected:
+        destination = mount['Destination']
+        if destination in seen:
+            raise Blocked('DUPLICATE_RESOLVED_MOUNT_DESTINATION')
+        seen.add(destination)
+        if destination in changes:
+            if mount['Type'] != 'bind' or mount['Source'] != changes[destination]['old']:
+                raise Blocked('ORIGINAL_RESOLVED_BIND_SOURCE_DRIFT')
+            mount['Source'] = changes[destination]['new']
+    if not set(changes) <= seen or len({m['Destination'] for m in target['Mounts']}) != len(target['Mounts']):
+        raise Blocked('INCOMPLETE_OR_DUPLICATE_RESOLVED_MOUNTS')
+    if sorted(target['Mounts'], key=lambda m: m['Destination']) != sorted(expected, key=lambda m: m['Destination']):
+        raise Blocked('TARGET_EXACT_FILE_MOUNT_DELTA_MISMATCH')
+    if target['HostConfig'] != rewrite_isolation_hostconfig(prior['HostConfig'], changes):
+        raise Blocked('TARGET_HOST_NETWORK_SECURITY_RESOURCE_OR_BIND_SETTINGS_DRIFT')
+
+
+def pre_start_mount_gate(prior, created, changes, expected_config, expected_image, target_name):
+    """Root calls after CREATE/NETWORK CONNECT, strictly BEFORE its first START."""
+    state = created['State']
+    if state.get('Running') is not False or state.get('Status') != 'created' or state.get('Pid') != 0 or \
+            created.get('RestartCount') != 0 or not re.fullmatch(
+                r'0001-01-01T00:00:00(?:\.0{1,9})?Z', state.get('StartedAt', '')):
+        raise Blocked('TARGET_MUST_BE_CREATED_NEVER_STARTED')
+    if not re.fullmatch('[0-9a-f]{64}', created.get('Id', '')) or created['Image'] != expected_image or \
+            created['Name'].lstrip('/') != target_name:
+        raise Blocked('TARGET_PRE_START_IDENTITY_MISMATCH')
+    expected, actual = dict(expected_config), dict(created['Config'])
+    expected.pop('Hostname', None)
+    actual.pop('Hostname', None)
+    if actual != expected:
+        raise Blocked('TARGET_PRE_START_CONFIG_MISMATCH')
+    verify_isolation_mounts(prior, created, changes)
+    if set(created['NetworkSettings']['Networks']) != set(prior['NetworkSettings']['Networks']):
+        raise Blocked('TARGET_PRE_START_NETWORK_MISMATCH')
+    for network, attached in created['NetworkSettings']['Networks'].items():
+        original = prior['NetworkSettings']['Networks'][network]
+        def aliases(entry):
+            return {value for value in entry.get('Aliases') or [] if not re.fullmatch('[0-9a-f]{12,64}', value)}
+        if attached['NetworkID'] != original['NetworkID'] or aliases(attached) != aliases(original) | {target_name}:
+            raise Blocked('TARGET_PRE_START_NETWORK_MISMATCH')
+
+
 def verify_builtin_api_key_reseal(phase, expected, actual, sealed, live):
     """Authenticate the sole source-proven YAML builtin's startup API-key reseal.
 
@@ -1651,24 +1746,8 @@ def validate(phase, sealed, live):
         actual['Env'] = sorted(actual['Env'])
         if actual != expected or target['Image'] != live['stage']['images'][component]['id']:
             raise Blocked('TARGET_PINNED_RUNTIME_OR_EXACT_CONFIG_DELTA_MISMATCH')
-        mounts = [dict(mount) for mount in prior['Mounts']]
         changes = baseline['bind_deltas'][component]
-        for mount in mounts:
-            if mount['Destination'] in changes:
-                mount['Source'] = changes[mount['Destination']]['new']
-        if sorted(target['Mounts'], key=lambda m: m['Destination']) != sorted(mounts, key=lambda m: m['Destination']):
-            raise Blocked('TARGET_EXACT_FILE_MOUNT_DELTA_MISMATCH')
-        settings = dict(prior['HostConfig'])
-        binds = list(settings.get('Binds') or [])
-        for index, binding in enumerate(binds):
-            source, destination, *mode = binding.split(':')
-            if destination in changes:
-                if source != changes[destination]['old']:
-                    raise Blocked('ORIGINAL_HOST_BIND_SOURCE_DRIFT')
-                binds[index] = ':'.join([changes[destination]['new'], destination, *mode])
-        settings['Binds'] = binds or None
-        if target['HostConfig'] != settings:
-            raise Blocked('TARGET_HOST_NETWORK_SECURITY_RESOURCE_OR_BIND_SETTINGS_DRIFT')
+        verify_isolation_mounts(prior, target, changes)
         if set(target['NetworkSettings']['Networks']) != set(prior['NetworkSettings']['Networks']):
             raise Blocked('TARGET_NETWORK_IDENTITY_DRIFT')
         for network, attached in target['NetworkSettings']['Networks'].items():
