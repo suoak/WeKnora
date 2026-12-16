@@ -16,11 +16,19 @@ import (
 func SearchWebKnowledgeGraph(ctx context.Context, graph interfaces.RetrieveGraphRepository,
 	chunks interfaces.ChunkRepository, namespace types.NameSpace, terms []string,
 ) (*types.GraphData, error) {
-	scope, strict, err := WebKnowledgeReadScopeFromContext(ctx)
+	scope, strict, err := extractWebKnowledgeReadScope(ctx)
 	if !strict {
 		return graph.SearchNode(ctx, namespace, terms)
 	}
 	if err != nil {
+		return nil, err
+	}
+	use, err := scope.beginWebScopeUse()
+	if err != nil {
+		return nil, err
+	}
+	defer use.finish()
+	if err := scope.workspaces.Revalidate(ctx); err != nil {
 		return nil, err
 	}
 	if graph == nil || chunks == nil {
@@ -35,8 +43,8 @@ func SearchWebKnowledgeGraph(ctx context.Context, graph interfaces.RetrieveGraph
 		scope.RecordCoverageFailure()
 		return nil, ctx.Err()
 	}
-	owner := scope.KnowledgeBaseTenant(namespace.KnowledgeBase)
-	selection, err := scope.Documents(ctx, namespace.KnowledgeBase, owner)
+	owner := scope.knowledgeBaseTenantAdmitted(use, namespace.KnowledgeBase)
+	selection, err := scope.documentsAdmitted(use, ctx, namespace.KnowledgeBase, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +53,7 @@ func SearchWebKnowledgeGraph(ctx context.Context, graph interfaces.RetrieveGraph
 	}
 	var documents []string
 	if namespace.Knowledge != "" {
-		if err := scope.CheckSourceDocuments(ctx, namespace.KnowledgeBase, []string{namespace.Knowledge}); err != nil {
+		if err := scope.checkSourceDocumentsAdmitted(use, ctx, namespace.KnowledgeBase, []string{namespace.Knowledge}); err != nil {
 			return nil, err
 		}
 		documents = []string{namespace.Knowledge}
@@ -61,7 +69,7 @@ func SearchWebKnowledgeGraph(ctx context.Context, graph interfaces.RetrieveGraph
 	var nodes []*types.GraphNode
 	for _, document := range documents {
 		if document != "" {
-			if err := scope.CheckSourceDocuments(ctx, namespace.KnowledgeBase, []string{document}); err != nil {
+			if err := scope.checkSourceDocumentsAdmitted(use, ctx, namespace.KnowledgeBase, []string{document}); err != nil {
 				return nil, err
 			}
 		}
@@ -98,7 +106,7 @@ func SearchWebKnowledgeGraph(ctx context.Context, graph interfaces.RetrieveGraph
 			namespace.Knowledge != "" && row.KnowledgeID != namespace.Knowledge {
 			continue
 		}
-		if err := scope.CheckSourceDocuments(ctx, namespace.KnowledgeBase, []string{row.KnowledgeID}); err != nil {
+		if err := scope.checkSourceDocumentsAdmitted(use, ctx, namespace.KnowledgeBase, []string{row.KnowledgeID}); err != nil {
 			return nil, err
 		}
 		verified[row.ID] = true
@@ -122,7 +130,7 @@ func SearchWebKnowledgeGraph(ctx context.Context, graph interfaces.RetrieveGraph
 			result.Node = append(result.Node, &nodeCopy)
 		}
 	}
-	if err := scope.ValidateOutput(ctx); err != nil {
+	if err := scope.validateOutputAdmitted(use, ctx); err != nil {
 		return nil, err
 	}
 	return result, nil
