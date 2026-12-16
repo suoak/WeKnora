@@ -1,7 +1,10 @@
 package types
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +24,28 @@ func wikiMetadataTupleDB(t *testing.T) *gorm.DB {
 	require.NoError(t, err)
 	require.True(t, ready)
 	return db
+}
+
+func TestWikiAssetMetadataDeferredPredicateDependencyAndCancellationPostgres(t *testing.T) {
+	db := wikiMetadataTupleDB(t)
+	failure := errors.New("synthetic metadata catalog dependency failure")
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:metadata_catalog_failure", func(tx *gorm.DB) {
+		if strings.Contains(tx.Statement.SQL.String(), "to_regprocedure") {
+			_ = tx.AddError(failure)
+		}
+	}))
+	visible, err := WikiPageReadPredicate(db, "p")
+	require.NoError(t, err, "construction must not run a catalog query")
+	var count int64
+	err = db.Table("(SELECT * FROM wiki_pages) AS p").Where(visible).Count(&count).Error
+	require.ErrorIs(t, err, failure, "execution must propagate dependency error, never silently hide every row")
+	require.NoError(t, db.Callback().Row().Remove("test:metadata_catalog_failure"))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	visible, err = WikiPageReadPredicate(db.WithContext(ctx), "p")
+	require.NoError(t, err)
+	err = db.WithContext(ctx).Table("(SELECT * FROM wiki_pages) AS p").Where(visible).Count(&count).Error
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 func wikiMetadataTupleSeed(t *testing.T, db *gorm.DB) {

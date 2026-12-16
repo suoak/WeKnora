@@ -35,7 +35,7 @@ func WikiAssetMetadataAffectedSQL(db *gorm.DB, alias string) (string, error) {
 		if db.Name() == "postgres" {
 			var softJSON bool
 			if err := db.Raw("SELECT to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NOT NULL").
-				Row().Scan(&softJSON); err != nil {
+				Scan(&softJSON).Error; err != nil {
 				return "", err
 			}
 			// Older backends cannot safely inspect malformed text JSON. Unknown
