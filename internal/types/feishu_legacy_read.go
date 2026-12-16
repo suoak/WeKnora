@@ -13,14 +13,23 @@ var ErrLegacySourceRestricted = errors.New("Feishu source access requires verifi
 
 const legacyReadGuardSetting = "knowhub.feishu_legacy_read_guard"
 
-type legacyReadGuardPlugin struct{}
+type legacyReadGuardPlugin struct {
+	filter                            func(*gorm.DB)
+	nativeQuery, nativeRow, nativeRaw func(*gorm.DB)
+}
 
-func (legacyReadGuardPlugin) Name() string { return legacyReadGuardSetting }
-func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
+func (*legacyReadGuardPlugin) Name() string { return legacyReadGuardSetting }
+func (p *legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 	// Scan projections (wiki title/summary/index/count endpoints) do not run
 	// AfterFind. Apply the same KB restriction before executing their SQL.
 	filter := func(tx *gorm.DB) {
 		if tx.Statement == nil {
+			return
+		}
+		// A private closed execution must pass its gate before ANY legacy
+		// bypass. This only restricts execution; it grants no source access.
+		if err := p.wikiNativeLegacyGate(tx); err != nil {
+			_ = tx.AddError(err)
 			return
 		}
 		if _, internal := SyncExecutionFromContext(tx.Statement.Context); internal {
@@ -83,6 +92,10 @@ func (legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 			}})
 		}
 	}
+	p.filter = filter
+	if err := p.installWikiNativeGates(db); err != nil {
+		return err
+	}
 	if err := db.Callback().Query().Before("gorm:query").Register(legacyReadGuardSetting, filter); err != nil {
 		return err
 	}
@@ -124,7 +137,7 @@ func EnableLegacyReadGuards(db *gorm.DB) *gorm.DB {
 	// in some NewDB sessions (including hooks), whereas database plugins survive
 	// those clones. Never put this security switch on a mutable request statement.
 	if _, enabled := db.Config.Plugins[legacyReadGuardSetting]; !enabled {
-		if err := db.Use(legacyReadGuardPlugin{}); err != nil {
+		if err := db.Use(&legacyReadGuardPlugin{}); err != nil {
 			panic("cannot install mandatory Feishu source read guards")
 		}
 	}
