@@ -1161,7 +1161,7 @@ def remote_probe():
     for artifact in VENDOR_ARTIFACTS:
         path = artifact['path']
         sha = run(['docker', 'exec', p['pg'], 'sha256sum', path]).decode().split()[0]
-        size = int(run(['docker', 'exec', p['pg'], 'stat', '-c', '%s', path]).decode().strip())
+        size = int(run(['docker', 'exec', p['pg'], 'stat', '-L', '-c', '%s', path]).decode().strip())
         vendor_artifacts.append({'path': path, 'size': size, 'sha256': sha})
 
     old = database(p['old_db'])
