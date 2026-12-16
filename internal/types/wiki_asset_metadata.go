@@ -112,7 +112,7 @@ func WikiAssetMetadataSQLReady(db *gorm.DB) (bool, error) {
 	var ready bool
 	if err := db.Raw(`SELECT to_regprocedure('pg_catalog.sha256(bytea)') IS NOT NULL
 	 AND to_regprocedure('pg_catalog.convert_to(text,name)') IS NOT NULL
-	 AND to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NOT NULL`).Row().Scan(&ready); err != nil {
+	 AND to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NOT NULL`).Scan(&ready).Error; err != nil {
 		return false, err
 	}
 	if !ready {
