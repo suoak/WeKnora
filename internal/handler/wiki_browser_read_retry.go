@@ -85,6 +85,9 @@ func wikiReadOnlyDenials(err error) bool {
 }
 
 func writeWikiReadError(c *gin.Context, fallback int, err error) {
+	if writeWikiMetadataBudgetError(c, err) {
+		return
+	}
 	if wikiReadOnlyDenials(err) {
 		if errors.Is(err, types.ErrAssetNotVisible) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Wiki page not found"})
@@ -108,4 +111,16 @@ func writeWikiReadError(c *gin.Context, fallback int, err error) {
 		fallback = app.HTTPCode
 	}
 	c.JSON(fallback, gin.H{"error": err.Error()})
+}
+
+func writeWikiMetadataBudgetError(c *gin.Context, err error) bool {
+	if !types.WikiMetadataReadBudgetOnly(err) {
+		return false
+	}
+	c.Header("Retry-After", "1")
+	c.JSON(http.StatusServiceUnavailable, gin.H{
+		"error": "Wiki read validation budget exhausted. Please retry.",
+		"code":  "wiki_read_validation_budget_exhausted", "retryable": true,
+	})
+	return true
 }

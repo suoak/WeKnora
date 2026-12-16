@@ -30,8 +30,14 @@ func retainWikiPublishedSnapshot(ctx context.Context, tx *gorm.DB, previous, nex
 		return ErrWikiPageConflict
 	}
 	var payload []byte
+	nullMetadata, err := types.WikiPublishedNullMetadataSQL("p")
+	if err != nil {
+		return err
+	}
 	if err := tx.Raw(`SELECT jsonb_build_object('page',to_jsonb(p),
- 'row_digest',md5(to_jsonb(p)::text)) FROM wiki_pages p
+ 'row_digest',md5(to_jsonb(p)::text),'null_metadata',`+nullMetadata+`,
+ 'null_metadata_digest',encode(pg_catalog.sha256(convert_to(jsonb_build_array(to_jsonb(p),`+
+		nullMetadata+`)::text,'UTF8')),'hex')) FROM wiki_pages p
  WHERE p.id=? AND p.tenant_id=? AND p.knowledge_base_id=? AND p.deleted_at IS NULL AND p.status='published'`,
 		previous.ID, previous.TenantID, previous.KnowledgeBaseID).Row().Scan(&payload); err != nil {
 		return err
@@ -69,26 +75,13 @@ func retireWikiPublishedSnapshot(tx *gorm.DB, page *types.WikiPage) error {
 func wikiBrowserPageDB(ctx context.Context, db *gorm.DB) *gorm.DB {
 	tenant := types.WorkspaceWebReadTenant(ctx)
 	_, generating := WikiMCPGenerationTenant(ctx)
+	if !generating && WikiInteractiveReadActive(ctx) {
+		ctx = types.WithWikiMetadataOutputRead(ctx)
+	}
 	if tenant == 0 || generating || types.WikiVerifiedReadActive(ctx) || db.Name() != "postgres" {
 		return db.WithContext(ctx)
 	}
-	projected := db.WithContext(ctx).Table(`(
- SELECT (CASE WHEN p.status='draft' AND s.n=1
-  AND s.payload->'page'->>'id'=p.id
-  AND s.payload->'page'->>'knowledge_base_id'=p.knowledge_base_id
-  AND (s.payload->'page'->>'tenant_id')::text=p.tenant_id::text
-  AND s.payload->'page'->>'status'='published'
-  AND s.payload->'page'->>'slug'=p.slug
-  AND s.payload->'page'->>'deleted_at' IS NULL
-  AND md5((s.payload->'page')::text)=s.payload->>'row_digest'
- THEN jsonb_populate_record(NULL::wiki_pages,s.payload->'page') ELSE p END).*
- FROM wiki_pages p
- LEFT JOIN LATERAL (SELECT payload,count(*) OVER() AS n FROM task_pending_ops
-  WHERE tenant_id=p.tenant_id AND scope='wiki_published_snapshot'
-   AND scope_id=p.knowledge_base_id AND dedup_key=p.id
-   AND task_type='wiki:published_snapshot' AND op='retained' LIMIT 1) s ON true
- WHERE p.tenant_id=? AND p.deleted_at IS NULL
-) AS wiki_pages`, tenant)
+	projected := db.WithContext(ctx).Table(types.WikiCanonicalPublishedRowsSQL(), tenant)
 	visible, err := types.WikiPageReadPredicate(projected, "wiki_pages")
 	if err != nil {
 		_ = projected.AddError(err)

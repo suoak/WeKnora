@@ -15,6 +15,27 @@ import (
 func (r *wikiPageRepository) UpdateBacklink(ctx context.Context, kb, target, source string, add bool) error {
 	return withWikiMCPProofWrite(ctx, func() error {
 		return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var bookkeeping *wikiMetadataBookkeeping
+			if types.AssetLifecycleGuardsEnabled(tx) && tx.Name() == "postgres" {
+				// Untrusted lock discovery only. The normal caller-bound read
+				// below and exact current receipt validation remain mandatory.
+				var proposed types.WikiPage
+				if err := tx.Raw("SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND slug=? AND deleted_at IS NULL",
+					kb, target).Scan(&proposed).Error; err != nil {
+					return err
+				}
+				if proposed.ID == "" {
+					return ErrWikiPageNotFound
+				}
+				if add && !slices.Contains(proposed.InLinks, source) {
+					proposed.InLinks = append(proposed.InLinks, source)
+				}
+				var err error
+				bookkeeping, err = beginWikiMetadataBookkeeping(tx, &proposed, false)
+				if err != nil {
+					return err
+				}
+			}
 			if err := beforeWikiMCPMutation(tx, ctx); err != nil {
 				return err
 			}
@@ -72,7 +93,20 @@ func (r *wikiPageRepository) UpdateBacklink(ctx context.Context, kb, target, sou
 					return err
 				}
 			}
-			return restoreWikiManualBacklinkSeal(tx, &page, manualSeal)
+			if err := restoreWikiManualBacklinkSeal(tx, &page, manualSeal); err != nil {
+				return err
+			}
+			if bookkeeping != nil {
+				var saved types.WikiPage
+				if err := readWikiMetadataBookkeepingOutput(tx, bookkeeping, &saved); err != nil {
+					return err
+				}
+				if err := finishWikiMetadataBookkeeping(tx, bookkeeping, &saved); err != nil {
+					return err
+				}
+				return tx.Where("id=?", saved.ID).Take(&saved).Error
+			}
+			return nil
 		})
 	})
 }

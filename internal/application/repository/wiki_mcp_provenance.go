@@ -598,6 +598,9 @@ func verifyWikiProof(
 		published && page.Status != types.WikiPageStatusPublished {
 		return ErrWikiMCPUnverified
 	}
+	if err := types.CheckAssetWikiPageRead(db, page); err != nil {
+		return err
+	}
 	var seal WikiMCPProvenance
 	if e := db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, p.Tenant, p.KB).
 		Take(&seal).Error; e != nil {
@@ -856,6 +859,9 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 	slug, query, pattern string, slugs []string, limit int,
 ) ([]*types.WikiPage, bool, error) {
 	defer perftrace.Measure(ctx, perftrace.WikiCandidates)()
+	if WikiInteractiveReadActive(ctx) {
+		ctx = types.WithWikiMetadataOutputRead(ctx)
+	}
 	ctx, finishAuthority, err := access.BeginPortalWikiRead(ctx, tenant, kb)
 	if err != nil {
 		return nil, false, err
@@ -906,6 +912,13 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 		var total int64
 		countQuery := candidates.Model(&types.WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND status=?",
 			tenant, kb, types.WikiPageStatusPublished)
+		if types.AssetLifecycleGuardsEnabled(tx) {
+			metadata, err := types.WikiAssetMetadataReadPredicate(tx, "wiki_pages")
+			if err != nil {
+				return err
+			}
+			countQuery = countQuery.Where(metadata)
+		}
 		// Web ACLs constrain the SQL body candidate set using the persisted
 		// full-source seal. The ordinary seal/version checks below remain
 		// necessary to prove that this source set still describes the page.
@@ -961,6 +974,13 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 			// Keep the full-source permission constraint after choosing the
 			// validation table, alongside lifecycle-aware candidate isolation.
 			pageQuery = pageQuery.Where(pageTable+".id IN (?)", webPageIDs)
+		}
+		if types.AssetLifecycleGuardsEnabled(tx) {
+			metadata, err := types.WikiAssetMetadataReadPredicate(tx, pageTable)
+			if err != nil {
+				return err
+			}
+			pageQuery = pageQuery.Where(metadata)
 		}
 		if index {
 			// A historical prefix of broad or absent seals must not starve

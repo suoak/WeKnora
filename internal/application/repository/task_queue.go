@@ -37,6 +37,9 @@ func preparePendingOp(op *types.TaskPendingOp) error {
 	if op == nil {
 		return errors.New("task pending ops: nil op")
 	}
+	if op.Scope == types.WikiAssetMetadataAttestationScope {
+		return types.ErrWikiMetadataAttestationReserved
+	}
 	if op.TaskType == "" || op.Scope == "" || op.ScopeID == "" {
 		return errors.New("task pending ops: task_type, scope, scope_id are required")
 	}
@@ -242,6 +245,9 @@ func (r *taskPendingOpsRepository) PeekBatch(
 	taskType, scope, scopeID string,
 	limit int,
 ) ([]*types.TaskPendingOp, error) {
+	if scope == types.WikiAssetMetadataAttestationScope {
+		return nil, types.ErrWikiMetadataAttestationReserved
+	}
 	if limit <= 0 {
 		limit = 1
 	}
@@ -333,6 +339,9 @@ func (r *taskPendingOpsRepository) ClaimWikiSourceRecovery(
 func (r *taskPendingOpsRepository) claimBatch(
 	ctx context.Context, taskType, scope, scopeID string, limit int, staleBefore time.Time, knowledgeID, plan string,
 ) ([]*types.TaskPendingOp, error) {
+	if scope == types.WikiAssetMetadataAttestationScope {
+		return nil, types.ErrWikiMetadataAttestationReserved
+	}
 	guard, guardArgs, err := wikiRecoveryClaimGuard(ctx, taskType, scope, plan)
 	if err != nil {
 		return nil, err
@@ -451,7 +460,8 @@ func (r *taskPendingOpsRepository) ReleaseByIDs(ctx context.Context, ids []int64
 	if err != nil {
 		return err
 	}
-	return query.Where("id IN ?", ids).Update("claimed_at", nil).Error
+	return query.Where("id IN ?", ids).
+		Where("scope <> ?", types.WikiAssetMetadataAttestationScope).Update("claimed_at", nil).Error
 }
 
 // DeleteByIDs removes the given rows in one statement. Empty input is a
@@ -467,6 +477,7 @@ func (r *taskPendingOpsRepository) DeleteByIDs(ctx context.Context, ids []int64)
 	return query.
 		Where("id IN ?", ids).
 		Where("scope <> ?", types.PersonalExactReceiptScope).
+		Where("scope <> ?", types.WikiAssetMetadataAttestationScope).
 		Delete(&types.TaskPendingOp{}).Error
 }
 
@@ -474,6 +485,9 @@ func (r *taskPendingOpsRepository) DeleteByIDs(ctx context.Context, ids []int64)
 // of task type. Both scope fields are required so a malformed lifecycle call
 // can never turn into an unbounded queue deletion.
 func (r *taskPendingOpsRepository) DeleteByScope(ctx context.Context, scope, scopeID string) error {
+	if scope == types.WikiAssetMetadataAttestationScope {
+		return types.ErrWikiMetadataAttestationReserved
+	}
 	if scope == "" || scopeID == "" {
 		return errors.New("task pending ops: scope and scope_id are required")
 	}
@@ -494,6 +508,9 @@ func (r *taskPendingOpsRepository) DeleteByScope(ctx context.Context, scope, sco
 func (r *taskPendingOpsRepository) DrainUnclaimedAndRelease(
 	ctx context.Context, taskType, scope, scopeID, op string, staleBefore time.Time,
 ) ([]string, error) {
+	if scope == types.WikiAssetMetadataAttestationScope {
+		return nil, types.ErrWikiMetadataAttestationReserved
+	}
 	if taskType == "" || scope == "" || scopeID == "" || op == "" {
 		return nil, errors.New("task pending ops: task_type, scope, scope_id and op are required")
 	}
@@ -550,8 +567,9 @@ func (r *taskPendingOpsRepository) IncrFailCount(ctx context.Context, id int64) 
 		return 0, scopeErr
 	}
 	if scoped {
+		args = append(args, types.WikiAssetMetadataAttestationScope)
 		result := r.db.WithContext(ctx).Raw("UPDATE task_pending_ops SET fail_count=fail_count+1 WHERE "+
-			predicate+" RETURNING fail_count", args...).Scan(&newCount)
+			predicate+" AND scope<>? RETURNING fail_count", args...).Scan(&newCount)
 		if result.Error != nil {
 			return 0, result.Error
 		}
@@ -561,8 +579,8 @@ func (r *taskPendingOpsRepository) IncrFailCount(ctx context.Context, id int64) 
 		return newCount, nil
 	}
 	err := r.db.WithContext(ctx).Raw(
-		`UPDATE task_pending_ops SET fail_count = fail_count + 1 WHERE id = ? RETURNING fail_count`,
-		id,
+		`UPDATE task_pending_ops SET fail_count = fail_count + 1 WHERE id = ? AND scope<>? RETURNING fail_count`,
+		id, types.WikiAssetMetadataAttestationScope,
 	).Scan(&newCount).Error
 	if err != nil {
 		return 0, err
@@ -576,6 +594,9 @@ func (r *taskPendingOpsRepository) PendingCount(
 	ctx context.Context,
 	taskType, scope, scopeID string,
 ) (int64, error) {
+	if scope == types.WikiAssetMetadataAttestationScope {
+		return 0, types.ErrWikiMetadataAttestationReserved
+	}
 	var n int64
 	if err := r.db.WithContext(ctx).
 		Model(&types.TaskPendingOp{}).
@@ -592,6 +613,9 @@ func (r *taskPendingOpsRepository) PendingCount(
 func (r *taskPendingOpsRepository) ClaimableCount(
 	ctx context.Context, taskType, scope, scopeID string, staleBefore time.Time,
 ) (int64, error) {
+	if scope == types.WikiAssetMetadataAttestationScope {
+		return 0, types.ErrWikiMetadataAttestationReserved
+	}
 	guard, guardArgs, err := wikiRecoveryClaimGuard(ctx, taskType, scope, "")
 	if err != nil {
 		return 0, err
@@ -625,6 +649,9 @@ func (r *taskPendingOpsRepository) DeleteByDedupKey(
 	ctx context.Context,
 	taskType, scope, scopeID, dedupKey, op string,
 ) error {
+	if scope == types.WikiAssetMetadataAttestationScope {
+		return types.ErrWikiMetadataAttestationReserved
+	}
 	if dedupKey == "" {
 		return fmt.Errorf("task pending ops: empty dedup_key in DeleteByDedupKey")
 	}

@@ -281,6 +281,11 @@ func WikiPageReadPredicate(db *gorm.DB, alias string) (clause.Expression, error)
 SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
 WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.id
 AND %[2]sh.resolved_at IS NULL)`, qualifier, prefix), Vars: args})
+		metadata, err := WikiAssetMetadataReadPredicate(db, alias)
+		if err != nil {
+			return nil, err
+		}
+		predicates = append(predicates, metadata)
 	}
 	return clause.And(predicates...), nil
 }
@@ -346,7 +351,7 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		return fmt.Errorf("wiki contribution reconciliation required: %w", ErrAssetNotVisible)
 	}
 	if len(page.SourceRefs) == 0 {
-		return nil
+		return checkWikiAssetMetadataPage(db, page)
 	}
 	unique := make(map[string]struct{}, len(page.SourceRefs))
 	for _, ref := range page.SourceRefs {
@@ -395,5 +400,5 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 			return err
 		}
 	}
-	return nil
+	return checkWikiAssetMetadataPage(db, page)
 }

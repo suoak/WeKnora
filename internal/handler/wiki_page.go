@@ -1160,6 +1160,9 @@ func (h *WikiPageHandler) SearchPagesAcross(c *gin.Context) {
 
 	pages, err := h.wikiService.SearchPagesAcross(ctx, kbIDs, request.Query, request.Limit)
 	if err != nil {
+		if writeWikiMetadataBudgetError(c, err) {
+			return
+		}
 		if _, ok := errors.IsAppError(err); ok {
 			_ = c.Error(err)
 			return
@@ -1253,6 +1256,9 @@ func (h *WikiPageHandler) Lint(c *gin.Context) {
 		return h.lintService.RunLint(ctx, kbID)
 	})
 	if err != nil {
+		if writeWikiMetadataBudgetError(c, err) {
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

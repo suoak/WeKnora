@@ -51,11 +51,19 @@ func BeginVerifiedWikiBrowserRead(
 		// the scope below, and ordinary guarded reads still check all authority.
 		query := "SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=? " +
 			"AND p.deleted_at IS NULL"
+		args := []any{tenant, kb}
 		if types.AssetLifecycleGuardsEnabled(tx) {
 			query += " AND NOT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h " +
 				"WHERE h.tenant_id=p.tenant_id AND h.page_id=p.id AND h.resolved_at IS NULL)"
+			metadata, err := types.WikiAssetMetadataReadPredicate(tx, "p")
+			if err != nil {
+				return err
+			}
+			query += " AND (?)"
+			args = append(args, metadata)
 		}
-		if err := tx.Raw(query+" ORDER BY p.id LIMIT ?", tenant, kb, wikiMCPMaxPages+1).
+		args = append(args, wikiMCPMaxPages+1)
+		if err := tx.Raw(query+" ORDER BY p.id LIMIT ?", args...).
 			Scan(&pages).Error; err != nil {
 			return err
 		}

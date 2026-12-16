@@ -142,7 +142,8 @@ func WikiVisibleLinkEndpoints(
 			// original-row guard for each endpoint. A pure denied endpoint may
 			// be omitted without dropping healthy neighbours; mixed/operational
 			// errors discard the entire result. No unvalidated row is returned.
-			if err := page.AfterFind(r.db.WithContext(ctx).Session(&gorm.Session{NewDB: true})); err != nil {
+			check := types.WithWikiMetadataOutputRead(ctx)
+			if err := page.AfterFind(r.db.WithContext(check).Session(&gorm.Session{NewDB: true})); err != nil {
 				if WikiLinkReadDenied(err) {
 					continue
 				}
