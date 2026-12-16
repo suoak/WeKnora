@@ -60,6 +60,13 @@ func TestWikiAssetLocalBrowserHeldProjectionMountedPostgres(t *testing.T) {
 		p.TenantID, p.KnowledgeBaseID, p.Version = 1, "kb", 1
 		p.Slug, p.Title, p.Content = "concept/"+p.ID, p.ID, "BODY_"+p.ID
 		p.Status, p.PageType = types.WikiPageStatusPublished, types.WikiPageTypeConcept
+		if p.ID == "healthy-b" {
+			p.InLinks = types.StringArray{"concept/held-a", "concept/healthy-b"}
+			p.OutLinks = types.StringArray{"concept/healthy-b"}
+			p.Content += " [[concept/healthy-b]]"
+			p.ParentSlug = "concept/held-a"
+			p.Summary = "[[concept/held-a|PRIVATE_A_LINK_LABEL]] [[concept/healthy-b]]"
+		}
 		require.NoError(t, db.Create(p).Error)
 		if p.ID != "healthy-b" {
 			require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
@@ -97,6 +104,8 @@ func TestWikiAssetLocalBrowserHeldProjectionMountedPostgres(t *testing.T) {
 		engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		require.Equal(t, status, response.Code, response.Body.String())
 		require.NotContains(t, response.Body.String(), "BODY_held")
+		require.NotContains(t, response.Body.String(), "PRIVATE_A_LINK_LABEL")
+		require.NotContains(t, response.Body.String(), "concept/held-a")
 		return response
 	}
 	get(base+"/concept/held-ab", http.StatusNotFound)
@@ -107,6 +116,8 @@ func TestWikiAssetLocalBrowserHeldProjectionMountedPostgres(t *testing.T) {
 	require.EqualValues(t, 1, listed.Total)
 	require.Len(t, listed.Pages, 1)
 	require.Equal(t, "healthy-b", listed.Pages[0].ID)
+	require.Equal(t, types.StringArray{"concept/healthy-b"}, listed.Pages[0].InLinks)
+	require.Empty(t, listed.Pages[0].ParentSlug)
 	require.NoError(t, json.Unmarshal(get(base+"?query=held", http.StatusOK).Body.Bytes(), &listed))
 	require.Zero(t, listed.Total)
 	require.Empty(t, listed.Pages)
