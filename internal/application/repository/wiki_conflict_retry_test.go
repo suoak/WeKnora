@@ -76,25 +76,45 @@ func settlementFixture(t *testing.T, db *gorm.DB) (context.Context, int64) {
 	if db.Name() == "sqlite" {
 		require.NoError(t, db.Exec(knowledgeFinalizingTestDDL).Error)
 	}
-	require.NoError(t, db.Exec(`CREATE TABLE IF NOT EXISTS knowledge_processing_spans (knowledge_id TEXT, attempt INTEGER)`).Error)
-	require.NoError(t, db.Exec(`INSERT INTO knowledges (id,tenant_id,knowledge_base_id,parse_status,pending_subtasks_count) VALUES ('doc-1',1,'kb-1','finalizing',1)`).Error)
+	require.NoError(t, db.Exec(
+		`CREATE TABLE IF NOT EXISTS knowledge_processing_spans (knowledge_id TEXT, attempt INTEGER)`,
+	).Error)
+	require.NoError(t, db.Exec(
+		`INSERT INTO knowledges (id,tenant_id,knowledge_base_id,parse_status,pending_subtasks_count) `+
+			`VALUES ('doc-1',1,'kb-1','finalizing',1)`,
+	).Error)
 	require.NoError(t, db.Exec(`INSERT INTO knowledge_processing_spans VALUES ('doc-1',1)`).Error)
 	stamp := time.Now().UTC().Truncate(time.Microsecond)
-	op := makePendingOp(types.TypeWikiIngest, types.TaskScopeKnowledgeBase, "kb-1", "ingest", "doc-1", []byte(`{"knowledge_id":"doc-1","attempt":1}`))
+	op := makePendingOp(
+		types.TypeWikiIngest, types.TaskScopeKnowledgeBase, "kb-1", "ingest", "doc-1",
+		[]byte(`{"knowledge_id":"doc-1","attempt":1}`),
+	)
 	op.ClaimedAt = &stamp
 	require.NoError(t, db.Create(op).Error)
-	payload, err := json.Marshal(WikiConflictRetryState{Version: 6, OpID: op.ID, KnowledgeID: "doc-1", ConflictCount: 6})
+	payload, err := json.Marshal(
+		WikiConflictRetryState{Version: 6, OpID: op.ID, KnowledgeID: "doc-1", ConflictCount: 6},
+	)
 	require.NoError(t, err)
-	require.NoError(t, db.Create(&types.TaskPendingOp{TenantID: 1, TaskType: WikiConflictRetryTaskType, Scope: WikiConflictRetryScope, ScopeID: "kb-1", Op: "retry", DedupKey: wikiConflictDedupKey(op.ID), Payload: payload, FailCount: 6}).Error)
+	require.NoError(t, db.Create(&types.TaskPendingOp{
+		TenantID: 1, TaskType: WikiConflictRetryTaskType, Scope: WikiConflictRetryScope,
+		ScopeID: "kb-1", Op: "retry", DedupKey: wikiConflictDedupKey(op.ID), Payload: payload, FailCount: 6,
+	}).Error)
 	return types.WithWikiClaimOwner(context.Background(), 1, "kb-1", map[int64]time.Time{op.ID: stamp}), op.ID
 }
 
 func settleFixture(ctx context.Context, db *gorm.DB, opID int64, exhausted bool, attempt int) error {
 	if exhausted {
-		return SettleExhaustedWikiConflict(ctx, NewWikiPageRepository(db), NewTaskDeadLetterRepository(db), 1, "kb-1", opID, 6,
-			&types.TaskDeadLetter{TenantID: 1, TaskType: types.TypeWikiIngest, Scope: types.TaskScopeKnowledgeBase, ScopeID: "kb-1", RelatedID: "doc-1", FailCount: 6}, "doc-1", attempt)
+		return SettleExhaustedWikiConflict(
+			ctx, NewWikiPageRepository(db), NewTaskDeadLetterRepository(db), 1, "kb-1", opID, 6,
+			&types.TaskDeadLetter{
+				TenantID: 1, TaskType: types.TypeWikiIngest, Scope: types.TaskScopeKnowledgeBase,
+				ScopeID: "kb-1", RelatedID: "doc-1", FailCount: 6,
+			}, "doc-1", attempt,
+		)
 	}
-	return SettleConsumedWikiPendingOps(ctx, NewWikiPageRepository(db), 1, "kb-1", []int64{opID}, map[string]int{"doc-1": attempt})
+	return SettleConsumedWikiPendingOps(
+		ctx, NewWikiPageRepository(db), 1, "kb-1", []int64{opID}, map[string]int{"doc-1": attempt},
+	)
 }
 
 func assertSettlementKnowledge(t *testing.T, db *gorm.DB, count int, status string) {
@@ -128,8 +148,12 @@ func TestWikiSettlementAttemptFence(t *testing.T) {
 			t.Run(fmt.Sprintf("archive_%v/%s", exhausted, tc.name), func(t *testing.T) {
 				db := setupTaskQueueTestDB(t)
 				ctx, id := settlementFixture(t, db)
-				require.NoError(t, db.Exec(`UPDATE knowledges SET tenant_id=?, knowledge_base_id=?`, tc.tenant, tc.kb).Error)
-				require.NoError(t, db.Exec(`INSERT INTO knowledge_processing_spans VALUES ('doc-1',?)`, tc.latest).Error)
+				require.NoError(t, db.Exec(
+					`UPDATE knowledges SET tenant_id=?, knowledge_base_id=?`, tc.tenant, tc.kb,
+				).Error)
+				require.NoError(t, db.Exec(
+					`INSERT INTO knowledge_processing_spans VALUES ('doc-1',?)`, tc.latest,
+				).Error)
 				require.NoError(t, settleFixture(ctx, db, id, exhausted, tc.attempt))
 				if tc.drains {
 					assertSettlementKnowledge(t, db, 0, "completed")
@@ -149,18 +173,20 @@ func TestWikiSettlementDeadLetterRollback(t *testing.T) {
 	ctx, id := settlementFixture(t, db)
 	injected := errors.New("pending delete failed after native DL insert")
 	insertObserved := false
-	require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("test:pending_delete_failure", func(tx *gorm.DB) {
-		if tx.Statement.Table != "task_pending_ops" {
-			return
-		}
-		var count int64
-		if err := tx.Session(&gorm.Session{NewDB: true}).Model(&types.TaskDeadLetter{}).Count(&count).Error; err != nil {
-			tx.AddError(err)
-			return
-		}
-		insertObserved = count == 1
-		tx.AddError(injected)
-	}))
+	require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register(
+		"test:pending_delete_failure", func(tx *gorm.DB) {
+			if tx.Statement.Table != "task_pending_ops" {
+				return
+			}
+			var count int64
+			if err := tx.Session(&gorm.Session{NewDB: true}).
+				Model(&types.TaskDeadLetter{}).Count(&count).Error; err != nil {
+				_ = tx.AddError(err)
+				return
+			}
+			insertObserved = count == 1
+			_ = tx.AddError(injected)
+		}))
 	require.ErrorIs(t, settleFixture(ctx, db, id, true, 1), injected)
 	require.True(t, insertObserved, "native DL insert must succeed before injected delete failure")
 	var count int64
@@ -178,11 +204,16 @@ func TestWikiSettlementStaleClaimAndVersionFence(t *testing.T) {
 			ctx, id := settlementFixture(t, db)
 			owner, ok := types.WikiClaimOwnerFromContext(ctx)
 			require.True(t, ok)
-			stale := types.WithWikiClaimOwner(context.Background(), 1, "kb-1", map[int64]time.Time{id: owner.Claims[id].Add(-time.Minute)})
+			stale := types.WithWikiClaimOwner(
+				context.Background(), 1, "kb-1",
+				map[int64]time.Time{id: owner.Claims[id].Add(-time.Minute)},
+			)
 			require.ErrorIs(t, settleFixture(stale, db, id, exhausted, 1), types.ErrWikiClaimChanged)
 			if exhausted {
-				require.ErrorIs(t, SettleExhaustedWikiConflict(ctx, NewWikiPageRepository(db), NewTaskDeadLetterRepository(db), 1, "kb-1", id, 7,
-					&types.TaskDeadLetter{TenantID: 1, TaskType: types.TypeWikiIngest}, "doc-1", 1), types.ErrWikiClaimChanged)
+				require.ErrorIs(t, SettleExhaustedWikiConflict(
+					ctx, NewWikiPageRepository(db), NewTaskDeadLetterRepository(db), 1, "kb-1", id, 7,
+					&types.TaskDeadLetter{TenantID: 1, TaskType: types.TypeWikiIngest}, "doc-1", 1,
+				), types.ErrWikiClaimChanged)
 			}
 			var count int64
 			require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&count).Error)
@@ -208,7 +239,10 @@ func TestWikiSettlementRejectsNonTransactionalDeadLetter(t *testing.T) {
 	db := setupTaskQueueTestDB(t)
 	ctx, id := settlementFixture(t, db)
 	wrapper := &unsupportedWikiDeadLetter{TaskDeadLetterRepository: NewTaskDeadLetterRepository(db)}
-	err := SettleExhaustedWikiConflict(ctx, NewWikiPageRepository(db), wrapper, 1, "kb-1", id, 6, &types.TaskDeadLetter{}, "doc-1", 1)
+	err := SettleExhaustedWikiConflict(
+		ctx, NewWikiPageRepository(db), wrapper, 1, "kb-1", id, 6,
+		&types.TaskDeadLetter{}, "doc-1", 1,
+	)
 	require.ErrorIs(t, err, ErrWikiCheckpointUnavailable)
 	require.False(t, wrapper.inserted)
 	assertSettlementKnowledge(t, db, 1, "finalizing")
@@ -240,18 +274,23 @@ func TestWikiSettlementPostgresReparseWins(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = sqlDB.Close() })
 			require.NoError(t, db.AutoMigrate(&types.TaskPendingOp{}, &types.TaskDeadLetter{}))
-			require.NoError(t, db.Exec(`CREATE TABLE knowledges (id TEXT PRIMARY KEY, tenant_id BIGINT, knowledge_base_id TEXT, parse_status TEXT, pending_subtasks_count INTEGER, error_message TEXT, processed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ, deleted_at TIMESTAMPTZ)`).Error)
+			require.NoError(t, db.Exec(
+				`CREATE TABLE knowledges (id TEXT PRIMARY KEY, tenant_id BIGINT, `+
+					`knowledge_base_id TEXT, parse_status TEXT, pending_subtasks_count INTEGER, `+
+					`error_message TEXT, processed_at TIMESTAMPTZ, updated_at TIMESTAMPTZ, deleted_at TIMESTAMPTZ)`,
+			).Error)
 			ctx, id := settlementFixture(t, db)
 			// The service already captured attempt 1. Pause immediately before
 			// settlement takes the knowledge lock; a real second connection opens
 			// attempt 2 and seeds its counter under the same write lock first.
 			beforeLock, resume := make(chan struct{}), make(chan struct{})
 			var pauseOnce sync.Once
-			require.NoError(t, db.Callback().Update().Before("gorm:update").Register("test:before_knowledge_lock", func(tx *gorm.DB) {
-				if tx.Statement.Table == "knowledges" {
-					pauseOnce.Do(func() { close(beforeLock); <-resume })
-				}
-			}))
+			require.NoError(t, db.Callback().Update().Before("gorm:update").Register(
+				"test:before_knowledge_lock", func(tx *gorm.DB) {
+					if tx.Statement.Table == "knowledges" {
+						pauseOnce.Do(func() { close(beforeLock); <-resume })
+					}
+				}))
 			done := make(chan error, 1)
 			go func() { done <- settleFixture(ctx, db, id, exhausted, 1) }()
 			select {
@@ -261,7 +300,9 @@ func TestWikiSettlementPostgresReparseWins(t *testing.T) {
 				t.Fatal("settlement did not reach knowledge lock")
 			}
 			reparseErr := db.Transaction(func(tx *gorm.DB) error {
-				if err := tx.Exec(`UPDATE knowledges SET pending_subtasks_count=2,parse_status='finalizing' WHERE id='doc-1'`).Error; err != nil {
+				if err := tx.Exec(
+					`UPDATE knowledges SET pending_subtasks_count=2,parse_status='finalizing' WHERE id='doc-1'`,
+				).Error; err != nil {
 					return err
 				}
 				return tx.Exec(`INSERT INTO knowledge_processing_spans VALUES ('doc-1',2)`).Error
@@ -490,7 +531,8 @@ func TestWikiConflictRetry_AtomicSettlementAndStaleOwnerFencing(t *testing.T) {
 	require.Empty(t, dls)
 	var subCount int
 	var parseStatus string
-	require.NoError(t, db.Table("knowledges").Select("pending_subtasks_count").Where("id='doc-1'").Scan(&subCount).Error)
+	require.NoError(t, db.Table("knowledges").Select("pending_subtasks_count").
+		Where("id='doc-1'").Scan(&subCount).Error)
 	require.NoError(t, db.Table("knowledges").Select("parse_status").Where("id='doc-1'").Scan(&parseStatus).Error)
 	require.Equal(t, 1, subCount)
 	require.Equal(t, "finalizing", parseStatus)
@@ -518,7 +560,8 @@ func TestWikiConflictRetry_AtomicSettlementAndStaleOwnerFencing(t *testing.T) {
 	var op1Count int64
 	require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", op1.ID).Count(&op1Count).Error)
 	require.Zero(t, op1Count)
-	require.NoError(t, db.Table("knowledges").Select("pending_subtasks_count").Where("id='doc-1'").Scan(&subCount).Error)
+	require.NoError(t, db.Table("knowledges").Select("pending_subtasks_count").
+		Where("id='doc-1'").Scan(&subCount).Error)
 	require.Equal(t, 0, subCount)
 	// op2 sidecar budget remains untouched!
 	_, _, op2After, err := CheckWikiConflictRetryEligibility(ctx, wikiRepo, 1, "kb-1", op2.ID, base)

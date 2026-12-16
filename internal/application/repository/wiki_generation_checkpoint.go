@@ -246,7 +246,8 @@ persistence_status IN ('not_observed','generated','persistence_pending')`,
 				return nil
 			}
 			if row.LastErrorClass == WikiCheckpointErrorStrictTableReview {
-				// Retain strict review state/result digest for operator inspection, but never restore as reusable output.
+				// Retain strict review state/result digest for operator inspection,
+				// but never restore as reusable output.
 				return ErrWikiCheckpointConflict
 			}
 			if err := tx.Table("wiki_generation_checkpoints").Where(

@@ -61,7 +61,8 @@ func TestWikiPageCheckpointPostgresRefusalInvalidationAndBoundedCorrection(t *te
 			Usage:        types.TokenUsage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15},
 		}
 		if strings.Contains(body, "<row_preservation_correction>") {
-			resp.Content = "SUMMARY: full ledger with addition\n\n" + ledger("PMP", "RowA", "RowB", "RowC", "RowD", "RowE")
+			resp.Content = "SUMMARY: full ledger with addition\n\n" +
+				ledger("PMP", "RowA", "RowB", "RowC", "RowD", "RowE")
 		} else {
 			// Initial attempt drops RowC and RowD (50% > 20% guard limit).
 			resp.Content = "SUMMARY: truncated ledger\n\n" + ledger("PMP", "RowA", "RowB")
@@ -209,17 +210,21 @@ func TestWikiPageCheckpointPostgresLegacyRefusedCheckpointsNotRestoredAndNoSpin(
 					"state":            legacyState.state,
 					"last_error_class": legacyState.lastErr,
 					"result_json":      string(badResult),
-					"result_sha256":    physicalDigest(repository.WikiCheckpointResult{Content: "SUMMARY: legacy dropped\n\n" + ledger("PMP", "RowA", "RowB"), FinishReason: "stop"}),
+					"result_sha256": physicalDigest(repository.WikiCheckpointResult{
+						Content: "SUMMARY: legacy dropped\n\n" + ledger("PMP", "RowA", "RowB"), FinishReason: "stop",
+					}),
 				}).Error)
 
 			beforeCalls := calls.Load()
 			// Retry #1: legacy checkpoint must NOT be restored/persisted; invalidated + 1 correction call attempted.
 			fresh := checkpointSourceContext(t, pages.repo)
-			changed, _, _, reduceErr := svc.reduceSlugUpdates(fresh, model, "public-two", page.Slug, []SlugUpdate{update}, 1,
+			changed, _, _, reduceErr := svc.reduceSlugUpdates(
+				fresh, model, "public-two", page.Slug, []SlugUpdate{update}, 1,
 				svc.newWikiBatchContext("public-two", nil), nil)
 			require.ErrorIs(t, reduceErr, ErrWikiWriteDroppedTableRows)
 			require.False(t, changed)
-			require.EqualValues(t, beforeCalls+1, calls.Load(), "legacy checkpoint skipped; only 1 bounded correction call allowed")
+			require.EqualValues(t, beforeCalls+1, calls.Load(),
+				"legacy checkpoint skipped; only 1 bounded correction call allowed")
 
 			var state, errClass string
 			require.NoError(t, f.DB.Table("wiki_generation_checkpoints").
@@ -231,13 +236,16 @@ func TestWikiPageCheckpointPostgresLegacyRefusedCheckpointsNotRestoredAndNoSpin(
 			require.Equal(t, "failed", state)
 			require.Equal(t, repository.WikiCheckpointErrorTableRowLossRefused, errClass)
 
-			// Retry #2: both initial and correction checkpoints are failed/table_row_preservation_refused -> ZERO model calls.
+			// Retry #2: both initial and correction checkpoints are failed/table_row_preservation_refused
+			// -> ZERO model calls.
 			fresh2 := checkpointSourceContext(t, pages.repo)
-			changed, _, _, reduceErr = svc.reduceSlugUpdates(fresh2, model, "public-two", page.Slug, []SlugUpdate{update}, 1,
+			changed, _, _, reduceErr = svc.reduceSlugUpdates(
+				fresh2, model, "public-two", page.Slug, []SlugUpdate{update}, 1,
 				svc.newWikiBatchContext("public-two", nil), nil)
 			require.ErrorIs(t, reduceErr, ErrWikiWriteDroppedTableRows)
 			require.False(t, changed)
-			require.EqualValues(t, beforeCalls+1, calls.Load(), "refused checkpoints must never spin or reissue model calls")
+			require.EqualValues(t, beforeCalls+1, calls.Load(),
+				"refused checkpoints must never spin or reissue model calls")
 
 			// Stored page must remain untouched at v1.
 			stored, err := pages.GetPageBySlug(fresh2, "public-two", page.Slug)
@@ -375,7 +383,9 @@ func TestWikiPageCheckpointPostgresDeniesCorrectionForStrictRetractUnknownAndCap
 		f := wikiCheckpointFixture(t)
 		var calls atomic.Int64
 		var svc *wikiIngestService
-		knowledge := &wikiConflictTestKnowledge{KnowledgeService: mvpLiveKnowledge{repo: repository.NewKnowledgeRepository(f.DB)}}
+		knowledge := &wikiConflictTestKnowledge{
+			KnowledgeService: mvpLiveKnowledge{repo: repository.NewKnowledgeRepository(f.DB)},
+		}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, _ := io.ReadAll(r.Body)
 			id := calls.Add(1)

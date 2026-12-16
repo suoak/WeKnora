@@ -153,8 +153,10 @@ func TestSpanTracker_CancelSpanDoesNotRewriteTerminalTargetOrCancelItsChildren(t
 		StartedAt: &started,
 	}))
 
-	span := &Span{KnowledgeID: "kid", Attempt: 1, SpanID: "summary-done", Name: "postprocess.summary",
-		Kind: types.SpanKindSubSpan, StartedAt: time.Now()}
+	span := &Span{
+		KnowledgeID: "kid", Attempt: 1, SpanID: "summary-done", Name: "postprocess.summary",
+		Kind: types.SpanKindSubSpan, StartedAt: time.Now(),
+	}
 	tracker.CancelSpan(ctx, span, "INPUT_SNAPSHOT_CHANGED", "must not overwrite", errors.New("must not overwrite"))
 
 	target, err := repo.GetSpan(ctx, "kid", 1, "summary-done")
@@ -216,7 +218,9 @@ type cancelSpanFaultRepo struct {
 	descendantCalls int
 }
 
-func (r *cancelSpanFaultRepo) GetSpan(ctx context.Context, knowledgeID string, attempt int, spanID string) (*types.KnowledgeProcessingSpan, error) {
+func (r *cancelSpanFaultRepo) GetSpan(
+	ctx context.Context, knowledgeID string, attempt int, spanID string,
+) (*types.KnowledgeProcessingSpan, error) {
 	if r.getErr != nil {
 		return nil, r.getErr
 	}
@@ -270,7 +274,9 @@ type cancelSpanRaceRepo struct {
 	release chan struct{}
 }
 
-func (r *cancelSpanRaceRepo) GetSpan(ctx context.Context, knowledgeID string, attempt int, spanID string) (*types.KnowledgeProcessingSpan, error) {
+func (r *cancelSpanRaceRepo) GetSpan(
+	ctx context.Context, knowledgeID string, attempt int, spanID string,
+) (*types.KnowledgeProcessingSpan, error) {
 	row, err := r.KnowledgeSpanRepository.GetSpan(ctx, knowledgeID, attempt, spanID)
 	select {
 	case r.read <- struct{}{}:

@@ -84,8 +84,8 @@ func ordinaryTaskSourceEligible(row ordinaryTaskSource) bool {
 	if row.Channel != types.ChannelWeb && row.Channel != types.ChannelAPI {
 		return false
 	}
-	if !(row.Type == "file" && row.Source == "" && row.FilePath != "" ||
-		row.Type == types.KnowledgeTypeManual && row.Source == types.KnowledgeTypeManual && row.FilePath == "") {
+	if (row.Type != "file" || row.Source != "" || row.FilePath == "") &&
+		(row.Type != types.KnowledgeTypeManual || row.Source != types.KnowledgeTypeManual || row.FilePath != "") {
 		return false
 	}
 	metadata, err := row.Metadata.Map()
@@ -113,9 +113,11 @@ func (s *FeishuPersonalService) ordinaryTaskReadContext(
 	load := func(db *gorm.DB) (ordinaryTaskSource, error) {
 		var row ordinaryTaskSource
 		projection := "metadata"
-		if db.Dialector.Name() == "postgres" {
+		if db.Name() == "postgres" {
 			// Inspect source keys and a digest, never project the manual body before admission.
-			projection = "(metadata::jsonb - 'content') AS metadata, encode(sha256(convert_to(COALESCE(metadata::jsonb->>'content',''),'UTF8')),'hex') AS content_hash, COALESCE(jsonb_typeof(metadata::jsonb->'content') = 'string', false) AS content_is_string"
+			projection = "(metadata::jsonb - 'content') AS metadata, " +
+				"encode(sha256(convert_to(COALESCE(metadata::jsonb->>'content',''),'UTF8')),'hex') AS content_hash, " +
+				"COALESCE(jsonb_typeof(metadata::jsonb->'content') = 'string', false) AS content_is_string"
 		}
 		err := db.Table("knowledges").Select(
 			`id,tenant_id,knowledge_base_id,channel,type,source,file_path,parse_status,`+projection+`,
@@ -123,7 +125,7 @@ COALESCE((SELECT MAX(attempt) FROM knowledge_processing_spans s
 WHERE s.knowledge_id=knowledges.id),0) AS latest_attempt`,
 		).Where("id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL",
 			binding.KnowledgeID, binding.TenantID, binding.KnowledgeBaseID).Scan(&row).Error
-		if err == nil && db.Dialector.Name() != "postgres" {
+		if err == nil && db.Name() != "postgres" {
 			m, e := row.Metadata.Map()
 			if e != nil {
 				return row, e
@@ -201,7 +203,8 @@ WHERE s.knowledge_id=knowledges.id),0) AS latest_attempt`,
 			}
 			var roots []struct{ Metadata types.JSON }
 			if err := s.db.WithContext(ctx).Table("knowledge_processing_spans").Select("metadata").
-				Where("knowledge_id=? AND attempt=? AND kind=?", binding.KnowledgeID, binding.Attempt, types.SpanKindRoot).
+				Where("knowledge_id=? AND attempt=? AND kind=?",
+					binding.KnowledgeID, binding.Attempt, types.SpanKindRoot).
 				Limit(2).Find(&roots).Error; err != nil {
 				return ctx, err
 			}
@@ -225,7 +228,8 @@ WHERE s.knowledge_id=knowledges.id),0) AS latest_attempt`,
 		}
 		if !ordinaryTaskSourceEligible(row) || row.FilePath != initial.FilePath ||
 			row.Type != initial.Type || row.Source != initial.Source || row.Channel != initial.Channel ||
-			(initial.Type == types.KnowledgeTypeManual && (row.ManualVersion != initial.ManualVersion || row.ContentHash != initial.ContentHash)) ||
+			(initial.Type == types.KnowledgeTypeManual &&
+				(row.ManualVersion != initial.ManualVersion || row.ContentHash != initial.ContentHash)) ||
 			(manualRefresh && row.ParseStatus != types.ParseStatusCompleted) ||
 			row.LatestAttempt < initial.LatestAttempt || row.LatestAttempt > expectedAttempt {
 			return types.ErrLegacySourceRestricted

@@ -43,7 +43,10 @@ func newRecordingSpanTracker() *recordingSpanTracker {
 func (r *recordingSpanTracker) LatestAttempt(_ context.Context, _ string) int { return 1 }
 
 func (r *recordingSpanTracker) LookupStage(_ context.Context, knowledgeID string, attempt int, stage string) *Span {
-	return &Span{KnowledgeID: knowledgeID, Attempt: attempt, SpanID: "stage-" + stage, Name: stage, Kind: types.SpanKindStage}
+	return &Span{
+		KnowledgeID: knowledgeID, Attempt: attempt, SpanID: "stage-" + stage,
+		Name: stage, Kind: types.SpanKindStage,
+	}
 }
 
 func (r *recordingSpanTracker) BeginSubSpan(_ context.Context, parent *Span, name, kind string, _ types.JSONMap) *Span {
@@ -73,7 +76,9 @@ func (r *recordingSpanTracker) EndSpan(_ context.Context, span *Span, _ types.JS
 	r.events = append(r.events, recordedSpanEvent{SpanName: span.Name, Action: "end"})
 }
 
-func (r *recordingSpanTracker) FailSpan(_ context.Context, span *Span, errorCode, errorMessage string, errorDetail error) {
+func (r *recordingSpanTracker) FailSpan(
+	_ context.Context, span *Span, errorCode, errorMessage string, errorDetail error,
+) {
 	if span == nil {
 		return
 	}
@@ -84,14 +89,17 @@ func (r *recordingSpanTracker) FailSpan(_ context.Context, span *Span, errorCode
 	})
 }
 
-func (r *recordingSpanTracker) CancelSpan(_ context.Context, span *Span, errorCode, errorMessage string, errorDetail error) {
+func (r *recordingSpanTracker) CancelSpan(
+	_ context.Context, span *Span, errorCode, errorMessage string, errorDetail error,
+) {
 	if span == nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, recordedSpanEvent{
-		SpanName: span.Name, Action: "cancel", ErrorCode: errorCode, ErrorMessage: errorMessage, ErrorDetail: errorDetail,
+		SpanName: span.Name, Action: "cancel", ErrorCode: errorCode,
+		ErrorMessage: errorMessage, ErrorDetail: errorDetail,
 	})
 }
 
@@ -108,11 +116,15 @@ type scriptChatModel struct {
 
 func (*scriptChatModel) GetModelID() string   { return "script-model" }
 func (*scriptChatModel) GetModelName() string { return "script-model" }
-func (*scriptChatModel) ChatStream(context.Context, []chat.Message, *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (*scriptChatModel) ChatStream(
+	context.Context, []chat.Message, *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	return nil, errors.New("unused")
 }
 
-func (m *scriptChatModel) Chat(ctx context.Context, messages []chat.Message, _ *chat.ChatOptions) (*types.ChatResponse, error) {
+func (m *scriptChatModel) Chat(
+	ctx context.Context, messages []chat.Message, _ *chat.ChatOptions,
+) (*types.ChatResponse, error) {
 	m.calls++
 	return m.fn(ctx, messages, m.calls)
 }
@@ -183,7 +195,8 @@ func TestWikiIngestSpanClassification_InputSnapshotChangedVsRealError(t *testing
 		tracker := newRecordingSpanTracker()
 		model := &scriptChatModel{fn: func(_ context.Context, msgs []chat.Message, _ int) (*types.ChatResponse, error) {
 			body := msgs[0].Content
-			if strings.Contains(body, "Candidate") || strings.Contains(body, "candidate") || strings.Contains(body, "entities") {
+			if strings.Contains(body, "Candidate") || strings.Contains(body, "candidate") ||
+				strings.Contains(body, "entities") {
 				return &types.ChatResponse{Content: `{"entities":[],"concepts":[]}`, FinishReason: "stop"}, nil
 			}
 			return nil, repository.ErrWikiMCPInputsChanged
@@ -245,16 +258,19 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	f := fixture.New(t)
 	f.PreparePublished(t)
 	require.NoError(t, f.DB.AutoMigrate(&types.TaskPendingOp{}, &types.TaskDeadLetter{}))
-	require.NoError(t, f.DB.Exec("UPDATE knowledges SET parse_status='finalizing', pending_subtasks_count=1 WHERE id='public-two-doc'").Error)
+	require.NoError(t, f.DB.Exec(
+		"UPDATE knowledges SET parse_status='finalizing', pending_subtasks_count=1 WHERE id='public-two-doc'",
+	).Error)
 
 	pendingRepo := repository.NewTaskPendingOpsRepository(f.DB)
 	dlRepo := repository.NewTaskDeadLetterRepository(f.DB)
 	failDLInsert := false
-	require.NoError(t, f.DB.Callback().Create().Before("gorm:create").Register("test:fail_dead_letter", func(tx *gorm.DB) {
-		if failDLInsert && tx.Statement.Table == "task_dead_letters" {
-			tx.AddError(errors.New("dead letter insert failed"))
-		}
-	}))
+	require.NoError(t, f.DB.Callback().Create().Before("gorm:create").Register(
+		"test:fail_dead_letter", func(tx *gorm.DB) {
+			if failDLInsert && tx.Statement.Table == "task_dead_letters" {
+				_ = tx.AddError(errors.New("dead letter insert failed"))
+			}
+		}))
 	wikiRepo := repository.NewWikiPageRepository(f.DB)
 	pages := NewWikiPageService(wikiRepo, nil, nil, nil, nil, nil)
 	queue := &dispatchQueue{}
@@ -310,7 +326,8 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// On the 6th conflict, if dead-letter insert fails, pending row, conflict count, and finalizing slot MUST be retained.
+	// On the 6th conflict, if dead-letter insert fails, pending row, conflict count,
+	// and finalizing slot MUST be retained.
 	failDLInsert = true
 	claimed, err := pendingRepo.ClaimBatch(context.Background(), wikiTaskType, wikiTaskScope, "public-two", 1,
 		time.Now().Add(-time.Hour))
@@ -326,7 +343,8 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	require.NoError(t, f.DB.Model(&types.TaskPendingOp{}).Where("id=?", pendingRow.ID).Count(&remaining).Error)
 	require.EqualValues(t, 1, remaining, "failed dead-letter archive must retain pending row")
 	var subCount int
-	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").Where("id=?", "public-two-doc").Scan(&subCount).Error)
+	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").
+		Where("id=?", "public-two-doc").Scan(&subCount).Error)
 	require.Equal(t, 1, subCount, "failed dead-letter archive must not release finalizing slot")
 
 	// Backfill NextEligibleAt into the past and re-deliver through processWikiIngest while
@@ -368,7 +386,8 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	require.Zero(t, noModel.calls, "re-delivery after failed archive must not call models")
 	require.NoError(t, f.DB.Model(&types.TaskPendingOp{}).Where("id=?", pendingRow.ID).Count(&remaining).Error)
 	require.EqualValues(t, 1, remaining)
-	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").Where("id=?", "public-two-doc").Scan(&subCount).Error)
+	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").
+		Where("id=?", "public-two-doc").Scan(&subCount).Error)
 	require.Equal(t, 1, subCount)
 
 	// Re-deliver once dead-letter insert recovers: stale worker A holding expired claim
@@ -382,7 +401,8 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 	require.ErrorIs(t, staleErr, types.ErrWikiClaimChanged)
 	require.NoError(t, f.DB.Model(&types.TaskPendingOp{}).Where("id=?", pendingRow.ID).Count(&remaining).Error)
 	require.EqualValues(t, 1, remaining)
-	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").Where("id=?", "public-two-doc").Scan(&subCount).Error)
+	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").
+		Where("id=?", "public-two-doc").Scan(&subCount).Error)
 	require.Equal(t, 1, subCount)
 
 	require.NoError(t, svc.processWikiIngest(context.Background(), ingestTask))
@@ -390,7 +410,8 @@ func TestWikiIngestConflictRetry_DoesNotBurnFailBudgetAndArchivesOnExhaustion(t 
 
 	require.NoError(t, f.DB.Model(&types.TaskPendingOp{}).Where("id=?", pendingRow.ID).Count(&remaining).Error)
 	require.Zero(t, remaining)
-	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").Where("id=?", "public-two-doc").Scan(&subCount).Error)
+	require.NoError(t, f.DB.Table("knowledges").Select("pending_subtasks_count").
+		Where("id=?", "public-two-doc").Scan(&subCount).Error)
 	require.Equal(t, 0, subCount)
 
 	dls, _, err := dlRepo.ListByScope(context.Background(), wikiTaskScope, "public-two", "", 10)
@@ -457,8 +478,11 @@ func TestWikiIngestEarlyConflictBackoff_SkipsModelCalls(t *testing.T) {
 	require.NoError(t, err)
 
 	svc := &wikiIngestService{
-		wikiService:  pages,
-		kbService:    &conflictKBStub{kb: &types.KnowledgeBase{ID: "public-two", TenantID: 1, SummaryModelID: "script-model", IndexingStrategy: types.IndexingStrategy{WikiEnabled: true}}},
+		wikiService: pages,
+		kbService: &conflictKBStub{kb: &types.KnowledgeBase{
+			ID: "public-two", TenantID: 1, SummaryModelID: "script-model",
+			IndexingStrategy: types.IndexingStrategy{WikiEnabled: true},
+		}},
 		modelService: &conflictModelStub{model: model},
 		knowledgeSvc: mvpLiveKnowledge{repo: repository.NewKnowledgeRepository(f.DB)},
 		pendingRepo:  pendingRepo,

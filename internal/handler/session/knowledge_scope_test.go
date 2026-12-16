@@ -281,7 +281,7 @@ type webScopeCatalogPayload struct {
 	} `json:"data"`
 }
 
-func serveKnowledgeScopeCatalog(h *Handler, ctx context.Context) *httptest.ResponseRecorder {
+func serveKnowledgeScopeCatalog(ctx context.Context, h *Handler) *httptest.ResponseRecorder {
 	router := gin.New()
 	router.Use(middleware.ErrorHandler())
 	router.GET("/catalog", h.KnowledgeScopeCatalog)
@@ -297,7 +297,7 @@ func TestKnowledgeScopeCatalogReportsServerRolloutCapability(t *testing.T) {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			withScopedRetrievalWired(t, enabled)
 			h, _ := webScopeFixture()
-			recorder := serveKnowledgeScopeCatalog(h, webPrincipalContext("user-a", 1, types.TenantRoleOwner))
+			recorder := serveKnowledgeScopeCatalog(webPrincipalContext("user-a", 1, types.TenantRoleOwner), h)
 			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 			var payload webScopeCatalogPayload
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
@@ -372,7 +372,7 @@ func TestKnowledgeScopeCatalogDisabledReturnsEmptyCapabilityWithoutMetadataAcces
 	ctx := webPrincipalContext("user-a", 1, types.TenantRoleOwner)
 
 	t.Run("nil resolver and nil metadata services", func(t *testing.T) {
-		recorder := serveKnowledgeScopeCatalog(&Handler{}, ctx)
+		recorder := serveKnowledgeScopeCatalog(ctx, &Handler{})
 		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 		var payload webScopeCatalogPayload
 		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
@@ -394,7 +394,7 @@ func TestKnowledgeScopeCatalogDisabledReturnsEmptyCapabilityWithoutMetadataAcces
 			tenantService:        tenants,
 			knowledgebaseService: kbs,
 		}
-		recorder := serveKnowledgeScopeCatalog(h, ctx)
+		recorder := serveKnowledgeScopeCatalog(ctx, h)
 		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
 		var payload webScopeCatalogPayload
 		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
@@ -412,14 +412,14 @@ func TestKnowledgeScopeCatalogDisabledReturnsEmptyCapabilityWithoutMetadataAcces
 	})
 
 	t.Run("direct handler without authenticated principal still returns 401", func(t *testing.T) {
-		recorder := serveKnowledgeScopeCatalog(&Handler{}, context.Background())
+		recorder := serveKnowledgeScopeCatalog(context.Background(), &Handler{})
 		assert.Equal(t, http.StatusUnauthorized, recorder.Code, recorder.Body.String())
 	})
 
 	t.Run("non-Web principal still returns 403", func(t *testing.T) {
 		nonWeb := context.Background()
 		nonWeb = types.WithPrincipal(nonWeb, types.Principal{Type: types.PrincipalAPITenant, ID: "key-1"})
-		recorder := serveKnowledgeScopeCatalog(&Handler{}, nonWeb)
+		recorder := serveKnowledgeScopeCatalog(nonWeb, &Handler{})
 		assert.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
 	})
 }
@@ -508,13 +508,13 @@ func TestKnowledgeScopeCatalogRejectsNonWebPrincipal(t *testing.T) {
 			withScopedRetrievalWired(t, enabled)
 			ctx := context.Background()
 			ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalEmbedVisitor, ID: "visitor-1"})
-			recorder := serveKnowledgeScopeCatalog(&Handler{}, ctx)
+			recorder := serveKnowledgeScopeCatalog(ctx, &Handler{})
 			assert.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
 		})
 	}
 
 	withScopedRetrievalWired(t, false)
-	missing := serveKnowledgeScopeCatalog(&Handler{}, context.Background())
+	missing := serveKnowledgeScopeCatalog(context.Background(), &Handler{})
 	assert.Equal(t, http.StatusUnauthorized, missing.Code, missing.Body.String())
 }
 
