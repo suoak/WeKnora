@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -33,6 +34,15 @@ func TestWikiPersonalSnapshotExplicitStoreUsesSameOwnerAndRefusesOtherDB(t *test
 			t.Fatal("wrong store must never reach callback")
 			return nil
 		}), ErrWikiMCPInputsChanged)
+		for _, changed := range []context.Context{
+			types.WithCaller(scoped, types.Caller{TenantID: 1, UserID: "different-caller", Role: types.TenantRoleViewer}),
+			context.WithValue(scoped, types.TenantRoleContextKey, types.TenantRoleAdmin),
+		} {
+			require.ErrorIs(t, current.WithWikiInteractiveSnapshot(changed, func(context.Context, *PersonalWikiStore) error {
+				t.Fatal("changed policy must not enter a nested personal operation")
+				return nil
+			}), ErrWikiMCPInputsChanged)
+		}
 		return nil
 	})
 	require.NoError(t, err)
@@ -40,6 +50,36 @@ func TestWikiPersonalSnapshotExplicitStoreUsesSameOwnerAndRefusesOtherDB(t *test
 		t.Fatal("expired owner callback")
 		return nil
 	}), ErrWikiMCPInputsChanged)
+}
+
+func TestWikiPersonalSnapshotPreservesCallerOwnedTransaction(t *testing.T) {
+	ctx, db, _ := wikiSnapshotFixture(t)
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	defer tx.Rollback()
+	require.NoError(t, tx.Exec("CREATE TABLE personal_parent_marker(value INTEGER)").Error)
+	store := &PersonalWikiStore{DB: tx}
+	require.NoError(t, store.WithWikiInteractiveSnapshot(ctx, func(_ context.Context, current *PersonalWikiStore) error {
+		return current.DB.Exec("INSERT INTO personal_parent_marker VALUES(1)").Error
+	}))
+	require.NoError(t, tx.Exec("INSERT INTO personal_parent_marker VALUES(2)").Error, "parent remains active")
+	var count int64
+	require.NoError(t, tx.Raw("SELECT COUNT(*) FROM personal_parent_marker").Scan(&count).Error)
+	require.EqualValues(t, 2, count)
+	require.NoError(t, tx.Rollback().Error)
+	require.NoError(t, db.Raw("SELECT COUNT(*) FROM sqlite_master WHERE name='personal_parent_marker'").Scan(&count).Error)
+	require.Zero(t, count, "operation never commits a caller-owned transaction")
+}
+
+func TestWikiPersonalSnapshotNonInteractiveDoesNotStartOwner(t *testing.T) {
+	_, db, _ := wikiSnapshotFixture(t)
+	ctx := context.Background()
+	require.NoError(t, (&PersonalWikiStore{DB: db}).WithWikiInteractiveSnapshot(ctx, func(current context.Context, store *PersonalWikiStore) error {
+		require.True(t, current == ctx)
+		require.Nil(t, current.Value(wikiSQLiteSnapshotKey{}))
+		require.True(t, wikiSamePool(db.Statement.ConnPool, store.DB.Statement.ConnPool))
+		return nil
+	}))
 }
 
 func TestWikiPersonalSnapshotDiscardsFailureAndPreservesCancellation(t *testing.T) {
