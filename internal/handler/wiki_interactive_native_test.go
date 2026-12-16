@@ -81,8 +81,11 @@ func TestWikiAssetInteractiveMountedRealPublicationPostgres(t *testing.T) {
 			db, err = types.EnableAssetLifecycleGuards(db)
 			require.NoError(t, err)
 			repo := repository.NewWikiPageRepository(db)
-			proof, err := repository.BeginWikiMCPGeneration(context.Background(), repo, "public-two")
+			proof, selection, err := repository.BeginWikiDocumentRefreshGeneration(
+				types.WithExecutionTenant(context.Background(), 1), repo, "public-two", "public-two-doc", b.ID)
 			require.NoError(t, err)
+			require.True(t, selection.Eligible["public-two-doc"])
+			require.True(t, selection.Eligible[b.ID])
 			page := &types.WikiPage{
 				ID: "interactive-main", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/b",
 				Title: "B", Content: "Current independent B [[concept/a|PRIVATE_CANONICAL_A]] " +
@@ -100,8 +103,12 @@ func TestWikiAssetInteractiveMountedRealPublicationPostgres(t *testing.T) {
 			// A+B-produced body. Trace the actual producer inputs separately;
 			// an untraced broad proof legitimately retains A in the B seal and
 			// must be denied after A is trashed in selected mode.
-			proofB, _ := repository.StartWikiInputTrace(proof, b.ID)
-			proofA, _ := repository.StartWikiInputTrace(proof, "public-two-doc")
+			proofB, traceB := repository.StartWikiInputTrace(proof, b.ID)
+			proofA, traceA := repository.StartWikiInputTrace(proof, "public-two-doc")
+			require.NotNil(t, traceB)
+			require.NotNil(t, traceA)
+			require.True(t, repository.WikiInputTraceActive(proofB))
+			require.True(t, repository.WikiInputTraceActive(proofA))
 			require.NoError(t, repo.Create(proofB, page))
 			require.NoError(t, repo.Create(proofA, a))
 			var originalSeal repository.WikiMCPProvenance
