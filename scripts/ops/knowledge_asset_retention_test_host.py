@@ -190,7 +190,7 @@ try:
   # the outer compile-and-run deadline.
   'go','test','-json','-race','-p=2','-count=1','-timeout=20m']
  if METADATA_SQL:
-  command+=['-run','^(TestWikiAssetMetadata|TestWikiPublishedNullExtraction|TestAssetWikiExplicitProjectionPredicate)',
+  command+=['-run','^(TestWikiAssetMetadata|TestWikiMetadata|TestWikiPublishedNullExtraction|TestAssetWikiExplicitProjectionPredicate)',
    './internal/types']
  elif PARENT_LOCKS:
   command+=['-run','^TestAsset(ExactParent|OrdinaryFailure|OrdinaryRouting|OrdinarySuperseded|ExactChunk|WorkspaceSnapshot|OrdinaryWriter)',
