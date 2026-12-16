@@ -24,7 +24,7 @@ import (
 // branch. Every seal below is issued by the production generation/seal code;
 // no test computes or assigns a source/content seal hash.
 func TestWikiMetadataGenuineLegacySealRecapturePostgres(t *testing.T) {
-	for _, mode := range []string{"success", "receipt_failure"} {
+	for _, mode := range []string{"success", "receipt_failure", "missing_repaired_receipt", "reconciled_receipt"} {
 		t.Run(mode, func(t *testing.T) { wikiMetadataGenuineLifecycle(t, mode) })
 	}
 }
@@ -103,6 +103,18 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	require.NoError(t, db.Table("task_pending_ops").Where("scope=?", types.WikiAssetMetadataAttestationScope).
 		Count(&receipts).Error)
 	require.Zero(t, receipts)
+	if mode == "missing_repaired_receipt" {
+		cleaner := repository.NewTaskPendingOpsRepository(db).(interface {
+			DeleteByScope(context.Context, string, string) error
+		})
+		require.NoError(t, cleaner.DeleteByScope(ctx, "wiki_asset_repair", "public-two"))
+	}
+	if mode == "reconciled_receipt" {
+		// Representative historical scheduling state; no page, source, hold
+		// or seal bytes change, and the read fence must remain in force.
+		require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("scope='wiki_asset_repair' AND scope_id=?",
+			"public-two").Update("op", "reconciled").Error)
+	}
 	for _, selected := range []bool{false, true} {
 		t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", map[bool]string{false: "false", true: "true"}[selected])
 		t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
@@ -174,6 +186,25 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	require.Equal(t, types.StringArray{b.ID}, visible.SourceRefs)
 	require.NotContains(t, visible.Aliases, "A_ONLY_REVOKED_ALIAS")
 	require.NoError(t, types.CheckLegacyReadScope(db.WithContext(read)))
+	if mode == "success" {
+		linker := repo.(interface {
+			UpdateBacklink(context.Context, string, string, string, bool) error
+		})
+		before, err := types.WikiAssetMetadataPhysicalDigest(db, "page", next.ID, 1, "public-two")
+		require.NoError(t, err)
+		foreign := types.WithExecutionTenant(read, 2)
+		require.Error(t, linker.UpdateBacklink(foreign, "public-two", next.Slug, sibling.Slug, true))
+		after, err := types.WikiAssetMetadataPhysicalDigest(db, "page", next.ID, 1, "public-two")
+		require.NoError(t, err)
+		require.Equal(t, before, after, "foreign execution tenant must not inspect then mutate the local target")
+		writeRead := types.WithLegacyReadScope(read)
+		require.NoError(t, linker.UpdateBacklink(writeRead, "public-two", next.Slug, sibling.Slug, true))
+		require.NoError(t, types.CheckLegacyReadScope(db.WithContext(writeRead)),
+			"write-internal observations must not contaminate the shared response scope")
+		require.NoError(t, linker.UpdateBacklink(writeRead, "public-two", next.Slug, sibling.Slug, false))
+		require.NoError(t, types.CheckLegacyReadScope(db.WithContext(writeRead)))
+		read = types.WithLegacyReadScope(read) // a subsequent independent browser request
+	}
 	c := b
 	c.ID = "metadata-current-c"
 	c.Title = "Current C"
@@ -223,10 +254,12 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	require.NoError(t, err)
 	require.NoError(t, repo.Create(rejoin, &joined))
 	require.NoError(t, repository.CheckOrdinarySourceSealForTest(rejoin, db, &joined))
+	read = types.WithLegacyReadScope(read) // fresh request after the independent rejoin publication
 	current, err := repo.GetBySlug(read, "public-two", joined.Slug)
 	require.NoError(t, err)
 	require.ElementsMatch(t, []string{a.ID, b.ID}, []string(current.SourceRefs))
 	require.NotContains(t, current.Aliases, "A_ONLY_REVOKED_ALIAS")
+	require.NoError(t, types.CheckLegacyReadScope(db.WithContext(read)))
 	var revisions int64
 	require.NoError(t, db.Table("wiki_page_revisions").Where("page_id=?", page.ID).Count(&revisions).Error)
 	require.Positive(t, revisions, "protected superseded history remains retained")

@@ -11,10 +11,12 @@ import (
 )
 
 type wikiMetadataBookkeeping struct {
-	before  types.WikiPage
-	receipt *types.WikiAssetMetadataReceipt
-	key     string
-	seal    WikiMCPProvenance
+	before           types.WikiPage
+	receipt          *types.WikiAssetMetadataReceipt
+	key              string
+	seal             WikiMCPProvenance
+	authoritySources map[string]bool
+	authorityDigest  string
 }
 
 type wikiMetadataBookkeepingKey struct{}
@@ -197,6 +199,8 @@ func beginWikiMetadataBookkeeping(tx *gorm.DB, proposed *types.WikiPage, mutates
 	if err := verifyWikiProof(tx, &before, proof, false, nil); err != nil {
 		return nil, err
 	}
+	state.authoritySources = set
+	state.authorityDigest = wikiDigest([]any{proof.Sources, proof.Epochs})
 	for _, expected := range endpoints {
 		var current types.WikiPage
 		if err := tx.Where("id=? AND tenant_id=? AND knowledge_base_id=?", expected.ID, before.TenantID,
@@ -251,6 +255,13 @@ func finishWikiMetadataBookkeeping(tx *gorm.DB, state *wikiMetadataBookkeeping, 
 	}
 	if immutable != state.receipt.ImmutableSHA256 {
 		return types.ErrAssetNotVisible
+	}
+	current, err := wikiDependenciesSelected(tx, saved.KnowledgeBaseID, nil, state.authoritySources)
+	if err != nil {
+		return err
+	}
+	if wikiDigest([]any{current.Sources, current.Epochs}) != state.authorityDigest {
+		return ErrWikiMCPInputsChanged
 	}
 	epochs, err := wikiAssetMetadataEpochs(tx, saved, state.receipt.SourceVersions)
 	if err != nil {
