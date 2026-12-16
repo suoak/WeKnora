@@ -156,6 +156,7 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 		"provider_retry", "missing_seal",
 		"unsafe_route", "unsafe_category", "unsafe_parent",
 		"safe_category",
+		"unsupported",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			db, svc, old := wikiPublishedSourceRefreshFixture(t, true, func(page *types.WikiPage) {
@@ -335,6 +336,9 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 			model := &derivedRefreshModel{answer: "{\"supported\":true,\"title\":\"Current B\"," +
 				"\"aliases\":[\"B_CURRENT_ALIAS\"],\"summary\":\"B only\",\"markdown\":\"# " +
 				"Subject\\nCURRENT_B_ONLY_BODY\"}", fail: mode == "provider_retry"}
+			if mode == "unsupported" {
+				model.answer = `{"supported":false,"title":"","aliases":[],"summary":"","markdown":""}`
+			}
 			if mode == "revocation_restored" {
 				model.hook = func() {
 					require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='unmanaged' WHERE "+
@@ -352,6 +356,32 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				nil,
 				&result,
 			)
+			if mode == "unsupported" {
+				require.NoError(t, err)
+				require.False(t, changed)
+				require.Nil(t, result)
+				parked, err := svc.personalWikiProofContext(ctx, "public-two", "other-current")
+				require.NoError(t, err)
+				require.Empty(t, repository.WikiDerivedRefreshTargets(parked, "other-current"))
+				require.Equal(t, 1, model.calls)
+				var pending int64
+				require.NoError(t, db.Table("knowledge_asset_wiki_holds").Where(
+					"page_id=? AND resolved_at IS NULL", old.ID).Count(&pending).Error)
+				require.Positive(t, pending)
+				require.NoError(t, db.Exec("UPDATE chunks SET content=? WHERE knowledge_id=?",
+					"Subject current revised B facts B_CURRENT_ALIAS", "other-current").Error)
+				work, err = svc.personalWikiProofContext(ctx, "public-two", "other-current")
+				require.NoError(t, err)
+				updates = reconcileWikiDerivedRefresh(work, WikiPendingOp{
+					KnowledgeID: "other-current", Op: WikiOpIngest, DerivedRefreshOnly: true,
+				}, nil)
+				require.Len(t, updates, 1)
+				model.answer = `{"supported":true,"title":"Current B","aliases":["B_CURRENT_ALIAS"],` +
+					`"summary":"B only","markdown":"# Subject\nCURRENT_B_ONLY_BODY"}`
+				changed, _, _, err = svc.refreshDerivedWikiPage(
+					work, model, "public-two", old.Slug, updates, 1, nil, &result,
+				)
+			}
 			if mode == "revocation_restored" {
 				require.Error(t, err)
 				require.False(t, changed)

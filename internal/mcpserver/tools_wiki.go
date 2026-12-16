@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/mark3labs/mcp-go/mcp"
 )
@@ -159,6 +160,11 @@ func (s *Server) handleWikiReadPage(ctx context.Context, req mcp.CallToolRequest
 }
 
 func (s *Server) handleWikiIndex(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	origin := ""
+	if s.cfg != nil {
+		origin = s.cfg.FrontendBaseURL
+	}
+	ctx = repository.WithWikiInteractiveRead(ctx, origin)
 	ep, err := endpointFromContext(ctx)
 	if err != nil {
 		return mcp.NewToolResultError("unauthorized"), nil

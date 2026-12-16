@@ -31,7 +31,7 @@ func readWikiBrowserSnapshot[T any](
 		}
 		ctx := c.Request.Context()
 		if c.Request.Method == http.MethodGet {
-			ctx = repository.WithWikiInteractiveRead(ctx)
+			ctx = repository.WithWikiInteractiveRead(ctx, frontendBaseURLFor(h.configInfo))
 		}
 		result, err := read(ctx)
 		if err == nil {

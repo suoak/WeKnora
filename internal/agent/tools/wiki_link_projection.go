@@ -30,7 +30,7 @@ func (p *wikiToolLinkProjection) project(
 		p.read = map[string]bool{}
 		p.visible = map[string]*types.WikiPage{}
 	}
-	slugs, err := repository.WikiInteractiveEndpointSlugs([]*types.WikiPage{page})
+	slugs, err := repository.WikiInteractiveEndpointSlugsWithContext(ctx, []*types.WikiPage{page})
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func (p *wikiToolLinkProjection) project(
 			visible[slug] = endpoint
 		}
 	}
-	return repository.ProjectWikiPageEndpoints(page, visible), nil
+	return repository.ProjectWikiPageEndpointsInContext(ctx, page, visible)
 }
 
 func wikiToolLinkScopeDenied(err error) bool {
