@@ -338,6 +338,68 @@ def empty_root_state(path, owner_uid):
         os.close(descriptor)
 
 
+def collect_inventory(run, template, monotonic=None):
+    """Full actual-ID scan, bounded by count, bytes, batch size and elapsed time."""
+    import json
+    import re
+    import subprocess
+    import time
+
+    clock = monotonic or time.monotonic
+    started = clock()
+    total_bytes = 0
+
+    def read(argv, byte_limit):
+        nonlocal total_bytes
+        remaining = 60 - (clock() - started)
+        if remaining <= 0:
+            raise Blocked('INVENTORY_RUNTIME_LIMIT')
+        try:
+            data = run(argv, timeout=min(15, remaining))
+        except subprocess.TimeoutExpired:
+            raise Blocked('INVENTORY_RUNTIME_LIMIT') from None
+        if clock() - started >= 60:
+            raise Blocked('INVENTORY_RUNTIME_LIMIT')
+        total_bytes += len(data)
+        if len(data) > byte_limit or total_bytes > 8 * 1024**2:
+            raise Blocked('INVENTORY_BYTE_LIMIT')
+        return data
+
+    raw = read(['docker', 'ps', '-a', '-q', '--no-trunc'], 1024 * 65)
+    try:
+        identities = raw.decode('ascii').splitlines()
+    except UnicodeDecodeError:
+        raise Blocked('INVENTORY_IDS_INVALID') from None
+    if not 1 <= len(identities) <= 1024 or len(set(identities)) != len(identities) or any(
+            not re.fullmatch('[0-9a-f]{64}', identity) for identity in identities):
+        raise Blocked('INVENTORY_IDS_INVALID')
+    inventory, seen, projected_bytes, batches = [], set(), 0, 0
+    for offset in range(0, len(identities), 64):
+        requested = identities[offset:offset + 64]
+        data = read(['docker', 'inspect', '--format', template, *requested], 1024**2)
+        projected_bytes += len(data)
+        batches += 1
+        try:
+            records = [json.loads(line) for line in data.decode('utf8').splitlines()]
+            returned = [row['Id'] for row in records]
+        except (UnicodeDecodeError, ValueError, TypeError, KeyError):
+            raise Blocked('INVENTORY_PROJECTION_INVALID') from None
+        if any(not isinstance(identity, str) or not re.fullmatch('[0-9a-f]{64}', identity) for identity in returned):
+            raise Blocked('INVENTORY_PROJECTION_ID_MISMATCH')
+        if len(returned) != len(requested) or len(set(returned)) != len(returned) or \
+                set(returned) != set(requested) or seen.intersection(returned):
+            raise Blocked('INVENTORY_PROJECTION_ID_MISMATCH')
+        seen.update(returned)
+        inventory.extend(records)
+    if seen != set(identities):
+        raise Blocked('INVENTORY_PROJECTION_ID_MISMATCH')
+    elapsed = clock() - started
+    if elapsed >= 60:
+        raise Blocked('INVENTORY_RUNTIME_LIMIT')
+    return inventory, {'count': len(inventory), 'id_bytes': len(raw), 'projection_bytes': projected_bytes,
+                       'batches': batches, 'duration_seconds': elapsed}
+
+
 def remote_probe():
     """Self-contained remote collector. PARAMS is supplied over the established SSH transport."""
     import datetime
@@ -354,8 +416,8 @@ def remote_probe():
     p = PARAMS  # noqa: F821 -- injected before this function's source
     assert socket.gethostname() == 'aqyfzx10' and os.geteuid() == 1000
 
-    def run(argv, data=None):
-        result = subprocess.run(argv, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=40)
+    def run(argv, data=None, timeout=40):
+        result = subprocess.run(argv, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout)
         if result.returncode:
             raise RuntimeError('READ_ONLY_PROBE_COMMAND_FAILED')
         if len(result.stdout) > 8 * 1024**2:
@@ -475,14 +537,12 @@ def remote_probe():
             clients[str(number)] = clients.get(str(number), 0) + 1
     # Only endpoint selectors are returned for other existing containers, not
     # their complete ENV. Never inspect a guessed historical container name.
-    identities = run(['docker', 'ps', '-a', '-q', '--no-trunc']).decode().splitlines()
-    assert len(identities) <= 256 and len(set(identities)) == len(identities)
     tests = ' '.join('(eq (index (split . "=") 0) "' + key + '")' for key in p['endpoint_keys'])
     template = ('{"Id":{{json .Id}},"Name":{{json .Name}},"State":{"Running":{{json .State.Running}}},'
                 '"HostConfig":{"ExtraHosts":{{json .HostConfig.ExtraHosts}},"NetworkMode":{{json .HostConfig.NetworkMode}}},'
                 '"NetworkSettings":{"Networks":{{json .NetworkSettings.Networks}}},"Config":{"Env":['
                 '{{range .Config.Env}}{{if or ' + tests + '}}{{json .}},{{end}}{{end}}null]}}')
-    inventory = [json.loads(run(['docker', 'inspect', '--format', template, identity])) for identity in identities]
+    inventory, inventory_bounds = collect_inventory(run, template)
     consumers = classify_consumers(inventory, pg, redis, p['old_db'], p['new_db'], int(values.get('REDIS_DB') or '0'))
     configured, running = consumer_state(consumers, 'inspect', {}, '', p.get('new_redis_db'))
     sizes = {str(number): int(redis_read('DBSIZE', number)[-1]) for number in range(16)}
@@ -663,6 +723,7 @@ def remote_probe():
               'config_file_sha256': config_files,
               'stage': staged, 'target_names': target_names, 'target': target,
               'target_binary_sha256': target_binary,
+              'inventory_bounds': inventory_bounds,
               'http_readiness': readiness,
               'installed_migrations': installed_migrations, 'migration_tools': migration_tools, 'migrate': migrate,
               'namespace_config': namespaces, 'resources': resources,
@@ -948,7 +1009,7 @@ def main():
             stored = login = None
         definitions = '\n'.join(inspect.getsource(function) for function in [
             Blocked, parse_timestamp, published_bindings, service_endpoint, classify_consumers,
-            consumer_state, target_ready, empty_root_state, remote_probe])
+            consumer_state, target_ready, empty_root_state, collect_inventory, remote_probe])
         code = 'PARAMS=' + repr(params) + '\n' + definitions + '''
 try:
     remote_probe()
@@ -988,6 +1049,7 @@ except Exception as error:
                        schema_sha256=digest(live['old']['schema']), whitelist_sha256=sealed['whitelist_sha256'],
                        old_redis_key_counts={key: live['redis']['sizes'][key] for key in ['0', '15']},
                        observed_utc=live['observed_utc'], bind_deltas=live['bind_deltas'],
+                       inventory_bounds=live['inventory_bounds'],
                        config_file_sha256=live['config_file_sha256'],
                        migration_tool=live['migrate'] or sealed['inventory']['migrate'],
                        migration_files_sha256=digest(live['installed_migrations']),
