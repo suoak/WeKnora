@@ -40,6 +40,14 @@ EMPTY_TABLES = ['knowledge_bases', 'knowledges', 'chunks', 'resources', 'resourc
                 'feishu_personal_resources', 'feishu_personal_grant_epochs', 'feishu_legacy_attempts',
                 'vector_stores', 'task_dead_letters', 'knowledge_asset_lifecycles', 'knowledge_asset_wiki_holds']
 PHASES = ['inspect', 'validate-prepare', 'validate-cutover', 'verify']
+SEED_ROWS = {
+    'model_catalog_configs': {'id': 1, 'version': 0, 'overlay': {'providers': {}}, 'history': [], 'updated_by': ''},
+    'source_id_link_policy_state': {'id': 1, 'enabled': True},
+    'evaluation_run_admission': {'id': 1, 'revision': 0},
+}
+ENDPOINT_KEYS = ['REDIS_ADDR', 'REDIS_URL', 'REDIS_DB', 'DB_HOST', 'DB_PORT', 'DB_NAME',
+                 'PGHOST', 'PGPORT', 'PGDATABASE', 'DATABASE_URL', 'POSTGRES_DSN', 'PGVECTOR_DSN', 'DB_DSN', 'PG_DSN']
+READINESS_ORIGIN = 'http://172.30.232.42:8080'
 
 
 class Blocked(Exception):
@@ -49,6 +57,225 @@ class Blocked(Exception):
 def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
                                      ensure_ascii=False).encode()).hexdigest()
+
+
+def service_endpoint(host, port, service, peer, default_port):
+    """Resolve Docker aliases only on shared networks, and IP/published endpoints explicitly."""
+    import ipaddress
+
+    def normalized(value):
+        try:
+            address = ipaddress.ip_address(value)
+            return str(getattr(address, 'ipv4_mapped', None) or address)
+        except ValueError:
+            return value.lower().rstrip('.')
+    host = normalized(host)
+    mapped = []
+    for entry in peer.get('HostConfig', {}).get('ExtraHosts') or []:
+        alias, separator, address = entry.partition(':')
+        if separator and alias.lower().rstrip('.') == host:
+            mapped.append(normalized(address.strip('[]')))
+    for name, network in service['NetworkSettings']['Networks'].items():
+        addresses = [normalized(network.get(key) or '') for key in ['IPAddress', 'GlobalIPv6Address']]
+        if (host in addresses or set(mapped) & set(addresses)) and port == default_port:
+            return True
+        shared = any(item['NetworkID'] == network['NetworkID']
+                     for item in (peer['NetworkSettings']['Networks'] or {}).values())
+        aliases = {service['Name'].lstrip('/').lower().rstrip('.'),
+                   *(v.lower().rstrip('.') for v in network.get('Aliases') or [])}
+        if shared and host in aliases and port == default_port:
+            return True
+    ports = service.get('HostConfig', {}).get('PortBindings') or {}
+    for binding in ports.get(str(default_port) + '/tcp') or []:
+        bound_host = binding['HostIp']
+        hosts = {host, *mapped}
+        if 'host-gateway' in hosts:
+            hosts.add('172.30.232.42')
+        if host in ['localhost', '127.0.0.1', '::1'] and peer.get('HostConfig', {}).get('NetworkMode') != 'host':
+            continue
+        if port == int(binding['HostPort']) and (bound_host in hosts or
+                '172.30.232.42' in hosts and bound_host in ['0.0.0.0', '::', '']):
+            return True
+    return False
+
+
+def classify_consumers(records, pg, redis, old_db, new_db, old_redis_db):
+    """Narrow selector inventory, no name heuristics, credentials or task payload output."""
+    import shlex
+    import urllib.parse
+
+    def endpoint(raw, default_port, url=False, schemes=()):
+        parsed = urllib.parse.urlsplit(raw if url else '//' + raw)
+        if url and parsed.scheme not in schemes or not parsed.hostname or parsed.fragment:
+            raise ValueError('MALFORMED_ENDPOINT_SELECTOR')
+        port = parsed.port if parsed.port is not None else default_port
+        host = urllib.parse.unquote(parsed.hostname).lower().rstrip('.')
+        if any(c.isspace() or c in ',/%@' for c in host):
+            raise ValueError('AMBIGUOUS_OR_MALFORMED_ENDPOINT')
+        if not 1 <= port <= 65535 or not url and (parsed.path or parsed.query or parsed.username):
+            raise ValueError('MALFORMED_ENDPOINT_SELECTOR')
+        return parsed, host, port
+
+    result = []
+    for record in records:
+        values = {}
+        for entry in record['Config'].get('Env') or []:
+            if entry is None:
+                continue
+            key, value = entry.split('=', 1)
+            if key in values:
+                raise ValueError('DUPLICATE_ENDPOINT_SELECTOR')
+            values[key] = value
+        redis_options, db_options = [], []
+        non_postgres_url = False
+        for key in ['REDIS_ADDR', 'REDIS_URL']:
+            if not values.get(key):
+                continue
+            parsed, host, port = endpoint(values[key], 6379, key == 'REDIS_URL', ('redis', 'rediss'))
+            db = values.get('REDIS_DB') or '0'
+            if key == 'REDIS_URL':
+                path = urllib.parse.unquote(parsed.path.lstrip('/'))
+                query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+                if 'db' in query and len(query['db']) != 1:
+                    raise ValueError('AMBIGUOUS_REDIS_DATABASE')
+                db = query.get('db', [path or '0'])[0]
+                if path and 'db' in query and path != db or values.get('REDIS_DB') and values['REDIS_DB'] != db:
+                    raise ValueError('AMBIGUOUS_REDIS_DATABASE')
+            if not db.isdecimal() or int(db) > 2147483647:
+                raise ValueError('MALFORMED_REDIS_DATABASE')
+            same = service_endpoint(host, port, redis, record, 6379)
+            redis_options.append(('same' if same else (host, port), int(db)))
+        for host_key, port_key, db_key in [('DB_HOST', 'DB_PORT', 'DB_NAME'), ('PGHOST', 'PGPORT', 'PGDATABASE')]:
+            if values.get(host_key):
+                address = values[host_key]
+                if ':' in address and not address.startswith('['):
+                    address = '[' + address + ']'
+                _, host, port = endpoint(address + ':' + (values.get(port_key) or '5432'), 5432)
+                db_options.append((host, port, values.get(db_key) or ''))
+        for key in ['DATABASE_URL', 'POSTGRES_DSN', 'PGVECTOR_DSN', 'DB_DSN', 'PG_DSN']:
+            if not values.get(key):
+                continue
+            raw = values[key]
+            if '://' in raw:
+                scheme = urllib.parse.urlsplit(raw).scheme
+                if key in ['DATABASE_URL', 'DB_DSN'] and scheme in [
+                        'mysql', 'mariadb', 'sqlite', 'sqlite3', 'mongodb', 'mongodb+srv', 'mssql', 'sqlserver']:
+                    non_postgres_url = True
+                    continue  # a generic selector for another engine is not a PG consumer
+                parsed, host, port = endpoint(raw, 5432, True, ('postgres', 'postgresql'))
+                query = urllib.parse.parse_qs(parsed.query)
+                if any(k in query for k in ['host', 'port', 'dbname', 'database']):
+                    raise ValueError('AMBIGUOUS_POSTGRES_SELECTOR')
+                db = urllib.parse.unquote(parsed.path.lstrip('/'))
+            else:
+                fields = [entry.split('=', 1) for entry in shlex.split(raw)]
+                if any(len(entry) != 2 for entry in fields) or len(dict(fields)) != len(fields):
+                    raise ValueError('MALFORMED_POSTGRES_SELECTOR')
+                fields = dict(fields)
+                _, host, port = endpoint(fields.get('host', '') + ':' + fields.get('port', '5432'), 5432)
+                db = fields.get('dbname', '')
+            db_options.append((host, port, db))
+        normalized = [('same' if service_endpoint(h, n, pg, record, 5432) else (h, n), db)
+                      for h, n, db in db_options]
+        if values.get('REDIS_DB') and not redis_options or not db_options and (
+                values.get('PGDATABASE') or values.get('DB_NAME') and not non_postgres_url):
+            raise ValueError('DATABASE_WITHOUT_ENDPOINT_SELECTOR')
+        if len(set(redis_options)) > 1 or len(set(normalized)) > 1:
+            raise ValueError('AMBIGUOUS_COMPETING_CONFIGURATION')
+        if any(not db for identity, db in normalized if identity == 'same'):
+            raise ValueError('UNKNOWN_COMPETING_DATABASE')
+        redis_db = next((db for identity, db in redis_options if identity == 'same'), None)
+        databases = sorted({db for identity, db in normalized if identity == 'same'})
+        result.append({'id': record['Id'], 'name': record['Name'].lstrip('/'), 'running': record['State']['Running'],
+                       'redis_db': redis_db, 'databases': databases,
+                       'namespace_app': bool(set(databases) & {old_db, new_db} or
+                                             redis_db is not None and redis_db == old_redis_db)})
+    return result
+
+
+def consumer_state(consumers, phase, target, target_name, number):
+    """Only the exact fully pinned target APP may consume its new namespace at verify."""
+    excluded = target.get('Id') if phase == 'verify' and target.get('Name', '').lstrip('/') == target_name else None
+    others = [row for row in consumers if not (row['id'] == excluded and row['name'] == target_name)]
+    configured = {row['redis_db'] for row in others if row['redis_db'] is not None}
+    running = sorted(row['id'] for row in others if row['running'] and (
+        row['namespace_app'] or row['redis_db'] == number))
+    return configured, running
+
+
+def validate_seeds(new, earliest):
+    for table, expected in SEED_ROWS.items():
+        rows = new['migration_seeds'][table]
+        if len(rows) != 1 or new['all_table_counts'].get(table) != 1:
+            raise Blocked('MIGRATION_SEED_SINGLETON_MISMATCH')
+        row = dict(rows[0])
+        if table == 'model_catalog_configs':
+            stamp = row.pop('updated_at', None)
+            try:
+                if not stamp or not datetime.datetime.fromisoformat(earliest) <= datetime.datetime.fromisoformat(stamp) <= \
+                        datetime.datetime.fromisoformat(new['server_now']):
+                    raise ValueError('timestamp outside preparation')
+            except (TypeError, ValueError):
+                raise Blocked('MIGRATION_SEED_TIMESTAMP_NOT_FRESH') from None
+        if digest(row) != digest(expected):
+            raise Blocked('MIGRATION_SEED_SEMANTIC_MISMATCH')
+    rollout = new['fresh_rollout']
+    if len(rollout) != 1:
+        raise Blocked('FRESH_ROLLOUT_SINGLETON_REQUIRED')
+    row = dict(rollout[0])
+    try:
+        stamps = [datetime.datetime.fromisoformat(row.pop(key).replace('Z', '+00:00'))
+                  for key in ['value', 'created_at', 'updated_at']]
+        if len(set(stamps)) != 1 or not datetime.datetime.fromisoformat(earliest) <= stamps[0] <= \
+                datetime.datetime.fromisoformat(new['server_now']):
+            raise Blocked('FRESH_ROLLOUT_TIMESTAMP_MISMATCH')
+    except (KeyError, ValueError, TypeError, AttributeError):
+        raise Blocked('FRESH_ROLLOUT_TIMESTAMP_MISMATCH') from None
+    if row != {'key': 'usage.analytics.mcp_server_collecting_since', 'value_type': 'string', 'category': 'internal',
+               'description': 'Go MCP server collection rollout epoch', 'is_secret': False,
+               'requires_restart': False, 'last_modified_by': ''}:
+        raise Blocked('FRESH_ROLLOUT_SEMANTIC_MISMATCH')
+
+
+def target_ready(record):
+    declared = (record.get('Config', {}).get('Healthcheck') or {}).get('Test')
+    health = record.get('State', {}).get('Health')
+    if not record['State']['Running'] or (health is not None or declared and declared[0] != 'NONE') and (
+            not health or health.get('Status') != 'healthy'):
+        raise Blocked('TARGET_CONTAINER_NOT_READY')
+
+
+def validate_file_policy(live, phase):
+    if not live['new_db_exists'] or set(live['file_states']) != {'files', 'feishu-staging', 'docreader'}:
+        raise Blocked('FRESH_DB_AND_ALL_OWN_ROOTS_REQUIRED')
+    if set(live['file_states'].values()) != {'empty'}:
+        code = 'FILE_ROOT_NOT_EMPTY_AFTER_READINESS' if phase == 'verify' else 'FRESH_EMPTY_ROOTS_REQUIRED'
+        raise Blocked(code)
+
+
+def empty_root_state(path, owner_uid):
+    """Read at most one entry; never inspect a child, open its bytes or follow links."""
+    import os
+    import stat
+
+    try:
+        original = path.lstat()
+    except FileNotFoundError:
+        return 'absent'
+    if not stat.S_ISDIR(original.st_mode) or original.st_uid != owner_uid:
+        raise ValueError('UNSAFE_FILE_ROOT')
+    if os.name != 'posix':  # offline Windows fixture; the remote collector is Linux-only
+        with os.scandir(path) as entries:
+            return 'nonempty' if next(entries, None) is not None else 'empty'
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        current = os.fstat(descriptor)
+        if (current.st_dev, current.st_ino, current.st_uid) != (original.st_dev, original.st_ino, owner_uid):
+            raise ValueError('FILE_ROOT_CHANGED')
+        with os.scandir(descriptor) as entries:
+            return 'nonempty' if next(entries, None) is not None else 'empty'
+    finally:
+        os.close(descriptor)
 
 
 def remote_probe():
@@ -142,10 +369,7 @@ def remote_probe():
     for leaf in ['files', 'feishu-staging', 'docreader']:
         path = run_root / leaf
         assert parent in path.parents and path.resolve() == path and not path.is_symlink()
-        state = 'absent'
-        if path.exists():
-            assert path.is_dir() and path.stat().st_uid == os.geteuid()
-            state = 'empty' if not any(path.iterdir()) else 'nonempty'
+        state = empty_root_state(path, os.geteuid())
         file_roots[leaf], file_states[leaf] = str(path), state
     base = pathlib.PurePosixPath(values.get('LOCAL_STORAGE_BASE_DIR', ''))
     assert base.is_absolute() and values.get('STORAGE_TYPE', 'local') == 'local'
@@ -189,21 +413,18 @@ def remote_probe():
         if ' db=' in line:
             number = int(dict(part.split('=', 1) for part in line.split() if '=' in part)['db'])
             clients[str(number)] = clients.get(str(number), 0) + 1
-    configured = set()
-    # Retained applications count as configured consumers too. No unrelated
-    # project environment or task payload is read.
-    names = run(['docker', 'ps', '-a', '--format', '{{.Names}}', '--filter',
-                 'name=knowhub-asset-p0-app-']).decode().splitlines()
-    names += ['knowhub-feishu-single-app-20261211']
-    assert len(names) <= 64
-    running = []
-    for name in names:
-        other = docker(name)
-        other_env = env(other)
-        if other_env.get('REDIS_ADDR') == values['REDIS_ADDR']:
-            configured.add(int(other_env.get('REDIS_DB') or '0'))
-        if other['State']['Running']:
-            running.append(other['Id'])
+    # Only endpoint selectors are returned for other existing containers, not
+    # their complete ENV. Never inspect a guessed historical container name.
+    identities = run(['docker', 'ps', '-a', '-q', '--no-trunc']).decode().splitlines()
+    assert len(identities) <= 256 and len(set(identities)) == len(identities)
+    tests = ' '.join('(eq (index (split . "=") 0) "' + key + '")' for key in p['endpoint_keys'])
+    template = ('{"Id":{{json .Id}},"Name":{{json .Name}},"State":{"Running":{{json .State.Running}}},'
+                '"HostConfig":{"ExtraHosts":{{json .HostConfig.ExtraHosts}},"NetworkMode":{{json .HostConfig.NetworkMode}}},'
+                '"NetworkSettings":{"Networks":{{json .NetworkSettings.Networks}}},"Config":{"Env":['
+                '{{range .Config.Env}}{{if or ' + tests + '}}{{json .}},{{end}}{{end}}null]}}')
+    inventory = [json.loads(run(['docker', 'inspect', '--format', template, identity])) for identity in identities]
+    consumers = classify_consumers(inventory, pg, redis, p['old_db'], p['new_db'], int(values.get('REDIS_DB') or '0'))
+    configured, running = consumer_state(consumers, 'inspect', {}, '', p.get('new_redis_db'))
     sizes = {str(number): int(redis_read('DBSIZE', number)[-1]) for number in range(16)}
     candidates = [number for number in range(1, 15) if sizes[str(number)] == 0 and
                   number not in configured and str(number) not in clients]
@@ -251,6 +472,10 @@ def remote_probe():
             pairs.append("'" + table + "'," + rows(table, predicate, columns))
         pairs.append("'server_now',to_jsonb(now())")
         if count_empty:
+            pairs.append("'migration_seeds',jsonb_build_object(" + ','.join(
+                "'" + table + "'," + rows(table, 'TRUE') for table in p['seed_tables']) + ')')
+            pairs.append("'fresh_rollout'," + rows('system_settings',
+                         "key='usage.analytics.mcp_server_collecting_since'", p['setting_columns']))
             pairs.append("'tenant_storage_binding',(SELECT to_jsonb(t) FROM "
                          "(SELECT id,storage_used,default_storage_backend_id FROM tenants WHERE id=10031) t)")
             tables = sql(name, "SELECT COALESCE(jsonb_agg(table_name ORDER BY table_name),'[]'::jsonb) "
@@ -322,22 +547,60 @@ def remote_probe():
                     for key in ['app', 'frontend', 'docreader']}
     target = {}
     # Exact names only; absence is recorded without creating a container.
-    all_names = set(run(['docker', 'ps', '-a', '--format', '{{.Names}}']).decode().splitlines())
+    all_names = {record['Name'].lstrip('/') for record in inventory}
     for key, name in target_names.items():
         if name in all_names:
             target[key] = docker(name)
     target_binary = None
     if target.get('app', {}).get('State', {}).get('Running'):
         target_binary = run(['docker', 'exec', target['app']['Id'], 'sha256sum', '/proc/1/exe']).decode().split()[0]
+    readiness = None
+    if p['phase'] == 'verify':
+        import urllib.request
+        for record in target.values():
+            target_ready(record)
+        assert set(target) == {'app', 'frontend', 'docreader'} and staged is not None
+        assert target['app']['Image'] == staged['images']['app']['id'] and target_binary == staged['binary_sha256']
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+        origin = p['readiness_origin']
+        with opener.open(origin + '/health', timeout=5) as response:
+            assert response.status == 200
+        if old['source_id_local_sessions'] or len(old['auth_tokens']) != 1:
+            raise Blocked('READINESS_REQUIRES_SUPPORTED_CURRENT_SESSION')
+        access = old['auth_tokens'][0]
+        if access['is_revoked'] or access['token_type'] != 'access_token' or datetime.datetime.fromisoformat(
+                access['expires_at']) <= datetime.datetime.fromisoformat(old['server_now']):
+            raise Blocked('READINESS_CURRENT_ACCESS_DENIED')
+        token = access['token']
+        request = urllib.request.Request(origin + '/api/v1/system/info', headers={'Authorization': 'Bearer ' + token})
+        with opener.open(request, timeout=5) as response:
+            assert response.status == 200
+            content = response.read(65537)
+            assert len(content) <= 65536
+        info = json.loads(content)
+        info = info.get('data', info)
+        readiness = {'health_status': 200, 'info_status': 200,
+                     'commit_id': info.get('commit_id'), 'db_version': str(info.get('db_version'))}
+        # No persistent startup files are source-supported. Sample AFTER
+        # readiness; a transient write-check remains a rejected observation.
+        for leaf, value in file_roots.items():
+            path = pathlib.Path(value)
+            assert path.resolve() == path and not path.is_symlink() and path.stat().st_uid == os.geteuid()
+            file_states[leaf] = empty_root_state(path, os.geteuid())
     output = {'observed_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
               'components': components, 'postgres': {'id': pg['Id'], 'image': pg['Image']},
               'redis': {'id': redis['Id'], 'image': redis['Image'], 'sizes': sizes, 'clients': clients,
-                        'configured_dbs': sorted(configured), 'candidates': candidates, 'selected': number},
+                        'configured_dbs': sorted(configured), 'consumers': consumers,
+                        'candidates': candidates, 'selected': number},
               'running_old_apps': running, 'new_db_exists': exists, 'old': old, 'new': new,
               'file_roots': file_roots, 'file_states': file_states, 'bind_deltas': binds,
               'config_file_sha256': config_files,
               'stage': staged, 'target_names': target_names, 'target': target,
               'target_binary_sha256': target_binary,
+              'http_readiness': readiness,
               'installed_migrations': installed_migrations, 'migration_tools': migration_tools, 'migrate': migrate,
               'namespace_config': namespaces, 'resources': resources,
               'mysql_pid': run(['systemctl', 'show', 'mysql.service', '--property=MainPID', '--value']).decode().strip()}
@@ -393,7 +656,8 @@ def check_params(params, args, host):
     fixed = {'old_db': OLD_DB, 'pg': PG, 'redis': REDIS, 'parent': host.PARENT, 'settings': SETTING_KEYS,
              'tenant_columns': TENANT_COLUMNS, 'user_columns': USER_COLUMNS,
              'setting_columns': SETTING_COLUMNS, 'model_columns': MODEL_COLUMNS, 'empty_tables': EMPTY_TABLES,
-             'old_sha': args.source_sha, 'target_sha': args.target_sha, 'resource_guard': host.resource_guard_source()}
+             'old_sha': args.source_sha, 'target_sha': args.target_sha, 'resource_guard': host.resource_guard_source(),
+             'endpoint_keys': ENDPOINT_KEYS, 'seed_tables': list(SEED_ROWS), 'readiness_origin': READINESS_ORIGIN}
     if any(params.get(key) != value for key, value in fixed.items()):
         raise Blocked('MANIFEST_FIXED_SCOPE_OR_COLLECTOR_DRIFT')
     if not re.fullmatch('[0-9a-f]{32}', params.get('run_id', '')) or \
@@ -440,12 +704,13 @@ def validate(phase, sealed, live):
         if old[key]['HostConfig'] != expected_host:
             raise Blocked('ORIGINAL_HOST_SETTINGS_DRIFT')
     number = sealed['params']['new_redis_db']
-    if number in [None, 0, 15] or number in live['redis']['configured_dbs']:
+    configured, running = consumer_state(live['redis']['consumers'], phase, live['target'].get('app', {}),
+                                         live['target_names']['app'], number)
+    if number in [None, 0, 15] or number in configured:
         raise Blocked('REDIS_CONFIGURED_CONSUMER_COLLISION')
     if phase != 'verify' and (live['redis']['sizes'][str(number)] or str(number) in live['redis']['clients']):
         raise Blocked('REDIS_NOT_UNUSED')
-    if not live['new_db_exists'] or set(live['file_states'].values()) != {'empty'}:
-        raise Blocked('FRESH_DB_AND_EMPTY_OWN_FILE_ROOT_REQUIRED')
+    validate_file_policy(live, phase)
     new = live['new']
     if new['database_info'] != {**baseline['old']['database_info'], 'name': sealed['params']['new_db']}:
         raise Blocked('FRESH_DATABASE_OWNER_LOCALE_OR_ACCESS_MISMATCH')
@@ -455,7 +720,8 @@ def validate(phase, sealed, live):
         raise Blocked('SCHEMA_3072_CLEAN_REQUIRED')
     if any(new['empty_counts'].values()):
         raise Blocked('FRESH_DATABASE_CONTAINS_BUSINESS_SOURCE_TASK_OR_PRIVATE_OAUTH_ROWS')
-    allowed_tables = set(current) | {'schema_migrations', 'storage_backends'}
+    validate_seeds(new, baseline['old']['server_now'])
+    allowed_tables = set(current) | {'schema_migrations', 'storage_backends'} | set(SEED_ROWS)
     if new['all_table_counts'].get('schema_migrations') != 1 or any(
             count for table, count in new['all_table_counts'].items() if table not in allowed_tables):
         raise Blocked('NON_WHITELISTED_TABLE_ROWS_IN_FRESH_DATABASE')
@@ -487,10 +753,10 @@ def validate(phase, sealed, live):
     if new['bootstrap_counts']['source_id_local_sessions']:
         raise Blocked('UNREVIEWED_LOCAL_SESSION_ROWS')
     if phase == 'validate-prepare':
-        if live['target'] or live['running_old_apps'] != [old['app']['Id']]:
+        if live['target'] or running != [old['app']['Id']]:
             raise Blocked('PREPARE_REQUIRES_ORIGINAL_SOLE_APP_AND_NO_TARGET_CONTAINERS')
         return
-    if any(record['State']['Running'] for record in old.values()) or live['running_old_apps']:
+    if any(record['State']['Running'] for record in old.values()) or running:
         raise Blocked('OLD_COMPONENTS_MUST_BE_STOPPED')
     if any(record['HostConfig']['RestartPolicy']['Name'] != 'no' for record in old.values()):
         raise Blocked('OLD_COMPONENTS_MUST_NOT_AUTOMATICALLY_RESTART')
@@ -502,7 +768,11 @@ def validate(phase, sealed, live):
         raise Blocked('EXACT_THREE_TARGET_COMPONENTS_REQUIRED')
     if live['target_binary_sha256'] != live['stage']['binary_sha256']:
         raise Blocked('TARGET_RUNNING_PROCESS_BINARY_MISMATCH')
+    if live['http_readiness'] != {'health_status': 200, 'info_status': 200,
+                                  'commit_id': sealed['params']['target_sha'], 'db_version': '3072'}:
+        raise Blocked('TARGET_HTTP_SOURCE_SCHEMA_READINESS_MISMATCH')
     for component, target in live['target'].items():
+        target_ready(target)
         prior = baseline['components'][component]
         expected = dict(prior['Config'])
         expected.pop('Hostname', None)
@@ -521,8 +791,7 @@ def validate(phase, sealed, live):
             values['APP_HOST'] = live['target_names']['app']
         expected['Env'] = sorted(key + '=' + value for key, value in values.items())
         actual['Env'] = sorted(actual['Env'])
-        if actual != expected or target['Image'] != live['stage']['images'][component]['id'] or \
-                not target['State']['Running'] or target['State'].get('Health', {}).get('Status') == 'unhealthy':
+        if actual != expected or target['Image'] != live['stage']['images'][component]['id']:
             raise Blocked('TARGET_PINNED_RUNTIME_OR_EXACT_CONFIG_DELTA_MISMATCH')
         mounts = [dict(mount) for mount in prior['Mounts']]
         changes = baseline['bind_deltas'][component]
@@ -612,20 +881,26 @@ def main():
                       'settings': SETTING_KEYS, 'tenant_columns': TENANT_COLUMNS,
                       'user_columns': USER_COLUMNS, 'setting_columns': SETTING_COLUMNS, 'model_columns': MODEL_COLUMNS,
                       'empty_tables': EMPTY_TABLES, 'phase': 'inspect',
+                      'endpoint_keys': ENDPOINT_KEYS, 'seed_tables': list(SEED_ROWS), 'readiness_origin': READINESS_ORIGIN,
                       'resource_guard': host.resource_guard_source()}
             stored = login = None
-        code = 'PARAMS=' + repr(params) + '\n' + inspect.getsource(remote_probe) + '''
+        definitions = '\n'.join(inspect.getsource(function) for function in [
+            Blocked, service_endpoint, classify_consumers, consumer_state, target_ready, empty_root_state, remote_probe])
+        code = 'PARAMS=' + repr(params) + '\n' + definitions + '''
 try:
     remote_probe()
 except Exception as error:
     import json, traceback
     frame = next(f for f in reversed(traceback.extract_tb(error.__traceback__)) if f.filename == '<string>')
-    print(json.dumps({'probe_error': type(error).__name__, 'function': frame.name, 'line': frame.lineno}))
+    print(json.dumps({'probe_error': type(error).__name__, 'function': frame.name, 'line': frame.lineno,
+                      'safe_code': str(error) if isinstance(error, Blocked) else None}))
 '''
         ast.parse(code)
         with host.connect() as client:
             live = json.loads(host.execute(client, code, 180))
         if 'probe_error' in live:
+            if re.fullmatch('[A-Z_]+', live.get('safe_code') or ''):
+                raise Blocked(live['safe_code'])
             raise Blocked('REMOTE_READ_CHECK_' + live['probe_error'] + '_LINE_' + str(live['line']))
         if args.phase == 'inspect':
             params['new_redis_db'] = live['redis']['selected']

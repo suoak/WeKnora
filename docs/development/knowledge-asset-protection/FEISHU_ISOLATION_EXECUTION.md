@@ -15,7 +15,8 @@ an equivalent A+B lifecycle using NEW normal API fixtures after isolation.
 validator, not a deployer. Its remote operations are Docker inspect/image inspect,
 Docker copy **to stdout** of official migration source, known-file hashes/tool
 version, read-only PostgreSQL transactions, Redis AUTH/SELECT/DBSIZE/CLIENT LIST,
-resource metadata and MySQL MainPID reads. It never starts/stops containers,
+resource metadata, MySQL MainPID reads and (only during `verify`) exact-origin
+HTTP GET readiness. It never starts/stops containers,
 creates host paths/databases, copies SQL rows or mutates Redis. The current
 DPAPI acceptance state is read-only; manifests and receipts are unique files in
 an existing outside-repository directory. No plaintext credentials are written.
@@ -52,7 +53,7 @@ its PID file or claiming ownership of root's lease.
 | `inspect` | None | Original runtime/config; prospective DB/three directories absent; Redis candidate has zero keys, clients and configured consumers |
 | `validate-prepare` | Create/migrate fresh DB, copy only reviewed bootstrap rows, create three empty directories | Original sole APP still running, target containers absent, new DB and whitelist independently match, business/source/task/OAuth tables empty |
 | `validate-cutover` | Stop original APP/worker, Frontend and DocReader; retain them with restart policy `no` | All original components stopped, no replacement containers or unknown partial state, Redis candidate still unused, new paths still empty |
-| `verify` | Create/start exactly the three pinned target components | Original components stay stopped; exact new images/running APP binary, permitted ENV/host/network/mount deltas, fresh DB/current roles/expiry/config equality; still no acceptance business fixtures |
+| `verify` | Create/start exactly the three pinned target components | Declared Docker checks healthy; exact-origin APP health and source/schema ready; original components stopped; exact image/binary/config/namespace pins; all three roots empty after readiness, no business fixtures |
 
 All mutation phases and runtime validation are NOT_RUN here. A PASS is scoped to
 that read-only phase, never overall P0 approval or Feishu/provider acceptance.
@@ -73,14 +74,31 @@ with those same existing-role/locale properties; the validator independently
 compares them and permits only the database-name difference, never new roles or
 broader privileges. Unexpected nondefault ACL requirements need root review.
 
-The dedicated Redis is `knowhub-feishu-single-redis-20261211`. DB1 was an UNUSED
-candidate at the read-only capture; it is not reserved. Existing configured APP
-DBs were 0 and 15. Root must hold the original execution lease through final
+The dedicated Redis is `knowhub-feishu-single-redis-20261211`. The earlier helper
+observed DB1 with zero keys/no live clients, but its configured-container scan was
+incomplete. That earlier manifest is superseded: the corrected inventory is
+runtime NOT_RUN in this follow-up, and root must regenerate/review the manifest.
+DB1 is only a preliminary candidate, not reserved. Root must hold the original execution lease through final
 zero-DBSIZE/no-client/no-configured-consumer recheck and target start. On collision,
 stop. Do not auto-select another DB, FLUSH, DEL, RESTORE or copy keys. Keep existing
 REDIS_PREFIX and WEKNORA_REDIS_NAMESPACE bytes unchanged. Old key-count changes
 can reflect expiry or prior consumer activity: counts alone do not prove task
 preservation, and the helper never reads task payloads or old control values.
+
+The corrected scanner enumerates actual existing container IDs (maximum256),
+then projects only ID/name/running/network metadata and narrow Redis/PG endpoint
+ENV selectors. It does not inspect a guessed historical name or read unrelated
+password ENV. Endpoint URLs/DSNs are parsed privately and never printed; only
+normalized matching-service usage is retained. Docker DNS aliases are matched
+on shared network IDs, and direct IPv4/IPv6/published-host endpoints are matched
+to the exact Redis/PG containers. Redis URL path/query DB and REDIS_DB/ADDR must
+agree; duplicate, malformed, multi-host, missing or conflicting selectors block.
+Running applications are identified by actual original/new SQL or queue
+namespace use, not by names. Retained stopped configured consumers also reserve
+their Redis DB. During verify ONLY the exact target APP ID AND manifest name are
+excluded from competitor checks; all image/binary/config/mount pins still apply.
+Any other configured consumer of the reserved DB blocks, including alternate names
+or aliases. Containers with no endpoint selectors are not assumed to use DB0.
 
 One new run root under the verified ordinary-user-owned PARENT is:
 
@@ -104,6 +122,19 @@ Preserve destinations, access modes, provider and all other host/security/resour
 settings. APP config YAML and builtin model YAML stay on their original bind
 sources and must remain byte-identical; no old file/cache directory is mounted.
 No old native handles survive a stopped old process and a separately created APP.
+
+All three directories remain strictly empty before startup AND at verification.
+`file/local.go:CheckConnectivity` only stats the file root.
+`feishu_personal_manifest.go:newPersonalManifestStore` creates `.write-check-*`
+and removes it before successful initialization. `docreader/config.py` merely
+selects the image output path; parser output directories/files are created by
+parse requests, not evidence of a persistent startup artifact. The review's
+suggestion that DocReader may leave startup files was speculative; no persistent
+startup file or empty subdirectory is whitelisted. The corrected collector samples
+roots again AFTER readiness. A transient probe/nonempty observation remains
+BLOCKED; root may repeat only the read-only observation after readiness, retaining
+the failed receipt, without deleting anything or retrying a mutation. Never follow
+child symlinks, inspect cached source bytes, or allow unknown files by name pattern.
 
 Source trace for downstream isolation (same source paths in current and candidate):
 
@@ -218,6 +249,26 @@ new-table MAX under the same transaction; never copy old sequence state or old
 control receipts. The fresh official usage analytics rollout marker is generated
 by migrations3046/3047 and is NOT copied from the old DB.
 
+Three other normal fresh migration seeds are allowed only as exact singletons:
+
+| Table / source | Required semantic row |
+| --- | --- |
+| model_catalog_configs /003019 | id1, version0, overlay `{"providers":{}}`, history `[]`, updated_by empty |
+| source_id_link_policy_state /003030 | id1, enabled true |
+| evaluation_run_admission /003057 | id1, revision0 |
+
+These tables are NEVER copied from the old database. Their full rows and exact
+counts are independently checked in the new database. The model catalog's sole
+generated updated_at must fall between the manifest's pre-creation server time
+and current server time; no historical timestamp substitution. The usage rollout
+marker must have exact migration-defined metadata and equal fresh value/created_at/
+updated_at instants. Surrogate IDs/timestamp spelling are not copied from old data.
+The final3072 migration-chain INSERT audit also checked000006/000008/000043/
+000045/000050/000063/000065/000090/003011/003021/003031/003035/003037/003045/
+003060: those inserts depend on existing rows or future triggers, yielding no
+additional rows in an empty database. Unknown nonempty tables or extra/tampered
+seed rows still block; allowing a table name alone does not authorize its contents.
+
 Before APP startup, source/business/resource/queue/outbox/private OAuth tables,
 old lifecycle/hold ledgers, storage backend bindings and vector-store overrides
 must be empty. No original KB/files/source settings/grants/cursors/logs/audit/task
@@ -243,3 +294,14 @@ keys, permits, epochs or source registrations and does not attest canary/ramp.
 Only then create a new normal API KB/source with current authorization and test
 formats/incremental/delete/restore/revocation on new synthetic assets. Actual
 Feishu/provider and REST/browser acceptance remain separately required.
+
+For readiness, every declared Docker Healthcheck must report healthy; starting,
+missing or unhealthy state blocks. A container without a declared check is
+attested only as running with its pinned image/config, never labeled healthy.
+The APP additionally requires GET `/health`200 and authenticated GET
+`/api/v1/system/info`200 at the fixed existing origin
+`http://172.30.232.42:8080`, matching exact target commit and Schema3072.
+Proxy discovery and cross-origin redirects are disabled; responses are bounded
+and raw bodies/tokens are not reported. This HTTP proof supplements, never
+replaces, the running binary/image and namespace/config attestation. No live
+readiness or corrected container-inventory execution was performed in this fix.
