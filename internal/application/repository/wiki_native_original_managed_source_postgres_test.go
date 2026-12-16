@@ -149,9 +149,15 @@ func wikiNativeManagedPublicationPG(t *testing.T) *wikiNativeManagedPGFixture {
 
 // Traversal is test orchestration, not a new source authority callback. Each
 // node ALWAYS calls actual CheckLegacySourceRead, wikiPageReadProof (selected
-// channel/dependency verifier, no prior proof), and verifyWikiProof. The optional
+// channel/dependency verifier, no prior proof), and verifyWikiSourceProof. This
+// stage retains per-document lifecycle checks in CheckLegacySourceRead and the
+// real row-bound HMAC, but deliberately does NOT claim the ordinary full-row
+// CheckAssetWikiPageRead bridge: on an original unguarded Web context that path
+// adds the separate KB-wide source projection. A real source-scope issuance
+// site and complete ordinary row bridge remain pending V10 review. No body is
+// returned here. The optional
 // transition is solely an adversarial DB mutation before a parent, never a grant.
-func (f *wikiNativeManagedPGFixture) originalTree(ctx context.Context, target *types.WikiPage, transition func(*gorm.DB, int) error) (int, error) {
+func (f *wikiNativeManagedPGFixture) originalSourceTree(ctx context.Context, target *types.WikiPage, transition func(*gorm.DB, int) error) (int, error) {
 	verified := 0
 	err := f.db.WithContext(types.WithAssetReadScope(ctx)).Transaction(func(tx *gorm.DB) error {
 		path := map[string]bool{}
@@ -186,7 +192,7 @@ func (f *wikiNativeManagedPGFixture) originalTree(ctx context.Context, target *t
 			if err != nil {
 				return err
 			}
-			if err := verifyWikiProof(tx, page, proof, true, ids); err != nil {
+			if err := verifyWikiSourceProof(tx, page, proof, true, ids); err != nil {
 				return err
 			}
 			verified++
@@ -214,6 +220,19 @@ func (f *wikiNativeManagedPGFixture) change(tx *gorm.DB, mode string) error {
 	return tx.Exec("UPDATE data_sources SET legacy_access_state=? WHERE id=? AND tenant_id=? AND knowledge_base_id=?", strings.TrimPrefix(mode, "datasource_"), f.source, f.tenant, f.kb).Error
 }
 
+func wikiNativeManagedRestrictionError(mode string) error {
+	// Explicit revocation is denied by CheckAssetDocumentRead before the
+	// legacy source/channel check. Temporary holds retain that distinct path.
+	switch mode {
+	case "resource_revoked", "datasource_revoked":
+		return types.ErrAssetNotVisible
+	case "resource_hold", "datasource_hold":
+		return types.ErrLegacySourceRestricted
+	default:
+		panic("unknown managed-source test mode")
+	}
+}
+
 func TestWikiOriginalManagedSourcePostgres(t *testing.T) {
 	f := wikiNativeManagedPublicationPG(t)
 	// Same ordinary Web actor construction as documentaccess.Web. Importing
@@ -222,19 +241,19 @@ func TestWikiOriginalManagedSourcePostgres(t *testing.T) {
 		ctx := types.WithCaller(context.Background(), types.Caller{TenantID: f.tenant, UserID: "native-reader", Role: types.TenantRoleViewer})
 		return types.WithExecutionTenant(types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: "native-reader"}), f.tenant)
 	}
-	n, err := f.originalTree(web(), f.root, nil)
+	n, err := f.originalSourceTree(web(), f.root, nil)
 	require.NoError(t, err)
 	require.Equal(t, 3, n, "real baseline traverses both recursive parents with original-context production proof")
 	for _, mode := range []string{"resource_hold", "resource_revoked", "datasource_hold", "datasource_revoked"} {
 		for _, depth := range []int{0, 1, 2} {
 			t.Run(fmt.Sprintf("%s/depth_%d", mode, depth), func(t *testing.T) {
-				n, err := f.originalTree(web(), f.root, func(tx *gorm.DB, current int) error {
+				n, err := f.originalSourceTree(web(), f.root, func(tx *gorm.DB, current int) error {
 					if current == depth {
 						return f.change(tx, mode)
 					}
 					return nil
 				})
-				require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+				require.ErrorIs(t, err, wikiNativeManagedRestrictionError(mode))
 				require.Equal(t, depth, n, "late parent transition must be rechecked, not granted from the already-verified child")
 				// Rollback restored the source; now persist the same restrictive
 				// state so SAME-KB C proves absence of a broad hide workaround.
@@ -243,7 +262,7 @@ func TestWikiOriginalManagedSourcePostgres(t *testing.T) {
 					require.NoError(t, f.change(f.db, "resource_active"))
 					require.NoError(t, f.change(f.db, "datasource_active"))
 				})
-				n, err = f.originalTree(web(), f.c, nil)
+				n, err = f.originalSourceTree(web(), f.c, nil)
 				require.NoError(t, err)
 				require.Equal(t, 1, n, "unrelated healthy C remains available under the actual selected channel protocol")
 			})
@@ -286,7 +305,7 @@ func TestWikiOriginalManagedSourcePostgres(t *testing.T) {
 					}))
 					defer f.db.Callback().Query().Remove(hook)
 				}
-				n, err := f.originalTree(ctx, f.root, func(_ *gorm.DB, actualDepth int) error {
+				n, err := f.originalSourceTree(ctx, f.root, func(_ *gorm.DB, actualDepth int) error {
 					currentDepth = actualDepth // fault location only, never source permission
 					return nil
 				})
@@ -301,7 +320,7 @@ func TestWikiOriginalManagedSourcePostgres(t *testing.T) {
 			})
 		}
 	}
-	n, err = f.originalTree(web(), f.root, nil)
+	n, err = f.originalSourceTree(web(), f.root, nil)
 	require.NoError(t, err, "all genuine source/seal assertions remain valid after isolated negative cases")
 	require.Equal(t, 3, n)
 }

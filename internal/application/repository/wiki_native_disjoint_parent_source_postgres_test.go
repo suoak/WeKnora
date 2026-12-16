@@ -15,6 +15,9 @@ import (
 // production generation, and C remains a distinct healthy same-KB control.
 // This requires genuine PostgreSQL managed publication, not synthetic seals
 // or a fabricated SQLite publication attempt.
+// It proves original per-document lifecycle/source/channel and real HMAC
+// closure only. Full-row source-scope bridge coverage is still pending V10;
+// no nil guard or local mode substitutes for that separate production path.
 func TestWikiOriginalDisjointParentManagedSourcePostgres(t *testing.T) {
 	f := wikiNativeManagedPublicationPG(t)
 	bID := uuid.NewString()
@@ -67,7 +70,7 @@ func TestWikiOriginalDisjointParentManagedSourcePostgres(t *testing.T) {
 		ctx := types.WithCaller(context.Background(), types.Caller{TenantID: f.tenant, UserID: "native-disjoint-reader", Role: types.TenantRoleViewer})
 		return types.WithExecutionTenant(types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: "native-disjoint-reader"}), f.tenant)
 	}
-	n, err := f.originalTree(web(), child, nil)
+	n, err := f.originalSourceTree(web(), child, nil)
 	require.NoError(t, err)
 	require.Equal(t, 4, n, "B child plus the genuine three-node A ancestry are initially valid")
 	for _, mode := range []string{"resource_hold", "resource_revoked", "datasource_hold", "datasource_revoked"} {
@@ -88,17 +91,17 @@ func TestWikiOriginalDisjointParentManagedSourcePostgres(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				return verifyWikiProof(tx, child, proof, true, map[string]bool{bID: true})
+				return verifyWikiSourceProof(tx, child, proof, true, map[string]bool{bID: true})
 			}))
-			n, err := f.originalTree(web(), child, nil)
-			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+			n, err := f.originalSourceTree(web(), child, nil)
+			require.ErrorIs(t, err, wikiNativeManagedRestrictionError(mode))
 			require.Equal(t, 1, n, "the already-restricted disjoint parent must be denied after the healthy B child")
-			n, err = f.originalTree(web(), f.c, nil)
+			n, err = f.originalSourceTree(web(), f.c, nil)
 			require.NoError(t, err)
 			require.Equal(t, 1, n, "distinct same-KB C remains healthy while A is restricted")
 		})
 	}
-	n, err = f.originalTree(web(), child, nil)
+	n, err = f.originalSourceTree(web(), child, nil)
 	require.NoError(t, err)
 	require.Equal(t, 4, n)
 }
