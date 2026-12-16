@@ -834,6 +834,80 @@ def validate_seeds(new, earliest):
         raise Blocked('FRESH_ROLLOUT_SEMANTIC_MISMATCH')
 
 
+def verify_builtin_api_key_reseal(phase, expected, actual, sealed, live):
+    """Authenticate the sole source-proven YAML builtin's startup API-key reseal.
+
+    ModelParameters.Value uses enc:v1: raw-URL-base64(nonce12|GCM ciphertext/tag).
+    Decrypted bytes never enter model rows, digests, receipts or error messages.
+    """
+    import base64
+    import hmac
+
+    def exact(left, right):
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, dict):
+            return left.keys() == right.keys() and all(exact(left[k], right[k]) for k in left)
+        if isinstance(left, list):
+            return len(left) == len(right) and all(exact(a, b) for a, b in zip(left, right))
+        return left == right
+
+    if phase != 'verify' or not isinstance(expected, list) or not isinstance(actual, list) or \
+            not 1 <= len(expected) == len(actual) <= 64:
+        return False
+    left = {row['id']: row for row in expected}
+    right = {row['id']: row for row in actual}
+    if len(left) != len(expected) or len(right) != len(actual) or left.keys() != right.keys():
+        return False
+    changed = [key for key in left if not exact(left[key], right[key])]
+    if len(changed) != 1 or hashlib.sha256(changed[0].encode()).hexdigest() != \
+            '68639ce734683a4f2c922578fe3cfbe47f83658683f4eac6d332d7ad72304637':
+        return False
+    rows = [left[changed[0]], right[changed[0]]]
+    if any(row.get('is_builtin') is not True or row.get('managed_by') != 'yaml' for row in rows):
+        return False
+    rest, encrypted = [], []
+    for row in rows:
+        projection = dict(row)
+        parameters = dict(projection.pop('parameters'))
+        encrypted.append(parameters.pop('api_key', None))
+        rest.append((projection, parameters))
+    if not exact(rest[0][0], rest[1][0]) or not exact(rest[0][1], rest[1][1]):
+        return False
+    baseline = sealed['inventory']
+    target = live['target']['app']
+    if live['config_file_sha256'] != baseline['config_file_sha256'] or \
+            '/app/config/builtin_models.yaml' not in baseline['config_file_sha256'] or \
+            target['Image'] != live['stage']['images']['app']['id'] or \
+            target['Config']['Labels'].get('knowhub.asset-application') != sealed['params']['target_sha']:
+        raise Blocked('MODEL_RESEAL_SOURCE_PIN_MISMATCH')
+    keys = []
+    for record in [baseline['components']['app'], live['components']['app'], target]:
+        selected = [value.partition('=')[2] for value in record['Config']['Env']
+                    if value.partition('=')[0] == 'SYSTEM_AES_KEY']
+        if len(selected) != 1 or len(selected[0].encode()) != 32:
+            raise Blocked('MODEL_RESEAL_KEY_PIN_REQUIRED')
+        keys.append(selected[0].encode())
+    if not all(hmac.compare_digest(keys[0], key) for key in keys[1:]):
+        raise Blocked('MODEL_RESEAL_KEY_PIN_MISMATCH')
+    try:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        cipher = AESGCM(keys[0])
+        plaintexts = []
+        for value in encrypted:
+            if not isinstance(value, str) or not re.fullmatch(r'enc:v1:[A-Za-z0-9_-]{38,16384}', value):
+                raise ValueError('invalid envelope')
+            encoded = value[len('enc:v1:'):]
+            payload = base64.b64decode(encoded + '=' * (-len(encoded) % 4), altchars=b'-_', validate=True)
+            if len(payload) < 28 or base64.urlsafe_b64encode(payload).decode().rstrip('=') != encoded:
+                raise ValueError('invalid envelope')
+            plaintexts.append(cipher.decrypt(payload[:12], payload[12:], None))
+        return bool(plaintexts[0]) and hmac.compare_digest(plaintexts[0], plaintexts[1])
+    except Exception:
+        raise Blocked('MODEL_RESEAL_AUTHENTICATION_FAILED') from None
+
+
 def validate_startup_usage_marker(phase, new, target):
     """Only EnsureCollectingSince's exact fresh constructor row is authorized."""
     key = 'usage.analytics.collecting_since'
@@ -1515,7 +1589,10 @@ def validate(phase, sealed, live):
         if phase == 'reinspect-prepared':
             expected = []
         expected_count = len(expected) + (len(extras) if table == 'system_settings' else 0)
-        if new[table] != expected or new['bootstrap_counts'][table] != expected_count:
+        matches = new[table] == expected
+        if table == 'models' and phase == 'verify' and not matches:
+            matches = verify_builtin_api_key_reseal(phase, expected, new[table], sealed, live)
+        if not matches or new['bootstrap_counts'][table] != expected_count:
             raise Blocked('EXACT_DESTINATION_WHITELIST_MISMATCH_' + table.upper())
     backends = new['fresh_storage_backends']
     if phase != 'verify' and backends:
