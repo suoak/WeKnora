@@ -29,7 +29,7 @@ func (v *KnowHubPersonalUserVerifier) IsEnterpriseEmployee(ctx context.Context, 
 		return count == 1, err
 	})
 	if err != nil {
-		return false, access.ErrForbidden
+		return false, err
 	}
 	return active, nil
 }
