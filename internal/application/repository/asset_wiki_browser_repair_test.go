@@ -110,6 +110,8 @@ func assetWikiRevokedBrowserFixture(
 	next := *shared
 	next.SourceRefs, next.Content = targets[0].SourceRefs, "FRESH_B_ONLY_BODY"
 	traceB, _ := repository.StartWikiInputTrace(work, "browser-current-b")
+	traceB = parsedAssetRepairFixture(t, traceB, &next,
+		`{"supported":true,"title":"Repaired","aliases":[],"summary":"Current repaired source","markdown":"FRESH_B_ONLY_BODY"}`)
 	require.NoError(t, repo.Create(traceB, &next))
 	return db, repo, &next, &source
 }
