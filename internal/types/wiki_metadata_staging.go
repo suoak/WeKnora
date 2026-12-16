@@ -2,7 +2,6 @@ package types
 
 import (
 	"context"
-	"reflect"
 	"sync/atomic"
 
 	"gorm.io/gorm"
@@ -15,38 +14,10 @@ type wikiMetadataStagingKey struct{}
 // without recursively needing the final pre-count set it is helping prove.
 // No public predicate reads this key; COUNT still denies affected rows.
 type wikiMetadataStaging struct {
-	owner  *wikiMetadataSnapshot
-	ctx    context.Context
-	proof  *wikiSQLiteMetadataProof
-	active atomic.Bool
-}
-
-func wikiMetadataSameAuthority(a, b context.Context) bool {
-	if CallerFromContext(a) != CallerFromContext(b) {
-		return false
-	}
-	for _, key := range []ContextKey{
-		TenantIDContextKey, UserIDContextKey, PrincipalContextKey,
-		WebWorkspaceAccessContextKey, WebKnowledgeAccessContextKey, KBGrantsContextKey,
-		SharedAgentGrantContextKey, legacyReadScopeContextKey,
-	} {
-		x, y := a.Value(key), b.Value(key)
-		if x == nil || y == nil {
-			if x != nil || y != nil {
-				return false
-			}
-			continue
-		}
-		t := reflect.TypeOf(x)
-		if t != reflect.TypeOf(y) || !t.Comparable() || x != y {
-			return false
-		}
-	}
-	ka, oka := TenantAPIKeyScopeFromContext(a)
-	kb, okb := TenantAPIKeyScopeFromContext(b)
-	// These are normalized value-only API-key records; no mutex/policy cache
-	// is copied or inspected. Opaque Web policy objects above use identity.
-	return oka == okb && reflect.DeepEqual(ka, kb)
+	owner     *wikiMetadataSnapshot
+	authority WikiReadAuthoritySnapshot
+	proof     *wikiSQLiteMetadataProof
+	active    atomic.Bool
 }
 
 func withWikiMetadataStaging(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetadataProof,
@@ -61,7 +32,7 @@ func withWikiMetadataStaging(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetad
 	if !ok || !owner.owns(db) || ctx.Value(wikiMetadataStagingKey{}) != nil {
 		return ErrAssetNotVisible
 	}
-	staging := &wikiMetadataStaging{owner: owner, ctx: ctx, proof: proof}
+	staging := &wikiMetadataStaging{owner: owner, authority: owner.authority, proof: proof}
 	staging.active.Store(true)
 	defer staging.active.Store(false)
 	scoped := context.WithValue(ctx, wikiMetadataStagingKey{}, staging)
@@ -87,7 +58,7 @@ func checkWikiMetadataStaging(db *gorm.DB, page *WikiPage) error {
 		return err
 	}
 	s, ok := ctx.Value(wikiMetadataStagingKey{}).(*wikiMetadataStaging)
-	if !ok || s == nil || !s.active.Load() || !s.owner.owns(db) || !wikiMetadataSameAuthority(s.ctx, ctx) {
+	if !ok || s == nil || !s.active.Load() || !s.owner.owns(db) || !s.authority.Matches(ctx) {
 		return ErrAssetNotVisible
 	}
 	r := s.proof.receipt
