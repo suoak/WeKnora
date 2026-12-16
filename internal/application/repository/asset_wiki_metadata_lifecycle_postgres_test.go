@@ -26,7 +26,7 @@ import (
 func TestWikiMetadataGenuineLegacySealRecapturePostgres(t *testing.T) {
 	for _, mode := range []string{
 		"success", "receipt_failure", "missing_repaired_receipt", "reconciled_receipt",
-		"transfer_rollback", "transfer_receipt_conflict", "transfer_missing_endpoint",
+		"transfer_rollback", "transfer_receipt_conflict", "transfer_missing_endpoint", "concurrent_backlink_revoke",
 	} {
 		t.Run(mode, func(t *testing.T) { wikiMetadataGenuineLifecycle(t, mode) })
 	}
@@ -237,6 +237,10 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	require.NoError(t, err)
 	_, err = repo.GetBySlug(read, "public-two", next.Slug)
 	require.NoError(t, err)
+	if mode == "concurrent_backlink_revoke" {
+		wikiMetadataGenuineConcurrentRevoke(t, db, repo, read, &next, sibling, cPage, b.ID)
+		return // this case withdraws B; the other genuine modes cover A rejoin
+	}
 	hash := sha256.Sum256([]byte(records[0].Manifest))
 	restore := recycle.RestoreCommand{
 		TenantID: 1, KBID: "public-two", ActorID: "A", RecordID: records[0].ID,
