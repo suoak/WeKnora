@@ -132,11 +132,12 @@ func nativeA0Core(t *testing.T, control *nativeA0DriverControl) (*nativeWikiName
 		phase: nativeA0Constructing, token: &nativeA0Token{1}, cancel: cancel, lifetime: life, endLifetime: end,
 		ready: make(chan struct{}), release: make(chan struct{}), changed: make(chan struct{}), done: make(chan struct{}),
 	}
-	s.ctx = context.WithValue(op, nativeA0FrameKey{}, s.token)
+	s.identity = &nativeA0Identity{state: s, token: s.token, generation: 1}
+	s.ctx = context.WithValue(op, nativeA0FrameKey{}, s.identity)
 	s.initDenials()
-	p := &nativeA0Provenance{root: root, rootPool: rootPool, rootConfig: root.Config, dialect: dialect, dsn: dialect.DSN}
+	p := &nativeA0Provenance{identity: s.identity, root: root, rootPool: rootPool, rootConfig: root.Config, dialect: dialect, dsn: dialect.DSN}
 	hidden := &nativeA0Pool{state: s, provenance: p}
-	o := &nativeWikiNamespaceA0Owner{state: s, provenance: p, grace: 25 * time.Millisecond}
+	o := &nativeWikiNamespaceA0Owner{identity: s.identity, state: s, provenance: p, grace: 25 * time.Millisecond}
 	go s.ownResources(rootPool)
 	t.Cleanup(func() {
 		for _, block := range []chan struct{}{control.connectBlock, control.beginBlock, control.queryBlock, control.nextBlock, control.completionBlock} {
@@ -155,6 +156,11 @@ func nativeA0Core(t *testing.T, control *nativeA0DriverControl) (*nativeWikiName
 }
 
 func nativeA0CoreReady(t *testing.T, o *nativeWikiNamespaceA0Owner, p *nativeA0Pool) {
+	nativeA0CoreConstructed(t, o, p)
+	require.NoError(t, o.activate())
+}
+
+func nativeA0CoreConstructed(t *testing.T, o *nativeWikiNamespaceA0Owner, p *nativeA0Pool) {
 	t.Helper()
 	select {
 	case <-o.state.ready:
@@ -172,7 +178,6 @@ func nativeA0CoreReady(t *testing.T, o *nativeWikiNamespaceA0Owner, p *nativeA0P
 	frame.Statement.DB = frame
 	o.provenance.frameConfig = frame.Config
 	o.frame = frame
-	require.NoError(t, o.activate())
 }
 
 func TestNativeWikiA0WholeConsumerDrainPrecedesRollback(t *testing.T) {
@@ -457,4 +462,128 @@ func TestNativeWikiA0DriverAndCompletionErrorIdentity(t *testing.T) {
 			require.ErrorIs(t, err, failure)
 		})
 	}
+}
+
+func TestNativeWikiA0GenerationBindingsRefuseBeforeDriver(t *testing.T) {
+	for _, mode := range []string{"zero", "wrong_generation", "stale_generation", "foreign_owner", "token_mismatch", "grafted_same_tuple"} {
+		t.Run(mode, func(t *testing.T) {
+			control := nativeA0Control()
+			o, pool, _ := nativeA0Core(t, control)
+			nativeA0CoreConstructed(t, o, pool)
+			good := o.identity
+			bad := *good
+			switch mode {
+			case "zero":
+				bad.generation = 0
+			case "wrong_generation":
+				bad.generation = 2
+			case "stale_generation":
+				bad.generation = 3
+			case "foreign_owner":
+				bad.state = &nativeA0State{}
+			case "token_mismatch":
+				bad.token = &nativeA0Token{1}
+			}
+			require.False(t, nativeA0IdentityValid(o.state, &bad), "a copied record is not the issued generation")
+			if mode == "zero" || mode == "wrong_generation" || mode == "stale_generation" {
+				// Exercise the numeric check independently of record pointer mismatch.
+				saved := o.state.identity
+				o.state.identity = &bad
+				require.False(t, nativeA0IdentityValid(o.state, &bad))
+				o.state.identity = saved
+			}
+			o.provenance.identity = &bad
+			require.Error(t, CheckNativeWikiNamespaceA0RepositoryFactory(o.frame, o.provenance.root))
+			require.Error(t, o.activate())
+			_, err := BeginNativeWikiNamespaceA0FacadeRead(o.frame, o.state.ctx, NativeWikiNamespaceA0Users)
+			require.Error(t, err)
+			o.provenance.identity = good
+			graftedFrame := o.frame.Session(&gorm.Session{Context: context.WithValue(o.state.ctx, nativeA0FrameKey{}, &bad), Initialized: true})
+			require.Error(t, CheckNativeWikiNamespaceA0RepositoryFactory(graftedFrame, o.provenance.root))
+			o.identity = &bad
+			require.Error(t, o.activate(), "owner record must match too")
+			o.identity = good
+			require.NoError(t, o.activate())
+			require.Error(t, o.activate(), "same owner/frame cannot reactivate")
+			call, err := BeginNativeWikiNamespaceA0FacadeRead(o.frame, o.state.ctx, NativeWikiNamespaceA0Users)
+			require.NoError(t, err)
+			call.identity = &bad
+			require.Error(t, CheckNativeWikiNamespaceA0RepositoryRead(o.frame, call.ReadContext(), NativeWikiNamespaceA0Users, o.provenance.root))
+			rows, err := pool.QueryContext(call.ReadContext(), "generation denied")
+			require.Error(t, err)
+			require.Nil(t, rows)
+			call.identity = good
+			originalContext := call.ctx
+			call.ctx = context.WithValue(call.ctx, nativeA0FrameKey{}, &bad)
+			require.Error(t, CheckNativeWikiNamespaceA0RepositoryRead(o.frame, call.ctx, NativeWikiNamespaceA0Users, o.provenance.root))
+			rows, err = pool.QueryContext(call.ctx, "context generation denied")
+			require.Error(t, err)
+			require.Nil(t, rows)
+			call.ctx = originalContext
+			require.NoError(t, call.Finish(nil))
+			require.Zero(t, control.queries.Load())
+			require.NoError(t, o.close(true, nil))
+			require.Error(t, o.activate())
+			_, err = BeginNativeWikiNamespaceA0FacadeRead(o.frame, o.state.ctx, NativeWikiNamespaceA0Users)
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestNativeWikiA0NilTransactionRefusesBeforeDriver(t *testing.T) {
+	control := nativeA0Control()
+	o, pool, _ := nativeA0Core(t, control)
+	nativeA0CoreConstructed(t, o, pool)
+	o.state.mu.Lock()
+	tx := o.state.tx
+	o.state.tx = nil
+	o.state.mu.Unlock()
+	require.Error(t, o.activate())
+	o.state.mu.Lock()
+	o.state.tx = tx
+	o.state.mu.Unlock()
+	require.NoError(t, o.activate())
+	call, err := BeginNativeWikiNamespaceA0FacadeRead(o.frame, o.state.ctx, NativeWikiNamespaceA0Users)
+	require.NoError(t, err)
+	o.state.mu.Lock()
+	o.state.tx = nil
+	o.state.mu.Unlock()
+	rows, err := pool.QueryContext(call.ReadContext(), "nil tx denied")
+	require.ErrorIs(t, err, ErrNativeWikiNamespaceUnsupportedProfile)
+	require.Nil(t, rows)
+	require.Zero(t, control.queries.Load())
+	o.state.mu.Lock()
+	o.state.tx = tx // restore owned cleanup inventory, never substitute another Tx
+	o.state.mu.Unlock()
+	require.ErrorIs(t, call.Finish(nil), ErrNativeWikiNamespaceUnsupportedProfile)
+	require.ErrorIs(t, o.close(false, nil), ErrNativeWikiNamespaceUnsupportedProfile)
+	require.EqualValues(t, 1, control.rollbacks.Load())
+}
+
+func TestNativeWikiA0QuarantineRemainsAfterLateCompletion(t *testing.T) {
+	control := nativeA0Control()
+	control.beginBlock = make(chan struct{})
+	o, pool, _ := nativeA0Core(t, control)
+	<-control.begun
+	require.ErrorIs(t, o.close(false, nil), ErrNativeWikiNamespaceReleaseUnconfirmed)
+	close(control.beginBlock)
+	select {
+	case <-o.state.done:
+	case <-time.After(time.Second):
+		t.Fatal("late cleanup did not finish")
+	}
+	o.state.mu.Lock()
+	phase, quarantined, releaseErr := o.state.phase, o.state.quarantined, o.state.releaseErr
+	o.state.mu.Unlock()
+	require.Equal(t, nativeA0Quarantined, phase)
+	require.True(t, quarantined)
+	require.ErrorIs(t, releaseErr, ErrNativeWikiNamespaceReleaseUnconfirmed)
+	require.ErrorIs(t, o.close(true, nil), ErrNativeWikiNamespaceReleaseUnconfirmed)
+	require.Error(t, o.activate())
+	rows, err := pool.QueryContext(o.state.ctx, "quarantine denied")
+	require.Error(t, err)
+	require.Nil(t, rows)
+	require.Zero(t, control.queries.Load())
+	require.Zero(t, control.commits.Load())
+	require.EqualValues(t, 1, control.rollbacks.Load())
 }

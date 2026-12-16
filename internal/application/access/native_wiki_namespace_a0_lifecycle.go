@@ -54,6 +54,19 @@ type (
 	nativeA0Token    struct{ identity byte }
 )
 
+// Issued once for a never-reused owner/frame. Generation 1 is meaningful only
+// with this unique token and exact state; A0 has no next frame or retry API.
+type nativeA0Identity struct {
+	state      *nativeA0State
+	token      *nativeA0Token
+	generation uint64
+}
+
+func nativeA0IdentityValid(s *nativeA0State, identity *nativeA0Identity) bool {
+	return s != nil && identity != nil && identity == s.identity && identity.state == s &&
+		identity.token != nil && identity.token == s.token && identity.generation == 1
+}
+
 // Cleanup has ONLY resources owned by this operation. No shared root, service,
 // factory, proof callback or frame GORM handle is reachable through its fields.
 // Its sole worker acquires the dedicated Conn, then drops the root argument.
@@ -61,6 +74,7 @@ type nativeA0State struct {
 	mu                                          sync.Mutex
 	phase                                       nativeA0Phase
 	token                                       *nativeA0Token
+	identity                                    *nativeA0Identity
 	ctx                                         context.Context
 	cancel                                      context.CancelFunc
 	lifetime                                    context.Context
@@ -85,6 +99,7 @@ type nativeA0State struct {
 // Provenance lives outside the cleanup object; only synchronous pure binding
 // checks use it. It is NOT a transaction/namespace/source authorization grant.
 type nativeA0Provenance struct {
+	identity        *nativeA0Identity
 	root            *gorm.DB
 	rootPool        *sql.DB
 	rootConfig      *gorm.Config
@@ -101,6 +116,7 @@ type nativeA0Pool struct {
 }
 
 type nativeWikiNamespaceA0Owner struct {
+	identity   *nativeA0Identity
 	state      *nativeA0State
 	provenance *nativeA0Provenance
 	frame      *gorm.DB
@@ -187,13 +203,15 @@ func newNativeWikiNamespaceA0Limits(root *gorm.DB, users, members, tenants any, 
 		lifetime: life, endLifetime: endLife, ready: make(chan struct{}), release: make(chan struct{}),
 		changed: make(chan struct{}), done: make(chan struct{}),
 	}
-	s.ctx = context.WithValue(opCtx, nativeA0FrameKey{}, s.token)
+	s.identity = &nativeA0Identity{state: s, token: s.token, generation: 1}
+	s.ctx = context.WithValue(opCtx, nativeA0FrameKey{}, s.identity)
 	s.initDenials()
 	p := &nativeA0Provenance{
-		root: root, rootPool: pool, rootConfig: root.Config, services: services,
+		identity: s.identity,
+		root:     root, rootPool: pool, rootConfig: root.Config, services: services,
 		dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn,
 	}
-	o := &nativeWikiNamespaceA0Owner{state: s, provenance: p, grace: grace}
+	o := &nativeWikiNamespaceA0Owner{identity: s.identity, state: s, provenance: p, grace: grace}
 	// Exactly ONE worker owns acquisition, Begin and finalization; no retries or
 	// extra cleanup launches on timeout/repeated Close. The worker never queries
 	// or closes the shared root, and forgets its root argument after acquisition.
@@ -376,7 +394,8 @@ func nativeA0Binding(frame *gorm.DB) (*nativeA0Pool, error) {
 	}
 	p, ok := frame.Statement.ConnPool.(*nativeA0Pool)
 	if !ok || p == nil || p.state == nil || p.provenance == nil || frame.Statement.DB != frame || frame.Config.ConnPool != p || frame.Config != p.provenance.frameConfig ||
-		frame.Statement.Context != p.state.ctx || frame.Statement.Context.Value(nativeA0FrameKey{}) != p.state.token {
+		!nativeA0IdentityValid(p.state, p.provenance.identity) ||
+		frame.Statement.Context != p.state.ctx || frame.Statement.Context.Value(nativeA0FrameKey{}) != p.state.identity {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	root, err := nativeA0Root(p.provenance.root)
@@ -402,7 +421,7 @@ func nativeA0Binding(frame *gorm.DB) (*nativeA0Pool, error) {
 }
 
 func (o *nativeWikiNamespaceA0Owner) activate() error {
-	if o == nil || o.state == nil {
+	if o == nil || !nativeA0IdentityValid(o.state, o.identity) {
 		return ErrNativeWikiNamespaceExpired
 	}
 	if _, err := nativeA0Binding(o.frame); err != nil {
@@ -411,7 +430,7 @@ func (o *nativeWikiNamespaceA0Owner) activate() error {
 	s := o.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.phase != nativeA0Constructing || !s.inventory || s.poison != nil || s.ctx.Err() != nil {
+	if s.phase != nativeA0Constructing || !s.inventory || s.tx == nil || s.poison != nil || s.ctx.Err() != nil {
 		return ErrNativeWikiNamespaceExpired
 	}
 	s.phase = nativeA0Active
@@ -553,7 +572,9 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	completion = errors.Join(completion, s.deny.Close(), s.denyNil.Close())
 	s.mu.Lock()
 	s.releaseErr = errors.Join(s.poison, s.initErr, completion, s.ctx.Err())
-	s.phase = nativeA0Closed
+	if !s.quarantined {
+		s.phase = nativeA0Closed
+	}
 	s.mu.Unlock()
 	s.cancel()
 	close(s.done)
@@ -562,6 +583,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 // A whole synchronous native method/scan/hook/service-completion lease. Its
 // fields are private; ReadContext is ephemeral fixed-call plumbing only.
 type NativeWikiNamespaceA0Call struct {
+	identity            *nativeA0Identity
 	state               *nativeA0State
 	role                NativeWikiNamespaceA0Role
 	ctx                 context.Context
@@ -596,7 +618,7 @@ func BeginNativeWikiNamespaceA0FacadeRead(frame *gorm.DB, ctx context.Context, r
 		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
 		return nil, ErrNativeWikiNamespaceBusy
 	}
-	c := &NativeWikiNamespaceA0Call{state: s, role: role}
+	c := &NativeWikiNamespaceA0Call{identity: s.identity, state: s, role: role}
 	child, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
@@ -630,7 +652,8 @@ func CheckNativeWikiNamespaceA0RepositoryRead(frame *gorm.DB, ctx context.Contex
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	c, ok := ctx.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call)
-	if !ok || c == nil || c.ctx != ctx || c.state != p.state || c.role != role {
+	if !ok || c == nil || c.ctx != ctx || c.state != p.state || c.role != role ||
+		!nativeA0IdentityValid(p.state, c.identity) || ctx.Value(nativeA0FrameKey{}) != p.state.identity {
 		return ErrNativeWikiNamespaceExpired
 	}
 	s := p.state
@@ -701,10 +724,11 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 		return nil, err
 	}
 	c, ok := ctx.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call)
-	if p == nil || p.state == nil || !ok || c == nil || c.state != p.state || ctx != c.ctx {
+	if p == nil || p.state == nil || !ok || c == nil || c.state != p.state || ctx != c.ctx ||
+		!nativeA0IdentityValid(p.state, c.identity) || ctx.Value(nativeA0FrameKey{}) != p.state.identity {
 		return nil, ErrNativeWikiNamespaceExpired
 	}
-	if p.provenance == nil || p.provenance.rootConfig == nil || p.provenance.frameConfig == nil {
+	if p.provenance == nil || !nativeA0IdentityValid(p.state, p.provenance.identity) || p.provenance.rootConfig == nil || p.provenance.frameConfig == nil {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	root, err := nativeA0Root(p.provenance.root)
@@ -720,6 +744,11 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 		err := errors.Join(ErrNativeWikiNamespaceExpired, s.poison)
 		s.mu.Unlock()
 		return nil, err
+	}
+	if s.tx == nil {
+		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedProfile)
+		s.mu.Unlock()
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	if c.queries >= maxQueriesPerCall || len(c.rows) >= maxRegisteredRowsPerCall || s.driverInFlight != 0 {
 		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
