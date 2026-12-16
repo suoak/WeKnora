@@ -563,3 +563,38 @@ independently executes network inspect for exact target endpoint names and store
 only Name/Id as target_network_records. Created-only repair passes this proof to
 the gate; ordinary running verification still requires exact endpoint IDs and
 does not use this exception. No network connect/create/START is performed.
+
+
+## Separate exact APP2 user-authorized start window
+
+The subsequent explicit instruction `接受这个限制，启动隔离应用，继续验收，旧数据保持只读。`
+authorizes exact APP2 only, while accepting the recorded historical evidence gaps.
+This is a distinct operation, not reinterpretation of CREATE_ONLY start_allowed=false.
+Original manifests, their expiry, containment deadline and T1 remain unchanged.
+The new fixed deadline is2026-12-16T03:40:00+00:00, never inspection-time based.
+
+Pure interfaces: load_app2_start_clearance(packet,sealed,incident),
+attest_authorized_app2(sealed,live,incident,clearance,phase), and
+assert_authorized_app2_operation(proof,operation). Phases are authorize-app2-start
+and verify-authorized-app2; operations START and VERIFY respectively cannot be
+interchanged or used for create/restart/delete. The exact packet protocol is
+knowhub-authorized-app2/v1 with user_instruction, app2_id, source_sha, deadline_utc
+and last_attestation={path,sha256}. It pins exact APP2 ID400ed3efa26adb602f4cc1808104b992f782c730d73731f207c2a17153453cc3,
+source3d42dd733d32f8f0dd7cd468f1717291251484ca and immutable8417f2 receipt hash
+40735e685fb41b36e6db6183e1c153325930968d1c09bcd73200858ee2170b30.
+CLI takes --start-clearance PATH/--start-clearance-sha256 plus original linked
+manifest/incident packet and real lease parameters. No new manifest is issued.
+
+START validation independently rechecks current unexpired authority/roles,
+retained APP1, schema/vendor/seed/zero-business proofs, namespaces/mounts/config,
+created-never-started APP2 and independent network records. RestartPolicy stays
+no/0. Running validation additionally requires all3 running/declared health,
+actual sameUID process hash7c015ccee0d664504e0e466781687bca6d6cee2a75aa0163711f38bff20fb30b,
+HTTP commit3d/schema3072 and exact attached network IDs, never created-ID fallback.
+The original T1 marker stays byte-exact and builtin credential reseals still require
+strict authenticated equality. Historical full-tree bytes remain NOT_PROVEN;
+accepting evidence gaps does not manufacture preservation proof. Root owns exact
+START, any separately authorized containment, proxy checks and runtime execution.
+This read-only helper performs no controls and grants no general deployment or
+old-data write authority. Both assertions keep strict120second freshness and the
+new fixed deadline; no old authority/session/task proof is renewed.
