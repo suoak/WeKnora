@@ -39,7 +39,7 @@ EMPTY_TABLES = ['knowledge_bases', 'knowledges', 'chunks', 'resources', 'resourc
                 'feishu_personal_attempts', 'feishu_legacy_resources', 'tenant_api_keys',
                 'feishu_personal_resources', 'feishu_personal_grant_epochs', 'feishu_legacy_attempts',
                 'vector_stores', 'task_dead_letters', 'knowledge_asset_lifecycles', 'knowledge_asset_wiki_holds']
-PHASES = ['inspect', 'reinspect-prepared', 'validate-prepare', 'validate-cutover', 'verify']
+PHASES = ['attest-mount-repair', 'inspect', 'reinspect-prepared', 'validate-prepare', 'validate-cutover', 'verify']
 SEED_ROWS = {
     'model_catalog_configs': {'id': 1, 'version': 0, 'overlay': {'providers': {}}, 'history': [], 'updated_by': ''},
     'source_id_link_policy_state': {'id': 1, 'enabled': True},
@@ -834,7 +834,7 @@ def validate_seeds(new, earliest):
         raise Blocked('FRESH_ROLLOUT_SEMANTIC_MISMATCH')
 
 
-def rewrite_isolation_hostconfig(original, changes):
+def rewrite_isolation_hostconfig(original, changes, create_only=False):
     """Pure exact delta for BOTH Docker mount representations; never creates anything."""
     import copy
     import posixpath
@@ -877,10 +877,12 @@ def rewrite_isolation_hostconfig(original, changes):
         mount['Source'] = replace(mount.get('Source'), mount.get('Target'))
     if rewritten != set(changes):
         raise Blocked('INCOMPLETE_BIND_DELTA_APPLICATION')
+    if create_only:
+        result['RestartPolicy'] = {'Name': 'no', 'MaximumRetryCount': 0}
     return result
 
 
-def verify_isolation_mounts(prior, target, changes):
+def verify_isolation_mounts(prior, target, changes, create_only=False):
     """Compare Docker's ACTUAL resolved mounts as well as its creation descriptor."""
     import copy
 
@@ -899,11 +901,11 @@ def verify_isolation_mounts(prior, target, changes):
         raise Blocked('INCOMPLETE_OR_DUPLICATE_RESOLVED_MOUNTS')
     if sorted(target['Mounts'], key=lambda m: m['Destination']) != sorted(expected, key=lambda m: m['Destination']):
         raise Blocked('TARGET_EXACT_FILE_MOUNT_DELTA_MISMATCH')
-    if target['HostConfig'] != rewrite_isolation_hostconfig(prior['HostConfig'], changes):
+    if target['HostConfig'] != rewrite_isolation_hostconfig(prior['HostConfig'], changes, create_only=create_only):
         raise Blocked('TARGET_HOST_NETWORK_SECURITY_RESOURCE_OR_BIND_SETTINGS_DRIFT')
 
 
-def pre_start_mount_gate(prior, created, changes, expected_config, expected_image, target_name):
+def pre_start_mount_gate(prior, created, changes, expected_config, expected_image, target_name, create_only=False):
     """Root calls after CREATE/NETWORK CONNECT, strictly BEFORE its first START."""
     state = created['State']
     if state.get('Running') is not False or state.get('Status') != 'created' or state.get('Pid') != 0 or \
@@ -916,9 +918,12 @@ def pre_start_mount_gate(prior, created, changes, expected_config, expected_imag
     expected, actual = dict(expected_config), dict(created['Config'])
     expected.pop('Hostname', None)
     actual.pop('Hostname', None)
+    for config in [expected, actual]:
+        if 'Env' in config:
+            config['Env'] = sorted(config['Env'])
     if actual != expected:
         raise Blocked('TARGET_PRE_START_CONFIG_MISMATCH')
-    verify_isolation_mounts(prior, created, changes)
+    verify_isolation_mounts(prior, created, changes, create_only=create_only)
     if set(created['NetworkSettings']['Networks']) != set(prior['NetworkSettings']['Networks']):
         raise Blocked('TARGET_PRE_START_NETWORK_MISMATCH')
     for network, attached in created['NetworkSettings']['Networks'].items():
@@ -927,6 +932,175 @@ def pre_start_mount_gate(prior, created, changes, expected_config, expected_imag
             return {value for value in entry.get('Aliases') or [] if not re.fullmatch('[0-9a-f]{12,64}', value)}
         if attached['NetworkID'] != original['NetworkID'] or aliases(attached) != aliases(original) | {target_name}:
             raise Blocked('TARGET_PRE_START_NETWORK_MISMATCH')
+
+
+MOUNT_INCIDENT_APP1 = '6b1403bddacbee2a0b9442bf0a5bb91831611942127e273db4cfcba982c761bd'
+MOUNT_INCIDENT_MANIFEST = '7603d4b1c8d043209a2aab1826eb2aa9665cba5758b7f8fdbc399f2e6830198b'
+MOUNT_INCIDENT_CONTAINED = '2026-12-16T02:15:33.240708+00:00'
+MOUNT_INCIDENT_EVIDENCE_NAME = 'knowhub-isolated-app-63ffa22bc237-incident-20261216'
+MOUNT_INCIDENT_FILES = {
+    'failure_receipt': '385392fe9e9d33005cff94a21854543f3746ef6b714c137ba3e475e8c992be4b',
+    'failure_observation': '6ef400e02be2ab5ea168915c084f6c0aea15178c0eb366cc0a0bd96e0a56632c',
+    'containment_receipt': '09d0ed03436793854e455cf1e3b2dbdf3048edad3769abb6a639797f5ec28418',
+    'forensic_observation': '7d86dac569409aebb5336e568eda89f2497a18045dec3720d3e82300fc1df8f5',
+    'forensic_receipt': 'd527072547e9bb1977ac9ac03f05746c690c85d4b1ba7d73f377bd19d23fc29c',
+}
+
+
+def load_mount_incident(packet, sealed, original_manifest_digest, decrypt_bytes):
+    """PRIVATE context for this exact incident; no renewal or generic repair capability."""
+    import datetime
+    import stat
+
+    if set(packet) != {'protocol', 'original_manifest_sha256', 'app1_evidence_name', *MOUNT_INCIDENT_FILES} or \
+            packet['protocol'] != 'knowhub-mount-incident/v1' or \
+            packet['original_manifest_sha256'] != original_manifest_digest or \
+            original_manifest_digest != MOUNT_INCIDENT_MANIFEST or digest(sealed) != original_manifest_digest or \
+            packet['app1_evidence_name'] != MOUNT_INCIDENT_EVIDENCE_NAME or sealed.get('mount_incident'):
+        raise Blocked('EXACT_ORIGINAL_MOUNT_INCIDENT_REQUIRED')
+    records = {}
+    for key, expected_hash in MOUNT_INCIDENT_FILES.items():
+        item = packet[key]
+        if set(item) != {'path', 'sha256'} or item['sha256'] != expected_hash:
+            raise Blocked('IMMUTABLE_MOUNT_INCIDENT_ARTIFACT_REQUIRED')
+        if key.endswith('_observation'):
+            path = Path(item['path'])
+            if path.is_symlink() or path.stat().st_size > 16 * 1024**2:
+                raise Blocked('MOUNT_INCIDENT_ARTIFACT_BOUND')
+            raw = path.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != expected_hash:
+                raise Blocked('MOUNT_INCIDENT_ARTIFACT_DIGEST_MISMATCH')
+            records[key] = json.loads(decrypt_bytes(raw))
+        else:
+            records[key] = read_pinned_json(item['path'], expected_hash)
+    failure, observed, contained, audit, public_audit = (records[key] for key in MOUNT_INCIDENT_FILES)
+    baseline = sealed['inventory']
+    app = observed['target']['app']
+    if failure.get('phase') != 'verify' or failure.get('status') != 'BLOCKED' or \
+            failure.get('code') != 'TARGET_EXACT_FILE_MOUNT_DELTA_MISMATCH' or \
+            Path(failure['private_observation']).resolve() != Path(packet['failure_observation']['path']).resolve() or \
+            app['Id'] != MOUNT_INCIDENT_APP1 or app['Image'] != baseline['stage']['images']['app']['id'] or \
+            observed['new']['database_identity'] != sealed['prepared_identity'] or \
+            observed['postgres'] != baseline['postgres'] or observed['config_file_sha256'] != baseline['config_file_sha256']:
+        raise Blocked('MOUNT_INCIDENT_FAILURE_LINEAGE_MISMATCH')
+    if contained.get('status') != 'CONTAINED' or contained.get('id') != app['Id'] or \
+            contained.get('running') is not False or contained.get('restart') != 'no' or \
+            contained.get('finished_utc') != MOUNT_INCIDENT_CONTAINED:
+        raise Blocked('EXACT_MOUNT_INCIDENT_CONTAINMENT_REQUIRED')
+    start, stop = parse_timestamp(app['State']['StartedAt']), parse_timestamp(MOUNT_INCIDENT_CONTAINED)
+    if not start <= parse_timestamp(observed['observed_utc']) <= stop <= parse_timestamp(audit['observed_utc']):
+        raise Blocked('MOUNT_INCIDENT_TIMELINE_INVALID')
+    if audit.get('status') != 'COLLECTED' or public_audit.get('status') != 'COLLECTED' or \
+            public_audit.get('private_sha256') != packet['forensic_observation']['sha256'] or \
+            audit['containers']['app']['Id'] != app['Id'] or audit['containers']['app']['State']['Running'] is not False:
+        raise Blocked('MOUNT_INCIDENT_FORENSIC_COLLECTION_REQUIRED')
+    expected_roots = {
+        'old_files': baseline['bind_deltas']['app']['/data/files']['old'],
+        'old_staging': baseline['bind_deltas']['app']['/data/feishu-staging']['old'],
+        'old_app_docreader': baseline['bind_deltas']['app']['/tmp/docreader']['old'],
+        'old_docreader': baseline['bind_deltas']['docreader']['/tmp/docreader']['old'],
+        **{'new_' + key: value for key, value in baseline['file_roots'].items()},
+    }
+    if set(audit['trees']) != set(expected_roots):
+        raise Blocked('MOUNT_INCIDENT_FORENSIC_ROOT_SET_MISMATCH')
+    for key, root in expected_roots.items():
+        tree = audit['trees'][key]
+        if tree['root'] != root or tree['status'] != 'SCANNED_NOATIME' or \
+                not stat.S_ISDIR(tree['metadata']['mode']) or len(tree['entries']) > 4096 or \
+                key.startswith('new_') and tree['entries']:
+            raise Blocked('MOUNT_INCIDENT_FORENSIC_TREE_MISMATCH')
+    validate_startup_usage_marker('verify', observed['new'], observed['target'])
+    if parse_timestamp(observed['new']['startup_usage_marker'][0]['value']) > stop:
+        raise Blocked('MOUNT_INCIDENT_T1_AFTER_CONTAINMENT')
+    return {'original_manifest_sha256': original_manifest_digest, 'incident_packet_sha256': digest(packet),
+            'app1': app, 'app1_evidence_name': MOUNT_INCIDENT_EVIDENCE_NAME,
+            'contained_record': audit['containers']['app'], 'contained_utc': MOUNT_INCIDENT_CONTAINED,
+            'deadline_utc': (stop + datetime.timedelta(hours=1)).isoformat(),
+            'startup_usage_marker': observed['new']['startup_usage_marker'],
+            'evidence_sha256': dict(MOUNT_INCIDENT_FILES), 'historical_full_tree_bytes': 'NOT_PROVEN'}
+
+
+def validate_mount_incident_current(sealed, live):
+    """Validate actual retained APP1 and fresh current authority, never its old mounts as safe."""
+    import copy
+
+    incident = sealed.get('mount_incident')
+    if not incident or incident['original_manifest_sha256'] != MOUNT_INCIDENT_MANIFEST or \
+            incident['contained_utc'] != MOUNT_INCIDENT_CONTAINED or \
+            incident['evidence_sha256'] != MOUNT_INCIDENT_FILES or \
+            incident['historical_full_tree_bytes'] != 'NOT_PROVEN':
+        raise Blocked('LINKED_CREATE_ONLY_MOUNT_INCIDENT_REQUIRED')
+    now = max(parse_timestamp(live['observed_utc']), parse_timestamp(live['old']['server_now']))
+    if not parse_timestamp(incident['contained_utc']) <= now <= parse_timestamp(incident['deadline_utc']) or \
+            parse_timestamp(incident['deadline_utc']) - parse_timestamp(incident['contained_utc']) != datetime.timedelta(hours=1):
+        raise Blocked('FIXED_MOUNT_REPAIR_DEADLINE_EXPIRED')
+    admission = live.get('resource_admission', {})
+    if admission.get('status') != 'ADMITTED' or admission.get('planned_disk_bytes') != 8 * 1024**3 or \
+            admission.get('peak_memory_bytes') != 10 * 1024**3 or not isinstance(live.get('execution_lease_pid'), int) or \
+            live['execution_lease_pid'] < 2 or not 0 <= (now - parse_timestamp(
+                admission['snapshot']['observed_utc'])).total_seconds() <= 180:
+        raise Blocked('FRESH_MOUNT_REPAIR_ADMISSION_AND_LEASE_REQUIRED')
+    # auth_checks below also validates all role/tenant/identity rows; do not
+    # reuse original token/session expiry as authority for this incident.
+    if any(parse_timestamp(row['expires_at']) <= now for table in ['auth_tokens', 'source_id_sessions']
+           for row in live['old'][table]):
+        raise Blocked('CURRENT_MOUNT_REPAIR_AUTHORITY_EXPIRED')
+    app = live.get('incident_app') or live['target'].get('app', {})
+    original = incident['app1']
+    expected_host = copy.deepcopy(original['HostConfig'])
+    expected_host['RestartPolicy'] = {'Name': 'no', 'MaximumRetryCount': 0}
+    if app.get('Id') != MOUNT_INCIDENT_APP1 or app['Image'] != original['Image'] or \
+            app['Name'].lstrip('/') not in {original['Name'].lstrip('/'), incident['app1_evidence_name']} or \
+            app['State']['Running'] is not False or app['State']['StartedAt'] != original['State']['StartedAt'] or \
+            app['State']['FinishedAt'] != incident['contained_record']['State']['FinishedAt'] or \
+            app['Config'] != original['Config'] or app['HostConfig'] != expected_host or app['Mounts'] != original['Mounts']:
+        raise Blocked('RETAINED_CONTAINED_APP1_DRIFT')
+    if live['new']['startup_usage_marker'] != incident['startup_usage_marker']:
+        raise Blocked('ORIGINAL_T1_STARTUP_MARKER_DRIFT')
+    matches = [row for row in live['redis']['consumers'] if row['id'] == app['Id']]
+    if len(matches) != 1 or matches[0]['name'] != app['Name'].lstrip('/') or matches[0]['running']:
+        raise Blocked('EXACT_CONTAINED_APP1_CONSUMER_REQUIRED')
+    return incident
+
+
+def attest_mount_repair(sealed, live, incident):
+    """Fresh CREATE-only proof. PRIVATE incident context is never public clearance."""
+    import copy
+
+    if digest(sealed) != MOUNT_INCIDENT_MANIFEST:
+        raise Blocked('ORIGINAL_INCIDENT_MANIFEST_DRIFT')
+    scoped = copy.deepcopy(sealed)
+    scoped['mount_incident'] = incident
+    validate('attest-mount-repair', scoped, live)
+    target = live['target'].get('app')
+    replacement = target['Id'] if target and target['Id'] != MOUNT_INCIDENT_APP1 else None
+    return {'protocol': 'knowhub-create-only-mount-repair/v1',
+            'original_manifest_sha256': incident['original_manifest_sha256'],
+            'incident_packet_sha256': incident['incident_packet_sha256'],
+            'app1_id': MOUNT_INCIDENT_APP1, 'app1_evidence_name': incident['app1_evidence_name'],
+            'deadline_utc': incident['deadline_utc'], 'validated_utc': live['observed_utc'],
+            'replacement_id': replacement, 'allowed_operations': ['CREATE_ONLY'],
+            'start_allowed': False, 'business_resume_allowed': False,
+            'historical_full_tree_bytes': 'NOT_PROVEN',
+            'original_restart_policy': sealed['inventory']['components']['app']['HostConfig']['RestartPolicy'],
+            'provisional_restart_policy': {'Name': 'no', 'MaximumRetryCount': 0}}
+
+
+def assert_mount_repair_operation(attestation, operation):
+    """No user clearance exists for START; even a forged operation list cannot grant it."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    fixed = parse_timestamp(MOUNT_INCIDENT_CONTAINED) + datetime.timedelta(hours=1)
+    if operation != 'CREATE_ONLY':
+        raise Blocked('MOUNT_REPAIR_START_OR_BUSINESS_CLEARANCE_NOT_GRANTED')
+    if attestation.get('protocol') != 'knowhub-create-only-mount-repair/v1' or \
+            attestation.get('original_manifest_sha256') != MOUNT_INCIDENT_MANIFEST or \
+            attestation.get('app1_id') != MOUNT_INCIDENT_APP1 or attestation.get('replacement_id') is not None or \
+            attestation.get('allowed_operations') != ['CREATE_ONLY'] or attestation.get('start_allowed') is not False or \
+            attestation.get('business_resume_allowed') is not False or \
+            attestation.get('historical_full_tree_bytes') != 'NOT_PROVEN' or \
+            parse_timestamp(attestation['deadline_utc']) != fixed or not now <= fixed or \
+            not 0 <= (now - parse_timestamp(attestation['validated_utc'])).total_seconds() <= 120:
+        raise Blocked('FRESH_EXACT_CREATE_ONLY_ATTESTATION_REQUIRED')
 
 
 def verify_builtin_api_key_reseal(phase, expected, actual, sealed, live):
@@ -970,7 +1144,11 @@ def verify_builtin_api_key_reseal(phase, expected, actual, sealed, live):
     if not exact(rest[0][0], rest[1][0]) or not exact(rest[0][1], rest[1][1]):
         return False
     baseline = sealed['inventory']
-    target = live['target']['app']
+    target = live['target'].get('app')
+    if target is None and sealed.get('mount_incident'):
+        target = live.get('incident_app')
+    if target is None:
+        raise Blocked('MODEL_RESEAL_SOURCE_PIN_MISMATCH')
     if live['config_file_sha256'] != baseline['config_file_sha256'] or \
             '/app/config/builtin_models.yaml' not in baseline['config_file_sha256'] or \
             target['Image'] != live['stage']['images']['app']['id'] or \
@@ -1456,8 +1634,9 @@ def remote_probe():
     guard = {'__name__': 'isolation_readonly_resource_guard'}
     exec(p['resource_guard'], guard)
     resources = guard['read_snapshot']()
+    resource_admission = None
     if p.get('phase') != 'inspect':
-        guard['require_admission']('start', 8 * 1024**3, 10 * 1024**3)
+        resource_admission = guard['require_admission']('start', 8 * 1024**3, 10 * 1024**3)
     target_names = {key: 'knowhub-isolated-' + key + '-' + p['run_id'][:12]
                     for key in ['app', 'frontend', 'docreader']}
     target = {}
@@ -1466,6 +1645,12 @@ def remote_probe():
     for key, name in target_names.items():
         if name in all_names:
             target[key] = docker(name)
+    incident_app = None
+    if p.get('incident_app_id'):
+        if p['phase'] != 'attest-mount-repair' or p['incident_app_id'] != \
+                '6b1403bddacbee2a0b9442bf0a5bb91831611942127e273db4cfcba982c761bd':
+            raise Blocked('EXACT_CREATE_ONLY_INCIDENT_SCOPE_REQUIRED')
+        incident_app = docker(p['incident_app_id'])
     target_binary = None
     if target.get('app', {}).get('State', {}).get('Running'):
         target_binary = target_executable_digest(run, target['app'])
@@ -1537,6 +1722,8 @@ def remote_probe():
               'target_binary_sha256': target_binary,
               'inventory_bounds': inventory_bounds,
               'http_readiness': readiness, 'preparation_migration': preparation_migration,
+              'incident_app': incident_app, 'resource_admission': resource_admission,
+              'execution_lease_pid': p.get('lease_pid'),
               'installed_migrations': installed_migrations, 'migration_tools': migration_tools, 'migrate': migrate,
               'namespace_config': namespaces, 'resources': resources,
               'mysql_pid': run(['systemctl', 'show', 'mysql.service', '--property=MainPID', '--value']).decode().strip()}
@@ -1632,7 +1819,10 @@ def validate(phase, sealed, live):
         raise Blocked('TARGET_MIGRATION_CHAIN_DIFF_REQUIRES_NEW_SCHEMA_REVIEW')
     issued = sealed.get('reinspection', {}).get('validated_at', baseline['old']['server_now'])
     elapsed = (parse_timestamp(live['old']['server_now']) - parse_timestamp(issued)).total_seconds()
-    if elapsed < 0 or phase != 'reinspect-prepared' and elapsed > 3600:
+    repair = phase == 'attest-mount-repair'
+    incident = validate_mount_incident_current(sealed, live) if repair else None
+    post_start = phase == 'verify' or repair
+    if elapsed < 0 or phase not in ['reinspect-prepared', 'attest-mount-repair'] and elapsed > 3600:
         raise Blocked('MANIFEST_EXPIRED_REINSPECT')
     old = live['components']
     for key, original in baseline['components'].items():
@@ -1641,16 +1831,19 @@ def validate(phase, sealed, live):
                 sorted(original['Mounts'], key=lambda m: m['Destination']):
             raise Blocked('ORIGINAL_RUNTIME_CONFIG_OR_MOUNT_DRIFT')
         expected_host = dict(original['HostConfig'])
-        if phase in ['validate-cutover', 'verify']:
+        if phase in ['validate-cutover', 'verify', 'attest-mount-repair']:
             expected_host['RestartPolicy'] = {'Name': 'no', 'MaximumRetryCount': 0}
         if old[key]['HostConfig'] != expected_host:
             raise Blocked('ORIGINAL_HOST_SETTINGS_DRIFT')
     number = sealed['params']['new_redis_db']
-    configured, running = consumer_state(live['redis']['consumers'], phase, live['target'].get('app', {}),
+    consumers = live['redis']['consumers']
+    if repair:
+        consumers = [row for row in consumers if row['id'] != MOUNT_INCIDENT_APP1]
+    configured, running = consumer_state(consumers, 'verify' if repair else phase, live['target'].get('app', {}),
                                          live['target_names']['app'], number)
     if number in [None, 0, 15] or number in configured:
         raise Blocked('REDIS_CONFIGURED_CONSUMER_COLLISION')
-    if phase != 'verify' and (live['redis']['sizes'][str(number)] or str(number) in live['redis']['clients']):
+    if not post_start and (live['redis']['sizes'][str(number)] or str(number) in live['redis']['clients']):
         raise Blocked('REDIS_NOT_UNUSED')
     validate_file_policy(live, phase)
     new = live['new']
@@ -1674,10 +1867,11 @@ def validate(phase, sealed, live):
         raise Blocked('NON_WHITELISTED_TABLE_ROWS_IN_FRESH_DATABASE')
     extras = set(new['extra_setting_keys'])
     rollout_key = 'usage.analytics.mcp_server_collecting_since'
-    validate_startup_usage_marker(phase, new, live['target'])
-    if phase != 'verify' and extras != {rollout_key}:
+    marker_target = {'app': incident['app1']} if repair else live['target']
+    validate_startup_usage_marker('verify' if repair else phase, new, marker_target)
+    if not post_start and extras != {rollout_key}:
         raise Blocked('UNEXPECTED_FRESH_SETTINGS_OR_IMPORTED_CONTROL_ROWS')
-    if phase == 'verify' and any(key not in {rollout_key, 'usage.analytics.collecting_since'} and not key.startswith(
+    if post_start and any(key not in {rollout_key, 'usage.analytics.collecting_since'} and not key.startswith(
             'integration.feishu.automatic_service_v1') for key in extras):
         raise Blocked('UNEXPECTED_POST_START_CONFIGURATION_ROWS')
     for table, expected in current.items():
@@ -1685,14 +1879,14 @@ def validate(phase, sealed, live):
             expected = []
         expected_count = len(expected) + (len(extras) if table == 'system_settings' else 0)
         matches = new[table] == expected
-        if table == 'models' and phase == 'verify' and not matches:
-            matches = verify_builtin_api_key_reseal(phase, expected, new[table], sealed, live)
+        if table == 'models' and post_start and not matches:
+            matches = verify_builtin_api_key_reseal('verify', expected, new[table], sealed, live)
         if not matches or new['bootstrap_counts'][table] != expected_count:
             raise Blocked('EXACT_DESTINATION_WHITELIST_MISMATCH_' + table.upper())
     backends = new['fresh_storage_backends']
-    if phase != 'verify' and backends:
+    if not post_start and backends:
         raise Blocked('NO_HISTORICAL_STORAGE_BACKEND_COPY_ALLOWED')
-    if phase == 'verify':
+    if post_start:
         prefix = dict(item.split('=', 1) for item in baseline['components']['app']['Config']['Env']
                       if '=' in item).get('LOCAL_STORAGE_PATH_PREFIX', '').strip()
         expected_config = {'path_prefix': prefix} if prefix else {}
@@ -1717,15 +1911,24 @@ def validate(phase, sealed, live):
         if live['target']:
             raise Blocked('UNKNOWN_PARTIAL_TARGET_CONTAINERS_NO_AUTOMATIC_RESUME')
         return
-    if set(live['target']) != {'app', 'frontend', 'docreader'}:
-        raise Blocked('EXACT_THREE_TARGET_COMPONENTS_REQUIRED')
-    if live['target_binary_sha256'] != live['stage']['binary_sha256']:
-        raise Blocked('TARGET_RUNNING_PROCESS_BINARY_MISMATCH')
-    if live['http_readiness'] != {'health_status': 200, 'info_status': 200,
-                                  'commit_id': sealed['params']['target_sha'], 'db_version': '3072'}:
-        raise Blocked('TARGET_HTTP_SOURCE_SCHEMA_READINESS_MISMATCH')
+    if repair:
+        if not {'frontend', 'docreader'} <= set(live['target']) <= {'app', 'frontend', 'docreader'}:
+            raise Blocked('EXACT_RETAINED_PEERS_REQUIRED')
+        for component in ['frontend', 'docreader']:
+            target_ready(live['target'][component])
+    else:
+        if set(live['target']) != {'app', 'frontend', 'docreader'}:
+            raise Blocked('EXACT_THREE_TARGET_COMPONENTS_REQUIRED')
+        if live['target_binary_sha256'] != live['stage']['binary_sha256']:
+            raise Blocked('TARGET_RUNNING_PROCESS_BINARY_MISMATCH')
+        if live['http_readiness'] != {'health_status': 200, 'info_status': 200,
+                                      'commit_id': sealed['params']['target_sha'], 'db_version': '3072'}:
+            raise Blocked('TARGET_HTTP_SOURCE_SCHEMA_READINESS_MISMATCH')
     for component, target in live['target'].items():
-        target_ready(target)
+        if repair and component == 'app' and target['Id'] == MOUNT_INCIDENT_APP1:
+            continue  # Already checked as contained UNSAFE evidence, never a verified runtime.
+        if not (repair and component == 'app'):
+            target_ready(target)
         prior = baseline['components'][component]
         expected = dict(prior['Config'])
         expected.pop('Hostname', None)
@@ -1747,7 +1950,11 @@ def validate(phase, sealed, live):
         if actual != expected or target['Image'] != live['stage']['images'][component]['id']:
             raise Blocked('TARGET_PINNED_RUNTIME_OR_EXACT_CONFIG_DELTA_MISMATCH')
         changes = baseline['bind_deltas'][component]
-        verify_isolation_mounts(prior, target, changes)
+        if repair and component == 'app':
+            pre_start_mount_gate(prior, target, changes, expected, live['stage']['images'][component]['id'],
+                                 live['target_names'][component], create_only=True)
+        else:
+            verify_isolation_mounts(prior, target, changes)
         if set(target['NetworkSettings']['Networks']) != set(prior['NetworkSettings']['Networks']):
             raise Blocked('TARGET_NETWORK_IDENTITY_DRIFT')
         for network, attached in target['NetworkSettings']['Networks'].items():
@@ -1772,6 +1979,8 @@ def main():
     parser.add_argument('--vendor-proof-sha256')
     parser.add_argument('--preparation-evidence', type=Path)
     parser.add_argument('--preparation-evidence-sha256')
+    parser.add_argument('--incident-evidence', type=Path)
+    parser.add_argument('--incident-evidence-sha256')
     parser.add_argument('--lease-pid', type=int, help='actual root lease-holding process PID; validators check /proc/locks')
     args = parser.parse_args()
     for sha in [args.source_sha, args.target_sha]:
@@ -1796,6 +2005,7 @@ def main():
 
     sealed = None
     live = None
+    incident_context = None
     try:
         if args.phase != 'inspect':
             if not args.manifest or not re.fullmatch('[0-9a-f]{64}', args.manifest_sha256 or ''):
@@ -1815,11 +2025,19 @@ def main():
                 packet = read_pinned_json(args.preparation_evidence, args.preparation_evidence_sha256)
                 sealed['preparation_link'] = preparation_link(packet, sealed, args.manifest_sha256)
                 sealed['preparation_link']['packet_sha256'] = args.preparation_evidence_sha256
+            if args.phase == 'attest-mount-repair':
+                if not args.incident_evidence:
+                    raise Blocked('MOUNT_INCIDENT_PACKET_REQUIRED')
+                packet = read_pinned_json(args.incident_evidence, args.incident_evidence_sha256)
+                incident_context = load_mount_incident(packet, sealed, args.manifest_sha256,
+                                                      lambda raw: acceptance.crypto.crypt(raw, False))
             params = sealed['params']
             check_params(params, args, host)
             if not args.lease_pid or args.lease_pid < 2:
                 raise Blocked('ROOT_HELD_EXECUTION_LEASE_REQUIRED')
             params = {**params, 'phase': args.phase, 'lease_pid': args.lease_pid}
+            if incident_context:
+                params['incident_app_id'] = MOUNT_INCIDENT_APP1
             if sealed.get('preparation_link'):
                 params['migration_container_id'] = sealed['preparation_link']['migration_container_id']
         else:
@@ -1878,7 +2096,10 @@ except Exception as error:
             receipt['status'] = 'PARTIAL' if live['stage'] is None else 'PASS'
             receipt['target_stage'] = 'NOT_RUN' if live['stage'] is None else 'PINNED'
         else:
-            validate(args.phase, sealed, live)
+            if args.phase == 'attest-mount-repair':
+                receipt['repair_attestation'] = attest_mount_repair(sealed, live, incident_context)
+            else:
+                validate(args.phase, sealed, live)
             receipt['status'] = 'PASS'
             if args.phase == 'reinspect-prepared':
                 # Keep original inventory, timestamps and hashes intact. Only
