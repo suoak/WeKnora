@@ -154,11 +154,11 @@ func wikiSQLiteVerifyMetadataWork(db *gorm.DB, p *WikiPage, budget *wikiMetadata
 			Tenant                      uint64
 			KB, Generation, Incarnation string
 		}
-		if err := db.Raw(`SELECT k.tenant_id AS tenant,k.knowledge_base_id AS kb,
+		if err := wikiMetadataScanRow(db, `SELECT k.tenant_id AS tenant,k.knowledge_base_id AS kb,
  CAST(e.generation AS TEXT) AS generation,e.incarnation FROM knowledges k
  JOIN document_access_epochs e ON e.knowledge_id=k.id WHERE k.id=? AND k.tenant_id=?
- AND k.knowledge_base_id=? AND k.deleted_at IS NULL`, id, p.TenantID, p.KnowledgeBaseID).Row().
-			Scan(&current.Tenant, &current.KB, &current.Generation, &current.Incarnation); err != nil {
+ AND k.knowledge_base_id=? AND k.deleted_at IS NULL`, []any{id, p.TenantID, p.KnowledgeBaseID},
+			&current.Tenant, &current.KB, &current.Generation, &current.Incarnation); err != nil {
 			return nil, err
 		}
 		actual := [4]string{strconv.FormatUint(current.Tenant, 10), current.KB, current.Generation, current.Incarnation}
@@ -306,8 +306,8 @@ func wikiSQLiteMetadataNavigation(db *gorm.DB, p *WikiPage, r *WikiAssetMetadata
 				return err
 			}
 			var slug string
-			if err := db.Raw("SELECT slug FROM wiki_pages WHERE id=? AND tenant_id=? AND knowledge_base_id=? "+
-				"AND deleted_at IS NULL", nav.ID, p.TenantID, p.KnowledgeBaseID).Row().Scan(&slug); err != nil {
+			if err := wikiMetadataScanRow(db, "SELECT slug FROM wiki_pages WHERE id=? AND tenant_id=? AND knowledge_base_id=? "+
+				"AND deleted_at IS NULL", []any{nav.ID, p.TenantID, p.KnowledgeBaseID}, &slug); err != nil {
 				return err
 			}
 			if slug != p.ParentSlug {
@@ -321,8 +321,8 @@ func wikiSQLiteMetadataNavigation(db *gorm.DB, p *WikiPage, r *WikiAssetMetadata
 				return ErrAssetNotVisible
 			}
 			var held int64
-			if err := db.Raw("SELECT count(*) FROM knowledge_asset_wiki_holds WHERE tenant_id=? AND page_id=? "+
-				"AND resolved_at IS NULL", p.TenantID, nav.ID).Row().Scan(&held); err != nil {
+			if err := wikiMetadataScanRow(db, "SELECT count(*) FROM knowledge_asset_wiki_holds WHERE tenant_id=? AND page_id=? "+
+				"AND resolved_at IS NULL", []any{p.TenantID, nav.ID}, &held); err != nil {
 				return err
 			}
 			if held != 0 {
@@ -349,8 +349,8 @@ func wikiSQLiteMetadataNavigation(db *gorm.DB, p *WikiPage, r *WikiAssetMetadata
 		}
 		seen[id] = true
 		var parent string
-		if err := db.Raw("SELECT COALESCE(parent_id,'') FROM wiki_folders WHERE id=? AND tenant_id=? AND knowledge_base_id=? "+
-			"AND deleted_at IS NULL", id, p.TenantID, p.KnowledgeBaseID).Row().Scan(&parent); err != nil {
+		if err := wikiMetadataScanRow(db, "SELECT COALESCE(parent_id,'') FROM wiki_folders WHERE id=? AND tenant_id=? AND knowledge_base_id=? "+
+			"AND deleted_at IS NULL", []any{id, p.TenantID, p.KnowledgeBaseID}, &parent); err != nil {
 			return err
 		}
 		id = parent
@@ -371,8 +371,8 @@ func wikiSQLiteBoundNavigation(db *gorm.DB, nav WikiAssetMetadataNavigation, p *
 		parts = append(parts, `COALESCE(length(CAST("`+column+`" AS BLOB)),0)`)
 	}
 	var raw int64
-	if err := db.Raw("SELECT "+strings.Join(parts, "+")+" FROM "+table+" WHERE id=? AND tenant_id=? "+
-		"AND knowledge_base_id=? AND deleted_at IS NULL", nav.ID, p.TenantID, p.KnowledgeBaseID).Row().Scan(&raw); err != nil {
+	if err := wikiMetadataScanRow(db, "SELECT "+strings.Join(parts, "+")+" FROM "+table+" WHERE id=? AND tenant_id=? "+
+		"AND knowledge_base_id=? AND deleted_at IS NULL", []any{nav.ID, p.TenantID, p.KnowledgeBaseID}, &raw); err != nil {
 		return err
 	}
 	encoded, err := wikiMetadataHexTransportBytes(raw)
