@@ -79,25 +79,15 @@ func wikiNativePinnedBuilders(stmt *gorm.Statement) bool {
 	if stmt == nil || stmt.DB == nil || stmt.DB.Config == nil {
 		return false
 	}
-	// Only the exact existing pinned SQLite driver is supported. Its three
-	// ClauseBuilders are stateless function literals: none captures dialector
-	// configuration or caller data. Compare against a NEW trusted driver map,
-	// never a snapshot of an already mutable application configuration. This
-	// code check is not general closure, caller or policy identity.
+	// Only the exact pinned driver is supported. Check its stateless builtin
+	// origins, not PC equality: inlining changes PCs at different call sites.
 	switch stmt.DB.Dialector.(type) {
 	case sqlite.Dialector, *sqlite.Dialector:
 	default:
 		return false
 	}
-	expected := (sqlite.Dialector{}).ClauseBuilders()
-	if len(stmt.DB.ClauseBuilders) != len(expected) {
+	if !wikiNativeSQLiteBuiltinMap(stmt.DB.ClauseBuilders) {
 		return false
-	}
-	for name, fixed := range expected {
-		actual := stmt.DB.ClauseBuilders[name]
-		if actual == nil || reflect.ValueOf(actual).Pointer() != reflect.ValueOf(fixed).Pointer() {
-			return false
-		}
 	}
 	// GORM fills this list before callbacks. Pure pre-execution shape checks
 	// may see it empty; any supplied order must equal the pinned Query order.
