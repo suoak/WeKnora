@@ -27,6 +27,12 @@ func assetWikiRevokedBrowserFixture(
 func assetWikiRevokedBrowserFixtureParent(
 	t *testing.T, deleteAOnly, withParent bool,
 ) (*gorm.DB, interfaces.WikiPageRepository, *types.WikiPage, *types.Knowledge) {
+	return assetWikiRevokedBrowserFixtureNavigation(t, deleteAOnly, withParent, false)
+}
+
+func assetWikiRevokedBrowserFixtureNavigation(
+	t *testing.T, deleteAOnly, withParent, withFolder bool,
+) (*gorm.DB, interfaces.WikiPageRepository, *types.WikiPage, *types.Knowledge) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
@@ -51,6 +57,9 @@ func assetWikiRevokedBrowserFixtureParent(
 	currentText := "CURRENT_B_SOURCE repaired"
 	if withParent {
 		currentText += " parent"
+	}
+	if withFolder {
+		currentText += " Root Child"
 	}
 	require.NoError(t, db.Create(&types.Chunk{
 		ID: "browser-b-chunk", TenantID: 1, KnowledgeBaseID: "public-two", KnowledgeID: "browser-current-b",
@@ -88,6 +97,9 @@ func assetWikiRevokedBrowserFixtureParent(
 	}
 	if withParent {
 		shared.ParentSlug = "concept/parent"
+	}
+	if withFolder {
+		shared.PlannedFolderPath = []string{"Root", "Child"}
 	}
 	require.NoError(t, repo.Create(initial, shared))
 	onlyA := &types.WikiPage{

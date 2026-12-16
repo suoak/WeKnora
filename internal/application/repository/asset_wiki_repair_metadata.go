@@ -96,6 +96,7 @@ func assetWikiRepairNavigationSelected(tx *gorm.DB, page *types.WikiPage, source
 		return "", err
 	}
 	if capture != nil && (capture.proof.Tenant != page.TenantID || capture.proof.KB != page.KnowledgeBaseID ||
+		capture.db.Statement.Context != tx.Statement.Context ||
 		!wikiSamePool(capture.db.Statement.ConnPool, tx.Statement.ConnPool)) {
 		return "", ErrWikiMCPInputsChanged
 	}
@@ -136,19 +137,13 @@ func assetWikiRepairNavigationSelected(tx *gorm.DB, page *types.WikiPage, source
 		}
 	}
 	var folder types.WikiFolder
+	var folderChain []wikiSelectedFolderRow
 	if page.FolderID != "" {
-		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where(
-			"id=? AND tenant_id=? AND knowledge_base_id=?", page.FolderID, page.TenantID, page.KnowledgeBaseID,
-		).Take(&folder).Error
-		if WikiLinkReadDenied(err) {
-			return "", errAssetWikiNavigationUnsupported
-		}
+		folderChain, err = assetWikiRepairFolders(tx, page, sources, texts, capture)
 		if err != nil {
 			return "", err
 		}
-		if wikiDigest(types.WikiFolderPathSegments(folder.Path)) != wikiDigest([]string(page.CategoryPath)) {
-			return "", errAssetWikiNavigationUnsupported
-		}
+		folder = folderChain[0].Folder
 	}
 	var parent types.WikiPage
 	if page.ParentSlug != "" {
@@ -201,9 +196,18 @@ func assetWikiRepairNavigationSelected(tx *gorm.DB, page *types.WikiPage, source
 			return "", err
 		}
 	}
-	return wikiDigest([]any{
+	parts := []any{
 		page.Slug, page.FolderID, page.CategoryPath, page.ParentSlug, folder, parent, docs, chunks,
-	}), nil
+	}
+	if len(folderChain) > 0 {
+		if capture != nil {
+			if err := capture.pinFolders(page, sources, folderChain); err != nil {
+				return "", err
+			}
+		}
+		parts = append(parts, folderChain)
+	}
+	return wikiDigest(parts), nil
 }
 
 func assetWikiSourceText(value any) string {
