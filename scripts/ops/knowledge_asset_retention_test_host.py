@@ -32,6 +32,9 @@ result={'source_sha':SHA,'scope':('isolated application-service business integra
 if PARENT_LOCKS:
  result['scope']='focused native PostgreSQL parent-lock and savepoint regression; not full application acceptance'
  result['test_selection']='parent-locks'
+if METADATA_SQL:
+ result['scope']='focused native metadata SQL and snapshot regression; not full application acceptance'
+ result['test_selection']='metadata-sql'
 if SOURCE_FROM_ATTEMPT:result['source_archive_from_attempt']=SOURCE_FROM_ATTEMPT
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
@@ -186,11 +189,14 @@ try:
   # assertions and resource caps; bound the expanded package independently of
   # the outer compile-and-run deadline.
   'go','test','-json','-race','-p=2','-count=1','-timeout=20m']
- if PARENT_LOCKS:
+ if METADATA_SQL:
+  command+=['-run','^(TestWikiAssetMetadata|TestWikiPublishedNullExtraction|TestAssetWikiExplicitProjectionPredicate)',
+   './internal/types']
+ elif PARENT_LOCKS:
   command+=['-run','^TestAsset(ExactParent|OrdinaryFailure|OrdinaryRouting|OrdinarySuperseded|ExactChunk|WorkspaceSnapshot|OrdinaryWriter)',
    './internal/types','./internal/application/repository']
  elif APPLICATION:
-  command+=['-run','^(TestAsset|TestCopyAdmission|TestMoveAdmission|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations|TestResolveKB|TestWeb|TestKnowledgeScope|TestWikiAsset|TestWikiMetadata|TestWikiInteractive|TestWikiFreshMetadata|TestWikiPublishedSourceRefresh|TestWikiLint|TestWikiIndex|TestWikiReadIndex|TestWikiSelected|TestWikiRecoveryAndPageRefresh|TestWikiBrowserRead|TestWikiFinalizeProofPreflight|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
+  command+=['-run','^(TestAsset|TestCopyAdmission|TestMoveAdmission|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations|TestResolveKB|TestWeb|TestKnowledgeScope|TestWikiAsset|TestWikiMetadata|TestWikiInteractive|TestWikiFreshMetadata|TestWikiPublishedSourceRefresh|TestWikiPublishedNullExtraction|TestWikiLint|TestWikiIndex|TestWikiReadIndex|TestWikiSelected|TestWikiRecoveryAndPageRefresh|TestWikiBrowserRead|TestWikiFinalizeProofPreflight|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
    './internal/application/service','./internal/application/service/file','./internal/application/repository',
    './internal/application/access','./internal/types','./internal/container',
    './internal/agent/tools','./internal/router','./internal/handler','./internal/handler/session','./internal/mcpserver',
@@ -279,11 +285,13 @@ def target(sha, attempt, application=False):
 
 
 def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt="",
-          parent_locks=False):
+          parent_locks=False, metadata_sql=False):
     if build_app and not application:
         raise ValueError("application build requires application tests")
     if parent_locks and (not application or build_app):
         raise ValueError("focused parent tests require application sources and cannot approve an application build")
+    if metadata_sql and (not application or build_app or parent_locks):
+        raise ValueError("focused metadata tests require application sources and cannot approve a build or full suite")
     if cache_from:
         target(cache_from, "1", True)
         if not application:
@@ -297,7 +305,9 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
     local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
     local.mkdir(exist_ok=True, parents=True)
     archive = local / ("retention-" + sha + ".tar")
-    subprocess.run(["git", "archive", "--format=tar", "--output=" + str(archive), sha,
+    # tarfile.open auto-detects gzip. Preserve the pinned archive digest and
+    # extraction checks while reducing staging space; admission is unchanged.
+    subprocess.run(["git", "archive", "--format=tar.gz", "--output=" + str(archive), sha,
                     * ([] if application else ["go.mod", "go.sum", "internal/assetlifecycle", "migrations", "third_party/anydoc-go"])],
                    cwd=ROOT, check=True)
     archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -306,6 +316,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
               + "\nAPPLICATION=" + repr(application) + "\nCACHE_FROM=" + repr(cache_from)
               + "\nBUILD_APP=" + repr(build_app)
               + "\nPARENT_LOCKS=" + repr(parent_locks)
+              + "\nMETADATA_SQL=" + repr(metadata_sql)
               + "\nNETWORK_FROM=" + repr(network_from)
               + "\nSOURCE_FROM_ATTEMPT=" + repr(source_from_attempt)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
@@ -408,9 +419,10 @@ if __name__ == "__main__":
     parser.add_argument("--network-from", default="")
     parser.add_argument("--source-from-attempt", default="")
     parser.add_argument("--parent-locks", action="store_true")
+    parser.add_argument("--metadata-sql", action="store_true")
     args = parser.parse_args()
     if args.action == "start":
         start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from,
-              args.source_from_attempt, args.parent_locks)
+              args.source_from_attempt, args.parent_locks, args.metadata_sql)
     else:
         status(args.sha, args.attempt, args.application)
