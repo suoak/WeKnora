@@ -23,7 +23,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-const wikiProbeQueryTimeout = 60 * time.Second // operational cancellation, not a latency acceptance threshold
+const wikiProbeQueryTimeout = 60 * time.Second  // operational cancellation, not a latency acceptance threshold
+const wikiProbeFixtureTimeout = 3 * time.Minute // COPY/CREATE INDEX only; never measured queries
 
 type wikiProbeProfile struct {
 	name                    string
@@ -38,11 +39,15 @@ func TestWikiSearchPartitionPostgresProbe(t *testing.T) {
 	if os.Getenv("WIKI_SEARCH_PARTITION_PROBE") != "true" {
 		t.Skip("private measurement requires WIKI_SEARCH_PARTITION_PROBE=true")
 	}
-	conn, table := wikiProbePostgres(t)
-	wikiProbeLog(t, map[string]any{"event": "scope", "baseline": "68ad0417c34f534d553e9f48009ad80c1d7db382", "fixture_only": true,
-		"cache": "uncontrolled warm cache; no flushing; native control precedes classifier", "runtime_acceptance": false,
-		"omitted": "authorization,publication,snapshots,lifecycle,source,seals,receipts,epochs,endpoint-proof,navigation,final-recheck,cursors",
-		"u1":      "only exact [[anchor|visible]]; synthetic same-KB anchor; not full grammar", "personal_mcp": "not modeled; canonical rendering and downstream sanitizer can change text, including zero-[[ rows"})
+	batch := os.Getenv("WIKI_SEARCH_PARTITION_BATCH")
+	if batch == "" {
+		batch = "all"
+	}
+	switch batch {
+	case "all", "upper-and-density":
+	default:
+		t.Fatal("unknown WIKI_SEARCH_PARTITION_BATCH; allowed values: all, upper-and-density")
+	}
 	profiles := []wikiProbeProfile{{name: "compressible_control_20000", n: 20000, compressible: true}}
 	for _, n := range []int{20000, 40000, 100000} {
 		for _, canonical := range []bool{false, true} {
@@ -58,6 +63,34 @@ func TestWikiSearchPartitionPostgresProbe(t *testing.T) {
 		wikiProbeProfile{name: "entropy_20000_r_3000_byte_cliff", n: 20000, uncertain: 3000},
 		wikiProbeProfile{name: "entropy_20000_external_markdown_25pct", n: 20000, uncertain: 5000, density: "markdown"},
 		wikiProbeProfile{name: "entropy_20000_gfm_100pct", n: 20000, uncertain: 20000, density: "gfm"})
+	expectedCount := 31
+	if batch == "upper-and-density" {
+		selected := make([]wikiProbeProfile, 0, 6)
+		for _, profile := range profiles {
+			switch profile.name {
+			case "compressible_control_20000", "entropy_100000_canonical_false_r_0",
+				"entropy_20000_r_4097", "entropy_20000_r_3000_byte_cliff",
+				"entropy_20000_external_markdown_25pct", "entropy_20000_gfm_100pct":
+				selected = append(selected, profile)
+			}
+		}
+		profiles, expectedCount = selected, 6
+	}
+	if len(profiles) != expectedCount {
+		t.Fatal("closed batch profile count mismatch")
+	}
+	names := make([]string, len(profiles))
+	for i, profile := range profiles {
+		names[i] = profile.name
+	}
+	// Selection validation and receipt precede every database operation.
+	wikiProbeLog(t, map[string]any{"event": "batch_selection", "batch": batch, "profile_names": names, "profile_count": len(names), "full_matrix_selected": batch == "all", "runtime_acceptance": false})
+	conn, table := wikiProbePostgres(t)
+	wikiProbeLog(t, map[string]any{"event": "scope", "baseline": "68ad0417c34f534d553e9f48009ad80c1d7db382", "fixture_only": true,
+		"cache": "uncontrolled warm cache; no flushing; native control precedes classifier", "runtime_acceptance": false,
+		"omitted": "authorization,publication,snapshots,lifecycle,source,seals,receipts,epochs,endpoint-proof,navigation,final-recheck,cursors",
+		"u1":      "only exact [[anchor|visible]]; synthetic same-KB anchor; not full grammar", "personal_mcp": "not modeled; canonical rendering and downstream sanitizer can change text, including zero-[[ rows",
+		"fixture_copy_index_client_seconds": 180, "fixture_copy_index_server_statement_seconds": 180, "measured_client_query_seconds": 60, "measured_server_statement_seconds": 60, "server_lock_seconds": 5})
 	for _, profile := range profiles {
 		t.Run(profile.name, func(t *testing.T) { wikiProbeDataset(t, conn, table, profile) })
 		if t.Failed() {
@@ -201,24 +234,29 @@ func wikiProbeDataset(t *testing.T, conn *pgx.Conn, table string, p wikiProbePro
 			t.Error("dataset drop failed; namespace cleanup remains registered")
 		}
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	// Table is a quoted schema/table pair generated above, never a caller identifier.
 	parts := strings.Split(strings.ReplaceAll(table, `"`, ""), ".")
-	n, err := conn.CopyFrom(ctx, pgx.Identifier{parts[0], parts[1]}, []string{"id", "title", "slug", "summary", "content", "aliases"}, &wikiProbeCopy{profile: p})
-	cancel()
-	wikiProbeCheck(t, err, "stream fixed synthetic rows")
+	var n int64
+	wikiProbeFixtureSetup(t, conn, "stream fixed synthetic rows", func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		n, err = tx.CopyFrom(ctx, pgx.Identifier{parts[0], parts[1]}, []string{"id", "title", "slug", "summary", "content", "aliases"}, &wikiProbeCopy{profile: p})
+		return err
+	})
 	if n != int64(p.n) {
 		t.Fatal("synthetic population count mismatch")
 	}
 	wikiProbeExec(t, conn, "UPDATE "+table+" SET slug='anchor' WHERE id=1")
-	wikiProbeExec(t, conn, "CREATE INDEX ON "+table+" USING gin(to_tsvector('simple',coalesce(title,'')||' '||coalesce(content,'')))")
+	wikiProbeFixtureSetup(t, conn, "create fixture GIN index", func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "CREATE INDEX ON "+table+" USING gin(to_tsvector('simple',coalesce(title,'')||' '||coalesce(content,'')))")
+		return err
+	})
 	wikiProbeExec(t, conn, "ANALYZE "+table)
-	ctx, cancel = context.WithTimeout(context.Background(), wikiProbeQueryTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), wikiProbeQueryTimeout)
 	var footprint struct {
 		AvgRaw, AvgStored           float64
 		Heap, Indexes, Toast, Total int64
 	}
-	err = conn.QueryRow(ctx, `SELECT avg(octet_length(content)),avg(pg_column_size(content)),pg_relation_size($1::regclass),pg_indexes_size($1::regclass),
+	err := conn.QueryRow(ctx, `SELECT avg(octet_length(content)),avg(pg_column_size(content)),pg_relation_size($1::regclass),pg_indexes_size($1::regclass),
 	 coalesce((SELECT pg_total_relation_size(reltoastrelid) FROM pg_class WHERE oid=$1::regclass AND reltoastrelid<>0),0),pg_total_relation_size($1::regclass) FROM `+table, table).
 		Scan(&footprint.AvgRaw, &footprint.AvgStored, &footprint.Heap, &footprint.Indexes, &footprint.Toast, &footprint.Total)
 	cancel()
@@ -517,6 +555,26 @@ func wikiProbeExec(t *testing.T, conn *pgx.Conn, sql string) {
 	defer cancel()
 	_, err := conn.Exec(ctx, sql)
 	wikiProbeCheck(t, err, "private fixture DDL")
+}
+
+// A private fixture transaction bounds the entire setup unit to three minutes.
+// SET LOCAL restores the connection's hard 60s statement limit on commit or
+// rollback; the session's 5s lock limit is unchanged. No measured SQL runs here.
+func wikiProbeFixtureSetup(t *testing.T, conn *pgx.Conn, stage string, setup func(context.Context, pgx.Tx) error) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), wikiProbeFixtureTimeout)
+	defer cancel()
+	tx, err := conn.Begin(ctx)
+	wikiProbeCheck(t, err, "begin fixture setup")
+	defer func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		_ = tx.Rollback(cleanupCtx)
+	}()
+	_, err = tx.Exec(ctx, "SET LOCAL statement_timeout = '180000'")
+	wikiProbeCheck(t, err, "bound fixture setup statement")
+	wikiProbeCheck(t, setup(ctx, tx), stage)
+	wikiProbeCheck(t, tx.Commit(ctx), "commit fixture setup")
 }
 func wikiProbeCheck(t *testing.T, err error, stage string) {
 	t.Helper()
