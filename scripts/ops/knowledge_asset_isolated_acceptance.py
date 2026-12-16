@@ -834,6 +834,42 @@ def validate_seeds(new, earliest):
         raise Blocked('FRESH_ROLLOUT_SEMANTIC_MISMATCH')
 
 
+def validate_startup_usage_marker(phase, new, target):
+    """Only EnsureCollectingSince's exact fresh constructor row is authorized."""
+    key = 'usage.analytics.collecting_since'
+    rows = new.get('startup_usage_marker', [])
+    if not isinstance(rows, list):
+        raise Blocked('EXACT_USAGE_STARTUP_MARKER_REQUIRED')
+    if phase != 'verify':
+        if rows:
+            raise Blocked('USAGE_STARTUP_MARKER_FORBIDDEN_BEFORE_START')
+        return
+    if len(rows) != 1 or not isinstance(rows[0], dict) or key not in new['extra_setting_keys']:
+        raise Blocked('EXACT_USAGE_STARTUP_MARKER_REQUIRED')
+    row = dict(rows[0])
+    identifier = row.pop('id', None)
+    if type(identifier) is not int or not 0 < identifier < 2**64:
+        raise Blocked('USAGE_STARTUP_MARKER_ID_INVALID')
+    try:
+        value = row.pop('value')
+        # Go UTC RFC3339Nano omits fractional trailing zeros. PostgreSQL's
+        # timestamps retain microseconds; parse_timestamp truncates nanos.
+        if not isinstance(value, str) or not re.fullmatch(
+                r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{0,8}[1-9])?Z', value):
+            raise ValueError('noncanonical UTC timestamp')
+        stamps = [parse_timestamp(value)] + [parse_timestamp(row.pop(field))
+                                           for field in ['created_at', 'updated_at']]
+        if len(set(stamps)) != 1 or not parse_timestamp(target['app']['State']['StartedAt']) <= \
+                stamps[0] <= parse_timestamp(new['server_now']):
+            raise ValueError('timestamp outside current startup')
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Blocked('USAGE_STARTUP_MARKER_TIMESTAMP_MISMATCH') from None
+    if digest(row) != digest({'key': key, 'value_type': 'string', 'category': 'internal',
+                             'description': 'Internal Usage Analytics collection epoch.',
+                             'is_secret': False, 'requires_restart': False, 'last_modified_by': ''}):
+        raise Blocked('USAGE_STARTUP_MARKER_SEMANTIC_MISMATCH')
+
+
 def target_executable_digest(run, record):
     """Read the running executable as the source-pinned, unprivileged PID1 user.
 
@@ -1172,6 +1208,8 @@ def remote_probe():
                 "'" + table + "'," + rows(table, 'TRUE') for table in p['seed_tables']) + ')')
             pairs.append("'fresh_rollout'," + rows('system_settings',
                          "key='usage.analytics.mcp_server_collecting_since'", p['setting_columns']))
+            pairs.append("'startup_usage_marker'," + rows('system_settings',
+                         "key='usage.analytics.collecting_since'", 'id,' + p['setting_columns']))
             pairs.append("'tenant_storage_binding',(SELECT to_jsonb(t) FROM "
                          "(SELECT id,storage_used,default_storage_backend_id FROM tenants WHERE id=10031) t)")
             tables = sql(name, "SELECT COALESCE(jsonb_agg(table_name ORDER BY table_name),'[]'::jsonb) "
@@ -1467,9 +1505,10 @@ def validate(phase, sealed, live):
         raise Blocked('NON_WHITELISTED_TABLE_ROWS_IN_FRESH_DATABASE')
     extras = set(new['extra_setting_keys'])
     rollout_key = 'usage.analytics.mcp_server_collecting_since'
+    validate_startup_usage_marker(phase, new, live['target'])
     if phase != 'verify' and extras != {rollout_key}:
         raise Blocked('UNEXPECTED_FRESH_SETTINGS_OR_IMPORTED_CONTROL_ROWS')
-    if phase == 'verify' and any(key != rollout_key and not key.startswith(
+    if phase == 'verify' and any(key not in {rollout_key, 'usage.analytics.collecting_since'} and not key.startswith(
             'integration.feishu.automatic_service_v1') for key in extras):
         raise Blocked('UNEXPECTED_POST_START_CONFIGURATION_ROWS')
     for table, expected in current.items():
