@@ -116,7 +116,7 @@ func TestWikiMetadataVerifiedPreparationExpiresPhaseAndKeepsOriginalSelection(t 
 }
 
 func TestWikiMetadataVerifiedPreparationFinalFailureAndPhasePanicDiscard(t *testing.T) {
-	for _, mode := range []string{"phase_panic", "final_error", "final_row_mutation", "final_source_revoked", "final_cancel"} {
+	for _, mode := range []string{"phase_panic", "final_error", "final_row_mutation", "final_before_mutation", "final_source_revoked", "final_cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			db, page := wikiMetadataSelectionFixture(t)
 			tx := db.Begin()
@@ -126,13 +126,16 @@ func TestWikiMetadataVerifiedPreparationFinalFailureAndPhasePanicDiscard(t *test
 			defer cancel()
 			failure := errors.New("synthetic final source proof dependency")
 			var retained context.Context
-			finalReached, sourceRevoked := false, false
+			finalReached, sourceRevoked, preparingFinal := false, false, false
 			err := WithWikiAssetMetadataSnapshot(base, tx, func(ctx context.Context) error {
 				query := tx.WithContext(ctx).Model(&WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND id=?", 1, "kb", page.ID)
-				before := func(work *gorm.DB, _ *WikiPage) error {
+				before := func(work *gorm.DB, candidate *WikiPage) error {
 					require.False(t, WikiVerifiedReadActive(work.Statement.Context))
 					if sourceRevoked {
 						return ErrAssetNotVisible
+					}
+					if preparingFinal && mode == "final_before_mutation" {
+						candidate.Summary = "UNVERIFIED_BEFORE_MUTATION"
 					}
 					return nil // synthetic source-state sentinel, not genuine source authorization
 				}
@@ -175,6 +178,7 @@ func TestWikiMetadataVerifiedPreparationFinalFailureAndPhasePanicDiscard(t *test
 				if mode == "final_source_revoked" {
 					sourceRevoked = true
 				}
+				preparingFinal = true
 				return nil
 			})
 			if mode == "phase_panic" {
@@ -187,7 +191,7 @@ func TestWikiMetadataVerifiedPreparationFinalFailureAndPhasePanicDiscard(t *test
 				if mode == "final_cancel" {
 					require.ErrorIs(t, err, context.Canceled)
 				}
-				if mode != "final_source_revoked" {
+				if mode != "final_source_revoked" && mode != "final_before_mutation" {
 					require.True(t, finalReached)
 				}
 			}
