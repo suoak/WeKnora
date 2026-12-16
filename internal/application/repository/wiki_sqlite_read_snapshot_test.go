@@ -6,11 +6,44 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestWikiSQLiteNestedOwnerUsesCompleteActualAuthority(t *testing.T) {
+	ctx, _, repo := wikiSnapshotFixture(t)
+	grant := &access.KBAccess{
+		Caller: types.CallerFromContext(ctx), EffectiveTenantID: 1,
+		Permission: types.OrgRoleViewer, KnowledgeBase: &types.KnowledgeBase{ID: "kb", TenantID: 1},
+	}
+	ctx = grant.WithGrant(ctx)
+	require.NoError(t, WithWikiInteractiveSnapshot(ctx, repo,
+		func(scoped context.Context, scopedRepo interfaces.WikiPageRepository, _ *gorm.DB) error {
+			require.NoError(t, WithWikiInteractiveSnapshot(scoped, scopedRepo,
+				func(context.Context, interfaces.WikiPageRepository, *gorm.DB) error { return nil }))
+			changedGrant := &access.KBAccess{
+				Caller: types.CallerFromContext(scoped), EffectiveTenantID: 1,
+				Permission: types.OrgRoleViewer, KnowledgeBase: &types.KnowledgeBase{ID: "other", TenantID: 1},
+			}
+			for _, changed := range []context.Context{
+				context.WithValue(scoped, types.TenantRoleContextKey, types.TenantRoleAdmin),
+				changedGrant.WithGrant(scoped),
+				types.WithTenantAPIKeyScope(scoped, types.TenantAPIKeyScope{KeyID: 1, FullAccess: true}),
+				types.WithLegacyWikiCleanup(scoped, 1, "kb"),
+				types.WithSyncExecution(scoped, types.SyncExecution{TenantID: 1, Generation: 1}),
+			} {
+				require.ErrorIs(t, WithWikiInteractiveSnapshot(changed, scopedRepo,
+					func(context.Context, interfaces.WikiPageRepository, *gorm.DB) error {
+						t.Fatal("changed nested authority callback")
+						return nil
+					}), ErrWikiMCPInputsChanged)
+			}
+			return nil
+		}))
+}
 
 func wikiSnapshotFixture(t *testing.T) (context.Context, *gorm.DB, interfaces.WikiPageRepository) {
 	t.Helper()

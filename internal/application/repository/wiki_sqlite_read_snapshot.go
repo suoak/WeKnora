@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sync/atomic"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
@@ -14,37 +15,12 @@ import (
 type wikiSQLiteSnapshotKey struct{}
 
 type wikiSQLiteSnapshot struct {
-	original gorm.ConnPool
-	tx       *gorm.DB
-	caller   types.Caller
-	tenant   uint64
-	scopes   [5]any
-	active   atomic.Bool
-}
-
-func wikiSQLiteScopeValues(ctx context.Context) [5]any {
-	return [5]any{
-		ctx.Value(types.WebKnowledgeAccessContextKey), ctx.Value(types.WebWorkspaceAccessContextKey),
-		ctx.Value(types.PrincipalContextKey), ctx.Value(types.TenantIDContextKey), ctx.Value(types.UserIDContextKey),
-	}
-}
-
-func wikiSQLiteSameScopes(a, b [5]any) bool {
-	for i, value := range a {
-		if value == nil || b[i] == nil {
-			if value != nil || b[i] != nil {
-				return false
-			}
-			continue
-		}
-		t := reflect.TypeOf(value)
-		// Compare opaque policy objects by exact pointer identity. Never copy
-		// their mutexes or compare mutable observation caches with DeepEqual.
-		if t != reflect.TypeOf(b[i]) || !t.Comparable() || value != b[i] {
-			return false
-		}
-	}
-	return true
+	original  gorm.ConnPool
+	tx        *gorm.DB
+	caller    types.Caller
+	tenant    uint64
+	authority types.WikiReadAuthoritySnapshot
+	active    atomic.Bool
 }
 
 func wikiSamePool(a, b gorm.ConnPool) bool {
@@ -56,10 +32,10 @@ func wikiSamePool(a, b gorm.ConnPool) bool {
 }
 
 func (s *wikiSQLiteSnapshot) accepts(ctx context.Context, db *gorm.DB) bool {
-	return s != nil && s.active.Load() && db.Name() == "sqlite" &&
+	return s != nil && s.active.Load() && db != nil && db.Config != nil && db.Dialector != nil && db.Statement != nil && db.Name() == "sqlite" &&
 		(wikiSamePool(db.Statement.ConnPool, s.original) || wikiSamePool(db.Statement.ConnPool, s.tx.Statement.ConnPool)) &&
 		types.WorkspaceWebReadTenant(ctx) == s.tenant && types.CallerFromContext(ctx) == s.caller &&
-		wikiSQLiteSameScopes(s.scopes, wikiSQLiteScopeValues(ctx))
+		s.authority.Matches(ctx)
 }
 
 // WithWikiInteractiveSnapshot is an INTERNAL server callback boundary, never
@@ -72,7 +48,7 @@ func WithWikiInteractiveSnapshot(ctx context.Context, repo interfaces.WikiPageRe
 	read func(context.Context, interfaces.WikiPageRepository, *gorm.DB) error,
 ) error {
 	r, ok := repo.(*wikiPageRepository)
-	if !ok {
+	if !ok || r == nil || r.db == nil || ctx == nil || read == nil {
 		return ErrWikiMCPUnverified
 	}
 	if err := ctx.Err(); err != nil {
@@ -83,15 +59,21 @@ func WithWikiInteractiveSnapshot(ctx context.Context, repo interfaces.WikiPageRe
 			return ErrWikiMCPInputsChanged
 		}
 		tx := existing.tx.WithContext(ctx)
-		return read(ctx, NewWikiPageRepository(tx), tx)
+		return types.WithWikiAssetMetadataSnapshot(ctx, tx, func(ctx context.Context) error {
+			return read(ctx, NewWikiPageRepository(tx.WithContext(ctx)), tx.WithContext(ctx))
+		})
 	}
 	if !WikiInteractiveReadActive(ctx) || r.db.Name() != "sqlite" || !types.AssetLifecycleGuardsEnabled(r.db) {
 		return read(ctx, repo, r.db.WithContext(ctx))
 	}
 	ctx = types.WithAssetReadScope(ctx)
+	authority, err := types.CaptureWikiReadAuthority(ctx, access.WikiReadIdentity)
+	if err != nil {
+		return err
+	}
 	owner := &wikiSQLiteSnapshot{
 		original: r.db.Statement.ConnPool, caller: types.CallerFromContext(ctx),
-		tenant: types.WorkspaceWebReadTenant(ctx), scopes: wikiSQLiteScopeValues(ctx),
+		tenant: types.WorkspaceWebReadTenant(ctx), authority: authority,
 	}
 	execute := func(tx *gorm.DB) error {
 		owner.tx = tx
@@ -107,7 +89,7 @@ func WithWikiInteractiveSnapshot(ctx context.Context, repo interfaces.WikiPageRe
 				return err
 			}
 			return types.CheckLegacyReadScope(tx)
-		})
+		}, access.WikiReadIdentity)
 	}
 	if _, parent := r.db.Statement.ConnPool.(gorm.TxCommitter); parent {
 		// Never commit/rollback a caller-owned transaction. Failure propagates
