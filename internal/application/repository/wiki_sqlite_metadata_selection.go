@@ -181,6 +181,12 @@ func prepareWikiSQLiteMetadataRead(query *gorm.DB, alias string) (*gorm.DB, erro
 }
 
 func reserveWikiMetadataSourceInputs(db *gorm.DB, tenant uint64, kb string, selected map[string]bool) error {
+	return reserveWikiMetadataSourceInputsWithBudget(db, db, tenant, kb, selected)
+}
+
+// Private selected reads keep the ORIGINAL source policy context on sourceDB;
+// only accounting uses the exact operation-owned bounded proof context.
+func reserveWikiMetadataSourceInputsWithBudget(sourceDB, budgetDB *gorm.DB, tenant uint64, kb string, selected map[string]bool) error {
 	ids := wikiSelectionIDs(selected)
 	parts := func(columns string) string {
 		terms := []string{}
@@ -203,10 +209,10 @@ func reserveWikiMetadataSourceInputs(db *gorm.DB, tenant uint64, kb string, sele
  (SELECT CASE WHEN json_valid(metadata) THEN json_extract(metadata,'$.datasource_id') ELSE NULL END FROM knowledges WHERE id IN ? AND tenant_id=? AND knowledge_base_id=? AND channel IN ('gitlab','confluence'))`, []any{tenant, kb, ids, tenant, kb}},
 	} {
 		var raw int64
-		if err := db.Raw(statement.sql, statement.args...).Scan(&raw).Error; err != nil {
+		if err := sourceDB.Raw(statement.sql, statement.args...).Scan(&raw).Error; err != nil {
 			return err
 		}
-		if err := types.ReserveWikiMetadataSourceBytes(db, raw); err != nil {
+		if err := types.ReserveWikiMetadataSourceBytes(budgetDB, raw); err != nil {
 			return err
 		}
 	}

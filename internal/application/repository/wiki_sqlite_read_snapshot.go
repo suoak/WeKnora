@@ -15,12 +15,15 @@ import (
 type wikiSQLiteSnapshotKey struct{}
 
 type wikiSQLiteSnapshot struct {
-	original  gorm.ConnPool
-	tx        *gorm.DB
-	caller    types.Caller
-	tenant    uint64
-	authority types.WikiReadAuthoritySnapshot
-	active    atomic.Bool
+	original gorm.ConnPool
+	// Exact original pre-browser context; never reconstructed by stripping a
+	// caller's existing page/task policy. Used only by private selected proof.
+	originalContext context.Context
+	tx              *gorm.DB
+	caller          types.Caller
+	tenant          uint64
+	authority       types.WikiReadAuthoritySnapshot
+	active          atomic.Bool
 }
 
 func wikiSamePool(a, b gorm.ConnPool) bool {
@@ -73,7 +76,7 @@ func WithWikiInteractiveSnapshot(ctx context.Context, repo interfaces.WikiPageRe
 	}
 	owner := &wikiSQLiteSnapshot{
 		original: r.db.Statement.ConnPool, caller: types.CallerFromContext(ctx),
-		tenant: types.WorkspaceWebReadTenant(ctx), authority: authority,
+		tenant: types.WorkspaceWebReadTenant(ctx), authority: authority, originalContext: ctx,
 	}
 	execute := func(tx *gorm.DB) error {
 		owner.tx = tx
