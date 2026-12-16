@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,6 +16,7 @@ import (
 func wikiInteractiveGFMURLs(ctx context.Context, text, kb string) ([]wikiURLLink, error) {
 	links := []wikiURLLink{}
 	work := 0
+	htmlScan := &wikiMarkedHTMLScanState{}
 	for i := 0; i < len(text); i++ {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -24,7 +26,10 @@ func wikiInteractiveGFMURLs(ctx context.Context, text, kb string) ([]wikiURLLink
 			// Attributes are not rendered text, so a URL inside href/title or
 			// another tag must never be rescanned as a bare link or capture
 			// the attribute's quote/markup tail as part of a slug.
-			end, used := wikiMarkedHTMLTagEnd(text, i)
+			end, used, err := wikiMarkedHTMLTagEnd(ctx, text, i, htmlScan)
+			if err != nil {
+				return nil, err
+			}
 			work += used
 			if work > 8<<20 {
 				return nil, ErrWikiMCPUnverified
@@ -122,63 +127,146 @@ func wikiInteractiveGFMURLs(ctx context.Context, text, kb string) ([]wikiURLLink
 // wikiMarkedHTMLTagEnd mirrors the inline tag alternative of marked17.0.5's
 // tokenizer (comments, closing tags, open tags with attributes, declarations,
 // processing instructions and CDATA). It returns the end offset and the number
-// of bytes inspected so the caller can bound total scanning work. A tag-like
-// prefix that is not a complete marked inline tag returns end<0.
-func wikiMarkedHTMLTagEnd(text string, start int) (end, used int) {
+// of bytes charged so the caller can bound total work. A tag-like prefix that
+// is not a complete marked inline tag returns end<0.
+//
+// Delimiter indexes are built once per input, so a malformed prefix cannot
+// cause a quadratic rescan. The index build is bounded and checks context
+// cancellation; every individual lookup is logarithmic and checks ctx too.
+func wikiMarkedHTMLTagEnd(ctx context.Context, text string, start int, state *wikiMarkedHTMLScanState) (end, used int, err error) {
 	if start+1 >= len(text) || text[start] != '<' {
-		return -1, 0
+		return -1, 0, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return -1, 0, err
 	}
 	rest := text[start:]
+	if state == nil {
+		state = &wikiMarkedHTMLScanState{}
+	}
+	initUsed, err := state.ensure(ctx, text)
+	if err != nil {
+		return -1, initUsed, err
+	}
+	used += initUsed
 	switch c := rest[1]; {
 	case c == '!':
 		if strings.HasPrefix(rest, "<!--") {
 			if strings.HasPrefix(rest, "<!-->") {
-				return start + 5, 5
+				if err := state.checkTagLimit(5); err != nil {
+					return -1, used + 5, err
+				}
+				return start + 5, used + 5, nil
 			}
 			if strings.HasPrefix(rest, "<!--->") {
-				return start + 6, 6
+				if err := state.checkTagLimit(6); err != nil {
+					return -1, used + 6, err
+				}
+				return start + 6, used + 6, nil
 			}
-			if at := strings.Index(rest[4:], "-->"); at >= 0 {
-				return start + 4 + at + 3, 4 + at + 3
+			at, lookup, err := state.find(ctx, text, "-->", start+4)
+			used += lookup
+			if err != nil {
+				return -1, used, err
 			}
-			// marked's comment alternative has an EOF branch: an unclosed
-			// inline comment consumes the remainder of the inline input.
-			return start + len(rest), len(rest)
+			if at >= 0 {
+				tagEnd := at + 3
+				if err := state.checkTagLimit(tagEnd - start); err != nil {
+					return -1, used, err
+				}
+				return tagEnd, used, nil
+			}
+			// Inline marked 17.0.5 requires a closing -->. An unclosed inline
+			// comment falls through to autolink/bare URL handling. Only a block
+			// comment at the start of a line uses marked's raw HTML EOF branch.
+			if wikiMarkedBlockCommentStart(text, start) {
+				// Actual marked places this raw-HTML EOF form only at block
+				// start. Bound it as one tag-sized skip rather than charging
+				// the whole remaining text at once.
+				remainder := len(text) - start
+				if remainder > wikiMarkedMaxHTMLTagBytes {
+					return len(text), used + min(remainder, wikiMarkedMaxHTMLTagBytes), nil
+				}
+				return len(text), used + remainder, nil
+			}
+			return -1, used + 1, nil
 		}
 		if strings.HasPrefix(rest, "<![CDATA[") {
-			if at := strings.Index(rest[9:], "]]>"); at >= 0 {
-				return start + 9 + at + 3, 9 + at + 3
+			at, lookup, qerr := state.find(ctx, text, "]]>", start+9)
+			used += lookup
+			if qerr != nil {
+				return -1, used, qerr
 			}
-			return -1, len(rest)
+			if at >= 0 {
+				tagEnd := at + 3
+				if err := state.checkTagLimit(tagEnd - start); err != nil {
+					return -1, used, err
+				}
+				return tagEnd, used, nil
+			}
+			if err := state.checkTagLimit(len(rest)); err != nil {
+				return -1, used, err
+			}
+			return -1, used + 1, nil
 		}
 		pos := 2
 		for pos < len(rest) && wikiMarkedASCIILetter(rest[pos]) {
+			if pos-start > wikiMarkedMaxHTMLTagBytes {
+				return -1, used, ErrWikiMCPUnverified
+			}
 			pos++
 		}
 		if pos == 2 || pos >= len(rest) {
-			return -1, pos
+			return -1, used + pos, nil
 		}
 		width := wikiMarkedJSSpaceAt(rest, pos)
 		if width == 0 {
-			return -1, pos
+			return -1, used + pos, nil
 		}
 		pos += width
-		if at := strings.IndexByte(rest[pos:], '>'); at >= 0 {
-			return start + pos + at + 1, pos + at + 1
+		at, lookup, qerr := state.findByte(ctx, text, start+pos, '>')
+		used += pos + lookup
+		if qerr != nil {
+			return -1, used, qerr
 		}
-		return -1, len(rest)
+		if at >= 0 {
+			tagEnd := at + 1
+			if err := state.checkTagLimit(tagEnd - start); err != nil {
+				return -1, used, err
+			}
+			return tagEnd, used, nil
+		}
+		if err := state.checkTagLimit(len(rest)); err != nil {
+			return -1, used, err
+		}
+		return -1, used, nil
 	case c == '?':
-		if at := strings.Index(rest[2:], "?>"); at >= 0 {
-			return start + 2 + at + 2, 2 + at + 2
+		at, lookup, qerr := state.find(ctx, text, "?>", start+2)
+		used += lookup
+		if qerr != nil {
+			return -1, used, qerr
 		}
-		return -1, len(rest)
+		if at >= 0 {
+			tagEnd := at + 2
+			if err := state.checkTagLimit(tagEnd - start); err != nil {
+				return -1, used, err
+			}
+			return tagEnd, used, nil
+		}
+		if err := state.checkTagLimit(len(rest)); err != nil {
+			return -1, used, err
+		}
+		return -1, used + 1, nil
 	case c == '/':
 		pos := 2
 		if pos >= len(rest) || !wikiMarkedASCIILetter(rest[pos]) {
-			return -1, pos
+			return -1, used + pos, nil
 		}
 		pos++
 		for pos < len(rest) && wikiMarkedCloseTagNameByte(rest[pos]) {
+			if pos-start > wikiMarkedMaxHTMLTagBytes {
+				return -1, used, ErrWikiMCPUnverified
+			}
 			pos++
 		}
 		for pos < len(rest) {
@@ -189,41 +277,89 @@ func wikiMarkedHTMLTagEnd(text string, start int) (end, used int) {
 			pos += width
 		}
 		if pos < len(rest) && rest[pos] == '>' {
-			return start + pos + 1, pos + 1
+			tagEnd := start + pos + 1
+			if err := state.checkTagLimit(tagEnd - start); err != nil {
+				return -1, used + pos, err
+			}
+			return tagEnd, used + pos + 1, nil
 		}
-		return -1, pos
+		return -1, used + pos, nil
 	case wikiMarkedASCIILetter(c):
-		return wikiMarkedOpenTagEnd(rest, start)
+		return wikiMarkedOpenTagEnd(ctx, text, start, state, used)
 	default:
-		return -1, 1
+		return -1, used + 1, nil
 	}
 }
 
-func wikiMarkedOpenTagEnd(rest string, start int) (end, used int) {
+const wikiMarkedMaxHTMLTagBytes = 64 << 10
+
+func wikiMarkedBlockCommentStart(text string, start int) bool {
+	lineStart := strings.LastIndexByte(text[:start], '\n') + 1
+	prefix := text[lineStart:start]
+	if len(prefix) > 3 {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		if prefix[i] != ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+func wikiMarkedOpenTagEnd(ctx context.Context, text string, start int, state *wikiMarkedHTMLScanState, used int) (end, newUsed int, err error) {
+	rest := text[start:]
 	pos := 2
 	for pos < len(rest) && wikiMarkedOpenTagNameByte(rest[pos]) {
+		if pos-start > wikiMarkedMaxHTMLTagBytes {
+			return -1, used, ErrWikiMCPUnverified
+		}
 		pos++
 	}
 	for pos < len(rest) {
+		if (pos-start)&255 == 0 {
+			if qerr := ctx.Err(); qerr != nil {
+				return -1, used + pos, qerr
+			}
+		}
 		spaceStart := pos
 		for pos < len(rest) {
+			if (pos-start)&255 == 0 {
+				if qerr := ctx.Err(); qerr != nil {
+					return -1, used + pos, qerr
+				}
+			}
 			width := wikiMarkedJSSpaceAt(rest, pos)
 			if width == 0 {
 				break
 			}
 			pos += width
+			if pos-start > wikiMarkedMaxHTMLTagBytes {
+				return -1, used + pos, ErrWikiMCPUnverified
+			}
 		}
 		if pos < len(rest) && rest[pos] == '>' {
-			return start + pos + 1, pos + 1
+			tagEnd := start + pos + 1
+			if err := state.checkTagLimit(tagEnd - start); err != nil {
+				return -1, used + pos, err
+			}
+			return tagEnd, used + pos + 1, nil
 		}
 		if strings.HasPrefix(rest[pos:], "/>") {
-			return start + pos + 2, pos + 2
+			tagEnd := start + pos + 2
+			if err := state.checkTagLimit(tagEnd - start); err != nil {
+				return -1, used + pos, err
+			}
+			return tagEnd, used + pos + 2, nil
 		}
 		if pos == spaceStart || pos >= len(rest) || !wikiMarkedAttrNameStart(rest[pos]) {
-			return -1, pos
+			return -1, used + pos, nil
 		}
 		pos++
 		for pos < len(rest) && wikiMarkedAttrNameByte(rest[pos]) {
+			if pos-start > wikiMarkedMaxHTMLTagBytes {
+				return -1, used + pos, ErrWikiMCPUnverified
+			}
 			pos++
 		}
 		afterName := pos
@@ -248,15 +384,31 @@ func wikiMarkedOpenTagEnd(rest string, start int) (end, used int) {
 		}
 		if pos < len(rest) && (rest[pos] == '"' || rest[pos] == '\'') {
 			quote := rest[pos]
-			at := strings.IndexByte(rest[pos+1:], quote)
-			if at < 0 {
-				return -1, len(rest)
+			closing := string(quote)
+			at, lookup, qerr := state.find(ctx, text, closing, start+pos+1)
+			used += lookup
+			if qerr != nil {
+				return -1, used + pos, qerr
 			}
-			pos += at + 2
+			if at < 0 {
+				if err := state.checkTagLimit(len(rest)); err != nil {
+					return -1, used + pos, err
+				}
+				return -1, used + pos, nil
+			}
+			if at-start > wikiMarkedMaxHTMLTagBytes {
+				return -1, used + pos, ErrWikiMCPUnverified
+			}
+			pos = at + 1 - start
 			continue
 		}
 		valueStart := pos
 		for pos < len(rest) {
+			if (pos-start)&255 == 0 {
+				if qerr := ctx.Err(); qerr != nil {
+					return -1, used + pos, qerr
+				}
+			}
 			if wikiMarkedJSSpaceAt(rest, pos) > 0 {
 				break
 			}
@@ -272,12 +424,109 @@ func wikiMarkedOpenTagEnd(rest string, start int) (end, used int) {
 				}
 			}
 			pos += width
+			if pos-start > wikiMarkedMaxHTMLTagBytes {
+				return -1, used + pos, ErrWikiMCPUnverified
+			}
 		}
 		if pos == valueStart {
-			return -1, afterName
+			return -1, used + afterName, nil
 		}
 	}
-	return -1, len(rest)
+	return -1, used + len(rest), nil
+}
+
+// wikiMarkedHTMLScanState holds lazily built delimiter indexes for one text.
+// Building all indexes is O(n) once; finding delimiters is binary search.
+// Lookup charges a small constant and cancellation is checked on every call.
+type wikiMarkedHTMLScanState struct {
+	indexed  bool
+	comments []int
+	cdatas   []int
+	pis      []int
+	quotes   map[byte][]int
+	gt       []int
+}
+
+func (s *wikiMarkedHTMLScanState) ensure(ctx context.Context, text string) (int, error) {
+	if s.indexed {
+		return 0, nil
+	}
+	s.quotes = map[byte][]int{'"': {}, '\'': {}}
+	for i := 0; i < len(text); i++ {
+		if i&255 == 0 {
+			if err := ctx.Err(); err != nil {
+				return i, err
+			}
+		}
+		switch text[i] {
+		case '>':
+			s.gt = append(s.gt, i)
+			if i >= 2 {
+				if text[i-2] == '-' && text[i-1] == '-' {
+					s.comments = append(s.comments, i-2)
+				}
+				if text[i-2] == ']' && text[i-1] == ']' {
+					s.cdatas = append(s.cdatas, i-2)
+				}
+			}
+			if i >= 1 && text[i-1] == '?' {
+				s.pis = append(s.pis, i-1)
+			}
+		case '"':
+			s.quotes['"'] = append(s.quotes['"'], i)
+		case '\'':
+			s.quotes['\''] = append(s.quotes['\''], i)
+		}
+	}
+	s.indexed = true
+	return min(len(text), 1), nil
+}
+
+func (s *wikiMarkedHTMLScanState) find(ctx context.Context, _ string, delim string, from int) (int, int, error) {
+	if err := ctx.Err(); err != nil {
+		return -1, 0, err
+	}
+	var positions []int
+	switch delim {
+	case "-->":
+		positions = s.comments
+	case "]]>":
+		positions = s.cdatas
+	case "?>":
+		positions = s.pis
+	case `"`:
+		positions = s.quotes['"']
+	case `'`:
+		positions = s.quotes['\'']
+	default:
+		return -1, 0, ErrWikiMCPUnverified
+	}
+	idx := sort.SearchInts(positions, from)
+	if idx >= len(positions) {
+		return -1, 1, nil
+	}
+	return positions[idx], 1, nil
+}
+
+func (s *wikiMarkedHTMLScanState) findByte(ctx context.Context, _ string, from int, delim byte) (int, int, error) {
+	if err := ctx.Err(); err != nil {
+		return -1, 0, err
+	}
+	if delim != '>' {
+		return -1, 0, ErrWikiMCPUnverified
+	}
+	idx := sort.SearchInts(s.gt, from)
+	if idx >= len(s.gt) {
+		return -1, 1, nil
+	}
+	return s.gt[idx], 1, nil
+}
+
+func (s *wikiMarkedHTMLScanState) checkTagLimit(length int) error {
+	if length > wikiMarkedMaxHTMLTagBytes {
+		return ErrWikiMCPUnverified
+	}
+	return nil
 }
 
 // wikiMarkedJSSpaceAt returns the UTF-8 width of ECMAScript regexp whitespace
