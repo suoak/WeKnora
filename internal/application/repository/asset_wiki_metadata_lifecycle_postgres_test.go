@@ -263,7 +263,14 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	require.ElementsMatch(t, []string{a.ID, b.ID}, []string(current.SourceRefs))
 	require.NotContains(t, current.Aliases, "A_ONLY_REVOKED_ALIAS")
 	require.NoError(t, types.CheckLegacyReadScope(db.WithContext(read)))
-	var revisions int64
-	require.NoError(t, db.Table("wiki_page_revisions").Where("page_id=?", page.ID).Count(&revisions).Error)
-	require.Positive(t, revisions, "protected superseded history remains retained")
+	var guardedRevisions, physicalRevisions int64
+	require.NoError(t, db.Table("wiki_page_revisions").Where("page_id=?", page.ID).Count(&guardedRevisions).Error)
+	// Retention is physical storage, distinct from caller visibility. This
+	// test-owned metadata-only scalar bypasses projection without releasing a
+	// revision body, inventing history or changing any ordinary read guard.
+	require.NoError(t, db.Raw(`SELECT count(*) FROM wiki_page_revisions
+ WHERE tenant_id=? AND knowledge_base_id=? AND page_id=? AND version<?`,
+		1, "public-two", page.ID, joined.Version).Scan(&physicalRevisions).Error)
+	t.Logf("superseded history guarded_count=%d physical_count=%d", guardedRevisions, physicalRevisions)
+	require.Positive(t, physicalRevisions, "protected superseded history must actually remain stored")
 }
