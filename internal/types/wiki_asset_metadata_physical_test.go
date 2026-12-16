@@ -2,12 +2,36 @@ package types
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+func TestWikiMetadataCellHashStreamingRetainsExactJSONProtocol(t *testing.T) {
+	for _, cells := range [][]wikiSQLiteCell{
+		nil,
+		{},
+		{{"null", ""}},
+		{{"text", ""}, {"blob", ""}},
+		{{"integer", "31"}, {"real", "312E30"}, {"text", "F09F9982"}},
+	} {
+		encoded, err := json.Marshal(cells)
+		require.NoError(t, err)
+		expected := sha256.Sum256(encoded)
+		actual, err := wikiSQLiteCellsHash(cells)
+		require.NoError(t, err)
+		require.Equal(t, hex.EncodeToString(expected[:]), actual)
+	}
+	for _, bad := range []wikiSQLiteCell{{"unknown", ""}, {"text", "a0"}, {"blob", "0"}, {"text", "ZZ"}} {
+		_, err := wikiSQLiteCellsHash([]wikiSQLiteCell{bad})
+		require.Error(t, err)
+	}
+}
 
 func TestWikiMetadataSQLitePhysicalBytesAndTypes(t *testing.T) {
 	db := assetReadFixture(t)

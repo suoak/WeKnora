@@ -86,6 +86,9 @@ func issueWikiAssetMetadata(ctx context.Context, tx *gorm.DB, page *types.WikiPa
 		return ErrWikiMCPUnverified
 	}
 	ready, err := types.WikiAssetMetadataSQLReady(tx)
+	if err == nil && tx.Name() == "sqlite" {
+		ready, err = types.WikiAssetMetadataSQLiteReady(tx)
+	}
 	if err != nil {
 		return err
 	}
@@ -153,30 +156,11 @@ func issueWikiAssetMetadata(ctx context.Context, tx *gorm.DB, page *types.WikiPa
 }
 
 func wikiAssetMetadataImmutableDigest(tx *gorm.DB, page *types.WikiPage) (string, error) {
-	expression, err := types.WikiAssetMetadataImmutableDigestSQL("metadata_row")
-	if err != nil {
-		return "", err
-	}
-	var digest string
-	err = tx.Raw("SELECT "+expression+" FROM wiki_pages metadata_row WHERE id=? AND tenant_id=? "+
-		"AND knowledge_base_id=? AND deleted_at IS NULL", page.ID, page.TenantID,
-		page.KnowledgeBaseID).Row().Scan(&digest)
-	return digest, err
+	return types.WikiAssetMetadataImmutablePhysicalDigest(tx, page)
 }
 
 func wikiAssetMetadataRowDigest(tx *gorm.DB, kind, id string, tenant uint64, kb string) (string, error) {
-	expression, err := types.WikiAssetMetadataNavigationDigestSQL(kind, "metadata_row")
-	if err != nil {
-		return "", err
-	}
-	table := "wiki_pages"
-	if kind == "folder" {
-		table = "wiki_folders"
-	}
-	var digest string
-	err = tx.Raw("SELECT "+expression+" FROM "+table+" metadata_row WHERE id=? AND tenant_id=? "+
-		"AND knowledge_base_id=? AND deleted_at IS NULL", id, tenant, kb).Row().Scan(&digest)
-	return digest, err
+	return types.WikiAssetMetadataPhysicalDigest(tx, kind, id, tenant, kb)
 }
 
 func wikiAssetMetadataEpochs(tx *gorm.DB, page *types.WikiPage, versions map[string]string) (map[string][4]string, error) {
@@ -240,14 +224,8 @@ func wikiAssetMetadataNavigation(tx *gorm.DB, page *types.WikiPage) ([]types.Wik
 			page.ParentSlug, page.TenantID, page.KnowledgeBaseID).Take(&parent).Error; err != nil {
 			return nil, err
 		}
-		expression, err := types.WikiAssetMetadataParentDigestSQL("metadata_parent")
+		digest, err := types.WikiAssetMetadataParentPhysicalDigest(tx, parent.ID, page.TenantID, page.KnowledgeBaseID)
 		if err != nil {
-			return nil, err
-		}
-		var digest string
-		if err := tx.Raw("SELECT "+expression+" FROM wiki_pages metadata_parent WHERE id=? AND tenant_id=? "+
-			"AND knowledge_base_id=? AND deleted_at IS NULL", parent.ID, page.TenantID,
-			page.KnowledgeBaseID).Row().Scan(&digest); err != nil {
 			return nil, err
 		}
 		out = append(out, types.WikiAssetMetadataNavigation{Kind: "page", ID: parent.ID, SHA256: digest})
@@ -272,7 +250,7 @@ func insertWikiAssetMetadataReceipt(tx *gorm.DB, receipt types.WikiAssetMetadata
 	}
 	var existing []types.TaskPendingOp
 	if err := tx.Where("tenant_id=? AND scope=? AND scope_id=? AND (dedup_key=? OR "+
-		"(payload->>'page_id'=? AND payload->>'version'=? AND payload->>'row_sha256'=?))", receipt.Tenant,
+		"(payload->>'page_id'=? AND CAST(payload->>'version' AS TEXT)=? AND payload->>'row_sha256'=?))", receipt.Tenant,
 		types.WikiAssetMetadataAttestationScope, receipt.KB, key, receipt.Page, strconv.Itoa(receipt.Version),
 		receipt.RowSHA256).Limit(2).Find(&existing).Error; err != nil {
 		return err
