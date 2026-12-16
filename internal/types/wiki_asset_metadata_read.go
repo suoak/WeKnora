@@ -75,6 +75,9 @@ func WikiAssetMetadataAffected(db *gorm.DB, p *WikiPage) (bool, error) {
 
 func checkWikiAssetMetadataPage(db *gorm.DB, p *WikiPage) error {
 	db = db.Session(&gorm.Session{NewDB: true})
+	if db.Name() == "sqlite" && db.Statement.Context.Value(wikiMetadataStagingKey{}) != nil {
+		return checkWikiMetadataStaging(db, p)
+	}
 	affected, err := WikiAssetMetadataAffected(db, p)
 	if err != nil || !affected {
 		return err
