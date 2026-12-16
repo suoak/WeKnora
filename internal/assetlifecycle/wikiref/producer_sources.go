@@ -175,11 +175,12 @@ func producerQualifier(qualifier string) (string, string, error) {
 	return qualifier, prefix, nil
 }
 
-// SQLite JSON1 accepts malformed UTF-8. Validate complete RFC 3629 byte
-// sequences before JSON expansion, including overlong, surrogate, truncated,
-// lone-continuation and >U+10FFFF encodings. Offsets advance by code point;
-// the bounded BLOB is held once rather than copied into each recursive row.
-func producerSQLiteUTF8SQL(col, prefix string) string {
+// SQLite JSON1 preserves malformed UTF-8 in decoded keys. Check complete RFC
+// 3629 sequences only after bounding each decoded key to 1..36 bytes. Values
+// independently require exactly 64 lowercase ASCII hex bytes; JSON syntax and
+// raw NUL / forbidden wire escapes are checked before expanding any keys.
+// Never walk the whole document: its permitted whitespace can approach 256 KiB.
+func producerSQLiteKeyUTF8SQL(col, prefix string) string {
 	b := prefix + "utfraw"
 	w := prefix + "utfwalk"
 	byteAt := func(offset int) string {
@@ -202,7 +203,7 @@ func producerSQLiteUTF8SQL(col, prefix string) string {
 THEN NOT EXISTS(WITH RECURSIVE %[1]s(b) AS (SELECT CAST(%[3]s AS BLOB)),
 %[2]s(pos) AS (SELECT 1 UNION ALL SELECT CASE WHEN (%[4]s)=0 THEN length(%[1]s.b)+2
  ELSE %[2]s.pos+(%[4]s) END FROM %[2]s CROSS JOIN %[1]s WHERE %[2]s.pos<=length(%[1]s.b))
-SELECT 1 FROM %[2]s CROSS JOIN %[1]s WHERE %[2]s.pos=length(%[1]s.b)+2) ELSE 0 END`, b, w, col, width, ProducerSourcesMaxBytes)
+SELECT 1 FROM %[2]s CROSS JOIN %[1]s WHERE %[2]s.pos=length(%[1]s.b)+2) ELSE 0 END`, b, w, col, width, ProducerSourceIDMaxBytes)
 }
 
 // ProducerSourcesValidSQL emits a non-null boolean SQL expression checking
@@ -251,29 +252,28 @@ THEN CASE WHEN jsonb_typeof((%[1]s)::jsonb)='object' THEN (
 		if !softJSON {
 			return "0", nil
 		}
-		// Validate byte sequences before JSON1, which accepts invalid UTF-8.
+		// CASE boundaries keep raw NUL / wire gates ahead of JSON expansion,
+		// and count / decoded duplicate gates ahead of bounded per-key walks.
 		return fmt.Sprintf(`CASE WHEN %[1]s IS NOT NULL
  AND typeof(%[1]s)='text'
  AND length(CAST(%[1]s AS BLOB)) BETWEEN 1 AND %[3]d
- AND (%[7]s)
+ AND instr(CAST(%[1]s AS BLOB),x'00')=0
  AND replace(lower(%[1]s),'\\','') NOT GLOB '*\u0000*'
  AND replace(lower(%[1]s),'\\','') NOT GLOB '*\ud[89a-f][0-9a-f][0-9a-f]*'
- AND json_valid(%[1]s)=1
- AND json_type(%[1]s)='object'
-THEN (
+THEN CASE WHEN json_valid(%[1]s)=1 THEN CASE WHEN json_type(%[1]s)='object' THEN
+CASE WHEN
  (SELECT count(*) FROM json_each(%[1]s) %[2]ssv) BETWEEN 1 AND %[4]d
  AND (SELECT count(*) FROM json_each(%[1]s) %[2]ssv)=(SELECT count(DISTINCT %[2]ssv.key) FROM json_each(%[1]s) %[2]ssv)
- AND NOT EXISTS(
+THEN NOT EXISTS(
   SELECT 1 FROM json_each(%[1]s) %[2]ssv
-  WHERE %[2]ssv.key=''
-   OR instr(CAST(%[2]ssv.key AS BLOB),x'00')<>0
-   OR length(CAST(%[2]ssv.key AS BLOB))>%[5]d
+  WHERE NOT (%[7]s)
    OR %[2]ssv.type<>'text'
    OR length(CAST(%[2]ssv.value AS BLOB))<>%[6]d
    OR %[2]ssv.value GLOB '*[^0-9a-f]*'
  )
-) ELSE 0 END`,
-			col, prefix, ProducerSourcesMaxBytes, ProducerSourcesMaxKeys, ProducerSourceIDMaxBytes, ProducerSourceVersionHexLen, producerSQLiteUTF8SQL(col, prefix)), nil
+ELSE 0 END ELSE 0 END ELSE 0 END ELSE 0 END`,
+			col, prefix, ProducerSourcesMaxBytes, ProducerSourcesMaxKeys, ProducerSourceIDMaxBytes, ProducerSourceVersionHexLen,
+			producerSQLiteKeyUTF8SQL(prefix+"sv.key", prefix)), nil
 	default:
 		return "", errors.New("unsupported Wiki producer source dialect")
 	}
@@ -306,9 +306,9 @@ ELSE '{}'::jsonb END`, col, ProducerSourcesMaxBytes), nil
 		return fmt.Sprintf(`CASE WHEN %[1]s IS NOT NULL
  AND typeof(%[1]s)='text'
  AND length(CAST(%[1]s AS BLOB)) BETWEEN 1 AND %[2]d
- AND json_valid(%[1]s)=1
- AND json_type(%[1]s)='object'
-THEN %[1]s ELSE '{}' END`, col, ProducerSourcesMaxBytes), nil
+ AND instr(CAST(%[1]s AS BLOB),x'00')=0
+THEN CASE WHEN json_valid(%[1]s)=1 THEN CASE WHEN json_type(%[1]s)='object'
+ THEN %[1]s ELSE '{}' END ELSE '{}' END ELSE '{}' END`, col, ProducerSourcesMaxBytes), nil
 	default:
 		return "", errors.New("unsupported Wiki producer source dialect")
 	}
