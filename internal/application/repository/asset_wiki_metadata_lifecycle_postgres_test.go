@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
@@ -23,6 +24,12 @@ import (
 // branch. Every seal below is issued by the production generation/seal code;
 // no test computes or assigns a source/content seal hash.
 func TestWikiMetadataGenuineLegacySealRecapturePostgres(t *testing.T) {
+	for _, mode := range []string{"success", "receipt_failure"} {
+		t.Run(mode, func(t *testing.T) { wikiMetadataGenuineLifecycle(t, mode) })
+	}
+}
+
+func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	dsn := feishulegacy.PrivateDSN(t)
 	root, err := filepath.Abs("../../..")
 	require.NoError(t, err)
@@ -134,6 +141,31 @@ func TestWikiMetadataGenuineLegacySealRecapturePostgres(t *testing.T) {
 	next.Content = "Current B only"
 	fresh, err = repository.WithParsedWikiAssetReconstruction(fresh, &next, output)
 	require.NoError(t, err)
+	if mode == "receipt_failure" {
+		failure := errors.New("synthetic private receipt insert failure")
+		require.NoError(t, db.Callback().Create().Before("gorm:create").Register("test:metadata_receipt_failure", func(tx *gorm.DB) {
+			if op, ok := tx.Statement.Dest.(*types.TaskPendingOp); ok && op.Scope == types.WikiAssetMetadataAttestationScope {
+				_ = tx.AddError(failure)
+			}
+		}))
+		err = repo.Create(fresh, &next)
+		require.ErrorIs(t, err, failure)
+		var retained types.WikiPage
+		require.NoError(t, db.Raw("SELECT * FROM wiki_pages WHERE id=?", legacy.ID).Scan(&retained).Error)
+		require.Equal(t, legacy.Version, retained.Version)
+		require.Equal(t, legacy.Content, retained.Content)
+		require.Equal(t, legacy.Aliases, retained.Aliases)
+		require.NoError(t, repository.CheckOrdinarySourceSealForTest(work, db, &retained))
+		require.NoError(t, db.Table("task_pending_ops").Where("scope=?", types.WikiAssetMetadataAttestationScope).
+			Count(&receipts).Error)
+		require.Zero(t, receipts)
+		require.NoError(t, db.Callback().Create().Remove("test:metadata_receipt_failure"))
+		fresh, err = repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-two", b.ID)
+		require.NoError(t, err)
+		fresh, _ = repository.StartWikiInputTrace(fresh, b.ID)
+		fresh, err = repository.WithParsedWikiAssetReconstruction(fresh, &next, output)
+		require.NoError(t, err)
+	}
 	require.NoError(t, repo.Create(fresh, &next))
 	require.NoError(t, repository.CheckOrdinarySourceSealForTest(fresh, db, &next))
 	read := repository.WithWikiInteractiveRead(types.WithLocalSourceContentRead(fixture.Web("A", 1)))
