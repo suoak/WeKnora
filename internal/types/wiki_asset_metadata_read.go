@@ -82,13 +82,31 @@ func checkWikiAssetMetadataPage(db *gorm.DB, p *WikiPage) error {
 	if err != nil || !affected {
 		return err
 	}
+	if db.Name() == "sqlite" {
+		selected, ok := db.Statement.Context.Value(wikiMetadataSelectedKey{}).(*wikiMetadataSelected)
+		if !ok || selected == nil || !selected.owner.owns(db) {
+			return ErrAssetNotVisible
+		}
+		proof := selected.proofs[p.ID]
+		if proof == nil {
+			return ErrAssetNotVisible
+		}
+		goHash, err := WikiAssetMetadataGoDigest(p)
+		if err != nil {
+			return err
+		}
+		if proof.receipt.GoSHA256 != goHash {
+			return ErrAssetNotVisible
+		}
+		return nil // complete private pre-count proof + exact-cell SQL bind; owner rechecks before outer completion
+	}
 	ready, err := WikiAssetMetadataSQLReady(db)
 	if err != nil {
 		return err
 	}
 	if !ready {
 		return ErrAssetNotVisible
-	} // SQLite positive fallback is not publicly wired.
+	}
 	digest, err := WikiAssetMetadataGoDigest(p)
 	if err != nil {
 		return err

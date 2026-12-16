@@ -7,6 +7,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// Test-only access to the actual fixed SQLite selection callback. It does not
+// construct or bypass a seal, receipt, source proof, operation owner or filter.
+func PrepareSQLiteWikiMetadataForTest(query *gorm.DB) (*gorm.DB, error) {
+	return prepareWikiSQLiteMetadataRead(query, "wiki_pages")
+}
+
 // SeedPreMetadataRepairForTest runs the pre-fence publication sequence using
 // the ACTUAL current source proof, replacement/hold transaction and ordinary
 // seal issuer. Only the NEW metadata issuer is absent, as in the shipped old

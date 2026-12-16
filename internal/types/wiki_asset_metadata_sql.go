@@ -136,9 +136,28 @@ func (p wikiMetadataDeferredPredicate) Build(builder clause.Builder) {
 }
 
 func wikiAssetMetadataReadPredicate(db *gorm.DB, alias string) (clause.Expression, error) {
+	if err := db.Statement.Context.Err(); err != nil {
+		return nil, err
+	}
+	if owner, scoped := db.Statement.Context.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot); scoped && !owner.owns(db) {
+		return nil, ErrAssetNotVisible
+	}
+	if db.Name() == "sqlite" {
+		if probe, ok := db.Statement.Context.Value(wikiMetadataProbeKey{}).(*wikiMetadataProbe); ok {
+			if probe == nil || !probe.active.Load() || !probe.owner.owns(db) {
+				return nil, ErrAssetNotVisible
+			}
+			return clause.Expr{SQL: "true"}, nil // private bounded header Scan only, never returned to a caller
+		}
+	}
 	affected, err := WikiAssetMetadataAffectedSQL(db, alias)
 	if err != nil {
 		return nil, err
+	}
+	if db.Name() == "sqlite" {
+		if selected, ok := db.Statement.Context.Value(wikiMetadataSelectedKey{}).(*wikiMetadataSelected); ok {
+			return selected.predicate(db, alias, affected)
+		}
 	}
 	ready, err := WikiAssetMetadataSQLReady(db)
 	if err != nil {

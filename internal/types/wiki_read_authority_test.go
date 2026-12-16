@@ -47,6 +47,8 @@ func TestWikiReadAuthorityCopiesRawKeyValuesAndBindsBypassKeys(t *testing.T) {
 		WithLegacyWikiCleanup(base, 1, "kb"), WithEvaluationCorpusAccess(base, 1, "kb"),
 		context.WithValue(base, KBGrantsContextKey, []string{"untrusted"}),
 		context.WithValue(base, SharedAgentGrantContextKey, "untrusted"),
+		context.WithValue(base, exactDocumentScopeKey{}, ExactDocumentScope{}),
+		context.WithValue(base, ordinaryTaskReadKey{}, ordinaryTaskRead{}),
 	} {
 		require.False(t, identity.Matches(changed))
 	}
