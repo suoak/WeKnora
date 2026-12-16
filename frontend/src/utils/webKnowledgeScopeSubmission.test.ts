@@ -25,7 +25,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: false },
     appType: 'custom',
   })
-  ({
+  ;({
     prepareWebKnowledgeScopeForAction,
     resolveWebScopeKnowledgeBaseLoadMode,
     resolveWebScopeMentionLoadMode,
