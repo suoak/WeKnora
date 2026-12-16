@@ -43,25 +43,8 @@ func wikiSQLiteRawCells(db *gorm.DB, kind, id string, tenant uint64, kb string) 
 	for i := range cells {
 		values = append(values, &cells[i][0], &cells[i][1])
 	}
-	rows, err := db.Raw("SELECT "+strings.Join(selects, ",")+" FROM "+table+" metadata_row "+
-		"WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL", id, tenant, kb).Rows()
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		return nil, ErrAssetNotVisible
-	}
-	if err := rows.Scan(values...); err != nil {
-		return nil, err
-	}
-	if rows.Next() {
-		return nil, ErrAssetNotVisible
-	}
-	if err := rows.Err(); err != nil {
+	if err := wikiMetadataScanRow(db, "SELECT "+strings.Join(selects, ",")+" FROM "+table+" metadata_row "+
+		"WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL", []any{id, tenant, kb}, values...); err != nil {
 		return nil, err
 	}
 	return cells, nil
@@ -132,8 +115,8 @@ func WikiAssetMetadataPhysicalDigest(db *gorm.DB, kind, id string, tenant uint64
 		return "", err
 	}
 	var digest string
-	err = db.Raw("SELECT "+expression+" FROM "+table+" metadata_row WHERE id=? AND tenant_id=? "+
-		"AND knowledge_base_id=? AND deleted_at IS NULL", id, tenant, kb).Row().Scan(&digest)
+	err = wikiMetadataScanRow(db, "SELECT "+expression+" FROM "+table+" metadata_row WHERE id=? AND tenant_id=? "+
+		"AND knowledge_base_id=? AND deleted_at IS NULL", []any{id, tenant, kb}, &digest)
 	return digest, err
 }
 
@@ -153,8 +136,8 @@ func CanonicalWikiAssetMetadataPayload(db *gorm.DB, payload []byte) (string, str
 		return string(canonical), hex.EncodeToString(hash[:]), nil
 	}
 	var canonical, key string
-	err = db.Raw(`SELECT ?::jsonb::text,encode(pg_catalog.sha256(convert_to(?::jsonb::text,'UTF8')),'hex')`,
-		string(payload), string(payload)).Row().Scan(&canonical, &key)
+	err = wikiMetadataScanRow(db, `SELECT ?::jsonb::text,encode(pg_catalog.sha256(convert_to(?::jsonb::text,'UTF8')),'hex')`,
+		[]any{string(payload), string(payload)}, &canonical, &key)
 	if err == nil {
 		_, err = ParseWikiAssetMetadataReceipt([]byte(canonical))
 	}
@@ -168,8 +151,8 @@ func WikiAssetMetadataImmutablePhysicalDigest(db *gorm.DB, p *WikiPage) (string,
 			return "", err
 		}
 		var digest string
-		err = db.Raw("SELECT "+expression+" FROM wiki_pages metadata_row WHERE id=? AND tenant_id=? "+
-			"AND knowledge_base_id=? AND deleted_at IS NULL", p.ID, p.TenantID, p.KnowledgeBaseID).Row().Scan(&digest)
+		err = wikiMetadataScanRow(db, "SELECT "+expression+" FROM wiki_pages metadata_row WHERE id=? AND tenant_id=? "+
+			"AND knowledge_base_id=? AND deleted_at IS NULL", []any{p.ID, p.TenantID, p.KnowledgeBaseID}, &digest)
 		return digest, err
 	}
 	cells, err := wikiSQLiteRawCells(db, "page", p.ID, p.TenantID, p.KnowledgeBaseID)
@@ -192,8 +175,8 @@ func WikiAssetMetadataParentPhysicalDigest(db *gorm.DB, id string, tenant uint64
 			return "", err
 		}
 		var digest string
-		err = db.Raw("SELECT "+expression+" FROM wiki_pages metadata_parent WHERE id=? AND tenant_id=? "+
-			"AND knowledge_base_id=? AND deleted_at IS NULL", id, tenant, kb).Row().Scan(&digest)
+		err = wikiMetadataScanRow(db, "SELECT "+expression+" FROM wiki_pages metadata_parent WHERE id=? AND tenant_id=? "+
+			"AND knowledge_base_id=? AND deleted_at IS NULL", []any{id, tenant, kb}, &digest)
 		return digest, err
 	}
 	row, err := WikiAssetMetadataPhysicalDigest(db, "page", id, tenant, kb)
