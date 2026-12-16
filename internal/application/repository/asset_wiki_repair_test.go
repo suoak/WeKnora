@@ -392,6 +392,8 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 	next.SourceRefs = targets[0].SourceRefs
 	next.Content = "FRESH_B_ONLY_BODY"
 	traceB, _ := repository.StartWikiInputTrace(work, "denied-doc")
+	traceB = parsedAssetRepairFixture(t, traceB, &next,
+		`{"supported":true,"title":"Reduced","aliases":[],"summary":"Current reduced source","markdown":"FRESH_B_ONLY_BODY"}`)
 	require.NoError(t, repo.Create(traceB, &next))
 	var page types.WikiPage
 	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
