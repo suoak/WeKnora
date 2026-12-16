@@ -601,6 +601,20 @@ func verifyWikiProof(
 	if err := types.CheckAssetWikiPageRead(db, page); err != nil {
 		return err
 	}
+	return verifyWikiSourceProof(db, page, p, published, allowed)
+}
+
+// Source verification for private lifecycle admission. Serving callers must
+// use verifyWikiProof/ordinary row guards instead: an unresolved hold is
+// exactly what restoration is deciding whether it can reconcile. No body is
+// returned, model input admitted, hold changed or metadata receipt issued here.
+func verifyWikiSourceProof(db *gorm.DB, page *types.WikiPage, p *wikiGenerationProof,
+	published bool, allowed map[string]bool,
+) error {
+	if p == nil || page == nil || page.DeletedAt.Valid || page.KnowledgeBaseID != p.KB || page.TenantID != p.Tenant ||
+		published && page.Status != types.WikiPageStatusPublished {
+		return ErrWikiMCPUnverified
+	}
 	var seal WikiMCPProvenance
 	if e := db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, p.Tenant, p.KB).
 		Take(&seal).Error; e != nil {
