@@ -38,6 +38,9 @@ if METADATA_SQL:
 if METADATA_LIFECYCLE:
  result['scope']='focused genuine-seal PostgreSQL lifecycle and mounted read regression; not full application acceptance'
  result['test_selection']='metadata-lifecycle'
+if METADATA_SEARCH_PLAN:
+ result['scope']='private PostgreSQL search classification and index/TOAST measurement; not application acceptance'
+ result['test_selection']='metadata-search-plan'
 if SOURCE_FROM_ATTEMPT:result['source_archive_from_attempt']=SOURCE_FROM_ATTEMPT
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
@@ -183,6 +186,7 @@ try:
   '-e','WEKNORA_REPOSITORY_TEST_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_SELECTION_NATIVE_TEST='+('true' if APPLICATION else 'false'),
+  '-e','WIKI_SEARCH_PARTITION_PROBE='+('true' if METADATA_SEARCH_PLAN else 'false'),
   '-e','FEISHU_LEGACY_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/feishu_atomic_test?sslmode=disable',
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
@@ -194,7 +198,9 @@ try:
   # assertions and resource caps; bound the expanded package independently of
   # the outer compile-and-run deadline.
   'go','test','-json','-race','-p=2','-count=1','-timeout=20m']
- if METADATA_LIFECYCLE:
+ if METADATA_SEARCH_PLAN:
+  command+=['-run','^TestWikiSearchPartitionPostgresProbe$','./internal/application/repository']
+ elif METADATA_LIFECYCLE:
   command+=['-run','^(TestWikiMetadataGenuineLegacySealRecapturePostgres|TestWikiAssetInteractiveProjectionRetainsSealAndHealthyEndpoints|TestWikiAssetInteractiveMountedRealPublicationPostgres|TestWikiAssetLocalBrowserHeldProjectionMountedPostgres|TestWikiMetadataBrowserProjectionGORMOuterAlias|TestWikiBrowserSnapshotPostgresStatistics)$',
    './internal/application/repository','./internal/application/service','./internal/handler']
  elif METADATA_SQL:
@@ -224,6 +230,8 @@ try:
  result['test_event_counts']={action:sum(e['Action']==action for e in events) for action in ['pass','fail','skip']}
  result['skipped_tests']=[e['Test'] for e in events if e['Action']=='skip']
  result['tests_status']=('PARTIAL' if result['skipped_tests'] else 'PASS') if completed.returncode==0 else 'FAIL'
+ if not events and completed.returncode==0:
+  result['tests_status']='FAIL';result['no_test_events']=True
  result['status']='RUNNING' if BUILD_APP and result['tests_status']=='PASS' else result['tests_status']
  if BUILD_APP and result['tests_status']=='PASS':
   # Copy only the public parser implementation from the stopped SDK donor.
@@ -293,7 +301,7 @@ def target(sha, attempt, application=False):
 
 
 def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt="",
-          parent_locks=False, metadata_sql=False, metadata_lifecycle=False):
+          parent_locks=False, metadata_sql=False, metadata_lifecycle=False, metadata_search_plan=False):
     if build_app and not application:
         raise ValueError("application build requires application tests")
     if parent_locks and (not application or build_app):
@@ -302,6 +310,8 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
         raise ValueError("focused metadata tests require application sources and cannot approve a build or full suite")
     if metadata_lifecycle and (not application or build_app or parent_locks or metadata_sql):
         raise ValueError("focused lifecycle tests require application sources and a separate non-build selection")
+    if metadata_search_plan and (not application or build_app or parent_locks or metadata_sql or metadata_lifecycle):
+        raise ValueError("private search measurements require application sources and a separate non-build selection")
     if cache_from:
         target(cache_from, "1", True)
         if not application:
@@ -328,6 +338,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
               + "\nPARENT_LOCKS=" + repr(parent_locks)
               + "\nMETADATA_SQL=" + repr(metadata_sql)
               + "\nMETADATA_LIFECYCLE=" + repr(metadata_lifecycle)
+              + "\nMETADATA_SEARCH_PLAN=" + repr(metadata_search_plan)
               + "\nNETWORK_FROM=" + repr(network_from)
               + "\nSOURCE_FROM_ATTEMPT=" + repr(source_from_attempt)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
@@ -432,9 +443,11 @@ if __name__ == "__main__":
     parser.add_argument("--parent-locks", action="store_true")
     parser.add_argument("--metadata-sql", action="store_true")
     parser.add_argument("--metadata-lifecycle", action="store_true")
+    parser.add_argument("--metadata-search-plan", action="store_true")
     args = parser.parse_args()
     if args.action == "start":
         start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from,
-              args.source_from_attempt, args.parent_locks, args.metadata_sql, args.metadata_lifecycle)
+              args.source_from_attempt, args.parent_locks, args.metadata_sql, args.metadata_lifecycle,
+              args.metadata_search_plan)
     else:
         status(args.sha, args.attempt, args.application)
