@@ -292,6 +292,19 @@ The final3072 migration-chain INSERT audit also checked000006/000008/000043/
 additional rows in an empty database. Unknown nonempty tables or extra/tampered
 seed rows still block; allowing a table name alone does not authorize its contents.
 
+Only at `verify`, the normal startup constructor may add exactly one
+`usage.analytics.collecting_since` row. Source `usage_analytics.go` repository
+EnsureCollectingSince and service InitializeUsageAnalytics (container.go:629)
+require value_type string, category internal, description exactly
+`Internal Usage Analytics collection epoch.`, false secret/restart flags and
+empty last_modified_by. The helper validates every projected field, a positive
+generated row ID, and a canonical UTC RFC3339Nano value equal to CreatedAt and
+UpdatedAt at PostgreSQL microsecond precision. The instant must lie between
+the current target APP StartedAt and current database server time. Missing,
+duplicate, changed, future or historical rows block; every pre-start phase still
+rejects this marker. This is not a prefix allowance and imports no old analytics
+epoch; all other settings checks remain unchanged.
+
 Before APP startup, source/business/resource/queue/outbox/private OAuth tables,
 old lifecycle/hold ledgers, storage backend bindings and vector-store overrides
 must be empty. No original KB/files/source settings/grants/cursors/logs/audit/task
