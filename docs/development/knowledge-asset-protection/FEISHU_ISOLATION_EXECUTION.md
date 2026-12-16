@@ -489,3 +489,57 @@ the exact current whitelist copy separately, then run ordinary validate-prepare.
 Offline validator results are not runtime acceptance. All remote collection,
 extension installation, whitelist copy, lease acquisition and cutover remain
 root-owned. Retained old A/hold/revision evidence stays untouched and read-only.
+
+
+## This mount incident: CREATE-only, no START or acceptance clearance
+
+The retained APP1 actually mounted the old files, staging and APP docreader roots
+through typed HostConfig.Mounts. Its stopped state is evidence, not a validated
+isolated runtime. Old file ctimes and staging root timestamps changed during
+startup; entrypoint chown and the staging write-check explain possible mechanisms,
+not proof of historical content preservation. The complete prior-tree byte status
+remains NOT_PROVEN. No collection or partial hash match is promoted to unchanged.
+
+Only this exact incident supports `attest-mount-repair`. Inputs are the original
+linked manifest/digest and `--incident-evidence PATH` plus its exact byte SHA256.
+Packet protocol `knowhub-mount-incident/v1` has original_manifest_sha256,
+app1_evidence_name and five exact {path,sha256} references: failure_receipt,
+failure_observation, containment_receipt, forensic_observation, forensic_receipt.
+All five artifact hashes, APP1 ID and original containment time are explicitly
+pinned in source; no substitute audit_clearance is accepted. The existing linked
+manifest and expiry remain untouched. The separate CREATE-only deadline is fixed
+to original containment plus3600seconds:03:15:33.240708UTC on2026-12-16. It is never
+based on a new inspection time and cannot authorize normal verify after expiry.
+
+Root's reviewed executor may call `load_mount_incident(packet, sealed,
+original_manifest_digest, decrypt_bytes)` for PRIVATE evidence context, collect a
+fresh actual remote_probe snapshot with phase attest-mount-repair and exact
+incident_app_id while holding the original lease, then call
+`attest_mount_repair(sealed, live, incident)`. The fresh snapshot exposes retained
+APP1 as incident_app, original admission as resource_admission and verified
+execution_lease_pid. Current authorization/expiry, original lineage/config/source,
+clean schema/vendor/seed proofs, zero business/source/task/private rows, empty new
+roots, exact retained peers and namespace consumers are independently rechecked.
+Only the exact stopped, restart=no, receipt-linked APP1 may be excluded as a
+reserved namespace consumer. Missing APP1 or a restart/config change blocks.
+
+The safe result protocol is knowhub-create-only-mount-repair/v1 with original
+manifest and packet hashes, app1_id/evidence_name, fixed deadline_utc, validated_utc,
+replacement_id, allowed_operations=[CREATE_ONLY], start_allowed=false,
+business_resume_allowed=false, historical_full_tree_bytes=NOT_PROVEN and both
+original/provisional restart policies. No renewed manifest or original proof time
+is emitted. `assert_mount_repair_operation(attestation, 'CREATE_ONLY')` requires
+freshness and no existing replacement; START/business/cleanup operations always
+fail, even if an operation list is forged. Root's separate reviewed executor owns
+rename/create/connect only and retains faulty APP1; this helper performs no action.
+
+For provisional APP2 use rewrite_isolation_hostconfig(..., create_only=True) and
+pre_start_mount_gate(..., create_only=True). This explicitly changes only the new
+APP2 RestartPolicy to no/0; the original baseline policy is preserved, not edited
+to fool comparison. APP2 must remain created, never started; readiness applies
+only to retained Frontend/DocReader. T1 startup marker is pinned byte-exact to the
+immutable APP1 observation within its startup/containment window and is never
+rewritten to APP2 time. Its presence in this post-start database does not imply
+pristine preparation. Full historical byte evidence or separate explicit user
+acceptance of evidence gaps is required before any further START authorization;
+none exists in this contract. Actual creation and forensic review remain root-owned.
