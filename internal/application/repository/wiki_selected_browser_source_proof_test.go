@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -18,7 +19,7 @@ import (
 // fresh issuer from the existing fixture. Only adversarial negative mutations
 // are raw SQL. No synthetic positive seal/hash or local-read mode is used.
 func TestWikiSelectedBrowserPrivateSourceProofBeforeCount(t *testing.T) {
-	for _, mode := range []string{"current", "parent", "same_epoch_content", "wrong_seal", "revoked", "missing_receipt", "parent_wrong_seal", "source_dependency", "final_source_change", "local_refused", "existing_browser_refused"} {
+	for _, mode := range []string{"current", "parent", "same_epoch_content", "wrong_seal", "duplicate_closure", "oversize_closure", "revoked", "missing_receipt", "parent_wrong_seal", "source_dependency", "final_source_change", "local_refused", "existing_browser_refused"} {
 		t.Run(mode, func(t *testing.T) {
 			withParent := mode == "parent" || mode == "parent_wrong_seal"
 			db, repo, page, _ := assetWikiRevokedBrowserFixtureParent(t, false, withParent)
@@ -36,6 +37,20 @@ func TestWikiSelectedBrowserPrivateSourceProofBeforeCount(t *testing.T) {
 				require.NoError(t, db.Exec("UPDATE document_access_epochs SET generation=?,incarnation=? WHERE knowledge_id='browser-current-b'", epoch.Generation, epoch.Incarnation).Error)
 			case "wrong_seal":
 				require.NoError(t, db.Exec("UPDATE wiki_mcp_provenance SET page_sha256='wrong' WHERE page_id=?", page.ID).Error)
+			case "duplicate_closure":
+				var seal repository.WikiMCPProvenance
+				require.NoError(t, db.Where("page_id=?", page.ID).Take(&seal).Error)
+				var versions map[string]string
+				require.NoError(t, json.Unmarshal([]byte(seal.SourceVersions), &versions))
+				require.Len(t, versions, 1)
+				version := versions["browser-current-b"]
+				require.Len(t, version, 64)
+				// Same logical map/hash, adversarial duplicate physical key:
+				// strict source closure must refuse before any header authority.
+				duplicate := `{"browser-current-b":"` + version + `","browser-current-b":"` + version + `"}`
+				require.NoError(t, db.Exec("UPDATE wiki_mcp_provenance SET source_versions=? WHERE page_id=?", duplicate, page.ID).Error)
+			case "oversize_closure":
+				require.NoError(t, db.Exec("UPDATE wiki_mcp_provenance SET source_versions=? WHERE page_id=?", strings.Repeat(" ", 256<<10+1), page.ID).Error)
 			case "revoked":
 				require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='revoked' WHERE id='browser-b-source'").Error)
 			case "missing_receipt":
