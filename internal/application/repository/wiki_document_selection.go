@@ -100,6 +100,10 @@ func beginWikiDocumentGeneration(
 		if err != nil {
 			return err
 		}
+		capture, err := newWikiSelectedCapture(tx, proof)
+		if err != nil {
+			return err
+		}
 		for id := range selection.Eligible {
 			if err := writeWikiDocumentSkip(tx, anchor.TenantID, kb, id, ""); err != nil {
 				return err
@@ -155,17 +159,17 @@ func beginWikiDocumentGeneration(
 			} else if held {
 				continue
 			}
-			err := verifyWikiProof(tx, page, proof, false, nil)
+			err := capture.verify(page, nil)
 			if err == nil {
 				if modelInputs != nil {
-					if mapErr := verifyWikiProof(tx, page, proof, false, modelInputs); mapErr == nil {
+					if mapErr := capture.verify(page, modelInputs); mapErr == nil {
 						state.mapInputs[page.ID] = true
 					} else if !errors.Is(mapErr, ErrWikiMCPUnverified) {
 						return mapErr
 					}
 				}
 				if inputs := wikiPromptPageSources(page, modelInputs); inputs != nil {
-					if inputErr := verifyWikiProof(tx, page, proof, false, inputs); inputErr != nil {
+					if inputErr := capture.verify(page, inputs); inputErr != nil {
 						if !errors.Is(inputErr, ErrWikiMCPUnverified) {
 							return inputErr
 						}
@@ -185,10 +189,22 @@ func beginWikiDocumentGeneration(
 			// replacement without ever presenting unverified old text to a model.
 			if retain {
 				state.stale[page.Slug] = wikiDigest(page)
-			} else if err := tx.Model(&types.WikiPage{}).Where("id=? AND tenant_id=? AND knowledge_base_id=?",
-				page.ID, anchor.TenantID, kb).Updates(map[string]any{"slug": "isolated/" + uuid.
-				NewString() + "/" + page.ID, "deleted_at": now, "updated_at": now}).Error; err != nil {
-				return err
+			} else {
+				if err := capture.beforeIsolation(); err != nil {
+					return err
+				}
+				result := tx.Model(&types.WikiPage{}).Where("id=? AND tenant_id=? AND knowledge_base_id=?",
+					page.ID, anchor.TenantID, kb).Updates(map[string]any{"slug": "isolated/" + uuid.
+					NewString() + "/" + page.ID, "deleted_at": now, "updated_at": now})
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected != 1 {
+					return ErrWikiMCPInputsChanged
+				}
+				if err := capture.afterIsolation(); err != nil {
+					return err
+				}
 			}
 			if !retain {
 				selection.IsolatedPages++
@@ -257,6 +273,9 @@ func beginWikiDocumentGeneration(
 				Where(wikiRestoreNoLiveDuplicate).Update("scope", "knowledge_base").Error; err != nil {
 				return err
 			}
+		}
+		if err := capture.finish(); err != nil {
+			return err
 		}
 		epoch, err := readWikiMCPEpoch(tx, kb)
 		if err != nil {
