@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -146,7 +147,7 @@ func wikiNativeChannelColumns(kind string) (string, []string, string, error) {
 	}
 }
 
-func (t *wikiNativeChannelTransport) tuple(db *gorm.DB, kind, id string, tenant uint64, kb string) (*wikiNativeChannelTuple, error) {
+func (t *wikiNativeChannelTransport) tuple(db *gorm.DB, kind, id string, tenant uint64, kb string) (returned *wikiNativeChannelTuple, readErr error) {
 	if db == nil || db.Statement == nil || db.Statement.Context == nil || tenant == 0 ||
 		!wikiNativeObservationID(id) || !wikiNativeObservationID(kb) {
 		return nil, types.ErrAssetNotVisible
@@ -203,7 +204,21 @@ func (t *wikiNativeChannelTransport) tuple(db *gorm.DB, kind, id string, tenant 
 	if rows == nil {
 		return nil, fmt.Errorf("Wiki channel transport unavailable")
 	}
-	defer rows.Close()
+	defer func() {
+		// Close on EVERY exit and retain all errors exposed by database/sql.
+		// Next may already have auto-closed rows; Err is necessary to retain
+		// its visible close/iteration failure when a later Close returns nil.
+		// A driver close error hidden by database/sql behind a prior non-EOF
+		// row error is not available through this API and cannot be invented.
+		closeErr := rows.Close()
+		rowErr := rows.Err()
+		if closeErr != nil || rowErr != nil {
+			readErr = errors.Join(readErr, closeErr, rowErr)
+		}
+		if readErr != nil {
+			returned = nil // never expose comparison data beside cleanup failure
+		}
+	}()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
 			return nil, err
@@ -237,9 +252,6 @@ func (t *wikiNativeChannelTransport) tuple(db *gorm.DB, kind, id string, tenant 
 		return nil, ErrWikiMCPInputsChanged
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if err := rows.Close(); err != nil {
 		return nil, err
 	}
 	result.present = true
