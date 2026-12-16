@@ -44,7 +44,7 @@ func assetWikiRevokedBrowserFixture(
 	}).Error)
 	require.NoError(t, db.Create(&types.Chunk{
 		ID: "browser-b-chunk", TenantID: 1, KnowledgeBaseID: "public-two", KnowledgeID: "browser-current-b",
-		Content: "CURRENT_B_SOURCE", ChunkType: "text", ContentRevision: 1, IsEnabled: true,
+		Content: "CURRENT_B_SOURCE repaired", ChunkType: "text", ContentRevision: 1, IsEnabled: true,
 	}).Error)
 	require.NoError(t, db.Create(&types.StoredResource{
 		ID: "browser-b-resource", Handle: "abcdefghijklmnopqrstuv", TenantID: 1, Provider: "local",

@@ -20,6 +20,8 @@ type WikiDerivedRefreshTarget struct {
 	OriginalSources               []string `json:"-"` // server-only closure; omission needs current global withdrawal
 	Version                       int
 	FreshFromVerifiedSource       bool
+	AssetReconstruction           bool   // server-only held reconstruction, with independently admitted routing
+	VerifiedSubject               string // admitted current-source phrase, never the retained display title
 	AlreadyProduced               bool
 }
 

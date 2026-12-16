@@ -32,6 +32,8 @@ func TestAssetWikiTargetedRepair(t *testing.T) {
 			db, err := types.EnableAssetLifecycleGuards(f.DB)
 			require.NoError(t, err)
 			ctx := types.WithExecutionTenant(context.Background(), 99)
+			require.NoError(t, db.Exec("UPDATE chunks SET content=content || ? WHERE knowledge_id=?",
+				" held", "denied-doc").Error)
 			repo := repository.NewWikiPageRepository(db)
 			generation, err := repository.BeginWikiPublishedSourceRefresh(
 				ctx,
@@ -312,6 +314,8 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 	require.NoError(t, err)
 	ctx := types.WithExecutionTenant(context.Background(), 99)
 	repo := repository.NewWikiPageRepository(db)
+	require.NoError(t, db.Exec("UPDATE chunks SET content=content || ? WHERE knowledge_id=?",
+		" reduced", "denied-doc").Error)
 	initial, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc", "denied-doc")
 	require.NoError(t, err)
 	shared := &types.WikiPage{
@@ -452,6 +456,8 @@ func TestAssetWikiUnchangedReleaseRetiresRepairReceipt(t *testing.T) {
 	require.NoError(t, err)
 	ctx := types.WithExecutionTenant(context.Background(), 99)
 	repo := repository.NewWikiPageRepository(db)
+	require.NoError(t, db.Exec("UPDATE chunks SET content=content || ? WHERE knowledge_id=?",
+		" receipt", "denied-doc").Error)
 	generation, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc", "denied-doc")
 	require.NoError(t, err)
 	page := &types.WikiPage{
