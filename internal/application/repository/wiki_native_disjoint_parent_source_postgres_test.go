@@ -15,7 +15,7 @@ import (
 // production generation, and C remains a distinct healthy same-KB control.
 // This requires genuine PostgreSQL managed publication, not synthetic seals
 // or a fabricated SQLite publication attempt.
-// It proves original per-document lifecycle/source/channel and real HMAC
+// It proves original per-document lifecycle/source/channel and the row-bound SHA-256
 // closure only. Full-row source-scope bridge coverage is still pending V10;
 // no nil guard or local mode substitutes for that separate production path.
 func TestWikiOriginalDisjointParentManagedSourcePostgres(t *testing.T) {

@@ -151,7 +151,7 @@ func wikiNativeManagedPublicationPG(t *testing.T) *wikiNativeManagedPGFixture {
 // node ALWAYS calls actual CheckLegacySourceRead, wikiPageReadProof (selected
 // channel/dependency verifier, no prior proof), and verifyWikiSourceProof. This
 // stage retains per-document lifecycle checks in CheckLegacySourceRead and the
-// real row-bound HMAC, but deliberately does NOT claim the ordinary full-row
+// real row-bound SHA-256 seal, but deliberately does NOT claim the ordinary full-row
 // CheckAssetWikiPageRead bridge: on an original unguarded Web context that path
 // adds the separate KB-wide source projection. A real source-scope issuance
 // site and complete ordinary row bridge remain pending V10 review. No body is
