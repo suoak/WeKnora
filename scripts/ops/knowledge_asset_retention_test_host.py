@@ -41,6 +41,18 @@ if METADATA_LIFECYCLE:
 if METADATA_SEARCH_PLAN:
  result['scope']='private PostgreSQL search classification and index/TOAST measurement; not application acceptance'
  result['test_selection']='metadata-search-plan'
+ result['search_measurement_batch']=METADATA_SEARCH_BATCH
+ if METADATA_SEARCH_BATCH=='upper-and-density':
+  result['expected_probe_profiles']=['compressible_control_20000','entropy_100000_canonical_false_r_0',
+   'entropy_20000_r_4097','entropy_20000_r_3000_byte_cliff',
+   'entropy_20000_external_markdown_25pct','entropy_20000_gfm_100pct']
+ else:
+  result['expected_probe_profiles']=['compressible_control_20000']+[
+   f'entropy_{n}_canonical_{str(canonical).lower()}_r_{r}'
+   for n in [20000,40000,100000] for canonical in [False,True] for r in [0,1,50,500]]+[
+   'entropy_20000_external_markdown_sparse_500','entropy_20000_gfm_sparse_500',
+   'entropy_20000_r_4097','entropy_20000_r_3000_byte_cliff',
+   'entropy_20000_external_markdown_25pct','entropy_20000_gfm_100pct']
 if SOURCE_FROM_ATTEMPT:result['source_archive_from_attempt']=SOURCE_FROM_ATTEMPT
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
@@ -187,6 +199,7 @@ try:
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_SELECTION_NATIVE_TEST='+('true' if APPLICATION else 'false'),
   '-e','WIKI_SEARCH_PARTITION_PROBE='+('true' if METADATA_SEARCH_PLAN else 'false'),
+  '-e','WIKI_SEARCH_PARTITION_BATCH='+METADATA_SEARCH_BATCH,
   '-e','FEISHU_LEGACY_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/feishu_atomic_test?sslmode=disable',
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
@@ -230,6 +243,15 @@ try:
  result['test_event_counts']={action:sum(e['Action']==action for e in events) for action in ['pass','fail','skip']}
  result['skipped_tests']=[e['Test'] for e in events if e['Action']=='skip']
  result['tests_status']=('PARTIAL' if result['skipped_tests'] else 'PASS') if completed.returncode==0 else 'FAIL'
+ if METADATA_SEARCH_PLAN:
+  probe_prefix='TestWikiSearchPartitionPostgresProbe/'
+  observed={e['Test'][len(probe_prefix):] for e in events if e['Test'].startswith(probe_prefix)}
+  passed={e['Test'][len(probe_prefix):] for e in events if e['Action']=='pass' and e['Test'].startswith(probe_prefix)}
+  expected=set(result['expected_probe_profiles'])
+  result['missing_probe_profiles']=sorted(expected-passed)
+  result['unexpected_probe_profiles']=sorted(observed-expected)
+  if result['missing_probe_profiles'] or result['unexpected_probe_profiles']:
+   result['tests_status']='FAIL'
  if not events and completed.returncode==0:
   result['tests_status']='FAIL';result['no_test_events']=True
  result['status']='RUNNING' if BUILD_APP and result['tests_status']=='PASS' else result['tests_status']
@@ -301,7 +323,10 @@ def target(sha, attempt, application=False):
 
 
 def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt="",
-          parent_locks=False, metadata_sql=False, metadata_lifecycle=False, metadata_search_plan=False):
+          parent_locks=False, metadata_sql=False, metadata_lifecycle=False, metadata_search_plan=False,
+          metadata_search_batch="all"):
+    if metadata_search_batch not in {"all", "upper-and-density"} or (metadata_search_batch != "all" and not metadata_search_plan):
+        raise ValueError("private search batch requires the explicit search measurement mode")
     if build_app and not application:
         raise ValueError("application build requires application tests")
     if parent_locks and (not application or build_app):
@@ -339,6 +364,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
               + "\nMETADATA_SQL=" + repr(metadata_sql)
               + "\nMETADATA_LIFECYCLE=" + repr(metadata_lifecycle)
               + "\nMETADATA_SEARCH_PLAN=" + repr(metadata_search_plan)
+              + "\nMETADATA_SEARCH_BATCH=" + repr(metadata_search_batch)
               + "\nNETWORK_FROM=" + repr(network_from)
               + "\nSOURCE_FROM_ATTEMPT=" + repr(source_from_attempt)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
@@ -444,10 +470,11 @@ if __name__ == "__main__":
     parser.add_argument("--metadata-sql", action="store_true")
     parser.add_argument("--metadata-lifecycle", action="store_true")
     parser.add_argument("--metadata-search-plan", action="store_true")
+    parser.add_argument("--metadata-search-batch", choices=["all", "upper-and-density"], default="all")
     args = parser.parse_args()
     if args.action == "start":
         start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from,
               args.source_from_attempt, args.parent_locks, args.metadata_sql, args.metadata_lifecycle,
-              args.metadata_search_plan)
+              args.metadata_search_plan, args.metadata_search_batch)
     else:
         status(args.sha, args.attempt, args.application)
