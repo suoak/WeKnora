@@ -50,7 +50,11 @@ func WikiAssetMetadataAffected(db *gorm.DB, p *WikiPage) (bool, error) {
 		present[WikiSourceKnowledgeID(ref)] = true
 	}
 	var seal struct{ SourceVersions string }
-	if !db.Migrator().HasTable("wiki_mcp_provenance") {
+	hasSeal, err := wikiMetadataHasProvenance(db)
+	if err != nil {
+		return false, err
+	}
+	if !hasSeal {
 		return true, nil
 	}
 	if err := db.Raw("SELECT source_versions FROM wiki_mcp_provenance WHERE page_id=? AND tenant_id=? "+

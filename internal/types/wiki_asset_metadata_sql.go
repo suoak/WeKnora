@@ -13,7 +13,13 @@ import (
 // hold never certifies metadata: a later missing-contributor publication needs
 // independent fresh-output evidence, even when its old ordinary seal is valid.
 func WikiAssetMetadataAffectedSQL(db *gorm.DB, alias string) (string, error) {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return "", fmt.Errorf("invalid Wiki metadata execution context")
+	}
 	db = db.Session(&gorm.Session{NewDB: true})
+	if err := db.Statement.Context.Err(); err != nil {
+		return "", err
+	}
 	if !assetSQLIdentifier.MatchString(alias) {
 		return "", fmt.Errorf("invalid Wiki metadata alias")
 	}
@@ -31,7 +37,11 @@ func WikiAssetMetadataAffectedSQL(db *gorm.DB, alias string) (string, error) {
 			"instr(metadata_ref.value,'|')-1) ELSE metadata_ref.value END"
 	}
 	missingSeal := "1=1"
-	if db.Migrator().HasTable("wiki_mcp_provenance") {
+	hasSeal, err := wikiMetadataHasProvenance(db)
+	if err != nil {
+		return "", err
+	}
+	if hasSeal {
 		if db.Name() == "postgres" {
 			var softJSON bool
 			if err := db.Raw("SELECT to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NOT NULL").
@@ -63,6 +73,27 @@ func WikiAssetMetadataAffectedSQL(db *gorm.DB, alias string) (string, error) {
  AND (NOT EXISTS(SELECT 1 FROM ` + expand + ` WHERE ` + id + `=metadata_hold.knowledge_id) OR (` + missingSeal + `)))`, nil
 }
 
+func wikiMetadataHasProvenance(db *gorm.DB) (bool, error) {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return false, fmt.Errorf("invalid Wiki metadata execution context")
+	}
+	if err := db.Statement.Context.Err(); err != nil {
+		return false, err
+	}
+	var query string
+	switch db.Name() {
+	case "postgres":
+		query = "SELECT to_regclass('wiki_mcp_provenance') IS NOT NULL"
+	case "sqlite":
+		query = "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='wiki_mcp_provenance')"
+	default:
+		return false, fmt.Errorf("unsupported Wiki metadata backend")
+	}
+	var exists bool
+	err := db.Session(&gorm.Session{NewDB: true}).Raw(query).Scan(&exists).Error
+	return exists, err
+}
+
 // WikiAssetMetadataReadPredicate never replaces source/private/lifecycle
 // checks. SQL only admits exact private fresh receipts for affected rows;
 // operational failures remain errors and missing backend capability denies
@@ -78,7 +109,17 @@ type wikiMetadataDeferredPredicate struct{ alias string }
 
 func (p wikiMetadataDeferredPredicate) Build(builder clause.Builder) {
 	statement, ok := builder.(*gorm.Statement)
-	if !ok {
+	if ok && statement != nil && statement.DB == nil {
+		// AddError is promoted through Statement.DB; an invalid builder must
+		// record an operational error rather than panic through a nil receiver.
+		statement.DB = &gorm.DB{Config: &gorm.Config{}}
+		builder.AddError(fmt.Errorf("invalid Wiki metadata execution database"))
+		return
+	}
+	if ok && statement == nil {
+		return // no error receiver exists on a nil *gorm.Statement
+	}
+	if !ok || statement.Context == nil {
 		builder.AddError(fmt.Errorf("unsupported Wiki metadata SQL builder"))
 		return
 	}
