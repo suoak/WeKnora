@@ -14,7 +14,9 @@ import (
 	"gorm.io/gorm"
 )
 
-func wikiPublishedSourceRefreshFixture(t *testing.T, other bool) (*gorm.DB, *wikiIngestService, *types.WikiPage) {
+func wikiPublishedSourceRefreshFixture(
+	t *testing.T, other bool, configure ...func(*types.WikiPage),
+) (*gorm.DB, *wikiIngestService, *types.WikiPage) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
@@ -45,6 +47,9 @@ func wikiPublishedSourceRefreshFixture(t *testing.T, other bool) (*gorm.DB, *wik
 	if other {
 		old.SourceRefs = append(old.SourceRefs, "other-current")
 	}
+	for _, configurePage := range configure {
+		configurePage(old)
+	}
 	require.NoError(t, repo.Create(initial, old))
 	require.NoError(t, db.Model(&types.Knowledge{}).
 		Where("id=?", "public-two-doc").Update("title", "New published source version").Error)
@@ -60,7 +65,10 @@ func wikiPublishedSourceRefreshFixture(t *testing.T, other bool) (*gorm.DB, *wik
 }
 
 func TestWikiPublishedSourceRefreshDefaultPreservesHistoryAndReadFence(t *testing.T) {
-	db, svc, old := wikiPublishedSourceRefreshFixture(t, false)
+	db, svc, old := wikiPublishedSourceRefreshFixture(t, false, func(page *types.WikiPage) {
+		page.Aliases = types.StringArray{"ordinary-retained-alias"}
+		page.PageMetadata = types.JSON(`{"ordinary_note":"retained"}`)
+	})
 	repo := svc.wikiService.(*wikiPageService).repo
 	work, err := svc.personalWikiProofContext(context.Background(), "public-two", "public-two-doc")
 	require.NoError(t, err, "a proved update must not require the old page to already use the new version")
@@ -79,6 +87,8 @@ func TestWikiPublishedSourceRefreshDefaultPreservesHistoryAndReadFence(t *testin
 	require.NoError(t, err)
 	require.Equal(t, old.ID, candidate.ID)
 	require.Equal(t, old.Version+1, candidate.Version)
+	require.Equal(t, old.Aliases, candidate.Aliases, "ordinary refresh keeps its existing metadata policy")
+	require.Contains(t, string(candidate.PageMetadata), "ordinary_note")
 	var revision types.WikiPageRevision
 	require.NoError(t, db.First(&revision, "page_id=? AND version=?", old.ID, old.Version).Error)
 	require.Equal(t, old.Content, revision.Content)

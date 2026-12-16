@@ -201,6 +201,10 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	}
 	// The current batch can refresh a restored source even when a DIFFERENT
 	// contributor changed while it was absent. Every contributor is re-proved.
+	// The old seal authenticates retained history, not metadata under this
+	// newly verified source closure. Reconstruct without inherited aliases or
+	// metadata; preserving publication still retains the protected revision.
+	target.FreshFromVerifiedSource = true
 	target.ChangedSources = nil
 	for _, id := range target.Sources {
 		if inputs[id] {
