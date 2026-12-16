@@ -6,6 +6,7 @@ package recycle
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -281,7 +282,7 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			if err := protectBindings(tx, c.TenantID, record.ID, item.ID, item.Resources); err != nil {
 				return err
 			}
-			if err := retainWikiContributions(tx, c.TenantID, item.ID, record.ID); err != nil {
+			if err := retainWikiContributions(tx, c.TenantID, c.KBID, item.ID, record.ID); err != nil {
 				return err
 			}
 			if c.Cause == assetlifecycle.UserTrash {
@@ -496,28 +497,171 @@ created_at=excluded.created_at,released_at=NULL`,
 		row.TenantID, ds, external, row.ID, record, time.Now().UTC()).Error
 }
 
-func retainWikiContributions(tx *gorm.DB, tenant uint64, knowledgeID, record string) error {
-	normalized, err := wikiref.KnowledgeIDSQL(tx.Name(), "source")
+type wikiRetentionPage struct {
+	ID      string
+	Version int
+}
+
+func cleanRecycleSession(tx *gorm.DB) (*gorm.DB, error) {
+	if tx == nil || tx.Statement == nil {
+		return nil, errors.New("invalid Wiki retention database")
+	}
+	ctx := tx.Statement.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return tx.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true}).Session(&gorm.Session{}), nil
+}
+
+func querySingleBool(clean *gorm.DB, query string) (bool, error) {
+	rows, err := clean.Raw(query).Rows()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return false, err
+		}
+		return false, errors.New("empty Wiki capability probe result")
+	}
+	var value bool
+	if err := rows.Scan(&value); err != nil {
+		return false, err
+	}
+	if rows.Next() {
+		return false, errors.New("ambiguous Wiki capability probe result")
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return value, nil
+}
+
+func hasWikiProvenanceTable(clean *gorm.DB) (bool, error) {
+	switch clean.Name() {
+	case "postgres":
+		return querySingleBool(clean, "SELECT to_regclass('wiki_mcp_provenance') IS NOT NULL")
+	case "sqlite":
+		return querySingleBool(clean, "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='wiki_mcp_provenance')")
+	default:
+		return false, fmt.Errorf("unsupported Wiki provenance backend: %s", clean.Name())
+	}
+}
+
+func hasSoftJSONCapability(clean *gorm.DB) (bool, error) {
+	switch clean.Name() {
+	case "postgres":
+		return querySingleBool(clean, "SELECT to_regprocedure('pg_catalog.pg_input_is_valid(text,text)') IS NOT NULL")
+	case "sqlite":
+		return querySingleBool(clean, `SELECT json_valid('{"a":1}')=1 AND json_type('{"a":1}')='object' AND (SELECT count(*) FROM json_each('{"a":1}'))=1`)
+	default:
+		return false, fmt.Errorf("unsupported Wiki JSON capability backend: %s", clean.Name())
+	}
+}
+
+func scanRetentionPages(clean *gorm.DB, query string, args ...any) ([]wikiRetentionPage, error) {
+	rows, err := clean.Raw(query, args...).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var pages []wikiRetentionPage
+	for rows.Next() {
+		var page wikiRetentionPage
+		if err := rows.Scan(&page.ID, &page.Version); err != nil {
+			return nil, err
+		}
+		pages = append(pages, page)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return pages, nil
+}
+
+func retainWikiContributions(tx *gorm.DB, tenant uint64, kbID, knowledgeID, record string) error {
+	clean, err := cleanRecycleSession(tx)
 	if err != nil {
 		return err
 	}
-	sources, err := wikiref.SourceArraySQL(tx.Name(), "p")
+	normalized, err := wikiref.KnowledgeIDSQL(clean.Name(), "source")
+	if err != nil {
+		return err
+	}
+	sources, err := wikiref.SourceArraySQL(clean.Name(), "p")
 	if err != nil {
 		return err
 	}
 	expand := `json_each(` + sources + `) source`
-	if tx.Name() == "postgres" {
+	if clean.Name() == "postgres" {
 		expand = `jsonb_array_elements_text(` + sources + `) source(id)`
 	}
-	predicate := "EXISTS(SELECT 1 FROM " + expand + " WHERE " + normalized + "=?)"
-	var pages []struct {
-		ID      string
-		Version int
-	}
-	if err := tx.Raw("SELECT p.id,p.version FROM wiki_pages p WHERE p.tenant_id=? AND "+predicate,
-		tenant, knowledgeID).Scan(&pages).Error; err != nil {
+	sourceRefPredicate := "EXISTS(SELECT 1 FROM " + expand + " WHERE " + normalized + "=?)"
+
+	hasProvenance, err := hasWikiProvenanceTable(clean)
+	if err != nil {
 		return err
 	}
+
+	var pages []wikiRetentionPage
+	if !hasProvenance {
+		// Explicit legacy/minimal partial-schema compatibility only when the
+		// catalog probe cleanly confirmed wiki_mcp_provenance does not exist.
+		pages, err = scanRetentionPages(clean,
+			"SELECT p.id,p.version FROM wiki_pages p WHERE p.tenant_id=? AND "+sourceRefPredicate+" ORDER BY p.id",
+			tenant, knowledgeID)
+		if err != nil {
+			return err
+		}
+	} else {
+		softJSON, err := hasSoftJSONCapability(clean)
+		if err != nil {
+			return err
+		}
+		if softJSON {
+			validSQL, err := wikiref.ProducerSourcesValidSQL(clean.Name(), "mp", true)
+			if err != nil {
+				return err
+			}
+			containsSQL, err := wikiref.ProducerSourcesContainsKeySQL(clean.Name(), "mp", true)
+			if err != nil {
+				return err
+			}
+			// Join strictly on PK mp.page_id=p.id so mismatched mp.tenant_id or
+			// mp.knowledge_base_id is never silently dropped. Conservative
+			// malformed/mismatched retention is bounded to candidate pages in
+			// (p.tenant_id, p.knowledge_base_id=kbID).
+			query := `SELECT p.id,p.version FROM wiki_pages p
+WHERE p.tenant_id=? AND (
+ (` + sourceRefPredicate + `)
+ OR EXISTS(
+  SELECT 1 FROM wiki_mcp_provenance mp
+  WHERE mp.page_id=p.id AND (
+   (` + containsSQL + `)
+   OR (p.knowledge_base_id=? AND (
+    mp.tenant_id IS NULL OR mp.tenant_id<>p.tenant_id
+    OR mp.knowledge_base_id IS NULL OR mp.knowledge_base_id<>p.knowledge_base_id
+    OR NOT (` + validSQL + `)
+   ))
+  )
+ )
+) ORDER BY p.id`
+			pages, err = scanRetentionPages(clean, query, tenant, knowledgeID, knowledgeID, kbID)
+			if err != nil {
+				return err
+			}
+		} else {
+			pages, err = retainWikiContributionsGoFallback(clean, tenant, kbID, knowledgeID, sourceRefPredicate)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
 	for _, page := range pages {
 		if err := tx.Exec(`INSERT INTO knowledge_asset_wiki_holds
 (tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at) VALUES(?,?,?,?,?,?)`,
@@ -526,4 +670,70 @@ func retainWikiContributions(tx *gorm.DB, tenant uint64, knowledgeID, record str
 		}
 	}
 	return nil
+}
+
+// retainWikiContributionsGoFallback handles backends lacking soft SQL JSON
+// parsing (e.g. PostgreSQL < 16 without pg_input_is_valid) with zero unavailable
+// SQL function references and zero raw SQL JSON casts.
+func retainWikiContributionsGoFallback(
+	clean *gorm.DB, tenant uint64, kbID, knowledgeID, sourceRefPredicate string,
+) ([]wikiRetentionPage, error) {
+	byID := map[string]wikiRetentionPage{}
+	refPages, err := scanRetentionPages(clean,
+		"SELECT p.id,p.version FROM wiki_pages p WHERE p.tenant_id=? AND "+sourceRefPredicate+" ORDER BY p.id",
+		tenant, knowledgeID)
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range refPages {
+		byID[p.ID] = p
+	}
+	rows, err := clean.Raw(`SELECT p.id,p.version,p.tenant_id,p.knowledge_base_id,
+ mp.tenant_id,mp.knowledge_base_id,mp.source_versions
+FROM wiki_pages p
+JOIN wiki_mcp_provenance mp ON mp.page_id=p.id
+WHERE p.tenant_id=? ORDER BY p.id`, tenant).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var (
+			id, pageKB string
+			mpKB, raw  sql.NullString
+			version    int
+			pageTenant uint64
+			mpTenant   sql.NullInt64
+		)
+		if err := rows.Scan(&id, &version, &pageTenant, &pageKB, &mpTenant, &mpKB, &raw); err != nil {
+			return nil, err
+		}
+		var (
+			parsed   map[string]string
+			parseErr error
+		)
+		if !raw.Valid {
+			parseErr = wikiref.ErrInvalidProducerSources
+		} else {
+			parsed, parseErr = wikiref.ParseProducerSources(raw.String)
+		}
+		if parseErr == nil && parsed[knowledgeID] != "" {
+			byID[id] = wikiRetentionPage{ID: id, Version: version}
+			continue
+		}
+		mismatched := !mpTenant.Valid || mpTenant.Int64 < 0 || uint64(mpTenant.Int64) != pageTenant ||
+			!mpKB.Valid || mpKB.String != pageKB
+		if pageKB == kbID && (mismatched || parseErr != nil) {
+			byID[id] = wikiRetentionPage{ID: id, Version: version}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]wikiRetentionPage, 0, len(byID))
+	for _, p := range byID {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }
