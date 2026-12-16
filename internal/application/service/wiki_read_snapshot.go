@@ -46,13 +46,17 @@ func (s *agentSharedWikiReader) WithWikiInteractiveSnapshot(ctx context.Context,
 			}
 			// A custom policy store cannot be silently replaced by a native
 			// store. Only the known production composition can be cloned here.
-			if _, ok := s.store.(*repository.PersonalWikiStore); !ok {
+			store, ok := s.store.(*repository.PersonalWikiStore)
+			if !ok {
 				return repository.ErrWikiMCPUnverified
 			}
-			work := &agentSharedWikiReader{
-				WikiPageService: base, service: base,
-				store: &repository.PersonalWikiStore{DB: db},
-			}
-			return read(scoped, work)
+			// Re-enter through the actual store so the owner verifies its
+			// original DB pool. Never silently replace a foreign policy store.
+			return store.WithWikiInteractiveSnapshot(scoped, func(current context.Context, selected *repository.PersonalWikiStore) error {
+				work := &agentSharedWikiReader{
+					WikiPageService: base, service: base, store: selected,
+				}
+				return read(current, work)
+			})
 		})
 }
