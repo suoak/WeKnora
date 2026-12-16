@@ -77,11 +77,13 @@ func TestPortalWikiSnapshotSingleConnectionFreshChecksAndOpaqueBindings(t *testi
 					var expiredDB *gorm.DB
 					if err := bind(owned, current, target, func(bound context.Context, same *gorm.DB) error {
 						expired, expiredDB = bound, same
+						require.Error(t, target.Revalidate(bound), "direct live revalidation must refuse before original DB I/O")
 						_, _, denied := access.BeginPortalWikiRead(bound, d.TenantID, d.ID)
 						require.Error(t, denied, "accidental original-DB authority nesting must refuse")
 						require.Error(t, access.CheckPortalWikiReadBinding(bound, d.TenantID, d.ID), "preissue alone grants no read phase")
 						err := access.WithPortalWikiReadTransaction(bound, same, d.TenantID, d.ID, func(read context.Context, handle *gorm.DB) error {
 							oldRead = read
+							require.Error(t, target.Revalidate(read), "a derived read phase cannot deadlock by direct revalidation either")
 							require.NoError(t, access.CheckPortalWikiReadBinding(read, d.TenantID, d.ID))
 							require.Error(t, access.WithPortalWikiReadTransaction(read, handle, d.TenantID, d.ID,
 								func(context.Context, *gorm.DB) error { t.Fatal("nested SQLite read interleaving"); return nil }))

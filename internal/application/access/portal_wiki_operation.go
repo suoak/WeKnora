@@ -126,6 +126,8 @@ func (op *portalWikiOperation) finalIdentity(ctx context.Context, target *Portal
 // This adapter owns transaction release so fresh original authority can run
 // afterward even on a single-connection SQLite database. A caller-owned parent
 // transaction is refused: this adapter cannot release or commit its connection.
+// The SQLite driver does not enforce TxOptions.ReadOnly: this is a trusted
+// read-only callback contract, NOT an engine write sandbox.
 func WithPortalWikiSnapshot(ctx context.Context, db *gorm.DB, targets []*PortalKBTarget,
 	read func(context.Context, *gorm.DB,
 		func(context.Context, *gorm.DB, *PortalKBTarget, func(context.Context, *gorm.DB) error) error) error,
