@@ -315,6 +315,19 @@ backend. Builtin model YAML upsert and storage initialization may update generat
 updated_at fields: those are outside the explicit model/tenant configuration
 projection, while all model/config/role/expiry values remain exact.
 
+During `verify` only, the one explicitly identity-pinned YAML builtin may have
+a different `parameters.api_key` ciphertext because startup upserts parameters
+through ModelParameters.Value and AES-GCM generates a new random nonce. Model
+identity/count, builtin/YAML ownership and every other full-row field/parameter
+remain exact. The exception requires unchanged pinned YAML/config bytes, target
+image/source and the same valid encryption key in original/current runtimes.
+Both strict source-format envelopes must authenticate and decrypted credential
+bytes must compare equal in constant time. Only a boolean comparison result is
+used; no key/plaintext is logged, hashed, reported or placed in serialized rows.
+Malformed/missing/changed keys, broken tags, other identities or fields block;
+pre-start copied models remain byte exact. There is no general secret-field
+normalization or database credential rewrite, and original expiry is unchanged.
+
 Root then validates preparation, stops old APP first and confirms its worker has
 exited before any target APP starts. Stop old Frontend/DocReader, set retained
 components' restart policy `no`, validate cutover, and create the exact target
