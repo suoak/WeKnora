@@ -819,7 +819,8 @@ def validate(phase, sealed, live):
     old = live['components']
     for key, original in baseline['components'].items():
         if old[key]['Id'] != original['Id'] or old[key]['Image'] != original['Image'] or \
-                old[key]['Config'] != original['Config'] or old[key]['Mounts'] != original['Mounts']:
+                old[key]['Config'] != original['Config'] or sorted(old[key]['Mounts'], key=lambda m: m['Destination']) != \
+                sorted(original['Mounts'], key=lambda m: m['Destination']):
             raise Blocked('ORIGINAL_RUNTIME_CONFIG_OR_MOUNT_DRIFT')
         expected_host = dict(original['HostConfig'])
         if phase in ['validate-cutover', 'verify']:
@@ -921,7 +922,7 @@ def validate(phase, sealed, live):
         for mount in mounts:
             if mount['Destination'] in changes:
                 mount['Source'] = changes[mount['Destination']]['new']
-        if target['Mounts'] != mounts:
+        if sorted(target['Mounts'], key=lambda m: m['Destination']) != sorted(mounts, key=lambda m: m['Destination']):
             raise Blocked('TARGET_EXACT_FILE_MOUNT_DELTA_MISMATCH')
         settings = dict(prior['HostConfig'])
         binds = list(settings.get('Binds') or [])
