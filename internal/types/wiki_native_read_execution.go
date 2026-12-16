@@ -49,7 +49,8 @@ func wikiNativeSamePool(a, b gorm.ConnPool) bool {
 		return false
 	}
 	t := reflect.TypeOf(a)
-	return t == reflect.TypeOf(b) && t.Comparable() && a == b
+	return t == reflect.TypeOf(b) && t.Comparable() &&
+		!(t.Kind() == reflect.Pointer && (reflect.ValueOf(a).IsNil() || reflect.ValueOf(b).IsNil())) && a == b
 }
 
 func wikiNativeSameDestination(a, b any) bool {
@@ -64,22 +65,23 @@ func wikiNativeSameDestination(a, b any) bool {
 	return false
 }
 
-// Code identities are checked ONLY to detect removed/replaced installed
-// callbacks. They do not represent caller/policy identity. Each executing
-// closure additionally binds its exact installation object and lease stamp.
-func wikiNativeSameCallback(a, b func(*gorm.DB)) bool {
+// This compares CODE pointers only, not closure values or captured state.
+// Same-code foreign closures can pass this readiness check. Actual executing
+// closures must independently bind their exact installation and lease stamp.
+// No general closure-identity or privileged callback-mutation defense is claimed.
+func wikiNativeSameCallbackCode(a, b func(*gorm.DB)) bool {
 	return a != nil && b != nil && reflect.ValueOf(a).Pointer() == reflect.ValueOf(b).Pointer()
 }
 
-func (p *legacyReadGuardPlugin) wikiNativeCallbacksReady(db *gorm.DB) bool {
+func (p *legacyReadGuardPlugin) wikiNativeCallbackCodeReady(db *gorm.DB) bool {
 	if p == nil || db == nil || db.Config == nil || db.Config.Plugins[legacyReadGuardSetting] != p {
 		return false
 	}
-	return wikiNativeSameCallback(db.Callback().Query().Get(wikiNativeExecutionGateName), p.nativeQuery) &&
-		wikiNativeSameCallback(db.Callback().Row().Get(wikiNativeExecutionGateName), p.nativeRow) &&
-		wikiNativeSameCallback(db.Callback().Raw().Get(wikiNativeExecutionGateName), p.nativeRaw) &&
-		wikiNativeSameCallback(db.Callback().Query().Get(legacyReadGuardSetting), p.filter) &&
-		wikiNativeSameCallback(db.Callback().Row().Get(legacyReadGuardSetting), p.filter)
+	return wikiNativeSameCallbackCode(db.Callback().Query().Get(wikiNativeExecutionGateName), p.nativeQuery) &&
+		wikiNativeSameCallbackCode(db.Callback().Row().Get(wikiNativeExecutionGateName), p.nativeRow) &&
+		wikiNativeSameCallbackCode(db.Callback().Raw().Get(wikiNativeExecutionGateName), p.nativeRaw) &&
+		wikiNativeSameCallbackCode(db.Callback().Query().Get(legacyReadGuardSetting), p.filter) &&
+		wikiNativeSameCallbackCode(db.Callback().Row().Get(legacyReadGuardSetting), p.filter)
 }
 
 func (p *legacyReadGuardPlugin) wikiNativeValidateLease(db *gorm.DB, lease *wikiNativeExecution) error {
@@ -89,7 +91,7 @@ func (p *legacyReadGuardPlugin) wikiNativeValidateLease(db *gorm.DB, lease *wiki
 	if err := db.Statement.Context.Err(); err != nil {
 		return err
 	}
-	if lease == nil || lease.installation != p || !lease.active.Load() || !p.wikiNativeCallbacksReady(db) ||
+	if lease == nil || lease.installation != p || !lease.active.Load() || !p.wikiNativeCallbackCodeReady(db) ||
 		db.Dialector == nil || db.Name() != "sqlite" || !wikiNativeSamePool(lease.pool, db.Statement.ConnPool) ||
 		!lease.authority.Matches(db.Statement.Context) || !wikiNativeSameDestination(lease.destination, db.Statement.Dest) {
 		return errWikiNativeReadUnsupported
@@ -101,6 +103,9 @@ func (p *legacyReadGuardPlugin) wikiNativeValidateLease(db *gorm.DB, lease *wiki
 }
 
 func (p *legacyReadGuardPlugin) wikiNativeLegacyGate(db *gorm.DB) error {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return errWikiNativeReadUnsupported
+	}
 	lease, marked := wikiNativeExecutionFrom(db.Statement.Context)
 	if !marked {
 		return nil
@@ -119,6 +124,10 @@ func (p *legacyReadGuardPlugin) wikiNativeLegacyGate(db *gorm.DB) error {
 func (p *legacyReadGuardPlugin) installWikiNativeGates(db *gorm.DB) error {
 	p.nativeQuery = func(tx *gorm.DB) {
 		if tx.Statement == nil {
+			return
+		}
+		if tx.Statement.Context == nil {
+			_ = tx.AddError(errWikiNativeReadUnsupported)
 			return
 		}
 		lease, marked := wikiNativeExecutionFrom(tx.Statement.Context)
@@ -143,6 +152,10 @@ func (p *legacyReadGuardPlugin) installWikiNativeGates(db *gorm.DB) error {
 	// Reject before their SQL callbacks, even for a prebuilt SQL statement.
 	deny := func(tx *gorm.DB) {
 		if tx.Statement == nil {
+			return
+		}
+		if tx.Statement.Context == nil {
+			_ = tx.AddError(errWikiNativeReadUnsupported)
 			return
 		}
 		if _, marked := wikiNativeExecutionFrom(tx.Statement.Context); marked {
