@@ -11,22 +11,66 @@ import (
 
 type wikiMetadataSnapshotKey struct{}
 
-type wikiMetadataSnapshot struct {
-	pool      gorm.ConnPool
-	active    atomic.Bool
-	budget    wikiMetadataProofBudget
-	authority WikiReadAuthoritySnapshot
-	finish    []func(*gorm.DB) error
-	finishMu  sync.Mutex
-	closing   bool
+type wikiMetadataCandidate struct {
+	tenant  uint64
+	kb, id  string
+	version int
 }
 
-func (s *wikiMetadataSnapshot) addFinish(finish func(*gorm.DB) error) error {
+func wikiMetadataCandidateFor(p *WikiPage) wikiMetadataCandidate {
+	return wikiMetadataCandidate{tenant: p.TenantID, kb: p.KnowledgeBaseID, id: p.ID, version: p.Version}
+}
+
+type wikiMetadataSnapshot struct {
+	pool       gorm.ConnPool
+	active     atomic.Bool
+	budget     wikiMetadataProofBudget
+	authority  WikiReadAuthoritySnapshot
+	finish     []func(*gorm.DB) error
+	finishMu   sync.Mutex
+	closing    bool
+	candidates map[wikiMetadataCandidate]struct{}
+	finished   map[wikiMetadataCandidate]string
+}
+
+func (s *wikiMetadataSnapshot) reserveCandidate(ctx context.Context, key wikiMetadataCandidate) error {
+	s.finishMu.Lock()
+	defer s.finishMu.Unlock()
+	if !s.active.Load() {
+		return ErrAssetNotVisible
+	}
+	if _, seen := s.candidates[key]; seen {
+		return ctx.Err()
+	}
+	if s.closing {
+		return ErrAssetNotVisible
+	}
+	if err := s.budget.consume(ctx, 1, 0, 0, 0); err != nil {
+		return err
+	}
+	if s.candidates == nil {
+		s.candidates = map[wikiMetadataCandidate]struct{}{}
+	}
+	s.candidates[key] = struct{}{}
+	return nil
+}
+
+func (s *wikiMetadataSnapshot) addFinish(key wikiMetadataCandidate, digest string, finish func(*gorm.DB) error) error {
 	s.finishMu.Lock()
 	defer s.finishMu.Unlock()
 	if s.closing || !s.active.Load() {
 		return ErrAssetNotVisible
 	}
+	if previous, seen := s.finished[key]; seen {
+		if previous != digest {
+			return ErrAssetNotVisible
+		}
+		return nil
+	}
+	if s.finished == nil {
+		s.finished = map[wikiMetadataCandidate]string{}
+	}
+	s.finished[key] = digest
 	s.finish = append(s.finish, finish)
 	return nil
 }

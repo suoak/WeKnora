@@ -109,7 +109,11 @@ func wikiMetadataBoundedProof(db *gorm.DB, owner *wikiMetadataSnapshot, verify f
 	limited, cancel := context.WithTimeout(ctx, remaining)
 	defer cancel()
 	started := time.Now()
-	err := verify(db.WithContext(limited))
+	// The caller may be a composed wiki_pages COUNT/Find statement. Private
+	// receipt/source readers must start with an empty statement, while keeping
+	// its exact transaction, owner, caller and deadline. Otherwise Take(&op)
+	// inherits the outer model and queries wiki_pages.task_type.
+	err := verify(db.Session(&gorm.Session{NewDB: true}).WithContext(limited))
 	elapsed := time.Since(started)
 	owner.budget.mu.Lock()
 	nested := owner.budget.work - before
@@ -212,26 +216,26 @@ func PrepareWikiAssetMetadataRead(query *gorm.DB, alias string, ordinary func(*g
 			if err := work.Statement.Context.Err(); err != nil {
 				return err
 			}
-			probe := &wikiMetadataProbe{owner: owner}
-			probe.active.Store(true)
-			defer probe.active.Store(false) // panic-safe; normal path deactivates before ANY ordinary callback
-			probeCtx := context.WithValue(work.Statement.Context, wikiMetadataProbeKey{}, probe)
-			candidates := base.WithContext(probeCtx)
-			delete(candidates.Statement.Clauses, "LIMIT")
-			delete(candidates.Statement.Clauses, "ORDER BY")
-			visible, err := WikiPageReadPredicate(candidates, alias)
-			if err != nil {
-				probe.active.Store(false)
-				return err
-			}
 			var headers []struct {
 				ID, KB  string
 				Tenant  uint64
 				Version int
 				Bytes   int64
 			}
-			candidates = candidates.Where(visible).Where(affected).Where(wikiMetadataJSONShapeSQL(alias)).
-				Where(`EXISTS(SELECT 1 FROM task_pending_ops metadata_candidate
+			err := func() error {
+				probe := &wikiMetadataProbe{owner: owner}
+				probe.active.Store(true)
+				defer probe.active.Store(false) // exact batch lifetime, including panic/error
+				probeCtx := context.WithValue(work.Statement.Context, wikiMetadataProbeKey{}, probe)
+				candidates := base.WithContext(probeCtx)
+				delete(candidates.Statement.Clauses, "LIMIT")
+				delete(candidates.Statement.Clauses, "ORDER BY")
+				visible, err := WikiPageReadPredicate(candidates, alias)
+				if err != nil {
+					return err
+				}
+				candidates = candidates.Where(visible).Where(affected).Where(wikiMetadataJSONShapeSQL(alias)).
+					Where(`EXISTS(SELECT 1 FROM task_pending_ops metadata_candidate
  WHERE metadata_candidate.tenant_id=`+q+`.tenant_id AND metadata_candidate.scope=?
  AND metadata_candidate.scope_id=`+q+`.knowledge_base_id AND metadata_candidate.task_type='wiki:metadata_attestation'
  AND metadata_candidate.op='attested' AND metadata_candidate.claimed_at IS NULL AND metadata_candidate.fail_count=0
@@ -239,13 +243,13 @@ func PrepareWikiAssetMetadataRead(query *gorm.DB, alias string, ordinary func(*g
  THEN json_extract(metadata_candidate.payload,'$.page_id')=`+q+`.id
  AND json_type(metadata_candidate.payload,'$.version')='integer'
  AND json_extract(metadata_candidate.payload,'$.version')=`+q+`.version ELSE false END)`, WikiAssetMetadataAttestationScope)
-			if cursor != "" {
-				candidates = candidates.Where(q+`.id COLLATE BINARY>?`, cursor)
-			}
-			err = candidates.Distinct().Select(q + `.id,` + q + `.tenant_id AS tenant,` + q + `.knowledge_base_id AS kb,` +
-				q + `.version,` + wikiMetadataRawSizeSQL(alias) + ` AS bytes`).Order(q + `.id COLLATE BINARY`).
-				Limit(wikiMetadataBatchSize).Scan(&headers).Error
-			probe.active.Store(false) // Never pass a scan-only observation to ordinary proof or COUNT.
+				if cursor != "" {
+					candidates = candidates.Where(q+`.id COLLATE BINARY>?`, cursor)
+				}
+				return candidates.Distinct().Select(q + `.id,` + q + `.tenant_id AS tenant,` + q + `.knowledge_base_id AS kb,` +
+					q + `.version,` + wikiMetadataRawSizeSQL(alias) + ` AS bytes`).Order(q + `.id COLLATE BINARY`).
+					Limit(wikiMetadataBatchSize).Scan(&headers).Error
+			}()
 			if err != nil {
 				return err
 			}
@@ -261,7 +265,11 @@ func PrepareWikiAssetMetadataRead(query *gorm.DB, alias string, ordinary func(*g
 				if err != nil {
 					return err
 				}
-				if err := owner.budget.consume(ctx, 1, header.Bytes, encoded, 0); err != nil {
+				key := wikiMetadataCandidate{tenant: header.Tenant, kb: header.KB, id: header.ID, version: header.Version}
+				if err := owner.reserveCandidate(work.Statement.Context, key); err != nil {
+					return err
+				}
+				if err := owner.budget.consume(work.Statement.Context, 0, header.Bytes, encoded, 0); err != nil {
 					return err
 				}
 				var pages []*WikiPage
@@ -291,12 +299,12 @@ func PrepareWikiAssetMetadataRead(query *gorm.DB, alias string, ordinary func(*g
 				for _, cell := range proof.cells {
 					overhead += int64(len(cell[0]) + 8)
 				}
-				if err := owner.budget.consume(ctx, 0, 0, overhead, 0); err != nil {
+				if err := owner.budget.consume(work.Statement.Context, 0, 0, overhead, 0); err != nil {
 					return err
 				}
 				selected.proofs[header.ID] = proof
 				transport[proof.cells[0][1]] = proof.cells
-				if err := owner.addFinish(func(final *gorm.DB) error {
+				if err := owner.addFinish(key, proof.key+":"+proof.receipt.GoSHA256, func(final *gorm.DB) error {
 					return wikiMetadataBoundedProof(final, owner, func(current *gorm.DB) error {
 						return wikiMetadataVerifyTree(current, page, proof, owner, finishOrdinary, map[string]bool{})
 					})
@@ -381,7 +389,10 @@ func wikiMetadataVerifyTree(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetada
 	}
 	var parentProof *wikiSQLiteMetadataProof
 	if affected {
-		parentProof, err = wikiSQLiteVerifyMetadataReserved(db, parent, &owner.budget, true, true)
+		if err := owner.reserveCandidate(db.Statement.Context, wikiMetadataCandidateFor(parent)); err != nil {
+			return err
+		}
+		parentProof, err = wikiSQLiteVerifyMetadataReserved(db, parent, &owner.budget, false, true)
 		if err != nil {
 			return err
 		}
