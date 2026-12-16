@@ -18,8 +18,8 @@ import (
 
 type wikiMetadataConcurrencyActor struct{}
 
-// Genuine fresh receipt and normal lifecycle paths contend on the real KB
-// lock. pg_locks proves both operations are blocked before release; no timing
+// Genuine fresh receipt and normal lifecycle paths contend on real authority
+// locks. pg_locks proves both operations are blocked before release; no timing
 // sleep, synthetic seal, retry or replacement writer supplies the result.
 func wikiMetadataGenuineConcurrentRevoke(t *testing.T, db *gorm.DB, repo interfaces.WikiPageRepository,
 	read context.Context, page, sibling, healthyC *types.WikiPage, sourceB string,
@@ -45,19 +45,22 @@ func wikiMetadataGenuineConcurrentRevoke(t *testing.T, db *gorm.DB, repo interfa
 	arrivals, results := make(chan arrival, 2), make(chan result, 2)
 	var seen sync.Map
 	var workers sync.WaitGroup
-	const hook = "test:genuine_metadata_concurrent_kb_lock"
+	const hook = "test:genuine_metadata_concurrent_authority_lock"
 	require.NoError(t, db.Callback().Query().Before("gorm:query").Register(hook, func(tx *gorm.DB) {
 		actor, _ := tx.Statement.Context.Value(wikiMetadataConcurrencyActor{}).(string)
-		if actor != "backlink" && actor != "revoke" || tx.Statement.Table != "knowledge_bases" {
+		if actor != "backlink" && actor != "revoke" {
 			return
 		}
 		lock, ok := tx.Statement.Clauses["FOR"].Expression.(clause.Locking)
-		if !ok || lock.Strength != "UPDATE" {
+		if !ok || lock.Strength == "" {
 			return
 		}
 		if _, duplicate := seen.LoadOrStore(actor, true); duplicate {
 			return
 		}
+		// Capture the connection BEFORE its first row-locking query, not
+		// specifically at KB: source/resource locking can legitimately block
+		// either actor before it reaches a later KB query.
 		clean := tx.Session(&gorm.Session{NewDB: true, Context: tx.Statement.Context, Initialized: true}).Session(&gorm.Session{})
 		var pid int
 		if err := clean.Raw("SELECT pg_backend_pid()").Row().Scan(&pid); err != nil {
@@ -106,7 +109,7 @@ func wikiMetadataGenuineConcurrentRevoke(t *testing.T, db *gorm.DB, repo interfa
 			require.Positive(t, at.pid)
 			pids = append(pids, at.pid)
 		case early := <-results:
-			t.Fatalf("%s ended before reaching actual KB lock: %v", early.actor, early.err)
+			t.Fatalf("%s ended before reaching an actual authority lock: %v", early.actor, early.err)
 		case <-ctx.Done():
 			t.Fatal("actual operations did not reach the bounded lock barrier")
 		}
@@ -117,7 +120,7 @@ func wikiMetadataGenuineConcurrentRevoke(t *testing.T, db *gorm.DB, repo interfa
 		err := db.WithContext(ctx).Raw(`SELECT count(DISTINCT pid) FROM pg_locks
  WHERE pid IN ? AND NOT granted AND locktype IN ('transactionid','tuple')`, pids).Scan(&blocked).Error
 		return err == nil && blocked == 2
-	}, 5*time.Second, 15*time.Millisecond, "both real operations must wait before releasing the held KB row")
+	}, 5*time.Second, 15*time.Millisecond, "both real operations must wait, including on earlier authority locks, before KB release")
 	require.NoError(t, blocker.Rollback().Error)
 	for range 2 {
 		select {
