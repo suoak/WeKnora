@@ -112,7 +112,7 @@ func TestWikiNativeCountRecipeRequiresExactMergedCountExpression(t *testing.T) {
 			expression := clause.Expr{SQL: "count(*)"}
 			switch mode {
 			case "wrapper":
-				q.Statement.Clauses["SELECT"] = clause.Clause{Expression: clause.Select{Expression: expression}}
+				q.Statement.Clauses["SELECT"] = clause.Clause{Name: "SELECT", Expression: clause.Select{Expression: expression}}
 			case "column":
 				expression.SQL = "COUNT(content)"
 			case "distinct":
@@ -125,7 +125,7 @@ func TestWikiNativeCountRecipeRequiresExactMergedCountExpression(t *testing.T) {
 				expression.WithoutParentheses = true
 			}
 			if mode != "wrapper" {
-				q.Statement.Clauses["SELECT"] = clause.Clause{Expression: expression}
+				q.Statement.Clauses["SELECT"] = clause.Clause{Name: "SELECT", Expression: expression}
 			}
 			if mode == "current" {
 				require.NoError(t, r.matches(q.Statement))

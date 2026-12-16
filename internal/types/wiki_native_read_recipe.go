@@ -3,8 +3,10 @@ package types
 import (
 	"errors"
 	"reflect"
+	"unicode"
 	"unicode/utf8"
 
+	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -30,20 +32,87 @@ type wikiNativeReadRecipe struct {
 }
 
 func (r wikiNativeReadRecipe) valid() bool {
-	if r.tenant == 0 || r.kb == "" || len(r.kb) > 36 || !utf8.ValidString(r.kb) {
+	if r.tenant == 0 || !wikiNativeIdentifier(r.kb) {
 		return false
 	}
 	switch r.kind {
 	case wikiNativeGetID:
-		return r.id != "" && len(r.id) <= 36 && utf8.ValidString(r.id) && r.slug == "" && r.offset == 0 && r.limit == 0
+		return wikiNativeIdentifier(r.id) && r.slug == "" && r.offset == 0 && r.limit == 0
 	case wikiNativeGetSlug:
-		return r.slug != "" && len(r.slug) <= 255 && utf8.ValidString(r.slug) && r.id == "" && r.offset == 0 && r.limit == 0
+		return wikiNativeSlug(r.slug) && r.id == "" && r.offset == 0 && r.limit == 0
 	case wikiNativeCount:
 		return r.id == "" && r.slug == "" && r.offset == 0 && r.limit == 0
 	case wikiNativeFind:
 		return r.id == "" && r.slug == "" && r.offset >= 0 && r.offset <= 20000 && r.limit > 0 && r.limit <= 200
 	}
 	return false
+}
+
+func wikiNativeIdentifier(value string) bool {
+	if value == "" || len(value) > 36 {
+		return false
+	}
+	for i := range len(value) {
+		b := value[i]
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func wikiNativeSlug(value string) bool {
+	if value == "" || len(value) > 255 || !utf8.ValidString(value) {
+		return false
+	}
+	for _, r := range value {
+		// Preserve source spelling, case and Unicode; never trim or normalize.
+		// No C0/C1/DEL, separators, spaces or invisible format characters.
+		if !unicode.IsGraphic(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func wikiNativePinnedBuilders(stmt *gorm.Statement) bool {
+	if stmt == nil || stmt.DB == nil || stmt.DB.Config == nil {
+		return false
+	}
+	// Only the exact existing pinned SQLite driver is supported. Its three
+	// ClauseBuilders are stateless function literals: none captures dialector
+	// configuration or caller data. Compare against a NEW trusted driver map,
+	// never a snapshot of an already mutable application configuration. This
+	// code check is not general closure, caller or policy identity.
+	switch stmt.DB.Dialector.(type) {
+	case sqlite.Dialector, *sqlite.Dialector:
+	default:
+		return false
+	}
+	expected := (sqlite.Dialector{}).ClauseBuilders()
+	if len(stmt.DB.ClauseBuilders) != len(expected) {
+		return false
+	}
+	for name, fixed := range expected {
+		actual := stmt.DB.ClauseBuilders[name]
+		if actual == nil || reflect.ValueOf(actual).Pointer() != reflect.ValueOf(fixed).Pointer() {
+			return false
+		}
+	}
+	// GORM fills this list before callbacks. Pure pre-execution shape checks
+	// may see it empty; any supplied order must equal the pinned Query order.
+	if len(stmt.BuildClauses) != 0 {
+		expectedOrder := [...]string{"SELECT", "FROM", "WHERE", "GROUP BY", "ORDER BY", "LIMIT", "FOR"}
+		if len(stmt.BuildClauses) != len(expectedOrder) {
+			return false
+		}
+		for i, name := range expectedOrder {
+			if stmt.BuildClauses[i] != name {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func wikiNativeColumn(name string) clause.Column {
@@ -111,7 +180,7 @@ func wikiNativeEqualCondition(actual clause.Expression, expected clause.Expressi
 // policy/output SQL is built. Membership/physical/source proof is a separate
 // mandatory gate; a successful shape comparison never grants visibility.
 func (r wikiNativeReadRecipe) matches(stmt *gorm.Statement) error {
-	if !r.valid() || stmt == nil || stmt.SQL.Len() != 0 || stmt.SkipHooks || stmt.Unscoped ||
+	if !r.valid() || !wikiNativePinnedBuilders(stmt) || stmt.SQL.Len() != 0 || stmt.SkipHooks || stmt.Unscoped ||
 		stmt.Table != "wiki_pages" || stmt.TableExpr != nil || stmt.Schema == nil ||
 		stmt.Schema.Table != "wiki_pages" || stmt.Schema.ModelType != reflect.TypeOf(WikiPage{}) ||
 		len(stmt.Selects) != 0 || len(stmt.Omits) != 0 || len(stmt.Joins) != 0 || len(stmt.Preloads) != 0 || stmt.Distinct {
@@ -122,14 +191,18 @@ func (r wikiNativeReadRecipe) matches(stmt *gorm.Statement) error {
 		return errWikiNativeReadUnsupported
 	}
 	if r.kind == wikiNativeCount {
-		if _, ok := stmt.Dest.(*int64); !ok {
+		if dest, ok := stmt.Dest.(*int64); !ok || dest == nil {
 			return errWikiNativeReadUnsupported
 		}
-	} else if _, ok := stmt.Dest.(*[]*WikiPage); !ok {
+	} else if dest, ok := stmt.Dest.(*[]*WikiPage); !ok || dest == nil {
 		return errWikiNativeReadUnsupported
 	}
-	for name := range stmt.Clauses {
+	for name, current := range stmt.Clauses {
 		if name != "WHERE" && name != "SELECT" && name != "ORDER BY" && name != "LIMIT" {
+			return errWikiNativeReadUnsupported
+		}
+		if current.Builder != nil || current.BeforeExpression != nil || current.AfterNameExpression != nil ||
+			current.AfterExpression != nil || current.Name != name && !(name == "LIMIT" && current.Name == "") {
 			return errWikiNativeReadUnsupported
 		}
 	}
