@@ -49,7 +49,7 @@ When no page can be supported, return:
 {"supported":false,"title":"","aliases":[],"summary":"","markdown":""}.
 Write in {{.Language}}.`
 
-func parseWikiAssetReconstruction(answer string) (string, types.StringArray, string, string, error) {
+func parseWikiAssetReconstruction(answer string) (bool, string, types.StringArray, string, string, error) {
 	invalid := errors.New("wiki_asset_reconstruction_invalid_output")
 	var result struct {
 		Supported *bool     `json:"supported"`
@@ -61,24 +61,35 @@ func parseWikiAssetReconstruction(answer string) (string, types.StringArray, str
 	decoder := json.NewDecoder(strings.NewReader(cleanLLMJSON(strings.TrimSpace(answer))))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF || result.Supported == nil ||
-		!*result.Supported || result.Aliases == nil || len(*result.Aliases) > 32 {
-		return "", nil, "", "", invalid
+		result.Aliases == nil || len(*result.Aliases) > 32 {
+		return false, "", nil, "", "", invalid
 	}
 	result.Title, result.Summary = strings.TrimSpace(result.Title), strings.TrimSpace(result.Summary)
 	result.Markdown = strings.TrimSpace(result.Markdown)
-	if result.Title == "" || len(result.Title) > 512 || result.Summary == "" || result.Markdown == "" ||
-		strings.Contains(result.Markdown, "[[") || strings.Contains(result.Markdown, "/wiki/") {
-		return "", nil, "", "", invalid
+	if !*result.Supported {
+		if result.Title != "" || result.Summary != "" || result.Markdown != "" || len(*result.Aliases) != 0 {
+			return false, "", nil, "", "", invalid
+		}
+		return false, "", nil, "", "", nil
+	}
+	if result.Title == "" || len(result.Title) > 512 || result.Summary == "" || result.Markdown == "" {
+		return false, "", nil, "", "", invalid
+	}
+	for _, field := range append([]string{result.Title, result.Summary, result.Markdown}, (*result.Aliases)...) {
+		linked, err := repository.WikiHasInternalLink(context.Background(), "", field)
+		if err != nil || linked {
+			return false, "", nil, "", "", invalid
+		}
 	}
 	aliases := types.StringArray{}
 	for _, alias := range *result.Aliases {
 		alias = strings.TrimSpace(alias)
 		if alias == "" || len(alias) > 512 || strings.ContainsAny(alias, "\r\n") {
-			return "", nil, "", "", invalid
+			return false, "", nil, "", "", invalid
 		}
 		aliases = appendUnique(aliases, alias)
 	}
-	return result.Title, aliases, result.Summary, result.Markdown, nil
+	return true, result.Title, aliases, result.Summary, result.Markdown, nil
 }
 
 // Decode presentation separately from source authority. Retained results from
@@ -311,13 +322,19 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 	var supported bool
 	var summary, content string
 	if target.AssetReconstruction {
-		page.Title, page.Aliases, summary, content, err = parseWikiAssetReconstruction(answer)
-		supported = err == nil
+		supported, page.Title, page.Aliases, summary, content, err = parseWikiAssetReconstruction(answer)
 	} else {
 		supported, summary, content, err = parseWikiDerivedRefreshResult(answer)
 	}
 	if err != nil {
 		return false, "", true, err
+	}
+	if target.AssetReconstruction && !supported {
+		repo := s.wikiService.(*wikiPageService).repo
+		if err := repository.RecordWikiAssetRepairUnsupported(ctx, repo, slug); err != nil {
+			return false, "", false, err
+		}
+		return false, "unsupported", false, nil
 	}
 	if !supported {
 		// Store a new lifecycle notice, never re-sign the old prose. The atomic

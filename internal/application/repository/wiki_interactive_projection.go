@@ -13,13 +13,24 @@ import (
 	"gorm.io/gorm"
 )
 
-type wikiInteractiveReadKey struct{}
+type (
+	wikiInteractiveReadKey    struct{}
+	wikiInteractiveOriginsKey struct{}
+)
 
 // WithWikiInteractiveRead marks a server read boundary, never a request grant.
 // It preserves all original context authority/deadlines and cannot disable any
 // guards. Generation proofs always take precedence over presentation intent.
-func WithWikiInteractiveRead(ctx context.Context) context.Context {
-	return context.WithValue(ctx, wikiInteractiveReadKey{}, true)
+func WithWikiInteractiveRead(ctx context.Context, origins ...string) context.Context {
+	ctx = context.WithValue(ctx, wikiInteractiveReadKey{}, true)
+	known, _ := ctx.Value(wikiInteractiveOriginsKey{}).([]string)
+	known = append([]string(nil), known...)
+	for _, raw := range origins {
+		if origin := wikiLinkOrigin(raw); origin != "" {
+			known = append(known, origin)
+		}
+	}
+	return context.WithValue(ctx, wikiInteractiveOriginsKey{}, known)
 }
 
 func WikiInteractiveReadActive(ctx context.Context) bool {
@@ -30,10 +41,7 @@ func WikiInteractiveReadActive(ctx context.Context) bool {
 
 const wikiInteractiveEndpointLimit = 2048
 
-var (
-	interactiveWikiLink          = regexp.MustCompile(`\[\[((?:\\.|[^\]\\\r\n])+)\]\]`)
-	interactiveLocalMarkdownLink = regexp.MustCompile(`\[[^\]\r\n]*\]\(/[^)\r\n]*wiki/[^)\r\n]*\)`)
-)
+var interactiveWikiLink = regexp.MustCompile(`\[\[((?:\\.|[^\]\\\r\n])+)\]\]`)
 
 func wikiInteractiveLinkSlug(match string) string {
 	name := strings.TrimSuffix(strings.TrimPrefix(match, "[["), "]]")
@@ -47,6 +55,10 @@ func wikiInteractiveLinkSlug(match string) string {
 // renderer. Local Markdown routes are withheld entirely: they are not the
 // canonical [[same-KB-slug]] protocol and cannot infer cross-KB authority.
 func WikiInteractiveEndpointSlugs(pages []*types.WikiPage) ([]string, error) {
+	return WikiInteractiveEndpointSlugsWithContext(context.Background(), pages)
+}
+
+func WikiInteractiveEndpointSlugsWithContext(ctx context.Context, pages []*types.WikiPage) ([]string, error) {
 	set := map[string]bool{}
 	add := func(slug string) {
 		if slug != "" && len(slug) <= 255 {
@@ -70,6 +82,13 @@ func WikiInteractiveEndpointSlugs(pages []*types.WikiPage) ([]string, error) {
 			}
 			for _, match := range matches {
 				add(wikiInteractiveLinkSlug(match))
+			}
+			links, err := wikiInteractiveURLLinks(ctx, text, page.KnowledgeBaseID)
+			if err != nil {
+				return nil, err
+			}
+			for _, link := range links {
+				add(link.slug)
 			}
 		}
 		if len(set) > wikiInteractiveEndpointLimit {
@@ -138,8 +157,15 @@ func WikiVisibleLinkEndpoints(
 // ProjectWikiPageEndpoints deep-copies every nested field before presenting
 // links. Original rows, cached objects, ETags and storage seals are not changed.
 func ProjectWikiPageEndpoints(page *types.WikiPage, visible map[string]*types.WikiPage) *types.WikiPage {
+	projected, _ := ProjectWikiPageEndpointsInContext(context.Background(), page, visible)
+	return projected
+}
+
+func ProjectWikiPageEndpointsInContext(
+	ctx context.Context, page *types.WikiPage, visible map[string]*types.WikiPage,
+) (*types.WikiPage, error) {
 	if page == nil {
-		return nil
+		return nil, nil
 	}
 	copy := *page
 	copy.Aliases = append(types.StringArray(nil), page.Aliases...)
@@ -174,24 +200,42 @@ func ProjectWikiPageEndpoints(page *types.WikiPage, visible map[string]*types.Wi
 	if copy.ParentSlug != "" && !allowed(copy.ParentSlug) {
 		copy.ParentSlug = ""
 	}
-	clean := func(text string) string {
+	clean := func(text string) (string, error) {
+		links, err := wikiInteractiveURLLinks(ctx, text, page.KnowledgeBaseID)
+		if err != nil {
+			return "", err
+		}
+		text = wikiRenderURLLinks(text, links, allowed)
 		text = interactiveWikiLink.ReplaceAllStringFunc(text, func(match string) string {
 			if !allowed(wikiInteractiveLinkSlug(match)) {
 				return ""
 			}
 			return match
 		})
-		return interactiveLocalMarkdownLink.ReplaceAllString(text, "")
+		return text, nil
 	}
-	copy.Title, copy.Content, copy.Summary = clean(copy.Title), clean(copy.Content), clean(copy.Summary)
-	copy.WikiPath = clean(copy.WikiPath)
+	for _, field := range []*string{&copy.Title, &copy.Content, &copy.Summary, &copy.WikiPath} {
+		value, err := clean(*field)
+		if err != nil {
+			return nil, err
+		}
+		*field = value
+	}
 	for i := range copy.Aliases {
-		copy.Aliases[i] = clean(copy.Aliases[i])
+		value, err := clean(copy.Aliases[i])
+		if err != nil {
+			return nil, err
+		}
+		copy.Aliases[i] = value
 	}
 	for i := range copy.CategoryPath {
-		copy.CategoryPath[i] = clean(copy.CategoryPath[i])
+		value, err := clean(copy.CategoryPath[i])
+		if err != nil {
+			return nil, err
+		}
+		copy.CategoryPath[i] = value
 	}
-	return &copy
+	return &copy, nil
 }
 
 // ProjectWikiInteractivePages preserves page count/order/cursors, projecting
@@ -213,7 +257,7 @@ func ProjectWikiInteractivePages(
 	}
 	byKB := map[string]map[string]*types.WikiPage{}
 	for kb, group := range groups {
-		slugs, err := WikiInteractiveEndpointSlugs(group)
+		slugs, err := WikiInteractiveEndpointSlugsWithContext(ctx, group)
 		if err != nil {
 			return nil, err
 		}
@@ -238,7 +282,11 @@ func ProjectWikiInteractivePages(
 					return nil, err
 				}
 			}
-			out[i] = ProjectWikiPageEndpoints(page, byKB[page.KnowledgeBaseID])
+			projected, err := ProjectWikiPageEndpointsInContext(ctx, page, byKB[page.KnowledgeBaseID])
+			if err != nil {
+				return nil, err
+			}
+			out[i] = projected
 		}
 	}
 	if r, ok := repo.(*wikiPageRepository); ok {

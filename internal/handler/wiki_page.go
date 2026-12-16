@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/searchutil"
@@ -21,6 +22,7 @@ import (
 
 // WikiPageHandler handles HTTP requests for wiki page operations
 type WikiPageHandler struct {
+	configInfo    *config.Config
 	wikiService   interfaces.WikiPageService
 	kbService     interfaces.KnowledgeBaseService
 	lintService   *service.WikiLintService
@@ -39,8 +41,10 @@ func NewWikiPageHandler(
 	memoryService interfaces.MemoryService,
 	task interfaces.TaskEnqueuer,
 	pending interfaces.TaskPendingOpsRepository,
+	configInfo *config.Config,
 ) *WikiPageHandler {
 	return &WikiPageHandler{
+		configInfo:    configInfo,
 		wikiService:   wikiService,
 		kbService:     kbService,
 		lintService:   lintService,
@@ -1126,7 +1130,9 @@ type WikiSearchHit struct {
 // @Security     ApiKeyAuth
 // @Router       /wiki-search [post]
 func (h *WikiPageHandler) SearchPagesAcross(c *gin.Context) {
-	ctx := logger.CloneContext(c.Request.Context())
+	ctx := repository.WithWikiInteractiveRead(
+		logger.CloneContext(c.Request.Context()), frontendBaseURLFor(h.configInfo),
+	)
 
 	var request SearchWikiRequest
 	if err := c.ShouldBindJSON(&request); err != nil {
@@ -1243,7 +1249,9 @@ func (h *WikiPageHandler) Lint(c *gin.Context) {
 		return
 	}
 
-	report, err := h.lintService.RunLint(c.Request.Context(), kbID)
+	report, err := readWikiBrowserSnapshot(c, h, func(ctx context.Context) (*service.WikiLintReport, error) {
+		return h.lintService.RunLint(ctx, kbID)
+	})
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

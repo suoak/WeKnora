@@ -191,6 +191,20 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	if len(target.Sources) == 0 {
 		return true, nil
 	}
+	snapshot, err := assetWikiRepairSnapshot(tx, page, target.Sources, holds)
+	if errors.Is(err, errAssetWikiNavigationUnsupported) {
+		return true, nil // Only this unsupported page stays held; healthy work proceeds.
+	}
+	if err != nil {
+		return true, err
+	}
+	unsupported, err := assetWikiRepairUnsupported(tx, page, proof, target.Sources, snapshot)
+	if err != nil {
+		return true, err
+	}
+	if unsupported {
+		return true, nil
+	}
 	if !trigger && !generatedIndex {
 		// A restore may have happened while its proof was incomplete. A later
 		// healthy upload can durably schedule this exact repair without using
@@ -219,13 +233,7 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	if state.assetRepairs == nil {
 		state.assetRepairs = map[string]string{}
 	}
-	snapshot, err := assetWikiRepairSnapshot(tx, page, target.Sources, holds)
-	if errors.Is(err, errAssetWikiNavigationUnsupported) {
-		return true, nil // Only this unsupported page stays held; healthy work proceeds.
-	}
-	if err != nil {
-		return true, err
-	}
+	target.Title = "" // Retained display text must not enter previews/fallback logs either.
 	if _, name, ok := strings.Cut(page.Slug, "/"); ok && page.PageType != types.WikiPageTypeSummary {
 		target.VerifiedSubject = assetWikiPhrase(name)
 	}

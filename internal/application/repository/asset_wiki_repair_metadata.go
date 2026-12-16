@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
@@ -35,8 +36,12 @@ func assetWikiHasPhrase(texts []string, phrase string) bool {
 			i += start
 			end := i + len(phrase)
 			// A suffix embedded in another name is not independent evidence.
-			left := i == 0 || !assetWikiNameByte(text[i-1])
-			right := end == len(text) || !assetWikiNameByte(text[end])
+			first, _ := utf8.DecodeRuneInString(phrase)
+			last, _ := utf8.DecodeLastRuneInString(phrase)
+			before, _ := utf8.DecodeLastRuneInString(text[:i])
+			after, _ := utf8.DecodeRuneInString(text[end:])
+			left := i == 0 || assetWikiPhraseBoundary(before, first)
+			right := end == len(text) || assetWikiPhraseBoundary(after, last)
 			if left && right {
 				return true
 			}
@@ -46,8 +51,17 @@ func assetWikiHasPhrase(texts []string, phrase string) bool {
 	return false
 }
 
-func assetWikiNameByte(b byte) bool {
-	return b >= 128 || b >= 'a' && b <= 'z' || b >= '0' && b <= '9'
+func assetWikiPhraseBoundary(neighbour, edge rune) bool {
+	if unicode.IsMark(neighbour) {
+		return false
+	}
+	if !unicode.IsLetter(neighbour) && !unicode.IsDigit(neighbour) {
+		return true
+	}
+	// Han prose does not delimit subjects with spaces. Require the exact
+	// source substring, but allow its boundary within a continuous Han span
+	// or at a Han/Latin script transition; Latin word substrings stay denied.
+	return unicode.Is(unicode.Han, neighbour) || unicode.Is(unicode.Han, edge)
 }
 
 func assetWikiRouteSupported(texts, sources []string, pageType, route string) bool {
