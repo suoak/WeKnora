@@ -86,8 +86,18 @@ func assetWikiRouteSupported(texts, sources []string, pageType, route string) bo
 // complete bounded CURRENT source inputs participate; never a retained body.
 // The digest also pins folder/parent rows absent from the page content seal.
 func assetWikiRepairNavigation(tx *gorm.DB, page *types.WikiPage, sources []string) (string, error) {
+	return assetWikiRepairNavigationSelected(tx, page, sources, nil)
+}
+
+func assetWikiRepairNavigationSelected(tx *gorm.DB, page *types.WikiPage, sources []string,
+	capture *wikiSelectedCapture,
+) (string, error) {
 	if err := tx.Statement.Context.Err(); err != nil {
 		return "", err
+	}
+	if capture != nil && (capture.proof.Tenant != page.TenantID || capture.proof.KB != page.KnowledgeBaseID ||
+		!wikiSamePool(capture.db.Statement.ConnPool, tx.Statement.ConnPool)) {
+		return "", ErrWikiMCPInputsChanged
 	}
 	if len(sources) == 0 || len(sources) > wikiSourceInputRows {
 		return "", errAssetWikiNavigationUnsupported
@@ -150,6 +160,23 @@ func assetWikiRepairNavigation(tx *gorm.DB, page *types.WikiPage, sources []stri
 		err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where(
 			"slug=? AND tenant_id=? AND knowledge_base_id=?", page.ParentSlug, page.TenantID, page.KnowledgeBaseID,
 		).Take(&parent).Error
+		if WikiLinkReadDenied(err) && capture != nil {
+			// Inspection only, after the ordinary read has denied. No row is
+			// returned to a caller or generator before complete selected proof.
+			// Preserve the existing physical-row SHARE lock and exact scope.
+			var rows []*types.WikiPage
+			sql := "SELECT * FROM wiki_pages WHERE slug=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL LIMIT 2"
+			if tx.Name() == "postgres" {
+				sql += " FOR SHARE"
+			}
+			err = tx.Raw(sql, page.ParentSlug, page.TenantID, page.KnowledgeBaseID).Scan(&rows).Error
+			if err == nil {
+				if len(rows) != 1 || rows[0].ID == page.ID {
+					return "", errAssetWikiNavigationUnsupported
+				}
+				parent = *rows[0]
+			}
+		}
 		if WikiLinkReadDenied(err) {
 			return "", errAssetWikiNavigationUnsupported
 		}
@@ -163,7 +190,11 @@ func assetWikiRepairNavigation(tx *gorm.DB, page *types.WikiPage, sources []stri
 		if err != nil {
 			return "", err
 		}
-		if err := verifyWikiProof(tx, &parent, proof, false, nil); err != nil {
+		verify := func() error { return verifyWikiProof(tx, &parent, proof, false, nil) }
+		if capture != nil {
+			verify = func() error { return capture.verify(&parent, sourceIDSet(sources)) }
+		}
+		if err := verify(); err != nil {
 			if WikiLinkReadDenied(err) {
 				return "", errAssetWikiNavigationUnsupported
 			}
