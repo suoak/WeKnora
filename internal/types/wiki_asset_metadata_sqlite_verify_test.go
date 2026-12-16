@@ -70,7 +70,9 @@ func TestWikiSQLitePrivateMetadataVerifierExactRowsAndDependencies(t *testing.T)
 	for _, mode := range []string{
 		"valid", "raw_field", "go_field", "tenant", "kb", "version", "seal", "dependency",
 		"closure", "malformed_closure", "duplicate_closure", "epoch", "incarnation", "revoked", "navigation",
-		"duplicate_receipt", "missing_receipt", "wrong_key", "cancel", "count_budget", "time_budget", "dependency_error",
+		"duplicate_receipt", "missing_receipt", "wrong_key", "cancel", "count_budget", "raw_budget", "encoded_budget", "time_budget", "dependency_error",
+		"parent_absent", "lineage_valid", "lineage_missing", "lineage_wrong_root", "lineage_conflict", "lineage_cycle",
+		"disabled_setting", "legacy_active", "legacy_hold", "legacy_resource_revoked", "legacy_datasource_revoked", "legacy_dependency",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			db, p, r := wikiSQLiteVerifierFixture(t)
@@ -102,7 +104,35 @@ func TestWikiSQLitePrivateMetadataVerifierExactRowsAndDependencies(t *testing.T)
 			case "incarnation":
 				require.NoError(t, db.Exec("UPDATE document_access_epochs SET incarnation=?", strings.Repeat("c", 32)).Error)
 			case "revoked":
+				require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_lifecycles(tenant_id,knowledge_id,state,version)
+ VALUES(1,'live','trashed',1)`).Error)
+			case "disabled_setting":
+				// Search/ingest enablement is not an authorization revocation.
 				require.NoError(t, db.Exec("UPDATE knowledges SET enable_status='disabled' WHERE id='live'").Error)
+			case "legacy_active", "legacy_hold", "legacy_resource_revoked", "legacy_datasource_revoked", "legacy_dependency":
+				for _, statement := range []string{
+					`CREATE TABLE tenants(id INTEGER PRIMARY KEY,status TEXT,deleted_at DATETIME)`,
+					`INSERT INTO tenants(id,status) VALUES(1,'active')`,
+					`CREATE TABLE data_sources(id TEXT,knowledge_base_id TEXT,type TEXT,legacy_access_state TEXT,deleted_at DATETIME)`,
+					`CREATE TABLE feishu_legacy_resources(knowledge_id TEXT,knowledge_base_id TEXT,state TEXT)`,
+					`INSERT INTO data_sources VALUES('source','kb','gitlab','active',NULL)`,
+					`UPDATE knowledges SET channel='web',metadata='{"datasource_id":"source"}' WHERE id='live'`,
+				} {
+					require.NoError(t, db.Exec(statement).Error)
+				}
+				db = EnableLegacyReadGuards(db)
+				db = db.WithContext(WithLocalSourceContentRead(context.Background()))
+				require.True(t, LegacyReadGuardsEnabled(db))
+				switch mode {
+				case "legacy_hold":
+					require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='hold'").Error)
+				case "legacy_resource_revoked":
+					require.NoError(t, db.Exec("INSERT INTO feishu_legacy_resources VALUES('live','kb','revoked')").Error)
+				case "legacy_datasource_revoked":
+					require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='revoked'").Error)
+				case "legacy_dependency":
+					require.NoError(t, db.Exec("DROP TABLE feishu_legacy_resources").Error)
+				}
 			case "navigation":
 				r.Navigation = []WikiAssetMetadataNavigation{{Kind: "folder", ID: "absent", SHA256: r.RowSHA256}}
 				require.NoError(t, db.Exec("DELETE FROM task_pending_ops").Error)
@@ -119,8 +149,40 @@ func TestWikiSQLitePrivateMetadataVerifierExactRowsAndDependencies(t *testing.T)
 				db = db.WithContext(ctx)
 			case "count_budget":
 				budget.candidates = wikiMetadataCandidateLimit
+			case "raw_budget":
+				budget.raw = wikiMetadataRawLimit
+			case "encoded_budget":
+				budget.encoded = wikiMetadataEncodedLimit
 			case "time_budget":
 				budget.work = wikiMetadataProofDuration
+			case "parent_absent":
+				r.Navigation = []WikiAssetMetadataNavigation{{Kind: "page", ID: "absent", SHA256: r.RowSHA256}}
+				require.NoError(t, db.Exec("DELETE FROM task_pending_ops").Error)
+				wikiSQLiteVerifierReceipt(t, db, r)
+			case "lineage_valid", "lineage_missing", "lineage_wrong_root", "lineage_conflict", "lineage_cycle":
+				var root TaskPendingOp
+				require.NoError(t, db.Take(&root).Error)
+				require.NoError(t, db.Exec(`UPDATE wiki_pages SET in_links='["concept/live"]' WHERE id='page'`).Error)
+				require.NoError(t, db.Raw("SELECT * FROM wiki_pages WHERE id='page'").Scan(p).Error)
+				var err error
+				r.RowSHA256, err = WikiAssetMetadataPhysicalDigest(db, "page", p.ID, p.TenantID, p.KnowledgeBaseID)
+				require.NoError(t, err)
+				r.GoSHA256, err = WikiAssetMetadataGoDigest(p)
+				require.NoError(t, err)
+				r.TransferDepth, r.PreviousReceipt, r.OriginReceipt = 1, root.DedupKey, root.DedupKey
+				switch mode {
+				case "lineage_missing":
+					require.NoError(t, db.Delete(&root).Error)
+				case "lineage_wrong_root":
+					r.OriginReceipt = strings.Repeat("c", 64)
+				case "lineage_conflict":
+					root.ID = 0
+					require.NoError(t, db.Create(&root).Error)
+				case "lineage_cycle":
+					// A self-style missing predecessor must refuse, never loop.
+					r.PreviousReceipt = strings.Repeat("c", 64)
+				}
+				wikiSQLiteVerifierReceipt(t, db, r)
 			case "dependency_error":
 				require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:sqlite_source_failure", func(tx *gorm.DB) {
 					if strings.Contains(tx.Statement.SQL.String(), "FROM knowledges k") {
@@ -129,7 +191,7 @@ func TestWikiSQLitePrivateMetadataVerifierExactRowsAndDependencies(t *testing.T)
 				}))
 			}
 			proof, err := wikiSQLiteVerifyMetadata(db, p, budget)
-			if mode == "valid" {
+			if mode == "valid" || mode == "lineage_valid" || mode == "disabled_setting" || mode == "legacy_active" || mode == "legacy_hold" {
 				require.NoError(t, err)
 				require.NotNil(t, proof)
 				return
