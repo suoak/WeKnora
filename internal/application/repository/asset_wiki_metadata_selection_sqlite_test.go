@@ -144,7 +144,8 @@ func TestWikiMetadataSQLiteNativeOperationCountListAndAggregates(t *testing.T) {
 	_, repo, page, _ := assetWikiRevokedBrowserFixture(t, false)
 	ctx := repository.WithWikiInteractiveRead(types.WithLocalSourceContentRead(documentaccess.Web("A", 1)))
 	var buffered []*types.WikiPage
-	err := repository.WithWikiInteractiveSnapshot(ctx, repo, func(scoped context.Context, pages interfaces.WikiPageRepository, _ *gorm.DB) error {
+	err := repository.WithWikiInteractiveSnapshot(ctx, repo, func(scoped context.Context, pages interfaces.WikiPageRepository, tx *gorm.DB) error {
+		parentContext := tx.Statement.Context
 		found, err := pages.GetBySlug(scoped, "public-two", page.Slug)
 		if err != nil {
 			return err
@@ -170,6 +171,8 @@ func TestWikiMetadataSQLiteNativeOperationCountListAndAggregates(t *testing.T) {
 			return err
 		}
 		require.EqualValues(t, 1, folders[""])
+		require.True(t, parentContext == tx.Statement.Context,
+			"derived Count/Find selection may not mutate the parent transaction context")
 		buffered = rows
 		return nil
 	})
