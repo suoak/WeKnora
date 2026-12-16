@@ -15,6 +15,7 @@ export const useKnowledgeScopeCatalogStore = defineStore('knowledgeScopeCatalog'
   const status = ref<ScopeCatalogStatus>('idle');
   const errorMessage = ref('');
   const verified = ref(false);
+  const scopedRetrievalEnabled = ref(false);
 
   let generation = 0;
   let inFlight: Promise<boolean> | null = null;
@@ -33,6 +34,7 @@ export const useKnowledgeScopeCatalogStore = defineStore('knowledgeScopeCatalog'
     status.value = 'idle';
     errorMessage.value = '';
     verified.value = false;
+    scopedRetrievalEnabled.value = false;
   }
 
   async function ensureLoaded(force = false): Promise<boolean> {
@@ -57,6 +59,7 @@ export const useKnowledgeScopeCatalogStore = defineStore('knowledgeScopeCatalog'
           return false;
         }
         workspaces.value = res.workspaces;
+        scopedRetrievalEnabled.value = res.scoped_retrieval_enabled;
         status.value = 'ready';
         verified.value = true;
         errorMessage.value = '';
@@ -69,6 +72,7 @@ export const useKnowledgeScopeCatalogStore = defineStore('knowledgeScopeCatalog'
         workspaces.value = [];
         status.value = 'error';
         verified.value = false;
+        scopedRetrievalEnabled.value = false;
         errorMessage.value =
           err instanceof Error && err.message
             ? err.message
@@ -90,6 +94,7 @@ export const useKnowledgeScopeCatalogStore = defineStore('knowledgeScopeCatalog'
     status,
     errorMessage,
     verified,
+    scopedRetrievalEnabled,
     invalidate,
     ensureLoaded,
   };

@@ -338,6 +338,38 @@ func (s *knowledgeService) failKnowledgeAtEmbedding(
 	return nil
 }
 
+// isTypedSnapshotSupersession classifies only the two repository sentinel
+// errors that mean the snapshot a summary subspan was working on was replaced
+// by a newer write. Provider/parser/generic failures are not snapshot
+// supersession and must keep the existing failed/retry treatment.
+func isTypedSnapshotSupersession(err error) bool {
+	return errors.Is(err, repository.ErrDerivedWriteRejected) ||
+		errors.Is(err, repository.ErrWikiMCPInputsChanged)
+}
+
+// finalizeAttemptFailed closes the attempt root for an acknowledged terminal
+// failure. FinalizeAttempt is a no-op for already terminal roots and never
+// touches other attempts. This is used only where the row has been marked
+// failed (or the task is permanently done) and no retry will reuse the
+// attempt; retryable same-attempt errors must leave the root open.
+func (s *knowledgeService) finalizeAttemptFailed(
+	ctx context.Context, knowledgeID string, attempt int, code, message string,
+) {
+	if attempt <= 0 || knowledgeID == "" {
+		return
+	}
+	s.tracker().FinalizeAttempt(ctx, knowledgeID, attempt, types.SpanStatusFailed,
+		nil, code, message)
+}
+
+// finalizeAttemptFailedForCtx closes the current attempt's root when the
+// attempt was already bound to ctx.
+func (s *knowledgeService) finalizeAttemptFailedForCtx(
+	ctx context.Context, knowledgeID, code, message string,
+) {
+	s.finalizeAttemptFailed(ctx, knowledgeID, attemptFromCtx(ctx), code, message)
+}
+
 // buildSplitterConfigFromChunking normalizes effective chunking settings with
 // the shared chunker defaults.
 func buildSplitterConfigFromChunking(cc types.ChunkingConfig) chunker.SplitterConfig {
@@ -804,6 +836,7 @@ func (s *knowledgeService) processChunks(ctx context.Context,
 				knowledge.ErrorMessage = err.Error()
 				knowledge.UpdatedAt = time.Now()
 				s.repo.UpdateKnowledge(ctx, knowledge)
+				s.finalizeAttemptFailedForCtx(ctx, knowledge.ID, "STORAGE_QUOTA_CHECK_FAILED", err.Error())
 				return nil
 			}
 			// Check if there's enough storage quota available
@@ -813,6 +846,7 @@ func (s *knowledgeService) processChunks(ctx context.Context,
 				knowledge.ErrorMessage = "存储空间不足"
 				knowledge.UpdatedAt = time.Now()
 				s.repo.UpdateKnowledge(ctx, knowledge)
+				s.finalizeAttemptFailedForCtx(ctx, knowledge.ID, "STORAGE_QUOTA_EXCEEDED", knowledge.ErrorMessage)
 				return nil
 			}
 		}
@@ -1515,7 +1549,11 @@ func (s *knowledgeService) ProcessSummaryGeneration(ctx context.Context, t *asyn
 			return
 		}
 		if summaryErr != nil {
-			s.failPostprocessSubspan(ctx, span, "SUMMARY_FAILED", summaryErr.Error(), summaryErr)
+			if isTypedSnapshotSupersession(summaryErr) {
+				s.tracker().CancelSpan(ctx, span, "INPUT_SNAPSHOT_CHANGED", summaryErr.Error(), summaryErr)
+			} else {
+				s.failPostprocessSubspan(ctx, span, "SUMMARY_FAILED", summaryErr.Error(), summaryErr)
+			}
 		} else {
 			s.endPostprocessSubspan(ctx, span, summaryOut)
 		}
@@ -3135,11 +3173,18 @@ func (s *knowledgeService) reparseKnowledge(
 	// row in "finalizing". Opening it before the enqueue still means the UI
 	// shows the fresh attempt immediately and the worker does not allocate a
 	// second one.
+	// Manual knowledge's manual:process payload has no Attempt field, so the
+	// worker (ProcessManualUpdate) allocates its stamped root. Pre-opening a
+	// root here would allocate N while the worker allocates N+1 and leave N
+	// running forever. Do not adopt LatestAttempt here: that would weaken the
+	// ordinary manual version/root fencing.
 	reparseAttempt := 0
-	if root, n, err := s.tracker().OpenAttempt(ctx, existing.ID, ""); err == nil && root != nil {
-		reparseAttempt = n
-	} else if err != nil {
-		logger.Warnf(ctx, "[Reparse] OpenAttempt failed for %s: %v (will fall back in worker)", existing.ID, err)
+	if !existing.IsManual() {
+		if root, n, err := s.tracker().OpenAttempt(ctx, existing.ID, ""); err == nil && root != nil {
+			reparseAttempt = n
+		} else if err != nil {
+			logger.Warnf(ctx, "[Reparse] OpenAttempt failed for %s: %v (will fall back in worker)", existing.ID, err)
+		}
 	}
 
 	// Keep wiki's pending queue consistent across both manual and non-manual
@@ -3194,10 +3239,12 @@ func (s *knowledgeService) reparseKnowledge(
 
 	if err := s.repo.UpdateKnowledge(ctx, existing); err != nil {
 		logger.Errorf(ctx, "Failed to update knowledge status before reparse: %v", err)
+		s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "REPARSE_START_FAILED", err.Error())
 		return nil, err
 	}
 	if err := s.repo.UpdateKnowledgeColumn(ctx, existing.ID, "pending_subtasks_count", 0); err != nil {
 		logger.Errorf(ctx, "Failed to reset pending_subtasks_count before reparse: %v", err)
+		s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "REPARSE_START_FAILED", err.Error())
 		return nil, err
 	}
 
@@ -3241,6 +3288,7 @@ func (s *knowledgeService) reparseKnowledge(
 		if err != nil {
 			logger.Errorf(ctx, "Failed to marshal reparse task payload: %v", err)
 			s.markKnowledgeEnqueueFailed(ctx, existing)
+			s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "TASK_ENQUEUE_FAILED", err.Error())
 			return existing, werrors.NewInternalServerError("Failed to submit processing task")
 		}
 
@@ -3253,6 +3301,7 @@ func (s *knowledgeService) reparseKnowledge(
 		if err != nil {
 			logger.Errorf(ctx, "Failed to enqueue reparse task: %v", err)
 			s.markKnowledgeEnqueueFailed(ctx, existing)
+			s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "TASK_ENQUEUE_FAILED", err.Error())
 			return existing, werrors.NewInternalServerError("Failed to submit processing task")
 		}
 		logger.Infof(
@@ -3311,6 +3360,7 @@ func (s *knowledgeService) reparseKnowledge(
 		if err != nil {
 			logger.Errorf(ctx, "Failed to marshal file URL reparse task payload: %v", err)
 			s.markKnowledgeEnqueueFailed(ctx, existing)
+			s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "TASK_ENQUEUE_FAILED", err.Error())
 			return existing, werrors.NewInternalServerError("Failed to submit processing task")
 		}
 
@@ -3323,6 +3373,7 @@ func (s *knowledgeService) reparseKnowledge(
 		if err != nil {
 			logger.Errorf(ctx, "Failed to enqueue file URL reparse task: %v", err)
 			s.markKnowledgeEnqueueFailed(ctx, existing)
+			s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "TASK_ENQUEUE_FAILED", err.Error())
 			return existing, werrors.NewInternalServerError("Failed to submit processing task")
 		}
 		logger.Infof(
@@ -3378,6 +3429,7 @@ func (s *knowledgeService) reparseKnowledge(
 		if err != nil {
 			logger.Errorf(ctx, "Failed to marshal URL reparse task payload: %v", err)
 			s.markKnowledgeEnqueueFailed(ctx, existing)
+			s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "TASK_ENQUEUE_FAILED", err.Error())
 			return existing, werrors.NewInternalServerError("Failed to submit processing task")
 		}
 
@@ -3390,6 +3442,7 @@ func (s *knowledgeService) reparseKnowledge(
 		if err != nil {
 			logger.Errorf(ctx, "Failed to enqueue URL reparse task: %v", err)
 			s.markKnowledgeEnqueueFailed(ctx, existing)
+			s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "TASK_ENQUEUE_FAILED", err.Error())
 			return existing, werrors.NewInternalServerError("Failed to submit processing task")
 		}
 		logger.Infof(
@@ -3416,6 +3469,7 @@ func (s *knowledgeService) reparseKnowledge(
 		logger.Errorf(ctx, "Failed to persist unparseable knowledge state for %s: %v",
 			secutils.SanitizeForLog(knowledgeID), err)
 	}
+	s.finalizeAttemptFailed(ctx, existing.ID, reparseAttempt, "TASK_ENQUEUE_FAILED", existing.ErrorMessage)
 	return existing, werrors.NewBadRequestError("Knowledge has no parseable content")
 }
 
@@ -3954,12 +4008,29 @@ func (s *knowledgeService) ProcessManualUpdate(ctx context.Context, t *asynq.Tas
 			knowledge.ErrorMessage = fmt.Sprintf("failed to cleanup old resources: %v", err)
 			knowledge.UpdatedAt = time.Now()
 			s.repo.UpdateKnowledge(ctx, knowledge)
+			s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "MANUAL_CLEANUP_FAILED", knowledge.ErrorMessage)
 			return nil
 		}
 	}
 
 	// Run manual processing (image resolution + chunking + embedding) synchronously within the worker
-	return s.triggerManualProcessing(ctx, kb, knowledge, payload.Content, true)
+	if err := s.triggerManualProcessing(ctx, kb, knowledge, payload.Content, true); err != nil {
+		// A retry is a new delivery that allocates a fresh attempt, so this
+		// attempt must not stay running. Context interruption/cancel leaves
+		// closure to the abort/dead-letter path rather than mislabeling it
+		// as failed.
+		if ctx.Err() == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "MANUAL_PROCESSING_FAILED", err.Error())
+		}
+		return err
+	}
+	if strings.TrimSpace(payload.Content) == "" {
+		// triggerManualProcessing records the empty-content terminal failure
+		// directly in the DB without mutating our in-memory row.
+		s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "MANUAL_PROCESSING_FAILED",
+			"manual knowledge content is empty")
+	}
+	return nil
 }
 
 // A parser-controlled document has already normalized each validated span.
@@ -4175,6 +4246,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		knowledge.ErrorMessage = fmt.Sprintf("failed to get knowledge base: %v", err)
 		knowledge.UpdatedAt = time.Now()
 		s.repo.UpdateKnowledge(ctx, knowledge)
+		s.finalizeAttemptFailed(ctx, knowledge.ID, payload.Attempt, "KB_LOOKUP_FAILED", knowledge.ErrorMessage)
 		return nil
 	}
 	if kb == nil || kb.ID != payload.KnowledgeBaseID || kb.TenantID != payload.TenantID {
@@ -4221,13 +4293,29 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 	// onto the same attempt). For payloads predating this code we
 	// fall back to OpenAttempt.
 	attempt := payload.Attempt
+	legacyFallbackAttempt := false
 	if attempt <= 0 {
 		if root, n, err := s.tracker().OpenAttempt(ctx, knowledge.ID, payload.LangfuseTraceID); err == nil &&
 			root != nil {
 			attempt = n
+			legacyFallbackAttempt = true
 		}
 	}
 	ctx = withAttempt(ctx, attempt)
+	// legacyFallbackAttempt matters on error returns: the payload carries no
+	// attempt, so the retry delivery cannot reuse this root and would open yet
+	// another attempt. Close this fallback root failed on any error return to
+	// avoid stranding it. Stamped payloads (payload.Attempt > 0) remain open
+	// for same-attempt retries.
+	closeFallbackOnError := func(err error) {
+		if err == nil || !legacyFallbackAttempt || attempt <= 0 {
+			return
+		}
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return
+		}
+		s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_PROCESS_FAILED", err.Error())
+	}
 	ctx = context.WithValue(ctx, ordinaryEmbeddingTaskKey{}, payload)
 
 	// 检查多模态配置（仅对文件导入）
@@ -4238,6 +4326,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		knowledge.ErrorMessage = ErrImageNotParse.Error()
 		knowledge.UpdatedAt = time.Now()
 		s.repo.UpdateKnowledge(ctx, knowledge)
+		s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_VALIDATION_FAILED", knowledge.ErrorMessage)
 		return nil
 	}
 
@@ -4249,6 +4338,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		knowledge.ErrorMessage = "上传音频文件需要设置ASR语音识别模型"
 		knowledge.UpdatedAt = time.Now()
 		s.repo.UpdateKnowledge(ctx, knowledge)
+		s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_VALIDATION_FAILED", knowledge.ErrorMessage)
 		return nil
 	}
 
@@ -4260,6 +4350,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		knowledge.ErrorMessage = "暂不支持视频文件"
 		knowledge.UpdatedAt = time.Now()
 		s.repo.UpdateKnowledge(ctx, knowledge)
+		s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_VALIDATION_FAILED", knowledge.ErrorMessage)
 		return nil
 	}
 
@@ -4280,6 +4371,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 			knowledge.ErrorMessage = "File URL is not allowed for security reasons"
 			knowledge.UpdatedAt = time.Now()
 			s.repo.UpdateKnowledge(ctx, knowledge)
+			s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_VALIDATION_FAILED", knowledge.ErrorMessage)
 			return nil
 		}
 
@@ -4293,8 +4385,11 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 				knowledge.ErrorMessage = err.Error()
 				knowledge.UpdatedAt = time.Now()
 				s.repo.UpdateKnowledge(ctx, knowledge)
+				s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_DOWNLOAD_FAILED", err.Error())
 			}
-			return fmt.Errorf("failed to download file from URL: %w", err)
+			retErr := fmt.Errorf("failed to download file from URL: %w", err)
+			closeFallbackOnError(retErr)
+			return retErr
 		}
 
 		if resolvedFileType != "" && !isSupportedImportExtension(resolvedFileType) {
@@ -4303,6 +4398,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 			knowledge.ErrorMessage = fmt.Sprintf("unsupported file type: %s", resolvedFileType)
 			knowledge.UpdatedAt = time.Now()
 			s.repo.UpdateKnowledge(ctx, knowledge)
+			s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_VALIDATION_FAILED", knowledge.ErrorMessage)
 			return nil
 		}
 
@@ -4322,8 +4418,11 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 				knowledge.ErrorMessage = err.Error()
 				knowledge.UpdatedAt = time.Now()
 				s.repo.UpdateKnowledge(ctx, knowledge)
+				s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_SAVE_FAILED", err.Error())
 			}
-			return fmt.Errorf("failed to save downloaded file: %w", err)
+			retErr := fmt.Errorf("failed to save downloaded file: %w", err)
+			closeFallbackOnError(retErr)
+			return retErr
 		}
 
 		payload.FilePath = filePath
@@ -4331,6 +4430,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		payload.FileType = resolvedFileType
 		convertResult, err = s.convert(ctx, payload, kb, knowledge, eff, isLastRetry)
 		if err != nil {
+			closeFallbackOnError(err)
 			return err
 		}
 		if convertResult == nil {
@@ -4340,6 +4440,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		// URL import
 		convertResult, err = s.convert(ctx, payload, kb, knowledge, eff, isLastRetry)
 		if err != nil {
+			closeFallbackOnError(err)
 			return err
 		}
 		if convertResult == nil {
@@ -4378,11 +4479,16 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 			EnableQuestionGeneration: payload.EnableQuestionGeneration,
 			QuestionCount:            payload.QuestionCount,
 		}
-		return s.processChunks(ctx, kb, knowledge, passageChunks, passageOpts)
+		if err := s.processChunks(ctx, kb, knowledge, passageChunks, passageOpts); err != nil {
+			closeFallbackOnError(err)
+			return err
+		}
+		return nil
 	} else {
 		// File import
 		convertResult, err = s.convert(ctx, payload, kb, knowledge, eff, isLastRetry)
 		if err != nil {
+			closeFallbackOnError(err)
 			return err
 		}
 		if convertResult == nil {
@@ -4409,6 +4515,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		_, failErr := s.failKnowledge(
 			ctx, knowledge, isLastRetry, "invalid parser-defined chunks: %v", parserChunkErr,
 		)
+		closeFallbackOnError(failErr)
 		return failErr
 	}
 	preservedCanonicalContent := ""
@@ -4436,6 +4543,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 			knowledge.ErrorMessage = "ASR model is not configured for audio transcription"
 			knowledge.UpdatedAt = time.Now()
 			s.repo.UpdateKnowledge(ctx, knowledge)
+			s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_VALIDATION_FAILED", knowledge.ErrorMessage)
 			return nil
 		}
 
@@ -4450,6 +4558,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 			knowledge.ErrorMessage = fmt.Sprintf("failed to get ASR model: %v", err)
 			knowledge.UpdatedAt = time.Now()
 			s.repo.UpdateKnowledge(ctx, knowledge)
+			s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_VALIDATION_FAILED", knowledge.ErrorMessage)
 			return nil
 		}
 
@@ -4464,8 +4573,11 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 				knowledge.ErrorMessage = fmt.Sprintf("audio transcription failed: %v", err)
 				knowledge.UpdatedAt = time.Now()
 				s.repo.UpdateKnowledge(ctx, knowledge)
+				s.finalizeAttemptFailed(ctx, knowledge.ID, attempt, "DOCUMENT_ASR_FAILED", knowledge.ErrorMessage)
 			}
-			return fmt.Errorf("audio transcription failed: %w", err)
+			retErr := fmt.Errorf("audio transcription failed: %w", err)
+			closeFallbackOnError(retErr)
+			return retErr
 		}
 
 		transcribedText, timeBlocks := transcriptWithSegments(transcriptionResult)
@@ -4501,6 +4613,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 			s.failStage(ctx, knowledge.ID, types.StageDocReader,
 				werrors.ErrCodeDocReaderParseFailed, officeguard.DRMMessage, err)
 			_, failure := s.recordKnowledgeParseFailure(ctx, knowledge, err, isLastRetry)
+			closeFallbackOnError(failure)
 			return failure
 		}
 	}
@@ -4614,6 +4727,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 		_, failErr := s.failKnowledge(
 			ctx, knowledge, isLastRetry, "invalid parser-defined chunks: %v", rewriteErr,
 		)
+		closeFallbackOnError(failErr)
 		return failErr
 	}
 
@@ -4656,6 +4770,7 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 			_, failErr := s.failKnowledge(
 				ctx, knowledge, isLastRetry, "invalid parser-defined segments: %v", splitErr,
 			)
+			closeFallbackOnError(failErr)
 			return failErr
 		}
 		chunks = segmentChunks
@@ -4723,7 +4838,11 @@ func (s *knowledgeService) processDocument(ctx context.Context, t *asynq.Task) e
 	}
 
 	// Step 4: Process chunks (vectorize + index + enqueue async tasks)
-	return s.processChunks(ctx, kb, knowledge, chunks, processOpts)
+	if err := s.processChunks(ctx, kb, knowledge, chunks, processOpts); err != nil {
+		closeFallbackOnError(err)
+		return err
+	}
+	return nil
 }
 
 // sanitizeReadResult protects every text field that can cross from a parser

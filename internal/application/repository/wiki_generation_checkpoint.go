@@ -31,7 +31,24 @@ var (
 	ErrWikiCheckpointAlreadyPersisted = errors.New(
 		"wiki page contribution already persisted with matching postconditions",
 	)
+	// ErrWikiCheckpointTableRowRefused rejects a checkpoint whose generated output violated row-preservation policy.
+	ErrWikiCheckpointTableRowRefused = errors.New(
+		"wiki generation checkpoint refused due to dropped table rows",
+	)
 )
+
+const (
+	// WikiCheckpointErrorTableRowLossRefused is the safe reason class for row-guard refusals.
+	WikiCheckpointErrorTableRowLossRefused = "table_row_preservation_refused"
+	// WikiCheckpointErrorStrictTableReview is the safe reason class for strict table review blocks.
+	WikiCheckpointErrorStrictTableReview = "strict_table_review_required"
+)
+
+// WikiCheckpointOptions bounds checkpoint admission for targeted retry passes.
+type WikiCheckpointOptions struct {
+	MaxGenerationAttempts     int
+	PriorRefusedCheckpointKey string
+}
 
 // WikiCheckpointInput binds a result to its complete source, page and model inputs.
 type WikiCheckpointInput struct {
@@ -91,8 +108,9 @@ type (
 	wikiRecoveryBatchKey       struct{}
 	wikiRecoveryPostprocessKey struct{}
 	wikiRecoverySession        struct {
-		mu     sync.Mutex
-		handle *WikiCheckpointHandle
+		mu         sync.Mutex
+		handle     *WikiCheckpointHandle
+		refusedKey string
 	}
 )
 
@@ -148,6 +166,17 @@ func BeginWikiCheckpoint(
 	repo interfaces.WikiPageRepository,
 	input WikiCheckpointInput,
 ) (*WikiCheckpointHandle, *WikiCheckpointResult, error) {
+	return BeginWikiCheckpointWithOptions(ctx, repo, input, WikiCheckpointOptions{})
+}
+
+// BeginWikiCheckpointWithOptions enforces checkpoint admission and optional bounded
+// retry limits while keeping the original source proof and hard cap invariants.
+func BeginWikiCheckpointWithOptions(
+	ctx context.Context,
+	repo interfaces.WikiPageRepository,
+	input WikiCheckpointInput,
+	opts WikiCheckpointOptions,
+) (*WikiCheckpointHandle, *WikiCheckpointResult, error) {
 	r, ok := repo.(*wikiPageRepository)
 	batch, _ := ctx.Value(wikiRecoveryBatchKey{}).(string)
 	_, hasSession := ctx.Value(wikiRecoverySessionKey{}).(*wikiRecoverySession)
@@ -166,7 +195,10 @@ func BeginWikiCheckpoint(
 	if err != nil {
 		return nil, nil, ErrWikiCheckpointUnavailable
 	}
-	var row wikiCheckpointRow
+	var (
+		row        wikiCheckpointRow
+		rowRefused bool
+	)
 	err = privateWikiCheckpointDB(r.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(`INSERT INTO wiki_generation_checkpoints(checkpoint_key,application_key,tenant_id,
 knowledge_base_id,page_slug,input_fingerprints,state,owner_token,batch_token)
@@ -187,6 +219,37 @@ knowledge_base_id,page_slug,input_fingerprints,state,owner_token,batch_token)
 		}
 		switch row.State {
 		case "generated", "persistence_pending":
+			if row.LastErrorClass == WikiCheckpointErrorTableRowLossRefused {
+				if err := tx.Table("wiki_generation_checkpoints").Where(
+					"checkpoint_key=? AND state IN ?",
+					key,
+					[]string{"generated", "persistence_pending"},
+				).Updates(map[string]any{
+					"state":         "failed",
+					"result_json":   gorm.Expr("NULL"),
+					"result_sha256": gorm.Expr("NULL"),
+					"updated_at":    gorm.Expr("now()"),
+				}).Error; err != nil {
+					return ErrWikiCheckpointUnavailable
+				}
+				if err := tx.Exec(
+					`UPDATE physical_model_calls SET persistence_status='refused' WHERE tenant_id=? AND
+metadata->>'generation_id'=? AND outcome='http_success' AND body_complete=true AND
+persistence_status IN ('not_observed','generated','persistence_pending')`,
+					input.TenantID,
+					key,
+				).Error; err != nil {
+					return ErrWikiCheckpointUnavailable
+				}
+				// Return nil so the invalidation commits durably; return typed refusal after tx commits.
+				rowRefused = true
+				return nil
+			}
+			if row.LastErrorClass == WikiCheckpointErrorStrictTableReview {
+				// Retain strict review state/result digest for operator inspection,
+				// but never restore as reusable output.
+				return ErrWikiCheckpointConflict
+			}
 			if err := tx.Table("wiki_generation_checkpoints").Where(
 				"checkpoint_key=?",
 				key,
@@ -220,8 +283,29 @@ knowledge_base_id,page_slug,input_fingerprints,state,owner_token,batch_token)
 			}
 			fallthrough
 		case "pending", "failed":
-			if row.GenerationAttempts >= 5 {
+			if row.State == "failed" && row.LastErrorClass == WikiCheckpointErrorTableRowLossRefused {
+				return ErrWikiCheckpointTableRowRefused
+			}
+			maxAttempts := 5
+			if opts.MaxGenerationAttempts > 0 && opts.MaxGenerationAttempts < maxAttempts {
+				maxAttempts = opts.MaxGenerationAttempts
+			}
+			if row.GenerationAttempts >= maxAttempts {
 				return ErrWikiCheckpointBusy
+			}
+			if opts.PriorRefusedCheckpointKey != "" && opts.PriorRefusedCheckpointKey != key {
+				var prior wikiCheckpointRow
+				priorErr := tx.Table("wiki_generation_checkpoints").Clauses(clause.Locking{Strength: "UPDATE"}).
+					Select("generation_attempts").
+					Where("checkpoint_key=? AND tenant_id=? AND knowledge_base_id=?",
+						opts.PriorRefusedCheckpointKey, input.TenantID, input.KnowledgeBaseID).
+					Take(&prior).Error
+				if priorErr != nil && !errors.Is(priorErr, gorm.ErrRecordNotFound) {
+					return ErrWikiCheckpointUnavailable
+				}
+				if priorErr == nil && prior.GenerationAttempts+row.GenerationAttempts >= 5 {
+					return ErrWikiCheckpointBusy
+				}
 			}
 			if err := tx.Table("wiki_generation_checkpoints").Where(
 				"checkpoint_key=?",
@@ -242,7 +326,14 @@ knowledge_base_id,page_slug,input_fingerprints,state,owner_token,batch_token)
 		}
 	})
 	if err != nil {
+		if errors.Is(err, ErrWikiCheckpointTableRowRefused) {
+			attachWikiRefusedKey(ctx, key)
+		}
 		return nil, nil, err
+	}
+	if rowRefused {
+		attachWikiRefusedKey(ctx, key)
+		return nil, nil, ErrWikiCheckpointTableRowRefused
 	}
 	handle := &WikiCheckpointHandle{
 		key:        key,
@@ -587,4 +678,141 @@ metadata->>'generation_id'=? AND outcome='http_success' AND body_complete=true`,
 			handle.key,
 		).Error
 	})
+}
+
+func attachWikiRefusedKey(ctx context.Context, key string) {
+	if key == "" {
+		return
+	}
+	if session, ok := ctx.Value(wikiRecoverySessionKey{}).(*wikiRecoverySession); ok {
+		session.mu.Lock()
+		session.refusedKey = key
+		if session.handle != nil && session.handle.key == key {
+			session.handle = nil
+		}
+		session.mu.Unlock()
+	}
+}
+
+// WikiSessionRefusedCheckpointKey returns the last table-row-refused checkpoint key in this session.
+func WikiSessionRefusedCheckpointKey(ctx context.Context) string {
+	session, ok := ctx.Value(wikiRecoverySessionKey{}).(*wikiRecoverySession)
+	if !ok {
+		return ""
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.refusedKey != "" {
+		return session.refusedKey
+	}
+	if session.handle != nil {
+		return session.handle.key
+	}
+	return ""
+}
+
+// InvalidateWikiCheckpointRefusal transitions a refused checkpoint to failed with an explicit safe reason class
+// so it can never be restored as reusable output or re-executed under the same refused inputs.
+func InvalidateWikiCheckpointRefusal(
+	ctx context.Context,
+	repo interfaces.WikiPageRepository,
+	handle *WikiCheckpointHandle,
+	reasonClass string,
+) error {
+	r, ok := repo.(*wikiPageRepository)
+	if !ok || handle == nil {
+		return ErrWikiCheckpointUnavailable
+	}
+	if reasonClass == "" {
+		reasonClass = WikiCheckpointErrorTableRowLossRefused
+	}
+	err := privateWikiCheckpointDB(r.db.WithContext(ctx)).Transaction(func(tx *gorm.DB) error {
+		res := tx.Table("wiki_generation_checkpoints").
+			Where(
+				"checkpoint_key=? AND tenant_id=? AND knowledge_base_id=? AND "+
+					"((state='generating' AND owner_token=?) OR "+
+					"(state IN ('generated','persistence_pending') AND owner_token=? AND batch_token=?))",
+				handle.key, handle.input.TenantID, handle.input.KnowledgeBaseID,
+				handle.owner, handle.owner, handle.batch,
+			).
+			Updates(map[string]any{
+				"state":            "failed",
+				"last_error_class": reasonClass,
+				"result_json":      gorm.Expr("NULL"),
+				"result_sha256":    gorm.Expr("NULL"),
+				"updated_at":       gorm.Expr("now()"),
+			})
+		if res.Error != nil {
+			return ErrWikiCheckpointUnavailable
+		}
+		if res.RowsAffected != 1 {
+			var existing wikiCheckpointRow
+			if takeErr := tx.Table("wiki_generation_checkpoints").
+				Where("checkpoint_key=? AND tenant_id=? AND knowledge_base_id=?",
+					handle.key, handle.input.TenantID, handle.input.KnowledgeBaseID).
+				Take(&existing).Error; takeErr == nil &&
+				existing.State == "failed" && existing.LastErrorClass == reasonClass {
+				return nil
+			}
+			return ErrWikiCheckpointConflict
+		}
+		return tx.Exec(
+			`UPDATE physical_model_calls SET persistence_status='refused' WHERE tenant_id=? AND
+metadata->>'generation_id'=? AND outcome='http_success' AND body_complete=true AND
+persistence_status IN ('not_observed','generated','persistence_pending')`,
+			handle.input.TenantID,
+			handle.key,
+		).Error
+	})
+	if err == nil {
+		attachWikiRefusedKey(ctx, handle.key)
+	}
+	return err
+}
+
+// InvalidateWikiSessionCheckpointRefusal invalidates the checkpoint handle attached to the active recovery session.
+func InvalidateWikiSessionCheckpointRefusal(
+	ctx context.Context,
+	repo interfaces.WikiPageRepository,
+	reasonClass string,
+) error {
+	session, ok := ctx.Value(wikiRecoverySessionKey{}).(*wikiRecoverySession)
+	if !ok {
+		return nil
+	}
+	session.mu.Lock()
+	handle := session.handle
+	session.mu.Unlock()
+	if handle == nil {
+		return nil
+	}
+	return InvalidateWikiCheckpointRefusal(ctx, repo, handle, reasonClass)
+}
+
+// WikiKBTableProtection returns the KB's configured table_protection policy directly from storage.
+func WikiKBTableProtection(
+	ctx context.Context,
+	repo interfaces.WikiPageRepository,
+	tenantID uint64,
+	kbID string,
+) (string, error) {
+	r, ok := repo.(*wikiPageRepository)
+	if !ok || r == nil || r.db == nil {
+		return "", ErrWikiCheckpointUnavailable
+	}
+	var kb types.KnowledgeBase
+	q := privateWikiCheckpointDB(r.db.WithContext(ctx)).Select("wiki_config").Where("id=? AND deleted_at IS NULL", kbID)
+	if tenantID > 0 {
+		q = q.Where("tenant_id=?", tenantID)
+	}
+	if err := q.Take(&kb).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return "", nil
+		}
+		return "", err
+	}
+	if kb.WikiConfig == nil {
+		return "", nil
+	}
+	return kb.WikiConfig.TableProtection, nil
 }

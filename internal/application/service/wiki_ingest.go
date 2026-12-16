@@ -1639,6 +1639,183 @@ func (s *wikiIngestService) requeueFailedOps(
 	return errors.Join(settleErrs...)
 }
 
+// requeueConflictOps tracks typed snapshot/page-version conflicts separately from
+// the business fail_count budget using claim-fenced sidecar state and bounded backoff.
+func (s *wikiIngestService) requeueConflictOps(
+	ctx context.Context,
+	payload WikiIngestPayload,
+	ops []WikiPendingOp,
+	conflictClasses map[string]string,
+	kidToWikiSpan map[string]*Span,
+) (time.Duration, error) {
+	if s.pendingRepo == nil || len(ops) == 0 {
+		return 0, nil
+	}
+	pages, hasPagesRepo := s.wikiService.(*wikiPageService)
+	now := time.Now().UTC()
+	sourceRevision, _, _ := repository.WikiPhysicalSourceFingerprints(ctx, nil)
+	var (
+		settleErrs []error
+		maxBackoff time.Duration
+	)
+	for _, op := range ops {
+		if op.dbID == 0 {
+			continue
+		}
+		if !hasPagesRepo {
+			if err := s.pendingRepo.ReleaseByIDs(ctx, []int64{op.dbID}); err != nil {
+				settleErrs = append(settleErrs, fmt.Errorf("release conflict claim id=%d: %w", op.dbID, err))
+			}
+			continue
+		}
+		errClass := conflictClasses[op.KnowledgeID]
+		if errClass == "" {
+			errClass = "input_snapshot_changed"
+		}
+		state, exhausted, err := repository.RecordWikiConflictRetry(
+			ctx, pages.repo, payload.TenantID, payload.KnowledgeBaseID,
+			op.dbID, op.KnowledgeID, errClass, sourceRevision, now,
+		)
+		if err != nil {
+			logger.Warnf(ctx, "wiki ingest: failed to record conflict retry for %s (id=%d): %v",
+				op.KnowledgeID, op.dbID, err)
+			settleErrs = append(settleErrs, fmt.Errorf("record conflict retry id=%d: %w", op.dbID, err))
+			continue
+		}
+		if !exhausted {
+			var relErr error
+			if _, hasOwner := types.WikiClaimOwnerFromContext(ctx); hasOwner &&
+				repository.IsTaskPendingOpsDBRepo(s.pendingRepo) {
+				relErr = repository.ReleaseOwnedWikiPendingOp(
+					ctx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, op.dbID,
+				)
+			} else {
+				relErr = s.pendingRepo.ReleaseByIDs(ctx, []int64{op.dbID})
+			}
+			if relErr != nil {
+				logger.Warnf(ctx, "wiki ingest: failed to release conflict claim id=%d: %v", op.dbID, relErr)
+				settleErrs = append(settleErrs, fmt.Errorf("release conflict claim id=%d: %w", op.dbID, relErr))
+				continue
+			}
+			delay := state.NextEligibleAt.Sub(now)
+			if delay <= 0 {
+				delay = repository.WikiConflictBackoff(state.ConflictCount)
+			}
+			if delay > maxBackoff {
+				maxBackoff = delay
+			}
+			logger.Infof(
+				ctx,
+				"wiki ingest: deferred conflict op %s (id=%d) for %s (conflict %d/%d, class=%s)",
+				op.KnowledgeID,
+				op.dbID,
+				delay,
+				state.ConflictCount,
+				repository.WikiMaxConflictRetries,
+				errClass,
+			)
+			continue
+		}
+
+		// Exhausted conflict retries — archive atomically under claim ownership CAS
+		// without consuming business fail_count.
+		if op.Op == WikiOpIngest && s.knowledgeSvc != nil {
+			_, lookupErr := s.generationKnowledge(ctx, op.KnowledgeID)
+			if lookupErr != nil {
+				settleErrs = append(settleErrs, lookupErr)
+				continue
+			}
+		}
+		if s.deadLetterRepo == nil {
+			settleErrs = append(settleErrs, errors.New("terminal Wiki conflict failure requires durable dead letter"))
+			continue
+		}
+		logger.Warnf(
+			ctx,
+			"wiki ingest: archiving conflict op %s after %d conflicts (limit %d, class=%s)",
+			op.KnowledgeID,
+			state.ConflictCount,
+			repository.WikiMaxConflictRetries,
+			state.LastErrorClass,
+		)
+		payloadBytes, _ := json.Marshal(op)
+		lastErrMsg := fmt.Sprintf(
+			"%s: exceeded wikiMaxConflictRetries=%d class=%s source_revision=%s",
+			repository.WikiConflictExhaustedCode,
+			repository.WikiMaxConflictRetries,
+			state.LastErrorClass,
+			state.SourceRevision,
+		)
+		dl := &types.TaskDeadLetter{
+			TenantID:  payload.TenantID,
+			TaskType:  wikiTaskType,
+			Scope:     wikiTaskScope,
+			ScopeID:   payload.KnowledgeBaseID,
+			RelatedID: op.KnowledgeID,
+			Payload:   payloadBytes,
+			LastError: lastErrMsg,
+			FailCount: state.ConflictCount,
+		}
+		finalizeKID := ""
+		if op.Op == WikiOpIngest && !op.DerivedRefreshOnly {
+			finalizeKID = op.KnowledgeID
+		}
+		if repository.IsTaskPendingOpsDBRepo(s.pendingRepo) {
+			if settleErr := repository.SettleExhaustedWikiConflict(
+				ctx,
+				pages.repo,
+				s.deadLetterRepo,
+				payload.TenantID,
+				payload.KnowledgeBaseID,
+				op.dbID,
+				state.Version,
+				dl,
+				finalizeKID,
+				op.Attempt,
+			); settleErr != nil {
+				logger.Warnf(ctx, "wiki ingest: atomic conflict archive/settlement failed id=%d: %v",
+					op.dbID, settleErr)
+				settleErrs = append(settleErrs,
+					fmt.Errorf("archive conflict dead letter id=%d: %w", op.dbID, settleErr))
+				continue
+			}
+		} else {
+			if dlErr := s.deadLetterRepo.Insert(ctx, dl); dlErr != nil {
+				logger.Warnf(ctx, "wiki ingest: failed to archive conflict op %s to dead letters: %v",
+					op.KnowledgeID, dlErr)
+				settleErrs = append(settleErrs, fmt.Errorf("archive conflict dead letter id=%d: %w", op.dbID, dlErr))
+				continue
+			}
+			if delErr := s.pendingRepo.DeleteByIDs(ctx, []int64{op.dbID}); delErr != nil {
+				logger.Warnf(ctx, "wiki ingest: failed to drop exhausted conflict row id=%d: %v", op.dbID, delErr)
+				settleErrs = append(settleErrs, fmt.Errorf("drop conflict row id=%d: %w", op.dbID, delErr))
+				continue
+			}
+			if clrErr := repository.ClearWikiConflictRetry(
+				ctx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, []int64{op.dbID},
+				map[int64]int64{op.dbID: state.Version},
+			); clrErr != nil {
+				logger.Warnf(ctx, "wiki ingest: failed to clear conflict sidecar id=%d: %v", op.dbID, clrErr)
+			}
+			if finalizeKID != "" {
+				s.finalizeWikiSubtask(ctx, finalizeKID, op.Attempt)
+			}
+		}
+		span := kidToWikiSpan[op.KnowledgeID]
+		if span == nil && op.Attempt > 0 {
+			span = s.tracker().LookupSpanByName(ctx, op.KnowledgeID, op.Attempt, "postprocess.wiki")
+		}
+		if span != nil {
+			s.tracker().FailSpan(
+				ctx, span, repository.WikiConflictExhaustedCode,
+				"Wiki conflict retries exhausted; original work archived",
+				errors.New(lastErrMsg),
+			)
+		}
+	}
+	return maxBackoff, errors.Join(settleErrs...)
+}
+
 // docIngestResult captures per-document info for batch post-processing.
 type wikiIngestPageRef struct {
 	Slug  string
@@ -3164,6 +3341,11 @@ func (s *wikiIngestService) generateWithTemplateResult(
 	}
 
 	prompt := buf.String()
+	if promptTpl == agent.WikiPageModifyUserPrompt {
+		if correction := strings.TrimSpace(maskedData["RowPreservationCorrection"]); correction != "" {
+			prompt = prompt + "\n\n<row_preservation_correction>\n" + correction + "\n</row_preservation_correction>"
+		}
+	}
 	purpose := wikiPromptPurpose(promptTpl)
 	messages := []chat.Message{{Role: "user", Content: prompt}}
 	if promptTpl == agent.WikiPageModifyUserPrompt {
@@ -3386,9 +3568,18 @@ func (s *wikiIngestService) generateWithTemplateResult(
 			opts,
 		)
 		if checkpointErr != nil {
+			if errors.Is(checkpointErr, repository.ErrWikiCheckpointTableRowRefused) {
+				return nil, errors.Join(ErrWikiWriteDroppedTableRows, checkpointErr)
+			}
 			return nil, checkpointErr
 		}
 		if recovered != nil {
+			unmaskedRecovered := unmaskImageURLs(recovered.Content, urlMap)
+			if rowErr := validateWikiCheckpointOutput(ctx, unmaskedRecovered); rowErr != nil {
+				return nil, errors.Join(rowErr, s.invalidateWikiPageCheckpointRefusal(
+					ctx, handle, repository.WikiCheckpointErrorTableRowLossRefused,
+				))
+			}
 			physicalcall.NoteSourceRecoveryReuse(ctx, "page_result")
 			return wikiTemplateResult{Content: recovered.Content, FinishReason: recovered.FinishReason}, nil
 		}
@@ -3410,6 +3601,12 @@ func (s *wikiIngestService) generateWithTemplateResult(
 		result, ok := value.(wikiTemplateResult)
 		if !ok {
 			return nil, repository.ErrWikiCheckpointConflict
+		}
+		unmaskedResult := unmaskImageURLs(result.Content, urlMap)
+		if rowErr := validateWikiCheckpointOutput(ctx, unmaskedResult); rowErr != nil {
+			return nil, errors.Join(rowErr, s.invalidateWikiPageCheckpointRefusal(
+				ctx, handle, repository.WikiCheckpointErrorTableRowLossRefused,
+			))
 		}
 		if saveErr := s.saveWikiPageCheckpoint(ctx, handle, result); saveErr != nil {
 			return nil, errors.Join(saveErr, s.failWikiPageCheckpoint(ctx, handle, saveErr))

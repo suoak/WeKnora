@@ -692,6 +692,98 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	var wikiConfig *types.WikiConfig
 	wikiConfig = kb.WikiConfig
 
+	var coolingDownBackoff time.Duration
+	hasCoolingDownOps := false
+	if pages, ok := s.wikiService.(*wikiPageService); ok && s.pendingRepo != nil && payload.RecoveryPlanID == "" {
+		now := time.Now().UTC()
+		readyOps := make([]WikiPendingOp, 0, len(pendingOps))
+		var (
+			coolingIDs       []int64
+			exhaustedOps     []WikiPendingOp
+			exhaustedClasses = make(map[string]string)
+			dropIDs          = make(map[int64]struct{})
+		)
+		for _, op := range pendingOps {
+			if op.dbID <= 0 {
+				readyOps = append(readyOps, op)
+				continue
+			}
+			eligible, nextAt, state, eligErr := apprepo.CheckWikiConflictRetryEligibility(
+				ctx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, op.dbID, now,
+			)
+			if eligErr != nil {
+				return eligErr
+			}
+			if apprepo.IsWikiConflictExhausted(state) {
+				exhaustedOps = append(exhaustedOps, op)
+				if state.LastErrorClass != "" {
+					exhaustedClasses[op.KnowledgeID] = state.LastErrorClass
+				}
+				dropIDs[op.dbID] = struct{}{}
+				continue
+			}
+			if !eligible {
+				hasCoolingDownOps = true
+				coolingIDs = append(coolingIDs, op.dbID)
+				dropIDs[op.dbID] = struct{}{}
+				wait := nextAt.Sub(now)
+				if wait > coolingDownBackoff {
+					coolingDownBackoff = wait
+				}
+				continue
+			}
+			readyOps = append(readyOps, op)
+		}
+		if len(exhaustedOps) > 0 {
+			settleCtx, settleCancel := wikiIngestCleanupContext(ctx)
+			_, settleExhaustedErr := s.requeueConflictOps(
+				settleCtx, payload, exhaustedOps, exhaustedClasses, nil,
+			)
+			settleCancel()
+			if settleExhaustedErr != nil {
+				return settleExhaustedErr
+			}
+		}
+		if len(coolingIDs) > 0 {
+			if relErr := s.releaseOwnedConflictClaims(ctx, payload, coolingIDs, claimOwnership); relErr != nil {
+				return relErr
+			}
+		}
+		if len(dropIDs) > 0 {
+			filteredIDs := make([]int64, 0, len(peekedIDs))
+			for _, id := range peekedIDs {
+				if _, skip := dropIDs[id]; skip {
+					delete(claimOwnership, id)
+					continue
+				}
+				filteredIDs = append(filteredIDs, id)
+			}
+			peekedIDs = filteredIDs
+			pendingOps = readyOps
+			if len(claimOwnership) > 0 {
+				ctx = types.WithWikiClaimOwner(ctx, payload.TenantID, payload.KnowledgeBaseID, claimOwnership)
+			}
+		}
+		if len(pendingOps) == 0 {
+			claimsSettled = true
+			if hasCoolingDownOps {
+				exitStatus = "conflict_backoff_deferred"
+				followUpScheduled = s.scheduleConflictFollowUp(ctx, payload, coolingDownBackoff)
+			} else {
+				exitStatus = "conflict_exhausted_settled"
+				followCtx, followCancel := wikiIngestCleanupContext(ctx)
+				followUpScheduled = s.scheduleFollowUp(
+					followCtx, payload, wikiFollowUpDelay, batchSize, maxInflight, false,
+				)
+				followCancel()
+			}
+			return nil
+		}
+	}
+	_, hasPagesRepo := s.wikiService.(*wikiPageService)
+	canAtomicSettle := hasPagesRepo && apprepo.IsTaskPendingOpsDBRepo(s.pendingRepo) &&
+		len(claimOwnership) > 0 && payload.RecoveryPlanID == ""
+
 	activeInputs := make([]string, 0, len(pendingOps))
 	for _, op := range pendingOps {
 		if op.Op == WikiOpIngest && op.KnowledgeID != "" {
@@ -770,8 +862,11 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// 1. MAP PHASE (Parallel extraction and generation of updates)
 	var mapMu sync.Mutex
 	var failedOps []WikiPendingOp
+	var conflictOps []WikiPendingOp
+	conflictClasses := make(map[string]string)
 	slugUpdates := make(map[string][]SlugUpdate)
 	var docResults []*docIngestResult
+	atomicFinalizeAttempts := make(map[string]int)
 	var retractFolderIDs []string
 	// rateLimited flips true when any map/reduce LLM failure looks like an
 	// upstream 429/quota trip. It steers the follow-up scheduler onto the
@@ -887,7 +982,15 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			if err != nil {
 				mapMu.Lock()
 				ingestFailed++
-				failedOps = append(failedOps, op)
+				if isWikiConflictRetryError(err) {
+					conflictOps = append(conflictOps, op)
+					class := wikiConflictErrorClass(err)
+					if conflictClasses[op.KnowledgeID] != "input_snapshot_changed" {
+						conflictClasses[op.KnowledgeID] = class
+					}
+				} else {
+					failedOps = append(failedOps, op)
+				}
 				if isLikelyRateLimitError(err) {
 					rateLimited = true
 				}
@@ -935,7 +1038,13 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 				// failed. The matching +1 was seeded by
 				// KnowledgePostProcess.SetFinalizing.
 				if !op.DerivedRefreshOnly {
-					s.finalizeWikiSubtask(mapCtx, op.KnowledgeID, op.Attempt)
+					if canAtomicSettle {
+						mapMu.Lock()
+						atomicFinalizeAttempts[op.KnowledgeID] = op.Attempt
+						mapMu.Unlock()
+					} else {
+						s.finalizeWikiSubtask(mapCtx, op.KnowledgeID, op.Attempt)
+					}
 				}
 			}
 			return nil
@@ -948,7 +1057,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	if physicalcall.RecoveryBudgetDenied(ctx) {
 		return physicalcall.ErrRecoveryBudgetExhausted
 	}
-	if payload.RecoveryPlanID != "" && len(failedOps) > 0 {
+	if payload.RecoveryPlanID != "" && (len(failedOps) > 0 || len(conflictOps) > 0) {
 		return errors.New("source recovery Map stage unfinished; original operations and counters retained")
 	}
 	advanceStage("taxonomy")
@@ -992,13 +1101,23 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// reduce). requeueFailedOps' fail_count budget bounds the retries and
 	// dead-letters a document whose slug fails/stays hot permanently.
 	unappliedSlugKIDs := make(map[string]struct{})
+	unappliedFailKIDs := make(map[string]struct{})
+	unappliedConflictKIDs := make(map[string]string)
 	// collectUnapplied records every knowledge_id backing a slug we failed
 	// to apply. Caller holds no lock; it takes reduceMu itself.
-	collectUnapplied := func(updates []SlugUpdate) {
+	collectUnapplied := func(updates []SlugUpdate, conflictErr error) {
 		reduceMu.Lock()
 		for _, u := range updates {
 			if u.KnowledgeID != "" {
 				unappliedSlugKIDs[u.KnowledgeID] = struct{}{}
+				if conflictErr != nil && isWikiConflictRetryError(conflictErr) {
+					class := wikiConflictErrorClass(conflictErr)
+					if unappliedConflictKIDs[u.KnowledgeID] != "input_snapshot_changed" {
+						unappliedConflictKIDs[u.KnowledgeID] = class
+					}
+				} else {
+					unappliedFailKIDs[u.KnowledgeID] = struct{}{}
+				}
 			}
 		}
 		reduceMu.Unlock()
@@ -1051,7 +1170,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 				return nil
 			})
 			if lockErr != nil {
-				collectUnapplied(updates)
+				collectUnapplied(updates, nil)
 				// ctx cancelled (batch timeout / shutdown) — stop quietly.
 				return nil
 			}
@@ -1067,7 +1186,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 					slug,
 					wikiSlugLockWait,
 				)
-				collectUnapplied(updates)
+				collectUnapplied(updates, nil)
 				return nil
 			}
 			if reduceErr != nil {
@@ -1077,11 +1196,10 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 					reduceMu.Unlock()
 				}
 				// The page's read-modify-write failed, so this slug's update
-				// never landed. Re-queue the contributing documents (same
-				// fail_count budget as a map failure) so a later batch retries
-				// instead of silently dropping the row at trim time.
+				// never landed. Re-queue the contributing documents so a later
+				// batch retries instead of silently dropping the row at trim time.
 				logger.Warnf(reduceCtx, "wiki ingest: reduce failed for slug %s: %v", slug, reduceErr)
-				collectUnapplied(updates)
+				collectUnapplied(updates, reduceErr)
 				if isLikelyRateLimitError(reduceErr) {
 					reduceMu.Lock()
 					rateLimited = true
@@ -1211,6 +1329,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			for _, result := range docResults {
 				if result != nil {
 					unappliedSlugKIDs[result.KnowledgeID] = struct{}{}
+					unappliedFailKIDs[result.KnowledgeID] = struct{}{}
 				}
 			}
 		}
@@ -1290,6 +1409,7 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			}
 			if first {
 				unappliedSlugKIDs[op.KnowledgeID] = struct{}{}
+				unappliedFailKIDs[op.KnowledgeID] = struct{}{}
 			}
 		}
 	}
@@ -1310,10 +1430,27 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		// held — the retry (or the dead-letter drain in requeueFailedOps)
 		// releases it once the op reaches a real terminal state.
 		if _, unapplied := unappliedSlugKIDs[r.KnowledgeID]; !unapplied && !refreshOnly[r.KnowledgeID] {
-			s.finalizeWikiSubtask(ctx, r.KnowledgeID, opAttempts[r.KnowledgeID])
+			if canAtomicSettle {
+				atomicFinalizeAttempts[r.KnowledgeID] = opAttempts[r.KnowledgeID]
+			} else {
+				s.finalizeWikiSubtask(ctx, r.KnowledgeID, opAttempts[r.KnowledgeID])
+			}
 		}
 		if r.WikiSpan == nil {
 			continue
+		}
+		if _, isFail := unappliedFailKIDs[r.KnowledgeID]; !isFail {
+			if conflictClass, isConflict := unappliedConflictKIDs[r.KnowledgeID]; isConflict &&
+				conflictClass == "input_snapshot_changed" {
+				s.tracker().CancelSpan(
+					spanCtx,
+					r.WikiSpan,
+					"INPUT_SNAPSHOT_CHANGED",
+					"Source input snapshot changed during reduce; retryable",
+					apprepo.ErrWikiMCPInputsChanged,
+				)
+				continue
+			}
 		}
 		writtenPages := make([]map[string]string, 0, len(r.Pages))
 		droppedPages := make([]map[string]string, 0)
@@ -1359,11 +1496,30 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		for _, op := range failedOps {
 			failedKIDs[op.KnowledgeID] = struct{}{}
 		}
+		conflictKIDs := make(map[string]struct{}, len(conflictOps))
+		for _, op := range conflictOps {
+			conflictKIDs[op.KnowledgeID] = struct{}{}
+		}
 		for _, op := range pendingOps {
 			if _, unapplied := unappliedSlugKIDs[op.KnowledgeID]; !unapplied {
 				continue
 			}
-			if _, already := failedKIDs[op.KnowledgeID]; already {
+			if _, alreadyFailed := failedKIDs[op.KnowledgeID]; alreadyFailed {
+				continue
+			}
+			if _, isFail := unappliedFailKIDs[op.KnowledgeID]; isFail {
+				failedOps = append(failedOps, op)
+				failedKIDs[op.KnowledgeID] = struct{}{}
+				continue
+			}
+			if class, isConflict := unappliedConflictKIDs[op.KnowledgeID]; isConflict {
+				if _, alreadyConflict := conflictKIDs[op.KnowledgeID]; !alreadyConflict {
+					conflictOps = append(conflictOps, op)
+					conflictKIDs[op.KnowledgeID] = struct{}{}
+					if conflictClasses[op.KnowledgeID] != "input_snapshot_changed" {
+						conflictClasses[op.KnowledgeID] = class
+					}
+				}
 				continue
 			}
 			failedOps = append(failedOps, op)
@@ -1374,35 +1530,63 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// Build the trim set: rows that should be removed from
 	// task_pending_ops. We start from the full peekedIDs (every row we
 	// pulled, even ones de-duplicated by knowledge_id) and subtract
-	// any failed op's dbID — those need to stay in place so the
-	// requeueFailedOps path can decide between retry and dead-letter.
-	failedIDSet := make(map[int64]struct{}, len(failedOps))
+	// any failed or conflict op's dbID — those need to stay in place so
+	// requeueFailedOps / requeueConflictOps can decide between retry and archive.
+	retainedIDSet := make(map[int64]struct{}, len(failedOps)+len(conflictOps))
 	for _, op := range failedOps {
 		if op.dbID != 0 {
-			failedIDSet[op.dbID] = struct{}{}
+			retainedIDSet[op.dbID] = struct{}{}
+		}
+	}
+	for _, op := range conflictOps {
+		if op.dbID != 0 {
+			retainedIDSet[op.dbID] = struct{}{}
 		}
 	}
 	advanceStage("settle")
 	trimIDs := make([]int64, 0, len(peekedIDs))
 	for _, id := range peekedIDs {
-		if _, fail := failedIDSet[id]; fail {
+		if _, retain := retainedIDSet[id]; retain {
 			continue
 		}
 		trimIDs = append(trimIDs, id)
 	}
 	settleCtx, settleCancel := wikiIngestCleanupContext(ctx)
-	trimErr := s.trimPendingList(settleCtx, trimIDs)
+	var trimErr error
+	if canAtomicSettle {
+		if pages, ok := s.wikiService.(*wikiPageService); ok {
+			trimErr = apprepo.SettleConsumedWikiPendingOps(
+				settleCtx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, trimIDs, atomicFinalizeAttempts,
+			)
+		}
+	} else {
+		trimErr = s.trimPendingList(settleCtx, trimIDs)
+		if trimErr == nil && len(trimIDs) > 0 {
+			if pages, ok := s.wikiService.(*wikiPageService); ok {
+				if clrErr := apprepo.ClearWikiConflictRetry(
+					settleCtx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, trimIDs, nil,
+				); clrErr != nil {
+					logger.Warnf(ctx, "wiki ingest: clear conflict retry sidecar failed: %v", clrErr)
+				}
+			}
+		}
+	}
 
-	// Process failed ops: increment fail_count and dead-letter once
-	// the cap is hit. Must come AFTER trim so successful siblings are
-	// already gone from the queue — otherwise a follow-up batch could
-	// re-pick them up.
+	// Process failed ops and conflict ops separately so typed snapshot/page
+	// conflicts do not consume the business generation fail_count budget.
 	var requeueErr error
 	if len(failedOps) > 0 {
 		requeueErr = s.requeueFailedOps(settleCtx, payload, failedOps)
 	}
+	var conflictBackoff time.Duration
+	var conflictRequeueErr error
+	if len(conflictOps) > 0 {
+		conflictBackoff, conflictRequeueErr = s.requeueConflictOps(
+			settleCtx, payload, conflictOps, conflictClasses, kidToWikiSpan,
+		)
+	}
 	settleCancel()
-	if err := errors.Join(trimErr, requeueErr); err != nil {
+	if err := errors.Join(trimErr, requeueErr, conflictRequeueErr); err != nil {
 		exitStatus = "settle_failed"
 		return fmt.Errorf("wiki ingest: settle claimed rows: %w", err)
 	}
@@ -1432,6 +1616,12 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			followUpDelay,
 		)
 	}
+	if conflictBackoff > followUpDelay {
+		followUpDelay = conflictBackoff
+	}
+	if coolingDownBackoff > followUpDelay {
+		followUpDelay = coolingDownBackoff
+	}
 	followCtx, followCancel := wikiIngestCleanupContext(ctx)
 	followUpScheduled = s.scheduleFollowUp(
 		followCtx,
@@ -1441,6 +1631,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		maxInflight,
 		rateLimited,
 	)
+	if !followUpScheduled && (hasCoolingDownOps || conflictBackoff > 0) {
+		followUpScheduled = s.scheduleConflictFollowUp(followCtx, payload, followUpDelay)
+	}
 	followCancel()
 	return nil
 }
@@ -1878,7 +2071,16 @@ func (s *wikiIngestService) mapOneDocumentRecovered(
 	if err == nil {
 		if saveErr := s.saveSourceMap(ctx, cacheKey, result, updates); saveErr != nil {
 			if result != nil {
-				s.failWikiSourceRecoveryDocs(ctx, []*docIngestResult{result}, "MAP_CHECKPOINT_PERSIST_FAILED", saveErr)
+				if errors.Is(saveErr, apprepo.ErrWikiMCPInputsChanged) {
+					s.tracker().CancelSpan(
+						ctx, result.WikiSpan, "INPUT_SNAPSHOT_CHANGED",
+						"Source input snapshot changed before map checkpoint save; retryable", saveErr,
+					)
+				} else {
+					s.failWikiSourceRecoveryDocs(
+						ctx, []*docIngestResult{result}, "MAP_CHECKPOINT_PERSIST_FAILED", saveErr,
+					)
+				}
 			}
 			return nil, nil, saveErr
 		}
@@ -1931,7 +2133,12 @@ func (s *wikiIngestService) mapOneDocument(
 		types.ChunkTypeText, types.ChunkTypeImageOCR,
 	})
 	if err != nil {
-		s.tracker().FailSpan(ctx, wikiSpan, "LIST_CHUNKS_FAILED", err.Error(), err)
+		if errors.Is(err, apprepo.ErrWikiMCPInputsChanged) {
+			s.tracker().CancelSpan(ctx, wikiSpan, "INPUT_SNAPSHOT_CHANGED",
+				"Source input snapshot changed; retryable", err)
+		} else {
+			s.tracker().FailSpan(ctx, wikiSpan, "LIST_CHUNKS_FAILED", err.Error(), err)
+		}
 		return nil, nil, fmt.Errorf("get chunks: %w", err)
 	}
 	if len(chunks) == 0 {
@@ -2022,6 +2229,18 @@ func (s *wikiIngestService) mapOneDocument(
 		batchCtx,
 	)
 	if err != nil {
+		if errors.Is(err, apprepo.ErrWikiMCPInputsChanged) {
+			s.tracker().CancelSpan(ctx, extractSpan, "INPUT_SNAPSHOT_CHANGED",
+				"Source input snapshot changed during extraction; retryable", err)
+			s.tracker().CancelSpan(ctx, wikiSpan, "INPUT_SNAPSHOT_CHANGED",
+				"Source input snapshot changed; retryable", err)
+			return nil, nil, err
+		}
+		if errors.Is(err, context.Canceled) {
+			s.tracker().CancelSpan(ctx, extractSpan, "CONTEXT_CANCELED", "Wiki extraction canceled", err)
+			s.tracker().CancelSpan(ctx, wikiSpan, "CONTEXT_CANCELED", "Wiki extraction canceled", err)
+			return nil, nil, err
+		}
 		if payload.RecoveryPlanID != "" &&
 			(errors.Is(err, physicalcall.ErrOutcomeUnknown) || errors.Is(err, physicalcall.ErrLedgerUnavailable) ||
 				errors.Is(err, physicalcall.ErrRecoveryBudgetExhausted)) {
@@ -2050,8 +2269,15 @@ func (s *wikiIngestService) mapOneDocument(
 		)
 		if err != nil {
 			logger.Warnf(ctx, "wiki ingest: legacy fallback also failed for %s: %v", knowledgeID, err)
-			s.tracker().FailSpan(ctx, extractSpan, "EXTRACT_FAILED", err.Error(), err)
-			s.tracker().FailSpan(ctx, wikiSpan, "EXTRACT_FAILED", err.Error(), err)
+			if errors.Is(err, apprepo.ErrWikiMCPInputsChanged) {
+				s.tracker().CancelSpan(ctx, extractSpan, "INPUT_SNAPSHOT_CHANGED",
+					"Source input snapshot changed during extraction; retryable", err)
+				s.tracker().CancelSpan(ctx, wikiSpan, "INPUT_SNAPSHOT_CHANGED",
+					"Source input snapshot changed; retryable", err)
+			} else {
+				s.tracker().FailSpan(ctx, extractSpan, "EXTRACT_FAILED", err.Error(), err)
+				s.tracker().FailSpan(ctx, wikiSpan, "EXTRACT_FAILED", err.Error(), err)
+			}
 			return nil, nil, err
 		}
 	}
@@ -2127,6 +2353,16 @@ func (s *wikiIngestService) mapOneDocument(
 				summarySlug,
 			)
 			if err != nil {
+				if errors.Is(err, apprepo.ErrWikiMCPInputsChanged) {
+					s.tracker().CancelSpan(ctx, summarySpan, "INPUT_SNAPSHOT_CHANGED",
+						"Source input snapshot changed; retryable", err)
+					if classifySpan != nil {
+						s.tracker().CancelSpan(ctx, classifySpan, "INPUT_SNAPSHOT_CHANGED",
+							"Source input snapshot changed; retryable", err)
+					}
+					s.tracker().CancelSpan(ctx, wikiSpan, "INPUT_SNAPSHOT_CHANGED",
+						"Source input snapshot changed; retryable", err)
+				}
 				return nil, nil, err
 			}
 		}
@@ -2160,7 +2396,12 @@ func (s *wikiIngestService) mapOneDocument(
 			},
 		)
 		if summaryErr != nil {
-			s.tracker().FailSpan(ctx, summarySpan, "SUMMARY_FAILED", summaryErr.Error(), summaryErr)
+			if errors.Is(summaryErr, apprepo.ErrWikiMCPInputsChanged) {
+				s.tracker().CancelSpan(ctx, summarySpan, "INPUT_SNAPSHOT_CHANGED",
+					"Source input snapshot changed during summary; retryable", summaryErr)
+			} else {
+				s.tracker().FailSpan(ctx, summarySpan, "SUMMARY_FAILED", summaryErr.Error(), summaryErr)
+			}
 		} else {
 			sumLine, sumBody := splitSummaryLine(summaryContent)
 			s.tracker().EndSpan(ctx, summarySpan, types.JSONMap{
@@ -2277,7 +2518,12 @@ func (s *wikiIngestService) mapOneDocument(
 			knowledgeID,
 			summaryErr,
 		)
-		s.tracker().FailSpan(ctx, wikiSpan, "SUMMARY_FAILED", summaryErr.Error(), summaryErr)
+		if errors.Is(summaryErr, apprepo.ErrWikiMCPInputsChanged) {
+			s.tracker().CancelSpan(ctx, wikiSpan, "INPUT_SNAPSHOT_CHANGED",
+				"Source input snapshot changed; retryable", summaryErr)
+		} else {
+			s.tracker().FailSpan(ctx, wikiSpan, "SUMMARY_FAILED", summaryErr.Error(), summaryErr)
+		}
 		return nil, nil, fmt.Errorf("generate summary: %w", summaryErr)
 	}
 	sumLine, sumBody := splitSummaryLine(summaryContent)
@@ -2627,7 +2873,12 @@ func (s *wikiIngestService) reduceSlugUpdates(
 		spanCtx, spanCancel := wikiIngestCleanupContext(ctx)
 		defer spanCancel()
 		if err != nil {
-			s.tracker().FailSpan(spanCtx, pageSpan, "REDUCE_FAILED", err.Error(), err)
+			if errors.Is(err, apprepo.ErrWikiMCPInputsChanged) {
+				s.tracker().CancelSpan(spanCtx, pageSpan, "INPUT_SNAPSHOT_CHANGED",
+					"Source input snapshot changed during reduce; retryable", err)
+			} else {
+				s.tracker().FailSpan(spanCtx, pageSpan, "REDUCE_FAILED", err.Error(), err)
+			}
 			return
 		}
 		if !changed {
@@ -2651,6 +2902,7 @@ func (s *wikiIngestService) reduceSlugUpdates(
 		s.tracker().EndSpan(spanCtx, pageSpan, out)
 	}()
 
+	rowCorrectionAttempted := false
 	for attempt := 1; ; attempt++ {
 		if ctx.Err() != nil {
 			return false, "", false, ctx.Err()
@@ -2662,8 +2914,27 @@ func (s *wikiIngestService) reduceSlugUpdates(
 			}
 			batchCtx = s.wikiPageRetryContext(kbID, batchCtx)
 		}
+		attemptCtx, refusalTracker := withWikiRowRefusalTracker(ctx)
 		changed, affectedType, additionFailed, err = s.reduceSlugUpdatesOnce(
-			ctx, chatModel, kbID, slug, updates, tenantID, batchCtx, &page)
+			attemptCtx, chatModel, kbID, slug, updates, tenantID, batchCtx, &page)
+		if !rowCorrectionAttempted &&
+			s.canAttemptWikiRowRefusalCorrection(ctx, kbID, tenantID, updates, batchCtx, err) {
+			rowCorrectionAttempted = true
+			if sourceErr := s.checkWikiPageRetrySources(ctx, kbID, updates); sourceErr != nil {
+				return false, affectedType, additionFailed, sourceErr
+			}
+			updates, err = s.filterLiveUpdates(ctx, kbID, updates)
+			if err != nil || len(updates) == 0 {
+				return false, "", false, err
+			}
+			batchCtx = s.wikiPageRetryContext(kbID, batchCtx)
+			correctionCtx := withWikiRowCorrection(ctx, refusalTracker.priorCheckpointKey)
+			changed, affectedType, additionFailed, err = s.reduceSlugUpdatesOnce(
+				correctionCtx, chatModel, kbID, slug, updates, tenantID, batchCtx, &page)
+			if err == nil {
+				return changed, affectedType, additionFailed, nil
+			}
+		}
 		if !errors.Is(err, apprepo.ErrWikiPageConflict) || attempt >= wikiPageConflictMaxAttempts {
 			if err != nil {
 				changed = false
@@ -2810,6 +3081,16 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 				writeCtx = types.WithWikiShrinkAllowed(ctx)
 			}
 			_, err = s.wikiService.UpdatePage(writeCtx, page)
+			if err != nil && errors.Is(err, ErrWikiWriteDroppedTableRows) {
+				if wikiPageRecoveryEnabled() {
+					if invErr := s.invalidateWikiSessionCheckpointRefusal(
+						ctx, apprepo.WikiCheckpointErrorTableRowLossRefused,
+					); invErr != nil {
+						err = errors.Join(err, invErr)
+					}
+					recordWikiRowRefusalKey(ctx, apprepo.WikiSessionRefusedCheckpointKey(ctx))
+				}
+			}
 		} else {
 			_, err = s.wikiService.CreatePage(ctx, page)
 		}
@@ -3025,27 +3306,42 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 		stableIDs = append(stableIDs, contributors...)
 		usageCtx := withWikiModelUsage(ctx, types.ModelUsageOperationWikiModification, "page_modify",
 			kbID, stableIDs, contributors)
+		if exists && len(retracts) == 0 && len(additions) > 0 {
+			usageCtx = withWikiCheckpointRowValidator(
+				usageCtx, firstAddPreviousBody, firstAddPreviousBody,
+				len(firstAddSources) > 0, slugHandles.decodeContent,
+			)
+		}
+		templateData := map[string]string{
+			"HasAdditions":            hasAdditionsStr,
+			"HasRetractions":          hasRetractionsStr,
+			"PageSlug":                slug,
+			"PageTitle":               pageTitle,
+			"PageType":                pageType,
+			"PageAliases":             pageAliases,
+			"ExistingContent":         existingContent,
+			"SharedSourceContexts":    sharedSourceContexts.String(),
+			"NewContent":              newContentBuilder.String(),
+			"DeletedContent":          deletedContent.String(),
+			"RemainingSourcesContent": remainingSourcesContent.String(),
+			"AvailableSlugs":          relatedSlugs.String(),
+			"Language":                language,
+			"CustomInstructions":      batchCtx.ContentInstructions,
+			"InstructionScope":        "wiki_content",
+		}
+		if corr, isCorr := wikiRowCorrectionFromContext(ctx); isCorr && exists &&
+			len(retracts) == 0 && len(additions) > 0 {
+			templateData["RowPreservationCorrection"] = buildWikiRowCorrectionPrompt(firstAddPreviousBody)
+			usageCtx = withWikiCheckpointRetryOptions(usageCtx, apprepo.WikiCheckpointOptions{
+				MaxGenerationAttempts:     1,
+				PriorRefusedCheckpointKey: corr.priorRefusedKey,
+			})
+		}
 		updatedContent, err = s.generateWithTemplate(
 			usageCtx,
 			chatModel,
 			agent.WikiPageModifyUserPrompt,
-			map[string]string{
-				"HasAdditions":            hasAdditionsStr,
-				"HasRetractions":          hasRetractionsStr,
-				"PageSlug":                slug,
-				"PageTitle":               pageTitle,
-				"PageType":                pageType,
-				"PageAliases":             pageAliases,
-				"ExistingContent":         existingContent,
-				"SharedSourceContexts":    sharedSourceContexts.String(),
-				"NewContent":              newContentBuilder.String(),
-				"DeletedContent":          deletedContent.String(),
-				"RemainingSourcesContent": remainingSourcesContent.String(),
-				"AvailableSlugs":          relatedSlugs.String(),
-				"Language":                language,
-				"CustomInstructions":      batchCtx.ContentInstructions,
-				"InstructionScope":        "wiki_content",
-			},
+			templateData,
 		)
 		if wikiCheckpointAlreadyPersisted(err) {
 			// An earlier bounded delivery may have committed this draft before
@@ -3058,6 +3354,9 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 			return false, affectedType, true, err
 		}
 		if err != nil && wikiPageRecoveryEnabled() {
+			if errors.Is(err, ErrWikiWriteDroppedTableRows) {
+				recordWikiRowRefusalKey(ctx, apprepo.WikiSessionRefusedCheckpointKey(ctx))
+			}
 			checkpointPage, hasCheckpoint := ctx.Value(wikiCheckpointPageKey{}).(wikiCheckpointPage)
 			if hasCheckpoint && checkpointPage.eligible {
 				// A durable recovery refusal or unavailable result is unfinished
@@ -3135,6 +3434,19 @@ func (s *wikiIngestService) reduceSlugUpdatesOnce(
 				writeCtx = types.WithWikiShrinkAllowed(ctx)
 			}
 			_, err = s.wikiService.UpdatePage(writeCtx, page)
+			if err != nil && errors.Is(err, ErrWikiWriteDroppedTableRows) {
+				if wikiPageRecoveryEnabled() {
+					if invErr := s.invalidateWikiSessionCheckpointRefusal(
+						ctx, apprepo.WikiCheckpointErrorTableRowLossRefused,
+					); invErr != nil {
+						err = errors.Join(err, invErr)
+					}
+					recordWikiRowRefusalKey(ctx, apprepo.WikiSessionRefusedCheckpointKey(ctx))
+				}
+				if len(additions) > 0 {
+					additionFailed = true
+				}
+			}
 		} else {
 			_, err = s.wikiService.CreatePage(ctx, page)
 		}

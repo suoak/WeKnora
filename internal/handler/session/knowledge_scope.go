@@ -178,6 +178,20 @@ func (h *Handler) KnowledgeScopeCatalog(c *gin.Context) {
 		_ = c.Error(apperrors.NewForbiddenError("knowledge scope is not permitted"))
 		return
 	}
+	// Rollout-off keeps legacy single-workspace behavior. Return an explicit,
+	// empty capability answer without touching resolver, tenant or KB metadata
+	// so disabled deployments never enumerate cross-workspace state and do not
+	// depend on those services being healthy for ordinary Web requests.
+	if !scopedRetrievalWired {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"data": gin.H{
+				"workspaces":               []knowledgeScopeCatalogWorkspace{},
+				"scoped_retrieval_enabled": false,
+			},
+		})
+		return
+	}
 	if h.webWorkspaceAccess == nil {
 		_ = c.Error(apperrors.NewInternalServerError("knowledge scope is unavailable"))
 		return
@@ -259,7 +273,8 @@ func (h *Handler) KnowledgeScopeCatalog(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"workspaces": workspaces,
+			"workspaces":               workspaces,
+			"scoped_retrieval_enabled": scopedRetrievalWired,
 		},
 	})
 }

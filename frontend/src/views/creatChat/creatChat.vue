@@ -262,6 +262,8 @@ async function createNewSession(value: string, modelId: string, mentionedItems: 
         rawMemberships: () => authStore.memberships,
         ensureAuthMe: () => authStore.ensureAuthMe(),
         currentTenantId: currentTid,
+        scopedRetrievalEnabled: () => scopeCatalogStore.scopedRetrievalEnabled,
+        storeScopeExplicit: settingsStore.knowledgeScopeExplicit,
         catalogStatus: () => scopeCatalogStore.status,
         catalogWorkspaces: () => scopeCatalogStore.workspaces,
         catalogErrorMessage: () => scopeCatalogStore.errorMessage,

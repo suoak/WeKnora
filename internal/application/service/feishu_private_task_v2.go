@@ -2,8 +2,10 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -33,13 +35,18 @@ func (s *FeishuPersonalService) WrapPrivateTaskHandler(
 }
 
 type privateTaskBinding struct {
-	Attempt           int    `json:"attempt,omitempty"`
-	TenantID          uint64 `json:"tenant_id"`
-	KnowledgeBaseID   string `json:"knowledge_base_id"`
-	KBID              string `json:"kb_id"`
-	KnowledgeID       string `json:"knowledge_id"`
-	ChunkID           string `json:"chunk_id"`
-	PersonalAttemptID string `json:"personal_attempt_id"`
+	ManualTask          bool   `json:"-"`
+	ManualRefresh       bool   `json:"-"`
+	ManualContentHash   string `json:"-"`
+	ManualContentSHA256 string `json:"manual_content_sha256,omitempty"`
+	ManualVersion       int    `json:"manual_version,omitempty"`
+	Attempt             int    `json:"attempt,omitempty"`
+	TenantID            uint64 `json:"tenant_id"`
+	KnowledgeBaseID     string `json:"knowledge_base_id"`
+	KBID                string `json:"kb_id"`
+	KnowledgeID         string `json:"knowledge_id"`
+	ChunkID             string `json:"chunk_id"`
+	PersonalAttemptID   string `json:"personal_attempt_id"`
 }
 
 func (s *FeishuPersonalService) privateTaskContext(ctx context.Context, task *asynq.Task) (context.Context, error) {
@@ -57,6 +64,25 @@ func (s *FeishuPersonalService) privateTaskContext(ctx context.Context, task *as
 	var binding privateTaskBinding
 	if err := json.Unmarshal(task.Payload(), &binding); err != nil {
 		return ctx, errors.Join(err, asynq.SkipRetry)
+	}
+	if task.Type() == types.TypeManualProcess {
+		var payload types.ManualProcessPayload
+		if err := json.Unmarshal(task.Payload(), &payload); err != nil {
+			return ctx, errors.Join(err, asynq.SkipRetry)
+		}
+		binding.ManualTask = true
+		binding.ManualContentHash = fmt.Sprintf("%x", sha256.Sum256([]byte(payload.Content)))
+		binding.ManualContentSHA256 = ""
+	} else if task.Type() == types.TypeSummaryGeneration {
+		var payload types.SummaryGenerationPayload
+		if err := json.Unmarshal(task.Payload(), &payload); err != nil {
+			return ctx, errors.Join(err, asynq.SkipRetry)
+		}
+		if payload.Refresh {
+			binding.ManualRefresh = true
+			binding.ManualVersion = payload.ManualVersion
+			binding.ManualContentSHA256 = payload.ManualContentSHA256
+		}
 	}
 	if binding.PersonalAttemptID != "" {
 		return ctx, nil // PersonalRecovery validates its own durable identity/lease.
