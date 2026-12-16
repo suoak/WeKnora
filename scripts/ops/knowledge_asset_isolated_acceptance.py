@@ -59,6 +59,56 @@ def digest(value):
                                      ensure_ascii=False).encode()).hexdigest()
 
 
+def parse_timestamp(value):
+    """Python 3.9-compatible, timezone-aware parsing for every serving timestamp."""
+    import datetime
+
+    if not isinstance(value, str):
+        raise ValueError('INVALID_TIMESTAMP')
+    stamp = datetime.datetime.fromisoformat(value[:-1] + '+00:00' if value.endswith('Z') else value)
+    if stamp.tzinfo is None or stamp.utcoffset() is None:
+        raise ValueError('TIMESTAMP_ZONE_REQUIRED')
+    return stamp
+
+
+def published_bindings(service, default_port):
+    """Only Docker's resolved bindings attest a published port; requests may be ephemeral."""
+    import ipaddress
+
+    ports = service.get('NetworkSettings', {}).get('Ports')
+    if not isinstance(ports, dict):
+        raise Blocked('PUBLISHED_PORT_METADATA_UNAVAILABLE')
+    key = str(default_port) + '/tcp'
+    bindings = ports.get(key)
+    requested = (service.get('HostConfig', {}).get('PortBindings') or {}).get(key)
+    if requested and not bindings:
+        raise Blocked('PUBLISHED_PORT_METADATA_UNAVAILABLE')
+    if bindings is None:
+        return []
+    if not isinstance(bindings, list):
+        raise Blocked('PUBLISHED_PORT_METADATA_INVALID')
+    resolved = []
+    for binding in bindings:
+        try:
+            raw_address = binding['HostIp']
+            if not isinstance(raw_address, str):
+                raise ValueError('invalid address')
+            address = ipaddress.ip_address(raw_address)
+            raw_port = binding['HostPort']
+            if not isinstance(raw_port, str) or not raw_port.isascii() or not raw_port.isdecimal():
+                raise ValueError('invalid port')
+            port = int(raw_port)
+            if not 1 <= port <= 65535:
+                raise ValueError('invalid port')
+        except (KeyError, TypeError, ValueError):
+            raise Blocked('PUBLISHED_PORT_METADATA_INVALID') from None
+        item = (address, port)
+        if item in resolved:
+            raise Blocked('PUBLISHED_PORT_METADATA_AMBIGUOUS')
+        resolved.append(item)
+    return resolved
+
+
 def service_endpoint(host, port, service, peer, default_port):
     """Resolve Docker aliases only on shared networks, and IP/published endpoints explicitly."""
     import ipaddress
@@ -69,6 +119,7 @@ def service_endpoint(host, port, service, peer, default_port):
             return str(getattr(address, 'ipv4_mapped', None) or address)
         except ValueError:
             return value.lower().rstrip('.')
+    bindings = published_bindings(service, default_port)
     host = normalized(host)
     mapped = []
     for entry in peer.get('HostConfig', {}).get('ExtraHosts') or []:
@@ -83,19 +134,30 @@ def service_endpoint(host, port, service, peer, default_port):
                      for item in (peer['NetworkSettings']['Networks'] or {}).values())
         aliases = {service['Name'].lstrip('/').lower().rstrip('.'),
                    *(v.lower().rstrip('.') for v in network.get('Aliases') or [])}
-        if shared and host in aliases and port == default_port:
+        if shared and host != 'localhost' and host in aliases and port == default_port:
             return True
-    ports = service.get('HostConfig', {}).get('PortBindings') or {}
-    for binding in ports.get(str(default_port) + '/tcp') or []:
-        bound_host = binding['HostIp']
-        hosts = {host, *mapped}
-        if 'host-gateway' in hosts:
-            hosts.add('172.30.232.42')
-        if host in ['localhost', '127.0.0.1', '::1'] and peer.get('HostConfig', {}).get('NetworkMode') != 'host':
+    hosts = {host, *mapped}
+    if 'host-gateway' in hosts:
+        hosts.add('172.30.232.42')
+    # No DNS/network request: localhost conservatively represents both standard
+    # loopbacks. Each candidate must still match its own published IP family.
+    if 'localhost' in hosts:
+        hosts.update(['127.0.0.1', '::1'])
+    host_network = peer.get('HostConfig', {}).get('NetworkMode') == 'host'
+    for value in hosts:
+        try:
+            address = ipaddress.ip_address(value)
+            address = getattr(address, 'ipv4_mapped', None) or address
+        except ValueError:
             continue
-        if port == int(binding['HostPort']) and (bound_host in hosts or
-                '172.30.232.42' in hosts and bound_host in ['0.0.0.0', '::', '']):
-            return True
+        if address.is_loopback and not host_network:
+            continue
+        for bound, published_port in bindings:
+            if port != published_port or address.version != bound.version:
+                continue
+            if address == bound or bound.is_unspecified and (
+                    address == ipaddress.ip_address('172.30.232.42') or host_network and address.is_loopback):
+                return True
     return False
 
 
@@ -212,8 +274,7 @@ def validate_seeds(new, earliest):
         if table == 'model_catalog_configs':
             stamp = row.pop('updated_at', None)
             try:
-                if not stamp or not datetime.datetime.fromisoformat(earliest) <= datetime.datetime.fromisoformat(stamp) <= \
-                        datetime.datetime.fromisoformat(new['server_now']):
+                if not stamp or not parse_timestamp(earliest) <= parse_timestamp(stamp) <= parse_timestamp(new['server_now']):
                     raise ValueError('timestamp outside preparation')
             except (TypeError, ValueError):
                 raise Blocked('MIGRATION_SEED_TIMESTAMP_NOT_FRESH') from None
@@ -224,10 +285,9 @@ def validate_seeds(new, earliest):
         raise Blocked('FRESH_ROLLOUT_SINGLETON_REQUIRED')
     row = dict(rollout[0])
     try:
-        stamps = [datetime.datetime.fromisoformat(row.pop(key).replace('Z', '+00:00'))
+        stamps = [parse_timestamp(row.pop(key))
                   for key in ['value', 'created_at', 'updated_at']]
-        if len(set(stamps)) != 1 or not datetime.datetime.fromisoformat(earliest) <= stamps[0] <= \
-                datetime.datetime.fromisoformat(new['server_now']):
+        if len(set(stamps)) != 1 or not parse_timestamp(earliest) <= stamps[0] <= parse_timestamp(new['server_now']):
             raise Blocked('FRESH_ROLLOUT_TIMESTAMP_MISMATCH')
     except (KeyError, ValueError, TypeError, AttributeError):
         raise Blocked('FRESH_ROLLOUT_TIMESTAMP_MISMATCH') from None
@@ -557,9 +617,12 @@ def remote_probe():
     readiness = None
     if p['phase'] == 'verify':
         import urllib.request
+        if set(target) != {'app', 'frontend', 'docreader'}:
+            raise Blocked('EXACT_THREE_TARGET_COMPONENTS_REQUIRED')
         for record in target.values():
             target_ready(record)
-        assert set(target) == {'app', 'frontend', 'docreader'} and staged is not None
+        if staged is None:
+            raise Blocked('VALIDATED_TARGET_IMAGES_NOT_STAGED')
         assert target['app']['Image'] == staged['images']['app']['id'] and target_binary == staged['binary_sha256']
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -571,8 +634,8 @@ def remote_probe():
         if old['source_id_local_sessions'] or len(old['auth_tokens']) != 1:
             raise Blocked('READINESS_REQUIRES_SUPPORTED_CURRENT_SESSION')
         access = old['auth_tokens'][0]
-        if access['is_revoked'] or access['token_type'] != 'access_token' or datetime.datetime.fromisoformat(
-                access['expires_at']) <= datetime.datetime.fromisoformat(old['server_now']):
+        if access['is_revoked'] or access['token_type'] != 'access_token' or parse_timestamp(
+                access['expires_at']) <= parse_timestamp(old['server_now']):
             raise Blocked('READINESS_CURRENT_ACCESS_DENIED')
         token = access['token']
         request = urllib.request.Request(origin + '/api/v1/system/info', headers={'Authorization': 'Bearer ' + token})
@@ -618,8 +681,8 @@ def auth_checks(snapshot):
             data['tenants'][0]['status'] != 'active' or data['tenants'][0]['deleted_at'] or
             token['is_revoked'] or token['token_type'] != 'access_token'):
         raise Blocked('CURRENT_AUTHORITY_DENIED')
-    now = datetime.datetime.fromisoformat(data['server_now'].replace('Z', '+00:00'))
-    if datetime.datetime.fromisoformat(token['expires_at'].replace('Z', '+00:00')) <= now:
+    now = parse_timestamp(data['server_now'])
+    if parse_timestamp(token['expires_at']) <= now:
         raise Blocked('CURRENT_TOKEN_EXPIRED_REINSPECT_AFTER_NORMAL_LOGIN')
     if data['source_id_local_sessions']:
         raise Blocked('LOCAL_SID_POLICY_CLOSURE_REQUIRES_EXACT_REVIEW_NO_SESSION_SHORTCUT')
@@ -628,7 +691,7 @@ def auth_checks(snapshot):
             raise Blocked('EXACT_EXTERNAL_IDENTITY_REQUIRED')
         session = data['source_id_sessions'][0]
         if session['revoked'] or not session['session_index_hash'] or \
-                datetime.datetime.fromisoformat(session['expires_at'].replace('Z', '+00:00')) <= now:
+                parse_timestamp(session['expires_at']) <= now:
             raise Blocked('CURRENT_EXTERNAL_SESSION_DENIED')
     if not data['models'] or len(data['models']) > 64:
         raise Blocked('BOUNDED_APPROVED_MODEL_SET_REQUIRED')
@@ -689,8 +752,7 @@ def validate(phase, sealed, live):
         raise Blocked('VALIDATED_TARGET_IMAGES_NOT_STAGED')
     if live['stage']['migrations'] != live['installed_migrations']:
         raise Blocked('TARGET_MIGRATION_CHAIN_DIFF_REQUIRES_NEW_SCHEMA_REVIEW')
-    elapsed = (datetime.datetime.fromisoformat(live['old']['server_now']) -
-               datetime.datetime.fromisoformat(baseline['old']['server_now'])).total_seconds()
+    elapsed = (parse_timestamp(live['old']['server_now']) - parse_timestamp(baseline['old']['server_now'])).total_seconds()
     if not 0 <= elapsed <= 3600:
         raise Blocked('MANIFEST_EXPIRED_REINSPECT')
     old = live['components']
@@ -885,7 +947,8 @@ def main():
                       'resource_guard': host.resource_guard_source()}
             stored = login = None
         definitions = '\n'.join(inspect.getsource(function) for function in [
-            Blocked, service_endpoint, classify_consumers, consumer_state, target_ready, empty_root_state, remote_probe])
+            Blocked, parse_timestamp, published_bindings, service_endpoint, classify_consumers,
+            consumer_state, target_ready, empty_root_state, remote_probe])
         code = 'PARAMS=' + repr(params) + '\n' + definitions + '''
 try:
     remote_probe()
