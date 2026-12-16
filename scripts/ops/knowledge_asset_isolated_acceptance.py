@@ -39,7 +39,7 @@ EMPTY_TABLES = ['knowledge_bases', 'knowledges', 'chunks', 'resources', 'resourc
                 'feishu_personal_attempts', 'feishu_legacy_resources', 'tenant_api_keys',
                 'feishu_personal_resources', 'feishu_personal_grant_epochs', 'feishu_legacy_attempts',
                 'vector_stores', 'task_dead_letters', 'knowledge_asset_lifecycles', 'knowledge_asset_wiki_holds']
-PHASES = ['attest-mount-repair', 'inspect', 'reinspect-prepared', 'validate-prepare', 'validate-cutover', 'verify']
+PHASES = ['authorize-app2-start', 'verify-authorized-app2', 'attest-mount-repair', 'inspect', 'reinspect-prepared', 'validate-prepare', 'validate-cutover', 'verify']
 SEED_ROWS = {
     'model_catalog_configs': {'id': 1, 'version': 0, 'overlay': {'providers': {}}, 'history': [], 'updated_by': ''},
     'source_id_link_policy_state': {'id': 1, 'enabled': True},
@@ -1071,7 +1071,11 @@ def validate_mount_incident_current(sealed, live):
             incident['historical_full_tree_bytes'] != 'NOT_PROVEN':
         raise Blocked('LINKED_CREATE_ONLY_MOUNT_INCIDENT_REQUIRED')
     now = max(parse_timestamp(live['observed_utc']), parse_timestamp(live['old']['server_now']))
-    if not parse_timestamp(incident['contained_utc']) <= now <= parse_timestamp(incident['deadline_utc']) or \
+    authorized = sealed.get('app2_clearance')
+    if authorized:
+        validate_app2_clearance(authorized, live)
+    limit = AUTHORIZED_APP2_DEADLINE if authorized else incident['deadline_utc']
+    if not parse_timestamp(incident['contained_utc']) <= now <= parse_timestamp(limit) or \
             parse_timestamp(incident['deadline_utc']) - parse_timestamp(incident['contained_utc']) != datetime.timedelta(hours=1):
         raise Blocked('FIXED_MOUNT_REPAIR_DEADLINE_EXPIRED')
     admission = live.get('resource_admission', {})
@@ -1125,6 +1129,85 @@ def attest_mount_repair(sealed, live, incident):
             'historical_full_tree_bytes': 'NOT_PROVEN',
             'original_restart_policy': sealed['inventory']['components']['app']['HostConfig']['RestartPolicy'],
             'provisional_restart_policy': {'Name': 'no', 'MaximumRetryCount': 0}}
+
+
+AUTHORIZED_APP2_ID = '400ed3efa26adb602f4cc1808104b992f782c730d73731f207c2a17153453cc3'
+AUTHORIZED_APP2_DEADLINE = '2026-12-16T03:40:00+00:00'
+AUTHORIZED_APP2_INSTRUCTION = '接受这个限制，启动隔离应用，继续验收，旧数据保持只读。'
+AUTHORIZED_APP2_RECEIPT_HASH = '40735e685fb41b36e6db6183e1c153325930968d1c09bcd73200858ee2170b30'
+
+
+def load_app2_start_clearance(packet, sealed, incident):
+    """A distinct exact user-authorized operation; old CREATE_ONLY proof stays false."""
+    if set(packet) != {'protocol', 'user_instruction', 'app2_id', 'source_sha', 'deadline_utc', 'last_attestation'} or \
+            packet['protocol'] != 'knowhub-authorized-app2/v1' or \
+            packet['user_instruction'] != AUTHORIZED_APP2_INSTRUCTION or packet['app2_id'] != AUTHORIZED_APP2_ID or \
+            packet['source_sha'] != '3d42dd733d32f8f0dd7cd468f1717291251484ca' or \
+            packet['deadline_utc'] != AUTHORIZED_APP2_DEADLINE or digest(sealed) != MOUNT_INCIDENT_MANIFEST or \
+            incident['original_manifest_sha256'] != MOUNT_INCIDENT_MANIFEST:
+        raise Blocked('EXACT_USER_AUTHORIZED_APP2_CLEARANCE_REQUIRED')
+    ref = packet['last_attestation']
+    if set(ref) != {'path', 'sha256'} or ref['sha256'] != AUTHORIZED_APP2_RECEIPT_HASH:
+        raise Blocked('PINNED_APP2_CREATED_ATTESTATION_REQUIRED')
+    receipt = read_pinned_json(ref['path'], ref['sha256'])
+    prior = receipt['attestation']['repair_attestation']
+    if receipt['attestation']['status'] != 'PASS' or prior['replacement_id'] != AUTHORIZED_APP2_ID or \
+            prior['start_allowed'] is not False or prior['original_manifest_sha256'] != MOUNT_INCIDENT_MANIFEST or \
+            prior['incident_packet_sha256'] != incident['incident_packet_sha256']:
+        raise Blocked('APP2_CREATED_ATTESTATION_LINEAGE_MISMATCH')
+    return {'protocol': packet['protocol'], 'app2_id': AUTHORIZED_APP2_ID,
+            'source_sha': packet['source_sha'], 'deadline_utc': AUTHORIZED_APP2_DEADLINE,
+            'accepted_historical_limits': True, 'historical_full_tree_bytes': 'NOT_PROVEN',
+            'user_instruction': AUTHORIZED_APP2_INSTRUCTION,
+            'last_attestation_sha256': AUTHORIZED_APP2_RECEIPT_HASH}
+
+
+def validate_app2_clearance(clearance, live):
+    if not clearance or clearance.get('protocol') != 'knowhub-authorized-app2/v1' or \
+            clearance.get('app2_id') != AUTHORIZED_APP2_ID or \
+            clearance.get('deadline_utc') != AUTHORIZED_APP2_DEADLINE or \
+            clearance.get('source_sha') != '3d42dd733d32f8f0dd7cd468f1717291251484ca' or \
+            clearance.get('user_instruction') != AUTHORIZED_APP2_INSTRUCTION or \
+            clearance.get('last_attestation_sha256') != AUTHORIZED_APP2_RECEIPT_HASH or \
+            clearance.get('accepted_historical_limits') is not True or \
+            clearance.get('historical_full_tree_bytes') != 'NOT_PROVEN':
+        raise Blocked('EXACT_USER_AUTHORIZED_APP2_CLEARANCE_REQUIRED')
+    now = max(parse_timestamp(live['observed_utc']), parse_timestamp(live['old']['server_now']))
+    if not parse_timestamp('2026-12-16T03:06:57.073871+00:00') <= now <= parse_timestamp(AUTHORIZED_APP2_DEADLINE):
+        raise Blocked('AUTHORIZED_APP2_OPERATION_WINDOW_EXPIRED')
+    target = live['target'].get('app', {})
+    if target.get('Id') != AUTHORIZED_APP2_ID or target.get('HostConfig', {}).get('RestartPolicy') != \
+            {'Name': 'no', 'MaximumRetryCount': 0}:
+        raise Blocked('EXACT_APP2_WITH_RESTART_DISABLED_REQUIRED')
+
+
+def attest_authorized_app2(sealed, live, incident, clearance, phase='authorize-app2-start'):
+    import copy
+
+    if phase not in ['authorize-app2-start', 'verify-authorized-app2'] or digest(sealed) != MOUNT_INCIDENT_MANIFEST:
+        raise Blocked('EXACT_AUTHORIZED_APP2_PHASE_REQUIRED')
+    scoped = copy.deepcopy(sealed)
+    scoped['mount_incident'], scoped['app2_clearance'] = incident, clearance
+    validate(phase, scoped, live)
+    return {'protocol': 'knowhub-authorized-app2-operation/v1', 'app2_id': AUTHORIZED_APP2_ID,
+            'deadline_utc': AUTHORIZED_APP2_DEADLINE, 'validated_utc': live['observed_utc'],
+            'source_sha': clearance['source_sha'], 'last_attestation_sha256': AUTHORIZED_APP2_RECEIPT_HASH,
+            'operation': 'START' if phase == 'authorize-app2-start' else 'VERIFY',
+            'accepted_historical_limits': True, 'historical_full_tree_bytes': 'NOT_PROVEN'}
+
+
+def assert_authorized_app2_operation(proof, operation):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if operation not in ['START', 'VERIFY'] or proof.get('protocol') != 'knowhub-authorized-app2-operation/v1' or \
+            proof.get('operation') != operation or proof.get('app2_id') != AUTHORIZED_APP2_ID or \
+            proof.get('deadline_utc') != AUTHORIZED_APP2_DEADLINE or \
+            proof.get('source_sha') != '3d42dd733d32f8f0dd7cd468f1717291251484ca' or \
+            proof.get('last_attestation_sha256') != AUTHORIZED_APP2_RECEIPT_HASH or \
+            proof.get('accepted_historical_limits') is not True or \
+            proof.get('historical_full_tree_bytes') != 'NOT_PROVEN' or \
+            now > parse_timestamp(AUTHORIZED_APP2_DEADLINE) or \
+            not 0 <= (now - parse_timestamp(proof['validated_utc'])).total_seconds() <= 120:
+        raise Blocked('FRESH_EXACT_AUTHORIZED_APP2_OPERATION_REQUIRED')
 
 
 def assert_mount_repair_operation(attestation, operation):
@@ -1698,7 +1781,7 @@ def remote_probe():
         target_network_records[name] = {'Name': name, 'Id': records[0]['Id']}
     incident_app = None
     if p.get('incident_app_id'):
-        if p['phase'] != 'attest-mount-repair' or p['incident_app_id'] != \
+        if p['phase'] not in ['attest-mount-repair', 'authorize-app2-start', 'verify-authorized-app2'] or p['incident_app_id'] != \
                 '6b1403bddacbee2a0b9442bf0a5bb91831611942127e273db4cfcba982c761bd':
             raise Blocked('EXACT_CREATE_ONLY_INCIDENT_SCOPE_REQUIRED')
         incident_app = docker(p['incident_app_id'])
@@ -1722,7 +1805,7 @@ def remote_probe():
                                  'database': parsed.path[1:], 'direction': arguments[-1]}
 
     readiness = None
-    if p['phase'] == 'verify':
+    if p['phase'] in ['verify', 'verify-authorized-app2']:
         import urllib.request
         if set(target) != {'app', 'frontend', 'docreader'}:
             raise Blocked('EXACT_THREE_TARGET_COMPONENTS_REQUIRED')
@@ -1871,10 +1954,16 @@ def validate(phase, sealed, live):
         raise Blocked('TARGET_MIGRATION_CHAIN_DIFF_REQUIRES_NEW_SCHEMA_REVIEW')
     issued = sealed.get('reinspection', {}).get('validated_at', baseline['old']['server_now'])
     elapsed = (parse_timestamp(live['old']['server_now']) - parse_timestamp(issued)).total_seconds()
-    repair = phase == 'attest-mount-repair'
+    authorized_phase = phase in ['authorize-app2-start', 'verify-authorized-app2']
+    authorized_running = phase == 'verify-authorized-app2'
+    if authorized_phase:
+        validate_app2_clearance(sealed.get('app2_clearance'), live)
+    elif sealed.get('app2_clearance'):
+        raise Blocked('CLEARANCE_NOT_VALID_FOR_LEGACY_PHASE')
+    repair = phase == 'attest-mount-repair' or authorized_phase
     incident = validate_mount_incident_current(sealed, live) if repair else None
     post_start = phase == 'verify' or repair
-    if elapsed < 0 or phase not in ['reinspect-prepared', 'attest-mount-repair'] and elapsed > 3600:
+    if elapsed < 0 or phase not in ['reinspect-prepared', 'attest-mount-repair', 'authorize-app2-start', 'verify-authorized-app2'] and elapsed > 3600:
         raise Blocked('MANIFEST_EXPIRED_REINSPECT')
     old = live['components']
     for key, original in baseline['components'].items():
@@ -1883,7 +1972,7 @@ def validate(phase, sealed, live):
                 sorted(original['Mounts'], key=lambda m: m['Destination']):
             raise Blocked('ORIGINAL_RUNTIME_CONFIG_OR_MOUNT_DRIFT')
         expected_host = dict(original['HostConfig'])
-        if phase in ['validate-cutover', 'verify', 'attest-mount-repair']:
+        if phase in ['validate-cutover', 'verify', 'attest-mount-repair', 'authorize-app2-start', 'verify-authorized-app2']:
             expected_host['RestartPolicy'] = {'Name': 'no', 'MaximumRetryCount': 0}
         if old[key]['HostConfig'] != expected_host:
             raise Blocked('ORIGINAL_HOST_SETTINGS_DRIFT')
@@ -1963,6 +2052,13 @@ def validate(phase, sealed, live):
         if live['target']:
             raise Blocked('UNKNOWN_PARTIAL_TARGET_CONTAINERS_NO_AUTOMATIC_RESUME')
         return
+    if authorized_running:
+        if set(live['target']) != {'app', 'frontend', 'docreader'} or \
+                live['target_binary_sha256'] != '7c015ccee0d664504e0e466781687bca6d6cee2a75aa0163711f38bff20fb30b' or \
+                live['target_binary_sha256'] != live['stage']['binary_sha256'] or \
+                live['http_readiness'] != {'health_status': 200, 'info_status': 200,
+                                          'commit_id': sealed['params']['target_sha'], 'db_version': '3072'}:
+            raise Blocked('AUTHORIZED_APP2_RUNNING_PROOF_REQUIRED')
     if repair:
         if not {'frontend', 'docreader'} <= set(live['target']) <= {'app', 'frontend', 'docreader'}:
             raise Blocked('EXACT_RETAINED_PEERS_REQUIRED')
@@ -1979,7 +2075,7 @@ def validate(phase, sealed, live):
     for component, target in live['target'].items():
         if repair and component == 'app' and target['Id'] == MOUNT_INCIDENT_APP1:
             continue  # Already checked as contained UNSAFE evidence, never a verified runtime.
-        if not (repair and component == 'app'):
+        if not (repair and component == 'app' and not authorized_running):
             target_ready(target)
         prior = baseline['components'][component]
         expected = dict(prior['Config'])
@@ -2002,14 +2098,14 @@ def validate(phase, sealed, live):
         if actual != expected or target['Image'] != live['stage']['images'][component]['id']:
             raise Blocked('TARGET_PINNED_RUNTIME_OR_EXACT_CONFIG_DELTA_MISMATCH')
         changes = baseline['bind_deltas'][component]
-        if repair and component == 'app':
+        if repair and component == 'app' and not authorized_running:
             pre_start_mount_gate(prior, target, changes, expected, live['stage']['images'][component]['id'],
                                  live['target_names'][component], create_only=True,
                                  network_records={name: live.get('target_network_records', {}).get(name)
                                                   for name in target['NetworkSettings']['Networks']})
             continue  # Created-only gate checked aliases and independently attested empty IDs.
         else:
-            verify_isolation_mounts(prior, target, changes)
+            verify_isolation_mounts(prior, target, changes, create_only=authorized_running and component == 'app')
         if set(target['NetworkSettings']['Networks']) != set(prior['NetworkSettings']['Networks']):
             raise Blocked('TARGET_NETWORK_IDENTITY_DRIFT')
         for network, attached in target['NetworkSettings']['Networks'].items():
@@ -2034,6 +2130,8 @@ def main():
     parser.add_argument('--vendor-proof-sha256')
     parser.add_argument('--preparation-evidence', type=Path)
     parser.add_argument('--preparation-evidence-sha256')
+    parser.add_argument('--start-clearance', type=Path)
+    parser.add_argument('--start-clearance-sha256')
     parser.add_argument('--incident-evidence', type=Path)
     parser.add_argument('--incident-evidence-sha256')
     parser.add_argument('--lease-pid', type=int, help='actual root lease-holding process PID; validators check /proc/locks')
@@ -2061,6 +2159,7 @@ def main():
     sealed = None
     live = None
     incident_context = None
+    start_clearance = None
     try:
         if args.phase != 'inspect':
             if not args.manifest or not re.fullmatch('[0-9a-f]{64}', args.manifest_sha256 or ''):
@@ -2080,12 +2179,17 @@ def main():
                 packet = read_pinned_json(args.preparation_evidence, args.preparation_evidence_sha256)
                 sealed['preparation_link'] = preparation_link(packet, sealed, args.manifest_sha256)
                 sealed['preparation_link']['packet_sha256'] = args.preparation_evidence_sha256
-            if args.phase == 'attest-mount-repair':
+            if args.phase in ['attest-mount-repair', 'authorize-app2-start', 'verify-authorized-app2']:
                 if not args.incident_evidence:
                     raise Blocked('MOUNT_INCIDENT_PACKET_REQUIRED')
                 packet = read_pinned_json(args.incident_evidence, args.incident_evidence_sha256)
                 incident_context = load_mount_incident(packet, sealed, args.manifest_sha256,
                                                       lambda raw: acceptance.crypto.crypt(raw, False))
+            if args.phase in ['authorize-app2-start', 'verify-authorized-app2']:
+                if not args.start_clearance:
+                    raise Blocked('APP2_START_CLEARANCE_PACKET_REQUIRED')
+                start_packet = read_pinned_json(args.start_clearance, args.start_clearance_sha256)
+                start_clearance = load_app2_start_clearance(start_packet, sealed, incident_context)
             params = sealed['params']
             check_params(params, args, host)
             if not args.lease_pid or args.lease_pid < 2:
@@ -2151,7 +2255,10 @@ except Exception as error:
             receipt['status'] = 'PARTIAL' if live['stage'] is None else 'PASS'
             receipt['target_stage'] = 'NOT_RUN' if live['stage'] is None else 'PINNED'
         else:
-            if args.phase == 'attest-mount-repair':
+            if args.phase in ['authorize-app2-start', 'verify-authorized-app2']:
+                receipt['authorized_app2_attestation'] = attest_authorized_app2(
+                    sealed, live, incident_context, start_clearance, args.phase)
+            elif args.phase == 'attest-mount-repair':
                 receipt['repair_attestation'] = attest_mount_repair(sealed, live, incident_context)
             else:
                 validate(args.phase, sealed, live)
