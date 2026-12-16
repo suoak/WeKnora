@@ -57,6 +57,12 @@ test('scope rollout capability requires an explicit server boolean true', () => 
   assert.equal(parseKnowledgeScopeCatalogResponse({
     success: true, data: { workspaces: [], scoped_retrieval_enabled: true },
   }).scoped_retrieval_enabled, true)
+  const earlyFalse = parseKnowledgeScopeCatalogResponse({
+    success: true,
+    data: { workspaces: [], scoped_retrieval_enabled: false },
+  })
+  assert.deepEqual(earlyFalse.workspaces, [])
+  assert.equal(earlyFalse.scoped_retrieval_enabled, false)
 })
 
 test('knowledge scope catalog endpoint uses authenticated session route only', () => {

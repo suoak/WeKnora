@@ -68,6 +68,8 @@ import {
 import {
   buildAgentScopeBoundary,
   prepareWebKnowledgeScopeForAction,
+  resolveWebScopeKnowledgeBaseLoadMode,
+  resolveWebScopeMentionLoadMode,
 } from '@/utils/webKnowledgeScopeSubmission';
 import { toolboxLocation } from '@/config/toolbox';
 import { supportedLevels, levelLabelKey, levelFromLegacy, clampLevel, type ReasoningLevel } from '@/utils/reasoningEffort';
@@ -888,23 +890,30 @@ const loadKnowledgeBases = async (force = false) => {
     const validKbs = knowledgeBases.value;
 
     const validKbIds = new Set(validKbs.map((kb: any) => kb.id));
-    if (useStrictWebScope.value) {
-      if (isSharedAgentSelected.value && !webScopeValidation.value?.valid) {
-        return;
-      }
-      await scopeCatalogStore.ensureLoaded(force);
-      const allowedSet = scopeCatalogStore.status === 'ready'
-        ? (isSharedAgentSelected.value
-            ? scopedCatalogKbIdSet.value
-            : new Set(
-                resolveCatalogWorkspacesForScope(
-                  scopeCatalogStore.workspaces,
-                  activeScopeMemberships.value,
-                  currentWebTenantId.value,
-                  { mode: 'all_accessible_workspaces' }
-                ).flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
-              ))
-        : (isSharedAgentSelected.value ? new Set<string>() : validKbIds);
+    const loadMode = await resolveWebScopeKnowledgeBaseLoadMode({
+      isStrictNow: () => useStrictWebScope.value,
+      isSharedAgent: isSharedAgentSelected.value,
+      scopeValid: () => Boolean(webScopeValidation.value?.valid),
+      force,
+      catalogStatus: () => scopeCatalogStore.status,
+      ensureCatalogLoaded: (forceReload) => scopeCatalogStore.ensureLoaded(Boolean(forceReload)),
+    });
+    if (loadMode === 'stop') {
+      // Catalog error/loading is fail-closed: do not silently use legacy
+      // metadata and do not destructively prune the user's selection.
+      return;
+    }
+    if (loadMode === 'strict') {
+      const allowedSet = isSharedAgentSelected.value
+        ? scopedCatalogKbIdSet.value
+        : new Set(
+            resolveCatalogWorkspacesForScope(
+              scopeCatalogStore.workspaces,
+              activeScopeMemberships.value,
+              currentWebTenantId.value,
+              { mode: 'all_accessible_workspaces' }
+            ).flatMap(ws => ws.knowledge_bases.map(kb => kb.id))
+          );
       const currentSelectedIds = settingsStore.settings.selectedKnowledgeBases || [];
       const validSelectedIds = currentSelectedIds.filter((id: string) => allowedSet.has(id));
       if (validSelectedIds.length !== currentSelectedIds.length) {
@@ -1455,44 +1464,37 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
   let mcpItems: MentionItem[] = [];
   let skillItems: MentionItem[] = [];
   if (!append) {
-    let availableKbs: any[];
+    let availableKbs: any[] = [];
     const sourceTenantId = settingsStore.selectedAgentSourceTenantId;
     const agentId = selectedAgentId.value;
-    if (useStrictWebScope.value) {
+    const mentionLoadMode = await resolveWebScopeMentionLoadMode({
+      isStrictNow: () => useStrictWebScope.value,
+      scopeValid: () => Boolean(webScopeValidation.value?.valid),
+      needsMemberships: activeScopeMemberships.value.length === 0,
+      ensureMemberships: () => authStore.ensureAuthMe(),
+      catalogStatus: () => scopeCatalogStore.status,
+      ensureCatalogLoaded: () => scopeCatalogStore.ensureLoaded(),
+    });
+    if (mentionLoadMode === 'strict') {
       sharedAgentKbList.value = [];
-      if (activeScopeMemberships.value.length === 0) {
-        try {
-          await authStore.ensureAuthMe();
-        } catch {
-          // Fail closed below
-        }
-      }
-      if (!webScopeValidation.value?.valid) {
-        availableKbs = [];
-      } else {
-        if (scopeCatalogStore.status === 'idle' || scopeCatalogStore.status === 'loading') {
-          await scopeCatalogStore.ensureLoaded();
-        }
-        if (scopeCatalogStore.status !== 'ready') {
-          availableKbs = [];
-        } else {
-          const localKbMap = new Map(knowledgeBases.value.map((kb: any) => [kb.id, kb]));
-          availableKbs = scopedCatalogKbs.value.map((kb) => {
-            const local = localKbMap.get(kb.id);
-            return {
-              id: kb.id,
-              name: kb.name,
-              type: kb.type || local?.type || 'document',
-              knowledge_count: local?.knowledge_count,
-              chunk_count: local?.chunk_count,
-              workspace_name: kb.workspace_name,
-              tenant_id: kb.tenant_id,
-              capabilities: kb.capabilities || local?.capabilities,
-              indexing_strategy: kb.indexing_strategy || local?.indexing_strategy,
-            };
-          });
-        }
-      }
+      const localKbMap = new Map(knowledgeBases.value.map((kb: any) => [kb.id, kb]));
+      availableKbs = scopedCatalogKbs.value.map((kb) => {
+        const local = localKbMap.get(kb.id);
+        return {
+          id: kb.id,
+          name: kb.name,
+          type: kb.type || local?.type || 'document',
+          knowledge_count: local?.knowledge_count,
+          chunk_count: local?.chunk_count,
+          workspace_name: kb.workspace_name,
+          tenant_id: kb.tenant_id,
+          capabilities: kb.capabilities || local?.capabilities,
+          indexing_strategy: kb.indexing_strategy || local?.indexing_strategy,
+        };
+      });
+    } else if (mentionLoadMode === 'stop') {
+      sharedAgentKbList.value = [];
+      availableKbs = [];
     } else if (sourceTenantId && agentId) {
       // 共享智能体：按 agent_id 拉取该智能体配置的知识库范围（后端从共享关系解析空间）
       try {
@@ -1521,7 +1523,7 @@ const loadMentionItems = async (q: string, resetIndex = true, append = false) =>
         availableKbs = [];
         sharedAgentKbList.value = [];
       }
-    } else {
+    } else if (mentionLoadMode === 'legacy') {
       sharedAgentKbList.value = [];
       availableKbs = [...knowledgeBases.value];
       const sharedList = orgStore.sharedKnowledgeBases || [];
@@ -2370,7 +2372,7 @@ function buildSteerMentions(): MentionRequestItem[] {
 }
 
 async function ensureValidWebScopeForSend(): Promise<boolean> {
-  if (typeof useStrictWebScope === 'undefined' || !useStrictWebScope.value) return true;
+  if (typeof useStrictWebScope === 'undefined') return true;
   const check = await prepareWebKnowledgeScopeForAction({
     embeddedMode: props.embeddedMode,
     agentId: selectedAgentId.value,

@@ -524,6 +524,17 @@ export const useSettingsStore = defineStore("settings", {
 
     setKnowledgeScope(scope: KnowledgeScope) {
       this.knowledgeScopeExplicit = true;
+      this.applyKnowledgeScopeValue(scope);
+    },
+
+    // Restores a legacy (non-explicit) scope after fork/rewind without marking
+    // it as an explicit user choice, so the next legacy send stays nil-scoped.
+    restoreLegacyKnowledgeScope(scope: KnowledgeScope) {
+      this.knowledgeScopeExplicit = false;
+      this.applyKnowledgeScopeValue(scope);
+    },
+
+    applyKnowledgeScopeValue(scope: KnowledgeScope) {
       const cloned = cloneKnowledgeScope(scope) || createDefaultWebKnowledgeScope();
       this.knowledgeScope = cloned;
       const check = validateKnowledgeScope(cloned);

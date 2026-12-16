@@ -221,11 +221,13 @@ import {
     intersectKnowledgeBaseSelection,
     isLockedLegacyWebContext,
     knowledgeScopeValidationMessageKey,
-    normalizeActiveMemberships,
-    resolveWebKnowledgeScopeForSubmission,
     validateKnowledgeScope,
 } from '@/types/knowledgeScope';
-import { prepareWebKnowledgeScopeForAction } from '@/utils/webKnowledgeScopeSubmission';
+import {
+    prepareWebKnowledgeScopeForAction,
+    restoreWebKnowledgeScopeForNavigation,
+    snapshotWebKnowledgeScopeForNavigation,
+} from '@/utils/webKnowledgeScopeSubmission';
 import { useBrowserConnectionStore } from '@/stores/browserConnection';
 import { MessagePlugin } from 'tdesign-vue-next';
 import { useI18n } from 'vue-i18n';
@@ -367,17 +369,26 @@ function canRewindMessage(messageId) {
 
 const FORK_PREFILL_KEY = 'weknora:fork-prefill'
 let forkInFlight = false
+let forkScopeSnapshotExplicit = false
 const rewindInFlight = ref(false)
 const rewindLockSessionId = ref('')
 const composerLocked = computed(() =>
     rewindInFlight.value && String(session_id.value || '') === rewindLockSessionId.value
 )
 
+function hasExplicitHistoricalScope() {
+    return Boolean(
+        currentSession.value?.last_request_state?.knowledge_scope != null ||
+        useSettingsStoreInstance.knowledgeScopeExplicit
+    )
+}
+
 function stashForkLanding(sessionId, text, knowledgeScope = null) {
+    const explicit = typeof forkScopeSnapshotExplicit === 'boolean' ? forkScopeSnapshotExplicit : false
     const payload = JSON.stringify({
         sessionId,
         text,
-        ...(knowledgeScope ? { knowledgeScope } : {}),
+        ...(knowledgeScope ? { knowledgeScope, knowledgeScopeExplicit: explicit } : {}),
     })
     try {
         sessionStorage.setItem(FORK_PREFILL_KEY, payload)
@@ -403,6 +414,9 @@ function readForkLanding() {
             sessionId: String(parsed.sessionId || ''),
             text: String(parsed.text || ''),
             knowledgeScope,
+            // Payloads written before provenance was tracked default explicit so
+            // historical selections are never silently downgraded to legacy.
+            knowledgeScopeExplicit: parsed.knowledgeScopeExplicit !== false,
         }
     } catch {
         return null
@@ -429,7 +443,16 @@ function applyForkLanding() {
         !isLockedLegacyWebContext(props.embeddedMode, currentAgentId) &&
         !currentSession.value?.last_request_state?.knowledge_scope
     ) {
-        useSettingsStoreInstance.setKnowledgeScope(landed.knowledgeScope)
+        restoreWebKnowledgeScopeForNavigation(
+            {
+                knowledgeScope: landed.knowledgeScope,
+                knowledgeScopeExplicit: landed.knowledgeScopeExplicit,
+            },
+            {
+                setExplicitKnowledgeScope: (scope) => useSettingsStoreInstance.setKnowledgeScope(scope),
+                restoreLegacyKnowledgeScope: (scope) => useSettingsStoreInstance.restoreLegacyKnowledgeScope(scope),
+            },
+        )
     }
     inputFieldRef.value?.prefill(landed.text)
     return true
@@ -444,18 +467,22 @@ async function handleFork(messageId) {
     const sourceSessionId = session_id.value
     const currentAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '')
     let forkScopeSnapshot = null
+    forkScopeSnapshotExplicit = false
     if (!isLockedLegacyWebContext(props.embeddedMode, currentAgentId)) {
-        const res = resolveWebKnowledgeScopeForSubmission({
+        const snapshot = snapshotWebKnowledgeScopeForNavigation({
             embeddedMode: props.embeddedMode,
             agentId: currentAgentId,
             sharedAgentSourceTenantId: useSettingsStoreInstance.selectedAgentSourceTenantId,
+            persistedScope: currentSession.value?.last_request_state?.knowledge_scope ?? null,
             storeScope: useSettingsStoreInstance.knowledgeScope,
-            memberships: normalizeActiveMemberships(authStore.memberships),
+            persistScopeExplicit: hasExplicitHistoricalScope(),
+            storeScopeExplicit: useSettingsStoreInstance.knowledgeScopeExplicit,
+            storeInvalidReason: useSettingsStoreInstance.knowledgeScopeInvalidReason,
+            memberships: authStore.memberships,
             currentTenantId: Number(authStore.effectiveTenantId || authStore.currentTenantId || 0),
         })
-        forkScopeSnapshot = res.valid && res.scope
-            ? cloneKnowledgeScope(res.scope)
-            : cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
+        forkScopeSnapshot = snapshot.knowledgeScope
+        forkScopeSnapshotExplicit = snapshot.knowledgeScopeExplicit
     }
 
     forkInFlight = true
@@ -511,18 +538,22 @@ async function handleRewind(messageId) {
     const sourceContent = source.content
     const currentAgentId = props.embeddedMode ? props.agentId : (useSettingsStoreInstance.selectedAgentId || '')
     let preRewindScope = null
+    let preRewindScopeExplicit = false
     if (!isLockedLegacyWebContext(props.embeddedMode, currentAgentId)) {
-        const res = resolveWebKnowledgeScopeForSubmission({
+        const snapshot = snapshotWebKnowledgeScopeForNavigation({
             embeddedMode: props.embeddedMode,
             agentId: currentAgentId,
             sharedAgentSourceTenantId: useSettingsStoreInstance.selectedAgentSourceTenantId,
+            persistedScope: currentSession.value?.last_request_state?.knowledge_scope ?? null,
             storeScope: useSettingsStoreInstance.knowledgeScope,
-            memberships: normalizeActiveMemberships(authStore.memberships),
+            persistScopeExplicit: hasExplicitHistoricalScope(),
+            storeScopeExplicit: useSettingsStoreInstance.knowledgeScopeExplicit,
+            storeInvalidReason: useSettingsStoreInstance.knowledgeScopeInvalidReason,
+            memberships: authStore.memberships,
             currentTenantId: Number(authStore.effectiveTenantId || authStore.currentTenantId || 0),
         })
-        preRewindScope = res.valid && res.scope
-            ? cloneKnowledgeScope(res.scope)
-            : cloneKnowledgeScope(useSettingsStoreInstance.knowledgeScope)
+        preRewindScope = snapshot.knowledgeScope
+        preRewindScopeExplicit = snapshot.knowledgeScopeExplicit
     }
 
     rewindInFlight.value = true
@@ -582,7 +613,11 @@ async function handleRewind(messageId) {
             inputFieldRef.value?.prefill(prefill)
         }
         if (preRewindScope && !isLockedLegacyWebContext(props.embeddedMode, currentAgentId)) {
-            useSettingsStoreInstance.setKnowledgeScope(preRewindScope)
+            if (preRewindScopeExplicit) {
+                useSettingsStoreInstance.setKnowledgeScope(preRewindScope)
+            } else {
+                useSettingsStoreInstance.restoreLegacyKnowledgeScope(preRewindScope)
+            }
         }
 
         if (reloadFailed) {

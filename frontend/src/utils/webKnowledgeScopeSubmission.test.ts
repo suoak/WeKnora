@@ -7,6 +7,10 @@ import { createServer, type ViteDevServer } from 'vite'
 
 let server: ViteDevServer
 let prepareWebKnowledgeScopeForAction: typeof import('./webKnowledgeScopeSubmission').prepareWebKnowledgeScopeForAction
+let resolveWebScopeKnowledgeBaseLoadMode: typeof import('./webKnowledgeScopeSubmission').resolveWebScopeKnowledgeBaseLoadMode
+let resolveWebScopeMentionLoadMode: typeof import('./webKnowledgeScopeSubmission').resolveWebScopeMentionLoadMode
+let snapshotWebKnowledgeScopeForNavigation: typeof import('./webKnowledgeScopeSubmission').snapshotWebKnowledgeScopeForNavigation
+let restoreWebKnowledgeScopeForNavigation: typeof import('./webKnowledgeScopeSubmission').restoreWebKnowledgeScopeForNavigation
 let BUILTIN_WIKI_FIXER_ID: string
 
 before(async () => {
@@ -21,7 +25,13 @@ before(async () => {
     server: { middlewareMode: true, hmr: false },
     appType: 'custom',
   })
-  ;({ prepareWebKnowledgeScopeForAction } = await server.ssrLoadModule('/src/utils/webKnowledgeScopeSubmission.ts'))
+  ({
+    prepareWebKnowledgeScopeForAction,
+    resolveWebScopeKnowledgeBaseLoadMode,
+    resolveWebScopeMentionLoadMode,
+    snapshotWebKnowledgeScopeForNavigation,
+    restoreWebKnowledgeScopeForNavigation,
+  } = await server.ssrLoadModule('/src/utils/webKnowledgeScopeSubmission.ts'))
   ;({ BUILTIN_WIKI_FIXER_ID } = await server.ssrLoadModule('/src/types/knowledgeScope.ts'))
 })
 
@@ -251,4 +261,291 @@ test('chat/creatChat/Input-field preserve knowledge_scope for shared agents and 
   assert.match(creatChatSrc, /prepareWebKnowledgeScopeForAction/)
   assert.match(inputSrc, /prepareWebKnowledgeScopeForAction/)
   assert.match(inputSrc, /const useStrictWebScope = computed\([\s\S]*!isExcludedLegacyScope\.value &&[\s\S]*scopeCatalogStore\.scopedRetrievalEnabled/)
+})
+
+test('B2 post-await scope load helpers choose legacy after a false transition and stop on catalog error', async () => {
+  let strict = true
+  const events: string[] = []
+  const status = { value: 'idle' as 'idle' | 'ready' | 'error' | 'loading' }
+
+  const recheckAfterAwait = await resolveWebScopeKnowledgeBaseLoadMode({
+    isStrictNow: () => strict,
+    isSharedAgent: false,
+    scopeValid: () => true,
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => {
+      events.push('catalog:start')
+      await Promise.resolve()
+      // The server response flips rollout off while the caller is awaiting.
+      strict = false
+      status.value = 'ready'
+      events.push('catalog:false')
+    },
+  })
+  assert.equal(recheckAfterAwait, 'legacy')
+  assert.deepEqual(events, ['catalog:start', 'catalog:false'])
+
+  // Still strict on catalog error must stop fail-closed, never fall through to legacy.
+  strict = true
+  status.value = 'error'
+  const stopped = await resolveWebScopeKnowledgeBaseLoadMode({
+    isStrictNow: () => strict,
+    isSharedAgent: false,
+    scopeValid: () => true,
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => { status.value = 'error' },
+  })
+  assert.equal(stopped, 'stop')
+
+  // Still strict with ready+true keeps the strict catalog intersection path.
+  strict = true
+  status.value = 'ready'
+  const strictMode = await resolveWebScopeKnowledgeBaseLoadMode({
+    isStrictNow: () => strict,
+    isSharedAgent: false,
+    scopeValid: () => true,
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => {},
+  })
+  assert.equal(strictMode, 'strict')
+
+  // Invalid shared-agent scope in strict mode stops without touching catalog/legacy listing.
+  let sharedCatalogCalls = 0
+  const sharedStopped = await resolveWebScopeKnowledgeBaseLoadMode({
+    isStrictNow: () => true,
+    isSharedAgent: true,
+    scopeValid: () => false,
+    catalogStatus: () => 'ready',
+    ensureCatalogLoaded: async () => { sharedCatalogCalls++ },
+  })
+  assert.equal(sharedStopped, 'stop')
+  assert.equal(sharedCatalogCalls, 0)
+
+  // Unknown capability with shared-invalid state learns false first and uses legacy.
+  strict = true
+  status.value = 'idle'
+  let sharedIdleCatalogCalls = 0
+  const sharedIdle = await resolveWebScopeKnowledgeBaseLoadMode({
+    isStrictNow: () => strict,
+    isSharedAgent: true,
+    scopeValid: () => false,
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => {
+      sharedIdleCatalogCalls++
+      await Promise.resolve()
+      strict = false
+      status.value = 'ready'
+    },
+  })
+  assert.equal(sharedIdle, 'legacy')
+  assert.equal(sharedIdleCatalogCalls, 1)
+
+  // Unknown capability staying strict with shared-invalid state still fail-closes after learning enabled.
+  strict = true
+  status.value = 'idle'
+  const sharedInvalidEnabled = await resolveWebScopeKnowledgeBaseLoadMode({
+    isStrictNow: () => strict,
+    isSharedAgent: true,
+    scopeValid: () => false,
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => { status.value = 'ready' },
+  })
+  assert.equal(sharedInvalidEnabled, 'stop')
+})
+
+test('B2 mention load helper falls through to legacy after auth/catalog false transition and keeps strict filters when true', async () => {
+  let strict = true
+  const status = { value: 'idle' as 'idle' | 'ready' | 'error' | 'loading' }
+
+  const viaAuth = await resolveWebScopeMentionLoadMode({
+    isStrictNow: () => strict,
+    scopeValid: () => true,
+    needsMemberships: true,
+    ensureMemberships: async () => {
+      await Promise.resolve()
+      strict = false
+    },
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => { throw new Error('catalog must not be requested after false flip') },
+  })
+  assert.equal(viaAuth, 'legacy')
+
+  strict = true
+  status.value = 'idle'
+  const viaCatalog = await resolveWebScopeMentionLoadMode({
+    isStrictNow: () => strict,
+    scopeValid: () => true,
+    needsMemberships: false,
+    ensureMemberships: async () => {},
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => {
+      await Promise.resolve()
+      strict = false
+      status.value = 'ready'
+    },
+  })
+  assert.equal(viaCatalog, 'legacy')
+
+  strict = true
+  status.value = 'error'
+  const errorStop = await resolveWebScopeMentionLoadMode({
+    isStrictNow: () => strict,
+    scopeValid: () => true,
+    needsMemberships: false,
+    ensureMemberships: async () => {},
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => {},
+  })
+  assert.equal(errorStop, 'stop')
+
+  strict = true
+  status.value = 'ready'
+  const strictMode = await resolveWebScopeMentionLoadMode({
+    isStrictNow: () => strict,
+    scopeValid: () => true,
+    needsMemberships: false,
+    ensureMemberships: async () => {},
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => {},
+  })
+  assert.equal(strictMode, 'strict')
+
+  // Invalid shared/legacy scope during an unknown capability must learn false
+  // and fall through to legacy before strict validation can stop it.
+  strict = true
+  status.value = 'idle'
+  const invalidDuringFalse = await resolveWebScopeMentionLoadMode({
+    isStrictNow: () => strict,
+    scopeValid: () => false,
+    needsMemberships: false,
+    ensureMemberships: async () => {},
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => {
+      await Promise.resolve()
+      strict = false
+      status.value = 'ready'
+    },
+  })
+  assert.equal(invalidDuringFalse, 'legacy')
+
+  // Enabled true still applies strict validation after catalog await.
+  strict = true
+  status.value = 'idle'
+  const invalidDuringEnabled = await resolveWebScopeMentionLoadMode({
+    isStrictNow: () => strict,
+    scopeValid: () => false,
+    needsMemberships: false,
+    ensureMemberships: async () => {},
+    catalogStatus: () => status.value,
+    ensureCatalogLoaded: async () => { status.value = 'ready' },
+  })
+  assert.equal(invalidDuringEnabled, 'stop')
+})
+
+test('B3 fork/rewind scope snapshots preserve legacy provenance while keeping explicit scopes explicit', () => {
+  const base = {
+    embeddedMode: false,
+    agentId: 'builtin-smart-reasoning',
+    sharedAgentSourceTenantId: null,
+    storeScope: { mode: 'current_workspace' as const },
+    storeScopeExplicit: false,
+    storeInvalidReason: '',
+    memberships: [{ tenant_id: 1, tenant_name: 'Space A', role: 'admin' }],
+    currentTenantId: 1,
+  }
+
+  const legacy = snapshotWebKnowledgeScopeForNavigation({ ...base, persistScopeExplicit: false })
+  assert.deepEqual(legacy, {
+    knowledgeScope: { mode: 'current_workspace' },
+    knowledgeScopeExplicit: false,
+  })
+
+  const explicitSelected = snapshotWebKnowledgeScopeForNavigation({
+    ...base,
+    storeScope: { mode: 'selected', tenant_ids: [1], knowledge_base_ids: ['kb-1'] },
+    storeScopeExplicit: true,
+    persistScopeExplicit: true,
+  })
+  assert.deepEqual(explicitSelected, {
+    knowledgeScope: { mode: 'selected', tenant_ids: [1], knowledge_base_ids: ['kb-1'] },
+    knowledgeScopeExplicit: true,
+  })
+
+  const explicitCurrent = snapshotWebKnowledgeScopeForNavigation({
+    ...base,
+    storeScope: { mode: 'current_workspace' },
+    storeScopeExplicit: true,
+    persistScopeExplicit: true,
+  })
+  assert.deepEqual(explicitCurrent, {
+    knowledgeScope: { mode: 'current_workspace' },
+    knowledgeScopeExplicit: true,
+  })
+
+  // A real persisted request scope takes precedence over a synthesized store fallback.
+  const persisted = snapshotWebKnowledgeScopeForNavigation({
+    ...base,
+    persistedScope: { mode: 'selected', tenant_ids: [1], knowledge_base_ids: ['kb-persisted'] },
+    persistScopeExplicit: true,
+  })
+  assert.deepEqual(persisted, {
+    knowledgeScope: { mode: 'selected', tenant_ids: [1], knowledge_base_ids: ['kb-persisted'] },
+    knowledgeScopeExplicit: true,
+  })
+  const persistedOverLegacyStore = snapshotWebKnowledgeScopeForNavigation({
+    ...base,
+    storeScope: { mode: 'current_workspace' },
+    persistedScope: { mode: 'selected', tenant_ids: [1] },
+    persistScopeExplicit: false,
+    storeScopeExplicit: false,
+  })
+  assert.deepEqual(persistedOverLegacyStore, {
+    knowledgeScope: { mode: 'selected', tenant_ids: [1] },
+    knowledgeScopeExplicit: true,
+  })
+
+  // Explicit scopes stay explicit even when catalog is unavailable/error; snapshot
+  // does not silently drop, narrow, or widen them.
+  const explicitInvalid = snapshotWebKnowledgeScopeForNavigation({
+    ...base,
+    storeScope: { mode: 'selected', tenant_ids: [1] },
+    storeScopeExplicit: true,
+    persistScopeExplicit: true,
+    memberships: [],
+  })
+  assert.deepEqual(explicitInvalid, {
+    knowledgeScope: { mode: 'selected', tenant_ids: [1] },
+    knowledgeScopeExplicit: true,
+  })
+
+  // Locked contexts never snapshot a scope.
+  assert.deepEqual(
+    snapshotWebKnowledgeScopeForNavigation({ ...base, embeddedMode: true, persistScopeExplicit: true }),
+    { knowledgeScope: null, knowledgeScopeExplicit: false },
+  )
+
+  const calls: string[] = []
+  const explicitRestore = restoreWebKnowledgeScopeForNavigation(explicitSelected, {
+    setExplicitKnowledgeScope: (scope) => calls.push(`explicit:${scope.mode}`),
+    restoreLegacyKnowledgeScope: (scope) => calls.push(`legacy:${scope.mode}`),
+  })
+  assert.equal(explicitRestore, true)
+  const legacyRestore = restoreWebKnowledgeScopeForNavigation(legacy, {
+    setExplicitKnowledgeScope: (scope) => calls.push(`explicit:${scope.mode}`),
+    restoreLegacyKnowledgeScope: (scope) => calls.push(`legacy:${scope.mode}`),
+  })
+  assert.equal(legacyRestore, true)
+  assert.deepEqual(calls, ['explicit:selected', 'legacy:current_workspace'])
+  assert.equal(restoreWebKnowledgeScopeForNavigation(null, {
+    setExplicitKnowledgeScope: () => { throw new Error('must not restore null') },
+  }), false)
+
+  // Legacy restoration without a legacy callback must fail closed rather than
+  // silently promoting the snapshot to explicit.
+  let explicitPromotions = 0
+  const missingCallback = restoreWebKnowledgeScopeForNavigation(legacy, {
+    setExplicitKnowledgeScope: () => { explicitPromotions++ },
+  })
+  assert.equal(missingCallback, false)
+  assert.equal(explicitPromotions, 0)
 })

@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -265,34 +266,167 @@ func TestKnowledgeScopeRejectsForgedWorkspaceAndKnowledgeBases(t *testing.T) {
 	})
 }
 
-func TestKnowledgeScopeCatalogReportsServerRolloutCapability(t *testing.T) {
+func withScopedRetrievalWired(t *testing.T, enabled bool) {
+	t.Helper()
 	previous := scopedRetrievalWired
+	scopedRetrievalWired = enabled
 	t.Cleanup(func() { scopedRetrievalWired = previous })
+}
+
+type webScopeCatalogPayload struct {
+	Success bool `json:"success"`
+	Data    struct {
+		Enabled    *bool             `json:"scoped_retrieval_enabled"`
+		Workspaces []json.RawMessage `json:"workspaces"`
+	} `json:"data"`
+}
+
+func serveKnowledgeScopeCatalog(h *Handler, ctx context.Context) *httptest.ResponseRecorder {
+	router := gin.New()
+	router.Use(middleware.ErrorHandler())
+	router.GET("/catalog", h.KnowledgeScopeCatalog)
+	request := httptest.NewRequest(http.MethodGet, "/catalog", nil).WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	return recorder
+}
+
+func TestKnowledgeScopeCatalogReportsServerRolloutCapability(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	for _, enabled := range []bool{false, true} {
-		scopedRetrievalWired = enabled
-		h, _ := webScopeFixture()
-		router := gin.New()
-		router.Use(middleware.ErrorHandler())
-		router.GET("/catalog", h.KnowledgeScopeCatalog)
-		request := httptest.NewRequest(http.MethodGet, "/catalog", nil)
-		request = request.WithContext(webPrincipalContext("user-a", 1, types.TenantRoleOwner))
-		recorder := httptest.NewRecorder()
-		router.ServeHTTP(recorder, request)
-		require.Equal(t, http.StatusOK, recorder.Code)
-		var payload struct {
-			Data struct {
-				Enabled *bool `json:"scoped_retrieval_enabled"`
-			} `json:"data"`
-		}
-		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
-		require.NotNil(t, payload.Data.Enabled, "false must be explicit for rollout compatibility")
-		require.Equal(t, enabled, *payload.Data.Enabled)
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			withScopedRetrievalWired(t, enabled)
+			h, _ := webScopeFixture()
+			recorder := serveKnowledgeScopeCatalog(h, webPrincipalContext("user-a", 1, types.TenantRoleOwner))
+			require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+			var payload webScopeCatalogPayload
+			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
+			require.True(t, payload.Success)
+			require.NotNil(t, payload.Data.Enabled, "false must be explicit for rollout compatibility")
+			require.Equal(t, enabled, *payload.Data.Enabled)
+			require.NotNil(t, payload.Data.Workspaces, "workspaces must be an explicit JSON array")
+			if enabled {
+				require.Len(t, payload.Data.Workspaces, 2)
+			} else {
+				require.Empty(t, payload.Data.Workspaces)
+			}
+		})
 	}
+}
+
+type webScopeFailUsers struct {
+	interfaces.UserService
+	calls int
+}
+
+func (s *webScopeFailUsers) GetUserByID(context.Context, string) (*types.User, error) {
+	s.calls++
+	return nil, fmt.Errorf("metadata lookup must not run while rollout is disabled")
+}
+
+type webScopeFailMembers struct {
+	interfaces.TenantMemberService
+	getCalls  int
+	listCalls int
+}
+
+func (s *webScopeFailMembers) GetMembership(context.Context, string, uint64) (*types.TenantMember, error) {
+	s.getCalls++
+	return nil, fmt.Errorf("membership lookup must not run while rollout is disabled")
+}
+
+func (s *webScopeFailMembers) ListByUser(context.Context, string) ([]*types.TenantMember, error) {
+	s.listCalls++
+	return nil, fmt.Errorf("membership listing must not run while rollout is disabled")
+}
+
+type webScopeFailTenants struct {
+	interfaces.TenantService
+	calls int
+}
+
+func (s *webScopeFailTenants) GetTenantsByIDs(context.Context, []uint64) (map[uint64]*types.Tenant, error) {
+	s.calls++
+	return nil, fmt.Errorf("tenant lookup must not run while rollout is disabled")
+}
+
+type webScopeFailKBs struct {
+	interfaces.KnowledgeBaseService
+	listCalls int
+	byIDCalls int
+}
+
+func (s *webScopeFailKBs) ListKnowledgeBasesByTenantID(context.Context, uint64) ([]*types.KnowledgeBase, error) {
+	s.listCalls++
+	return nil, fmt.Errorf("KB listing must not run while rollout is disabled")
+}
+
+func (s *webScopeFailKBs) GetKnowledgeBasesByIDsOnly(context.Context, []string) ([]*types.KnowledgeBase, error) {
+	s.byIDCalls++
+	return nil, fmt.Errorf("KB lookup must not run while rollout is disabled")
+}
+
+func TestKnowledgeScopeCatalogDisabledReturnsEmptyCapabilityWithoutMetadataAccess(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	withScopedRetrievalWired(t, false)
+	ctx := webPrincipalContext("user-a", 1, types.TenantRoleOwner)
+
+	t.Run("nil resolver and nil metadata services", func(t *testing.T) {
+		recorder := serveKnowledgeScopeCatalog(&Handler{}, ctx)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		var payload webScopeCatalogPayload
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
+		require.True(t, payload.Success)
+		require.NotNil(t, payload.Data.Enabled)
+		require.False(t, *payload.Data.Enabled)
+		require.NotNil(t, payload.Data.Workspaces)
+		require.Empty(t, payload.Data.Workspaces)
+		assert.Contains(t, recorder.Body.String(), `"workspaces":[]`)
+	})
+
+	t.Run("failing resolver and metadata services are never called", func(t *testing.T) {
+		users := &webScopeFailUsers{}
+		members := &webScopeFailMembers{}
+		tenants := &webScopeFailTenants{}
+		kbs := &webScopeFailKBs{}
+		h := &Handler{
+			webWorkspaceAccess:   access.NewWebWorkspaceAccessResolver(users, members, tenants),
+			tenantService:        tenants,
+			knowledgebaseService: kbs,
+		}
+		recorder := serveKnowledgeScopeCatalog(h, ctx)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		var payload webScopeCatalogPayload
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
+		require.True(t, payload.Success)
+		require.NotNil(t, payload.Data.Enabled)
+		require.False(t, *payload.Data.Enabled)
+		require.NotNil(t, payload.Data.Workspaces)
+		require.Empty(t, payload.Data.Workspaces)
+		assert.Zero(t, users.calls, "user metadata lookup")
+		assert.Zero(t, members.getCalls, "membership lookup")
+		assert.Zero(t, members.listCalls, "membership listing")
+		assert.Zero(t, tenants.calls, "tenant lookup")
+		assert.Zero(t, kbs.listCalls, "KB listing")
+		assert.Zero(t, kbs.byIDCalls, "KB lookup")
+	})
+
+	t.Run("direct handler without authenticated principal still returns 401", func(t *testing.T) {
+		recorder := serveKnowledgeScopeCatalog(&Handler{}, context.Background())
+		assert.Equal(t, http.StatusUnauthorized, recorder.Code, recorder.Body.String())
+	})
+
+	t.Run("non-Web principal still returns 403", func(t *testing.T) {
+		nonWeb := context.Background()
+		nonWeb = types.WithPrincipal(nonWeb, types.Principal{Type: types.PrincipalAPITenant, ID: "key-1"})
+		recorder := serveKnowledgeScopeCatalog(&Handler{}, nonWeb)
+		assert.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+	})
 }
 
 func TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	withScopedRetrievalWired(t, true)
 	h, _ := webScopeFixture()
 
 	router := gin.New()
@@ -369,18 +503,19 @@ func TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate(t *testing.T) {
 
 func TestKnowledgeScopeCatalogRejectsNonWebPrincipal(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	h, _ := webScopeFixture()
-	router := gin.New()
-	router.Use(middleware.ErrorHandler())
-	router.GET("/sessions/knowledge-scope/catalog", h.KnowledgeScopeCatalog)
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			withScopedRetrievalWired(t, enabled)
+			ctx := context.Background()
+			ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalEmbedVisitor, ID: "visitor-1"})
+			recorder := serveKnowledgeScopeCatalog(&Handler{}, ctx)
+			assert.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+		})
+	}
 
-	ctx := context.Background()
-	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalEmbedVisitor, ID: "visitor-1"})
-	request := httptest.NewRequest(http.MethodGet, "/sessions/knowledge-scope/catalog", nil).WithContext(ctx)
-	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, request)
-
-	assert.Equal(t, http.StatusForbidden, recorder.Code, recorder.Body.String())
+	withScopedRetrievalWired(t, false)
+	missing := serveKnowledgeScopeCatalog(&Handler{}, context.Background())
+	assert.Equal(t, http.StatusUnauthorized, missing.Code, missing.Body.String())
 }
 
 func TestKnowledgeScopeRequestAndMemoRoundTrip(t *testing.T) {
