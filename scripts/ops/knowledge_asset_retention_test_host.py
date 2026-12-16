@@ -175,6 +175,8 @@ try:
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_HISTORY_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
+  '-e','WIKI_FOLDER_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
+   ':5432/asset_journal_test?sslmode=disable',
   '-e','SYNC_EXECUTION_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/'+('weknora_evaluation_dataset_test' if APPLICATION else 'asset_journal_test')+'?sslmode=disable',
   '-e','SYNC_EXECUTION_POSTGRES_PUBLIC_EXTENSIONS=1','-e','REQUIRE_SYNC_EXECUTION_POSTGRES=1',
