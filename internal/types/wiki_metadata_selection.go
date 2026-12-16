@@ -113,7 +113,12 @@ func wikiMetadataBoundedProof(db *gorm.DB, owner *wikiMetadataSnapshot, verify f
 	// receipt/source readers must start with an empty statement, while keeping
 	// its exact transaction, owner, caller and deadline. Otherwise Take(&op)
 	// inherits the outer model and queries wiki_pages.task_type.
-	err := verify(db.Session(&gorm.Session{NewDB: true}).WithContext(limited))
+	// Materialize before any following Session/WithContext: in pinned GORM,
+	// NewDB alone is lazy and WithContext would otherwise restore clone=2 over
+	// the original outer statement. The final empty Session makes each nested
+	// reader clone its own statement instead of mutating this clean root.
+	clean := db.Session(&gorm.Session{NewDB: true, Context: limited, Initialized: true}).Session(&gorm.Session{})
+	err := verify(clean)
 	elapsed := time.Since(started)
 	owner.budget.mu.Lock()
 	nested := owner.budget.work - before
