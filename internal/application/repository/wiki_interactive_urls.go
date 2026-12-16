@@ -8,7 +8,9 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"unicode"
 
+	"github.com/yuin/goldmark/util"
 	"golang.org/x/net/html"
 )
 
@@ -44,23 +46,43 @@ func wikiLinkOrigin(raw string) string {
 // URLs, never grant page authority. No URL is fetched and request Host/Origin
 // headers cannot exempt a link from redaction.
 func wikiInternalURL(ctx context.Context, raw, kb string) (string, bool) {
-	u, err := url.Parse(strings.TrimSpace(html.UnescapeString(raw)))
+	raw = strings.TrimSpace(html.UnescapeString(raw))
+	// Browser special-URL resolution treats path/authority backslashes as
+	// separators, not an exemption from endpoint privacy. Query bytes remain
+	// unchanged. No stored route is renamed and no request is sent here.
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "http:") || strings.HasPrefix(lower, "https:") || !strings.Contains(raw, ":") {
+		end := strings.IndexAny(raw, "?#")
+		if end < 0 {
+			end = len(raw)
+		}
+		raw = strings.ReplaceAll(raw[:end], "\\", "/") + raw[end:]
+	}
+	u, err := url.Parse(raw)
 	if err != nil {
 		return "", strings.Contains(raw, "wiki/") || strings.Contains(raw, "/platform/knowledge-bases/")
 	}
 	if u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" {
 		return "", false
 	}
+	if u.Opaque != "" && strings.Contains(strings.ToLower(u.Opaque), "wiki") {
+		return "", true
+	}
 	absolute := u.IsAbs() || u.Host != ""
 	origins, _ := ctx.Value(wikiInteractiveOriginsKey{}).([]string)
 	if absolute && len(origins) > 0 {
-		origin := wikiLinkOrigin(u.String())
+		// URL userinfo is not part of a browser origin and cannot turn an
+		// own-app endpoint into an unrelated external URL. It grants no rights.
+		originURL := *u
+		originURL.User = nil
+		origin := wikiLinkOrigin(originURL.String())
 		same := false
 		for _, known := range origins {
 			same = same || known == origin
 			if u.Scheme == "" && u.Host != "" {
 				base, _ := url.Parse(known)
 				candidate := *u
+				candidate.User = nil
 				candidate.Scheme = base.Scheme
 				same = same || wikiLinkOrigin(candidate.String()) == known
 			}
@@ -69,7 +91,7 @@ func wikiInternalURL(ctx context.Context, raw, kb string) (string, bool) {
 			return "", false
 		}
 	}
-	p := path.Clean("/" + strings.TrimPrefix(u.Path, "/"))
+	p := path.Clean("/" + strings.TrimPrefix(strings.ReplaceAll(u.Path, "\\", "/"), "/"))
 	if strings.HasPrefix(p, "/api/v1/knowledgebase/") || strings.HasPrefix(p, "/knowledgebase/") {
 		value := strings.TrimPrefix(strings.TrimPrefix(p, "/api/v1/knowledgebase/"), "/knowledgebase/")
 		id, rest, ok := strings.Cut(value, "/")
@@ -118,6 +140,11 @@ func wikiInteractiveURLLinks(ctx context.Context, text, kb string) ([]wikiURLLin
 		return nil, err
 	}
 	links = append(links, references...)
+	gfm, err := wikiInteractiveGFMURLs(ctx, text, kb)
+	if err != nil {
+		return nil, err
+	}
+	links = append(links, gfm...)
 	work := 0
 	for i := 0; i < len(text); i++ {
 		if text[i] != '[' || i > 0 && text[i-1] == '\\' {
@@ -193,8 +220,11 @@ func wikiInteractiveURLLinks(ctx context.Context, text, kb string) ([]wikiURLLin
 				destination = destination[1:at]
 			}
 		} else {
-			destination, _, _ = strings.Cut(destination, " ")
+			if space := strings.IndexFunc(destination, unicode.IsSpace); space >= 0 {
+				destination = destination[:space]
+			}
 		}
+		destination = string(util.UnescapePunctuations([]byte(destination)))
 		if slug, internal := wikiInternalURL(ctx, destination, kb); internal {
 			links = append(links, wikiURLLink{start: start, end: end, slug: slug})
 		}
@@ -282,7 +312,27 @@ func wikiReferenceURLLinks(ctx context.Context, text, kb string) ([]wikiURLLink,
 	definitions := map[string]reference{}
 	normalize := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 	links := []wikiURLLink{}
+	work := 0
+	closeBracket := func(start int) (int, error) {
+		if err := ctx.Err(); err != nil {
+			return -1, err
+		}
+		window := text[start:min(len(text), start+4097)]
+		at := strings.IndexByte(window, ']')
+		if at < 0 {
+			work += len(window)
+		} else {
+			work += at + 1
+		}
+		if work > 16<<20 {
+			return -1, ErrWikiMCPUnverified
+		}
+		return at, nil
+	}
 	for start, lines := 0, 0; start < len(text); lines++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if lines > 1<<16 {
 			return nil, ErrWikiMCPUnverified
 		}
@@ -293,6 +343,10 @@ func wikiReferenceURLLinks(ctx context.Context, text, kb string) ([]wikiURLLink,
 			end += start + 1
 		}
 		line := text[start:end]
+		work += len(line)
+		if work > 16<<20 {
+			return nil, ErrWikiMCPUnverified
+		}
 		trimmed := strings.TrimLeft(line, " ")
 		if len(line)-len(trimmed) <= 3 && strings.HasPrefix(trimmed, "[") {
 			if at := strings.Index(trimmed, "]:"); at > 1 && at <= 4096 {
@@ -302,9 +356,10 @@ func wikiReferenceURLLinks(ctx context.Context, text, kb string) ([]wikiURLLink,
 					if close := strings.IndexByte(destination, '>'); close >= 0 {
 						destination = destination[1:close]
 					}
-				} else if fields := strings.Fields(destination); len(fields) > 0 {
-					destination = fields[0]
+				} else if space := strings.IndexFunc(destination, unicode.IsSpace); space >= 0 {
+					destination = destination[:space]
 				}
+				destination = string(util.UnescapePunctuations([]byte(destination)))
 				if slug, internal := wikiInternalURL(ctx, destination, kb); internal {
 					if previous, exists := definitions[label]; exists && previous.slug != slug {
 						slug = ""
@@ -323,7 +378,10 @@ func wikiReferenceURLLinks(ctx context.Context, text, kb string) ([]wikiURLLink,
 		if text[i] != '[' || i > 0 && text[i-1] == '\\' {
 			continue
 		}
-		at := strings.IndexByte(text[i+1:min(len(text), i+4098)], ']')
+		at, err := closeBracket(i + 1)
+		if err != nil {
+			return nil, err
+		}
 		if at < 0 || at > 4096 {
 			continue
 		}
@@ -336,7 +394,10 @@ func wikiReferenceURLLinks(ctx context.Context, text, kb string) ([]wikiURLLink,
 			continue
 		}
 		if end < len(text) && text[end] == '[' {
-			close := strings.IndexByte(text[end+1:min(len(text), end+4098)], ']')
+			close, err := closeBracket(end + 1)
+			if err != nil {
+				return nil, err
+			}
 			if close < 0 || close > 4096 {
 				continue
 			}
