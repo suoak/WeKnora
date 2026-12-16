@@ -299,6 +299,12 @@ candidateLoop:
 }
 
 func (t *PortalKBTarget) Revalidate(ctx context.Context) error {
+	// Only the explicit Wiki snapshot adapter may reuse a preissued binding.
+	// Live original-store reads here would deadlock a held single connection;
+	// preissue/postrelease use the retained original context without this key.
+	if ctx == nil || ctx.Value(portalWikiOperationKey{}) != nil {
+		return ErrForbidden
+	}
 	if t == nil || t.resolver == nil || !t.resolver.Enabled {
 		return ErrForbidden
 	}
