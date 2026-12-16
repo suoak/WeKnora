@@ -77,6 +77,34 @@ func TestWikiMetadataSelectionRejectsUnknownScopeAndExpiredProbe(t *testing.T) {
 	}))
 }
 
+func TestWikiMetadataSelectionProofRootMaterializesEmptyStatement(t *testing.T) {
+	db, _ := wikiMetadataSelectionFixture(t)
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	defer tx.Rollback()
+	require.NoError(t, WithWikiAssetMetadataSnapshot(context.Background(), tx, func(ctx context.Context) error {
+		owner := ctx.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
+		outer := tx.WithContext(ctx).Model(&WikiPage{}).Where("id=?", "page").Select("title").Limit(1)
+		return wikiMetadataBoundedProof(outer, owner, func(clean *gorm.DB) error {
+			require.True(t, owner.owns(clean), "same exact transaction and authority owner must survive")
+			require.Nil(t, clean.Statement.Model)
+			require.Empty(t, clean.Statement.Table)
+			require.Nil(t, clean.Statement.TableExpr)
+			require.Empty(t, clean.Statement.Clauses)
+			require.Empty(t, clean.Statement.Selects)
+			var receipt TaskPendingOp
+			if err := clean.Where("scope=?", WikiAssetMetadataAttestationScope).Take(&receipt).Error; err != nil {
+				return err
+			}
+			require.NotZero(t, receipt.ID)
+			require.Nil(t, clean.Statement.Model, "a nested reader must not contaminate the next receipt/source read")
+			require.Empty(t, clean.Statement.Clauses)
+			var page WikiPage
+			return clean.Where("id=?", "healthy").Take(&page).Error
+		})
+	}))
+}
+
 // Transport/filter protocol unit only. The callback below is a sentinel, not
 // ordinary production source proof; genuine issuer/source-content tests live
 // in repository, where the actual fixed callback is available.
