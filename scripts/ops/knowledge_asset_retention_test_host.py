@@ -35,6 +35,9 @@ if PARENT_LOCKS:
 if METADATA_SQL:
  result['scope']='focused native metadata SQL and snapshot regression; not full application acceptance'
  result['test_selection']='metadata-sql'
+if METADATA_LIFECYCLE:
+ result['scope']='focused genuine-seal PostgreSQL lifecycle and mounted read regression; not full application acceptance'
+ result['test_selection']='metadata-lifecycle'
 if SOURCE_FROM_ATTEMPT:result['source_archive_from_attempt']=SOURCE_FROM_ATTEMPT
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
@@ -189,7 +192,10 @@ try:
   # assertions and resource caps; bound the expanded package independently of
   # the outer compile-and-run deadline.
   'go','test','-json','-race','-p=2','-count=1','-timeout=20m']
- if METADATA_SQL:
+ if METADATA_LIFECYCLE:
+  command+=['-run','^(TestWikiMetadataGenuineLegacySealRecapturePostgres|TestWikiAssetInteractiveProjectionRetainsSealAndHealthyEndpoints|TestWikiAssetInteractiveMountedRealPublicationPostgres|TestWikiAssetLocalBrowserHeldProjectionMountedPostgres)$',
+   './internal/application/repository','./internal/application/service','./internal/handler']
+ elif METADATA_SQL:
   command+=['-run','^(TestWikiAssetMetadata|TestWikiMetadata|TestWikiPublishedNullExtraction|TestAssetWikiExplicitProjectionPredicate)',
    './internal/types']
  elif PARENT_LOCKS:
@@ -285,13 +291,15 @@ def target(sha, attempt, application=False):
 
 
 def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt="",
-          parent_locks=False, metadata_sql=False):
+          parent_locks=False, metadata_sql=False, metadata_lifecycle=False):
     if build_app and not application:
         raise ValueError("application build requires application tests")
     if parent_locks and (not application or build_app):
         raise ValueError("focused parent tests require application sources and cannot approve an application build")
     if metadata_sql and (not application or build_app or parent_locks):
         raise ValueError("focused metadata tests require application sources and cannot approve a build or full suite")
+    if metadata_lifecycle and (not application or build_app or parent_locks or metadata_sql):
+        raise ValueError("focused lifecycle tests require application sources and a separate non-build selection")
     if cache_from:
         target(cache_from, "1", True)
         if not application:
@@ -317,6 +325,7 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
               + "\nBUILD_APP=" + repr(build_app)
               + "\nPARENT_LOCKS=" + repr(parent_locks)
               + "\nMETADATA_SQL=" + repr(metadata_sql)
+              + "\nMETADATA_LIFECYCLE=" + repr(metadata_lifecycle)
               + "\nNETWORK_FROM=" + repr(network_from)
               + "\nSOURCE_FROM_ATTEMPT=" + repr(source_from_attempt)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
@@ -420,9 +429,10 @@ if __name__ == "__main__":
     parser.add_argument("--source-from-attempt", default="")
     parser.add_argument("--parent-locks", action="store_true")
     parser.add_argument("--metadata-sql", action="store_true")
+    parser.add_argument("--metadata-lifecycle", action="store_true")
     args = parser.parse_args()
     if args.action == "start":
         start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from,
-              args.source_from_attempt, args.parent_locks, args.metadata_sql)
+              args.source_from_attempt, args.parent_locks, args.metadata_sql, args.metadata_lifecycle)
     else:
         status(args.sha, args.attempt, args.application)
