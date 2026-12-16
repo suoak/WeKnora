@@ -57,12 +57,25 @@ func wikiMetadataGenuineTransferBoundary(t *testing.T, mode string, db *gorm.DB,
 				_ = tx.AddError(failure)
 				return
 			}
-			// A concurrent privileged insert can conflict after the issuer's
-			// initial lookup. Exact uniqueness must abort, never upsert over it.
+			// task_pending_ops has ONLY an id primary key, no dedup UNIQUE.
+			// Reserve and assign a fresh real sequence id to the pending issuer
+			// object, then inject exactly that PK inside this failing transaction.
+			// This proves DB-PK rollback, not business-key race protection against
+			// privileged SQL that ignores the existing KB serialization.
 			clean := tx.Session(&gorm.Session{NewDB: true, Context: tx.Statement.Context, Initialized: true}).Session(&gorm.Session{})
+			var reserved int64
+			if err := clean.Raw("SELECT nextval(pg_get_serial_sequence('task_pending_ops','id'))").Scan(&reserved).Error; err != nil {
+				_ = tx.AddError(err)
+				return
+			}
+			if reserved <= 0 {
+				_ = tx.AddError(errors.New("test PK reservation returned no id"))
+				return
+			}
+			op.ID = reserved
 			_ = tx.AddError(clean.Exec(`INSERT INTO task_pending_ops
- (tenant_id,task_type,scope,scope_id,dedup_key,op,payload,fail_count,enqueued_at)
- VALUES(?,?,?,?,?,?,'{}'::jsonb,0,?)`, op.TenantID, op.TaskType, op.Scope, op.ScopeID, op.DedupKey,
+ (id,tenant_id,task_type,scope,scope_id,dedup_key,op,payload,fail_count,enqueued_at)
+ VALUES(?,?,?,?,?,?,?,'{}'::jsonb,0,?)`, op.ID, op.TenantID, op.TaskType, op.Scope, op.ScopeID, op.DedupKey,
 				op.Op, op.EnqueuedAt).Error)
 		}))
 		registered = true
@@ -82,11 +95,11 @@ func wikiMetadataGenuineTransferBoundary(t *testing.T, mode string, db *gorm.DB,
 	case "transfer_rollback":
 		require.True(t, injected)
 		require.ErrorIs(t, err, failure)
-	case "transfer_receipt_conflict":
+	case "transfer_primary_key_conflict":
 		require.True(t, injected)
 		var sqlState interface{ SQLState() string }
 		require.ErrorAs(t, err, &sqlState)
-		require.Equal(t, "23505", sqlState.SQLState(), "real uniqueness conflict must propagate and roll back")
+		require.Equal(t, "23505", sqlState.SQLState(), "real PRIMARY KEY conflict must propagate and roll back")
 	case "transfer_missing_endpoint":
 		require.ErrorIs(t, err, repository.ErrWikiPageConflict)
 	}
