@@ -26,7 +26,7 @@ import (
 func TestWikiMetadataGenuineLegacySealRecapturePostgres(t *testing.T) {
 	for _, mode := range []string{
 		"success", "receipt_failure", "missing_repaired_receipt", "reconciled_receipt",
-		"transfer_rollback", "transfer_receipt_conflict", "transfer_missing_endpoint", "concurrent_backlink_revoke",
+		"transfer_rollback", "transfer_primary_key_conflict", "transfer_missing_endpoint", "concurrent_backlink_revoke",
 	} {
 		t.Run(mode, func(t *testing.T) { wikiMetadataGenuineLifecycle(t, mode) })
 	}
@@ -192,7 +192,7 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	require.Equal(t, types.StringArray{b.ID}, visible.SourceRefs)
 	require.NotContains(t, visible.Aliases, "A_ONLY_REVOKED_ALIAS")
 	require.NoError(t, types.CheckLegacyReadScope(db.WithContext(read)))
-	if mode == "transfer_rollback" || mode == "transfer_receipt_conflict" || mode == "transfer_missing_endpoint" {
+	if mode == "transfer_rollback" || mode == "transfer_primary_key_conflict" || mode == "transfer_missing_endpoint" {
 		wikiMetadataGenuineTransferBoundary(t, mode, db, repo, read, &next, sibling)
 		read = types.WithLegacyReadScope(read)
 	}
