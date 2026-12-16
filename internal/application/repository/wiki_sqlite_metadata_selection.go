@@ -9,7 +9,44 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
+
+// Applied explicitly by the native Wiki read query factory, never installed as
+// an ORM callback. GORM evaluates scopes after the caller has composed WHERE,
+// before COUNT/Find/Scan executes. It owns no transaction and is inactive unless
+// the complete operation already owns this exact SQLite snapshot.
+func wikiSQLiteMetadataSelectionScope(query *gorm.DB) *gorm.DB {
+	owner, ok := query.Statement.Context.Value(wikiSQLiteSnapshotKey{}).(*wikiSQLiteSnapshot)
+	if !ok {
+		return query // existing conservative affected-row exclusion remains
+	}
+	if !owner.accepts(query.Statement.Context, query) {
+		_ = query.AddError(ErrWikiMCPInputsChanged)
+		return query
+	}
+	base := query.Session(&gorm.Session{})
+	if grouped, present := base.Statement.Clauses["GROUP BY"]; present {
+		group, valid := grouped.Expression.(clause.GroupBy)
+		if !valid || len(group.Having) != 0 || len(group.Columns) != 1 ||
+			group.Columns[0].Raw || group.Columns[0].Table != "" ||
+			(group.Columns[0].Name != "folder_id" && group.Columns[0].Name != "page_type") {
+			_ = query.AddError(ErrWikiMCPUnverified)
+			return query
+		}
+		// The two fixed native aggregates group already-authorized physical
+		// rows without HAVING. Prove those rows before aggregation; retain the
+		// original GROUP BY on the eventual output query.
+		base = base.WithContext(base.Statement.Context)
+		delete(base.Statement.Clauses, "GROUP BY")
+	}
+	prepared, err := prepareWikiSQLiteMetadataRead(base, "wiki_pages")
+	if err != nil {
+		_ = query.AddError(err)
+		return query
+	}
+	return query.WithContext(prepared.Statement.Context)
+}
 
 // Ordinary proof for the private SQLite pre-count engine. This does not grant
 // an API document read or mint a metadata receipt. It rehashes the complete

@@ -132,3 +132,41 @@ func TestWikiMetadataSQLiteGenuineParentProofAndDependencyFailure(t *testing.T) 
 		})
 	}
 }
+
+func TestWikiMetadataSQLiteNativeOperationCountListAndAggregates(t *testing.T) {
+	_, repo, page, _ := assetWikiRevokedBrowserFixture(t, false)
+	ctx := repository.WithWikiInteractiveRead(types.WithLocalSourceContentRead(documentaccess.Web("A", 1)))
+	var buffered []*types.WikiPage
+	err := repository.WithWikiInteractiveSnapshot(ctx, repo, func(scoped context.Context, pages interfaces.WikiPageRepository, _ *gorm.DB) error {
+		found, err := pages.GetBySlug(scoped, "public-two", page.Slug)
+		if err != nil {
+			return err
+		}
+		require.Equal(t, page.ID, found.ID)
+		rows, total, err := pages.List(scoped, &types.WikiPageListRequest{
+			KnowledgeBaseID: "public-two", Page: 1, PageSize: 1, SortBy: "title", SortOrder: "asc",
+		})
+		if err != nil {
+			return err
+		}
+		require.EqualValues(t, 1, total)
+		require.Len(t, rows, 1)
+		require.Equal(t, page.ID, rows[0].ID)
+		byType, err := pages.CountByType(scoped, "public-two")
+		if err != nil {
+			return err
+		}
+		require.EqualValues(t, 1, byType["concept"])
+		require.Zero(t, byType["summary"])
+		folders, err := pages.CountPagesByFolder(scoped, "public-two", nil)
+		if err != nil {
+			return err
+		}
+		require.EqualValues(t, 1, folders[""])
+		buffered = rows
+		return nil
+	})
+	require.NoError(t, err)
+	require.Len(t, buffered, 1, "buffer is exposed only after owner final proof completes")
+	require.Equal(t, types.StringArray{"browser-current-b"}, buffered[0].SourceRefs)
+}

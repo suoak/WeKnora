@@ -78,6 +78,15 @@ func wikiBrowserPageDB(ctx context.Context, db *gorm.DB) *gorm.DB {
 	if !generating && WikiInteractiveReadActive(ctx) {
 		ctx = types.WithWikiMetadataOutputRead(ctx)
 	}
+	if !generating && WikiInteractiveReadActive(ctx) && db.Name() == "sqlite" {
+		scoped, err := wikiSQLiteSnapshotDB(ctx, db)
+		if err != nil {
+			failed := db.WithContext(ctx)
+			_ = failed.AddError(err)
+			return failed
+		}
+		return scoped.Model(&types.WikiPage{}).Scopes(wikiSQLiteMetadataSelectionScope)
+	}
 	if tenant == 0 || generating || types.WikiVerifiedReadActive(ctx) || db.Name() != "postgres" {
 		return db.WithContext(ctx)
 	}
