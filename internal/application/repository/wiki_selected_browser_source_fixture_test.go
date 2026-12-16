@@ -35,3 +35,23 @@ func VerifyPrivateSelectedWikiMetadataOrdinaryForTest(db *gorm.DB, page *types.W
 	}
 	return verifier.ordinary(db, page)
 }
+
+// Test-only composition of actual source verification and nongrant prepared
+// row verification. The observer cannot replace/skip the real source checker.
+func VerifySelectedPreparedWikiPageForTest(query *gorm.DB, page *types.WikiPage, observe func(*types.WikiPage)) error {
+	verifier, err := newWikiSelectedBrowserSourceVerifier(query, page.TenantID, page.KnowledgeBaseID)
+	if err != nil {
+		return err
+	}
+	before := func(db *gorm.DB, candidate *types.WikiPage) error {
+		if observe != nil {
+			observe(candidate)
+		}
+		return verifier.before(db, candidate)
+	}
+	prepared, err := types.PrepareWikiMetadataReadVerifiedPages(query, "wiki_pages", []*types.WikiPage{page}, before, verifier.ordinary, verifier.ordinary)
+	if err != nil {
+		return err
+	}
+	return types.VerifyWikiMetadataPreparedPage(prepared, page, before, verifier.ordinary, verifier.ordinary)
+}

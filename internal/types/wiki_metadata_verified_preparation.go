@@ -254,50 +254,7 @@ func PrepareWikiMetadataReadVerifiedPages(query *gorm.DB, alias string, pages []
 	// Each ordinary/final proof receives a NEW owned one-page phase. It never
 	// closes over the header phase or carries that expired context into finish.
 	wrap := func(verify func(*gorm.DB, *WikiPage) error) func(*gorm.DB, *WikiPage) error {
-		return func(db *gorm.DB, p *WikiPage) error {
-			if !owner.owns(db) {
-				return ErrAssetNotVisible
-			}
-			if err := wikiMetadataBoundCandidate(db, owner, p); err != nil {
-				return err
-			}
-			digest, err := WikiAssetMetadataGoDigest(p)
-			if err != nil {
-				return err
-			}
-			if err := before(db, p); err != nil {
-				return err
-			}
-			actual, err := WikiAssetMetadataGoDigest(p)
-			if err != nil {
-				return err
-			}
-			if actual != digest {
-				return ErrAssetNotVisible
-			}
-			physical, err := wikiMetadataVerifiedPhysical(db, owner, p)
-			if err != nil {
-				return err
-			}
-			if err := wikiMetadataVerifiedPhase(db, owner, p.KnowledgeBaseID, map[string]wikiMetadataVerifiedCandidate{p.ID: {page: p, goDigest: digest}}, func(phased *gorm.DB) error { return verify(phased, p) }); err != nil {
-				return err
-			}
-			// Unaffected parents have no metadata staging receipt. Their ordinary
-			// verifier still cannot mutate a source-derived row and leave a newly
-			// minted phase digest standing in for the original physical object.
-			actual, err = WikiAssetMetadataGoDigest(p)
-			if err != nil {
-				return err
-			}
-			current, err := wikiMetadataVerifiedPhysical(db, owner, p)
-			if err != nil {
-				return err
-			}
-			if actual != digest || current != physical || !owner.owns(db) {
-				return ErrAssetNotVisible
-			}
-			return db.Statement.Context.Err()
-		}
+		return wikiMetadataVerifiedOrdinary(owner, before, verify)
 	}
 	var prepared *gorm.DB
 	err = wikiMetadataVerifiedPhase(base, owner, kb, verified, func(phased *gorm.DB) error {
@@ -335,6 +292,53 @@ func PrepareWikiMetadataReadVerifiedPages(query *gorm.DB, alias string, pages []
 		return nil, ErrAssetNotVisible
 	}
 	return base.WithContext(context.WithValue(ctx, wikiMetadataSelectedKey{}, selected)), nil
+}
+
+func wikiMetadataVerifiedOrdinary(owner *wikiMetadataSnapshot, before, verify func(*gorm.DB, *WikiPage) error) func(*gorm.DB, *WikiPage) error {
+	return func(db *gorm.DB, p *WikiPage) error {
+		if !owner.owns(db) {
+			return ErrAssetNotVisible
+		}
+		if err := wikiMetadataBoundCandidate(db, owner, p); err != nil {
+			return err
+		}
+		digest, err := WikiAssetMetadataGoDigest(p)
+		if err != nil {
+			return err
+		}
+		if err := before(db, p); err != nil {
+			return err
+		}
+		actual, err := WikiAssetMetadataGoDigest(p)
+		if err != nil {
+			return err
+		}
+		if actual != digest {
+			return ErrAssetNotVisible
+		}
+		physical, err := wikiMetadataVerifiedPhysical(db, owner, p)
+		if err != nil {
+			return err
+		}
+		if err := wikiMetadataVerifiedPhase(db, owner, p.KnowledgeBaseID, map[string]wikiMetadataVerifiedCandidate{p.ID: {page: p, goDigest: digest}}, func(phased *gorm.DB) error { return verify(phased, p) }); err != nil {
+			return err
+		}
+		// Unaffected parents have no metadata staging receipt. Their ordinary
+		// verifier still cannot mutate a source-derived row and leave a newly
+		// minted phase digest standing in for the original physical object.
+		actual, err = WikiAssetMetadataGoDigest(p)
+		if err != nil {
+			return err
+		}
+		current, err := wikiMetadataVerifiedPhysical(db, owner, p)
+		if err != nil {
+			return err
+		}
+		if actual != digest || current != physical || !owner.owns(db) {
+			return ErrAssetNotVisible
+		}
+		return db.Statement.Context.Err()
+	}
 }
 
 func wikiMetadataVerifiedPhase(db *gorm.DB, owner *wikiMetadataSnapshot, kb string, pages map[string]wikiMetadataVerifiedCandidate, use func(*gorm.DB) error) error {

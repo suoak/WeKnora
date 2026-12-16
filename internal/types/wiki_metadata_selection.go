@@ -282,7 +282,8 @@ func PrepareWikiAssetMetadataRead(query *gorm.DB, alias string, ordinary func(*g
 				}
 				var pages []*WikiPage
 				if err := work.Raw(`SELECT * FROM wiki_pages WHERE id=? AND tenant_id=? AND knowledge_base_id=?
- AND version=? AND deleted_at IS NULL LIMIT 2`, header.ID, header.Tenant, header.KB, header.Version).Scan(&pages).Error; err != nil {
+ AND version=? AND deleted_at IS NULL AND (`+wikiMetadataRawSizeSQL("wiki_pages")+`)=? LIMIT 2`,
+					header.ID, header.Tenant, header.KB, header.Version, header.Bytes).Scan(&pages).Error; err != nil {
 					return err
 				}
 				if len(pages) != 1 {
@@ -384,7 +385,8 @@ func wikiMetadataVerifyTree(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetada
 	}
 	var parents []*WikiPage
 	if err := db.Raw(`SELECT * FROM wiki_pages WHERE id=? AND tenant_id=? AND knowledge_base_id=?
- AND deleted_at IS NULL LIMIT 2`, headers[0].ID, page.TenantID, page.KnowledgeBaseID).Scan(&parents).Error; err != nil {
+ AND deleted_at IS NULL AND (`+wikiMetadataRawSizeSQL("wiki_pages")+`)=? LIMIT 2`,
+		headers[0].ID, page.TenantID, page.KnowledgeBaseID, headers[0].Bytes).Scan(&parents).Error; err != nil {
 		return err
 	}
 	if len(parents) != 1 {
