@@ -834,6 +834,42 @@ def validate_seeds(new, earliest):
         raise Blocked('FRESH_ROLLOUT_SEMANTIC_MISMATCH')
 
 
+def target_executable_digest(run, record):
+    """Read the running executable as the source-pinned, unprivileged PID1 user.
+
+    docker-entrypoint.sh execs gosu appuser; Docker Config.User remains root.
+    A root exec need not have ptrace-read access to appuser's /proc/1/exe.
+    Never change capabilities/security or substitute an installed file hash.
+    """
+    import re
+
+    identity = record.get('Id', '')
+    if not re.fullmatch('[0-9a-f]{64}', identity) or not record.get('State', {}).get('Running'):
+        raise Blocked('RUNNING_TARGET_EXECUTABLE_IDENTITY_REQUIRED')
+    status = run(['docker', 'exec', identity, 'cat', '/proc/1/status'])
+    if len(status) > 32768:
+        raise Blocked('TARGET_PROCESS_STATUS_BOUND')
+    try:
+        lines = status.decode('ascii').splitlines()
+    except UnicodeDecodeError:
+        raise Blocked('TARGET_PROCESS_STATUS_ENCODING_INVALID') from None
+    fields = {}
+    for line in lines:
+        key, separator, value = line.partition(':')
+        if separator and key in ['Name', 'Uid', 'Gid']:
+            if key in fields:
+                raise Blocked('DUPLICATE_TARGET_PROCESS_IDENTITY')
+            fields[key] = value.strip()
+    if fields.get('Name') != 'WeKnora' or any(
+            not re.fullmatch(r'1000[ \t]+1000[ \t]+1000[ \t]+1000', fields.get(key, ''))
+            for key in ['Uid', 'Gid']):
+        raise Blocked('SOURCE_PINNED_APPUSER_PROCESS_REQUIRED')
+    result = run(['docker', 'exec', '--user', '1000:1000', identity, 'sha256sum', '/proc/1/exe'])
+    if len(result) > 256 or not re.fullmatch(rb'[0-9a-f]{64}  /proc/1/exe\n', result):
+        raise Blocked('RUNNING_EXECUTABLE_DIGEST_INVALID')
+    return result[:64].decode('ascii')
+
+
 def target_ready(record):
     declared = (record.get('Config', {}).get('Healthcheck') or {}).get('Test')
     health = record.get('State', {}).get('Health')
@@ -1225,7 +1261,7 @@ def remote_probe():
             target[key] = docker(name)
     target_binary = None
     if target.get('app', {}).get('State', {}).get('Running'):
-        target_binary = run(['docker', 'exec', target['app']['Id'], 'sha256sum', '/proc/1/exe']).decode().split()[0]
+        target_binary = target_executable_digest(run, target['app'])
     preparation_migration = None
     if p.get('migration_container_id'):
         import urllib.parse
@@ -1609,7 +1645,8 @@ def main():
             stored = login = None
         definitions = '\n'.join(inspect.getsource(function) for function in [
             Blocked, parse_timestamp, published_bindings, service_endpoint, classify_consumers,
-            consumer_state, target_ready, empty_root_state, collect_inventory, vendor_snapshot, remote_probe])
+            consumer_state, target_executable_digest, target_ready, empty_root_state,
+            collect_inventory, vendor_snapshot, remote_probe])
         code = ('PARAMS=' + repr(params) + '\nVENDOR_EXTENSIONS=' + repr(VENDOR_EXTENSIONS) +
                 '\nVENDOR_RELATIONS=' + repr(VENDOR_RELATIONS) + '\nVENDOR_ARTIFACTS=' + repr(VENDOR_ARTIFACTS) +
                 '\n') + definitions + '''
