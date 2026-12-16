@@ -329,6 +329,16 @@ and raw bodies/tokens are not reported. This HTTP proof supplements, never
 replaces, the running binary/image and namespace/config attestation. No live
 readiness or corrected container-inventory execution was performed in this fix.
 
+Running-executable attestation reads PID1's Name/Uid/Gid from `/proc/1/status`
+and requires WeKnora with all real/effective/saved/fs UIDs and GIDs exactly1000.
+The pinned `scripts/docker-entrypoint.sh:68` uses `exec gosu appuser`; Docker's
+configured exec user remains root. Only after that identity guard, the helper
+uses `docker exec --user 1000:1000 ... sha256sum /proc/1/exe`. This read uses the
+application's existing unprivileged identity, adds no capabilities and changes
+no runtime User/security settings. Malformed/missing/duplicate identity metadata,
+denied reads and invalid/mismatched hashes block; there is no installed-file
+fallback. Exact target image/source/config and final binary hash checks remain.
+
 
 ## Resume the already migrated, still pristine owned database
 
