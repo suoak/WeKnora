@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -16,20 +17,49 @@ import (
 	"gorm.io/gorm"
 )
 
+func wikiMetadataManualTransportFixture(t *testing.T, kb string) (*gorm.DB, *types.WikiPage, context.Context) {
+	t.Helper()
+	f := documentaccess.New(t)
+	resolver := f.Portal(t)
+	db, err := types.EnableAssetLifecycleGuards(types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(f.DB)))
+	require.NoError(t, err)
+	page := &types.WikiPage{
+		ID: "transport-manual", TenantID: 1, KnowledgeBaseID: kb, Slug: "concept/transport-manual",
+		Title: "Authenticated human publication", Content: "SYNTHETIC_MANUAL_TRANSPORT", PageType: "concept",
+		Status: "published", Version: 1, LastEditSource: types.WikiEditSourceUser, LastEditorID: "A",
+	}
+	human := types.WithWikiEditSource(context.WithValue(documentaccess.Web("A", 1), types.UserIDContextKey, "A"), types.WikiEditSourceUser)
+	require.NoError(t, repository.NewWikiPageRepository(db).Create(human, page))
+	ctx := documentaccess.Key("A", 1, 1, true)
+	targets, err := resolver.Resolve(ctx, []string{kb})
+	require.NoError(t, err)
+	require.Len(t, targets, 1)
+	require.Equal(t, kb == "public-two", targets[0].Public(), "actual public and private grant protocols must both run")
+	ctx, err = access.PortalWikiContext(ctx, targets[0])
+	require.NoError(t, err)
+	return db, page, ctx
+}
+
 // Positive seals come from real selected generation/authenticated manual
 // publication. Only adversarial negative rows are edited directly. The old
 // source component's existing local serving mode is explicit and is NOT the
 // new selected-reader positive path (covered separately without local mode).
 func TestWikiMetadataOriginalAndPrivateSealTransport(t *testing.T) {
-	for _, branch := range []string{"original_generated", "original_manual", "private_generated", "private_manual"} {
-		for _, mode := range []string{"current", "duplicate", "escaped_duplicate", "oversize", "page_hash_oversize", "grow_after_header", "dependency", "cancel"} {
+	for _, branch := range []string{"original_generated", "original_manual_public", "original_manual_private", "private_generated", "private_manual_public", "private_manual_private"} {
+		for _, mode := range []string{"current", "duplicate", "escaped_duplicate", "oversize", "page_hash_oversize", "grow_after_header", "dependency", "cancel", "bare_context"} {
 			t.Run(branch+"/"+mode, func(t *testing.T) {
-				db, _, _, generated, _ := wikiSelectedAdmissionFixtureWithManual(t, true)
-				page := generated
-				manual := strings.HasSuffix(branch, "manual")
+				manual := strings.Contains(branch, "_manual_")
+				var db *gorm.DB
+				var page *types.WikiPage
+				base := documentaccess.Web("A", 1)
 				if manual {
-					page = &types.WikiPage{}
-					require.NoError(t, db.Raw("SELECT * FROM wiki_pages WHERE id='phase-manual' AND tenant_id=1").Scan(page).Error)
+					kb := "public-two"
+					if strings.HasSuffix(branch, "_private") {
+						kb = "private-home"
+					}
+					db, page, base = wikiMetadataManualTransportFixture(t, kb)
+				} else {
+					db, _, _, page, _ = wikiSelectedAdmissionFixture(t)
 				}
 				var baseline repository.WikiMCPProvenance
 				require.NoError(t, db.Where("page_id=?", page.ID).Take(&baseline).Error)
@@ -39,13 +69,23 @@ func TestWikiMetadataOriginalAndPrivateSealTransport(t *testing.T) {
 				var key, version string
 				for key, version = range closure {
 				}
-				base := documentaccess.Web("A", 1)
 				original := strings.HasPrefix(branch, "original_")
+				if manual && mode == "bare_context" {
+					base = documentaccess.Web("A", 1)
+				}
 				if original {
 					base = types.WithLocalSourceContentRead(base)
 				}
 				base, cancel := context.WithCancel(base)
 				defer cancel()
+				finishAuthority := func() error { return nil }
+				if manual && mode != "bare_context" {
+					var err error
+					// The real manual read protocol issues authority BEFORE the
+					// SQLite connection is held. Fresh completion runs after release.
+					base, finishAuthority, err = access.BeginPortalWikiRead(base, 1, page.KnowledgeBaseID)
+					require.NoError(t, err)
+				}
 				switch mode {
 				case "duplicate", "escaped_duplicate":
 					encodedKey, err := json.Marshal(key)
@@ -93,7 +133,8 @@ func TestWikiMetadataOriginalAndPrivateSealTransport(t *testing.T) {
 						}
 						return repository.VerifyPrivateSelectedWikiMetadataSourceForTest(tx.WithContext(scoped), page)
 					})
-				if mode == "current" {
+				err = errors.Join(err, finishAuthority())
+				if mode == "current" || mode == "bare_context" && !manual {
 					require.NoError(t, err)
 					require.Positive(t, takes)
 				} else {
