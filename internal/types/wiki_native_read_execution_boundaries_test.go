@@ -161,7 +161,7 @@ func TestWikiNativeExecutionReusedAndConcurrentLeaseNeverRepeats(t *testing.T) {
 			var pages []*WikiPage
 			r := wikiNativeReadRecipe{kind: wikiNativeFind, tenant: 1, kb: "kb", limit: 10}
 			first, lease := wikiNativeTestExecution(t, tx, ctx, p, r, &pages)
-			second, err := r.build(tx.Session(&gorm.Session{NewDB: true}).WithContext(first.Statement.Context))
+			second, err := r.build(first.Session(&gorm.Session{NewDB: true, Initialized: true}))
 			require.NoError(t, err)
 			results := make(chan error, 2)
 			if mode == "concurrent" {
@@ -179,7 +179,7 @@ func TestWikiNativeExecutionReusedAndConcurrentLeaseNeverRepeats(t *testing.T) {
 			require.EqualValues(t, 1, calls.Load())
 			require.True(t, lease.entered.Load())
 			lease.active.Store(false)
-			retained, err := r.build(tx.Session(&gorm.Session{NewDB: true}).WithContext(first.Statement.Context))
+			retained, err := r.build(first.Session(&gorm.Session{NewDB: true, Initialized: true}))
 			require.NoError(t, err)
 			require.ErrorIs(t, retained.Find(&pages).Error, errWikiNativeReadUnsupported)
 			require.Zero(t, driver.calls.Load())

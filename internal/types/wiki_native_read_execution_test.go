@@ -33,8 +33,10 @@ func wikiNativeTestExecution(t *testing.T, tx *gorm.DB, ctx context.Context, p *
 	require.NoError(t, err)
 	lease := &wikiNativeExecution{installation: p, pool: tx.Statement.ConnPool, authority: authority, recipe: r, destination: dest}
 	lease.active.Store(true)
-	t.Cleanup(func() { lease.active.Store(false) })
-	q, err := r.build(tx.Session(&gorm.Session{NewDB: true}).WithContext(context.WithValue(ctx, wikiNativeExecutionKey{}, lease)))
+	t.Cleanup(func() { wikiNativeCloseRestriction(lease) })
+	q, err := r.build(tx.Session(&gorm.Session{NewDB: true}).WithContext(ctx))
+	require.NoError(t, err)
+	q, err = wikiNativeRestrictQuery(q, lease)
 	require.NoError(t, err)
 	return q, lease
 }

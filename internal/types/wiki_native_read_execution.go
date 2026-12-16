@@ -1,7 +1,6 @@
 package types
 
 import (
-	"context"
 	"reflect"
 	"sync/atomic"
 
@@ -28,20 +27,13 @@ type wikiNativeExecution struct {
 	destination  any
 	active       atomic.Bool
 	entered      atomic.Bool
+	operation    *wikiNativeOperationRestriction
+	statement    atomic.Pointer[gorm.Statement]
 }
 
 type wikiNativeExecutionStamp struct {
 	lease *wikiNativeExecution
 	stmt  *gorm.Statement
-}
-
-func wikiNativeExecutionFrom(ctx context.Context) (*wikiNativeExecution, bool) {
-	if ctx == nil {
-		return nil, false
-	}
-	value := ctx.Value(wikiNativeExecutionKey{})
-	lease, ok := value.(*wikiNativeExecution)
-	return lease, value != nil || ok
 }
 
 func wikiNativeSamePool(a, b gorm.ConnPool) bool {
@@ -91,6 +83,13 @@ func (p *legacyReadGuardPlugin) wikiNativeValidateLease(db *gorm.DB, lease *wiki
 	if err := db.Statement.Context.Err(); err != nil {
 		return err
 	}
+	bound, marked, err := wikiNativeRestrictionState(db)
+	if err != nil {
+		return err
+	}
+	if !marked || bound != lease || lease == nil || lease.entered.Load() && lease.statement.Load() != db.Statement {
+		return errWikiNativeReadUnsupported
+	}
 	if lease == nil || lease.installation != p || !lease.active.Load() || !p.wikiNativeCallbackCodeReady(db) ||
 		db.Dialector == nil || db.Name() != "sqlite" || !wikiNativeSamePool(lease.pool, db.Statement.ConnPool) ||
 		!lease.authority.Matches(db.Statement.Context) || !wikiNativeSameDestination(lease.destination, db.Statement.Dest) {
@@ -106,7 +105,10 @@ func (p *legacyReadGuardPlugin) wikiNativeLegacyGate(db *gorm.DB) error {
 	if db == nil || db.Statement == nil || db.Statement.Context == nil {
 		return errWikiNativeReadUnsupported
 	}
-	lease, marked := wikiNativeExecutionFrom(db.Statement.Context)
+	lease, marked, err := wikiNativeRestrictionState(db)
+	if err != nil {
+		return err
+	}
 	if !marked {
 		return nil
 	}
@@ -130,7 +132,11 @@ func (p *legacyReadGuardPlugin) installWikiNativeGates(db *gorm.DB) error {
 			_ = tx.AddError(errWikiNativeReadUnsupported)
 			return
 		}
-		lease, marked := wikiNativeExecutionFrom(tx.Statement.Context)
+		lease, marked, err := wikiNativeRestrictionState(tx)
+		if err != nil {
+			_ = tx.AddError(err)
+			return
+		}
 		if !marked {
 			return
 		}
@@ -146,6 +152,7 @@ func (p *legacyReadGuardPlugin) installWikiNativeGates(db *gorm.DB) error {
 			_ = tx.AddError(errWikiNativeReadUnsupported)
 			return
 		}
+		lease.statement.Store(tx.Statement)
 		tx.Statement.Settings.Store(wikiNativeExecutionStampKey{}, wikiNativeExecutionStamp{lease: lease, stmt: tx.Statement})
 	}
 	// Row/Rows/Scan and Raw/Exec are outside the closed Count/Find grammar.
@@ -158,7 +165,11 @@ func (p *legacyReadGuardPlugin) installWikiNativeGates(db *gorm.DB) error {
 			_ = tx.AddError(errWikiNativeReadUnsupported)
 			return
 		}
-		if _, marked := wikiNativeExecutionFrom(tx.Statement.Context); marked {
+		if _, marked, stateErr := wikiNativeRestrictionState(tx); marked {
+			if stateErr != nil {
+				_ = tx.AddError(stateErr)
+				return
+			}
 			if err := tx.Statement.Context.Err(); err != nil {
 				_ = tx.AddError(err)
 			} else {
