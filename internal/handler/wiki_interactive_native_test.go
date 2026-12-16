@@ -61,7 +61,8 @@ func TestWikiAssetInteractiveMountedRealPublicationPostgres(t *testing.T) {
 		t.Run(map[bool]string{false: "default_off", true: "selected"}[selected], func(t *testing.T) {
 			f := wikiInteractiveNativeFixture(t)
 			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", map[bool]string{false: "false", true: "true"}[selected])
-			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
+			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", map[bool]string{false: "", true: "public-two"}[selected])
+			require.Equal(t, selected, repository.WikiDocumentSelectionForKB("public-two"))
 			db := f.DB
 			require.NoError(t, db.Exec("UPDATE knowledge_bases SET indexing_strategy=? WHERE id='public-two'",
 				`{"wiki_enabled":true}`).Error)

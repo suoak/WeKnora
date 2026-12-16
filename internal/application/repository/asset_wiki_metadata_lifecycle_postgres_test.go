@@ -117,7 +117,8 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 	}
 	for _, selected := range []bool{false, true} {
 		t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", map[bool]string{false: "false", true: "true"}[selected])
-		t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
+		t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", map[bool]string{false: "", true: "public-two"}[selected])
+		require.Equal(t, selected, repository.WikiDocumentSelectionForKB("public-two"))
 		read := repository.WithWikiInteractiveRead(types.WithLocalSourceContentRead(fixture.Web("A", 1)))
 		if selected {
 			read, err = repository.BeginVerifiedWikiBrowserRead(read, repo, "public-two")
@@ -134,6 +135,8 @@ func wikiMetadataGenuineLifecycle(t *testing.T, mode string) {
 		require.NoError(t, err)
 		require.Empty(t, pages)
 	}
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
 	// Existing housekeeping recaptures only the completed affected identity;
 	// no read-triggered enqueue or manual refresh capability is introduced.
 	_, err = repository.ClaimWikiAssetRepairWakes(ctx, db, time.Now().UTC().Add(11*time.Minute), 100)
