@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -74,6 +75,7 @@ func TestWikiAssetInteractiveMountedRealPublicationPostgres(t *testing.T) {
 				ID: "interactive-b-text", TenantID: 1, KnowledgeBaseID: "public-two",
 				KnowledgeID: b.ID, Content: "Current B independent facts", ChunkType: "text", IsEnabled: true,
 			}).Error)
+			f.Approve(t, "knowledge", b.ID, "inherit", "ordinary")
 			db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
 			var err error
 			db, err = types.EnableAssetLifecycleGuards(db)
@@ -94,10 +96,20 @@ func TestWikiAssetInteractiveMountedRealPublicationPostgres(t *testing.T) {
 				Title: "PRIVATE_A", Content: "PRIVATE_A_BODY", PageType: "concept", Status: "published", Version: 1,
 				SourceRefs: types.StringArray{"public-two-doc"},
 			}
-			require.NoError(t, repo.Create(proof, page))
-			require.NoError(t, repo.Create(proof, a))
+			// This is an independently healthy B page with links to A, not an
+			// A+B-produced body. Trace the actual producer inputs separately;
+			// an untraced broad proof legitimately retains A in the B seal and
+			// must be denied after A is trashed in selected mode.
+			proofB, _ := repository.StartWikiInputTrace(proof, b.ID)
+			proofA, _ := repository.StartWikiInputTrace(proof, "public-two-doc")
+			require.NoError(t, repo.Create(proofB, page))
+			require.NoError(t, repo.Create(proofA, a))
 			var originalSeal repository.WikiMCPProvenance
 			require.NoError(t, db.Where("page_id=?", page.ID).First(&originalSeal).Error)
+			var producerInputs map[string]string
+			require.NoError(t, json.Unmarshal([]byte(originalSeal.SourceVersions), &producerInputs))
+			require.Len(t, producerInputs, 1)
+			require.NotEmpty(t, producerInputs[b.ID], "production seal must independently prove the healthy B-only fixture")
 			var source types.Knowledge
 			require.NoError(t, db.First(&source, "id='public-two-doc'").Error)
 			_, err = recycle.New(db).Trash(types.WithExecutionTenant(context.Background(), 1), recycle.TrashCommand{
