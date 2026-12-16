@@ -48,23 +48,26 @@ func TestWikiInteractiveGFMSkipsRawHTMLAttributes(t *testing.T) {
 func TestWikiInteractiveGFMMarkedTagTokenBoundary(t *testing.T) {
 	cases := []struct {
 		name, input, slug string
+		wantGFM           bool
 	}{
-		{"single-quoted", `<a href='https://app.example/wiki/concept/a'>PRIVATE</a>`, "concept/a"},
-		{"unquoted", `<img src=https://app.example/wiki/concept/a alt=x>`, "concept/a"},
-		{"uppercase-attr", `<A HREF="https://app.example/wiki/concept/a">PRIVATE</A>`, "concept/a"},
-		{"boolean-before-href", `<a hidden href="https://app.example/wiki/concept/a">PRIVATE</a>`, "concept/a"},
-		{"comment", `<!-- https://app.example/wiki/concept/a -->`, ""},
-		{"block-unclosed-comment", `<!-- https://app.example/wiki/concept/a`, ""},
-		{"inline-unclosed-comment", `before <!-- https://app.example/wiki/concept/a`, "concept/a"},
-		{"declaration", `<!DOCTYPE https://app.example/wiki/concept/a>`, ""},
-		{"processing", `<?pi https://app.example/wiki/concept/a?>`, ""},
-		{"incomplete-tag", `before <a href="https://app.example/wiki/concept/a`, "concept/a"},
-		{"incomplete-pi", `before <?pi https://app.example/wiki/concept/a`, "concept/a"},
-		{"incomplete-cdata", `before <![CDATA[ https://app.example/wiki/concept/a`, "concept/a"},
+		// Valid raw HTML tags are skipped by the GFM bare-URL scanner; the
+		// combined HTML tokenizer supplies the endpoint cleanly.
+		{"single-quoted", `<a href='https://app.example/wiki/concept/a'>PRIVATE</a>`, "concept/a", false},
+		{"unquoted", `<img src=https://app.example/wiki/concept/a alt=x>`, "concept/a", false},
+		{"uppercase-attr", `<A HREF="https://app.example/wiki/concept/a">PRIVATE</A>`, "concept/a", false},
+		{"boolean-before-href", `<a hidden href="https://app.example/wiki/concept/a">PRIVATE</a>`, "concept/a", false},
+		{"comment", `<!-- https://app.example/wiki/concept/a -->`, "", false},
+		{"block-unclosed-comment", `<!-- https://app.example/wiki/concept/a`, "", false},
+		{"inline-unclosed-comment", `before <!-- https://app.example/wiki/concept/a`, "concept/a", true},
+		{"declaration", `<!DOCTYPE https://app.example/wiki/concept/a>`, "", false},
+		{"processing", `<?pi https://app.example/wiki/concept/a?>`, "", false},
+		{"incomplete-tag", `before <a href="https://app.example/wiki/concept/a`, "concept/a", true},
+		{"incomplete-pi", `before <?pi https://app.example/wiki/concept/a`, "concept/a", true},
+		{"incomplete-cdata", `before <![CDATA[ https://app.example/wiki/concept/a`, "concept/a", true},
 		// marked17.0.5 treats this as a malformed closing tag followed by a bare
 		// URL. Its href and slug include the trailing '>'.
-		{"malformed-closing-tag", `</a https://app.example/wiki/concept/a>`, "concept/a>"},
-		{"newline-in-tag", "<a href=\"\nhttps://app.example/wiki/concept/a\">PRIVATE</a>", "concept/a"},
+		{"malformed-closing-tag", `</a https://app.example/wiki/concept/a>`, "concept/a>", true},
+		{"newline-in-tag", "<a href=\"\nhttps://app.example/wiki/concept/a\">PRIVATE</a>", "concept/a", false},
 	}
 	ctx := WithWikiInteractiveRead(context.Background(), "https://app.example")
 	for _, test := range cases {
@@ -78,9 +81,16 @@ func TestWikiInteractiveGFMMarkedTagTokenBoundary(t *testing.T) {
 				require.Empty(t, links)
 				return
 			}
-			// A bare URL that marked would render is captured by the GFM lane;
-			// the exact slug range must include no attribute-quote tail.
-			require.NotEmpty(t, gfm)
+			if test.wantGFM {
+				// A bare URL that marked would render after a malformed/unclosed
+				// prefix is captured by the GFM lane.
+				require.Len(t, gfm, 1)
+				require.Equal(t, test.slug, gfm[0].slug)
+			} else {
+				// Valid raw HTML tag attributes are skipped by the GFM bare-URL
+				// lane and extracted by the HTML tokenizer in wikiInteractiveURLLinks.
+				require.Empty(t, gfm, "raw HTML attributes must not be rescanned as bare URLs")
+			}
 			require.Len(t, links, 1)
 			require.Equal(t, test.slug, links[0].slug)
 			require.NotContains(t, links[0].slug, `"`)
@@ -93,11 +103,12 @@ var wikiMarkedHTMLInlineFixtures []byte
 
 func TestWikiInteractivePinnedMarkedHTMLInlineFixtures(t *testing.T) {
 	var cases []struct {
-		Name          string
-		Input         string
-		ExpectedSlugs []string
+		Name          string   `json:"name"`
+		Input         string   `json:"input"`
+		ExpectedSlugs []string `json:"expected_slugs"`
 	}
 	require.NoError(t, json.Unmarshal(wikiMarkedHTMLInlineFixtures, &cases))
+	require.Len(t, cases, 8)
 	ctx := WithWikiInteractiveRead(context.Background(), "https://app.example")
 	for _, test := range cases {
 		t.Run(test.Name, func(t *testing.T) {
@@ -115,7 +126,16 @@ func TestWikiInteractivePinnedMarkedHTMLInlineFixtures(t *testing.T) {
 			for _, slug := range test.ExpectedSlugs {
 				if slug == "concept/a" {
 					require.Contains(t, projected.Content, "https://app.example/wiki/concept/a")
+				} else {
+					require.NotContains(t, projected.Content, "https://app.example/wiki/concept/a")
 				}
+			}
+			redacted, err := ProjectWikiPageEndpointsInContext(ctx, page, nil)
+			require.NoError(t, err)
+			if len(test.ExpectedSlugs) == 0 {
+				require.Equal(t, test.Input, redacted.Content)
+			} else {
+				require.NotContains(t, redacted.Content, "concept/a")
 			}
 		})
 	}
@@ -129,19 +149,25 @@ func TestWikiInteractiveGFMHTMLTagBoundsAndCancellation(t *testing.T) {
 	links, err := wikiInteractiveURLLinks(ctx, malformed, "kb")
 	require.NoError(t, err)
 	require.Empty(t, links)
-	// Unclosed tags longer than the per-tag cap are a bounded denial, not an
-	// unbounded scan.
+	// Closed HTML tags longer than the 64 KiB per-tag cap are a bounded
+	// fail-closed denial, never an unbounded scan.
 	longTail := strings.Repeat("x", (64<<10)+1)
 	for _, tooLong := range []string{
-		`<a href="https://app.example/wiki/concept/a ` + longTail + `"`,
-		`<a ` + longTail + ``,
-		`<?pi ` + longTail,
-		`<![CDATA[` + longTail,
-		`<!-- ` + longTail,
+		`<a href="https://app.example/wiki/concept/a ` + longTail + `">`,
+		`<a ` + longTail + `>`,
+		`<?pi ` + longTail + `?>`,
+		`<![CDATA[` + longTail + `]]>`,
+		`<!-- ` + longTail + `-->`,
 	} {
-		_, err = wikiInteractiveURLLinks(ctx, tooLong, "kb")
+		links, err = wikiInteractiveURLLinks(ctx, tooLong, "kb")
 		require.ErrorIs(t, err, ErrWikiMCPUnverified)
+		require.Nil(t, links)
 	}
+	// A block-start unclosed comment consumes to EOF as raw HTML per marked
+	// 17.0.5 without failing healthy long documents.
+	links, err = wikiInteractiveURLLinks(ctx, `<!-- `+longTail+` https://app.example/wiki/concept/a`, "kb")
+	require.NoError(t, err)
+	require.Empty(t, links)
 	// Cancellation is observed inside malformed-input scanning and discards
 	// partial results.
 	cancelled := &wikiDelayedCancel{Context: ctx}
