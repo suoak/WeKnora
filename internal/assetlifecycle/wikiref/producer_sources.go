@@ -29,12 +29,17 @@ const (
 var ErrInvalidProducerSources = errors.New("invalid Wiki producer source closure")
 
 // ParseProducerSources strictly parses wiki_mcp_provenance.source_versions.
-// It rejects non-UTF-8 text, oversized payloads, non-objects, empty objects,
-// duplicate keys, trailing tokens, keys outside 1..36 UTF-8 bytes, key counts
-// above 2048, and values that are not 64-character lowercase hex strings.
+// It rejects non-UTF-8 text, raw NUL bytes, escaped NUL (\u0000), JSON UTF-16
+// surrogate escapes (\uD800..\uDFFF), oversized payloads, non-objects, empty
+// objects, duplicate keys, trailing tokens, keys outside 1..36 UTF-8 bytes,
+// key counts above 2048, and values that are not 64-character lowercase hex
+// strings.
 func ParseProducerSources(raw string) (map[string]string, error) {
-	if len(raw) == 0 || len(raw) > ProducerSourcesMaxBytes || !utf8.ValidString(raw) {
+	if len(raw) == 0 || len(raw) > ProducerSourcesMaxBytes || !utf8.ValidString(raw) || strings.IndexByte(raw, 0) >= 0 {
 		return nil, ErrInvalidProducerSources
+	}
+	if err := rejectForbiddenJSONEscapes(raw); err != nil {
+		return nil, err
 	}
 	decoder := json.NewDecoder(strings.NewReader(raw))
 	start, err := decoder.Token()
@@ -48,7 +53,8 @@ func ParseProducerSources(raw string) (map[string]string, error) {
 			return nil, ErrInvalidProducerSources
 		}
 		id, ok := keyTok.(string)
-		if !ok || id == "" || len(id) > ProducerSourceIDMaxBytes || len(out) >= ProducerSourcesMaxKeys {
+		if !ok || id == "" || len(id) > ProducerSourceIDMaxBytes || len(out) >= ProducerSourcesMaxKeys ||
+			strings.IndexByte(id, 0) >= 0 {
 			return nil, ErrInvalidProducerSources
 		}
 		if _, dup := out[id]; dup {
@@ -72,6 +78,61 @@ func ParseProducerSources(raw string) (map[string]string, error) {
 		return nil, ErrInvalidProducerSources
 	}
 	return out, nil
+}
+
+// rejectForbiddenJSONEscapes enforces uniform deny parity with PostgreSQL and
+// SQLite SQL guards: rejects escaped NUL (\u0000) and all UTF-16 surrogate
+// escapes (\uD800..\uDFFF, both lone and paired) inside JSON string literals.
+// Go's json.Marshal encodes supplementary Unicode as raw UTF-8, never \uDxxx.
+func rejectForbiddenJSONEscapes(raw string) error {
+	inString := false
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if !inString {
+			if c == '"' {
+				inString = true
+			}
+			continue
+		}
+		if c == '"' {
+			inString = false
+			continue
+		}
+		if c != '\\' {
+			continue
+		}
+		i++
+		if i >= len(raw) {
+			return ErrInvalidProducerSources
+		}
+		if raw[i] != 'u' {
+			continue
+		}
+		if i+4 >= len(raw) {
+			return ErrInvalidProducerSources
+		}
+		var code uint16
+		for j := 1; j <= 4; j++ {
+			d := raw[i+j]
+			var v uint16
+			switch {
+			case d >= '0' && d <= '9':
+				v = uint16(d - '0')
+			case d >= 'a' && d <= 'f':
+				v = uint16(d-'a') + 10
+			case d >= 'A' && d <= 'F':
+				v = uint16(d-'A') + 10
+			default:
+				return ErrInvalidProducerSources
+			}
+			code = (code << 4) | v
+		}
+		if code == 0 || (code >= 0xD800 && code <= 0xDFFF) {
+			return ErrInvalidProducerSources
+		}
+		i += 4
+	}
+	return nil
 }
 
 // IsLowerHex64 reports whether s is a 64-byte lowercase hexadecimal digest.
@@ -135,11 +196,14 @@ func ProducerSourcesValidSQL(dialect, provQualifier string, softJSON bool) (stri
 		}
 		// Double-CASE prevents jsonb/json parse errors AND prevents
 		// jsonb_object_keys/json_each/jsonb_each from running on non-objects
-		// regardless of PostgreSQL planner predicate ordering.
+		// regardless of PostgreSQL planner predicate ordering. Stripping '\\'
+		// pairs preserves exact backslash parity before rejecting \u0000 and
+		// UTF-16 surrogate escapes (\uD800..\uDFFF) uniformly across PG/SQLite/Go.
 		return fmt.Sprintf(`CASE WHEN %[1]s IS NOT NULL
  AND octet_length(%[1]s) BETWEEN 1 AND %[3]d
  AND pg_catalog.pg_input_is_valid(%[1]s,'jsonb')
  AND pg_catalog.pg_input_is_valid(%[1]s,'json')
+ AND replace(lower(%[1]s),'\\','') !~ '\\u(0000|d[89a-f][0-9a-f]{2})'
 THEN CASE WHEN jsonb_typeof((%[1]s)::jsonb)='object' THEN (
  (SELECT count(*) FROM jsonb_object_keys((%[1]s)::jsonb)) BETWEEN 1 AND %[4]d
  AND (SELECT count(*) FROM json_each((%[1]s)::json))=(SELECT count(*) FROM jsonb_object_keys((%[1]s)::jsonb))
@@ -157,9 +221,28 @@ THEN CASE WHEN jsonb_typeof((%[1]s)::jsonb)='object' THEN (
 		if !softJSON {
 			return "0", nil
 		}
+		// Reject raw NUL and impossible UTF-8 lead bytes (C0, C1, F5..FF) in
+		// BLOB form, plus escaped NUL (\u0000) and UTF-16 surrogate escapes
+		// (\uD800..\uDFFF) after stripping '\\' pairs for exact PG/Go parity.
 		return fmt.Sprintf(`CASE WHEN %[1]s IS NOT NULL
  AND typeof(%[1]s)='text'
  AND length(CAST(%[1]s AS BLOB)) BETWEEN 1 AND %[3]d
+ AND instr(CAST(%[1]s AS BLOB),x'00')=0
+ AND instr(CAST(%[1]s AS BLOB),x'c0')=0
+ AND instr(CAST(%[1]s AS BLOB),x'c1')=0
+ AND instr(CAST(%[1]s AS BLOB),x'f5')=0
+ AND instr(CAST(%[1]s AS BLOB),x'f6')=0
+ AND instr(CAST(%[1]s AS BLOB),x'f7')=0
+ AND instr(CAST(%[1]s AS BLOB),x'f8')=0
+ AND instr(CAST(%[1]s AS BLOB),x'f9')=0
+ AND instr(CAST(%[1]s AS BLOB),x'fa')=0
+ AND instr(CAST(%[1]s AS BLOB),x'fb')=0
+ AND instr(CAST(%[1]s AS BLOB),x'fc')=0
+ AND instr(CAST(%[1]s AS BLOB),x'fd')=0
+ AND instr(CAST(%[1]s AS BLOB),x'fe')=0
+ AND instr(CAST(%[1]s AS BLOB),x'ff')=0
+ AND replace(lower(%[1]s),'\\','') NOT GLOB '*\u0000*'
+ AND replace(lower(%[1]s),'\\','') NOT GLOB '*\ud[89a-f][0-9a-f][0-9a-f]*'
  AND json_valid(%[1]s)=1
  AND json_type(%[1]s)='object'
 THEN (
@@ -168,6 +251,7 @@ THEN (
  AND NOT EXISTS(
   SELECT 1 FROM json_each(%[1]s) %[2]ssv
   WHERE %[2]ssv.key=''
+   OR instr(CAST(%[2]ssv.key AS BLOB),x'00')<>0
    OR length(CAST(%[2]ssv.key AS BLOB))>%[5]d
    OR %[2]ssv.type<>'text'
    OR length(CAST(%[2]ssv.value AS BLOB))<>%[6]d

@@ -25,6 +25,12 @@ func TestParseProducerSourcesGrammar(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 
+		// Literal escaped backslash followed by u0000 or uD800 is NOT a NUL or
+		// surrogate escape; valid raw 4-byte UTF-8 emoji is accepted within 36 bytes.
+		got, err = ParseProducerSources(`{"\\u0000":"` + hexA + `","\\ud800":"` + hexB + `","😀":"` + hexA + `"}`)
+		require.NoError(t, err)
+		require.Len(t, got, 3)
+
 		// Syntactically valid manual key map is parsed by the low-level parser;
 		// callers must authenticate manual seals via the exact manual protocol.
 		got, err = ParseProducerSources(`{"` + ManualProofKey + `":"` + hexA + `"}`)
@@ -56,31 +62,38 @@ func TestParseProducerSourcesGrammar(t *testing.T) {
 	t.Run("invalid", func(t *testing.T) {
 		oversized := `{"a":"` + hexA + `"}` + strings.Repeat(" ", ProducerSourcesMaxBytes)
 		cases := map[string]string{
-			"empty":                "",
-			"empty_object":         "{}",
-			"array":                `["a"]`,
-			"null":                 `null`,
-			"string":               `"abc"`,
-			"number":               `123`,
-			"malformed":            `{"a":"` + hexA,
-			"trailing_object":      `{"a":"` + hexA + `"}{}`,
-			"trailing_scalar":      `{"a":"` + hexA + `"} 1`,
-			"duplicate_literal":    `{"a":"` + hexA + `","a":"` + hexB + `"}`,
-			"duplicate_escaped":    `{"\u0061":"` + hexA + `","a":"` + hexB + `"}`,
-			"empty_key":            `{"":"` + hexA + `"}`,
-			"ascii_key_37":         `{"` + maxASCIIKey + `x":"` + hexA + `"}`,
-			"utf8_key_39_bytes":    `{"` + overUTF8Key + `":"` + hexA + `"}`,
-			"invalid_utf8":         string([]byte{'{', '"', 0xff, '"', ':', '"'}) + hexA + `"}`,
-			"uppercase_hex":        `{"a":"` + strings.Repeat("A", 64) + `"}`,
-			"short_hex":            `{"a":"` + strings.Repeat("a", 63) + `"}`,
-			"long_hex":             `{"a":"` + strings.Repeat("a", 65) + `"}`,
-			"non_hex":              `{"a":"` + strings.Repeat("g", 64) + `"}`,
-			"null_value":           `{"a":null}`,
-			"number_value":         `{"a":123}`,
-			"bool_value":           `{"a":true}`,
-			"array_value":          `{"a":["` + hexA + `"]}`,
-			"object_value":         `{"a":{"nested":"` + hexA + `"}}`,
-			"oversized_whitespace": oversized,
+			"empty":                   "",
+			"empty_object":            "{}",
+			"array":                   `["a"]`,
+			"null":                    `null`,
+			"string":                  `"abc"`,
+			"number":                  `123`,
+			"malformed":               `{"a":"` + hexA,
+			"trailing_object":         `{"a":"` + hexA + `"}{}`,
+			"trailing_scalar":         `{"a":"` + hexA + `"} 1`,
+			"duplicate_literal":       `{"a":"` + hexA + `","a":"` + hexB + `"}`,
+			"duplicate_escaped":       `{"\u0061":"` + hexA + `","a":"` + hexB + `"}`,
+			"empty_key":               `{"":"` + hexA + `"}`,
+			"ascii_key_37":            `{"` + maxASCIIKey + `x":"` + hexA + `"}`,
+			"utf8_key_39_bytes":       `{"` + overUTF8Key + `":"` + hexA + `"}`,
+			"invalid_utf8":            string([]byte{'{', '"', 0xff, '"', ':', '"'}) + hexA + `"}`,
+			"raw_nul_byte":            "{\"a\x00b\":\"" + hexA + `"}`,
+			"escaped_nul_lower":       `{"a\u0000b":"` + hexA + `"}`,
+			"escaped_nul_after_bs":    `{"a\\\u0000b":"` + hexA + `"}`,
+			"lone_high_surrogate":     `{"\uD800":"` + hexA + `"}`,
+			"lone_low_surrogate":      `{"\uDC00":"` + hexA + `"}`,
+			"lone_high_lower":         `{"\ud83d":"` + hexA + `"}`,
+			"paired_surrogate_escape": `{"\uD83D\uDE00":"` + hexA + `"}`,
+			"uppercase_hex":           `{"a":"` + strings.Repeat("A", 64) + `"}`,
+			"short_hex":               `{"a":"` + strings.Repeat("a", 63) + `"}`,
+			"long_hex":                `{"a":"` + strings.Repeat("a", 65) + `"}`,
+			"non_hex":                 `{"a":"` + strings.Repeat("g", 64) + `"}`,
+			"null_value":              `{"a":null}`,
+			"number_value":            `{"a":123}`,
+			"bool_value":              `{"a":true}`,
+			"array_value":             `{"a":["` + hexA + `"]}`,
+			"object_value":            `{"a":{"nested":"` + hexA + `"}}`,
+			"oversized_whitespace":    oversized,
 		}
 		for name, raw := range cases {
 			t.Run(name, func(t *testing.T) {
