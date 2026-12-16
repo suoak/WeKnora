@@ -516,29 +516,34 @@ func cleanRecycleSession(tx *gorm.DB) (*gorm.DB, error) {
 	return tx.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true}).Session(&gorm.Session{}), nil
 }
 
-func querySingleBool(clean *gorm.DB, query string) (bool, error) {
-	rows, err := clean.Raw(query).Rows()
+func querySingleBool(clean *gorm.DB, query string) (value bool, readErr error) {
+	if clean == nil || clean.Statement == nil || clean.Statement.Context == nil {
+		return false, errors.New("invalid Wiki capability probe context")
+	}
+	if err := clean.Statement.Context.Err(); err != nil {
+		return false, err
+	}
+	rows, err := clean.Session(&gorm.Session{NewDB: true}).Raw(query).Rows()
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = rows.Close() }()
+	if rows == nil {
+		return false, errors.New("Wiki capability probe dependency unavailable")
+	}
+	defer func() { readErr = errors.Join(readErr, rows.Close()) }()
 	if !rows.Next() {
 		if err := rows.Err(); err != nil {
 			return false, err
 		}
-		return false, errors.New("empty Wiki capability probe result")
+		return false, sql.ErrNoRows
 	}
-	var value bool
 	if err := rows.Scan(&value); err != nil {
 		return false, err
 	}
 	if rows.Next() {
 		return false, errors.New("ambiguous Wiki capability probe result")
 	}
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
-	return value, nil
+	return value, rows.Err()
 }
 
 func hasWikiProvenanceTable(clean *gorm.DB) (bool, error) {
@@ -563,13 +568,21 @@ func hasSoftJSONCapability(clean *gorm.DB) (bool, error) {
 	}
 }
 
-func scanRetentionPages(clean *gorm.DB, query string, args ...any) ([]wikiRetentionPage, error) {
-	rows, err := clean.Raw(query, args...).Rows()
+func scanRetentionPages(clean *gorm.DB, query string, args ...any) (pages []wikiRetentionPage, readErr error) {
+	if clean == nil || clean.Statement == nil || clean.Statement.Context == nil {
+		return nil, errors.New("invalid Wiki retention scan context")
+	}
+	if err := clean.Statement.Context.Err(); err != nil {
+		return nil, err
+	}
+	rows, err := clean.Session(&gorm.Session{NewDB: true}).Raw(query, args...).Rows()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	var pages []wikiRetentionPage
+	if rows == nil {
+		return nil, errors.New("Wiki retention scan dependency unavailable")
+	}
+	defer func() { readErr = errors.Join(readErr, rows.Close()) }()
 	for rows.Next() {
 		var page wikiRetentionPage
 		if err := rows.Scan(&page.ID, &page.Version); err != nil {
@@ -577,10 +590,7 @@ func scanRetentionPages(clean *gorm.DB, query string, args ...any) ([]wikiRetent
 		}
 		pages = append(pages, page)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return pages, nil
+	return pages, rows.Err()
 }
 
 func retainWikiContributions(tx *gorm.DB, tenant uint64, kbID, knowledgeID, record string) error {
@@ -674,10 +684,11 @@ WHERE p.tenant_id=? AND (
 
 // retainWikiContributionsGoFallback handles backends lacking soft SQL JSON
 // parsing (e.g. PostgreSQL < 16 without pg_input_is_valid) with zero unavailable
-// SQL function references and zero raw SQL JSON casts.
+// SQL function references, zero raw SQL JSON casts, and SQL-bounded payload
+// transport (never shipping > 256 KiB source_versions over the wire).
 func retainWikiContributionsGoFallback(
 	clean *gorm.DB, tenant uint64, kbID, knowledgeID, sourceRefPredicate string,
-) ([]wikiRetentionPage, error) {
+) (out []wikiRetentionPage, readErr error) {
 	byID := map[string]wikiRetentionPage{}
 	refPages, err := scanRetentionPages(clean,
 		"SELECT p.id,p.version FROM wiki_pages p WHERE p.tenant_id=? AND "+sourceRefPredicate+" ORDER BY p.id",
@@ -688,31 +699,41 @@ func retainWikiContributionsGoFallback(
 	for _, p := range refPages {
 		byID[p.ID] = p
 	}
-	rows, err := clean.Raw(`SELECT p.id,p.version,p.tenant_id,p.knowledge_base_id,
- mp.tenant_id,mp.knowledge_base_id,mp.source_versions
+	sizeExpr := "length(CAST(mp.source_versions AS BLOB))"
+	if clean.Name() == "postgres" {
+		sizeExpr = "octet_length(mp.source_versions)"
+	}
+	query := `SELECT p.id,p.version,p.tenant_id,p.knowledge_base_id,
+ mp.tenant_id,mp.knowledge_base_id,
+ ` + sizeExpr + ` AS source_bytes,
+ CASE WHEN ` + sizeExpr + ` BETWEEN 1 AND ? THEN mp.source_versions ELSE NULL END AS source_versions
 FROM wiki_pages p
 JOIN wiki_mcp_provenance mp ON mp.page_id=p.id
-WHERE p.tenant_id=? ORDER BY p.id`, tenant).Rows()
+WHERE p.tenant_id=? ORDER BY p.id`
+	rows, err := clean.Session(&gorm.Session{NewDB: true}).Raw(query, wikiref.ProducerSourcesMaxBytes, tenant).Rows()
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	if rows == nil {
+		return nil, errors.New("Wiki retention provenance dependency unavailable")
+	}
+	defer func() { readErr = errors.Join(readErr, rows.Close()) }()
 	for rows.Next() {
 		var (
-			id, pageKB string
-			mpKB, raw  sql.NullString
-			version    int
-			pageTenant uint64
-			mpTenant   sql.NullInt64
+			id, pageKB            string
+			mpKB, raw             sql.NullString
+			version               int
+			pageTenant            uint64
+			mpTenant, sourceBytes sql.NullInt64
 		)
-		if err := rows.Scan(&id, &version, &pageTenant, &pageKB, &mpTenant, &mpKB, &raw); err != nil {
+		if err := rows.Scan(&id, &version, &pageTenant, &pageKB, &mpTenant, &mpKB, &sourceBytes, &raw); err != nil {
 			return nil, err
 		}
 		var (
 			parsed   map[string]string
 			parseErr error
 		)
-		if !raw.Valid {
+		if !sourceBytes.Valid || sourceBytes.Int64 < 1 || sourceBytes.Int64 > wikiref.ProducerSourcesMaxBytes || !raw.Valid {
 			parseErr = wikiref.ErrInvalidProducerSources
 		} else {
 			parsed, parseErr = wikiref.ParseProducerSources(raw.String)
@@ -730,7 +751,7 @@ WHERE p.tenant_id=? ORDER BY p.id`, tenant).Rows()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]wikiRetentionPage, 0, len(byID))
+	out = make([]wikiRetentionPage, 0, len(byID))
 	for _, p := range byID {
 		out = append(out, p)
 	}

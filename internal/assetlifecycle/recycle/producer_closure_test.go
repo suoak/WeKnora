@@ -2,6 +2,7 @@ package recycle
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
@@ -69,21 +70,25 @@ VALUES(?,?,?,?,?,?)`, pageID, tenant, kb, hexA, hexB, sourceVersions).Error)
 
 			// Malformed / duplicate / empty / non-object / bad-value / long-key / oversized in kb -> MUST hold.
 			for name, raw := range map[string]string{
-				"malformed-kb": `{"doc2":"` + hexB,
-				"duplicate-kb": `{"doc2":"` + hexA + `","doc2":"` + hexB + `"}`,
-				"empty-kb":     `{}`,
-				"array-kb":     `["doc2"]`,
-				"bad-hex-kb":   `{"doc2":"not-hex"}`,
-				"long-key-kb":  `{"` + overKey + `":"` + hexB + `"}`,
-				"oversized-kb": oversized,
+				"malformed-kb":   `{"doc2":"` + hexB,
+				"duplicate-kb":   `{"doc2":"` + hexA + `","doc2":"` + hexB + `"}`,
+				"empty-kb":       `{}`,
+				"array-kb":       `["doc2"]`,
+				"bad-hex-kb":     `{"doc2":"not-hex"}`,
+				"long-key-kb":    `{"` + overKey + `":"` + hexB + `"}`,
+				"oversized-kb":   oversized,
+				"escaped-nul-kb": `{"doc2\u0000":"` + hexB + `"}`,
+				"lone-surrog-kb": `{"\uD800":"` + hexB + `"}`,
 			} {
 				insertPage(name, "kb", `["doc2"]`)
 				insertProv(name, 7, "kb", raw)
 			}
 
-			// Malformed and mismatched provenance in UNRELATED KB ('other') -> MUST NOT spuriously hold.
+			// Malformed, oversized, and mismatched provenance in UNRELATED KB ('other') -> MUST NOT spuriously hold.
 			insertPage("malformed-other-kb", "other", `["doc2"]`)
 			insertProv("malformed-other-kb", 7, "other", `{"doc2":`)
+			insertPage("oversized-other-kb", "other", `["doc2"]`)
+			insertProv("oversized-other-kb", 7, "other", oversized)
 			insertPage("mismatch-other-kb", "other", `["doc2"]`)
 			insertProv("mismatch-other-kb", 99, "other", `{"doc2":"`+hexB+`"}`)
 
@@ -106,6 +111,8 @@ VALUES(?,?,?,?,?,?)`, pageID, tenant, kb, hexA, hexB, sourceVersions).Error)
 				"bad-hex-kb":      true,
 				"long-key-kb":     true,
 				"oversized-kb":    true,
+				"escaped-nul-kb":  true,
+				"lone-surrog-kb":  true,
 			}
 			gotHeld := map[string]bool{}
 			for _, id := range heldIDs {
@@ -116,7 +123,7 @@ VALUES(?,?,?,?,?,?)`, pageID, tenant, kb, hexA, hexB, sourceVersions).Error)
 					t.Fatalf("expected hold on %s, got held=%v", id, heldIDs)
 				}
 			}
-			for _, excluded := range []string{"control-b", "manual-clean", "malformed-other-kb", "mismatch-other-kb"} {
+			for _, excluded := range []string{"control-b", "manual-clean", "malformed-other-kb", "oversized-other-kb", "mismatch-other-kb"} {
 				if gotHeld[excluded] {
 					t.Fatalf("unexpected hold on %s, got held=%v", excluded, heldIDs)
 				}
@@ -183,6 +190,33 @@ func TestRetainWikiContributionsPropagatesCatalogAndSchemaErrors(t *testing.T) {
 				_, err := New(db).Trash(context.Background(), cmd)
 				if err == nil {
 					t.Fatal("expected operational error when wiki_mcp_provenance exists with missing columns")
+				}
+			})
+
+			t.Run("missing_and_ambiguous_probe_rows_error", func(t *testing.T) {
+				db, _, _ := fixture(t, backend)
+				clean, err := cleanRecycleSession(db.WithContext(context.Background()))
+				must(t, err)
+				if _, err := querySingleBool(clean, "SELECT 1 WHERE 1=0"); !errors.Is(err, sql.ErrNoRows) {
+					t.Fatalf("expected sql.ErrNoRows on missing probe row, got %v", err)
+				}
+				if _, err := querySingleBool(clean, "SELECT 1 UNION ALL SELECT 1"); err == nil {
+					t.Fatal("expected ambiguity error on multi-row probe result")
+				}
+			})
+
+			t.Run("nil_rows_callback_returns_error_without_panic", func(t *testing.T) {
+				db, _, _ := fixture(t, backend)
+				must(t, db.Callback().Row().Replace("gorm:row", func(tx *gorm.DB) {
+					tx.Statement.Dest = nil
+				}))
+				clean, err := cleanRecycleSession(db.WithContext(context.Background()))
+				must(t, err)
+				if _, err := querySingleBool(clean, "SELECT 1"); err == nil {
+					t.Fatal("expected error when rows is nil")
+				}
+				if _, err := scanRetentionPages(clean, "SELECT id,version FROM wiki_pages"); err == nil {
+					t.Fatal("expected error when scanRetentionPages rows is nil")
 				}
 			})
 		})
