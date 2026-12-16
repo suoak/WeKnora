@@ -32,6 +32,9 @@ func wikiPublishedSourceRefreshFixture(
 	if other {
 		addWikiSelectionDocument(t, f.DB, "other-current", "web", "completed", "enabled")
 		f.Approve(t, "knowledge", "other-current", "inherit", "ordinary")
+		// Independently support the positive fixture's retained route in B.
+		require.NoError(t, f.DB.Exec("UPDATE chunks SET content=? WHERE knowledge_id=?",
+			"synthetic input current B B_CURRENT_ALIAS", "other-current").Error)
 	}
 	db := types.EnableLegacyReadGuards(f.DB)
 	require.NoError(t, db.AutoMigrate(&types.WikiPageRevision{}))

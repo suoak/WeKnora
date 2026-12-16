@@ -85,7 +85,8 @@ func TestWikiAssetRepairUsesCurrentSourcesAndAtomicPublication(t *testing.T) {
 				nil,
 			)
 			require.Len(t, updates, 1)
-			model := &derivedRefreshModel{answer: "{\"supported\":true,\"summary\":\"Verified current " +
+			model := &derivedRefreshModel{answer: "{\"supported\":true,\"title\":\"Current B\",\"aliases\":[]," +
+				"\"summary\":\"Verified current " +
 				"facts\",\"markdown\":\"# Before\\n\\nNEW_VERIFIED_BODY\"}"}
 			model.fail = mode == "provider_failure"
 			if mode == "source_revocation" {
@@ -153,11 +154,24 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 	for _, mode := range []string{
 		"trashed", "trash_rejoin", "revoked", "revocation_restored", "revocation_rejoin",
 		"provider_retry", "missing_seal",
+		"unsafe_route", "unsafe_category", "unsafe_parent",
+		"safe_category",
 	} {
 		t.Run(mode, func(t *testing.T) {
 			db, svc, old := wikiPublishedSourceRefreshFixture(t, true, func(page *types.WikiPage) {
+				page.Title = "PRIVATE_INVALID_SOURCE_A_TITLE"
 				page.Aliases = types.StringArray{"PRIVATE_INVALID_SOURCE_A_ALIAS"}
 				page.PageMetadata = types.JSON(`{"legacy_note":"PRIVATE_INVALID_SOURCE_A_METADATA"}`)
+				switch mode {
+				case "unsafe_route":
+					page.Slug = "concept/private-invalid-source-a-route"
+				case "unsafe_category":
+					page.CategoryPath = types.StringArray{"PRIVATE_INVALID_SOURCE_A_CATEGORY"}
+				case "safe_category":
+					page.CategoryPath = types.StringArray{"Current"}
+				case "unsafe_parent":
+					page.ParentSlug = "concept/private-invalid-source-a-parent"
+				}
 			})
 			db, err := types.EnableAssetLifecycleGuards(db)
 			require.NoError(t, err)
@@ -199,6 +213,10 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 					"public-two-doc",
 				).Error,
 			)
+			if mode == "unsafe_route" {
+				require.NoError(t, db.Exec("UPDATE chunks SET content=content || ? WHERE knowledge_id=?",
+					" private invalid source a route", "public-two-doc").Error)
+			}
 			var source types.Knowledge
 			require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
 			healthyWork, err := svc.personalWikiProofContext(ctx, "public-two", "other-current")
@@ -264,10 +282,42 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 			work, err := svc.personalWikiProofContext(ctx, "public-two", "other-current")
 			require.NoError(t, err)
 			targets := repository.WikiDerivedRefreshTargets(work, "other-current")
-			if mode == "missing_seal" {
+			if mode == "missing_seal" || mode == "unsafe_route" ||
+				mode == "unsafe_category" || mode == "unsafe_parent" {
 				require.Empty(t, targets, "unsigned non-index history cannot acquire repair authority")
 				var hidden types.WikiPage
 				require.ErrorIs(t, db.First(&hidden, "id=?", old.ID).Error, gorm.ErrRecordNotFound)
+				var sibling types.WikiPage
+				require.NoError(t, db.First(&sibling, "id=?", healthy.ID).Error)
+				// Unrelated C obtains a normal current proof and can publish while
+				// this page's routing remains unsupported; it is never used as B.
+				addWikiSelectionDocument(t, db, "healthy-c", "web", "completed", "enabled")
+				c, err := svc.personalWikiProofContext(ctx, "public-two", "healthy-c")
+				require.NoError(t, err)
+				trace, _ := repository.StartWikiInputTrace(c, "healthy-c")
+				cPage := &types.WikiPage{
+					ID: "healthy-c-page", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/healthy-c",
+					Title: "Healthy C", Content: "C_ONLY_CURRENT", PageType: "concept", Status: "published",
+					Version: 1, SourceRefs: types.StringArray{"healthy-c"},
+				}
+				require.NoError(t, svc.wikiService.(*wikiPageService).repo.Create(trace, cPage))
+				if mode == "unsafe_route" {
+					digest := sha256.Sum256([]byte(records[0].Manifest))
+					restore := recycle.RestoreCommand{
+						TenantID: 1, KBID: "public-two", ActorID: "A", RecordID: records[0].ID,
+						OperationID: "unsafe-route-rejoin", ExpectedVersion: 1,
+						ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true,
+					}
+					_, err = recycle.New(db).BeginRestore(ctx, restore)
+					require.NoError(t, err)
+					restore.ExpectedVersion++
+					_, err = recycle.New(db).FinishRestore(ctx, restore)
+					require.NoError(t, err)
+					rejoin, err := svc.personalWikiProofContext(ctx, "public-two", source.ID)
+					require.NoError(t, err)
+					require.Len(t, repository.WikiDerivedRefreshTargets(rejoin, source.ID), 1,
+						"restored current A text independently supports the unchanged retained route")
+				}
 				return
 			}
 			require.Len(t, targets, 1)
@@ -282,7 +332,8 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				nil,
 			)
 			require.Len(t, updates, 1)
-			model := &derivedRefreshModel{answer: "{\"supported\":true,\"summary\":\"B only\",\"markdown\":\"# " +
+			model := &derivedRefreshModel{answer: "{\"supported\":true,\"title\":\"Current B\"," +
+				"\"aliases\":[\"B_CURRENT_ALIAS\"],\"summary\":\"B only\",\"markdown\":\"# " +
 				"Subject\\nCURRENT_B_ONLY_BODY\"}", fail: mode == "provider_retry"}
 			if mode == "revocation_restored" {
 				model.hook = func() {
@@ -342,6 +393,8 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				require.NotContains(t, message.Content, "PRIVATE_INVALID_SOURCE_A_MARKER")
 				require.NotContains(t, message.Content, "PRIVATE_INVALID_SOURCE_A_ALIAS")
 				require.NotContains(t, message.Content, "PRIVATE_INVALID_SOURCE_A_METADATA")
+				require.NotContains(t, message.Content, "PRIVATE_INVALID_SOURCE_A_TITLE")
+				require.NotContains(t, message.Content, old.Slug)
 			}
 			var page types.WikiPage
 			if mode == "revoked" || mode == "revocation_rejoin" {
@@ -367,7 +420,11 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 			}
 			require.Equal(t, types.StringArray{"other-current"}, page.SourceRefs)
 			require.Contains(t, page.Content, "CURRENT_B_ONLY_BODY")
-			require.Empty(t, page.Aliases, "old aliases are not proved by the surviving source")
+			require.Equal(t, "Current B", page.Title)
+			require.Equal(t, types.StringArray{"B_CURRENT_ALIAS"}, page.Aliases)
+			if mode == "safe_category" {
+				require.Equal(t, types.StringArray{"Current"}, page.CategoryPath)
+			}
 			require.NotContains(t, string(page.PageMetadata), "PRIVATE_INVALID_SOURCE_A_METADATA")
 			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
 			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
@@ -447,7 +504,8 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 					},
 					nil,
 				)
-				model := &derivedRefreshModel{answer: "{\"supported\":true,\"summary\":\"Restored A and " +
+				model := &derivedRefreshModel{answer: "{\"supported\":true,\"title\":\"Current A and B\"," +
+					"\"aliases\":[\"RESTORED_CURRENT_ALIAS\"],\"summary\":\"Restored A and " +
 					"B\",\"markdown\":\"# Subject\\nFRESH_A_AND_B_AFTER_REAUTHORIZAT" +
 					"ION\"}"}
 				changed, _, _, err := svc.refreshDerivedWikiPage(
@@ -465,7 +523,7 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				require.NoError(t, db.First(&current, "id=?", old.ID).Error)
 				require.Contains(t, current.Content, "FRESH_A_AND_B_AFTER_REAUTHORIZATION")
 				require.ElementsMatch(t, []string{source.ID, "other-current"}, current.SourceRefs)
-				require.Empty(t, current.Aliases)
+				require.Equal(t, types.StringArray{"RESTORED_CURRENT_ALIAS"}, current.Aliases)
 				require.NotContains(t, string(current.PageMetadata), "PRIVATE_INVALID_SOURCE_A_METADATA")
 			}
 		})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -205,6 +206,7 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	// newly verified source closure. Reconstruct without inherited aliases or
 	// metadata; preserving publication still retains the protected revision.
 	target.FreshFromVerifiedSource = true
+	target.AssetReconstruction = true
 	target.ChangedSources = nil
 	for _, id := range target.Sources {
 		if inputs[id] {
@@ -217,12 +219,18 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 	if state.assetRepairs == nil {
 		state.assetRepairs = map[string]string{}
 	}
-	state.stale[page.Slug] = wikiDigest(page)
-	state.refresh[page.Slug] = target
 	snapshot, err := assetWikiRepairSnapshot(tx, page, target.Sources, holds)
+	if errors.Is(err, errAssetWikiNavigationUnsupported) {
+		return true, nil // Only this unsupported page stays held; healthy work proceeds.
+	}
 	if err != nil {
 		return true, err
 	}
+	if _, name, ok := strings.Cut(page.Slug, "/"); ok && page.PageType != types.WikiPageTypeSummary {
+		target.VerifiedSubject = assetWikiPhrase(name)
+	}
+	state.stale[page.Slug] = wikiDigest(page)
+	state.refresh[page.Slug] = target
 	state.assetRepairs[page.ID] = snapshot
 	return true, nil
 }
@@ -289,7 +297,11 @@ func assetWikiRepairSnapshot(
 	if len(versions) != len(sources) {
 		return "", ErrWikiMCPInputsChanged
 	}
-	return wikiDigest([]any{holds, versions}), nil
+	navigation, err := assetWikiRepairNavigation(tx, page, sources)
+	if err != nil {
+		return "", err
+	}
+	return wikiDigest([]any{holds, versions, navigation}), nil
 }
 
 // Serialize with trash/restore and source epoch writers before checking the
@@ -712,7 +724,7 @@ func WikiAssetIndexTarget(
 				TenantID:        wikiAssetTenant(ctx),
 				KnowledgeBaseID: kb,
 				Slug:            t.Slug,
-				Title:           t.Title,
+				Title:           "Index", // Server structural label, never the held index title.
 				PageType:        t.PageType,
 				Version:         t.Version,
 				LastEditSource:  types.WikiEditSourcePipeline,
