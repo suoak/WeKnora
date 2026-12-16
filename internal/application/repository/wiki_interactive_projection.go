@@ -14,8 +14,9 @@ import (
 )
 
 type (
-	wikiInteractiveReadKey    struct{}
-	wikiInteractiveOriginsKey struct{}
+	wikiInteractiveReadKey      struct{}
+	wikiInteractiveOriginsKey   struct{}
+	wikiInteractiveOriginErrKey struct{}
 )
 
 // WithWikiInteractiveRead marks a server read boundary, never a request grant.
@@ -25,12 +26,36 @@ func WithWikiInteractiveRead(ctx context.Context, origins ...string) context.Con
 	ctx = context.WithValue(ctx, wikiInteractiveReadKey{}, true)
 	known, _ := ctx.Value(wikiInteractiveOriginsKey{}).([]string)
 	known = append([]string(nil), known...)
-	for _, raw := range origins {
-		if origin := wikiLinkOrigin(raw); origin != "" {
-			known = append(known, origin)
-		}
+	var originErr error
+	if existing, ok := ctx.Value(wikiInteractiveOriginErrKey{}).(error); ok {
+		originErr = existing
 	}
-	return context.WithValue(ctx, wikiInteractiveOriginsKey{}, known)
+	for _, raw := range origins {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		origin, err := wikiCanonicalOrigin(trimmed)
+		if err != nil {
+			if originErr == nil {
+				originErr = err
+			}
+			continue
+		}
+		known = append(known, origin)
+	}
+	ctx = context.WithValue(ctx, wikiInteractiveOriginsKey{}, known)
+	if originErr != nil {
+		ctx = context.WithValue(ctx, wikiInteractiveOriginErrKey{}, originErr)
+	}
+	return ctx
+}
+
+func wikiInteractiveOriginContextError(ctx context.Context) error {
+	if err, _ := ctx.Value(wikiInteractiveOriginErrKey{}).(error); err != nil {
+		return err
+	}
+	return nil
 }
 
 func WikiInteractiveReadActive(ctx context.Context) bool {
@@ -59,6 +84,12 @@ func WikiInteractiveEndpointSlugs(pages []*types.WikiPage) ([]string, error) {
 }
 
 func WikiInteractiveEndpointSlugsWithContext(ctx context.Context, pages []*types.WikiPage) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := wikiInteractiveOriginContextError(ctx); err != nil {
+		return nil, err
+	}
 	set := map[string]bool{}
 	add := func(slug string) {
 		if slug != "" && len(slug) <= 255 {
@@ -165,6 +196,12 @@ func ProjectWikiPageEndpoints(page *types.WikiPage, visible map[string]*types.Wi
 func ProjectWikiPageEndpointsInContext(
 	ctx context.Context, page *types.WikiPage, visible map[string]*types.WikiPage,
 ) (*types.WikiPage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := wikiInteractiveOriginContextError(ctx); err != nil {
+		return nil, err
+	}
 	if page == nil {
 		return nil, nil
 	}
@@ -248,6 +285,9 @@ func ProjectWikiInteractivePages(
 		return pages, nil
 	}
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := wikiInteractiveOriginContextError(ctx); err != nil {
 		return nil, err
 	}
 	groups := map[string][]*types.WikiPage{}

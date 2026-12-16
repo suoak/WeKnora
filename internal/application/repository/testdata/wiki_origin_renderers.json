@@ -1,0 +1,164 @@
+{
+  "scope": "pinned marked17.0.5 renderer wrappers and wiki origin classification; synthetic only",
+  "cases": [
+    {
+      "name": "ipv4-short-own",
+      "input": "[PRIVATE](http://127.1/wiki/concept/private-a)",
+      "hrefs": [
+        "http://127.1/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true
+    },
+    {
+      "name": "ipv4-decimal-own",
+      "input": "[PRIVATE](http://2130706433/wiki/concept/private-a)",
+      "hrefs": [
+        "http://2130706433/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true
+    },
+    {
+      "name": "ipv4-hex-own",
+      "input": "http://0x7f000001/wiki/concept/private-a",
+      "hrefs": [
+        "http://0x7f000001/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true
+    },
+    {
+      "name": "ipv4-octal-own",
+      "input": "<a href='http://0177.0.0.1/wiki/concept/private-a'>PRIVATE_LABEL</a>",
+      "hrefs": [
+        "http://0177.0.0.1/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true
+    },
+    {
+      "name": "ipv4-mapped-ipv6-external",
+      "input": "<a href='http://[::ffff:127.0.0.1]/wiki/concept/private-a'>EXTERNAL</a>",
+      "hrefs": [
+        "http://[::ffff:127.0.0.1]/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": false
+    },
+    {
+      "name": "ipv6-compressed-own",
+      "input": "<a href='https://[0:0:0:0:0:0:0:1]/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "https://[0:0:0:0:0:0:0:1]/wiki/concept/private-a"
+      ],
+      "origin": "https://[::1]",
+      "own": true
+    },
+    {
+      "name": "ipv6-zone-invalid-error",
+      "input": "<a href='http://[::1%25lo]/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "http://[::1%25lo]/wiki/concept/private-a"
+      ],
+      "origin": "http://[::1]",
+      "own": false,
+      "error": true
+    },
+    {
+      "name": "idna-own",
+      "input": "[PRIVATE](https://bücher.example/wiki/concept/private-a)",
+      "hrefs": [
+        "https://b%C3%BCcher.example/wiki/concept/private-a"
+      ],
+      "origin": "https://xn--bcher-kva.example",
+      "own": true
+    },
+    {
+      "name": "fullwidth-own",
+      "input": "[PRIVATE](https://ｅｘａｍｐｌｅ.com/wiki/concept/private-a)",
+      "hrefs": [
+        "https://%EF%BD%85%EF%BD%98%EF%BD%81%EF%BD%8D%EF%BD%90%EF%BD%8C%EF%BD%85.com/wiki/concept/private-a"
+      ],
+      "origin": "https://example.com",
+      "own": true
+    },
+    {
+      "name": "percent-host-own",
+      "input": "[PRIVATE](https://%65xample.com/wiki/concept/private-a)",
+      "hrefs": [
+        "https://%65xample.com/wiki/concept/private-a"
+      ],
+      "origin": "https://example.com",
+      "own": true
+    },
+    {
+      "name": "default-leading-zero-port-own",
+      "input": "[PRIVATE](https://example.com:00443/wiki/concept/private-a)",
+      "hrefs": [
+        "https://example.com:00443/wiki/concept/private-a"
+      ],
+      "origin": "https://example.com",
+      "own": true
+    },
+    {
+      "name": "trailing-dot-external",
+      "input": "[EXTERNAL](https://example.com./wiki/concept/private-a)",
+      "hrefs": [
+        "https://example.com./wiki/concept/private-a"
+      ],
+      "origin": "https://example.com",
+      "own": false
+    },
+    {
+      "name": "wrapper-inline-ip-short",
+      "input": "[LABEL](http://127.1/wiki/concept/private-a)",
+      "hrefs": [
+        "http://127.1/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true,
+      "wrapper": true
+    },
+    {
+      "name": "wrapper-reference-ip-decimal",
+      "input": "[LABEL][r]\n\n[r]: http://2130706433/wiki/concept/private-a\n",
+      "hrefs": [
+        "http://2130706433/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true,
+      "wrapper": true
+    },
+    {
+      "name": "wrapper-html-ip-octal",
+      "input": "<a href='http://0177.0.0.1/wiki/concept/private-a'>LABEL</a>",
+      "hrefs": [
+        "http://0177.0.0.1/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true,
+      "wrapper": true
+    },
+    {
+      "name": "wrapper-autolink-ip-hex",
+      "input": "<http://0x7f000001/wiki/concept/private-a>",
+      "hrefs": [
+        "http://0x7f000001/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true,
+      "wrapper": true
+    },
+    {
+      "name": "wrapper-bare-ip-short",
+      "input": "http://127.1/wiki/concept/private-a",
+      "hrefs": [
+        "http://127.1/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "own": true,
+      "wrapper": true
+    }
+  ]
+}
