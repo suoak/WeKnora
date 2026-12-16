@@ -1,0 +1,23 @@
+[
+  {"name":"inline","input":"[PRIVATE_LABEL](https://app.example/wiki/concept/private-a \"PRIVATE_TITLE\")","hrefs":["https://app.example/wiki/concept/private-a"],"expected":""},
+  {"name":"reference","input":"[PRIVATE_LABEL][a]\n\n[a]: https://app.example/wiki/concept/private-a \"PRIVATE_TITLE\"\n","hrefs":["https://app.example/wiki/concept/private-a"],"expected":"\n\n"},
+  {"name":"html","input":"<a href='https://app.example/wiki/concept/private-a' title='PRIVATE_TITLE'>PRIVATE_LABEL<b>nested</b></a>","hrefs":["https://app.example/wiki/concept/private-a"],"expected":""},
+  {"name":"autolink","input":"<https://app.example/wiki/concept/private-a>","hrefs":["https://app.example/wiki/concept/private-a"],"expected":""},
+  {"name":"bare","input":"https://app.example/wiki/concept/private-a","hrefs":["https://app.example/wiki/concept/private-a"],"expected":""},
+  {"name":"bare-punctuation","input":"https://app.example/wiki/concept/private-a.!?","hrefs":["https://app.example/wiki/concept/private-a"],"expected":".!?"},
+  {"name":"bare-paired-parentheses","input":"https://app.example/wiki/concept/private-a?x=(one)).","hrefs":["https://app.example/wiki/concept/private-a?x=(one)"],"expected":")."},
+  {"name":"bare-entity-tail","input":"https://app.example/wiki/concept/private-a&copy;","hrefs":["https://app.example/wiki/concept/private-a"],"expected":"&copy;"},
+  {"name":"case-default-port","input":"HTTPS://APP.EXAMPLE:443/wiki/concept/private-a","hrefs":["HTTPS://APP.EXAMPLE:443/wiki/concept/private-a"],"expected":""},
+  {"name":"explicit-other-port","input":"https://app.example:8443/wiki/concept/private-a","hrefs":["https://app.example:8443/wiki/concept/private-a"],"expected":"https://app.example:8443/wiki/concept/private-a"},
+  {"name":"encoded-slash","input":"<https://app.example/api/v1/knowledgebase/kb/wiki/pages/concept%2Fprivate-a>","hrefs":["https://app.example/api/v1/knowledgebase/kb/wiki/pages/concept%2Fprivate-a"],"expected":""},
+  {"name":"healthy-encoded-letter","input":"https://app.example/wiki/concept/%68ealthy-b","hrefs":["https://app.example/wiki/concept/%68ealthy-b"],"expected":"https://app.example/wiki/concept/%68ealthy-b"},
+  {"name":"healthy-escaped-markdown","input":"[HEALTHY](https://app.example/wiki/concept/healthy-b\\?x=one)","hrefs":["https://app.example/wiki/concept/healthy-b?x=one"],"expected":"[HEALTHY](https://app.example/wiki/concept/healthy-b\\?x=one)"},
+  {"name":"healthy-bare-query","input":"https://app.example/wiki/concept/healthy-b?x=(one).","hrefs":["https://app.example/wiki/concept/healthy-b?x=(one)"],"expected":"https://app.example/wiki/concept/healthy-b?x=(one)."},
+  {"name":"cross-kb","input":"https://app.example/api/v1/knowledgebase/other/wiki/pages/concept/healthy-b","hrefs":["https://app.example/api/v1/knowledgebase/other/wiki/pages/concept/healthy-b"],"expected":""},
+  {"name":"external","input":"<https://en.wikipedia.org/wiki/Quartz>","hrefs":["https://en.wikipedia.org/wiki/Quartz"],"expected":"<https://en.wikipedia.org/wiki/Quartz>"},
+  {"name":"external-app-shape","input":"https://other.example/wiki/concept/private-a","hrefs":["https://other.example/wiki/concept/private-a"],"expected":"https://other.example/wiki/concept/private-a"},
+  {"name":"html-path-backslashes","input":"<a href='\\wiki\\concept\\private-a'>PRIVATE_LABEL</a>","hrefs":["\\wiki\\concept\\private-a"],"expected":""},
+  {"name":"html-encoded-backslashes","input":"<a href='/wiki%5Cconcept%5Cprivate-a'>PRIVATE_LABEL</a>","hrefs":["/wiki%5Cconcept%5Cprivate-a"],"expected":""},
+  {"name":"malformed-own-escape","input":"https://app.example/wiki/concept/%zz","hrefs":["https://app.example/wiki/concept/%zz"],"expected":""},
+  {"name":"userinfo-does-not-change-origin","input":"<https://untrusted@app.example/wiki/concept/private-a>","hrefs":["https://untrusted@app.example/wiki/concept/private-a"],"expected":""}
+]
