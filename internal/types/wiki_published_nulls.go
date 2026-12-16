@@ -30,8 +30,11 @@ func WikiPublishedNullMetadataSQL(alias string) (string, error) {
 // payload is built only by these fixed server SQL factories, never model or
 // request SQL. Hashes are locators/integrity checks, NOT freshness authority.
 func wikiPublishedNullMetadataValidSQL(payload string) string {
-	n := payload + "->'null_metadata'"
-	flags := n + "->'sql_nulls'"
+	// Extraction must be a complete operand before subtraction. A bare
+	// arrow/key expression followed by -ARRAY changes PostgreSQL precedence
+	// and can coerce the key literal as JSON during planning.
+	n := "(" + payload + "->'null_metadata')"
+	flags := "(" + n + "->'sql_nulls')"
 	parts := []string{
 		"jsonb_typeof(" + n + ")='object'", "(" + n + "-ARRAY['protocol','sql_nulls'])='{}'::jsonb",
 		n + "->>'protocol'='" + wikiPublishedNullProtocol + "'", "jsonb_typeof(" + flags + ")='array'",

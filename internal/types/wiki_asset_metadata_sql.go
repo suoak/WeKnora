@@ -68,6 +68,33 @@ func WikiAssetMetadataAffectedSQL(db *gorm.DB, alias string) (string, error) {
 // operational failures remain errors and missing backend capability denies
 // affected rows without hiding unrelated healthy pages.
 func WikiAssetMetadataReadPredicate(db *gorm.DB, alias string) (clause.Expression, error) {
+	if db == nil || db.Statement == nil || !assetSQLIdentifier.MatchString(alias) {
+		return nil, fmt.Errorf("invalid Wiki metadata alias")
+	}
+	return wikiMetadataDeferredPredicate{alias: alias}, nil
+}
+
+type wikiMetadataDeferredPredicate struct{ alias string }
+
+func (p wikiMetadataDeferredPredicate) Build(builder clause.Builder) {
+	statement, ok := builder.(*gorm.Statement)
+	if !ok {
+		builder.AddError(fmt.Errorf("unsupported Wiki metadata SQL builder"))
+		return
+	}
+	// Capability/schema reads belong to execution, not construction. A
+	// cancelled builder remains a valid expression; executing it preserves
+	// cancellation/dependency errors rather than fabricating a denial/grant.
+	db := statement.DB.WithContext(statement.Context).Session(&gorm.Session{NewDB: true})
+	visible, err := wikiAssetMetadataReadPredicate(db, p.alias)
+	if err != nil {
+		builder.AddError(err)
+		return
+	}
+	visible.Build(builder)
+}
+
+func wikiAssetMetadataReadPredicate(db *gorm.DB, alias string) (clause.Expression, error) {
 	affected, err := WikiAssetMetadataAffectedSQL(db, alias)
 	if err != nil {
 		return nil, err

@@ -176,3 +176,22 @@ func TestWikiAssetMetadataPostgresSnapshotNullRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestWikiPublishedNullExtractionOperandPostgres(t *testing.T) {
+	db := wikiMetadataTupleDB(t)
+	// Fixed synthetic input: demonstrate the unparenthesized extracted-key
+	// subtraction is invalid independently of any page/source authorization.
+	var raw string
+	err := db.Raw(`SELECT ('{"null_metadata":{"protocol":"p","sql_nulls":[]}}'::jsonb
+ ->'null_metadata'-ARRAY['protocol','sql_nulls'])::text`).Row().Scan(&raw)
+	require.Error(t, err, "legacy extracted-key/subtraction expression must not be regenerated")
+	require.NoError(t, db.Raw(`SELECT (('{"null_metadata":{"protocol":"p","sql_nulls":[]}}'::jsonb
+ ->'null_metadata')-ARRAY['protocol','sql_nulls'])::text`).Row().Scan(&raw))
+	require.JSONEq(t, `{}`, raw)
+	wikiMetadataTupleSeed(t, db)
+	payload := wikiMetadataRetainTuple(t, db)
+	var valid bool
+	require.NoError(t, db.Raw("SELECT "+wikiPublishedNullMetadataValidSQL("p.payload")+
+		" FROM (SELECT ?::jsonb AS payload) p", string(payload)).Row().Scan(&valid))
+	require.True(t, valid, "the actual fixed factory must accept the server-captured seven flags")
+}
