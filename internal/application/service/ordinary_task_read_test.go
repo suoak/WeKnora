@@ -777,7 +777,7 @@ func TestOrdinaryManualRefreshRejectsStaleOrForgedProof(t *testing.T) {
 		},
 		{
 			name: "forged-proof-refresh-false", attempt: 1,
-			mutate: func(t *testing.T, db *gorm.DB, task *asynq.Task) *asynq.Task {
+			mutate: func(t *testing.T, _ *gorm.DB, task *asynq.Task) *asynq.Task {
 				var payload types.SummaryGenerationPayload
 				require.NoError(t, json.Unmarshal(task.Payload(), &payload))
 				payload.Refresh = false
