@@ -143,6 +143,12 @@ func enqueueSummaryRefresh(
 		markFailed()
 		return fmt.Errorf("summary refresh dependencies are unavailable")
 	}
+	ordinaryManual := ordinaryManualTask(knowledge)
+	if ordinaryManual && knowledge.ParseStatus != types.ParseStatusCompleted {
+		// A queued or in-flight parse owns enrichment for an ordinary manual
+		// revision that is not completed; refreshing it here would race that run.
+		return ErrSummaryRefreshStale
+	}
 	kb, err := kbReader.GetKnowledgeBaseByID(ctx, knowledge.KnowledgeBaseID)
 	if err != nil {
 		markFailed()
@@ -169,6 +175,14 @@ func enqueueSummaryRefresh(
 		Attempt:         tracker.LatestAttempt(ctx, knowledge.ID),
 		Refresh:         true,
 		SourceVersion:   version,
+	}
+	if ordinaryManual {
+		manualVersion, manualSHA, ok := ordinaryManualRefreshProof(knowledge)
+		if !ok {
+			return ErrSummaryRefreshStale
+		}
+		payload.ManualVersion = manualVersion
+		payload.ManualContentSHA256 = manualSHA
 	}
 	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)

@@ -2,14 +2,57 @@ package types_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
+
+func TestAssetExactParentLeaseRejectsAbsentStatement(t *testing.T) {
+	for _, tx := range []*gorm.DB{nil, {}} {
+		require.ErrorIs(t, types.HoldExactDocumentAssetParents(tx, 1, "kb", "a"), types.ErrExactDocumentScope)
+		require.False(t, types.AssetWriteParentsHeld(tx, 1, "kb", "a"))
+	}
+}
+
+func TestAssetExactParentLeaseTracksSavepointRollback(t *testing.T) {
+	db := assetGenerationDB(t, "postgres")
+	ctx := exactAssetLeaseContext(t, "a")
+	outer := db.WithContext(ctx).Begin()
+	require.NoError(t, outer.Error)
+	defer outer.Rollback()
+	rolledBack := errors.New("rollback nested source write")
+	err := outer.Transaction(func(inner *gorm.DB) error {
+		_, err := types.CheckExactDocumentCommit(inner, 1, "a", "kb")
+		require.NoError(t, err)
+		require.True(t, types.AssetWriteParentsHeld(inner, 1, "kb", "a"))
+		return rolledBack
+	})
+	require.ErrorIs(t, err, rolledBack)
+	require.False(t, types.AssetWriteParentsHeld(outer, 1, "kb", "a"),
+		"GORM settings surviving rollback cannot stand in for released SQL locks")
+	require.NoError(t, db.Transaction(func(probe *gorm.DB) error {
+		return probe.Exec("SELECT id FROM knowledge_bases WHERE id='kb' FOR UPDATE NOWAIT").Error
+	}))
+	// Re-proving the current source after rollback acquires a fresh marker.
+	require.NoError(t, outer.Transaction(func(inner *gorm.DB) error {
+		_, err := types.CheckExactDocumentCommit(inner, 1, "a", "kb")
+		return err
+	}))
+	require.True(t, types.AssetWriteParentsHeld(outer, 1, "kb", "a"),
+		"successful nested source proof retains the actual parent locks")
+	require.NoError(t, outer.SavePoint("asset_lease_after_hold").Error)
+	require.NoError(t, outer.RollbackTo("asset_lease_after_hold").Error)
+	require.True(t, types.AssetWriteParentsHeld(outer, 1, "kb", "a"),
+		"rollback cannot revoke locks acquired before its savepoint")
+	require.NoError(t, outer.Rollback().Error)
+	held, err := types.CheckAssetWriteParentsHeld(outer, 1, "kb", "a")
+	require.Error(t, err, "a closed transaction error must reach the mutation caller")
+	require.False(t, held)
+}
 
 func exactAssetLeaseContext(t *testing.T, id string) context.Context {
 	t.Helper()
@@ -77,9 +120,9 @@ func TestAssetExactParentShareLeaseDoesNotUpgradeAgainstSiblingWriter(t *testing
 	// A lifecycle transaction remains excluded for the entire source write.
 	trash := db.Begin()
 	require.NoError(t, trash.Error)
-	var busy *pgconn.PgError
+	var busy interface{ SQLState() string }
 	require.ErrorAs(t, trash.Exec("SELECT id FROM knowledge_bases WHERE id='kb' FOR UPDATE NOWAIT").Error, &busy)
-	require.Equal(t, "55P03", busy.Code, "source parent locks must exclude lifecycle mutation")
+	require.Equal(t, "55P03", busy.SQLState(), "source parent locks must exclude lifecycle mutation")
 	require.NoError(t, trash.Rollback().Error)
 	require.NoError(t, sibling.Commit().Error)
 	require.NoError(t, tx.Commit().Error)

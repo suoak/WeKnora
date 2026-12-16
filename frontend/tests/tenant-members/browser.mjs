@@ -195,7 +195,9 @@ try {
   await page.getByTestId('login-email').fill('owner@corp.test')
   await page.getByTestId('login-password').fill(process.env.INVITE_PASSWORD || '')
   await page.getByTestId('login-submit').click()
-  await expect(page.getByTestId('tenant-members-table')).toContainText('zhangwei@corp.test')
+  const activeMembersTable = page.locator('.members-list-wrap .data-table-shell')
+  await expect(activeMembersTable).toHaveCount(1)
+  await expect(activeMembersTable).toContainText('zhangwei@corp.test')
   await page.screenshot({ path: path.join(evidence, '05-owner-members-joined.png'), fullPage: true })
 
   expect(pageErrors).toEqual([])

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/gorm"
 )
 
 func (r *knowledgeRepository) SnapshotAssetTask(ctx context.Context, tenant uint64, kb string,
@@ -18,17 +19,36 @@ func (r *knowledgeRepository) AssetBatchTaskContext(ctx context.Context, tenant 
 	return types.AdmitAssetTaskResources(ctx, r.db, tenant, kb, ids, chunks, proof)
 }
 
-func (r *knowledgeRepository) PendingAssetIndexDispatches(ctx context.Context) ([]types.TaskPendingOp, error) {
+func (r *knowledgeRepository) PendingAssetIndexDispatches(ctx context.Context,
+	after int64,
+) ([]types.TaskPendingOp, error) {
 	var rows []types.TaskPendingOp
 	err := r.db.WithContext(ctx).Where("task_type=? AND scope=? AND op=?",
-		types.TypeIndexDelete, "asset_index_delete_v1", "pending").Order("id").Limit(100).Find(&rows).Error
+		types.TypeIndexDelete, "asset_index_delete_v1", "pending").Where("id>?", after).
+		Order("id").Limit(100).Find(&rows).Error
 	return rows, err
+}
+
+// Keep the original intent and a durable diagnostic instead of occupying the
+// pending recovery window forever. Neither state represents successful cleanup.
+func (r *knowledgeRepository) DiagnoseAssetIndexDispatch(ctx context.Context, id int64) error {
+	return r.db.WithContext(ctx).Model(&types.TaskPendingOp{}).
+		Where("id=? AND task_type=? AND scope=? AND op=?", id,
+			types.TypeIndexDelete, "asset_index_delete_v1", "pending").
+		Updates(map[string]any{"op": "invalid", "fail_count": gorm.Expr("fail_count+1")}).Error
+}
+
+func (r *knowledgeRepository) TerminalAssetIndexDispatch(ctx context.Context, tenant uint64, key string) error {
+	return r.db.WithContext(ctx).Model(&types.TaskPendingOp{}).
+		Where("tenant_id=? AND task_type=? AND scope=? AND dedup_key=? AND op=?",
+			tenant, types.TypeIndexDelete, "asset_index_delete_v1", key, "pending").
+		Updates(map[string]any{"op": "terminal", "fail_count": gorm.Expr("fail_count+1")}).Error
 }
 
 func (r *knowledgeRepository) CompleteAssetIndexDispatch(ctx context.Context, tenant uint64, key string) error {
 	return r.db.WithContext(ctx).Model(&types.TaskPendingOp{}).
-		Where("tenant_id=? AND task_type=? AND scope=? AND dedup_key=?",
-			tenant, types.TypeIndexDelete, "asset_index_delete_v1", key).Update("op", "completed").Error
+		Where("tenant_id=? AND task_type=? AND scope=? AND dedup_key=? AND op=?",
+			tenant, types.TypeIndexDelete, "asset_index_delete_v1", key, "pending").Update("op", "completed").Error
 }
 
 // CheckAssetDestructiveTask rejects pre-upgrade deletes for any retained asset,

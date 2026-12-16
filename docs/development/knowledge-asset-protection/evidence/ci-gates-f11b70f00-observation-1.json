@@ -1,0 +1,156 @@
+{
+  "task_id": "task_44f783590bfe",
+  "dispatch_id": "ctx_cf87b0f729ce",
+  "model": "UNKNOWN",
+  "repository": "suoak/WeKnora",
+  "pr": 633,
+  "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+  "statuses_observed_at": "2026-12-15T19:22:25.639837+00:00",
+  "diagnosed_at": "2026-12-15T19:23:53.378696+00:00",
+  "report_created_at": "2026-12-15T19:24:55.840989+00:00",
+  "overall_result": "FAIL_WITH_PARTIAL_GATES",
+  "stop_reason": "Concrete safety failure diagnosed; stop condition met without event waiting or status polling",
+  "gates": [
+    {
+      "gate": "Knowledge asset protection P0",
+      "run_id": 49624937420,
+      "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+      "result": "FAIL",
+      "workflow_status": "completed",
+      "workflow_conclusion": "failure",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49624937420",
+      "jobs": [
+        {
+          "databaseId": 152830022100,
+          "name": "safety",
+          "status": "completed",
+          "conclusion": "failure",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49624937420/job/152830022100",
+          "startedAt": "2026-12-15T19:15:27Z",
+          "completedAt": "2026-12-15T19:19:59Z"
+        }
+      ]
+    },
+    {
+      "gate": "Go Lint",
+      "run_id": 49624939072,
+      "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+      "result": "PARTIAL",
+      "workflow_status": "queued",
+      "workflow_conclusion": "",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49624939072",
+      "jobs": [
+        {
+          "databaseId": 152830030704,
+          "name": "detect lint modules",
+          "status": "queued",
+          "conclusion": "",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49624939072/job/152830030704",
+          "startedAt": "2026-12-15T19:15:26Z",
+          "completedAt": "0001-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "gate": "Frontend",
+      "run_id": 49624939058,
+      "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+      "result": "PARTIAL",
+      "workflow_status": "queued",
+      "workflow_conclusion": "",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49624939058",
+      "jobs": [
+        {
+          "databaseId": 152830034179,
+          "name": "Docker multi-stage image",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49624939058/job/152830034179",
+          "startedAt": "2026-12-15T19:15:52Z",
+          "completedAt": "2026-12-15T19:17:12Z"
+        },
+        {
+          "databaseId": 152830034752,
+          "name": "Test, type-check, and build",
+          "status": "queued",
+          "conclusion": "",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49624939058/job/152830034752",
+          "startedAt": "2026-12-15T19:15:26Z",
+          "completedAt": "0001-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "gate": "Personal MCP content validation",
+      "run_id": 49624937738,
+      "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+      "result": "PARTIAL",
+      "workflow_status": "in_progress",
+      "workflow_conclusion": "",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49624937738",
+      "jobs": [
+        {
+          "databaseId": 152830023389,
+          "name": "linux",
+          "status": "in_progress",
+          "conclusion": "",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49624937738/job/152830023389",
+          "startedAt": "2026-12-15T19:15:28Z",
+          "completedAt": "0001-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "gate": "Wiki recovery regressions",
+      "run_id": 49624937890,
+      "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+      "result": "PARTIAL",
+      "workflow_status": "in_progress",
+      "workflow_conclusion": "",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49624937890",
+      "jobs": [
+        {
+          "databaseId": 152830024116,
+          "name": "Wiki recovery and provenance regression",
+          "status": "in_progress",
+          "conclusion": "",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49624937890/job/152830024116",
+          "startedAt": "2026-12-15T19:21:43Z",
+          "completedAt": "0001-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "gate": "App/image build",
+      "run_id": 49624937694,
+      "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+      "result": "PARTIAL",
+      "workflow_status": "in_progress",
+      "workflow_conclusion": "",
+      "url": "https://github.com/suoak/WeKnora/actions/runs/49624937694",
+      "jobs": [
+        {
+          "databaseId": 152830023254,
+          "name": "Format, vet, test, and build",
+          "status": "in_progress",
+          "conclusion": "",
+          "url": "https://github.com/suoak/WeKnora/actions/runs/49624937694/job/152830023254",
+          "startedAt": "2026-12-15T19:18:18Z",
+          "completedAt": "0001-01-01T00:00:00Z"
+        }
+      ]
+    }
+  ],
+  "failure_evidence": "C:\\Users\\admin\\AppData\\Roaming\\orca\\chat-scratch\\11cc3c3b8f17f7479ed865851a4a920c\\f11b70f00-ci-observer-20261215T192212Z-035a86d3-safety-diagnosis.json",
+  "initial_raw_states": "C:\\Users\\admin\\AppData\\Roaming\\orca\\chat-scratch\\11cc3c3b8f17f7479ed865851a4a920c\\f11b70f00-ci-observer-20261215T192212Z-035a86d3-states-initial.json",
+  "child_head": "a900ff5352b127542e045d4feb075a37b1be2a58",
+  "child_status": "",
+  "source_edits": false,
+  "p0_approval": false,
+  "prior_rejected_history_preserved": [
+    "4b9 native 993 PASS / 14 FAIL",
+    "actual lint 51 issues",
+    "service Wiki fixture failures",
+    "nil proofCtx panic"
+  ]
+}

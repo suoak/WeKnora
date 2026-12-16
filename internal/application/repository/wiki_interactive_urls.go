@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"io"
-	"net"
 	"net/url"
 	"path"
 	"sort"
@@ -20,94 +19,191 @@ type wikiURLLink struct {
 }
 
 func WikiHasInternalLink(ctx context.Context, kb, text string) (bool, error) {
-	if interactiveWikiLink.MatchString(text) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := wikiInteractiveOriginContextError(ctx); err != nil {
+		return false, err
+	}
+	// Scan URL forms before the [[...]] shortcut so a malformed browser-special
+	// URL still fails the whole read even when the text also contains a wiki
+	// link token. No partial answer is returned on error.
+	links, err := wikiInteractiveURLLinks(ctx, text, kb)
+	if err != nil {
+		return false, err
+	}
+	if len(links) > 0 || interactiveWikiLink.MatchString(text) {
 		return true, nil
 	}
-	links, err := wikiInteractiveURLLinks(ctx, text, kb)
-	return len(links) > 0, err
+	return false, nil
 }
 
+type wikiOriginErrorSink struct {
+	err error
+}
+
+type wikiOriginErrorSinkKey struct{}
+
+func wikiRecordOriginError(ctx context.Context, err error) {
+	if err == nil {
+		return
+	}
+	if sink, ok := ctx.Value(wikiOriginErrorSinkKey{}).(*wikiOriginErrorSink); ok && sink.err == nil {
+		sink.err = err
+	}
+}
+
+// wikiOriginScanError keeps cancellation/deadline precedence over a recorded
+// origin error and discards all partial links on either failure.
+func wikiOriginScanError(ctx context.Context, sink *wikiOriginErrorSink, err error) error {
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if sink != nil && sink.err != nil {
+		return sink.err
+	}
+	return nil
+}
+
+// wikiLinkOrigin keeps the stable helper name used by focused tests. The
+// error-aware canonicalizer lives in wiki_interactive_origin.go and is used by
+// projection/URL/GFM call sites so unsupported special URLs fail the whole read
+// safely instead of becoming external.
 func wikiLinkOrigin(raw string) string {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+	origin, err := wikiCanonicalOrigin(raw)
+	if err != nil {
 		return ""
 	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	port := u.Port()
-	if port != "" && !(u.Scheme == "http" && port == "80") && !(u.Scheme == "https" && port == "443") {
-		host = net.JoinHostPort(host, port)
-	} else if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	return strings.ToLower(u.Scheme) + "://" + host
+	return origin
 }
 
 // Origins come only from the existing server configuration. They classify
 // URLs, never grant page authority. No URL is fetched and request Host/Origin
 // headers cannot exempt a link from redaction.
+//
+// wikiInternalURL retains the original two-value signature for callers in the
+// frozen GFM scanner. An origin error is recorded in the bounded scan sink and
+// fails the whole interactive URL read after the scanner returns.
 func wikiInternalURL(ctx context.Context, raw, kb string) (string, bool) {
+	slug, internal, err := wikiInternalURLError(ctx, raw, kb)
+	if err != nil {
+		wikiRecordOriginError(ctx, err)
+		return "", false
+	}
+	return slug, internal
+}
+
+func wikiInternalURLError(ctx context.Context, raw, kb string) (string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
 	raw = strings.TrimSpace(html.UnescapeString(raw))
 	// Browser special-URL resolution treats path/authority backslashes as
 	// separators, not an exemption from endpoint privacy. Query bytes remain
 	// unchanged. No stored route is renamed and no request is sent here.
 	lower := strings.ToLower(raw)
-	if strings.HasPrefix(lower, "http:") || strings.HasPrefix(lower, "https:") || !strings.Contains(raw, ":") {
-		end := strings.IndexAny(raw, "?#")
-		if end < 0 {
-			end = len(raw)
+	// Browser special-URL resolution also treats a colon before the first
+	// path/query/fragment separator as part of the authority port, so apply
+	// the same pre-parse backslash normalization to scheme-relative forms.
+	authorityEnd := strings.IndexAny(raw, "?#")
+	if authorityEnd < 0 {
+		authorityEnd = len(raw)
+	}
+	// A special-scheme relative URL may begin with either slash or either
+	// backslash in its first two positions; the browser treats both as
+	// authority slashes. Normalize before parsing so a colon in the port cannot
+	// skip normalization and hide an unsupported origin.
+	schemeRelativePrefix := len(raw) >= 2 &&
+		(raw[0] == '/' || raw[0] == '\\') &&
+		(raw[1] == '/' || raw[1] == '\\')
+	if strings.HasPrefix(lower, "http:") || strings.HasPrefix(lower, "https:") ||
+		!strings.Contains(raw[:authorityEnd], ":") || schemeRelativePrefix {
+		raw = strings.ReplaceAll(raw[:authorityEnd], "\\", "/") + raw[authorityEnd:]
+	}
+	origins, _ := ctx.Value(wikiInteractiveOriginsKey{}).([]string)
+	// Validate browser-special and scheme-relative origins before path parsing.
+	// A malformed host/port is a safe whole-read error, never an external link.
+	special := strings.HasPrefix(lower, "http:") || strings.HasPrefix(lower, "https:")
+	schemeRelative := strings.HasPrefix(raw, "//")
+	if special {
+		origin, oerr := wikiCanonicalOrigin(raw)
+		if oerr != nil {
+			return "", false, oerr
 		}
-		raw = strings.ReplaceAll(raw[:end], "\\", "/") + raw[end:]
+		if len(origins) > 0 {
+			same := false
+			for _, known := range origins {
+				if known == origin {
+					same = true
+					break
+				}
+			}
+			if !same {
+				return "", false, nil
+			}
+		}
+	} else if schemeRelative {
+		// Validate scheme-relative special hosts even when no configured origin
+		// exists. Resolution against a configured scheme determines own-origin
+		// equality; malformed hosts/ports are always whole-read errors.
+		if _, oerr := wikiCanonicalOriginWithScheme(raw, "http"); oerr != nil {
+			return "", false, oerr
+		}
+		if len(origins) > 0 {
+			same := false
+			for _, known := range origins {
+				colon := strings.IndexByte(known, ':')
+				if colon <= 0 {
+					return "", false, ErrWikiInteractiveOrigin
+				}
+				origin, oerr := wikiCanonicalOriginWithScheme(raw, known[:colon])
+				if oerr != nil {
+					return "", false, oerr
+				}
+				if origin == known {
+					same = true
+					break
+				}
+			}
+			if !same {
+				return "", false, nil
+			}
+		}
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
-		return "", strings.Contains(raw, "wiki/") || strings.Contains(raw, "/platform/knowledge-bases/")
+		return "", strings.Contains(raw, "wiki/") || strings.Contains(raw, "/platform/knowledge-bases/"), nil
 	}
 	if u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https" {
-		return "", false
+		return "", false, nil
 	}
 	if u.Opaque != "" && strings.Contains(strings.ToLower(u.Opaque), "wiki") {
-		return "", true
+		return "", true, nil
 	}
 	absolute := u.IsAbs() || u.Host != ""
-	origins, _ := ctx.Value(wikiInteractiveOriginsKey{}).([]string)
-	if absolute && len(origins) > 0 {
-		// URL userinfo is not part of a browser origin and cannot turn an
-		// own-app endpoint into an unrelated external URL. It grants no rights.
-		originURL := *u
-		originURL.User = nil
-		origin := wikiLinkOrigin(originURL.String())
-		same := false
-		for _, known := range origins {
-			same = same || known == origin
-			if u.Scheme == "" && u.Host != "" {
-				base, _ := url.Parse(known)
-				candidate := *u
-				candidate.User = nil
-				candidate.Scheme = base.Scheme
-				same = same || wikiLinkOrigin(candidate.String()) == known
-			}
-		}
-		if !same {
-			return "", false
-		}
-	}
 	p := path.Clean("/" + strings.TrimPrefix(strings.ReplaceAll(u.Path, "\\", "/"), "/"))
 	if strings.HasPrefix(p, "/api/v1/knowledgebase/") || strings.HasPrefix(p, "/knowledgebase/") {
 		value := strings.TrimPrefix(strings.TrimPrefix(p, "/api/v1/knowledgebase/"), "/knowledgebase/")
 		id, rest, ok := strings.Cut(value, "/")
 		if !ok || id != kb {
-			return "", true
+			return "", true, nil
 		}
 		if !strings.HasPrefix(rest, "wiki/pages/") {
-			return "", strings.HasPrefix(rest, "wiki/")
+			return "", strings.HasPrefix(rest, "wiki/"), nil
 		}
-		return strings.TrimPrefix(rest, "wiki/pages/"), true
+		return strings.TrimPrefix(rest, "wiki/pages/"), true, nil
 	}
 	if strings.HasPrefix(p, "/platform/knowledge-bases/") && u.Query().Get("slug") != "" {
 		if strings.TrimPrefix(p, "/platform/knowledge-bases/") != kb {
-			return "", true
+			return "", true, nil
 		}
-		return u.Query().Get("slug"), true
+		return u.Query().Get("slug"), true, nil
 	}
 	if strings.HasPrefix(p, "/wiki/") {
 		slug := strings.TrimPrefix(p, "/wiki/")
@@ -115,13 +211,13 @@ func wikiInternalURL(ctx context.Context, raw, kb string) (string, bool) {
 		prefix, _, _ := strings.Cut(slug, "/")
 		switch prefix {
 		case "concept", "entity", "summary", "synthesis", "comparison", "index":
-			return slug, true
+			return slug, true, nil
 		}
 		if !absolute {
-			return "", true
+			return "", true, nil
 		}
 	}
-	return "", false
+	return "", false, nil
 }
 
 // Scan supported Markdown destinations with bounded nesting/work, then use the
@@ -131,17 +227,22 @@ func wikiInteractiveURLLinks(ctx context.Context, text, kb string) ([]wikiURLLin
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if err := wikiInteractiveOriginContextError(ctx); err != nil {
+		return nil, err
+	}
 	if len(text) > 8<<20 {
 		return nil, ErrWikiMCPUnverified
 	}
+	sink := &wikiOriginErrorSink{}
+	scanCtx := context.WithValue(ctx, wikiOriginErrorSinkKey{}, sink)
 	links := []wikiURLLink{}
-	references, err := wikiReferenceURLLinks(ctx, text, kb)
-	if err != nil {
+	references, err := wikiReferenceURLLinks(scanCtx, text, kb)
+	if err := wikiOriginScanError(scanCtx, sink, err); err != nil {
 		return nil, err
 	}
 	links = append(links, references...)
-	gfm, err := wikiInteractiveGFMURLs(ctx, text, kb)
-	if err != nil {
+	gfm, err := wikiInteractiveGFMURLs(scanCtx, text, kb)
+	if err := wikiOriginScanError(scanCtx, sink, err); err != nil {
 		return nil, err
 	}
 	links = append(links, gfm...)
@@ -225,7 +326,11 @@ func wikiInteractiveURLLinks(ctx context.Context, text, kb string) ([]wikiURLLin
 			}
 		}
 		destination = string(util.UnescapePunctuations([]byte(destination)))
-		if slug, internal := wikiInternalURL(ctx, destination, kb); internal {
+		slug, internal, err := wikiInternalURLError(ctx, destination, kb)
+		if err != nil {
+			return nil, err
+		}
+		if internal {
 			links = append(links, wikiURLLink{start: start, end: end, slug: slug})
 		}
 		i = end - 1
@@ -280,7 +385,11 @@ func wikiInteractiveURLLinks(ctx context.Context, text, kb string) ([]wikiURLLin
 			if attr.Key != "href" && !(token.Data == "img" && attr.Key == "src") {
 				continue
 			}
-			if slug, internal := wikiInternalURL(ctx, attr.Val, kb); internal {
+			slug, internal, err := wikiInternalURLError(ctx, attr.Val, kb)
+			if err != nil {
+				return nil, err
+			}
+			if internal {
 				if token.Data == "a" {
 					active, activeSlug = start, slug
 				} else {
@@ -360,7 +469,11 @@ func wikiReferenceURLLinks(ctx context.Context, text, kb string) ([]wikiURLLink,
 					destination = destination[:space]
 				}
 				destination = string(util.UnescapePunctuations([]byte(destination)))
-				if slug, internal := wikiInternalURL(ctx, destination, kb); internal {
+				slug, internal, err := wikiInternalURLError(ctx, destination, kb)
+				if err != nil {
+					return nil, err
+				}
+				if internal {
 					if previous, exists := definitions[label]; exists && previous.slug != slug {
 						slug = ""
 					}

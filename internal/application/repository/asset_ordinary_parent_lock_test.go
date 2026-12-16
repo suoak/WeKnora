@@ -39,14 +39,14 @@ channel text,type text,file_path text,parse_status text,metadata text,deleted_at
 	ctx = context.WithValue(ctx, ordinaryParentLockProbeKey{}, true)
 	parentAttempted := make(chan struct{})
 	var once sync.Once
-	require.NoError(t, db.Callback().Raw().Before("gorm:raw").Register("asset_parent_lock_probe", func(tx *gorm.DB) {
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("asset_parent_lock_probe", func(tx *gorm.DB) {
 		if tx.Statement.Context.Value(ordinaryParentLockProbeKey{}) == true &&
 			strings.Contains(tx.Statement.SQL.String(), "FROM knowledge_bases") &&
 			strings.Contains(tx.Statement.SQL.String(), "FOR UPDATE") {
 			once.Do(func() { close(parentAttempted) })
 		}
 	}))
-	t.Cleanup(func() { _ = db.Callback().Raw().Remove("asset_parent_lock_probe") })
+	t.Cleanup(func() { _ = db.Callback().Row().Remove("asset_parent_lock_probe") })
 	// This is the real Trash parent lock order: KB first, then document.
 	trash := db.Begin()
 	require.NoError(t, trash.Error)
@@ -69,6 +69,9 @@ channel text,type text,file_path text,parse_status text,metadata text,deleted_at
 	})
 	select {
 	case <-parentAttempted:
+	case err := <-done:
+		done <- err
+		t.Fatalf("ordinary writer returned before the parent lock: %v", err)
 	case <-ctx.Done():
 		t.Fatal("ordinary writer did not attempt the KB before acquiring the document")
 	}

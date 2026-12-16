@@ -1,18 +1,75 @@
 # P0 交付状态（2026-12-16）
 
-P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前代码与统一测试部署均为 2dfd17fb42384b63abae228f4383f38f966f89e3 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。替换前后 RedisDB15 的71个键保留，旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
+P0 状态：PARTIAL，尚未合入 main，尚未发布生产。当前统一测试部署为 8c4b1c036212582e6075f1f2f88b0f1474ecdb75 / Schema3072；APP/Worker/Go MCP、Frontend、DocReader 的源提交、镜像及应用二进制已核验一致。原生回归、应用构建及六项实际CI门禁PASS，真实业务E2E正在执行，不能先合入main。旧资产Worker停止且restart=no，其他业务 MySQL PID1518未变。以下最新状态为权威；下文历史版本结果仅覆盖各自提交。
 
 ## 最新权威快照（2026-12-16）
 
+- Wiki500有界修复0080f3ed0及真实PG/挂载HTTP回归62ffaf782已分别合入本地2c64cc555/cecef0128；分页脚本892994137保留作者提交为8fe1004d3。派生投影只对服务器固定别名显式复用既有private/evaluation/source/lifecycle/hold谓词，通用参数化子查询仍不受信任；opaque404/403仅处理纯拒绝链，SQL/依赖/取消及混合错误不吞掉。原作者no-link vet/格式PASS，实际运行尚NOT_RUN；Antigravity task_8e9abac95031/ctx_a3d13dbced74独立复核中。根已把真实PG handler及既有重捕获边界纳入专项CI和原生测试选择，等待新冻结候选的真实验证及重新部署，同页A仍保留待恢复。
+
+- 8c真实验收新增结果：四格式正常解析、下载Hash/Chunk、三种检索基线PASS；Word单删9项/恢复14项，PDF/XLSX/MD批量23项及原件HashPASS；真实Go MCP删除/恢复各6项、实际Codex客户端两阶段各5个工具PASS；真实PNG DOCX物理资源/关系/Hash保留及旧匿名链接删除后撤销、恢复不复活旧链接、新链接返回原PNG均PASS。图片URL新增验收脚本先后误用了数据库ID、误拒合法相对URL，两次脚本FAIL均在生命周期写入前发生并单独留档；修正为正常Chunk API引用及固定源地址解析后重验PASS，未改变应用guard。
+- 读者/Editor/空间管理员及旧JWT撤权16项、私人隔离17项、外部Personal MCP正常新增/幂等/解析/检索、真实TLS8443只读五项均PASS。新增分页验收30文档均正常完成，24条回收记录mine/space REST分页及真实浏览器page1=20/page2=4/稳定返回/640px均PASS，随后原actor恢复24份，所有30份身份/目录/下载Hash保持、6兄弟保留、匹配回收记录0。分页期间物理落盘Hash未采集，明确NOT_RUN，不混同之前Word/PNG物理证据。证据pagination-8c4b1c036/及ui-8c4b1c036/；原UI瞬时目录在Orca重启后消失，三个原PNG从会话媒体完整保全，另有四张本轮真实现状截图，未伪造缺失历史截图。
+- **当前阻塞**：真实Wiki A+B合成页在A普通删除后返回HTTP500。精确日志确认wrapped types.ErrAssetNotVisible被read错误映射当作500；随后自动定向修复正常产出仅B的v2，原A hold结算，不能说修复失败。另查明published-row参数化Table子查询被通用SQL过滤器按设计跳过，可能令held页污染正常列表。原作者task_afb03d6d4f6c/ctx_662cbbe49937现仅修改明确的handler mapper、Wiki派生投影及复用visibility谓词，保留泛用子查询拒绝、所有来源/私有/AfterFind保护，补真实PG/浏览器上下文回归；待独立审查、Linux/CI/新部署及同页重验后才能关闭。原A仍保留未恢复，未强制repair或改队列。main仍未合入；飞书真实验收隔离方案仍未选择。
+
+- 05:40：8c统一部署及独立verify PASS，实际APP二进制与原生构建90d80f026ac25161445dc42e6a3208cfe3ab1dfbb10fb7b7b8cb1a313b0de9f7一致，旧2df三组件停止且restart=no，RedisDB15键数89→89（不声称动态值逐字不变），MySQL PID1518不变。四格式和真实内嵌PNG DOCX经正常API上传成功；当前均finalizing、summary completed、pending_subtasks_count=1，解析完成及删除恢复还未PASS。原Wiki作者task_efda055e190d/ctx_72fd50f7be82只读诊断精确新KB/文档的剩余Wiki工作，不修改队列、强制完成或关闭Wiki。Antigravity task_ec9dadad9a85/ctx_78f7d5ca217b使用独立浏览器标签页及自建资产进行真实UI验收，不触碰用户原标签页。
+
+- 05:25：8c全部六项实际CI门禁及额外Feishu依赖失败重试均PASS，App Docker迁移/启动/健康检查也已通过；证据ci-8c4b1c036-observer.md及同名前缀JSON。测试部署两次因主机I/O门禁在任何服务停止前被拒绝，旧2df仍运行。随后15分钟13次只读采样全部BLOCKED，最终I/O full avg10=73.72、内存压力0、可用内存约19.95GiB、磁盘约20.73GiB、本专项活动测试容器0。未归因到未验证的进程，未更改MySQL PID1518或无关QA。
+- task_f85cb522deec/ctx_a3943111a454现负责等待原门禁允许后，仅使用现有精确SHA部署脚本替换唯一测试应用并verify；最多45分钟，每次资源采样至少60秒。只允许对明确准入拒绝且0变更的已结束尝试重试；出现任何部分变更或其他错误立即停止重试报告。没有降低压力阈值，没有清理或恢复历史队列，飞书隔离选择仍待用户答复。业务E2E及main合并继续待实际部署后完成。
+
+- 04:55：冻结候选8c4b1c036212582e6075f1f2f88b0f1474ecdb75原生attempt2 PASS：1085个PASS事件（含子测试）、15个包、0 FAIL/0 SKIP，完整race/隔离PG回归及anydoc构建exit0。二进制SHA256为90d80f026ac25161445dc42e6a3208cfe3ab1dfbb10fb7b7b8cb1a313b0de9f7，原始测试日志af54af8a2371726fb8b1c27c0fa692f8afe7fbc3b1c84c8525716661ec6f3903；正常停止专项容器，无stop_errors。attempt1启动预算检查BLOCKED且0容器/0测试，回执保留；attempt2复用同SHA归档，按原7GiB峰值门禁准入，未放宽阈值。
+- 同SHA三组件镜像暂存PASS，尚未部署：APP 939be0a259d2、Frontend c7fe5e1991da、DocReader 7927716f942a，均为8c源码。实际golangci-lint job152876244322 PASS；App格式/vet/test/build job152874948848 PASS，其Docker启动冒烟仍进行中。另一个Feishu content integrity run49637416433在apt更新Microsoft源HTTP403时失败、测试NOT_RUN，已保留失败并只重试该失败job；不得把整体workflow success或镜像暂存当作完整验收。
+- 分页验收脚本892994137已交回并经根语法/接口静态审查；仅新增ops脚本，尚未合入冻结应用候选。实际24条记录分页、浏览器第二页和同actor恢复在统一部署后执行，当前NOT_RUN。飞书真实验收隔离策略仍待用户选择，历史队列和控制状态未恢复。
+
+- 04:15：652实际P0安全run49633865815/job152862066115 PASS，服务400/PG隔离604/处理器7个终结事件，覆盖所有九种14000行操作、unindexed读取guard/回滚、父锁/savepoint、此前Wiki撤权失败。事件含父子及包级汇总，不是独立场景数。实际lint job152862348472 FAIL3（QF1003/QF1008/QF1001），尽管工作流整体success；根已按语义等价方式修正，nil Statement用例及types/repository vet PASS。其余四项CI在观察时PARTIAL，未冒充通过。证据ci-gates-652b2c1e1-observation-1.json、ci-safety-cases-652b2c1e1.json、ci-lint-652b2c1e1-failure.json。
+
+- 04:10：统一远端候选652b2c1e1e8c8d2673927711f5866ec5ab976a51包含全部当前修复及隔离测试PG2GiB/峰值7GiB预算；代码冻结等待统一验收。该SHA前端构建及版本标记校验PASS。原生attempt1暂存前因I/O PSI42.89被门禁拒绝，0容器/0测试；04:11复测35.65仍BLOCKED，未降低阈值。六项实际CI由task_04dcff6d7e4e/ctx_b1dab73ed607只读观察，未完成不算PASS。
+- 为补齐>20条真实回收记录的分页验收，既有Wiki子工作树task_bf075b0a8d04/ctx_73e9a6b321e6只编写隔离的REST验收脚本，不执行API或读取凭证，不改变冻结应用源码或风险阈值。实际造数、浏览器第二页和恢复均等待统一部署，当前NOT_RUN。
+
+- 04:00：未索引清理修复567b96daa已合入d46efd135并推送，独立Gemini4Hydrogen复核未发现新的阻断缺陷。实际逻辑为候选ID发现→同事务精确owner/版本准入→带原读取guard加载→只删除实际加载的获准行→聚合返回，保留外部归属和回滚断言；真实PG复验尚NOT_RUN。
+- 0b原生因本专项隔离PG的512MiB上限触发OOM，后端PID182于19:52:19被signal9杀死，随后恢复状态导致连锁失败；cgroup oom_kill=1及536883200B峰值已取证。该轮最终869 PASS/72 FAIL事件，构建NOT_RUN；在保留日志及容器后终止已知失败旧候选，未结束的用例NOT_RUN。下一轮仅把隔离应用测试PG设置为2GiB，并将Go+PG峰值预算明确申报7GiB，主机压力/保留阈值不变；不操作生产MySQL或历史队列。证据application-test-postgres-oom-0b96ca58a.json、application-test-superseded-0b96ca58a.json及该SHA原生回执。
+
+- 03:50：资源只读复测恢复后，0b96ca58a完整原生attempt1按原门禁正常准入并运行，源码含fcd45d0b6/08f66ffb3修复。当前已有与d00同源的unindexed单例FAIL，不算通过，仍运行其余完整用例；应用构建/新部署NOT_RUN。0b前端重新构建并校验源码标记PASS。根7625bc6aa另按审查建议统一Finalize预检proof门控，尚待后续统一版本回归；未部署测试或生产。
+- d00实际PG证据已完成：父锁/当前来源/事务savepoint/回滚/处理器鉴权PASS；大文档8种操作PASS、unindexed清理FAIL（入口在精确行准入前加载跨归属Chunk导致拒绝）。原开发者task_7ce977477f88/ctx_ae7c0eec677b只修复该入口的候选发现/准入顺序，原跨租户/跨KB/局部Chunk及大批次断言保留。证据ci-d00c96357-observer.md。GitHub曾出现临时SSL推送失败，readback确认远端d00；待该有界修复集成后统一推送，避免取消未收集完的独立PG证据。
+- Wiki关联生产修复fcd45d0b6/08f66ffb3已合入0b，独立Gemini4Hydrogen复核确认浏览器候选检查、最终原caller文档校验及删除hold后的普通生产者证明边界在源码关闭；作者本地仓库33 PASS/2个PG用例NOT_RUN，不冒充完整服务/PG/应用验收。Wiki读取不赋予原文档、Chunk或资源权限。证据wiki-08f66ffb3-final-review.md。
+
+- 03:30：已合入fixture-only 7b7be78f0，经真实回收/恢复/贡献核验及受控删除构建索引历史状态。更正此前定位：原始失败在held页面deleted_at更新，不能声称resolved_at元数据本身被触发器禁止。d00c96357原样本地仓库Wiki重跑21 PASS、0 FAIL、2个PG用例NOT_RUN，整体PARTIAL，证据wiki-repository-windows-d00c96357.json。
+- f11实际P0安全CI49624937420仍FAIL：/revoked及/revocation_rejoin在成功B-only生成后读取页面record not found（service测试317行）。原开发者task_d54ae7c86a45/ctx_ad01b2cbb835与独立Antigravity task_60965a7e749e/ctx_9485ac750fcb分别追踪当前正常Wiki读取权限/来源证明，禁止用Raw私有读取替换可见性证明。证据ci-gates-f11b70f00-observation-1.json、ci-safety-f11b70f00-failure.json。
+- 最新远端候选d00c9635737e74f069d994828f68be71aa8939dc仅加fixture修正及CI执行条件：在PG夹具准备成功后，即使服务测试失败也继续独立PG隔离与处理器用例，整轮仍保留FAIL。该条件不忽略失败、不绕过校验。f11未完成job可能被新候选取消，不能算PASS。03:28主机I/O PSI=56.73，资源门禁继续BLOCKED，测试应用仍2df。
+
+- 03:25：Wiki四项后续提交c29a4808e/05c09c97a/aa7fac3ce/9e5467bf4及大文档同事务分批修复a900ff535已合入并推送统一候选f11b70f00f77bb584bee2d7473bc1875162987da。不同模型复核确认Wiki六项原问题、Finalize nil context、原夹具问题及19处批量回调的新增精确PK绑定上限问题在源码关闭；新PG/CI/应用验收尚未通过，不批准部署或main合并。
+- f11本地原样Windows/SQLite仓库Wiki回归：20 PASS、1 FAIL、2个PG用例NOT_RUN事件。唯一失败TestAssetWikiIndexTargetIgnoresResolvedAndDeletedHolds直接结算仍受保护的hold，被现有保护正确拒绝；原开发者修正代表性历史状态夹具，不关闭guard或删除原断言。证据wiki-repository-windows-f11b70f00.json，日志Hash7c7ce34c7420bd1893fbace25c983a876a2047ac256d579561947937e7855d86。
+- f11实际P0安全49624937420、lint49624939072、前端49624939058、Personal MCP49624937738等CI重新运行；只读观察task_44f783590bfe/ctx_cf87b0f729ce核对实际job和失败日志。测试宿主机只读探测数据盘sdb忙碌约98%、持续读约50–58MB/s，I/O PSI仍超过门禁；未放宽限制，未改生产MySQL、无历史任务恢复或清理。
+
+- 03:00：普通失败回调、exact Chunk源优先写入、workspace快照锁顺序三项修复a40fe2d77/922b38ef3/2633b4bcb已合入4ecc523c7，不同模型复核确认原High及路由竞态在源码关闭；事务savepoint修复9a1亦获独立源码复核。原生专项d1402812b attempt1被主机I/O门禁拒绝（BLOCKED，0容器/0测试），复测I/O avg10=34.54仍BLOCKED，保留原始回执。没有降低阈值或清理任务。尚待实际PG/race通过，不能算P0批准。
+- 4b9完整原生最终FAIL：993 PASS、14 FAIL、0 SKIP父子事件，日志Hash a419fc58dfe4674782a43421997b9e948e3a91585a8f70d7f93d275778ad22c7；应用构建NOT_RUN。实际远端P0安全49616865439、Personal MCP相关包49616865570、Wiki恢复49616865752均FAIL；后者另外捕获失败预检返回nil context导致Finalize panic。GoLint49616865183实际golangci-lint(.) job FAIL（50处lll及1处QF1001），尽管工作流整体success。上述问题均已交原Wiki开发者修复，原安全断言保留。
+- 大文档精确PK谓词超过PG绑定参数上限的兼容性问题，由既有原开发者task_7365e0943d6d/ctx_04672504c100有界修复；同一事务内分批精确行写入、保留全批失败回滚及外部owner隔离，不引入文档数量限制或新Schema。
+
+- 02:45 最新进展：统一候选4b9c18b57已合入Wiki 6ce24e3c0/f950e6331/42145cfe6并推送PR633，Linux/真实PG/race与远端CI运行中，未部署。ba78585b1实际golangci-lint job、P0安全及Personal MCP相关完整包CI均PASS。Antigravity独立审查确认原四项任务栅栏问题在源码关闭，但确认ordinary失败回调、exact Chunk入口、workspace快照仍有锁顺序遗漏，以及savepoint回滚可能保留失效锁证明；新候选不获批准。原开发者task_05a98f7b9712/ctx_59294070f8b7修复三条遗漏路径，协调者9a1cb97c2通过SQL事务标记核验锁证明真实存续并补嵌套回滚回归，后者PG运行尚NOT_RUN，本地nil Statement用例PASS。Wiki独立审查task_7177672e7e29/ctx_3614e51b3b04和限定格式修复task_721c47b84784/ctx_18ac89f33081分别进行中。
+- 1d1原生attempt2最终FAIL：820个PASS事件、1个FAIL事件，另有服务整包10分钟超时（最后PG测试启动仅1秒即到全包预算）。监听回调问题已由ba修正；37a83c053保留全部失败证据并为扩充的完整race回归设置20分钟整包及30分钟编译运行预算，所有用例、断言和主机资源上限保留。不将旧结果当新候选通过。
+- Wiki新实现覆盖全局撤销后的B-only定向重建、恢复A后的重新合成、真实finalize索引修复、旧回执退役及手工/未知正文不可恢复删除保护（HTTP409）；手工页面完整恢复UI/API未实现，不声称已完成。原生产KB破坏性删除与旧KB删除任务已受治理服务隔离，另行核查内部bulk路径的实际可达性。
+- 02:50 Wiki独立审查完成，确认锁顺序、>2048文档普通删除误阻断、默认关闭PersonalMCP时队列/租约未联动、空源及已结算索引hold、历史回执重复调度和HTTP冲突映射六项问题。原开发者在既有task_721c47b84784/ctx_18ac89f33081处理中；没有新建堆叠分支。4b9原生尚运行，已记录841 PASS/14 FAIL父子事件，失败涉及目标修复/重试、手工历史检查及缺稳定来源身份的撤权夹具；不算通过，保留所有原断言和失败证据。根锁证明9a1独立审查为task_5853ede2b076/ctx_e3d5127645c7；PG回滚/重新证明仍NOT_RUN。
+
+### 先前快照（已被上面的最新结果覆盖）
+
+- 1d1b6cf37整合了精确PK/当前owner SQL谓词、整批重解析前检、保留诊断的outbox分页恢复、真实移动处理器快照夹具和根事务锁修复。四项原GoLint问题已处理；该轮实际lint仍FAIL（新增谓词需tagged switch），P0安全FAIL（新增锁竞争测试监听了Raw而非Scan真实使用的Row回调）。ba78585b1只修正该测试监听与lint形态，真实锁竞争/源权限/事务绑定断言保留，未放宽生产校验；最新CI仍在验证，不沿用旧PASS。前一轮真实PG两个事务/owner及共享锁用例单独PASS，不等于全部P0批准。
+- 1d1原生attempt1在暂存前被I/O门禁拒绝，0容器/0测试，保留application-test-host-admission-1d1b6cf37-attempt-1.json。只读复测负载恢复后，attempt2按相同门禁正常准入并运行，结果尚未完成。没有降低阈值、清理任务或操作MySQL。
+- Wiki 6ce24e3c0只完成完整有效贡献者的sealed页面修复，尚未合入/运行；其剩余索引、缩减贡献者、手工/无证明页面及旧修复回执问题由同一Codex继续task_c2f5b5ccedb5 / ctx_3373fcdcc089。必须区分明确全局撤销与触发者私有/Key范围/临时403拒绝；后者不得导致全局贡献移除。恢复A还要覆盖A删除→B独立新页→原hold已结算→恢复A→新验证合成的实际顺序。
+- 飞书隔离路径已经形成可审查方案FEISHU_ACCEPTANCE_ISOLATION.md，并向用户异步确认验收环境选择。当前不放开22条历史重试及22个历史来源，不把未回复当授权；代码和其他验收继续。配置/身份/模型/回调未改变，无历史业务恢复。
+- 26eca正常合入2a58b6245和最新origin/main 62b81cd18。原样Linux/真实PG/race951 PASS、0 FAIL、0 SKIP及AnyDoc构建 PASS，但独立Claude审查确认非唯一列导致越界写入、外层事务锁顺序冲突、重解析缺完整前置校验及outbox毒记录饥饿，源码批准 FAIL，禁止部署/合入main。证据 task-generation-2a58b6245-review.md、application-test-host-26eca60bd-attempt-1.json、application-test-cases-26eca60bd.json。原开发者 Codex task_afb8ebd5fa50 / ctx_61476b869831 修复精确PK、整批前检和outbox公平恢复；协调者直接修复锁顺序及事务绑定共享锁证明，654c63709/50110af46/4eb74d74d 已提交，尚未运行整合后的Linux用例。Windows vet尝试出现测试import诊断后停止，仅保全结果，不作为通过；测试改用既有SQLState接口，无新依赖。
+- 26eca远端实际P0安全、前端、运维job PASS；GoLint实际golangci-lint(.) job FAIL，尽管工作流整体success，剩3个dimension未用参数和1个字符串context键。Personal MCP完整相关包CI FAIL：move handler新增GetRepository调用暴露原测试stub嵌入nil接口的panic，原开发者正在补完整适配器和生产快照断言，不删原鉴权/去重断言。见 ci-gates-26eca60bd.json，整体 FAIL。
+- 原样PG新测试确实使用自己新建容器内的专用weknora_evaluation_dataset_test及vector扩展，开启必需PG标志；没有改测试拒绝业务库的断言，没有连接现有业务数据库。
+- Claude Wiki任务因额度不足停止且工作树零修改，guarded stop已确认；同一task_e19c75847495现由Codex ctx_c2d798ac1dde在原子工作树继续实际开发。Antigravity已探测到现有默认Gemini4Hydrogen，但独立审查task_46274a096bf4 / ctx_27b9057e96a2也被额度上限拒绝，已确认停止，审查 NOT_RUN；未改账户/模型/供应商配置或购买额度，额度恢复前不声称完成不同模型复核。
+- 飞书只读运维诊断 task_16a5e5bbf2ed已完成：SQL活动epoch在旧RedisDB0有存续控制记录，但当前DB15缺控制状态；现有自动服务正确拒绝把它当新安装，旧签名恢复接口410。不得拷一个键、跳过回执审计或清队列。后续Codex task_6a4e32b3ab76 / ctx_c00926b7ad0a仅只读核查消费者身份和可验证控制平面交接方案；同步E2E保持 BLOCKED。
 - 2df 原样 Linux/race/真实 PostgreSQL：926 PASS、0 FAIL、0 SKIP事件，AnyDoc应用构建 PASS；事件含父子测试，不等于独立场景数。日志及二进制Hash见 application-test-host-2dfd17fb4-attempt-1.json。
 - 2df CI：GoLint49577428702、P0安全49577427657、前端49577428249均 PASS；核验实际lint、Docker及类型检查构建job，未依赖工作流容错状态。证据 ci-gates-2dfd17fb4.json。
 - 2df 四格式新上传、Hash/Chunk及三种召回 PASS；Word普通删除9项、原位置恢复14项、物理资源前后Hash/ID/关系保持 PASS；PDF/XLSX/Markdown批量23项及三份Hash PASS。真实Go SDK删除和恢复各6项 PASS；实际Codex CLI删除和恢复各5项 PASS。删除时返回明确资源拒绝，Codex以failed事件表达该预期拒绝，初始脚本仅收completed造成误判；原始误判receipt及加密执行轨迹保留，重验仅接受精确拒绝文本、不接受传输错误。
 - 2df 真实REST读者/Editor/空间管理员和旧JWT撤权16项 PASS，包含Editor删除他人团队文档、撤权后拒绝恢复和元数据泄露、现任管理员原ID恢复、原件Hash不变。私人权限17项 PASS；真实8443 Go SDK只读5项 PASS，含写入Key也不能新增。外部Personal MCP新增、幂等重试、精确单KB可写范围、解析完成及正文/检索均 PASS。各项见对应 *2dfd17fb4*.json。
 - 新增实际内嵌PNG的DOCX上传 PASS，原文件和ZIP中PNG各自Hash已记录；生命周期验收 PARTIAL。文件处于finalizing、摘要completed、仅一个Wiki子任务待处理；只读核查知识库Wiki状态 verified_regeneration_required，保留原任务并交定向修复任务处理，不强制完成、不关闭Wiki、不清队列。首次状态脚本把尚未完成判为FAIL的receipt另存status-attempt-1，当前状态明确PARTIAL，尚未执行恢复检查。
+- 该DOCX实际解析产生独立extracted_image资源，物理PNG Hash与ZIP原图Hash一致；原文件47465B、独立PNG10410B，均绑定原文档和固定后端。只读资源清单 rich-image-2dfd17fb4-resources.json；删除期间及恢复后图片Hash检查仍 NOT_RUN。
+- 2df正常检索同一旧基线四份文档、每模式1次预热加20次采样：召回均100%；P95实测BM25 289.49ms（1.358倍）、Vector 5400.58ms（0.957倍）、Hybrid 4525.40ms（1.016倍）。该小型语料受外部模型和主机负载影响，无已约定SLA；旧版SQL次数未采集，整体性能对照 PARTIAL，不能伪造SQL前后值。证据 retrieval-before-after-2dfd17fb4.json。
 - aec 历史版本真实浏览器单份及两份批量上传、删除、回收站和恢复 PASS；原ID/目录/标题/内容不变，侧边栏无固定回收站，截图见 ui-aec7b9c7c/、ui-batch-aec7b9c7c/。aec 四格式REST、真实Go SDK删除/恢复、私人隔离及8443只读 PASS；实际Codex恢复后检索 PASS，删除阶段因模型容量超时 BLOCKED。不将这些结果冒充2df完整验收。
 - b90新回归在旧代码上的尝试因双重指针编译错误 FAIL：服务断言 NOT_RUN，其他548 PASS事件，不作为动态复现越权的证据。35ca修正指针后原样Linux925 PASS；2df新增错误保留回归后926 PASS。旧失败证据保留。
-- 2df机器资源授权边界已获不同模型独立源码复核，runtime由上述Linux执行；不代表全部资源入口或整体P0批准。剩余Wiki变更来源的定向安全修复 task_e19c75847495、PostgreSQL索引/批量任务持久代际隔离 task_eaf61af403b6 正在独立工作树实施；飞书既有自动服务控制状态恢复 task_16a5e5bbf2ed 仅只读准备可审查方案，不复制Redis授权、不清队列。
-- 最新fetch：origin/main 62b81cd181bf1e4a37c91c49e0b4aae5b0b5d7de，上游 main e09481552bd15752d450ca08b167d09a75229f5f。origin新增独立QA验收提交尚未合入当前候选，最终集成前检查差异；保持运行中的独立跨空间QA及生产MySQL不变。
+- 2df机器资源授权边界已获不同模型独立源码复核，runtime由上述Linux执行；不代表全部资源入口或整体P0批准。最新任务归属以本节前述实际task/dispatch为准；禁止把已交回、失败、额度停止的旧任务继续写为运行中。
+- 最新fetch：origin/main 62b81cd181bf1e4a37c91c49e0b4aae5b0b5d7de，上游 main e09481552bd15752d450ca08b167d09a75229f5f。origin新增独立QA验收提交已合入26eca及后续本地修复，不包含P0生产合并；独立跨空间QA及生产MySQL保持不变。
 - 本轮最终统一版本的附件/图片、Wiki定向修复、数据源同步、并发重启、迁移安全回滚及完整真实客户端验收尚未全部完成，不批准合入main或生产发布。GitLab/Confluence真实验证按用户要求留待生产，明确 NOT_RUN。
 
 ## 历史过程记录（以下结果以各自提交为准）

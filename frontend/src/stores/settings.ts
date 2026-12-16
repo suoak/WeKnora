@@ -135,6 +135,8 @@ export const useSettingsStore = defineStore("settings", {
     knowledgeScope: createDefaultWebKnowledgeScope() as KnowledgeScope,
     _knowledgeScopeSnapshot: null as KnowledgeScope | null,
     knowledgeScopeInvalidReason: '' as string,
+    // Ephemeral: explicit user/session scopes must never silently fall back during rollout.
+    knowledgeScopeExplicit: false,
   }),
 
   getters: {
@@ -521,6 +523,18 @@ export const useSettingsStore = defineStore("settings", {
     },
 
     setKnowledgeScope(scope: KnowledgeScope) {
+      this.knowledgeScopeExplicit = true;
+      this.applyKnowledgeScopeValue(scope);
+    },
+
+    // Restores a legacy (non-explicit) scope after fork/rewind without marking
+    // it as an explicit user choice, so the next legacy send stays nil-scoped.
+    restoreLegacyKnowledgeScope(scope: KnowledgeScope) {
+      this.knowledgeScopeExplicit = false;
+      this.applyKnowledgeScopeValue(scope);
+    },
+
+    applyKnowledgeScopeValue(scope: KnowledgeScope) {
       const cloned = cloneKnowledgeScope(scope) || createDefaultWebKnowledgeScope();
       this.knowledgeScope = cloned;
       const check = validateKnowledgeScope(cloned);
@@ -528,6 +542,7 @@ export const useSettingsStore = defineStore("settings", {
     },
 
     resetKnowledgeScope() {
+      this.knowledgeScopeExplicit = false;
       this.knowledgeScope = createDefaultWebKnowledgeScope();
       this.knowledgeScopeInvalidReason = '';
     },
@@ -597,6 +612,7 @@ export const useSettingsStore = defineStore("settings", {
 
     // 还原默认（如果有快照），用于离开会话或跨会话切换时。
     restoreDefaultsIfSnapshotted() {
+      this.knowledgeScopeExplicit = false;
       this.reasoningEffortOverride = '';
       this.knowledgeScope = createDefaultWebKnowledgeScope();
       this._knowledgeScopeSnapshot = null;
@@ -683,6 +699,7 @@ export const useSettingsStore = defineStore("settings", {
           this.settings.webSearchEnabled = state.web_search_enabled;
         }
         const rawSharedSource = this.settings.selectedAgentSourceTenantId;
+        this.knowledgeScopeExplicit = state.knowledge_scope != null;
         if (state.knowledge_scope !== undefined && state.knowledge_scope !== null) {
           const check = validateKnowledgeScope(state.knowledge_scope);
           if (check.valid && check.normalized) {

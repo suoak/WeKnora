@@ -1,0 +1,9 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "status": "FAIL",
+  "classification": "acceptance harness used database resource ID instead of canonical API handle",
+  "http_status": 403,
+  "lifecycle_mutations": 0,
+  "subsequent_cases": "NOT_RUN",
+  "correction": "Use the canonical image resource reference from the authorized document chunks API; retain all application guards"
+}

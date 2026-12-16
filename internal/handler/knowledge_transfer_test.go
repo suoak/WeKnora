@@ -8,15 +8,41 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/middleware"
+	"github.com/Tencent/WeKnora/internal/testutil/syncdb"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
 
-type transferHandlerKnowledge struct{ interfaces.KnowledgeService }
+type transferHandlerKnowledge struct {
+	interfaces.KnowledgeService
+	repo interfaces.KnowledgeRepository
+}
+
+func (s *transferHandlerKnowledge) GetRepository() interfaces.KnowledgeRepository { return s.repo }
+
+func transferHandlerSnapshotRepository(t *testing.T) interfaces.KnowledgeRepository {
+	t.Helper()
+	db := syncdb.Open(t, "sqlite")
+	for _, statement := range []string{
+		`CREATE TABLE knowledge_bases(id text PRIMARY KEY,tenant_id bigint,deleted_at timestamp)`,
+		`CREATE TABLE knowledges(id text PRIMARY KEY,tenant_id bigint,knowledge_base_id text,
+metadata text,deleted_at timestamp)`,
+		`CREATE TABLE knowledge_asset_lifecycles(tenant_id bigint,knowledge_id text,state text,version bigint)`,
+		`INSERT INTO knowledge_bases(id,tenant_id) VALUES('source',7),('target',7)`,
+		`INSERT INTO knowledges VALUES('doc',7,'source','{}',NULL)`,
+		`INSERT INTO knowledge_asset_lifecycles VALUES(7,'doc','active',4)`,
+	} {
+		require.NoError(t, db.Exec(statement).Error)
+	}
+	guarded, err := types.EnableAssetLifecycleGuards(db)
+	require.NoError(t, err)
+	return repository.NewKnowledgeRepository(guarded)
+}
 
 func (*transferHandlerKnowledge) SaveKBCloneProgress(context.Context, *types.KBCloneProgress) error {
 	return nil
@@ -152,7 +178,7 @@ func TestMoveAdmissionDeduplicatesIDsAndRequiresBothKBs(t *testing.T) {
 		h := &KnowledgeHandler{
 			cfg:         transferHandlerConfig(),
 			kbService:   transferHandlerKB(),
-			kgService:   &transferHandlerKnowledge{},
+			kgService:   &transferHandlerKnowledge{repo: transferHandlerSnapshotRepository(t)},
 			asynqClient: q,
 		}
 		r := transferHandlerRouter(
@@ -172,5 +198,13 @@ func TestMoveAdmissionDeduplicatesIDsAndRequiresBothKBs(t *testing.T) {
 		var payload types.KnowledgeMovePayload
 		require.NoError(t, json.Unmarshal(q.task.Payload(), &payload))
 		require.Equal(t, []string{"doc"}, payload.KnowledgeIDs)
+		require.Len(t, payload.Resources, 1, "production snapshot producer must pin the deduplicated resource")
+		proof := payload.Resources["doc"]
+		require.EqualValues(t, 7, proof.TenantID)
+		require.Equal(t, "source", proof.KBID)
+		require.EqualValues(t, 4, proof.Version)
+		require.Equal(t, payload.TaskID, proof.TaskID)
+		require.Equal(t, "target", proof.TargetKBID)
+		require.Equal(t, "reuse_vectors", proof.Mode)
 	}
 }

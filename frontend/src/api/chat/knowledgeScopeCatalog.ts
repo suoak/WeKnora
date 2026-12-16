@@ -123,7 +123,7 @@ export function parseKnowledgeScopeCatalogResponse(payload: unknown): KnowledgeS
     });
   }
 
-  return { workspaces };
+  return { workspaces, scoped_retrieval_enabled: body.scoped_retrieval_enabled === true };
 }
 
 /**

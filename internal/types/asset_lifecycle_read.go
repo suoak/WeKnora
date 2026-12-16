@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref"
@@ -281,6 +282,9 @@ func WikiPageReadPredicate(db *gorm.DB, alias string) (clause.Expression, error)
 SELECT 1 FROM knowledge_asset_wiki_holds %[2]sh
 WHERE %[2]sh.tenant_id=%[1]s.tenant_id AND %[2]sh.page_id=%[1]s.id
 AND %[2]sh.resolved_at IS NULL)`, qualifier, prefix), Vars: args})
+		predicates = append(predicates, wikiProducerClosurePredicate{
+			alias: alias, qualifier: qualifier, prefix: prefix,
+		})
 		metadata, err := WikiAssetMetadataReadPredicate(db, alias)
 		if err != nil {
 			return nil, err
@@ -333,6 +337,135 @@ OR %[4]sb.id IS NULL OR %[4]sb.deleted_at IS NOT NULL OR %[4]sa.state<>'active'%
 		expand, id, qualifier, prefix, denied, sources), arguments, nil
 }
 
+type wikiProducerClosurePredicate struct {
+	alias     string
+	qualifier string
+	prefix    string
+}
+
+func (p wikiProducerClosurePredicate) Build(builder clause.Builder) {
+	statement, ok := builder.(*gorm.Statement)
+	if ok && statement != nil && statement.DB == nil {
+		statement.DB = &gorm.DB{Config: &gorm.Config{}}
+		builder.AddError(fmt.Errorf("invalid Wiki producer closure execution database"))
+		return
+	}
+	if ok && statement == nil {
+		return
+	}
+	if !ok || statement.Context == nil {
+		builder.AddError(fmt.Errorf("unsupported Wiki producer closure SQL builder"))
+		return
+	}
+	if statement.Context.Value(wikiProducerClosureInternalKey{}) != nil {
+		builder.AddError(ErrAssetNotVisible)
+		return
+	}
+	clean, err := cleanProducerClosureDB(statement.DB, statement.Context)
+	if err != nil {
+		builder.AddError(err)
+		return
+	}
+	outerCtx := context.WithValue(statement.Context, wikiManualFiltersKey{}, wikiManualStatementFilters(statement, p.alias))
+	expr, err := buildWikiProducerClosureExpr(clean, outerCtx, p.alias, p.qualifier, p.prefix)
+	if err != nil {
+		builder.AddError(err)
+		return
+	}
+	expr.Build(builder)
+}
+
+func buildWikiProducerClosureExpr(
+	clean *gorm.DB, outerCtx context.Context, alias, qualifier, prefix string,
+) (clause.Expression, error) {
+	hasProvenance, err := wikiProducerHasProvenanceTable(clean)
+	if err != nil {
+		return nil, err
+	}
+	if !hasProvenance {
+		// Explicit legacy partial-schema compatibility ONLY when catalog query
+		// cleanly confirmed wiki_mcp_provenance does not exist.
+		return clause.Expr{SQL: "1=1"}, nil
+	}
+	softJSON, err := wikiProducerSoftJSONCapability(clean)
+	if err != nil {
+		return nil, err
+	}
+	manualExpr, manualVars, err := verifyManualClosurePins(clean, outerCtx, alias, prefix, softJSON)
+	if err != nil {
+		return nil, err
+	}
+	mp := prefix + "mp"
+	if !softJSON {
+		// Older PG (< 16 without pg_input_is_valid) or SQLite without JSON1:
+		// never reference unavailable functions or cast JSON. Conservatively
+		// exclude non-manual provenance-bearing rows while preserving exact
+		// physically-pinned manual pages and unsealed legacy rows.
+		if manualExpr != "" {
+			return clause.Expr{
+				SQL: fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM wiki_mcp_provenance %[1]s
+WHERE %[1]s.page_id=%[2]s.id AND NOT COALESCE((%[1]s.tenant_id=%[2]s.tenant_id
+ AND %[1]s.knowledge_base_id=%[2]s.knowledge_base_id AND (%[3]s)),false))`, mp, qualifier, manualExpr),
+				Vars: manualVars,
+			}, nil
+		}
+		return clause.Expr{
+			SQL: fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM wiki_mcp_provenance %[1]s WHERE %[1]s.page_id=%[2]s.id)`,
+				mp, qualifier),
+		}, nil
+	}
+	dialect := clean.Name()
+	validSQL, err := wikiref.ProducerSourcesValidSQL(dialect, mp, true)
+	if err != nil {
+		return nil, err
+	}
+	fromExpr, keyExpr, err := wikiref.ProducerSourcesEachKeySQL(dialect, mp, prefix+"pr", true)
+	if err != nil {
+		return nil, err
+	}
+	outerDB := clean.Session(&gorm.Session{NewDB: true, Context: outerCtx, Initialized: true}).Session(&gorm.Session{})
+	var denied string
+	var arguments []any
+	if len(manualVars) > 0 {
+		arguments = append(arguments, manualVars...)
+	}
+	if PrivateKBGuardsEnabled(outerDB) {
+		access := privateKBReadExpression(outerCtx, clause.Column{Table: prefix + "pb", Name: "id"})
+		denied = " OR NOT (" + access.SQL + ")"
+		arguments = append(arguments, access.Vars...)
+	}
+	if assetSourceProjectionRequired(outerDB) {
+		access := legacySourceKBReadExpression(outerCtx, clause.Column{Table: prefix + "pb", Name: "id"})
+		denied += " OR NOT (" + access.SQL + ")"
+		arguments = append(arguments, access.Vars...)
+	}
+	explicit, err := AssetSourceReadPredicate(outerDB, prefix+"pk")
+	if err != nil {
+		return nil, err
+	}
+	denied += " OR NOT (" + explicit.SQL + ")"
+
+	nonManual := fmt.Sprintf(`((%[1]s) AND NOT EXISTS(SELECT 1 FROM %[2]s
+LEFT JOIN knowledges %[5]spk ON %[5]spk.id=%[3]s AND %[5]spk.tenant_id=%[4]s.tenant_id AND %[5]spk.knowledge_base_id=%[4]s.knowledge_base_id
+LEFT JOIN knowledge_bases %[5]spb ON %[5]spb.id=%[5]spk.knowledge_base_id AND %[5]spb.tenant_id=%[5]spk.tenant_id
+LEFT JOIN knowledge_asset_lifecycles %[5]spa ON %[5]spa.knowledge_id=%[5]spk.id AND %[5]spa.tenant_id=%[5]spk.tenant_id
+WHERE %[5]spk.id IS NULL OR %[5]spk.deleted_at IS NOT NULL
+ OR %[5]spb.id IS NULL OR %[5]spb.deleted_at IS NOT NULL
+ OR %[5]spa.state<>'active'%[6]s))`, validSQL, fromExpr, keyExpr, qualifier, prefix, denied)
+
+	allowed := nonManual
+	if manualExpr != "" {
+		allowed = "((" + manualExpr + ") OR " + nonManual + ")"
+	}
+	return clause.Expr{
+		SQL: fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM wiki_mcp_provenance %[1]s
+WHERE %[1]s.page_id=%[2]s.id AND NOT COALESCE((
+ %[1]s.tenant_id=%[2]s.tenant_id AND %[1]s.knowledge_base_id=%[2]s.knowledge_base_id AND %[3]s
+),false))`, mp, qualifier, allowed),
+		Vars: arguments,
+	}, nil
+}
+
 // CheckAssetWikiPageRead refuses the entire stale body if any contribution is
 // inactive. The surviving source records and page identity remain intact.
 func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
@@ -350,10 +483,47 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 	if held != 0 {
 		return fmt.Errorf("wiki contribution reconciliation required: %w", ErrAssetNotVisible)
 	}
-	if len(page.SourceRefs) == 0 {
+	ctx := context.Background()
+	if db.Statement != nil && db.Statement.Context != nil {
+		ctx = db.Statement.Context
+	}
+	clean, err := cleanProducerClosureDB(db, ctx)
+	if err != nil {
+		return err
+	}
+	hasProvenance, err := wikiProducerHasProvenanceTable(clean)
+	if err != nil {
+		return err
+	}
+	sealedIDs := map[string]bool{}
+	if hasProvenance {
+		seal, err := loadWikiProvenanceByPageID(clean, page.ID)
+		if err != nil {
+			return err
+		}
+		if seal != nil {
+			if seal.TenantID != page.TenantID || seal.KnowledgeBaseID != page.KnowledgeBaseID {
+				return fmt.Errorf("wiki provenance ownership mismatch: %w", ErrAssetNotVisible)
+			}
+			parsed, err := wikiref.ParseProducerSources(seal.SourceVersions)
+			if err != nil {
+				return fmt.Errorf("wiki producer provenance invalid: %w", ErrAssetNotVisible)
+			}
+			if parsed[wikiref.ManualProofKey] != "" {
+				if !verifyWikiManualClosureSeal(page, seal, parsed) {
+					return fmt.Errorf("wiki manual seal invalid: %w", ErrAssetNotVisible)
+				}
+				return checkWikiAssetMetadataPage(db, page)
+			}
+			for id := range parsed {
+				sealedIDs[id] = true
+			}
+		}
+	}
+	if len(page.SourceRefs) == 0 && len(sealedIDs) == 0 {
 		return checkWikiAssetMetadataPage(db, page)
 	}
-	unique := make(map[string]struct{}, len(page.SourceRefs))
+	unique := make(map[string]struct{}, len(page.SourceRefs)+len(sealedIDs))
 	for _, ref := range page.SourceRefs {
 		id := WikiSourceKnowledgeID(ref)
 		if id == "" {
@@ -361,12 +531,16 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		}
 		unique[id] = struct{}{}
 	}
+	for id := range sealedIDs {
+		unique[id] = struct{}{}
+	}
 	ids := make([]string, 0, len(unique))
 	for id := range unique {
 		ids = append(ids, id)
 	}
+	sort.Strings(ids)
 	var blocked int64
-	err := db.Table("knowledge_asset_lifecycles").Where("tenant_id=? AND knowledge_id IN ? AND state<>'active'",
+	err = db.Table("knowledge_asset_lifecycles").Where("tenant_id=? AND knowledge_id IN ? AND state<>'active'",
 		page.TenantID, ids).Count(&blocked).Error
 	if err != nil {
 		return err
@@ -395,6 +569,9 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		return fmt.Errorf("wiki contribution missing or deleted: %w", ErrAssetNotVisible)
 	}
 	for _, source := range known {
+		if sealedIDs[source.ID] && source.KnowledgeBaseID != page.KnowledgeBaseID {
+			return fmt.Errorf("wiki sealed contribution cross-kb: %w", ErrAssetNotVisible)
+		}
 		value := assetReadVersion{TenantID: page.TenantID, KBID: source.KnowledgeBaseID, Version: source.Version}
 		if err := recordAssetDocumentVersion(db, source.ID, value); err != nil {
 			return err

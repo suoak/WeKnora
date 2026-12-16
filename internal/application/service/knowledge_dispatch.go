@@ -485,38 +485,54 @@ func (s *knowledgeService) RecoverKnowledgeDispatches(ctx context.Context) (resu
 // always reuse the original serialized proof and deterministic task identity.
 func (s *knowledgeService) recoverAssetIndexDispatches(ctx context.Context) error {
 	outbox, ok := s.repo.(interface {
-		PendingAssetIndexDispatches(context.Context) ([]types.TaskPendingOp, error)
+		PendingAssetIndexDispatches(context.Context, int64) ([]types.TaskPendingOp, error)
+		DiagnoseAssetIndexDispatch(context.Context, int64) error
 	})
 	if !ok {
 		return nil
 	}
-	rows, err := outbox.PendingAssetIndexDispatches(ctx)
-	if err != nil {
-		return err
-	}
 	var failures []error
-	for _, row := range rows {
+	var after int64
+	for {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(failures, err)...)
 		}
-		var payload types.IndexDeletePayload
-		if err := json.Unmarshal(row.Payload, &payload); err != nil {
-			failures = append(failures, err)
-			continue
+		rows, err := outbox.PendingAssetIndexDispatches(ctx, after)
+		if err != nil {
+			return errors.Join(append(failures, err)...)
 		}
-		if payload.TenantID != row.TenantID || payload.DispatchKey == "" || payload.DispatchKey != row.DedupKey ||
-			len(payload.Resources) == 0 {
-			failures = append(failures, types.ErrAssetTaskSuperseded)
-			continue
+		if len(rows) == 0 {
+			return errors.Join(failures...)
 		}
-		_, err := s.task.Enqueue(asynq.NewTask(types.TypeIndexDelete, row.Payload,
-			asynq.TaskID(row.DedupKey), asynq.Queue(types.QueueMaintenance),
-			asynq.MaxRetry(10), asynq.Timeout(time.Hour)))
-		if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {
-			failures = append(failures, err)
+		for _, row := range rows {
+			if row.ID <= after {
+				return errors.Join(append(failures, types.ErrAssetTaskSuperseded)...)
+			}
+			after = row.ID
+			if err := ctx.Err(); err != nil {
+				return errors.Join(append(failures, err)...)
+			}
+			var payload types.IndexDeletePayload
+			decodeErr := json.Unmarshal(row.Payload, &payload)
+			if decodeErr == nil && (payload.TenantID != row.TenantID || payload.DispatchKey == "" ||
+				payload.DispatchKey != row.DedupKey || len(payload.Resources) == 0) {
+				decodeErr = types.ErrAssetTaskSuperseded
+			}
+			if decodeErr != nil {
+				failures = append(failures, decodeErr)
+				if err := outbox.DiagnoseAssetIndexDispatch(ctx, row.ID); err != nil {
+					return errors.Join(append(failures, err)...)
+				}
+				continue
+			}
+			_, err := s.task.Enqueue(asynq.NewTask(types.TypeIndexDelete, row.Payload,
+				asynq.TaskID(row.DedupKey), asynq.Queue(types.QueueMaintenance),
+				asynq.MaxRetry(10), asynq.Timeout(time.Hour)))
+			if err != nil && !errors.Is(err, asynq.ErrTaskIDConflict) {
+				failures = append(failures, err)
+			}
 		}
 	}
-	return errors.Join(failures...)
 }
 
 func (s *knowledgeService) processDurableDocument(

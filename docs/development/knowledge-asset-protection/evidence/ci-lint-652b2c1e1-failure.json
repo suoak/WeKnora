@@ -1,0 +1,16 @@
+{
+  "head_sha": "652b2c1e1e8c8d2673927711f5866ec5ab976a51",
+  "job_id": 152862348472,
+  "run_id": 49633865857,
+  "actual": "FAIL",
+  "log_exitcode": 0,
+  "observed_at": "2026-12-15T20:06:48.038798+00:00",
+  "lines": [
+    "golangci-lint (.)\tRun golangci/golangci-lint-action@v9\t2026-12-15T20:04:03.6933111Z   only-new-issues: false",
+    "golangci-lint (.)\tRun golangci/golangci-lint-action@v9\t2026-12-15T20:06:25.2141624Z ##[error]/home/runner/work/WeKnora/WeKnora/internal/application/repository/asset_large_task_batch_test.go:124:5: QF1003: could use tagged switch on operation (staticcheck)",
+    "golangci-lint (.)\tRun golangci/golangci-lint-action@v9\t2026-12-15T20:06:25.2150147Z ##[error]/home/runner/work/WeKnora/WeKnora/internal/application/repository/chunk.go:1606:9: QF1008: could remove embedded field \"Dialector\" from selector (staticcheck)",
+    "golangci-lint (.)\tRun golangci/golangci-lint-action@v9\t2026-12-15T20:06:25.2152671Z ##[error]/home/runner/work/WeKnora/WeKnora/internal/types/asset_write_parent_lock.go:120:5: QF1001: could apply De Morgan's law (staticcheck)",
+    "golangci-lint (.)\tRun golangci/golangci-lint-action@v9\t2026-12-15T20:06:25.2154795Z 3 issues:"
+  ],
+  "stderr": ""
+}

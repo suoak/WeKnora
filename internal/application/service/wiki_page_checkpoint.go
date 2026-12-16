@@ -14,11 +14,19 @@ import (
 )
 
 type (
-	wikiCheckpointPageKey struct{}
-	wikiCheckpointPage    struct {
+	wikiCheckpointPageKey         struct{}
+	wikiCheckpointRowValidatorKey struct{}
+	wikiCheckpointRetryOptionsKey struct{}
+	wikiCheckpointPage            struct {
 		id, slug, etag, editSource string
 		version                    int
 		eligible                   bool
+	}
+	wikiCheckpointRowValidator struct {
+		existingContent      string
+		firstAddPreviousBody string
+		hasFirstAdd          bool
+		decodeContent        func(string) string
 	}
 )
 
@@ -55,6 +63,49 @@ func withWikiCheckpointPage(
 	}
 	ctx = repository.WithWikiRecoverySession(ctx)
 	return context.WithValue(ctx, wikiCheckpointPageKey{}, input)
+}
+
+func withWikiCheckpointRowValidator(
+	ctx context.Context,
+	existingContent, firstAddPreviousBody string,
+	hasFirstAdd bool,
+	decodeContent func(string) string,
+) context.Context {
+	return context.WithValue(ctx, wikiCheckpointRowValidatorKey{}, wikiCheckpointRowValidator{
+		existingContent:      existingContent,
+		firstAddPreviousBody: firstAddPreviousBody,
+		hasFirstAdd:          hasFirstAdd,
+		decodeContent:        decodeContent,
+	})
+}
+
+func withWikiCheckpointRetryOptions(
+	ctx context.Context,
+	opts repository.WikiCheckpointOptions,
+) context.Context {
+	return context.WithValue(ctx, wikiCheckpointRetryOptionsKey{}, opts)
+}
+
+// validateWikiCheckpointOutput checks the complete postprocessed rewrite against
+// the existing row-preservation guard before a reusable checkpoint is persisted or restored.
+func validateWikiCheckpointOutput(ctx context.Context, rawUnmaskedContent string) error {
+	validator, ok := ctx.Value(wikiCheckpointRowValidatorKey{}).(wikiCheckpointRowValidator)
+	if !ok || types.WikiShrinkAllowedFromContext(ctx) {
+		return nil
+	}
+	decoded := rawUnmaskedContent
+	if validator.decodeContent != nil {
+		decoded = validator.decodeContent(decoded)
+	}
+	_, updatedBody := splitSummaryLine(decoded)
+	if updatedBody == "" {
+		updatedBody = decoded
+	}
+	if validator.hasFirstAdd {
+		updatedBody = preserveWikiFirstAddBody(validator.firstAddPreviousBody, updatedBody)
+	}
+	updatedBody = stripWikiInlineChunkCitations(updatedBody)
+	return checkWikiWriteTableRows(ctx, validator.existingContent, updatedBody)
 }
 
 func resolvedWikiCheckpointModel(model chat.Chat) (string, bool) {
@@ -179,7 +230,8 @@ func (s *wikiIngestService) beginWikiPageCheckpoint(
 		physicalcall.NoteSourceRecoveryReuse(ctx, "committed")
 		return nil, nil, repository.ErrWikiCheckpointAlreadyPersisted
 	}
-	return repository.BeginWikiCheckpoint(ctx, pages.repo, input)
+	retryOpts, _ := ctx.Value(wikiCheckpointRetryOptionsKey{}).(repository.WikiCheckpointOptions)
+	return repository.BeginWikiCheckpointWithOptions(ctx, pages.repo, input, retryOpts)
 }
 
 func (s *wikiIngestService) saveWikiPageCheckpoint(
@@ -223,6 +275,33 @@ func (s *wikiIngestService) failWikiPageCheckpoint(
 	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	return repository.FailWikiCheckpoint(bounded, pages.repo, handle, cause)
+}
+
+func (s *wikiIngestService) invalidateWikiPageCheckpointRefusal(
+	ctx context.Context,
+	handle *repository.WikiCheckpointHandle,
+	reasonClass string,
+) error {
+	pages, ok := s.wikiService.(*wikiPageService)
+	if !ok {
+		return repository.ErrWikiCheckpointUnavailable
+	}
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	return repository.InvalidateWikiCheckpointRefusal(bounded, pages.repo, handle, reasonClass)
+}
+
+func (s *wikiIngestService) invalidateWikiSessionCheckpointRefusal(
+	ctx context.Context,
+	reasonClass string,
+) error {
+	pages, ok := s.wikiService.(*wikiPageService)
+	if !ok {
+		return repository.ErrWikiCheckpointUnavailable
+	}
+	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	return repository.InvalidateWikiSessionCheckpointRefusal(bounded, pages.repo, reasonClass)
 }
 
 func wikiCheckpointAlreadyPersisted(err error) bool {

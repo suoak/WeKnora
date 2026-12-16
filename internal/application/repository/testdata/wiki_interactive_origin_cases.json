@@ -1,0 +1,202 @@
+[
+  {
+    "index": 0,
+    "base": "http://127.0.0.1",
+    "href": "http://127.0.0.1/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://127.0.0.1"
+  },
+  {
+    "index": 1,
+    "base": "http://127.0.0.1",
+    "href": "http://127.1/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://127.0.0.1"
+  },
+  {
+    "index": 2,
+    "base": "http://127.0.0.1",
+    "href": "http://2130706433/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://127.0.0.1"
+  },
+  {
+    "index": 3,
+    "base": "http://127.0.0.1",
+    "href": "http://0x7f000001/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://127.0.0.1"
+  },
+  {
+    "index": 4,
+    "base": "http://127.0.0.1",
+    "href": "http://0177.0.0.1/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://127.0.0.1"
+  },
+  {
+    "index": 5,
+    "base": "http://127.0.0.1",
+    "href": "http://127.000.000.001:00080/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://127.0.0.1"
+  },
+  {
+    "index": 6,
+    "base": "http://127.0.0.1",
+    "href": "http://127.0.0.2/wiki/concept/x",
+    "valid": true,
+    "same": false,
+    "origin": "http://127.0.0.2"
+  },
+  {
+    "index": 7,
+    "base": "http://127.0.0.1",
+    "href": "http://127.0.0.1:81/wiki/concept/x",
+    "valid": true,
+    "same": false,
+    "origin": "http://127.0.0.1:81"
+  },
+  {
+    "index": 8,
+    "base": "http://127.0.0.1",
+    "href": "http://4294967296/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": ""
+  },
+  {
+    "index": 9,
+    "base": "http://127.0.0.1",
+    "href": "http://127.0.0.999/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": ""
+  },
+  {
+    "index": 10,
+    "base": "http://[::1]",
+    "href": "http://[0:0:0:0:0:0:0:1]/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://[::1]"
+  },
+  {
+    "index": 11,
+    "base": "http://127.0.0.1",
+    "href": "http://[::ffff:127.0.0.1]/wiki/concept/x",
+    "valid": true,
+    "same": false,
+    "origin": "http://[::ffff:7f00:1]"
+  },
+  {
+    "index": 12,
+    "base": "http://[::1]",
+    "href": "http://[::1%25lo]/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": ""
+  },
+  {
+    "index": 13,
+    "base": "https://xn--bcher-kva.example",
+    "href": "https://bücher.example/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "https://xn--bcher-kva.example"
+  },
+  {
+    "index": 14,
+    "base": "https://example.com",
+    "href": "https://ｅｘａｍｐｌｅ.com/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "https://example.com"
+  },
+  {
+    "index": 15,
+    "base": "https://example.com",
+    "href": "https://example。com/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "https://example.com"
+  },
+  {
+    "index": 16,
+    "base": "https://example.com",
+    "href": "https://example.com./wiki/concept/x",
+    "valid": true,
+    "same": false,
+    "origin": "https://example.com."
+  },
+  {
+    "index": 17,
+    "base": "https://example.com",
+    "href": "HTTPS://EXAMPLE.COM:00443/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "https://example.com"
+  },
+  {
+    "index": 18,
+    "base": "https://example.com",
+    "href": "https://user:synthetic@example.com/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "https://example.com"
+  },
+  {
+    "index": 19,
+    "base": "https://example.com",
+    "href": "//example.com/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "https://example.com"
+  },
+  {
+    "index": 20,
+    "base": "https://example.com",
+    "href": "https://external.example/wiki/concept/x",
+    "valid": true,
+    "same": false,
+    "origin": "https://external.example"
+  },
+  {
+    "index": 21,
+    "base": "https://example.com",
+    "href": "https://%65xample.com/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "https://example.com"
+  },
+  {
+    "index": 22,
+    "base": "https://example.com",
+    "href": "https://%zz.example/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": ""
+  },
+  {
+    "index": 23,
+    "base": "https://example.com",
+    "href": "https://example.com:65536/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": ""
+  },
+  {
+    "index": 24,
+    "base": "https://example.com",
+    "href": "https://example.com:0/wiki/concept/x",
+    "valid": true,
+    "same": false,
+    "origin": "https://example.com:0"
+  }
+]

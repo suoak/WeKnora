@@ -1,0 +1,28 @@
+{
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "scope": "read-only current synthetic image DOCX resources; lifecycle NOT_RUN",
+  "knowledge_id": "dbeb75f5-b97c-4b61-a401-6922f4b2983d",
+  "resources": [
+    {
+      "resource_id": "3bf68694-25a8-425e-bf72-f0f86e72b8a7",
+      "knowledge_id": "dbeb75f5-b97c-4b61-a401-6922f4b2983d",
+      "relation": "source_file",
+      "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+      "sha256": "53d9c06de1fe60c3721c41f1511ba6b1b9bae846925dfb563702fb0424d6e248",
+      "size": 47465,
+      "status": "PASS"
+    },
+    {
+      "resource_id": "94d84471-47d5-45ae-ba51-64bd7606721c",
+      "knowledge_id": "dbeb75f5-b97c-4b61-a401-6922f4b2983d",
+      "relation": "extracted_image",
+      "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+      "sha256": "cb997d58396c9a80695636fd34331015d7dc7c82640143972c782814a7d42bc2",
+      "size": 10410,
+      "status": "PASS"
+    }
+  ],
+  "chunk_count": 1,
+  "resource_reference_count": 1,
+  "status": "PARTIAL"
+}

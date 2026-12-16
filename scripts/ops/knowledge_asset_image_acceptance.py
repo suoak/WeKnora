@@ -2,10 +2,14 @@
 import hashlib
 import io
 import json
+import re
 import sys
 import uuid
 import zipfile
 from pathlib import Path
+from urllib.parse import urljoin, urlparse
+
+import requests
 
 sys.path.insert(0, 'scripts/ops')
 import knowledge_asset_acceptance as acceptance
@@ -28,6 +32,29 @@ def package_hashes(content):
 
 def record(name, passed, **extra):
     checks.append({'check': name, 'status': 'PASS' if passed else 'FAIL', **extra})
+
+
+def image_grant(reference):
+    response = session.get(state['base_url'] + '/api/v1/files/presigned-preview',
+                           params={'file_path': reference}, timeout=30, allow_redirects=False)
+    if response.status_code != 200:
+        return response.status_code, None
+    returned = response.json().get('url', '')
+    assert returned, 'the real API must return a capability URL'
+    url = urljoin(state['base_url'] + '/', returned)
+    parsed = urlparse(url)
+    assert parsed.scheme == 'http' and parsed.hostname == '172.30.232.42'
+    assert parsed.port in (None, 80, 8080) and parsed.path.startswith('/r/')
+    assert not parsed.username and not parsed.password
+    return response.status_code, url
+
+
+def redeem_image_grant(url):
+    # Anonymous means no inherited login header, proxy or redirect authority.
+    with requests.Session() as anonymous:
+        anonymous.trust_env = False
+        response = anonymous.get(url, timeout=30, allow_redirects=False)
+    return response.status_code, hashlib.sha256(response.content).hexdigest()
 
 if action == 'upload':
     assert 'document' not in rich, 'preserve the existing fixture; use status/cycle'
@@ -71,11 +98,31 @@ else:
            hashlib.sha256(original.content).hexdigest() == rich['sha256'] and
            package_hashes(original.content) == rich['media_hashes'])
     assert checks[-1]['status'] == 'PASS'
+    images = [row for row in snapshots['before']['resources'] if row['relation'] == 'extracted_image']
+    assert len(images) == 1 and images[0]['status'] == 'PASS'
+    chunk_response = acceptance.call(session, state, 'GET', '/api/v1/chunks/' + knowledge_id + '?page_size=100')
+    references = sorted(set(re.findall(r'resource://[A-Za-z0-9_-]{22}', json.dumps(chunk_response))))
+    assert len(references) == 1, 'use the canonical image handle returned by the normal document API'
+    reference = references[0]
+    status_code, old_url = image_grant(reference)
+    assert status_code == 200 and old_url
+    rich['original_image_grant_url'] = old_url  # Capability stays encrypted.
+    acceptance.save(state)
+    status_code, image_hash = redeem_image_grant(old_url)
+    record('anonymous original image capability returns exact PNG bytes',
+           status_code == 200 and image_hash == images[0]['sha256'], http_status=status_code)
+    assert checks[-1]['status'] == 'PASS'
     result = acceptance.call(session, state, 'POST', '/api/v1/knowledge-assets/trash',
         json={'ids': [knowledge_id], 'operation_id': uuid.uuid4().hex})
     rich['trash_records'] = result['data']['records']
     acceptance.save(state)
     snapshots['during'] = probe(local, sha)
+    status_code, denied_hash = redeem_image_grant(old_url)
+    record('trashed image revokes previously issued anonymous capability',
+           status_code in (401, 403, 404, 410) and denied_hash != images[0]['sha256'], http_status=status_code)
+    status_code, denied_url = image_grant(reference)
+    record('trashed image cannot mint another capability',
+           status_code in (401, 403, 404, 410) and denied_url is None, http_status=status_code)
     for suffix in ['', '/download']:
         response = session.get(state['base_url'] + '/api/v1/knowledge/' + knowledge_id + suffix, timeout=30)
         record('trashed image document denies ' + ('download' if suffix else 'read'),
@@ -87,6 +134,17 @@ else:
     after = acceptance.call(session, state, 'GET', '/api/v1/knowledge/' + knowledge_id)['data']
     restored = session.get(state['base_url'] + '/api/v1/knowledge/' + knowledge_id + '/download', timeout=60)
     snapshots['after'] = probe(local, sha)
+    status_code, denied_hash = redeem_image_grant(old_url)
+    record('restoring an image does not reactivate its old capability',
+           status_code in (401, 403, 404, 410) and denied_hash != images[0]['sha256'], http_status=status_code)
+    status_code, new_url = image_grant(reference)
+    assert status_code == 200 and new_url
+    rich['restored_image_grant_url'] = new_url
+    acceptance.save(state)
+    status_code, image_hash = redeem_image_grant(new_url)
+    record('fresh restored image capability returns exact PNG bytes',
+           status_code == 200 and image_hash == images[0]['sha256'] and new_url != old_url,
+           http_status=status_code)
     record('restored original ID and metadata', all(before.get(key) == after.get(key) for key in
            ['id', 'created_at', 'tenant_id', 'knowledge_base_id', 'file_name', 'file_size',
             'folder_path', 'tags', 'metadata', 'custom_metadata']))

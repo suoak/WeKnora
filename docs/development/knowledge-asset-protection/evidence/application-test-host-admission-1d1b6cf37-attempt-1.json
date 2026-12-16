@@ -1,0 +1,22 @@
+{
+  "snapshot": {
+    "observed_utc": "2026-12-15T17:39:58.104795+00:00",
+    "available_memory": 21116522496,
+    "swap_total": 8589930496,
+    "swap_free": 8302358528,
+    "available_disk": 38092963840,
+    "cpu_count": 16,
+    "load1": 1.38,
+    "io_full_avg10": 74.42,
+    "memory_full_avg10": 0.01,
+    "docker_available": true,
+    "memory_limit": true,
+    "swap_limit": true,
+    "active_task_containers": 0
+  },
+  "reasons": [
+    "host IO or memory stall pressure is high"
+  ],
+  "source_sha": "1d1b6cf3723b1de8c51a35491d2a81c19e702e70",
+  "status": "BLOCKED"
+}

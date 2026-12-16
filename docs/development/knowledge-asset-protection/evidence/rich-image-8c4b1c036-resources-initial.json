@@ -1,0 +1,24 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "scope": "read-only exact fixture resources and original bindings",
+  "resources": [
+    {
+      "resource_id": "9f5c1681-d8f1-4e4f-be81-2d2109160b87",
+      "knowledge_id": "82aecf46-4a75-4485-ae86-f17d1b51f3e6",
+      "relation": "source_file",
+      "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+      "sha256": "8b39825906a6a9036bb0f954ce71c1cfa66d920bbe32b54c8e83068e4a79dcab",
+      "size": 47465,
+      "status": "PASS"
+    },
+    {
+      "resource_id": "d0dd892e-8286-4c17-a54e-aab5323dcace",
+      "knowledge_id": "82aecf46-4a75-4485-ae86-f17d1b51f3e6",
+      "relation": "extracted_image",
+      "storage_backend_id": "f3c7d36c-c266-4680-9a81-a3ee5705983e",
+      "sha256": "cb997d58396c9a80695636fd34331015d7dc7c82640143972c782814a7d42bc2",
+      "size": 10410,
+      "status": "PASS"
+    }
+  ]
+}

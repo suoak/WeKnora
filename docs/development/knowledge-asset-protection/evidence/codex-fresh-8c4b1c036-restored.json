@@ -1,0 +1,40 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "phase": "restored",
+  "scope": "actual Codex CLI source-pinned synthetic Personal MCP lifecycle acceptance",
+  "exit_code": 0,
+  "checks": [
+    {
+      "tool": "search_knowledge",
+      "mode": "keyword",
+      "status": "PASS"
+    },
+    {
+      "tool": "read_document",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "semantic",
+      "status": "PASS"
+    },
+    {
+      "tool": "grep_chunks",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "hybrid",
+      "status": "PASS"
+    }
+  ],
+  "discovery": [
+    {
+      "tool": "list_knowledge_bases",
+      "status": "PASS"
+    }
+  ],
+  "status": "PASS"
+}

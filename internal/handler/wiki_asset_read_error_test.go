@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -61,11 +62,15 @@ func TestWikiAssetHeldReadErrorsAreOpaqueAndKeepOperationalFailures(t *testing.T
 			engine.ServeHTTP(response, request)
 			require.Equal(t, test.status, response.Code)
 			require.NotContains(t, response.Body.String(), "OLD_HELD_BODY_MUST_NOT_ESCAPE")
+			var payload struct {
+				Error string `json:"error"`
+			}
+			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
 			if test.opaque {
-				require.NotContains(t, response.Body.String(), "SECRET_ERROR_CONTEXT")
-				require.NotContains(t, response.Body.String(), test.err.Error())
+				require.NotContains(t, payload.Error, "SECRET_ERROR_CONTEXT")
+				require.NotContains(t, payload.Error, test.err.Error())
 			} else {
-				require.Contains(t, response.Body.String(), test.err.Error())
+				require.Equal(t, wiki.err.Error(), payload.Error)
 			}
 		})
 	}

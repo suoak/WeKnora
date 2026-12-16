@@ -9,6 +9,10 @@ on:
       - internal/types/asset*.go
       - internal/router/asset*.go
       - internal/application/repository/asset*.go
+      - internal/application/repository/wiki_published_snapshot.go
+      - internal/application/repository/wiki_asset_projection_postgres_test.go
+      - internal/handler/wiki_browser_read*.go
+      - internal/handler/wiki_asset*.go
       - internal/application/repository/resource*.go
       - internal/application/service/asset*.go
       - internal/application/service/resource*.go
@@ -66,6 +70,7 @@ jobs:
       - name: Native dependencies
         run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev postgresql-client
       - name: Prepare isolated PostgreSQL vector mutation fixtures
+        id: pg_fixtures
         run: |
           createdb -h localhost -U asset_test weknora_evaluation_dataset_test
           psql -X -h localhost -U asset_test -d weknora_evaluation_dataset_test -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector'
@@ -81,11 +86,17 @@ jobs:
       - name: Real service deletion and reparse regressions
         run: |
           set -o pipefail
-          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestWeb|TestWikiAssetWeb|TestResourceGrant|TestMachineGrant|TestRegistered|TestLegacyWebResourceHashInit|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
+          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestWeb|TestWikiAsset|TestWikiSelected|TestWikiRecoveryAndPageRefresh|TestResourceGrant|TestMachineGrant|TestRegistered|TestLegacyWebResourceHashInit|TestFeishuAdmission|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
       - name: Lifecycle read and worker isolation
+        if: ${{ !cancelled() && steps.pg_fixtures.outcome == 'success' }}
         run: |
           set -o pipefail
           go test -json -race -count=1 -timeout=10m ./internal/types ./internal/application/access ./internal/application/repository ./internal/router ./internal/handler/session ./internal/application/service/file ./internal/storageurl ./internal/mcpserver -run '^(TestAsset|TestWeb|TestKnowledgeScope|TestResolveKB|TestRegistered|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations)' | tee asset-protection-evidence/isolation.jsonl
+      - name: Real move and copy enqueue authorization
+        if: ${{ !cancelled() && steps.pg_fixtures.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          go test -json -race -count=1 -timeout=10m ./internal/handler -run '^(TestAsset|TestCopyAdmission|TestMoveAdmission|TestWikiAsset|TestWikiBrowserRead)' | tee asset-protection-evidence/handler.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
         with:

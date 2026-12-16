@@ -157,11 +157,17 @@ func ordinaryKnowledge(
 	// Read only the routing identity first. Lock KB then document before any
 	// processing/source locks, matching lifecycle Trash and PG index writes.
 	var identity struct{ KnowledgeBaseID string }
-	if err := tx.Model(&types.Knowledge{}).Select("knowledge_base_id").
-		Where("id=? AND tenant_id=?", id, tenant).Take(&identity).Error; err != nil {
+	if err := tx.Raw(`SELECT knowledge_base_id FROM knowledges
+WHERE id=? AND tenant_id=? AND deleted_at IS NULL`, id, tenant).Scan(&identity).Error; err != nil {
 		return nil, nil, err
 	}
+	if identity.KnowledgeBaseID == "" {
+		return nil, nil, gorm.ErrRecordNotFound
+	}
 	if err := types.LockAssetWriteParents(tx.Statement.Context, tx, tenant, identity.KnowledgeBaseID, id); err != nil {
+		if errors.Is(err, types.ErrAssetTaskSuperseded) {
+			return nil, nil, ErrOrdinaryEmbeddingChanged
+		}
 		return nil, nil, err
 	}
 	var k types.Knowledge
@@ -786,32 +792,10 @@ func (s *OrdinaryEmbeddingStore) Reject(ctx context.Context, id int64, tenant ui
 }
 
 func ordinaryFailCurrent(tx *gorm.DB, op *types.TaskPendingOp, p types.OrdinaryEmbeddingPlan) error {
-	var k types.Knowledge
-	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
-		Where("id=? AND tenant_id=?", op.ScopeID, op.TenantID).
-		First(&k).
-		Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	}
+	k, _, err := ordinaryKnowledge(tx, op.TenantID, op.ScopeID, p.Task.Attempt)
 	if err != nil {
-		return err
-	}
-	if k.ParseStatus != types.ParseStatusProcessing {
-		return nil
-	}
-	var latest int
-	if err := tx.Table("knowledge_processing_spans").
-		Select("COALESCE(MAX(attempt),0)").
-		Where("knowledge_id=?", op.ScopeID).
-		Scan(&latest).Error; err != nil {
-		return err
-	}
-	if latest != p.Task.Attempt {
-		return nil
-	}
-	if _, _, err := ordinaryKnowledge(tx, op.TenantID, op.ScopeID, p.Task.Attempt); err != nil {
-		if errors.Is(err, ErrOrdinaryEmbeddingChanged) || errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, ErrOrdinaryEmbeddingChanged) || errors.Is(err, gorm.ErrRecordNotFound) ||
+			errors.Is(err, types.ErrAssetTaskSuperseded) {
 			return nil
 		}
 		return err
@@ -822,11 +806,15 @@ func ordinaryFailCurrent(tx *gorm.DB, op *types.TaskPendingOp, p types.OrdinaryE
 	}); err != nil {
 		return err
 	}
-	return tx.Model(&k).
+	err = tx.Model(k).
 		Updates(map[string]any{
 			"parse_status": types.ParseStatusFailed, "metadata": k.Metadata,
 			"error_message": "索引任务无法安全续跑，已保留解析内容和完成的批次，请查看处理记录。",
 			"updated_at":    time.Now(),
 		}).
 		Error
+	if errors.Is(err, types.ErrAssetTaskSuperseded) {
+		return nil
+	}
+	return err
 }

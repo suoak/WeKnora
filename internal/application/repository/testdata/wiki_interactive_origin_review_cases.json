@@ -1,0 +1,191 @@
+[
+  {
+    "index": 0,
+    "base": "http://0.0.0.0",
+    "href": "http://0x/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://0.0.0.0",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | bare 0x IPv4 number is zero"
+  },
+  {
+    "index": 1,
+    "base": "http://0.0.0.0",
+    "href": "http://0X/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://0.0.0.0",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | 0X prefix is case-insensitive"
+  },
+  {
+    "index": 2,
+    "base": "http://0.0.0.0",
+    "href": "http://0x./wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://0.0.0.0",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | bare 0x with trailing root dot parses as IPv4 zero"
+  },
+  {
+    "index": 3,
+    "base": "http://0.0.0.1",
+    "href": "http://0x1/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://0.0.0.1",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | single-part hex IPv4 0x1 is 0.0.0.1"
+  },
+  {
+    "index": 4,
+    "base": "http://255.255.255.255",
+    "href": "http://0xffffffff/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://255.255.255.255",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | maximum 32-bit hex IPv4 number"
+  },
+  {
+    "index": 5,
+    "base": "http://0.0.0.0",
+    "href": "http://0x.0x.0x.0x/wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://0.0.0.0",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | four bare 0x components parse as IPv4 zero"
+  },
+  {
+    "index": 6,
+    "base": "http://127.0.0.1",
+    "href": "http://127.0.0.1./wiki/concept/x",
+    "valid": true,
+    "same": true,
+    "origin": "http://127.0.0.1",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | trailing root dot on numeric host is removed by IPv4 parser"
+  },
+  {
+    "index": 7,
+    "base": "http://127.0.0.1",
+    "href": "http://0x100000000/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | hex IPv4 aggregate overflow 2^32 rejects"
+  },
+  {
+    "index": 8,
+    "base": "http://127.0.0.1",
+    "href": "http://0xffffffffffffffff/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | hex IPv4 aggregate overflow 2^64-1 rejects"
+  },
+  {
+    "index": 9,
+    "base": "http://127.0.0.1",
+    "href": "http://0x100000000000000000000/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | long hex IPv4 overflow rejects without saturation"
+  },
+  {
+    "index": 10,
+    "base": "http://127.0.0.1",
+    "href": "http://%5B::1%5D/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | percent-encoded IPv6 brackets are forbidden host code points"
+  },
+  {
+    "index": 11,
+    "base": "http://127.0.0.1",
+    "href": "http://%3A%3A1/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | percent-encoded IPv6 colons are forbidden host code points"
+  },
+  {
+    "index": 12,
+    "base": "http://[::1]",
+    "href": "http://[%3A%3A1]/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | IPv6 literal parser does not percent-decode inner colons"
+  },
+  {
+    "index": 13,
+    "base": "http://[::1]",
+    "href": "http://[::1%5D/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | unclosed literal IPv6 bracket is rejected"
+  },
+  {
+    "index": 14,
+    "base": "https://example.com",
+    "href": "//example.com:443\\wiki\\concept\\x",
+    "valid": true,
+    "same": true,
+    "origin": "https://example.com",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | scheme-relative backslash port default normalizes to configured origin"
+  },
+  {
+    "index": 15,
+    "base": "https://example.com",
+    "href": "//example.com:8443\\wiki\\concept\\x",
+    "valid": true,
+    "same": false,
+    "origin": "https://example.com:8443",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | scheme-relative backslash nondefault port remains distinct"
+  },
+  {
+    "index": 16,
+    "base": "https://example.com",
+    "href": "//example.com:65536\\wiki\\concept\\x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | scheme-relative backslash port overflow rejects"
+  },
+  {
+    "index": 17,
+    "base": "https://example.com",
+    "href": "//%zz.example/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | scheme-relative malformed percent host rejects"
+  },
+  {
+    "index": 18,
+    "base": "http://127.0.0.1",
+    "href": "http://1.2.3.4.5/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | five-part numeric host rejects"
+  },
+  {
+    "index": 19,
+    "base": "http://127.0.0.1",
+    "href": "http://256.1.1.1/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | non-final numeric component above 255 rejects"
+  },
+  {
+    "index": 20,
+    "base": "http://127.0.0.1",
+    "href": "http://0x100.1.1.1/wiki/concept/x",
+    "valid": false,
+    "same": false,
+    "origin": "",
+    "source": "source-attested from pinned WHATWG URL host parser rules and root Node parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json for the base 25 cases; new rows require root actual Node execution | non-final hex numeric component above 255 rejects"
+  }
+]

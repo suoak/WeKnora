@@ -1,19 +1,19 @@
 {
   "scope": "real REST single Word deletion; restore/browser/MCP/Wiki not yet accepted",
-  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
   "checks": [
     {
-      "check": "/api/v1/knowledge/4bf5c136-23a5-4745-8b35-f89530e7792a",
+      "check": "/api/v1/knowledge/60271d87-44c2-48c8-b7c9-93bced5134be",
       "http_status": 404,
       "status": "PASS"
     },
     {
-      "check": "/api/v1/knowledge/4bf5c136-23a5-4745-8b35-f89530e7792a/download",
+      "check": "/api/v1/knowledge/60271d87-44c2-48c8-b7c9-93bced5134be/download",
       "http_status": 404,
       "status": "PASS"
     },
     {
-      "check": "/api/v1/chunks/4bf5c136-23a5-4745-8b35-f89530e7792a",
+      "check": "/api/v1/chunks/60271d87-44c2-48c8-b7c9-93bced5134be",
       "http_status": 404,
       "status": "PASS"
     },

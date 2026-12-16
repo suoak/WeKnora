@@ -124,6 +124,14 @@ type SpanTracker interface {
 	// "we chose not to" while cancelled is "an upstream broke".
 	SkipSpan(ctx context.Context, span *Span, reason string)
 
+	// CancelSpan marks a single non-root subspan as terminal cancelled
+	// (e.g. a summary subspan superseded by a newer input snapshot) and
+	// cascade-cancels its still-open descendants. The target's revision
+	// metadata/input/output, original started_at and duration are
+	// preserved; already-terminal rows are never rewritten. It does not
+	// finalize or cancel the attempt root and never touches other attempts.
+	CancelSpan(ctx context.Context, span *Span, errorCode, errorMessage string, errorDetail error)
+
 	// LookupStage returns the stage's *Span for an in-flight attempt
 	// — the cross-process bridge that lets an asynq worker (e.g.
 	// image_multimodal) attach subspans to the parent stage span
@@ -263,6 +271,12 @@ func (t *spanTracker) OpenAttempt(ctx context.Context, knowledgeID, langfuseTrac
 	if langfuseTraceID != "" {
 		// The frontend renders a "open in Langfuse" link from this.
 		meta["langfuse_trace_id"] = langfuseTraceID
+	}
+	if binding, ok := ctx.Value(ordinaryManualRevisionKey{}).(ordinaryManualRevisionBinding); ok &&
+		binding.KnowledgeID == knowledgeID && binding.TenantID != 0 && binding.KnowledgeBaseID != "" &&
+		binding.Revision.Version > 0 && binding.Revision.ContentHash != "" {
+		// Only validated ordinary manual task middleware issues this stamp.
+		meta[ordinaryManualSpanRevision] = binding.Revision
 	}
 	row := &types.KnowledgeProcessingSpan{
 		KnowledgeID: knowledgeID,
@@ -577,6 +591,81 @@ func (t *spanTracker) SkipSpan(ctx context.Context, span *Span, reason string) {
 		logger.Warnf(ctx, "[SpanTracker] SkipSpan failed span=%s: %v", span.SpanID, err)
 	}
 	t.touchKnowledgeHeartbeat(ctx, span.KnowledgeID, span.Kind)
+}
+
+func (t *spanTracker) CancelSpan(ctx context.Context, span *Span, errorCode, errorMessage string, errorDetail error) {
+	if span == nil || span.KnowledgeID == "" || span.Attempt <= 0 || span.SpanID == "" ||
+		span.Kind == types.SpanKindRoot {
+		return
+	}
+	existing, err := t.repo.GetSpan(ctx, span.KnowledgeID, span.Attempt, span.SpanID)
+	if err != nil {
+		// Fail closed: without the persisted row we cannot prove this is
+		// not a root or terminal span, and a blind upsert could rewrite
+		// metadata or an already-finished outcome.
+		logger.Warnf(ctx, "[SpanTracker] CancelSpan get failed span=%s: %v", span.SpanID, err)
+		return
+	}
+	if existing == nil {
+		// A missing row may be a stale cached span; do not fabricate a
+		// cancelled row or cascade onto children we did not observe.
+		logger.Warnf(ctx, "[SpanTracker] CancelSpan row missing span=%s", span.SpanID)
+		return
+	}
+	if existing.Kind == types.SpanKindRoot {
+		return
+	}
+	if existing.Status != types.SpanStatusPending && existing.Status != types.SpanStatusRunning {
+		// Already terminal (done/failed/cancelled/skipped): never rewrite
+		// it and never cancel children of a finished attempt.
+		return
+	}
+	now := time.Now()
+	var dur int64
+	if existing.StartedAt != nil && !existing.StartedAt.IsZero() {
+		dur = now.Sub(*existing.StartedAt).Milliseconds()
+		if dur < 0 {
+			dur = 0
+		}
+	}
+	code := strings.TrimSpace(errorCode)
+	detail := ""
+	if errorDetail != nil {
+		detail = errorDetail.Error()
+		if len(detail) > 8192 {
+			detail = detail[:8192]
+		}
+	}
+	if len(errorMessage) > 1024 {
+		errorMessage = errorMessage[:1024]
+	}
+	// Atomic CAS on the exact span tuple: only pending/running non-root
+	// rows transition, and the update touches only terminal outcome and
+	// timing columns. Input/output/metadata/started_at/parent/name/kind
+	// are deliberately never written, so revision metadata survives.
+	affected, err := t.repo.CancelOpenSpanByID(
+		ctx, existing.KnowledgeID, existing.Attempt, existing.SpanID,
+		code, errorMessage, detail, now, dur,
+	)
+	if err != nil {
+		logger.Warnf(ctx, "[SpanTracker] CancelSpan cas failed span=%s: %v", span.SpanID, err)
+		return
+	}
+	if affected == 0 {
+		// Lost the race to a concurrent terminal transition or the row is
+		// no longer open: do not cancel descendants.
+		return
+	}
+	reason := "upstream " + existing.Name + " cancelled"
+	if code != "" {
+		reason = reason + " (" + code + ")"
+	}
+	if _, err := t.repo.CancelDescendants(
+		ctx, existing.KnowledgeID, existing.Attempt, existing.SpanID, reason,
+	); err != nil {
+		logger.Warnf(ctx, "[SpanTracker] CancelSpan cancel descendants failed span=%s: %v", span.SpanID, err)
+	}
+	t.touchKnowledgeHeartbeat(ctx, existing.KnowledgeID, existing.Kind)
 }
 
 func (t *spanTracker) LookupStage(ctx context.Context, knowledgeID string, attempt int, stage string) *Span {
@@ -905,6 +994,7 @@ func (noopSpanTracker) EndSpan(_ context.Context, _ *Span, _ types.JSONMap)     
 func (noopSpanTracker) FailSpan(_ context.Context, _ *Span, _, _ string, _ error)          {}
 func (noopSpanTracker) FailSpanRetryable(_ context.Context, _ *Span, _, _ string, _ error) {}
 func (noopSpanTracker) SkipSpan(_ context.Context, _ *Span, _ string)                      {}
+func (noopSpanTracker) CancelSpan(_ context.Context, _ *Span, _, _ string, _ error)        {}
 func (noopSpanTracker) LookupStage(_ context.Context, _ string, _ int, _ string) *Span     { return nil }
 func (noopSpanTracker) LookupSpanByName(_ context.Context, _ string, _ int, _ string) *Span {
 	return nil

@@ -1,0 +1,191 @@
+{
+  "scope": "source-attested review differential fixtures for origin gaps; synthetic only; actual Node/marked parity must be run by root on this exact file",
+  "attestation": "source-attested, not worker-executed",
+  "sources": {
+    "marked17.0.5": "frontend/node_modules/marked/lib/marked.esm.js sha256 0b4487359ce6b85108708e7a532e1242a27f4718241e7b2de109ac6cd307d2dc; package.json sha256 b0f610de98f9df7f779bc101af02209f20939dd232dc47af59d3df3162a04fc5; source-attested pinned tokenizer/renderer, worker did not execute Node",
+    "node-whatwg": "WHATWG URL Standard host parser and root parity receipt E:/AIData/Codex/tmp/origin-node-parity-6c1b787c-8836-4ddb-8606-ac7335d35f6a.json covers base 25 cases only; new rows require root actual Node execution"
+  },
+  "cases": [
+    {
+      "name": "literal-malformed-bare-percent-host-preserved",
+      "input": "https://app.example/wiki/concept/healthy-b https://%zz.example/wiki/concept/private-a",
+      "hrefs": [
+        "https://app.example/wiki/concept/healthy-b"
+      ],
+      "origin": "https://app.example",
+      "allow_slug": "concept/healthy-b",
+      "preserve": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | bare URL host-start excludes %, so marked renders only healthy URL as link"
+    },
+    {
+      "name": "inline-malformed-percent-host-error",
+      "input": "[PRIVATE](https://%zz.example/wiki/concept/private-a)",
+      "hrefs": [
+        "https://%zz.example/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | inline markdown destination permits % and cleanUrl round-trips %zz | marked cleanUrl encodeURI percent-encodes % to %25 then restores %25 to %, so href retains %zz; browser host parsing rejects malformed percent escape"
+    },
+    {
+      "name": "autolink-malformed-percent-host-error",
+      "input": "<https://%zz.example/wiki/concept/private-a>",
+      "hrefs": [
+        "https://%zz.example/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | autolink URI permits % after scheme colon | marked cleanUrl encodeURI percent-encodes % to %25 then restores %25 to %, so href retains %zz; browser host parsing rejects malformed percent escape"
+    },
+    {
+      "name": "reference-malformed-percent-host-error",
+      "input": "[PRIVATE][r]\n\n[r]: https://%zz.example/wiki/concept/private-a\n",
+      "hrefs": [
+        "https://%zz.example/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | reference definition destination renders as link href | marked cleanUrl encodeURI percent-encodes % to %25 then restores %25 to %, so href retains %zz; browser host parsing rejects malformed percent escape"
+    },
+    {
+      "name": "html-malformed-percent-host-error",
+      "input": "<a href=\"https://%zz.example/wiki/concept/private-a\">PRIVATE</a>",
+      "hrefs": [
+        "https://%zz.example/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | raw HTML href stays raw and HTML tokenizer yields attribute"
+    },
+    {
+      "name": "html-percent-encoded-ipv6-brackets-error",
+      "input": "<a href='http://%5B::1%5D/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "http://%5B::1%5D/wiki/concept/private-a"
+      ],
+      "origin": "http://[::1]",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | raw HTML href with percent-encoded brackets is rejected by browser host parsing"
+    },
+    {
+      "name": "html-percent-encoded-ipv6-colons-error",
+      "input": "<a href='http://%3A%3A1/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "http://%3A%3A1/wiki/concept/private-a"
+      ],
+      "origin": "http://[::1]",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | percent-encoded colons decode to forbidden host code points"
+    },
+    {
+      "name": "html-huge-hex-error",
+      "input": "<a href='http://0x100000000/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "http://0x100000000/wiki/concept/private-a"
+      ],
+      "origin": "http://127.0.0.1",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | raw HTML href with >32-bit hex numeric host rejects"
+    },
+    {
+      "name": "html-ipv4-zero-hex-own",
+      "input": "<a href='http://0x/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "http://0x/wiki/concept/private-a"
+      ],
+      "origin": "http://0.0.0.0",
+      "own": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | bare 0x host canonicalizes to IPv4 zero origin"
+    },
+    {
+      "name": "html-ipv4-max-hex-own",
+      "input": "<a href='http://0xffffffff/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "http://0xffffffff/wiki/concept/private-a"
+      ],
+      "origin": "http://255.255.255.255",
+      "own": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | maximum hex IPv4 host canonicalizes to 255.255.255.255"
+    },
+    {
+      "name": "html-scheme-relative-backslash-port-own",
+      "input": "<a href='//app.example:443\\wiki\\concept\\private-a'>PRIVATE</a>",
+      "hrefs": [
+        "//app.example:443\\wiki\\concept\\private-a"
+      ],
+      "origin": "https://app.example",
+      "own": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | raw HTML scheme-relative backslash path with default port resolves to configured origin"
+    },
+    {
+      "name": "html-scheme-relative-backslash-port-external",
+      "input": "<a href='//other.example:443\\wiki\\concept\\private-a'>EXTERNAL</a>",
+      "hrefs": [
+        "//other.example:443\\wiki\\concept\\private-a"
+      ],
+      "origin": "https://app.example",
+      "preserve": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | valid scheme-relative external backslash form remains unchanged"
+    },
+    {
+      "name": "html-scheme-relative-malformed-error",
+      "input": "<a href='//%zz.example/wiki/concept/private-a'>PRIVATE</a>",
+      "hrefs": [
+        "//%zz.example/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | raw HTML scheme-relative malformed percent host errors even before route parsing"
+    },
+    {
+      "name": "html-scheme-relative-badport-error",
+      "input": "<a href='//example.com:65536\\wiki\\concept\\private-a'>PRIVATE</a>",
+      "hrefs": [
+        "//example.com:65536\\wiki\\concept\\private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | raw HTML scheme-relative backslash port overflow errors"
+    },
+    {
+      "name": "inline-scheme-relative-malformed-error",
+      "input": "[PRIVATE](//%zz.example/wiki/concept/private-a)",
+      "hrefs": [
+        "//%zz.example/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | inline markdown scheme-relative malformed percent host"
+    },
+    {
+      "name": "bare-ipv4-zero-hex-own",
+      "input": "http://0x/wiki/concept/private-a",
+      "hrefs": [
+        "http://0x/wiki/concept/private-a"
+      ],
+      "origin": "http://0.0.0.0",
+      "own": true,
+      "source": "source-attested from pinned marked17.0.5 host-start/tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | bare URL scanner recognizes http://0x with host-start 0"
+    },
+    {
+      "name": "inline-port-overflow-error",
+      "input": "[PRIVATE](https://example.com:65536/wiki/concept/private-a)",
+      "hrefs": [
+        "https://example.com:65536/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | inline markdown destination renders anchor href because encodeURI accepts invalid port text; browser special URL host parsing rejects port overflow"
+    },
+    {
+      "name": "autolink-port-overflow-error",
+      "input": "<https://example.com:65536/wiki/concept/private-a>",
+      "hrefs": [
+        "https://example.com:65536/wiki/concept/private-a"
+      ],
+      "origin": "https://app.example",
+      "error": true,
+      "source": "source-attested from pinned marked17.0.5 tokenizer/renderer source and WHATWG URL host rules; root actual Node/marked execution pending | autolink renders anchor href because encodeURI accepts invalid port text; browser special URL host parsing rejects port overflow"
+    }
+  ]
+}

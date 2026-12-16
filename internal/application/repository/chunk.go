@@ -55,9 +55,24 @@ const updateByIDsBatchSize = 5000
 // for every chunk doubled the insert volume and the TOAST footprint for no
 // benefit.
 func (r *chunkRepository) CreateChunks(ctx context.Context, chunks []*types.Chunk) error {
-	return withAssetChunkInputs(ctx, r.db, chunks, func(tx *gorm.DB, admitted []*types.Chunk) error {
-		return (&chunkRepository{db: tx}).createChunksAdmitted(ctx, admitted)
-	})
+	if len(chunks) == 0 {
+		return nil
+	}
+	write := func(db *gorm.DB) error {
+		return withAssetChunkInputs(ctx, db, chunks, func(tx *gorm.DB, admitted []*types.Chunk) error {
+			return (&chunkRepository{db: tx}).createChunksAdmitted(ctx, admitted)
+		})
+	}
+	if tenant, knowledge, kb, exact := types.ExactDocumentIdentity(ctx); exact {
+		for _, chunk := range chunks {
+			if chunk == nil || chunk.TenantID != tenant || chunk.KnowledgeID != knowledge ||
+				chunk.KnowledgeBaseID != kb {
+				return types.ErrExactDocumentScope
+			}
+		}
+		return types.WithExactDocumentWrite(ctx, r.db, tenant, knowledge, kb, write)
+	}
+	return write(r.db)
 }
 
 func withAssetChunkInputs(ctx context.Context, db *gorm.DB, chunks []*types.Chunk,
@@ -697,21 +712,25 @@ func (r *chunkRepository) ListChunksByParentIDsOnly(
 // except SeqID (auto-increment, must not be overwritten).
 // Make sure the chunk object is complete (e.g., fetched from DB) before calling this method.
 func (r *chunkRepository) UpdateChunk(ctx context.Context, chunk *types.Chunk) error {
-	return withAssetChunkInputs(ctx, r.db, []*types.Chunk{chunk}, func(parent *gorm.DB, _ []*types.Chunk) error {
-		return types.WithExactDocumentWrite(ctx, parent, chunk.TenantID, chunk.KnowledgeID, chunk.KnowledgeBaseID,
-			func(tx *gorm.DB) error {
-				stored := chunk
-				if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
-					if err := checkExactChunkRows(tx, []string{chunk.ID}); err != nil {
-						return err
+	if chunk == nil {
+		return types.ErrAssetTaskSuperseded
+	}
+	return types.WithExactDocumentWrite(ctx, r.db, chunk.TenantID, chunk.KnowledgeID, chunk.KnowledgeBaseID,
+		func(parent *gorm.DB) error {
+			return withAssetChunkInputs(ctx, parent, []*types.Chunk{chunk},
+				func(tx *gorm.DB, _ []*types.Chunk) error {
+					stored := chunk
+					if _, _, _, scoped := types.ExactDocumentIdentity(ctx); scoped {
+						if err := checkExactChunkRows(tx, []string{chunk.ID}); err != nil {
+							return err
+						}
+						stagedChunk := *chunk
+						stagedChunk.IsEnabled = false
+						stored = &stagedChunk
 					}
-					stagedChunk := *chunk
-					stagedChunk.IsEnabled = false
-					stored = &stagedChunk
-				}
-				return tx.Omit("SeqID").Save(stored).Error
-			})
-	})
+					return tx.Omit("SeqID").Save(stored).Error
+				})
+		})
 }
 
 // Lock persisted identity, not just caller-supplied fields. A forged Chunk with
@@ -922,8 +941,10 @@ func updateChunksPostgres(tx *gorm.DB, chunks []*types.Chunk) error {
 
 func updateChunksPostgresAdmitted(tx *gorm.DB, chunks []*types.Chunk) error {
 	rows := make([]string, 0, len(chunks))
+	ids := make([]string, 0, len(chunks))
 	args := make([]interface{}, 0, len(chunks)*6)
 	for _, chunk := range chunks {
+		ids = append(ids, chunk.ID)
 		rows = append(rows, "(?::varchar, ?::text, ?::boolean, ?::varchar, ?::integer, ?::integer)")
 		args = append(args,
 			chunk.ID,
@@ -944,10 +965,11 @@ func updateChunksPostgresAdmitted(tx *gorm.DB, chunks []*types.Chunk) error {
 			status = v.status,
 			updated_at = NOW()
 		FROM (VALUES %s) AS v(id, content, is_enabled, tag_id, flags, status)
-		WHERE c.id = v.id
+		WHERE c.id = v.id AND c.id IN (?)
 	`, strings.Join(rows, ",\n"))
 
-	return tx.Exec(sql, args...).Error
+	owned := tx.Table("chunks").Select("id").Where(types.AssetTaskRowPredicate(tx, "chunks", ids))
+	return tx.Exec(sql, append(args, owned)...).Error
 }
 
 // updateChunksRowByRow updates each chunk with its own statement. GORM sets
@@ -1001,6 +1023,7 @@ func (r *chunkRepository) UpdateChunkFieldsByIDs(
 				end = len(allowed)
 			}
 			err := tx.Model(&types.Chunk{}).
+				Where(types.AssetTaskRowPredicate(tx, "chunks", allowed[start:end])).
 				Where("tenant_id = ? AND id IN ?", tenantID, allowed[start:end]).
 				Updates(updates).Error
 			if err != nil {
@@ -1017,7 +1040,8 @@ func (r *chunkRepository) DeleteChunk(ctx context.Context, tenantID uint64, id s
 		return types.ErrExactDocumentScope
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "id", []string{id}, func(tx *gorm.DB, allowed []string) error {
-		return tx.Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+		return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+			Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 	})
 }
 
@@ -1038,7 +1062,8 @@ func (r *chunkRepository) DeleteChunks(ctx context.Context, tenantID uint64, ids
 		}
 		if err := types.WithAssetTaskRows(ctx, r.db, "chunks", "id", ids[i:end],
 			func(tx *gorm.DB, allowed []string) error {
-				return tx.Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+				return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+					Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 			}); err != nil {
 			return err
 		}
@@ -1057,7 +1082,8 @@ func (r *chunkRepository) DeleteChunksByKnowledgeID(
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "knowledge_id", []string{knowledgeID},
 		func(tx *gorm.DB, allowed []string) error {
-			return tx.Where("tenant_id=? AND knowledge_id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+			return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 		})
 }
 
@@ -1101,7 +1127,8 @@ func (r *chunkRepository) DeleteByKnowledgeList(
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "knowledge_id", knowledgeIDs,
 		func(tx *gorm.DB, allowed []string) error {
-			return tx.Where("tenant_id=? AND knowledge_id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
+			return tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error
 		})
 }
 
@@ -1120,7 +1147,8 @@ func (r *chunkRepository) MoveChunksByKnowledgeID(
 	}
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "knowledge_id", []string{knowledgeID},
 		func(tx *gorm.DB, allowed []string) error {
-			return tx.Model(&types.Chunk{}).Where("tenant_id=? AND knowledge_id IN ?", tenantID, allowed).
+			return tx.Model(&types.Chunk{}).Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).
 				Updates(map[string]any{"knowledge_base_id": targetKBID, "tag_id": ""}).Error
 		})
 }
@@ -1219,7 +1247,8 @@ func (r *chunkRepository) DeleteChunksByTagID(
 		batch := toDelete[i:end]
 
 		if err := types.WithAssetTaskRows(ctx, r.db, "chunks", "id", batch, func(tx *gorm.DB, allowed []string) error {
-			if err := tx.Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error; err != nil {
+			if err := tx.Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
+				Where("tenant_id=? AND id IN ?", tenantID, allowed).Delete(&types.Chunk{}).Error; err != nil {
 				return err
 			}
 			deleted = append(deleted, allowed...)
@@ -1252,37 +1281,48 @@ func (r *chunkRepository) DeleteUnindexedChunks(
 	tenantID uint64,
 	knowledgeID string,
 ) ([]*types.Chunk, error) {
-	var chunks []*types.Chunk
-	if err := r.db.WithContext(ctx).
-		Where("tenant_id = ? AND knowledge_id = ? AND status = ?", tenantID, knowledgeID, types.ChunkStatusStored).
-		Find(&chunks).Error; err != nil {
+	var deleted []*types.Chunk
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Discover only primary keys: body reads must follow exact owner admission.
+		var ids []string
+		if err := tx.Model(&types.Chunk{}).
+			Where("tenant_id = ? AND knowledge_id = ? AND status = ?", tenantID, knowledgeID, types.ChunkStatusStored).
+			Pluck("id", &ids).Error; err != nil {
+			return err
+		}
+		return types.WithAssetTaskRows(ctx, tx, "chunks", "id", ids,
+			func(admitted *gorm.DB, allowed []string) error {
+				query := admitted.Where(types.AssetTaskRowPredicate(admitted, "chunks", allowed)).
+					Where("tenant_id=? AND knowledge_id=? AND status=? AND id IN ?",
+						tenantID, knowledgeID, types.ChunkStatusStored, allowed)
+				if admitted.Name() == "postgres" {
+					query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+				}
+				var chunks []*types.Chunk
+				if err := query.Find(&chunks).Error; err != nil {
+					return err
+				}
+				if len(chunks) == 0 {
+					return nil
+				}
+				loaded := make([]string, 0, len(chunks))
+				for _, chunk := range chunks {
+					loaded = append(loaded, chunk.ID)
+				}
+				if err := admitted.Where(types.AssetTaskRowPredicate(admitted, "chunks", loaded)).
+					Where("tenant_id=? AND knowledge_id=? AND status=? AND id IN ?",
+						tenantID, knowledgeID, types.ChunkStatusStored, loaded).
+					Delete(&types.Chunk{}).Error; err != nil {
+					return err
+				}
+				deleted = append(deleted, chunks...)
+				return nil
+			})
+	})
+	if err != nil {
 		return nil, err
 	}
-	if len(chunks) > 0 {
-		ids := make([]string, 0, len(chunks))
-		for _, chunk := range chunks {
-			ids = append(ids, chunk.ID)
-		}
-		var deleted []*types.Chunk
-		if err := types.WithAssetTaskRows(ctx, r.db, "chunks", "id", ids,
-			func(tx *gorm.DB, allowed []string) error {
-				permitted := make(map[string]bool, len(allowed))
-				for _, id := range allowed {
-					permitted[id] = true
-				}
-				for _, chunk := range chunks {
-					if permitted[chunk.ID] {
-						deleted = append(deleted, chunk)
-					}
-				}
-				return tx.Where("tenant_id=? AND knowledge_id=? AND status=? AND id IN ?",
-					tenantID, knowledgeID, types.ChunkStatusStored, allowed).Delete(&types.Chunk{}).Error
-			}); err != nil {
-			return nil, err
-		}
-		chunks = deleted
-	}
-	return chunks, nil
+	return deleted, nil
 }
 
 // ListAllFAQChunksByKnowledgeID lists all FAQ chunks for a knowledge ID (only essential fields for efficiency)
@@ -1516,61 +1556,71 @@ func (r *chunkRepository) UpdateChunkFlagsBatch(
 		return nil
 	}
 
-	// Build CASE expression for flags update
-	// flags = (flags | setFlag) & ~clearFlag
-	var setCases, clearCases []string
-	var args []interface{}
-
-	// Build SET cases: flags | value
-	for id, flag := range setFlags {
-		setCases = append(setCases, "WHEN id = ? THEN ?")
-		args = append(args, id, int(flag))
-	}
-
-	// Build CLEAR cases: flags & ~value
-	for id, flag := range clearFlags {
-		clearCases = append(clearCases, "WHEN id = ? THEN ?")
-		args = append(args, id, int(flag))
-	}
-
-	setExpr := "0"
-	clearExpr := "0"
-
-	if len(setCases) > 0 {
-		setExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(setCases, " "))
-	}
-
-	if len(clearCases) > 0 {
-		clearExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(clearCases, " "))
-	}
-
-	// Build IN clause placeholders manually for raw SQL
-	inPlaceholders := make([]string, len(allIDs))
-	for i := range allIDs {
-		inPlaceholders[i] = "?"
-	}
-
-	nowFunc := "NOW()"
-	if r.db.Dialector.Name() == "sqlite" {
-		nowFunc = "datetime('now')"
-	}
-	sql := fmt.Sprintf(`
-	UPDATE chunks
-    SET flags = (flags | (%s)) & ~(%s),
-        updated_at = %s
-    WHERE tenant_id = ?
-      AND knowledge_base_id = ?
-      AND id IN (%s)
-`, setExpr, clearExpr, nowFunc, strings.Join(inPlaceholders, ","))
-
-	args = append(args, tenantID, kbID)
-	for _, id := range allIDs {
-		args = append(args, id)
-	}
-
 	return types.WithAssetTaskRows(ctx, r.db, "chunks", "id", allIDs, func(tx *gorm.DB, allowed []string) error {
-		values := append(append([]interface{}{}, args...), allowed)
-		return tx.Exec(sql+" AND id IN ?", values...).Error
+		if len(allowed) == 0 {
+			return nil
+		}
+		// Build CASE expression for flags update
+		// flags = (flags | setFlag) & ~clearFlag
+		var setCases, clearCases []string
+		var args []interface{}
+
+		// Build SET cases: flags | value
+		for _, id := range allowed {
+			flag, exists := setFlags[id]
+			if !exists {
+				continue
+			}
+			setCases = append(setCases, "WHEN id = ? THEN ?")
+			args = append(args, id, int(flag))
+		}
+
+		// Build CLEAR cases: flags & ~value
+		for _, id := range allowed {
+			flag, exists := clearFlags[id]
+			if !exists {
+				continue
+			}
+			clearCases = append(clearCases, "WHEN id = ? THEN ?")
+			args = append(args, id, int(flag))
+		}
+
+		setExpr := "0"
+		clearExpr := "0"
+
+		if len(setCases) > 0 {
+			setExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(setCases, " "))
+		}
+
+		if len(clearCases) > 0 {
+			clearExpr = fmt.Sprintf("CASE %s ELSE 0 END", strings.Join(clearCases, " "))
+		}
+
+		// Build IN clause placeholders manually for raw SQL
+		inPlaceholders := make([]string, len(allowed))
+		for i := range allowed {
+			inPlaceholders[i] = "?"
+		}
+
+		nowFunc := "NOW()"
+		if tx.Name() == "sqlite" {
+			nowFunc = "datetime('now')"
+		}
+		sql := fmt.Sprintf(`
+		UPDATE chunks
+	    SET flags = (flags | (%s)) & ~(%s),
+	        updated_at = %s
+	    WHERE tenant_id = ?
+	      AND knowledge_base_id = ?
+	      AND id IN (%s)
+	`, setExpr, clearExpr, nowFunc, strings.Join(inPlaceholders, ","))
+
+		args = append(args, tenantID, kbID)
+		for _, id := range allowed {
+			args = append(args, id)
+		}
+		owned := tx.Table("chunks").Select("id").Where(types.AssetTaskRowPredicate(tx, "chunks", allowed))
+		return tx.Exec(sql+" AND id IN (?)", append(args, owned)...).Error
 	})
 }
 
@@ -1635,8 +1685,9 @@ func (r *chunkRepository) UpdateChunkFieldsByTagID(
 	var admittedIDs []string
 	if err := types.WithAssetTaskRows(ctx, r.db, "chunks", "id", affectedIDs,
 		func(tx *gorm.DB, allowed []string) error {
-			admittedIDs = allowed
+			admittedIDs = append(admittedIDs, allowed...)
 			query := tx.Model(&types.Chunk{}).
+				Where(types.AssetTaskRowPredicate(tx, "chunks", allowed)).
 				Where("tenant_id=? AND knowledge_base_id=? AND chunk_type=? AND id IN ?",
 					tenantID, kbID, types.ChunkTypeFAQ, allowed)
 			if tagID != "" {

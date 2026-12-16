@@ -29,6 +29,30 @@ result={'source_sha':SHA,'scope':('isolated application-service business integra
  'admission':None,'started_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),
  'status':'RUNNING','created_containers':[],
  'runner_sha256':hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()}
+if PARENT_LOCKS:
+ result['scope']='focused native PostgreSQL parent-lock and savepoint regression; not full application acceptance'
+ result['test_selection']='parent-locks'
+if METADATA_SQL:
+ result['scope']='focused native metadata SQL and snapshot regression; not full application acceptance'
+ result['test_selection']='metadata-sql'
+if METADATA_LIFECYCLE:
+ result['scope']='focused genuine-seal PostgreSQL lifecycle and mounted read regression; not full application acceptance'
+ result['test_selection']='metadata-lifecycle'
+if METADATA_SEARCH_PLAN:
+ result['scope']='private PostgreSQL search classification and index/TOAST measurement; not application acceptance'
+ result['test_selection']='metadata-search-plan'
+ result['search_measurement_batch']=METADATA_SEARCH_BATCH
+ if METADATA_SEARCH_BATCH=='upper-and-density':
+  result['expected_probe_profiles']=['compressible_control_20000','entropy_100000_canonical_false_r_0',
+   'entropy_20000_r_4097','entropy_20000_r_3000_byte_cliff',
+   'entropy_20000_external_markdown_25pct','entropy_20000_gfm_100pct']
+ else:
+  result['expected_probe_profiles']=['compressible_control_20000']+[
+   f'entropy_{n}_canonical_{str(canonical).lower()}_r_{r}'
+   for n in [20000,40000,100000] for canonical in [False,True] for r in [0,1,50,500]]+[
+   'entropy_20000_external_markdown_sparse_500','entropy_20000_gfm_sparse_500',
+   'entropy_20000_r_4097','entropy_20000_r_3000_byte_cliff',
+   'entropy_20000_external_markdown_25pct','entropy_20000_gfm_100pct']
 if SOURCE_FROM_ATTEMPT:result['source_archive_from_attempt']=SOURCE_FROM_ATTEMPT
 def save():
  temp=root/'result.next.json';temp.write_text(json.dumps(result,indent=2));temp.replace(root/'result.json')
@@ -47,7 +71,10 @@ save()
 created=[]
 try:
  lease=namespace['acquire_execution_lease'](PARENT)
- result['admission']=namespace['require_admission']('start',12*1024**3 if APPLICATION else 3*1024**3,5*1024**3 if APPLICATION else 3*1024**3)
+ # Large-row owner predicates exceeded the old 512 MiB PG container limit
+ # (0b96ca58a: backend SIGKILL and cgroup oom_kill=1). Reserve the full bounded
+ # Go+PG budget without changing any host pressure or reserve thresholds.
+ result['admission']=namespace['require_admission']('start',12*1024**3 if APPLICATION else 3*1024**3,7*1024**3 if APPLICATION else 3*1024**3)
  if run(['docker','ps','-q','--filter','label='+label]):
   raise RuntimeError('another isolated retention test is active')
  save()
@@ -124,7 +151,8 @@ try:
  result['network_internal']=json.loads(run(['docker','network','inspect',network]))[0]['Internal']
  assert result['network_internal']
  run(['docker','run','-d','--name',pg,'--label',label+'='+SHA,'--network',network,
-  '--memory','512m','--memory-swap','512m','--cpus','1','--pids-limit','256',
+  '--memory',('2g' if APPLICATION else '512m'),'--memory-swap',('2g' if APPLICATION else '512m'),
+  '--cpus','1','--pids-limit','256',
   '-e','POSTGRES_USER=asset_test','-e','POSTGRES_PASSWORD=synthetic-test-password',
   '-e','POSTGRES_DB=asset_journal_test',pg_image])
  created.append(pg);result['created_containers']=created[:];save()
@@ -162,28 +190,49 @@ try:
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_HISTORY_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
+  '-e','WIKI_FOLDER_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
+   ':5432/asset_journal_test?sslmode=disable',
   '-e','SYNC_EXECUTION_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/'+('weknora_evaluation_dataset_test' if APPLICATION else 'asset_journal_test')+'?sslmode=disable',
   '-e','SYNC_EXECUTION_POSTGRES_PUBLIC_EXTENSIONS=1','-e','REQUIRE_SYNC_EXECUTION_POSTGRES=1',
   '-e','WEKNORA_REPOSITORY_TEST_POSTGRES_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/asset_journal_test?sslmode=disable',
   '-e','WIKI_SELECTION_NATIVE_TEST='+('true' if APPLICATION else 'false'),
+  '-e','WIKI_SEARCH_PARTITION_PROBE='+('true' if METADATA_SEARCH_PLAN else 'false'),
+  '-e','WIKI_SEARCH_PARTITION_BATCH='+METADATA_SEARCH_BATCH,
   '-e','FEISHU_LEGACY_TEST_DSN=postgres://asset_test:synthetic-test-password@'+pg+
    ':5432/feishu_atomic_test?sslmode=disable',
   '-v',str(source)+':/src:ro','-v',str(proxy)+':/module-proxy:ro',
   '-v',str(cache_root/'go-cache')+':/root/.cache/go-build',
   '-v',str(cache_root/'go-mod')+':/go/pkg/mod','-w','/src',go_image,
-  'go','test','-json','-race','-p=2','-count=1','-timeout=10m']
- if APPLICATION:
-  command+=['-run','^(TestAsset|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations|TestResolveKB|TestWeb|TestKnowledgeScope|TestWikiAssetWeb|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
+  # The full application selection now includes the live machine-authority
+  # matrix. Its successful sequential cases consumed the old 10-minute package
+  # budget before the final PG fixture started (1d1b6cf37 attempt 2). Retain all
+  # assertions and resource caps; bound the expanded package independently of
+  # the outer compile-and-run deadline.
+  'go','test','-json','-race','-p=2','-count=1','-timeout=20m']
+ if METADATA_SEARCH_PLAN:
+  command+=['-run','^TestWikiSearchPartitionPostgresProbe$','./internal/application/repository']
+ elif METADATA_LIFECYCLE:
+  command+=['-run','^(TestWikiMetadataGenuineLegacySealRecapturePostgres|TestWikiAssetInteractiveProjectionRetainsSealAndHealthyEndpoints|TestWikiAssetInteractiveMountedRealPublicationPostgres|TestWikiAssetLocalBrowserHeldProjectionMountedPostgres|TestWikiMetadataBrowserProjectionGORMOuterAlias|TestWikiBrowserSnapshotPostgresStatistics|TestWikiAssetInteractiveSealedProducerClosurePostgres)$',
+   './internal/application/repository','./internal/application/service','./internal/handler']
+ elif METADATA_SQL:
+  command+=['-run','^(TestWikiAssetMetadata|TestWikiMetadata|TestWikiPublishedNullExtraction|TestAssetWikiExplicitProjectionPredicate)',
+   './internal/types']
+ elif PARENT_LOCKS:
+  command+=['-run','^TestAsset(ExactParent|OrdinaryFailure|OrdinaryRouting|OrdinarySuperseded|ExactChunk|WorkspaceSnapshot|OrdinaryWriter)',
+   './internal/types','./internal/application/repository']
+ elif APPLICATION:
+  command+=['-run','^(TestAsset|TestCopyAdmission|TestMoveAdmission|TestResourceAuthorization|TestResourceGovernance|TestResourceOperations|TestResolveKB|TestWeb|TestKnowledgeScope|TestWikiAsset|TestWikiMetadata|TestWikiInteractive|TestWikiFreshMetadata|TestWikiPublishedSourceRefresh|TestWikiPublishedNullExtraction|TestWikiLint|TestWikiIndex|TestWikiReadIndex|TestWikiReadAuthority|TestWikiReadSharedScope|TestWikiReadIdentity|TestWikiProducer|TestParseProducerSources|TestProducerSources|TestRetainWikiContributions|TestWikiManualSealParity|TestWikiPersonalSnapshot|TestWikiSharedSnapshot|TestPortalWiki|TestEnterpriseWikiPolicyAffinity|TestEnterpriseAccount|TestWikiSQLite|TestWikiBrowserSnapshot|TestWikiSelected|TestWikiRecoveryAndPageRefresh|TestWikiBrowserRead|TestWikiFinalizeProofPreflight|TestResourceGrant|TestMachineGrant|TestRegistered|TestResourceCatalogFileService|TestPresignedFile|TestLegacyWebResourceHashInit|TestInitializeLegacyContentHash|TestHashLegacyResource|TestFileServiceResolver|TestMCPResourceURLs|TestOrdinaryEmbeddingServicePostgres|TestDeadLetterCallbackRespectsSupersededAttempt|TestProcessingFailureCallbackDoesNotFollowMovedDocuments|TestWikiProductionConfluence|TestWikiDerivedRefresh|TestWikiSinglePageRefreshPostgres|TestWikiDocumentSelection(BrowserKeeps|ProductionReadGuards)|TestWikiInputTracePostgresDurableMap|TestBuildContainerDependencyGraph|TestRouterWiring)',
    './internal/application/service','./internal/application/service/file','./internal/application/repository',
    './internal/application/access','./internal/types','./internal/container',
-   './internal/router','./internal/handler/session','./internal/mcpserver','./internal/storageurl','./internal/assetlifecycle/...']
+   './internal/agent/tools','./internal/router','./internal/handler','./internal/handler/session','./internal/mcpserver',
+   './internal/storageurl','./internal/assetlifecycle/...']
  else:
   command+=['./internal/assetlifecycle/...']
  created.append(runner);result['created_containers']=created[:];save()
  with (root/'tests.jsonl').open('xb') as log:
-  completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1200)
+  completed=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,timeout=1800)
  result['test_exit_code']=completed.returncode
  result['test_log_sha256']=hashlib.sha256((root/'tests.jsonl').read_bytes()).hexdigest()
  events=[]
@@ -194,6 +243,17 @@ try:
  result['test_event_counts']={action:sum(e['Action']==action for e in events) for action in ['pass','fail','skip']}
  result['skipped_tests']=[e['Test'] for e in events if e['Action']=='skip']
  result['tests_status']=('PARTIAL' if result['skipped_tests'] else 'PASS') if completed.returncode==0 else 'FAIL'
+ if METADATA_SEARCH_PLAN:
+  probe_prefix='TestWikiSearchPartitionPostgresProbe/'
+  observed={e['Test'][len(probe_prefix):] for e in events if e['Test'].startswith(probe_prefix)}
+  passed={e['Test'][len(probe_prefix):] for e in events if e['Action']=='pass' and e['Test'].startswith(probe_prefix)}
+  expected=set(result['expected_probe_profiles'])
+  result['missing_probe_profiles']=sorted(expected-passed)
+  result['unexpected_probe_profiles']=sorted(observed-expected)
+  if result['missing_probe_profiles'] or result['unexpected_probe_profiles']:
+   result['tests_status']='FAIL'
+ if not events and completed.returncode==0:
+  result['tests_status']='FAIL';result['no_test_events']=True
  result['status']='RUNNING' if BUILD_APP and result['tests_status']=='PASS' else result['tests_status']
  if BUILD_APP and result['tests_status']=='PASS':
   # Copy only the public parser implementation from the stopped SDK donor.
@@ -262,9 +322,21 @@ def target(sha, attempt, application=False):
     return host.PARENT + ("/asset-application-" if application else "/asset-retention-") + sha[:12] + "-attempt-" + attempt
 
 
-def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt=""):
+def start(sha, attempt, application=False, cache_from="", build_app=False, network_from="", source_from_attempt="",
+          parent_locks=False, metadata_sql=False, metadata_lifecycle=False, metadata_search_plan=False,
+          metadata_search_batch="all"):
+    if metadata_search_batch not in {"all", "upper-and-density"} or (metadata_search_batch != "all" and not metadata_search_plan):
+        raise ValueError("private search batch requires the explicit search measurement mode")
     if build_app and not application:
         raise ValueError("application build requires application tests")
+    if parent_locks and (not application or build_app):
+        raise ValueError("focused parent tests require application sources and cannot approve an application build")
+    if metadata_sql and (not application or build_app or parent_locks):
+        raise ValueError("focused metadata tests require application sources and cannot approve a build or full suite")
+    if metadata_lifecycle and (not application or build_app or parent_locks or metadata_sql):
+        raise ValueError("focused lifecycle tests require application sources and a separate non-build selection")
+    if metadata_search_plan and (not application or build_app or parent_locks or metadata_sql or metadata_lifecycle):
+        raise ValueError("private search measurements require application sources and a separate non-build selection")
     if cache_from:
         target(cache_from, "1", True)
         if not application:
@@ -278,7 +350,9 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
     local = ROOT / "docs/development/knowledge-asset-protection/evidence/local"
     local.mkdir(exist_ok=True, parents=True)
     archive = local / ("retention-" + sha + ".tar")
-    subprocess.run(["git", "archive", "--format=tar", "--output=" + str(archive), sha,
+    # tarfile.open auto-detects gzip. Preserve the pinned archive digest and
+    # extraction checks while reducing staging space; admission is unchanged.
+    subprocess.run(["git", "-c", "core.autocrlf=false", "archive", "--format=tar.gz", "--output=" + str(archive), sha,
                     * ([] if application else ["go.mod", "go.sum", "internal/assetlifecycle", "migrations", "third_party/anydoc-go"])],
                    cwd=ROOT, check=True)
     archive_hash = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -286,6 +360,11 @@ def start(sha, attempt, application=False, cache_from="", build_app=False, netwo
               + "\nPARENT=" + repr(host.PARENT)
               + "\nAPPLICATION=" + repr(application) + "\nCACHE_FROM=" + repr(cache_from)
               + "\nBUILD_APP=" + repr(build_app)
+              + "\nPARENT_LOCKS=" + repr(parent_locks)
+              + "\nMETADATA_SQL=" + repr(metadata_sql)
+              + "\nMETADATA_LIFECYCLE=" + repr(metadata_lifecycle)
+              + "\nMETADATA_SEARCH_PLAN=" + repr(metadata_search_plan)
+              + "\nMETADATA_SEARCH_BATCH=" + repr(metadata_search_batch)
               + "\nNETWORK_FROM=" + repr(network_from)
               + "\nSOURCE_FROM_ATTEMPT=" + repr(source_from_attempt)
               + "\nARCHIVE_SHA=" + repr(archive_hash) + "\nGUARD=" + repr(host.resource_guard_source())
@@ -387,9 +466,15 @@ if __name__ == "__main__":
     parser.add_argument("--build-app", action="store_true")
     parser.add_argument("--network-from", default="")
     parser.add_argument("--source-from-attempt", default="")
+    parser.add_argument("--parent-locks", action="store_true")
+    parser.add_argument("--metadata-sql", action="store_true")
+    parser.add_argument("--metadata-lifecycle", action="store_true")
+    parser.add_argument("--metadata-search-plan", action="store_true")
+    parser.add_argument("--metadata-search-batch", choices=["all", "upper-and-density"], default="all")
     args = parser.parse_args()
     if args.action == "start":
         start(args.sha, args.attempt, args.application, args.cache_from, args.build_app, args.network_from,
-              args.source_from_attempt)
+              args.source_from_attempt, args.parent_locks, args.metadata_sql, args.metadata_lifecycle,
+              args.metadata_search_plan, args.metadata_search_batch)
     else:
         status(args.sha, args.attempt, args.application)

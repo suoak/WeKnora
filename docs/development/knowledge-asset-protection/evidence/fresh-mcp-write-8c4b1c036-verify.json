@@ -1,0 +1,26 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "action": "verify",
+  "document_id": "d8a3167b-cb95-5812-b1f2-882bdd056488",
+  "scope": "real Go SDK external Personal MCP minimum-scope creation and idempotent retry",
+  "status": "PASS",
+  "checks": [
+    {
+      "check": "actual Go SDK initialized and completed requested tools",
+      "status": "PASS"
+    },
+    {
+      "check": "MCP processing reaches completed",
+      "status": "PASS"
+    },
+    {
+      "check": "created document body is readable by its actual Key owner",
+      "status": "PASS"
+    },
+    {
+      "check": "created content enters normal complete hybrid retrieval",
+      "status": "PASS"
+    }
+  ],
+  "client_sha256": "66765ed1065f81709faf05b9d18410936ce07283fbe941d6b212869850afcb69"
+}
