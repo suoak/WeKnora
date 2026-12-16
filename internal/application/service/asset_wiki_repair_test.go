@@ -159,7 +159,46 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 		"unsupported",
 	} {
 		t.Run(mode, func(t *testing.T) {
-			db, svc, old := wikiPublishedSourceRefreshFixture(t, true, func(page *types.WikiPage) {
+			db, svc, old := wikiPublishedSourceFixtureInputs(t, true, func(db *gorm.DB) {
+				if mode == "revoked" || mode == "revocation_restored" || mode == "revocation_rejoin" {
+					require.NoError(t, db.Exec("INSERT INTO data_sources(id,tenant_id,knowledge_base_id,name,ty"+
+						"pe,config,status,legacy_access_state) "+
+						"VALUES('asset-revoked-source',1,'public-two','Synthetic "+
+						"source','feishu_drive','{}','active','unmanaged')").Error)
+					var source types.Knowledge
+					require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
+					metadata := map[string]any{}
+					if len(source.Metadata) > 0 {
+						require.NoError(t, json.Unmarshal(source.Metadata, &metadata))
+					}
+					metadata["datasource_id"] = "asset-revoked-source"
+					metadata["external_id"] = "asset-revoked-resource"
+					raw, err := json.Marshal(metadata)
+					require.NoError(t, err)
+					require.NoError(
+						t,
+						db.Model(&types.Knowledge{}).Where(
+							"id=?",
+							source.ID,
+						).Update(
+							"metadata",
+							types.JSON(raw),
+						).Error,
+					)
+				}
+				require.NoError(
+					t,
+					db.Exec(
+						"UPDATE chunks SET content=? WHERE knowledge_id=?",
+						"PRIVATE_INVALID_SOURCE_A_MARKER",
+						"public-two-doc",
+					).Error,
+				)
+				if mode == "unsafe_route" {
+					require.NoError(t, db.Exec("UPDATE chunks SET content=content || ? WHERE knowledge_id=?",
+						" private invalid source a route", "public-two-doc").Error)
+				}
+			}, false, func(page *types.WikiPage) {
 				page.Title = "PRIVATE_INVALID_SOURCE_A_TITLE"
 				page.Aliases = types.StringArray{"PRIVATE_INVALID_SOURCE_A_ALIAS"}
 				page.PageMetadata = types.JSON(`{"legacy_note":"PRIVATE_INVALID_SOURCE_A_METADATA"}`)
@@ -180,44 +219,7 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 			svc.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
 			svc.chunkRepo = repository.NewChunkRepository(db)
 			ctx := types.WithExecutionTenant(context.Background(), 1)
-			if mode == "revoked" || mode == "revocation_restored" || mode == "revocation_rejoin" {
-				require.NoError(t, db.Exec("INSERT INTO data_sources(id,tenant_id,knowledge_base_id,name,ty"+
-					"pe,config,status,legacy_access_state) "+
-					"VALUES('asset-revoked-source',1,'public-two','Synthetic "+
-					"source','feishu_drive','{}','active','unmanaged')").Error)
-				var source types.Knowledge
-				require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
-				metadata := map[string]any{}
-				if len(source.Metadata) > 0 {
-					require.NoError(t, json.Unmarshal(source.Metadata, &metadata))
-				}
-				metadata["datasource_id"] = "asset-revoked-source"
-				metadata["external_id"] = "asset-revoked-resource"
-				raw, err := json.Marshal(metadata)
-				require.NoError(t, err)
-				require.NoError(
-					t,
-					db.Model(&types.Knowledge{}).Where(
-						"id=?",
-						source.ID,
-					).Update(
-						"metadata",
-						types.JSON(raw),
-					).Error,
-				)
-			}
-			require.NoError(
-				t,
-				db.Exec(
-					"UPDATE chunks SET content=? WHERE knowledge_id=?",
-					"PRIVATE_INVALID_SOURCE_A_MARKER",
-					"public-two-doc",
-				).Error,
-			)
-			if mode == "unsafe_route" {
-				require.NoError(t, db.Exec("UPDATE chunks SET content=content || ? WHERE knowledge_id=?",
-					" private invalid source a route", "public-two-doc").Error)
-			}
+
 			var source types.Knowledge
 			require.NoError(t, db.First(&source, "id=?", "public-two-doc").Error)
 			healthyWork, err := svc.personalWikiProofContext(ctx, "public-two", "other-current")

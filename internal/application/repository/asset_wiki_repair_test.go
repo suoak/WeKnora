@@ -264,6 +264,12 @@ func TestAssetWikiTrashAdmissionIgnoresUnrelatedLargeInventory(t *testing.T) {
 			require.NoError(t, err)
 			ctx := types.WithExecutionTenant(context.Background(), 99)
 			if affected {
+				// Independently support this fixture's retained routing label in
+				// the surviving source before sealing the initial composite.
+				// The bounded inventory assertion must not rely on an unproved
+				// route being admitted by metadata reconstruction.
+				require.NoError(t, db.Exec("UPDATE chunks SET content=content || ? WHERE knowledge_id=?",
+					" bounded", "denied-doc").Error)
 				repo := repository.NewWikiPageRepository(db)
 				proof, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-kb", "public-doc")
 				require.NoError(t, err)

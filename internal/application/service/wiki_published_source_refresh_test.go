@@ -17,6 +17,12 @@ import (
 func wikiPublishedSourceRefreshFixture(
 	t *testing.T, other bool, configure ...func(*types.WikiPage),
 ) (*gorm.DB, *wikiIngestService, *types.WikiPage) {
+	return wikiPublishedSourceFixtureInputs(t, other, nil, true, configure...)
+}
+
+func wikiPublishedSourceFixtureInputs(t *testing.T, other bool, prepare func(*gorm.DB), changeAfterSeal bool,
+	configure ...func(*types.WikiPage),
+) (*gorm.DB, *wikiIngestService, *types.WikiPage) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
@@ -38,6 +44,9 @@ func wikiPublishedSourceRefreshFixture(
 	}
 	db := types.EnableLegacyReadGuards(f.DB)
 	require.NoError(t, db.AutoMigrate(&types.WikiPageRevision{}))
+	if prepare != nil {
+		prepare(db)
+	}
 	repo := repository.NewWikiPageRepository(db)
 	initial, err := repository.BeginWikiMCPGeneration(context.Background(), repo, "public-two")
 	require.NoError(t, err)
@@ -54,10 +63,13 @@ func wikiPublishedSourceRefreshFixture(
 		configurePage(old)
 	}
 	require.NoError(t, repo.Create(initial, old))
-	require.NoError(t, db.Model(&types.Knowledge{}).
-		Where("id=?", "public-two-doc").Update("title", "New published source version").Error)
-	_, err = repository.BeginWikiMCPGeneration(context.Background(), repo, "public-two")
-	require.Error(t, err, "ordinary generation and retrieval must still reject the stale proof")
+	if changeAfterSeal {
+		require.NoError(t, db.Model(&types.Knowledge{}).
+			Where("id=?", "public-two-doc").Update("title", "New published source version").Error)
+		_, err = repository.BeginWikiMCPGeneration(context.Background(), repo, "public-two")
+		require.Error(t, err, "ordinary generation and retrieval must still reject the stale proof")
+	}
+
 	svc := &wikiIngestService{
 		wikiService: &wikiPageService{repo: repo},
 		knowledgeSvc: &knowledgeService{config: &config.Config{
