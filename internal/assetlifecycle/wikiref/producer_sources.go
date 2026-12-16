@@ -175,6 +175,36 @@ func producerQualifier(qualifier string) (string, string, error) {
 	return qualifier, prefix, nil
 }
 
+// SQLite JSON1 accepts malformed UTF-8. Validate complete RFC 3629 byte
+// sequences before JSON expansion, including overlong, surrogate, truncated,
+// lone-continuation and >U+10FFFF encodings. Offsets advance by code point;
+// the bounded BLOB is held once rather than copied into each recursive row.
+func producerSQLiteUTF8SQL(col, prefix string) string {
+	b := prefix + "utfraw"
+	w := prefix + "utfwalk"
+	byteAt := func(offset int) string {
+		return fmt.Sprintf("hex(substr(%s.b,%s.pos+%d,1))", b, w, offset)
+	}
+	x, y, z, v := byteAt(0), byteAt(1), byteAt(2), byteAt(3)
+	continuation := func(s string) string { return "(" + s + " BETWEEN '80' AND 'BF')" }
+	width := fmt.Sprintf(`CASE
+ WHEN %[1]s BETWEEN '01' AND '7F' THEN 1
+ WHEN %[1]s BETWEEN 'C2' AND 'DF' AND %[5]s THEN 2
+ WHEN ((%[1]s='E0' AND %[2]s BETWEEN 'A0' AND 'BF')
+    OR (%[1]s BETWEEN 'E1' AND 'EC' AND %[5]s)
+    OR (%[1]s='ED' AND %[2]s BETWEEN '80' AND '9F')
+    OR (%[1]s BETWEEN 'EE' AND 'EF' AND %[5]s)) AND %[6]s THEN 3
+ WHEN ((%[1]s='F0' AND %[2]s BETWEEN '90' AND 'BF')
+    OR (%[1]s BETWEEN 'F1' AND 'F3' AND %[5]s)
+    OR (%[1]s='F4' AND %[2]s BETWEEN '80' AND '8F')) AND %[6]s AND %[7]s THEN 4
+ ELSE 0 END`, x, y, z, v, continuation(y), continuation(z), continuation(v))
+	return fmt.Sprintf(`CASE WHEN typeof(%[3]s)='text' AND length(CAST(%[3]s AS BLOB)) BETWEEN 1 AND %[5]d
+THEN NOT EXISTS(WITH RECURSIVE %[1]s(b) AS (SELECT CAST(%[3]s AS BLOB)),
+%[2]s(pos) AS (SELECT 1 UNION ALL SELECT CASE WHEN (%[4]s)=0 THEN length(%[1]s.b)+2
+ ELSE %[2]s.pos+(%[4]s) END FROM %[2]s CROSS JOIN %[1]s WHERE %[2]s.pos<=length(%[1]s.b))
+SELECT 1 FROM %[2]s CROSS JOIN %[1]s WHERE %[2]s.pos=length(%[1]s.b)+2) ELSE 0 END`, b, w, col, width, ProducerSourcesMaxBytes)
+}
+
 // ProducerSourcesValidSQL emits a non-null boolean SQL expression checking
 // exact parity with ParseProducerSources.
 //
@@ -221,26 +251,11 @@ THEN CASE WHEN jsonb_typeof((%[1]s)::jsonb)='object' THEN (
 		if !softJSON {
 			return "0", nil
 		}
-		// Reject raw NUL and impossible UTF-8 lead bytes (C0, C1, F5..FF) in
-		// BLOB form, plus escaped NUL (\u0000) and UTF-16 surrogate escapes
-		// (\uD800..\uDFFF) after stripping '\\' pairs for exact PG/Go parity.
+		// Validate byte sequences before JSON1, which accepts invalid UTF-8.
 		return fmt.Sprintf(`CASE WHEN %[1]s IS NOT NULL
  AND typeof(%[1]s)='text'
  AND length(CAST(%[1]s AS BLOB)) BETWEEN 1 AND %[3]d
- AND instr(CAST(%[1]s AS BLOB),x'00')=0
- AND instr(CAST(%[1]s AS BLOB),x'c0')=0
- AND instr(CAST(%[1]s AS BLOB),x'c1')=0
- AND instr(CAST(%[1]s AS BLOB),x'f5')=0
- AND instr(CAST(%[1]s AS BLOB),x'f6')=0
- AND instr(CAST(%[1]s AS BLOB),x'f7')=0
- AND instr(CAST(%[1]s AS BLOB),x'f8')=0
- AND instr(CAST(%[1]s AS BLOB),x'f9')=0
- AND instr(CAST(%[1]s AS BLOB),x'fa')=0
- AND instr(CAST(%[1]s AS BLOB),x'fb')=0
- AND instr(CAST(%[1]s AS BLOB),x'fc')=0
- AND instr(CAST(%[1]s AS BLOB),x'fd')=0
- AND instr(CAST(%[1]s AS BLOB),x'fe')=0
- AND instr(CAST(%[1]s AS BLOB),x'ff')=0
+ AND (%[7]s)
  AND replace(lower(%[1]s),'\\','') NOT GLOB '*\u0000*'
  AND replace(lower(%[1]s),'\\','') NOT GLOB '*\ud[89a-f][0-9a-f][0-9a-f]*'
  AND json_valid(%[1]s)=1
@@ -258,7 +273,7 @@ THEN (
    OR %[2]ssv.value GLOB '*[^0-9a-f]*'
  )
 ) ELSE 0 END`,
-			col, prefix, ProducerSourcesMaxBytes, ProducerSourcesMaxKeys, ProducerSourceIDMaxBytes, ProducerSourceVersionHexLen), nil
+			col, prefix, ProducerSourcesMaxBytes, ProducerSourcesMaxKeys, ProducerSourceIDMaxBytes, ProducerSourceVersionHexLen, producerSQLiteUTF8SQL(col, prefix)), nil
 	default:
 		return "", errors.New("unsupported Wiki producer source dialect")
 	}

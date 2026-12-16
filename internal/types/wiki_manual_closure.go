@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,90 @@ import (
 )
 
 type wikiProducerClosureInternalKey struct{}
+type wikiManualFiltersKey struct{}
+
+// Only mandatory conjunctions can narrow discovery. Never mine an OR, NOT,
+// function, subquery, or a partially understood SQL expression for scope.
+var wikiManualEquality = regexp.MustCompile(`^\s*(?:("?[A-Za-z_][A-Za-z0-9_]*"?|` + "`[A-Za-z_][A-Za-z0-9_]*`" + `)\.)?("?[A-Za-z_][A-Za-z0-9_]*"?|` + "`[A-Za-z_][A-Za-z0-9_]*`" + `)\s*=\s*(\?|'[A-Za-z0-9_:-]+'|[0-9]+)\s*$`)
+var wikiManualAnd = regexp.MustCompile(`(?i)\s+AND\s+`)
+
+func wikiManualStatementFilters(statement *gorm.Statement, alias string) []clause.Expression {
+	var out []clause.Expression
+	add := func(table, name string, value any) {
+		if (table != "" && table != alias && table != clause.CurrentTable) ||
+			(name != "tenant_id" && name != "knowledge_base_id") {
+			return
+		}
+		switch value.(type) {
+		case string, uint64, uint, int64, int, int32, uint32:
+			out = append(out, clause.Eq{Column: clause.Column{Table: "p", Name: name}, Value: value})
+		}
+	}
+	var visit func(clause.Expression)
+	visit = func(expression clause.Expression) {
+		switch e := expression.(type) {
+		case clause.Where:
+			for _, term := range e.Exprs {
+				if _, ok := term.(clause.OrConditions); ok {
+					return
+				}
+			}
+			for _, term := range e.Exprs {
+				visit(term)
+			}
+		case clause.AndConditions:
+			for _, term := range e.Exprs {
+				if _, ok := term.(clause.OrConditions); ok {
+					return
+				}
+			}
+			for _, term := range e.Exprs {
+				visit(term)
+			}
+		case clause.Eq:
+			switch col := e.Column.(type) {
+			case clause.Column:
+				add(col.Table, col.Name, e.Value)
+			case string:
+				add("", col, e.Value)
+			}
+		case clause.Expr:
+			var pending []clause.Expression
+			original := out
+			out = nil
+			index := 0
+			valid := true
+			for _, term := range wikiManualAnd.Split(e.SQL, -1) {
+				match := wikiManualEquality.FindStringSubmatch(term)
+				if match == nil {
+					valid = false
+					break
+				}
+				var value any
+				if match[3] == "?" {
+					if index >= len(e.Vars) {
+						valid = false
+						break
+					}
+					value = e.Vars[index]
+					index++
+				} else {
+					value = strings.Trim(match[3], "'")
+				}
+				add(strings.Trim(match[1], "\"`"), strings.Trim(match[2], "\"`"), value)
+			}
+			pending = out
+			out = original
+			if valid && index == len(e.Vars) {
+				out = append(out, pending...)
+			}
+		}
+	}
+	if where, ok := statement.Clauses["WHERE"]; ok {
+		visit(where.Expression)
+	}
+	return out
+}
 
 const wikiManualClosureCandidateLimit = 256
 
@@ -70,28 +155,9 @@ func cleanProducerClosureDB(db *gorm.DB, ctx context.Context) (*gorm.DB, error) 
 }
 
 func queryProducerClosureBool(clean *gorm.DB, query string) (bool, error) {
-	rows, err := clean.Raw(query).Rows()
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = rows.Close() }()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return false, err
-		}
-		return false, errors.New("empty Wiki producer closure probe result")
-	}
 	var value bool
-	if err := rows.Scan(&value); err != nil {
-		return false, err
-	}
-	if rows.Next() {
-		return false, errors.New("ambiguous Wiki producer closure probe result")
-	}
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
-	return value, nil
+	err := wikiMetadataScanRow(clean, query, nil, &value)
+	return value, err
 }
 
 func wikiProducerHasProvenanceTable(clean *gorm.DB) (bool, error) {
@@ -186,43 +252,61 @@ func verifyWikiManualClosureSeal(page *WikiPage, seal *wikiProvenanceRow, parsed
 }
 
 func loadWikiProvenanceByPageID(clean *gorm.DB, pageID string) (*wikiProvenanceRow, error) {
-	rows, err := clean.Raw(`SELECT page_id,tenant_id,knowledge_base_id,page_sha256,dependency_sha256,source_versions
-FROM wiki_mcp_provenance WHERE page_id=? LIMIT 2`, pageID).Rows()
+	if clean == nil {
+		return nil, ErrAssetNotVisible
+	}
+	size := "octet_length(source_versions)"
+	if clean.Name() == "sqlite" {
+		size = "length(CAST(source_versions AS BLOB))"
+	}
+	var (
+		r          wikiProvenanceRow
+		tenant     sql.NullInt64
+		kb, pHash  sql.NullString
+		dHash, raw sql.NullString
+		bytes      sql.NullInt64
+	)
+	err := wikiMetadataScanRow(clean, `SELECT page_id,tenant_id,knowledge_base_id,page_sha256,dependency_sha256,`+size+`,
+CASE WHEN `+size+` BETWEEN 1 AND ? THEN source_versions ELSE NULL END
+FROM wiki_mcp_provenance WHERE page_id=? LIMIT 2`, []any{wikiref.ProducerSourcesMaxBytes, pageID},
+		&r.PageID, &tenant, &kb, &pHash, &dHash, &bytes, &raw)
+	if wikiProducerNoRowsOnly(err) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
-	var out []wikiProvenanceRow
-	for rows.Next() {
-		var (
-			r          wikiProvenanceRow
-			tenant     sql.NullInt64
-			kb, pHash  sql.NullString
-			dHash, raw sql.NullString
-		)
-		if err := rows.Scan(&r.PageID, &tenant, &kb, &pHash, &dHash, &raw); err != nil {
-			return nil, err
+	if !tenant.Valid || tenant.Int64 <= 0 || !kb.Valid || !pHash.Valid || !dHash.Valid ||
+		!bytes.Valid || bytes.Int64 < 1 || bytes.Int64 > wikiref.ProducerSourcesMaxBytes || !raw.Valid {
+		return nil, fmt.Errorf("wiki provenance row invalid: %w", ErrAssetNotVisible)
+	}
+	r.TenantID = uint64(tenant.Int64)
+	r.KnowledgeBaseID = kb.String
+	r.PageSHA256 = pHash.String
+	r.DependencySHA256 = dHash.String
+	r.SourceVersions = raw.String
+	return &r, nil
+}
+
+// wikiMetadataScanRow joins Close errors. Absence must never swallow a
+// cancellation or operational error joined with sql.ErrNoRows.
+func wikiProducerNoRowsOnly(err error) bool {
+	if err == sql.ErrNoRows {
+		return true
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes := joined.Unwrap()
+		if len(causes) == 0 {
+			return false
 		}
-		if !tenant.Valid || tenant.Int64 <= 0 || !kb.Valid || !pHash.Valid || !dHash.Valid || !raw.Valid {
-			return nil, fmt.Errorf("wiki provenance row invalid: %w", ErrAssetNotVisible)
+		for _, cause := range causes {
+			if !wikiProducerNoRowsOnly(cause) {
+				return false
+			}
 		}
-		r.TenantID = uint64(tenant.Int64)
-		r.KnowledgeBaseID = kb.String
-		r.PageSHA256 = pHash.String
-		r.DependencySHA256 = dHash.String
-		r.SourceVersions = raw.String
-		out = append(out, r)
+		return true
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	if len(out) != 1 {
-		return nil, fmt.Errorf("ambiguous wiki provenance row: %w", ErrAssetNotVisible)
-	}
-	return &out[0], nil
+	return false
 }
 
 func wikiClosurePGRawSizeSQL(alias string) string {
@@ -283,6 +367,13 @@ func verifyManualClosurePins(
 		wikiClosureEmptyJSONArraySQL(dialect, "p.chunk_refs"),
 	}
 	args := []any{WikiEditSourceUser, WikiEditSourceRevert}
+	if filters, ok := outerCtx.Value(wikiManualFiltersKey{}).([]clause.Expression); ok {
+		for _, filter := range filters {
+			col := filter.(clause.Eq)
+			where = append(where, "p."+col.Column.(clause.Column).Name+"=?")
+			args = append(args, col.Value)
+		}
+	}
 	if scope, ok := outerCtx.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead); ok && scope.Guard != nil && scope.KB != "" {
 		where = append(where, "p.knowledge_base_id=?")
 		args = append(args, scope.KB)
@@ -302,23 +393,10 @@ func verifyManualClosurePins(
 	countQuery := `SELECT count(*) FROM (SELECT 1 FROM wiki_pages p
 JOIN wiki_mcp_provenance mp ON mp.page_id=p.id
 WHERE ` + strings.Join(where, " AND ") + ` LIMIT ` + strconv.Itoa(wikiManualClosureCandidateLimit+1) + `) c`
-	countRows, err := clean.Raw(countQuery, args...).Rows()
-	if err != nil {
+	if err := wikiMetadataScanRow(clean, countQuery, args, &quickCount); err != nil {
 		return "", nil, err
 	}
-	if countRows.Next() {
-		err = countRows.Scan(&quickCount)
-	}
-	closeErr := countRows.Close()
-	if err != nil {
-		return "", nil, err
-	}
-	if err := countRows.Err(); err != nil {
-		return "", nil, err
-	}
-	if closeErr != nil {
-		return "", nil, closeErr
-	}
+	var err error
 	if quickCount == 0 {
 		return "", nil, nil
 	}
@@ -362,22 +440,21 @@ WHERE ` + strings.Join(where, " AND ") + ` ORDER BY p.id LIMIT ` + strconv.Itoa(
 	if err != nil {
 		return "", nil, err
 	}
+	if headerRows == nil {
+		return "", nil, errors.New("Wiki manual header dependency unavailable")
+	}
 	var headers []wikiManualClosureHeader
 	for headerRows.Next() {
 		var h wikiManualClosureHeader
 		if err := headerRows.Scan(&h.ID, &h.TenantID, &h.KB, &h.PageBytes, &h.SealBytes); err != nil {
-			_ = headerRows.Close()
-			return "", nil, err
+			return "", nil, errors.Join(err, headerRows.Close())
 		}
 		headers = append(headers, h)
 	}
 	headerErr := headerRows.Err()
 	headerCloseErr := headerRows.Close()
-	if headerErr != nil {
-		return "", nil, headerErr
-	}
-	if headerCloseErr != nil {
-		return "", nil, headerCloseErr
+	if err := errors.Join(headerErr, headerCloseErr); err != nil {
+		return "", nil, err
 	}
 	if len(headers) == 0 {
 		return "", nil, nil
@@ -395,13 +472,16 @@ WHERE ` + strings.Join(where, " AND ") + ` ORDER BY p.id LIMIT ` + strconv.Itoa(
 			continue
 		}
 		rawBytes := h.PageBytes + h.SealBytes
-		var encodedBytes int64
+		// JSON strings can expand each input byte to six bytes. Reserve both
+		// the seal pin and the SQLite physical-cell envelope before transport.
+		encodedBytes := 6*h.SealBytes + 6*int64(len(h.ID)+len(h.KB)) + 4096
 		if dialect == "sqlite" {
-			encodedBytes, err = wikiMetadataHexTransportBytes(h.PageBytes)
+			hexBytes, hexErr := wikiMetadataHexTransportBytes(h.PageBytes)
+			err = hexErr
 			if err != nil {
 				return "", nil, err
 			}
-			encodedBytes += h.SealBytes + 256
+			encodedBytes += hexBytes
 		}
 		if err := budget.consume(outerCtx, 1, rawBytes, encodedBytes, time.Since(started)); err != nil {
 			return "", nil, err
@@ -513,11 +593,15 @@ FROM wiki_pages p
 JOIN wiki_mcp_provenance mp ON mp.page_id=p.id
 WHERE p.id=? AND p.tenant_id=? AND p.knowledge_base_id=? AND p.deleted_at IS NULL
  AND mp.tenant_id=p.tenant_id AND mp.knowledge_base_id=p.knowledge_base_id
+ AND octet_length(mp.page_sha256)=64 AND octet_length(mp.dependency_sha256)=64
  AND (` + pageSizeExpr + `)<=? AND octet_length(mp.source_versions)<=?
 LIMIT 2`
-		rows, err := clean.Raw(query, h.ID, h.TenantID, h.KB, h.PageBytes, wikiref.ProducerSourcesMaxBytes).Rows()
+		rows, err := clean.Raw(query, h.ID, h.TenantID, h.KB, h.PageBytes, h.SealBytes).Rows()
 		if err != nil {
 			return "", nil, err
+		}
+		if rows == nil {
+			return "", nil, errors.New("Wiki manual hydration dependency unavailable")
 		}
 		count := 0
 		var (
@@ -540,21 +624,15 @@ LIMIT 2`
 		}
 		rowsErr := rows.Err()
 		closeErr := rows.Close()
-		if scanErr != nil {
-			return "", nil, scanErr
-		}
-		if rowsErr != nil {
-			return "", nil, rowsErr
-		}
-		if closeErr != nil {
-			return "", nil, closeErr
+		if err := errors.Join(scanErr, rowsErr, closeErr); err != nil {
+			return "", nil, err
 		}
 		if err := budget.consume(outerCtx, 0, 0, 0, time.Since(stepStart)); err != nil {
 			return "", nil, err
 		}
 		if count == 0 {
 			// Check whether the row concurrently grew past the reserved byte cap.
-			grew, err := wikiManualCandidateExceededBound(clean, "postgres", h.ID, h.TenantID, h.KB, h.PageBytes, pageSizeExpr)
+			grew, err := wikiManualCandidateExceededBound(clean, "postgres", h.ID, h.TenantID, h.KB, h.PageBytes, h.SealBytes, pageSizeExpr)
 			if err != nil {
 				return "", nil, err
 			}
@@ -652,11 +730,15 @@ FROM wiki_pages p
 JOIN wiki_mcp_provenance mp ON mp.page_id=p.id
 WHERE p.id=? AND p.tenant_id=? AND p.knowledge_base_id=? AND p.deleted_at IS NULL
  AND mp.tenant_id=p.tenant_id AND mp.knowledge_base_id=p.knowledge_base_id
+ AND length(CAST(mp.page_sha256 AS BLOB))=64 AND length(CAST(mp.dependency_sha256 AS BLOB))=64
  AND (` + pageSizeExpr + `)<=? AND length(CAST(mp.source_versions AS BLOB))<=?
 LIMIT 2`
-		rows, err := clean.Raw(query, h.ID, h.TenantID, h.KB, h.PageBytes, wikiref.ProducerSourcesMaxBytes).Rows()
+		rows, err := clean.Raw(query, h.ID, h.TenantID, h.KB, h.PageBytes, h.SealBytes).Rows()
 		if err != nil {
 			return "", nil, err
+		}
+		if rows == nil {
+			return "", nil, errors.New("Wiki manual hydration dependency unavailable")
 		}
 		count := 0
 		var (
@@ -682,20 +764,14 @@ LIMIT 2`
 		}
 		rowsErr := rows.Err()
 		closeErr := rows.Close()
-		if scanErr != nil {
-			return "", nil, scanErr
-		}
-		if rowsErr != nil {
-			return "", nil, rowsErr
-		}
-		if closeErr != nil {
-			return "", nil, closeErr
+		if err := errors.Join(scanErr, rowsErr, closeErr); err != nil {
+			return "", nil, err
 		}
 		if err := budget.consume(outerCtx, 0, 0, 0, time.Since(stepStart)); err != nil {
 			return "", nil, err
 		}
 		if count == 0 {
-			grew, err := wikiManualCandidateExceededBound(clean, "sqlite", h.ID, h.TenantID, h.KB, h.PageBytes, pageSizeExpr)
+			grew, err := wikiManualCandidateExceededBound(clean, "sqlite", h.ID, h.TenantID, h.KB, h.PageBytes, h.SealBytes, pageSizeExpr)
 			if err != nil {
 				return "", nil, err
 			}
@@ -765,7 +841,7 @@ LIMIT 2`
 }
 
 func wikiManualCandidateExceededBound(
-	clean *gorm.DB, dialect, id string, tenant uint64, kb string, reservedBytes int64, pageSizeExpr string,
+	clean *gorm.DB, dialect, id string, tenant uint64, kb string, reservedBytes, reservedSealBytes int64, pageSizeExpr string,
 ) (bool, error) {
 	sealCheck := "octet_length(mp.source_versions)>?"
 	if dialect == "sqlite" {
@@ -775,19 +851,7 @@ func wikiManualCandidateExceededBound(
 WHERE p.id=? AND p.tenant_id=? AND p.knowledge_base_id=? AND p.deleted_at IS NULL
  AND mp.tenant_id=p.tenant_id AND mp.knowledge_base_id=p.knowledge_base_id
  AND ((` + pageSizeExpr + `)>? OR ` + sealCheck + `))`
-	rows, err := clean.Raw(query, id, tenant, kb, reservedBytes, wikiref.ProducerSourcesMaxBytes).Rows()
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = rows.Close() }()
 	var exceeded bool
-	if rows.Next() {
-		if err := rows.Scan(&exceeded); err != nil {
-			return false, err
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return false, err
-	}
-	return exceeded, nil
+	err := wikiMetadataScanRow(clean, query, []any{id, tenant, kb, reservedBytes, reservedSealBytes}, &exceeded)
+	return exceeded, err
 }

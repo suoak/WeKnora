@@ -366,7 +366,8 @@ func (p wikiProducerClosurePredicate) Build(builder clause.Builder) {
 		builder.AddError(err)
 		return
 	}
-	expr, err := buildWikiProducerClosureExpr(clean, statement.Context, p.alias, p.qualifier, p.prefix)
+	outerCtx := context.WithValue(statement.Context, wikiManualFiltersKey{}, wikiManualStatementFilters(statement, p.alias))
+	expr, err := buildWikiProducerClosureExpr(clean, outerCtx, p.alias, p.qualifier, p.prefix)
 	if err != nil {
 		builder.AddError(err)
 		return
@@ -403,8 +404,8 @@ func buildWikiProducerClosureExpr(
 		if manualExpr != "" {
 			return clause.Expr{
 				SQL: fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM wiki_mcp_provenance %[1]s
-WHERE %[1]s.page_id=%[2]s.id AND NOT (%[1]s.tenant_id=%[2]s.tenant_id
- AND %[1]s.knowledge_base_id=%[2]s.knowledge_base_id AND (%[3]s)))`, mp, qualifier, manualExpr),
+WHERE %[1]s.page_id=%[2]s.id AND NOT COALESCE((%[1]s.tenant_id=%[2]s.tenant_id
+ AND %[1]s.knowledge_base_id=%[2]s.knowledge_base_id AND (%[3]s)),false))`, mp, qualifier, manualExpr),
 				Vars: manualVars,
 			}, nil
 		}
@@ -458,9 +459,9 @@ WHERE %[5]spk.id IS NULL OR %[5]spk.deleted_at IS NOT NULL
 	}
 	return clause.Expr{
 		SQL: fmt.Sprintf(`NOT EXISTS(SELECT 1 FROM wiki_mcp_provenance %[1]s
-WHERE %[1]s.page_id=%[2]s.id AND NOT (
+WHERE %[1]s.page_id=%[2]s.id AND NOT COALESCE((
  %[1]s.tenant_id=%[2]s.tenant_id AND %[1]s.knowledge_base_id=%[2]s.knowledge_base_id AND %[3]s
-))`, mp, qualifier, allowed),
+),false))`, mp, qualifier, allowed),
 		Vars: arguments,
 	}, nil
 }
