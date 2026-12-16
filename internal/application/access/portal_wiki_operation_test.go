@@ -19,12 +19,16 @@ import (
 )
 
 type portalWikiEmployeeCalls struct {
-	inner access.EnterpriseEmployeeVerifier
-	calls atomic.Int32
+	inner  access.EnterpriseEmployeeVerifier
+	calls  atomic.Int32
+	onCall func(int32)
 }
 
 func (c *portalWikiEmployeeCalls) IsEnterpriseEmployee(ctx context.Context, id string) (bool, error) {
-	c.calls.Add(1)
+	call := c.calls.Add(1)
+	if c.onCall != nil {
+		c.onCall(call)
+	}
 	return c.inner.IsEnterpriseEmployee(ctx, id)
 }
 
@@ -481,4 +485,103 @@ func TestPortalWikiReadTransactionOutsideOwnerRetainsOriginalChecks(t *testing.T
 	_ = failed.AddError(failure)
 	require.ErrorIs(t, access.WithPortalWikiReadTransaction(bound, failed, d.TenantID, d.ID,
 		func(context.Context, *gorm.DB) error { t.Fatal("failed DB callback"); return nil }), failure)
+}
+
+func TestPortalWikiSnapshotFreshCallbackMutationDiscardsWholeBuffer(t *testing.T) {
+	for _, mode := range []string{"raw_credential", "target_documents", "opaque_store"} {
+		t.Run(mode, func(t *testing.T) {
+			f, ctx, targets, calls := portalWikiOperationFixture(t)
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			target := targets[0]
+			var restore func()
+			var armed atomic.Bool
+			var mutated atomic.Bool
+			replacement := repository.NewEnterpriseAccessRepository(f.DB) // SAME root and valid policy data; different opaque handle
+			if mode == "opaque_store" {
+				require.NoError(t, f.DB.Callback().Query().Before("gorm:query").Register("test:portal_final_store_callback", func(*gorm.DB) {
+					if armed.CompareAndSwap(true, false) {
+						restore = access.SwapPortalWikiTargetStoreForTest(target, replacement, "public")
+						mutated.Store(true)
+					}
+				}))
+			}
+			calls.onCall = func(call int32) {
+				if call != 2 {
+					return
+				}
+				switch mode {
+				case "raw_credential":
+					raw := ctx.Value(types.TenantAPIKeyScopeContextKey).(types.TenantAPIKeyScope)
+					require.GreaterOrEqual(t, len(raw.Capabilities), 2)
+					previous := append(types.StringArray(nil), raw.Capabilities...)
+					// Preserve effective capabilities so the real live authority
+					// callback can still succeed; immutable raw identity must not.
+					raw.Capabilities[0], raw.Capabilities[1] = raw.Capabilities[1], raw.Capabilities[0]
+					restore = func() { copy(raw.Capabilities, previous) }
+					mutated.Store(true)
+				case "target_documents":
+					restore = access.FaultPortalWikiTargetForTest(target, "grant_documents")
+					mutated.Store(true)
+				case "opaque_store":
+					armed.Store(true)
+				}
+			}
+			// Independent control: the ACTUAL Revalidate callback returns nil
+			// when mutation happens after its entry checks. A rejection below
+			// must therefore come from the new post-callback identity fences.
+			calls.calls.Store(1)
+			require.NoError(t, target.Revalidate(ctx))
+			require.True(t, mutated.Load())
+			require.NotNil(t, restore)
+			restore()
+			restore = nil
+			mutated.Store(false)
+			calls.calls.Store(0)
+			published := false
+			err := access.WithPortalWikiSnapshot(ctx, f.DB, targets[:1], func(context.Context, *gorm.DB,
+				func(context.Context, *gorm.DB, *access.PortalKBTarget, func(context.Context, *gorm.DB) error) error,
+			) error {
+				return nil
+			}) // empty page output is still fenced
+			if err == nil {
+				published = true
+			}
+			require.True(t, mutated.Load())
+			require.NotNil(t, restore)
+			restore()
+			require.Error(t, err)
+			require.False(t, published)
+			require.EqualValues(t, 2, calls.calls.Load(), "no additional original-DB Revalidate call")
+		})
+	}
+}
+
+func TestPortalWikiSnapshotLaterFreshCallbackCannotChangeEarlierTarget(t *testing.T) {
+	f, ctx, targets, calls := portalWikiOperationFixture(t)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var restore func()
+	calls.onCall = func(call int32) {
+		if call == 4 {
+			restore = access.FaultPortalWikiTargetForTest(targets[0], "grant_documents")
+		}
+	}
+	// Control the exact counterexample: the later private target's actual
+	// Revalidate succeeds while mutating the already-checked public target.
+	calls.calls.Store(3)
+	require.NoError(t, targets[1].Revalidate(ctx))
+	require.NotNil(t, restore)
+	restore()
+	restore = nil
+	calls.calls.Store(0)
+	err := access.WithPortalWikiSnapshot(ctx, f.DB, targets, func(context.Context, *gorm.DB,
+		func(context.Context, *gorm.DB, *access.PortalKBTarget, func(context.Context, *gorm.DB) error) error,
+	) error {
+		return nil
+	})
+	require.NotNil(t, restore)
+	restore()
+	require.Error(t, err, "final ALL-target pass catches mutation after the earlier target's own post-check")
+	require.EqualValues(t, 4, calls.calls.Load(), "each unchanged target still ran exactly one live completion")
 }
