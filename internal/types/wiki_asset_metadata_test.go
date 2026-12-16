@@ -28,6 +28,13 @@ func TestWikiAssetMetadataTupleExhaustsPersistedStruct(t *testing.T) {
 	require.Contains(t, query, "AT TIME ZONE 'UTC'")
 }
 
+func TestWikiPublishedNullExtractionIsGroupedBeforeSubtraction(t *testing.T) {
+	sql := wikiPublishedNullMetadataValidSQL("fixed.payload")
+	require.Contains(t, sql, `((fixed.payload->'null_metadata')-ARRAY['protocol','sql_nulls'])`)
+	require.NotContains(t, sql, `->'null_metadata'-ARRAY`)
+	require.Contains(t, sql, `((fixed.payload->'null_metadata')->'sql_nulls')`)
+}
+
 func testWikiMetadataReceipt() WikiAssetMetadataReceipt {
 	h := strings.Repeat("a", 64)
 	return WikiAssetMetadataReceipt{
