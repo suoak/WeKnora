@@ -100,6 +100,16 @@ excluded from competitor checks; all image/binary/config/mount pins still apply.
 Any other configured consumer of the reserved DB blocks, including alternate names
 or aliases. Containers with no endpoint selectors are not assumed to use DB0.
 
+Published endpoint matching uses Docker's actual `NetworkSettings.Ports`, never
+an empty/requested ephemeral `HostConfig.PortBindings` port. Unresolved, malformed
+or duplicate binding metadata blocks with a safe code. Host-network peers may use
+loopback on a same-family wildcard binding: IPv4 `0.0.0.0` does not attest IPv6,
+and IPv6 `::` does not attest IPv4. Bridge peers' loopback stays local to that
+container. `localhost` is conservatively checked as both standard loopbacks,
+one family at a time, without DNS/network requests; a possible match reserves
+the namespace. All timestamp readers normalize a terminal `Z` to `+00:00` before
+Python3.9-compatible parsing and require an explicit timezone.
+
 One new run root under the verified ordinary-user-owned PARENT is:
 
 `/mnt/sata0/knowhub-feishu-v2-builds/upstream-v091-20261202/asset-acceptance-<run-id>/`
