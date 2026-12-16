@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/logger"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
@@ -126,9 +125,10 @@ func (s *wikiIngestService) releaseFollowUpTask(ctx context.Context, kbID string
 // cleanup failed. It is outside the reservation budget and contributes at
 // most two probes per KB, independent of the backlog size.
 func (s *wikiIngestService) scheduleFollowUpRecheck(ctx context.Context, payload WikiIngestPayload) bool {
-	payload.KnowledgeID = ""
-	types.StampAssetTask(ctx, &payload)
-	langfuse.InjectTracing(ctx, &payload)
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly {
+		return false
+	}
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	b, _ := json.Marshal(payload)
 	id := "wiki-followup-recheck-" + payload.KnowledgeBaseID
 	if current, _ := asynq.GetTaskID(ctx); current == id {

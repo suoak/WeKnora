@@ -17,7 +17,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/models/physicalcall"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/Tencent/WeKnora/internal/wiki/tableguard"
@@ -57,11 +56,11 @@ func (s *wikiIngestService) scheduleFollowUp(
 ) bool {
 	// Operator source plans are finite deliveries. Keep unfinished original
 	// SQL work for a reviewed continuation instead of escaping into a KB batch.
-	if payload.RecoveryPlanID != "" {
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly {
 		return false
 	}
 	// A document-bound operator request returns to the ordinary bounded backlog.
-	payload.KnowledgeID = ""
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	if s.pendingRepo == nil {
 		return false
 	}
@@ -121,8 +120,6 @@ func (s *wikiIngestService) scheduleFollowUp(
 	logger.Infof(ctx, "wiki ingest: %d claimable documents for KB %s, scheduling %d follow-up(s) in %s",
 		count, payload.KnowledgeBaseID, n, delay)
 
-	types.StampAssetTask(ctx, &payload)
-	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, _ := json.Marshal(payload)
 	scheduled := false
 	needsRecheck := false

@@ -10,7 +10,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/physicalcall"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/wiki/tableguard"
 	"github.com/hibiken/asynq"
@@ -203,14 +202,13 @@ func (s *wikiIngestService) scheduleConflictFollowUp(
 	payload WikiIngestPayload,
 	delay time.Duration,
 ) bool {
-	if payload.RecoveryPlanID != "" || s.task == nil {
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly || s.task == nil {
 		return false
 	}
 	if delay < wikiFollowUpDelay {
 		delay = wikiFollowUpDelay
 	}
-	payload.KnowledgeID = ""
-	langfuse.InjectTracing(ctx, &payload)
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	b, _ := json.Marshal(payload)
 	id := "wiki-conflict-backoff-" + payload.KnowledgeBaseID
 	if current, _ := asynq.GetTaskID(ctx); current == id {
