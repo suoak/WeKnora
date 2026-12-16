@@ -117,6 +117,8 @@ func TestWikiMetadataSelectionProvesBeforeCountAndRetainsExactFilterOrder(t *tes
 				}
 				prepared, err := PrepareWikiAssetMetadataRead(query, "wiki_pages", func(db *gorm.DB, page *WikiPage) error {
 					calls++
+					require.Nil(t, db.Statement.Model, "private proof must not inherit the outer Wiki COUNT/Find model")
+					require.Empty(t, db.Statement.Table, "receipt/source reads use their own table without losing the owner tx")
 					require.Equal(t, "page", page.ID, "no unrelated/receiptless row enters proof callback")
 					require.NoError(t, CheckWikiAssetMetadataAttestation(db, page))
 					return nil
@@ -251,4 +253,95 @@ func TestWikiMetadataEmptySelectionStillRevalidatesCallerAtCompletion(t *testing
 		return nil
 	})
 	require.ErrorIs(t, err, ErrAssetNotVisible)
+}
+
+func TestWikiMetadataSelectionRejectsPhysicalTypeChangesBeforeCount(t *testing.T) {
+	for _, mode := range []string{"sql_null", "text", "blob"} {
+		t.Run(mode, func(t *testing.T) {
+			db, original := wikiMetadataSelectionFixture(t)
+			before, err := WikiAssetMetadataGoDigest(original)
+			require.NoError(t, err)
+			tx := db.Begin()
+			require.NoError(t, tx.Error)
+			defer tx.Rollback()
+			err = WithWikiAssetMetadataSnapshot(context.Background(), tx, func(ctx context.Context) error {
+				prepared, err := PrepareWikiAssetMetadataRead(tx.WithContext(ctx).Model(&WikiPage{}).
+					Where("id=?", original.ID), "wiki_pages", func(*gorm.DB, *WikiPage) error { return nil })
+				require.NoError(t, err)
+				statements := map[string]string{
+					"sql_null": "UPDATE wiki_pages SET aliases=NULL WHERE id='page'",
+					"text":     "UPDATE wiki_pages SET aliases=CAST(aliases AS TEXT) WHERE id='page'",
+					"blob":     "UPDATE wiki_pages SET content=CAST(content AS BLOB) WHERE id='page'",
+				}
+				require.NoError(t, tx.Exec(statements[mode]).Error)
+				var changed WikiPage
+				require.NoError(t, tx.Raw("SELECT * FROM wiki_pages WHERE id='page'").Scan(&changed).Error)
+				after, err := WikiAssetMetadataGoDigest(&changed)
+				require.NoError(t, err)
+				require.Equal(t, before, after, "hydrated Go equality cannot authorize a physical NULL/type change")
+				var count int64
+				require.NoError(t, prepared.Count(&count).Error)
+				require.Zero(t, count, "exact physical tuple must exclude changed row before COUNT")
+				return nil
+			})
+			require.Error(t, err, "final owner also refuses altered physical dependency")
+		})
+	}
+}
+
+// Protocol-only synthetic ledger: this tests accounting and exact transport,
+// not production fresh-output issuance (covered by repository lifecycle tests).
+func TestWikiMetadataSelectionDistinctAffectedParentAndFinishAccounting(t *testing.T) {
+	db, parent, receipt := wikiSQLiteVerifierFixture(t)
+	addHold := func(id string) {
+		require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
+ (tenant_id,page_id,trash_record_id,knowledge_id,page_version,resolved_at)
+ VALUES(1,?,'old-A','trash',1,CURRENT_TIMESTAMP)`, id).Error)
+	}
+	addHold(parent.ID)
+	parentHash, err := WikiAssetMetadataParentPhysicalDigest(db, parent.ID, 1, "kb")
+	require.NoError(t, err)
+	versions, err := json.Marshal(receipt.SourceVersions)
+	require.NoError(t, err)
+	for _, id := range []string{"child-a", "child-b"} {
+		child := *parent
+		child.ID, child.Slug, child.ParentSlug = id, "concept/"+id, parent.Slug
+		require.NoError(t, db.Create(&child).Error)
+		require.NoError(t, db.Raw("SELECT * FROM wiki_pages WHERE id=?", id).Scan(&child).Error)
+		r := receipt
+		r.Page = id
+		r.Navigation = []WikiAssetMetadataNavigation{{Kind: "page", ID: parent.ID, SHA256: parentHash}}
+		r.RowSHA256, err = WikiAssetMetadataPhysicalDigest(db, "page", id, 1, "kb")
+		require.NoError(t, err)
+		r.ImmutableSHA256, err = WikiAssetMetadataImmutablePhysicalDigest(db, &child)
+		require.NoError(t, err)
+		r.GoSHA256, err = WikiAssetMetadataGoDigest(&child)
+		require.NoError(t, err)
+		require.NoError(t, db.Exec("INSERT INTO wiki_mcp_provenance VALUES(?,1,'kb',?,?,?)",
+			id, r.SealSHA256, r.DependencySHA256, string(versions)).Error)
+		wikiSQLiteVerifierReceipt(t, db, r)
+		addHold(id)
+	}
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	defer tx.Rollback()
+	var retained *wikiMetadataSnapshot
+	err = WithWikiAssetMetadataSnapshot(context.Background(), tx, func(ctx context.Context) error {
+		retained = ctx.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
+		retained.budget.candidates = wikiMetadataCandidateLimit - 3
+		for range 2 {
+			prepared, err := PrepareWikiAssetMetadataRead(tx.WithContext(ctx).Model(&WikiPage{}).
+				Where("knowledge_base_id=?", "kb"), "wiki_pages", func(*gorm.DB, *WikiPage) error { return nil })
+			require.NoError(t, err)
+			var count int64
+			require.NoError(t, prepared.Count(&count).Error)
+			require.EqualValues(t, 3, count)
+			require.Equal(t, wikiMetadataCandidateLimit, retained.budget.candidates)
+			require.Len(t, retained.finish, 3, "same physical rows register one final callback each")
+		}
+		return nil
+	})
+	require.NoError(t, err, "shared affected parent is already counted when final reproof runs")
+	require.Equal(t, wikiMetadataCandidateLimit, retained.budget.candidates)
+	require.Positive(t, retained.budget.raw, "repeated dependency transport still consumes byte/work budgets")
 }
