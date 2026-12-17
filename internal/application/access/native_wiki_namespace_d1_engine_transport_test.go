@@ -181,6 +181,7 @@ func (d *d1EngineTrace) copy() d1EngineTraceSnapshot {
 type d1EngineConnector struct {
 	dsn   string
 	trace *d1EngineTrace
+	plan  *d1EnginePlanCapture
 }
 
 func (c d1EngineConnector) Driver() driver.Driver { return &sqlite3.SQLiteDriver{} }
@@ -191,7 +192,7 @@ func (c d1EngineConnector) Connect(context.Context) (driver.Conn, error) {
 		return raw, err
 	}
 	if native, ok := raw.(*sqlite3.SQLiteConn); ok {
-		return &d1EngineConn{SQLiteConn: native, trace: c.trace}, nil
+		return &d1EngineConn{SQLiteConn: native, trace: c.trace, plan: c.plan}, nil
 	}
 	return raw, nil // Unknown concrete driver is forwarded without fabrication.
 }
@@ -200,9 +201,15 @@ func (c d1EngineConnector) Connect(context.Context) (driver.Conn, error) {
 type d1EngineConn struct {
 	*sqlite3.SQLiteConn
 	trace *d1EngineTrace
+	plan  *d1EnginePlanCapture
 }
 
 func (c *d1EngineConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	if c.plan != nil {
+		if intercepted, err := c.plan.intercept(q, args); intercepted {
+			return nil, err // Plan-only mode never executes the target SELECT.
+		}
+	}
 	e := c.trace.begin(q)
 	rows, err := c.SQLiteConn.QueryContext(ctx, q, args)
 	c.trace.finish(e, 1, err)
@@ -210,6 +217,177 @@ func (c *d1EngineConn) QueryContext(ctx context.Context, q string, args []driver
 		return &d1EngineRows{SQLiteRows: native, trace: c.trace, attempt: e}, err
 	}
 	return rows, err
+}
+
+var errD1EnginePlanCaptured = errors.New("plan-only KB header intercepted before execution")
+var errD1EnginePlanMismatch = errors.New("plan-only unexpected statement or binding shape")
+
+const d1EngineExpectedKBHash = "d7e6bed22f9fc4ccfbadc7f11d505e7bdf55abf234d65da6119ad6588f48b012"
+
+// Private test memory only. The exact emitted placeholder template and its
+// fixed synthetic bindings are never printed or exposed through a source API.
+type d1EnginePlanCapture struct {
+	mu       sync.Mutex
+	armed    bool
+	captured bool
+	mismatch bool
+	bytes    int
+	hash     [32]byte
+	query    string
+	args     []any
+}
+
+func (p *d1EnginePlanCapture) intercept(q string, args []driver.NamedValue) (bool, error) {
+	p.mu.Lock()
+	armed := p.armed
+	p.mu.Unlock()
+	if !armed {
+		return false, nil
+	}
+	stage := d1EngineClassify(q)
+	if stage == d1EngineEncodingProfile || stage == d1EngineOctetProfile {
+		return false, nil // Only the ordinary fixed owner profile reads execute.
+	}
+	hash := sha256.Sum256([]byte(q))
+	valid := stage == d1EngineKBHeader && len(q) == 6020 && fmt.Sprintf("%x", hash) == d1EngineExpectedKBHash && len(args) <= 64
+	var copied []any
+	if valid {
+		copied = make([]any, len(args))
+		for i, arg := range args {
+			if arg.Name != "" || arg.Ordinal != i+1 {
+				valid = false
+				break
+			}
+			switch value := arg.Value.(type) {
+			case string:
+				if len(value) > 256 {
+					valid = false
+				}
+			case nil, int64, float64, bool:
+			default:
+				valid = false
+			}
+			copied[i] = arg.Value
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.bytes, p.hash = len(q), hash
+	if !valid || p.captured {
+		p.mismatch = true
+		return true, errD1EnginePlanMismatch
+	}
+	p.captured, p.query, p.args = true, q, copied
+	return true, errD1EnginePlanCaptured
+}
+
+type d1EngineOpcode struct {
+	Address        int
+	Opcode         string
+	P1, P2, P3, P5 int
+	P4Bytes        int
+	P4SHA256       [32]byte
+	Builtin        uint8 // 1 octet_length, 2 typeof; otherwise0
+}
+
+type d1EngineQueryPlan struct {
+	ID, Parent, DetailBytes int
+	DetailSHA256            [32]byte
+	Coroutine, Temporary    bool
+}
+
+// One small-fixture plan root only: no large update, heap PRAGMA or child.
+// The target query is stopped at the real driver boundary before execution;
+// EXPLAIN is issued only after genuine rollback/drain/owner release.
+func TestD1EngineKBHeaderExplainSmallFixture(t *testing.T) {
+	base := documentaccess.NewFromMigratedTemplate(t)
+	setupPool, err := base.DB.DB()
+	require.NoError(t, err)
+	require.NoError(t, setupPool.Close())
+	plan := &d1EnginePlanCapture{}
+	pool := sql.OpenDB(d1EngineConnector{dsn: base.DB.Dialector.(*sqlite.Dialector).DSN, trace: &d1EngineTrace{}, plan: plan})
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = pool.Close() })
+	root := base.DB.Session(&gorm.Session{NewDB: true, Initialized: true})
+	root.Config.ConnPool, root.Statement.ConnPool, root.Statement.DB = pool, pool, root
+	f := n1RealOnDB(t, true, root)
+	plan.mu.Lock()
+	plan.armed = true
+	plan.mu.Unlock()
+	h, beginErr := access.NewNativeD1PrefixForTest(f.db, f.ctx)
+	require.NoError(t, beginErr)
+	t.Cleanup(func() { _ = h.Abort(nil) })
+	row, captureErr := h.KB("public-kb")
+	require.Nil(t, row)
+	_ = h.Abort(captureErr)
+	waitN1Signal(t, h.Done())
+	state := h.Snapshot()
+	require.False(t, state.Busy)
+	require.False(t, state.Tx)
+	require.False(t, state.Current)
+	require.False(t, state.Pending)
+	require.Zero(t, pool.Stats().InUse)
+	plan.mu.Lock()
+	plan.armed = false
+	query, args := plan.query, plan.args
+	captured, mismatch, queryBytes, queryHash := plan.captured, plan.mismatch, plan.bytes, plan.hash
+	plan.mu.Unlock()
+	t.Logf("plan_capture bytes=%d hash=%x captured=%t mismatch=%t owner_released=true", queryBytes, queryHash, captured, mismatch)
+	require.True(t, captured)
+	require.False(t, mismatch)
+	require.ErrorIs(t, captureErr, errD1EnginePlanCaptured)
+	require.Equal(t, 6020, queryBytes)
+	require.Equal(t, d1EngineExpectedKBHash, fmt.Sprintf("%x", queryHash))
+	// Read only bounded schema metadata needed to identify the KB cursor/name.
+	var kbRootPage int
+	require.NoError(t, f.db.Raw("SELECT rootpage FROM sqlite_schema WHERE type='table' AND name='knowledge_bases'").Row().Scan(&kbRootPage))
+	var nameOrdinal int
+	require.NoError(t, f.db.Raw("SELECT cid FROM pragma_table_info('knowledge_bases') WHERE name='name'").Row().Scan(&nameOrdinal))
+	require.Equal(t, 1, nameOrdinal)
+	var queryPlan []d1EngineQueryPlan
+	rows, err := f.db.Raw("EXPLAIN QUERY PLAN "+query, args...).Rows()
+	require.NoError(t, err)
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		require.NoError(t, rows.Scan(&id, &parent, &unused, &detail))
+		queryPlan = append(queryPlan, d1EngineQueryPlan{ID: id, Parent: parent, DetailBytes: len(detail), DetailSHA256: sha256.Sum256([]byte(detail)), Coroutine: strings.Contains(detail, "CO-ROUTINE"), Temporary: strings.Contains(detail, "TEMP B-TREE")})
+		if len(queryPlan) > 2048 {
+			_ = rows.Close()
+			t.Fatal("bounded query-plan row cap exceeded")
+		}
+	}
+	require.NoError(t, errors.Join(rows.Err(), rows.Close()))
+	var program []d1EngineOpcode
+	rows, err = f.db.Raw("EXPLAIN "+query, args...).Rows()
+	require.NoError(t, err)
+	for rows.Next() {
+		var op d1EngineOpcode
+		var p4, comment sql.NullString
+		require.NoError(t, rows.Scan(&op.Address, &op.Opcode, &op.P1, &op.P2, &op.P3, &p4, &op.P5, &comment))
+		op.P4Bytes, op.P4SHA256 = len(p4.String), sha256.Sum256([]byte(p4.String))
+		if p4.String == "octet_length(1)" {
+			op.Builtin = 1
+		} else if p4.String == "typeof(1)" {
+			op.Builtin = 2
+		}
+		program = append(program, op)
+		if len(program) > 2048 {
+			_ = rows.Close()
+			t.Fatal("bounded opcode row cap exceeded")
+		}
+	}
+	require.NoError(t, errors.Join(rows.Err(), rows.Close()))
+	encoded, err := json.Marshal(struct {
+		KBRootPage, NameOrdinal int
+		QueryBytes              int
+		QuerySHA256             [32]byte
+		Plan                    []d1EngineQueryPlan
+		Program                 []d1EngineOpcode
+	}{kbRootPage, nameOrdinal, queryBytes, queryHash, queryPlan, program})
+	require.NoError(t, err)
+	require.LessOrEqual(t, len(encoded), 256<<10)
+	fmt.Println("D1_ENGINE_EXPLAIN:" + string(encoded))
 }
 
 // All optional Rows metadata interfaces remain the driver's real methods.
