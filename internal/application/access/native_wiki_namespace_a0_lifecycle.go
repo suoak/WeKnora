@@ -809,7 +809,10 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	queryCap, rowCap := maxQueriesPerCall, maxRegisteredRowsPerCall
 	if c.n != nil {
 		queryCap, rowCap = c.n.queryCap, c.n.queryCap
-		if err := p.nAdmitQueryLocked(c); err != nil {
+		if p.provenance.n.d1 != nil {
+			queryCap, rowCap = 3*queryCap+2, 3*rowCap+2
+		}
+		if err := p.d1AdmitQueryLocked(c); err != nil {
 			s.poison = errors.Join(s.poison, err)
 			s.mu.Unlock()
 			return nil, err
@@ -838,7 +841,11 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	if valid {
 		c.rows = append(c.rows, rows)
 		if c.n != nil {
-			c.n.read.rows = rows
+			if p.provenance.n.d1 != nil && len(c.n.d1) > 0 && c.n.d1[len(c.n.d1)-1].headerOpen {
+				c.n.d1[len(c.n.d1)-1].headerRows = rows
+			} else {
+				c.n.read.rows = rows
+			}
 		}
 		if c.kb != nil {
 			c.kb.current.rows = rows

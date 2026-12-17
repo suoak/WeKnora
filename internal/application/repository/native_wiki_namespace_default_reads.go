@@ -114,7 +114,16 @@ func (r *nativeNUserRead) GetUserByID(ctx context.Context, id string) (*types.Us
 	if err := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Users, r.original.db); err != nil {
 		return nil, err
 	}
-	row, err := r.native.GetUserByID(ctx, id)
+	selected, err := types.NativeWikiNamespaceD1Selected(r.frame, ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row *types.User
+	if selected {
+		row, err = readD1UserByID(r.frame, ctx, id)
+	} else {
+		row, err = r.native.GetUserByID(ctx, id)
+	}
 	if check := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Users, r.original.db); check != nil {
 		return nil, errors.Join(err, check)
 	}
@@ -129,7 +138,16 @@ func (r *nativeNMemberRead) Get(ctx context.Context, user string, tenant uint64)
 	if err := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Members, r.original.db); err != nil {
 		return nil, err
 	}
-	row, err := r.native.Get(ctx, user, tenant)
+	selected, err := types.NativeWikiNamespaceD1Selected(r.frame, ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row *types.TenantMember
+	if selected {
+		row, err = readD1Member(r.frame, ctx, user, tenant)
+	} else {
+		row, err = r.native.Get(ctx, user, tenant)
+	}
 	if check := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Members, r.original.db); check != nil {
 		return nil, errors.Join(err, check)
 	}
@@ -144,7 +162,16 @@ func (r *nativeNMemberRead) ListByUser(ctx context.Context, user string) ([]*typ
 	if err := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Members, r.original.db); err != nil {
 		return nil, err
 	}
-	rows, err := r.native.ListByUser(ctx, user)
+	selected, err := types.NativeWikiNamespaceD1Selected(r.frame, ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []*types.TenantMember
+	if selected {
+		rows, err = readD1MembersByUser(r.frame, ctx, user)
+	} else {
+		rows, err = r.native.ListByUser(ctx, user)
+	}
 	if check := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Members, r.original.db); check != nil {
 		return nil, errors.Join(err, check)
 	}
@@ -159,7 +186,16 @@ func (r *nativeNTenantRead) GetTenantsByIDs(ctx context.Context, ids []uint64) (
 	if err := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Tenants, r.original.db); err != nil {
 		return nil, err
 	}
-	rows, err := r.native.GetTenantsByIDs(ctx, ids)
+	selected, err := types.NativeWikiNamespaceD1Selected(r.frame, ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows map[uint64]*types.Tenant
+	if selected {
+		rows, err = readD1TenantsByIDs(r.frame, ctx, ids)
+	} else {
+		rows, err = r.native.GetTenantsByIDs(ctx, ids)
+	}
 	if check := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceA0Tenants, r.original.db); check != nil {
 		return nil, errors.Join(err, check)
 	}

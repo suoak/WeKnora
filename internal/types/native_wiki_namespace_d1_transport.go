@@ -112,7 +112,7 @@ func (*nativeD1Terminal) nativeD1Terminal() {}
 // enrolled N/D1 subprofile. Ordinary and non-D1 N/K1/A0 return false, nil.
 func NativeWikiNamespaceD1Selected(db *gorm.DB, ctx context.Context) (bool, error) {
 	if ctx == nil {
-		return false, ErrNativeWikiNamespaceNilContext
+		return false, ErrNativeWikiKBNilContext
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -160,7 +160,7 @@ func CheckNativeWikiNamespaceD1RepositoryRead(db *gorm.DB, ctx context.Context, 
 }
 
 func (t *nativeD1Terminal) pool() (nativeNamespaceNLifecyclePool, *gorm.DB, error) {
-	if t == nil || t.db == nil || t.db.Config == nil || t.db.Statement == nil || t.ctx == nil || !t.kind.valid() {
+	if t == nil || t.db == nil || t.db.Config == nil || t.db.Statement == nil || t.ctx == nil || t.db.Statement.Context != t.ctx || !t.kind.valid() {
 		return nil, nil, ErrNativeWikiNamespaceD1
 	}
 	if err := t.ctx.Err(); err != nil {

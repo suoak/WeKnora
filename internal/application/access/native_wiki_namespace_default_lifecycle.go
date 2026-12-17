@@ -11,6 +11,7 @@ import (
 )
 
 type nativeDefaultNamespaceProfile struct {
+	d1        *nativeD1NamespaceParent
 	inventory *types.NativeWikiKBGuardInventory
 	services  [5]any
 	identity  types.WikiReadGrantIdentity
@@ -37,6 +38,7 @@ type (
 		binding types.NativeWikiNamespaceNBinding
 	}
 	nativeDefaultNamespaceCall struct {
+		d1                                         []*nativeD1TerminalState
 		docStamp                                   string
 		handoffVerified                            bool
 		handoff                                    types.NativeWikiNamespaceNBinding
