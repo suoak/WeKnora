@@ -1,0 +1,251 @@
+package types
+
+import (
+	"context"
+	"errors"
+
+	"gorm.io/gorm"
+)
+
+var ErrNativeWikiNamespaceD1 = errors.New("native wiki namespace D1 transport refused")
+
+// Finite terminal kinds for the private D1 subprofile of protocol N. These
+// values are data-only identifiers, never SQL, callbacks or grants.
+type NativeWikiNamespaceD1Kind uint8
+
+const (
+	NativeWikiNamespaceD1User NativeWikiNamespaceD1Kind = iota + 1
+	NativeWikiNamespaceD1MemberGet
+	NativeWikiNamespaceD1MemberList
+	NativeWikiNamespaceD1Tenants
+	NativeWikiNamespaceD1KnowledgeBase
+	NativeWikiNamespaceD1KnowledgeBaseClock
+	NativeWikiNamespaceD1KnowledgeBaseAddition
+	NativeWikiNamespaceD1Document
+	NativeWikiNamespaceD1PrivateOwner
+	NativeWikiNamespaceD1Evaluation
+	NativeWikiNamespaceD1AssetVersion
+	NativeWikiNamespaceD1ExplicitRevocation
+	NativeWikiNamespaceD1SourceClass
+	NativeWikiNamespaceD1LocalAlive
+	NativeWikiNamespaceD1ManagedTenant
+	NativeWikiNamespaceD1DocumentDenied
+	NativeWikiNamespaceD1WholeKBDenied
+	NativeWikiNamespaceD1SourceHandoff
+	NativeWikiNamespaceD1ObservedAssetVersions
+	NativeWikiNamespaceD1LegacyAlive
+	NativeWikiNamespaceD1LegacyInvalidSourceUnion
+	NativeWikiNamespaceD1LegacyDeniedBatch
+	NativeWikiNamespaceD1ProfileEncoding
+	NativeWikiNamespaceD1ProfileOctetLength
+)
+
+func (k NativeWikiNamespaceD1Kind) valid() bool {
+	return k >= NativeWikiNamespaceD1User && k <= NativeWikiNamespaceD1ProfileOctetLength
+}
+
+type NativeWikiNamespaceD1Phase uint8
+
+const (
+	NativeWikiNamespaceD1PhasePrefix NativeWikiNamespaceD1Phase = iota + 1
+	NativeWikiNamespaceD1PhaseFrame
+	NativeWikiNamespaceD1PhaseFresh
+)
+
+func (p NativeWikiNamespaceD1Phase) valid() bool {
+	return p >= NativeWikiNamespaceD1PhasePrefix && p <= NativeWikiNamespaceD1PhaseFresh
+}
+
+const (
+	NativeWikiNamespaceD1VersionNull uint8 = iota + 1
+	NativeWikiNamespaceD1VersionText
+	NativeWikiNamespaceD1VersionBlob
+	NativeWikiNamespaceD1VersionInteger
+	NativeWikiNamespaceD1VersionReal
+)
+
+type NativeWikiNamespaceD1Header struct {
+	Kind          NativeWikiNamespaceD1Kind
+	Phase         NativeWikiNamespaceD1Phase
+	Count         uint64
+	MaxRowBytes   uint64
+	TotalBytes    uint64
+	BadTypes      uint64
+	Ordinal       uint64
+	Version       [128]byte
+	VersionLength uint8
+	VersionClass  uint8
+}
+
+type NativeWikiNamespaceD1Predicate struct {
+	Kind          NativeWikiNamespaceD1Kind
+	Phase         NativeWikiNamespaceD1Phase
+	Ordinal       uint64
+	Count         uint64
+	ReservedBytes uint64
+	RowLimit      uint64
+}
+
+// NativeWikiNamespaceD1Terminal is a fixed, non-capability handle bound to one
+// already-enrolled repository read. It exposes no SQL, DB, callback, query
+// factory or transaction; copying it does not authorize a read. The unexported
+// marker method prevents caller-defined implementations. Each method
+// revalidates the exact enrolled owner, active call, phase, kind and header
+// state in the nominal pool.
+type NativeWikiNamespaceD1Terminal interface {
+	HeaderBegin() error
+	HeaderDone(header NativeWikiNamespaceD1Header, cause error) (NativeWikiNamespaceD1Predicate, error)
+	MaterialBegin(predicate NativeWikiNamespaceD1Predicate) error
+	MaterialDone(cause error) error
+	nativeD1Terminal()
+}
+
+type nativeD1Terminal struct {
+	db   *gorm.DB
+	ctx  context.Context
+	kind NativeWikiNamespaceD1Kind
+}
+
+func (*nativeD1Terminal) nativeD1Terminal() {}
+
+// NativeWikiNamespaceD1Selected reports whether db with ctx selects the exact
+// enrolled N/D1 subprofile. Ordinary and non-D1 N/K1/A0 return false, nil.
+func NativeWikiNamespaceD1Selected(db *gorm.DB, ctx context.Context) (bool, error) {
+	if ctx == nil {
+		return false, ErrNativeWikiNamespaceNilContext
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if db == nil || db.Config == nil || db.Statement == nil {
+		return false, ErrNativeWikiNamespaceD1
+	}
+	view := db.Session(&gorm.Session{NewDB: true, Context: ctx})
+	selected, err := selectNativeNamespaceProtocol(view)
+	if err != nil {
+		return false, err
+	}
+	if selected.protocol != NativeWikiNamespaceProtocolN {
+		return false, nil
+	}
+	m, ok := ctx.Value(nativeNContextKey{}).(*nativeNMarker)
+	if !ok || m == nil {
+		return false, ErrNativeWikiNamespaceD1
+	}
+	if m.d1 == 0 {
+		return false, nil
+	}
+	if !m.d1.valid() || m.pool == nil || m.pool != selected.n {
+		return false, ErrNativeWikiNamespaceD1
+	}
+	return true, nil
+}
+
+// CheckNativeWikiNamespaceD1RepositoryRead performs the exact pre-SQL
+// owner/subprofile/kind check and returns the fixed terminal handle. It is only
+// for the D1-selected repository branch; non-D1 profiles return an error.
+func CheckNativeWikiNamespaceD1RepositoryRead(db *gorm.DB, ctx context.Context, kind NativeWikiNamespaceD1Kind) (NativeWikiNamespaceD1Terminal, error) {
+	if !kind.valid() {
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	active, err := NativeWikiNamespaceD1Selected(db, ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !active {
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	view := db.Session(&gorm.Session{NewDB: true, Context: ctx})
+	return &nativeD1Terminal{db: view, ctx: ctx, kind: kind}, nil
+}
+
+func (t *nativeD1Terminal) pool() (nativeNamespaceNLifecyclePool, *gorm.DB, error) {
+	if t == nil || t.db == nil || t.db.Config == nil || t.db.Statement == nil || t.ctx == nil || !t.kind.valid() {
+		return nil, nil, ErrNativeWikiNamespaceD1
+	}
+	if err := t.ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	selected, err := selectNativeNamespaceProtocol(t.db)
+	if err != nil {
+		return nil, nil, err
+	}
+	if selected.protocol != NativeWikiNamespaceProtocolN || selected.n == nil {
+		return nil, nil, ErrNativeWikiNamespaceD1
+	}
+	m, ok := t.ctx.Value(nativeNContextKey{}).(*nativeNMarker)
+	if !ok || m == nil || m.d1 == 0 || !m.d1.valid() || m.pool == nil || m.pool != selected.n {
+		return selected.n, t.db, ErrNativeWikiNamespaceD1
+	}
+	return selected.n, t.db, nil
+}
+
+// The terminal methods deliberately route every identifiable call through the
+// owner pool methods. Local pre-checks never replace owner poison/error
+// handling; the pool validates the armed consumer, current call, phase, kind,
+// ordinal and reservation under its own lock. Supplied operational causes are
+// preserved with errors.Join.
+func (t *nativeD1Terminal) HeaderBegin() error {
+	pool, db, err := t.pool()
+	if err != nil {
+		if pool != nil && db != nil {
+			return errors.Join(err, pool.NativeWikiNamespaceD1HeaderBegin(db, t.kind))
+		}
+		return err
+	}
+	return pool.NativeWikiNamespaceD1HeaderBegin(db, t.kind)
+}
+
+func (t *nativeD1Terminal) HeaderDone(header NativeWikiNamespaceD1Header, cause error) (NativeWikiNamespaceD1Predicate, error) {
+	pool, db, err := t.pool()
+	if err != nil {
+		if pool != nil && db != nil {
+			predicate, poolErr := pool.NativeWikiNamespaceD1HeaderDone(db, header, errors.Join(cause, err))
+			return predicate, errors.Join(cause, err, poolErr)
+		}
+		return NativeWikiNamespaceD1Predicate{}, errors.Join(cause, err)
+	}
+	predicate, poolErr := pool.NativeWikiNamespaceD1HeaderDone(db, header, cause)
+	return predicate, poolErr
+}
+
+func (t *nativeD1Terminal) MaterialBegin(predicate NativeWikiNamespaceD1Predicate) error {
+	pool, db, err := t.pool()
+	if err != nil {
+		if pool != nil && db != nil {
+			return errors.Join(err, pool.NativeWikiNamespaceD1MaterialBegin(db, predicate))
+		}
+		return err
+	}
+	return pool.NativeWikiNamespaceD1MaterialBegin(db, predicate)
+}
+
+func (t *nativeD1Terminal) MaterialDone(cause error) error {
+	pool, db, err := t.pool()
+	if err != nil {
+		if pool != nil && db != nil {
+			return errors.Join(cause, err, pool.NativeWikiNamespaceD1MaterialDone(db, t.kind, errors.Join(cause, err)))
+		}
+		return errors.Join(cause, err)
+	}
+	return pool.NativeWikiNamespaceD1MaterialDone(db, t.kind, cause)
+}
+
+// EnrollNativeWikiNamespaceND1Context marks the existing N enrollment with the
+// private D1 phase. The selector remains exactly protocol N; an unmarked N
+// context stays byte-for-byte on the original branch.
+func EnrollNativeWikiNamespaceND1Context(ctx context.Context, i *NativeWikiKBGuardInventory, phase NativeWikiNamespaceD1Phase) (context.Context, error) {
+	if !phase.valid() {
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	enrolled, err := EnrollNativeWikiNamespaceNContext(ctx, i)
+	if err != nil {
+		return nil, err
+	}
+	m, ok := enrolled.Value(nativeNContextKey{}).(*nativeNMarker)
+	if !ok || m == nil || m.d1 != 0 {
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	m.d1 = phase
+	return enrolled, nil
+}

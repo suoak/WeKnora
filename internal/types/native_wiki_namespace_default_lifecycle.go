@@ -29,6 +29,7 @@ type (
 		legacy           *legacyReadScope
 		local            any
 		pool             nativeNamespaceNLifecyclePool
+		d1               NativeWikiNamespaceD1Phase
 	}
 )
 type nativeNCarrier struct{ marker *nativeNMarker }
@@ -102,6 +103,10 @@ type (
 		NativeWikiNamespaceNBusinessEnd(*gorm.DB, string, string, NativeWikiNamespaceNBusiness, error) error
 		NativeWikiNamespaceNObservationBegin(context.Context, NativeWikiNamespaceNObservation, NativeWikiNamespaceNBinding) (NativeWikiNamespaceNBinding, error)
 		NativeWikiNamespaceNObservationDone(context.Context, NativeWikiNamespaceNObservation, NativeWikiNamespaceNBinding) error
+		NativeWikiNamespaceD1HeaderBegin(*gorm.DB, NativeWikiNamespaceD1Kind) error
+		NativeWikiNamespaceD1HeaderDone(*gorm.DB, NativeWikiNamespaceD1Header, error) (NativeWikiNamespaceD1Predicate, error)
+		NativeWikiNamespaceD1MaterialBegin(*gorm.DB, NativeWikiNamespaceD1Predicate) error
+		NativeWikiNamespaceD1MaterialDone(*gorm.DB, NativeWikiNamespaceD1Kind, error) error
 	}
 )
 
