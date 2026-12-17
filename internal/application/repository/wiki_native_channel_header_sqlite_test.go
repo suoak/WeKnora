@@ -32,6 +32,15 @@ const wikiHeaderTestDDL = `CREATE TABLE data_sources (
 	config BLOB, owner_user_id TEXT, deleted_at TEXT
 )`
 
+// Same closed datasource recipe with no affinity on legacy_access_state (one
+// selected field) so genuine REAL values retain their storage class instead of
+// being converted to TEXT by column affinity. Transport test fixture only.
+const wikiHeaderRealTestDDL = `CREATE TABLE data_sources (
+	id TEXT, tenant_id INTEGER, knowledge_base_id TEXT,
+	type TEXT, status TEXT, legacy_access_state,
+	config BLOB, owner_user_id TEXT, deleted_at TEXT
+)`
+
 func wikiHeaderTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "channel-header.sqlite")
@@ -209,6 +218,98 @@ func TestWikiNativeChannelHeaderSQLiteValidUTF8AndTypes(t *testing.T) {
 	require.Nil(t, dup)
 	require.ErrorIs(t, err, types.ErrAssetNotVisible)
 	require.True(t, WikiLinkReadDenied(err), "duplicate row denial stays the ordinary AssetNotVisible denial")
+}
+
+// Genuine stored REAL values (not TEXT-affinity conversion) in one
+// closed-recipe selected field: octet_length header counts, CAST AS BLOB
+// hydration bytes and the tuple stamp must agree for representative finite
+// positive/negative, fractional and exponent values. Transport-only evidence
+// using minimal dedicated DDL; no source or publication authority is claimed.
+func TestWikiNativeChannelHeaderSQLiteRealStorageBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "channel-header-real.sqlite")
+	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{
+		DisableAutomaticPing: true, Logger: logger.Default.LogMode(logger.Silent),
+	})
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = pool.Close() })
+	require.NoError(t, db.Exec(wikiHeaderRealTestDDL).Error)
+	require.NoError(t, db.Exec(
+		`INSERT INTO data_sources(id,tenant_id,knowledge_base_id,type,status,legacy_access_state,config,owner_user_id,deleted_at)
+		 VALUES(?,?,?,?,?,?,?,?,?)`,
+		"row", int64(1), "kb", "browser", "active", float64(1.5), []byte("seed"), "owner", nil,
+	).Error)
+
+	transport := &wikiNativeChannelTransport{}
+	update := func(value any) {
+		t.Helper()
+		require.NoError(t, db.Exec(`UPDATE data_sources SET "legacy_access_state"=? WHERE id=?`, value, "row").Error)
+	}
+	row := func() *wikiNativeChannelTuple {
+		t.Helper()
+		tuple, err := transport.tuple(db, "datasource", "row", 1, "kb")
+		require.NoError(t, err)
+		require.NotNil(t, tuple)
+		require.True(t, tuple.present)
+		return tuple
+	}
+
+	seen := map[[32]byte]string{}
+	for _, tc := range []struct {
+		name       string
+		value      float64
+		negative   bool
+		fraction   bool
+		exponentAt string
+	}{
+		{name: "positive_fraction", value: 12.5, fraction: true},
+		{name: "negative_fraction", value: -0.25, negative: true, fraction: true},
+		{name: "positive_exponent", value: 1e20, exponentAt: "e+"},
+		{name: "negative_exponent", value: -1.25e-7, negative: true, exponentAt: "e-"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			update(tc.value)
+			require.Equal(t, "real", wikiHeaderTestScalarString(t, db,
+				`SELECT typeof("legacy_access_state") FROM data_sources WHERE id=?`, "row"),
+				"fixture must retain the REAL storage class, not TEXT affinity conversion")
+			rows := wikiHeaderTestRawQuery(t, db,
+				`SELECT CAST("legacy_access_state" AS BLOB) FROM data_sources WHERE id=?`, "row")
+			require.Len(t, rows, 1)
+			castBytes, ok := rows[0][0].([]byte)
+			require.True(t, ok, "expected CAST AS BLOB bytes, got %T", rows[0][0])
+			require.NotEmpty(t, castBytes)
+			castLen := wikiHeaderTestScalarInt(t, db,
+				`SELECT length(CAST("legacy_access_state" AS BLOB)) FROM data_sources WHERE id=?`, "row")
+			octetLen := wikiHeaderTestScalarInt(t, db,
+				`SELECT octet_length("legacy_access_state") FROM data_sources WHERE id=?`, "row")
+			require.Equal(t, int64(len(castBytes)), castLen)
+			require.Equal(t, castLen, octetLen, "direct octet_length must match CAST AS BLOB byte count")
+
+			tuple := row()
+			require.Equal(t, castBytes, tuple.values["legacy_access_state"],
+				"hydrated tuple bytes must match CAST AS BLOB bytes")
+			require.Equal(t, tuple, row(), "repeat tuple for unchanged REAL value must be stable")
+			if prior, dup := seen[tuple.stamp]; dup {
+				t.Fatalf("distinct REAL values %q and %q produced the same stamp", prior, tc.name)
+			}
+			seen[tuple.stamp] = tc.name
+
+			text := string(castBytes)
+			if tc.negative {
+				require.True(t, strings.HasPrefix(text, "-"), "negative REAL rendering %q", text)
+			} else {
+				require.False(t, strings.HasPrefix(text, "-"), "positive REAL rendering %q", text)
+			}
+			if tc.fraction {
+				require.Contains(t, text, ".", "fractional REAL rendering %q", text)
+			}
+			if tc.exponentAt != "" {
+				require.Contains(t, text, tc.exponentAt, "exponent REAL rendering %q", text)
+			}
+		})
+	}
 }
 
 // A SQLite database created with UTF-16 encoding must refuse before header
