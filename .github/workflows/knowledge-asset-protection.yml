@@ -1,0 +1,46 @@
+name: Knowledge asset protection P0
+
+on:
+  pull_request:
+    paths:
+      - internal/assetlifecycle/**
+      - internal/application/service/knowledge_delete.go
+      - internal/application/service/knowledge_process.go
+      - internal/application/service/knowledge_reparse_preflight.go
+      - internal/application/service/knowledge_asset_safety_test.go
+      - .github/workflows/knowledge-asset-protection.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  safety:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Native dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Format and whitespace
+        run: |
+          git diff --check
+          test -z "$(gofmt -l internal/assetlifecycle internal/application/service/knowledge_asset_safety_test.go internal/application/service/knowledge_reparse_preflight.go)"
+      - name: Policy boundaries and lifecycle visibility
+        run: |
+          mkdir -p asset-protection-evidence
+          set -o pipefail
+          go test -json -race -count=1 ./internal/assetlifecycle | tee asset-protection-evidence/policy.jsonl
+      - name: Real service deletion and reparse regressions
+        run: |
+          set -o pipefail
+          go test -json -race -count=1 -timeout=10m ./internal/application/service -run '^(TestAsset|TestReparseKnowledge|TestReplaceKnowledgeFile|TestRemoveChunkRefs|TestBuildKnowledgeVectorDelete)' | tee asset-protection-evidence/service.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: asset-protection-p0
+          path: asset-protection-evidence/
