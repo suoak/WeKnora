@@ -1,10 +1,14 @@
 package access_test
 
 import (
+	"context"
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -87,6 +91,61 @@ func TestD1OriginalSourceDenialsReleaseWithoutMerge(t *testing.T) {
 			require.Error(t, h.Complete())
 			require.Zero(t, pool.Stats().InUse)
 			t.Logf("original %s denial retained: %v", name, err)
+		})
+	}
+}
+
+func TestD1GenuineCrossWorkspaceManagedWholeKBDenial(t *testing.T) {
+	f := n1Real(t, false)
+	require.NoError(t, f.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'viewer','active')").Error)
+	auth := types.WithLegacyReadScope(context.WithValue(documentaccess.Web("B", 1), types.UserIDContextKey, "B"))
+	ctx, err := access.NativeD1AuthenticatedWorkspaceForTest(f.ctx, auth, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{99}})
+	require.NoError(t, err)
+	require.NoError(t, f.db.Exec("INSERT INTO data_sources(id,tenant_id,knowledge_base_id,name,type,config,status,legacy_access_state) VALUES('d1-cross-managed',99,'public-kb','D1 actual selected source','feishu_drive','{}','active','active')").Error)
+	require.NoError(t, f.db.Exec("UPDATE knowledges SET metadata=? WHERE id='public-doc'", `{"datasource_id":"d1-cross-managed"}`).Error)
+	pool, err := f.db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	healthy, err := access.NewNativeWikiD1ForTest(f.db, ctx, "public-kb", []string{"public-doc"})
+	require.NoError(t, err)
+	require.NoError(t, healthy.Check())
+	require.NoError(t, healthy.Complete())
+	require.Equal(t, 1, healthy.OriginalObservedCount())
+	require.Zero(t, pool.Stats().InUse)
+	require.Positive(t, healthy.D1Result().Materials[types.NativeWikiNamespaceD1WholeKBDenied])
+	require.NoError(t, f.db.Exec("UPDATE data_sources SET legacy_access_state='hold' WHERE id='d1-cross-managed'").Error)
+	h, err := access.NewNativeWikiD1ForTest(f.db, ctx, "public-kb", []string{"public-doc"})
+	require.NotNil(t, h)
+	require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+	require.Equal(t, 1, h.OriginalObservedCount(), "old actual observations are retained, no failed-phase merge")
+	require.Positive(t, h.D1Result().Materials[types.NativeWikiNamespaceD1WholeKBDenied])
+	require.True(t, h.Released())
+	require.Zero(t, pool.Stats().InUse)
+}
+
+func TestD1ZeroWorkspaceWebTenantRefusesBeforeIO(t *testing.T) {
+	for _, name := range []string{"non_web", "zero_caller_tenant"} {
+		t.Run(name, func(t *testing.T) {
+			f := n1Real(t, false)
+			ctx := f.ctx
+			if name == "non_web" {
+				ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalAPITenant, ID: "99"})
+			} else {
+				ctx = context.WithValue(ctx, types.CallerContextKey, types.Caller{UserID: "B", Role: types.TenantRoleViewer})
+			}
+			require.Zero(t, types.WorkspaceWebReadTenant(ctx))
+			var io atomic.Int32
+			count := func(*gorm.DB) { io.Add(1) }
+			require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register("test:d1_nonweb_query", count))
+			require.NoError(t, f.db.Callback().Row().Before("gorm:row").Register("test:d1_nonweb_row", count))
+			require.NoError(t, f.db.Callback().Raw().Before("gorm:raw").Register("test:d1_nonweb_raw", count))
+			h, err := access.NewNativeWikiD1ForTest(f.db, ctx, "public-kb", []string{"public-doc"})
+			require.Nil(t, h)
+			require.ErrorIs(t, err, types.ErrNativeWikiNamespaceN)
+			require.Zero(t, io.Load())
+			pool, err := f.db.DB()
+			require.NoError(t, err)
+			require.Zero(t, pool.Stats().InUse)
 		})
 	}
 }

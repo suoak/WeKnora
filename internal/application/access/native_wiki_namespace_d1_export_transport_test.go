@@ -35,7 +35,10 @@ func (h *NativeWikiN1ForTest) D1Result() NativeD1BasicLifetimeResultForTest {
 // Rebuilds through the actual resolver and scope constructor; no grant or
 // policy decision is synthesized for the selected/all-accessible controls.
 func NativeD1WorkspaceModeForTest(ctx context.Context, requested *types.KnowledgeScope) (context.Context, error) {
-	s, strict, err := extractWebKnowledgeReadScope(ctx)
+	return NativeD1AuthenticatedWorkspaceForTest(ctx, ctx, requested)
+}
+func NativeD1AuthenticatedWorkspaceForTest(original, ctx context.Context, requested *types.KnowledgeScope) (context.Context, error) {
+	s, strict, err := extractWebKnowledgeReadScope(original)
 	if err != nil || !strict || s == nil {
 		return nil, errors.Join(err, ErrForbidden)
 	}

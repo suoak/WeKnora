@@ -94,6 +94,9 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 				kind = types.NativeWikiNamespaceD1LocalAlive
 			case types.NativeWikiNamespaceNDeniedSQL:
 				kind = types.NativeWikiNamespaceD1DocumentDenied
+				if c.n.id == "" {
+					kind = types.NativeWikiNamespaceD1WholeKBDenied
+				}
 			case types.NativeWikiNamespaceNClassificationSQL:
 				kind = types.NativeWikiNamespaceD1SourceClass
 			}
