@@ -444,14 +444,16 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 
 func checkNativeLegacyReleasedAlive(db *gorm.DB, kb string) (alive bool, err error) {
 
-	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
-		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
-		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAlive, "", kb)
-		if rootErr != nil {
-			return false, rootErr
-		}
-		if owned {
-			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedAlive, &err)
+	if db != nil && db.Statement != nil && db.Statement.Context != nil {
+		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAlive, "", kb)
+			if rootErr != nil {
+				return false, rootErr
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedAlive, &err)
+			}
 		}
 	}
 	err = db.Raw("SELECT EXISTS(SELECT 1 FROM knowledge_bases WHERE id=? AND deleted_at IS NULL)", kb).Scan(&alive).Error
@@ -460,14 +462,16 @@ func checkNativeLegacyReleasedAlive(db *gorm.DB, kb string) (alive bool, err err
 
 func checkNativeLegacyReleasedInvalid(db *gorm.DB, ids []string) (invalid bool, err error) {
 
-	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
-		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
-		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedInvalid, "", "")
-		if rootErr != nil {
-			return false, rootErr
-		}
-		if owned {
-			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedInvalid, &err)
+	if db != nil && db.Statement != nil && db.Statement.Context != nil {
+		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedInvalid, "", "")
+			if rootErr != nil {
+				return false, rootErr
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedInvalid, &err)
+			}
 		}
 	}
 	err = db.Raw(`SELECT EXISTS(SELECT 1 FROM (
@@ -480,14 +484,16 @@ func checkNativeLegacyReleasedInvalid(db *gorm.DB, ids []string) (invalid bool, 
 
 func checkNativeLegacyReleasedDenied(db *gorm.DB, ids []string) (denied bool, err error) {
 
-	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
-		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
-		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedDenied, "", "")
-		if rootErr != nil {
-			return false, rootErr
-		}
-		if owned {
-			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedDenied, &err)
+	if db != nil && db.Statement != nil && db.Statement.Context != nil {
+		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedDenied, "", "")
+			if rootErr != nil {
+				return false, rootErr
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedDenied, &err)
+			}
 		}
 	}
 	err = db.Raw(`SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id IN ? AND state IN ('hold','revoked')) OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id IN ? AND legacy_access_state IN ('hold','revoked'))`, ids, ids).Scan(&denied).Error

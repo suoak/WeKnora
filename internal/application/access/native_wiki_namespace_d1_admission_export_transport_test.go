@@ -146,6 +146,22 @@ func (h *NativeD1PrefixForTest) Abort(e error) error { h.ClearInvalidUse(); retu
 func (h *NativeD1PrefixForTest) ValidateOriginal(ctx context.Context) error {
 	return h.op.validateOriginalScope(ctx)
 }
+func (h *NativeD1PrefixForTest) CaptureForReleased() error {
+	return h.op.captureOriginalNamespace(h.Context())
+}
+func (h *NativeD1PrefixForTest) CheckReleased() error { return h.op.checkD1ReleasedLegacy(h.Context()) }
+func (h *NativeD1PrefixForTest) CorruptReleasedSequence() bool {
+	s := h.op.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.current == nil || s.current.n == nil || s.current.n.released == 0 || !s.current.admitting || s.current.queries != 0 {
+		return false
+	}
+	// Negative control only: force the actual synchronous helper's first SQL
+	// to disagree with its armed production grammar after the real BeginTx.
+	s.current.n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNAssetSQL}
+	return true
+}
 func (h *NativeD1PrefixForTest) InvalidateCoverage() { h.op.scope.RecordCoverageFailure() }
 func (h *NativeD1PrefixForTest) OriginalDataUseActive() bool {
 	h.op.scope.observedMu.Lock()

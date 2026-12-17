@@ -186,7 +186,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	if ctx.Value(nativeA0FrameKey{}) != s.identity {
 		return false, p.nPoison(ErrForbidden)
 	}
-	n := &nativeDefaultNamespaceCall{released: kind, releasedConfig: db.Config, id: id, kb: kb, tenant: op.originKBs[kb], queryCap: 1, entered: true}
+	n := &nativeDefaultNamespaceCall{released: kind, releasedConfig: db.Config, releasedDB: db, id: id, kb: kb, tenant: op.originKBs[kb], queryCap: 1, entered: true}
 	if kind == types.NativeWikiNamespaceD1ReleasedSource {
 		n.docStamp = op.expectedMaterials[id]
 	}
@@ -246,7 +246,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedDone(db *gorm.DB, kind types
 		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
 	}
 	c, _ := db.Statement.Context.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call)
-	if c == nil || c.state != p.state || c.ctx != db.Statement.Context || c.n == nil || c.n.released != kind || !nativeA0IdentityValid(p.state, c.identity) {
+	if c == nil || c.state != p.state || c.ctx != db.Statement.Context || c.n == nil || c.n.released != kind || c.n.releasedDB != db || c.n.releasedConfig != db.Config || db.Statement.Context.Value(nativeA0FrameKey{}) != p.state.identity || !nativeA0IdentityValid(p.state, c.identity) {
 		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
 	}
 	p.state.mu.Lock()

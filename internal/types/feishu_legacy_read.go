@@ -155,15 +155,17 @@ func LegacyReadGuardsEnabled(db *gorm.DB) bool {
 // Until derived provenance and mixed document ACLs are reliable, an uncertain
 // legacy source closes the whole affected KB. No body is released then filtered.
 func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) (err error) {
-	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
-		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
-		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, knowledgeID, kbID)
-		if rootErr != nil {
-			err = rootErr
-			return err
-		}
-		if owned {
-			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, &err)
+	if db != nil && db.Statement != nil && db.Statement.Context != nil {
+		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, knowledgeID, kbID)
+			if rootErr != nil {
+				err = rootErr
+				return err
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, &err)
+			}
 		}
 	}
 

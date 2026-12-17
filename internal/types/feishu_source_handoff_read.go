@@ -11,15 +11,17 @@ import (
 // legacy source/revocation checks must still run. Exact personal publications
 // and API/MCP callers retain their existing serving-proof path.
 func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (result bool, err error) {
-	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
-		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
-		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedHandoff, knowledge, kb)
-		if rootErr != nil {
-			err = rootErr
-			return false, err
-		}
-		if owned {
-			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedHandoff, &err)
+	if db != nil && db.Statement != nil && db.Statement.Context != nil {
+		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedHandoff, knowledge, kb)
+			if rootErr != nil {
+				err = rootErr
+				return false, err
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedHandoff, &err)
+			}
 		}
 	}
 

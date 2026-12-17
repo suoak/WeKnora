@@ -171,15 +171,17 @@ func CheckAssetObservedVersions(db *gorm.DB) (err error) {
 	for id := range observed {
 		ids = append(ids, id)
 	}
-	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
-		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
-		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, "", "")
-		if rootErr != nil {
-			err = rootErr
-			return err
-		}
-		if owned {
-			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, &err)
+	if db != nil && db.Statement != nil && db.Statement.Context != nil {
+		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, "", "")
+			if rootErr != nil {
+				err = rootErr
+				return err
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, &err)
+			}
 		}
 	}
 

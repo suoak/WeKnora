@@ -40,6 +40,7 @@ type (
 	nativeDefaultNamespaceCall struct {
 		released                                   types.NativeWikiNamespaceD1Released
 		releasedConfig                             *gorm.Config
+		releasedDB                                 *gorm.DB
 		d1                                         []*nativeD1TerminalState
 		docStamp                                   string
 		handoffVerified                            bool

@@ -110,6 +110,9 @@ func (c *d1AdmissionConn) ExecContext(ctx context.Context, q string, a []driver.
 }
 
 func d1AdmissionFixture(t *testing.T, after bool) (*access.NativeD1PrefixForTest, *d1AdmissionBarrier, *sql.DB) {
+	return d1AdmissionFixtureWithSources(t, after, nil)
+}
+func d1AdmissionFixtureWithSources(t *testing.T, after bool, ids []string) (*access.NativeD1PrefixForTest, *d1AdmissionBarrier, *sql.DB) {
 	t.Helper()
 	base := documentaccess.NewFromMigratedTemplate(t)
 	b := &d1AdmissionBarrier{after: after, entered: make(chan struct{}), release: make(chan struct{}), life: make(chan context.Context, 1), endEntered: make(chan struct{}), endRelease: make(chan struct{}), rowEntered: make(chan struct{}), rowRelease: make(chan struct{})}
@@ -122,7 +125,7 @@ func d1AdmissionFixture(t *testing.T, after bool) (*access.NativeD1PrefixForTest
 	root.Statement.ConnPool = pool
 	root.Statement.DB = root
 	f := n1RealOnDB(t, true, root)
-	h, err := access.NewNativeD1PrefixForTest(f.db, f.ctx)
+	h, err := access.NewNativeD1SourcesPrefixForTest(f.db, f.ctx, ids)
 	require.NoError(t, err)
 	b.counts.begins.Store(0)
 	b.counts.commits.Store(0)
