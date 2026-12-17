@@ -180,6 +180,9 @@ func CheckNativeWikiNamespaceD1Affected(ctx context.Context, targets map[NativeW
 // Inspect before the existing union/scratch/merge map allocations. The count
 // covers both inputs; duplicate keys deliberately retain their copy charge.
 func (b *NativeDefaultLegacyObservationBinding) D1CopyFootprint() (count, bytes uint64, err error) {
+	if b == nil || b.fork == nil {
+		return 0, 0, ErrNativeWikiNamespaceD1
+	}
 	if err = b.Check(); err != nil {
 		return
 	}

@@ -53,6 +53,12 @@ func newNativeD1Parent(ctx context.Context, s *WebKnowledgeReadScope, r nativeDe
 			}
 		}
 	}
+	count += uint64(len(s.workspaces.kbFilter))
+	for _, id := range s.workspaces.kbFilter {
+		if !add(id) {
+			return nil, &types.WikiMetadataReadBudgetError{}
+		}
+	}
 	s.observedMu.Lock()
 	if len(s.observed) > 4096 {
 		s.observedMu.Unlock()
@@ -96,6 +102,22 @@ func newNativeD1Parent(ctx context.Context, s *WebKnowledgeReadScope, r nativeDe
 		if err := d.addAffected(4, "", tenant); err != nil {
 			s.observedMu.Unlock()
 			return nil, err
+		}
+	}
+	if err := d.addAffected(4, "", s.workspaces.caller.TenantID); err != nil {
+		s.observedMu.Unlock()
+		return nil, err
+	}
+	for kb, selection := range s.selections {
+		if err := d.addAffected(1, kb, 0); err != nil {
+			s.observedMu.Unlock()
+			return nil, err
+		}
+		for _, id := range selection.IDs {
+			if err := d.addAffected(2, id, 0); err != nil {
+				s.observedMu.Unlock()
+				return nil, err
+			}
 		}
 	}
 	for _, id := range r.Sources {
@@ -247,6 +269,13 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	}
 	if ctx.Value(nativeA0FrameKey{}) != s.identity {
 		return false, p.poisonD1Root(ErrForbidden)
+	}
+	s.mu.Lock()
+	charge := op.d1.reserveEncoded(2048)
+	s.poison = errors.Join(s.poison, charge)
+	s.mu.Unlock()
+	if charge != nil {
+		return false, charge
 	}
 	n := &nativeDefaultNamespaceCall{released: kind, releasedConfig: db.Config, releasedDB: db, id: id, kb: kb, tenant: op.originKBs[kb], queryCap: 1, entered: true}
 	if kind == types.NativeWikiNamespaceD1ReleasedSource {
@@ -610,6 +639,14 @@ func (s *nativeA0State) checkD1Profile() error {
 			return &types.WikiMetadataReadBudgetError{}
 		}
 		s.d1.queries++
+		if s.d1.registeredRows >= 131072 {
+			s.mu.Unlock()
+			return &types.WikiMetadataReadBudgetError{}
+		}
+		if err := s.d1.reserveEncoded(2048); err != nil {
+			s.mu.Unlock()
+			return err
+		}
 		if second {
 			s.d1.profileKinds[types.NativeWikiNamespaceD1ProfileOctetLength]++
 		} else {

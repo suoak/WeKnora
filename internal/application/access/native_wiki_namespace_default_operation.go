@@ -304,6 +304,14 @@ func (op *nativeDefaultNamespaceOperation) checkBinding(ctx context.Context) err
 	if op == nil || op.finished.Load() || op.scope == nil || op.scope.workspaces != op.workspaces || op.workspaces.resolver != op.resolver || op.scope.policy != nil || op.resolver.knowledgePolicy != nil {
 		return ErrForbidden
 	}
+	if err := op.chargeD1WorkspaceIdentity(op.workspaces); err != nil {
+		return err
+	}
+	if op.active != nil {
+		if err := op.chargeD1WorkspaceIdentity(op.activeWorkspace); err != nil {
+			return err
+		}
+	}
 	if op.workspaces.scope != op.originScopePointer || !reflect.DeepEqual(captureNativeDefaultWorkspace(op.workspaces), op.originWorkspace) {
 		return ErrForbidden
 	}
@@ -439,6 +447,11 @@ func (op *nativeDefaultNamespaceOperation) openNamespaceLifetime(ctx context.Con
 		}
 	}
 	root := op.root
+	if op.d1 != nil {
+		if err := op.d1.reserveEncoded(4096); err != nil {
+			return err
+		}
+	}
 	pool, err := nativeA0Root(root)
 	if err != nil {
 		return err

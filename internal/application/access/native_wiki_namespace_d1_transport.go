@@ -52,6 +52,12 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 		return &types.WikiMetadataReadBudgetError{}
 	}
 	parent.queries++
+	if parent.registeredRows >= 131072 {
+		return &types.WikiMetadataReadBudgetError{}
+	}
+	if err := parent.reserveEncoded(256); err != nil {
+		return err
+	}
 	if c.n.released >= types.NativeWikiNamespaceD1ReleasedAlive && c.n.released <= types.NativeWikiNamespaceD1ReleasedDenied && c.n.read != nil && !c.n.read.attempted {
 		if err := parent.reserve(1024+64+8, 1); err != nil {
 			return err
@@ -224,6 +230,15 @@ func (op *nativeDefaultNamespaceOperation) chargeD1ScopeCopies() error {
 		return nil
 	}
 	var bytes, count uint64
+	count += uint64(len(op.workspaces.tenantIDs) + len(op.workspaces.grants) + len(op.workspaces.grantList))
+	for _, id := range op.workspaces.kbFilter {
+		bytes += uint64(len(id))
+		count++
+	}
+	for id := range op.workspaces.kbFilterSet {
+		bytes += uint64(len(id))
+		count++
+	}
 	for id := range op.originKBs {
 		bytes += uint64(len(id))
 		count++
@@ -254,6 +269,34 @@ func (op *nativeDefaultNamespaceOperation) chargeD1ScopeCopies() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := op.d1.reserveEncoded(4*bytes + 256*count + 1024)
+	s.poison = errors.Join(s.poison, err)
+	return err
+}
+
+func (op *nativeDefaultNamespaceOperation) chargeD1WorkspaceIdentity(a *WebWorkspaceAccess) error {
+	if op.d1 == nil || a == nil {
+		return nil
+	}
+	bytes := uint64(1024 + 64*(len(a.tenantIDs)+len(a.grants)+len(a.grantList)))
+	for _, id := range a.kbFilter {
+		bytes += uint64(len(id)) + 64
+	}
+	for id := range a.kbFilterSet {
+		bytes += uint64(len(id)) + 64
+	}
+	if a.scope != nil {
+		bytes += uint64(64 * len(a.scope.TenantIDs))
+		for _, id := range a.scope.KnowledgeBaseIDs {
+			bytes += uint64(len(id)) + 64
+		}
+	}
+	if op.owner == nil {
+		return op.d1.reserveEncoded(bytes)
+	}
+	s := op.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err := op.d1.reserveEncoded(bytes)
 	s.poison = errors.Join(s.poison, err)
 	return err
 }
@@ -342,6 +385,9 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 		return fail(&types.WikiMetadataReadBudgetError{})
 	}
 	parent.ordinal++
+	if err := parent.reserveEncoded(1024); err != nil {
+		return fail(err)
+	}
 	terminal.predicate = types.NativeWikiNamespaceD1Predicate{Kind: kind, Phase: parent.phase, Ordinal: parent.ordinal, ReservedBytes: terminal.predicate.ReservedBytes}
 	terminal.headerOpen = true
 	terminal.attempted = false

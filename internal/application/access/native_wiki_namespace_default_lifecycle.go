@@ -710,6 +710,12 @@ func (p *nativeA0Pool) nReserveFacade(ctx context.Context, role NativeWikiNamesp
 		}
 		return nil, ErrForbidden
 	}
+	if d := p.provenance.n.d1; d != nil {
+		if err := d.reserveEncoded(2048); err != nil {
+			s.poison = errors.Join(s.poison, err)
+			return nil, err
+		}
+	}
 	n := &nativeDefaultNamespaceCall{id: id, kb: p.provenance.n.check.request.KB, queryCap: 1, read: &nativeDefaultNamespaceRead{}}
 	local := types.LocalSourceContentRead(ctx)
 	if role == NativeWikiNamespaceKBs {
