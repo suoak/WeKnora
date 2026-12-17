@@ -202,10 +202,7 @@ WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'
 	args := []any{ids}
 	var terminal NativeWikiNamespaceD1Terminal
 	var header NativeWikiNamespaceD1Header
-	selected, err := NativeWikiNamespaceD1Selected(db, db.Statement.Context)
-	if err != nil {
-		return err
-	}
+	selected := nativeD1ReadIssued(db)
 	if selected {
 		terminal, err = CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1ObservedAssetVersions)
 		if err != nil {
@@ -316,9 +313,28 @@ func CheckAssetDocumentRead(db *gorm.DB, id, kb string) (err error) {
 	if !AssetLifecycleGuardsEnabled(db) || id == "" {
 		return nil
 	}
-	current, err := readNativeAssetVersion(db, id, kb)
-	if err != nil {
-		return err
+	var current assetReadVersion
+	if nativeD1ReadIssued(db) {
+		current, err = readNativeAssetVersion(db, id, kb)
+		if err != nil {
+			return err
+		}
+	} else {
+		source, err := AssetSourceReadPredicate(db, "k")
+		if err != nil {
+			return err
+		}
+		if err = beginNativeNRead(db, kb, NativeWikiNamespaceNAssetSQL); err != nil {
+			return err
+		}
+		err = db.Raw(`SELECT k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
+FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
+WHERE k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (`+
+			source.SQL+`)`, id).Scan(&current).Error
+		err = endNativeNRead(db, kb, NativeWikiNamespaceNAssetSQL, err)
+		if err != nil {
+			return err
+		}
 	}
 	if current.TenantID == 0 || current.KBID == "" || (kb != "" && kb != current.KBID) {
 		return ErrAssetNotVisible
@@ -386,8 +402,7 @@ func readNativeAssetVersion(db *gorm.DB, id, kb string) (current assetReadVersio
 	}
 	where := `k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (` + source.SQL + `)`
 	if !selected {
-		err = db.Raw(`SELECT k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version FROM `+nativeD1AssetFrom+` WHERE `+where, id).Scan(&current).Error
-		return current, err
+		return current, ErrNativeWikiNamespaceD1
 	}
 	t, err := CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1AssetVersion)
 	if err != nil {

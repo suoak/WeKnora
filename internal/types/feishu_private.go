@@ -161,7 +161,13 @@ func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
 		if err := beginNativeWikiKBStep(db, kb, NativeWikiKBPrivateOwner); err != nil {
 			return "", err
 		}
-		owner, err := readNativePrivateOwner(db, kb)
+		var owner string
+		var err error
+		if nativeD1ReadIssued(db) {
+			owner, err = readNativePrivateOwner(db, kb)
+		} else {
+			err = db.Raw("SELECT owner_id FROM feishu_private_kbs WHERE kb_id=?", kb).Scan(&owner).Error
+		}
 		err = endNativeWikiKBStep(db, kb, NativeWikiKBPrivateOwner, err)
 		return owner, err
 	}
@@ -217,9 +223,7 @@ func readNativePrivateOwner(db *gorm.DB, kb string) (string, error) {
 		return "", err
 	}
 	if !selected {
-		var owner string
-		err := db.Raw("SELECT owner_id FROM feishu_private_kbs WHERE kb_id=?", kb).Scan(&owner).Error
-		return owner, err
+		return "", ErrNativeWikiNamespaceD1
 	}
 	t, err := CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1PrivateOwner)
 	if err != nil {

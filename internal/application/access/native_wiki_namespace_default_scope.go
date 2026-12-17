@@ -37,7 +37,16 @@ func (op *nativeDefaultNamespaceOperation) beginNativeReservationUse() (*webScop
 		state := op.owner.state
 		state.mu.Lock()
 		released := (state.phase == nativeA0Closed || op.d1 != nil && state.rootRead && state.phase == nativeA0Active) && !state.quarantined && state.releaseErr == nil && state.current == nil && state.driverInFlight == 0 && state.namespaceUses == 0 && !state.rootBusy && !state.pendingBegin
-		cause := errors.Join(state.poison, state.releaseErr, state.ctx.Err())
+		var cause error
+		if op.d1 != nil {
+			cause = errors.Join(state.poison, state.releaseErr)
+			if state.ctx == nil {
+				released = false
+				cause = errors.Join(cause, ErrNativeWikiNamespaceExpired)
+			} else {
+				cause = errors.Join(cause, state.ctx.Err())
+			}
+		}
 		state.mu.Unlock()
 		if !released {
 			if op.d1 != nil {

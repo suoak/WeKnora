@@ -187,6 +187,19 @@ func NativeWikiNamespaceD1Selected(db *gorm.DB, ctx context.Context) (bool, erro
 	return true, nil
 }
 
+// A pure branch discriminator only. The D1 reader must still authenticate the
+// exact nominal owner and enrollment before IO; a marker never grants a read.
+func nativeD1ReadIssued(db *gorm.DB) bool {
+	if db == nil || db.Config == nil || db.Statement == nil || db.Statement.Context == nil {
+		return false
+	}
+	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1 != 0 {
+		return true
+	}
+	c, _ := db.Plugins[nativeNEnrollmentKey].(*nativeNCarrier)
+	return c != nil && c.marker != nil && c.marker.d1 != 0
+}
+
 // CheckNativeWikiNamespaceD1RepositoryRead performs the exact pre-SQL
 // owner/subprofile/kind check and returns the fixed terminal handle. It is only
 // for the D1-selected repository branch; non-D1 profiles return an error.

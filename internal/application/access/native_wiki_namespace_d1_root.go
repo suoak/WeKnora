@@ -393,7 +393,10 @@ type nativeD1TxRequest struct {
 	cause   error
 }
 
-func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) (result error) {
+func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest, shortLifetimeEnd *context.CancelFunc) (result error) {
+	if shortLifetimeEnd == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
 	if r != nil {
 		defer func() { s.mu.Lock(); r.settled = true; r.cause = result; s.mu.Unlock(); s.signal() }()
 	}
@@ -429,7 +432,7 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) (result error) {
 		s.mu.Lock()
 		s.pendingBegin = false
 		s.tx = tx
-		s.endShortTx = end
+		*shortLifetimeEnd = end
 		cause = errors.Join(cause, s.ctx.Err(), c.ctx.Err())
 		if s.current != c || c.finished || c.finishing || s.phase != nativeA0Active || s.poison != nil {
 			cause = errors.Join(cause, s.poison, ErrNativeWikiNamespaceExpired)
@@ -444,7 +447,7 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) (result error) {
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
-	tx, end := s.tx, s.endShortTx
+	tx, end := s.tx, *shortLifetimeEnd
 	commit := s.phase == nativeA0Active && s.poison == nil && s.ctx.Err() == nil && c.ctx.Err() == nil
 	failedAdmission := c.admissionFailed && s.poison != nil
 	s.mu.Unlock()
@@ -467,7 +470,7 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) (result error) {
 		cause = errors.Join(cause, ErrNativeWikiNamespaceExpired)
 	}
 	s.tx = nil
-	s.endShortTx = nil
+	*shortLifetimeEnd = nil
 	s.rootBusy = false
 	c.endAcknowledged = true
 	c.endPending = false

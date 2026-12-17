@@ -81,7 +81,6 @@ type nativeA0State struct {
 	rootRead                                    bool
 	rootBusy                                    bool
 	d1Requests                                  chan *nativeD1TxRequest
-	endShortTx                                  context.CancelFunc
 	mu                                          sync.Mutex
 	phase                                       nativeA0Phase
 	token                                       *nativeA0Token
@@ -535,6 +534,9 @@ func (o *nativeWikiNamespaceA0Owner) close(commit bool, cause error) error {
 }
 
 func (s *nativeA0State) ownResources(root *sql.DB) {
+	// The sole owner retains each short-Tx cancellation lexically. It is never
+	// exposed through cleanup state or an operation/read callback.
+	var shortLifetimeEnd context.CancelFunc
 	if s.constructGate != nil {
 		<-s.constructGate
 	}
@@ -577,7 +579,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	for waiting {
 		select {
 		case request := <-s.d1Requests:
-			request.result <- s.ownD1ShortTx(request)
+			request.result <- s.ownD1ShortTx(request, &shortLifetimeEnd)
 		case <-s.release:
 			waiting = false
 		case <-s.ctx.Done():
@@ -604,7 +606,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 		changed := s.changed
 		s.mu.Unlock()
 		if abandoned {
-			_ = s.ownD1ShortTx(&nativeD1TxRequest{call: c, result: make(chan error, 1)})
+			_ = s.ownD1ShortTx(&nativeD1TxRequest{call: c, result: make(chan error, 1)}, &shortLifetimeEnd)
 			continue
 		}
 		if drained {
@@ -613,7 +615,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 		// Fencing does not disable the sole owner's fixed end receiver.
 		select {
 		case request := <-s.d1Requests:
-			request.result <- s.ownD1ShortTx(request)
+			request.result <- s.ownD1ShortTx(request, &shortLifetimeEnd)
 		case <-changed:
 		}
 	}
@@ -636,8 +638,8 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	if conn != nil {
 		completion = errors.Join(completion, conn.Close())
 	}
-	if s.endShortTx != nil {
-		s.endShortTx()
+	if shortLifetimeEnd != nil {
+		shortLifetimeEnd()
 	}
 	s.endLifetime()
 	completion = errors.Join(completion, s.deny.Close(), s.denyNil.Close())

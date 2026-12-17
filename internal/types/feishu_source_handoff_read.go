@@ -79,8 +79,7 @@ func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (result bool, err 
 	query := nativeD1HandoffProjection + nativeD1HandoffFrom + ` LIMIT 2`
 	var terminal NativeWikiNamespaceD1Terminal
 	var header NativeWikiNamespaceD1Header
-	selected, selectErr := NativeWikiNamespaceD1Selected(db, db.Statement.Context)
-	err = selectErr
+	selected := nativeD1ReadIssued(db)
 	if err == nil && selected {
 		terminal, err = CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1SourceHandoff)
 		if err == nil {

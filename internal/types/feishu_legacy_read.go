@@ -431,15 +431,13 @@ func loadNativeLegacyManagedTenant(db *gorm.DB, kbID string) (result uint64, err
 	if err := beginNativeWikiKBStep(db, kbID, NativeWikiKBTenant); err != nil {
 		return 0, err
 	}
-	selected, selectErr := NativeWikiNamespaceD1Selected(db, db.Statement.Context)
-	if selectErr != nil {
-		err = selectErr
-	} else if selected {
+	if nativeD1ReadIssued(db) {
 		valid.TenantID, err = readNativeD1ManagedTenant(db, kbID)
 	} else {
 		err = db.Raw(`SELECT k.tenant_id FROM knowledge_bases k JOIN tenants t ON t.id=k.tenant_id
 WHERE k.id=? AND k.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS NULL`, kbID).Scan(&valid).Error
 	}
+
 	err = endNativeWikiKBStep(db, kbID, NativeWikiKBTenant, err)
 	if err != nil {
 		return 0, err
