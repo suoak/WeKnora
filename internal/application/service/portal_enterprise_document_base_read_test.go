@@ -57,6 +57,7 @@ func TestB2AEnterpriseBaseActualTypedLegacyParity(t *testing.T) {
 				}
 				ctx := fixture.Key("A", 1, 1, true)
 				cause := errors.New("B2-A actual snapshot dependency")
+				dependencyFired := 0
 				operation, kb := types.DocumentRead, "public-kb"
 				switch mode {
 				case "resource_mismatch":
@@ -67,7 +68,8 @@ func TestB2AEnterpriseBaseActualTypedLegacyParity(t *testing.T) {
 					require.NoError(t, f.DB.Exec("UPDATE tenant_portal_configs SET status='draft' WHERE tenant_id=99").Error)
 				case "dependency":
 					require.NoError(t, f.DB.Callback().Query().Before("gorm:query").Register("test:b2a_snapshot_dependency", func(tx *gorm.DB) {
-						if tx.Statement.Table == "tenant_api_keys" {
+						if typed.calls+legacyCalls == 1 && tx.Statement.Table == "tenant_api_keys" {
+							dependencyFired++
 							_ = tx.AddError(cause)
 						}
 					}))
@@ -92,6 +94,7 @@ func TestB2AEnterpriseBaseActualTypedLegacyParity(t *testing.T) {
 				}
 				if mode == "dependency" {
 					require.ErrorIs(t, err, cause)
+					require.Equal(t, 1, dependencyFired, "actual downstream snapshot dependency must be reached after dispatch")
 				}
 				if mode == "canceled" {
 					require.ErrorIs(t, err, context.Canceled)
