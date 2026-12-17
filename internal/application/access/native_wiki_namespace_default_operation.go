@@ -224,6 +224,9 @@ func prepareNativeDefaultWebNamespaceMode(ctx context.Context, root *gorm.DB, re
 }
 
 func (op *nativeDefaultNamespaceOperation) captureOriginalNamespace(ctx context.Context) error {
+	if err := op.chargeD1ScopeCopies(); err != nil {
+		return err
+	}
 	scratch := op.newOriginalScratchScope()
 	if err := scratch.CheckKnowledgeBase(ctx, op.request.KB, op.originKBs[op.request.KB]); err != nil {
 		return err
@@ -235,6 +238,24 @@ func (op *nativeDefaultNamespaceOperation) captureOriginalNamespace(ctx context.
 		return err
 	}
 	scratch.observedMu.Lock()
+	if op.d1 != nil {
+		var bytes uint64
+		for id, b := range scratch.observed {
+			bytes += uint64(len(id)+len(b.kb)) + 256
+		}
+		for id, stamp := range scratch.nativeMaterials.observed {
+			bytes += uint64(len(id)+len(stamp)) + 128
+		}
+		s := op.owner.state
+		s.mu.Lock()
+		err := op.d1.reserveEncoded(2 * bytes)
+		s.poison = errors.Join(s.poison, err)
+		s.mu.Unlock()
+		if err != nil {
+			scratch.observedMu.Unlock()
+			return err
+		}
+	}
 	op.expectedDocs = cloneNativeMap(scratch.observed)
 	op.expectedMaterials = cloneNativeMap(scratch.nativeMaterials.observed)
 	op.initialWebVersion = scratch.observationVersion
@@ -510,6 +531,9 @@ func (op *nativeDefaultNamespaceOperation) openNamespaceLifetime(ctx context.Con
 	}
 	active := state.ctx
 	if !rootRead {
+		if err = op.chargeD1ScopeCopies(); err != nil {
+			return err
+		}
 		active = op.constructActiveScope(state.ctx)
 	}
 	var enrolled context.Context

@@ -410,6 +410,31 @@ func (p *nativeA0Pool) NativeWikiNamespaceNObservationBegin(ctx context.Context,
 		return b, p.nPoison(ErrForbidden)
 	}
 	n.events++
+	if d := p.provenance.n.d1; d != nil {
+		charge := uint64(512 + 4*(len(b.ID)+len(b.KB)+len(b.Owner)+len(b.Source)+len(b.Attempt)+len(b.Manifest)+len(b.FileHash)))
+		if err := d.reserveEncoded(charge); err != nil {
+			s.poison = errors.Join(s.poison, err)
+			s.mu.Unlock()
+			return b, err
+		}
+		if err := d.addAffected(1, b.KB, 0); err != nil {
+			s.poison = errors.Join(s.poison, err)
+			s.mu.Unlock()
+			return b, err
+		}
+		if err := d.addAffected(2, b.ID, 0); err != nil {
+			s.poison = errors.Join(s.poison, err)
+			s.mu.Unlock()
+			return b, err
+		}
+		if kind == types.NativeWikiNamespaceNHandoffRecord {
+			if err := d.addAffected(5, b.Source, 0); err != nil {
+				s.poison = errors.Join(s.poison, err)
+				s.mu.Unlock()
+				return b, err
+			}
+		}
+	}
 	n.records = append(n.records, nativeDefaultNamespaceRecord{kind, b})
 	s.mu.Unlock()
 	return b, nil
@@ -477,6 +502,11 @@ func (p *nativeA0Pool) NativeWikiNamespaceNHookEnter(db *gorm.DB, id, kb string,
 		c.n.tenant = row.TenantID
 	case *types.Knowledge:
 		c.n.tenant = row.TenantID
+		if d := p.provenance.n.d1; d != nil {
+			if err := d.chargeDocumentStamp(row); err != nil {
+				return p.nPoison(err)
+			}
+		}
 		c.n.docStamp = types.NativeWikiNamespaceDocumentStamp(row)
 		prefix := p.provenance.n.d1 != nil && p.state.rootRead && p.provenance.n.d1.phase == types.NativeWikiNamespaceD1PhasePrefix
 		if !prefix && c.n.docStamp != p.provenance.n.check.expectedMaterials[id] {

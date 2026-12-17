@@ -124,6 +124,16 @@ func (op *nativeDefaultNamespaceOperation) completeNamespace() (err error) {
 		return err
 	}
 	op.active.observedMu.Lock()
+	if op.d1 != nil {
+		state := op.owner.state
+		state.mu.Lock()
+		charge := op.d1.reserveEncoded(uint64(len(op.active.observed)) * 512)
+		state.mu.Unlock()
+		if charge != nil {
+			op.active.observedMu.Unlock()
+			return charge
+		}
+	}
 	union := maps.Clone(op.active.observed)
 	incomplete := op.active.coverageIncomplete
 	op.active.observedMu.Unlock()
@@ -141,6 +151,9 @@ func (op *nativeDefaultNamespaceOperation) completeNamespace() (err error) {
 	op.scope.observedMu.Unlock()
 	// Explicit field construction: scratch shares only immutable native original
 	// collaborators and owns all maps/mutex/channel; no service/scope lock copies.
+	if err = op.chargeD1ScopeCopies(); err != nil {
+		return err
+	}
 	scratch := &WebKnowledgeReadScope{nativeMaterials: &nativeDefaultMaterialRecords{expected: maps.Clone(op.expectedMaterials), observed: map[string]string{}}, workspaces: op.workspaces, kbs: maps.Clone(op.originKBs), lookup: op.scope.lookup, policy: nil, documents: op.scope.documents, selections: cloneNativeSelections(op.originSelections), observed: maps.Clone(union), graphSlots: make(chan struct{}, 4)}
 	scratch.d1 = op.d1
 	if err = scratch.ValidateOutput(rootScratchContext); err != nil {
@@ -169,6 +182,9 @@ func (op *nativeDefaultNamespaceOperation) completeNamespace() (err error) {
 		if err = op.d1.base.Err(); err != nil {
 			return err
 		}
+	}
+	if err = op.chargeD1LegacyCopies(); err != nil {
+		return err
 	}
 	prepared, err := types.PrepareNativeNamespaceLegacyUnion(op.legacy)
 	if err != nil {
@@ -423,6 +439,9 @@ func (op *nativeDefaultNamespaceOperation) validateOriginalScope(ctx context.Con
 			state.mu.Unlock()
 			state.signal()
 		}()
+		if err := op.chargeD1ScopeCopies(); err != nil {
+			return err
+		}
 		return op.newOriginalScratchScope().ValidateOutput(ctx)
 	}
 	defer use.finish()

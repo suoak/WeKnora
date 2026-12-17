@@ -69,6 +69,51 @@ func newNativeD1Parent(ctx context.Context, s *WebKnowledgeReadScope, r nativeDe
 		s.observedMu.Unlock()
 		return nil, &types.WikiMetadataReadBudgetError{}
 	}
+	d := &nativeD1NamespaceParent{affected: map[types.NativeWikiNamespaceD1Identity]struct{}{}}
+	if err := d.reserveEncoded(4*bytes + 256*count + 4096); err != nil {
+		s.observedMu.Unlock()
+		return nil, err
+	}
+	if err := types.CheckNativeWikiNamespaceD1Affected(ctx, d.affected); err != nil {
+		s.observedMu.Unlock()
+		return nil, err
+	}
+	if err := d.addAffected(1, r.KB, 0); err != nil {
+		s.observedMu.Unlock()
+		return nil, err
+	}
+	if err := d.addAffected(3, s.workspaces.principal.ID, 0); err != nil {
+		s.observedMu.Unlock()
+		return nil, err
+	}
+	for kb := range s.kbs {
+		if err := d.addAffected(1, kb, 0); err != nil {
+			s.observedMu.Unlock()
+			return nil, err
+		}
+	}
+	for _, tenant := range s.workspaces.tenantIDs {
+		if err := d.addAffected(4, "", tenant); err != nil {
+			s.observedMu.Unlock()
+			return nil, err
+		}
+	}
+	for _, id := range r.Sources {
+		if err := d.addAffected(2, id, 0); err != nil {
+			s.observedMu.Unlock()
+			return nil, err
+		}
+	}
+	for id, b := range s.observed {
+		if err := d.addAffected(2, id, 0); err != nil {
+			s.observedMu.Unlock()
+			return nil, err
+		}
+		if err := d.addAffected(1, b.kb, 0); err != nil {
+			s.observedMu.Unlock()
+			return nil, err
+		}
+	}
 	candidates := make(map[string]string, len(s.observed)+len(r.Sources))
 	for id, b := range s.observed {
 		candidates[id] = b.kb
@@ -84,7 +129,8 @@ func newNativeD1Parent(ctx context.Context, s *WebKnowledgeReadScope, r nativeDe
 		return nil, &types.WikiMetadataReadBudgetError{}
 	}
 	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
-	return &nativeD1NamespaceParent{base: limited, cancel: cancel, candidates: candidates, encoded: bytes}, nil
+	d.base, d.cancel, d.candidates = limited, cancel, candidates
+	return d, nil
 }
 
 func (op *nativeDefaultNamespaceOperation) openD1Prefix() error {
@@ -153,6 +199,9 @@ func (op *nativeDefaultNamespaceOperation) checkD1ReleasedLegacy(ctx context.Con
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if err := op.checkBinding(ctx); err != nil {
+		return err
+	}
+	if err := op.chargeD1LegacyCopies(); err != nil {
 		return err
 	}
 	return op.legacy.CheckReleased(op.owner.frame, op.original)

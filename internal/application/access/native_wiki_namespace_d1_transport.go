@@ -13,6 +13,7 @@ import (
 // callers cannot install one through a context or reset a consumed reservation.
 type nativeD1NamespaceParent struct {
 	originalUse                                              *webScopeUse
+	affected                                                 map[types.NativeWikiNamespaceD1Identity]struct{}
 	actualDriverQueries, registeredRows                      uint64
 	headerKinds, zeroFenceKinds, materialKinds, profileKinds [25]uint64
 	base, fork                                               context.Context
@@ -172,6 +173,107 @@ func (d *nativeD1NamespaceParent) reserve(raw, rows uint64) error {
 	return nil
 }
 
+// Called under the current state's lock, or before any lifetime exists.
+// Reservations are monotonic. These bound known copies, not all Go/SQLite heap.
+func (d *nativeD1NamespaceParent) reserveEncoded(bytes uint64) error {
+	if bytes > 32<<20 || d.encoded > (32<<20)-bytes {
+		return &types.WikiMetadataReadBudgetError{}
+	}
+	d.encoded += bytes
+	return nil
+}
+func (d *nativeD1NamespaceParent) addAffected(kind uint8, id string, tenant uint64) error {
+	if id == "" && tenant == 0 {
+		return nil
+	}
+	key := types.NativeWikiNamespaceD1Identity{Kind: kind, ID: id, Tenant: tenant}
+	if _, exists := d.affected[key]; exists {
+		return nil
+	}
+	if len(d.affected) >= 4096 || len(id) > 256 {
+		return &types.WikiMetadataReadBudgetError{}
+	}
+	if err := d.reserveEncoded(64 + uint64(len(id))); err != nil {
+		return err
+	}
+	d.affected[key] = struct{}{}
+	return nil
+}
+
+func (d *nativeD1NamespaceParent) chargeDocumentStamp(k *types.Knowledge) error {
+	s := d.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := d.addAffected(2, k.ID, 0); err != nil {
+		s.poison = errors.Join(s.poison, err)
+		return err
+	}
+	if err := d.addAffected(1, k.KnowledgeBaseID, 0); err != nil {
+		s.poison = errors.Join(s.poison, err)
+		return err
+	}
+	// Channel/FileHash byte conversions, streaming metadata input, hash output
+	// and the fixed stamp/record copies are reserved before hashing/allocation.
+	err := d.reserveEncoded(4*uint64(len(k.Channel)+len(k.FileHash)+len(k.Metadata)) + 512)
+	s.poison = errors.Join(s.poison, err)
+	return err
+}
+
+func (op *nativeDefaultNamespaceOperation) chargeD1ScopeCopies() error {
+	if op.d1 == nil {
+		return nil
+	}
+	var bytes, count uint64
+	for id := range op.originKBs {
+		bytes += uint64(len(id))
+		count++
+	}
+	for id, sel := range op.originSelections {
+		bytes += uint64(len(id))
+		count++
+		for _, v := range sel.IDs {
+			bytes += uint64(len(v))
+			count++
+		}
+	}
+	op.scope.observedMu.Lock()
+	for id, b := range op.scope.observed {
+		bytes += uint64(len(id) + len(b.kb))
+		count++
+	}
+	op.scope.observedMu.Unlock()
+	for id, b := range op.expectedDocs {
+		bytes += uint64(len(id) + len(b.kb))
+		count++
+	}
+	for id, stamp := range op.expectedMaterials {
+		bytes += uint64(len(id) + len(stamp))
+		count++
+	}
+	s := op.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err := op.d1.reserveEncoded(4*bytes + 256*count + 1024)
+	s.poison = errors.Join(s.poison, err)
+	return err
+}
+
+func (op *nativeDefaultNamespaceOperation) chargeD1LegacyCopies() error {
+	if op.d1 == nil {
+		return nil
+	}
+	count, bytes, err := op.legacy.D1CopyFootprint()
+	if err != nil {
+		return err
+	}
+	s := op.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err = op.d1.reserveEncoded(4*bytes + 1024*count + 1024)
+	s.poison = errors.Join(s.poison, err)
+	return err
+}
+
 func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.NativeWikiNamespaceD1Kind) error {
 	c, parent, err := p.d1Call(db)
 	if err != nil {
@@ -316,6 +418,9 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderDone(db *gorm.DB, h types.Nati
 			return fail(&types.WikiMetadataReadBudgetError{})
 		}
 		reserved := h.TotalBytes + 1024 + 64*columns*h.Count
+		if err := parent.reserveEncoded(4*h.TotalBytes + 1024 + 128*columns*h.Count); err != nil {
+			return fail(err)
+		}
 		if err := parent.reserve(reserved, h.Count); err != nil {
 			return fail(err)
 		}

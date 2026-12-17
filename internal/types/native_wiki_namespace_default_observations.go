@@ -100,6 +100,121 @@ type NativeDefaultLegacyObservationBinding struct {
 	active         bool
 }
 
+// Budget-only identity data, never an observation, grant or receipt.
+type NativeWikiNamespaceD1Identity struct {
+	Kind   uint8
+	ID     string
+	Tenant uint64
+}
+
+func CheckNativeWikiNamespaceD1Affected(ctx context.Context, targets map[NativeWikiNamespaceD1Identity]struct{}) error {
+	s, _ := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	if s == nil || targets == nil {
+		return ErrNativeWikiNamespaceD1
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	add := func(kind uint8, id string) error {
+		if id == "" {
+			return nil
+		}
+		key := NativeWikiNamespaceD1Identity{Kind: kind, ID: id}
+		if _, ok := targets[key]; !ok {
+			if len(targets) >= 4096 || len(id) > 256 {
+				return &WikiMetadataReadBudgetError{}
+			}
+			targets[key] = struct{}{}
+		}
+		return nil
+	}
+	for kb := range s.kb {
+		if err := add(1, kb); err != nil {
+			return err
+		}
+	}
+	for kb := range s.metadata {
+		if err := add(1, kb); err != nil {
+			return err
+		}
+	}
+	for id, kb := range s.documents {
+		if err := add(2, id); err != nil {
+			return err
+		}
+		if err := add(1, kb); err != nil {
+			return err
+		}
+	}
+	for id, kb := range s.handoffs {
+		if err := add(2, id); err != nil {
+			return err
+		}
+		if err := add(1, kb); err != nil {
+			return err
+		}
+	}
+	for id, v := range s.assetVersions {
+		if err := add(2, id); err != nil {
+			return err
+		}
+		if err := add(1, v.KBID); err != nil {
+			return err
+		}
+	}
+	for key, v := range s.nativeBindings {
+		if err := add(2, v.ID); err != nil {
+			return err
+		}
+		if err := add(1, v.KB); err != nil {
+			return err
+		}
+		if key.Kind == NativeWikiNamespaceNHandoffRecord {
+			if err := add(5, v.Source); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// Inspect before the existing union/scratch/merge map allocations. The count
+// covers both inputs; duplicate keys deliberately retain their copy charge.
+func (b *NativeDefaultLegacyObservationBinding) D1CopyFootprint() (count, bytes uint64, err error) {
+	if err = b.Check(); err != nil {
+		return
+	}
+	inspect := func(d nativeDefaultLegacyData) {
+		count += uint64(len(d.bindings) + len(d.kb) + len(d.metadata) + len(d.documents) + len(d.handoffs) + len(d.assets) + len(d.wiki))
+		for k, v := range d.bindings {
+			bytes += uint64(len(k.ID) + len(k.KB) + len(v.ID) + len(v.KB) + len(v.Owner) + len(v.Source) + len(v.Attempt) + len(v.Manifest) + len(v.FileHash))
+		}
+		for k := range d.kb {
+			bytes += uint64(len(k))
+		}
+		for k := range d.metadata {
+			bytes += uint64(len(k))
+		}
+		for k, v := range d.documents {
+			bytes += uint64(len(k) + len(v))
+		}
+		for k, v := range d.handoffs {
+			bytes += uint64(len(k) + len(v))
+		}
+		for k, v := range d.assets {
+			bytes += uint64(len(k) + len(v.KBID))
+		}
+	}
+	inspect(b.originalData)
+	b.fork.mu.Lock()
+	// Borrow the maps only under their real data-owner lock; do not clone here.
+	inspect(nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata})
+	if len(b.fork.wikiMetadata) != 0 {
+		err = ErrNativeWikiNamespaceD1
+	}
+	b.fork.mu.Unlock()
+	return
+}
+
 func (s *legacyReadScope) nativeDefaultStampLocked() nativeDefaultLegacyStamp {
 	return nativeDefaultLegacyStamp{s.nativeVersion, s.nativeEpoch, s.assetConflict, s.excluded}
 }

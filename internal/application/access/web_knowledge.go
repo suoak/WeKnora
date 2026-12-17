@@ -434,6 +434,11 @@ func (s *WebKnowledgeReadScope) checkDocumentAdmitted(use *webScopeUse, ctx cont
 		return ErrForbidden
 	}
 	binding := webDocumentBinding{tenant: k.TenantID, kb: k.KnowledgeBaseID, updated: k.UpdatedAt}
+	if s.d1 != nil {
+		if err := s.d1.chargeDocumentStamp(k); err != nil {
+			return err
+		}
+	}
 	record, recordErr := beginNativeDefaultWebRecord(use, ctx, s, k.ID, binding)
 	if recordErr != nil {
 		return recordErr

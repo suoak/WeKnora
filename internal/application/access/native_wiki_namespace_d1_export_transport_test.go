@@ -10,13 +10,15 @@ import (
 
 type NativeD1BasicLifetimeResultForTest struct {
 	Queries, Rows, Raw                       uint64
+	Encoded                                  uint64
+	Affected                                 int
 	DriverQueries, RegisteredRows            uint64
 	Headers, ZeroFences, Materials, Profiles [25]uint64
 	Lifetimes                                uint8
 }
 
 func nativeD1ResultForTest(d *nativeD1NamespaceParent) NativeD1BasicLifetimeResultForTest {
-	return NativeD1BasicLifetimeResultForTest{Queries: d.queries, Rows: d.rows, Raw: d.raw, DriverQueries: d.actualDriverQueries, RegisteredRows: d.registeredRows, Headers: d.headerKinds, ZeroFences: d.zeroFenceKinds, Materials: d.materialKinds, Profiles: d.profileKinds, Lifetimes: d.lifetimes}
+	return NativeD1BasicLifetimeResultForTest{Queries: d.queries, Rows: d.rows, Raw: d.raw, Encoded: d.encoded, Affected: len(d.affected), DriverQueries: d.actualDriverQueries, RegisteredRows: d.registeredRows, Headers: d.headerKinds, ZeroFences: d.zeroFenceKinds, Materials: d.materialKinds, Profiles: d.profileKinds, Lifetimes: d.lifetimes}
 }
 
 func NewNativeWikiD1ForTest(root *gorm.DB, ctx context.Context, kb string, ids []string) (*NativeWikiN1ForTest, error) {
