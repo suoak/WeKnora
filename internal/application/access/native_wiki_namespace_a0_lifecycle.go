@@ -77,6 +77,11 @@ func nativeA0IdentityValid(s *nativeA0State, identity *nativeA0Identity) bool {
 // non-reachability. The sole finalizer never dispatches retained policy/service/
 // factory/observation code, queries/closes the shared root, or acquires again.
 type nativeA0State struct {
+	d1                                          *nativeD1NamespaceParent
+	rootRead                                    bool
+	rootBusy                                    bool
+	d1Requests                                  chan *nativeD1TxRequest
+	endShortTx                                  context.CancelFunc
 	mu                                          sync.Mutex
 	phase                                       nativeA0Phase
 	token                                       *nativeA0Token
@@ -455,7 +460,7 @@ func (o *nativeWikiNamespaceA0Owner) activate() error {
 	s := o.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.phase != nativeA0Constructing || !s.inventory || s.tx == nil || s.poison != nil || s.ctx.Err() != nil {
+	if s.phase != nativeA0Constructing || !s.inventory || s.tx == nil && !s.rootRead || s.poison != nil || s.ctx.Err() != nil {
 		return ErrNativeWikiNamespaceExpired
 	}
 	s.phase = nativeA0Active
@@ -544,7 +549,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	s.initErr = err
 	closing := s.requested || s.ctx.Err() != nil
 	s.mu.Unlock()
-	if err == nil && !closing {
+	if err == nil && !closing && !s.rootRead {
 		// Lifetime is independent of the operation/query deadline. Only this
 		// sole worker ends it, AFTER consumer termination and tx completion.
 		s.mu.Lock()
@@ -558,14 +563,27 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 		s.mu.Unlock()
 		err = beginErr
 	}
+	if err == nil && !closing && s.d1 != nil {
+		err = s.checkD1Profile()
+		s.mu.Lock()
+		s.initErr = err
+		s.mu.Unlock()
+	}
 	if err != nil || closing {
 		s.fence(false, errors.Join(err, s.ctx.Err()))
 	}
 	close(s.ready)
-	select {
-	case <-s.release:
-	case <-s.ctx.Done():
-		s.fence(false, s.ctx.Err())
+	waiting := true
+	for waiting {
+		select {
+		case request := <-s.d1Requests:
+			request.result <- s.ownD1ShortTx(request.begin)
+		case <-s.release:
+			waiting = false
+		case <-s.ctx.Done():
+			s.fence(false, s.ctx.Err())
+			waiting = false
+		}
 	}
 	for {
 		s.mu.Lock()
@@ -595,6 +613,9 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	}
 	if conn != nil {
 		completion = errors.Join(completion, conn.Close())
+	}
+	if s.endShortTx != nil {
+		s.endShortTx()
 	}
 	s.endLifetime()
 	completion = errors.Join(completion, s.deny.Close(), s.denyNil.Close())
@@ -757,6 +778,13 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 	s.current = nil
 	s.poison = errors.Join(s.poison, readErr)
 	s.mu.Unlock()
+	if s.rootRead {
+		readErr = errors.Join(readErr, s.endD1Call())
+		s.mu.Lock()
+		c.err = readErr
+		s.poison = errors.Join(s.poison, readErr)
+		s.mu.Unlock()
+	}
 	c.cancel()
 	s.signal()
 	return readErr

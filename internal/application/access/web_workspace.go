@@ -276,7 +276,16 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 	ctx context.Context,
 	scope *types.KnowledgeScope,
 ) (*WebWorkspaceAccess, error) {
-	if r == nil || r.Users == nil || r.Members == nil || r.Tenants == nil {
+	if r == nil {
+		return nil, ErrForbidden
+	}
+	return r.resolveWithReaders(ctx, scope, r.Users, r.Members, r.Tenants)
+}
+
+func (r *WebWorkspaceAccessResolver) resolveWithReaders(ctx context.Context, scope *types.KnowledgeScope,
+	users WebUserLookup, members WebMembershipLookup, tenantReader WebTenantLookup,
+) (*WebWorkspaceAccess, error) {
+	if r == nil || users == nil || members == nil || tenantReader == nil {
 		return nil, ErrForbidden
 	}
 	p, caller, err := authenticateWebPrincipal(ctx)
@@ -293,7 +302,7 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 		}
 	}
 
-	user, err := r.Users.GetUserByID(ctx, p.ID)
+	user, err := users.GetUserByID(ctx, p.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +310,7 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 		return nil, ErrForbidden
 	}
 
-	currentMember, err := r.Members.GetMembership(ctx, p.ID, caller.TenantID)
+	currentMember, err := members.GetMembership(ctx, p.ID, caller.TenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +326,7 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 	var orderedGrants []WebWorkspaceGrant
 	switch {
 	case legacy, normalized.Mode == types.KnowledgeScopeModeCurrentWorkspace:
-		tenants, err := r.Tenants.GetTenantsByIDs(ctx, []uint64{caller.TenantID})
+		tenants, err := tenantReader.GetTenantsByIDs(ctx, []uint64{caller.TenantID})
 		if err != nil {
 			return nil, err
 		}
@@ -330,15 +339,15 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 		}}
 
 	case normalized.Mode == types.KnowledgeScopeModeSelected:
-		orderedGrants, err = r.resolveSelectedWorkspaces(
-			ctx, p.ID, caller.TenantID, currentMember, normalized.TenantIDs,
+		orderedGrants, err = r.resolveSelectedWorkspacesWithReaders(
+			ctx, p.ID, caller.TenantID, currentMember, normalized.TenantIDs, members, tenantReader,
 		)
 		if err != nil {
 			return nil, err
 		}
 
 	case normalized.Mode == types.KnowledgeScopeModeAllAccessibleWorkspaces:
-		orderedGrants, err = r.resolveAllAccessibleWorkspaces(ctx, p.ID, caller.TenantID)
+		orderedGrants, err = r.resolveAllAccessibleWorkspacesWithReaders(ctx, p.ID, caller.TenantID, members, tenantReader)
 		if err != nil {
 			return nil, err
 		}
@@ -387,12 +396,13 @@ func (r *WebWorkspaceAccessResolver) Resolve(
 	}, nil
 }
 
-func (r *WebWorkspaceAccessResolver) resolveSelectedWorkspaces(
+func (r *WebWorkspaceAccessResolver) resolveSelectedWorkspacesWithReaders(
 	ctx context.Context,
 	userID string,
 	currentTenantID uint64,
 	currentMember *types.TenantMember,
 	selectedIDs []uint64,
+	members WebMembershipLookup, tenantReader WebTenantLookup,
 ) ([]WebWorkspaceGrant, error) {
 	if len(selectedIDs) == 0 {
 		return nil, ErrForbidden
@@ -412,7 +422,7 @@ func (r *WebWorkspaceAccessResolver) resolveSelectedWorkspaces(
 			member = currentMember
 		} else {
 			var err error
-			member, err = r.Members.GetMembership(ctx, userID, tenantID)
+			member, err = members.GetMembership(ctx, userID, tenantID)
 			if err != nil {
 				return nil, err
 			}
@@ -431,7 +441,7 @@ func (r *WebWorkspaceAccessResolver) resolveSelectedWorkspaces(
 		lookupTenants = append(lookupTenants, currentTenantID)
 	}
 
-	tenants, err := r.Tenants.GetTenantsByIDs(ctx, lookupTenants)
+	tenants, err := tenantReader.GetTenantsByIDs(ctx, lookupTenants)
 	if err != nil {
 		return nil, err
 	}
@@ -446,12 +456,13 @@ func (r *WebWorkspaceAccessResolver) resolveSelectedWorkspaces(
 	return grants, nil
 }
 
-func (r *WebWorkspaceAccessResolver) resolveAllAccessibleWorkspaces(
+func (r *WebWorkspaceAccessResolver) resolveAllAccessibleWorkspacesWithReaders(
 	ctx context.Context,
 	userID string,
 	currentTenantID uint64,
+	members WebMembershipLookup, tenantReader WebTenantLookup,
 ) ([]WebWorkspaceGrant, error) {
-	memberships, err := r.Members.ListByUser(ctx, userID)
+	memberships, err := members.ListByUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -486,7 +497,7 @@ func (r *WebWorkspaceAccessResolver) resolveAllAccessibleWorkspaces(
 		return nil, ErrForbidden
 	}
 
-	tenants, err := r.Tenants.GetTenantsByIDs(ctx, candidateIDs)
+	tenants, err := tenantReader.GetTenantsByIDs(ctx, candidateIDs)
 	if err != nil {
 		return nil, err
 	}

@@ -22,6 +22,7 @@ type (
 	}
 	nativeDefaultNamespaceCompletion struct{ identity byte }
 	nativeDefaultNamespaceOperation  struct {
+		d1                                 *nativeD1NamespaceParent
 		namespaceChecked, namespaceRunning atomic.Bool
 		completing                         atomic.Bool
 		activeUse                          *webScopeUse
@@ -60,6 +61,12 @@ type (
 )
 
 func prepareNativeDefaultWebNamespace(ctx context.Context, root *gorm.DB, request nativeDefaultNamespaceRequest) (op *nativeDefaultNamespaceOperation, err error) {
+	return prepareNativeDefaultWebNamespaceMode(ctx, root, request, false)
+}
+func prepareNativeDefaultWebNamespaceD1(ctx context.Context, root *gorm.DB, request nativeDefaultNamespaceRequest) (*nativeDefaultNamespaceOperation, error) {
+	return prepareNativeDefaultWebNamespaceMode(ctx, root, request, true)
+}
+func prepareNativeDefaultWebNamespaceMode(ctx context.Context, root *gorm.DB, request nativeDefaultNamespaceRequest, d1 bool) (op *nativeDefaultNamespaceOperation, err error) {
 	if err = types.CheckNativeWikiNamespaceNPlainContext(ctx); err != nil {
 		return nil, err
 	}
@@ -123,8 +130,21 @@ func prepareNativeDefaultWebNamespace(ctx context.Context, root *gorm.DB, reques
 	if incomplete {
 		return nil, ErrWebKnowledgeCoverageIncomplete
 	}
-	if err = nativeDefaultOriginalLiveAdmission(scope, ctx); err != nil {
-		return nil, err
+	var parent *nativeD1NamespaceParent
+	if d1 {
+		parent, err = newNativeD1Parent(ctx, scope, request)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if op == nil {
+				parent.cancel()
+			}
+		}()
+	} else {
+		if err = nativeDefaultOriginalLiveAdmission(scope, ctx); err != nil {
+			return nil, err
+		}
 	}
 	reservation, err := scope.tryReserveNativeScope()
 	if err != nil {
@@ -135,6 +155,10 @@ func prepareNativeDefaultWebNamespace(ctx context.Context, root *gorm.DB, reques
 		return nil, errors.Join(err, reservation.release(scope))
 	}
 	op = &nativeDefaultNamespaceOperation{original: ctx, root: root, request: nativeDefaultNamespaceRequest{request.KB, slices.Clone(request.Sources)}, scope: scope, workspaces: scope.workspaces, resolver: resolver, reservation: reservation, legacy: legacy, completion: &nativeDefaultNamespaceCompletion{1}, services: services, grantIdentity: identity}
+	if parent != nil {
+		op.d1 = parent
+		parent.op = op
+	}
 	op.originWorkspace = captureNativeDefaultWorkspace(scope.workspaces)
 	op.originScopePointer = scope.workspaces.scope
 	op.originKBs = cloneNativeMap(scope.kbs)
@@ -152,9 +176,24 @@ func prepareNativeDefaultWebNamespace(ctx context.Context, root *gorm.DB, reques
 			panic(value)
 		}
 	}()
-	fork, err := legacy.Fork(ctx)
+	forkContext := ctx
+	if parent != nil {
+		forkContext = parent.base
+	}
+	fork, err := legacy.Fork(forkContext)
 	if err != nil {
 		return op, err
+	}
+	if parent != nil {
+		parent.fork = fork
+		parent.inventory = inventory
+		if err = op.openD1Prefix(); err != nil {
+			return op, err
+		}
+		fork = parent.ctx
+		if err = scope.workspaces.revalidateD1(fork, parent); err != nil {
+			return op, err
+		}
 	}
 	if err = op.validateOriginalScope(fork); err != nil {
 		return op, err
@@ -174,8 +213,21 @@ func prepareNativeDefaultWebNamespace(ctx context.Context, root *gorm.DB, reques
 	op.expectedMaterials = cloneNativeMap(rootScratch.nativeMaterials.observed)
 	op.initialWebVersion = rootScratch.observationVersion
 	rootScratch.observedMu.Unlock()
-	if err = legacy.CheckReleased(root, ctx); err != nil {
+	if parent != nil {
+		err = op.checkD1ReleasedLegacy(fork)
+	} else {
+		err = legacy.CheckReleased(root, ctx)
+	}
+	if err != nil {
 		return op, err
+	}
+	if parent != nil {
+		if err = op.closeD1Prefix(nil); err != nil {
+			return op, err
+		}
+		parent.phase = types.NativeWikiNamespaceD1PhaseFrame
+		parent.lifetimes++
+		fork = parent.fork
 	}
 	if err = op.openNamespaceFrame(fork, inventory); err != nil {
 		return op, err
@@ -257,7 +309,9 @@ func (op *nativeDefaultNamespaceOperation) checkBinding(ctx context.Context) err
 	if !reflect.DeepEqual(identity, op.grantIdentity) {
 		return ErrForbidden
 	}
-	if op.active != nil && ctx != op.original && (ctx.Value(types.WebKnowledgeAccessContextKey) != op.active || ctx.Value(types.WebWorkspaceAccessContextKey) != op.active.workspaces) {
+	rootD1 := op.d1 != nil && op.owner != nil && op.owner.state.rootRead
+	rootContext := rootD1 && ctx.Value(types.WebKnowledgeAccessContextKey) == op.scope && ctx.Value(types.WebWorkspaceAccessContextKey) == op.workspaces
+	if op.active != nil && ctx != op.original && !rootContext && (ctx.Value(types.WebKnowledgeAccessContextKey) != op.active || ctx.Value(types.WebWorkspaceAccessContextKey) != op.active.workspaces) {
 		return ErrForbidden
 	}
 	if op.active != nil {
@@ -266,6 +320,10 @@ func (op *nativeDefaultNamespaceOperation) checkBinding(ctx context.Context) err
 		}
 		activeValues := [5]any{op.activeResolver.Users, op.activeResolver.Members, op.activeResolver.Tenants, op.active.lookup, op.active.documents}
 		expected := [5]any{op.users, op.members, op.tenants, op.kbs, op.documents}
+		if rootD1 {
+			r := op.d1.frameReaders
+			expected = [5]any{r.users, r.members, r.tenants, r.kbs, r.documents}
+		}
 		for i, value := range activeValues {
 			if !nativeDefaultExactFacade(value, NativeWikiNamespaceA0Role(i+1)) || value != expected[i] {
 				return ErrForbidden
@@ -317,10 +375,17 @@ func (op *nativeDefaultNamespaceOperation) abort(cause error) error {
 		err = errors.Join(err, op.reservation.release(op.scope))
 	}
 	op.finished.Store(true)
+	if op.d1 != nil {
+		op.d1.cancel()
+	}
 	return err
 }
 
 func (op *nativeDefaultNamespaceOperation) openNamespaceFrame(ctx context.Context, inventory *types.NativeWikiKBGuardInventory) error {
+	return op.openNamespaceLifetime(ctx, inventory, false)
+}
+
+func (op *nativeDefaultNamespaceOperation) openNamespaceLifetime(ctx context.Context, inventory *types.NativeWikiKBGuardInventory, rootRead bool) error {
 	root := op.root
 	pool, err := nativeA0Root(root)
 	if err != nil {
@@ -333,14 +398,25 @@ func (op *nativeDefaultNamespaceOperation) openNamespaceFrame(ctx context.Contex
 	limited, cancel := context.WithTimeout(ctx, 5*time.Second)
 	life, end := context.WithCancel(context.Background())
 	state := &nativeA0State{phase: nativeA0Constructing, token: &nativeA0Token{1}, cancel: cancel, lifetime: life, endLifetime: end, ready: make(chan struct{}), release: make(chan struct{}), changed: make(chan struct{}), done: make(chan struct{})}
+	if op.d1 != nil {
+		state.d1 = op.d1
+		state.rootRead = rootRead
+		if rootRead {
+			state.d1Requests = make(chan *nativeD1TxRequest)
+		}
+	}
 	gate := make(chan struct{})
 	state.constructGate = gate
 	state.identity = &nativeA0Identity{state, state.token, 1}
 	state.ctx = context.WithValue(limited, nativeA0FrameKey{}, state.identity)
 	state.initDenials()
 	provenance := &nativeA0Provenance{protocol: types.NativeWikiNamespaceProtocolN, identity: state.identity, root: root, rootPool: pool, rootConfig: root.Config, dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn, n: &nativeDefaultNamespaceProfile{inventory: inventory, services: op.services, identity: op.grantIdentity, original: op.original, check: op}}
+	provenance.n.d1 = op.d1
 	owner := &nativeWikiNamespaceA0Owner{identity: state.identity, state: state, provenance: provenance, grace: nativeA0CleanupGrace}
 	op.owner = owner
+	if op.d1 != nil {
+		op.d1.owner = owner
+	}
 	gateOpened := false
 	go state.ownResources(pool)
 	defer func() {
@@ -401,8 +477,16 @@ func (op *nativeDefaultNamespaceOperation) openNamespaceFrame(ctx context.Contex
 	if op.documents, err = documentFactory.NativeWikiNamespaceNDocuments(frame); err != nil {
 		return err
 	}
-	active := op.constructActiveScope(state.ctx)
-	enrolled, err := types.EnrollNativeWikiNamespaceNContext(active, inventory)
+	active := state.ctx
+	if !rootRead {
+		active = op.constructActiveScope(state.ctx)
+	}
+	var enrolled context.Context
+	if op.d1 != nil {
+		enrolled, err = types.EnrollNativeWikiNamespaceND1Context(active, inventory, op.d1.phase)
+	} else {
+		enrolled, err = types.EnrollNativeWikiNamespaceNContext(active, inventory)
+	}
 	if err != nil {
 		return err
 	}
@@ -417,6 +501,13 @@ func (op *nativeDefaultNamespaceOperation) openNamespaceFrame(ctx context.Contex
 	frame.Statement.DB = frame
 	provenance.frameConfig = frame.Config
 	op.activeContext = enrolled
+	if op.d1 != nil {
+		op.d1.ctx = enrolled
+		op.d1.readers = nativeD1NamespaceReaders{op.users, op.members, op.tenants, op.kbs, op.documents}
+		if !rootRead {
+			op.d1.frameReaders = op.d1.readers
+		}
+	}
 	close(gate)
 	gateOpened = true
 	select {

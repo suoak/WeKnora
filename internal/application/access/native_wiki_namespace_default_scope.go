@@ -30,11 +30,13 @@ func (op *nativeDefaultNamespaceOperation) beginNativeReservationUse() (*webScop
 		select {
 		case <-op.owner.state.done:
 		default:
-			return nil, ErrNativeWikiNamespaceExpired
+			if op.d1 == nil || !op.owner.state.rootRead {
+				return nil, ErrNativeWikiNamespaceExpired
+			}
 		}
 		state := op.owner.state
 		state.mu.Lock()
-		released := state.phase == nativeA0Closed && !state.quarantined && state.releaseErr == nil && state.current == nil && state.driverInFlight == 0 && state.namespaceUses == 0
+		released := (state.phase == nativeA0Closed || op.d1 != nil && state.rootRead && state.phase == nativeA0Active) && !state.quarantined && state.releaseErr == nil && state.current == nil && state.driverInFlight == 0 && state.namespaceUses == 0
 		state.mu.Unlock()
 		if !released {
 			return nil, ErrNativeWikiNamespaceExpired
@@ -63,6 +65,7 @@ func (op *nativeDefaultNamespaceOperation) constructActiveScope(ctx context.Cont
 	incomplete := op.reservation.stamp.incomplete
 	active := &WebKnowledgeReadScope{workspaces: workspace, kbs: maps.Clone(op.originKBs), lookup: op.kbs, documents: op.documents, selections: cloneNativeSelections(op.originSelections), observed: observed, observationVersion: version, coverageEpoch: epoch, coverageIncomplete: incomplete, graphSlots: make(chan struct{}, 4)}
 	active.nativeDefault = op
+	active.d1 = op.d1
 	active.nativeMaterials = &nativeDefaultMaterialRecords{expected: maps.Clone(op.expectedMaterials), observed: map[string]string{}}
 	op.active = active
 	op.activeWorkspace = workspace
@@ -213,7 +216,7 @@ func (op *nativeDefaultNamespaceOperation) newOriginalScratchScope() *WebKnowled
 	observed := maps.Clone(op.scope.observed)
 	version := op.scope.observationVersion
 	op.scope.observedMu.Unlock()
-	return &WebKnowledgeReadScope{nativeMaterials: &nativeDefaultMaterialRecords{observed: map[string]string{}}, workspaces: op.workspaces, kbs: maps.Clone(op.originKBs), lookup: op.scope.lookup, documents: op.scope.documents, selections: cloneNativeSelections(op.originSelections), observed: observed, observationVersion: version, graphSlots: make(chan struct{}, 4)}
+	return &WebKnowledgeReadScope{d1: op.d1, nativeMaterials: &nativeDefaultMaterialRecords{observed: map[string]string{}}, workspaces: op.workspaces, kbs: maps.Clone(op.originKBs), lookup: op.scope.lookup, documents: op.scope.documents, selections: cloneNativeSelections(op.originSelections), observed: observed, observationVersion: version, graphSlots: make(chan struct{}, 4)}
 }
 
 func (op *nativeDefaultNamespaceOperation) validateActiveFrame() (err error) {
@@ -361,6 +364,9 @@ func (op *nativeDefaultNamespaceOperation) validateOriginalScope(ctx context.Con
 		return err
 	}
 	defer use.finish()
+	if op.d1 != nil {
+		return op.newOriginalScratchScope().ValidateOutput(ctx)
+	}
 	return op.scope.validateOutputAdmitted(use, ctx)
 }
 

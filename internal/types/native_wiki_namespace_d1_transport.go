@@ -160,24 +160,35 @@ func CheckNativeWikiNamespaceD1RepositoryRead(db *gorm.DB, ctx context.Context, 
 }
 
 func (t *nativeD1Terminal) pool() (nativeNamespaceNLifecyclePool, *gorm.DB, error) {
-	if t == nil || t.db == nil || t.db.Config == nil || t.db.Statement == nil || t.ctx == nil || t.db.Statement.Context != t.ctx || !t.kind.valid() {
+	if t == nil || t.db == nil || t.db.Config == nil || t.db.Statement == nil {
 		return nil, nil, ErrNativeWikiNamespaceD1
+	}
+	db := t.db
+	var owner nativeNamespaceNLifecyclePool
+	if nativeNamespaceExactPool(db.Statement.ConnPool) && db.ConnPool == db.Statement.ConnPool {
+		owner, _ = db.Statement.ConnPool.(nativeNamespaceNLifecyclePool)
+	}
+	if owner == nil {
+		return nil, nil, ErrNativeWikiNamespaceD1
+	}
+	if t.ctx == nil || db.Statement.Context != t.ctx || !t.kind.valid() {
+		return owner, db, ErrNativeWikiNamespaceD1
 	}
 	if err := t.ctx.Err(); err != nil {
-		return nil, nil, err
+		return owner, db, err
 	}
-	selected, err := selectNativeNamespaceProtocol(t.db)
+	selected, err := selectNativeNamespaceProtocol(db)
 	if err != nil {
-		return nil, nil, err
+		return owner, db, err
 	}
-	if selected.protocol != NativeWikiNamespaceProtocolN || selected.n == nil {
-		return nil, nil, ErrNativeWikiNamespaceD1
+	if selected.protocol != NativeWikiNamespaceProtocolN || selected.n != owner {
+		return owner, db, ErrNativeWikiNamespaceD1
 	}
 	m, ok := t.ctx.Value(nativeNContextKey{}).(*nativeNMarker)
-	if !ok || m == nil || m.d1 == 0 || !m.d1.valid() || m.pool == nil || m.pool != selected.n {
-		return selected.n, t.db, ErrNativeWikiNamespaceD1
+	if !ok || m == nil || !m.d1.valid() || m.pool != owner {
+		return owner, db, ErrNativeWikiNamespaceD1
 	}
-	return selected.n, t.db, nil
+	return owner, db, nil
 }
 
 // The terminal methods deliberately route every identifiable call through the

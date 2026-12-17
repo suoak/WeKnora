@@ -51,6 +51,7 @@ type WebDocumentLookup interface {
 // after agent/request intersection. Its workspace and ACL facts are reloaded
 // at every boundary. It never becomes a tenant role or a write grant.
 type WebKnowledgeReadScope struct {
+	d1                 *nativeD1NamespaceParent
 	nativeDefault      *nativeDefaultNamespaceOperation
 	nativeMaterials    *nativeDefaultMaterialRecords
 	workspaces         *WebWorkspaceAccess
@@ -147,7 +148,7 @@ func (s *WebKnowledgeReadScope) checkLoadedKBAdmitted(use *webScopeUse, ctx cont
 		kb.PrivateOwnerID != "" && kb.PrivateOwnerID != s.workspaces.Caller().UserID {
 		return ErrForbidden
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return err
 	}
 	if s.policy != nil {
@@ -173,7 +174,7 @@ func (s *WebKnowledgeReadScope) contextAdmitted(use *webScopeUse, ctx context.Co
 	if s == nil || s.workspaces == nil {
 		return nil, ErrForbidden
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return nil, err
 	}
 	return context.WithValue(ctx, types.WebKnowledgeAccessContextKey, s), nil
@@ -191,7 +192,7 @@ func WebKnowledgeReadScopeFromContext(ctx context.Context) (*WebKnowledgeReadSco
 		return nil, true, err
 	}
 	defer use.finish()
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return nil, true, err
 	}
 	return s, true, nil
@@ -260,7 +261,7 @@ func (s *WebKnowledgeReadScope) checkKnowledgeBaseAdmitted(use *webScopeUse, ctx
 	if s == nil || s.lookup == nil || tenant == 0 || s.kbs[id] != tenant {
 		return ErrForbidden
 	}
-	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, id)
+	kb, err := s.readKBForNamespace(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -313,7 +314,7 @@ func (s *WebKnowledgeReadScope) sourceMetadataAdmitted(use *webScopeUse, ctx con
 	if err := s.checkKnowledgeBaseAdmitted(use, ctx, id, owner); err != nil {
 		return nil, err
 	}
-	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, id)
+	kb, err := s.readKBForNamespace(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -328,7 +329,7 @@ func (s *WebKnowledgeReadScope) sourceMetadataAdmitted(use *webScopeUse, ctx con
 	if tenant == nil || tenant.ID != owner || !isActiveWebTenant(tenant, owner) {
 		return nil, ErrForbidden
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return nil, err
 	}
 	return map[string]string{
@@ -357,7 +358,7 @@ func (s *WebKnowledgeReadScope) documentsAdmitted(use *webScopeUse, ctx context.
 	if s.policy == nil {
 		return WebDocumentSelection{Mode: WebDocumentsInherit}, nil
 	}
-	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, id)
+	kb, err := s.readKBForNamespace(ctx, id)
 	if err != nil {
 		return WebDocumentSelection{}, err
 	}
@@ -485,7 +486,7 @@ func (s *WebKnowledgeReadScope) checkSourceDocumentsAdmitted(use *webScopeUse, c
 		return ErrForbidden
 	}
 	return CheckDerivedSources(sourceIDs, func(id string) error {
-		row, err := s.documents.GetKnowledgeByIDOnly(ctx, id)
+		row, err := s.readDocumentForNamespace(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -518,7 +519,7 @@ func (s *WebKnowledgeReadScope) checkReferencesAdmitted(use *webScopeUse, ctx co
 		if reference == nil || reference.KnowledgeID == "" || reference.KnowledgeBaseID == "" {
 			return ErrForbidden
 		}
-		row, err := s.documents.GetKnowledgeByIDOnly(ctx, reference.KnowledgeID)
+		row, err := s.readDocumentForNamespace(ctx, reference.KnowledgeID)
 		if err != nil {
 			return err
 		}
@@ -633,7 +634,7 @@ func CheckWebHistoryMessage(ctx context.Context, message *types.Message) error {
 		return err
 	}
 	defer use.finish()
-	if err := scope.workspaces.Revalidate(ctx); err != nil {
+	if err := scope.revalidateNamespace(ctx); err != nil {
 		return err
 	}
 	if message.Role == "user" {
@@ -725,7 +726,7 @@ func (s *WebKnowledgeReadScope) validateOutputAdmitted(use *webScopeUse, ctx con
 	if incomplete {
 		return ErrWebKnowledgeCoverageIncomplete
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return err
 	}
 	for id, original := range s.selections {
@@ -757,7 +758,7 @@ func (s *WebKnowledgeReadScope) validateOutputAdmitted(use *webScopeUse, ctx con
 		return ErrForbidden
 	}
 	for _, id := range ids {
-		row, err := s.documents.GetKnowledgeByIDOnly(ctx, id)
+		row, err := s.readDocumentForNamespace(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -768,7 +769,7 @@ func (s *WebKnowledgeReadScope) validateOutputAdmitted(use *webScopeUse, ctx con
 			return err
 		}
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return err
 	}
 	s.observedMu.Lock()

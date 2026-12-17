@@ -7,6 +7,71 @@ import (
 	"gorm.io/gorm"
 )
 
+// Pure preclone D1 inspection. Prior wiki page observations require the later
+// page-proof stage and cannot be erased or represented as already checked.
+func CheckNativeWikiNamespaceD1PlainObservations(ctx context.Context) (uint64, uint64, error) {
+	if ctx == nil {
+		return 0, 0, ErrNativeWikiKBNilContext
+	}
+	s, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	if !ok || s == nil {
+		return 0, 0, ErrNativeWikiNamespaceD1
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.wikiMetadata) != 0 || s.assetConflict || s.excluded {
+		return 0, 0, ErrNativeWikiNamespaceD1
+	}
+	count := uint64(len(s.nativeBindings) + len(s.kb) + len(s.metadata) + len(s.documents) + len(s.handoffs) + len(s.assetVersions))
+	if count > 4096 {
+		return count, 0, &WikiMetadataReadBudgetError{}
+	}
+	var bytes uint64
+	add := func(values ...string) bool {
+		for _, v := range values {
+			if len(v) > 256 {
+				return false
+			}
+			bytes += uint64(len(v))
+			if bytes > 1<<20 {
+				return false
+			}
+		}
+		return true
+	}
+	for k, v := range s.nativeBindings {
+		if !add(k.ID, k.KB, v.ID, v.KB, v.Owner, v.Source, v.Attempt, v.Manifest, v.FileHash) {
+			return count, bytes, &WikiMetadataReadBudgetError{}
+		}
+	}
+	for k := range s.kb {
+		if !add(k) {
+			return count, bytes, &WikiMetadataReadBudgetError{}
+		}
+	}
+	for k := range s.metadata {
+		if !add(k) {
+			return count, bytes, &WikiMetadataReadBudgetError{}
+		}
+	}
+	for k, v := range s.documents {
+		if !add(k, v) {
+			return count, bytes, &WikiMetadataReadBudgetError{}
+		}
+	}
+	for k, v := range s.handoffs {
+		if !add(k, v) {
+			return count, bytes, &WikiMetadataReadBudgetError{}
+		}
+	}
+	for k, v := range s.assetVersions {
+		if !add(k, v.KBID) {
+			return count, bytes, &WikiMetadataReadBudgetError{}
+		}
+	}
+	return count, bytes, nil
+}
+
 // Data-owner accounting only. Neither a snapshot nor a prepared merge confers
 // source authority; scratch validation must use the original released root.
 type (

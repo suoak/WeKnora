@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 
@@ -11,6 +12,18 @@ import (
 // The ledger is shared by all three lifetimes. It is private to this operation;
 // callers cannot install one through a context or reset a consumed reservation.
 type nativeD1NamespaceParent struct {
+	base, fork                  context.Context
+	cancel                      context.CancelFunc
+	inventory                   *types.NativeWikiKBGuardInventory
+	candidates                  map[string]string
+	lifetimes                   uint8
+	encoded                     uint64
+	ctx                         context.Context
+	txAttempts                  uint64
+	op                          *nativeDefaultNamespaceOperation
+	readers                     nativeD1NamespaceReaders
+	frameReaders                nativeD1NamespaceReaders
+	owner                       *nativeWikiNamespaceA0Owner
 	phase                       types.NativeWikiNamespaceD1Phase
 	raw, rows, queries, ordinal uint64
 }
@@ -97,6 +110,10 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 	defer s.mu.Unlock()
 	fail := func(e error) error { s.poison = errors.Join(s.poison, e); return e }
 	frontier, _ := d1Frontier(kind)
+	roleOK := kind == types.NativeWikiNamespaceD1User && c.role == NativeWikiNamespaceA0Users || (kind == types.NativeWikiNamespaceD1MemberGet || kind == types.NativeWikiNamespaceD1MemberList) && c.role == NativeWikiNamespaceA0Members || kind == types.NativeWikiNamespaceD1Tenants && c.role == NativeWikiNamespaceA0Tenants
+	if !roleOK {
+		return fail(types.ErrNativeWikiNamespaceD1)
+	}
 	if frontier == 0 || s.current != c || s.phase != nativeA0Active || s.poison != nil || c.ctx.Err() != nil || c.n.read == nil || c.n.read.attempted {
 		return fail(errors.Join(types.ErrNativeWikiNamespaceD1, c.ctx.Err()))
 	}
