@@ -39,6 +39,7 @@ const (
 
 type d1EngineReceipt struct {
 	Case                                                               string
+	TargetTable, TargetColumn                                          string
 	PayloadBytes, HeapBytes, FileBytes                                 int64
 	StorageClass                                                       string
 	Queries, DriverQueries, RegisteredRows, HeaderCount, MaterialCount uint64
@@ -528,16 +529,34 @@ func TestD1EngineChild(t *testing.T) {
 	f := n1RealOnDB(t, true, root)
 	r := d1EngineReceipt{Case: name}
 	kind := types.NativeWikiNamespaceD1User
-	table, column, id := "users", "email", "B"
+	table, column, id := "users", "avatar", "B"
 	switch name {
 	case "kb_text_nul":
 		table, column, id = "knowledge_bases", "name", "public-kb"
 		kind = types.NativeWikiNamespaceD1KnowledgeBase
 	case "document_blob_invalid":
-		table, column, id = "knowledges", "title", "public-doc"
+		table, column, id = "knowledges", "description", "public-doc"
 		kind = types.NativeWikiNamespaceD1Document
 	}
 	if name != "small_full_namespace" {
+		r.TargetTable, r.TargetColumn = table, column
+		// Verify the real migrated schema before this test-only substitution.
+		// Indexed email and trigger-encoded title failures remain old evidence;
+		// no schema/index/trigger is removed to accommodate a large value.
+		var modeledColumn int
+		require.NoError(t, f.db.Raw("SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?", table, column).Row().Scan(&modeledColumn))
+		require.Equal(t, 1, modeledColumn)
+		if table == "users" {
+			var indexedAvatar int
+			require.NoError(t, f.db.Raw("SELECT COUNT(*) FROM sqlite_schema WHERE type='index' AND tbl_name='users' AND lower(COALESCE(sql,'')) LIKE '%avatar%'").Row().Scan(&indexedAvatar))
+			require.Zero(t, indexedAvatar)
+		}
+		if table == "knowledges" {
+			var canonicalTrigger string
+			require.NoError(t, f.db.Raw("SELECT sql FROM sqlite_schema WHERE type='trigger' AND name='knowhub_knowledge_clock_update'").Row().Scan(&canonicalTrigger))
+			require.Contains(t, canonicalTrigger, "json_array(NEW.title")
+			require.NotContains(t, strings.ToLower(canonicalTrigger), "description")
+		}
 		// Populate before applying the engine cap; payload references do not
 		// escape this block. Fixture size and storage type are checked in SQL.
 		func() {
