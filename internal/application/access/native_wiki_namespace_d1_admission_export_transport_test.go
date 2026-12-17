@@ -15,6 +15,7 @@ type NativeD1PrefixForTest struct {
 }
 type NativeD1AdmissionStateForTest struct {
 	Busy, Tx, Current, Pending, Quarantined bool
+	EndPending, EndAcknowledged             bool
 	Queries                                 uint64
 }
 
@@ -76,7 +77,18 @@ func (h *NativeD1PrefixForTest) KB(id string) (*types.KnowledgeBase, error) {
 func (h *NativeD1PrefixForTest) Document(id string) (*types.Knowledge, error) {
 	return h.op.documents.GetKnowledgeByIDOnly(h.Context(), id)
 }
-func (h *NativeD1PrefixForTest) Abort(e error) error   { return h.op.abort(e) }
+func (h *NativeD1PrefixForTest) Abort(e error) error { return h.op.abort(e) }
+func (h *NativeD1PrefixForTest) OwnerClose(commit bool, cause error) error {
+	return h.op.owner.close(commit, cause)
+}
+func (h *NativeD1PrefixForTest) ReservationUse() error {
+	use, err := h.op.beginNativeReservationUse()
+	if err != nil {
+		return err
+	}
+	use.finish()
+	return nil
+}
 func (h *NativeD1PrefixForTest) Done() <-chan struct{} { return h.op.owner.state.done }
 func (h *NativeD1PrefixForTest) Cancel()               { h.op.d1.cancel() }
 func (h *NativeD1PrefixForTest) AttemptFrame() error {
@@ -92,8 +104,14 @@ func (h *NativeD1PrefixForTest) Snapshot() NativeD1AdmissionStateForTest {
 	s := h.op.owner.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return NativeD1AdmissionStateForTest{s.rootBusy, s.tx != nil, s.current != nil, s.pendingBegin, s.quarantined, s.d1.queries}
+	r := NativeD1AdmissionStateForTest{Busy: s.rootBusy, Tx: s.tx != nil, Current: s.current != nil, Pending: s.pendingBegin, Quarantined: s.quarantined, Queries: s.d1.queries}
+	if s.current != nil {
+		r.EndPending = s.current.endPending
+		r.EndAcknowledged = s.current.endAcknowledged
+	}
+	return r
 }
+
 func (h *NativeD1PrefixForTest) CancelReservedBeforeDelivery() error {
 	p := h.op.owner.frame.Statement.ConnPool.(*nativeA0Pool)
 	c, err := p.nReserveFacade(h.Context(), NativeWikiNamespaceA0Users, h.op.workspaces.principal.ID)

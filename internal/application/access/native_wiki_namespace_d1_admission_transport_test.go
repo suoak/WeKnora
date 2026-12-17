@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,10 +31,14 @@ type d1AdmissionBarrier struct {
 	pauseEnd               atomic.Bool
 	endEntered, endRelease chan struct{}
 	endOnce, endReleased   sync.Once
+	pauseRowsClose         atomic.Bool
+	rowEntered, rowRelease chan struct{}
+	rowOnce, rowReleased   sync.Once
 }
 
-func (b *d1AdmissionBarrier) unblock()    { b.released.Do(func() { close(b.release) }) }
-func (b *d1AdmissionBarrier) unblockEnd() { b.endReleased.Do(func() { close(b.endRelease) }) }
+func (b *d1AdmissionBarrier) unblock()     { b.released.Do(func() { close(b.release) }) }
+func (b *d1AdmissionBarrier) unblockEnd()  { b.endReleased.Do(func() { close(b.endRelease) }) }
+func (b *d1AdmissionBarrier) unblockRows() { b.rowReleased.Do(func() { close(b.rowRelease) }) }
 
 type d1AdmissionConnector struct {
 	k1CountingConnector
@@ -83,7 +89,21 @@ func (c *d1AdmissionConn) QueryContext(ctx context.Context, q string, a []driver
 	if c.b.armed.Load() {
 		c.b.queries.Add(1)
 	}
-	return c.Conn.(driver.QueryerContext).QueryContext(ctx, q, a)
+	rows, err := c.Conn.(driver.QueryerContext).QueryContext(ctx, q, a)
+	if err == nil && c.b.pauseRowsClose.Load() && strings.HasPrefix(q, "SELECT users.id AS id") {
+		rows = &d1AdmissionCloseRows{rows, c.b}
+	}
+	return rows, err
+}
+
+type d1AdmissionCloseRows struct {
+	driver.Rows
+	b *d1AdmissionBarrier
+}
+
+func (r *d1AdmissionCloseRows) Close() error {
+	r.b.rowOnce.Do(func() { close(r.b.rowEntered); <-r.b.rowRelease })
+	return r.Rows.Close()
 }
 func (c *d1AdmissionConn) ExecContext(ctx context.Context, q string, a []driver.NamedValue) (driver.Result, error) {
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, a)
@@ -92,7 +112,7 @@ func (c *d1AdmissionConn) ExecContext(ctx context.Context, q string, a []driver.
 func d1AdmissionFixture(t *testing.T, after bool) (*access.NativeD1PrefixForTest, *d1AdmissionBarrier, *sql.DB) {
 	t.Helper()
 	base := documentaccess.NewFromMigratedTemplate(t)
-	b := &d1AdmissionBarrier{after: after, entered: make(chan struct{}), release: make(chan struct{}), life: make(chan context.Context, 1), endEntered: make(chan struct{}), endRelease: make(chan struct{})}
+	b := &d1AdmissionBarrier{after: after, entered: make(chan struct{}), release: make(chan struct{}), life: make(chan context.Context, 1), endEntered: make(chan struct{}), endRelease: make(chan struct{}), rowEntered: make(chan struct{}), rowRelease: make(chan struct{})}
 	pool := sql.OpenDB(d1AdmissionConnector{k1CountingConnector{base.DB.Dialector.(*sqlite.Dialector).DSN, &b.counts}, b})
 	pool.SetMaxOpenConns(1)
 	pool.SetMaxIdleConns(1)
@@ -108,7 +128,7 @@ func d1AdmissionFixture(t *testing.T, after bool) (*access.NativeD1PrefixForTest
 	b.counts.commits.Store(0)
 	b.counts.rollbacks.Store(0)
 	b.armed.Store(true)
-	t.Cleanup(func() { b.unblock(); b.unblockEnd(); _ = h.Abort(nil); waitN1Signal(t, h.Done()) })
+	t.Cleanup(func() { b.unblock(); b.unblockEnd(); b.unblockRows(); _ = h.Abort(nil); waitN1Signal(t, h.Done()) })
 	return h, b, pool
 }
 
@@ -184,7 +204,12 @@ func TestD1AdmissionEndRevalidatesPoisonAndCancel(t *testing.T) {
 			s := h.Snapshot()
 			require.True(t, s.Busy)
 			require.True(t, s.Tx)
-			require.False(t, s.Current)
+			require.True(t, s.Current)
+			require.True(t, s.EndPending)
+			require.Error(t, h.ReservationUse())
+			connects := b.counts.connects.Load()
+			require.Error(t, h.AttemptFrame())
+			require.Equal(t, connects, b.counts.connects.Load())
 			if mode == "busy_during_commit" {
 				row, err := h.User(h.Context(), "B")
 				require.Nil(t, row)
@@ -257,7 +282,8 @@ func TestD1AdmissionDeliveredBeginOwnership(t *testing.T) {
 				require.True(t, s.Quarantined)
 				require.True(t, s.Pending)
 				require.True(t, s.Busy)
-				require.False(t, s.Current)
+				require.True(t, s.Current)
+				require.True(t, s.EndPending)
 				require.NoError(t, raw.Err())
 				require.Zero(t, b.counts.rollbacks.Load())
 				connects := b.counts.connects.Load()
@@ -299,4 +325,135 @@ func TestD1AdmissionDeliveredBeginOwnership(t *testing.T) {
 			require.Error(t, raw.Err(), "sole owner ends raw lifetime after raw transaction completion")
 		})
 	}
+}
+
+func TestD1AdmissionCloseWaitsForRealConsumerAndEnd(t *testing.T) {
+	for _, commit := range []bool{true, false} {
+		name := "close_false"
+		if commit {
+			name = "close_true"
+		}
+		t.Run(name, func(t *testing.T) {
+			h, b, pool := d1AdmissionFixture(t, true)
+			b.unblock()
+			b.pauseRowsClose.Store(true)
+			type callResult struct {
+				hasRow bool
+				err    error
+			}
+			result := make(chan callResult, 1)
+			go func() { row, err := h.User(h.Context(), "B"); result <- callResult{row != nil, err} }()
+			waitN1Signal(t, b.rowEntered)
+			raw := <-b.life
+			closeCause := errors.New("D1 actual concurrent close cause")
+			cause := error(nil)
+			if !commit {
+				cause = closeCause
+			}
+			closed := make(chan error, 1)
+			go func() { closed <- h.OwnerClose(commit, cause) }()
+			waitN1Signal(t, h.Context().Done())
+			require.NoError(t, raw.Err())
+			require.Zero(t, b.counts.rollbacks.Load())
+			require.Zero(t, b.counts.commits.Load())
+			require.True(t, h.Snapshot().Current, "live native consumer still owns the call")
+			require.Error(t, h.ReservationUse())
+			connects := b.counts.connects.Load()
+			require.Error(t, h.AttemptFrame())
+			require.Equal(t, connects, b.counts.connects.Load())
+			select {
+			case <-result:
+				t.Fatal("output escaped before paused real consumer terminated")
+			default:
+			}
+			b.unblockRows()
+			select {
+			case r := <-result:
+				require.False(t, r.hasRow)
+				require.Error(t, r.err)
+				if !commit {
+					require.ErrorIs(t, r.err, closeCause)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("closed finishing call was not acknowledged")
+			}
+			select {
+			case err := <-closed:
+				require.Error(t, err)
+				if !commit {
+					require.ErrorIs(t, err, closeCause)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("close failed to confirm end")
+			}
+			waitN1Signal(t, h.Done())
+			s := h.Snapshot()
+			require.False(t, s.Current)
+			require.False(t, s.Busy)
+			require.False(t, s.Tx)
+			require.False(t, s.Pending)
+			require.False(t, s.EndPending)
+			require.EqualValues(t, 1, b.counts.rollbacks.Load())
+			require.Zero(t, b.counts.commits.Load())
+			require.EqualValues(t, 2, b.queries.Load())
+			require.Zero(t, pool.Stats().InUse)
+			require.Error(t, raw.Err())
+		})
+	}
+}
+
+func TestD1AdmissionLateEndRetainsExactOwnedCall(t *testing.T) {
+	h, b, pool := d1AdmissionFixture(t, true)
+	b.unblock()
+	b.pauseEnd.Store(true)
+	ctx, cancel := context.WithCancel(h.Context())
+	defer cancel()
+	type callResult struct {
+		hasRow bool
+		err    error
+	}
+	result := make(chan callResult, 1)
+	go func() { row, err := h.User(ctx, "B"); result <- callResult{row != nil, err} }()
+	waitN1Signal(t, b.endEntered)
+	raw := <-b.life
+	cancel()
+	select {
+	case r := <-result:
+		require.False(t, r.hasRow)
+		require.ErrorIs(t, r.err, access.ErrNativeWikiNamespaceReleaseUnconfirmed)
+		require.ErrorIs(t, r.err, context.Canceled)
+	case <-time.After(5 * time.Second):
+		t.Fatal("whole end handshake exceeded its bound")
+	}
+	s := h.Snapshot()
+	require.True(t, s.Quarantined)
+	require.True(t, s.Current)
+	require.True(t, s.EndPending)
+	require.True(t, s.Busy)
+	require.True(t, s.Tx)
+	require.False(t, s.EndAcknowledged)
+	require.NoError(t, raw.Err())
+	require.Zero(t, b.counts.commits.Load())
+	require.Zero(t, b.counts.rollbacks.Load())
+	require.Error(t, h.ReservationUse())
+	connects := b.counts.connects.Load()
+	require.Error(t, h.AttemptFrame())
+	require.Equal(t, connects, b.counts.connects.Load())
+	row, err := h.User(h.Context(), "B")
+	require.Nil(t, row)
+	require.Error(t, err)
+	require.EqualValues(t, 2, b.queries.Load())
+	b.unblockEnd()
+	waitN1Signal(t, h.Done())
+	s = h.Snapshot()
+	require.False(t, s.Current)
+	require.False(t, s.EndPending)
+	require.False(t, s.Busy)
+	require.False(t, s.Tx)
+	require.False(t, s.Pending)
+	require.True(t, s.Quarantined)
+	require.EqualValues(t, 1, b.counts.commits.Load())
+	require.Zero(t, b.counts.rollbacks.Load())
+	require.Zero(t, pool.Stats().InUse)
+	require.Error(t, raw.Err())
 }
