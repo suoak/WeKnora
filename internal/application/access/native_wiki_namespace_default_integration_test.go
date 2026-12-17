@@ -26,7 +26,7 @@ type n1RealFixture struct {
 
 func n1Real(t *testing.T, local bool) *n1RealFixture {
 	t.Helper()
-	f := documentaccess.New(t)
+	f := documentaccess.NewFromMigratedTemplate(t)
 	return n1RealOnDB(t, local, f.DB)
 }
 

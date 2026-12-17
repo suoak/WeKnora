@@ -19,7 +19,7 @@ import (
 
 func k1NativeFixture(t *testing.T) (*gorm.DB, context.Context, interfaces.KnowledgeBaseService) {
 	t.Helper()
-	f := documentaccess.New(t) // actual formal SQLite migrations, not AutoMigrate authority
+	f := documentaccess.NewFromMigratedTemplate(t) // distinct copy of the fully migrated synthetic template; no AutoMigrate authority
 	db := types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(f.DB))
 	db, err := types.EnableAssetLifecycleGuards(db)
 	require.NoError(t, err)

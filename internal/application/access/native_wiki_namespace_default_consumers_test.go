@@ -82,7 +82,7 @@ func (r *n1BarrierRows) Next(values []driver.Value) error {
 func (r *n1BarrierRows) Close() error { r.barrier.rowCloses.Add(1); return r.Rows.Close() }
 func n1BarrierFixture(t *testing.T, b *n1DriverBarrier) (*n1RealFixture, *sql.DB) {
 	t.Helper()
-	f := documentaccess.New(t)
+	f := documentaccess.NewFromMigratedTemplate(t)
 	pool := sql.OpenDB(n1BarrierConnector{k1CountingConnector{f.DB.Dialector.(*sqlite.Dialector).DSN, &b.counts}, b})
 	pool.SetMaxOpenConns(1)
 	pool.SetMaxIdleConns(1)
