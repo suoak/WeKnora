@@ -22,6 +22,11 @@ func TestWikiSelectedPortalManualBoundary(t *testing.T) {
 			if mode == "generated" {
 				// Actual selected production and its seal, never a forged manual
 				// key or a changed provenance row, exercises the branch refusal.
+				f := documentaccess.New(t)
+				f.PreparePublished(t)
+				var err error
+				db, err = types.EnableAssetLifecycleGuards(types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(f.DB)))
+				require.NoError(t, err)
 				repo := repository.NewWikiPageRepository(db)
 				producer, selected, err := repository.BeginWikiDocumentRefreshGeneration(types.WithExecutionTenant(context.Background(), 1), repo, "public-two", "public-two-doc")
 				require.NoError(t, err)
@@ -30,6 +35,15 @@ func TestWikiSelectedPortalManualBoundary(t *testing.T) {
 				require.NotNil(t, active)
 				page = &types.WikiPage{ID: "portal-generated", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/portal-generated", Title: "Generated", Content: "GENUINE_SELECTED_INPUT", PageType: "concept", Status: "published", Version: 1, SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline}
 				require.NoError(t, repo.Create(trace, page))
+				accounts := &repository.KnowHubPersonalUserVerifier{DB: db}
+				resolver := &access.PortalMCPResolver{Enabled: true, PublishedDefaults: true, Directory: f.Store, Store: f.Store, Documents: f.Reader, Employees: accounts,
+					Public: access.NewEnterprisePublicReader(access.EnterprisePublicOptions{Enabled: true, PortalPublishedDefault: true}, f.Store, accounts, repository.NewChunkRepository(db))}
+				base = documentaccess.Key("A", 1, 1, true)
+				targets, err := resolver.Resolve(base, []string{"public-two"})
+				require.NoError(t, err)
+				require.Len(t, targets, 1)
+				base, err = access.PortalWikiContext(base, targets[0])
+				require.NoError(t, err)
 			}
 			finish := func() error { return nil }
 			if mode != "no_boundary" && mode != "no_target" {
