@@ -784,6 +784,10 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		s.signal()
 		readErr = errors.Join(readErr, s.endD1Call())
 		s.mu.Lock()
+		readErr = errors.Join(readErr, s.poison, s.ctx.Err(), c.ctx.Err())
+		if s.phase != nativeA0Active {
+			readErr = errors.Join(readErr, ErrNativeWikiNamespaceExpired)
+		}
 		c.err = readErr
 		s.poison = errors.Join(s.poison, readErr)
 		s.mu.Unlock()

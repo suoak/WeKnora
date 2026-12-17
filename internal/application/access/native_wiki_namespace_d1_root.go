@@ -208,6 +208,10 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) error {
 		end()
 	}
 	s.mu.Lock()
+	cause = errors.Join(cause, s.poison, s.ctx.Err())
+	if s.phase != nativeA0Active {
+		cause = errors.Join(cause, ErrNativeWikiNamespaceExpired)
+	}
 	s.tx = nil
 	s.endShortTx = nil
 	s.rootBusy = false

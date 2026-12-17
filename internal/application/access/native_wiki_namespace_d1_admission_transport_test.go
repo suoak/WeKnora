@@ -19,16 +19,20 @@ import (
 // Real SQLite delegation only. Barriers pause the actual BeginTx driver
 // boundary; no fabricated Rows, successful callbacks or source receipts.
 type d1AdmissionBarrier struct {
-	counts           k1AcquisitionCounts
-	armed            atomic.Bool
-	after            bool
-	entered, release chan struct{}
-	life             chan context.Context
-	once, released   sync.Once
-	queries          atomic.Int32
+	counts                 k1AcquisitionCounts
+	armed                  atomic.Bool
+	after                  bool
+	entered, release       chan struct{}
+	life                   chan context.Context
+	once, released         sync.Once
+	queries                atomic.Int32
+	pauseEnd               atomic.Bool
+	endEntered, endRelease chan struct{}
+	endOnce, endReleased   sync.Once
 }
 
-func (b *d1AdmissionBarrier) unblock() { b.released.Do(func() { close(b.release) }) }
+func (b *d1AdmissionBarrier) unblock()    { b.released.Do(func() { close(b.release) }) }
+func (b *d1AdmissionBarrier) unblockEnd() { b.endReleased.Do(func() { close(b.endRelease) }) }
 
 type d1AdmissionConnector struct {
 	k1CountingConnector
@@ -60,7 +64,20 @@ func (c *d1AdmissionConn) BeginTx(ctx context.Context, o driver.TxOptions) (driv
 	if c.b.after && err == nil {
 		pause()
 	}
+	if err == nil && c.b.pauseEnd.Load() {
+		tx = &d1AdmissionEndTx{tx, c.b}
+	}
 	return tx, err
+}
+
+type d1AdmissionEndTx struct {
+	driver.Tx
+	b *d1AdmissionBarrier
+}
+
+func (t *d1AdmissionEndTx) Commit() error {
+	t.b.endOnce.Do(func() { close(t.b.endEntered); <-t.b.endRelease })
+	return t.Tx.Commit()
 }
 func (c *d1AdmissionConn) QueryContext(ctx context.Context, q string, a []driver.NamedValue) (driver.Rows, error) {
 	if c.b.armed.Load() {
@@ -75,7 +92,7 @@ func (c *d1AdmissionConn) ExecContext(ctx context.Context, q string, a []driver.
 func d1AdmissionFixture(t *testing.T, after bool) (*access.NativeD1PrefixForTest, *d1AdmissionBarrier, *sql.DB) {
 	t.Helper()
 	base := documentaccess.NewFromMigratedTemplate(t)
-	b := &d1AdmissionBarrier{after: after, entered: make(chan struct{}), release: make(chan struct{}), life: make(chan context.Context, 1)}
+	b := &d1AdmissionBarrier{after: after, entered: make(chan struct{}), release: make(chan struct{}), life: make(chan context.Context, 1), endEntered: make(chan struct{}), endRelease: make(chan struct{})}
 	pool := sql.OpenDB(d1AdmissionConnector{k1CountingConnector{base.DB.Dialector.(*sqlite.Dialector).DSN, &b.counts}, b})
 	pool.SetMaxOpenConns(1)
 	pool.SetMaxIdleConns(1)
@@ -91,7 +108,7 @@ func d1AdmissionFixture(t *testing.T, after bool) (*access.NativeD1PrefixForTest
 	b.counts.commits.Store(0)
 	b.counts.rollbacks.Store(0)
 	b.armed.Store(true)
-	t.Cleanup(func() { b.unblock(); _ = h.Abort(nil); waitN1Signal(t, h.Done()) })
+	t.Cleanup(func() { b.unblock(); b.unblockEnd(); _ = h.Abort(nil); waitN1Signal(t, h.Done()) })
 	return h, b, pool
 }
 
@@ -144,6 +161,62 @@ func TestD1AdmissionRejectsBeforeBegin(t *testing.T) {
 			require.False(t, s.Tx)
 			require.False(t, s.Current)
 			require.False(t, s.Pending)
+		})
+	}
+}
+
+func TestD1AdmissionEndRevalidatesPoisonAndCancel(t *testing.T) {
+	for _, mode := range []string{"busy_during_commit", "cancel_during_commit"} {
+		t.Run(mode, func(t *testing.T) {
+			h, b, pool := d1AdmissionFixture(t, true)
+			b.unblock()
+			b.pauseEnd.Store(true)
+			ctx, cancel := context.WithCancel(h.Context())
+			defer cancel()
+			type callResult struct {
+				hasRow bool
+				err    error
+			}
+			result := make(chan callResult, 1)
+			go func() { row, err := h.User(ctx, "B"); result <- callResult{row != nil, err} }()
+			waitN1Signal(t, b.endEntered)
+			raw := <-b.life
+			s := h.Snapshot()
+			require.True(t, s.Busy)
+			require.True(t, s.Tx)
+			require.False(t, s.Current)
+			if mode == "busy_during_commit" {
+				row, err := h.User(h.Context(), "B")
+				require.Nil(t, row)
+				require.ErrorIs(t, err, access.ErrNativeWikiNamespaceBusy)
+			} else {
+				cancel()
+			}
+			require.NoError(t, raw.Err(), "only the sole owner ends raw life after actual Tx completion")
+			b.unblockEnd()
+			select {
+			case r := <-result:
+				require.False(t, r.hasRow)
+				if mode == "busy_during_commit" {
+					require.ErrorIs(t, r.err, access.ErrNativeWikiNamespaceBusy)
+				} else {
+					require.ErrorIs(t, r.err, context.Canceled)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("end acknowledgement did not settle")
+			}
+			_ = h.Abort(nil)
+			waitN1Signal(t, h.Done())
+			s = h.Snapshot()
+			require.False(t, s.Busy)
+			require.False(t, s.Tx)
+			require.False(t, s.Current)
+			require.False(t, s.Pending)
+			require.EqualValues(t, 1, b.counts.begins.Load())
+			require.EqualValues(t, 1, b.counts.commits.Load())
+			require.Zero(t, b.counts.rollbacks.Load())
+			require.EqualValues(t, 2, b.queries.Load())
+			require.Zero(t, pool.Stats().InUse)
 		})
 	}
 }
