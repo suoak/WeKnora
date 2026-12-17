@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 )
@@ -12,9 +13,10 @@ import (
 // read grant, receipt issuer or local-published switch is installed here.
 // The exact pre-browser context belongs to the existing operation owner.
 type wikiSelectedBrowserSourceVerifier struct {
-	owner  *wikiSQLiteSnapshot
-	tenant uint64
-	kb     string
+	owner      *wikiSQLiteSnapshot
+	tenant     uint64
+	kb         string
+	manualOnly bool
 }
 
 func newWikiSelectedBrowserSourceVerifier(db *gorm.DB, tenant uint64, kb string) (*wikiSelectedBrowserSourceVerifier, error) {
@@ -23,12 +25,12 @@ func newWikiSelectedBrowserSourceVerifier(db *gorm.DB, tenant uint64, kb string)
 	}
 	ctx := db.Statement.Context
 	owner, ok := ctx.Value(wikiSQLiteSnapshotKey{}).(*wikiSQLiteSnapshot)
-	if !ok || !owner.executes(ctx, db) || owner.originalContext == nil || owner.tenant != tenant ||
+	if !ok || !owner.executes(ctx, db) || owner.originalContext == nil ||
 		types.WikiVerifiedReadActive(ctx) || types.WikiVerifiedReadActive(owner.originalContext) {
 		return nil, types.ErrAssetNotVisible
 	}
 	original := owner.originalContext
-	if !owner.authority.Matches(original) || types.WorkspaceWebReadTenant(original) != tenant ||
+	if !owner.authority.Matches(original) ||
 		types.CallerFromContext(original).TenantID != tenant || types.LocalSourceContentRead(original) ||
 		types.LegacyWikiCleanupKB(original) != "" {
 		return nil, types.ErrAssetNotVisible
@@ -42,7 +44,18 @@ func newWikiSelectedBrowserSourceVerifier(db *gorm.DB, tenant uint64, kb string)
 	if _, evaluation := types.EvaluationCorpusAccess(original); evaluation != "" || types.EvaluationCorpusCreationAllowed(original) {
 		return nil, types.ErrAssetNotVisible
 	}
-	return &wikiSelectedBrowserSourceVerifier{owner: owner, tenant: tenant, kb: kb}, nil
+	key, keyed := types.TenantAPIKeyScopeFromContext(original)
+	manualOnly := false
+	if owner.tenant != tenant || types.WorkspaceWebReadTenant(original) != tenant || keyed {
+		// A live portal boundary admits only the existing manual publication
+		// protocol. The flag limits this verifier; it does not grant source reads.
+		if owner.tenant != 0 || types.WorkspaceWebReadTenant(original) != 0 || !keyed ||
+			key.ScopeType != types.APIKeyScopeUserMCP || access.CheckPortalWikiReadBinding(original, tenant, kb) != nil {
+			return nil, types.ErrAssetNotVisible
+		}
+		manualOnly = true
+	}
+	return &wikiSelectedBrowserSourceVerifier{owner: owner, tenant: tenant, kb: kb, manualOnly: manualOnly}, nil
 }
 
 // Run actual source readers on the ORIGINAL context, bounded by the current
@@ -56,6 +69,11 @@ func (v *wikiSelectedBrowserSourceVerifier) originalDB(work *gorm.DB) (*gorm.DB,
 	current := work.Statement.Context
 	if err := current.Err(); err != nil {
 		return nil, nil, err
+	}
+	if v.manualOnly {
+		if err := access.CheckPortalWikiReadBinding(v.owner.originalContext, v.tenant, v.kb); err != nil {
+			return nil, nil, err
+		}
 	}
 	ctx, cancel := context.WithCancel(v.owner.originalContext)
 	stop := context.AfterFunc(current, cancel)
@@ -108,6 +126,9 @@ func (v *wikiSelectedBrowserSourceVerifier) proof(work *gorm.DB, page *types.Wik
 			err = types.ErrAssetNotVisible
 		}
 		return proof, err
+	}
+	if v.manualOnly {
+		return nil, types.ErrAssetNotVisible
 	}
 	ids := make(map[string]bool, len(versions))
 	for id := range versions {
