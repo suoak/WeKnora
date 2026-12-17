@@ -13,6 +13,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/testutil/documentaccess"
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -128,6 +129,9 @@ func d1AdmissionFixture(t *testing.T, after bool) (*access.NativeD1PrefixForTest
 	return d1AdmissionFixtureWithSources(t, after, nil)
 }
 func d1AdmissionFixtureWithSources(t *testing.T, after bool, ids []string) (*access.NativeD1PrefixForTest, *d1AdmissionBarrier, *sql.DB) {
+	return d1AdmissionFixturePlan(t, after, ids, false)
+}
+func d1AdmissionFixturePlan(t *testing.T, after bool, ids []string, metadata bool) (*access.NativeD1PrefixForTest, *d1AdmissionBarrier, *sql.DB) {
 	t.Helper()
 	base := documentaccess.NewFromMigratedTemplate(t)
 	b := &d1AdmissionBarrier{after: after, entered: make(chan struct{}), release: make(chan struct{}), life: make(chan context.Context, 1), endEntered: make(chan struct{}), endRelease: make(chan struct{}), rowEntered: make(chan struct{}), rowRelease: make(chan struct{})}
@@ -140,6 +144,10 @@ func d1AdmissionFixtureWithSources(t *testing.T, after bool, ids []string) (*acc
 	root.Statement.ConnPool = pool
 	root.Statement.DB = root
 	f := n1RealOnDB(t, true, root)
+	if metadata {
+		require.NoError(t, f.db.Exec("INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES('public-kb','B')").Error)
+		require.NoError(t, types.CheckPrivateKBRead(f.db.WithContext(types.WithLegacyKBAdminMetadata(f.ctx, "public-kb")), "", "public-kb"))
+	}
 	h, err := access.NewNativeD1SourcesPrefixForTest(f.db, f.ctx, ids)
 	require.NoError(t, err)
 	b.counts.begins.Store(0)

@@ -78,6 +78,12 @@ func TestD1OriginalSourceDenialsReleaseWithoutMerge(t *testing.T) {
 			require.Zero(t, h.OriginalObservedCount())
 			require.True(t, h.Released())
 			require.Error(t, h.Check())
+			if name == "resource_hold" {
+				require.Positive(t, h.D1Result().Materials[types.NativeWikiNamespaceD1DocumentDenied], "real managed-document denial ran")
+			}
+			if name == "personal_without_handoff" {
+				require.Positive(t, h.D1Result().Headers[types.NativeWikiNamespaceD1SourceHandoff], "actual bounded handoff consumer refused missing provenance")
+			}
 			require.Error(t, h.Complete())
 			require.Zero(t, pool.Stats().InUse)
 			t.Logf("original %s denial retained: %v", name, err)

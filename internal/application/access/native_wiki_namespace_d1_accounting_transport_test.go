@@ -25,6 +25,24 @@ func TestD1AffectedUnionIncludesActualKBUserTenantAndCandidates(t *testing.T) {
 	require.Zero(t, pool.Stats().InUse)
 }
 
+func TestD1AffectedUnionRetainsGenuineOriginalObservations(t *testing.T) {
+	f := n1Real(t, true)
+	require.NoError(t, f.scope.CheckSourceDocuments(f.ctx, "public-kb", []string{"public-doc"}))
+	ids := make([]string, 4093)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("d1-new-doc-%04d", i)
+	}
+	pool, err := f.db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	h, err := access.NewNativeWikiD1ForTest(f.db, f.ctx, "public-kb", ids)
+	var budget *types.WikiMetadataReadBudgetError
+	require.ErrorAs(t, err, &budget)
+	require.Nil(t, h, "actual prior public-doc plus KB/user/tenant and4093new candidates exceed4096")
+	require.Zero(t, pool.Stats().InUse)
+	require.NoError(t, f.scope.ValidateOutput(f.ctx), "pure refusal preserved the original actual observation ledger")
+}
+
 func TestD1RealCopiesExhaustEncodedBudgetWithoutMerge(t *testing.T) {
 	f := n1Real(t, true)
 	large := strings.Repeat("x", 200*1024)
