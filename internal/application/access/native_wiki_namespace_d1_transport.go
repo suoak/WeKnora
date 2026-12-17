@@ -151,6 +151,8 @@ func d1Frontier(kind types.NativeWikiNamespaceD1Kind) (uint64, uint64) {
 		return 1, 3
 	case types.NativeWikiNamespaceD1ManagedTenant:
 		return 1, 1
+	case types.NativeWikiNamespaceD1SourceHandoff:
+		return 1, 6
 	case types.NativeWikiNamespaceD1ObservedAssetVersions:
 		return 4096, 4
 	case types.NativeWikiNamespaceD1KnowledgeBaseClock, types.NativeWikiNamespaceD1KnowledgeBaseAddition:
@@ -194,6 +196,9 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 		roleOK = true
 	}
 	if kind == types.NativeWikiNamespaceD1ManagedTenant && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNTenantSQL {
+		roleOK = true
+	}
+	if kind == types.NativeWikiNamespaceD1SourceHandoff && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNHandoffSQL {
 		roleOK = true
 	}
 	if kind == types.NativeWikiNamespaceD1ObservedAssetVersions && c.n.released == types.NativeWikiNamespaceD1ReleasedAssets && c.n.read != nil && c.n.read.kind == 0 {
@@ -385,7 +390,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialDone(db *gorm.DB, kind types
 	closed := errors.Join(rows.Close(), rows.Err())
 	// Exact First missing is permitted only after the separate real zero fence.
 	// A joined/wrapped operational failure cannot enter this normalization.
-	if cause == gorm.ErrRecordNotFound && closed == nil && c.ctx.Err() == nil && t.header.Count == 0 && t.fenced && (kind == types.NativeWikiNamespaceD1User || kind == types.NativeWikiNamespaceD1MemberGet) {
+	if cause == gorm.ErrRecordNotFound && closed == nil && c.ctx.Err() == nil && t.header.Count == 0 && t.fenced && (kind == types.NativeWikiNamespaceD1User || kind == types.NativeWikiNamespaceD1MemberGet || kind == types.NativeWikiNamespaceD1KnowledgeBase || kind == types.NativeWikiNamespaceD1Document) {
 		cause = nil
 	}
 	cause = errors.Join(cause, closed, c.ctx.Err())
@@ -394,7 +399,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialDone(db *gorm.DB, kind types
 		cause = errors.Join(cause, types.ErrNativeWikiNamespaceD1)
 	}
 	t.done = true
-	if kind <= types.NativeWikiNamespaceD1Tenants {
+	if kind <= types.NativeWikiNamespaceD1Tenants || (kind == types.NativeWikiNamespaceD1KnowledgeBase || kind == types.NativeWikiNamespaceD1Document) && t.header.Count == 0 && t.fenced && cause == nil {
 		t.read.done = true
 	}
 	c.n.d1 = c.n.d1[:len(c.n.d1)-1]

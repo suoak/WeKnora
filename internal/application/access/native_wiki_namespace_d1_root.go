@@ -158,6 +158,19 @@ func (op *nativeDefaultNamespaceOperation) checkD1ReleasedLegacy(ctx context.Con
 	return op.legacy.CheckReleased(op.owner.frame, op.original)
 }
 
+func (p *nativeA0Pool) poisonD1Root(cause error) error {
+	if cause == nil || p == nil || p.state == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.d1 == nil || !nativeA0IdentityValid(p.state, p.provenance.identity) {
+		return cause
+	}
+	s := p.state
+	s.mu.Lock()
+	if s.rootRead && s.d1 == p.provenance.n.d1 && s.phase == nativeA0Active {
+		s.poison = errors.Join(s.poison, cause)
+	}
+	s.mu.Unlock()
+	return cause
+}
+
 func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind types.NativeWikiNamespaceD1Released, id, kb string) (bool, error) {
 	if p == nil || p.state == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.d1 == nil || db == nil || db.Statement == nil || db.Config == nil || db.ConnPool != p || db.Statement.ConnPool != p {
 		return false, types.ErrNativeWikiNamespaceD1
@@ -165,26 +178,26 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	s, op := p.state, p.provenance.n.check
 	ctx := db.Statement.Context
 	if !s.rootRead || op.owner == nil || op.owner.state != s || op.d1.owner != op.owner || op.d1.phase == types.NativeWikiNamespaceD1PhaseFrame {
-		return false, p.nPoison(types.ErrNativeWikiNamespaceD1)
+		return false, p.poisonD1Root(types.ErrNativeWikiNamespaceD1)
 	}
 	if c, _ := ctx.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call); c != nil {
 		_, err := p.nCall(db)
 		if err != nil || c.n.released == 0 {
-			return false, errors.Join(err, p.nPoison(types.ErrNativeWikiNamespaceD1))
+			return false, errors.Join(err, p.poisonD1Root(types.ErrNativeWikiNamespaceD1))
 		}
 		return false, nil
 	}
 	if err := types.CheckNativeWikiNamespaceNEnrollment(db, op.d1.inventory); err != nil {
-		return false, p.nPoison(err)
+		return false, p.poisonD1Root(err)
 	}
 	if err := types.CheckNativeWikiNamespaceD1ReleasedTerminal(db, op.legacy, kind, id, kb); err != nil {
-		return false, p.nPoison(err)
+		return false, p.poisonD1Root(err)
 	}
 	if err := op.checkBinding(ctx); err != nil {
-		return false, p.nPoison(err)
+		return false, p.poisonD1Root(err)
 	}
 	if ctx.Value(nativeA0FrameKey{}) != s.identity {
-		return false, p.nPoison(ErrForbidden)
+		return false, p.poisonD1Root(ErrForbidden)
 	}
 	n := &nativeDefaultNamespaceCall{released: kind, releasedConfig: db.Config, releasedDB: db, id: id, kb: kb, tenant: op.originKBs[kb], queryCap: 1, entered: true}
 	if kind == types.NativeWikiNamespaceD1ReleasedSource {
@@ -216,7 +229,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	case types.NativeWikiNamespaceD1ReleasedAssets, types.NativeWikiNamespaceD1ReleasedAlive, types.NativeWikiNamespaceD1ReleasedInvalid, types.NativeWikiNamespaceD1ReleasedDenied:
 		n.read = &nativeDefaultNamespaceRead{}
 	default:
-		return false, p.nPoison(types.ErrNativeWikiNamespaceD1)
+		return false, p.poisonD1Root(types.ErrNativeWikiNamespaceD1)
 	}
 	callCtx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(s.ctx, cancel)

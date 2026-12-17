@@ -39,25 +39,55 @@ func d1OuterRecipe(kind types.NativeWikiNamespaceD1Kind, tenant *uint64) (table,
 	return
 }
 
-func d1OuterMeasure(db *gorm.DB, ctx context.Context, kind types.NativeWikiNamespaceD1Kind, id string, tenant *uint64) (header types.NativeWikiNamespaceD1Header, result error) {
-	header.Kind = kind
-	table, predicate, tail, _, size, bad := d1OuterRecipe(kind, tenant)
-	if table == "" {
-		return header, types.ErrNativeWikiNamespaceD1
-	}
+// Numeric-only subquery of the actual model relation. GORM builds it through
+// the original Query callbacks, retaining all installed privacy/evaluation and
+// asset/source predicates. No model is scanned or AfterFind impersonated here.
+func d1OuterMeasuredSource(db *gorm.DB, ctx context.Context, kind types.NativeWikiNamespaceD1Kind, id string, tenant *uint64) *gorm.DB {
+	table, predicate, _, _, size, bad := d1OuterRecipe(kind, tenant)
 	args := []any{id}
 	if tenant != nil {
 		args = append(args, *tenant)
 	}
-	aggregate := `SELECT COUNT(*) AS n_count,COALESCE(MAX(n),0) AS max_row_bytes,COALESCE(SUM(n),0) AS total_bytes,COALESCE(SUM(bad),0) AS bad_types FROM (SELECT ` + size + ` AS n,` + bad + ` AS bad FROM ` + table + ` WHERE ` + predicate + tail + `) measured`
+	source := db.WithContext(ctx).Unscoped()
+	if kind == types.NativeWikiNamespaceD1KnowledgeBase {
+		source = source.Model(&types.KnowledgeBase{})
+	} else {
+		source = source.Model(&types.Knowledge{})
+	}
 	version := table + ".updated_at"
-	query := `SELECT h.n_count,h.max_row_bytes,h.total_bytes,h.bad_types,v.raw_version,COALESCE(v.version_length,0),COALESCE(v.version_class,0) FROM (` + aggregate + `) h LEFT JOIN
-(SELECT CASE WHEN COALESCE(octet_length(` + version + `),0)<=128 THEN CAST(` + version + ` AS BLOB) ELSE NULL END AS raw_version,
-CASE WHEN COALESCE(octet_length(` + version + `),0)>128 THEN 129 ELSE COALESCE(octet_length(` + version + `),0) END AS version_length,
-CASE typeof(` + version + `) WHEN 'null' THEN 1 WHEN 'text' THEN 2 WHEN 'blob' THEN 3 WHEN 'integer' THEN 4 WHEN 'real' THEN 5 ELSE 0 END AS version_class
-FROM ` + table + ` WHERE ` + predicate + tail + `) v ON 1=1`
-	args = append(args, args...)
-	rows, err := db.WithContext(ctx).Raw(query, args...).Rows()
+	return source.Select(size+` AS n,`+bad+` AS bad,CASE WHEN COALESCE(octet_length(`+version+`),0)<=128 THEN CAST(`+version+` AS BLOB) ELSE NULL END AS raw_version,CASE WHEN COALESCE(octet_length(`+version+`),0)>128 THEN 129 ELSE COALESCE(octet_length(`+version+`),0) END AS version_length,CASE typeof(`+version+`) WHEN 'null' THEN 1 WHEN 'text' THEN 2 WHEN 'blob' THEN 3 WHEN 'integer' THEN 4 WHEN 'real' THEN 5 ELSE 0 END AS version_class`).Where(predicate, args...).Order(table + ".id ASC").Limit(1)
+}
+
+const d1OuterWholeGate = `EXISTS(SELECT 1 FROM (SELECT COUNT(*) AS c,COALESCE(MAX(n),0) AS mx,COALESCE(SUM(n),0) AS total,COALESCE(SUM(bad),0) AS bad FROM (?) AS measured) gate WHERE gate.c=? AND gate.mx=? AND gate.total=? AND gate.bad=0 AND gate.mx<=?)`
+
+func d1OuterZeroFence(db *gorm.DB, ctx context.Context, t types.NativeWikiNamespaceD1Terminal, kind types.NativeWikiNamespaceD1Kind, id string, tenant *uint64) (types.NativeWikiNamespaceD1Predicate, error) {
+	if err := t.HeaderBegin(); err != nil {
+		return types.NativeWikiNamespaceD1Predicate{}, err
+	}
+	h := types.NativeWikiNamespaceD1Header{Kind: kind}
+	rows, cause := db.WithContext(ctx).Table("(?) AS measured", d1OuterMeasuredSource(db, ctx, kind, id, tenant)).Select("COUNT(*)").Rows()
+	if cause == nil {
+		var count int64
+		if !rows.Next() {
+			cause = errors.Join(types.ErrNativeWikiNamespaceD1, rows.Err())
+		} else {
+			cause = rows.Scan(&count)
+		}
+		if count < 0 || rows.Next() {
+			cause = errors.Join(cause, types.ErrNativeWikiNamespaceD1)
+		} else {
+			h.Count = uint64(count)
+		}
+		cause = errors.Join(cause, rows.Close(), rows.Err())
+	}
+	p, err := t.HeaderDone(h, cause)
+	return p, errors.Join(cause, err)
+}
+
+func d1OuterMeasure(db *gorm.DB, ctx context.Context, kind types.NativeWikiNamespaceD1Kind, id string, tenant *uint64) (header types.NativeWikiNamespaceD1Header, result error) {
+	header.Kind = kind
+	source := d1OuterMeasuredSource(db, ctx, kind, id, tenant)
+	rows, err := db.WithContext(ctx).Table("(?) AS measured", source).Select(`COUNT(*) AS n_count,COALESCE(MAX(n),0) AS max_row_bytes,COALESCE(SUM(n),0) AS total_bytes,COALESCE(SUM(bad),0) AS bad_types,MAX(raw_version) AS raw_version,COALESCE(MAX(version_length),0) AS version_length,COALESCE(MAX(version_class),0) AS version_class`).Rows()
 	if err != nil {
 		return header, err
 	}
@@ -102,12 +132,7 @@ func d1OuterHeader(db *gorm.DB, ctx context.Context, kind types.NativeWikiNamesp
 		return nil, h, noPredicate, errors.Join(cause, err)
 	}
 	if h.Count == 0 {
-		table, predicate, tail, _, _, _ := d1OuterRecipe(kind, tenant)
-		args := []any{id}
-		if tenant != nil {
-			args = append(args, *tenant)
-		}
-		p, _, err = d1BasicZeroFence(db, ctx, t, kind, d1BasicZeroFenceSQL(table, predicate, tail), args)
+		p, err = d1OuterZeroFence(db, ctx, t, kind, id, tenant)
 		if err != nil {
 			return nil, h, noPredicate, err
 		}
@@ -133,13 +158,13 @@ func (r *nativeNDocumentRead) readD1Document(ctx context.Context, id string, ten
 	if err = t.MaterialBegin(p); err != nil {
 		return nil, err
 	}
-	table, predicate, tail, projection, size, bad := d1OuterRecipe(kind, tenant)
+	table, predicate, _, projection, _, _ := d1OuterRecipe(kind, tenant)
 	args := []any{id}
 	if tenant != nil {
 		args = append(args, *tenant)
 	}
-	gateArgs := append(append([]any{}, args...), h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit)
-	query := r.frame.WithContext(ctx).Model(&types.Knowledge{}).Unscoped().Select(projection).Where(predicate, args...).Where(d1BasicWholeGateSQL(size, bad, table, predicate, tail), gateArgs...)
+	gateArgs := []any{d1OuterMeasuredSource(r.frame, ctx, kind, id, tenant), h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit}
+	query := r.frame.WithContext(ctx).Model(&types.Knowledge{}).Unscoped().Select(projection).Where(predicate, args...).Where(d1OuterWholeGate, gateArgs...)
 	if h.Count > 0 {
 		gate, vargs := d1OuterVersionGate(table, h)
 		query = query.Where(gate, vargs...)
@@ -213,7 +238,7 @@ func (r *nativeNKBRead) readD1KB(ctx context.Context, id string) (*types.Knowled
 	if err != nil {
 		return nil, err
 	}
-	table, predicate, tail, projection, size, bad := d1OuterRecipe(kind, nil)
+	table, predicate, _, projection, _, _ := d1OuterRecipe(kind, nil)
 	query := r.frame.WithContext(ctx).Model(&types.KnowledgeBase{}).Unscoped()
 	if h.Count > 0 {
 		if r.clocks {
@@ -238,7 +263,7 @@ func (r *nativeNKBRead) readD1KB(ctx context.Context, id string) (*types.Knowled
 		clock, added := nativeContentClockExpressions(r.clocks, r.documents, r.entries)
 		projection += "," + clock + " AS content_updated_at," + added + " AS latest_document_added_at"
 	}
-	query = query.Select(projection).Where(predicate, id).Where(d1BasicWholeGateSQL(size, bad, table, predicate, tail), id, h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit)
+	query = query.Select(projection).Where(predicate, id).Where(d1OuterWholeGate, d1OuterMeasuredSource(r.frame, ctx, kind, id, nil), h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit)
 	if h.Count > 0 {
 		gate, args := d1OuterVersionGate(table, h)
 		query = query.Where(gate, args...)

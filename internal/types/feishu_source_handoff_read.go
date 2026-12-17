@@ -2,6 +2,8 @@ package types
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 )
@@ -10,6 +12,31 @@ import (
 // ordinary source pipeline. It is not a grant: private KB, document ACL and
 // legacy source/revocation checks must still run. Exact personal publications
 // and API/MCP callers retain their existing serving-proof path.
+const nativeD1HandoffFrom = `
+FROM knowledges k
+JOIN feishu_personal_imports i ON i.knowledge_id=k.id AND i.kb_id=k.knowledge_base_id AND i.status='source_managed'
+JOIN data_sources d ON d.id=i.id AND d.tenant_id=k.tenant_id
+ AND d.knowledge_base_id=k.knowledge_base_id AND d.deleted_at IS NULL
+JOIN feishu_personal_resources r ON r.import_id=i.id AND r.logical_knowledge_id=k.id
+JOIN feishu_personal_attempts a ON a.id=r.current_attempt_id AND a.import_id=i.id
+ AND a.logical_knowledge_id=k.id AND a.caller_tenant_id=k.tenant_id
+JOIN task_pending_ops o ON o.tenant_id=k.tenant_id AND o.scope='personal_index_receipt'
+ AND o.scope_id=k.id AND o.dedup_key='index-' || a.id AND o.op='verified'
+WHERE k.id=? AND k.knowledge_base_id=? AND k.tenant_id=? AND k.deleted_at IS NULL
+ AND k.channel='feishu_personal' AND k.parse_status=? AND k.enable_status='enabled'
+ AND d.type IN ('feishu','feishu_drive','lark','lark_drive')
+ AND d.legacy_access_state IN ('unmanaged','active','hold')
+ AND a.status='obsolete' AND a.owner_nonce='' AND a.lease_until IS NULL AND r.active_version_id=''
+ AND r.candidate_version_id=a.candidate_version_id AND a.candidate_version_id<>''
+ AND NOT EXISTS(SELECT 1 FROM feishu_legacy_resources lr WHERE lr.knowledge_id=k.id)
+ AND NOT EXISTS(SELECT 1 FROM task_pending_ops exact_receipt
+ WHERE exact_receipt.scope=? AND exact_receipt.scope_id=k.id)
+ AND EXISTS(SELECT 1 FROM tenant_members m JOIN users u ON u.id=m.user_id JOIN tenants t ON t.id=m.tenant_id
+ WHERE m.user_id=? AND m.tenant_id=k.tenant_id AND m.role=? AND m.status='active' AND m.deleted_at IS NULL
+ AND u.is_active AND u.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS NULL)`
+const nativeD1HandoffProjection = `SELECT k.metadata,k.file_hash,a.id AS attempt_id,a.manifest_hash,o.payload,i.id AS source_id`
+const nativeD1HandoffMeasure = `SELECT COALESCE(octet_length(k.metadata),0)+COALESCE(octet_length(k.file_hash),0)+COALESCE(octet_length(a.id),0)+COALESCE(octet_length(a.manifest_hash),0)+COALESCE(octet_length(o.payload),0)+COALESCE(octet_length(i.id),0) AS n,CASE WHEN typeof(k.metadata) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END+CASE WHEN typeof(k.file_hash) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END+CASE WHEN typeof(a.id) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END+CASE WHEN typeof(a.manifest_hash) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END+CASE WHEN typeof(o.payload) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END+CASE WHEN typeof(i.id) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END AS bad` + nativeD1HandoffFrom + ` LIMIT 2`
+
 func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (result bool, err error) {
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
 		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
@@ -48,31 +75,53 @@ func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (result bool, err 
 	if err = beginNativeNRead(db, kb, NativeWikiNamespaceNHandoffSQL); err != nil {
 		return false, err
 	}
-	err = db.Raw(`SELECT k.metadata,k.file_hash,a.id AS attempt_id,a.manifest_hash,o.payload,i.id AS source_id
-FROM knowledges k
-JOIN feishu_personal_imports i ON i.knowledge_id=k.id AND i.kb_id=k.knowledge_base_id AND i.status='source_managed'
-JOIN data_sources d ON d.id=i.id AND d.tenant_id=k.tenant_id
- AND d.knowledge_base_id=k.knowledge_base_id AND d.deleted_at IS NULL
-JOIN feishu_personal_resources r ON r.import_id=i.id AND r.logical_knowledge_id=k.id
-JOIN feishu_personal_attempts a ON a.id=r.current_attempt_id AND a.import_id=i.id
- AND a.logical_knowledge_id=k.id AND a.caller_tenant_id=k.tenant_id
-JOIN task_pending_ops o ON o.tenant_id=k.tenant_id AND o.scope='personal_index_receipt'
- AND o.scope_id=k.id AND o.dedup_key='index-' || a.id AND o.op='verified'
-WHERE k.id=? AND k.knowledge_base_id=? AND k.tenant_id=? AND k.deleted_at IS NULL
- AND k.channel='feishu_personal' AND k.parse_status=? AND k.enable_status='enabled'
- AND d.type IN ('feishu','feishu_drive','lark','lark_drive')
- AND d.legacy_access_state IN ('unmanaged','active','hold')
- AND a.status='obsolete' AND a.owner_nonce='' AND a.lease_until IS NULL AND r.active_version_id=''
- AND r.candidate_version_id=a.candidate_version_id AND a.candidate_version_id<>''
- AND NOT EXISTS(SELECT 1 FROM feishu_legacy_resources lr WHERE lr.knowledge_id=k.id)
- AND NOT EXISTS(SELECT 1 FROM task_pending_ops exact_receipt
- WHERE exact_receipt.scope=? AND exact_receipt.scope_id=k.id)
- AND EXISTS(SELECT 1 FROM tenant_members m JOIN users u ON u.id=m.user_id JOIN tenants t ON t.id=m.tenant_id
- WHERE m.user_id=? AND m.tenant_id=k.tenant_id AND m.role=? AND m.status='active' AND m.deleted_at IS NULL
- AND u.is_active AND u.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS NULL)
-LIMIT 2`,
-		knowledge, kb, tenant, ParseStatusCompleted, PersonalExactReceiptScope, caller.UserID, caller.Role,
-	).Scan(&rows).Error
+	args := []any{knowledge, kb, tenant, ParseStatusCompleted, PersonalExactReceiptScope, caller.UserID, caller.Role}
+	query := nativeD1HandoffProjection + nativeD1HandoffFrom + ` LIMIT 2`
+	var terminal NativeWikiNamespaceD1Terminal
+	var header NativeWikiNamespaceD1Header
+	selected, selectErr := NativeWikiNamespaceD1Selected(db, db.Statement.Context)
+	err = selectErr
+	if err == nil && selected {
+		terminal, err = CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1SourceHandoff)
+		if err == nil {
+			err = terminal.HeaderBegin()
+		}
+		if err == nil {
+			h, cause := nativeD1HandoffHeader(db, knowledge, kb, false)
+			header = h
+			p, terminalErr := terminal.HeaderDone(h, cause)
+			err = errors.Join(cause, terminalErr)
+			if err == nil && h.Count == 0 {
+				err = terminal.HeaderBegin()
+				if err == nil {
+					f, fenceCause := nativeD1HandoffHeader(db, knowledge, kb, true)
+					p, terminalErr = terminal.HeaderDone(f, fenceCause)
+					err = errors.Join(fenceCause, terminalErr)
+				}
+			}
+			if err == nil {
+				err = terminal.MaterialBegin(p)
+			}
+			if err == nil {
+				aggregate := `SELECT COUNT(*) AS c,COALESCE(MAX(n),0) AS mx,COALESCE(SUM(n),0) AS total,COALESCE(SUM(bad),0) AS bad FROM (` + nativeD1HandoffMeasure + `) measured`
+				query = nativeD1HandoffProjection + nativeD1HandoffFrom + ` AND EXISTS(SELECT 1 FROM (` + aggregate + `) gate WHERE gate.c=? AND gate.mx=? AND gate.total=? AND gate.bad=0 AND gate.mx<=?) LIMIT 2`
+				original := append([]any(nil), args...)
+				args = append(args, original...)
+				args = append(args, h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit)
+			}
+		}
+	}
+	if err == nil {
+		read := db.Raw(query, args...).Scan(&rows)
+		err = read.Error
+		if selected {
+			if err == nil && uint64(read.RowsAffected) != header.Count {
+				err = fmt.Errorf("%w: handoff count drift", ErrNativeWikiNamespaceD1)
+			}
+			err = errors.Join(err, terminal.MaterialDone(err))
+		}
+	}
+
 	err = endNativeNRead(db, kb, NativeWikiNamespaceNHandoffSQL, err)
 	if err != nil {
 		return false, err
@@ -108,4 +157,38 @@ LIMIT 2`,
 		}
 	}
 	return valid, nil
+}
+
+func nativeD1HandoffHeader(db *gorm.DB, id, kb string, fence bool) (h NativeWikiNamespaceD1Header, result error) {
+	h.Kind = NativeWikiNamespaceD1SourceHandoff
+	query := `SELECT COUNT(*),COALESCE(MAX(n),0),COALESCE(SUM(n),0),COALESCE(SUM(bad),0) FROM (` + nativeD1HandoffMeasure + `) measured`
+	if fence {
+		query = `SELECT COUNT(*) FROM (SELECT 1` + nativeD1HandoffFrom + ` LIMIT 2)`
+	}
+	caller := CallerFromContext(db.Statement.Context)
+	rows, err := db.Raw(query, id, kb, WorkspaceWebReadTenant(db.Statement.Context), ParseStatusCompleted, PersonalExactReceiptScope, caller.UserID, caller.Role).Rows()
+	if err != nil {
+		return h, err
+	}
+	defer func() { result = errors.Join(result, rows.Close(), rows.Err()) }()
+	if !rows.Next() {
+		return h, errors.Join(ErrNativeWikiNamespaceD1, rows.Err())
+	}
+	var count, max, total, bad int64
+	if fence {
+		err = rows.Scan(&count)
+	} else {
+		err = rows.Scan(&count, &max, &total, &bad)
+	}
+	if err != nil {
+		return h, err
+	}
+	if count < 0 || max < 0 || total < 0 || bad < 0 {
+		return h, ErrNativeWikiNamespaceD1
+	}
+	h.Count, h.MaxRowBytes, h.TotalBytes, h.BadTypes = uint64(count), uint64(max), uint64(total), uint64(bad)
+	if rows.Next() {
+		return h, ErrNativeWikiNamespaceD1
+	}
+	return h, rows.Err()
 }
