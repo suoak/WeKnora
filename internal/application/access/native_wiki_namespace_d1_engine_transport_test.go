@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -228,9 +229,15 @@ const d1EngineExpectedKBHash = "d7e6bed22f9fc4ccfbadc7f11d505e7bdf55abf234d65da6
 // closed type expressions changed from the immutable old6020-byte SQL above;
 // the separate original version_class CASE typeof expression remains intact.
 func d1EngineCandidateKBQuery(q string) bool {
+	const oldTail = ") IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END"
 	const newTail = ") WHEN 'null' THEN 0 WHEN 'integer' THEN 0 WHEN 'real' THEN 0 WHEN 'text' THEN 0 WHEN 'blob' THEN 0 ELSE 1 END"
-	return strings.Count(q, newTail) == 28 && len(q) == 7224 &&
-		fmt.Sprintf("%x", sha256.Sum256([]byte(q))) == "0d5059e90f648d489871b43e1998bf66f67893bb1510df302c61c92b5ba50d82"
+	closed := regexp.MustCompile(`CASE typeof\((knowledge_bases\.[a-z_]+)` + regexp.QuoteMeta(newTail))
+	if len(closed.FindAllStringIndex(q, -1)) != 28 || len(q) != 7224 ||
+		fmt.Sprintf("%x", sha256.Sum256([]byte(q))) != "0d5059e90f648d489871b43e1998bf66f67893bb1510df302c61c92b5ba50d82" {
+		return false
+	}
+	prior := closed.ReplaceAllString(q, "CASE WHEN typeof(${1}"+oldTail)
+	return len(prior) == 6020 && fmt.Sprintf("%x", sha256.Sum256([]byte(prior))) == d1EngineExpectedKBHash
 }
 
 // Private test memory only. The exact emitted placeholder template and its
