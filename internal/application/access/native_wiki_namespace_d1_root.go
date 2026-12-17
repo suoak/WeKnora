@@ -134,25 +134,32 @@ func (op *nativeDefaultNamespaceOperation) checkD1ReleasedLegacy(ctx context.Con
 
 type nativeD1TxRequest struct {
 	begin  bool
+	call   *NativeWikiNamespaceA0Call
 	result chan error
 }
 
-// Executed only by the resource owner goroutine. Every short transaction has
-// its own raw lifetime, independent of the query/operation deadline.
-func (s *nativeA0State) ownD1ShortTx(begin bool) error {
+// Only the resource owner executes raw begin/end. A begin is tied to an
+// already reserved, fully admitted call, including its exact context identity.
+func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) error {
 	s.mu.Lock()
-	if !s.rootRead || s.conn == nil || s.current != nil || s.driverInFlight != 0 || s.tx != nil && begin {
+	if !s.rootRead || s.conn == nil || s.driverInFlight != 0 || r == nil {
 		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
-	if begin {
-		if s.phase != nativeA0Active || s.poison != nil || s.ctx.Err() != nil || !s.rootBusy {
-			err := errors.Join(types.ErrNativeWikiNamespaceD1, s.poison, s.ctx.Err())
+	if r.begin {
+		c := r.call
+		if c == nil || s.current != c || !c.admitting || c.finished || c.finishing || !s.rootBusy || s.tx != nil || s.phase != nativeA0Active || s.poison != nil || s.ctx.Err() != nil || c.ctx.Err() != nil {
+			cause := errors.Join(types.ErrNativeWikiNamespaceD1, s.poison, s.ctx.Err())
+			if c != nil {
+				cause = errors.Join(cause, c.ctx.Err())
+			}
+			s.poison = errors.Join(s.poison, cause)
 			s.mu.Unlock()
-			return err
+			return cause
 		}
 		if s.d1.txAttempts >= 131072 {
+			s.poison = errors.Join(s.poison, &types.WikiMetadataReadBudgetError{})
 			s.mu.Unlock()
 			return &types.WikiMetadataReadBudgetError{}
 		}
@@ -160,26 +167,42 @@ func (s *nativeA0State) ownD1ShortTx(begin bool) error {
 		s.pendingBegin = true
 		conn := s.conn
 		s.mu.Unlock()
+		s.signal()
 		life, end := context.WithCancel(context.Background())
-		tx, err := conn.BeginTx(life, &sql.TxOptions{ReadOnly: true})
+		tx, cause := conn.BeginTx(life, &sql.TxOptions{ReadOnly: true})
 		s.mu.Lock()
 		s.pendingBegin = false
 		s.tx = tx
 		s.endShortTx = end
-		s.poison = errors.Join(s.poison, err)
+		cause = errors.Join(cause, s.ctx.Err(), c.ctx.Err())
+		if s.current != c || c.finished || c.finishing || s.phase != nativeA0Active || s.poison != nil {
+			cause = errors.Join(cause, s.poison, ErrNativeWikiNamespaceExpired)
+		}
+		s.poison = errors.Join(s.poison, cause)
 		s.mu.Unlock()
-		return err
+		s.signal()
+		// Even a late returned Tx remains owned here. Its independent lifetime
+		// ends only in the subsequent owner end/finalization path.
+		return cause
+	}
+	if s.current != nil || s.pendingBegin || !s.rootBusy {
+		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.mu.Unlock()
+		return types.ErrNativeWikiNamespaceD1
 	}
 	tx, end := s.tx, s.endShortTx
 	commit := s.poison == nil && s.ctx.Err() == nil
+	failedAdmission := s.poison != nil
 	s.mu.Unlock()
-	var err error
-	if tx == nil {
-		err = types.ErrNativeWikiNamespaceD1
-	} else if commit {
-		err = tx.Commit()
-	} else {
-		err = tx.Rollback()
+	var cause error
+	if tx != nil {
+		if commit {
+			cause = tx.Commit()
+		} else {
+			cause = tx.Rollback()
+		}
+	} else if !failedAdmission {
+		cause = types.ErrNativeWikiNamespaceD1
 	}
 	if end != nil {
 		end()
@@ -188,44 +211,102 @@ func (s *nativeA0State) ownD1ShortTx(begin bool) error {
 	s.tx = nil
 	s.endShortTx = nil
 	s.rootBusy = false
-	s.poison = errors.Join(s.poison, err)
+	s.poison = errors.Join(s.poison, cause)
 	s.mu.Unlock()
-	return err
+	s.signal()
+	return cause
 }
 
-func (s *nativeA0State) beginD1Call(ctx context.Context) error {
+func (s *nativeA0State) quarantineD1Handshake(cause error) error {
+	cause = errors.Join(cause, s.ctx.Err(), ErrNativeWikiNamespaceReleaseUnconfirmed)
+	s.fence(false, cause)
 	s.mu.Lock()
-	if !s.rootRead {
-		s.mu.Unlock()
-		return nil
-	}
-	if s.rootBusy || s.current != nil || s.tx != nil || s.phase != nativeA0Active || s.poison != nil || ctx.Err() != nil {
-		err := errors.Join(types.ErrNativeWikiNamespaceD1, s.poison, ctx.Err())
-		s.poison = errors.Join(s.poison, err)
-		s.mu.Unlock()
-		return err
-	}
-	s.rootBusy = true
+	s.quarantined = true
+	s.phase = nativeA0Quarantined
+	s.poison = errors.Join(s.poison, cause)
 	s.mu.Unlock()
-	r := &nativeD1TxRequest{begin: true, result: make(chan error, 1)}
+	s.signal()
+	return cause
+}
+
+// Once delivery succeeds there is one outstanding request and one owner. An
+// operation cancellation never abandons that request or cancels its raw life.
+func (s *nativeA0State) waitD1Handshake(r *nativeD1TxRequest) error {
+	timer := time.NewTimer(nativeA0CleanupGrace)
+	defer timer.Stop()
 	select {
-	case s.d1Requests <- r:
-		return <-r.result
+	case cause := <-r.result:
+		return cause
 	case <-s.done:
-		return ErrNativeWikiNamespaceExpired
-	case <-ctx.Done():
-		return ctx.Err()
+		s.mu.Lock()
+		cause := s.releaseErr
+		s.mu.Unlock()
+		return errors.Join(ErrNativeWikiNamespaceExpired, cause)
+	case <-timer.C:
+		var cause error
+		if r.call != nil {
+			cause = r.call.ctx.Err()
+		}
+		return s.quarantineD1Handshake(cause)
 	}
 }
+
+func (s *nativeA0State) beginD1Call(c *NativeWikiNamespaceA0Call) error {
+	s.mu.Lock()
+	valid := s.rootRead && c != nil && s.current == c && c.admitting && s.rootBusy && s.tx == nil && s.phase == nativeA0Active && s.poison == nil && c.ctx.Err() == nil
+	cause := errors.Join(s.poison, s.ctx.Err())
+	if c != nil {
+		cause = errors.Join(cause, c.ctx.Err())
+	}
+	s.mu.Unlock()
+	if !valid {
+		return errors.Join(ErrNativeWikiNamespaceExpired, cause)
+	}
+	r := &nativeD1TxRequest{begin: true, call: c, result: make(chan error, 1)}
+	select {
+	case s.d1Requests <- r:
+		return s.waitD1Handshake(r)
+	case <-s.done:
+		s.mu.Lock()
+		cause := s.releaseErr
+		s.mu.Unlock()
+		return errors.Join(ErrNativeWikiNamespaceExpired, cause)
+	case <-c.ctx.Done():
+		return c.ctx.Err() // unbuffered send was NOT delivered
+	}
+}
+
 func (s *nativeA0State) endD1Call() error {
+	s.mu.Lock()
+	quarantined := s.quarantined
+	cause := s.poison
+	s.mu.Unlock()
+	if quarantined {
+		return errors.Join(cause, ErrNativeWikiNamespaceReleaseUnconfirmed)
+	}
 	r := &nativeD1TxRequest{result: make(chan error, 1)}
 	select {
 	case s.d1Requests <- r:
-		return <-r.result
+		return s.waitD1Handshake(r)
 	case <-s.done:
-		return ErrNativeWikiNamespaceExpired
+		s.mu.Lock()
+		cause := s.releaseErr
+		s.mu.Unlock()
+		return cause
 	case <-s.ctx.Done():
-		return s.ctx.Err()
+		// The owner may already have selected finalization. Finish has released
+		// the call and signalled it before this bounded confirmation wait.
+		timer := time.NewTimer(nativeA0CleanupGrace)
+		defer timer.Stop()
+		select {
+		case <-s.done:
+			s.mu.Lock()
+			cause := s.releaseErr
+			s.mu.Unlock()
+			return cause
+		case <-timer.C:
+			return s.quarantineD1Handshake(s.ctx.Err())
+		}
 	}
 }
 

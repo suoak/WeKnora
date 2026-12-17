@@ -389,6 +389,25 @@ func (op *nativeDefaultNamespaceOperation) openNamespaceFrame(ctx context.Contex
 }
 
 func (op *nativeDefaultNamespaceOperation) openNamespaceLifetime(ctx context.Context, inventory *types.NativeWikiKBGuardInventory, rootRead bool) error {
+	if op.d1 != nil {
+		if op.finished.Load() {
+			return ErrNativeWikiNamespaceExpired
+		}
+		if op.owner != nil {
+			prior := op.owner.state
+			select {
+			case <-prior.done:
+			default:
+				return ErrNativeWikiNamespaceReleaseUnconfirmed
+			}
+			prior.mu.Lock()
+			released := prior.phase == nativeA0Closed && !prior.quarantined && prior.releaseErr == nil && prior.current == nil && prior.tx == nil && prior.conn == nil && !prior.rootBusy
+			prior.mu.Unlock()
+			if !released {
+				return ErrNativeWikiNamespaceReleaseUnconfirmed
+			}
+		}
+	}
 	root := op.root
 	pool, err := nativeA0Root(root)
 	if err != nil {

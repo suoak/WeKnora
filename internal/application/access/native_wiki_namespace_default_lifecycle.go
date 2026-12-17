@@ -620,31 +620,62 @@ func BeginNativeWikiNamespaceNFacadeRead(frame *gorm.DB, ctx context.Context, ro
 	if err := p.nCheckContext(ctx); err != nil {
 		return nil, p.nPoison(err)
 	}
+	c, err := p.nReserveFacade(ctx, role, id)
+	if err != nil {
+		return nil, err
+	}
 	if s.rootRead {
-		if err := s.beginD1Call(ctx); err != nil {
-			return nil, p.nPoison(err)
+		if err = s.beginD1Call(c); err != nil {
+			return nil, p.abortD1Admission(c, err)
+		}
+		s.mu.Lock()
+		valid := s.current == c && s.phase == nativeA0Active && s.tx != nil && !s.pendingBegin && s.rootBusy && s.poison == nil && c.ctx.Err() == nil
+		cause := errors.Join(s.poison, c.ctx.Err())
+		if valid {
+			c.admitting = false
+		}
+		s.mu.Unlock()
+		if !valid {
+			return nil, p.abortD1Admission(c, errors.Join(cause, ErrNativeWikiNamespaceExpired))
 		}
 	}
+	return c, nil
+}
+
+// All input/phase admission and the call reservation are one locked step,
+// before any root BeginTx request can be delivered to the resource owner.
+func (p *nativeA0Pool) nReserveFacade(ctx context.Context, role NativeWikiNamespaceA0Role, id string) (*NativeWikiNamespaceA0Call, error) {
+	s := p.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p.provenance.n.check.webPending != nil {
 		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
 		return nil, ErrNativeWikiNamespaceUnsupportedTerminal
 	}
-	if s.current != nil || s.driverInFlight != 0 {
+	if s.current != nil || s.driverInFlight != 0 || s.rootRead && s.rootBusy {
 		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
 		return nil, ErrNativeWikiNamespaceBusy
 	}
-	if s.phase != nativeA0Active || s.poison != nil || s.tx == nil {
-		return nil, errors.Join(ErrNativeWikiNamespaceExpired, s.poison)
+	if s.phase != nativeA0Active || s.poison != nil || s.tx == nil && !s.rootRead || s.rootRead && s.tx != nil || ctx.Err() != nil {
+		err := errors.Join(ErrNativeWikiNamespaceExpired, s.poison, ctx.Err())
+		if s.rootRead {
+			s.poison = errors.Join(s.poison, err)
+		}
+		return nil, err
 	}
 	if (role == NativeWikiNamespaceA0Users || role == NativeWikiNamespaceA0Members) && id != p.provenance.n.check.workspaces.principal.ID {
+		if s.rootRead {
+			s.poison = errors.Join(s.poison, ErrForbidden)
+		}
 		return nil, ErrForbidden
 	}
 	n := &nativeDefaultNamespaceCall{id: id, kb: p.provenance.n.check.request.KB, queryCap: 1, read: &nativeDefaultNamespaceRead{}}
 	local := types.LocalSourceContentRead(ctx)
 	if role == NativeWikiNamespaceKBs {
 		if id != "" && p.provenance.n.check.originKBs[id] == 0 {
+			if s.rootRead {
+				s.poison = errors.Join(s.poison, ErrForbidden)
+			}
 			return nil, ErrForbidden
 		}
 		n.id = ""
@@ -658,6 +689,9 @@ func BeginNativeWikiNamespaceNFacadeRead(frame *gorm.DB, ctx context.Context, ro
 	} else if role == NativeWikiNamespaceDocuments {
 		binding, exists := p.provenance.n.check.expectedDocs[id]
 		if !exists {
+			if s.rootRead {
+				s.poison = errors.Join(s.poison, ErrForbidden)
+			}
 			return nil, ErrForbidden
 		}
 		n.kb = binding.kb
@@ -675,7 +709,28 @@ func BeginNativeWikiNamespaceNFacadeRead(frame *gorm.DB, ctx context.Context, ro
 	c := &NativeWikiNamespaceA0Call{n: n, identity: s.identity, state: s, role: role, cancel: finishCancel}
 	c.ctx = context.WithValue(callCtx, nativeA0CallKey{}, c)
 	s.current = c
+	if s.rootRead {
+		s.rootBusy = true
+		c.admitting = true
+	}
 	return c, nil
+}
+
+func (p *nativeA0Pool) abortD1Admission(c *NativeWikiNamespaceA0Call, cause error) error {
+	s := p.state
+	s.mu.Lock()
+	valid := s.current == c && c != nil && c.admitting && c.n != nil && c.queries == 0 && len(c.rows) == 0 && len(c.n.stack) == 0 && len(c.n.records) == 0
+	if valid {
+		c.admitting = false
+		c.admissionFailed = true
+	}
+	s.mu.Unlock()
+	if !valid {
+		return p.nPoison(errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal))
+	}
+	// The native delegate was never entered. This settles only its reserved
+	// admission; it does not fabricate a native return or consumer success.
+	return c.Finish(cause)
 }
 
 func CheckNativeWikiNamespaceNResult(frame *gorm.DB, ctx context.Context, role NativeWikiNamespaceA0Role, id string, value any) error {

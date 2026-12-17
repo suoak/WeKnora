@@ -577,7 +577,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	for waiting {
 		select {
 		case request := <-s.d1Requests:
-			request.result <- s.ownD1ShortTx(request.begin)
+			request.result <- s.ownD1ShortTx(request)
 		case <-s.release:
 			waiting = false
 		case <-s.ctx.Done():
@@ -623,6 +623,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	s.releaseErr = errors.Join(s.poison, s.initErr, completion, s.ctx.Err())
 	s.tx = nil
 	s.conn = nil
+	s.rootBusy = false
 	if !s.quarantined {
 		s.phase = nativeA0Closed
 	}
@@ -634,17 +635,18 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 // A whole synchronous native method/scan/hook/service-completion lease. Its
 // fields are private; ReadContext is ephemeral fixed-call plumbing only.
 type NativeWikiNamespaceA0Call struct {
-	n                   *nativeDefaultNamespaceCall
-	kb                  *nativeKBCall
-	identity            *nativeA0Identity
-	state               *nativeA0State
-	role                NativeWikiNamespaceA0Role
-	ctx                 context.Context
-	cancel              context.CancelFunc
-	queries             int
-	rows                []*sql.Rows
-	finishing, finished bool
-	err                 error
+	admitting, admissionFailed bool
+	n                          *nativeDefaultNamespaceCall
+	kb                         *nativeKBCall
+	identity                   *nativeA0Identity
+	state                      *nativeA0State
+	role                       NativeWikiNamespaceA0Role
+	ctx                        context.Context
+	cancel                     context.CancelFunc
+	queries                    int
+	rows                       []*sql.Rows
+	finishing, finished        bool
+	err                        error
 }
 
 func BeginNativeWikiNamespaceA0FacadeRead(frame *gorm.DB, ctx context.Context, role NativeWikiNamespaceA0Role) (*NativeWikiNamespaceA0Call, error) {
@@ -724,7 +726,7 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 	}
 	s := c.state
 	s.mu.Lock()
-	if c.n != nil && !c.n.returned {
+	if c.n != nil && !c.n.returned && !c.admissionFailed {
 		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
 		s.mu.Unlock()
 		return errors.Join(readErr, ErrNativeWikiNamespaceUnsupportedTerminal)
@@ -779,6 +781,7 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 	s.poison = errors.Join(s.poison, readErr)
 	s.mu.Unlock()
 	if s.rootRead {
+		s.signal()
 		readErr = errors.Join(readErr, s.endD1Call())
 		s.mu.Lock()
 		c.err = readErr
