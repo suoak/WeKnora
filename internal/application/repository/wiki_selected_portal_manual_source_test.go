@@ -15,6 +15,14 @@ import (
 	"gorm.io/gorm"
 )
 
+type selectedPortalManualMembership struct {
+	repo interfaces.TenantMemberRepository
+}
+
+func (m selectedPortalManualMembership) GetMembership(ctx context.Context, user string, tenant uint64) (*types.TenantMember, error) {
+	return m.repo.Get(ctx, user, tenant)
+}
+
 func TestWikiSelectedPortalManualBoundary(t *testing.T) {
 	for _, mode := range []string{"current", "generated", "no_boundary", "no_target", "tenant", "kb", "credential", "key_type"} {
 		t.Run(mode, func(t *testing.T) {
@@ -36,9 +44,17 @@ func TestWikiSelectedPortalManualBoundary(t *testing.T) {
 				page = &types.WikiPage{ID: "portal-generated", TenantID: 1, KnowledgeBaseID: "public-two", Slug: "concept/portal-generated", Title: "Generated", Content: "GENUINE_SELECTED_INPUT", PageType: "concept", Status: "published", Version: 1, SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline}
 				require.NoError(t, repo.Create(trace, page))
 				accounts := &repository.KnowHubPersonalUserVerifier{DB: db}
-				resolver := &access.PortalMCPResolver{Enabled: true, PublishedDefaults: true, Directory: f.Store, Store: f.Store, Documents: f.Reader, Employees: accounts,
+				liveBase := &access.LiveDocumentBaseVerifier{Members: selectedPortalManualMembership{repository.NewTenantMemberRepository(db)}, Keys: repository.NewTenantAPIKeyRepository(db).(interfaces.UserMCPAPIKeyRepository), KBs: repository.NewKnowledgeBaseRepository(db), EnterpriseScope: func(_ context.Context, tenant uint64, kb string) error {
+					if tenant == 1 && kb == "public-two" {
+						return nil
+					}
+					return access.ErrForbidden
+				}}
+				resolver := &access.PortalMCPResolver{Enabled: true, PublishedDefaults: true, Directory: f.Store, Store: f.Store, Documents: access.NewDocumentReader(true, f.Store, liveBase, accounts), Employees: accounts,
 					Public: access.NewEnterprisePublicReader(access.EnterprisePublicOptions{Enabled: true, PortalPublishedDefault: true}, f.Store, accounts, repository.NewChunkRepository(db))}
 				base = documentaccess.Key("A", 1, 1, true)
+				require.NoError(t, liveBase.CheckDocumentReadBase(base, 1, "public-two", types.DocumentRead, true))
+				require.ErrorIs(t, liveBase.CheckDocumentReadBase(base, 99, "public-kb", types.DocumentRead, true), access.ErrForbidden, "real existing other target must not inherit this fixture scope")
 				targets, err := resolver.Resolve(base, []string{"public-two"})
 				require.NoError(t, err)
 				require.Len(t, targets, 1)
