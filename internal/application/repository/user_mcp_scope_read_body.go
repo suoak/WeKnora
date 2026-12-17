@@ -78,6 +78,12 @@ func readUserMCPTenantScope(
 				Values: []interface{}{scope.ID},
 			}).
 			Find(&scope.KnowledgeBases).Error; err != nil {
+			// The original method tests errors.Is(err, gorm.ErrRecordNotFound)
+			// on the combined First-with-Preload operation, so a child Find or
+			// Rows error matching that sentinel crosses the same mapping boundary.
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrTenantAPIKeyNotFound
+			}
 			return nil, err
 		}
 	}

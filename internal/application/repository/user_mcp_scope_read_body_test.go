@@ -60,28 +60,38 @@ type b2ExecSnapshot struct {
 }
 
 type b2Snapshot struct {
-	Queries   []b2QuerySnapshot
-	Execs     []b2ExecSnapshot
-	Events    []string
-	Begins    []driver.TxOptions
-	Commits   int
-	Rollbacks int
+	Queries         []b2QuerySnapshot
+	Execs           []b2ExecSnapshot
+	Events          []string
+	Begins          []driver.TxOptions
+	Commits         int
+	Rollbacks       int
+	FailQueryChecks int
+	FailQueryFires  int
+	FailNextChecks  int
+	FailNextFires   int
 }
 
 // b2Recorder observes actual driver calls on one independent connection pool.
 // It never substitutes successful rows: faults return sentinel errors.
 type b2Recorder struct {
-	mu        sync.Mutex
-	queries   []*b2QueryCall
-	execs     []b2ExecCall
-	events    []string
-	begins    []driver.TxOptions
-	commits   int
-	rollbacks int
-	failQuery func(sql string, args []interface{}) error
-	failNext  func(sql string, args []interface{}, call int) error
+	mu              sync.Mutex
+	queries         []*b2QueryCall
+	execs           []b2ExecCall
+	events          []string
+	begins          []driver.TxOptions
+	commits         int
+	rollbacks       int
+	failQueryChecks int
+	failQueryFires  int
+	failNextChecks  int
+	failNextFires   int
+	failQuery       func(sql string, args []interface{}) error
+	failNext        func(sql string, args []interface{}, call int) error
 }
 
+// reset clears observations only. Configured fault hooks keep their own
+// lifetime across resets so an injected case cannot be silently disarmed.
 func (r *b2Recorder) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -90,6 +100,13 @@ func (r *b2Recorder) reset() {
 	r.events = nil
 	r.begins = nil
 	r.commits, r.rollbacks = 0, 0
+	r.failQueryChecks, r.failQueryFires = 0, 0
+	r.failNextChecks, r.failNextFires = 0, 0
+}
+
+func (r *b2Recorder) clearFaults() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.failQuery, r.failNext = nil, nil
 }
 
@@ -113,10 +130,14 @@ func (r *b2Recorder) snapshot() b2Snapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := b2Snapshot{
-		Events:    append([]string(nil), r.events...),
-		Begins:    append([]driver.TxOptions(nil), r.begins...),
-		Commits:   r.commits,
-		Rollbacks: r.rollbacks,
+		Events:          append([]string(nil), r.events...),
+		Begins:          append([]driver.TxOptions(nil), r.begins...),
+		Commits:         r.commits,
+		Rollbacks:       r.rollbacks,
+		FailQueryChecks: r.failQueryChecks,
+		FailQueryFires:  r.failQueryFires,
+		FailNextChecks:  r.failNextChecks,
+		FailNextFires:   r.failNextFires,
 	}
 	for _, call := range r.queries {
 		out.Queries = append(out.Queries, b2QuerySnapshot{
@@ -214,8 +235,12 @@ func (c *b2ObservedConn) QueryContext(ctx context.Context, query string, args []
 	fail := c.rec.failQuery
 	c.rec.mu.Unlock()
 	if fail != nil {
+		c.rec.mu.Lock()
+		c.rec.failQueryChecks++
+		c.rec.mu.Unlock()
 		if err := fail(query, b2CloneArgs(copied)); err != nil {
 			c.rec.mu.Lock()
+			c.rec.failQueryFires++
 			call.Err = err
 			c.rec.event("query_err")
 			c.rec.mu.Unlock()
@@ -320,8 +345,12 @@ func (r *b2ObservedRows) Next(dest []driver.Value) error {
 	sqlText, args := r.call.SQL, b2CloneArgs(r.call.Args)
 	r.rec.mu.Unlock()
 	if fail != nil {
+		r.rec.mu.Lock()
+		r.rec.failNextChecks++
+		r.rec.mu.Unlock()
 		if err := fail(sqlText, args, callNumber); err != nil {
 			r.rec.mu.Lock()
+			r.rec.failNextFires++
 			if r.call.NextErr == nil {
 				r.call.NextErr = err
 			}
@@ -1346,6 +1375,12 @@ func TestUserMCPTenantScopeReadBodyDriverFaultInjectionControls(t *testing.T) {
 		b2RequireDriverParity(t, ordinary.snap, helper.snap, "mode query failure")
 		require.Len(t, helper.snap.Queries, 1)
 		require.ErrorIs(t, helper.snap.Queries[0].Err, errQuery)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryFires, 1)
+		require.Zero(t, ordinary.snap.FailNextFires)
+		require.GreaterOrEqual(t, helper.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, helper.snap.FailQueryFires, 1)
+		require.Zero(t, helper.snap.FailNextFires)
 	})
 
 	t.Run("parent_query_failure", func(t *testing.T) {
@@ -1367,6 +1402,12 @@ func TestUserMCPTenantScopeReadBodyDriverFaultInjectionControls(t *testing.T) {
 		b2RequireDriverParity(t, ordinary.snap, helper.snap, "parent query failure")
 		require.Len(t, helper.snap.Queries, 2)
 		require.ErrorIs(t, helper.snap.Queries[1].Err, errQuery)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryFires, 1)
+		require.Zero(t, ordinary.snap.FailNextFires)
+		require.GreaterOrEqual(t, helper.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, helper.snap.FailQueryFires, 1)
+		require.Zero(t, helper.snap.FailNextFires)
 	})
 
 	t.Run("child_query_failure", func(t *testing.T) {
@@ -1385,9 +1426,17 @@ func TestUserMCPTenantScopeReadBodyDriverFaultInjectionControls(t *testing.T) {
 		require.Nil(t, helper.scope)
 		require.ErrorIs(t, ordinary.err, errQuery)
 		require.ErrorIs(t, helper.err, errQuery)
+		require.NotErrorIs(t, ordinary.err, ErrTenantAPIKeyNotFound)
+		require.NotErrorIs(t, helper.err, ErrTenantAPIKeyNotFound)
 		b2RequireDriverParity(t, ordinary.snap, helper.snap, "child query failure")
 		require.Len(t, helper.snap.Queries, 3)
 		require.ErrorIs(t, helper.snap.Queries[2].Err, errQuery)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryFires, 1)
+		require.Zero(t, ordinary.snap.FailNextFires)
+		require.GreaterOrEqual(t, helper.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, helper.snap.FailQueryFires, 1)
+		require.Zero(t, helper.snap.FailNextFires)
 	})
 
 	t.Run("child_row_read_failure", func(t *testing.T) {
@@ -1411,6 +1460,12 @@ func TestUserMCPTenantScopeReadBodyDriverFaultInjectionControls(t *testing.T) {
 		require.ErrorIs(t, helper.snap.Queries[2].NextErr, errRow)
 		require.GreaterOrEqual(t, helper.snap.Queries[2].CloseCalls, 1)
 		require.NotContains(t, helper.snap.Queries[2].SQL, "kb_shares")
+		require.GreaterOrEqual(t, ordinary.snap.FailNextChecks, 1)
+		require.GreaterOrEqual(t, ordinary.snap.FailNextFires, 1)
+		require.Zero(t, ordinary.snap.FailQueryFires)
+		require.GreaterOrEqual(t, helper.snap.FailNextChecks, 1)
+		require.GreaterOrEqual(t, helper.snap.FailNextFires, 1)
+		require.Zero(t, helper.snap.FailQueryFires)
 	})
 
 	t.Run("share_query_failure", func(t *testing.T) {
@@ -1432,6 +1487,12 @@ func TestUserMCPTenantScopeReadBodyDriverFaultInjectionControls(t *testing.T) {
 		b2RequireDriverParity(t, ordinary.snap, helper.snap, "share query failure")
 		require.Len(t, helper.snap.Queries, 4)
 		require.ErrorIs(t, helper.snap.Queries[3].Err, errQuery)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryFires, 1)
+		require.Zero(t, ordinary.snap.FailNextFires)
+		require.GreaterOrEqual(t, helper.snap.FailQueryChecks, 1)
+		require.GreaterOrEqual(t, helper.snap.FailQueryFires, 1)
+		require.Zero(t, helper.snap.FailNextFires)
 	})
 
 	t.Run("share_row_read_failure", func(t *testing.T) {
@@ -1454,5 +1515,210 @@ func TestUserMCPTenantScopeReadBodyDriverFaultInjectionControls(t *testing.T) {
 		require.Len(t, helper.snap.Queries, 4)
 		require.ErrorIs(t, helper.snap.Queries[3].NextErr, errRow)
 		require.GreaterOrEqual(t, helper.snap.Queries[3].CloseCalls, 1)
+		require.GreaterOrEqual(t, ordinary.snap.FailNextChecks, 1)
+		require.GreaterOrEqual(t, ordinary.snap.FailNextFires, 1)
+		require.Zero(t, ordinary.snap.FailQueryFires)
+		require.GreaterOrEqual(t, helper.snap.FailNextChecks, 1)
+		require.GreaterOrEqual(t, helper.snap.FailNextFires, 1)
+		require.Zero(t, helper.snap.FailQueryFires)
+	})
+
+	t.Run("no_fault_hook_negative_control", func(t *testing.T) {
+		f := b2NewFixture(t)
+		f.seedSelectedBaseline()
+		ordinary, helper := f.readBoth(context.Background(), 9, 42)
+		require.NotNil(t, ordinary.scope)
+		require.NotNil(t, helper.scope)
+		require.NoError(t, ordinary.err)
+		require.NoError(t, helper.err)
+		b2RequireResultParity(t, ordinary, helper, "no fault hook")
+		require.Zero(t, ordinary.snap.FailQueryChecks)
+		require.Zero(t, ordinary.snap.FailQueryFires)
+		require.Zero(t, ordinary.snap.FailNextChecks)
+		require.Zero(t, ordinary.snap.FailNextFires)
+		require.Zero(t, helper.snap.FailQueryChecks)
+		require.Zero(t, helper.snap.FailQueryFires)
+		require.Zero(t, helper.snap.FailNextChecks)
+		require.Zero(t, helper.snap.FailNextFires)
+	})
+
+	t.Run("fault_hook_survives_observation_reset_until_cleared", func(t *testing.T) {
+		f := b2NewFixture(t)
+		f.seedSelectedBaseline()
+		var checked int
+		f.helperRec.setFailQuery(func(sql string, _ []interface{}) error {
+			if strings.Contains(sql, "personal_scope_mode") {
+				checked++
+			}
+			return nil
+		})
+		f.helperRec.reset()
+		scope, err := readUserMCPTenantScope(context.Background(), f.helperDB, 9, 42)
+		require.NoError(t, err)
+		require.NotNil(t, scope)
+		require.Equal(t, 1, checked)
+		snap := f.helperRec.snapshot()
+		require.GreaterOrEqual(t, snap.FailQueryChecks, 1)
+		require.Zero(t, snap.FailQueryFires)
+
+		f.helperRec.clearFaults()
+		f.helperRec.reset()
+		_, err = readUserMCPTenantScope(context.Background(), f.helperDB, 9, 42)
+		require.NoError(t, err)
+		require.Equal(t, 1, checked)
+		snap = f.helperRec.snapshot()
+		require.Zero(t, snap.FailQueryChecks)
+		require.Zero(t, snap.FailQueryFires)
+	})
+}
+
+// The following controls are explicitly labeled driver fault injections at the
+// GORM parent-query plus child-load mapping boundary. They verify that the
+// explicit helper maps raw and wrapped gorm.ErrRecordNotFound to
+// ErrTenantAPIKeyNotFound exactly where the original First-with-Preload
+// errors.Is check does, while unrelated operational errors retain errors.Is
+// identity and are never mapped.
+func TestUserMCPTenantScopeReadBodyNotFoundSentinelMappingControls(t *testing.T) {
+	rawSentinel := gorm.ErrRecordNotFound
+	wrappedSentinel := fmt.Errorf("b2 injected wrapped child not-found: %w", gorm.ErrRecordNotFound)
+	unrelated := errors.New("b2 injected unrelated operational failure")
+
+	assertMappedNotFound := func(t *testing.T, ordinary, helper b2ReadResult, label string) {
+		t.Helper()
+		require.Nil(t, ordinary.scope, label+": ordinary refuses whole result")
+		require.Nil(t, helper.scope, label+": helper refuses whole result")
+		require.ErrorIs(t, ordinary.err, ErrTenantAPIKeyNotFound, label+": ordinary mapped")
+		require.ErrorIs(t, helper.err, ErrTenantAPIKeyNotFound, label+": helper mapped")
+		require.Equal(t, ordinary.err, helper.err, label+": mapped error value")
+		b2RequireDriverParity(t, ordinary.snap, helper.snap, label)
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryFires+ordinary.snap.FailNextFires, 1, label+": ordinary injected path fired")
+		require.GreaterOrEqual(t, helper.snap.FailQueryFires+helper.snap.FailNextFires, 1, label+": helper injected path fired")
+	}
+
+	t.Run("mode_take_not_found_stays_raw", func(t *testing.T) {
+		f := b2NewFixture(t)
+		f.seedSelectedBaseline()
+		inject := func(sql string, _ []interface{}) error {
+			if strings.Contains(sql, "tenant_api_keys") && strings.Contains(sql, "personal_scope_mode") {
+				return rawSentinel
+			}
+			return nil
+		}
+		f.ordinaryRec.setFailQuery(inject)
+		f.helperRec.setFailQuery(inject)
+		ordinary, helper := f.readBoth(context.Background(), 9, 42)
+		require.Nil(t, ordinary.scope)
+		require.Nil(t, helper.scope)
+		require.ErrorIs(t, ordinary.err, rawSentinel)
+		require.ErrorIs(t, helper.err, rawSentinel)
+		require.NotErrorIs(t, ordinary.err, ErrTenantAPIKeyNotFound)
+		require.NotErrorIs(t, helper.err, ErrTenantAPIKeyNotFound)
+		b2RequireDriverParity(t, ordinary.snap, helper.snap, "mode not-found sentinel")
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryFires, 1)
+		require.GreaterOrEqual(t, helper.snap.FailQueryFires, 1)
+	})
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "parent_query_raw_not_found", err: rawSentinel},
+		{name: "parent_query_wrapped_not_found", err: wrappedSentinel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := b2NewFixture(t)
+			f.seedSelectedBaseline()
+			inject := func(sql string, _ []interface{}) error {
+				if strings.Contains(sql, "api_key_tenant_scopes") {
+					return tc.err
+				}
+				return nil
+			}
+			f.ordinaryRec.setFailQuery(inject)
+			f.helperRec.setFailQuery(inject)
+			ordinary, helper := f.readBoth(context.Background(), 9, 42)
+			assertMappedNotFound(t, ordinary, helper, tc.name)
+			require.Len(t, helper.snap.Queries, 2)
+			require.GreaterOrEqual(t, ordinary.snap.FailQueryFires, 1)
+			require.Zero(t, ordinary.snap.FailNextFires)
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "child_query_raw_not_found", err: rawSentinel},
+		{name: "child_query_wrapped_not_found", err: wrappedSentinel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := b2NewFixture(t)
+			f.seedSelectedBaseline()
+			inject := func(sql string, _ []interface{}) error {
+				if strings.Contains(sql, "api_key_kb_scopes") {
+					return tc.err
+				}
+				return nil
+			}
+			f.ordinaryRec.setFailQuery(inject)
+			f.helperRec.setFailQuery(inject)
+			ordinary, helper := f.readBoth(context.Background(), 9, 42)
+			assertMappedNotFound(t, ordinary, helper, tc.name)
+			require.Len(t, helper.snap.Queries, 3)
+			require.ErrorIs(t, helper.snap.Queries[2].Err, gorm.ErrRecordNotFound)
+			require.Zero(t, ordinary.snap.FailNextFires)
+		})
+	}
+
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "child_rows_raw_not_found", err: rawSentinel},
+		{name: "child_rows_wrapped_not_found", err: wrappedSentinel},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := b2NewFixture(t)
+			f.seedSelectedBaseline()
+			inject := func(sql string, _ []interface{}, call int) error {
+				if strings.Contains(sql, "api_key_kb_scopes") && call == 1 {
+					return tc.err
+				}
+				return nil
+			}
+			f.ordinaryRec.setFailNext(inject)
+			f.helperRec.setFailNext(inject)
+			ordinary, helper := f.readBoth(context.Background(), 9, 42)
+			assertMappedNotFound(t, ordinary, helper, tc.name)
+			require.Len(t, helper.snap.Queries, 3)
+			require.ErrorIs(t, helper.snap.Queries[2].NextErr, gorm.ErrRecordNotFound)
+			require.GreaterOrEqual(t, helper.snap.Queries[2].CloseCalls, 1)
+			require.Zero(t, ordinary.snap.FailQueryFires)
+		})
+	}
+
+	t.Run("child_query_unrelated_operational_error_not_mapped", func(t *testing.T) {
+		f := b2NewFixture(t)
+		f.seedSelectedBaseline()
+		inject := func(sql string, _ []interface{}) error {
+			if strings.Contains(sql, "api_key_kb_scopes") {
+				return fmt.Errorf("b2 injected unrelated wrapper: %w", unrelated)
+			}
+			return nil
+		}
+		f.ordinaryRec.setFailQuery(inject)
+		f.helperRec.setFailQuery(inject)
+		ordinary, helper := f.readBoth(context.Background(), 9, 42)
+		require.Nil(t, ordinary.scope)
+		require.Nil(t, helper.scope)
+		require.ErrorIs(t, ordinary.err, unrelated)
+		require.ErrorIs(t, helper.err, unrelated)
+		require.NotErrorIs(t, ordinary.err, ErrTenantAPIKeyNotFound)
+		require.NotErrorIs(t, helper.err, ErrTenantAPIKeyNotFound)
+		require.NotErrorIs(t, ordinary.err, gorm.ErrRecordNotFound)
+		require.NotErrorIs(t, helper.err, gorm.ErrRecordNotFound)
+		b2RequireDriverParity(t, ordinary.snap, helper.snap, "child unrelated operational error")
+		require.GreaterOrEqual(t, ordinary.snap.FailQueryFires, 1)
+		require.GreaterOrEqual(t, helper.snap.FailQueryFires, 1)
 	})
 }
