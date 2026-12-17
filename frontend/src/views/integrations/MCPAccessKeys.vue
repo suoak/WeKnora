@@ -2,14 +2,17 @@
   <main class="mcp-access-center">
     <header class="page-header">
       <div><h1>MCP 接入</h1><p>将 KnowHub 企业知识连接到常用 AI 工具。</p></div>
-      <t-button theme="primary" :disabled="loading || !!loadError" @click="openPersonalCreate"><template #icon><t-icon name="add" /></template>创建个人 Key</t-button>
+      <t-button theme="primary" :disabled="!canCreatePersonal" @click="openPersonalCreate"><template #icon><t-icon name="add" /></template>创建个人 Key</t-button>
     </header>
     <t-alert v-if="!publicUrl && !loading" theme="warning" class="url-warning">服务地址尚未配置，请联系管理员。你仍可管理已有凭证。</t-alert>
     <section class="credential-surface personal-surface" aria-labelledby="personal-title">
       <div class="section-heading"><div class="list-heading"><h2 id="personal-title">我的个人 MCP Key</h2><span v-if="!loading && !loadError" class="secondary-copy">{{ personalListState.summary }}</span></div><t-button variant="text" :loading="loading" @click="load"><t-icon name="refresh" /> 刷新</t-button></div>
       <div v-if="loading" class="state-panel"><t-loading />正在加载个人 Key…</div>
       <t-alert v-else-if="loadError" theme="error">{{ loadError }} <t-button variant="text" @click="load">重试</t-button></t-alert>
-      <template v-else-if="personalKeys.length">
+      <template v-else>
+      <t-alert v-if="scopeError" theme="error" class="scope-load-error">{{ scopeError }} <t-button variant="text" @click="load">重试</t-button></t-alert>
+      <t-alert v-else-if="scopeLoaded && !options.length" theme="warning" class="scope-load-empty">{{ PERSONAL_NO_WORKSPACE_MESSAGE }}</t-alert>
+      <template v-if="personalKeys.length">
         <div v-if="personalListState.hasMany" class="list-filters"><t-tabs v-if="personalListState.multipleStates" v-model="personalStatusFilter" class="status-tabs" size="medium" aria-label="个人 Key 状态筛选"><t-tab-panel v-for="filter in personalListState.filters" :key="filter.value" :value="filter.value" :label="`${filter.label} ${filter.count}`" /></t-tabs><t-input v-model="personalSearch" clearable placeholder="搜索 Key 名称" aria-label="搜索个人 Key"><template #prefix-icon><t-icon name="search" /></template></t-input></div>
         <div v-if="!filteredPersonalKeys.length" class="state-panel">当前筛选下没有个人 Key</div>
         <div class="credential-list personal-list">
@@ -22,7 +25,8 @@
         </div>
         <t-pagination v-if="filteredPersonalKeys.length > credentialPageSize" v-model="personalPage" :page-size="credentialPageSize" :total="filteredPersonalKeys.length" :show-page-size="false" :show-jumper="false" />
       </template>
-      <div v-else class="state-panel column"><t-icon name="key" /><strong>暂无个人 Key</strong><p>创建一次，即可用于多个 AI 客户端。</p><t-button theme="primary" @click="openPersonalCreate">创建个人 Key</t-button></div>
+      <div v-else class="state-panel column"><t-icon name="key" /><strong>暂无个人 Key</strong><p v-if="canCreatePersonal">创建一次，即可用于多个 AI 客户端。</p><p v-else>暂不可创建个人 Key，请查看上方提示。</p><t-button theme="primary" :disabled="!canCreatePersonal" @click="openPersonalCreate">创建个人 Key</t-button></div>
+      </template>
       <p class="secondary-copy scope-explanation">默认范围随本人当前授权更新；历史固定范围仅限原凭证中的授权，不会自动扩展。当前空间不等于个人 MCP 的完整授权范围。凭证有效不代表客户端已连接。</p>
     </section>
     <section v-if="historyKeys.length" class="credential-surface history-surface">
@@ -139,7 +143,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { useAuthStore } from '@/stores/auth'
 import { withPersonalMCPBuiltinCapabilities, createMCPAccessKey, getMCPAccessKeyScopeOptions, getMCPAccessKey, listMCPAccessKeys, revokeMCPAccessKey, revealMCPAccessKey, rotateMCPAccessKey, updateMCPAccessKey, type KBScopeMode, type MCPAccessKey, type MCPCapability, type MCPClientType, type MCPKBRef, type MCPScopeOption } from '@/api/mcpAccessKeys'
 import { copyWithToast } from '@/utils/clipboard'
 import { cssViewportSize } from '@/utils/zoom'
@@ -147,7 +150,7 @@ import { stringifyMCPConfig, type MCPConfigSpace } from './mcpConfig'
 import { availableKBRefs, invalidCredentialScopes } from './mcpAccessScope'
 import { credentialToEditDraft } from './mcpAccessEditor'
 import { credentialListState, credentialPageSize, clampCredentialPage } from './mcpCredentialList'
-import { isUnifiedPersonalKey, personalKnowledgeRangePayload, personalPrivateScopeUpdate, type PersonalKnowledgeRange } from './personalMcpPresentation'
+import { apiErrorMessage, isTenantRequiredError, isUnifiedPersonalKey, personalCreateEligibility, personalKnowledgeRangePayload, personalPrivateScopeUpdate, personalScopeLoadMessage, PERSONAL_NO_WORKSPACE_MESSAGE, type PersonalKnowledgeRange } from './personalMcpPresentation'
 import { createReconnectAndReveal, credentialLifecycleActions, credentialMatchesStatusFilter, credentialToReconnectPayload, getCredentialLifecycleState, type CredentialStatusFilter } from './mcpAccessLifecycle'
 
 import { mcpClients, personalClientConfiguration, type MCPClientPreset } from './mcpClientPresets'
@@ -157,7 +160,6 @@ import piIcon from '@/assets/mcp-clients/pi.svg'
 import workbuddyIcon from '@/assets/mcp-clients/workbuddy.png'
 import vscodeIcon from '@/assets/mcp-clients/vscode.png'
 const clientIcons: Partial<Record<MCPClientPreset, string>> = { claude: claudeIcon, copilot: copilotIcon, vscode: vscodeIcon, pi: piIcon, workbuddy: workbuddyIcon }
-const auth = useAuthStore()
 const dialogBounds = ref({ maxHeight: 'calc(100dvh - 32px)', maxWidth: 'calc(100vw - 32px)' })
 let rootStyleObserver: MutationObserver | undefined
 function updateDialogBounds() {
@@ -206,7 +208,7 @@ async function testPersonalConnection() {
     if (request !== protocolRequest || secret === TOKEN_PLACEHOLDER) return
     await testPersonalMcpConnection(connectionURL.value, secret, fetch, connectionEnvironment.value)
     if (request === protocolRequest && configVisible.value) { personalProtocolPassed.value = true; personalConnection.value = 'MCP 协议通过：服务鉴权与工具发现成功；尚未验证客户端会话及知识检索。' }
-  } catch (error) { if (request === protocolRequest && configVisible.value) personalConnection.value = error instanceof Error ? error.message : '连接失败' }
+  } catch (error) { if (request === protocolRequest && configVisible.value) personalConnection.value = apiErrorMessage(error, '连接失败') }
   finally { if (request === protocolRequest) testingPersonal.value = false }
 }
 const capabilityOptions: Array<{ value: MCPCapability; label: string; description: string }> = [
@@ -214,7 +216,9 @@ const capabilityOptions: Array<{ value: MCPCapability; label: string; descriptio
 ]
 const wizardSteps = ['客户端', '空间', '知识库', '能力', '有效期']
 const keys = ref<MCPAccessKey[]>([]), options = ref<MCPScopeOption[]>([]), loading = ref(false), saving = ref(false)
+const scopeLoaded = ref(false), scopeError = ref('')
 const publicUrl = ref(''), loadError = ref(''), editorVisible = ref(false), detailsVisible = ref(false), configVisible = ref(false)
+const canCreatePersonal = computed(() => personalCreateEligibility(loading.value, scopeLoaded.value, scopeError.value, options.value))
 const unifiedURL = computed(() => publicUrl.value ? personalMcpURL(publicUrl.value) : '')
 const privateScopeVisible = ref(false), privateScopeSaving = ref(false), scopeAdditions = ref<number[]>([])
 const scopeKey = ref<MCPAccessKey | null>(null)
@@ -279,12 +283,14 @@ function payloadScopes() { return selectedTenantIds.value.map(tenant_id => ({ te
 function spacesForScopes(scopes: MCPAccessKey['tenant_scopes']) { return scopes.map(scope => ({ tenantId: scope.tenant_id, tenantName: options.value.find(item => item.tenant_id === scope.tenant_id)?.tenant_name || String(scope.tenant_id) })) }
 function resetEditor() { editingID.value = null; step.value = 0; name.value = ''; clientType.value = 'workbuddy'; capabilities.value = ['retrieve', 'chat', 'add_content']; selectedTenantIds.value = []; draftScopes.value = {}; expiryMode.value = 'never'; customExpiry.value = '' }
 function openPersonalCreate() {
+  if (!canCreatePersonal.value) {
+    if (loading.value || !scopeLoaded.value) return
+    return void MessagePlugin.warning(scopeError.value || PERSONAL_NO_WORKSPACE_MESSAGE)
+  }
   resetEditor()
   personalEditingID.value = null
   personalRange.value = 'default'
   privateSelections.value = Object.fromEntries(options.value.map(option => [option.tenant_id, []]))
-  const home = Number(auth.user?.tenant_id)
-  if (!home || !options.value.some(option => option.tenant_id === home)) return void MessagePlugin.warning('请先确认当前账号具有有效的个人空间')
   capabilities.value = ['retrieve', 'enterprise_retrieve', 'add_content']
   clientType.value = 'generic'
   selectedTenantIds.value = options.value.map(option => option.tenant_id)
@@ -293,11 +299,12 @@ function openPersonalCreate() {
 }
 async function savePersonal() {
   if (saving.value) return
+  if (!personalEditingID.value && !canCreatePersonal.value) return void MessagePlugin.warning(scopeError.value || PERSONAL_NO_WORKSPACE_MESSAGE)
   const error = validation(0) || validation(4)
   if (error) return void MessagePlugin.warning(error)
   let range: ReturnType<typeof personalKnowledgeRangePayload>
   try { range = personalKnowledgeRangePayload(personalRange.value, privateSelections.value, options.value) }
-  catch (error) { return void MessagePlugin.warning(error instanceof Error ? error.message : '请选择有效的知识范围') }
+  catch (error) { return void MessagePlugin.warning(apiErrorMessage(error, '请选择有效的知识范围')) }
   saving.value = true
   try {
     if (personalEditingID.value) {
@@ -312,7 +319,7 @@ async function savePersonal() {
     personalCreateVisible.value = false
     showSecret(response.data)
     await load()
-  } catch (error) { MessagePlugin.error(error instanceof Error ? error.message : '创建失败') }
+  } catch (error) { MessagePlugin.error(apiErrorMessage(error, '创建失败')) }
   finally { saving.value = false }
 }
 function personalRangeLabel(key: MCPAccessKey) { return key.personal_scope_mode === 'dynamic_all' ? '默认范围' : key.capabilities.includes('enterprise_retrieve') ? '历史固定范围' : '指定范围' }
@@ -341,14 +348,14 @@ async function savePrivateScope() {
     privateScopeVisible.value = false
     await load()
     MessagePlugin.success('私人空间范围已更新，原有知识库限制保持不变')
-  } catch (error) { MessagePlugin.error(error instanceof Error ? error.message : '更新失败') }
+  } catch (error) { MessagePlugin.error(apiErrorMessage(error, '更新失败')) }
   finally { privateScopeSaving.value = false }
 }
 function validation(index: number) { if (index === 0 && !name.value.trim()) return '请填写接入名称'; if (index === 1 && !selectedTenantIds.value.length) return '请至少选择一个空间'; if (index === 1 && invalidTenantIds.value.length) return '请先移除已失效或无权限的空间'; if (index === 2 && selectedTenantIds.value.some(id => ensureDraft(id).mode === 'selected' && !ensureDraft(id).selected.length)) return '“仅指定”的空间必须至少选择一个知识库'; if (index === 2 && selectedTenantIds.value.some(id => invalidRefs(id).length)) return '请先移除已失效或无权限的知识库'; if (index === 3 && !capabilities.value.length) return '请至少选择一项能力'; if (index === 4 && expiryMode.value === 'custom' && (!customExpiry.value || new Date(customExpiry.value).getTime() <= Date.now())) return '请选择未来的有效期'; return '' }
 function nextStep() { const error = validation(step.value); if (error) MessagePlugin.warning(error); else step.value++ }
 function goToStep(index: number) { if (index <= step.value) step.value = index }
 function expiryPayload() { if (expiryMode.value === 'never') return { never_expires: true as const }; if (expiryMode.value === 'custom') return { expires_at_unix: Math.floor(new Date(customExpiry.value).getTime() / 1000) }; return { expires_at_unix: Math.floor(Date.now() / 1000) + 90 * 86400 } }
-async function save() { const error = validation(4); if (error) return void MessagePlugin.warning(error); if (!editingID.value) return; saving.value = true; try { const payload = { name: name.value.trim(), client_type: clientType.value, capabilities: capabilities.value, tenant_scopes: payloadScopes(), ...expiryPayload() }; await updateMCPAccessKey(editingID.value, payload); editorVisible.value = false; await load(); MessagePlugin.success('接入配置已更新') } catch (error) { MessagePlugin.error(error instanceof Error ? error.message : '保存失败') } finally { saving.value = false } }
+async function save() { const error = validation(4); if (error) return void MessagePlugin.warning(error); if (!editingID.value) return; saving.value = true; try { const payload = { name: name.value.trim(), client_type: clientType.value, capabilities: capabilities.value, tenant_scopes: payloadScopes(), ...expiryPayload() }; await updateMCPAccessKey(editingID.value, payload); editorVisible.value = false; await load(); MessagePlugin.success('接入配置已更新') } catch (error) { MessagePlugin.error(apiErrorMessage(error, '保存失败')) } finally { saving.value = false } }
 function showSecret(data: MCPAccessKey & { token: string; mcp_public_url?: string }) { clearPlaintextToken(); personalConfig.value = isUnifiedPersonalKey(data); configStage.value = personalConfig.value ? 'clients' : 'config'; connectionKey.value = data; token.value = data.token; publicUrl.value = data.mcp_public_url || publicUrl.value; configSpaces.value = spacesForScopes(data.tenant_scopes); configClientType.value = data.client_type; configVisible.value = true }
 async function openDetails(key: MCPAccessKey) {
   selectedKey.value = key; detailsVisible.value = true
@@ -374,7 +381,7 @@ async function ensureConnectionSecret(): Promise<string> {
   } catch (error) { if (request === connectionRequest && connectionKey.value?.id === key.id) { token.value = TOKEN_PLACEHOLDER; suppliedSecret.value = ''; secretVisible.value = false }; throw error }
   finally { if (request === connectionRequest) revealingSecret.value = false }
 }
-async function secretAction(action: () => Promise<void>) { const id = connectionKey.value?.id; try { await ensureConnectionSecret(); if (configVisible.value && connectionKey.value?.id === id) await action() } catch (error) { if (configVisible.value && connectionKey.value?.id === id) MessagePlugin.error(error instanceof Error ? error.message : '读取 Secret 失败') } }
+async function secretAction(action: () => Promise<void>) { const id = connectionKey.value?.id; try { await ensureConnectionSecret(); if (configVisible.value && connectionKey.value?.id === id) await action() } catch (error) { if (configVisible.value && connectionKey.value?.id === id) MessagePlugin.error(apiErrorMessage(error, '读取 Secret 失败')) } }
 async function toggleSecret() { if (secretVisible.value) { secretVisible.value = false; return }; await secretAction(async () => { secretVisible.value = true }) }
 async function copySecret() { await secretAction(async () => { if (hasConfigSecret.value) await copySensitive(configToken.value) }) }
 async function copyConfiguration() { if (!canConnect.value) return; if (!connectionKey.value?.secret_available && !hasConfigSecret.value) { await copySensitive(displayedConfig.value); return }; await secretAction(async () => { await copySensitive(jsonConfig.value) }) }
@@ -382,12 +389,39 @@ function clearProtocolState() { protocolRequest++; testingPersonal.value = false
 watch([configPreset, suppliedSecret, connectionEnvironment], () => { secretVisible.value = false; clearProtocolState() })
 function clearPlaintextToken() { connectionEnvironment.value = 'intranet'; clearProtocolState(); suppliedSecret.value = ''; connectionRequest++; revealingSecret.value = false; secretVisible.value = false; token.value = ''; configSpaces.value = []; connectionKey.value = null }
 function requestRotate(key: MCPAccessKey) { rotateKey.value = key; rotateExpiryMode.value = lifecycleState(key) === 'expired' ? 'custom' : 'preserve'; rotateCustomExpiry.value = ''; rotateVisible.value = true }
-async function confirmRotate() { if (!rotateKey.value) return; if (rotateExpiryMode.value === 'custom' && (!rotateCustomExpiry.value || new Date(rotateCustomExpiry.value).getTime() <= Date.now())) return void MessagePlugin.warning('请选择未来的有效期'); const payload = rotateExpiryMode.value === 'never' ? { never_expires: true as const } : rotateExpiryMode.value === 'custom' ? { expires_at_unix: Math.floor(new Date(rotateCustomExpiry.value).getTime() / 1000) } : {}; rotating.value = true; try { const response = await rotateMCPAccessKey(rotateKey.value.id, payload); if (!response.data?.token) throw new Error('服务端未返回一次性 Secret'); showSecret(response.data); rotateVisible.value = false; detailsVisible.value = false; await load(); MessagePlugin.success('Secret 已重新生成，旧 Secret 已立即失效') } catch (error) { MessagePlugin.error(error instanceof Error ? error.message : '重新生成 Secret 失败') } finally { rotating.value = false } }
+async function confirmRotate() { if (!rotateKey.value) return; if (rotateExpiryMode.value === 'custom' && (!rotateCustomExpiry.value || new Date(rotateCustomExpiry.value).getTime() <= Date.now())) return void MessagePlugin.warning('请选择未来的有效期'); const payload = rotateExpiryMode.value === 'never' ? { never_expires: true as const } : rotateExpiryMode.value === 'custom' ? { expires_at_unix: Math.floor(new Date(rotateCustomExpiry.value).getTime() / 1000) } : {}; rotating.value = true; try { const response = await rotateMCPAccessKey(rotateKey.value.id, payload); if (!response.data?.token) throw new Error('服务端未返回一次性 Secret'); showSecret(response.data); rotateVisible.value = false; detailsVisible.value = false; await load(); MessagePlugin.success('Secret 已重新生成，旧 Secret 已立即失效') } catch (error) { MessagePlugin.error(apiErrorMessage(error, '重新生成 Secret 失败')) } finally { rotating.value = false } }
 async function revoke(id: number) { try { await revokeMCPAccessKey(id); detailsVisible.value = false; await load(); MessagePlugin.success('接入已停用，旧 Secret 已永久失效') } catch { MessagePlugin.error('停用失败') } }
 const reconnectUsesDefaultExpiry = computed(() => { const value = reconnectKey.value?.expires_at; if (value === undefined) return false; if (typeof value !== 'string') return true; const expiry = new Date(value).getTime(); return !Number.isFinite(expiry) || expiry <= Date.now() })
 function requestReconnect(key: MCPAccessKey) { reconnectKey.value = key; reconnectVisible.value = true; detailsVisible.value = false }
-async function confirmReconnect() { if (!reconnectKey.value) return; reconnecting.value = true; try { const payload = credentialToReconnectPayload(reconnectKey.value); await createReconnectAndReveal(payload, createMCPAccessKey, data => { showSecret(data); reconnectVisible.value = false; reconnectKey.value = null }, load); MessagePlugin.success('已创建新的接入凭证，请立即保存 Secret') } catch (error) { MessagePlugin.error(error instanceof Error ? error.message : '重新接入失败，请进入创建流程重新选择授权范围') } finally { reconnecting.value = false } }
-async function load() { loading.value = true; loadError.value = ''; try { const [keyResponse, optionResponse] = await Promise.all([listMCPAccessKeys(), getMCPAccessKeyScopeOptions()]); keys.value = keyResponse.data || []; options.value = optionResponse.data || []; publicUrl.value = optionResponse.mcp_public_url || keyResponse.mcp_public_url || '' } catch (error) { loadError.value = error instanceof Error ? error.message : '请检查网络后重试' } finally { loading.value = false } }
+async function confirmReconnect() { if (!reconnectKey.value) return; reconnecting.value = true; try { const payload = credentialToReconnectPayload(reconnectKey.value); await createReconnectAndReveal(payload, createMCPAccessKey, data => { showSecret(data); reconnectVisible.value = false; reconnectKey.value = null }, load); MessagePlugin.success('已创建新的接入凭证，请立即保存 Secret') } catch (error) { MessagePlugin.error(apiErrorMessage(error, '重新接入失败，请进入创建流程重新选择授权范围')) } finally { reconnecting.value = false } }
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  scopeError.value = ''
+  try {
+    const [keyResult, scopeResult] = await Promise.allSettled([listMCPAccessKeys(), getMCPAccessKeyScopeOptions()])
+    if (keyResult.status === 'fulfilled') {
+      keys.value = keyResult.value.data || []
+    } else {
+      loadError.value = isTenantRequiredError(keyResult.reason)
+        ? PERSONAL_NO_WORKSPACE_MESSAGE
+        : apiErrorMessage(keyResult.reason, '请检查网络后重试')
+    }
+    if (scopeResult.status === 'fulfilled') {
+      options.value = scopeResult.value.data || []
+      scopeLoaded.value = true
+    } else {
+      options.value = []
+      scopeLoaded.value = false
+      scopeError.value = personalScopeLoadMessage(scopeResult.reason)
+    }
+    const scopeURL = scopeResult.status === 'fulfilled' ? scopeResult.value.mcp_public_url || '' : ''
+    const keyURL = keyResult.status === 'fulfilled' ? keyResult.value.mcp_public_url || '' : ''
+    publicUrl.value = scopeURL || keyURL || publicUrl.value
+  } finally {
+    loading.value = false
+  }
+}
 function actionOptions(key: MCPAccessKey) { return credentialLifecycleActions(key).map(action => action === 'edit' ? { content: '修改范围', value: action } : action === 'rotate' ? { content: '重新生成 Secret', value: action } : action === 'reconnect' ? { content: '重新接入', value: action } : { content: '停用接入', value: action, theme: 'error' }) }
 function handleAction(event: { value: string }, key: MCPAccessKey) { if (event.value === 'edit') openEdit(key); else if (event.value === 'rotate') requestRotate(key); else if (event.value === 'reconnect') requestReconnect(key); else if (event.value === 'revoke') openDetails(key) }
 function knowledgeBaseCount(key: MCPAccessKey) { return key.tenant_scopes.reduce((sum, scope) => { if (scope.kb_scope_mode === 'selected') return sum + scope.knowledge_bases.length; const option = options.value.find(item => item.tenant_id === scope.tenant_id); return sum + (option ? option.owned_knowledge_bases.length + option.shared_knowledge_bases.length : 0) }, 0) }

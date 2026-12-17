@@ -30,8 +30,18 @@ export async function keyFixture(page: Page, noURL = false) {
     } else if (path.endsWith('/scope-options')) data = options
     else if (request.method() === 'GET') data = rows.map(({ token, ...row }) => row)
     else {
-      mutations.push({ path, body: request.postDataJSON() })
-      data = { ...rows[2], id: 100, name: request.postDataJSON().name, token: 'synthetic-key-100' }
+      const body = request.postDataJSON()
+      mutations.push({ path, body })
+      // Build the created row from the request so tests that start with no
+      // existing rows still receive a complete personal Key response.
+      data = {
+        id: 100, name: body.name, client_type: body.client_type || 'generic', scope_type: 'user_mcp',
+        status: 'active', secret_available: true, token_hint: 'synthetic…100',
+        personal_scope_mode: body.personal_scope_mode || 'dynamic_all',
+        capabilities: body.capabilities || ['retrieve', 'enterprise_retrieve', 'add_content'],
+        tenant_scopes: body.tenant_scopes || [], created_at: '2026-10-01T00:00:00Z', updated_at: '',
+        token: 'synthetic-key-100',
+      }
       rows.push(data)
     }
     await route.fulfill({ json: { success: true, data, mcp_public_url: noURL ? '' : new URL('/api/v1/mcp/personal', page.url()).href } })

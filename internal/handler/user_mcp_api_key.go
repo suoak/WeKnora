@@ -76,6 +76,9 @@ func (h *TenantHandler) validateUserMCPScopes(c *gin.Context, userID string, inp
 	if len(input) == 0 {
 		return nil, errors.NewValidationError("at least one workspace is required")
 	}
+	if h.memberService == nil || h.service == nil || h.kbService == nil {
+		return nil, errors.NewInternalServerError("workspace service unavailable")
+	}
 	seen := map[uint64]bool{}
 	out := make([]types.APIKeyTenantScope, 0, len(input))
 	for _, in := range input {
@@ -84,8 +87,12 @@ func (h *TenantHandler) validateUserMCPScopes(c *gin.Context, userID string, inp
 		}
 		seen[in.TenantID] = true
 		m, err := h.memberService.GetMembership(c.Request.Context(), userID, in.TenantID)
-		if err != nil || m == nil || m.Status != types.TenantMemberStatusActive {
+		if err != nil || m == nil || m.DeletedAt.Valid || m.Status != types.TenantMemberStatusActive {
 			return nil, errors.NewForbiddenError("workspace is not an active membership")
+		}
+		t, err := h.service.GetTenantByID(c.Request.Context(), in.TenantID)
+		if err != nil || t == nil || t.DeletedAt.Valid || !strings.EqualFold(strings.TrimSpace(t.Status), "active") {
+			return nil, errors.NewForbiddenError("workspace is not active")
 		}
 		if in.KBScopeMode != types.APIKeyKBScopeAll && in.KBScopeMode != types.APIKeyKBScopeSelected {
 			return nil, errors.NewValidationError("kb_scope_mode must be all or selected")
@@ -639,6 +646,10 @@ func mergeUserMCPAuditScopes(a, b []types.APIKeyTenantScope) []types.APIKeyTenan
 }
 func (h *TenantHandler) UserMCPAPIKeyScopeOptions(c *gin.Context) {
 	uid := c.GetString(types.UserIDContextKey.String())
+	if h.memberService == nil || h.service == nil || h.kbService == nil {
+		c.Error(errors.NewInternalServerError("workspace service unavailable"))
+		return
+	}
 	members, e := h.memberService.ListByUser(c.Request.Context(), uid)
 	if e != nil {
 		c.Error(errors.NewInternalServerError(e.Error()))
@@ -646,11 +657,11 @@ func (h *TenantHandler) UserMCPAPIKeyScopeOptions(c *gin.Context) {
 	}
 	items := make([]gin.H, 0, len(members))
 	for _, m := range members {
-		if m == nil || m.Status != types.TenantMemberStatusActive {
+		if m == nil || m.TenantID == 0 || m.DeletedAt.Valid || m.Status != types.TenantMemberStatusActive {
 			continue
 		}
 		t, e := h.service.GetTenantByID(c.Request.Context(), m.TenantID)
-		if e != nil || t == nil || !strings.EqualFold(strings.TrimSpace(t.Status), "active") {
+		if e != nil || t == nil || t.DeletedAt.Valid || !strings.EqualFold(strings.TrimSpace(t.Status), "active") {
 			continue
 		}
 		owned, ownedErr := h.kbService.ListKnowledgeBasesByTenantID(c.Request.Context(), m.TenantID)

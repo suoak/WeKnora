@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { isUnifiedPersonalKey, personalKnowledgeRangePayload, personalPrivateScopeUpdate } from './personalMcpPresentation.ts'
+import { apiErrorMessage, isTenantRequiredError, isUnifiedPersonalKey, personalCreateEligibility, personalKnowledgeRangePayload, personalPrivateScopeUpdate, personalScopeLoadMessage, PERSONAL_NO_WORKSPACE_MESSAGE } from './personalMcpPresentation.ts'
 import type { MCPScopeOption, MCPTenantScope } from '../../api/mcpAccessKeys'
 
 test('client name never upgrades a legacy or machine credential', () => {
@@ -82,4 +82,62 @@ test('personal content capability is fixed and the isolated entry remains read-o
   assert.match(view, /仅限本人当前有编辑权限的知识库/)
   assert.match(view, /云内地址仅支持查询和读取/)
   assert.match(view, /connectionEnvironment.value\)/)
+})
+
+test('personal creation requires successfully loaded eligible scopes', () => {
+  const option = { tenant_id: 10015 }
+  assert.equal(personalCreateEligibility(false, true, '', [option]), true)
+  assert.equal(personalCreateEligibility(true, true, '', [option]), false)
+  assert.equal(personalCreateEligibility(false, false, '', [option]), false)
+  assert.equal(personalCreateEligibility(false, true, '无法加载可用工作空间', [option]), false)
+  assert.equal(personalCreateEligibility(false, true, '', []), false)
+  assert.equal(personalCreateEligibility(false, true, '', [{ tenant_id: 0 }, { tenant_id: Number.NaN }]), false)
+  assert.equal(personalCreateEligibility(false, true, '', [{ tenant_id: 0 }, option]), true)
+})
+
+test('API error messages read request error shapes and preserve fallbacks', () => {
+  assert.equal(apiErrorMessage(new Error('network down'), 'fallback'), 'network down')
+  assert.equal(apiErrorMessage('plain failure', 'fallback'), 'plain failure')
+  assert.equal(apiErrorMessage({ message: 'Workspace required', code: 'TENANT_REQUIRED' }, 'fallback'), 'Workspace required')
+  assert.equal(apiErrorMessage({ error: 'Workspace required', code: 'TENANT_REQUIRED' }, 'fallback'), 'Workspace required')
+  assert.equal(apiErrorMessage({ error: { code: 1007, message: 'failed to load workspace knowledge bases' }, success: false }, 'fallback'), 'failed to load workspace knowledge bases')
+  assert.equal(apiErrorMessage({ error: { code: 1007, message: 'inner' }, message: 'outer' }, 'fallback'), 'outer')
+  assert.equal(apiErrorMessage({ message: '  ', error: 'usable' }, 'fallback'), 'usable')
+  assert.equal(apiErrorMessage({}, 'fallback'), 'fallback')
+  assert.equal(apiErrorMessage(null, 'fallback'), 'fallback')
+  assert.equal(apiErrorMessage(new Error('   '), 'fallback'), 'fallback')
+})
+
+test('tenant-required scope failures become an actionable join-space message', () => {
+  assert.equal(isTenantRequiredError({ code: 'TENANT_REQUIRED', error: 'Workspace required' }), true)
+  assert.equal(isTenantRequiredError({ error: { code: 'TENANT_REQUIRED', message: 'Workspace required' }, success: false }), true)
+  assert.equal(isTenantRequiredError({ message: 'Workspace required' }), true)
+  assert.equal(isTenantRequiredError('TENANT_REQUIRED'), true)
+  assert.equal(isTenantRequiredError({ error: 'Workspace required', code: 'OTHER' }), true)
+  assert.equal(isTenantRequiredError({ message: 'failed to load workspace knowledge bases' }), false)
+  assert.equal(isTenantRequiredError(new Error('network down')), false)
+  assert.equal(isTenantRequiredError(null), false)
+  assert.equal(personalScopeLoadMessage({ error: 'Workspace required', code: 'TENANT_REQUIRED' }), PERSONAL_NO_WORKSPACE_MESSAGE)
+  assert.equal(personalScopeLoadMessage({ message: 'failed to load workspace knowledge bases' }), 'failed to load workspace knowledge bases')
+  assert.equal(personalScopeLoadMessage({}), '无法加载可用工作空间，请检查网络后重试')
+})
+
+test('personal creation uses live loaded scopes rather than cached user home tenant', () => {
+  const view = readFileSync(new URL('./MCPAccessKeys.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(view, /useAuthStore|auth\.user/)
+  assert.doesNotMatch(view, /请先确认当前账号具有有效的个人空间/)
+  assert.match(view, /const canCreatePersonal = computed\(\(\) => personalCreateEligibility\(loading\.value, scopeLoaded\.value, scopeError\.value, options\.value\)\)/)
+  assert.match(view, /:disabled="!canCreatePersonal" @click="openPersonalCreate"/)
+  assert.match(view, /Promise\.allSettled\(\[listMCPAccessKeys\(\), getMCPAccessKeyScopeOptions\(\)\]\)/)
+  assert.match(view, /scopeLoaded\.value = true/)
+  assert.match(view, /PERSONAL_NO_WORKSPACE_MESSAGE/)
+  assert.match(view, /class="scope-load-error"/)
+  assert.match(view, /class="scope-load-empty"/)
+  assert.match(view, /isTenantRequiredError\(keyResult\.reason\)/)
+  assert.match(view, /personalScopeLoadMessage\(scopeResult\.reason\)/)
+})
+
+test('request error typing supports raw nested backend error without changing UI primitives', () => {
+  const view = readFileSync(new URL('./MCPAccessKeys.vue', import.meta.url), 'utf8')
+  assert.doesNotMatch(view, /instanceof Error \? error\.message/)
 })
