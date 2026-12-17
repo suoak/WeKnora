@@ -221,6 +221,15 @@ func (op *nativeDefaultNamespaceOperation) completeNamespace() (err error) {
 		s.observedMu.Unlock()
 		return err
 	}
+	// D1 merge admission linearizes here, after every blocking preparation
+	// and both data-owner locks, before either observation assignment.
+	if op.d1 != nil {
+		if err = op.d1.base.Err(); err != nil {
+			prepared.AbortPrepared()
+			s.observedMu.Unlock()
+			return err
+		}
+	}
 	// No-fail preallocated assignment segment. Both validations precede writes.
 	prepared.ApplyPrepared()
 	s.observed = union

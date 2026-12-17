@@ -31,6 +31,8 @@ type d1AdmissionBarrier struct {
 	queries                          atomic.Int32
 	failQueryPrefix, failClosePrefix string
 	queryCause, closeCause           error
+	pauseFreshInvalidCommit          atomic.Bool
+	invalidQueries                   atomic.Int32
 	pauseEnd                         atomic.Bool
 	endEntered, endRelease           chan struct{}
 	endOnce, endReleased             sync.Once
@@ -73,7 +75,7 @@ func (c *d1AdmissionConn) BeginTx(ctx context.Context, o driver.TxOptions) (driv
 	if c.b.after && err == nil {
 		pause()
 	}
-	if err == nil && c.b.pauseEnd.Load() {
+	if err == nil {
 		tx = &d1AdmissionEndTx{tx, c.b}
 	}
 	return tx, err
@@ -85,12 +87,17 @@ type d1AdmissionEndTx struct {
 }
 
 func (t *d1AdmissionEndTx) Commit() error {
-	t.b.endOnce.Do(func() { close(t.b.endEntered); <-t.b.endRelease })
+	if t.b.pauseEnd.Load() {
+		t.b.endOnce.Do(func() { close(t.b.endEntered); <-t.b.endRelease })
+	}
 	return t.Tx.Commit()
 }
 func (c *d1AdmissionConn) QueryContext(ctx context.Context, q string, a []driver.NamedValue) (driver.Rows, error) {
 	if c.b.armed.Load() {
 		c.b.queries.Add(1)
+		if c.b.pauseFreshInvalidCommit.Load() && strings.HasPrefix(q, "SELECT EXISTS(SELECT 1 FROM (") && c.b.invalidQueries.Add(1) == 2 {
+			c.b.pauseEnd.Store(true)
+		}
 		if c.b.queryCause != nil && strings.HasPrefix(q, c.b.failQueryPrefix) {
 			return nil, c.b.queryCause
 		}

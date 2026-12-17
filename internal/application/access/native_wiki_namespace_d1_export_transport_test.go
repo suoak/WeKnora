@@ -3,6 +3,9 @@ package access
 import (
 	"context"
 	"errors"
+	"reflect"
+	"sync"
+	"unsafe"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
@@ -31,6 +34,67 @@ func NewNativeWikiD1ForTest(root *gorm.DB, ctx context.Context, kb string, ids [
 func (h *NativeWikiN1ForTest) D1Result() NativeD1BasicLifetimeResultForTest {
 	return nativeD1ResultForTest(h.op.d1)
 }
+
+// Test synchronization only: authenticate the actual private data-owner object
+// and use its real mutex. No lock/fact copy or production capability is added.
+func (h *NativeWikiN1ForTest) d1ActualLegacyForTest(fork bool) (reflect.Value, *sync.Mutex, error) {
+	if h == nil || h.op == nil || h.op.d1 == nil || h.op.legacy == nil {
+		return reflect.Value{}, nil, ErrForbidden
+	}
+	ctx, slot := h.op.original, "original"
+	if fork {
+		ctx, slot = h.op.d1.fork, "fork"
+	}
+	if ctx == nil {
+		return reflect.Value{}, nil, ErrForbidden
+	}
+	value := reflect.ValueOf(ctx.Value(types.ContextKey("feishu_legacy_read_scope")))
+	if !value.IsValid() || value.Kind() != reflect.Pointer || value.IsNil() || value.Type().Elem().Name() != "legacyReadScope" || value.Type().Elem().PkgPath() != "github.com/Tencent/WeKnora/internal/types" {
+		return reflect.Value{}, nil, ErrForbidden
+	}
+	bound := reflect.ValueOf(h.op.legacy).Elem().FieldByName(slot)
+	if !bound.IsValid() || bound.Kind() != reflect.Pointer || bound.IsNil() || bound.Pointer() != value.Pointer() {
+		return reflect.Value{}, nil, ErrForbidden
+	}
+	field := value.Elem().FieldByName("mu")
+	if !field.IsValid() || field.Type() != reflect.TypeOf(sync.Mutex{}) || !field.CanAddr() || field.UnsafeAddr() == 0 {
+		return reflect.Value{}, nil, ErrForbidden
+	}
+	mutex := (*sync.Mutex)(unsafe.Pointer(field.UnsafeAddr()))
+	return value.Elem(), mutex, nil
+}
+
+func (h *NativeWikiN1ForTest) LockD1ActualForkForTest() (func(), error) {
+	_, mutex, err := h.d1ActualLegacyForTest(true)
+	if err != nil {
+		return nil, err
+	}
+	mutex.Lock()
+	var once sync.Once
+	return func() { once.Do(mutex.Unlock) }, nil
+}
+
+type NativeD1LegacyObservationsForTest struct {
+	Version, Epoch     uint64
+	Counts             [7]int
+	Conflict, Excluded bool
+}
+
+func (h *NativeWikiN1ForTest) D1OriginalLegacyForTest() (NativeD1LegacyObservationsForTest, error) {
+	value, mutex, err := h.d1ActualLegacyForTest(false)
+	if err != nil {
+		return NativeD1LegacyObservationsForTest{}, err
+	}
+	mutex.Lock()
+	defer mutex.Unlock()
+	result := NativeD1LegacyObservationsForTest{Version: value.FieldByName("nativeVersion").Uint(), Epoch: value.FieldByName("nativeEpoch").Uint(), Conflict: value.FieldByName("assetConflict").Bool(), Excluded: value.FieldByName("excluded").Bool()}
+	for i, name := range []string{"nativeBindings", "kb", "metadata", "documents", "handoffs", "assetVersions", "wikiMetadata"} {
+		result.Counts[i] = value.FieldByName(name).Len()
+	}
+	return result, nil
+}
+func (h *NativeWikiN1ForTest) CancelD1ParentForTest()      { h.op.d1.cancel() }
+func (h *NativeWikiN1ForTest) D1ParentErrorForTest() error { return h.op.d1.base.Err() }
 
 // Rebuilds through the actual resolver and scope constructor; no grant or
 // policy decision is synthesized for the selected/all-accessible controls.
