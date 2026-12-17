@@ -64,7 +64,10 @@ type (
 
 func (n *nativeDefaultNamespaceCall) finishError(cause error) error {
 	result := errors.Join(n.causes...)
-	if cause == nil && (!n.exited && n.buffer != nil || len(n.stack) != 0 || len(n.records) != 0 || len(n.d1) != 0 || n.read != nil && !n.read.done) {
+	if len(n.d1) != 0 {
+		result = errors.Join(result, ErrNativeWikiNamespaceUnsupportedTerminal)
+	}
+	if cause == nil && (!n.exited && n.buffer != nil || len(n.stack) != 0 || len(n.records) != 0 || n.read != nil && !n.read.done) {
 		result = errors.Join(result, ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
 	return result

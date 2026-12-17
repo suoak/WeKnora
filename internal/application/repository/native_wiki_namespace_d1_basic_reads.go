@@ -285,6 +285,9 @@ func d1BasicZeroFence(
 		return types.NativeWikiNamespaceD1Predicate{}, zeroHeader, err
 	}
 	raw, cause := d1BasicMeasureZeroFence(db, ctx, kind, query, args)
+	if raw.Count != 0 {
+		cause = errors.Join(cause, fmt.Errorf("%w: zero-fence observed %d rows", types.ErrNativeWikiNamespaceD1, raw.Count))
+	}
 	pred, doneErr := terminal.HeaderDone(raw, cause)
 	if doneErr != nil {
 		return types.NativeWikiNamespaceD1Predicate{}, raw, errors.Join(cause, doneErr)
@@ -293,9 +296,10 @@ func d1BasicZeroFence(
 		return types.NativeWikiNamespaceD1Predicate{}, raw, cause
 	}
 	if raw.Count != 0 {
-		return types.NativeWikiNamespaceD1Predicate{}, raw, fmt.Errorf(
+		cause := fmt.Errorf(
 			"%w: zero-fence observed %d rows", types.ErrNativeWikiNamespaceD1, raw.Count,
 		)
+		return types.NativeWikiNamespaceD1Predicate{}, raw, errors.Join(cause, terminal.MaterialDone(cause))
 	}
 	return pred, raw, nil
 }
