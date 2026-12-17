@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"reflect"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -16,6 +17,12 @@ type DocumentKBLookup interface {
 	GetKnowledgeBaseByID(context.Context, string) (*types.KnowledgeBase, error)
 }
 
+// EnterpriseDocumentBaseRead is an ordinary fixed read collaborator, not a
+// scoped proof or a grant to read sources.
+type EnterpriseDocumentBaseRead interface {
+	CheckEnterpriseDocumentBase(context.Context, uint64, string) error
+}
+
 // LiveDocumentBaseVerifier reuses existing membership, Key scope, shares and
 // ResolveKB. It reloads facts at every authorization boundary instead of
 // accepting a cached KBAccess grant. EnterpriseScope and Files remain nil until
@@ -26,6 +33,7 @@ type LiveDocumentBaseVerifier struct {
 	KBs             DocumentKBLookup
 	Shares          KBShareLookup
 	Agents          AgentShareLookup
+	EnterpriseBase  EnterpriseDocumentBaseRead
 	EnterpriseScope func(context.Context, uint64, string) error
 	Files           func(context.Context, uint64, string) error
 }
@@ -123,7 +131,20 @@ func (v *LiveDocumentBaseVerifier) CheckDocumentReadBase(ctx context.Context, te
 		return ErrForbidden
 	}
 	if enterprise {
-		if operation == types.DocumentFile || v.EnterpriseScope == nil {
+		if operation == types.DocumentFile || v.EnterpriseBase != nil && v.EnterpriseScope != nil {
+			return ErrForbidden
+		}
+		if v.EnterpriseBase != nil {
+			value := reflect.ValueOf(v.EnterpriseBase)
+			switch value.Kind() {
+			case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+				if value.IsNil() {
+					return ErrForbidden
+				}
+			}
+			return v.EnterpriseBase.CheckEnterpriseDocumentBase(fresh, tenant, kbID)
+		}
+		if v.EnterpriseScope == nil {
 			return ErrForbidden
 		}
 		return v.EnterpriseScope(fresh, tenant, kbID)

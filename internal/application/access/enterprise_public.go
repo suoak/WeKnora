@@ -10,8 +10,12 @@ import (
 )
 
 // EnterprisePolicyStore is deliberately independent of Gin and service wiring.
-type EnterprisePolicyStore interface {
+type EnterprisePolicyReadStore interface {
 	LoadEnterpriseReadSnapshot(context.Context, string, uint64, string) (*types.EnterpriseReadSnapshot, error)
+}
+
+type EnterprisePolicyStore interface {
+	EnterprisePolicyReadStore
 	ChangeEnterprisePolicy(context.Context, types.EnterprisePolicyChange) (*types.EnterprisePolicy, error)
 }
 
@@ -40,7 +44,7 @@ type EnterprisePublicOptions struct {
 // interface. Its zero value and all missing collaborators fail closed.
 type EnterprisePublicReader struct {
 	options   EnterprisePublicOptions
-	store     EnterprisePolicyStore
+	store     EnterprisePolicyReadStore
 	employees EnterpriseEmployeeVerifier
 	chunks    EnterpriseTextChunks
 }
