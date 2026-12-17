@@ -108,8 +108,8 @@ func d1BasicSizeManifest(table string, columns []string) string {
 func d1BasicBadTypeManifest(table string, columns []string) string {
 	parts := make([]string, len(columns))
 	for i, column := range columns {
-		parts[i] = "CASE WHEN typeof(" + table + "." + column +
-			") IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END"
+		parts[i] = "CASE typeof(" + table + "." + column +
+			") WHEN 'null' THEN 0 WHEN 'integer' THEN 0 WHEN 'real' THEN 0 WHEN 'text' THEN 0 WHEN 'blob' THEN 0 ELSE 1 END"
 	}
 	return strings.Join(parts, "+")
 }

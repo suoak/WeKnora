@@ -224,6 +224,19 @@ var errD1EnginePlanMismatch = errors.New("plan-only unexpected statement or bind
 
 const d1EngineExpectedKBHash = "d7e6bed22f9fc4ccfbadc7f11d505e7bdf55abf234d65da6119ad6588f48b012"
 
+// Authenticate the candidate against the immutable old complete SQL pin, with
+// only the 28 closed storage-class expressions transformed. This also records
+// the new complete hash in the actual plan receipt without accepting arbitrary SQL.
+func d1EngineCandidateKBQuery(q string) bool {
+	const oldTail = ") IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END"
+	const newTail = ") WHEN 'null' THEN 0 WHEN 'integer' THEN 0 WHEN 'real' THEN 0 WHEN 'text' THEN 0 WHEN 'blob' THEN 0 ELSE 1 END"
+	if strings.Count(q, "CASE typeof(") != 28 || strings.Count(q, newTail) != 28 {
+		return false
+	}
+	prior := strings.ReplaceAll(strings.ReplaceAll(q, "CASE typeof(", "CASE WHEN typeof("), newTail, oldTail)
+	return len(prior) == 6020 && fmt.Sprintf("%x", sha256.Sum256([]byte(prior))) == d1EngineExpectedKBHash
+}
+
 // Private test memory only. The exact emitted placeholder template and its
 // fixed synthetic bindings are never printed or exposed through a source API.
 type d1EnginePlanCapture struct {
@@ -249,7 +262,7 @@ func (p *d1EnginePlanCapture) intercept(q string, args []driver.NamedValue) (boo
 		return false, nil // Only the ordinary fixed owner profile reads execute.
 	}
 	hash := sha256.Sum256([]byte(q))
-	valid := stage == d1EngineKBHeader && len(q) == 6020 && fmt.Sprintf("%x", hash) == d1EngineExpectedKBHash && len(args) <= 64
+	valid := stage == d1EngineKBHeader && d1EngineCandidateKBQuery(q) && len(args) <= 64
 	var copied []any
 	if valid {
 		copied = make([]any, len(args))
@@ -336,8 +349,7 @@ func TestD1EngineKBHeaderExplainSmallFixture(t *testing.T) {
 	require.True(t, captured)
 	require.False(t, mismatch)
 	require.ErrorIs(t, captureErr, errD1EnginePlanCaptured)
-	require.Equal(t, 6020, queryBytes)
-	require.Equal(t, d1EngineExpectedKBHash, fmt.Sprintf("%x", queryHash))
+	require.True(t, d1EngineCandidateKBQuery(query))
 	// Read only bounded schema metadata needed to identify the KB cursor/name.
 	var kbRootPage int
 	require.NoError(t, f.db.Raw("SELECT rootpage FROM sqlite_schema WHERE type='table' AND name='knowledge_bases'").Row().Scan(&kbRootPage))
@@ -380,6 +392,32 @@ func TestD1EngineKBHeaderExplainSmallFixture(t *testing.T) {
 		}
 	}
 	require.NoError(t, errors.Join(rows.Err(), rows.Close()))
+	nameOctets, nameTypes := 0, 0
+	for i, op := range program {
+		require.NotContains(t, op.Opcode, "Sorter", "candidate must not add a sorter")
+		require.NotEqual(t, "OpenEphemeral", op.Opcode, "closed type checks must not allocate transient btrees")
+		require.NotEqual(t, "IdxInsert", op.Opcode)
+		if op.Opcode == "OpenRead" && op.P2 == kbRootPage {
+			for j, column := range program {
+				if column.Opcode != "Column" || column.P1 != op.P1 || column.P2 != nameOrdinal {
+					continue
+				}
+				require.Less(t, j+1, len(program))
+				switch column.P5 {
+				case 192:
+					require.EqualValues(t, 1, program[j+1].Builtin)
+					nameOctets++
+				case 128:
+					require.EqualValues(t, 2, program[j+1].Builtin)
+					nameTypes++
+				default:
+					t.Fatalf("wide name column unexpectedly hydrated at opcode %d (root-open %d)", j, i)
+				}
+			}
+		}
+	}
+	require.Positive(t, nameOctets)
+	require.Positive(t, nameTypes)
 	encoded, err := json.Marshal(struct {
 		KBRootPage, NameOrdinal int
 		QueryBytes              int
