@@ -203,6 +203,14 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 			n.sequence = append(n.sequence[:4], types.NativeWikiNamespaceNLocalSQL)
 			n.queryCap = 5
 		}
+		if id == "" {
+			n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNClassificationSQL, types.NativeWikiNamespaceNTenantSQL, types.NativeWikiNamespaceNDeniedSQL}
+			n.queryCap = 5
+			if types.LocalSourceContentRead(ctx) {
+				n.sequence = append(n.sequence[:2], types.NativeWikiNamespaceNLocalSQL)
+				n.queryCap = 3
+			}
+		}
 	case types.NativeWikiNamespaceD1ReleasedHandoff:
 		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNHandoffSQL}
 	case types.NativeWikiNamespaceD1ReleasedAssets, types.NativeWikiNamespaceD1ReleasedAlive, types.NativeWikiNamespaceD1ReleasedInvalid, types.NativeWikiNamespaceD1ReleasedDenied:

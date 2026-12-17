@@ -315,7 +315,7 @@ func CheckNativeWikiNamespaceD1ReleasedTerminal(db *gorm.DB, b *NativeDefaultLeg
 	case NativeWikiNamespaceD1ReleasedAssets:
 		allowed = id == "" && kb == "" && len(d.assets) != 0
 	case NativeWikiNamespaceD1ReleasedSource:
-		allowed = id != "" && (d.documents[id] == kb || d.handoffs[id] == kb)
+		allowed = id != "" && (d.documents[id] == kb || d.handoffs[id] == kb) || id == "" && d.kb[kb]
 	case NativeWikiNamespaceD1ReleasedHandoff:
 		allowed = id != "" && d.handoffs[id] == kb
 	case NativeWikiNamespaceD1ReleasedPrivate:

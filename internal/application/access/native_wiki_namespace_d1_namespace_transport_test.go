@@ -85,3 +85,58 @@ func TestD1ReleasedGrammarFailureSettlesExactOwnedCall(t *testing.T) {
 	waitN1Signal(t, h.Done())
 	require.Zero(t, pool.Stats().InUse)
 }
+
+func TestD1RealNamespaceModesAndOriginalAuthority(t *testing.T) {
+	for _, name := range []string{"local_selected", "local_all_accessible", "unmanaged_nonlocal", "managed_nonlocal", "private_owner"} {
+		t.Run(name, func(t *testing.T) {
+			local := name != "unmanaged_nonlocal" && name != "managed_nonlocal"
+			f := n1Real(t, local)
+			if name == "managed_nonlocal" {
+				require.NoError(t, f.db.Exec("INSERT INTO data_sources(id,tenant_id,knowledge_base_id,name,type,config,status,legacy_access_state) VALUES('d1-real-managed',99,'public-kb','D1 real managed control','feishu_drive','{}','active','active')").Error)
+				require.NoError(t, f.db.Exec("UPDATE knowledges SET metadata=? WHERE id='public-doc'", `{"datasource_id":"d1-real-managed"}`).Error)
+			}
+			if name == "private_owner" {
+				require.NoError(t, f.db.Exec("INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES('public-kb','B')").Error)
+			}
+			ctx := f.ctx
+			var err error
+			if name == "local_selected" {
+				ctx, err = access.NativeD1WorkspaceModeForTest(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeSelected, TenantIDs: []uint64{99}})
+			}
+			if name == "local_all_accessible" {
+				ctx, err = access.NativeD1WorkspaceModeForTest(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+			}
+			require.NoError(t, err)
+			pool, err := f.db.DB()
+			require.NoError(t, err)
+			pool.SetMaxOpenConns(1)
+			h, err := access.NewNativeWikiD1ForTest(f.db, ctx, "public-kb", []string{"public-doc"})
+			if h != nil {
+				defer func() { _ = h.Abort(err) }()
+			}
+			require.NoError(t, err)
+			require.Zero(t, h.OriginalObservedCount())
+			require.NoError(t, h.Check())
+			require.Zero(t, h.OriginalObservedCount())
+			require.NoError(t, h.Complete())
+			require.Equal(t, 1, h.OriginalObservedCount())
+			require.True(t, h.Released())
+			require.Zero(t, pool.Stats().InUse)
+			r := h.D1Result()
+			require.Equal(t, uint8(3), r.Lifetimes)
+			require.Equal(t, r.Queries, r.DriverQueries)
+			require.Equal(t, r.DriverQueries, r.RegisteredRows)
+			if name == "local_all_accessible" {
+				require.Positive(t, r.Headers[types.NativeWikiNamespaceD1MemberList])
+			}
+			if !local {
+				require.Positive(t, r.Materials[types.NativeWikiNamespaceD1SourceClass])
+			}
+			if name == "managed_nonlocal" {
+				require.Positive(t, r.Headers[types.NativeWikiNamespaceD1ManagedTenant])
+				require.Positive(t, r.Materials[types.NativeWikiNamespaceD1DocumentDenied])
+			}
+			t.Logf("NAMESPACE %s queries=%d rows=%d raw=%d", name, r.Queries, r.Rows, r.Raw)
+		})
+	}
+}

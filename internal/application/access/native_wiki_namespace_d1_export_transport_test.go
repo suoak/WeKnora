@@ -30,6 +30,32 @@ func (h *NativeWikiN1ForTest) D1Result() NativeD1BasicLifetimeResultForTest {
 	return nativeD1ResultForTest(h.op.d1)
 }
 
+// Rebuilds through the actual resolver and scope constructor; no grant or
+// policy decision is synthesized for the selected/all-accessible controls.
+func NativeD1WorkspaceModeForTest(ctx context.Context, requested *types.KnowledgeScope) (context.Context, error) {
+	s, strict, err := extractWebKnowledgeReadScope(ctx)
+	if err != nil || !strict || s == nil {
+		return nil, errors.Join(err, ErrForbidden)
+	}
+	w, err := s.workspaces.resolver.Resolve(ctx, requested)
+	if err != nil {
+		return nil, err
+	}
+	ctx, err = w.Context(ctx)
+	if err != nil {
+		return nil, err
+	}
+	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, "public-kb")
+	if err != nil {
+		return nil, err
+	}
+	fresh, err := NewWebKnowledgeReadScope(ctx, w, []*types.KnowledgeBase{kb}, s.lookup, s.policy, s.documents)
+	if err != nil {
+		return nil, err
+	}
+	return fresh.Context(ctx)
+}
+
 // BASIC-LIFETIME ONLY. This deliberately does not check a KB/document or
 // complete a namespace, and cannot be used as a namespace acceptance result.
 func RunNativeD1BasicLifetimesForTest(root *gorm.DB, ctx context.Context, kb string) (result NativeD1BasicLifetimeResultForTest, err error) {
