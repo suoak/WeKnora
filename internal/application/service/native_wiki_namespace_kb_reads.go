@@ -53,6 +53,23 @@ type nativeKBServiceRead struct {
 	frame        *gorm.DB
 }
 
+func finishNativeKBRead(call *access.NativeWikiNamespaceA0Call, result **types.KnowledgeBase, err *error) {
+	panicked := recover()
+	cause := *err
+	if panicked != nil {
+		cause = errors.Join(cause, access.ErrNativeWikiNamespacePanic)
+	}
+	// Finish returns the complete native cause plus its cleanup causes. Joining
+	// the input again duplicates it (including the native empty-ID message).
+	*err = call.Finish(cause)
+	if *err != nil || panicked != nil {
+		*result = nil
+	}
+	if panicked != nil {
+		panic(panicked)
+	}
+}
+
 func (f *nativeKBServiceRead) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (result *types.KnowledgeBase, err error) {
 	if ctx == nil {
 		return nil, access.ErrNativeWikiNamespaceNilContext
@@ -70,7 +87,7 @@ func (f *nativeKBServiceRead) GetKnowledgeBaseByIDOnly(ctx context.Context, id s
 	if err != nil {
 		return nil, err
 	}
-	defer finishNativeA0Read(call, &result, &err)
+	defer finishNativeKBRead(call, &result, &err)
 	if err = repository.CheckNativeWikiNamespaceKBReadBinding(f.read, call.ReadContext()); err != nil {
 		return nil, err
 	}
