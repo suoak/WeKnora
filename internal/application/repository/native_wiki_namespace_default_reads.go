@@ -213,7 +213,16 @@ func (r *nativeNKBRead) GetKnowledgeBaseByID(ctx context.Context, id string) (*t
 	if err := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceKBs, r.original.db); err != nil {
 		return nil, err
 	}
-	row, err := r.native.GetKnowledgeBaseByID(ctx, id)
+	selected, err := types.NativeWikiNamespaceD1Selected(r.frame, ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row *types.KnowledgeBase
+	if selected {
+		row, err = r.readD1KB(ctx, id)
+	} else {
+		row, err = r.native.GetKnowledgeBaseByID(ctx, id)
+	}
 	if check := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceKBs, r.original.db); check != nil {
 		return nil, errors.Join(err, check)
 	}
@@ -228,7 +237,16 @@ func (r *nativeNDocumentRead) GetKnowledgeByIDOnly(ctx context.Context, id strin
 	if err := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceDocuments, r.original.db); err != nil {
 		return nil, err
 	}
-	row, err := r.native.GetKnowledgeByIDOnly(ctx, id)
+	selected, err := types.NativeWikiNamespaceD1Selected(r.frame, ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row *types.Knowledge
+	if selected {
+		row, err = r.readD1Document(ctx, id, nil)
+	} else {
+		row, err = r.native.GetKnowledgeByIDOnly(ctx, id)
+	}
 	if check := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceDocuments, r.original.db); check != nil {
 		return nil, errors.Join(err, check)
 	}
@@ -243,7 +261,16 @@ func (r *nativeNDocumentRead) GetKnowledgeByID(ctx context.Context, tenant uint6
 	if err := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceDocuments, r.original.db); err != nil {
 		return nil, err
 	}
-	row, err := r.native.GetKnowledgeByID(ctx, tenant, id)
+	selected, err := types.NativeWikiNamespaceD1Selected(r.frame, ctx)
+	if err != nil {
+		return nil, err
+	}
+	var row *types.Knowledge
+	if selected {
+		row, err = r.readD1Document(ctx, id, &tenant)
+	} else {
+		row, err = r.native.GetKnowledgeByID(ctx, tenant, id)
+	}
 	if check := access.CheckNativeWikiNamespaceNRepositoryRead(r.frame, ctx, access.NativeWikiNamespaceDocuments, r.original.db); check != nil {
 		return nil, errors.Join(err, check)
 	}

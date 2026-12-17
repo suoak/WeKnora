@@ -311,6 +311,9 @@ func (op *nativeDefaultNamespaceOperation) checkBinding(ctx context.Context) err
 	}
 	rootD1 := op.d1 != nil && op.owner != nil && op.owner.state.rootRead
 	rootContext := rootD1 && ctx.Value(types.WebKnowledgeAccessContextKey) == op.scope && ctx.Value(types.WebWorkspaceAccessContextKey) == op.workspaces
+	if rootD1 && !rootContext {
+		return ErrForbidden
+	}
 	if op.active != nil && ctx != op.original && !rootContext && (ctx.Value(types.WebKnowledgeAccessContextKey) != op.active || ctx.Value(types.WebWorkspaceAccessContextKey) != op.active.workspaces) {
 		return ErrForbidden
 	}

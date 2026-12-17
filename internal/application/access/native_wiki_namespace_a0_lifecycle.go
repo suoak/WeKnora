@@ -861,12 +861,18 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	c.queries++
 	s.driverInFlight++
 	tx := s.tx
+	if s.d1 != nil {
+		s.d1.actualDriverQueries++
+	}
 	s.mu.Unlock()
 	rows, err := tx.QueryContext(ctx, query, args...)
 	s.mu.Lock()
 	active := s.phase == nativeA0Active && s.current == c && !c.finishing && ctx.Err() == nil && s.poison == nil
 	valid := err == nil && rows != nil && active
 	if valid {
+		if s.d1 != nil {
+			s.d1.registeredRows++
+		}
 		c.rows = append(c.rows, rows)
 		if c.n != nil {
 			if p.provenance.n.d1 != nil && len(c.n.d1) > 0 && c.n.d1[len(c.n.d1)-1].headerOpen {

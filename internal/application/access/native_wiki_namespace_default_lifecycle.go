@@ -113,6 +113,14 @@ func (p *nativeA0Pool) nCheckContext(ctx context.Context) error {
 	if err := types.CheckNativeWikiNamespaceNEnrollment(db, n.inventory); err != nil {
 		return err
 	}
+	if n.d1 != nil {
+		if n.d1.owner == nil || n.d1.owner.state != p.state || p.state.d1 != n.d1 || p.state.rootRead != (n.d1.phase != types.NativeWikiNamespaceD1PhaseFrame) {
+			return types.ErrNativeWikiNamespaceD1
+		}
+		if err := types.CheckNativeWikiNamespaceD1Phase(db, n.d1.phase); err != nil {
+			return err
+		}
+	}
 	identity, err := WikiReadIdentity(ctx)
 	if err != nil {
 		return err

@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -146,8 +147,7 @@ func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
 		if err := beginNativeWikiKBStep(db, kb, NativeWikiKBPrivateOwner); err != nil {
 			return "", err
 		}
-		var owner string
-		err := db.Raw("SELECT owner_id FROM feishu_private_kbs WHERE kb_id=?", kb).Scan(&owner).Error
+		owner, err := readNativePrivateOwner(db, kb)
 		err = endNativeWikiKBStep(db, kb, NativeWikiKBPrivateOwner, err)
 		return owner, err
 	}
@@ -155,6 +155,94 @@ func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
 		return readPrivateKBOwnerFact(db.Statement.Context, db.ConnPool, kb, load)
 	}
 	return load()
+}
+
+const nativeD1OwnerAggregate = `SELECT COUNT(*) AS n_count,COALESCE(MAX(n),0) AS max_bytes,COALESCE(SUM(n),0) AS total_bytes,COALESCE(SUM(bad),0) AS bad_types
+FROM (SELECT COALESCE(octet_length(owner_id),0) AS n,CASE WHEN typeof(owner_id) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END AS bad
+FROM feishu_private_kbs WHERE kb_id=? LIMIT 2) measured`
+
+func nativeD1PrivateOwnerHeader(db *gorm.DB, kb string, fence bool) (header NativeWikiNamespaceD1Header, result error) {
+	header.Kind = NativeWikiNamespaceD1PrivateOwner
+	query := nativeD1OwnerAggregate
+	if fence {
+		query = `SELECT COUNT(*) FROM (SELECT 1 FROM feishu_private_kbs WHERE kb_id=? LIMIT 2)`
+	}
+	rows, err := db.Raw(query, kb).Rows()
+	if err != nil {
+		return header, err
+	}
+	defer func() { result = errors.Join(result, rows.Close(), rows.Err()) }()
+	if !rows.Next() {
+		return header, errors.Join(ErrNativeWikiNamespaceD1, rows.Err())
+	}
+	var count, max, total, bad int64
+	if fence {
+		err = rows.Scan(&count)
+	} else {
+		err = rows.Scan(&count, &max, &total, &bad)
+	}
+	if err != nil {
+		return header, err
+	}
+	if count < 0 || max < 0 || total < 0 || bad < 0 {
+		return header, ErrNativeWikiNamespaceD1
+	}
+	header.Count = uint64(count)
+	header.MaxRowBytes = uint64(max)
+	header.TotalBytes = uint64(total)
+	header.BadTypes = uint64(bad)
+	if rows.Next() {
+		return header, ErrNativeWikiNamespaceD1
+	}
+	return header, rows.Err()
+}
+
+func readNativePrivateOwner(db *gorm.DB, kb string) (string, error) {
+	selected, err := NativeWikiNamespaceD1Selected(db, db.Statement.Context)
+	if err != nil {
+		return "", err
+	}
+	if !selected {
+		var owner string
+		err := db.Raw("SELECT owner_id FROM feishu_private_kbs WHERE kb_id=?", kb).Scan(&owner).Error
+		return owner, err
+	}
+	t, err := CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1PrivateOwner)
+	if err != nil {
+		return "", err
+	}
+	if err = t.HeaderBegin(); err != nil {
+		return "", err
+	}
+	h, cause := nativeD1PrivateOwnerHeader(db, kb, false)
+	p, err := t.HeaderDone(h, cause)
+	if err != nil {
+		return "", errors.Join(cause, err)
+	}
+	if h.Count == 0 {
+		if err = t.HeaderBegin(); err != nil {
+			return "", err
+		}
+		f, cause := nativeD1PrivateOwnerHeader(db, kb, true)
+		p, err = t.HeaderDone(f, cause)
+		if err != nil {
+			return "", errors.Join(cause, err)
+		}
+	}
+	if err = t.MaterialBegin(p); err != nil {
+		return "", err
+	}
+	var owner string
+	read := db.Raw(`SELECT owner_id FROM feishu_private_kbs WHERE kb_id=? AND EXISTS(SELECT 1 FROM (`+nativeD1OwnerAggregate+`) gate
+WHERE gate.n_count=? AND gate.max_bytes=? AND gate.total_bytes=? AND gate.bad_types=0 AND gate.max_bytes<=?) LIMIT 2`, kb, kb, h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit).Scan(&owner)
+	cause = read.Error
+	if cause == nil && uint64(read.RowsAffected) != h.Count {
+		cause = fmt.Errorf("%w: owner material count drift", ErrNativeWikiNamespaceD1)
+	}
+	if err = t.MaterialDone(cause); err != nil {
+		return "", errors.Join(cause, err)
+	}
+	return owner, cause
 }
 
 // CheckPrivateKBRead rejects callers other than the persisted human owner.

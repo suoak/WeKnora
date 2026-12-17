@@ -260,3 +260,16 @@ func EnrollNativeWikiNamespaceND1Context(ctx context.Context, i *NativeWikiKBGua
 	m.d1 = phase
 	return enrolled, nil
 }
+
+// Check only the phase of the existing authenticated enrollment. This pure
+// comparison exposes no owner, pool, context, read or source authority.
+func CheckNativeWikiNamespaceD1Phase(db *gorm.DB, phase NativeWikiNamespaceD1Phase) error {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil || !phase.valid() {
+		return ErrNativeWikiNamespaceD1
+	}
+	m, ok := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	if !ok || m == nil || m.d1 != phase || m.pool == nil || !nativeNamespaceExactPool(db.Statement.ConnPool) || any(m.pool) != any(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool {
+		return ErrNativeWikiNamespaceD1
+	}
+	return nil
+}

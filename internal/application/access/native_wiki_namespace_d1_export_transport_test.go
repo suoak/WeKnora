@@ -9,13 +9,28 @@ import (
 )
 
 type NativeD1BasicLifetimeResultForTest struct {
-	Queries, Rows, Raw uint64
-	Lifetimes          uint8
+	Queries, Rows, Raw                       uint64
+	DriverQueries, RegisteredRows            uint64
+	Headers, ZeroFences, Materials, Profiles [25]uint64
+	Lifetimes                                uint8
+}
+
+func nativeD1ResultForTest(d *nativeD1NamespaceParent) NativeD1BasicLifetimeResultForTest {
+	return NativeD1BasicLifetimeResultForTest{Queries: d.queries, Rows: d.rows, Raw: d.raw, DriverQueries: d.actualDriverQueries, RegisteredRows: d.registeredRows, Headers: d.headerKinds, ZeroFences: d.zeroFenceKinds, Materials: d.materialKinds, Profiles: d.profileKinds, Lifetimes: d.lifetimes}
 }
 
 // BASIC-LIFETIME ONLY. This deliberately does not check a KB/document or
 // complete a namespace, and cannot be used as a namespace acceptance result.
 func RunNativeD1BasicLifetimesForTest(root *gorm.DB, ctx context.Context, kb string) (result NativeD1BasicLifetimeResultForTest, err error) {
+	return runNativeD1BasicLifetimesForTest(root, ctx, kb, false, false)
+}
+func RunNativeD1SwappedFreshScopeForTest(root *gorm.DB, ctx context.Context, kb string) (NativeD1BasicLifetimeResultForTest, error) {
+	return runNativeD1BasicLifetimesForTest(root, ctx, kb, true, false)
+}
+func RunNativeD1KBLifetimesForTest(root *gorm.DB, ctx context.Context, kb string) (NativeD1BasicLifetimeResultForTest, error) {
+	return runNativeD1BasicLifetimesForTest(root, ctx, kb, false, true)
+}
+func runNativeD1BasicLifetimesForTest(root *gorm.DB, ctx context.Context, kb string, swapped, kbReads bool) (result NativeD1BasicLifetimeResultForTest, err error) {
 	scope, strict, err := extractWebKnowledgeReadScope(ctx)
 	if err != nil || !strict || scope == nil {
 		return result, errors.Join(err, ErrForbidden)
@@ -25,6 +40,9 @@ func RunNativeD1BasicLifetimesForTest(root *gorm.DB, ctx context.Context, kb str
 		return result, err
 	}
 	defer parent.cancel()
+	defer func() {
+		result = nativeD1ResultForTest(parent)
+	}()
 	reservation, err := scope.tryReserveNativeScope()
 	if err != nil {
 		return result, err
@@ -60,6 +78,15 @@ func RunNativeD1BasicLifetimesForTest(root *gorm.DB, ctx context.Context, kb str
 	if err = scope.workspaces.revalidateD1(parent.ctx, parent); err != nil {
 		return result, err
 	}
+	if kbReads {
+		row, e := parent.readers.kbs.GetKnowledgeBaseByIDOnly(parent.ctx, kb)
+		if e != nil {
+			return result, e
+		}
+		if row == nil || row.ID != kb || row.TenantID != op.originKBs[kb] {
+			return result, ErrForbidden
+		}
+	}
 	if err = op.closeD1Prefix(nil); err != nil {
 		return result, err
 	}
@@ -71,18 +98,40 @@ func RunNativeD1BasicLifetimesForTest(root *gorm.DB, ctx context.Context, kb str
 	if err = op.active.workspaces.revalidateD1(parent.ctx, parent); err != nil {
 		return result, err
 	}
+	if kbReads {
+		row, e := parent.readers.kbs.GetKnowledgeBaseByIDOnly(parent.ctx, kb)
+		if e != nil {
+			return result, e
+		}
+		if row == nil || row.ID != kb || row.TenantID != op.originKBs[kb] {
+			return result, ErrForbidden
+		}
+	}
 	if err = op.owner.close(true, nil); err != nil {
 		return result, err
 	}
 	if err = op.openD1Fresh(); err != nil {
 		return result, err
 	}
-	if err = scope.workspaces.revalidateD1(parent.ctx, parent); err != nil {
+	freshContext := parent.ctx
+	if swapped {
+		freshContext = context.WithValue(freshContext, types.WebKnowledgeAccessContextKey, op.active)
+	}
+	if err = scope.workspaces.revalidateD1(freshContext, parent); err != nil {
 		return result, err
+	}
+	if kbReads {
+		row, e := parent.readers.kbs.GetKnowledgeBaseByIDOnly(parent.ctx, kb)
+		if e != nil {
+			return result, e
+		}
+		if row == nil || row.ID != kb || row.TenantID != op.originKBs[kb] {
+			return result, ErrForbidden
+		}
 	}
 	if err = op.closeD1Fresh(nil); err != nil {
 		return result, err
 	}
-	result = NativeD1BasicLifetimeResultForTest{parent.queries, parent.rows, parent.raw, parent.lifetimes}
+	result = nativeD1ResultForTest(parent)
 	return result, nil
 }

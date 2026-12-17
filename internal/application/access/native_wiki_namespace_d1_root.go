@@ -239,11 +239,17 @@ func (s *nativeA0State) checkD1Profile() error {
 			return &types.WikiMetadataReadBudgetError{}
 		}
 		s.d1.queries++
+		if second {
+			s.d1.profileKinds[types.NativeWikiNamespaceD1ProfileOctetLength]++
+		} else {
+			s.d1.profileKinds[types.NativeWikiNamespaceD1ProfileEncoding]++
+		}
 		if err := s.d1.reserve(2048, 2); err != nil {
 			s.mu.Unlock()
 			return err
 		}
 		tx, conn := s.tx, s.conn
+		s.d1.actualDriverQueries++
 		s.mu.Unlock()
 		var rows *sql.Rows
 		var err error
@@ -264,6 +270,9 @@ func (s *nativeA0State) checkD1Profile() error {
 		if err != nil {
 			return err
 		}
+		s.mu.Lock()
+		s.d1.registeredRows++
+		s.mu.Unlock()
 		defer func() { result = errors.Join(result, rows.Close(), rows.Err()) }()
 		if !rows.Next() {
 			return errors.Join(types.ErrNativeWikiNamespaceD1, rows.Err())
@@ -319,7 +328,7 @@ func (d *nativeD1NamespaceParent) check(ctx context.Context) error {
 	}
 	s := d.owner.state
 	s.mu.Lock()
-	valid := s.phase == nativeA0Active && s.poison == nil && !s.quarantined && s.ctx.Err() == nil
+	valid := s.phase == nativeA0Active && s.poison == nil && !s.quarantined && s.ctx.Err() == nil && s.d1 == d && ctx.Value(nativeA0FrameKey{}) == s.identity && ctx.Value(nativeA0CallKey{}) == nil
 	cause := errors.Join(s.poison, s.ctx.Err())
 	s.mu.Unlock()
 	if !valid {

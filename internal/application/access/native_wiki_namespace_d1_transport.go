@@ -12,23 +12,27 @@ import (
 // The ledger is shared by all three lifetimes. It is private to this operation;
 // callers cannot install one through a context or reset a consumed reservation.
 type nativeD1NamespaceParent struct {
-	base, fork                  context.Context
-	cancel                      context.CancelFunc
-	inventory                   *types.NativeWikiKBGuardInventory
-	candidates                  map[string]string
-	lifetimes                   uint8
-	encoded                     uint64
-	ctx                         context.Context
-	txAttempts                  uint64
-	op                          *nativeDefaultNamespaceOperation
-	readers                     nativeD1NamespaceReaders
-	frameReaders                nativeD1NamespaceReaders
-	owner                       *nativeWikiNamespaceA0Owner
-	phase                       types.NativeWikiNamespaceD1Phase
-	raw, rows, queries, ordinal uint64
+	actualDriverQueries, registeredRows                      uint64
+	headerKinds, zeroFenceKinds, materialKinds, profileKinds [25]uint64
+	base, fork                                               context.Context
+	cancel                                                   context.CancelFunc
+	inventory                                                *types.NativeWikiKBGuardInventory
+	candidates                                               map[string]string
+	lifetimes                                                uint8
+	encoded                                                  uint64
+	ctx                                                      context.Context
+	txAttempts                                               uint64
+	op                                                       *nativeDefaultNamespaceOperation
+	readers                                                  nativeD1NamespaceReaders
+	frameReaders                                             nativeD1NamespaceReaders
+	owner                                                    *nativeWikiNamespaceA0Owner
+	phase                                                    types.NativeWikiNamespaceD1Phase
+	raw, rows, queries, ordinal                              uint64
 }
 
 type nativeD1TerminalState struct {
+	aliasBytes                                    uint64
+	clockKinds                                    uint8
 	kind                                          types.NativeWikiNamespaceD1Kind
 	read                                          *nativeDefaultNamespaceRead
 	headerRows                                    *sql.Rows
@@ -46,6 +50,35 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 		return &types.WikiMetadataReadBudgetError{}
 	}
 	parent.queries++
+	if c.n.read != nil && !c.n.read.attempted {
+		columns := uint64(1)
+		scalar := false
+		switch c.n.read.kind {
+		case types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNLocalSQL, types.NativeWikiNamespaceNDeniedSQL:
+			scalar = true
+		case types.NativeWikiNamespaceNClassificationSQL:
+			scalar = true
+			columns = 3
+		}
+		if scalar {
+			if err := parent.reserve(1024+(64+8)*columns, 1); err != nil {
+				return err
+			}
+			kind := types.NativeWikiNamespaceD1Evaluation
+			switch c.n.read.kind {
+			case types.NativeWikiNamespaceNRevocationSQL:
+				kind = types.NativeWikiNamespaceD1ExplicitRevocation
+			case types.NativeWikiNamespaceNLocalSQL:
+				kind = types.NativeWikiNamespaceD1LocalAlive
+			case types.NativeWikiNamespaceNDeniedSQL:
+				kind = types.NativeWikiNamespaceD1DocumentDenied
+			case types.NativeWikiNamespaceNClassificationSQL:
+				kind = types.NativeWikiNamespaceD1SourceClass
+			}
+			parent.materialKinds[kind]++
+			return p.nAdmitQueryLocked(c)
+		}
+	}
 	if len(c.n.d1) == 0 {
 		return types.ErrNativeWikiNamespaceD1
 	}
@@ -55,11 +88,19 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 			return types.ErrNativeWikiNamespaceD1
 		}
 		t.attempted = true
+		parent.headerKinds[t.kind]++
+		if t.fenced {
+			parent.zeroFenceKinds[t.kind]++
+		}
 		return nil
 	}
 	if !t.material || t.done {
 		return types.ErrNativeWikiNamespaceD1
 	}
+	if t.read != c.n.read {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	parent.materialKinds[t.kind]++
 	return p.nAdmitQueryLocked(c)
 }
 
@@ -85,6 +126,14 @@ func d1Frontier(kind types.NativeWikiNamespaceD1Kind) (uint64, uint64) {
 		return 4096, 10
 	case types.NativeWikiNamespaceD1Tenants:
 		return 4096, 22
+	case types.NativeWikiNamespaceD1PrivateOwner:
+		return 1, 1
+	case types.NativeWikiNamespaceD1KnowledgeBase:
+		return 1, 28
+	case types.NativeWikiNamespaceD1Document:
+		return 1, 30
+	case types.NativeWikiNamespaceD1KnowledgeBaseClock, types.NativeWikiNamespaceD1KnowledgeBaseAddition:
+		return 1, 1
 	default:
 		return 0, 0 // Incomplete recipes explicitly refuse until integrated.
 	}
@@ -111,6 +160,15 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 	fail := func(e error) error { s.poison = errors.Join(s.poison, e); return e }
 	frontier, _ := d1Frontier(kind)
 	roleOK := kind == types.NativeWikiNamespaceD1User && c.role == NativeWikiNamespaceA0Users || (kind == types.NativeWikiNamespaceD1MemberGet || kind == types.NativeWikiNamespaceD1MemberList) && c.role == NativeWikiNamespaceA0Members || kind == types.NativeWikiNamespaceD1Tenants && c.role == NativeWikiNamespaceA0Tenants
+	if kind == types.NativeWikiNamespaceD1PrivateOwner && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNOwnerSQL {
+		roleOK = true
+	}
+	if (kind == types.NativeWikiNamespaceD1KnowledgeBase || kind == types.NativeWikiNamespaceD1KnowledgeBaseClock || kind == types.NativeWikiNamespaceD1KnowledgeBaseAddition) && c.role == NativeWikiNamespaceKBs && c.n.read != nil && c.n.read.kind == 0 {
+		roleOK = true
+	}
+	if kind == types.NativeWikiNamespaceD1Document && c.role == NativeWikiNamespaceDocuments && c.n.read != nil && c.n.read.kind == 0 {
+		roleOK = true
+	}
 	if !roleOK {
 		return fail(types.ErrNativeWikiNamespaceD1)
 	}
@@ -122,7 +180,19 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 	if len(n.d1) > 0 {
 		terminal = n.d1[len(n.d1)-1]
 	}
-	if terminal != nil && !terminal.material {
+	clock := kind == types.NativeWikiNamespaceD1KnowledgeBaseClock || kind == types.NativeWikiNamespaceD1KnowledgeBaseAddition
+	if clock && (terminal == nil || terminal.kind != kind) {
+		bit := uint8(1)
+		if kind == types.NativeWikiNamespaceD1KnowledgeBaseAddition {
+			bit = 2
+		}
+		if terminal == nil || terminal.kind != types.NativeWikiNamespaceD1KnowledgeBase || terminal.material || terminal.headerOpen || terminal.header.Count != 1 || terminal.clockKinds&bit != 0 {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+		terminal.clockKinds |= bit
+		terminal = &nativeD1TerminalState{kind: kind, read: n.read}
+		n.d1 = append(n.d1, terminal)
+	} else if terminal != nil && !terminal.material {
 		if terminal.kind != kind || terminal.read != n.read || terminal.headerOpen || terminal.header.Count != 0 || terminal.fenced || terminal.predicate.Ordinal == 0 {
 			return fail(types.ErrNativeWikiNamespaceD1)
 		}
@@ -135,7 +205,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 		return fail(&types.WikiMetadataReadBudgetError{})
 	}
 	parent.ordinal++
-	terminal.predicate = types.NativeWikiNamespaceD1Predicate{Kind: kind, Phase: parent.phase, Ordinal: parent.ordinal}
+	terminal.predicate = types.NativeWikiNamespaceD1Predicate{Kind: kind, Phase: parent.phase, Ordinal: parent.ordinal, ReservedBytes: terminal.predicate.ReservedBytes}
 	terminal.headerOpen = true
 	terminal.attempted = false
 	terminal.headerRows = nil
@@ -175,7 +245,18 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderDone(db *gorm.DB, h types.Nati
 	if cause != nil || s.current != c || s.phase != nativeA0Active || s.poison != nil || c.ctx.Err() != nil {
 		return fail(errors.Join(cause, s.poison, c.ctx.Err(), types.ErrNativeWikiNamespaceD1))
 	}
-	if h.Kind != t.kind || h.Phase != 0 || h.Ordinal != 0 || h.VersionLength != 0 || h.VersionClass != 0 || h.Version != [128]byte{} || h.BadTypes != 0 {
+	if h.Kind != t.kind || h.Phase != 0 || h.Ordinal != 0 || h.BadTypes != 0 {
+		return fail(types.ErrNativeWikiNamespaceD1)
+	}
+	outer := h.Kind == types.NativeWikiNamespaceD1KnowledgeBase || h.Kind == types.NativeWikiNamespaceD1Document
+	if outer && h.Count > 0 {
+		if h.VersionLength > 128 {
+			return fail(&types.WikiMetadataReadBudgetError{})
+		}
+		if h.VersionClass < types.NativeWikiNamespaceD1VersionNull || h.VersionClass > types.NativeWikiNamespaceD1VersionReal || h.VersionClass == types.NativeWikiNamespaceD1VersionNull && h.VersionLength != 0 {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+	} else if h.VersionLength != 0 || h.VersionClass != 0 || h.Version != [128]byte{} {
 		return fail(types.ErrNativeWikiNamespaceD1)
 	}
 	frontier, columns := d1Frontier(h.Kind)
@@ -184,11 +265,17 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderDone(db *gorm.DB, h types.Nati
 			return fail(types.ErrNativeWikiNamespaceD1)
 		}
 	} else {
-		if h.Count > frontier || h.MaxRowBytes > 256<<10 {
-			return fail(&types.WikiMetadataReadBudgetError{})
-		}
 		if h.MaxRowBytes > h.TotalBytes || h.Count == 0 && (h.TotalBytes != 0 || h.MaxRowBytes != 0) {
 			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+		if h.Count > frontier {
+			if frontier == 4096 {
+				return fail(&types.WikiMetadataReadBudgetError{})
+			}
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+		if h.MaxRowBytes > 256<<10 {
+			return fail(&types.WikiMetadataReadBudgetError{})
 		}
 		if h.TotalBytes > 16<<20 {
 			return fail(&types.WikiMetadataReadBudgetError{})
@@ -202,6 +289,17 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderDone(db *gorm.DB, h types.Nati
 	}
 	t.predicate.Count = t.header.Count
 	t.predicate.RowLimit = 256 << 10
+	if (h.Kind == types.NativeWikiNamespaceD1KnowledgeBaseClock || h.Kind == types.NativeWikiNamespaceD1KnowledgeBaseAddition) && (t.header.Count > 0 || t.fenced) {
+		if len(c.n.d1) < 2 {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+		outer := c.n.d1[len(c.n.d1)-2]
+		if outer.kind != types.NativeWikiNamespaceD1KnowledgeBase || outer.material || outer.headerOpen {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+		outer.aliasBytes += h.TotalBytes
+		c.n.d1 = c.n.d1[:len(c.n.d1)-1]
+	}
 	return t.predicate, nil
 }
 
@@ -224,6 +322,10 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialBegin(db *gorm.DB, predicate
 	if t.predicate != predicate || t.headerOpen || t.material || t.done || t.header.Count == 0 && !t.fenced || c.n.read != t.read || t.read.attempted {
 		return fail()
 	}
+	if t.kind == types.NativeWikiNamespaceD1KnowledgeBase && t.header.MaxRowBytes+t.aliasBytes > 256<<10 {
+		s.poison = errors.Join(s.poison, &types.WikiMetadataReadBudgetError{})
+		return &types.WikiMetadataReadBudgetError{}
+	}
 	t.material = true
 	return nil
 }
@@ -245,11 +347,15 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialDone(db *gorm.DB, kind types
 		return p.nPoison(errors.Join(cause, types.ErrNativeWikiNamespaceD1))
 	}
 	rows := t.read.rows
+	if (kind == types.NativeWikiNamespaceD1KnowledgeBase || kind == types.NativeWikiNamespaceD1Document) && t.header.Count > 0 && (!t.read.done || !c.n.entered || !c.n.exited || c.n.read != nil || len(c.n.stack) != 0 || len(c.n.records) != 0) {
+		s.mu.Unlock()
+		return p.nPoison(errors.Join(cause, types.ErrNativeWikiNamespaceD1))
+	}
 	s.mu.Unlock()
 	closed := errors.Join(rows.Close(), rows.Err())
 	// Exact First missing is permitted only after the separate real zero fence.
 	// A joined/wrapped operational failure cannot enter this normalization.
-	if cause == gorm.ErrRecordNotFound && closed == nil && t.header.Count == 0 && t.fenced && (kind == types.NativeWikiNamespaceD1User || kind == types.NativeWikiNamespaceD1MemberGet) {
+	if cause == gorm.ErrRecordNotFound && closed == nil && c.ctx.Err() == nil && t.header.Count == 0 && t.fenced && (kind == types.NativeWikiNamespaceD1User || kind == types.NativeWikiNamespaceD1MemberGet) {
 		cause = nil
 	}
 	cause = errors.Join(cause, closed, c.ctx.Err())
@@ -258,7 +364,9 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialDone(db *gorm.DB, kind types
 		cause = errors.Join(cause, types.ErrNativeWikiNamespaceD1)
 	}
 	t.done = true
-	t.read.done = true
+	if kind <= types.NativeWikiNamespaceD1Tenants {
+		t.read.done = true
+	}
 	c.n.d1 = c.n.d1[:len(c.n.d1)-1]
 	s.poison = errors.Join(s.poison, cause)
 	s.mu.Unlock()
