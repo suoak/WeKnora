@@ -24,7 +24,9 @@ type scopeTestMembers struct {
 	byUser func(ctx context.Context, userID string) ([]*types.TenantMember, error)
 }
 
-func (s *scopeTestMembers) GetMembership(ctx context.Context, userID string, tenantID uint64) (*types.TenantMember, error) {
+func (s *scopeTestMembers) GetMembership(
+	ctx context.Context, userID string, tenantID uint64,
+) (*types.TenantMember, error) {
 	return s.get(ctx, userID, tenantID)
 }
 
@@ -47,7 +49,9 @@ type scopeTestKBs struct {
 	byID  func(ctx context.Context, id string) (*types.KnowledgeBase, error)
 }
 
-func (s *scopeTestKBs) ListKnowledgeBasesByTenantID(ctx context.Context, tenantID uint64) ([]*types.KnowledgeBase, error) {
+func (s *scopeTestKBs) ListKnowledgeBasesByTenantID(
+	ctx context.Context, tenantID uint64,
+) ([]*types.KnowledgeBase, error) {
 	if s.owned == nil {
 		return nil, nil
 	}
@@ -62,7 +66,10 @@ func (s *scopeTestKBs) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) 
 }
 
 func activeMember(tenantID uint64) *types.TenantMember {
-	return &types.TenantMember{UserID: "tenantless-user", TenantID: tenantID, Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive}
+	return &types.TenantMember{
+		UserID: "tenantless-user", TenantID: tenantID,
+		Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive,
+	}
 }
 
 func activeTenant(id uint64) *types.Tenant {
@@ -115,11 +122,20 @@ func TestValidateUserMCPScopesRejectsMissingOrInactiveMembership(t *testing.T) {
 		member *types.TenantMember
 		err    error
 	}{
-		"no membership":        {member: nil},
-		"membership error":     {err: stderrors.New("lookup failed")},
-		"deleted membership":   {member: &types.TenantMember{UserID: "tenantless-user", TenantID: 1, Role: types.TenantRoleContributor, Status: types.TenantMemberStatusActive, DeletedAt: deletedAt}},
-		"suspended membership": {member: &types.TenantMember{UserID: "tenantless-user", TenantID: 1, Role: types.TenantRoleContributor, Status: types.TenantMemberStatusSuspended}},
-		"invited membership":   {member: &types.TenantMember{UserID: "tenantless-user", TenantID: 1, Role: types.TenantRoleContributor, Status: types.TenantMemberStatusInvited}},
+		"no membership":    {member: nil},
+		"membership error": {err: stderrors.New("lookup failed")},
+		"deleted membership": {member: &types.TenantMember{
+			UserID: "tenantless-user", TenantID: 1, Role: types.TenantRoleContributor,
+			Status: types.TenantMemberStatusActive, DeletedAt: deletedAt,
+		}},
+		"suspended membership": {member: &types.TenantMember{
+			UserID: "tenantless-user", TenantID: 1,
+			Role: types.TenantRoleContributor, Status: types.TenantMemberStatusSuspended,
+		}},
+		"invited membership": {member: &types.TenantMember{
+			UserID: "tenantless-user", TenantID: 1,
+			Role: types.TenantRoleContributor, Status: types.TenantMemberStatusInvited,
+		}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

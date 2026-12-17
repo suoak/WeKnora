@@ -647,7 +647,7 @@ func mergeUserMCPAuditScopes(a, b []types.APIKeyTenantScope) []types.APIKeyTenan
 func (h *TenantHandler) UserMCPAPIKeyScopeOptions(c *gin.Context) {
 	uid := c.GetString(types.UserIDContextKey.String())
 	if h.memberService == nil || h.service == nil || h.kbService == nil {
-		c.Error(errors.NewInternalServerError("workspace service unavailable"))
+		_ = c.Error(errors.NewInternalServerError("workspace service unavailable"))
 		return
 	}
 	members, e := h.memberService.ListByUser(c.Request.Context(), uid)

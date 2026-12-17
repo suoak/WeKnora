@@ -45,13 +45,24 @@ func newUserMCPHTTPFixture(t *testing.T) *userMCPHTTPFixture {
 	g := gin.New()
 	members := portalM7Members{documentTestMembers{repo: repository.NewTenantMemberRepository(f.DB)}}
 	tenants := documentTestTenants{repo: repository.NewTenantRepository(f.DB)}
-	users := service.NewUserService(cfg, repository.NewUserRepository(f.DB), repository.NewAuthTokenRepository(f.DB), tenants, members, nil)
+	usersService := service.NewUserService(
+		cfg, repository.NewUserRepository(f.DB), repository.NewAuthTokenRepository(f.DB),
+		tenants, members, nil,
+	)
 	guards := &rbacGuards{cfg: cfg}
 	r := g.Group("/api/v1")
-	r.Use(middleware.Auth(tenants, users, members, nil, cfg), guards.ensureAPIKeyAuthorizer().Middleware(), middleware.ErrorHandler())
+	r.Use(
+		middleware.Auth(tenants, usersService, members, nil, cfg),
+		guards.ensureAPIKeyAuthorizer().Middleware(),
+		middleware.ErrorHandler(),
+	)
 	keys := service.NewTenantAPIKeyService(repository.NewTenantAPIKeyRepository(f.DB))
-	RegisterUserMCPAPIKeyRoutes(r, handler.NewTenantHandler(tenants, keys, users, members, portalM7KBs{repo: repository.NewKnowledgeBaseRepository(f.DB)}, nil, nil, cfg, nil, nil))
-	return &userMCPHTTPFixture{t: t, db: f.DB, engine: g, users: users, tokens: map[string]string{}}
+	kbService := portalM7KBs{repo: repository.NewKnowledgeBaseRepository(f.DB)}
+	tenantHandler := handler.NewTenantHandler(
+		tenants, keys, usersService, members, kbService, nil, nil, cfg, nil, nil,
+	)
+	RegisterUserMCPAPIKeyRoutes(r, tenantHandler)
+	return &userMCPHTTPFixture{t: t, db: f.DB, engine: g, users: usersService, tokens: map[string]string{}}
 }
 
 func (h *userMCPHTTPFixture) token(id string) string {
@@ -93,14 +104,38 @@ func (h *userMCPHTTPFixture) createBody(tenantID uint64) map[string]any {
 		"client_type":         "generic",
 		"personal_scope_mode": "dynamic_all",
 		"capabilities":        []string{"retrieve", "enterprise_retrieve"},
-		"tenant_scopes":       []any{map[string]any{"tenant_id": tenantID, "kb_scope_mode": "all", "knowledge_bases": []any{}}},
+		"tenant_scopes": []any{map[string]any{
+			"tenant_id": tenantID, "kb_scope_mode": "all", "knowledge_bases": []any{},
+		}},
 	}
+}
+
+func (h *userMCPHTTPFixture) execSQL(query string, args ...any) {
+	h.t.Helper()
+	require.NoError(h.t, h.db.Exec(query, args...).Error)
+}
+
+func (h *userMCPHTTPFixture) insertMembership(tenantID uint64, role string) {
+	h.t.Helper()
+	h.execSQL(
+		"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES(?,?,?,'active')",
+		tenantlessUserID, tenantID, role,
+	)
+}
+
+func (h *userMCPHTTPFixture) insertTenant(id uint64, name string) {
+	h.t.Helper()
+	h.execSQL(
+		"INSERT INTO tenants(id,name,business,status) VALUES(?,?,'synthetic','active')",
+		id, name,
+	)
 }
 
 func (h *userMCPHTTPFixture) insertTenantlessUser(preferences string, active bool) {
 	h.t.Helper()
 	require.NoError(h.t, h.db.Exec(
-		"INSERT INTO users(id,username,email,password_hash,tenant_id,is_active,preferences) VALUES(?,?,?,'synthetic-not-password',NULL,?,?)",
+		"INSERT INTO users(id,username,email,password_hash,tenant_id,is_active,preferences)"+
+			" VALUES(?,?,?,'synthetic-not-password',NULL,?,?)",
 		tenantlessUserID, tenantlessUserID, tenantlessUserID+"@example.invalid", active, preferences,
 	).Error)
 }
@@ -118,9 +153,9 @@ func (h *userMCPHTTPFixture) tenantIDForUser(id string) (uint64, bool) {
 func TestUserMCPTenantlessPreferredMembershipCreatesAndOwnsKey(t *testing.T) {
 	h := newUserMCPHTTPFixture(t)
 	h.insertTenantlessUser(`{"last_active_tenant_id":10015}`, true)
-	require.NoError(t, h.db.Exec("INSERT INTO tenants(id,name,business,status) VALUES(10015,'preferred-space','synthetic','active')").Error)
-	require.NoError(t, h.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES(?,1,'viewer','active')", tenantlessUserID).Error)
-	require.NoError(t, h.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES(?,10015,'contributor','active')", tenantlessUserID).Error)
+	h.insertTenant(10015, "preferred-space")
+	h.insertMembership(1, "viewer")
+	h.insertMembership(10015, "contributor")
 	token := h.token(tenantlessUserID)
 
 	if tenantID, isNull := h.tenantIDForUser(tenantlessUserID); !isNull || tenantID != 0 {
@@ -150,13 +185,17 @@ func TestUserMCPTenantlessPreferredMembershipCreatesAndOwnsKey(t *testing.T) {
 		OwnerUserID *string
 		ScopeType   string
 	}
-	require.NoError(t, h.db.Raw("SELECT tenant_id, owner_user_id, scope_type FROM tenant_api_keys WHERE id=?", created.Data.ID).Scan(&row).Error)
+	require.NoError(t, h.db.Raw(
+		"SELECT tenant_id, owner_user_id, scope_type FROM tenant_api_keys WHERE id=?", created.Data.ID,
+	).Scan(&row).Error)
 	require.Nil(t, row.TenantID, "personal key must not be bound to a home tenant")
 	require.NotNil(t, row.OwnerUserID)
 	require.Equal(t, tenantlessUserID, *row.OwnerUserID)
 	require.Equal(t, string(types.APIKeyScopeUserMCP), row.ScopeType)
 	var scopedTenant uint64
-	require.NoError(t, h.db.Raw("SELECT tenant_id FROM api_key_tenant_scopes WHERE api_key_id=?", created.Data.ID).Scan(&scopedTenant).Error)
+	require.NoError(t, h.db.Raw(
+		"SELECT tenant_id FROM api_key_tenant_scopes WHERE api_key_id=?", created.Data.ID,
+	).Scan(&scopedTenant).Error)
 	require.Equal(t, uint64(10015), scopedTenant)
 
 	// Owner-scoped lifecycle remains available without a home tenant.
@@ -178,7 +217,9 @@ func TestUserMCPTenantlessPreferredMembershipCreatesAndOwnsKey(t *testing.T) {
 	w = h.request(http.MethodDelete, fmt.Sprintf("/api/v1/mcp-api-keys/%d", created.Data.ID), token, nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	var revokedAt *string
-	require.NoError(t, h.db.Raw("SELECT revoked_at FROM tenant_api_keys WHERE id=?", created.Data.ID).Scan(&revokedAt).Error)
+	require.NoError(t, h.db.Raw(
+		"SELECT revoked_at FROM tenant_api_keys WHERE id=?", created.Data.ID,
+	).Scan(&revokedAt).Error)
 	require.NotNil(t, revokedAt)
 }
 
@@ -226,16 +267,17 @@ func TestUserMCPInactiveTenantIsHiddenAndCreationRejected(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), "workspace is not active")
 	var count int64
-	require.NoError(t, h.db.Model(&types.TenantAPIKey{}).Where("owner_user_id='A' AND name=?", "tenantless-personal-key").Count(&count).Error)
+	require.NoError(t, h.db.Model(&types.TenantAPIKey{}).
+		Where("owner_user_id='A' AND name=?", "tenantless-personal-key").Count(&count).Error)
 	require.Zero(t, count, "inactive tenant must not receive a new key")
 }
 
 func TestUserMCPDeletedTenantIsHiddenAndCreationRejected(t *testing.T) {
 	h := newUserMCPHTTPFixture(t)
 	h.insertTenantlessUser(`{"last_active_tenant_id":2}`, true)
-	require.NoError(t, h.db.Exec("INSERT INTO tenants(id,name,business,status) VALUES(2,'surviving-space','synthetic','active')").Error)
-	require.NoError(t, h.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES(?,1,'contributor','active')", tenantlessUserID).Error)
-	require.NoError(t, h.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES(?,2,'contributor','active')", tenantlessUserID).Error)
+	h.insertTenant(2, "surviving-space")
+	h.insertMembership(1, "contributor")
+	h.insertMembership(2, "contributor")
 	require.NoError(t, h.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=1").Error)
 	token := h.token(tenantlessUserID)
 
@@ -255,7 +297,7 @@ func TestUserMCPDeletedTenantIsHiddenAndCreationRejected(t *testing.T) {
 func TestUserMCPTenantlessOnlyDeletedTenantMembershipReturnsTenantRequired(t *testing.T) {
 	h := newUserMCPHTTPFixture(t)
 	h.insertTenantlessUser(`{}`, true)
-	require.NoError(t, h.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES(?,1,'contributor','active')", tenantlessUserID).Error)
+	h.insertMembership(1, "contributor")
 	require.NoError(t, h.db.Exec("UPDATE tenants SET deleted_at=CURRENT_TIMESTAMP WHERE id=1").Error)
 	token := h.token(tenantlessUserID)
 
