@@ -471,7 +471,8 @@ func (p *nativeA0Pool) NativeWikiNamespaceNHookEnter(db *gorm.DB, id, kb string,
 	case *types.Knowledge:
 		c.n.tenant = row.TenantID
 		c.n.docStamp = types.NativeWikiNamespaceDocumentStamp(row)
-		if c.n.docStamp != p.provenance.n.check.expectedMaterials[id] {
+		prefix := p.provenance.n.d1 != nil && p.state.rootRead && p.provenance.n.d1.phase == types.NativeWikiNamespaceD1PhasePrefix
+		if !prefix && c.n.docStamp != p.provenance.n.check.expectedMaterials[id] {
 			return p.nPoison(ErrForbidden)
 		}
 	default:
@@ -690,14 +691,25 @@ func (p *nativeA0Pool) nReserveFacade(ctx context.Context, role NativeWikiNamesp
 			n.sequence = append(n.sequence[:5], types.NativeWikiNamespaceNLocalSQL)
 		}
 	} else if role == NativeWikiNamespaceDocuments {
-		binding, exists := p.provenance.n.check.expectedDocs[id]
-		if !exists {
-			if s.rootRead {
+		if p.provenance.n.d1 != nil && s.rootRead && p.provenance.n.d1.phase == types.NativeWikiNamespaceD1PhasePrefix {
+			// This is only an input candidate. The real direct-ID model hook
+			// verifies its persisted KB/tenant and all original source guards.
+			kb, exists := p.provenance.n.d1.candidates[id]
+			if !exists || kb == "" {
 				s.poison = errors.Join(s.poison, ErrForbidden)
+				return nil, ErrForbidden
 			}
-			return nil, ErrForbidden
+			n.kb = kb
+		} else {
+			binding, exists := p.provenance.n.check.expectedDocs[id]
+			if !exists {
+				if s.rootRead {
+					s.poison = errors.Join(s.poison, ErrForbidden)
+				}
+				return nil, ErrForbidden
+			}
+			n.kb = binding.kb
 		}
-		n.kb = binding.kb
 
 		n.queryCap = 9
 		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNAssetSQL, types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNClassificationSQL, types.NativeWikiNamespaceNHandoffSQL, types.NativeWikiNamespaceNTenantSQL, types.NativeWikiNamespaceNDeniedSQL}

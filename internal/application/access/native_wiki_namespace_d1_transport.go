@@ -12,6 +12,7 @@ import (
 // The ledger is shared by all three lifetimes. It is private to this operation;
 // callers cannot install one through a context or reset a consumed reservation.
 type nativeD1NamespaceParent struct {
+	originalUse                                              *webScopeUse
 	actualDriverQueries, registeredRows                      uint64
 	headerKinds, zeroFenceKinds, materialKinds, profileKinds [25]uint64
 	base, fork                                               context.Context
@@ -132,6 +133,8 @@ func d1Frontier(kind types.NativeWikiNamespaceD1Kind) (uint64, uint64) {
 		return 1, 28
 	case types.NativeWikiNamespaceD1Document:
 		return 1, 30
+	case types.NativeWikiNamespaceD1AssetVersion:
+		return 1, 3
 	case types.NativeWikiNamespaceD1KnowledgeBaseClock, types.NativeWikiNamespaceD1KnowledgeBaseAddition:
 		return 1, 1
 	default:
@@ -167,6 +170,9 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 		roleOK = true
 	}
 	if kind == types.NativeWikiNamespaceD1Document && c.role == NativeWikiNamespaceDocuments && c.n.read != nil && c.n.read.kind == 0 {
+		roleOK = true
+	}
+	if kind == types.NativeWikiNamespaceD1AssetVersion && c.role == NativeWikiNamespaceDocuments && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNAssetSQL {
 		roleOK = true
 	}
 	if !roleOK {

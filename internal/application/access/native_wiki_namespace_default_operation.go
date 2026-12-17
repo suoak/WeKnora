@@ -198,21 +198,9 @@ func prepareNativeDefaultWebNamespaceMode(ctx context.Context, root *gorm.DB, re
 	if err = op.validateOriginalScope(fork); err != nil {
 		return op, err
 	}
-	rootScratch := op.newOriginalScratchScope()
-	if err = rootScratch.CheckKnowledgeBase(fork, request.KB, op.originKBs[request.KB]); err != nil {
+	if err = op.captureOriginalNamespace(fork); err != nil {
 		return op, err
 	}
-	if err = rootScratch.CheckSourceDocuments(fork, request.KB, request.Sources); err != nil {
-		return op, err
-	}
-	if err = rootScratch.ValidateOutput(fork); err != nil {
-		return op, err
-	}
-	rootScratch.observedMu.Lock()
-	op.expectedDocs = cloneNativeMap(rootScratch.observed)
-	op.expectedMaterials = cloneNativeMap(rootScratch.nativeMaterials.observed)
-	op.initialWebVersion = rootScratch.observationVersion
-	rootScratch.observedMu.Unlock()
 	if parent != nil {
 		err = op.checkD1ReleasedLegacy(fork)
 	} else {
@@ -233,6 +221,25 @@ func prepareNativeDefaultWebNamespaceMode(ctx context.Context, root *gorm.DB, re
 		return op, err
 	}
 	return op, nil
+}
+
+func (op *nativeDefaultNamespaceOperation) captureOriginalNamespace(ctx context.Context) error {
+	scratch := op.newOriginalScratchScope()
+	if err := scratch.CheckKnowledgeBase(ctx, op.request.KB, op.originKBs[op.request.KB]); err != nil {
+		return err
+	}
+	if err := scratch.CheckSourceDocuments(ctx, op.request.KB, op.request.Sources); err != nil {
+		return err
+	}
+	if err := scratch.ValidateOutput(ctx); err != nil {
+		return err
+	}
+	scratch.observedMu.Lock()
+	op.expectedDocs = cloneNativeMap(scratch.observed)
+	op.expectedMaterials = cloneNativeMap(scratch.nativeMaterials.observed)
+	op.initialWebVersion = scratch.observationVersion
+	scratch.observedMu.Unlock()
+	return nil
 }
 
 func (op *nativeDefaultNamespaceOperation) checkNamespace() (err error) {
@@ -296,7 +303,23 @@ func (op *nativeDefaultNamespaceOperation) checkBinding(ctx context.Context) err
 		}
 	}
 
-	if err := op.reservation.check(op.scope); err != nil {
+	var originalUse *webScopeUse
+	if op.d1 != nil && op.owner != nil {
+		state := op.owner.state
+		state.mu.Lock()
+		originalUse = op.d1.originalUse
+		state.mu.Unlock()
+	}
+	if originalUse != nil {
+		if originalUse.ownerReservation != op.reservation || originalUse.parentCompletion != op.completion {
+			op.poisonFrame(ErrForbidden)
+			return ErrForbidden
+		}
+		if err := originalUse.valid(op.scope); err != nil {
+			op.poisonFrame(err)
+			return err
+		}
+	} else if err := op.reservation.check(op.scope); err != nil {
 		return err
 	}
 	if err := op.legacy.CheckOrigin(op.original); err != nil {

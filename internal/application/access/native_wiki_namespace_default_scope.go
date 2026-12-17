@@ -37,8 +37,12 @@ func (op *nativeDefaultNamespaceOperation) beginNativeReservationUse() (*webScop
 		state := op.owner.state
 		state.mu.Lock()
 		released := (state.phase == nativeA0Closed || op.d1 != nil && state.rootRead && state.phase == nativeA0Active) && !state.quarantined && state.releaseErr == nil && state.current == nil && state.driverInFlight == 0 && state.namespaceUses == 0 && !state.rootBusy && !state.pendingBegin
+		cause := errors.Join(state.poison, state.releaseErr, state.ctx.Err())
 		state.mu.Unlock()
 		if !released {
+			if op.d1 != nil {
+				return nil, errors.Join(ErrNativeWikiNamespaceExpired, cause)
+			}
 			return nil, ErrNativeWikiNamespaceExpired
 		}
 	}
@@ -358,15 +362,45 @@ func finishNativeDefaultWebRecord(s *WebKnowledgeReadScope, record *nativeDefaul
 	}
 }
 
-func (op *nativeDefaultNamespaceOperation) validateOriginalScope(ctx context.Context) error {
+func (op *nativeDefaultNamespaceOperation) validateOriginalScope(ctx context.Context) (err error) {
+	if op.d1 != nil && ctx == nil {
+		return ErrNativeWikiNamespaceNilContext
+	}
 	use, err := op.beginNativeReservationUse()
 	if err != nil {
 		return err
 	}
-	defer use.finish()
 	if op.d1 != nil {
+		state := op.owner.state
+		state.mu.Lock()
+		valid := state.rootRead && state.phase == nativeA0Active && state.poison == nil && state.ctx.Err() == nil && ctx.Err() == nil && ctx.Value(nativeA0FrameKey{}) == state.identity && ctx.Value(nativeA0CallKey{}) == nil && state.current == nil && !state.rootBusy && !state.pendingBegin && op.webPending == nil && op.d1.originalUse == nil && state.namespaceUses == 0
+		if !valid {
+			cause := errors.Join(state.poison, state.releaseErr, state.ctx.Err(), ctx.Err())
+			state.mu.Unlock()
+			use.finish()
+			return errors.Join(ErrNativeWikiNamespaceExpired, cause)
+		}
+		op.d1.originalUse = use
+		state.namespaceUses++
+		state.mu.Unlock()
+		defer func() {
+			// The data-owner use ends before the resource-owner barrier drops.
+			err = errors.Join(err, use.valid(op.scope))
+			use.finish()
+			state.mu.Lock()
+			if op.d1.originalUse == use && state.namespaceUses > 0 {
+				op.d1.originalUse = nil
+				state.namespaceUses--
+			} else {
+				state.poison = errors.Join(state.poison, ErrForbidden)
+			}
+			err = errors.Join(err, state.poison, state.ctx.Err(), ctx.Err())
+			state.mu.Unlock()
+			state.signal()
+		}()
 		return op.newOriginalScratchScope().ValidateOutput(ctx)
 	}
+	defer use.finish()
 	return op.scope.validateOutputAdmitted(use, ctx)
 }
 

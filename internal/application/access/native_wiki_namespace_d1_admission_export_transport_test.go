@@ -20,11 +20,17 @@ type NativeD1AdmissionStateForTest struct {
 }
 
 func NewNativeD1PrefixForTest(root *gorm.DB, ctx context.Context) (h *NativeD1PrefixForTest, err error) {
+	return newNativeD1SourcesPrefixForTest(root, ctx, nil)
+}
+func NewNativeD1SourcesPrefixForTest(root *gorm.DB, ctx context.Context, ids []string) (*NativeD1PrefixForTest, error) {
+	return newNativeD1SourcesPrefixForTest(root, ctx, ids)
+}
+func newNativeD1SourcesPrefixForTest(root *gorm.DB, ctx context.Context, ids []string) (h *NativeD1PrefixForTest, err error) {
 	scope, strict, err := extractWebKnowledgeReadScope(ctx)
 	if err != nil || !strict || scope == nil {
 		return nil, errors.Join(err, ErrForbidden)
 	}
-	d, err := newNativeD1Parent(ctx, scope, nativeDefaultNamespaceRequest{KB: "public-kb"})
+	d, err := newNativeD1Parent(ctx, scope, nativeDefaultNamespaceRequest{KB: "public-kb", Sources: ids})
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +49,7 @@ func NewNativeD1PrefixForTest(root *gorm.DB, ctx context.Context) (h *NativeD1Pr
 	if err != nil {
 		return nil, err
 	}
-	op := &nativeDefaultNamespaceOperation{d1: d, original: ctx, root: root, request: nativeDefaultNamespaceRequest{KB: "public-kb"}, scope: scope, workspaces: scope.workspaces, resolver: resolver, reservation: r, legacy: l, completion: &nativeDefaultNamespaceCompletion{1}, services: [5]any{resolver.Users, resolver.Members, resolver.Tenants, scope.lookup, scope.documents}, grantIdentity: identity}
+	op := &nativeDefaultNamespaceOperation{d1: d, original: ctx, root: root, request: nativeDefaultNamespaceRequest{KB: "public-kb", Sources: append([]string(nil), ids...)}, scope: scope, workspaces: scope.workspaces, resolver: resolver, reservation: r, legacy: l, completion: &nativeDefaultNamespaceCompletion{1}, services: [5]any{resolver.Users, resolver.Members, resolver.Tenants, scope.lookup, scope.documents}, grantIdentity: identity}
 	d.op = op
 	op.originWorkspace = captureNativeDefaultWorkspace(scope.workspaces)
 	op.originScopePointer = scope.workspaces.scope
@@ -68,6 +74,60 @@ func NewNativeD1PrefixForTest(root *gorm.DB, ctx context.Context) (h *NativeD1Pr
 	return h, err
 }
 func (h *NativeD1PrefixForTest) Context() context.Context { return h.op.d1.ctx }
+
+// Actual original capture/check/validation bodies, with their real services,
+// hooks, guards and observations. Released-legacy and atomic final merge remain
+// deliberately outside this partial body control and are not claimed complete.
+func (h *NativeD1PrefixForTest) DocumentNamespaceBody() (NativeD1BasicLifetimeResultForTest, error) {
+	op := h.op
+	d := op.d1
+	if err := op.validateOriginalScope(d.ctx); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.captureOriginalNamespace(d.ctx); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.closeD1Prefix(nil); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	d.phase = types.NativeWikiNamespaceD1PhaseFrame
+	d.lifetimes++
+	if err := op.openNamespaceFrame(d.fork, d.inventory); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.checkNamespace(); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.validateActiveFrame(); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.owner.close(true, nil); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.openD1Fresh(); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.validateOriginalScope(d.ctx); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	scratch := op.newOriginalScratchScope()
+	op.active.observedMu.Lock()
+	scratch.observed = cloneNativeMap(op.active.observed)
+	op.active.observedMu.Unlock()
+	scratch.nativeMaterials.expected = op.expectedMaterials
+	if err := scratch.ValidateOutput(d.ctx); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	if err := op.closeD1Fresh(nil); err != nil {
+		return nativeD1ResultForTest(d), err
+	}
+	return nativeD1ResultForTest(d), nil
+}
+func (h *NativeD1PrefixForTest) OriginalObservedCount() int {
+	h.op.scope.observedMu.Lock()
+	defer h.op.scope.observedMu.Unlock()
+	return len(h.op.scope.observed)
+}
 func (h *NativeD1PrefixForTest) User(ctx context.Context, id string) (*types.User, error) {
 	return h.op.users.GetUserByID(ctx, id)
 }
