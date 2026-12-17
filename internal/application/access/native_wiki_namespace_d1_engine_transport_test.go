@@ -347,6 +347,7 @@ func TestD1EngineKBHeaderExplainSmallFixture(t *testing.T) {
 	var queryPlan []d1EngineQueryPlan
 	rows, err := f.db.Raw("EXPLAIN QUERY PLAN "+query, args...).Rows()
 	require.NoError(t, err)
+	defer rows.Close()
 	for rows.Next() {
 		var id, parent, unused int
 		var detail string
@@ -361,6 +362,7 @@ func TestD1EngineKBHeaderExplainSmallFixture(t *testing.T) {
 	var program []d1EngineOpcode
 	rows, err = f.db.Raw("EXPLAIN "+query, args...).Rows()
 	require.NoError(t, err)
+	defer rows.Close()
 	for rows.Next() {
 		var op d1EngineOpcode
 		var p4, comment sql.NullString
