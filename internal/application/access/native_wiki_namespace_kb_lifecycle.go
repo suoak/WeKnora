@@ -87,7 +87,7 @@ func newNativeWikiNamespaceKBLimits(root *gorm.DB, ctx context.Context, service 
 	s.identity = &nativeA0Identity{s, s.token, 1}
 	s.ctx = context.WithValue(enrolled, nativeA0FrameKey{}, s.identity)
 	s.initDenials()
-	p := &nativeA0Provenance{identity: s.identity, root: root, rootPool: pool, rootConfig: root.Config, dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn, kb: &nativeKBProfile{inventory, service}}
+	p := &nativeA0Provenance{protocol: types.NativeWikiNamespaceProtocolK1, identity: s.identity, root: root, rootPool: pool, rootConfig: root.Config, dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn, kb: &nativeKBProfile{inventory, service}}
 	o := &nativeWikiNamespaceA0Owner{identity: s.identity, state: s, provenance: p, grace: grace}
 	go s.ownResources(pool)
 	select {
@@ -152,6 +152,9 @@ func CheckNativeWikiNamespaceKBService(frame *gorm.DB, service any, constructing
 	p, err := nativeA0Binding(frame)
 	if err != nil {
 		return err
+	}
+	if p.provenance.n != nil {
+		return p.nPoison(types.ErrNativeWikiKBLifecycle)
 	}
 	if p.provenance.kb == nil || !nativeA0NominalService(service, NativeWikiNamespaceKBs) || p.provenance.kb.service != service {
 		return ErrNativeWikiNamespaceUnsupportedProfile
@@ -237,6 +240,9 @@ func CheckNativeWikiNamespaceKBResult(frame *gorm.DB, ctx context.Context, kb *t
 // Validate only surviving exact pool/context/dialect and frozen inventory here;
 // the HookEnter destination has a separate strict single-buffer check.
 func (p *nativeA0Pool) kbSeam(db *gorm.DB) (call *NativeWikiNamespaceA0Call, err error) {
+	if p != nil && p.provenance != nil && p.provenance.n != nil {
+		return nil, p.nPoison(types.ErrNativeWikiKBLifecycle)
+	}
 	retainFailure := true
 	defer func() {
 		if err != nil && retainFailure {
@@ -291,6 +297,10 @@ func (p *nativeA0Pool) kbPoison(err error) error {
 }
 
 func (p *nativeA0Pool) NativeWikiNamespaceKBPresence(db *gorm.DB) (bool, error) {
+	if p != nil && p.provenance != nil && p.provenance.n != nil {
+		return true, p.nPoison(types.ErrNativeWikiKBLifecycle)
+	}
+
 	if p == nil || p.provenance == nil {
 		return false, ErrNativeWikiNamespaceUnsupportedProfile
 	}

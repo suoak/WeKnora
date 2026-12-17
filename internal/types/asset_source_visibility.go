@@ -36,7 +36,15 @@ AND %[2]sd.knowledge_base_id=%[1]s.knowledge_base_id AND %[2]sd.legacy_access_st
 		quoted, prefix, source)}, nil
 }
 
-func checkExplicitAssetSourceRevocation(db *gorm.DB, knowledge string) error {
+func checkExplicitAssetSourceRevocation(db *gorm.DB, knowledge string) (err error) {
+	started, beginErr := beginNativeNBusiness(db, knowledge, "", NativeWikiNamespaceNRevocationBusiness)
+	if beginErr != nil {
+		return beginErr
+	}
+	if started {
+		defer finishNativeNBusiness(db, knowledge, "", NativeWikiNamespaceNRevocationBusiness, &err)
+	}
+
 	if knowledge == "" || !AssetLifecycleGuardsEnabled(db) || !LegacyReadGuardsEnabled(db) {
 		return nil
 	}
@@ -44,9 +52,13 @@ func checkExplicitAssetSourceRevocation(db *gorm.DB, knowledge string) error {
 	if err != nil {
 		return err
 	}
+	if err = beginNativeNRead(db, "", NativeWikiNamespaceNRevocationSQL); err != nil {
+		return err
+	}
 	var denied bool
-	if err := db.Raw(`SELECT EXISTS(SELECT 1 FROM knowledges asset_source WHERE asset_source.id=? AND NOT (`+
-		predicate.SQL+`))`, knowledge).Scan(&denied).Error; err != nil {
+	readErr := db.Raw(`SELECT EXISTS(SELECT 1 FROM knowledges asset_source WHERE asset_source.id=? AND NOT (`+
+		predicate.SQL+`))`, knowledge).Scan(&denied).Error
+	if err := endNativeNRead(db, "", NativeWikiNamespaceNRevocationSQL, readErr); err != nil {
 		return err
 	}
 	if denied {

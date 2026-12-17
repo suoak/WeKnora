@@ -4,9 +4,12 @@ package access
 // a transaction, an adapted dependency, or permission to publish observations.
 // All fields below are protected by the exact scope's observedMu.
 type webScopeUse struct {
-	scope  *WebKnowledgeReadScope
-	issued *webScopeUse
-	active bool
+	nativeFrame      bool
+	ownerReservation *webScopeReservation
+	parentCompletion *nativeDefaultNamespaceCompletion
+	scope            *WebKnowledgeReadScope
+	issued           *webScopeUse
+	active           bool
 }
 
 type webScopeAccountingStamp struct {
@@ -15,9 +18,11 @@ type webScopeAccountingStamp struct {
 }
 
 type webScopeReservation struct {
-	scope  *WebKnowledgeReadScope
-	stamp  webScopeAccountingStamp
-	active bool
+	ownerUse         *webScopeUse
+	parentCompletion *nativeDefaultNamespaceCompletion
+	scope            *WebKnowledgeReadScope
+	stamp            webScopeAccountingStamp
+	active           bool
 }
 
 func (s *WebKnowledgeReadScope) coverageFailureLocked() {
@@ -30,14 +35,25 @@ func (s *WebKnowledgeReadScope) beginWebScopeUse() (*webScopeUse, error) {
 		return nil, ErrForbidden
 	}
 	s.observedMu.Lock()
-	defer s.observedMu.Unlock()
+
 	if s.nativeReservation != nil || s.nativeUses == ^uint64(0) {
 		s.coverageFailureLocked()
+		s.observedMu.Unlock()
 		return nil, ErrForbidden
 	}
 	s.nativeUses++
 	use := &webScopeUse{scope: s, active: true}
 	use.issued = use
+	s.observedMu.Unlock()
+	if s.nativeDefault != nil {
+		if err := s.nativeDefault.beginActiveScopeUse(use); err != nil {
+			use.finish()
+			return nil, err
+		}
+		s.observedMu.Lock()
+		use.nativeFrame = true
+		s.observedMu.Unlock()
+	}
 	return use, nil
 }
 
@@ -47,6 +63,13 @@ func (u *webScopeUse) valid(s *WebKnowledgeReadScope) error {
 	}
 	s.observedMu.Lock()
 	defer s.observedMu.Unlock()
+	if u.ownerReservation != nil {
+		r := u.ownerReservation
+		if !u.active || r.ownerUse != u || r.scope != s || !r.active || s.nativeReservation != r || s.nativeUses != 0 || r.stamp != s.accountingStampLocked() || r.parentCompletion != u.parentCompletion || u.parentCompletion == nil {
+			return ErrForbidden
+		}
+		return nil
+	}
 	if !u.active || s.nativeUses == 0 || s.nativeReservation != nil {
 		return ErrForbidden
 	}
@@ -58,12 +81,24 @@ func (u *webScopeUse) finish() {
 		return
 	}
 	s := u.scope
+	releaseFrame := false
 	s.observedMu.Lock()
 	if u.active {
 		u.active = false
-		s.nativeUses--
+		releaseFrame = u.nativeFrame
+		u.nativeFrame = false
+		if u.ownerReservation != nil {
+			if u.ownerReservation.ownerUse == u {
+				u.ownerReservation.ownerUse = nil
+			}
+		} else {
+			s.nativeUses--
+		}
 	}
 	s.observedMu.Unlock()
+	if releaseFrame && s.nativeDefault != nil {
+		s.nativeDefault.endActiveScopeUse(u)
+	}
 }
 
 func (s *WebKnowledgeReadScope) accountingStampLocked() webScopeAccountingStamp {
@@ -96,7 +131,7 @@ func (r *webScopeReservation) check(s *WebKnowledgeReadScope) error {
 	if !r.active || s.nativeReservation != r {
 		return ErrForbidden
 	}
-	if s.nativeUses != 0 || r.stamp != s.accountingStampLocked() {
+	if s.nativeUses != 0 || r.ownerUse != nil || r.stamp != s.accountingStampLocked() {
 		s.coverageFailureLocked()
 		return ErrForbidden
 	}
@@ -109,10 +144,10 @@ func (r *webScopeReservation) release(s *WebKnowledgeReadScope) error {
 	}
 	s.observedMu.Lock()
 	defer s.observedMu.Unlock()
-	if !r.active || s.nativeReservation != r {
+	if !r.active || s.nativeReservation != r || r.ownerUse != nil {
 		return ErrForbidden
 	}
-	stable := s.nativeUses == 0 && r.stamp == s.accountingStampLocked()
+	stable := s.nativeUses == 0 && r.ownerUse == nil && r.stamp == s.accountingStampLocked()
 	r.active = false
 	s.nativeReservation = nil
 	if !stable {

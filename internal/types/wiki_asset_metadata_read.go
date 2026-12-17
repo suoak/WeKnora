@@ -142,6 +142,13 @@ func checkWikiAssetMetadataPage(db *gorm.DB, p *WikiPage) error {
 		return err
 	}
 	output, _ := db.Statement.Context.Value(wikiMetadataOutputKey{}).(bool)
+	if output {
+		if started, _, recordErr := beginNativeNObservation(db.Statement.Context, NativeWikiNamespaceNWikiRecord, NativeWikiNamespaceNBinding{ID: p.ID, KB: p.KnowledgeBaseID, Tenant: p.TenantID}); recordErr != nil {
+			return recordErr
+		} else if started {
+			return ErrNativeWikiNamespaceN
+		}
+	}
 	if scope, ok := db.Statement.Context.Value(legacyReadScopeContextKey).(*legacyReadScope); ok && output {
 		scope.mu.Lock()
 		if scope.wikiMetadata == nil {
@@ -151,7 +158,11 @@ func checkWikiAssetMetadataPage(db *gorm.DB, p *WikiPage) error {
 		previous, exists := scope.wikiMetadata[key]
 		if exists && previous != observed {
 			scope.assetConflict = true
+			scope.nativeFailureLocked()
 		} else {
+			if !exists {
+				scope.nativeMutationLocked()
+			}
 			scope.wikiMetadata[key] = observed
 		}
 		conflict := scope.assetConflict

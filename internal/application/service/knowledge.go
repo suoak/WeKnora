@@ -631,20 +631,7 @@ func (s *knowledgeService) GetKnowledgeByID(ctx context.Context, id string) (*ty
 
 // GetKnowledgeByIDOnly retrieves knowledge by ID without tenant filter (for permission resolution).
 func (s *knowledgeService) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
-	if types.IsKnowledgeProcessingMetadata(ctx, id) {
-		return s.GetKnowledgeProcessingMetadata(ctx, id)
-	}
-	if types.IsKnowledgeDeletionMetadata(ctx, id) {
-		return s.GetKnowledgeDeletionMetadata(ctx, id)
-	}
-	if row, exact, err := s.readExactPublicKnowledge(ctx, id); exact || err != nil {
-		return row, err
-	}
-	if s.DocumentACLReadEnabled() {
-		return s.readAuthorizedKnowledge(ctx, id)
-	}
-
-	return s.repo.GetKnowledgeByIDOnly(ctx, id)
+	return (knowledgeNamespaceReadCore{rows: s.repo, metadata: s, policy: s.documentACL, recovery: s.personalRecovery}).get(ctx, id)
 }
 
 // GetOwningKBCreatorID walks knowledge_id -> kb_id -> KB.CreatorID for

@@ -147,7 +147,7 @@ func CheckNativeWikiKBPlainContext(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if ctx.Value(nativeKBContextKey{}) != nil {
+	if ctx.Value(nativeKBContextKey{}) != nil || ctx.Value(nativeNContextKey{}) != nil {
 		return ErrNativeWikiKBLifecycle
 	}
 	return nil
@@ -229,118 +229,113 @@ type nativeKBLifecyclePool interface {
 }
 
 func nativeKBPool(db *gorm.DB) (nativeKBLifecyclePool, bool, error) {
-	var marker any
-	var carrier gorm.Plugin
-	var enrolled bool
-	if db != nil && db.Config != nil {
-		carrier, enrolled = db.Plugins[nativeKBEnrollmentKey]
-	}
-	if db != nil && db.Statement != nil && db.Statement.Context != nil {
-		marker = db.Statement.Context.Value(nativeKBContextKey{})
-	}
-	// Exact private pool evidence independently detects missing marker even if
-	// a cloned Config lost the carrier. Ordinary unissued roots are untouched.
-	var pool any
-	if db != nil && db.Statement != nil {
-		pool = db.Statement.ConnPool
-	}
-	t := reflect.TypeOf(pool)
-	exact := t != nil && t.Kind() == reflect.Pointer && t.Elem().PkgPath() == "github.com/Tencent/WeKnora/internal/application/access" && t.Elem().Name() == "nativeA0Pool"
-	if marker == nil && !enrolled && !exact {
-		return nil, false, nil
-	}
-	// A0's existing hidden pool is unissued K1: absent marker/carrier plus a
-	// non-K1 presence answer remains ordinary only through its explicit predicate.
-	if !exact || reflect.ValueOf(pool).IsNil() || db.Config == nil || db.Config.ConnPool != pool {
-		return nil, true, ErrNativeWikiKBLifecycle
-	}
-	p, ok := pool.(nativeKBLifecyclePool)
-	if !ok {
-		return nil, true, ErrNativeWikiKBLifecycle
-	}
-	if marker == nil && !enrolled {
-		issued, err := p.NativeWikiNamespaceKBPresence(db)
-		if err != nil {
-			return nil, true, err
-		}
-		if issued {
-			return nil, true, ErrNativeWikiKBLifecycle
-		}
-		return nil, false, nil
-	}
-	m, ok := marker.(*nativeKBMarker)
-	c, cok := carrier.(*nativeKBCarrier)
-	if !ok || m == nil || m.inventory == nil || !cok || c == nil || c.marker != m {
-		return nil, true, ErrNativeWikiKBLifecycle
-	}
-	if err := m.inventory.CheckContext(db.Statement.Context); err != nil {
-		return nil, true, err
-	}
-	issued, err := p.NativeWikiNamespaceKBPresence(db)
+	selected, err := selectNativeNamespaceProtocol(db)
 	if err != nil {
 		return nil, true, err
 	}
-	if !issued {
+	switch selected.protocol {
+	case NativeWikiNamespaceProtocolOrdinary, NativeWikiNamespaceProtocolA0:
+		return nil, false, nil
+	case NativeWikiNamespaceProtocolK1:
+		return selected.k1, true, nil
+	default:
 		return nil, true, ErrNativeWikiKBLifecycle
 	}
-	return p, true, nil
 }
-func checkNativeWikiKBPresence(db *gorm.DB) error { _, _, err := nativeKBPool(db); return err }
-func checkNativeWikiKBSourceShape(db *gorm.DB, knowledge string) error {
-	_, issued, err := nativeKBPool(db)
+
+func checkNativeWikiKBPresence(db *gorm.DB) error {
+	selected, err := selectNativeNamespaceProtocol(db)
 	if err != nil {
 		return err
 	}
-	if issued && knowledge != "" {
+	if selected.protocol == NativeWikiNamespaceProtocolA0 {
+		return ErrNativeWikiKBLifecycle
+	}
+	return nil
+}
+
+func checkNativeWikiKBSourceShape(db *gorm.DB, knowledge string) error {
+	selected, err := selectNativeNamespaceProtocol(db)
+	if err != nil {
+		return err
+	}
+	if selected.protocol == NativeWikiNamespaceProtocolA0 || knowledge != "" && selected.protocol == NativeWikiNamespaceProtocolK1 {
 		return ErrNativeWikiKBLifecycle
 	}
 	return nil
 }
 
 func enterNativeWikiKBHook(db *gorm.DB, k *KnowledgeBase) error {
-	p, issued, err := nativeKBPool(db)
-	if err != nil || !issued {
+	selected, err := selectNativeNamespaceProtocol(db)
+	if err != nil {
 		return err
 	}
-	return p.NativeWikiNamespaceKBHookEnter(db, k)
+	switch selected.protocol {
+	case NativeWikiNamespaceProtocolK1:
+		return selected.k1.NativeWikiNamespaceKBHookEnter(db, k)
+	case NativeWikiNamespaceProtocolN:
+		return selected.n.NativeWikiNamespaceNHookEnter(db, "", k.ID, k)
+	case NativeWikiNamespaceProtocolA0:
+		return ErrNativeWikiKBLifecycle
+	}
+	return nil
 }
 
 func finishNativeWikiKBHook(db *gorm.DB, k *KnowledgeBase, result *error) {
-	panicked := recover()
-	p, issued, err := nativeKBPool(db)
-	if !issued && err == nil {
-		if panicked != nil {
-			panic(panicked)
+	value := recover()
+	selected, err := selectNativeNamespaceProtocol(db)
+	if err == nil && selected.protocol == NativeWikiNamespaceProtocolOrdinary {
+		if value != nil {
+			panic(value)
 		}
 		return
 	}
-	if panicked != nil {
+	if value != nil {
 		err = errors.Join(err, ErrNativeWikiKBLifecycle)
 	}
-	if issued && p != nil {
-		err = errors.Join(err, p.NativeWikiNamespaceKBHookExit(db, k, errors.Join(*result, err)))
+	switch selected.protocol {
+	case NativeWikiNamespaceProtocolK1:
+		err = errors.Join(err, selected.k1.NativeWikiNamespaceKBHookExit(db, k, errors.Join(*result, err)))
+	case NativeWikiNamespaceProtocolN:
+		err = errors.Join(err, selected.n.NativeWikiNamespaceNHookExit(db, "", k.ID, k, errors.Join(*result, err)))
 	}
 	*result = errors.Join(*result, err)
-	if panicked != nil {
-		panic(panicked)
+	if value != nil {
+		panic(value)
 	}
 }
 
 func beginNativeWikiKBStep(db *gorm.DB, kb string, kind NativeWikiKBReadStep) error {
-	p, issued, err := nativeKBPool(db)
-	if err != nil || !issued {
+	selected, err := selectNativeNamespaceProtocol(db)
+	if err != nil {
 		return err
 	}
-	return p.NativeWikiNamespaceKBStepBegin(db, kb, kind)
+	switch selected.protocol {
+	case NativeWikiNamespaceProtocolK1:
+		return selected.k1.NativeWikiNamespaceKBStepBegin(db, kb, kind)
+	case NativeWikiNamespaceProtocolN:
+		return selected.n.NativeWikiNamespaceNReadBegin(db, kb, nativeNFromKBStep(kind))
+	case NativeWikiNamespaceProtocolA0:
+		return ErrNativeWikiKBLifecycle
+	}
+	return nil
 }
 
-func endNativeWikiKBStep(db *gorm.DB, kb string, kind NativeWikiKBReadStep, readErr error) error {
-	p, issued, err := nativeKBPool(db)
-	if !issued && err == nil {
-		return readErr
+func endNativeWikiKBStep(db *gorm.DB, kb string, kind NativeWikiKBReadStep, cause error) error {
+	selected, err := selectNativeNamespaceProtocol(db)
+	if err != nil {
+		return errors.Join(cause, err)
 	}
-	if issued && p != nil {
-		err = errors.Join(err, p.NativeWikiNamespaceKBStepEnd(db, kb, kind, readErr))
+	if selected.protocol == NativeWikiNamespaceProtocolOrdinary {
+		return cause
 	}
-	return errors.Join(readErr, err)
+	switch selected.protocol {
+	case NativeWikiNamespaceProtocolK1:
+		err = selected.k1.NativeWikiNamespaceKBStepEnd(db, kb, kind, cause)
+	case NativeWikiNamespaceProtocolN:
+		err = selected.n.NativeWikiNamespaceNConsumerDone(db, kb, nativeNFromKBStep(kind), cause)
+	case NativeWikiNamespaceProtocolA0:
+		err = ErrNativeWikiKBLifecycle
+	}
+	return errors.Join(cause, err)
 }

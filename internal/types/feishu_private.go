@@ -124,9 +124,20 @@ func PrivateKBGuardsEnabled(db *gorm.DB) bool {
 }
 
 // PrivateKBOwner loads the persisted owner; an ordinary KB has no private owner.
-func PrivateKBOwner(db *gorm.DB, kb string) (string, error) {
+func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
+	started, beginErr := beginNativeNBusiness(db, "", kb, NativeWikiNamespaceNOwnerBusiness)
+	if beginErr != nil {
+		return "", beginErr
+	}
+	if started {
+		defer finishNativeNBusiness(db, "", kb, NativeWikiNamespaceNOwnerBusiness, &err)
+	}
+
 	if err := checkNativeWikiKBPresence(db); err != nil {
 		return "", err
+	}
+	if started {
+		defer finishNativeNPrivateOwner(db, kb, &result, &err)
 	}
 	if !PrivateKBGuardsEnabled(db) {
 		return "", nil
@@ -147,7 +158,15 @@ func PrivateKBOwner(db *gorm.DB, kb string) (string, error) {
 }
 
 // CheckPrivateKBRead rejects callers other than the persisted human owner.
-func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) error {
+func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
+	started, beginErr := beginNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNPrivateBusiness)
+	if beginErr != nil {
+		return beginErr
+	}
+	if started {
+		defer finishNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNPrivateBusiness, &err)
+	}
+
 	if err := checkNativeWikiKBSourceShape(db, knowledge); err != nil {
 		return err
 	}

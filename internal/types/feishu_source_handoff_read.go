@@ -10,7 +10,15 @@ import (
 // ordinary source pipeline. It is not a grant: private KB, document ACL and
 // legacy source/revocation checks must still run. Exact personal publications
 // and API/MCP callers retain their existing serving-proof path.
-func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (bool, error) {
+func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (result bool, err error) {
+	started, beginErr := beginNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNHandoffBusiness)
+	if beginErr != nil {
+		return false, beginErr
+	}
+	if started {
+		defer finishNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNHandoffBusiness, &err)
+	}
+
 	tenant := WorkspaceWebReadTenant(db.Statement.Context)
 	effective, ok := TenantIDFromContext(db.Statement.Context)
 	if tenant == 0 || !ok || effective != tenant {
@@ -23,7 +31,10 @@ func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (bool, error) {
 		Payload                                     json.RawMessage
 	}
 	caller := CallerFromContext(db.Statement.Context)
-	err := db.Raw(`SELECT k.metadata,k.file_hash,a.id AS attempt_id,a.manifest_hash,o.payload,i.id AS source_id
+	if err = beginNativeNRead(db, kb, NativeWikiNamespaceNHandoffSQL); err != nil {
+		return false, err
+	}
+	err = db.Raw(`SELECT k.metadata,k.file_hash,a.id AS attempt_id,a.manifest_hash,o.payload,i.id AS source_id
 FROM knowledges k
 JOIN feishu_personal_imports i ON i.knowledge_id=k.id AND i.kb_id=k.knowledge_base_id AND i.status='source_managed'
 JOIN data_sources d ON d.id=i.id AND d.tenant_id=k.tenant_id
@@ -48,6 +59,7 @@ WHERE k.id=? AND k.knowledge_base_id=? AND k.tenant_id=? AND k.deleted_at IS NUL
 LIMIT 2`,
 		knowledge, kb, tenant, ParseStatusCompleted, PersonalExactReceiptScope, caller.UserID, caller.Role,
 	).Scan(&rows).Error
+	err = endNativeNRead(db, kb, NativeWikiNamespaceNHandoffSQL, err)
 	if err != nil {
 		return false, err
 	}
@@ -70,10 +82,16 @@ LIMIT 2`,
 	if json.Unmarshal(row.Metadata, &metadata) != nil || json.Unmarshal(row.Payload, &receipt) != nil {
 		return false, nil
 	}
-	return row.SourceID != "" && metadata["datasource_id"] == row.SourceID &&
+	valid := row.SourceID != "" && metadata["datasource_id"] == row.SourceID &&
 		metadata["feishu_mvp_attempt"] == row.AttemptID && metadata["feishu_manifest_sha256"] == row.ManifestHash &&
 		receipt.Version == 1 && receipt.KnowledgeID == knowledge && receipt.AttemptID == row.AttemptID &&
 		receipt.Manifest != "" && receipt.Manifest == row.ManifestHash &&
 		receipt.FileHash != "" && receipt.FileHash == row.FileHash &&
-		receipt.Chunks > 0 && receipt.Vectors && receipt.BM25, nil
+		receipt.Chunks > 0 && receipt.Vectors && receipt.BM25
+	if valid {
+		if err = nativeNHandoffVerified(db, NativeWikiNamespaceNBinding{ID: knowledge, KB: kb, Tenant: tenant, Source: row.SourceID, Attempt: row.AttemptID, Manifest: row.ManifestHash, FileHash: row.FileHash}); err != nil {
+			return false, err
+		}
+	}
+	return valid, nil
 }

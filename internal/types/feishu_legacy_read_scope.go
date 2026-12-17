@@ -11,22 +11,36 @@ const legacyReadScopeContextKey ContextKey = "feishu_legacy_read_scope"
 
 type (
 	legacyReadScope struct {
-		mu            sync.Mutex
-		kb            map[string]bool
-		metadata      map[string]bool
-		handoffs      map[string]string
-		documents     map[string]string
-		assetVersions map[string]assetReadVersion
-		wikiMetadata  map[string]wikiMetadataObservation
-		assetConflict bool
-		excluded      bool
+		mu                         sync.Mutex
+		nativeConflicts            map[nativeDefaultLegacyBindingKey]nativeDefaultLegacyConflict
+		nativeObserver             *nativeNMarker
+		nativeBindings             map[nativeDefaultLegacyBindingKey]NativeWikiNamespaceNBinding
+		nativeVersion, nativeEpoch uint64
+		nativeTracked              bool
+		nativeReservation          *NativeDefaultLegacyObservationBinding
+		kb                         map[string]bool
+		metadata                   map[string]bool
+		handoffs                   map[string]string
+		documents                  map[string]string
+		assetVersions              map[string]assetReadVersion
+		wikiMetadata               map[string]wikiMetadataObservation
+		assetConflict              bool
+		excluded                   bool
 	}
 )
 
 func RecordLegacyReadExclusion(ctx context.Context) {
-	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok {
+	started, binding, _ := beginNativeNObservation(ctx, NativeWikiNamespaceNExclusionRecord, NativeWikiNamespaceNBinding{})
+	if started {
+		defer finishNativeNObservation(ctx, NativeWikiNamespaceNExclusionRecord, binding)
+	}
+	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok && scope != nil {
 		scope.mu.Lock()
+		if !scope.excluded {
+			scope.nativeMutationLocked()
+		}
 		scope.excluded = true
+		scope.nativeFailureLocked()
 		scope.mu.Unlock()
 	}
 }
@@ -47,12 +61,22 @@ func LegacyReadPartial(ctx context.Context) bool {
 func DiscardLegacyReadAttempt(ctx context.Context) {
 	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok {
 		scope.mu.Lock()
+		if scope.nativeReservation != nil || scope.nativeObserver != nil {
+			scope.excluded = true
+			scope.assetConflict = true
+			scope.nativeFailureLocked()
+			scope.mu.Unlock()
+			return
+		}
+		scope.nativeMutationLocked()
+		scope.nativeFailureLocked()
 		scope.kb = map[string]bool{}
 		scope.metadata = map[string]bool{}
 		scope.handoffs = map[string]string{}
 		scope.documents = map[string]string{}
 		scope.assetVersions = map[string]assetReadVersion{}
 		scope.wikiMetadata = map[string]wikiMetadataObservation{}
+		scope.nativeBindings = map[nativeDefaultLegacyBindingKey]NativeWikiNamespaceNBinding{}
 		scope.assetConflict = false
 		scope.excluded = true
 		scope.mu.Unlock()
@@ -66,8 +90,19 @@ func WithLegacyReadScope(ctx context.Context) context.Context {
 }
 
 func recordLegacyRead(ctx context.Context, kb string) {
+	started, binding, recordErr := beginNativeNObservation(ctx, NativeWikiNamespaceNKBRecord, NativeWikiNamespaceNBinding{KB: kb})
+	if recordErr != nil {
+		return
+	}
+	if started {
+		defer finishNativeNObservation(ctx, NativeWikiNamespaceNKBRecord, binding)
+	}
+
 	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok && kb != "" {
 		scope.mu.Lock()
+		if !scope.kb[kb] {
+			scope.nativeMutationLocked()
+		}
 		scope.kb[kb] = true
 		scope.mu.Unlock()
 	}
@@ -76,22 +111,52 @@ func recordLegacyRead(ctx context.Context, kb string) {
 // Workspace metadata availability cannot authorize a document after its source
 // or resource is revoked before the response is written.
 func recordLegacyDocumentRead(ctx context.Context, id, kb string) {
+	started, binding, recordErr := beginNativeNObservation(ctx, NativeWikiNamespaceNDocumentRecord, NativeWikiNamespaceNBinding{ID: id, KB: kb})
+	if recordErr != nil {
+		return
+	}
+	if started {
+		defer finishNativeNObservation(ctx, NativeWikiNamespaceNDocumentRecord, binding)
+	}
+
 	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok && id != "" {
 		scope.mu.Lock()
 		defer scope.mu.Unlock()
 		if scope.documents == nil {
 			scope.documents = map[string]string{}
 		}
+		if old, exists := scope.documents[id]; exists && old != kb && (scope.nativeTracked || scope.nativeReservation != nil) {
+			scope.nativeStringConflictLocked(NativeWikiNamespaceNDocumentRecord, id, old, kb)
+			return
+		}
+		if _, exists := scope.documents[id]; !exists {
+			scope.nativeMutationLocked()
+		}
 		scope.documents[id] = kb
 	}
 }
 
 func recordSourceHandoffRead(ctx context.Context, id, kb string) {
+	started, binding, recordErr := beginNativeNObservation(ctx, NativeWikiNamespaceNHandoffRecord, NativeWikiNamespaceNBinding{ID: id, KB: kb})
+	if recordErr != nil {
+		return
+	}
+	if started {
+		defer finishNativeNObservation(ctx, NativeWikiNamespaceNHandoffRecord, binding)
+	}
+
 	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok {
 		scope.mu.Lock()
 		defer scope.mu.Unlock()
 		if scope.handoffs == nil {
 			scope.handoffs = map[string]string{}
+		}
+		if old, exists := scope.handoffs[id]; exists && old != kb && (scope.nativeTracked || scope.nativeReservation != nil) {
+			scope.nativeStringConflictLocked(NativeWikiNamespaceNHandoffRecord, id, old, kb)
+			return
+		}
+		if _, exists := scope.handoffs[id]; !exists {
+			scope.nativeMutationLocked()
 		}
 		scope.handoffs[id] = kb
 	}
@@ -99,11 +164,22 @@ func recordSourceHandoffRead(ctx context.Context, id, kb string) {
 
 // Metadata still needs a final private-owner check, but carries no source body.
 func recordPrivateMetadataRead(ctx context.Context, kb string) {
+	started, binding, recordErr := beginNativeNObservation(ctx, NativeWikiNamespaceNPrivateRecord, NativeWikiNamespaceNBinding{KB: kb})
+	if recordErr != nil {
+		return
+	}
+	if started {
+		defer finishNativeNObservation(ctx, NativeWikiNamespaceNPrivateRecord, binding)
+	}
+
 	if scope, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope); ok && kb != "" {
 		scope.mu.Lock()
 		defer scope.mu.Unlock()
 		if scope.metadata == nil {
 			scope.metadata = map[string]bool{}
+		}
+		if !scope.metadata[kb] {
+			scope.nativeMutationLocked()
 		}
 		scope.metadata[kb] = true
 	}
@@ -114,58 +190,118 @@ func recordPrivateMetadataRead(ctx context.Context, kb string) {
 func MergeLegacyReadScope(dst, src context.Context) {
 	from, ok := src.Value(legacyReadScopeContextKey).(*legacyReadScope)
 	to, target := dst.Value(legacyReadScopeContextKey).(*legacyReadScope)
-	if !ok || !target || from == to {
+	if !ok || !target || from == nil || to == nil || from == to {
 		return
 	}
 	from.mu.Lock()
-	defer from.mu.Unlock()
+	snapshot := from.nativeDefaultDataLocked()
+	conflict, excluded := from.assetConflict, from.excluded
+	from.mu.Unlock()
+	// Snapshot source first: no two Legacy mutexes, and never Legacy -> Web.
 	to.mu.Lock()
 	defer to.mu.Unlock()
-	for kb := range from.kb {
-		to.kb[kb] = true
+	if to.kb == nil {
+		to.kb = map[string]bool{}
 	}
 	if to.metadata == nil {
 		to.metadata = map[string]bool{}
 	}
-	for kb := range from.metadata {
-		to.metadata[kb] = true
+	if to.documents == nil {
+		to.documents = map[string]string{}
 	}
 	if to.handoffs == nil {
 		to.handoffs = map[string]string{}
 	}
-	for id, kb := range from.handoffs {
-		to.handoffs[id] = kb
-	}
-	if to.documents == nil {
-		to.documents = map[string]string{}
-	}
-	for id, kb := range from.documents {
-		to.documents[id] = kb
-	}
 	if to.assetVersions == nil {
 		to.assetVersions = map[string]assetReadVersion{}
 	}
-	for id, version := range from.assetVersions {
-		if previous, exists := to.assetVersions[id]; exists && previous != version {
-			// A merged response used two versions of one asset. Keeping either
-			// version alone could make stale content appear currently authorized.
-			to.assetConflict = true
-		} else {
-			to.assetVersions[id] = version
-		}
-	}
-	to.assetConflict = to.assetConflict || from.assetConflict
 	if to.wikiMetadata == nil {
 		to.wikiMetadata = map[string]wikiMetadataObservation{}
 	}
-	for key, observed := range from.wikiMetadata {
-		if previous, exists := to.wikiMetadata[key]; exists && previous != observed {
-			to.assetConflict = true
-		} else {
-			to.wikiMetadata[key] = observed
+	for key, value := range snapshot.kb {
+		if !to.kb[key] {
+			to.nativeMutationLocked()
 		}
+		to.kb[key] = value
 	}
-	to.excluded = to.excluded || from.excluded
+	for key, value := range snapshot.metadata {
+		if !to.metadata[key] {
+			to.nativeMutationLocked()
+		}
+		to.metadata[key] = value
+	}
+	for key, value := range snapshot.documents {
+		old, exists := to.documents[key]
+		if exists && old != value && (to.nativeTracked || to.nativeReservation != nil) {
+			to.nativeStringConflictLocked(NativeWikiNamespaceNDocumentRecord, key, old, value)
+			continue
+		}
+		if !exists || old != value {
+			to.nativeMutationLocked()
+		}
+		to.documents[key] = value
+	}
+	for key, value := range snapshot.handoffs {
+		old, exists := to.handoffs[key]
+		if exists && old != value && (to.nativeTracked || to.nativeReservation != nil) {
+			to.nativeStringConflictLocked(NativeWikiNamespaceNHandoffRecord, key, old, value)
+			continue
+		}
+		if !exists || old != value {
+			to.nativeMutationLocked()
+		}
+		to.handoffs[key] = value
+	}
+	for key, value := range snapshot.assets {
+		old, exists := to.assetVersions[key]
+		if exists && old != value {
+			to.assetConflict = true
+			to.nativeFailureLocked()
+			continue
+		}
+		if !exists {
+			to.nativeMutationLocked()
+		}
+		to.assetVersions[key] = value
+	}
+	for key, value := range snapshot.wiki {
+		old, exists := to.wikiMetadata[key]
+		if exists && old != value {
+			to.assetConflict = true
+			to.nativeFailureLocked()
+			continue
+		}
+		if !exists {
+			to.nativeMutationLocked()
+		}
+		to.wikiMetadata[key] = value
+	}
+	if to.nativeBindings == nil {
+		to.nativeBindings = map[nativeDefaultLegacyBindingKey]NativeWikiNamespaceNBinding{}
+	}
+	for key, value := range snapshot.bindings {
+		old, exists := to.nativeBindings[key]
+		if exists && old != value {
+			to.assetConflict = true
+			to.nativeFailureLocked()
+			continue
+		}
+		if !exists {
+			to.nativeMutationLocked()
+		}
+		to.nativeBindings[key] = value
+	}
+	if conflict {
+		to.assetConflict = true
+		to.nativeFailureLocked()
+	}
+	if excluded {
+		if !to.excluded {
+			to.nativeMutationLocked()
+		}
+		to.excluded = true
+		to.nativeFailureLocked()
+	}
 }
 
 // RecordLegacyCandidateRead records provenance of an already-authorized real

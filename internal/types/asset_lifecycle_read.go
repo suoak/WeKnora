@@ -201,7 +201,15 @@ WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'
 
 // CheckAssetDocumentRead covers direct-ID/hydrated reads and final response
 // validation. It deliberately precedes all legacy source bypass paths.
-func CheckAssetDocumentRead(db *gorm.DB, id, kb string) error {
+func CheckAssetDocumentRead(db *gorm.DB, id, kb string) (err error) {
+	started, beginErr := beginNativeNBusiness(db, id, kb, NativeWikiNamespaceNAssetBusiness)
+	if beginErr != nil {
+		return beginErr
+	}
+	if started {
+		defer finishNativeNBusiness(db, id, kb, NativeWikiNamespaceNAssetBusiness, &err)
+	}
+
 	if err := checkNativeWikiKBSourceShape(db, id); err != nil {
 		return err
 	}
@@ -213,10 +221,14 @@ func CheckAssetDocumentRead(db *gorm.DB, id, kb string) error {
 	if err != nil {
 		return err
 	}
+	if err = beginNativeNRead(db, kb, NativeWikiNamespaceNAssetSQL); err != nil {
+		return err
+	}
 	err = db.Raw(`SELECT k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
 FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
 WHERE k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (`+
 		source.SQL+`)`, id).Scan(&current).Error
+	err = endNativeNRead(db, kb, NativeWikiNamespaceNAssetSQL, err)
 	if err != nil {
 		return err
 	}
@@ -227,6 +239,14 @@ WHERE k.id=? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AN
 }
 
 func recordAssetDocumentVersion(db *gorm.DB, id string, value assetReadVersion) error {
+	started, binding, recordErr := beginNativeNObservation(db.Statement.Context, NativeWikiNamespaceNAssetRecord, NativeWikiNamespaceNBinding{ID: id, KB: value.KBID, Tenant: value.TenantID, Version: value.Version})
+	if recordErr != nil {
+		return recordErr
+	}
+	if started {
+		defer finishNativeNObservation(db.Statement.Context, NativeWikiNamespaceNAssetRecord, binding)
+	}
+
 	version := value.Version
 	if taskID, expected, task := AssetTaskFence(db.Statement.Context); task && (taskID != id || expected != version) {
 		if taskID == id || version != 0 {
@@ -241,8 +261,10 @@ func recordAssetDocumentVersion(db *gorm.DB, id string, value assetReadVersion) 
 		previous, observed := scope.assetVersions[id]
 		if !observed {
 			scope.assetVersions[id] = value
+			scope.nativeMutationLocked()
 		} else if previous != value {
 			scope.assetConflict = true
+			scope.nativeFailureLocked()
 		}
 		scope.mu.Unlock()
 		if observed && previous != value {

@@ -165,7 +165,15 @@ func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) error {
 // It grants no document read or lifecycle exemption. Lifecycle orchestration
 // uses it for retained identities; every body reader must still call
 // CheckLegacySourceRead. The caller must load the persisted KB/tenant binding.
-func CheckKnowledgeSourceAuthority(db *gorm.DB, knowledgeID, kbID string) error {
+func CheckKnowledgeSourceAuthority(db *gorm.DB, knowledgeID, kbID string) (err error) {
+	started, beginErr := beginNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNSourceBusiness)
+	if beginErr != nil {
+		return beginErr
+	}
+	if started {
+		defer finishNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNSourceBusiness, &err)
+	}
+
 	if err := checkNativeWikiKBSourceShape(db, knowledgeID); err != nil {
 		return err
 	}
@@ -203,44 +211,17 @@ func CheckKnowledgeSourceAuthority(db *gorm.DB, knowledgeID, kbID string) error 
 		return err
 	}
 	if LocalSourceContentRead(db.Statement.Context) {
-		var alive bool
-		if err := db.Raw(`SELECT EXISTS(SELECT 1 FROM knowledge_bases k
-JOIN tenants t ON t.id=k.tenant_id WHERE k.id=? AND k.deleted_at IS NULL
-AND t.status='active' AND t.deleted_at IS NULL)`, kbID).Scan(&alive).Error; err != nil {
-			return err
-		}
-		if !alive {
-			return ErrLegacySourceRestricted
-		}
-		if knowledgeID != "" {
-			recordLegacyDocumentRead(db.Statement.Context, knowledgeID, kbID)
-		}
-		recordLegacyRead(db.Statement.Context, kbID)
-		return nil
+		return checkNativeLegacyLocalSource(db, knowledgeID, kbID)
 	}
+
 	// Read source classification in one current SQL snapshot. This path is
 	// repeated by candidate hydration and final validation; separate per-flag
 	// queries multiplied that work without adding an authorization boundary.
-	const managedSQL = `EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id=?)
-OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
-(type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'))`
-	var source struct{ Personal, ExactReceipt, Managed bool }
-	if knowledgeID == "" {
-		if err := beginNativeWikiKBStep(db, kbID, NativeWikiKBManaged); err != nil {
-			return err
-		}
-		readErr := db.Raw("SELECT ("+managedSQL+") AS managed", kbID, kbID).Scan(&source).Error
-		if err := endNativeWikiKBStep(db, kbID, NativeWikiKBManaged, readErr); err != nil {
-			return err
-		}
-	} else {
-		if err := db.Raw(`SELECT
-EXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal') AS personal,
-EXISTS(SELECT 1 FROM task_pending_ops WHERE scope=? AND scope_id=?) AS exact_receipt,
-(`+managedSQL+`) AS managed`, knowledgeID, PersonalExactReceiptScope, knowledgeID, kbID, kbID).
-			Scan(&source).Error; err != nil {
-			return err
-		}
+	source, err := loadNativeLegacySourceClass(db, knowledgeID, kbID)
+	if err != nil {
+		return err
+	}
+	if knowledgeID != "" {
 		if source.Personal {
 			handedOff, err := VerifiedSourceHandoff(db, knowledgeID, kbID)
 			if err != nil {
@@ -264,70 +245,31 @@ EXISTS(SELECT 1 FROM task_pending_ops WHERE scope=? AND scope_id=?) AS exact_rec
 	if !source.Managed {
 		return nil
 	}
-	var valid struct{ TenantID uint64 }
-	if err := beginNativeWikiKBStep(db, kbID, NativeWikiKBTenant); err != nil {
-		return err
-	}
-	err := db.Raw(`SELECT k.tenant_id FROM knowledge_bases k JOIN tenants t ON t.id=k.tenant_id
-WHERE k.id=? AND k.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS NULL`, kbID).Scan(&valid).Error
-	err = endNativeWikiKBStep(db, kbID, NativeWikiKBTenant, err)
+	managedTenant, err := loadNativeLegacyManagedTenant(db, kbID)
 	if err != nil {
 		return err
 	}
-	if valid.TenantID == 0 {
-		return ErrLegacySourceRestricted
-	}
+
 	// A connector's health is not a workspace membership decision. Metadata,
 	// settings and deletion admission remain available to local Web members;
 	// document output still goes through its own receipt/ACL boundary.
-	if WorkspaceWebReadTenant(db.Statement.Context) == valid.TenantID && knowledgeID == "" &&
+	if WorkspaceWebReadTenant(db.Statement.Context) == managedTenant && knowledgeID == "" &&
 		KnowledgeBaseCatalogTenant(db.Statement.Context) == 0 {
 		recordLegacyRead(db.Statement.Context, kbID)
 		return nil
 	}
-	if WorkspaceWebReadTenant(db.Statement.Context) == valid.TenantID && knowledgeID != "" {
-		var denied bool
-		if err := db.Raw(`SELECT
- EXISTS(SELECT 1 FROM feishu_legacy_resources
- WHERE knowledge_base_id=? AND knowledge_id=? AND state IN ('hold','revoked'))
- OR EXISTS(SELECT 1 FROM data_sources d JOIN knowledges k ON k.metadata->>'datasource_id'=d.id
- WHERE k.id=? AND d.knowledge_base_id=? AND d.deleted_at IS NULL AND d.legacy_access_state='revoked')`,
-			kbID, knowledgeID, knowledgeID, kbID).Scan(&denied).Error; err != nil {
-			return err
-		}
-		if denied {
-			return ErrLegacySourceRestricted
-		}
-		recordLegacyDocumentRead(db.Statement.Context, knowledgeID, kbID)
-		recordLegacyRead(db.Statement.Context, kbID)
-		return nil
+	if WorkspaceWebReadTenant(db.Statement.Context) == managedTenant && knowledgeID != "" {
+		return checkNativeLegacyDocumentDenied(db, knowledgeID, kbID)
 	}
-	var denied bool
-	sourceStates := []string{"hold", "revoked"}
-	if WorkspaceWebReadTenant(db.Statement.Context) == valid.TenantID {
-		sourceStates = []string{"revoked"}
-	}
-	if err := beginNativeWikiKBStep(db, kbID, NativeWikiKBDenied); err != nil {
-		return err
-	}
-	err = db.Raw(`SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources lr
-WHERE knowledge_base_id=? AND state IN ('hold','revoked')
- AND (?=0 OR EXISTS(SELECT 1 FROM knowledges existing_doc
- WHERE existing_doc.id=lr.knowledge_id AND existing_doc.deleted_at IS NULL)))
- OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND legacy_access_state IN ?)`,
-		kbID, WorkspaceWebReadTenant(db.Statement.Context), kbID, sourceStates).Scan(&denied).Error
-	err = endNativeWikiKBStep(db, kbID, NativeWikiKBDenied, err)
-	if err != nil {
-		return err
-	}
-	if denied {
-		return ErrLegacySourceRestricted
-	}
-	recordLegacyRead(db.Statement.Context, kbID)
-	return nil
+
+	return checkNativeLegacyWholeKBDenied(db, kbID, managedTenant)
 }
 
-func (k *Knowledge) AfterFind(tx *gorm.DB) error {
+func (k *Knowledge) AfterFind(tx *gorm.DB) (err error) {
+	if err = enterNativeNamespaceKnowledgeHook(tx, k); err != nil {
+		return err
+	}
+	defer finishNativeNamespaceKnowledgeHook(tx, k, &err)
 	return CheckLegacySourceRead(tx, k.ID, k.KnowledgeBaseID)
 }
 
@@ -354,6 +296,9 @@ func (k *KnowledgeBase) AfterFind(tx *gorm.DB) (err error) {
 		return err
 	}
 	k.PrivateOwnerID = owner
+	if err := nativeNKBOwnerStamped(tx, k); err != nil {
+		return err
+	}
 	if err := CheckPrivateKBRead(tx, "", k.ID); err != nil {
 		return err
 	}
@@ -393,5 +338,159 @@ func (m *Message) AfterFind(tx *gorm.DB) error {
 			}
 		}
 	}
+	return nil
+}
+
+type nativeLegacySourceClass struct{ Personal, ExactReceipt, Managed bool }
+
+func loadNativeLegacySourceClass(db *gorm.DB, knowledgeID, kbID string) (source nativeLegacySourceClass, err error) {
+	started, err := beginNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNClassificationBusiness)
+	if err != nil {
+		return source, err
+	}
+	if started {
+		defer finishNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNClassificationBusiness, &err)
+	}
+	const managedSQL = `EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id=?)
+OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
+(type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'))`
+	if knowledgeID == "" {
+		if err = beginNativeWikiKBStep(db, kbID, NativeWikiKBManaged); err != nil {
+			return source, err
+		}
+		readErr := db.Raw("SELECT ("+managedSQL+") AS managed", kbID, kbID).Scan(&source).Error
+		err = endNativeWikiKBStep(db, kbID, NativeWikiKBManaged, readErr)
+	} else {
+		if err = beginNativeNRead(db, kbID, NativeWikiNamespaceNClassificationSQL); err != nil {
+			return source, err
+		}
+		readErr := db.Raw(`SELECT
+EXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal') AS personal,
+EXISTS(SELECT 1 FROM task_pending_ops WHERE scope=? AND scope_id=?) AS exact_receipt,
+(`+managedSQL+`) AS managed`, knowledgeID, PersonalExactReceiptScope, knowledgeID, kbID, kbID).Scan(&source).Error
+		err = endNativeNRead(db, kbID, NativeWikiNamespaceNClassificationSQL, readErr)
+	}
+	if err == nil {
+		err = nativeNSourceClassified(db, kbID, source.Personal, source.ExactReceipt, source.Managed)
+	}
+	return source, err
+}
+
+func checkNativeLegacyLocalSource(db *gorm.DB, knowledgeID, kbID string) (err error) {
+	started, err := beginNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNLocalBusiness)
+	if err != nil {
+		return err
+	}
+	if started {
+		defer finishNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNLocalBusiness, &err)
+	}
+
+	if err := beginNativeNRead(db, kbID, NativeWikiNamespaceNLocalSQL); err != nil {
+		return err
+	}
+	var alive bool
+	readErr := db.Raw(`SELECT EXISTS(SELECT 1 FROM knowledge_bases k
+JOIN tenants t ON t.id=k.tenant_id WHERE k.id=? AND k.deleted_at IS NULL
+AND t.status='active' AND t.deleted_at IS NULL)`, kbID).Scan(&alive).Error
+	if err := endNativeNRead(db, kbID, NativeWikiNamespaceNLocalSQL, readErr); err != nil {
+		return err
+	}
+	if !alive {
+		return ErrLegacySourceRestricted
+	}
+	if knowledgeID != "" {
+		recordLegacyDocumentRead(db.Statement.Context, knowledgeID, kbID)
+	}
+	recordLegacyRead(db.Statement.Context, kbID)
+	return nil
+}
+
+func loadNativeLegacyManagedTenant(db *gorm.DB, kbID string) (result uint64, err error) {
+	started, err := beginNativeNBusiness(db, "", kbID, NativeWikiNamespaceNTenantBusiness)
+	if err != nil {
+		return 0, err
+	}
+	if started {
+		defer finishNativeNBusiness(db, "", kbID, NativeWikiNamespaceNTenantBusiness, &err)
+	}
+	var valid struct{ TenantID uint64 }
+	if err := beginNativeWikiKBStep(db, kbID, NativeWikiKBTenant); err != nil {
+		return 0, err
+	}
+	err = db.Raw(`SELECT k.tenant_id FROM knowledge_bases k JOIN tenants t ON t.id=k.tenant_id
+WHERE k.id=? AND k.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS NULL`, kbID).Scan(&valid).Error
+	err = endNativeWikiKBStep(db, kbID, NativeWikiKBTenant, err)
+	if err != nil {
+		return 0, err
+	}
+	if valid.TenantID == 0 {
+		return 0, ErrLegacySourceRestricted
+	}
+	if err = nativeNManagedTenant(db, kbID, valid.TenantID); err != nil {
+		return 0, err
+	}
+	return valid.TenantID, nil
+}
+
+func checkNativeLegacyDocumentDenied(db *gorm.DB, knowledgeID, kbID string) (err error) {
+	started, err := beginNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNDeniedBusiness)
+	if err != nil {
+		return err
+	}
+	if started {
+		defer finishNativeNBusiness(db, knowledgeID, kbID, NativeWikiNamespaceNDeniedBusiness, &err)
+	}
+
+	if err := beginNativeNRead(db, kbID, NativeWikiNamespaceNDeniedSQL); err != nil {
+		return err
+	}
+	var denied bool
+	readErr := db.Raw(`SELECT
+ EXISTS(SELECT 1 FROM feishu_legacy_resources
+ WHERE knowledge_base_id=? AND knowledge_id=? AND state IN ('hold','revoked'))
+ OR EXISTS(SELECT 1 FROM data_sources d JOIN knowledges k ON k.metadata->>'datasource_id'=d.id
+ WHERE k.id=? AND d.knowledge_base_id=? AND d.deleted_at IS NULL AND d.legacy_access_state='revoked')`,
+		kbID, knowledgeID, knowledgeID, kbID).Scan(&denied).Error
+	if err := endNativeNRead(db, kbID, NativeWikiNamespaceNDeniedSQL, readErr); err != nil {
+		return err
+	}
+	if denied {
+		return ErrLegacySourceRestricted
+	}
+	recordLegacyDocumentRead(db.Statement.Context, knowledgeID, kbID)
+	recordLegacyRead(db.Statement.Context, kbID)
+	return nil
+}
+
+func checkNativeLegacyWholeKBDenied(db *gorm.DB, kbID string, managedTenant uint64) (err error) {
+	started, err := beginNativeNBusiness(db, "", kbID, NativeWikiNamespaceNDeniedBusiness)
+	if err != nil {
+		return err
+	}
+	if started {
+		defer finishNativeNBusiness(db, "", kbID, NativeWikiNamespaceNDeniedBusiness, &err)
+	}
+	var denied bool
+	sourceStates := []string{"hold", "revoked"}
+	if WorkspaceWebReadTenant(db.Statement.Context) == managedTenant {
+		sourceStates = []string{"revoked"}
+	}
+	if err := beginNativeWikiKBStep(db, kbID, NativeWikiKBDenied); err != nil {
+		return err
+	}
+	err = db.Raw(`SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources lr
+WHERE knowledge_base_id=? AND state IN ('hold','revoked')
+ AND (?=0 OR EXISTS(SELECT 1 FROM knowledges existing_doc
+ WHERE existing_doc.id=lr.knowledge_id AND existing_doc.deleted_at IS NULL)))
+ OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND legacy_access_state IN ?)`,
+		kbID, WorkspaceWebReadTenant(db.Statement.Context), kbID, sourceStates).Scan(&denied).Error
+	err = endNativeWikiKBStep(db, kbID, NativeWikiKBDenied, err)
+	if err != nil {
+		return err
+	}
+	if denied {
+		return ErrLegacySourceRestricted
+	}
+	recordLegacyRead(db.Statement.Context, kbID)
 	return nil
 }

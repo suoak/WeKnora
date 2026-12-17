@@ -51,6 +51,8 @@ type WebDocumentLookup interface {
 // after agent/request intersection. Its workspace and ACL facts are reloaded
 // at every boundary. It never becomes a tenant role or a write grant.
 type WebKnowledgeReadScope struct {
+	nativeDefault      *nativeDefaultNamespaceOperation
+	nativeMaterials    *nativeDefaultMaterialRecords
 	workspaces         *WebWorkspaceAccess
 	kbs                map[string]uint64
 	lookup             WebKnowledgeLookup
@@ -414,7 +416,7 @@ func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Know
 	return s.checkDocumentAdmitted(use, ctx, k)
 }
 
-func (s *WebKnowledgeReadScope) checkDocumentAdmitted(use *webScopeUse, ctx context.Context, k *types.Knowledge) error {
+func (s *WebKnowledgeReadScope) checkDocumentAdmitted(use *webScopeUse, ctx context.Context, k *types.Knowledge) (err error) {
 	if err := use.valid(s); err != nil {
 		return ErrForbidden
 	}
@@ -430,11 +432,32 @@ func (s *WebKnowledgeReadScope) checkDocumentAdmitted(use *webScopeUse, ctx cont
 		selection.Mode == WebDocumentsSelected && !slices.Contains(selection.IDs, k.ID) {
 		return ErrForbidden
 	}
+	binding := webDocumentBinding{tenant: k.TenantID, kb: k.KnowledgeBaseID, updated: k.UpdatedAt}
+	record, recordErr := beginNativeDefaultWebRecord(use, ctx, s, k.ID, binding)
+	if recordErr != nil {
+		return recordErr
+	}
+	if record != nil {
+		defer finishNativeDefaultWebRecord(s, record, &err)
+	}
 	s.observedMu.Lock()
 	defer s.observedMu.Unlock()
-	binding := webDocumentBinding{tenant: k.TenantID, kb: k.KnowledgeBaseID, updated: k.UpdatedAt}
+	if s.nativeMaterials != nil {
+		stamp := types.NativeWikiNamespaceDocumentStamp(k)
+		if expected, exists := s.nativeMaterials.expected[k.ID]; s.nativeMaterials.expected != nil && (!exists || expected != stamp) {
+			s.coverageFailureLocked()
+			return ErrForbidden
+		}
+		if s.nativeMaterials.observed == nil {
+			s.nativeMaterials.observed = map[string]string{}
+		}
+		s.nativeMaterials.observed[k.ID] = stamp
+	}
 	if original, exists := s.observed[k.ID]; exists {
 		if original != binding {
+			if s.nativeDefault != nil {
+				s.coverageFailureLocked()
+			}
 			return ErrForbidden
 		}
 	} else {

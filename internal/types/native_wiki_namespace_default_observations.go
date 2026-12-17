@@ -1,0 +1,376 @@
+package types
+
+import (
+	"context"
+	"maps"
+
+	"gorm.io/gorm"
+)
+
+// Data-owner accounting only. Neither a snapshot nor a prepared merge confers
+// source authority; scratch validation must use the original released root.
+type (
+	nativeDefaultLegacyConflict   struct{ Before, After NativeWikiNamespaceNBinding }
+	nativeDefaultLegacyBindingKey struct {
+		Kind   NativeWikiNamespaceNObservation
+		ID, KB string
+	}
+	nativeDefaultLegacyStamp struct {
+		version, epoch     uint64
+		conflict, excluded bool
+	}
+	nativeDefaultLegacyData struct {
+		bindings            map[nativeDefaultLegacyBindingKey]NativeWikiNamespaceNBinding
+		kb, metadata        map[string]bool
+		documents, handoffs map[string]string
+		assets              map[string]assetReadVersion
+		wiki                map[string]wikiMetadataObservation
+	}
+)
+
+type NativeDefaultLegacyObservationBinding struct {
+	original, fork *legacyReadScope
+	stamp          nativeDefaultLegacyStamp
+	originalData   nativeDefaultLegacyData
+	active         bool
+}
+
+func (s *legacyReadScope) nativeDefaultStampLocked() nativeDefaultLegacyStamp {
+	return nativeDefaultLegacyStamp{s.nativeVersion, s.nativeEpoch, s.assetConflict, s.excluded}
+}
+
+func (s *legacyReadScope) nativeDefaultDataLocked() nativeDefaultLegacyData {
+	return nativeDefaultLegacyData{maps.Clone(s.nativeBindings), maps.Clone(s.kb), maps.Clone(s.metadata), maps.Clone(s.documents), maps.Clone(s.handoffs), maps.Clone(s.assetVersions), maps.Clone(s.wikiMetadata)}
+}
+
+func (d nativeDefaultLegacyData) scope() *legacyReadScope {
+	return &legacyReadScope{nativeBindings: maps.Clone(d.bindings), kb: maps.Clone(d.kb), metadata: maps.Clone(d.metadata), documents: maps.Clone(d.documents), handoffs: maps.Clone(d.handoffs), assetVersions: maps.Clone(d.assets), wikiMetadata: maps.Clone(d.wiki)}
+}
+
+func (d nativeDefaultLegacyData) bounded() bool {
+	// N1 is post-material accounting only, not D's pre-hydration byte bound.
+	return len(d.bindings)+len(d.kb)+len(d.metadata)+len(d.documents)+len(d.handoffs)+len(d.assets)+len(d.wiki) <= 4096
+}
+
+func ReserveNativeDefaultLegacyObservations(ctx context.Context) (*NativeDefaultLegacyObservationBinding, error) {
+	if ctx == nil {
+		return nil, ErrLegacySourceRestricted
+	}
+	s, ok := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	if !ok || s == nil {
+		return nil, ErrLegacySourceRestricted
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.nativeReservation != nil || s.assetConflict || s.excluded {
+		return nil, ErrLegacySourceRestricted
+	}
+	d := s.nativeDefaultDataLocked()
+	if !d.bounded() {
+		return nil, ErrLegacySourceRestricted
+	}
+	b := &NativeDefaultLegacyObservationBinding{original: s, stamp: s.nativeDefaultStampLocked(), originalData: d, active: true}
+	s.nativeTracked = true
+	s.nativeReservation = b
+	return b, nil
+}
+
+func (b *NativeDefaultLegacyObservationBinding) checkLocked() error {
+	if b == nil || !b.active || b.original == nil || b.original.nativeReservation != b || b.original.nativeDefaultStampLocked() != b.stamp {
+		return ErrLegacySourceRestricted
+	}
+	return nil
+}
+
+func (b *NativeDefaultLegacyObservationBinding) Check() error {
+	if b == nil || b.original == nil {
+		return ErrLegacySourceRestricted
+	}
+	b.original.mu.Lock()
+	defer b.original.mu.Unlock()
+	return b.checkLocked()
+}
+
+func (b *NativeDefaultLegacyObservationBinding) Fork(ctx context.Context) (context.Context, error) {
+	if ctx == nil || b == nil || b.original == nil || ctx.Value(legacyReadScopeContextKey) != b.original {
+		return nil, ErrLegacySourceRestricted
+	}
+	b.original.mu.Lock()
+	defer b.original.mu.Unlock()
+	if err := b.checkLocked(); err != nil {
+		return nil, err
+	}
+	if b.fork != nil {
+		return nil, ErrLegacySourceRestricted
+	}
+	b.fork = b.originalData.scope()
+	b.fork.nativeTracked = true
+	return context.WithValue(ctx, legacyReadScopeContextKey, b.fork), nil
+}
+
+func nativeDefaultUnion(a, b nativeDefaultLegacyData) (nativeDefaultLegacyData, error) {
+	out := a.scope()
+	d := out.nativeDefaultDataLocked()
+	for k, v := range b.bindings {
+		if old, exists := d.bindings[k]; exists && old != v {
+			return nativeDefaultLegacyData{}, ErrAssetTaskSuperseded
+		}
+		if d.bindings == nil {
+			d.bindings = map[nativeDefaultLegacyBindingKey]NativeWikiNamespaceNBinding{}
+		}
+		d.bindings[k] = v
+	}
+	for k, v := range b.kb {
+		d.kb[k] = v
+	}
+	for k, v := range b.metadata {
+		if d.metadata == nil {
+			d.metadata = map[string]bool{}
+		}
+		d.metadata[k] = v
+	}
+	for k, v := range b.documents {
+		if old, ok := d.documents[k]; ok && old != v {
+			return nativeDefaultLegacyData{}, ErrAssetTaskSuperseded
+		}
+		if d.documents == nil {
+			d.documents = map[string]string{}
+		}
+		d.documents[k] = v
+	}
+	for k, v := range b.handoffs {
+		if old, ok := d.handoffs[k]; ok && old != v {
+			return nativeDefaultLegacyData{}, ErrAssetTaskSuperseded
+		}
+		if d.handoffs == nil {
+			d.handoffs = map[string]string{}
+		}
+		d.handoffs[k] = v
+	}
+	for k, v := range b.assets {
+		if old, ok := d.assets[k]; ok && old != v {
+			return nativeDefaultLegacyData{}, ErrAssetTaskSuperseded
+		}
+		if d.assets == nil {
+			d.assets = map[string]assetReadVersion{}
+		}
+		d.assets[k] = v
+	}
+	for k, v := range b.wiki {
+		if old, ok := d.wiki[k]; ok && old != v {
+			return nativeDefaultLegacyData{}, ErrAssetTaskSuperseded
+		}
+		if d.wiki == nil {
+			d.wiki = map[string]wikiMetadataObservation{}
+		}
+		d.wiki[k] = v
+	}
+	if !d.bounded() {
+		return nativeDefaultLegacyData{}, ErrLegacySourceRestricted
+	}
+	return d, nil
+}
+
+// CheckReleased is called only after the access owner confirms raw release.
+// It creates scratch observation maps and never records new facts in original.
+func (b *NativeDefaultLegacyObservationBinding) CheckReleased(root *gorm.DB, ctx context.Context) error {
+	if err := b.Check(); err != nil {
+		return err
+	}
+	if root == nil || ctx == nil || ctx.Value(legacyReadScopeContextKey) != b.original || b.fork == nil {
+		return ErrLegacySourceRestricted
+	}
+	b.fork.mu.Lock()
+	d := b.fork.nativeDefaultDataLocked()
+	bad := b.fork.assetConflict || b.fork.excluded
+	b.fork.mu.Unlock()
+	if bad {
+		return ErrLegacySourceRestricted
+	}
+	union, err := nativeDefaultUnion(b.originalData, d)
+	if err != nil {
+		return err
+	}
+	scratch := union.scope()
+	check := root.WithContext(context.WithValue(ctx, legacyReadScopeContextKey, scratch))
+	for key, binding := range union.bindings {
+		if key.Kind == NativeWikiNamespaceNKBRecord || key.Kind == NativeWikiNamespaceNPrivateRecord {
+			owner, err := PrivateKBOwner(check, binding.KB)
+			if err != nil {
+				return err
+			}
+			if owner != binding.Owner {
+				return ErrAssetTaskSuperseded
+			}
+		}
+	}
+	if err := CheckLegacyReadScope(check); err != nil {
+		return err
+	}
+	return b.Check()
+}
+
+type NativeDefaultLegacyPreparedMerge struct {
+	binding   *NativeDefaultLegacyObservationBinding
+	data      nativeDefaultLegacyData
+	next      uint64
+	locked    bool
+	forkStamp nativeDefaultLegacyStamp
+}
+
+// Called under Web observedMu. Lock order is ALWAYS Web -> Legacy; this type
+// invokes no access code/callback/DB and exposes no read or approval capability.
+func PrepareNativeNamespaceLegacyUnion(b *NativeDefaultLegacyObservationBinding) (*NativeDefaultLegacyPreparedMerge, error) {
+	if b == nil || b.original == nil || b.fork == nil {
+		return nil, ErrLegacySourceRestricted
+	}
+	b.fork.mu.Lock()
+	fork := b.fork.nativeDefaultDataLocked()
+	forkStamp := b.fork.nativeDefaultStampLocked()
+	bad := b.fork.assetConflict || b.fork.excluded
+	b.fork.mu.Unlock()
+	if bad {
+		return nil, ErrLegacySourceRestricted
+	}
+	union, err := nativeDefaultUnion(b.originalData, fork)
+	if err != nil {
+		return nil, err
+	}
+	if err = b.Check(); err != nil {
+		return nil, err
+	}
+	next := b.stamp.version
+	additions := nativeNewKeys(union.kb, b.originalData.kb) + nativeNewKeys(union.metadata, b.originalData.metadata) + nativeNewKeys(union.documents, b.originalData.documents) + nativeNewKeys(union.handoffs, b.originalData.handoffs) + nativeNewKeys(union.assets, b.originalData.assets) + nativeNewKeys(union.wiki, b.originalData.wiki) + nativeNewKeys(union.bindings, b.originalData.bindings)
+	if uint64(additions) > ^uint64(0)-next {
+		return nil, ErrLegacySourceRestricted
+	}
+	next += uint64(additions)
+	return &NativeDefaultLegacyPreparedMerge{binding: b, data: union, next: next, forkStamp: forkStamp}, nil
+}
+
+// Apply contains only non-failing assignments; access installs its preallocated
+// Web union before FinishPrepared releases either reservation/lock.
+func (p *NativeDefaultLegacyPreparedMerge) ApplyPrepared() {
+	if p == nil || !p.locked {
+		return
+	}
+	s := p.binding.original
+	s.nativeBindings = p.data.bindings
+	s.kb = p.data.kb
+	s.metadata = p.data.metadata
+	s.documents = p.data.documents
+	s.handoffs = p.data.handoffs
+	s.assetVersions = p.data.assets
+	s.wikiMetadata = p.data.wiki
+	s.nativeVersion = p.next
+}
+
+func (p *NativeDefaultLegacyPreparedMerge) FinishPrepared() {
+	if p == nil || !p.locked {
+		return
+	}
+	p.binding.original.nativeReservation = nil
+	p.binding.active = false
+	p.locked = false
+	p.binding.original.mu.Unlock()
+}
+
+func (p *NativeDefaultLegacyPreparedMerge) AbortPrepared() {
+	if p != nil && p.locked {
+		p.locked = false
+		p.binding.original.mu.Unlock()
+	}
+}
+
+func (b *NativeDefaultLegacyObservationBinding) Abort() {
+	if b == nil || b.original == nil {
+		return
+	}
+	b.original.mu.Lock()
+	defer b.original.mu.Unlock()
+	if b.active && b.original.nativeReservation == b {
+		b.original.nativeReservation = nil
+		b.active = false
+	}
+}
+
+func PrepareNativeNamespaceLegacyMerge(p *NativeDefaultLegacyPreparedMerge) error {
+	if p == nil || p.binding == nil || p.locked {
+		return ErrLegacySourceRestricted
+	}
+	b := p.binding
+	b.fork.mu.Lock()
+	valid := b.fork.nativeDefaultStampLocked() == p.forkStamp
+	b.fork.mu.Unlock()
+	if !valid {
+		return ErrLegacySourceRestricted
+	}
+	b.original.mu.Lock()
+	if err := b.checkLocked(); err != nil {
+		b.original.mu.Unlock()
+		return err
+	}
+	p.locked = true
+	return nil
+}
+
+func (s *legacyReadScope) nativeMutationLocked() {
+	if s.nativeVersion == ^uint64(0) {
+		s.assetConflict = true
+		s.excluded = true
+		s.nativeFailureLocked()
+		return
+	}
+	s.nativeVersion++
+}
+
+func (s *legacyReadScope) nativeFailureLocked() {
+	if s.nativeEpoch < ^uint64(0) {
+		s.nativeEpoch++
+	}
+	if s.nativeEpoch == ^uint64(0) {
+		s.assetConflict = true
+	}
+}
+
+func (b *NativeDefaultLegacyObservationBinding) CheckOrigin(ctx context.Context) error {
+	if b == nil || ctx == nil || ctx.Value(legacyReadScopeContextKey) != b.original {
+		return ErrLegacySourceRestricted
+	}
+	return b.Check()
+}
+
+func nativeNewKeys[K comparable, V any](current, old map[K]V) int {
+	count := 0
+	for key := range current {
+		if _, exists := old[key]; !exists {
+			count++
+		}
+	}
+	return count
+}
+
+func (s *legacyReadScope) nativeStringConflictLocked(kind NativeWikiNamespaceNObservation, id, old, kb string) {
+	s.assetConflict = true
+	s.nativeFailureLocked()
+	if s.nativeConflicts == nil {
+		s.nativeConflicts = map[nativeDefaultLegacyBindingKey]nativeDefaultLegacyConflict{}
+	}
+	key := nativeDefaultLegacyBindingKey{Kind: kind, ID: id}
+	if _, exists := s.nativeConflicts[key]; !exists {
+		s.nativeConflicts[key] = nativeDefaultLegacyConflict{NativeWikiNamespaceNBinding{ID: id, KB: old}, NativeWikiNamespaceNBinding{ID: id, KB: kb}}
+	}
+}
+
+func (b *NativeDefaultLegacyObservationBinding) Quarantine() {
+	if b == nil || b.original == nil {
+		return
+	}
+	b.original.mu.Lock()
+	if b.active && b.original.nativeReservation == b {
+		b.original.excluded = true
+		b.original.assetConflict = true
+		b.original.nativeFailureLocked()
+	}
+	b.original.mu.Unlock()
+}
