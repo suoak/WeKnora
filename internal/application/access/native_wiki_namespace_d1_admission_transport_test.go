@@ -21,19 +21,21 @@ import (
 // Real SQLite delegation only. Barriers pause the actual BeginTx driver
 // boundary; no fabricated Rows, successful callbacks or source receipts.
 type d1AdmissionBarrier struct {
-	counts                 k1AcquisitionCounts
-	armed                  atomic.Bool
-	after                  bool
-	entered, release       chan struct{}
-	life                   chan context.Context
-	once, released         sync.Once
-	queries                atomic.Int32
-	pauseEnd               atomic.Bool
-	endEntered, endRelease chan struct{}
-	endOnce, endReleased   sync.Once
-	pauseRowsClose         atomic.Bool
-	rowEntered, rowRelease chan struct{}
-	rowOnce, rowReleased   sync.Once
+	counts                           k1AcquisitionCounts
+	armed                            atomic.Bool
+	after                            bool
+	entered, release                 chan struct{}
+	life                             chan context.Context
+	once, released                   sync.Once
+	queries                          atomic.Int32
+	failQueryPrefix, failClosePrefix string
+	queryCause, closeCause           error
+	pauseEnd                         atomic.Bool
+	endEntered, endRelease           chan struct{}
+	endOnce, endReleased             sync.Once
+	pauseRowsClose                   atomic.Bool
+	rowEntered, rowRelease           chan struct{}
+	rowOnce, rowReleased             sync.Once
 }
 
 func (b *d1AdmissionBarrier) unblock()     { b.released.Do(func() { close(b.release) }) }
@@ -88,13 +90,26 @@ func (t *d1AdmissionEndTx) Commit() error {
 func (c *d1AdmissionConn) QueryContext(ctx context.Context, q string, a []driver.NamedValue) (driver.Rows, error) {
 	if c.b.armed.Load() {
 		c.b.queries.Add(1)
+		if c.b.queryCause != nil && strings.HasPrefix(q, c.b.failQueryPrefix) {
+			return nil, c.b.queryCause
+		}
 	}
 	rows, err := c.Conn.(driver.QueryerContext).QueryContext(ctx, q, a)
+	if err == nil && c.b.armed.Load() && c.b.closeCause != nil && strings.HasPrefix(q, c.b.failClosePrefix) {
+		rows = &d1FailCloseRows{Rows: rows, cause: c.b.closeCause}
+	}
 	if err == nil && c.b.pauseRowsClose.Load() && strings.HasPrefix(q, "SELECT users.id AS id") {
 		rows = &d1AdmissionCloseRows{rows, c.b}
 	}
 	return rows, err
 }
+
+type d1FailCloseRows struct {
+	driver.Rows
+	cause error
+}
+
+func (r *d1FailCloseRows) Close() error { return errors.Join(r.Rows.Close(), r.cause) }
 
 type d1AdmissionCloseRows struct {
 	driver.Rows
