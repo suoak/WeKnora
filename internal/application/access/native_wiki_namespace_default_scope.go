@@ -36,7 +36,7 @@ func (op *nativeDefaultNamespaceOperation) beginNativeReservationUse() (*webScop
 		}
 		state := op.owner.state
 		state.mu.Lock()
-		released := (state.phase == nativeA0Closed || op.d1 != nil && state.rootRead && state.phase == nativeA0Active) && !state.quarantined && state.releaseErr == nil && state.current == nil && state.driverInFlight == 0 && state.namespaceUses == 0
+		released := (state.phase == nativeA0Closed || op.d1 != nil && state.rootRead && state.phase == nativeA0Active) && !state.quarantined && state.releaseErr == nil && state.current == nil && state.driverInFlight == 0 && state.namespaceUses == 0 && !state.rootBusy && !state.pendingBegin
 		state.mu.Unlock()
 		if !released {
 			return nil, ErrNativeWikiNamespaceExpired

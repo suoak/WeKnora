@@ -587,13 +587,35 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	}
 	for {
 		s.mu.Lock()
-		drained := s.current == nil && s.driverInFlight == 0 && s.namespaceUses == 0
+		c := s.current
+		if s.rootRead && c != nil && c.finishing && c.endAcknowledged {
+			c.endAbandoned = true
+			c.finished = true
+			c.finishing = false
+			c.err = errors.Join(c.err, c.endCause, s.poison, s.ctx.Err(), ErrNativeWikiNamespaceExpired)
+			s.poison = errors.Join(s.poison, c.err)
+			s.current = nil
+			s.mu.Unlock()
+			s.signal()
+			continue
+		}
+		abandoned := s.rootRead && c != nil && c.finishing && c.endPending && c.endAbandoned && !s.pendingBegin
+		drained := s.current == nil && s.driverInFlight == 0 && s.namespaceUses == 0 && (!s.rootRead || !s.rootBusy && !s.pendingBegin)
 		changed := s.changed
 		s.mu.Unlock()
+		if abandoned {
+			_ = s.ownD1ShortTx(&nativeD1TxRequest{call: c, result: make(chan error, 1)})
+			continue
+		}
 		if drained {
 			break
 		}
-		<-changed
+		// Fencing does not disable the sole owner's fixed end receiver.
+		select {
+		case request := <-s.d1Requests:
+			request.result <- s.ownD1ShortTx(request)
+		case <-changed:
+		}
 	}
 	s.mu.Lock()
 	commit := s.commit && s.poison == nil && !s.quarantined && s.ctx.Err() == nil
@@ -635,18 +657,20 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 // A whole synchronous native method/scan/hook/service-completion lease. Its
 // fields are private; ReadContext is ephemeral fixed-call plumbing only.
 type NativeWikiNamespaceA0Call struct {
-	admitting, admissionFailed bool
-	n                          *nativeDefaultNamespaceCall
-	kb                         *nativeKBCall
-	identity                   *nativeA0Identity
-	state                      *nativeA0State
-	role                       NativeWikiNamespaceA0Role
-	ctx                        context.Context
-	cancel                     context.CancelFunc
-	queries                    int
-	rows                       []*sql.Rows
-	finishing, finished        bool
-	err                        error
+	admitting, admissionFailed                bool
+	endPending, endAcknowledged, endAbandoned bool
+	endCause                                  error
+	n                                         *nativeDefaultNamespaceCall
+	kb                                        *nativeKBCall
+	identity                                  *nativeA0Identity
+	state                                     *nativeA0State
+	role                                      NativeWikiNamespaceA0Role
+	ctx                                       context.Context
+	cancel                                    context.CancelFunc
+	queries                                   int
+	rows                                      []*sql.Rows
+	finishing, finished                       bool
+	err                                       error
 }
 
 func BeginNativeWikiNamespaceA0FacadeRead(frame *gorm.DB, ctx context.Context, role NativeWikiNamespaceA0Role) (*NativeWikiNamespaceA0Call, error) {
@@ -776,20 +800,37 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		readErr = ErrNativeWikiNamespaceUnsupportedTerminal
 	}
 	c.err = readErr
-	c.finished = true
-	s.current = nil
 	s.poison = errors.Join(s.poison, readErr)
-	s.mu.Unlock()
 	if s.rootRead {
+		c.endPending = true
+		s.mu.Unlock()
 		s.signal()
-		readErr = errors.Join(readErr, s.endD1Call())
+		readErr = errors.Join(readErr, s.endD1Call(c))
 		s.mu.Lock()
-		readErr = errors.Join(readErr, s.poison, s.ctx.Err(), c.ctx.Err())
+		readErr = errors.Join(readErr, c.err, s.poison, s.ctx.Err(), c.ctx.Err())
 		if s.phase != nativeA0Active {
 			readErr = errors.Join(readErr, ErrNativeWikiNamespaceExpired)
 		}
+		if c.endAcknowledged {
+			readErr = errors.Join(readErr, c.endCause)
+			if s.current == c {
+				s.current = nil
+			} else if !c.finished {
+				readErr = errors.Join(readErr, ErrNativeWikiNamespaceUnsupportedTerminal)
+			}
+			c.finished = true
+			c.finishing = false
+		} else {
+			// The owner keeps this exact call/Tx barrier until late completion.
+			c.endAbandoned = true
+			readErr = errors.Join(readErr, ErrNativeWikiNamespaceReleaseUnconfirmed)
+		}
 		c.err = readErr
 		s.poison = errors.Join(s.poison, readErr)
+		s.mu.Unlock()
+	} else {
+		c.finished = true
+		s.current = nil
 		s.mu.Unlock()
 	}
 	c.cancel()

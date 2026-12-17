@@ -90,6 +90,9 @@ func (op *nativeDefaultNamespaceOperation) openD1Prefix() error {
 	if d == nil || d.lifetimes != 0 {
 		return types.ErrNativeWikiNamespaceD1
 	}
+	if err := op.requireD1PriorRelease(); err != nil {
+		return err
+	}
 	d.phase = types.NativeWikiNamespaceD1PhasePrefix
 	d.lifetimes++
 	return op.openNamespaceLifetime(d.fork, d.inventory, true)
@@ -105,20 +108,37 @@ func (op *nativeDefaultNamespaceOperation) openD1Fresh() error {
 	if d == nil || d.phase != types.NativeWikiNamespaceD1PhaseFrame || d.lifetimes != 2 || op.owner == nil {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	select {
-	case <-op.owner.state.done:
-	default:
-		return ErrNativeWikiNamespaceReleaseUnconfirmed
-	}
-	op.owner.state.mu.Lock()
-	released := op.owner.state.phase == nativeA0Closed && !op.owner.state.quarantined && op.owner.state.releaseErr == nil
-	op.owner.state.mu.Unlock()
-	if !released {
-		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	if err := op.requireD1PriorRelease(); err != nil {
+		return err
 	}
 	d.phase = types.NativeWikiNamespaceD1PhaseFresh
 	d.lifetimes++
 	return op.openNamespaceLifetime(d.fork, d.inventory, true)
+}
+
+func (op *nativeDefaultNamespaceOperation) requireD1PriorRelease() error {
+	if op == nil || op.d1 == nil || op.finished.Load() {
+		return ErrNativeWikiNamespaceExpired
+	}
+	if err := op.d1.base.Err(); err != nil {
+		return err
+	}
+	if op.owner == nil {
+		return nil
+	}
+	s := op.owner.state
+	select {
+	case <-s.done:
+	default:
+		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	}
+	s.mu.Lock()
+	released := s.d1 == op.d1 && s.phase == nativeA0Closed && !s.quarantined && s.releaseErr == nil && s.current == nil && s.tx == nil && s.conn == nil && !s.rootBusy && !s.pendingBegin
+	s.mu.Unlock()
+	if !released {
+		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	}
+	return nil
 }
 func (op *nativeDefaultNamespaceOperation) closeD1Fresh(cause error) error {
 	if op.d1 == nil || op.d1.phase != types.NativeWikiNamespaceD1PhaseFresh {
@@ -133,22 +153,25 @@ func (op *nativeDefaultNamespaceOperation) checkD1ReleasedLegacy(ctx context.Con
 }
 
 type nativeD1TxRequest struct {
-	begin  bool
-	call   *NativeWikiNamespaceA0Call
-	result chan error
+	begin   bool
+	call    *NativeWikiNamespaceA0Call
+	result  chan error
+	settled bool // state.mu; actual owner completion, before notification
+	cause   error
 }
 
-// Only the resource owner executes raw begin/end. A begin is tied to an
-// already reserved, fully admitted call, including its exact context identity.
-func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) error {
+func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) (result error) {
+	if r != nil {
+		defer func() { s.mu.Lock(); r.settled = true; r.cause = result; s.mu.Unlock(); s.signal() }()
+	}
 	s.mu.Lock()
 	if !s.rootRead || s.conn == nil || s.driverInFlight != 0 || r == nil {
 		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
+	c := r.call
 	if r.begin {
-		c := r.call
 		if c == nil || s.current != c || !c.admitting || c.finished || c.finishing || !s.rootBusy || s.tx != nil || s.phase != nativeA0Active || s.poison != nil || s.ctx.Err() != nil || c.ctx.Err() != nil {
 			cause := errors.Join(types.ErrNativeWikiNamespaceD1, s.poison, s.ctx.Err())
 			if c != nil {
@@ -181,18 +204,16 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) error {
 		s.poison = errors.Join(s.poison, cause)
 		s.mu.Unlock()
 		s.signal()
-		// Even a late returned Tx remains owned here. Its independent lifetime
-		// ends only in the subsequent owner end/finalization path.
 		return cause
 	}
-	if s.current != nil || s.pendingBegin || !s.rootBusy {
+	if c == nil || s.current != c || !c.finishing || !c.endPending || c.endAcknowledged || c.finished || s.pendingBegin || !s.rootBusy || c.n == nil || !c.n.returned && !c.admissionFailed {
 		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
 	tx, end := s.tx, s.endShortTx
-	commit := s.poison == nil && s.ctx.Err() == nil
-	failedAdmission := s.poison != nil
+	commit := s.phase == nativeA0Active && s.poison == nil && s.ctx.Err() == nil && c.ctx.Err() == nil
+	failedAdmission := c.admissionFailed && s.poison != nil
 	s.mu.Unlock()
 	var cause error
 	if tx != nil {
@@ -208,50 +229,109 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest) error {
 		end()
 	}
 	s.mu.Lock()
-	cause = errors.Join(cause, s.poison, s.ctx.Err())
+	cause = errors.Join(cause, s.poison, s.ctx.Err(), c.ctx.Err())
 	if s.phase != nativeA0Active {
 		cause = errors.Join(cause, ErrNativeWikiNamespaceExpired)
 	}
 	s.tx = nil
 	s.endShortTx = nil
 	s.rootBusy = false
+	c.endAcknowledged = true
+	c.endPending = false
+	c.endCause = cause
 	s.poison = errors.Join(s.poison, cause)
+	if c.endAbandoned {
+		c.err = errors.Join(c.err, cause)
+		c.finished = true
+		c.finishing = false
+		s.current = nil
+	}
 	s.mu.Unlock()
 	s.signal()
 	return cause
 }
 
-func (s *nativeA0State) quarantineD1Handshake(cause error) error {
-	cause = errors.Join(cause, s.ctx.Err(), ErrNativeWikiNamespaceReleaseUnconfirmed)
-	s.fence(false, cause)
+func (s *nativeA0State) readyD1Request(r *nativeD1TxRequest) (error, bool) {
+	if r != nil {
+		select {
+		case cause := <-r.result:
+			return cause, true
+		default:
+		}
+	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r != nil && r.settled {
+		return r.cause, true
+	}
+	if r != nil && !r.begin && r.call != nil && r.call.endAcknowledged {
+		return r.call.endCause, true
+	}
+	select {
+	case <-s.done:
+		return s.releaseErr, true
+	default:
+		return nil, false
+	}
+}
+
+// Timeout ownership is decided under the same lock as owner acknowledgement.
+// A late consumer cannot turn an already acknowledged result into quarantine.
+func (s *nativeA0State) quarantineD1Request(r *nativeD1TxRequest, cause error) error {
+	s.mu.Lock()
+	if r != nil && r.settled {
+		result := r.cause
+		s.mu.Unlock()
+		return result
+	}
+	if r != nil && !r.begin && r.call != nil && r.call.endAcknowledged {
+		result := r.call.endCause
+		s.mu.Unlock()
+		return result
+	}
+	select {
+	case <-s.done:
+		result := s.releaseErr
+		s.mu.Unlock()
+		return errors.Join(cause, result, ErrNativeWikiNamespaceExpired)
+	default:
+	}
+	cause = errors.Join(cause, s.ctx.Err(), ErrNativeWikiNamespaceReleaseUnconfirmed)
+	if r != nil && r.call != nil {
+		cause = errors.Join(cause, r.call.ctx.Err())
+		if !r.begin {
+			r.call.endAbandoned = true
+		}
+	}
 	s.quarantined = true
 	s.phase = nativeA0Quarantined
 	s.poison = errors.Join(s.poison, cause)
 	s.mu.Unlock()
+	s.fence(false, cause)
 	s.signal()
 	return cause
 }
+func (s *nativeA0State) quarantineD1Handshake(cause error) error {
+	return s.quarantineD1Request(nil, cause)
+}
 
-// Once delivery succeeds there is one outstanding request and one owner. An
-// operation cancellation never abandons that request or cancels its raw life.
-func (s *nativeA0State) waitD1Handshake(r *nativeD1TxRequest) error {
-	timer := time.NewTimer(nativeA0CleanupGrace)
-	defer timer.Stop()
+func (s *nativeA0State) waitD1Handshake(r *nativeD1TxRequest, expired <-chan time.Time) error {
+	if cause, ready := s.readyD1Request(r); ready {
+		return cause
+	}
 	select {
 	case cause := <-r.result:
 		return cause
 	case <-s.done:
-		s.mu.Lock()
-		cause := s.releaseErr
-		s.mu.Unlock()
-		return errors.Join(ErrNativeWikiNamespaceExpired, cause)
-	case <-timer.C:
-		var cause error
-		if r.call != nil {
-			cause = r.call.ctx.Err()
+		if cause, ready := s.readyD1Request(r); ready {
+			return cause
 		}
-		return s.quarantineD1Handshake(cause)
+		return ErrNativeWikiNamespaceExpired
+	case <-expired:
+		if cause, ready := s.readyD1Request(r); ready {
+			return cause
+		}
+		return s.quarantineD1Request(r, nil)
 	}
 }
 
@@ -267,50 +347,52 @@ func (s *nativeA0State) beginD1Call(c *NativeWikiNamespaceA0Call) error {
 		return errors.Join(ErrNativeWikiNamespaceExpired, cause)
 	}
 	r := &nativeD1TxRequest{begin: true, call: c, result: make(chan error, 1)}
+	timer := time.NewTimer(nativeA0CleanupGrace)
+	defer timer.Stop()
 	select {
 	case s.d1Requests <- r:
-		return s.waitD1Handshake(r)
+		return s.waitD1Handshake(r, timer.C)
 	case <-s.done:
 		s.mu.Lock()
 		cause := s.releaseErr
 		s.mu.Unlock()
 		return errors.Join(ErrNativeWikiNamespaceExpired, cause)
 	case <-c.ctx.Done():
-		return c.ctx.Err() // unbuffered send was NOT delivered
+		return c.ctx.Err() // no unbuffered delivery occurred
+	case <-timer.C:
+		return s.quarantineD1Request(r, nil)
 	}
 }
 
-func (s *nativeA0State) endD1Call() error {
+// The single timer covers delivery AND acknowledgement, even when a commit
+// close has not canceled ctx. The finishing call remains current throughout.
+func (s *nativeA0State) endD1Call(c *NativeWikiNamespaceA0Call) error {
+	r := &nativeD1TxRequest{call: c, result: make(chan error, 1)}
 	s.mu.Lock()
 	quarantined := s.quarantined
 	cause := s.poison
 	s.mu.Unlock()
 	if quarantined {
-		return errors.Join(cause, ErrNativeWikiNamespaceReleaseUnconfirmed)
+		return s.quarantineD1Request(r, cause)
 	}
-	r := &nativeD1TxRequest{result: make(chan error, 1)}
+	timer := time.NewTimer(nativeA0CleanupGrace)
+	defer timer.Stop()
+	if cause, ready := s.readyD1Request(r); ready {
+		return cause
+	}
 	select {
 	case s.d1Requests <- r:
-		return s.waitD1Handshake(r)
+		return s.waitD1Handshake(r, timer.C)
 	case <-s.done:
-		s.mu.Lock()
-		cause := s.releaseErr
-		s.mu.Unlock()
-		return cause
-	case <-s.ctx.Done():
-		// The owner may already have selected finalization. Finish has released
-		// the call and signalled it before this bounded confirmation wait.
-		timer := time.NewTimer(nativeA0CleanupGrace)
-		defer timer.Stop()
-		select {
-		case <-s.done:
-			s.mu.Lock()
-			cause := s.releaseErr
-			s.mu.Unlock()
+		if cause, ready := s.readyD1Request(r); ready {
 			return cause
-		case <-timer.C:
-			return s.quarantineD1Handshake(s.ctx.Err())
 		}
+		return ErrNativeWikiNamespaceExpired
+	case <-timer.C:
+		if cause, ready := s.readyD1Request(r); ready {
+			return cause
+		}
+		return s.quarantineD1Request(r, nil)
 	}
 }
 

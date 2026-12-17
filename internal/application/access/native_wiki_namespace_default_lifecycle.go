@@ -729,7 +729,7 @@ func (p *nativeA0Pool) abortD1Admission(c *NativeWikiNamespaceA0Call, cause erro
 	}
 	s.mu.Unlock()
 	if !valid {
-		return p.nPoison(errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal))
+		return s.quarantineD1Handshake(errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal))
 	}
 	// The native delegate was never entered. This settles only its reserved
 	// admission; it does not fabricate a native return or consumer success.
