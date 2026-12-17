@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"path/filepath"
 	"reflect"
@@ -20,7 +21,7 @@ import (
 // official guards bootstrapped on a separate SQLite template. No KB/source
 // authorization positive is inferred from this synthetic protocol scaffolding.
 // Genuine migration/service/hook positives are in the external integration file.
-func k1Core(t *testing.T, control *nativeA0DriverControl) (*nativeWikiNamespaceA0Owner, *nativeA0Pool, *NativeWikiNamespaceA0Call, *gorm.DB) {
+func k1Core(t *testing.T, control *nativeA0DriverControl, connectors ...driver.Connector) (*nativeWikiNamespaceA0Owner, *nativeA0Pool, *NativeWikiNamespaceA0Call, *gorm.DB) {
 	t.Helper()
 	template, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "k1-template.db")), &gorm.Config{})
 	require.NoError(t, err)
@@ -34,7 +35,11 @@ func k1Core(t *testing.T, control *nativeA0DriverControl) (*nativeWikiNamespaceA
 	require.NoError(t, err)
 	template, err = types.EnableEvaluationCorpusGuards(template)
 	require.NoError(t, err)
-	pool := sql.OpenDB(nativeA0TestConnector{control})
+	var connector driver.Connector = nativeA0TestConnector{control}
+	if len(connectors) > 0 {
+		connector = connectors[0]
+	}
+	pool := sql.OpenDB(connector)
 	pool.SetMaxOpenConns(1)
 	root := template.Session(&gorm.Session{NewDB: true, Initialized: true})
 	root.Config.ConnPool, root.Statement.ConnPool = pool, pool

@@ -202,6 +202,9 @@ WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'
 // CheckAssetDocumentRead covers direct-ID/hydrated reads and final response
 // validation. It deliberately precedes all legacy source bypass paths.
 func CheckAssetDocumentRead(db *gorm.DB, id, kb string) error {
+	if err := checkNativeWikiKBSourceShape(db, id); err != nil {
+		return err
+	}
 	if !AssetLifecycleGuardsEnabled(db) || id == "" {
 		return nil
 	}

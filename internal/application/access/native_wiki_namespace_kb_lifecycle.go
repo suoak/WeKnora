@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"reflect"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/driver/sqlite"
@@ -39,11 +40,18 @@ var nativeKBGrammar = [...]types.NativeWikiKBReadStep{
 }
 
 func newNativeWikiNamespaceKB(root *gorm.DB, ctx context.Context, service any) (*nativeWikiNamespaceA0Owner, WebKnowledgeLookup, error) {
+	return newNativeWikiNamespaceKBLimits(root, ctx, service, nativeA0OperationLimit, nativeA0CleanupGrace)
+}
+
+func newNativeWikiNamespaceKBLimits(root *gorm.DB, ctx context.Context, service any, operation, grace time.Duration) (*nativeWikiNamespaceA0Owner, WebKnowledgeLookup, error) {
 	if ctx == nil {
 		return nil, nil, ErrNativeWikiNamespaceNilContext
 	}
 	if err := types.CheckNativeWikiKBPlainContext(ctx); err != nil {
 		return nil, nil, err
+	}
+	if operation <= 0 || grace <= 0 {
+		return nil, nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	pool, err := nativeA0Root(root)
 	if err != nil {
@@ -65,7 +73,10 @@ func newNativeWikiNamespaceKB(root *gorm.DB, ctx context.Context, service any) (
 	if err != nil {
 		return nil, nil, err
 	}
-	op, cancel := context.WithTimeout(ctx, nativeA0OperationLimit)
+	if err := inventory.Check(root, true); err != nil {
+		return nil, nil, err
+	}
+	op, cancel := context.WithTimeout(ctx, operation)
 	enrolled, err := types.EnrollNativeWikiKBContext(op, inventory)
 	if err != nil {
 		cancel()
@@ -77,7 +88,7 @@ func newNativeWikiNamespaceKB(root *gorm.DB, ctx context.Context, service any) (
 	s.ctx = context.WithValue(enrolled, nativeA0FrameKey{}, s.identity)
 	s.initDenials()
 	p := &nativeA0Provenance{identity: s.identity, root: root, rootPool: pool, rootConfig: root.Config, dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn, kb: &nativeKBProfile{inventory, service}}
-	o := &nativeWikiNamespaceA0Owner{identity: s.identity, state: s, provenance: p, grace: nativeA0CleanupGrace}
+	o := &nativeWikiNamespaceA0Owner{identity: s.identity, state: s, provenance: p, grace: grace}
 	go s.ownResources(pool)
 	select {
 	case <-s.ready:
@@ -213,8 +224,11 @@ func CheckNativeWikiNamespaceKBResult(frame *gorm.DB, ctx context.Context, kb *t
 	}
 	p.state.mu.Lock()
 	defer p.state.mu.Unlock()
-	if p.state.phase != nativeA0Active || p.state.current != c || c.kb == nil || !c.kb.exited || c.kb.buffer != kb || c.kb.current != nil || p.state.poison != nil {
+	if p.state.poison != nil {
 		return errors.Join(ErrNativeWikiNamespaceExpired, p.state.poison)
+	}
+	if p.state.phase != nativeA0Active || p.state.current != c || c.kb == nil || !c.kb.exited || c.kb.buffer != kb || kb == nil || kb.ID != c.kb.id || c.kb.current != nil || p.state.poison != nil {
+		return p.kbPoisonLocked(ErrNativeWikiNamespaceExpired)
 	}
 	return nil
 }
@@ -222,7 +236,13 @@ func CheckNativeWikiNamespaceKBResult(frame *gorm.DB, ctx context.Context, kb *t
 // Actual hook/Scan clones can lose Settings/Dest and copy Config for Logger.
 // Validate only surviving exact pool/context/dialect and frozen inventory here;
 // the HookEnter destination has a separate strict single-buffer check.
-func (p *nativeA0Pool) kbSeam(db *gorm.DB) (*NativeWikiNamespaceA0Call, error) {
+func (p *nativeA0Pool) kbSeam(db *gorm.DB) (call *NativeWikiNamespaceA0Call, err error) {
+	retainFailure := true
+	defer func() {
+		if err != nil && retainFailure {
+			p.kbPoison(err)
+		}
+	}()
 	if p == nil || p.state == nil || p.provenance == nil || p.provenance.kb == nil || db == nil || db.Config == nil || db.Statement == nil || db.Statement.Context == nil {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -238,10 +258,36 @@ func (p *nativeA0Pool) kbSeam(db *gorm.DB) (*NativeWikiNamespaceA0Call, error) {
 	}
 	p.state.mu.Lock()
 	defer p.state.mu.Unlock()
+	if p.state.poison != nil {
+		retainFailure = false
+	}
 	if p.state.phase != nativeA0Active || p.state.current != c || c.finishing || c.finished || p.state.poison != nil {
 		return nil, errors.Join(ErrNativeWikiNamespaceExpired, p.state.poison)
 	}
 	return c, nil
+}
+
+// Terminal protocol errors poison only this exact CURRENT ACTIVE K1 call.
+// Ordinary/A0/malformed foreign state cannot acquire or lose authority here.
+func (p *nativeA0Pool) kbPoisonLocked(err error) error {
+	if err == nil || p == nil || p.state == nil || p.provenance == nil || p.provenance.kb == nil {
+		return err
+	}
+	s := p.state
+	c := s.current
+	if s.phase == nativeA0Active && c != nil && c.state == s && c.role == NativeWikiNamespaceKBs && c.kb != nil && nativeA0IdentityValid(s, p.provenance.identity) {
+		s.poison = errors.Join(s.poison, err)
+	}
+	return err
+}
+
+func (p *nativeA0Pool) kbPoison(err error) error {
+	if p == nil || p.state == nil {
+		return err
+	}
+	p.state.mu.Lock()
+	defer p.state.mu.Unlock()
+	return p.kbPoisonLocked(err)
 }
 
 func (p *nativeA0Pool) NativeWikiNamespaceKBPresence(db *gorm.DB) (bool, error) {
@@ -267,11 +313,33 @@ func (p *nativeA0Pool) kbAdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 }
 
 func (p *nativeA0Pool) kbConsume(c *NativeWikiNamespaceA0Call, step *nativeKBStep, cause error) error {
+	if p == nil || p.state == nil || p.provenance == nil || p.provenance.kb == nil {
+		return errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal)
+	}
 	s := p.state
 	s.mu.Lock()
-	if c.kb.current != step || c.kb.transition || s.driverInFlight != 0 || s.current != c {
+	if c == nil || c.role != NativeWikiNamespaceKBs || c.kb == nil || step == nil || s.phase != nativeA0Active || c.state != s || s.current != c || !nativeA0IdentityValid(s, c.identity) || c.finishing || c.finished || c.kb.exited || c.kb.current != step || c.kb.transition || s.driverInFlight != 0 || s.poison != nil {
+		err := p.kbPoisonLocked(errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal))
+		err = errors.Join(err, s.poison)
 		s.mu.Unlock()
-		return errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal)
+		return err
+	}
+	registered := false
+	for _, row := range c.rows {
+		if row == step.rows && row != nil {
+			registered = true
+			break
+		}
+	}
+	pair := step.attempted && registered && step.sequence == c.queries-1 && step.sequence >= 0 && step.sequence < len(nativeKBGrammar) && step.kind == nativeKBGrammar[step.sequence]
+	if !pair {
+		// A pre-driver refusal can end only in error, never consume/advance.
+		if step.attempted || step.rows != nil || cause == nil {
+			cause = errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal)
+		}
+		p.kbPoisonLocked(cause)
+		s.mu.Unlock()
+		return cause
 	}
 	c.kb.transition = true
 	rows := step.rows
@@ -282,13 +350,17 @@ func (p *nativeA0Pool) kbConsume(c *NativeWikiNamespaceA0Call, step *nativeKBSte
 		cause = ErrNativeWikiNamespaceUnsupportedTerminal
 	}
 	s.mu.Lock()
-	if s.phase != nativeA0Active || s.ctx.Err() != nil {
+	if s.phase != nativeA0Active || s.ctx.Err() != nil || s.current != c || c.kb.current != step || c.finishing || c.finished {
 		cause = errors.Join(cause, ErrNativeWikiNamespaceExpired, s.ctx.Err())
 	}
 	c.kb.transition = false
-	c.kb.current = nil
-	c.kb.next = step.sequence + 1
-	s.poison = errors.Join(s.poison, cause)
+	if cause == nil && s.poison == nil {
+		c.kb.current = nil
+		c.kb.next = step.sequence + 1
+	} else {
+		p.kbPoisonLocked(cause)
+		cause = s.poison
+	}
 	s.mu.Unlock()
 	return cause
 }
@@ -300,15 +372,17 @@ func (p *nativeA0Pool) NativeWikiNamespaceKBHookEnter(db *gorm.DB, row *types.Kn
 	}
 	v := db.Statement.ReflectValue
 	if row == nil || row.ID != c.kb.id || db.Statement.Dest != row || db.Statement.CurDestIndex != 0 || v.Kind() != reflect.Struct || !v.CanAddr() || v.Addr().Interface() != row {
-		return ErrNativeWikiNamespaceUnsupportedTerminal
+		return p.kbPoison(ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
 	p.state.mu.Lock()
 	step := c.kb.current
 	valid := !c.kb.entered && !c.kb.exited && step != nil && step.sequence == 0 && step.attempted && step.rows != nil && c.queries == 1
-	p.state.mu.Unlock()
 	if !valid {
-		return ErrNativeWikiNamespaceUnsupportedTerminal
+		err := p.kbPoisonLocked(ErrNativeWikiNamespaceUnsupportedTerminal)
+		p.state.mu.Unlock()
+		return err
 	}
+	p.state.mu.Unlock()
 	if err := p.kbConsume(c, step, nil); err != nil {
 		return err
 	}
@@ -328,7 +402,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceKBStepBegin(db *gorm.DB, kb string, ki
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	k := c.kb
-	if !k.entered || k.exited || k.transition || k.id != kb || k.current != nil || s.driverInFlight != 0 || k.next >= len(nativeKBGrammar) || kind != nativeKBGrammar[k.next] {
+	if s.phase != nativeA0Active || s.current != c || s.poison != nil || c.finishing || c.finished || !k.entered || k.exited || k.transition || k.id != kb || k.current != nil || s.driverInFlight != 0 || k.next >= len(nativeKBGrammar) || kind != nativeKBGrammar[k.next] {
 		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
 		return ErrNativeWikiNamespaceUnsupportedTerminal
 	}
@@ -343,11 +417,13 @@ func (p *nativeA0Pool) NativeWikiNamespaceKBStepEnd(db *gorm.DB, kb string, kind
 	}
 	p.state.mu.Lock()
 	step := c.kb.current
-	valid := c.kb.entered && !c.kb.exited && c.kb.id == kb && step != nil && step.kind == kind
-	p.state.mu.Unlock()
+	valid := p.state.phase == nativeA0Active && p.state.current == c && p.state.poison == nil && !c.finishing && !c.finished && c.kb.entered && !c.kb.exited && c.kb.id == kb && step != nil && step.kind == kind
 	if !valid {
-		return errors.Join(readErr, ErrNativeWikiNamespaceUnsupportedTerminal)
+		err := p.kbPoisonLocked(errors.Join(readErr, ErrNativeWikiNamespaceUnsupportedTerminal))
+		p.state.mu.Unlock()
+		return err
 	}
+	p.state.mu.Unlock()
 	return p.kbConsume(c, step, readErr)
 }
 

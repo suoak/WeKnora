@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -26,3 +27,12 @@ func (h *NativeWikiK1ForTest) Close(commit bool, cause error) error {
 func (h *NativeWikiK1ForTest) Read() WebKnowledgeLookup { return h.read }
 func (h *NativeWikiK1ForTest) Context() context.Context { return h.owner.state.ctx }
 func (h *NativeWikiK1ForTest) Frame() *gorm.DB          { return h.owner.frame }
+
+func NewNativeWikiK1LimitsForTest(root *gorm.DB, ctx context.Context, service any, operation, grace time.Duration) (*NativeWikiK1ForTest, error) {
+	o, read, err := newNativeWikiNamespaceKBLimits(root, ctx, service, operation, grace)
+	if o == nil {
+		return nil, err
+	}
+	return &NativeWikiK1ForTest{o, read}, err
+}
+func (h *NativeWikiK1ForTest) CleanupDone() <-chan struct{} { return h.owner.state.done }

@@ -3,6 +3,7 @@ package access_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -288,4 +289,28 @@ func TestNativeWikiK1StrictBootstrapProfilesRefuseBeforeOwner(t *testing.T) {
 			require.Zero(t, calls.Load(), "outer nominal pin precedes optional methods")
 		})
 	}
+}
+
+func TestNativeWikiK1PanicInsideActualAfterFindRetainsBothSentinels(t *testing.T) {
+	db, ctx, kbs := k1NativeFixture(t)
+	value := &struct{ n int }{7}
+	// Installed before capture as a known test fault, not a production callback
+	// registration capability or evidence of arbitrary callback semantics.
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:k1_owner_scan_panic", func(work *gorm.DB) {
+		if strings.Contains(work.Statement.SQL.String(), "SELECT owner_id FROM feishu_private_kbs") {
+			panic(value)
+		}
+	}))
+	h, err := access.NewNativeWikiK1ForTest(db, ctx, kbs)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = h.Close(false, nil) })
+	require.NoError(t, h.Activate())
+	func() {
+		defer func() { require.Same(t, value, recover()) }()
+		_, _ = h.Read().GetKnowledgeBaseByIDOnly(h.Context(), "public-kb")
+		t.Fatal("panic lost")
+	}()
+	err = h.Close(false, nil)
+	require.ErrorIs(t, err, access.ErrNativeWikiNamespacePanic) // service's full-call Finish boundary
+	require.ErrorIs(t, err, types.ErrNativeWikiKBLifecycle)     // types AfterFind's installed panic defer
 }

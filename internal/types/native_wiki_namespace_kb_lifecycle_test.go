@@ -85,6 +85,54 @@ func TestNativeWikiK1ForeignIssuedContextRefusesAtCheckedSeams(t *testing.T) {
 	require.NoError(t, checkNativeWikiKBPresence(db))
 }
 
+func TestNativeWikiK1DirectPolicyHeadersRefuseIssuedForeignRoots(t *testing.T) {
+	for _, name := range []string{"private_absent", "private_present", "asset_absent", "asset_present", "legacy_absent", "legacy_present"} {
+		t.Run(name, func(t *testing.T) {
+			sqlDB, mock, err := sqlmock.New(sqlmock.MonitorPingsOption(false))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = sqlDB.Close() })
+			mock.ExpectQuery("select sqlite_version\\(\\)").WillReturnRows(sqlmock.NewRows([]string{"version"}).AddRow("3.45.1"))
+			db, err := gorm.Open(sqlite.New(sqlite.Config{Conn: sqlDB}), &gorm.Config{DisableAutomaticPing: true})
+			require.NoError(t, err)
+			// Presence-only variants, not fabricated guard/source authorization:
+			// these ordinary pools can never execute an issued K1 call.
+			if name == "private_present" || name == "asset_present" || name == "legacy_present" {
+				db.Plugins[privateKBGuard] = privateKBPlugin{private: true}
+				db.Plugins[assetLifecyclePluginName] = assetLifecyclePlugin{}
+			}
+			ctx, err := EnrollNativeWikiKBContext(k1PlainContext(), &NativeWikiKBGuardInventory{})
+			require.NoError(t, err)
+			foreign := db.WithContext(ctx)
+			for _, wrapped := range []bool{false, true} {
+				current := foreign
+				if wrapped {
+					current = foreign.Session(&gorm.Session{Initialized: true})
+					pool := &k1ForeignWrappedPool{sqlDB}
+					current.Config.ConnPool = pool
+					current.Statement.ConnPool = pool
+				}
+				switch name {
+				case "private_absent", "private_present":
+					err = CheckPrivateKBRead(current, "doc", "")
+				case "asset_absent", "asset_present":
+					err = CheckAssetDocumentRead(current, "doc", "")
+				default:
+					err = CheckLegacySourceRead(current, "doc", "")
+				}
+				require.ErrorIs(t, err, ErrNativeWikiKBLifecycle)
+			}
+			// No enrollment retains the exact no-KB/no-document ordinary returns.
+			ordinary := db.WithContext(k1PlainContext())
+			require.NoError(t, CheckPrivateKBRead(ordinary, "", ""))
+			require.NoError(t, CheckAssetDocumentRead(ordinary, "", ""))
+			require.NoError(t, CheckLegacySourceRead(ordinary, "", ""))
+			require.NoError(t, mock.ExpectationsWereMet(), "every issued refusal precedes policy SQL and guard early returns")
+		})
+	}
+}
+
+type k1ForeignWrappedPool struct{ gorm.ConnPool }
+
 type k1HideMarker struct{ context.Context }
 
 func (c k1HideMarker) Value(key any) any {

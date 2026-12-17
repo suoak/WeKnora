@@ -148,6 +148,9 @@ func PrivateKBOwner(db *gorm.DB, kb string) (string, error) {
 
 // CheckPrivateKBRead rejects callers other than the persisted human owner.
 func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) error {
+	if err := checkNativeWikiKBSourceShape(db, knowledge); err != nil {
+		return err
+	}
 	if _, ok := db.Plugins[privateKBGuard]; !ok {
 		return nil
 	}
