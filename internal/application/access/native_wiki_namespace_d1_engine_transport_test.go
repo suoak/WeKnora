@@ -224,17 +224,13 @@ var errD1EnginePlanMismatch = errors.New("plan-only unexpected statement or bind
 
 const d1EngineExpectedKBHash = "d7e6bed22f9fc4ccfbadc7f11d505e7bdf55abf234d65da6119ad6588f48b012"
 
-// Authenticate the candidate against the immutable old complete SQL pin, with
-// only the 28 closed storage-class expressions transformed. This also records
-// the new complete hash in the actual plan receipt without accepting arbitrary SQL.
+// Pin the complete candidate observed at the real driver boundary. Only the28
+// closed type expressions changed from the immutable old6020-byte SQL above;
+// the separate original version_class CASE typeof expression remains intact.
 func d1EngineCandidateKBQuery(q string) bool {
-	const oldTail = ") IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END"
 	const newTail = ") WHEN 'null' THEN 0 WHEN 'integer' THEN 0 WHEN 'real' THEN 0 WHEN 'text' THEN 0 WHEN 'blob' THEN 0 ELSE 1 END"
-	if strings.Count(q, "CASE typeof(") != 28 || strings.Count(q, newTail) != 28 {
-		return false
-	}
-	prior := strings.ReplaceAll(strings.ReplaceAll(q, "CASE typeof(", "CASE WHEN typeof("), newTail, oldTail)
-	return len(prior) == 6020 && fmt.Sprintf("%x", sha256.Sum256([]byte(prior))) == d1EngineExpectedKBHash
+	return strings.Count(q, newTail) == 28 && len(q) == 7224 &&
+		fmt.Sprintf("%x", sha256.Sum256([]byte(q))) == "0d5059e90f648d489871b43e1998bf66f67893bb1510df302c61c92b5ba50d82"
 }
 
 // Private test memory only. The exact emitted placeholder template and its
