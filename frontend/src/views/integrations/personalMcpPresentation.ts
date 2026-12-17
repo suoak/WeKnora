@@ -37,6 +37,54 @@ export function personalKnowledgeRangePayload(mode: PersonalKnowledgeRange, sele
   return { personal_scope_mode: 'fixed', capabilities: ['retrieve', 'add_content'], tenant_scopes: scopes }
 }
 
+// A personal Key is scoped by live workspace membership, never by the cached
+// user's home tenant. Callers must load scope-options successfully before
+// enabling creation; an empty list is a valid "no eligible workspace" state.
+export const PERSONAL_NO_WORKSPACE_MESSAGE = '当前账号尚未加入可用的工作空间，请先创建或加入工作空间后再创建个人 Key。'
+
+export function personalCreateEligibility(
+  loading: boolean,
+  scopeLoaded: boolean,
+  scopeError: string,
+  options: Pick<MCPScopeOption, 'tenant_id'>[],
+): boolean {
+  return !loading && scopeLoaded && !scopeError && options.some(option => Number(option.tenant_id) > 0)
+}
+
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) return error.message
+  if (typeof error === 'string' && error.trim()) return error
+  if (error && typeof error === 'object') {
+    const record = error as Record<string, unknown>
+    if (typeof record.message === 'string' && record.message.trim()) return record.message
+    const nested = record.error
+    if (typeof nested === 'string' && nested.trim()) return nested
+    if (nested && typeof nested === 'object') {
+      const message = (nested as Record<string, unknown>).message
+      if (typeof message === 'string' && message.trim()) return message
+    }
+  }
+  return fallback
+}
+
+function hasTenantRequiredCode(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false
+  const record = value as Record<string, unknown>
+  if (record.code === 'TENANT_REQUIRED') return true
+  return typeof record.error === 'object' && hasTenantRequiredCode(record.error)
+}
+
+export function isTenantRequiredError(error: unknown): boolean {
+  if (hasTenantRequiredCode(error)) return true
+  const message = apiErrorMessage(error, '')
+  return /^workspace required\b/i.test(message) || message === 'TENANT_REQUIRED'
+}
+
+export function personalScopeLoadMessage(error: unknown): string {
+  if (isTenantRequiredError(error)) return PERSONAL_NO_WORKSPACE_MESSAGE
+  return apiErrorMessage(error, '无法加载可用工作空间，请检查网络后重试')
+}
+
 // An explicit update may add currently authorized spaces. Existing selected KB
 // restrictions and invalid historical scopes survive unchanged for server-side
 // validation; the UI must never silently replace them with all.
