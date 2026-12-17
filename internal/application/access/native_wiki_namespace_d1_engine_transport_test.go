@@ -87,17 +87,17 @@ func d1EngineClassify(q string) d1EngineStage {
 }
 
 type d1EngineAttempt struct {
-	Sequence     uint64
-	Stage        d1EngineStage
-	SQLBytes     int
-	SQLSHA256    [32]byte
+	Sequence      uint64
+	Stage         d1EngineStage
+	SQLBytes      int
+	SQLSHA256     [32]byte
 	QueryReturned bool
-	QueryFailed  bool
-	NextCalls    uint64
-	RowsReturned uint64
-	EOF          bool
+	QueryFailed   bool
+	NextCalls     uint64
+	RowsReturned  uint64
+	EOF           bool
 	CloseReturned bool
-	CloseFailed  bool
+	CloseFailed   bool
 }
 
 type d1EngineNativeError struct {

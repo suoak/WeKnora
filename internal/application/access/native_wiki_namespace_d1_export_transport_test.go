@@ -39,13 +39,13 @@ func (h *NativeWikiN1ForTest) D1Result() NativeD1BasicLifetimeResultForTest {
 // method returns, with no concurrent next operation/frame transition. Resource
 // cleanup may still be active; its actual state mutex protects this copy.
 type NativeD1EngineSnapshotForTest struct {
-	Available                                   bool
+	Available                                    bool
 	Busy, PendingBegin, Current, Tx, Quarantined bool
-	DriverInFlight                              int
-	Phase, Lifetimes                            uint8
+	DriverInFlight                               int
+	Phase, Lifetimes                             uint8
 	Queries, DriverQueries, RegisteredRows       uint64
-	Headers, Materials, Profiles                [25]uint64
-	TerminalKind                                uint8
+	Headers, Materials, Profiles                 [25]uint64
+	TerminalKind                                 uint8
 	HeaderOpen, Attempted, Material, Done        bool
 }
 
