@@ -202,13 +202,14 @@ func TestUserMCPTenantlessPreferredMembershipCreatesAndOwnsKey(t *testing.T) {
 	w = h.request(http.MethodGet, "/api/v1/mcp-api-keys", token, nil)
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), fmt.Sprint(created.Data.ID))
-	w = h.request(http.MethodPost, fmt.Sprintf("/api/v1/mcp-api-keys/%d/reveal", created.Data.ID), token, map[string]any{})
+	revealPath := fmt.Sprintf("/api/v1/mcp-api-keys/%d/reveal", created.Data.ID)
+	w = h.request(http.MethodPost, revealPath, token, map[string]any{})
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	require.Contains(t, w.Body.String(), created.Data.Token)
 
 	// Another account cannot read or revoke the tenantless user's key.
 	other := h.token("A")
-	w = h.request(http.MethodPost, fmt.Sprintf("/api/v1/mcp-api-keys/%d/reveal", created.Data.ID), other, map[string]any{})
+	w = h.request(http.MethodPost, revealPath, other, map[string]any{})
 	require.NotEqual(t, http.StatusOK, w.Code)
 	require.NotContains(t, w.Body.String(), created.Data.Token)
 	w = h.request(http.MethodDelete, fmt.Sprintf("/api/v1/mcp-api-keys/%d", created.Data.ID), other, nil)
