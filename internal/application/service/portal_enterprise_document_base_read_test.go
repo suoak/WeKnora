@@ -67,7 +67,7 @@ func TestB2AEnterpriseBaseActualTypedLegacyParity(t *testing.T) {
 					require.NoError(t, f.DB.Exec("UPDATE tenant_portal_configs SET status='draft' WHERE tenant_id=99").Error)
 				case "dependency":
 					require.NoError(t, f.DB.Callback().Query().Before("gorm:query").Register("test:b2a_snapshot_dependency", func(tx *gorm.DB) {
-						if tx.Statement.Table == "users" {
+						if tx.Statement.Table == "tenant_api_keys" {
 							_ = tx.AddError(cause)
 						}
 					}))
@@ -78,7 +78,7 @@ func TestB2AEnterpriseBaseActualTypedLegacyParity(t *testing.T) {
 				case "membership":
 					require.NoError(t, f.DB.Exec("UPDATE tenant_members SET status='revoked' WHERE user_id='A' AND tenant_id=1").Error)
 				case "key":
-					require.NoError(t, f.DB.Exec("UPDATE api_key_tenant_scopes SET kb_scope_mode='invalid' WHERE api_key_id=1 AND tenant_id=1").Error)
+					require.NoError(t, f.DB.Exec("DELETE FROM api_key_tenant_scopes WHERE api_key_id=1 AND tenant_id=1").Error)
 				case "missing_kb":
 					kb = "missing-kb"
 				case "file":
