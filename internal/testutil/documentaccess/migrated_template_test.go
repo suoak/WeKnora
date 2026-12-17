@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -186,4 +188,42 @@ func TestMigratedTemplateFailuresDoNotFallbackOrAdopt(t *testing.T) {
 	require.ErrorIs(t, copyMigratedTemplate(fake, filepath.Join(parent, "missing-copy")), os.ErrNotExist)
 	_, err = os.Stat(missing)
 	require.True(t, errors.Is(err, os.ErrNotExist), "failed initialization did not create/adopt a replacement")
+}
+
+// A bounded self-test process gets its own private once. The parent validation
+// still uses monitored explicit task temp; the child clears only GOTMPDIR to
+// exercise standard helper invocation below the same ordinary TEMP/TMP.
+func TestMigratedTemplateUnsetGOTMPDIRUsesFreshDefault(t *testing.T) {
+	const childFlag = "DOCUMENTACCESS_TEMPLATE_DEFAULT_CHILD"
+	if os.Getenv(childFlag) != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestMigratedTemplateUnsetGOTMPDIRUsesFreshDefault$", "-test.count=1", "-test.timeout=120s")
+		for _, entry := range os.Environ() {
+			if !strings.HasPrefix(entry, "GOTMPDIR=") && !strings.HasPrefix(entry, childFlag+"=") {
+				cmd.Env = append(cmd.Env, entry)
+			}
+		}
+		cmd.Env = append(cmd.Env, "GOTMPDIR=", childFlag+"=1")
+		output, err := cmd.CombinedOutput()
+		require.NoError(t, err, "ordinary helper child: %s", output)
+		return
+	}
+	require.Empty(t, os.Getenv("GOTMPDIR"))
+	cwd, err := os.Getwd()
+	require.NoError(t, err)
+	f := NewFromMigratedTemplate(t)
+	value, err := processMigratedTemplate.get()
+	require.NoError(t, err)
+	parent, err := filepath.Abs(os.TempDir())
+	require.NoError(t, err)
+	parent, err = filepath.EvalSymlinks(parent)
+	require.NoError(t, err)
+	require.Equal(t, filepath.Clean(parent), filepath.Dir(filepath.Dir(value.path)))
+	require.NotEqual(t, value.path, fixturePath(t, f))
+	grant, err := f.Reader.Authorize(Web("B", 99), "public-kb", "public-doc", types.DocumentRead)
+	require.NoError(t, err)
+	require.NotNil(t, grant)
+	after, err := os.Getwd()
+	require.NoError(t, err)
+	require.Equal(t, cwd, after)
+	require.Equal(t, value.sum, templateDigest(t, value.path))
 }

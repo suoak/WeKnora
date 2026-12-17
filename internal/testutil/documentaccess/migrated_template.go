@@ -49,7 +49,8 @@ func (c *migratedTemplateCache) get() (migratedTemplate, error) {
 
 // NewFromMigratedTemplate uses all actual migrations once per test process,
 // then copies the closed empty database into each fixture's own distinct file.
-// GOTMPDIR chooses only the approved allocation parent, never an adopted DB.
+// GOTMPDIR, or the ordinary os.TempDir when unset, chooses only a fresh
+// allocation parent, never an adopted DB.
 // New and Seed remain unchanged and available for migration-specific tests.
 func NewFromMigratedTemplate(t *testing.T) *Fixture {
 	t.Helper()
@@ -83,8 +84,9 @@ func createMigratedTemplate() (value migratedTemplate, err error) {
 		root = parent
 	}
 	parent := os.Getenv("GOTMPDIR")
-	if parent == "" {
-		return value, errors.New("migrated template requires task GOTMPDIR")
+	explicitParent := parent != ""
+	if !explicitParent {
+		parent = os.TempDir()
 	}
 	absolute, err := filepath.Abs(parent)
 	if err != nil {
@@ -94,9 +96,12 @@ func createMigratedTemplate() (value migratedTemplate, err error) {
 	if err != nil {
 		return value, err
 	}
-	if filepath.Clean(resolved) != filepath.Clean(absolute) {
+	if explicitParent && filepath.Clean(resolved) != filepath.Clean(absolute) {
 		return value, errors.New("migrated template parent redirects")
 	}
+	// Ordinary platform temp paths can use system directory aliases (for
+	// example /var on macOS). Allocate under the resolved actual directory.
+	absolute = resolved
 	info, err := os.Lstat(absolute)
 	if err != nil {
 		return value, err
