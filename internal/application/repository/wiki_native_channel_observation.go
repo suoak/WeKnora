@@ -3,6 +3,7 @@ package repository
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,102 @@ import (
 )
 
 const wikiNativeChannelRowLimit = 256 << 10
+
+// SQLite octet_length/header transport is restricted to an unshadowed builtin
+// under the UTF8 database encoding. Unsupported profiles fail closed; this is
+// a transport refusal, not source or publication authority.
+var errWikiNativeChannelSQLiteProfile = errors.New("Wiki native channel SQLite UTF8 octet_length profile unavailable")
+
+// wikiNativeChannelSQLiteRows runs one read-only metadata query and retains
+// both iteration and close errors. It never mutates database pragmas.
+func wikiNativeChannelSQLiteRows(db *gorm.DB, query string, read func(*sql.Rows) error) (err error) {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return types.ErrAssetNotVisible
+	}
+	if ctxErr := db.Statement.Context.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	rows, err := db.Raw(query).Rows()
+	if err != nil {
+		return err
+	}
+	if rows == nil {
+		return fmt.Errorf("%w: metadata rows unavailable", errWikiNativeChannelSQLiteProfile)
+	}
+	defer func() {
+		closeErr := rows.Close()
+		rowErr := rows.Err()
+		if closeErr != nil || rowErr != nil {
+			err = errors.Join(err, closeErr, rowErr)
+		}
+	}()
+	return read(rows)
+}
+
+func wikiNativeChannelSQLiteRequireEncoding(db *gorm.DB) error {
+	return wikiNativeChannelSQLiteRows(db, "PRAGMA encoding", func(rows *sql.Rows) error {
+		if !rows.Next() {
+			if rowErr := rows.Err(); rowErr != nil {
+				return rowErr
+			}
+			return fmt.Errorf("%w: encoding missing", errWikiNativeChannelSQLiteProfile)
+		}
+		var encoding string
+		if err := rows.Scan(&encoding); err != nil {
+			return err
+		}
+		if rows.Next() {
+			return fmt.Errorf("%w: encoding ambiguous", errWikiNativeChannelSQLiteProfile)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if encoding != "UTF-8" {
+			return fmt.Errorf("%w: encoding %q", errWikiNativeChannelSQLiteProfile, encoding)
+		}
+		return nil
+	})
+}
+
+func wikiNativeChannelSQLiteRequireOctetLength(db *gorm.DB) error {
+	const query = "SELECT name,builtin,type,enc,narg,flags FROM pragma_function_list WHERE name='octet_length'"
+	return wikiNativeChannelSQLiteRows(db, query, func(rows *sql.Rows) error {
+		matched := 0
+		for rows.Next() {
+			matched++
+			var name, typ, enc string
+			var builtin, narg, flags int64
+			if err := rows.Scan(&name, &builtin, &typ, &enc, &narg, &flags); err != nil {
+				return err
+			}
+			// Only the pinned immutable builtin scalar UTF8 one-argument profile
+			// is accepted; an application function shadowing it is refused.
+			if matched != 1 || name != "octet_length" || builtin != 1 || typ != "s" ||
+				enc != "utf8" || narg != 1 || flags != 0x200800 {
+				return fmt.Errorf("%w: unexpected octet_length metadata", errWikiNativeChannelSQLiteProfile)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if matched != 1 {
+			return fmt.Errorf("%w: octet_length builtin missing", errWikiNativeChannelSQLiteProfile)
+		}
+		return nil
+	})
+}
+
+func (t *wikiNativeChannelTransport) checkSQLiteProfile(db *gorm.DB) error {
+	if t != nil && t.budgetDB != nil {
+		if err := types.ReserveWikiMetadataSourceBytes(t.budgetDB, 0); err != nil {
+			return err
+		}
+	}
+	if err := wikiNativeChannelSQLiteRequireEncoding(db); err != nil {
+		return err
+	}
+	return wikiNativeChannelSQLiteRequireOctetLength(db)
+}
 
 // Private comparison data only, never a publication receipt/source grant. The
 // original verifier runs at both edges, independently of this tuple digest.
@@ -162,18 +259,28 @@ func (t *wikiNativeChannelTransport) tuple(db *gorm.DB, kind, id string, tenant 
 	if err != nil {
 		return nil, err
 	}
+	dialect := db.Name()
+	if dialect != "sqlite" && dialect != "postgres" {
+		return nil, types.ErrAssetNotVisible
+	}
 	var sizes, selects []string
 	for _, name := range columns {
 		column := `"` + name + `"`
-		switch db.Name() {
+		switch dialect {
 		case "sqlite":
-			sizes = append(sizes, "COALESCE(length(CAST("+column+" AS BLOB)),0)")
+			// octet_length consumes the column directly so SQLite's
+			// OPFLAG_BYTELENARG fast path refuses oversized overflow payloads
+			// without materializing them; CAST for the hash is unchanged.
+			sizes = append(sizes, "COALESCE(octet_length("+column+"),0)")
 			selects = append(selects, "typeof("+column+")", "CAST("+column+" AS BLOB)")
 		case "postgres":
 			sizes = append(sizes, "COALESCE(octet_length(convert_to("+column+"::text,'UTF8')),0)")
 			selects = append(selects, "CASE WHEN "+column+" IS NULL THEN 'null' ELSE pg_typeof("+column+")::text END", "convert_to("+column+"::text,'UTF8')")
-		default:
-			return nil, types.ErrAssetNotVisible
+		}
+	}
+	if dialect == "sqlite" {
+		if err := t.checkSQLiteProfile(db); err != nil {
+			return nil, err
 		}
 	}
 	size := strings.Join(sizes, "+")
