@@ -29,6 +29,7 @@ const (
 	NativeWikiNamespaceA0Users NativeWikiNamespaceA0Role = iota + 1
 	NativeWikiNamespaceA0Members
 	NativeWikiNamespaceA0Tenants
+	NativeWikiNamespaceKBs
 )
 
 const (
@@ -99,6 +100,7 @@ type nativeA0State struct {
 // Provenance lives outside the cleanup object; only synchronous pure binding
 // checks use it. It is NOT a transaction/namespace/source authorization grant.
 type nativeA0Provenance struct {
+	kb              *nativeKBProfile
 	identity        *nativeA0Identity
 	root            *gorm.DB
 	rootPool        *sql.DB
@@ -292,6 +294,8 @@ func nativeA0NominalService(service any, role NativeWikiNamespaceA0Role) bool {
 		name = "tenantMemberService"
 	case NativeWikiNamespaceA0Tenants:
 		name = "tenantService"
+	case NativeWikiNamespaceKBs:
+		name = "knowledgeBaseService"
 	default:
 		return false
 	}
@@ -304,7 +308,7 @@ func CheckNativeWikiNamespaceA0ServiceFactory(frame *gorm.DB, role NativeWikiNam
 	if err != nil {
 		return err
 	}
-	if !nativeA0NominalService(service, role) || p.provenance.services[int(role)-1] != service {
+	if role < NativeWikiNamespaceA0Users || role > NativeWikiNamespaceA0Tenants || p.provenance.kb != nil || !nativeA0NominalService(service, role) || p.provenance.services[int(role)-1] != service {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	check, ok := service.(interface{ VerifyNativeWikiNamespaceStoreDB(*gorm.DB) error })
@@ -328,7 +332,7 @@ func CheckNativeWikiNamespaceA0ServiceRead(frame *gorm.DB, role NativeWikiNamesp
 	if err != nil {
 		return err
 	}
-	if !nativeA0NominalService(service, role) || p.provenance.services[int(role)-1] != service {
+	if role < NativeWikiNamespaceA0Users || role > NativeWikiNamespaceA0Tenants || p.provenance.kb != nil || !nativeA0NominalService(service, role) || p.provenance.services[int(role)-1] != service {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	check, ok := service.(interface{ VerifyNativeWikiNamespaceStoreDB(*gorm.DB) error })
@@ -409,8 +413,13 @@ func nativeA0Binding(frame *gorm.DB) (*nativeA0Pool, error) {
 	if !ok || dialect != p.provenance.dialect || frame.Dialector != dialect || dialect.DriverName != p.provenance.driverName || dialect.DSN != p.provenance.dsn || dialect.Conn != p.provenance.dialectConn {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
+	if p.provenance.kb != nil {
+		if err := p.kbCheckFrame(frame); err != nil {
+			return nil, err
+		}
+	}
 	for _, config := range []*gorm.Config{frame.Config, p.provenance.root.Config} {
-		if config.PrepareStmt || config.DryRun || config.QueryFields || len(config.Plugins) != 0 {
+		if config.PrepareStmt || config.DryRun || config.QueryFields || p.provenance.kb == nil && len(config.Plugins) != 0 {
 			return nil, ErrNativeWikiNamespaceUnsupportedProfile
 		}
 	}
@@ -583,6 +592,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 // A whole synchronous native method/scan/hook/service-completion lease. Its
 // fields are private; ReadContext is ephemeral fixed-call plumbing only.
 type NativeWikiNamespaceA0Call struct {
+	kb                  *nativeKBCall
 	identity            *nativeA0Identity
 	state               *nativeA0State
 	role                NativeWikiNamespaceA0Role
@@ -605,7 +615,7 @@ func BeginNativeWikiNamespaceA0FacadeRead(frame *gorm.DB, ctx context.Context, r
 	if err != nil {
 		return nil, err
 	}
-	if role < NativeWikiNamespaceA0Users || role > NativeWikiNamespaceA0Tenants || ctx != p.state.ctx {
+	if p.provenance.kb != nil || role < NativeWikiNamespaceA0Users || role > NativeWikiNamespaceA0Tenants || ctx != p.state.ctx {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	s := p.state
@@ -706,6 +716,9 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		readErr = errors.Join(readErr, ErrNativeWikiNamespaceExpired, s.ctx.Err())
 	}
 	readErr = errors.Join(readErr, s.poison)
+	if readErr == nil && c.kb != nil && (!c.kb.exited || c.kb.transition || c.kb.current != nil) {
+		readErr = ErrNativeWikiNamespaceUnsupportedTerminal
+	}
 	c.err = readErr
 	c.finished = true
 	s.current = nil
@@ -738,6 +751,11 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	if root != p.provenance.rootPool || p.provenance.root.Config != p.provenance.rootConfig || p.provenance.frameConfig.ConnPool != p {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
+	if p.provenance.kb != nil {
+		if err := p.kbCheckRootAndContext(ctx); err != nil {
+			return nil, err
+		}
+	}
 	s := p.state
 	s.mu.Lock()
 	if s.phase != nativeA0Active || s.current != c || c.finishing || c.finished || s.poison != nil {
@@ -750,7 +768,16 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 		s.mu.Unlock()
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
-	if c.queries >= maxQueriesPerCall || len(c.rows) >= maxRegisteredRowsPerCall || s.driverInFlight != 0 {
+	queryCap, rowCap := maxQueriesPerCall, maxRegisteredRowsPerCall
+	if c.role == NativeWikiNamespaceKBs {
+		queryCap, rowCap = 9, 9
+		if err := p.kbAdmitQueryLocked(c); err != nil {
+			s.poison = errors.Join(s.poison, err)
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
+	if c.queries >= queryCap || len(c.rows) >= rowCap || s.driverInFlight != 0 {
 		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
 		s.mu.Unlock()
 		return nil, ErrNativeWikiNamespaceUnsupportedTerminal
@@ -765,6 +792,9 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	valid := err == nil && rows != nil && active
 	if valid {
 		c.rows = append(c.rows, rows)
+		if c.kb != nil {
+			c.kb.current.rows = rows
+		}
 		s.driverInFlight--
 		s.mu.Unlock()
 		s.signal()

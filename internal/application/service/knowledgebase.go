@@ -346,21 +346,7 @@ func (s *knowledgeBaseService) GetKnowledgeBaseByID(ctx context.Context, id stri
 // GetKnowledgeBaseByIDOnly retrieves knowledge base by ID without tenant filter
 // Used for cross-tenant shared KB access where permission is checked elsewhere
 func (s *knowledgeBaseService) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (*types.KnowledgeBase, error) {
-	if id == "" {
-		logger.Error(ctx, "Knowledge base ID is empty")
-		return nil, errors.New("knowledge base ID cannot be empty")
-	}
-
-	kb, err := s.repo.GetKnowledgeBaseByID(ctx, id)
-	if err != nil {
-		logger.ErrorWithFields(ctx, err, map[string]interface{}{
-			"knowledge_base_id": id,
-		})
-		return nil, err
-	}
-
-	kb.EnsureDefaults()
-	return kb, nil
+	return nativeKBGetByIDOnly(ctx, s.repo, id)
 }
 
 // GetKnowledgeBasesByIDsOnly retrieves knowledge bases by IDs without tenant filter (batch).

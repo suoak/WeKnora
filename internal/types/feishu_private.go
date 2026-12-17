@@ -125,12 +125,19 @@ func PrivateKBGuardsEnabled(db *gorm.DB) bool {
 
 // PrivateKBOwner loads the persisted owner; an ordinary KB has no private owner.
 func PrivateKBOwner(db *gorm.DB, kb string) (string, error) {
+	if err := checkNativeWikiKBPresence(db); err != nil {
+		return "", err
+	}
 	if !PrivateKBGuardsEnabled(db) {
 		return "", nil
 	}
 	load := func() (string, error) {
+		if err := beginNativeWikiKBStep(db, kb, NativeWikiKBPrivateOwner); err != nil {
+			return "", err
+		}
 		var owner string
 		err := db.Raw("SELECT owner_id FROM feishu_private_kbs WHERE kb_id=?", kb).Scan(&owner).Error
+		err = endNativeWikiKBStep(db, kb, NativeWikiKBPrivateOwner, err)
 		return owner, err
 	}
 	if db.Statement != nil && db.Statement.Context != nil {
