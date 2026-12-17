@@ -35,6 +35,45 @@ func (h *NativeWikiN1ForTest) D1Result() NativeD1BasicLifetimeResultForTest {
 	return nativeD1ResultForTest(h.op.d1)
 }
 
+// Immutable diagnostic scalars only. Call after the synchronous namespace
+// method returns, with no concurrent next operation/frame transition. Resource
+// cleanup may still be active; its actual state mutex protects this copy.
+type NativeD1EngineSnapshotForTest struct {
+	Available                                   bool
+	Busy, PendingBegin, Current, Tx, Quarantined bool
+	DriverInFlight                              int
+	Phase, Lifetimes                            uint8
+	Queries, DriverQueries, RegisteredRows       uint64
+	Headers, Materials, Profiles                [25]uint64
+	TerminalKind                                uint8
+	HeaderOpen, Attempted, Material, Done        bool
+}
+
+func (h *NativeWikiN1ForTest) D1EngineSnapshotForTest() (r NativeD1EngineSnapshotForTest) {
+	if h == nil || h.op == nil || h.op.d1 == nil || h.op.owner == nil || h.op.owner.state == nil {
+		return r
+	}
+	s := h.op.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.d1 != h.op.d1 {
+		return r
+	}
+	d := s.d1
+	r.Available = true
+	r.Busy, r.PendingBegin, r.Current, r.Tx, r.Quarantined = s.rootBusy, s.pendingBegin, s.current != nil, s.tx != nil, s.quarantined
+	r.DriverInFlight = s.driverInFlight
+	r.Phase, r.Lifetimes = uint8(d.phase), d.lifetimes
+	r.Queries, r.DriverQueries, r.RegisteredRows = d.queries, d.actualDriverQueries, d.registeredRows
+	r.Headers, r.Materials, r.Profiles = d.headerKinds, d.materialKinds, d.profileKinds
+	if s.current != nil && s.current.n != nil && len(s.current.n.d1) != 0 {
+		t := s.current.n.d1[len(s.current.n.d1)-1]
+		r.TerminalKind = uint8(t.kind)
+		r.HeaderOpen, r.Attempted, r.Material, r.Done = t.headerOpen, t.attempted, t.material, t.done
+	}
+	return r
+}
+
 // Test synchronization only: authenticate the actual private data-owner object
 // and use its real mutex. No lock/fact copy or production capability is added.
 func (h *NativeWikiN1ForTest) d1ActualLegacyForTest(fork bool) (reflect.Value, *sync.Mutex, error) {

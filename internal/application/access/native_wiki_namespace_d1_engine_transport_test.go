@@ -3,20 +3,28 @@ package access_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 const (
@@ -37,6 +45,190 @@ type d1EngineReceipt struct {
 	Observed                                                           int
 	OldSQLiteCode                                                      int
 	Elapsed                                                            string
+}
+
+// Diagnostic enums classify observations only; they never participate in
+// native admission or authority. Neither templates nor arguments are retained.
+type d1EngineStage uint8
+
+const (
+	d1EngineUnknown d1EngineStage = iota
+	d1EngineEncodingProfile
+	d1EngineOctetProfile
+	d1EngineBasicHeader
+	d1EngineKBHeader
+	d1EngineClockHeader
+	d1EngineAdditionHeader
+	d1EngineKBMaterial
+	d1EngineDocumentMaterial
+)
+
+func d1EngineClassify(q string) d1EngineStage {
+	switch {
+	case q == "PRAGMA encoding":
+		return d1EngineEncodingProfile
+	case q == "SELECT name,builtin,type,enc,narg,flags FROM pragma_function_list WHERE name='octet_length'":
+		return d1EngineOctetProfile
+	case strings.HasPrefix(q, "SELECT knowledge_bases.id AS id,"):
+		return d1EngineKBMaterial
+	case strings.HasPrefix(q, "SELECT knowledges.id AS id,"):
+		return d1EngineDocumentMaterial
+	case strings.Contains(q, "octet_length") && strings.Contains(q, "raw_version") && strings.Contains(q, "knowledge_bases"):
+		return d1EngineKBHeader
+	case strings.Contains(q, "octet_length") && strings.Contains(q, "knowledge_base_content_clocks"):
+		return d1EngineClockHeader
+	case strings.Contains(q, "octet_length") && strings.Contains(q, "created_at") && strings.Contains(q, "knowledges") && !strings.Contains(q, "raw_version"):
+		return d1EngineAdditionHeader
+	case strings.Contains(q, "octet_length") && (strings.Contains(q, "FROM users") || strings.Contains(q, "FROM tenant_members") || strings.Contains(q, "FROM tenants")):
+		return d1EngineBasicHeader
+	default:
+		return d1EngineUnknown
+	}
+}
+
+type d1EngineAttempt struct {
+	Sequence     uint64
+	Stage        d1EngineStage
+	SQLBytes     int
+	SQLSHA256    [32]byte
+	QueryReturned bool
+	QueryFailed  bool
+	NextCalls    uint64
+	RowsReturned uint64
+	EOF          bool
+	CloseReturned bool
+	CloseFailed  bool
+}
+
+type d1EngineNativeError struct {
+	Present      bool
+	Sequence     uint64
+	Stage        d1EngineStage
+	SQLBytes     int
+	SQLSHA256    [32]byte
+	Boundary     uint8 // 1 QueryContext, 2 Next, 3 Close
+	Code         int
+	ExtendedCode int
+}
+
+type d1EngineTraceSnapshot struct {
+	Attempts uint64
+	Recent   [8]d1EngineAttempt
+	First    d1EngineNativeError
+}
+
+type d1EngineTrace struct {
+	mu       sync.Mutex
+	armed    bool
+	snapshot d1EngineTraceSnapshot
+}
+
+func (d *d1EngineTrace) arm() {
+	d.mu.Lock()
+	d.armed = true
+	d.mu.Unlock()
+}
+
+func (d *d1EngineTrace) begin(q string) d1EngineAttempt {
+	// Hash/enum work runs without the ring mutex. No SQL or args escape.
+	e := d1EngineAttempt{Stage: d1EngineClassify(q), SQLBytes: len(q), SQLSHA256: sha256.Sum256([]byte(q))}
+	d.mu.Lock()
+	if d.armed {
+		d.snapshot.Attempts++
+		e.Sequence = d.snapshot.Attempts
+		d.snapshot.Recent[(e.Sequence-1)%8] = e
+	}
+	d.mu.Unlock()
+	return e
+}
+
+func (d *d1EngineTrace) finish(e d1EngineAttempt, boundary uint8, err error) {
+	if e.Sequence == 0 {
+		return
+	}
+	var native sqlite3.Error
+	isNative := errors.As(err, &native)
+	d.mu.Lock()
+	if isNative && !d.snapshot.First.Present {
+		d.snapshot.First = d1EngineNativeError{Present: true, Sequence: e.Sequence, Stage: e.Stage, SQLBytes: e.SQLBytes, SQLSHA256: e.SQLSHA256, Boundary: boundary, Code: int(native.Code), ExtendedCode: int(native.ExtendedCode)}
+	}
+	slot := &d.snapshot.Recent[(e.Sequence-1)%8]
+	if slot.Sequence == e.Sequence {
+		switch boundary {
+		case 1:
+			slot.QueryReturned, slot.QueryFailed = true, err != nil
+		case 2:
+			slot.NextCalls++
+			if err == nil {
+				slot.RowsReturned++
+			}
+			if err == io.EOF {
+				slot.EOF = true
+			}
+		case 3:
+			slot.CloseReturned, slot.CloseFailed = true, err != nil
+		}
+	}
+	d.mu.Unlock()
+}
+
+func (d *d1EngineTrace) copy() d1EngineTraceSnapshot {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.snapshot
+}
+
+type d1EngineConnector struct {
+	dsn   string
+	trace *d1EngineTrace
+}
+
+func (c d1EngineConnector) Driver() driver.Driver { return &sqlite3.SQLiteDriver{} }
+
+func (c d1EngineConnector) Connect(context.Context) (driver.Conn, error) {
+	raw, err := (&sqlite3.SQLiteDriver{}).Open(c.dsn)
+	if err != nil {
+		return raw, err
+	}
+	if native, ok := raw.(*sqlite3.SQLiteConn); ok {
+		return &d1EngineConn{SQLiteConn: native, trace: c.trace}, nil
+	}
+	return raw, nil // Unknown concrete driver is forwarded without fabrication.
+}
+
+// Concrete embedding retains SQLite's optional interfaces unchanged.
+type d1EngineConn struct {
+	*sqlite3.SQLiteConn
+	trace *d1EngineTrace
+}
+
+func (c *d1EngineConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
+	e := c.trace.begin(q)
+	rows, err := c.SQLiteConn.QueryContext(ctx, q, args)
+	c.trace.finish(e, 1, err)
+	if native, ok := rows.(*sqlite3.SQLiteRows); ok {
+		return &d1EngineRows{SQLiteRows: native, trace: c.trace, attempt: e}, err
+	}
+	return rows, err
+}
+
+// All optional Rows metadata interfaces remain the driver's real methods.
+type d1EngineRows struct {
+	*sqlite3.SQLiteRows
+	trace   *d1EngineTrace
+	attempt d1EngineAttempt
+}
+
+func (r *d1EngineRows) Next(values []driver.Value) error {
+	err := r.SQLiteRows.Next(values)
+	r.trace.finish(r.attempt, 2, err)
+	return err
+}
+
+func (r *d1EngineRows) Close() error {
+	err := r.SQLiteRows.Close()
+	r.trace.finish(r.attempt, 3, err)
+	return err
 }
 
 // Bounds captured child output without blocking its pipe or hiding overflow.
@@ -98,10 +290,21 @@ func TestD1EngineChild(t *testing.T) {
 		t.Skip("isolated child only; TestD1EngineBoundedChildren owns execution")
 	}
 	require.Contains(t, []string{"user_text_nul", "user_blob_invalid", "kb_text_nul", "document_blob_invalid", "small_full_namespace"}, name)
-	f := n1Real(t, true) // Actual migrated schema/services and all original guards.
-	pool, err := f.db.DB()
+	// Same canonical fixture and native services. Replace only the driver
+	// delegation boundary, before composition, as existing barrier tests do.
+	base := documentaccess.NewFromMigratedTemplate(t)
+	setupPool, err := base.DB.DB()
 	require.NoError(t, err)
+	require.NoError(t, setupPool.Close())
+	trace := &d1EngineTrace{}
+	pool := sql.OpenDB(d1EngineConnector{dsn: base.DB.Dialector.(*sqlite.Dialector).DSN, trace: trace})
 	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = pool.Close() })
+	root := base.DB.Session(&gorm.Session{NewDB: true, Initialized: true})
+	root.Config.ConnPool = pool
+	root.Statement.ConnPool = pool
+	root.Statement.DB = root
+	f := n1RealOnDB(t, true, root)
 	r := d1EngineReceipt{Case: name}
 	kind := types.NativeWikiNamespaceD1User
 	table, column, id := "users", "email", "B"
@@ -149,7 +352,27 @@ func TestD1EngineChild(t *testing.T) {
 	require.NoError(t, f.db.Raw("PRAGMA hard_heap_limit").Row().Scan(&r.HeapBytes))
 	require.EqualValues(t, d1EngineHeapBytes, r.HeapBytes)
 	started := time.Now()
+	trace.arm()
 	h, readErr := access.NewNativeWikiD1ForTest(f.db, f.ctx, "public-kb", []string{"public-doc"})
+	// Emit bounded scalar diagnostics before the unchanged error assertion.
+	// No cause string, SQL template, argument, credential or payload is logged.
+	diagnostic := struct {
+		Driver                 d1EngineTraceSnapshot
+		Owner                  access.NativeD1EngineSnapshotForTest
+		ReturnedSQLitePresent  bool
+		ReturnedSQLiteCode     int
+		ReturnedSQLiteExtended int
+	}{Driver: trace.copy(), Owner: h.D1EngineSnapshotForTest()}
+	var returnedNative sqlite3.Error
+	if errors.As(readErr, &returnedNative) {
+		diagnostic.ReturnedSQLitePresent = true
+		diagnostic.ReturnedSQLiteCode = int(returnedNative.Code)
+		diagnostic.ReturnedSQLiteExtended = int(returnedNative.ExtendedCode)
+	}
+	encodedDiagnostic, diagnosticErr := json.Marshal(diagnostic)
+	if diagnosticErr == nil {
+		fmt.Println("D1_ENGINE_DIAGNOSTIC:" + string(encodedDiagnostic))
+	}
 	require.NotNil(t, h)
 	defer func() { _ = h.Abort(readErr) }()
 	if name == "small_full_namespace" {
