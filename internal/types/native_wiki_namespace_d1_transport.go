@@ -46,6 +46,52 @@ func (k NativeWikiNamespaceD1Kind) valid() bool {
 
 type NativeWikiNamespaceD1Phase uint8
 
+// Fixed entry points of the original released observation recheck. These name
+// synchronous production functions, never caller supplied executable work.
+type NativeWikiNamespaceD1Released uint8
+
+const (
+	NativeWikiNamespaceD1ReleasedOwner NativeWikiNamespaceD1Released = iota + 1
+	NativeWikiNamespaceD1ReleasedAssets
+	NativeWikiNamespaceD1ReleasedSource
+	NativeWikiNamespaceD1ReleasedHandoff
+	NativeWikiNamespaceD1ReleasedPrivate
+	NativeWikiNamespaceD1ReleasedAlive
+	NativeWikiNamespaceD1ReleasedInvalid
+	NativeWikiNamespaceD1ReleasedDenied
+)
+
+func beginNativeD1Released(db *gorm.DB, kind NativeWikiNamespaceD1Released, id, kb string) (bool, error) {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return false, nil
+	}
+	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	if m == nil || m.d1Released == nil {
+		return false, nil
+	}
+	if m.pool == nil || !nativeNamespaceExactPool(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool {
+		return false, ErrNativeWikiNamespaceD1
+	}
+	return m.pool.NativeWikiNamespaceD1ReleasedBegin(db, kind, id, kb)
+}
+
+func finishNativeD1Released(db *gorm.DB, kind NativeWikiNamespaceD1Released, result *error) {
+	value := recover()
+	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	cause := *result
+	if value != nil {
+		cause = errors.Join(cause, ErrNativeWikiNamespaceD1)
+	}
+	if m == nil || m.pool == nil {
+		*result = errors.Join(cause, ErrNativeWikiNamespaceD1)
+	} else {
+		*result = errors.Join(cause, m.pool.NativeWikiNamespaceD1ReleasedDone(db, kind, cause))
+	}
+	if value != nil {
+		panic(value)
+	}
+}
+
 const (
 	NativeWikiNamespaceD1PhasePrefix NativeWikiNamespaceD1Phase = iota + 1
 	NativeWikiNamespaceD1PhaseFrame

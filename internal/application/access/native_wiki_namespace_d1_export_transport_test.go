@@ -19,6 +19,17 @@ func nativeD1ResultForTest(d *nativeD1NamespaceParent) NativeD1BasicLifetimeResu
 	return NativeD1BasicLifetimeResultForTest{Queries: d.queries, Rows: d.rows, Raw: d.raw, DriverQueries: d.actualDriverQueries, RegisteredRows: d.registeredRows, Headers: d.headerKinds, ZeroFences: d.zeroFenceKinds, Materials: d.materialKinds, Profiles: d.profileKinds, Lifetimes: d.lifetimes}
 }
 
+func NewNativeWikiD1ForTest(root *gorm.DB, ctx context.Context, kb string, ids []string) (*NativeWikiN1ForTest, error) {
+	op, err := prepareNativeDefaultWebNamespaceD1(ctx, root, nativeDefaultNamespaceRequest{KB: kb, Sources: ids})
+	if op == nil {
+		return nil, err
+	}
+	return &NativeWikiN1ForTest{op: op}, err
+}
+func (h *NativeWikiN1ForTest) D1Result() NativeD1BasicLifetimeResultForTest {
+	return nativeD1ResultForTest(h.op.d1)
+}
+
 // BASIC-LIFETIME ONLY. This deliberately does not check a KB/document or
 // complete a namespace, and cannot be used as a namespace acceptance result.
 func RunNativeD1BasicLifetimesForTest(root *gorm.DB, ctx context.Context, kb string) (result NativeD1BasicLifetimeResultForTest, err error) {

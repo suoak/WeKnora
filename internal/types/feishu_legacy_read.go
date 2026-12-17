@@ -154,7 +154,19 @@ func LegacyReadGuardsEnabled(db *gorm.DB) bool {
 
 // Until derived provenance and mixed document ACLs are reliable, an uncertain
 // legacy source closes the whole affected KB. No body is released then filtered.
-func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) error {
+func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) (err error) {
+	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, knowledgeID, kbID)
+		if rootErr != nil {
+			err = rootErr
+			return err
+		}
+		if owned {
+			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, &err)
+		}
+	}
+
 	if err := CheckAssetDocumentRead(db, knowledgeID, kbID); err != nil {
 		return err
 	}
@@ -417,8 +429,15 @@ func loadNativeLegacyManagedTenant(db *gorm.DB, kbID string) (result uint64, err
 	if err := beginNativeWikiKBStep(db, kbID, NativeWikiKBTenant); err != nil {
 		return 0, err
 	}
-	err = db.Raw(`SELECT k.tenant_id FROM knowledge_bases k JOIN tenants t ON t.id=k.tenant_id
+	selected, selectErr := NativeWikiNamespaceD1Selected(db, db.Statement.Context)
+	if selectErr != nil {
+		err = selectErr
+	} else if selected {
+		valid.TenantID, err = readNativeD1ManagedTenant(db, kbID)
+	} else {
+		err = db.Raw(`SELECT k.tenant_id FROM knowledge_bases k JOIN tenants t ON t.id=k.tenant_id
 WHERE k.id=? AND k.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS NULL`, kbID).Scan(&valid).Error
+	}
 	err = endNativeWikiKBStep(db, kbID, NativeWikiKBTenant, err)
 	if err != nil {
 		return 0, err
@@ -430,6 +449,82 @@ WHERE k.id=? AND k.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS 
 		return 0, err
 	}
 	return valid.TenantID, nil
+}
+
+const nativeD1ManagedTenantFrom = `knowledge_bases k JOIN tenants t ON t.id=k.tenant_id`
+const nativeD1ManagedTenantWhere = `k.id=? AND k.deleted_at IS NULL AND t.status='active' AND t.deleted_at IS NULL`
+const nativeD1ManagedTenantMeasure = `SELECT COALESCE(octet_length(k.tenant_id),0) AS n,CASE WHEN typeof(k.tenant_id) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END AS bad FROM ` + nativeD1ManagedTenantFrom + ` WHERE ` + nativeD1ManagedTenantWhere + ` LIMIT 2`
+
+func nativeD1ManagedTenantHeader(db *gorm.DB, kb string, fence bool) (h NativeWikiNamespaceD1Header, result error) {
+	h.Kind = NativeWikiNamespaceD1ManagedTenant
+	query := `SELECT COUNT(*),COALESCE(MAX(n),0),COALESCE(SUM(n),0),COALESCE(SUM(bad),0) FROM (` + nativeD1ManagedTenantMeasure + `) measured`
+	if fence {
+		query = `SELECT COUNT(*) FROM (SELECT 1 FROM ` + nativeD1ManagedTenantFrom + ` WHERE ` + nativeD1ManagedTenantWhere + ` LIMIT 2)`
+	}
+	rows, err := db.Raw(query, kb).Rows()
+	if err != nil {
+		return h, err
+	}
+	defer func() { result = errors.Join(result, rows.Close(), rows.Err()) }()
+	if !rows.Next() {
+		return h, errors.Join(ErrNativeWikiNamespaceD1, rows.Err())
+	}
+	var count, max, total, bad int64
+	if fence {
+		err = rows.Scan(&count)
+	} else {
+		err = rows.Scan(&count, &max, &total, &bad)
+	}
+	if err != nil {
+		return h, err
+	}
+	if count < 0 || max < 0 || total < 0 || bad < 0 {
+		return h, ErrNativeWikiNamespaceD1
+	}
+	h.Count, h.MaxRowBytes, h.TotalBytes, h.BadTypes = uint64(count), uint64(max), uint64(total), uint64(bad)
+	if rows.Next() {
+		return h, ErrNativeWikiNamespaceD1
+	}
+	return h, rows.Err()
+}
+
+func readNativeD1ManagedTenant(db *gorm.DB, kb string) (tenant uint64, err error) {
+	t, err := CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1ManagedTenant)
+	if err != nil {
+		return 0, err
+	}
+	if err = t.HeaderBegin(); err != nil {
+		return 0, err
+	}
+	h, cause := nativeD1ManagedTenantHeader(db, kb, false)
+	p, err := t.HeaderDone(h, cause)
+	if err != nil {
+		return 0, errors.Join(cause, err)
+	}
+	if h.Count == 0 {
+		if err = t.HeaderBegin(); err != nil {
+			return 0, err
+		}
+		f, cause := nativeD1ManagedTenantHeader(db, kb, true)
+		p, err = t.HeaderDone(f, cause)
+		if err != nil {
+			return 0, errors.Join(cause, err)
+		}
+	}
+	if err = t.MaterialBegin(p); err != nil {
+		return 0, err
+	}
+	var valid struct{ TenantID uint64 }
+	aggregate := `SELECT COUNT(*) AS c,COALESCE(MAX(n),0) AS mx,COALESCE(SUM(n),0) AS total,COALESCE(SUM(bad),0) AS bad FROM (` + nativeD1ManagedTenantMeasure + `) measured`
+	read := db.Raw(`SELECT k.tenant_id FROM `+nativeD1ManagedTenantFrom+` WHERE `+nativeD1ManagedTenantWhere+` AND EXISTS(SELECT 1 FROM (`+aggregate+`) gate WHERE gate.c=? AND gate.mx=? AND gate.total=? AND gate.bad=0 AND gate.mx<=?) LIMIT 2`, kb, kb, h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit).Scan(&valid)
+	cause = read.Error
+	if cause == nil && uint64(read.RowsAffected) != h.Count {
+		cause = fmt.Errorf("%w: managed tenant count drift", ErrNativeWikiNamespaceD1)
+	}
+	if err = t.MaterialDone(cause); err != nil {
+		return 0, errors.Join(cause, err)
+	}
+	return valid.TenantID, cause
 }
 
 func checkNativeLegacyDocumentDenied(db *gorm.DB, knowledgeID, kbID string) (err error) {

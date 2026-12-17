@@ -114,6 +114,12 @@ func (op *nativeDefaultNamespaceOperation) completeNamespace() (err error) {
 		return err
 	}
 	rootScratchContext := types.WithLegacyReadScope(op.original)
+	if op.d1 != nil {
+		if err = op.openD1Fresh(); err != nil {
+			return err
+		}
+		rootScratchContext = op.d1.ctx
+	}
 	if err = op.validateOriginalScope(rootScratchContext); err != nil {
 		return err
 	}
@@ -136,17 +142,33 @@ func (op *nativeDefaultNamespaceOperation) completeNamespace() (err error) {
 	// Explicit field construction: scratch shares only immutable native original
 	// collaborators and owns all maps/mutex/channel; no service/scope lock copies.
 	scratch := &WebKnowledgeReadScope{nativeMaterials: &nativeDefaultMaterialRecords{expected: maps.Clone(op.expectedMaterials), observed: map[string]string{}}, workspaces: op.workspaces, kbs: maps.Clone(op.originKBs), lookup: op.scope.lookup, policy: nil, documents: op.scope.documents, selections: cloneNativeSelections(op.originSelections), observed: maps.Clone(union), graphSlots: make(chan struct{}, 4)}
+	scratch.d1 = op.d1
 	if err = scratch.ValidateOutput(rootScratchContext); err != nil {
 		return err
 	}
-	if err = op.legacy.CheckReleased(op.root, op.original); err != nil {
+	if op.d1 != nil {
+		err = op.checkD1ReleasedLegacy(rootScratchContext)
+	} else {
+		err = op.legacy.CheckReleased(op.root, op.original)
+	}
+	if err != nil {
 		return err
+	}
+	if op.d1 != nil {
+		if err = op.closeD1Fresh(nil); err != nil {
+			return err
+		}
 	}
 	if err = op.checkBinding(op.original); err != nil {
 		return err
 	}
 	if err = op.owner.provenance.n.inventory.Check(op.root, true); err != nil {
 		return err
+	}
+	if op.d1 != nil {
+		if err = op.d1.base.Err(); err != nil {
+			return err
+		}
 	}
 	prepared, err := types.PrepareNativeNamespaceLegacyUnion(op.legacy)
 	if err != nil {
@@ -183,6 +205,9 @@ func (op *nativeDefaultNamespaceOperation) completeNamespace() (err error) {
 	prepared.FinishPrepared()
 	s.observedMu.Unlock()
 	op.finished.Store(true)
+	if op.d1 != nil {
+		op.d1.cancel()
+	}
 	return nil
 }
 

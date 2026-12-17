@@ -126,6 +126,18 @@ func PrivateKBGuardsEnabled(db *gorm.DB) bool {
 
 // PrivateKBOwner loads the persisted owner; an ordinary KB has no private owner.
 func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
+	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedOwner, "", kb)
+		if rootErr != nil {
+			err = rootErr
+			return "", err
+		}
+		if owned {
+			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedOwner, &err)
+		}
+	}
+
 	started, beginErr := beginNativeNBusiness(db, "", kb, NativeWikiNamespaceNOwnerBusiness)
 	if beginErr != nil {
 		return "", beginErr
@@ -247,6 +259,18 @@ WHERE gate.n_count=? AND gate.max_bytes=? AND gate.total_bytes=? AND gate.bad_ty
 
 // CheckPrivateKBRead rejects callers other than the persisted human owner.
 func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
+	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedPrivate, knowledge, kb)
+		if rootErr != nil {
+			err = rootErr
+			return err
+		}
+		if owned {
+			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedPrivate, &err)
+		}
+	}
+
 	started, beginErr := beginNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNPrivateBusiness)
 	if beginErr != nil {
 		return beginErr

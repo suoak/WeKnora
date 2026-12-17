@@ -51,6 +51,20 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 		return &types.WikiMetadataReadBudgetError{}
 	}
 	parent.queries++
+	if c.n.released >= types.NativeWikiNamespaceD1ReleasedAlive && c.n.released <= types.NativeWikiNamespaceD1ReleasedDenied && c.n.read != nil && !c.n.read.attempted {
+		if err := parent.reserve(1024+64+8, 1); err != nil {
+			return err
+		}
+		kind := types.NativeWikiNamespaceD1LegacyAlive
+		if c.n.released == types.NativeWikiNamespaceD1ReleasedInvalid {
+			kind = types.NativeWikiNamespaceD1LegacyInvalidSourceUnion
+		}
+		if c.n.released == types.NativeWikiNamespaceD1ReleasedDenied {
+			kind = types.NativeWikiNamespaceD1LegacyDeniedBatch
+		}
+		parent.materialKinds[kind]++
+		return p.nAdmitQueryLocked(c)
+	}
 	if c.n.read != nil && !c.n.read.attempted {
 		columns := uint64(1)
 		scalar := false
@@ -135,6 +149,10 @@ func d1Frontier(kind types.NativeWikiNamespaceD1Kind) (uint64, uint64) {
 		return 1, 30
 	case types.NativeWikiNamespaceD1AssetVersion:
 		return 1, 3
+	case types.NativeWikiNamespaceD1ManagedTenant:
+		return 1, 1
+	case types.NativeWikiNamespaceD1ObservedAssetVersions:
+		return 4096, 4
 	case types.NativeWikiNamespaceD1KnowledgeBaseClock, types.NativeWikiNamespaceD1KnowledgeBaseAddition:
 		return 1, 1
 	default:
@@ -172,7 +190,13 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 	if kind == types.NativeWikiNamespaceD1Document && c.role == NativeWikiNamespaceDocuments && c.n.read != nil && c.n.read.kind == 0 {
 		roleOK = true
 	}
-	if kind == types.NativeWikiNamespaceD1AssetVersion && c.role == NativeWikiNamespaceDocuments && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNAssetSQL {
+	if kind == types.NativeWikiNamespaceD1AssetVersion && (c.role == NativeWikiNamespaceDocuments || c.n.released == types.NativeWikiNamespaceD1ReleasedSource) && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNAssetSQL {
+		roleOK = true
+	}
+	if kind == types.NativeWikiNamespaceD1ManagedTenant && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNTenantSQL {
+		roleOK = true
+	}
+	if kind == types.NativeWikiNamespaceD1ObservedAssetVersions && c.n.released == types.NativeWikiNamespaceD1ReleasedAssets && c.n.read != nil && c.n.read.kind == 0 {
 		roleOK = true
 	}
 	if !roleOK {

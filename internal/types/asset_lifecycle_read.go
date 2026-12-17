@@ -146,7 +146,7 @@ func AssetLifecycleGuardsEnabled(db *gorm.DB) bool {
 
 // CheckAssetObservedVersions prevents a trash/restore cycle from validating an
 // earlier response merely because the asset is active again by output time.
-func CheckAssetObservedVersions(db *gorm.DB) error {
+func CheckAssetObservedVersions(db *gorm.DB) (err error) {
 	if !AssetLifecycleGuardsEnabled(db) {
 		return nil
 	}
@@ -171,6 +171,18 @@ func CheckAssetObservedVersions(db *gorm.DB) error {
 	for id := range observed {
 		ids = append(ids, id)
 	}
+	if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+		owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, "", "")
+		if rootErr != nil {
+			err = rootErr
+			return err
+		}
+		if owned {
+			defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, &err)
+		}
+	}
+
 	var rows []struct {
 		ID       string
 		TenantID uint64
@@ -181,10 +193,57 @@ func CheckAssetObservedVersions(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
-	if err := db.Raw(`SELECT k.id,k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
+	query := `SELECT k.id,k.tenant_id,k.knowledge_base_id AS kb_id,COALESCE(a.version,0) AS version
 FROM knowledges k LEFT JOIN knowledge_asset_lifecycles a ON a.tenant_id=k.tenant_id AND a.knowledge_id=k.id
-WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (`+
-		source.SQL+`)`, ids).Scan(&rows).Error; err != nil {
+WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (` +
+		source.SQL + `)`
+	args := []any{ids}
+	var terminal NativeWikiNamespaceD1Terminal
+	var header NativeWikiNamespaceD1Header
+	selected, err := NativeWikiNamespaceD1Selected(db, db.Statement.Context)
+	if err != nil {
+		return err
+	}
+	if selected {
+		terminal, err = CheckNativeWikiNamespaceD1RepositoryRead(db, db.Statement.Context, NativeWikiNamespaceD1ObservedAssetVersions)
+		if err != nil {
+			return err
+		}
+		if err = terminal.HeaderBegin(); err != nil {
+			return err
+		}
+		h, cause := nativeD1ObservedAssetHeader(db, ids, false)
+		header = h
+		p, readErr := terminal.HeaderDone(h, cause)
+		if readErr != nil {
+			return errors.Join(cause, readErr)
+		}
+		if h.Count == 0 {
+			if err = terminal.HeaderBegin(); err != nil {
+				return err
+			}
+			f, cause := nativeD1ObservedAssetHeader(db, ids, true)
+			p, readErr = terminal.HeaderDone(f, cause)
+			if readErr != nil {
+				return errors.Join(cause, readErr)
+			}
+		}
+		if err = terminal.MaterialBegin(p); err != nil {
+			return err
+		}
+		aggregate := `SELECT COUNT(*) AS c,COALESCE(MAX(n),0) AS mx,COALESCE(SUM(n),0) AS total,COALESCE(SUM(bad),0) AS bad FROM (` + nativeD1ObservedAssetMeasure + ` AND (` + source.SQL + `) LIMIT 4097) measured`
+		query += ` AND EXISTS(SELECT 1 FROM (` + aggregate + `) gate WHERE gate.c=? AND gate.mx=? AND gate.total=? AND gate.bad=0 AND gate.mx<=?) LIMIT 4097`
+		args = append(args, ids, h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit)
+	}
+	read := db.Raw(query, args...).Scan(&rows)
+	err = read.Error
+	if selected {
+		if err == nil && uint64(read.RowsAffected) != header.Count {
+			err = fmt.Errorf("%w: observed asset count drift", ErrNativeWikiNamespaceD1)
+		}
+		err = errors.Join(err, terminal.MaterialDone(err))
+	}
+	if err != nil {
 		return err
 	}
 	current := make(map[string]assetReadVersion, len(rows))
@@ -197,6 +256,45 @@ WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'
 		}
 	}
 	return nil
+}
+
+const nativeD1ObservedAssetMeasure = `SELECT COALESCE(octet_length(k.id),0)+` + nativeD1AssetSize + ` AS n,CASE WHEN typeof(k.id) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END+` + nativeD1AssetBad + ` AS bad FROM ` + nativeD1AssetFrom + ` WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active'`
+
+func nativeD1ObservedAssetHeader(db *gorm.DB, ids []string, fence bool) (h NativeWikiNamespaceD1Header, result error) {
+	h.Kind = NativeWikiNamespaceD1ObservedAssetVersions
+	source, err := AssetSourceReadPredicate(db, "k")
+	if err != nil {
+		return h, err
+	}
+	query := `SELECT COUNT(*),COALESCE(MAX(n),0),COALESCE(SUM(n),0),COALESCE(SUM(bad),0) FROM (` + nativeD1ObservedAssetMeasure + ` AND (` + source.SQL + `) LIMIT 4097) measured`
+	if fence {
+		query = `SELECT COUNT(*) FROM (SELECT 1 FROM ` + nativeD1AssetFrom + ` WHERE k.id IN ? AND k.deleted_at IS NULL AND COALESCE(a.state,'active')='active' AND (` + source.SQL + `) LIMIT 4097)`
+	}
+	rows, err := db.Raw(query, ids).Rows()
+	if err != nil {
+		return h, err
+	}
+	defer func() { result = errors.Join(result, rows.Close(), rows.Err()) }()
+	if !rows.Next() {
+		return h, errors.Join(ErrNativeWikiNamespaceD1, rows.Err())
+	}
+	var count, max, total, bad int64
+	if fence {
+		err = rows.Scan(&count)
+	} else {
+		err = rows.Scan(&count, &max, &total, &bad)
+	}
+	if err != nil {
+		return h, err
+	}
+	if count < 0 || max < 0 || total < 0 || bad < 0 {
+		return h, ErrNativeWikiNamespaceD1
+	}
+	h.Count, h.MaxRowBytes, h.TotalBytes, h.BadTypes = uint64(count), uint64(max), uint64(total), uint64(bad)
+	if rows.Next() {
+		return h, ErrNativeWikiNamespaceD1
+	}
+	return h, rows.Err()
 }
 
 // CheckAssetDocumentRead covers direct-ID/hydrated reads and final response

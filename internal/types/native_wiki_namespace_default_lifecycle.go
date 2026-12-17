@@ -30,6 +30,9 @@ type (
 		local            any
 		pool             nativeNamespaceNLifecyclePool
 		d1               NativeWikiNamespaceD1Phase
+		d1Released       *NativeDefaultLegacyObservationBinding
+		d1ReleasedData   *nativeDefaultLegacyData
+		d1Origin         *nativeNMarker
 	}
 )
 type nativeNCarrier struct{ marker *nativeNMarker }
@@ -107,6 +110,8 @@ type (
 		NativeWikiNamespaceD1HeaderDone(*gorm.DB, NativeWikiNamespaceD1Header, error) (NativeWikiNamespaceD1Predicate, error)
 		NativeWikiNamespaceD1MaterialBegin(*gorm.DB, NativeWikiNamespaceD1Predicate) error
 		NativeWikiNamespaceD1MaterialDone(*gorm.DB, NativeWikiNamespaceD1Kind, error) error
+		NativeWikiNamespaceD1ReleasedBegin(*gorm.DB, NativeWikiNamespaceD1Released, string, string) (bool, error)
+		NativeWikiNamespaceD1ReleasedDone(*gorm.DB, NativeWikiNamespaceD1Released, error) error
 	}
 )
 
@@ -173,7 +178,7 @@ func CheckNativeWikiNamespaceNEnrollment(db *gorm.DB, i *NativeWikiKBGuardInvent
 	ctx := db.Statement.Context
 	m, ok := ctx.Value(nativeNContextKey{}).(*nativeNMarker)
 	c, cok := db.Plugins[nativeNEnrollmentKey].(*nativeNCarrier)
-	if !ok || m == nil || m.inventory != i || !cok || c == nil || c.marker != m || m.pool == nil {
+	if !ok || m == nil || m.inventory != i || !cok || c == nil || (c.marker != m && (m.d1Released == nil || m.d1Origin != c.marker || m.d1 != NativeWikiNamespaceD1PhasePrefix && m.d1 != NativeWikiNamespaceD1PhaseFresh)) || m.pool == nil {
 		return ErrNativeWikiNamespaceN
 	}
 	if err := nativeNRefuseCapabilities(ctx); err != nil {

@@ -257,7 +257,21 @@ func (b *NativeDefaultLegacyObservationBinding) CheckReleased(root *gorm.DB, ctx
 		return err
 	}
 	scratch := union.scope()
-	check := root.WithContext(context.WithValue(ctx, legacyReadScopeContextKey, scratch))
+	checkContext := context.WithValue(ctx, legacyReadScopeContextKey, scratch)
+	m, _ := root.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	if m != nil && m.d1 != 0 {
+		if err := CheckNativeWikiNamespaceNEnrollment(root, m.inventory); err != nil {
+			return err
+		}
+		if m.legacy != b.fork || m.d1 != NativeWikiNamespaceD1PhasePrefix && m.d1 != NativeWikiNamespaceD1PhaseFresh || len(union.wiki) != 0 {
+			return ErrNativeWikiNamespaceD1
+		}
+		copy := *m
+		copy.legacy, copy.d1Origin, copy.d1Released, copy.d1ReleasedData = scratch, m, b, &union
+		checkContext = context.WithValue(context.WithValue(root.Statement.Context, legacyReadScopeContextKey, scratch), nativeNContextKey{}, &copy)
+	}
+
+	check := root.WithContext(checkContext)
 	for key, binding := range union.bindings {
 		if key.Kind == NativeWikiNamespaceNKBRecord || key.Kind == NativeWikiNamespaceNPrivateRecord {
 			owner, err := PrivateKBOwner(check, binding.KB)
@@ -273,6 +287,48 @@ func (b *NativeDefaultLegacyObservationBinding) CheckReleased(root *gorm.DB, ctx
 		return err
 	}
 	return b.Check()
+}
+
+// Pure membership check against the actual captured original+fork union. The
+// owner additionally checks the exact pool, binding, phase and call state.
+func CheckNativeWikiNamespaceD1ReleasedTerminal(db *gorm.DB, b *NativeDefaultLegacyObservationBinding, kind NativeWikiNamespaceD1Released, id, kb string) error {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil || b == nil {
+		return ErrNativeWikiNamespaceD1
+	}
+	if err := b.Check(); err != nil {
+		return err
+	}
+	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	if m == nil || m.d1Released != b || m.d1ReleasedData == nil || m.d1Origin == nil || m.d1Origin.legacy != b.fork || m.legacy != db.Statement.Context.Value(legacyReadScopeContextKey) || len(m.d1ReleasedData.wiki) != 0 {
+		return ErrNativeWikiNamespaceD1
+	}
+	d := m.d1ReleasedData
+	allowed := false
+	switch kind {
+	case NativeWikiNamespaceD1ReleasedOwner:
+		for key, v := range d.bindings {
+			if (key.Kind == NativeWikiNamespaceNKBRecord || key.Kind == NativeWikiNamespaceNPrivateRecord) && v.KB == kb && id == "" {
+				allowed = true
+				break
+			}
+		}
+	case NativeWikiNamespaceD1ReleasedAssets:
+		allowed = id == "" && kb == "" && len(d.assets) != 0
+	case NativeWikiNamespaceD1ReleasedSource:
+		allowed = id != "" && (d.documents[id] == kb || d.handoffs[id] == kb)
+	case NativeWikiNamespaceD1ReleasedHandoff:
+		allowed = id != "" && d.handoffs[id] == kb
+	case NativeWikiNamespaceD1ReleasedPrivate:
+		allowed = id == "" && (d.kb[kb] || d.metadata[kb])
+	case NativeWikiNamespaceD1ReleasedAlive:
+		allowed = id == "" && d.metadata[kb]
+	case NativeWikiNamespaceD1ReleasedInvalid, NativeWikiNamespaceD1ReleasedDenied:
+		allowed = id == "" && kb == "" && len(d.kb) != 0
+	}
+	if !allowed {
+		return ErrNativeWikiNamespaceD1
+	}
+	return nil
 }
 
 type NativeDefaultLegacyPreparedMerge struct {

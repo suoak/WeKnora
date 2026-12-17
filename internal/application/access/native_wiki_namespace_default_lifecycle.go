@@ -38,6 +38,8 @@ type (
 		binding types.NativeWikiNamespaceNBinding
 	}
 	nativeDefaultNamespaceCall struct {
+		released                                   types.NativeWikiNamespaceD1Released
+		releasedConfig                             *gorm.Config
 		d1                                         []*nativeD1TerminalState
 		docStamp                                   string
 		handoffVerified                            bool
@@ -112,7 +114,11 @@ func (p *nativeA0Pool) nCheckContext(ctx context.Context) error {
 	if err := n.inventory.Check(p.provenance.root, true); err != nil {
 		return err
 	}
-	db := &gorm.DB{Config: p.provenance.frameConfig, Statement: &gorm.Statement{Context: ctx, ConnPool: p}}
+	config := p.provenance.frameConfig
+	if c, _ := ctx.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call); c != nil && c.state == p.state && c.ctx == ctx && c.n != nil && c.n.released != 0 {
+		config = c.n.releasedConfig
+	}
+	db := &gorm.DB{Config: config, Statement: &gorm.Statement{Context: ctx, ConnPool: p}}
 	if err := types.CheckNativeWikiNamespaceNEnrollment(db, n.inventory); err != nil {
 		return err
 	}
@@ -860,6 +866,19 @@ func nativeNChildAllowed(c *NativeWikiNamespaceA0Call, n *nativeDefaultNamespace
 		return false
 	}
 	if len(n.stack) == 0 {
+		if n.released != 0 {
+			switch n.released {
+			case types.NativeWikiNamespaceD1ReleasedOwner:
+				return kind == types.NativeWikiNamespaceNOwnerBusiness && n.hookChildren[kind] == 0
+			case types.NativeWikiNamespaceD1ReleasedPrivate:
+				return kind == types.NativeWikiNamespaceNPrivateBusiness && n.hookChildren[kind] == 0
+			case types.NativeWikiNamespaceD1ReleasedSource:
+				return (kind == types.NativeWikiNamespaceNAssetBusiness || kind == types.NativeWikiNamespaceNSourceBusiness) && n.hookChildren[kind] == 0
+			case types.NativeWikiNamespaceD1ReleasedHandoff:
+				return kind == types.NativeWikiNamespaceNHandoffBusiness && n.hookChildren[kind] == 0
+			}
+			return false
+		}
 		if kind == types.NativeWikiNamespaceNAssetBusiness || kind == types.NativeWikiNamespaceNSourceBusiness {
 			return true
 		}

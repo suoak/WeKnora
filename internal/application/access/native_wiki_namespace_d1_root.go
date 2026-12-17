@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/gorm"
 )
 
 func newNativeD1Parent(ctx context.Context, s *WebKnowledgeReadScope, r nativeDefaultNamespaceRequest) (*nativeD1NamespaceParent, error) {
@@ -147,9 +149,141 @@ func (op *nativeDefaultNamespaceOperation) closeD1Fresh(cause error) error {
 	return op.owner.close(cause == nil, cause)
 }
 func (op *nativeDefaultNamespaceOperation) checkD1ReleasedLegacy(ctx context.Context) error {
-	// INCOMPLETE: fixed root-only legacy terminal grammar is still required.
-	// Do not use the original root or manufacture successful observation checks.
-	return errors.Join(types.ErrNativeWikiNamespaceD1, ctx.Err())
+	if op.d1 == nil || op.owner == nil || !op.owner.state.rootRead || ctx != op.d1.ctx {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	if err := op.checkBinding(ctx); err != nil {
+		return err
+	}
+	return op.legacy.CheckReleased(op.owner.frame, op.original)
+}
+
+func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind types.NativeWikiNamespaceD1Released, id, kb string) (bool, error) {
+	if p == nil || p.state == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.d1 == nil || db == nil || db.Statement == nil || db.Config == nil || db.ConnPool != p || db.Statement.ConnPool != p {
+		return false, types.ErrNativeWikiNamespaceD1
+	}
+	s, op := p.state, p.provenance.n.check
+	ctx := db.Statement.Context
+	if !s.rootRead || op.owner == nil || op.owner.state != s || op.d1.owner != op.owner || op.d1.phase == types.NativeWikiNamespaceD1PhaseFrame {
+		return false, p.nPoison(types.ErrNativeWikiNamespaceD1)
+	}
+	if c, _ := ctx.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call); c != nil {
+		_, err := p.nCall(db)
+		if err != nil || c.n.released == 0 {
+			return false, errors.Join(err, p.nPoison(types.ErrNativeWikiNamespaceD1))
+		}
+		return false, nil
+	}
+	if err := types.CheckNativeWikiNamespaceNEnrollment(db, op.d1.inventory); err != nil {
+		return false, p.nPoison(err)
+	}
+	if err := types.CheckNativeWikiNamespaceD1ReleasedTerminal(db, op.legacy, kind, id, kb); err != nil {
+		return false, p.nPoison(err)
+	}
+	if err := op.checkBinding(ctx); err != nil {
+		return false, p.nPoison(err)
+	}
+	if ctx.Value(nativeA0FrameKey{}) != s.identity {
+		return false, p.nPoison(ErrForbidden)
+	}
+	n := &nativeDefaultNamespaceCall{released: kind, releasedConfig: db.Config, id: id, kb: kb, tenant: op.originKBs[kb], queryCap: 1, entered: true}
+	if kind == types.NativeWikiNamespaceD1ReleasedSource {
+		n.docStamp = op.expectedMaterials[id]
+	}
+	switch kind {
+	case types.NativeWikiNamespaceD1ReleasedOwner:
+		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNOwnerSQL}
+	case types.NativeWikiNamespaceD1ReleasedPrivate:
+		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL}
+		n.queryCap = 2
+	case types.NativeWikiNamespaceD1ReleasedSource:
+		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNAssetSQL, types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNClassificationSQL, types.NativeWikiNamespaceNHandoffSQL, types.NativeWikiNamespaceNTenantSQL, types.NativeWikiNamespaceNDeniedSQL}
+		n.queryCap = 8
+		if types.LocalSourceContentRead(ctx) {
+			n.sequence = append(n.sequence[:4], types.NativeWikiNamespaceNLocalSQL)
+			n.queryCap = 5
+		}
+	case types.NativeWikiNamespaceD1ReleasedHandoff:
+		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNHandoffSQL}
+	case types.NativeWikiNamespaceD1ReleasedAssets, types.NativeWikiNamespaceD1ReleasedAlive, types.NativeWikiNamespaceD1ReleasedInvalid, types.NativeWikiNamespaceD1ReleasedDenied:
+		n.read = &nativeDefaultNamespaceRead{}
+	default:
+		return false, p.nPoison(types.ErrNativeWikiNamespaceD1)
+	}
+	callCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(s.ctx, cancel)
+	c := &NativeWikiNamespaceA0Call{n: n, identity: s.identity, state: s, role: NativeWikiNamespaceA0Role(6), cancel: func() { cancel(); stop() }}
+	c.ctx = context.WithValue(callCtx, nativeA0CallKey{}, c)
+	s.mu.Lock()
+	if s.phase != nativeA0Active || s.current != nil || s.driverInFlight != 0 || s.rootBusy || s.pendingBegin || s.tx != nil || s.poison != nil || ctx.Err() != nil || op.webPending != nil || s.namespaceUses != 0 {
+		cause := errors.Join(types.ErrNativeWikiNamespaceD1, s.poison, ctx.Err())
+		s.poison = errors.Join(s.poison, cause)
+		s.mu.Unlock()
+		c.cancel()
+		return false, cause
+	}
+	s.current, s.rootBusy, c.admitting = c, true, true
+	s.mu.Unlock()
+	if err := s.beginD1Call(c); err != nil {
+		return false, p.abortD1Admission(c, err)
+	}
+	s.mu.Lock()
+	valid := s.current == c && s.phase == nativeA0Active && s.tx != nil && !s.pendingBegin && s.rootBusy && s.poison == nil && c.ctx.Err() == nil
+	cause := errors.Join(s.poison, c.ctx.Err())
+	if valid {
+		c.admitting = false
+	}
+	s.mu.Unlock()
+	if !valid {
+		return false, p.abortD1Admission(c, errors.Join(cause, ErrNativeWikiNamespaceExpired))
+	}
+	db.Statement.Context = c.ctx
+	return true, nil
+}
+
+func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedDone(db *gorm.DB, kind types.NativeWikiNamespaceD1Released, cause error) error {
+	if db == nil || db.Statement == nil || db.ConnPool != p || db.Statement.ConnPool != p {
+		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
+	}
+	c, _ := db.Statement.Context.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call)
+	if c == nil || c.state != p.state || c.ctx != db.Statement.Context || c.n == nil || c.n.released != kind || !nativeA0IdentityValid(p.state, c.identity) {
+		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
+	}
+	p.state.mu.Lock()
+	current := p.state.current == c && !c.finished && !c.finishing
+	cause = errors.Join(cause, p.state.poison)
+	p.state.mu.Unlock()
+	if !current {
+		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
+	}
+	if cause == nil && c.n.read != nil {
+		cause = errors.Join(cause, p.nConsume(db, 0, cause))
+	}
+	s := p.state
+	s.mu.Lock()
+	if cause == nil {
+		valid := true
+		switch kind {
+		case types.NativeWikiNamespaceD1ReleasedOwner:
+			valid = c.n.hookChildren[types.NativeWikiNamespaceNOwnerBusiness] == 1
+		case types.NativeWikiNamespaceD1ReleasedPrivate:
+			valid = c.n.hookChildren[types.NativeWikiNamespaceNPrivateBusiness] == 1
+		case types.NativeWikiNamespaceD1ReleasedSource:
+			valid = c.n.hookChildren[types.NativeWikiNamespaceNAssetBusiness] == 1 && c.n.hookChildren[types.NativeWikiNamespaceNSourceBusiness] == 1
+		case types.NativeWikiNamespaceD1ReleasedHandoff:
+			valid = c.n.hookChildren[types.NativeWikiNamespaceNHandoffBusiness] == 1
+		}
+		if !valid {
+			cause = types.ErrNativeWikiNamespaceD1
+		}
+	}
+	c.n.exited, c.n.returned = true, true
+	s.mu.Unlock()
+	result := c.Finish(cause)
+	if result != nil {
+		return fmt.Errorf("D1 released terminal %d id=%q kb=%q: %w", kind, c.n.id, c.n.kb, result)
+	}
+	return nil
 }
 
 type nativeD1TxRequest struct {
