@@ -118,8 +118,14 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 		valid := s.phase == nativeA0Active && s.tx != nil && s.poison == nil && c != nil && c.n != nil && c.ctx == ctx && ctx.Value(nativeA0CallKey{}) == c
 		if valid {
 			if view, ok := types.NativeEnabledKnowledgeHookOf(frame); ok {
-				valid = view.Frame == op.owner.frame && view.View != nil && frame.Config == view.View.Config && frame.Statement != nil && frame.Statement.DB == view.View && frame.Statement == view.Statement &&
-					c.n.enabledD1Scan != nil && c.n.enabledD1Scan.afterQuery && c.n.enabledD1Scan.hookEntered && !c.n.enabledD1Scan.hookExited && c.n.enabledD1Scan.hookDB == frame && p.enabledWitnessHookLocked(c, frame, view)
+				// The exact GORM hook tx has a copied Config (never the frame or
+				// issued-view Config) and shares the exact scan Statement whose
+				// DB points to the issued scan view. Only the live witness bound
+				// to that hook DB inside the adapter interval admits it.
+				valid = view.Frame == op.owner.frame && view.View != nil && frame.Config != view.View.Config && frame.Statement != nil &&
+					frame.Statement == view.Statement && frame.Statement.DB == view.View &&
+					c.n.enabledD1Scan != nil && c.n.enabledD1Scan.afterQuery && c.n.enabledD1Scan.hookEntered && !c.n.enabledD1Scan.hookExited &&
+					c.n.enabledD1Scan.hookDB == frame && p.enabledWitnessHookLocked(c, frame, view)
 			} else {
 				valid = frame.Statement.ConnPool == p && frame.ConnPool == p && p.enabledHookDerivedLocked(c, frame)
 			}
