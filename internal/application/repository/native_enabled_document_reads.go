@@ -86,13 +86,20 @@ func prepareNativeEnabledMaterial(q *gorm.DB, kind types.NativeEnabledStep) (*go
 		q = q.Model(&types.APIKeyTenantScope{}).Order("api_key_tenant_scopes.id")
 	}
 	size, bad := nativeEnabledStepSize(columns)
-	source := q.Session(&gorm.Session{}).Select(size + " AS n," + bad + " AS bad")
+	// These finite, private views remain in the already-issued snapshot
+	// Config domain. A caller-created Session is never enrolled by this code.
+	view := func(options *gorm.Session) *gorm.DB {
+		clone := q.Session(options)
+		clone.Config = q.Config
+		return clone
+	}
+	source := view(&gorm.Session{}).Select(size + " AS n," + bad + " AS bad")
 	if first {
 		source = source.Limit(1)
 	}
 	material := &nativeEnabledMaterial{tx: q, kind: kind}
 	for fence := 0; fence < 2; fence++ {
-		rows, cause := q.Session(&gorm.Session{NewDB: true}).Table("(?) AS measured", source).
+		rows, cause := view(&gorm.Session{NewDB: true}).Table("(?) AS measured", source).
 			Select("COUNT(*),COALESCE(MAX(n),0),COALESCE(SUM(n),0),COALESCE(SUM(bad),0)").Rows()
 		if cause == nil {
 			if !rows.Next() {
@@ -118,7 +125,7 @@ func prepareNativeEnabledMaterial(q *gorm.DB, kind types.NativeEnabledStep) (*go
 	if err = types.BeginNativeEnabledStepMaterial(q, kind); err != nil {
 		return nil, nil, err
 	}
-	return q.Session(&gorm.Session{}).Select(projection).Where(d1OuterWholeGate, source, material.header.Count,
+	return view(&gorm.Session{}).Select(projection).Where(d1OuterWholeGate, source, material.header.Count,
 		material.header.MaxRowBytes, material.header.TotalBytes, uint64(16<<20)), material, nil
 }
 
@@ -301,7 +308,8 @@ func (r *nativeEnabledPolicyStore) snapshot(ctx context.Context, user string, ke
 	if r == nil || r.original == nil || r.frame == nil {
 		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
 	}
-	call, err := access.BeginNativeEnabledSnapshot(r.frame, ctx, r, user, key, kb, published)
+	snapshot := r.frame.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true})
+	call, err := access.BeginNativeEnabledSnapshot(r.frame, snapshot, ctx, r, user, key, kb, published)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +329,7 @@ func (r *nativeEnabledPolicyStore) snapshot(ctx context.Context, user string, ke
 	// Cold canonical computation is intentional: the original shared cache is
 	// neither copied nor used to omit a required owned consumer.
 	native := &EnterpriseAccessRepository{db: r.frame}
-	result, err = native.readSnapshotModeOnOwnedTx(call.ReadContext(), r.frame.WithContext(call.ReadContext()), user, key, kb, false, published)
+	result, err = native.readSnapshotModeOnOwnedTx(call.ReadContext(), snapshot, user, key, kb, false, published)
 	return
 }
 

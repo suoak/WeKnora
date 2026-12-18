@@ -804,6 +804,10 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		c.n.enabledCompletion = nil
 		c.n.enabledD1Scan = nil
 		c.n.enabledD1AfterQuery = nil
+		if c.n.enabledLoad != nil {
+			c.n.enabledLoad.snapshot = nil
+			c.n.enabledLoad.config = nil
+		}
 		for _, terminal := range c.n.d1 {
 			terminal.enabled = nil
 		}

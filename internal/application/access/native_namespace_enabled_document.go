@@ -99,6 +99,7 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 		return types.ErrNativeWikiNamespaceD1
 	}
 	hookFrame := false
+	snapshotFrame := false
 	if frame == op.owner.frame {
 		if frame.Config != p.provenance.frameConfig || frame.Statement.DB != frame || frame.Statement.Context != p.state.ctx {
 			return types.ErrNativeWikiNamespaceD1
@@ -127,14 +128,15 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 					c.n.enabledD1Scan != nil && c.n.enabledD1Scan.afterQuery && c.n.enabledD1Scan.hookEntered && !c.n.enabledD1Scan.hookExited &&
 					c.n.enabledD1Scan.hookDB == frame && p.enabledWitnessHookLocked(c, frame, view)
 			} else {
-				valid = frame.Statement.ConnPool == p && frame.ConnPool == p && p.enabledHookDerivedLocked(c, frame)
+				snapshotFrame = p.enabledSnapshotViewLocked(c, frame)
+				valid = snapshotFrame || frame.Statement.ConnPool == p && frame.ConnPool == p && p.enabledHookDerivedLocked(c, frame)
 			}
 		}
 		s.mu.Unlock()
 		if !valid {
 			return types.ErrNativeWikiNamespaceD1
 		}
-		hookFrame = true
+		hookFrame = !snapshotFrame
 	}
 	if err := p.nCheckContext(ctx); err != nil {
 		return err
@@ -229,10 +231,18 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 		return fail()
 	}
 	if owner := p.provenance.n.enabled.owner; owner == nil || frame != owner.frame {
-		// Only the fixed scalar child kinds may be issued from the exact
-		// causal hook tx while the parent scan remains armed and unanswered.
-		if !nativeEnabledHookChildKind(kind) || n.enabledD1Scan == nil || !n.enabledD1Scan.afterQuery || n.enabledD1Scan.hookDB != frame || !n.enabledD1Scan.hookEntered || n.enabledD1Scan.hookExited || frame.Statement != n.enabledD1Scan.statement || view != frame || view.Statement != n.enabledD1Scan.statement || view.Statement.Context != ctx || view.Statement.ConnPool != p {
-			return fail()
+		if p.enabledSnapshotViewLocked(c, frame) {
+			// Only the original snapshot's private-KB guard may issue a D1
+			// child. Its exact read kind is checked again below.
+			if kind != types.NativeWikiNamespaceD1PrivateOwner {
+				return fail()
+			}
+		} else {
+			// Only the fixed scalar child kinds may be issued from the exact
+			// causal hook tx while the parent scan remains armed and unanswered.
+			if !nativeEnabledHookChildKind(kind) || n.enabledD1Scan == nil || !n.enabledD1Scan.afterQuery || n.enabledD1Scan.hookDB != frame || !n.enabledD1Scan.hookEntered || n.enabledD1Scan.hookExited || frame.Statement != n.enabledD1Scan.statement || view != frame || view.Statement != n.enabledD1Scan.statement || view.Statement.Context != ctx || view.Statement.ConnPool != p {
+				return fail()
+			}
 		}
 	}
 	if !nativeEnabledD1KindAllowed(c, kind) {
@@ -291,6 +301,23 @@ type nativeEnabledLoadCall struct {
 	sequence  []types.NativeEnabledStep
 	index     int
 	published bool
+	snapshot  *gorm.DB
+	config    *gorm.Config
+}
+
+// The private snapshot factory issues one Config domain for its fixed read
+// core. Query chaining retains this pointer; an equivalent Session copies it
+// and is not enrolled. No handle is returned by this check or stored globally.
+func (p *nativeA0Pool) enabledSnapshotViewLocked(c *NativeWikiNamespaceA0Call, db *gorm.DB) bool {
+	if c == nil || c.n == nil || c.n.enabledLoad == nil || c.finished || c.finishing || db == nil || db.Statement == nil {
+		return false
+	}
+	load := c.n.enabledLoad
+	return load.snapshot != nil && load.config != nil && load.snapshot.Config == load.config &&
+		load.snapshot.Statement != nil && load.snapshot.Statement.Context == c.ctx &&
+		db.Config == load.config && db.Statement.Context == c.ctx && db.Statement.DB == db &&
+		db.Statement.ConnPool == p && db.ConnPool == p && c.ctx != nil && c.ctx.Err() == nil &&
+		c.ctx.Value(nativeA0CallKey{}) == c
 }
 
 type nativeEnabledStepState struct {
@@ -304,7 +331,7 @@ type nativeEnabledStepState struct {
 // The only snapshot entry is the exact factory-issued policy-store reader.
 // Caller arguments must match the persisted identity already consumed on this
 // frame; neither a document ID nor a pool marker substitutes for that check.
-func BeginNativeEnabledSnapshot(frame *gorm.DB, ctx context.Context, reader any, user string, key uint64, kb string, published bool) (*NativeWikiNamespaceA0Call, error) {
+func BeginNativeEnabledSnapshot(frame, snapshot *gorm.DB, ctx context.Context, reader any, user string, key uint64, kb string, published bool) (*NativeWikiNamespaceA0Call, error) {
 	if frame == nil || frame.Statement == nil || ctx == nil {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -313,6 +340,13 @@ func BeginNativeEnabledSnapshot(frame *gorm.DB, ctx context.Context, reader any,
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	op := p.provenance.n.enabled
+	if frame != op.owner.frame || frame.Config != p.provenance.frameConfig || snapshot == nil || snapshot == frame ||
+		snapshot.Config == nil || snapshot.Config == frame.Config || snapshot.Statement == nil || snapshot.Statement == frame.Statement ||
+		snapshot.Statement.DB != snapshot || snapshot.Statement.Context != ctx || snapshot.Statement.ConnPool != p || snapshot.ConnPool != p ||
+		snapshot.Callback() != frame.Callback() || snapshot.DryRun || snapshot.PrepareStmt || snapshot.Statement.SkipHooks ||
+		snapshot.Statement.SQL.Len() != 0 || len(snapshot.Statement.Clauses) != 0 {
+		return nil, p.nPoison(ErrNativeWikiNamespaceUnsupportedProfile)
+	}
 	if reader != op.reads.Identity.Active[0] || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledPolicyStore") ||
 		user != types.CallerFromContext(op.base).UserID || op.persisted.Count != 1 || kb != op.persisted.KB {
 		return nil, p.nPoison(ErrForbidden)
@@ -349,8 +383,9 @@ func BeginNativeEnabledSnapshot(frame *gorm.DB, ctx context.Context, reader any,
 	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceKBs, cancel: cancel,
 		n: &nativeDefaultNamespaceCall{kb: kb, tenant: op.persisted.Tenant, entered: true, queryCap: 64,
 			sequence:    []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNEvaluationSQL},
-			enabledLoad: &nativeEnabledLoadCall{sequence: sequence, published: published}}}
+			enabledLoad: &nativeEnabledLoadCall{sequence: sequence, published: published, snapshot: snapshot, config: snapshot.Config}}}
 	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
+	snapshot.Statement.Context = c.ctx
 	s.current = c
 	return c, nil
 }
@@ -865,6 +900,7 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 			}
 		}
 		valid = valid || hookOK
+		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledSnapshotViewLocked(c, db)
 		s.mu.Unlock()
 		if !valid {
 			return diagnostic(1, ErrNativeWikiNamespaceUnsupportedProfile)
