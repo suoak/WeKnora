@@ -291,7 +291,10 @@ func (p *nativeA0Pool) NativeWikiNamespaceNReadBegin(db *gorm.DB, kb string, kin
 		s.mu.Unlock()
 		return p.nPoison(ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
-	if c.role == NativeWikiNamespaceKBs && kind == types.NativeWikiNamespaceNEvaluationSQL && !n.ownerStamped {
+	if c.role == NativeWikiNamespaceKBs && kind == types.NativeWikiNamespaceNEvaluationSQL && !n.ownerStamped &&
+		!(p.enabledSnapshotViewLocked(c, db) &&
+			n.index == 0 && len(n.sequence) > 0 && n.sequence[0] == types.NativeWikiNamespaceNEvaluationSQL &&
+			len(n.stack) == 2 && n.stack[0].kind == types.NativeWikiNamespaceNPrivateBusiness && n.stack[1].kind == types.NativeWikiNamespaceNEvaluationBusiness) {
 		s.mu.Unlock()
 		return p.nPoison(ErrForbidden)
 	}

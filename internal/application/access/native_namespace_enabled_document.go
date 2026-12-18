@@ -498,7 +498,7 @@ func BeginNativeEnabledSnapshot(frame, snapshot *gorm.DB, ctx context.Context, r
 	child, cancel := context.WithCancel(ctx)
 	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceKBs, cancel: cancel,
 		n: &nativeDefaultNamespaceCall{kb: kb, tenant: op.persisted.Tenant, entered: true, queryCap: 64,
-			sequence:    []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNEvaluationSQL},
+			sequence:    []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL},
 			enabledLoad: &nativeEnabledLoadCall{sequence: sequence, published: published, snapshot: snapshot, config: snapshot.Config}}}
 	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
 	snapshot.Statement.Context = c.ctx
