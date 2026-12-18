@@ -80,6 +80,118 @@ type nativeEnabledCompletionView struct {
 	headers uint8
 }
 
+type nativeEnabledD1IssuedTerminal struct {
+	db       *gorm.DB
+	config   *gorm.Config
+	ctx      context.Context
+	kind     types.NativeWikiNamespaceD1Kind
+	terminal types.NativeWikiNamespaceD1Terminal
+}
+
+// Pure selection authenticates the actual privately held frame and issued
+// current context. Equivalent Session objects are never original frames.
+func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Context) error {
+	if p == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil || p.state == nil || ctx == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	op := p.provenance.n.enabled
+	if op.owner == nil || frame == nil || frame != op.owner.frame || frame.Config != p.provenance.frameConfig || frame.Statement == nil || frame.Statement.ConnPool != p || frame.ConnPool != p || frame.Statement.DB != frame || frame.Statement.Context != p.state.ctx {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	if err := p.nCheckContext(ctx); err != nil {
+		return err
+	}
+	s := p.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.current
+	if s.phase != nativeA0Active || s.tx == nil || s.rootBusy || s.poison != nil || c == nil || c.n == nil || c.ctx != ctx || ctx.Err() != nil || c.finishing || c.finished || c.n.enabledIdentity != nil || ctx.Value(nativeA0CallKey{}) != c {
+		return errors.Join(s.poison, ctx.Err(), types.ErrNativeWikiNamespaceD1)
+	}
+	return nil
+}
+
+func nativeEnabledD1KindAllowed(c *NativeWikiNamespaceA0Call, kind types.NativeWikiNamespaceD1Kind) bool {
+	n := c.n
+	if n == nil || n.read == nil {
+		return false
+	}
+	switch kind {
+	case types.NativeWikiNamespaceD1MemberGet:
+		return c.role == NativeWikiNamespaceA0Members && n.read.kind == 0
+	case types.NativeWikiNamespaceD1KnowledgeBase, types.NativeWikiNamespaceD1KnowledgeBaseClock, types.NativeWikiNamespaceD1KnowledgeBaseAddition:
+		return c.role == NativeWikiNamespaceKBs && n.read.kind == 0
+	case types.NativeWikiNamespaceD1Document:
+		return c.role == NativeWikiNamespaceDocuments && n.read.kind == 0
+	case types.NativeWikiNamespaceD1PrivateOwner:
+		return n.read.kind == types.NativeWikiNamespaceNOwnerSQL
+	case types.NativeWikiNamespaceD1AssetVersion:
+		return c.role == NativeWikiNamespaceDocuments && n.read.kind == types.NativeWikiNamespaceNAssetSQL
+	case types.NativeWikiNamespaceD1ManagedTenant:
+		return n.read.kind == types.NativeWikiNamespaceNTenantSQL
+	case types.NativeWikiNamespaceD1SourceHandoff:
+		return n.read.kind == types.NativeWikiNamespaceNHandoffSQL
+	}
+	return false
+}
+
+// One closed concrete types constructor issues a token. Subsequent calls are
+// pure token authentication before its four existing terminal transitions.
+func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Context, kind types.NativeWikiNamespaceD1Kind, terminal types.NativeWikiNamespaceD1Terminal) error {
+	if err := p.NativeEnabledD1Selected(frame, ctx); err != nil {
+		return p.nPoison(err)
+	}
+	if view == nil || view.Config == nil || view.Statement == nil || view.Statement.Context != ctx || view.Statement.ConnPool != p || view.ConnPool != p || view.Statement.DB != view {
+		return p.nPoison(types.ErrNativeWikiNamespaceD1)
+	}
+	s := p.state
+	s.mu.Lock()
+	c := s.current
+	fail := func() error {
+		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.mu.Unlock()
+		return types.ErrNativeWikiNamespaceD1
+	}
+	if c == nil || c.n == nil || c.ctx != ctx {
+		return fail()
+	}
+	n := c.n
+	if types.CheckNativeEnabledD1ConcreteTerminal(terminal, frame, view, ctx, kind, false) {
+		match := func(pin *nativeEnabledD1IssuedTerminal) bool {
+			return pin != nil && pin.terminal == terminal && pin.db == view && pin.config == view.Config && pin.ctx == ctx && pin.kind == kind
+		}
+		valid := match(n.enabledD1Issue)
+		for _, t := range n.d1 {
+			valid = valid || match(t.enabled)
+		}
+		if !valid {
+			return fail()
+		}
+		s.mu.Unlock()
+		return nil
+	}
+	if !types.CheckNativeEnabledD1ConcreteTerminal(terminal, frame, view, ctx, kind, true) || n.enabledD1Issue != nil || n.read == nil || n.read.attempted || s.driverInFlight != 0 || len(n.d1) >= 4 {
+		return fail()
+	}
+	if !nativeEnabledD1KindAllowed(c, kind) {
+		return fail()
+	}
+	if len(n.d1) > 0 {
+		t := n.d1[len(n.d1)-1]
+		if !t.material && t.kind == kind {
+			return fail()
+		}
+	}
+	if err := p.provenance.n.d1.reserveEncoded(512); err != nil {
+		s.poison = errors.Join(s.poison, err)
+		s.mu.Unlock()
+		return err
+	}
+	n.enabledD1Issue = &nativeEnabledD1IssuedTerminal{db: view, config: view.Config, ctx: ctx, kind: kind, terminal: terminal}
+	s.mu.Unlock()
+	return nil
+}
+
 // Only these two fixed access-private creation sites issue completion views.
 // The view never leaves its synchronous terminal, and a new Session with an
 // equivalent Config is not enrolled by this pin.
@@ -642,11 +754,20 @@ func (op *nativeEnabledDocumentOperation) checkBinding(pool *nativeA0Pool, ctx c
 // Called only by the types enrollment checker on the already exact N pool.
 // A marker by itself cannot switch an ordinary owner into enabled mode.
 func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
+	// Internal context checks use a synthetic scalar view with no Statement.DB.
+	// They must remain pure, including on refusal; only actual call-site views
+	// capture the temporary acceptance diagnostic.
+	diagnostic := func(stage uint8, cause error) error {
+		if db == nil || db.Statement == nil || db.Statement.DB == nil {
+			return cause
+		}
+		return pool.provenance.n.enabled.diagnose(stage, db, cause)
+	}
 	if pool == nil || pool.provenance == nil || pool.state == nil || pool.provenance.n == nil ||
 		pool.provenance.n.enabled == nil || db == nil || db.Config == nil ||
 		db.Statement == nil || db.Statement.ConnPool != pool || db.ConnPool != pool {
 		if pool != nil && pool.provenance != nil && pool.provenance.n != nil && pool.provenance.n.enabled != nil {
-			return pool.provenance.n.enabled.diagnose(1, db, ErrNativeWikiNamespaceUnsupportedProfile)
+			return diagnostic(1, ErrNativeWikiNamespaceUnsupportedProfile)
 		}
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -659,15 +780,24 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 			pin := c.n.enabledCompletion
 			valid = pin.db == db && pin.config == db.Config && pin.ctx == c.ctx && db.Statement.DB == db && c.n.enabledIdentity != nil && (pin.stage == 1 || pin.stage == 2) && pin.headers == c.n.enabledIdentity.headerCount
 		}
+		if !valid && s.phase == nativeA0Active && s.poison == nil && c != nil && c.n != nil && !c.finished && !c.finishing && c.ctx == db.Statement.Context && db.Statement.DB == db {
+			match := func(pin *nativeEnabledD1IssuedTerminal) bool {
+				return pin != nil && pin.db == db && pin.config == db.Config && pin.ctx == c.ctx
+			}
+			valid = match(c.n.enabledD1Issue)
+			for _, t := range c.n.d1 {
+				valid = valid || match(t.enabled)
+			}
+		}
 		s.mu.Unlock()
 		if !valid {
-			return pool.provenance.n.enabled.diagnose(1, db, ErrNativeWikiNamespaceUnsupportedProfile)
+			return diagnostic(1, ErrNativeWikiNamespaceUnsupportedProfile)
 		}
 	}
 	if err := types.CheckNativeWikiNamespaceD1Phase(db, types.NativeWikiNamespaceD1PhaseFrame); err != nil {
-		return pool.provenance.n.enabled.diagnose(2, db, err)
+		return diagnostic(2, err)
 	}
-	return pool.provenance.n.enabled.diagnose(3, db, pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context))
+	return diagnostic(3, pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context))
 }
 
 // Construction and every repository factory run before the existing sole

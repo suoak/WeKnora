@@ -797,6 +797,14 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 			c.n.read.done = true
 		}
 		readErr = errors.Join(readErr, c.n.finishError(readErr))
+		// Native consumers have returned or panicked and owned Rows are drained.
+		// Pending issuance remains a finish error, then every enabled view token
+		// is invalidated before the current call can settle or be reused.
+		c.n.enabledD1Issue = nil
+		c.n.enabledCompletion = nil
+		for _, terminal := range c.n.d1 {
+			terminal.enabled = nil
+		}
 	}
 	if readErr == nil && c.kb != nil && (!c.kb.exited || c.kb.transition || c.kb.current != nil) {
 		readErr = ErrNativeWikiNamespaceUnsupportedTerminal

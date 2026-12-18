@@ -41,6 +41,7 @@ func (d *nativeD1NamespaceParent) queryCeiling() uint64 {
 }
 
 type nativeD1TerminalState struct {
+	enabled                                       *nativeEnabledD1IssuedTerminal
 	aliasBytes                                    uint64
 	clockKinds                                    uint8
 	kind                                          types.NativeWikiNamespaceD1Kind
@@ -370,6 +371,16 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 		return fail(errors.Join(types.ErrNativeWikiNamespaceD1, c.ctx.Err()))
 	}
 	n := c.n
+	issued := n.enabledD1Issue
+	if p.provenance.n.enabled != nil {
+		if issued != nil {
+			if issued.db != db || issued.kind != kind || len(n.d1) >= 4 {
+				return fail(types.ErrNativeWikiNamespaceD1)
+			}
+		} else if len(n.d1) == 0 || n.d1[len(n.d1)-1].enabled == nil || n.d1[len(n.d1)-1].enabled.db != db {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+	}
 	var terminal *nativeD1TerminalState
 	if len(n.d1) > 0 {
 		terminal = n.d1[len(n.d1)-1]
@@ -394,6 +405,13 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 	} else {
 		terminal = &nativeD1TerminalState{kind: kind, read: n.read}
 		n.d1 = append(n.d1, terminal)
+	}
+	if issued != nil {
+		if terminal.enabled != nil {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+		terminal.enabled = issued
+		n.enabledD1Issue = nil
 	}
 	if parent.ordinal == ^uint64(0) {
 		return fail(&types.WikiMetadataReadBudgetError{})

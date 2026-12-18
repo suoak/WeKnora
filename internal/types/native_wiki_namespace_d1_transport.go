@@ -147,9 +147,24 @@ type NativeWikiNamespaceD1Terminal interface {
 }
 
 type nativeD1Terminal struct {
-	db   *gorm.DB
-	ctx  context.Context
-	kind NativeWikiNamespaceD1Kind
+	db              *gorm.DB
+	ctx             context.Context
+	kind            NativeWikiNamespaceD1Kind
+	enabledOriginal *gorm.DB
+	enabledPending  bool
+}
+
+type nativeEnabledD1Owner interface {
+	NativeEnabledD1Selected(*gorm.DB, context.Context) error
+	NativeEnabledD1Issue(*gorm.DB, *gorm.DB, context.Context, NativeWikiNamespaceD1Kind, NativeWikiNamespaceD1Terminal) error
+}
+
+// Pure concrete dispatch, not a source grant. Promoted/custom implementations
+// and copied equivalent terminal objects do not become owner-issued instances.
+// Only the private constructor below can expose a pending concrete instance.
+func CheckNativeEnabledD1ConcreteTerminal(terminal NativeWikiNamespaceD1Terminal, original, view *gorm.DB, ctx context.Context, kind NativeWikiNamespaceD1Kind, pending bool) bool {
+	t, ok := terminal.(*nativeD1Terminal)
+	return ok && t != nil && original != nil && view != nil && ctx != nil && kind.valid() && t.enabledOriginal == original && t.db == view && t.ctx == ctx && t.kind == kind && t.enabledPending == pending
 }
 
 func (*nativeD1Terminal) nativeD1Terminal() {}
@@ -165,6 +180,16 @@ func NativeWikiNamespaceD1Selected(db *gorm.DB, ctx context.Context) (bool, erro
 	}
 	if db == nil || db.Config == nil || db.Statement == nil {
 		return false, ErrNativeWikiNamespaceD1
+	}
+	if m, _ := ctx.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.enabled != nil {
+		owner, ok := db.Statement.ConnPool.(nativeEnabledD1Owner)
+		if !ok || !nativeNamespaceExactPool(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool || any(m.pool) != any(owner) {
+			return false, ErrNativeWikiNamespaceD1
+		}
+		if err := owner.NativeEnabledD1Selected(db, ctx); err != nil {
+			return false, err
+		}
+		return true, nil
 	}
 	view := db.Session(&gorm.Session{NewDB: true, Context: ctx})
 	selected, err := selectNativeNamespaceProtocol(view)
@@ -215,6 +240,18 @@ func CheckNativeWikiNamespaceD1RepositoryRead(db *gorm.DB, ctx context.Context, 
 		return nil, ErrNativeWikiNamespaceD1
 	}
 	view := db.Session(&gorm.Session{NewDB: true, Context: ctx})
+	if m, _ := ctx.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.enabled != nil {
+		owner, ok := m.pool.(nativeEnabledD1Owner)
+		if !ok {
+			return nil, ErrNativeWikiNamespaceD1
+		}
+		t := &nativeD1Terminal{db: view, ctx: ctx, kind: kind, enabledOriginal: db, enabledPending: true}
+		if err := owner.NativeEnabledD1Issue(db, view, ctx, kind, t); err != nil {
+			return nil, err
+		}
+		t.enabledPending = false
+		return t, nil
+	}
 	return &nativeD1Terminal{db: view, ctx: ctx, kind: kind}, nil
 }
 
@@ -232,6 +269,15 @@ func (t *nativeD1Terminal) pool() (nativeNamespaceNLifecyclePool, *gorm.DB, erro
 	}
 	if t.ctx == nil || db.Statement.Context != t.ctx || !t.kind.valid() {
 		return owner, db, ErrNativeWikiNamespaceD1
+	}
+	if t.enabledOriginal != nil {
+		issued, ok := owner.(nativeEnabledD1Owner)
+		if !ok {
+			return nil, nil, ErrNativeWikiNamespaceD1
+		}
+		if err := issued.NativeEnabledD1Issue(t.enabledOriginal, db, t.ctx, t.kind, t); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := t.ctx.Err(); err != nil {
 		return owner, db, err
