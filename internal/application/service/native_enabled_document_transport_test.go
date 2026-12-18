@@ -51,8 +51,12 @@ func TestB2BActualEnabledSameTenantMetadata(t *testing.T) {
 	require.Zero(t, pool.Stats().InUse)
 }
 
-func TestB2BEnabledUnissuedViewsRefuseBeforeDataSQL(t *testing.T) {
-	for _, mode := range []string{"equivalent_session", "wrong_context", "wrong_config", "wrong_pool"} {
+// These are earlier selector/exact-pool refusals. The context/config mutations
+// below do not independently reach the native enrollment identity checks: the
+// fresh Session already fails exact-frame selection. Direct enrollment mutation
+// coverage remains NOT_PROVEN without an existing valid owner/inventory seam.
+func TestB2BEnabledSelectorClonesAndCanceledReplayRefuseBeforeDataSQL(t *testing.T) {
+	for _, mode := range []string{"selector_session_clone", "selector_context_clone", "selector_config_clone", "selector_pool_mismatch"} {
 		t.Run(mode, func(t *testing.T) {
 			s, db, ctx := b2bActualEnabledFixture(t)
 			original, err := s.GetKnowledgeByIDOnly(ctx, "public-two-doc")
@@ -75,12 +79,12 @@ func TestB2BEnabledUnissuedViewsRefuseBeforeDataSQL(t *testing.T) {
 				read := work.Statement.Context
 				clone := work.Session(&gorm.Session{NewDB: true, Context: read})
 				switch mode {
-				case "wrong_context":
+				case "selector_context_clone":
 					read = context.WithValue(read, types.UserIDContextKey, "B")
 					clone = clone.WithContext(read)
-				case "wrong_config":
+				case "selector_config_clone":
 					clone = clone.Session(&gorm.Session{QueryFields: true})
-				case "wrong_pool":
+				case "selector_pool_mismatch":
 					clone.Config.ConnPool = pool
 					clone.Statement.ConnPool = pool
 				}
@@ -94,7 +98,10 @@ func TestB2BEnabledUnissuedViewsRefuseBeforeDataSQL(t *testing.T) {
 			require.Error(t, err)
 			require.Nil(t, actual)
 			require.Equal(t, 1, attempts, "negative must execute inside the actual issued first identity read")
-			require.Error(t, refusal, "an equivalent unissued view must never gain selection")
+			require.ErrorIs(t, refusal, types.ErrNativeWikiNamespaceD1, "earlier selector/exact-pool guard refuses this unissued view")
+			require.ErrorIs(t, err, types.ErrNativeWikiNamespaceD1)
+			require.ErrorIs(t, err, access.ErrNativeWikiNamespaceUnsupportedTerminal)
+			require.Contains(t, err.Error(), "enabled diagnostic stage=5 ", "outer failure is the genuine first identity-read settlement")
 			require.Contains(t, err.Error(), "ledger=2 driver=2 Rows=2", "only actual profile consumers ran; failed view admits no data SQL")
 			require.Zero(t, pool.Stats().InUse)
 			afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
@@ -103,7 +110,7 @@ func TestB2BEnabledUnissuedViewsRefuseBeforeDataSQL(t *testing.T) {
 			require.Equal(t, beforeBytes, afterBytes)
 			require.NotNil(t, retained)
 			_, stale := types.NativeWikiNamespaceD1Selected(retained, retainedContext)
-			require.ErrorIs(t, stale, context.Canceled, "actual issued call context expires at its real settlement")
+			require.ErrorIs(t, stale, context.Canceled, "cancellation evidence only: ctx.Err refuses before enrollment after real settlement")
 			require.Equal(t, 1, attempts, "retained context/view replay performs no query")
 		})
 	}
