@@ -48,10 +48,12 @@ type nativeEnabledDiagnosticError struct {
 	ctxIsCall, configIsSnapshot, stmtIsSnapshot                  bool
 	callCtx, callKey, dbIsSnapshot, snapshotReady                bool
 	ctxLive, poisoned                                            bool
+	snapView, sSnap, sCfg, sStmtCtx, sDBCfg, sDBCtx, sStmtDB     bool
+	sStmtPool, sConnPool, sCtxOK, sCtxKey, sNotFin, sPhase       bool
 }
 
 func (e *nativeEnabledDiagnosticError) Error() string {
-	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t readTry=%t fin=%t fin2=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t callCtx=%t callKey=%t dbSnap=%t snapReady=%t ctxLive=%t poison=%t: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.readAttempted, e.finishing, e.callFinished, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.callCtx, e.callKey, e.dbIsSnapshot, e.snapshotReady, e.ctxLive, e.poisoned, e.cause)
+	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t readTry=%t fin=%t fin2=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t callCtx=%t callKey=%t dbSnap=%t snapReady=%t ctxLive=%t poison=%t snapView=%t ss=%t sc=%t ssc=%t sdc=%t sdx=%t sdb=%t sdp=%t scp=%t sck=%t skk=%t sf=%t sph=%t: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.readAttempted, e.finishing, e.callFinished, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.callCtx, e.callKey, e.dbIsSnapshot, e.snapshotReady, e.ctxLive, e.poisoned, e.snapView, e.sSnap, e.sCfg, e.sStmtCtx, e.sDBCfg, e.sDBCtx, e.sStmtDB, e.sStmtPool, e.sConnPool, e.sCtxOK, e.sCtxKey, e.sNotFin, e.sPhase, e.cause)
 }
 func (e *nativeEnabledDiagnosticError) Unwrap() error { return e.cause }
 func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm.DB, cause error) error {
@@ -79,6 +81,23 @@ func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm
 				e.callCtx = db.Statement.Context == c.ctx
 			}
 			c.n.scalarDiagnosticLocked(db, e)
+			if p, ok := op.owner.frame.Statement.ConnPool.(*nativeA0Pool); ok && p != nil {
+				e.snapView = p.enabledSnapshotViewLocked(c, db)
+				if load := c.n.enabledLoad; load != nil {
+					e.sSnap = load.snapshot != nil
+					e.sCfg = load.config != nil && load.snapshot != nil && load.snapshot.Config == load.config
+					e.sStmtCtx = load.snapshot != nil && load.snapshot.Statement != nil && load.snapshot.Statement.Context == c.ctx
+					e.sDBCfg = db != nil && load.config != nil && db.Config == load.config
+					e.sDBCtx = db != nil && db.Statement != nil && db.Statement.Context == c.ctx
+					e.sStmtDB = db != nil && db.Statement != nil && db.Statement.DB == db
+					e.sStmtPool = db != nil && db.Statement != nil && db.Statement.ConnPool == p
+					e.sConnPool = db != nil && db.ConnPool == p
+					e.sCtxOK = c.ctx != nil && c.ctx.Err() == nil
+					e.sCtxKey = c.ctx != nil && c.ctx.Value(nativeA0CallKey{}) == c
+					e.sNotFin = !c.finished && !c.finishing
+					e.sPhase = s.phase == nativeA0Active && s.poison == nil
+				}
+			}
 		}
 		e.poisoned = s.poison != nil
 		op.firstFailure = e
