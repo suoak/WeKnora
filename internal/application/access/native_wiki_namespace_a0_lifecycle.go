@@ -108,7 +108,8 @@ type nativeA0State struct {
 	ready, release, changed, done               chan struct{}
 	// Bounded first-poison evidence recorded only on the nil->nonnil
 	// transition. Fixed enums/scalars only, never text/handles/payloads.
-	poisonSite, poisonClass                   uint8
+	poisonSite                                uint8
+	poisonClass                               uint32
 	poisonCallRole                            uint8
 	poisonLoadIndex, poisonLoadLen            uint16
 	poisonStep                                uint8

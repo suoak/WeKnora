@@ -412,7 +412,7 @@ func finishNativeDefaultWebRecord(s *WebKnowledgeReadScope, record *nativeDefaul
 		state.poison = state.poisonJoin(51, *result)
 	}
 	if state.phase != nativeA0Active {
-		state.poison = state.poisonJoin(51, ErrNativeWikiNamespaceExpired, state.ctx.Err())
+		state.poison = state.poisonJoin(51, errors.Join(ErrNativeWikiNamespaceExpired, state.ctx.Err()))
 	}
 	*result = errors.Join(*result, state.poison)
 	state.mu.Unlock()

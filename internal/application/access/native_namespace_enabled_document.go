@@ -51,7 +51,8 @@ type nativeEnabledDiagnosticError struct {
 	snapView, sSnap, sCfg, sStmtCtx, sDBCfg, sDBCtx, sStmtDB     bool
 	sStmtPool, sConnPool, sCtxOK, sCtxKey, sNotFin, sPhase       bool
 	poisonMask                                                   uint32
-	firstSite, firstClass                                        uint8
+	firstSite                                                    uint8
+	firstClass                                                   uint32
 	firstRole                                                    uint8
 	firstLoadIndex, firstLoadLen                                 uint16
 	firstStep                                                    uint8
