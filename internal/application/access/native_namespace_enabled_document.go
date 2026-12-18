@@ -430,7 +430,8 @@ func (p *nativeA0Pool) enabledSnapshotViewLocked(c *NativeWikiNamespaceA0Call, d
 	}
 	load := c.n.enabledLoad
 	return load.snapshot != nil && load.config != nil && load.snapshot.Config == load.config &&
-		load.snapshot.Statement != nil && load.snapshot.Statement.Context == c.ctx &&
+		load.snapshot.Statement != nil && load.snapshot.Statement.DB == load.snapshot &&
+		load.snapshot.Statement.Context == c.ctx &&
 		db.Config == load.config && db.Statement.Context == c.ctx && db.Statement.DB == db &&
 		db.Statement.ConnPool == p && db.ConnPool == p && c.ctx != nil && c.ctx.Err() == nil &&
 		c.ctx.Value(nativeA0CallKey{}) == c

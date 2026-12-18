@@ -308,7 +308,8 @@ func (r *nativeEnabledPolicyStore) snapshot(ctx context.Context, user string, ke
 	if r == nil || r.original == nil || r.frame == nil {
 		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
 	}
-	snapshot := r.frame.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true})
+	snapshot := r.frame.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true}).Session(&gorm.Session{})
+	snapshot.Statement.DB = snapshot
 	call, err := access.BeginNativeEnabledSnapshot(r.frame, snapshot, ctx, r, user, key, kb, published)
 	if err != nil {
 		return nil, err
