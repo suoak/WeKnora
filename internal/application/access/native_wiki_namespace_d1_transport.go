@@ -66,7 +66,7 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 	if err := parent.reserveEncoded(256); err != nil {
 		return err
 	}
-	if c.n.enabledIdentity != nil {
+	if c.n.enabledIdentity != nil || c.n.enabledStep != nil {
 		return p.nAdmitQueryLocked(c)
 	}
 	if c.n.released >= types.NativeWikiNamespaceD1ReleasedAlive && c.n.released <= types.NativeWikiNamespaceD1ReleasedDenied && c.n.read != nil && !c.n.read.attempted {

@@ -32,6 +32,170 @@ type nativeEnabledIdentityConsumer struct {
 	count, tenant, kbBytes uint64
 }
 
+// A load belongs to one fixed issued repository facade. Its recipe is selected
+// by that facade's nominal factory, never supplied by a query or context marker.
+type nativeEnabledLoadCall struct {
+	sequence []types.NativeEnabledStep
+	index    int
+}
+
+type nativeEnabledStepState struct {
+	kind                   types.NativeEnabledStep
+	header                 types.NativeEnabledHeader
+	config                 *gorm.Config
+	headers                uint8
+	headerClosed, material bool
+}
+
+func nativeEnabledStepColumns(kind types.NativeEnabledStep) uint64 {
+	switch kind {
+	case types.NativeEnabledUserActive, types.NativeEnabledKeyMode, types.NativeEnabledAccount:
+		return 1
+	case types.NativeEnabledCredential, types.NativeEnabledSnapshotDocuments, types.NativeEnabledKeyChildren:
+		return 7
+	case types.NativeEnabledSnapshotAnchor, types.NativeEnabledKeyParent, types.NativeEnabledSnapshotDocumentRows:
+		return 4
+	case types.NativeEnabledSpacePolicy, types.NativeEnabledKBPolicy:
+		return 13
+	case types.NativeEnabledSnapshotPolicies:
+		return 14
+	case types.NativeEnabledSpaceVersion, types.NativeEnabledKBVersionChildren:
+		return 2
+	case types.NativeEnabledKBVersion, types.NativeEnabledSnapshotEpochs:
+		return 3
+	case types.NativeEnabledCanonicalChunks, types.NativeEnabledSubjectGrant:
+		return 6
+	}
+	return 0
+}
+
+// Only a load already issued by the owner can start a fixed step. Incomplete
+// factories cannot manufacture a load by calling these terminal methods.
+func (p *nativeA0Pool) NativeEnabledStepBegin(db *gorm.DB, kind types.NativeEnabledStep) error {
+	c, err := p.nCall(db)
+	if err != nil {
+		return err
+	}
+	s := p.state
+	s.mu.Lock()
+	n := c.n
+	if p.provenance.n.enabled == nil || n.enabledLoad == nil || nativeEnabledStepColumns(kind) == 0 ||
+		len(n.stack) != 0 || len(n.records) != 0 || s.driverInFlight != 0 {
+		s.mu.Unlock()
+		return p.nPoison(ErrNativeWikiNamespaceUnsupportedTerminal)
+	}
+	t := n.enabledStep
+	if t != nil {
+		if t.kind != kind || t.config != db.Config || t.headers != 1 || t.header.Count != 0 || t.headerClosed || t.material || n.read == nil || !n.read.done {
+			s.mu.Unlock()
+			return p.nPoison(ErrNativeWikiNamespaceUnsupportedTerminal)
+		}
+	} else {
+		load := n.enabledLoad
+		if load.index >= len(load.sequence) || load.sequence[load.index] != kind || n.read != nil && !n.read.done {
+			s.mu.Unlock()
+			return p.nPoison(ErrNativeWikiNamespaceUnsupportedTerminal)
+		}
+		t = &nativeEnabledStepState{kind: kind, config: db.Config}
+		n.enabledStep = t
+	}
+	if err = p.provenance.n.d1.reserve(1024+4*(64+8), 1); err == nil {
+		err = p.provenance.n.d1.reserveEncoded(1024)
+	}
+	if err == nil {
+		n.read = &nativeDefaultNamespaceRead{}
+	}
+	s.mu.Unlock()
+	return p.nPoison(err)
+}
+
+func (p *nativeA0Pool) NativeEnabledStepHeaderDone(db *gorm.DB, kind types.NativeEnabledStep, header types.NativeEnabledHeader, cause error) error {
+	c, err := p.nCall(db)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	s := p.state
+	s.mu.Lock()
+	t := c.n.enabledStep
+	valid := t != nil && t.kind == kind && t.config == db.Config && !t.headerClosed && !t.material && t.headers < 2
+	s.mu.Unlock()
+	if !valid {
+		return p.nPoison(errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal))
+	}
+	if err = p.nConsume(db, 0, cause); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if header.Invalid != 0 || header.Count > 4096 || header.MaxRowBytes > 16<<20 || header.TotalBytes > 16<<20 ||
+		header.Count == 0 && (header.MaxRowBytes != 0 || header.TotalBytes != 0) ||
+		header.Count != 0 && (header.TotalBytes < header.MaxRowBytes || header.MaxRowBytes == 0) ||
+		t.headers == 1 && header.Count != 0 {
+		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
+		return s.poison
+	}
+	columns := nativeEnabledStepColumns(kind)
+	// The header measures payload bytes; per-cell/row overhead is charged
+	// separately before any model/string/JSON hydration.
+	raw := header.TotalBytes + header.Count*(64*columns+64) + 1024
+	if err = p.provenance.n.d1.reserve(raw, header.Count); err == nil {
+		err = p.provenance.n.d1.reserveEncoded(4*raw + 1024)
+	}
+	if err != nil {
+		s.poison = errors.Join(s.poison, err)
+		return err
+	}
+	t.header, t.headers = header, t.headers+1
+	t.headerClosed = header.Count != 0 || t.headers == 2
+	return nil
+}
+
+func (p *nativeA0Pool) NativeEnabledStepMaterialBegin(db *gorm.DB, kind types.NativeEnabledStep) error {
+	c, err := p.nCall(db)
+	if err != nil {
+		return err
+	}
+	s := p.state
+	s.mu.Lock()
+	t := c.n.enabledStep
+	if t == nil || t.kind != kind || t.config != db.Config || !t.headerClosed || t.material || c.n.read == nil || !c.n.read.done || s.driverInFlight != 0 {
+		s.mu.Unlock()
+		return p.nPoison(ErrNativeWikiNamespaceUnsupportedTerminal)
+	}
+	t.material = true
+	c.n.read = &nativeDefaultNamespaceRead{}
+	s.mu.Unlock()
+	return nil
+}
+
+func (p *nativeA0Pool) NativeEnabledStepMaterialDone(db *gorm.DB, kind types.NativeEnabledStep, count int64, cause error) error {
+	c, err := p.nCall(db)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	s := p.state
+	s.mu.Lock()
+	t := c.n.enabledStep
+	valid := t != nil && t.kind == kind && t.config == db.Config && t.headerClosed && t.material && count >= 0 && uint64(count) == t.header.Count
+	emptyFirst := valid && count == 0 && t.headers == 2 && cause == gorm.ErrRecordNotFound
+	s.mu.Unlock()
+	if !valid {
+		return p.nPoison(errors.Join(cause, ErrNativeWikiNamespaceUnsupportedTerminal))
+	}
+	consumerCause := cause
+	if emptyFirst {
+		consumerCause = nil
+	}
+	if err = p.nConsume(db, 0, consumerCause); err != nil {
+		return errors.Join(cause, err)
+	}
+	s.mu.Lock()
+	c.n.enabledStep = nil
+	c.n.enabledLoad.index++
+	s.mu.Unlock()
+	return cause
+}
+
 func (op *nativeEnabledDocumentOperation) reserveIdentityBytes(raw, copies uint64) error {
 	if op.ledger == nil {
 		return ErrNativeWikiNamespaceUnsupportedProfile

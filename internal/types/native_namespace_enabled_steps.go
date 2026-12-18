@@ -180,7 +180,7 @@ type nativeEnabledStepPool interface {
 }
 
 func nativeEnabledStepOwner(db *gorm.DB) (nativeEnabledStepPool, bool, error) {
-	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+	if db == nil || db.Config == nil || db.Statement == nil || db.Statement.Context == nil {
 		return nil, false, ErrNativeWikiNamespaceN
 	}
 	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
