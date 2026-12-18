@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -25,12 +26,89 @@ type nativeEnabledDocumentOperation struct {
 	ledger        *nativeD1NamespaceParent
 	legacy        *types.NativeDefaultLegacyObservationBinding
 	documentStamp string
+	firstFailure  *nativeEnabledDiagnosticError
+}
+
+// Temporary bounded failure diagnostics for the private acceptance control.
+// This value contains scalars and the original error only, never a handle,
+// context, payload, credential, callback or resource-owner reference.
+type nativeEnabledDiagnosticError struct {
+	cause                                                        error
+	stage                                                        uint8
+	phase                                                        nativeA0Phase
+	config, configPool, statementPool, statementDB, frameContext bool
+	queries, driver, rows                                        uint64
+}
+
+func (e *nativeEnabledDiagnosticError) Error() string {
+	return fmt.Sprintf("enabled diagnostic stage=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d: %v", e.stage, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.cause)
+}
+func (e *nativeEnabledDiagnosticError) Unwrap() error { return e.cause }
+func (op *nativeEnabledDocumentOperation) diagnose(stage uint8, db *gorm.DB, cause error) error {
+	if op == nil || op.owner == nil || cause == nil {
+		return cause
+	}
+	s := op.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if op.firstFailure == nil {
+		e := &nativeEnabledDiagnosticError{cause: cause, stage: stage, phase: s.phase, queries: op.ledger.queries, driver: op.ledger.actualDriverQueries, rows: op.ledger.registeredRows}
+		if db != nil && db.Config != nil && db.Statement != nil {
+			p := op.owner.frame.Statement.ConnPool
+			e.config = db.Config == op.owner.provenance.frameConfig
+			e.configPool = db.ConnPool == p
+			e.statementPool = db.Statement.ConnPool == p
+			e.statementDB = db.Statement.DB == db
+			e.frameContext = db.Statement.Context == s.ctx
+		}
+		op.firstFailure = e
+	}
+	return op.firstFailure
 }
 
 type nativeEnabledIdentityConsumer struct {
 	headerClosed           bool
 	headerCount            uint8
 	count, tenant, kbBytes uint64
+}
+
+type nativeEnabledCompletionView struct {
+	db      *gorm.DB
+	config  *gorm.Config
+	ctx     context.Context
+	stage   uint8
+	headers uint8
+}
+
+// Only these two fixed access-private creation sites issue completion views.
+// The view never leaves its synchronous terminal, and a new Session with an
+// equivalent Config is not enrolled by this pin.
+func (p *nativeA0Pool) enabledIdentityCompletionView(frame *gorm.DB, ctx context.Context, stage uint8) (*gorm.DB, *NativeWikiNamespaceA0Call, error) {
+	if p == nil || p.state == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil || frame != p.provenance.n.enabled.owner.frame || frame.Config != p.provenance.frameConfig || ctx == nil {
+		return nil, nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	view := frame.Session(&gorm.Session{NewDB: true, Context: ctx})
+	s := p.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.current
+	if s.phase != nativeA0Active || s.poison != nil || s.tx == nil || s.rootBusy || s.driverInFlight != 0 || c == nil || c.n == nil || c.ctx != ctx || ctx.Err() != nil || c.finished || c.finishing || c.n.enabledCompletion != nil || c.n.enabledIdentity == nil || view.Statement.ConnPool != p || view.ConnPool != p || view.Statement.DB != view {
+		return nil, nil, errors.Join(s.poison, ctx.Err(), ErrNativeWikiNamespaceUnsupportedProfile)
+	}
+	i := c.n.enabledIdentity
+	if stage == 1 && (i.headerClosed || i.headerCount > 1) || stage == 2 && !i.headerClosed || stage != 1 && stage != 2 {
+		return nil, nil, ErrNativeWikiNamespaceUnsupportedTerminal
+	}
+	c.n.enabledCompletion = &nativeEnabledCompletionView{db: view, config: view.Config, ctx: ctx, stage: stage, headers: i.headerCount}
+	return view, c, nil
+}
+
+func (p *nativeA0Pool) clearEnabledIdentityCompletion(c *NativeWikiNamespaceA0Call, view *gorm.DB) {
+	p.state.mu.Lock()
+	defer p.state.mu.Unlock()
+	if c != nil && c.n != nil && c.n.enabledCompletion != nil && c.n.enabledCompletion.db == view {
+		c.n.enabledCompletion = nil
+	}
 }
 
 // A load belongs to one fixed issued repository facade. Its recipe is selected
@@ -439,7 +517,11 @@ func NativeEnabledDocumentIdentityHeaderDone(frame *gorm.DB, ctx context.Context
 	if !ok {
 		return errors.Join(cause, ErrForbidden)
 	}
-	view := frame.Session(&gorm.Session{NewDB: true, Context: ctx})
+	view, issued, viewErr := pool.enabledIdentityCompletionView(frame, ctx, 1)
+	if viewErr != nil {
+		return errors.Join(cause, pool.nPoison(viewErr))
+	}
+	defer pool.clearEnabledIdentityCompletion(issued, view)
 	call, err := pool.nCall(view)
 	if err != nil {
 		return errors.Join(cause, err)
@@ -482,7 +564,11 @@ func NativeEnabledDocumentIdentityMaterialDone(frame *gorm.DB, ctx context.Conte
 	if !ok {
 		return errors.Join(cause, ErrForbidden)
 	}
-	view := frame.Session(&gorm.Session{NewDB: true, Context: ctx})
+	view, issued, viewErr := pool.enabledIdentityCompletionView(frame, ctx, 2)
+	if viewErr != nil {
+		return errors.Join(cause, pool.nPoison(viewErr))
+	}
+	defer pool.clearEnabledIdentityCompletion(issued, view)
 	call, err := pool.nCall(view)
 	if err != nil {
 		return errors.Join(cause, err)
@@ -557,14 +643,31 @@ func (op *nativeEnabledDocumentOperation) checkBinding(pool *nativeA0Pool, ctx c
 // A marker by itself cannot switch an ordinary owner into enabled mode.
 func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 	if pool == nil || pool.provenance == nil || pool.state == nil || pool.provenance.n == nil ||
-		pool.provenance.n.enabled == nil || db == nil || db.Config != pool.provenance.frameConfig ||
+		pool.provenance.n.enabled == nil || db == nil || db.Config == nil ||
 		db.Statement == nil || db.Statement.ConnPool != pool || db.ConnPool != pool {
+		if pool != nil && pool.provenance != nil && pool.provenance.n != nil && pool.provenance.n.enabled != nil {
+			return pool.provenance.n.enabled.diagnose(1, db, ErrNativeWikiNamespaceUnsupportedProfile)
+		}
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
-	if err := types.CheckNativeWikiNamespaceD1Phase(db, types.NativeWikiNamespaceD1PhaseFrame); err != nil {
-		return err
+	if db.Config != pool.provenance.frameConfig {
+		s := pool.state
+		s.mu.Lock()
+		c := s.current
+		valid := s.phase == nativeA0Active && s.poison == nil && c != nil && c.n != nil && !c.finished && !c.finishing && c.ctx == db.Statement.Context && c.n.enabledCompletion != nil
+		if valid {
+			pin := c.n.enabledCompletion
+			valid = pin.db == db && pin.config == db.Config && pin.ctx == c.ctx && db.Statement.DB == db && c.n.enabledIdentity != nil && (pin.stage == 1 || pin.stage == 2) && pin.headers == c.n.enabledIdentity.headerCount
+		}
+		s.mu.Unlock()
+		if !valid {
+			return pool.provenance.n.enabled.diagnose(1, db, ErrNativeWikiNamespaceUnsupportedProfile)
+		}
 	}
-	return pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context)
+	if err := types.CheckNativeWikiNamespaceD1Phase(db, types.NativeWikiNamespaceD1PhaseFrame); err != nil {
+		return pool.provenance.n.enabled.diagnose(2, db, err)
+	}
+	return pool.provenance.n.enabled.diagnose(3, db, pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context))
 }
 
 // Construction and every repository factory run before the existing sole
@@ -764,20 +867,22 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	op := &nativeEnabledDocumentOperation{composition: composition, root: root, base: ctx, id: id, ledger: ledger, legacy: legacy}
 	if err = op.openFrame(fork); err != nil {
-		return nil, err
+		return nil, op.diagnose(4, nil, err)
 	}
 	// Construction remains incomplete until every actual policy dependency is
 	// installed. The current factory refuses before acquisition, not after an
 	// ordinary root fallback or a partial metadata result.
 	defer op.owner.close(false, ErrNativeEnabledDocumentIncomplete)
 	if _, err = op.reads.DocumentIdentity.ReadNativeEnabledDocumentIdentity(op.owner.state.ctx, id); err != nil {
-		return nil, errors.Join(err, op.owner.close(false, err))
+		first := op.diagnose(5, op.owner.frame, err)
+		return nil, errors.Join(first, op.owner.close(false, err))
 	}
 	// Run the genuine original enabled core now that the complete fixed read
 	// dependencies are installed. Release/fresh output settlement below is still
 	// incomplete and therefore never publishes this intermediate projection.
 	if _, err = op.reads.KnowledgeByID.GetKnowledgeByIDOnly(op.owner.state.ctx, id); err != nil {
-		return nil, errors.Join(err, op.owner.close(false, err))
+		first := op.diagnose(6, op.owner.frame, err)
+		return nil, errors.Join(first, op.owner.close(false, err))
 	}
 	return nil, errors.Join(ErrNativeEnabledDocumentIncomplete, op.owner.close(false, ErrNativeEnabledDocumentIncomplete))
 }

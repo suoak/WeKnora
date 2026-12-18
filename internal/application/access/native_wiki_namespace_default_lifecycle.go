@@ -42,6 +42,7 @@ type (
 		enabledIdentity                            *nativeEnabledIdentityConsumer
 		enabledLoad                                *nativeEnabledLoadCall
 		enabledStep                                *nativeEnabledStepState
+		enabledCompletion                          *nativeEnabledCompletionView
 		released                                   types.NativeWikiNamespaceD1Released
 		releasedConfig                             *gorm.Config
 		releasedDB                                 *gorm.DB
@@ -71,7 +72,7 @@ type (
 
 func (n *nativeDefaultNamespaceCall) finishError(cause error) error {
 	result := errors.Join(n.causes...)
-	if n.enabledStep != nil || cause == nil && n.enabledLoad != nil && n.enabledLoad.index != len(n.enabledLoad.sequence) {
+	if n.enabledCompletion != nil || n.enabledStep != nil || cause == nil && n.enabledLoad != nil && n.enabledLoad.index != len(n.enabledLoad.sequence) {
 		result = errors.Join(result, ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
 	if len(n.d1) != 0 {
