@@ -41,15 +41,17 @@ type nativeEnabledDiagnosticError struct {
 	role                                                         NativeWikiNamespaceA0Role
 	loadIndex, loadLen                                           uint16
 	stepKind                                                     types.NativeEnabledStep
-	hasCall, readActive, finishing                               bool
+	hasCall, readActive, readAttempted, finishing, callFinished  bool
 	hasIdentity, hasLoad, hasScan, hasAfterQuery                 bool
 	hasIssue, hasCompletion                                      bool
 	scanAfterQuery, hookEntered, hookExited, hookDBSet           bool
 	ctxIsCall, configIsSnapshot, stmtIsSnapshot                  bool
+	callCtx, callKey, dbIsSnapshot, snapshotReady                bool
+	ctxLive, poisoned                                            bool
 }
 
 func (e *nativeEnabledDiagnosticError) Error() string {
-	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t fin=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.finishing, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.cause)
+	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t readTry=%t fin=%t fin2=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t callCtx=%t callKey=%t dbSnap=%t snapReady=%t ctxLive=%t poison=%t: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.readAttempted, e.finishing, e.callFinished, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.callCtx, e.callKey, e.dbIsSnapshot, e.snapshotReady, e.ctxLive, e.poisoned, e.cause)
 }
 func (e *nativeEnabledDiagnosticError) Unwrap() error { return e.cause }
 func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm.DB, cause error) error {
@@ -70,8 +72,15 @@ func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm
 			e.frameContext = db.Statement.Context == s.ctx
 		}
 		if c := s.current; c != nil && c.n != nil {
+			e.hasCall, e.role, e.finishing, e.callFinished = true, c.role, c.finishing, c.finished
+			e.callKey = c.ctx != nil && c.ctx.Value(nativeA0CallKey{}) == c
+			e.ctxLive = c.ctx != nil && c.ctx.Err() == nil
+			if db != nil && db.Statement != nil {
+				e.callCtx = db.Statement.Context == c.ctx
+			}
 			c.n.scalarDiagnosticLocked(db, e)
 		}
+		e.poisoned = s.poison != nil
 		op.firstFailure = e
 	}
 	return op.firstFailure
@@ -80,9 +89,11 @@ func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm
 // Bounded scalar snapshot of the active call at the first failure time. No
 // handles, SQL arguments, payloads or credentials leave this method.
 func (n *nativeDefaultNamespaceCall) scalarDiagnosticLocked(db *gorm.DB, e *nativeEnabledDiagnosticError) {
-	e.hasCall, e.readActive, e.finishing = true, n.read != nil, n.read != nil && n.read.attempted
+	e.readActive, e.readAttempted = n.read != nil, n.read != nil && n.read.attempted
 	if s := n.enabledLoad; s != nil {
 		e.hasLoad, e.loadIndex, e.loadLen = true, uint16(s.index), uint16(len(s.sequence))
+		e.dbIsSnapshot = s.snapshot != nil && s.snapshot == db
+		e.snapshotReady = s.snapshot != nil && s.config != nil && s.snapshot.Config == s.config && s.snapshot.Statement != nil
 		if db != nil && db.Config != nil && db.Statement != nil {
 			e.configIsSnapshot = s.config != nil && db.Config == s.config
 			e.stmtIsSnapshot = s.snapshot != nil && s.snapshot.Statement != nil && db.Statement == s.snapshot.Statement
