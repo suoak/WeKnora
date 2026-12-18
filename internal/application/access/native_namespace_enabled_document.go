@@ -50,10 +50,47 @@ type nativeEnabledDiagnosticError struct {
 	ctxLive, poisoned                                            bool
 	snapView, sSnap, sCfg, sStmtCtx, sDBCfg, sDBCtx, sStmtDB     bool
 	sStmtPool, sConnPool, sCtxOK, sCtxKey, sNotFin, sPhase       bool
+	poisonMask                                                   uint32
 }
 
 func (e *nativeEnabledDiagnosticError) Error() string {
-	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t readTry=%t fin=%t fin2=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t callCtx=%t callKey=%t dbSnap=%t snapReady=%t ctxLive=%t poison=%t snapView=%t ss=%t sc=%t ssc=%t sdc=%t sdx=%t sdb=%t sdp=%t scp=%t sck=%t skk=%t sf=%t sph=%t: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.readAttempted, e.finishing, e.callFinished, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.callCtx, e.callKey, e.dbIsSnapshot, e.snapshotReady, e.ctxLive, e.poisoned, e.snapView, e.sSnap, e.sCfg, e.sStmtCtx, e.sDBCfg, e.sDBCtx, e.sStmtDB, e.sStmtPool, e.sConnPool, e.sCtxOK, e.sCtxKey, e.sNotFin, e.sPhase, e.cause)
+	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t readTry=%t fin=%t fin2=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t callCtx=%t callKey=%t dbSnap=%t snapReady=%t ctxLive=%t poison=%t snapView=%t ss=%t sc=%t ssc=%t sdc=%t sdx=%t sdb=%t sdp=%t scp=%t sck=%t skk=%t sf=%t sph=%t pm=%#x: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.readAttempted, e.finishing, e.callFinished, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.callCtx, e.callKey, e.dbIsSnapshot, e.snapshotReady, e.ctxLive, e.poisoned, e.snapView, e.sSnap, e.sCfg, e.sStmtCtx, e.sDBCfg, e.sDBCtx, e.sStmtDB, e.sStmtPool, e.sConnPool, e.sCtxOK, e.sCtxKey, e.sNotFin, e.sPhase, e.poisonMask, e.cause)
+}
+
+// Fixed sentinel membership of the already-recorded sticky poison. It is a
+// bit mask only; no error text, handle or payload leaves this check.
+func nativeEnabledPoisonMask(err error) uint32 {
+	if err == nil {
+		return 0
+	}
+	var mask uint32
+	parts := []struct {
+		err error
+		bit uint32
+	}{
+		{ErrForbidden, 1 << 0},
+		{types.ErrNativeWikiNamespaceD1, 1 << 1},
+		{ErrNativeWikiNamespaceUnsupportedTerminal, 1 << 2},
+		{ErrNativeWikiNamespaceUnsupportedProfile, 1 << 3},
+		{ErrNativeWikiNamespaceExpired, 1 << 4},
+		{ErrNativeWikiNamespaceBusy, 1 << 5},
+		{ErrNativeWikiNamespaceReleaseUnconfirmed, 1 << 6},
+		{&types.WikiMetadataReadBudgetError{}, 1 << 7},
+		{context.Canceled, 1 << 8},
+		{types.ErrNativeWikiNamespaceN, 1 << 9},
+		{types.ErrLegacySourceRestricted, 1 << 10},
+		{types.ErrPrivateKnowledgeBase, 1 << 11},
+		{types.ErrAssetNotVisible, 1 << 12},
+		{types.ErrAssetTaskSuperseded, 1 << 13},
+		{ErrNativeWikiNamespacePanic, 1 << 14},
+		{ErrNativeWikiNamespaceNilContext, 1 << 15},
+	}
+	for _, part := range parts {
+		if errors.Is(err, part.err) {
+			mask |= part.bit
+		}
+	}
+	return mask
 }
 func (e *nativeEnabledDiagnosticError) Unwrap() error { return e.cause }
 func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm.DB, cause error) error {
@@ -100,6 +137,7 @@ func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm
 			}
 		}
 		e.poisoned = s.poison != nil
+		e.poisonMask = nativeEnabledPoisonMask(s.poison)
 		op.firstFailure = e
 	}
 	return op.firstFailure
