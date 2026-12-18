@@ -850,6 +850,8 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		if c.n.enabledLoad != nil {
 			c.n.enabledLoad.snapshot = nil
 			c.n.enabledLoad.config = nil
+			c.n.enabledLoad.account = nil
+			c.n.enabledLoad.accountConfig = nil
 		}
 		for _, terminal := range c.n.d1 {
 			terminal.enabled = nil

@@ -414,11 +414,31 @@ func (p *nativeA0Pool) clearEnabledIdentityCompletion(c *NativeWikiNamespaceA0Ca
 // A load belongs to one fixed issued repository facade. Its recipe is selected
 // by that facade's nominal factory, never supplied by a query or context marker.
 type nativeEnabledLoadCall struct {
-	sequence  []types.NativeEnabledStep
-	index     int
-	published bool
-	snapshot  *gorm.DB
-	config    *gorm.Config
+	sequence      []types.NativeEnabledStep
+	index         int
+	published     bool
+	snapshot      *gorm.DB
+	config        *gorm.Config
+	account       *gorm.DB
+	accountConfig *gorm.Config
+}
+
+// The account facade issues one exact context-bound view for its single
+// account step. Only that issued view and its GORM query clones share this
+// Config pointer; an equivalent WithContext copy is not enrolled.
+func (p *nativeA0Pool) enabledAccountViewLocked(c *NativeWikiNamespaceA0Call, db *gorm.DB) bool {
+	if c == nil || c.n == nil || c.n.enabledLoad == nil || c.finished || c.finishing || db == nil || db.Statement == nil {
+		return false
+	}
+	load := c.n.enabledLoad
+	return load.account != nil && load.accountConfig != nil && load.account.Config == load.accountConfig &&
+		load.account.Statement != nil && load.account.Statement.DB == load.account &&
+		load.account.Statement.Context == c.ctx && load.snapshot == nil && load.config == nil &&
+		len(load.sequence) == 1 && load.sequence[0] == types.NativeEnabledAccount && load.index == 0 &&
+		(c.n.enabledStep == nil || c.n.enabledStep.kind == types.NativeEnabledAccount) &&
+		db.Config == load.accountConfig && db.Statement.Context == c.ctx && db.Statement.DB == db &&
+		db.Statement.ConnPool == p && db.ConnPool == p && c.ctx != nil && c.ctx.Err() == nil &&
+		c.ctx.Value(nativeA0CallKey{}) == c
 }
 
 // The private snapshot factory issues one Config domain for its fixed read
@@ -758,7 +778,7 @@ func BeginNativeEnabledKeyScope(frame *gorm.DB, ctx context.Context, reader any,
 	return c, nil
 }
 
-func BeginNativeEnabledAccount(frame *gorm.DB, ctx context.Context, reader any, user string) (*NativeWikiNamespaceA0Call, error) {
+func BeginNativeEnabledAccount(frame, view *gorm.DB, ctx context.Context, reader any, user string) (*NativeWikiNamespaceA0Call, error) {
 	if frame == nil || frame.Statement == nil || ctx == nil {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -767,6 +787,13 @@ func BeginNativeEnabledAccount(frame *gorm.DB, ctx context.Context, reader any, 
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	op := p.provenance.n.enabled
+	if frame != op.owner.frame || frame.Config != p.provenance.frameConfig || view == nil || view == frame ||
+		view.Config == nil || view.Config == frame.Config || view.Statement == nil || view.Statement == frame.Statement ||
+		view.Statement.DB != view || view.Statement.Context != ctx || view.Statement.ConnPool != p || view.ConnPool != p ||
+		view.Callback() != frame.Callback() || view.DryRun || view.PrepareStmt || view.Statement.SkipHooks ||
+		view.Statement.SQL.Len() != 0 || len(view.Statement.Clauses) != 0 {
+		return nil, p.nPoison(ErrNativeWikiNamespaceUnsupportedProfile)
+	}
 	if reader != op.reads.Identity.Active[6] || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledAccountRead") || user != types.CallerFromContext(op.base).UserID {
 		return nil, p.nPoison(ErrForbidden)
 	}
@@ -784,8 +811,11 @@ func BeginNativeEnabledAccount(frame *gorm.DB, ctx context.Context, reader any, 
 		return nil, err
 	}
 	child, cancel := context.WithCancel(ctx)
-	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceA0Users, cancel: cancel, n: &nativeDefaultNamespaceCall{queryCap: 1, enabledLoad: &nativeEnabledLoadCall{sequence: []types.NativeEnabledStep{types.NativeEnabledAccount}}}}
+	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceA0Users, cancel: cancel,
+		n: &nativeDefaultNamespaceCall{queryCap: 1, enabledLoad: &nativeEnabledLoadCall{
+			sequence: []types.NativeEnabledStep{types.NativeEnabledAccount}, account: view, accountConfig: view.Config}}}
 	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
+	view.Statement.Context = c.ctx
 	s.current = c
 	return c, nil
 }
@@ -1018,6 +1048,7 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		}
 		valid = valid || hookOK
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledSnapshotViewLocked(c, db)
+		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledAccountViewLocked(c, db)
 		s.mu.Unlock()
 		if !valid {
 			return diagnostic(1, 2, ErrNativeWikiNamespaceUnsupportedProfile)

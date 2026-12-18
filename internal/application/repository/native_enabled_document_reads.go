@@ -173,12 +173,14 @@ func NewNativeEnabledAccountRead(original any, frame *gorm.DB) (access.Enterpris
 	return &nativeEnabledAccountRead{r, frame}, nil
 }
 func (r *nativeEnabledAccountRead) IsEnterpriseEmployee(ctx context.Context, user string) (result bool, err error) {
-	call, err := access.BeginNativeEnabledAccount(r.frame, ctx, r, user)
+	view := r.frame.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true}).Session(&gorm.Session{})
+	view.Statement.DB = view
+	call, err := access.BeginNativeEnabledAccount(r.frame, view, ctx, r, user)
 	if err != nil {
 		return false, err
 	}
 	defer finishNativeEnabledRead(call, &result, &err)
-	return (&KnowHubPersonalUserVerifier{DB: r.frame}).IsEnterpriseEmployee(call.ReadContext(), user)
+	return (&KnowHubPersonalUserVerifier{DB: r.frame}).isEnterpriseEmployee(call.ReadContext(), view, user)
 }
 
 func NewNativeEnabledKeyRead(original any, frame *gorm.DB) (access.DocumentKeyScopeLookup, error) {

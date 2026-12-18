@@ -16,6 +16,13 @@ import (
 type KnowHubPersonalUserVerifier struct{ DB *gorm.DB }
 
 func (v *KnowHubPersonalUserVerifier) IsEnterpriseEmployee(ctx context.Context, user string) (bool, error) {
+	return v.isEnterpriseEmployee(ctx, nil, user)
+}
+
+// isEnterpriseEmployee preserves the original verification body and error
+// mapping. Ordinary callers pass nil and retain v.DB.WithContext(ctx); only
+// the private native account facade supplies its one issued view.
+func (v *KnowHubPersonalUserVerifier) isEnterpriseEmployee(ctx context.Context, issued *gorm.DB, user string) (bool, error) {
 	p, ok := ctx.Value(types.PrincipalContextKey).(types.Principal)
 	scope, keyed := types.TenantAPIKeyScopeFromContext(ctx)
 	if v == nil || v.DB == nil || !ok || p.Type != types.PrincipalWebUser || p.ID == "" || p.ID != user ||
@@ -24,6 +31,9 @@ func (v *KnowHubPersonalUserVerifier) IsEnterpriseEmployee(ctx context.Context, 
 		return false, access.ErrForbidden
 	}
 	work := v.DB.WithContext(ctx)
+	if issued != nil {
+		work = issued
+	}
 	selected, selectionErr := types.BeginNativeEnabledStep(work, types.NativeEnabledAccount)
 	if selectionErr != nil {
 		return false, selectionErr
