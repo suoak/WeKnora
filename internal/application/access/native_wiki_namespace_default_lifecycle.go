@@ -11,6 +11,7 @@ import (
 )
 
 type nativeDefaultNamespaceProfile struct {
+	enabled   *nativeEnabledDocumentOperation
 	d1        *nativeD1NamespaceParent
 	inventory *types.NativeWikiKBGuardInventory
 	services  [5]any
@@ -38,6 +39,7 @@ type (
 		binding types.NativeWikiNamespaceNBinding
 	}
 	nativeDefaultNamespaceCall struct {
+		enabledIdentity                            *nativeEnabledIdentityConsumer
 		released                                   types.NativeWikiNamespaceD1Released
 		releasedConfig                             *gorm.Config
 		releasedDB                                 *gorm.DB
@@ -122,6 +124,9 @@ func (p *nativeA0Pool) nCheckContext(ctx context.Context) error {
 	db := &gorm.DB{Config: config, Statement: &gorm.Statement{Context: ctx, ConnPool: p}}
 	if err := types.CheckNativeWikiNamespaceNEnrollment(db, n.inventory); err != nil {
 		return err
+	}
+	if n.enabled != nil {
+		return n.enabled.checkBinding(p, ctx)
 	}
 	if n.d1 != nil {
 		if n.d1.owner == nil || n.d1.owner.state != p.state || p.state.d1 != n.d1 || p.state.rootRead != (n.d1.phase != types.NativeWikiNamespaceD1PhaseFrame) {

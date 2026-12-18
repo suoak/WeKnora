@@ -2,10 +2,300 @@ package access
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
+
+// The operation retains the composition outside the raw-resource cleanup
+// object. The sole existing owner remains responsible for Conn/Tx/Rows and
+// independent raw transaction lifetime cancellation.
+type nativeEnabledDocumentOperation struct {
+	composition                                                      types.NativeEnabledDocumentComposition
+	root                                                             *gorm.DB
+	base                                                             context.Context
+	id                                                               string
+	owner                                                            *nativeWikiNamespaceA0Owner
+	inventory                                                        *types.NativeWikiKBGuardInventory
+	reads                                                            types.NativeEnabledReads
+	persisted                                                        types.NativeEnabledDocumentIdentity
+	queries, driverQueries, registeredRows, rawBytes, knownCopyBytes uint64
+}
+
+type nativeEnabledIdentityConsumer struct {
+	headerClosed           bool
+	headerCount            uint8
+	count, tenant, kbBytes uint64
+}
+
+func (op *nativeEnabledDocumentOperation) reserveIdentityBytes(raw, copies uint64) error {
+	if raw > 16<<20 || op.rawBytes > (16<<20)-raw || copies > 32<<20 || op.knownCopyBytes > (32<<20)-copies {
+		return &types.WikiMetadataReadBudgetError{}
+	}
+	op.rawBytes += raw
+	op.knownCopyBytes += copies
+	return nil
+}
+
+// One fixed operation, callable only by the exact factory-issued reader.
+func BeginNativeEnabledDocumentIdentity(frame *gorm.DB, ctx context.Context, reader any, id string) (*NativeWikiNamespaceA0Call, error) {
+	if frame == nil || frame.Statement == nil || ctx == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	pool, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || pool == nil || pool.provenance == nil || pool.provenance.n == nil || pool.provenance.n.enabled == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	op := pool.provenance.n.enabled
+	if reader != op.reads.DocumentIdentity || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledDocumentIdentityRead") || id != op.id || len(id) > 256 {
+		return nil, pool.nPoison(ErrForbidden)
+	}
+	if err := pool.nCheckContext(ctx); err != nil {
+		return nil, pool.nPoison(err)
+	}
+	state := pool.state
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.phase != nativeA0Active || state.current != nil || state.driverInFlight != 0 || state.namespaceUses != 0 || state.rootBusy || state.tx == nil || state.poison != nil || ctx.Value(nativeA0CallKey{}) != nil || ctx != state.ctx {
+		state.poison = errors.Join(state.poison, ErrNativeWikiNamespaceBusy)
+		return nil, errors.Join(ErrNativeWikiNamespaceBusy, state.poison)
+	}
+	if err := op.reserveIdentityBytes(1024+4*(64+8), 2048); err != nil {
+		state.poison = errors.Join(state.poison, err)
+		return nil, err
+	}
+	child, cancel := context.WithCancel(ctx)
+	call := &NativeWikiNamespaceA0Call{state: state, identity: state.identity, role: NativeWikiNamespaceA0Users, cancel: cancel,
+		n: &nativeDefaultNamespaceCall{queryCap: 3, read: &nativeDefaultNamespaceRead{}, enabledIdentity: &nativeEnabledIdentityConsumer{}}}
+	call.ctx = context.WithValue(child, nativeA0CallKey{}, call)
+	state.current = call
+	return call, nil
+}
+
+func NativeEnabledDocumentIdentityHeaderDone(frame *gorm.DB, ctx context.Context, count, tenant, kbBytes, invalid uint64, cause error) error {
+	if frame == nil || frame.Statement == nil {
+		return errors.Join(cause, ErrForbidden)
+	}
+	pool, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok {
+		return errors.Join(cause, ErrForbidden)
+	}
+	view := frame.Session(&gorm.Session{NewDB: true, Context: ctx})
+	call, err := pool.nCall(view)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	if call.n.enabledIdentity == nil || call.n.enabledIdentity.headerClosed || call.n.enabledIdentity.headerCount > 1 {
+		return pool.nPoison(ErrForbidden)
+	}
+	if err = pool.nConsume(view, 0, cause); err != nil {
+		return pool.nPoison(err)
+	}
+	op := pool.provenance.n.enabled
+	if call.n.enabledIdentity.headerCount == 1 && count != 0 {
+		return pool.nPoison(ErrForbidden)
+	}
+	if count > 1 || invalid != 0 || count == 1 && (tenant == 0 || tenant != types.CallerFromContext(op.base).TenantID || kbBytes == 0 || kbBytes > 256) || count == 0 && (tenant != 0 || kbBytes != 0) {
+		return pool.nPoison(ErrForbidden)
+	}
+	pool.state.mu.Lock()
+	defer pool.state.mu.Unlock()
+	consumer := call.n.enabledIdentity
+	raw, copies := uint64(1024+64)+kbBytes, 4*kbBytes+256
+	if count == 0 && consumer.headerCount == 0 {
+		raw, copies = 1024+4*(64+8), 256
+	}
+	if err = op.reserveIdentityBytes(raw, copies); err != nil {
+		pool.state.poison = errors.Join(pool.state.poison, err)
+		return err
+	}
+	consumer.headerCount++
+	consumer.headerClosed, consumer.count, consumer.tenant, consumer.kbBytes = count != 0 || consumer.headerCount == 2, count, tenant, kbBytes
+	call.n.read = &nativeDefaultNamespaceRead{}
+	return nil
+}
+
+func NativeEnabledDocumentIdentityMaterialDone(frame *gorm.DB, ctx context.Context, result types.NativeEnabledDocumentIdentity, cause error) error {
+	if frame == nil || frame.Statement == nil {
+		return errors.Join(cause, ErrForbidden)
+	}
+	pool, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok {
+		return errors.Join(cause, ErrForbidden)
+	}
+	view := frame.Session(&gorm.Session{NewDB: true, Context: ctx})
+	call, err := pool.nCall(view)
+	if err != nil {
+		return errors.Join(cause, err)
+	}
+	consumer := call.n.enabledIdentity
+	if consumer == nil || !consumer.headerClosed {
+		return pool.nPoison(ErrForbidden)
+	}
+	if err = pool.nConsume(view, 0, cause); err != nil {
+		return pool.nPoison(err)
+	}
+	if result.Count != consumer.count || result.Tenant != consumer.tenant || uint64(len(result.KB)) != consumer.kbBytes {
+		return pool.nPoison(ErrForbidden)
+	}
+	pool.state.mu.Lock()
+	pool.provenance.n.enabled.persisted = result
+	pool.state.mu.Unlock()
+	return nil
+}
+
+// Fixed identity-reader construction only. It conveys neither the original
+// root nor permission to execute any statement while constructing.
+func CheckNativeEnabledRepositoryFactory(frame, originalRoot *gorm.DB) error {
+	if frame == nil || frame.Config == nil || frame.Statement == nil || originalRoot == nil {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	pool, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || pool == nil || pool.state == nil || pool.provenance == nil || pool.provenance.n == nil ||
+		pool.provenance.n.enabled == nil || frame.Config != pool.provenance.frameConfig || frame.ConnPool != pool ||
+		frame.Statement.DB != frame || frame.Statement.Context != pool.state.ctx || originalRoot.Config != pool.provenance.rootConfig {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	actual, err := nativeA0Root(originalRoot)
+	if err != nil {
+		return err
+	}
+	if actual != pool.provenance.rootPool {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err = pool.provenance.n.inventory.Check(originalRoot, true); err != nil {
+		return err
+	}
+	if err = pool.provenance.n.inventory.Check(frame, false); err != nil {
+		return err
+	}
+	pool.state.mu.Lock()
+	valid := nativeA0IdentityValid(pool.state, pool.provenance.identity) && pool.state.phase == nativeA0Constructing &&
+		pool.state.tx == nil && pool.state.conn == nil && !pool.state.pendingAcquire && !pool.state.pendingBegin &&
+		pool.state.current == nil && pool.state.poison == nil && pool.state.ctx.Err() == nil
+	pool.state.mu.Unlock()
+	if !valid {
+		return ErrNativeWikiNamespaceExpired
+	}
+	return nil
+}
+
+func (op *nativeEnabledDocumentOperation) checkBinding(pool *nativeA0Pool, ctx context.Context) error {
+	if op == nil || pool == nil || pool.provenance == nil || pool.state == nil || op.owner == nil ||
+		op.owner.state != pool.state || op.owner.provenance != pool.provenance ||
+		pool.provenance.root != op.root || pool.provenance.n == nil || pool.provenance.n.enabled != op ||
+		ctx == nil || ctx.Value(nativeA0FrameKey{}) != pool.state.identity {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := op.base.Err(); err != nil {
+		return err
+	}
+	return op.composition.ValidateNativeEnabledOriginal(op.root)
+}
+
+// Called only by the types enrollment checker on the already exact N pool.
+// A marker by itself cannot switch an ordinary owner into enabled mode.
+func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
+	if pool == nil || pool.provenance == nil || pool.state == nil || pool.provenance.n == nil ||
+		pool.provenance.n.enabled == nil || db == nil || db.Config != pool.provenance.frameConfig ||
+		db.Statement == nil || db.Statement.ConnPool != pool || db.ConnPool != pool {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	return pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context)
+}
+
+// Construction and every repository factory run before the existing sole
+// owner can touch the root. Incomplete counterparts therefore refuse without
+// acquiring a connection. No collaborator is retained by the cleanup state.
+func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err error) {
+	raw, err := nativeA0Root(op.root)
+	if err != nil {
+		return err
+	}
+	dialect, ok := op.root.Dialector.(*sqlite.Dialector)
+	if !ok || dialect == nil || op.root.Statement.Context != context.Background() ||
+		(dialect.DriverName != "" && dialect.DriverName != "sqlite3") || dialect.Conn != nil && dialect.Conn != raw {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	inventory, err := types.CaptureNativeWikiKBGuardInventory(op.root)
+	if err != nil {
+		return err
+	}
+	op.inventory = inventory
+	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
+	life, endLife := context.WithCancel(context.Background())
+	state := &nativeA0State{phase: nativeA0Constructing, token: &nativeA0Token{1}, cancel: cancel,
+		lifetime: life, endLifetime: endLife, ready: make(chan struct{}), release: make(chan struct{}),
+		changed: make(chan struct{}), done: make(chan struct{})}
+	state.identity = &nativeA0Identity{state, state.token, 1}
+	state.ctx = context.WithValue(limited, nativeA0FrameKey{}, state.identity)
+	provenance := &nativeA0Provenance{protocol: types.NativeWikiNamespaceProtocolN,
+		identity: state.identity, root: op.root, rootPool: raw, rootConfig: op.root.Config,
+		dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn,
+		n: &nativeDefaultNamespaceProfile{inventory: inventory, original: op.base, enabled: op}}
+	owner := &nativeWikiNamespaceA0Owner{identity: state.identity, state: state, provenance: provenance, grace: nativeA0CleanupGrace}
+	op.owner = owner
+	started := false
+	defer func() {
+		if !started {
+			cancel()
+			endLife()
+		}
+	}()
+	frame := op.root.Session(&gorm.Session{NewDB: true, Context: state.ctx, Initialized: true}).Session(&gorm.Session{})
+	pool := &nativeA0Pool{state: state, provenance: provenance}
+	frame.Config.ConnPool, frame.Statement.ConnPool = pool, pool
+	frame.Statement.DB = frame
+	owner.frame, provenance.frameConfig = frame, frame.Config
+	if err = op.composition.ValidateNativeEnabledOriginal(op.root); err != nil {
+		return err
+	}
+	if op.reads, err = op.composition.BuildNativeEnabledReads(frame); err != nil {
+		return err
+	}
+	if op.reads.KnowledgeByID == nil {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	enrolled, err := types.EnrollNativeEnabledDocumentContext(state.ctx, inventory)
+	if err != nil {
+		return err
+	}
+	state.ctx, frame.Statement.Context = enrolled, enrolled
+	attached, err := types.AttachNativeWikiNamespaceNFrame(frame, inventory)
+	if err != nil {
+		return err
+	}
+	frame.Config, frame.Statement = attached.Config, attached.Statement
+	frame.Statement.DB = frame
+	provenance.frameConfig = frame.Config
+	if err = op.composition.ValidateNativeEnabledOriginal(op.root); err != nil {
+		return err
+	}
+	state.initDenials()
+	started = true
+	go state.ownResources(raw)
+	select {
+	case <-state.ready:
+		state.mu.Lock()
+		cause, phase := state.initErr, state.phase
+		state.mu.Unlock()
+		if cause != nil || phase != nativeA0Constructing {
+			return errors.Join(cause, owner.close(false, cause))
+		}
+	case <-limited.Done():
+		return owner.close(false, limited.Err())
+	}
+	state.mu.Lock()
+	state.inventory = true
+	state.mu.Unlock()
+	if err = owner.activate(); err != nil {
+		return errors.Join(err, owner.close(false, err))
+	}
+	return nil
+}
 
 // Fixed operation entry, called only through the exact native repository's
 // root forwarding seam. No callback, query or caller-supplied factory runs.
@@ -14,6 +304,9 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := types.CheckNativeEnabledDocumentContext(ctx); err != nil {
 		return nil, err
 	}
 	if err := CheckNativeEnabledOriginalRoot(root); err != nil {

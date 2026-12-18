@@ -29,6 +29,7 @@ type (
 		legacy           *legacyReadScope
 		local            any
 		pool             nativeNamespaceNLifecyclePool
+		enabled          *nativeEnabledNamespaceContext
 		d1               NativeWikiNamespaceD1Phase
 		d1Released       *NativeDefaultLegacyObservationBinding
 		d1ReleasedData   *nativeDefaultLegacyData
@@ -181,7 +182,7 @@ func CheckNativeWikiNamespaceNEnrollment(db *gorm.DB, i *NativeWikiKBGuardInvent
 	if !ok || m == nil || m.inventory != i || !cok || c == nil || (c.marker != m && (m.d1Released == nil || m.d1Origin != c.marker || m.d1 != NativeWikiNamespaceD1PhasePrefix && m.d1 != NativeWikiNamespaceD1PhaseFresh)) || m.pool == nil {
 		return ErrNativeWikiNamespaceN
 	}
-	if err := nativeNRefuseCapabilities(ctx); err != nil {
+	if err := nativeNRefuseEnrollmentCapabilities(ctx, m.enabled); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -189,6 +190,20 @@ func CheckNativeWikiNamespaceNEnrollment(db *gorm.DB, i *NativeWikiKBGuardInvent
 	}
 	if ctx.Value(TenantIDContextKey) != m.execution || ctx.Value(PrincipalContextKey) != m.principal || ctx.Value(CallerContextKey) != m.caller || ctx.Value(UserIDContextKey) != m.user || ctx.Value(TenantRoleContextKey) != m.role || ctx.Value(WebWorkspaceAccessContextKey) != m.workspace || ctx.Value(WebKnowledgeAccessContextKey) != m.scope || ctx.Value(legacyReadScopeContextKey) != m.legacy || ctx.Value(localSourceContentReadContextKey) != m.local {
 		return ErrNativeWikiNamespaceN
+	}
+	if m.enabled != nil {
+		if err := m.enabled.check(ctx); err != nil {
+			return err
+		}
+		// An ordinary N pool cannot opt into enabled semantics merely because
+		// a context marker is present. The exact owner must bind its mode too.
+		owner, ok := m.pool.(interface{ NativeEnabledDocumentEnrollment(*gorm.DB) error })
+		if !ok {
+			return ErrNativeWikiNamespaceN
+		}
+		if err := owner.NativeEnabledDocumentEnrollment(db); err != nil {
+			return err
+		}
 	}
 	m.legacy.mu.Lock()
 	conflicted := m.legacy.assetConflict || m.legacy.excluded
@@ -403,7 +418,14 @@ func nativeNHandoffVerified(db *gorm.DB, binding NativeWikiNamespaceNBinding) er
 }
 
 func nativeNRefuseCapabilities(ctx context.Context) error {
+	return nativeNRefuseEnrollmentCapabilities(ctx, nil)
+}
+
+func nativeNRefuseEnrollmentCapabilities(ctx context.Context, enabled *nativeEnabledNamespaceContext) error {
 	for _, key := range []any{ordinaryTaskReadKey{}, kbDeletionMetadataKey{}, evaluationCorpusScopeKey{}, legacyWikiCleanupKey{}, legacyKBAdminMetadataKey{}, exactDocumentScopeKey{}, exactPublishedScopeKey{}, wikiVerifiedReadKey{}, privateKBOwnerFactKey{}, syncExecutionContextKey{}, knowledgeBaseCatalogKey{}, wikiNativeOperationKey{}, wikiNativeExecutionKey{}, wikiMetadataSnapshotKey{}, wikiMetadataProbeKey{}, wikiMetadataSelectedKey{}, wikiMetadataStagingKey{}, wikiMetadataVerifiedPhaseKey{}, wikiMetadataOutputKey{}, TenantAPIKeyScopeContextKey, SystemAdminContextKey, privateKBCreationKey{}, knowledgeProcessingMetadataKey{}, knowledgeDeletionMetadataKey{}, nativeKBContextKey{}} {
+		if key == TenantAPIKeyScopeContextKey && enabled != nil {
+			continue
+		}
 		if ctx.Value(key) != nil {
 			return ErrNativeWikiNamespaceN
 		}

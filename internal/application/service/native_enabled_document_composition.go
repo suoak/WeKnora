@@ -59,8 +59,17 @@ func (c *nativeEnabledDocumentComposition) ValidateNativeEnabledOriginal(root *g
 	return repository.CheckNativeWikiNamespaceA0MemberRoot(member.repo, root)
 }
 
-func (c *nativeEnabledDocumentComposition) BuildNativeEnabledReads(*gorm.DB) (types.NativeEnabledReads, error) {
-	return types.NativeEnabledReads{}, access.ErrNativeEnabledDocumentIncomplete
+func (c *nativeEnabledDocumentComposition) BuildNativeEnabledReads(frame *gorm.DB) (types.NativeEnabledReads, error) {
+	if c == nil || c.service == nil {
+		return types.NativeEnabledReads{}, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	identity, err := repository.NewNativeEnabledDocumentIdentityRead(c.service.repo, frame)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	// The bounded identity counterpart is installed, but the complete policy
+	// read graph is not. Construction still refuses before acquisition.
+	return types.NativeEnabledReads{DocumentIdentity: identity}, access.ErrNativeEnabledDocumentIncomplete
 }
 
 func (c *nativeEnabledDocumentComposition) NativeEnabledOriginalReads() types.NativeEnabledReads {
