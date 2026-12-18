@@ -34,17 +34,25 @@ type nativeEnabledDocumentOperation struct {
 // context, payload, credential, callback or resource-owner reference.
 type nativeEnabledDiagnosticError struct {
 	cause                                                        error
-	stage                                                        uint8
+	stage, branch                                                uint8
 	phase                                                        nativeA0Phase
 	config, configPool, statementPool, statementDB, frameContext bool
 	queries, driver, rows                                        uint64
+	role                                                         NativeWikiNamespaceA0Role
+	loadIndex, loadLen                                           uint16
+	stepKind                                                     types.NativeEnabledStep
+	hasCall, readActive, finishing                               bool
+	hasIdentity, hasLoad, hasScan, hasAfterQuery                 bool
+	hasIssue, hasCompletion                                      bool
+	scanAfterQuery, hookEntered, hookExited, hookDBSet           bool
+	ctxIsCall, configIsSnapshot, stmtIsSnapshot                  bool
 }
 
 func (e *nativeEnabledDiagnosticError) Error() string {
-	return fmt.Sprintf("enabled diagnostic stage=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d: %v", e.stage, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.cause)
+	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t fin=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.finishing, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.cause)
 }
 func (e *nativeEnabledDiagnosticError) Unwrap() error { return e.cause }
-func (op *nativeEnabledDocumentOperation) diagnose(stage uint8, db *gorm.DB, cause error) error {
+func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm.DB, cause error) error {
 	if op == nil || op.owner == nil || cause == nil {
 		return cause
 	}
@@ -52,7 +60,7 @@ func (op *nativeEnabledDocumentOperation) diagnose(stage uint8, db *gorm.DB, cau
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if op.firstFailure == nil {
-		e := &nativeEnabledDiagnosticError{cause: cause, stage: stage, phase: s.phase, queries: op.ledger.queries, driver: op.ledger.actualDriverQueries, rows: op.ledger.registeredRows}
+		e := &nativeEnabledDiagnosticError{cause: cause, stage: stage, branch: branch, phase: s.phase, queries: op.ledger.queries, driver: op.ledger.actualDriverQueries, rows: op.ledger.registeredRows}
 		if db != nil && db.Config != nil && db.Statement != nil {
 			p := op.owner.frame.Statement.ConnPool
 			e.config = db.Config == op.owner.provenance.frameConfig
@@ -61,9 +69,34 @@ func (op *nativeEnabledDocumentOperation) diagnose(stage uint8, db *gorm.DB, cau
 			e.statementDB = db.Statement.DB == db
 			e.frameContext = db.Statement.Context == s.ctx
 		}
+		if c := s.current; c != nil && c.n != nil {
+			c.n.scalarDiagnosticLocked(db, e)
+		}
 		op.firstFailure = e
 	}
 	return op.firstFailure
+}
+
+// Bounded scalar snapshot of the active call at the first failure time. No
+// handles, SQL arguments, payloads or credentials leave this method.
+func (n *nativeDefaultNamespaceCall) scalarDiagnosticLocked(db *gorm.DB, e *nativeEnabledDiagnosticError) {
+	e.hasCall, e.readActive, e.finishing = true, n.read != nil, n.read != nil && n.read.attempted
+	if s := n.enabledLoad; s != nil {
+		e.hasLoad, e.loadIndex, e.loadLen = true, uint16(s.index), uint16(len(s.sequence))
+		if db != nil && db.Config != nil && db.Statement != nil {
+			e.configIsSnapshot = s.config != nil && db.Config == s.config
+			e.stmtIsSnapshot = s.snapshot != nil && s.snapshot.Statement != nil && db.Statement == s.snapshot.Statement
+			e.ctxIsCall = s.snapshot != nil && db.Statement.Context == s.snapshot.Statement.Context
+		}
+	}
+	if t := n.enabledStep; t != nil {
+		e.stepKind = t.kind
+	}
+	e.hasIdentity, e.hasScan, e.hasAfterQuery = n.enabledIdentity != nil, n.enabledD1Scan != nil, n.enabledD1AfterQuery != nil
+	e.hasIssue, e.hasCompletion = n.enabledD1Issue != nil, n.enabledCompletion != nil
+	if scan := n.enabledD1Scan; scan != nil {
+		e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet = scan.afterQuery, scan.hookEntered, scan.hookExited, scan.hookDB != nil
+	}
 }
 
 type nativeEnabledIdentityConsumer struct {
@@ -854,17 +887,17 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 	// Internal context checks use a synthetic scalar view with no Statement.DB.
 	// They must remain pure, including on refusal; only actual call-site views
 	// capture the temporary acceptance diagnostic.
-	diagnostic := func(stage uint8, cause error) error {
+	diagnostic := func(stage, branch uint8, cause error) error {
 		if db == nil || db.Statement == nil || db.Statement.DB == nil {
 			return cause
 		}
-		return pool.provenance.n.enabled.diagnose(stage, db, cause)
+		return pool.provenance.n.enabled.diagnose(stage, branch, db, cause)
 	}
 	if pool == nil || pool.provenance == nil || pool.state == nil || pool.provenance.n == nil ||
 		pool.provenance.n.enabled == nil || db == nil || db.Config == nil ||
 		db.Statement == nil || db.Statement.ConnPool != pool || db.ConnPool != pool {
 		if pool != nil && pool.provenance != nil && pool.provenance.n != nil && pool.provenance.n.enabled != nil {
-			return diagnostic(1, ErrNativeWikiNamespaceUnsupportedProfile)
+			return diagnostic(1, 1, ErrNativeWikiNamespaceUnsupportedProfile)
 		}
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -903,13 +936,13 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledSnapshotViewLocked(c, db)
 		s.mu.Unlock()
 		if !valid {
-			return diagnostic(1, ErrNativeWikiNamespaceUnsupportedProfile)
+			return diagnostic(1, 2, ErrNativeWikiNamespaceUnsupportedProfile)
 		}
 	}
 	if err := types.CheckNativeWikiNamespaceD1Phase(db, types.NativeWikiNamespaceD1PhaseFrame); err != nil {
-		return diagnostic(2, err)
+		return diagnostic(2, 3, err)
 	}
-	return diagnostic(3, pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context))
+	return diagnostic(3, 4, pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context))
 }
 
 // Construction and every repository factory run before the existing sole
@@ -1109,21 +1142,21 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	op := &nativeEnabledDocumentOperation{composition: composition, root: root, base: ctx, id: id, ledger: ledger, legacy: legacy}
 	if err = op.openFrame(fork); err != nil {
-		return nil, op.diagnose(4, nil, err)
+		return nil, op.diagnose(4, 0, nil, err)
 	}
 	// Construction remains incomplete until every actual policy dependency is
 	// installed. The current factory refuses before acquisition, not after an
 	// ordinary root fallback or a partial metadata result.
 	defer op.owner.close(false, ErrNativeEnabledDocumentIncomplete)
 	if _, err = op.reads.DocumentIdentity.ReadNativeEnabledDocumentIdentity(op.owner.state.ctx, id); err != nil {
-		first := op.diagnose(5, op.owner.frame, err)
+		first := op.diagnose(5, 0, op.owner.frame, err)
 		return nil, errors.Join(first, op.owner.close(false, err))
 	}
 	// Run the genuine original enabled core now that the complete fixed read
 	// dependencies are installed. Release/fresh output settlement below is still
 	// incomplete and therefore never publishes this intermediate projection.
 	if _, err = op.reads.KnowledgeByID.GetKnowledgeByIDOnly(op.owner.state.ctx, id); err != nil {
-		first := op.diagnose(6, op.owner.frame, err)
+		first := op.diagnose(6, 0, op.owner.frame, err)
 		return nil, errors.Join(first, op.owner.close(false, err))
 	}
 	return nil, errors.Join(ErrNativeEnabledDocumentIncomplete, op.owner.close(false, ErrNativeEnabledDocumentIncomplete))
