@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 
+	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 )
 
@@ -20,27 +21,9 @@ func (r *knowledgeBaseRepository) contentClockQuery(ctx context.Context) *gorm.D
 }
 
 func nativeContentClockExpressions(clocks, documents, entries bool) (clock, added string) {
-	clock = "NULL"
-	if clocks {
-		clock = `(SELECT changed_at FROM knowledge_base_content_clocks clock
-   WHERE clock.knowledge_base_id=knowledge_bases.id)`
-	}
-	added = "NULL"
-	if documents {
-		visible := nativeContentClockVisibility(entries)
-		added = `(SELECT k.created_at FROM knowledges k
-   WHERE k.knowledge_base_id=knowledge_bases.id AND k.tenant_id=knowledge_bases.tenant_id
-   AND k.deleted_at IS NULL AND ` + visible + `
-   ORDER BY k.created_at DESC LIMIT 1)`
-	}
-	return
+	return types.NativeWikiNamespaceD1ContentClockExpressions(clocks, documents, entries)
 }
 
 func nativeContentClockVisibility(entries bool) string {
-	visible := "COALESCE(k.channel,'')<>'feishu_personal'"
-	if entries {
-		visible = "(" + visible + ` OR EXISTS(SELECT 1 FROM knowledge_content_clocks publication
-   WHERE publication.entry_id='personal:'||k.id AND publication.removed=false))`
-	}
-	return visible
+	return types.NativeWikiNamespaceD1ContentClockVisibility(entries)
 }

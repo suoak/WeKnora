@@ -275,7 +275,15 @@ func enterNativeWikiKBHook(db *gorm.DB, k *KnowledgeBase) error {
 		return selected.k1.NativeWikiNamespaceKBHookEnter(db, k)
 	case NativeWikiNamespaceProtocolN:
 		if nativeEnabledWitnessPresent(db) {
-			return ErrNativeWikiNamespaceD1
+			expected, ok := NativeEnabledKnowledgeHookOf(db)
+			if !ok || expected.ModelKind != NativeEnabledModelKnowledgeBase || expected.KBDest != k {
+				return ErrNativeWikiNamespaceD1
+			}
+			owner, ok := selected.n.(nativeEnabledKnowledgeBaseHookOwner)
+			if !ok {
+				return ErrNativeWikiNamespaceD1
+			}
+			return owner.NativeEnabledKnowledgeBaseHookEnter(db, k, expected)
 		}
 		return selected.n.NativeWikiNamespaceNHookEnter(db, "", k.ID, k)
 	case NativeWikiNamespaceProtocolA0:
@@ -301,8 +309,22 @@ func finishNativeWikiKBHook(db *gorm.DB, k *KnowledgeBase, result *error) {
 		err = errors.Join(err, selected.k1.NativeWikiNamespaceKBHookExit(db, k, errors.Join(*result, err)))
 	case NativeWikiNamespaceProtocolN:
 		if nativeEnabledWitnessPresent(db) {
-			err = errors.Join(err, ErrNativeWikiNamespaceD1)
-			break
+			expected, ok := NativeEnabledKnowledgeHookOf(db)
+			if !ok || expected.ModelKind != NativeEnabledModelKnowledgeBase || expected.KBDest != k {
+				err = errors.Join(err, ErrNativeWikiNamespaceD1)
+				break
+			}
+			owner, ok := selected.n.(nativeEnabledKnowledgeBaseHookOwner)
+			if !ok {
+				err = errors.Join(err, ErrNativeWikiNamespaceD1)
+				break
+			}
+			err = errors.Join(err, owner.NativeEnabledKnowledgeBaseHookExit(db, k, expected, errors.Join(*result, err)))
+			*result = errors.Join(*result, err)
+			if value != nil {
+				panic(value)
+			}
+			return
 		}
 		err = errors.Join(err, selected.n.NativeWikiNamespaceNHookExit(db, "", k.ID, k, errors.Join(*result, err)))
 	}

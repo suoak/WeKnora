@@ -11,20 +11,13 @@ import (
 
 // Literal modeled projections. No physical shadow/ignored columns enter the
 // driver; the original model scanners and genuine AfterFind still execute.
-var d1KBColumns = [...]string{"id", "name", "type", "is_temporary", "description", "tenant_id", "creator_id", "chunking_config", "image_processing_config", "embedding_model_id", "summary_model_id", "vlm_config", "asr_config", "storage_provider_config", "storage_backend_id", "cos_config", "vector_store_id", "extract_config", "faq_config", "question_generation_config", "auto_tag_config", "profile_config", "generated_profile", "wiki_config", "indexing_strategy", "created_at", "updated_at", "deleted_at"}
-
-
 // This closed switch is the entire outer recipe vocabulary. It accepts only
 // original bound identifiers; no caller supplies SQL or a destination.
 func d1OuterRecipe(kind types.NativeWikiNamespaceD1Kind, tenant *uint64) (table, predicate, tail, projection, size, bad string) {
 	switch kind {
 	case types.NativeWikiNamespaceD1KnowledgeBase:
-		table = "knowledge_bases"
-		predicate = "knowledge_bases.id=? AND knowledge_bases.deleted_at IS NULL"
+		table, predicate, projection, size, bad = types.NativeWikiNamespaceD1KnowledgeBaseOuterRecipe()
 		tail = " ORDER BY knowledge_bases.id ASC LIMIT 1"
-		projection = d1BasicSelectManifest(table, d1KBColumns[:])
-		size = d1BasicSizeManifest(table, d1KBColumns[:])
-		bad = d1BasicBadTypeManifest(table, d1KBColumns[:])
 	case types.NativeWikiNamespaceD1Document:
 		table, predicate, projection, size, bad = types.NativeWikiNamespaceD1DocumentOuterRecipe(tenant)
 		tail = " ORDER BY knowledges.id ASC LIMIT 1"
@@ -38,6 +31,9 @@ func d1OuterRecipe(kind types.NativeWikiNamespaceD1Kind, tenant *uint64) (table,
 func d1OuterMeasuredSource(db *gorm.DB, ctx context.Context, kind types.NativeWikiNamespaceD1Kind, id string, tenant *uint64) *gorm.DB {
 	if kind == types.NativeWikiNamespaceD1Document {
 		return types.NativeWikiNamespaceD1DocumentMeasuredSource(db, ctx, id, tenant)
+	}
+	if kind == types.NativeWikiNamespaceD1KnowledgeBase {
+		return types.NativeWikiNamespaceD1KBMeasuredSource(db, ctx, id)
 	}
 	table, predicate, _, _, size, bad := d1OuterRecipe(kind, tenant)
 	args := []any{id}
@@ -201,45 +197,33 @@ func (r *nativeNDocumentRead) readD1Document(ctx context.Context, id string, ten
 }
 
 func d1ClockRecipe(kind types.NativeWikiNamespaceD1Kind, entries bool) (table, predicate, tail, size, bad string) {
-	switch kind {
-	case types.NativeWikiNamespaceD1KnowledgeBaseClock:
-		table = "knowledge_base_content_clocks clock"
-		predicate = "clock.knowledge_base_id=?"
-		tail = " LIMIT 2"
-		size = "COALESCE(octet_length(clock.changed_at),0)"
-		bad = "CASE WHEN typeof(clock.changed_at) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END"
-	case types.NativeWikiNamespaceD1KnowledgeBaseAddition:
-		table = "knowledges k JOIN knowledge_bases selected_kb ON selected_kb.id=k.knowledge_base_id AND selected_kb.tenant_id=k.tenant_id"
-		predicate = "selected_kb.id=? AND k.deleted_at IS NULL AND " + nativeContentClockVisibility(entries)
-		tail = " ORDER BY k.created_at DESC LIMIT 1"
-		size = "COALESCE(octet_length(k.created_at),0)"
-		bad = "CASE WHEN typeof(k.created_at) IN ('null','integer','real','text','blob') THEN 0 ELSE 1 END"
-	}
-	return
+	return types.NativeWikiNamespaceD1KBClockRecipe(kind, entries)
 }
 
-func (r *nativeNKBRead) d1ClockHeader(ctx context.Context, id string, kind types.NativeWikiNamespaceD1Kind) (string, []any, error) {
+func (r *nativeNKBRead) d1ClockHeader(ctx context.Context, id string, kind types.NativeWikiNamespaceD1Kind) (string, []any, types.NativeEnabledD1KBClockRecord, error) {
+	var rec types.NativeEnabledD1KBClockRecord
 	table, predicate, tail, size, bad := d1ClockRecipe(kind, r.entries)
 	if table == "" {
-		return "", nil, types.ErrNativeWikiNamespaceD1
+		return "", nil, rec, types.ErrNativeWikiNamespaceD1
 	}
 	t, err := types.CheckNativeWikiNamespaceD1RepositoryRead(r.frame, ctx, kind)
 	if err != nil {
-		return "", nil, err
+		return "", nil, rec, err
 	}
 	p, h, err := d1BasicHeader(r.frame, ctx, t, kind, d1BasicHeaderSQL(size, bad, table, predicate, tail), []any{id})
 	if err != nil {
-		return "", nil, err
+		return "", nil, rec, err
 	}
 	if h.Count == 0 {
 		p, _, err = d1BasicZeroFence(r.frame, ctx, t, kind, d1BasicZeroFenceSQL(table, predicate, tail), []any{id})
 		if err != nil {
-			return "", nil, err
+			return "", nil, rec, err
 		}
 	}
+	rec = types.NativeEnabledD1KBClockRecord{Count: h.Count, MaxRowBytes: h.MaxRowBytes, TotalBytes: h.TotalBytes}
 	// These are metadata for aliases consumed by the real outer model query.
 	// There is no invented alias fetch or MaterialDone success callback here.
-	return d1BasicWholeGateSQL(size, bad, table, predicate, tail), []any{id, h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit}, nil
+	return d1BasicWholeGateSQL(size, bad, table, predicate, tail), []any{id, h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit}, rec, nil
 }
 
 func (r *nativeNKBRead) readD1KB(ctx context.Context, id string) (*types.KnowledgeBase, error) {
@@ -250,36 +234,47 @@ func (r *nativeNKBRead) readD1KB(ctx context.Context, id string) (*types.Knowled
 	}
 	table, predicate, _, projection, _, _ := d1OuterRecipe(kind, nil)
 	query := r.frame.WithContext(ctx).Model(&types.KnowledgeBase{}).Unscoped()
+	opts := types.NativeEnabledKBScanOptions{Clocks: r.clocks, Documents: r.documents, Entries: r.entries}
 	if h.Count > 0 {
 		if r.clocks {
-			gate, args, err := r.d1ClockHeader(ctx, id, types.NativeWikiNamespaceD1KnowledgeBaseClock)
+			gate, args, rec, err := r.d1ClockHeader(ctx, id, types.NativeWikiNamespaceD1KnowledgeBaseClock)
 			if err != nil {
 				return nil, err
 			}
+			opts.Clock = rec
 			query = query.Where(gate, args...)
 		}
 		if r.documents {
-			gate, args, err := r.d1ClockHeader(ctx, id, types.NativeWikiNamespaceD1KnowledgeBaseAddition)
+			gate, args, rec, err := r.d1ClockHeader(ctx, id, types.NativeWikiNamespaceD1KnowledgeBaseAddition)
 			if err != nil {
 				return nil, err
 			}
+			opts.Addition = rec
 			query = query.Where(gate, args...)
 		}
 	}
 	if err = t.MaterialBegin(p); err != nil {
 		return nil, err
 	}
-	if r.clocks || r.documents {
-		clock, added := nativeContentClockExpressions(r.clocks, r.documents, r.entries)
-		projection += "," + clock + " AS content_updated_at," + added + " AS latest_document_added_at"
-	}
-	query = query.Select(projection).Where(predicate, id).Where(d1OuterWholeGate, d1OuterMeasuredSource(r.frame, ctx, kind, id, nil), h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit)
-	if h.Count > 0 {
-		gate, args := d1OuterVersionGate(table, h)
-		query = query.Where(gate, args...)
-	}
 	var row types.KnowledgeBase
-	read := query.First(&row)
+	var read *gorm.DB
+	if types.IsNativeEnabledD1Terminal(t) {
+		// Enabled: the fixed types scanner privately constructs the identical
+		// original KB recipe on a pinned view; no SQL/Clause is caller-supplied.
+		rows, scanErr := types.ScanNativeEnabledKnowledgeBaseFirst(t, &row, opts)
+		read = &gorm.DB{Error: scanErr, RowsAffected: rows}
+	} else {
+		if r.clocks || r.documents {
+			clock, added := nativeContentClockExpressions(r.clocks, r.documents, r.entries)
+			projection += "," + clock + " AS content_updated_at," + added + " AS latest_document_added_at"
+		}
+		query = query.Select(projection).Where(predicate, id).Where(d1OuterWholeGate, d1OuterMeasuredSource(r.frame, ctx, kind, id, nil), h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit)
+		if h.Count > 0 {
+			gate, args := d1OuterVersionGate(table, h)
+			query = query.Where(gate, args...)
+		}
+		read = query.First(&row)
+	}
 	cause := read.Error
 	if cause == nil && uint64(read.RowsAffected) != h.Count {
 		cause = fmt.Errorf("%w: KB count drift", types.ErrNativeWikiNamespaceD1)

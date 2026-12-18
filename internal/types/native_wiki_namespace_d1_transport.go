@@ -280,6 +280,11 @@ type nativeEnabledKnowledgeHookOwner interface {
 	NativeEnabledKnowledgeHookExit(db *gorm.DB, buffer any, expected NativeEnabledKnowledgeHookExpectation, cause error) error
 }
 
+type nativeEnabledKnowledgeBaseHookOwner interface {
+	NativeEnabledKnowledgeBaseHookEnter(db *gorm.DB, buffer *KnowledgeBase, expected NativeEnabledKnowledgeHookExpectation) error
+	NativeEnabledKnowledgeBaseHookExit(db *gorm.DB, buffer *KnowledgeBase, expected NativeEnabledKnowledgeHookExpectation, cause error) error
+}
+
 func (t *nativeD1Terminal) pool() (nativeNamespaceNLifecyclePool, *gorm.DB, error) {
 	if t == nil || t.db == nil || t.db.Config == nil || t.db.Statement == nil {
 		return nil, nil, ErrNativeWikiNamespaceD1
