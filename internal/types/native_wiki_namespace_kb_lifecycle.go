@@ -274,6 +274,9 @@ func enterNativeWikiKBHook(db *gorm.DB, k *KnowledgeBase) error {
 	case NativeWikiNamespaceProtocolK1:
 		return selected.k1.NativeWikiNamespaceKBHookEnter(db, k)
 	case NativeWikiNamespaceProtocolN:
+		if nativeEnabledWitnessPresent(db) {
+			return ErrNativeWikiNamespaceD1
+		}
 		return selected.n.NativeWikiNamespaceNHookEnter(db, "", k.ID, k)
 	case NativeWikiNamespaceProtocolA0:
 		return ErrNativeWikiKBLifecycle
@@ -297,6 +300,10 @@ func finishNativeWikiKBHook(db *gorm.DB, k *KnowledgeBase, result *error) {
 	case NativeWikiNamespaceProtocolK1:
 		err = errors.Join(err, selected.k1.NativeWikiNamespaceKBHookExit(db, k, errors.Join(*result, err)))
 	case NativeWikiNamespaceProtocolN:
+		if nativeEnabledWitnessPresent(db) {
+			err = errors.Join(err, ErrNativeWikiNamespaceD1)
+			break
+		}
 		err = errors.Join(err, selected.n.NativeWikiNamespaceNHookExit(db, "", k.ID, k, errors.Join(*result, err)))
 	}
 	*result = errors.Join(*result, err)

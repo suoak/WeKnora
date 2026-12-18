@@ -95,8 +95,40 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 		return types.ErrNativeWikiNamespaceD1
 	}
 	op := p.provenance.n.enabled
-	if op.owner == nil || frame == nil || frame != op.owner.frame || frame.Config != p.provenance.frameConfig || frame.Statement == nil || frame.Statement.ConnPool != p || frame.ConnPool != p || frame.Statement.DB != frame || frame.Statement.Context != p.state.ctx {
+	if op.owner == nil || frame == nil || frame.Statement == nil || frame.Statement.ConnPool != p || frame.ConnPool != p {
 		return types.ErrNativeWikiNamespaceD1
+	}
+	hookFrame := false
+	if frame == op.owner.frame {
+		if frame.Config != p.provenance.frameConfig || frame.Statement.DB != frame || frame.Statement.Context != p.state.ctx {
+			return types.ErrNativeWikiNamespaceD1
+		}
+	} else {
+		// Enabled-only causal-hook exception: the exact GORM hook tx produced
+		// by the trusted adapter while the single witness is entered, or a
+		// GORM derived view sharing that exact hook Config pointer and call
+		// context inside the synchronous interval, may issue fixed scalar child
+		// terminals below. No ordinary Session clone is admitted.
+		if frame.Statement == nil || frame.Config == p.provenance.frameConfig || frame.Config == nil || ctx == nil || ctx.Err() != nil {
+			return types.ErrNativeWikiNamespaceD1
+		}
+		s := p.state
+		s.mu.Lock()
+		c := s.current
+		valid := s.phase == nativeA0Active && s.tx != nil && s.poison == nil && c != nil && c.n != nil && c.ctx == ctx && ctx.Value(nativeA0CallKey{}) == c
+		if valid {
+			if view, ok := types.NativeEnabledKnowledgeHookOf(frame); ok {
+				valid = view.Frame == op.owner.frame && view.View != nil && frame.Config == view.View.Config && frame.Statement != nil && frame.Statement.DB == view.View && frame.Statement == view.Statement &&
+					c.n.enabledD1Scan != nil && c.n.enabledD1Scan.afterQuery && c.n.enabledD1Scan.hookEntered && !c.n.enabledD1Scan.hookExited && c.n.enabledD1Scan.hookDB == frame && p.enabledWitnessHookLocked(c, frame, view)
+			} else {
+				valid = frame.Statement.ConnPool == p && frame.ConnPool == p && p.enabledHookDerivedLocked(c, frame)
+			}
+		}
+		s.mu.Unlock()
+		if !valid {
+			return types.ErrNativeWikiNamespaceD1
+		}
+		hookFrame = true
 	}
 	if err := p.nCheckContext(ctx); err != nil {
 		return err
@@ -108,7 +140,18 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 	if s.phase != nativeA0Active || s.tx == nil || s.rootBusy || s.poison != nil || c == nil || c.n == nil || c.ctx != ctx || ctx.Err() != nil || c.finishing || c.finished || c.n.enabledIdentity != nil || ctx.Value(nativeA0CallKey{}) != c {
 		return errors.Join(s.poison, ctx.Err(), types.ErrNativeWikiNamespaceD1)
 	}
+	if hookFrame && (c.n.enabledD1Scan == nil || !c.n.enabledD1Scan.afterQuery || c.n.enabledD1Scan.hookDB != frame) {
+		return types.ErrNativeWikiNamespaceD1
+	}
 	return nil
+}
+
+func nativeEnabledHookChildKind(kind types.NativeWikiNamespaceD1Kind) bool {
+	switch kind {
+	case types.NativeWikiNamespaceD1AssetVersion, types.NativeWikiNamespaceD1PrivateOwner, types.NativeWikiNamespaceD1ManagedTenant, types.NativeWikiNamespaceD1SourceHandoff, types.NativeWikiNamespaceD1ObservedAssetVersions:
+		return true
+	}
+	return false
 }
 
 func nativeEnabledD1KindAllowed(c *NativeWikiNamespaceA0Call, kind types.NativeWikiNamespaceD1Kind) bool {
@@ -141,7 +184,13 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 	if err := p.NativeEnabledD1Selected(frame, ctx); err != nil {
 		return p.nPoison(err)
 	}
-	if view == nil || view.Config == nil || view.Statement == nil || view.Statement.Context != ctx || view.Statement.ConnPool != p || view.ConnPool != p || view.Statement.DB != view {
+	hookSelf := false
+	if view != nil && view.Statement != nil {
+		if hookView, hookOK := types.NativeEnabledKnowledgeHookOf(view); hookOK && hookView.View != nil && hookView.Frame != view && view.Statement.DB == hookView.View && view.Statement == hookView.Statement && view != hookView.View {
+			hookSelf = true
+		}
+	}
+	if view == nil || view.Config == nil || view.Statement == nil || view.Statement.Context != ctx || view.Statement.ConnPool != p || view.ConnPool != p || view.Statement.DB != view && !hookSelf {
 		return p.nPoison(types.ErrNativeWikiNamespaceD1)
 	}
 	s := p.state
@@ -172,6 +221,13 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 	}
 	if !types.CheckNativeEnabledD1ConcreteTerminal(terminal, frame, view, ctx, kind, true) || n.enabledD1Issue != nil || n.read == nil || n.read.attempted || s.driverInFlight != 0 || len(n.d1) >= 4 {
 		return fail()
+	}
+	if owner := p.provenance.n.enabled.owner; owner == nil || frame != owner.frame {
+		// Only the fixed scalar child kinds may be issued from the exact
+		// causal hook tx while the parent scan remains armed and unanswered.
+		if !nativeEnabledHookChildKind(kind) || n.enabledD1Scan == nil || !n.enabledD1Scan.afterQuery || n.enabledD1Scan.hookDB != frame || !n.enabledD1Scan.hookEntered || n.enabledD1Scan.hookExited || frame.Statement != n.enabledD1Scan.statement || view != frame || view.Statement != n.enabledD1Scan.statement || view.Statement.Context != ctx || view.Statement.ConnPool != p {
+			return fail()
+		}
 	}
 	if !nativeEnabledD1KindAllowed(c, kind) {
 		return fail()
@@ -775,6 +831,19 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		s := pool.state
 		s.mu.Lock()
 		c := s.current
+		// Enabled-only causal-hook exception: only the exact GORM hook tx
+		// carrying the live types-owned synchronous witness from the trusted
+		// adapter may use a copied Config. It is bound to the exact private scan
+		// Statement/query/Dest and the pending current scan slot.
+		hookOK := false
+		if db.Statement != nil && !db.Statement.SkipHooks && c != nil {
+			hookView, hookWitness := types.NativeEnabledKnowledgeHookOf(db)
+			hookOK = hookWitness && pool.enabledWitnessHookLocked(c, db, hookView) &&
+				c.n.enabledD1Scan != nil && c.n.enabledD1Scan.afterQuery
+			if !hookOK {
+				hookOK = pool.enabledHookDerivedLocked(c, db)
+			}
+		}
 		valid := s.phase == nativeA0Active && s.poison == nil && c != nil && c.n != nil && !c.finished && !c.finishing && c.ctx == db.Statement.Context && c.n.enabledCompletion != nil
 		if valid {
 			pin := c.n.enabledCompletion
@@ -789,6 +858,7 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 				valid = valid || match(t.enabled)
 			}
 		}
+		valid = valid || hookOK
 		s.mu.Unlock()
 		if !valid {
 			return diagnostic(1, ErrNativeWikiNamespaceUnsupportedProfile)

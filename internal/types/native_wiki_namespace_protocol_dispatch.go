@@ -134,6 +134,17 @@ func enterNativeNamespaceKnowledgeHook(db *gorm.DB, k *Knowledge) error {
 	}
 	switch selected.protocol {
 	case NativeWikiNamespaceProtocolN:
+		if nativeEnabledWitnessPresent(db) {
+			expected, ok := NativeEnabledKnowledgeHookOf(db)
+			if !ok {
+				return ErrNativeWikiNamespaceD1
+			}
+			owner, ok := selected.n.(nativeEnabledKnowledgeHookOwner)
+			if !ok {
+				return ErrNativeWikiNamespaceD1
+			}
+			return owner.NativeEnabledKnowledgeHookEnter(db, k, expected)
+		}
 		return selected.n.NativeWikiNamespaceNHookEnter(db, k.ID, k.KnowledgeBaseID, k)
 	case NativeWikiNamespaceProtocolK1, NativeWikiNamespaceProtocolA0:
 		return ErrNativeWikiKBLifecycle
@@ -152,6 +163,23 @@ func finishNativeNamespaceKnowledgeHook(db *gorm.DB, k *Knowledge, result *error
 	}
 	if value != nil {
 		err = errors.Join(err, ErrNativeWikiNamespaceN)
+	}
+	if nativeEnabledWitnessPresent(db) {
+		expected, ok := NativeEnabledKnowledgeHookOf(db)
+		if !ok {
+			err = errors.Join(err, ErrNativeWikiNamespaceD1)
+		} else if selected.n == nil {
+			err = errors.Join(err, ErrNativeWikiNamespaceD1)
+		} else if owner, ok := selected.n.(nativeEnabledKnowledgeHookOwner); !ok {
+			err = errors.Join(err, ErrNativeWikiNamespaceD1)
+		} else {
+			err = errors.Join(err, owner.NativeEnabledKnowledgeHookExit(db, k, expected, errors.Join(*result, err)))
+		}
+		*result = errors.Join(*result, err)
+		if value != nil {
+			panic(value)
+		}
+		return
 	}
 	if selected.n != nil {
 		err = errors.Join(err, selected.n.NativeWikiNamespaceNHookExit(db, k.ID, k.KnowledgeBaseID, k, errors.Join(*result, err)))

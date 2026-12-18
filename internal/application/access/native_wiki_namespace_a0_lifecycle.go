@@ -802,6 +802,8 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		// is invalidated before the current call can settle or be reused.
 		c.n.enabledD1Issue = nil
 		c.n.enabledCompletion = nil
+		c.n.enabledD1Scan = nil
+		c.n.enabledD1AfterQuery = nil
 		for _, terminal := range c.n.d1 {
 			terminal.enabled = nil
 		}

@@ -73,7 +73,8 @@ func (p *legacyReadGuardPlugin) wikiNativeCallbackCodeReady(db *gorm.DB) bool {
 		wikiNativeSameCallbackCode(db.Callback().Row().Get(wikiNativeExecutionGateName), p.nativeRow) &&
 		wikiNativeSameCallbackCode(db.Callback().Raw().Get(wikiNativeExecutionGateName), p.nativeRaw) &&
 		wikiNativeSameCallbackCode(db.Callback().Query().Get(legacyReadGuardSetting), p.filter) &&
-		wikiNativeSameCallbackCode(db.Callback().Row().Get(legacyReadGuardSetting), p.filter)
+		wikiNativeSameCallbackCode(db.Callback().Row().Get(legacyReadGuardSetting), p.filter) &&
+		p.nativeAfterQueryReady(db)
 }
 
 func (p *legacyReadGuardPlugin) wikiNativeValidateLease(db *gorm.DB, lease *wikiNativeExecution) error {

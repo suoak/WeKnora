@@ -43,6 +43,8 @@ type (
 		enabledLoad                                *nativeEnabledLoadCall
 		enabledStep                                *nativeEnabledStepState
 		enabledCompletion                          *nativeEnabledCompletionView
+		enabledD1Scan                              *nativeEnabledD1ScanState
+		enabledD1AfterQuery                        *nativeEnabledD1AfterQueryState
 		enabledD1Issue                             *nativeEnabledD1IssuedTerminal
 		released                                   types.NativeWikiNamespaceD1Released
 		releasedConfig                             *gorm.Config
@@ -73,7 +75,7 @@ type (
 
 func (n *nativeDefaultNamespaceCall) finishError(cause error) error {
 	result := errors.Join(n.causes...)
-	if n.enabledD1Issue != nil || n.enabledCompletion != nil || n.enabledStep != nil || cause == nil && n.enabledLoad != nil && n.enabledLoad.index != len(n.enabledLoad.sequence) {
+	if n.enabledD1Issue != nil || n.enabledCompletion != nil || n.enabledStep != nil || n.enabledD1Scan != nil || n.enabledD1AfterQuery != nil || cause == nil && n.enabledLoad != nil && n.enabledLoad.index != len(n.enabledLoad.sequence) {
 		result = errors.Join(result, ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
 	if len(n.d1) != 0 {
@@ -509,6 +511,9 @@ func (p *nativeA0Pool) NativeWikiNamespaceNHookEnter(db *gorm.DB, id, kb string,
 	if !nativeNExactHook(db, buffer) || c.n.entered || c.n.id != id || c.n.kb != kb {
 		return p.nPoison(ErrForbidden)
 	}
+	if c.n.enabledD1Scan != nil || c.n.enabledD1AfterQuery != nil || c.n.enabledD1Issue != nil {
+		return p.nPoison(ErrForbidden)
+	}
 	switch row := buffer.(type) {
 	case *types.KnowledgeBase:
 		c.n.tenant = row.TenantID
@@ -560,6 +565,10 @@ func (p *nativeA0Pool) NativeWikiNamespaceNHookExit(db *gorm.DB, id, kb string, 
 	s := p.state
 	s.mu.Lock()
 	n := c.n
+	if n.enabledD1Scan != nil || n.enabledD1AfterQuery != nil || n.enabledD1Issue != nil {
+		s.mu.Unlock()
+		return errors.Join(cause, p.nPoison(ErrForbidden))
+	}
 	if !n.entered || n.exited || n.buffer != buffer || id != n.id || kb != n.kb || len(n.stack) != 0 || len(n.records) != 0 || cause == nil && n.read != nil && !n.read.done {
 		s.mu.Unlock()
 		return errors.Join(cause, p.nPoison(ErrForbidden))

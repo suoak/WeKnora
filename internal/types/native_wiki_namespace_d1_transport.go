@@ -152,6 +152,10 @@ type nativeD1Terminal struct {
 	kind            NativeWikiNamespaceD1Kind
 	enabledOriginal *gorm.DB
 	enabledPending  bool
+	installation    *legacyReadGuardPlugin
+	scanTenantSet   bool
+	scanHasTenant   bool
+	scanTenant      uint64
 }
 
 type nativeEnabledD1Owner interface {
@@ -239,20 +243,41 @@ func CheckNativeWikiNamespaceD1RepositoryRead(db *gorm.DB, ctx context.Context, 
 	if !active {
 		return nil, ErrNativeWikiNamespaceD1
 	}
-	view := db.Session(&gorm.Session{NewDB: true, Context: ctx})
 	if m, _ := ctx.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.enabled != nil {
 		owner, ok := m.pool.(nativeEnabledD1Owner)
 		if !ok {
 			return nil, ErrNativeWikiNamespaceD1
 		}
+		view := db
+		// The enabled root frame keeps the original fresh view issuance. A
+		// fixed scalar child issued from the exact causal hook tx pins the hook
+		// tx itself: a fresh Session would discard the live witness carrier.
+		hookSelf := false
+		if hookView, hookOK := NativeEnabledKnowledgeHookOf(db); hookOK && hookView.View != nil && hookView.Frame != db &&
+			db.Statement != nil && db.Statement == hookView.Statement && db.Statement.DB == hookView.View &&
+			db != hookView.View {
+			hookSelf = true
+		}
+		if !hookSelf {
+			view = db.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true})
+		}
 		t := &nativeD1Terminal{db: view, ctx: ctx, kind: kind, enabledOriginal: db, enabledPending: true}
+		if plugin, ok := db.Config.Plugins[legacyReadGuardSetting].(*legacyReadGuardPlugin); ok && plugin != nil && plugin.nativeAfterQueryReady(db) {
+			t.installation = plugin
+		}
 		if err := owner.NativeEnabledD1Issue(db, view, ctx, kind, t); err != nil {
 			return nil, err
 		}
 		t.enabledPending = false
 		return t, nil
 	}
+	view := db.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true})
 	return &nativeD1Terminal{db: view, ctx: ctx, kind: kind}, nil
+}
+
+type nativeEnabledKnowledgeHookOwner interface {
+	NativeEnabledKnowledgeHookEnter(db *gorm.DB, buffer any, expected NativeEnabledKnowledgeHookExpectation) error
+	NativeEnabledKnowledgeHookExit(db *gorm.DB, buffer any, expected NativeEnabledKnowledgeHookExpectation, cause error) error
 }
 
 func (t *nativeD1Terminal) pool() (nativeNamespaceNLifecyclePool, *gorm.DB, error) {

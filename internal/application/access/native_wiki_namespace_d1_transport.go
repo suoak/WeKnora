@@ -48,6 +48,8 @@ type nativeD1TerminalState struct {
 	read                                          *nativeDefaultNamespaceRead
 	headerRows                                    *sql.Rows
 	attempted, headerOpen, fenced, material, done bool
+	scanned                                       bool
+	scanUsed                                      bool
 	header                                        types.NativeWikiNamespaceD1Header
 	predicate                                     types.NativeWikiNamespaceD1Predicate
 }

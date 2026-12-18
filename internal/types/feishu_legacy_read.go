@@ -16,6 +16,9 @@ const legacyReadGuardSetting = "knowhub.feishu_legacy_read_guard"
 type legacyReadGuardPlugin struct {
 	filter                            func(*gorm.DB)
 	nativeQuery, nativeRow, nativeRaw func(*gorm.DB)
+	nativeAfterQueryFn                func(*gorm.DB)
+	nativeAfterQueryCallbacks         any
+	nativeAfterQueryInstalled         bool
 }
 
 func (*legacyReadGuardPlugin) Name() string { return legacyReadGuardSetting }
@@ -93,6 +96,9 @@ func (p *legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 		}
 	}
 	p.filter = filter
+	if err := p.installWikiNativeAfterQuery(db); err != nil {
+		return err
+	}
 	if err := p.installWikiNativeGates(db); err != nil {
 		return err
 	}
@@ -140,6 +146,11 @@ func EnableLegacyReadGuards(db *gorm.DB) *gorm.DB {
 		if err := db.Use(&legacyReadGuardPlugin{}); err != nil {
 			panic("cannot install mandatory Feishu source read guards")
 		}
+	}
+	// Initialize runs inside db.Use before GORM stores the plugin. Attest the
+	// exact adapter/installation/registry binding only after Use completes.
+	if plugin, ok := db.Config.Plugins[legacyReadGuardSetting].(*legacyReadGuardPlugin); !ok || plugin == nil || !plugin.nativeAfterQueryReady(db) || !plugin.wikiNativeCallbackCodeReady(db) {
+		panic("cannot attest mandatory Feishu source read guard adapter")
 	}
 	return db.Session(&gorm.Session{NewDB: true})
 }

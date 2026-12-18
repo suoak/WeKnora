@@ -12,7 +12,7 @@ import (
 // Literal modeled projections. No physical shadow/ignored columns enter the
 // driver; the original model scanners and genuine AfterFind still execute.
 var d1KBColumns = [...]string{"id", "name", "type", "is_temporary", "description", "tenant_id", "creator_id", "chunking_config", "image_processing_config", "embedding_model_id", "summary_model_id", "vlm_config", "asr_config", "storage_provider_config", "storage_backend_id", "cos_config", "vector_store_id", "extract_config", "faq_config", "question_generation_config", "auto_tag_config", "profile_config", "generated_profile", "wiki_config", "indexing_strategy", "created_at", "updated_at", "deleted_at"}
-var d1DocumentColumns = [...]string{"id", "tenant_id", "knowledge_base_id", "type", "title", "description", "source", "channel", "parse_status", "pending_subtasks_count", "summary_status", "profile", "enable_status", "embedding_model_id", "file_name", "folder_path", "file_type", "file_size", "file_hash", "file_path", "storage_size", "metadata", "custom_metadata", "last_faq_import_result", "created_at", "updated_at", "processed_at", "error_message", "deleted_at", "ingestion_record"}
+
 
 // This closed switch is the entire outer recipe vocabulary. It accepts only
 // original bound identifiers; no caller supplies SQL or a destination.
@@ -26,15 +26,8 @@ func d1OuterRecipe(kind types.NativeWikiNamespaceD1Kind, tenant *uint64) (table,
 		size = d1BasicSizeManifest(table, d1KBColumns[:])
 		bad = d1BasicBadTypeManifest(table, d1KBColumns[:])
 	case types.NativeWikiNamespaceD1Document:
-		table = "knowledges"
-		predicate = "knowledges.id=? AND knowledges.deleted_at IS NULL"
+		table, predicate, projection, size, bad = types.NativeWikiNamespaceD1DocumentOuterRecipe(tenant)
 		tail = " ORDER BY knowledges.id ASC LIMIT 1"
-		if tenant != nil {
-			predicate = "knowledges.id=? AND knowledges.tenant_id=? AND knowledges.deleted_at IS NULL"
-		}
-		projection = d1BasicSelectManifest(table, d1DocumentColumns[:])
-		size = d1BasicSizeManifest(table, d1DocumentColumns[:])
-		bad = d1BasicBadTypeManifest(table, d1DocumentColumns[:])
 	}
 	return
 }
@@ -43,6 +36,9 @@ func d1OuterRecipe(kind types.NativeWikiNamespaceD1Kind, tenant *uint64) (table,
 // the original Query callbacks, retaining all installed privacy/evaluation and
 // asset/source predicates. No model is scanned or AfterFind impersonated here.
 func d1OuterMeasuredSource(db *gorm.DB, ctx context.Context, kind types.NativeWikiNamespaceD1Kind, id string, tenant *uint64) *gorm.DB {
+	if kind == types.NativeWikiNamespaceD1Document {
+		return types.NativeWikiNamespaceD1DocumentMeasuredSource(db, ctx, id, tenant)
+	}
 	table, predicate, _, _, size, bad := d1OuterRecipe(kind, tenant)
 	args := []any{id}
 	if tenant != nil {
@@ -141,6 +137,9 @@ func d1OuterHeader(db *gorm.DB, ctx context.Context, kind types.NativeWikiNamesp
 }
 
 func d1OuterVersionGate(table string, h types.NativeWikiNamespaceD1Header) (string, []any) {
+	if table == "knowledges" {
+		return types.NativeWikiNamespaceD1DocumentVersionGate(h)
+	}
 	classes := [...]string{"", "null", "text", "blob", "integer", "real"}
 	var raw any
 	if h.VersionClass != types.NativeWikiNamespaceD1VersionNull {
@@ -158,19 +157,30 @@ func (r *nativeNDocumentRead) readD1Document(ctx context.Context, id string, ten
 	if err = t.MaterialBegin(p); err != nil {
 		return nil, err
 	}
-	table, predicate, _, projection, _, _ := d1OuterRecipe(kind, tenant)
-	args := []any{id}
-	if tenant != nil {
-		args = append(args, *tenant)
-	}
-	gateArgs := []any{d1OuterMeasuredSource(r.frame, ctx, kind, id, tenant), h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit}
-	query := r.frame.WithContext(ctx).Model(&types.Knowledge{}).Unscoped().Select(projection).Where(predicate, args...).Where(d1OuterWholeGate, gateArgs...)
-	if h.Count > 0 {
-		gate, vargs := d1OuterVersionGate(table, h)
-		query = query.Where(gate, vargs...)
-	}
 	var row types.Knowledge
-	read := query.First(&row)
+	var read *gorm.DB
+	if types.IsNativeEnabledD1Terminal(t) {
+		// Enabled: the fixed types scanner privately constructs the identical
+		// original Document recipe on a pinned view; no SQL/Clause is caller-supplied.
+		if err = types.BindNativeEnabledDocumentTenant(t, tenant); err != nil {
+			return nil, err
+		}
+		rows, scanErr := types.ScanNativeEnabledKnowledgeFirst(t, &row)
+		read = &gorm.DB{Error: scanErr, RowsAffected: rows}
+	} else {
+		table, predicate, _, projection, _, _ := d1OuterRecipe(kind, tenant)
+		args := []any{id}
+		if tenant != nil {
+			args = append(args, *tenant)
+		}
+		gateArgs := []any{d1OuterMeasuredSource(r.frame, ctx, kind, id, tenant), h.Count, h.MaxRowBytes, h.TotalBytes, p.RowLimit}
+		query := r.frame.WithContext(ctx).Model(&types.Knowledge{}).Unscoped().Select(projection).Where(predicate, args...).Where(d1OuterWholeGate, gateArgs...)
+		if h.Count > 0 {
+			gate, vargs := d1OuterVersionGate(table, h)
+			query = query.Where(gate, vargs...)
+		}
+		read = query.First(&row)
+	}
 	cause := read.Error
 	if cause == nil && uint64(read.RowsAffected) != h.Count {
 		cause = fmt.Errorf("%w: document count drift", types.ErrNativeWikiNamespaceD1)
