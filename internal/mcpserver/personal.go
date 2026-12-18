@@ -36,6 +36,7 @@ type PersonalServer struct {
 	writeSlots         chan struct{}
 	externalHandler    http.Handler
 	technicalAPIRoutes bool
+	cancellations      *personalCancelRegistry
 }
 
 func NewDisabledPersonalServer() *PersonalServer { return NewPersonalServer(false, nil) }
@@ -55,6 +56,9 @@ func newPersonalServer(
 		streams:    newPersonalStreamAdmission(limits),
 		searchWork: newPersonalSearchWork(limits),
 	}
+	s.cancellations = newPersonalCancelRegistry(func() int {
+		return s.admission.global + s.protocol.global + cap(s.writeSlots)
+	})
 	m := server.NewMCPServer(
 		"knowhub-personal",
 		"0.1.0",
@@ -67,7 +71,7 @@ func newPersonalServer(
 		m.AddTool(tool, s.call)
 	}
 	// Wiki reads require a persisted, version-bound trusted generation proof.
-	s.handler = server.NewStreamableHTTPServer(m, server.WithStateLess(true))
+	s.handler = s.newCancellationTransport(m)
 	return s
 }
 
