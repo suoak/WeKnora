@@ -184,6 +184,7 @@ func (p *nativeA0Pool) NativeEnabledKnowledgeAfterQueryBegin(view *gorm.DB, stat
 		return types.ErrNativeWikiNamespaceD1
 	}
 	scan.afterQuery = true
+	c.n.enabledD1AfterQuery = &nativeEnabledD1AfterQueryState{view: view, statement: statement, dest: dest, consumed: true}
 	return nil
 }
 
@@ -254,7 +255,7 @@ func (p *nativeA0Pool) NativeEnabledKnowledgeHookEnter(db *gorm.DB, buffer any, 
 	s.mu.Lock()
 	c := s.current
 	if s.phase != nativeA0Active || s.poison != nil || c == nil || c.n == nil || !nativeA0IdentityValid(s, c.identity) ||
-		c.role != NativeWikiNamespaceDocuments || c.n.enabledD1Scan == nil || c.n.enabledD1AfterQuery != nil ||
+		c.role != NativeWikiNamespaceDocuments || c.n.enabledD1Scan == nil || c.n.enabledD1AfterQuery == nil ||
 		!c.n.enabledD1Scan.viewMatches(expected) || !c.n.enabledD1Scan.afterQuery {
 		s.mu.Unlock()
 		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
