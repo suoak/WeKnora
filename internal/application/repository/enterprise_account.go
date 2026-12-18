@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -21,6 +22,29 @@ func (v *KnowHubPersonalUserVerifier) IsEnterpriseEmployee(ctx context.Context, 
 		types.CallerFromContext(ctx).UserID != user || !keyed || scope.KeyID == 0 ||
 		scope.ScopeType != types.APIKeyScopeUserMCP || scope.FullAccess {
 		return false, access.ErrForbidden
+	}
+	work := v.DB.WithContext(ctx)
+	selected, selectionErr := types.BeginNativeEnabledStep(work, types.NativeEnabledAccount)
+	if selectionErr != nil {
+		return false, selectionErr
+	}
+	if selected {
+		rows, cause := work.Raw("SELECT count(*) FROM users WHERE id=? AND is_active=true AND deleted_at IS NULL", user).Rows()
+		var count, consumed int64
+		if cause == nil {
+			if rows.Next() {
+				consumed = 1
+				cause = rows.Scan(&count)
+			} else {
+				cause = errors.Join(rows.Err(), types.ErrNativeWikiNamespaceN)
+			}
+			if cause == nil && rows.Next() {
+				cause = types.ErrNativeWikiNamespaceN
+			}
+			cause = errors.Join(cause, rows.Close(), rows.Err())
+		}
+		cause = errors.Join(cause, types.CompleteNativeEnabledStepMaterial(work, types.NativeEnabledAccount, consumed, cause))
+		return count == 1 && cause == nil, cause
 	}
 	active, err := access.ReadPortalAccountActive(ctx, v.DB.ConnPool, user, func() (bool, error) {
 		var count int64

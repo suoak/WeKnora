@@ -519,13 +519,24 @@ func (p *nativeA0Pool) NativeWikiNamespaceNHookEnter(db *gorm.DB, id, kb string,
 		}
 		c.n.docStamp = types.NativeWikiNamespaceDocumentStamp(row)
 		prefix := p.provenance.n.d1 != nil && p.state.rootRead && p.provenance.n.d1.phase == types.NativeWikiNamespaceD1PhasePrefix
-		if !prefix && c.n.docStamp != p.provenance.n.check.expectedMaterials[id] {
+		if enabled := p.provenance.n.enabled; enabled != nil {
+			if enabled.documentStamp != "" && enabled.documentStamp != c.n.docStamp {
+				return p.nPoison(ErrForbidden)
+			}
+			enabled.documentStamp = c.n.docStamp
+		} else if !prefix && c.n.docStamp != p.provenance.n.check.expectedMaterials[id] {
 			return p.nPoison(ErrForbidden)
 		}
 	default:
 		return p.nPoison(ErrForbidden)
 	}
-	if c.n.tenant == 0 || p.provenance.n.check.originKBs[kb] != c.n.tenant {
+	validTenant := c.n.tenant != 0
+	if enabled := p.provenance.n.enabled; enabled != nil {
+		validTenant = validTenant && enabled.persisted.Count == 1 && enabled.persisted.KB == kb && enabled.persisted.Tenant == c.n.tenant
+	} else {
+		validTenant = validTenant && p.provenance.n.check.originKBs[kb] == c.n.tenant
+	}
+	if !validTenant {
 		return p.nPoison(ErrForbidden)
 	}
 	if err = p.nConsume(db, 0, nil); err != nil {

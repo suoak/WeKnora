@@ -43,10 +43,11 @@ type EnterprisePublicOptions struct {
 // EnterprisePublicReader has no write, file, Wiki, agent or general KB-grant
 // interface. Its zero value and all missing collaborators fail closed.
 type EnterprisePublicReader struct {
-	options   EnterprisePublicOptions
-	store     EnterprisePolicyReadStore
-	employees EnterpriseEmployeeVerifier
-	chunks    EnterpriseTextChunks
+	ownedPublishedStore nativeEnabledPublishedStore
+	options             EnterprisePublicOptions
+	store               EnterprisePolicyReadStore
+	employees           EnterpriseEmployeeVerifier
+	chunks              EnterpriseTextChunks
 }
 
 func NewEnterprisePublicReader(options EnterprisePublicOptions, store EnterprisePolicyStore, employees EnterpriseEmployeeVerifier, chunks EnterpriseTextChunks) *EnterprisePublicReader {
@@ -110,11 +111,15 @@ func (r *EnterprisePublicReader) Authorize(ctx context.Context, kbID string) (*E
 	}
 	var s *types.EnterpriseReadSnapshot
 	if r.options.PortalPublishedDefault {
-		store, ok := r.store.(DocumentPolicyStore)
-		if !ok {
-			return nil, ErrForbidden
+		if r.ownedPublishedStore != nil {
+			s, err = r.ownedPublishedStore.LoadPublishedDocumentReadSnapshot(ctx, principal.ID, scope.KeyID, kbID)
+		} else {
+			store, ok := r.store.(DocumentPolicyStore)
+			if !ok {
+				return nil, ErrForbidden
+			}
+			s, err = loadPortalDocumentSnapshot(ctx, store, true, principal.ID, scope.KeyID, kbID)
 		}
-		s, err = loadPortalDocumentSnapshot(ctx, store, true, principal.ID, scope.KeyID, kbID)
 	} else {
 		s, err = r.store.LoadEnterpriseReadSnapshot(ctx, principal.ID, scope.KeyID, kbID)
 	}

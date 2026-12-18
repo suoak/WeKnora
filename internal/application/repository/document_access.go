@@ -13,6 +13,36 @@ import (
 )
 
 func checkDocumentEpochCoverage(tx *gorm.DB) error {
+	selected, selectionErr := types.BeginNativeEnabledStep(tx, types.NativeEnabledEpochCoverage)
+	if selectionErr != nil {
+		return selectionErr
+	}
+	if selected {
+		// Fixed one-row numeric consumer, not an unbounded schema hydration.
+		rows, cause := tx.Raw(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name IN ('document_epoch_knowledges_insert','document_epoch_knowledges_update','document_epoch_knowledges_delete','document_epoch_chunks_insert','document_epoch_chunks_update','document_epoch_chunks_delete')`).Rows()
+		var count int64
+		var consumed int64
+		if cause == nil {
+			if rows.Next() {
+				consumed = 1
+				cause = rows.Scan(&count)
+			} else {
+				cause = errors.Join(rows.Err(), types.ErrNativeWikiNamespaceN)
+			}
+			if cause == nil && rows.Next() {
+				cause = types.ErrNativeWikiNamespaceN
+			}
+			cause = errors.Join(cause, rows.Close(), rows.Err())
+		}
+		cause = errors.Join(cause, types.CompleteNativeEnabledStepMaterial(tx, types.NativeEnabledEpochCoverage, consumed, cause))
+		if cause != nil {
+			return cause
+		}
+		if count != 6 {
+			return errors.New("document epoch trigger coverage unavailable: HOLD")
+		}
+		return nil
+	}
 	var count int64
 	var err error
 	switch tx.Dialector.Name() {

@@ -140,6 +140,207 @@ type nativeEnabledDocumentIdentityRead struct {
 	frame    *gorm.DB
 }
 
+type nativeEnabledPolicyStore struct {
+	original *EnterpriseAccessRepository
+	frame    *gorm.DB
+}
+
+type nativeEnabledKeyRead struct {
+	original *tenantAPIKeyRepository
+	frame    *gorm.DB
+}
+
+type nativeEnabledAccountRead struct {
+	original *KnowHubPersonalUserVerifier
+	frame    *gorm.DB
+}
+
+func NewNativeEnabledAccountRead(original any, frame *gorm.DB) (access.EnterpriseEmployeeVerifier, error) {
+	r, ok := original.(*KnowHubPersonalUserVerifier)
+	if !ok || r == nil {
+		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := access.CheckNativeEnabledRepositoryFactory(frame, r.DB); err != nil {
+		return nil, err
+	}
+	return &nativeEnabledAccountRead{r, frame}, nil
+}
+func (r *nativeEnabledAccountRead) IsEnterpriseEmployee(ctx context.Context, user string) (result bool, err error) {
+	call, err := access.BeginNativeEnabledAccount(r.frame, ctx, r, user)
+	if err != nil {
+		return false, err
+	}
+	defer finishNativeEnabledRead(call, &result, &err)
+	return (&KnowHubPersonalUserVerifier{DB: r.frame}).IsEnterpriseEmployee(call.ReadContext(), user)
+}
+
+func NewNativeEnabledKeyRead(original any, frame *gorm.DB) (access.DocumentKeyScopeLookup, error) {
+	r, ok := original.(*tenantAPIKeyRepository)
+	if !ok || r == nil {
+		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := access.CheckNativeEnabledRepositoryFactory(frame, r.db); err != nil {
+		return nil, err
+	}
+	return &nativeEnabledKeyRead{r, frame}, nil
+}
+func (r *nativeEnabledKeyRead) GetUserMCPTenantScope(ctx context.Context, key, tenant uint64) (result *types.APIKeyTenantScope, err error) {
+	call, err := access.BeginNativeEnabledKeyScope(r.frame, ctx, r, key, tenant)
+	if err != nil {
+		return nil, err
+	}
+	defer finishNativeEnabledRead(call, &result, &err)
+	return readUserMCPTenantScope(call.ReadContext(), r.frame, key, tenant)
+}
+
+type nativeEnabledDocumentRows struct {
+	original *knowledgeRepository
+	frame    *gorm.DB
+}
+type nativeEnabledMemberRead struct {
+	original *tenantMemberRepository
+	frame    *gorm.DB
+}
+type nativeEnabledKBRead struct {
+	original *knowledgeBaseRepository
+	frame    *gorm.DB
+}
+
+func NewNativeEnabledDocumentRows(original any, frame *gorm.DB) (types.NativeEnabledDocumentRows, error) {
+	r, ok := original.(*knowledgeRepository)
+	if !ok || r == nil {
+		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := access.CheckNativeEnabledRepositoryFactory(frame, r.db); err != nil {
+		return nil, err
+	}
+	return &nativeEnabledDocumentRows{r, frame}, nil
+}
+func NewNativeEnabledMemberRead(original any, frame *gorm.DB) (access.DocumentMembershipLookup, error) {
+	r, ok := original.(*tenantMemberRepository)
+	if !ok || r == nil {
+		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := access.CheckNativeEnabledRepositoryFactory(frame, r.db); err != nil {
+		return nil, err
+	}
+	return &nativeEnabledMemberRead{r, frame}, nil
+}
+func NewNativeEnabledKBRead(original any, frame *gorm.DB) (access.DocumentKBLookup, error) {
+	r, ok := original.(*knowledgeBaseRepository)
+	if !ok || r == nil {
+		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := access.CheckNativeEnabledRepositoryFactory(frame, r.db); err != nil {
+		return nil, err
+	}
+	return &nativeEnabledKBRead{r, frame}, nil
+}
+
+func finishNativeEnabledRead[T any](call *access.NativeWikiNamespaceA0Call, result *T, err *error) {
+	value := recover()
+	if value != nil {
+		*err = errors.Join(*err, access.ErrNativeWikiNamespacePanic)
+	}
+	*err = access.CompleteNativeWikiNamespaceNFacadeRead(call, *err)
+	if *err != nil {
+		var zero T
+		*result = zero
+	}
+	if value != nil {
+		panic(value)
+	}
+}
+func (r *nativeEnabledDocumentRows) GetKnowledgeByIDOnly(ctx context.Context, id string) (result *types.Knowledge, err error) {
+	call, err := access.BeginNativeEnabledModel(r.frame, ctx, r, access.NativeWikiNamespaceDocuments, id)
+	if err != nil {
+		return nil, err
+	}
+	defer finishNativeEnabledRead(call, &result, &err)
+	return (&nativeNDocumentRead{original: r.original, frame: r.frame}).readD1Document(call.ReadContext(), id, nil)
+}
+func (r *nativeEnabledDocumentRows) GetKnowledgeByID(ctx context.Context, tenant uint64, id string) (result *types.Knowledge, err error) {
+	call, err := access.BeginNativeEnabledModel(r.frame, ctx, r, access.NativeWikiNamespaceDocuments, id)
+	if err != nil {
+		return nil, err
+	}
+	defer finishNativeEnabledRead(call, &result, &err)
+	return (&nativeNDocumentRead{original: r.original, frame: r.frame}).readD1Document(call.ReadContext(), id, &tenant)
+}
+func (r *nativeEnabledMemberRead) GetMembership(ctx context.Context, user string, tenant uint64) (result *types.TenantMember, err error) {
+	call, err := access.BeginNativeEnabledModel(r.frame, ctx, r, access.NativeWikiNamespaceA0Members, user)
+	if err != nil {
+		return nil, err
+	}
+	defer finishNativeEnabledRead(call, &result, &err)
+	return readD1Member(r.frame, call.ReadContext(), user, tenant)
+}
+func (r *nativeEnabledKBRead) GetKnowledgeBaseByID(ctx context.Context, id string) (result *types.KnowledgeBase, err error) {
+	call, err := access.BeginNativeEnabledModel(r.frame, ctx, r, access.NativeWikiNamespaceKBs, id)
+	if err != nil {
+		return nil, err
+	}
+	defer finishNativeEnabledRead(call, &result, &err)
+	return (&nativeNKBRead{original: r.original, frame: r.frame, clocks: r.original.contentClocks, documents: r.original.contentDocuments, entries: r.original.contentEntries}).readD1KB(call.ReadContext(), id)
+}
+
+// This facade exposes reads only. It deliberately has no mutation methods or
+// arbitrary transaction/query operation with which to satisfy a full store.
+func NewNativeEnabledPolicyStore(original any, frame *gorm.DB) (access.DocumentPolicyReadStore, error) {
+	r, ok := original.(*EnterpriseAccessRepository)
+	if !ok || r == nil || r.versions == nil {
+		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := access.CheckNativeEnabledRepositoryFactory(frame, r.db); err != nil {
+		return nil, err
+	}
+	return &nativeEnabledPolicyStore{original: r, frame: frame}, nil
+}
+
+func (r *nativeEnabledPolicyStore) snapshot(ctx context.Context, user string, key uint64, kb string, published bool) (result *types.EnterpriseReadSnapshot, err error) {
+	if r == nil || r.original == nil || r.frame == nil {
+		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	call, err := access.BeginNativeEnabledSnapshot(r.frame, ctx, r, user, key, kb, published)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		value := recover()
+		if value != nil {
+			err = errors.Join(err, access.ErrNativeWikiNamespacePanic)
+		}
+		err = access.CompleteNativeWikiNamespaceNFacadeRead(call, err)
+		if err != nil {
+			result = nil
+		}
+		if value != nil {
+			panic(value)
+		}
+	}()
+	// Cold canonical computation is intentional: the original shared cache is
+	// neither copied nor used to omit a required owned consumer.
+	native := &EnterpriseAccessRepository{db: r.frame}
+	result, err = native.readSnapshotModeOnOwnedTx(call.ReadContext(), r.frame.WithContext(call.ReadContext()), user, key, kb, false, published)
+	return
+}
+
+func (r *nativeEnabledPolicyStore) LoadDocumentReadSnapshot(ctx context.Context, user string, key uint64, kb string) (*types.EnterpriseReadSnapshot, error) {
+	return r.snapshot(ctx, user, key, kb, false)
+}
+
+func (r *nativeEnabledPolicyStore) LoadPublishedDocumentReadSnapshot(ctx context.Context, user string, key uint64, kb string) (*types.EnterpriseReadSnapshot, error) {
+	return r.snapshot(ctx, user, key, kb, true)
+}
+
+func (r *nativeEnabledPolicyStore) LoadEnterpriseReadSnapshot(ctx context.Context, user string, key uint64, kb string) (*types.EnterpriseReadSnapshot, error) {
+	return r.snapshot(ctx, user, key, kb, false)
+}
+
+func (r *nativeEnabledPolicyStore) LoadDocumentSubjectGrant(context.Context, string, string, types.DocumentOperation) (*types.DocumentSubjectGrant, error) {
+	return nil, access.ErrNativeEnabledDocumentIncomplete
+}
+
 func NewNativeEnabledDocumentIdentityRead(original any, frame *gorm.DB) (types.NativeEnabledDocumentIdentityRead, error) {
 	r, ok := original.(*knowledgeRepository)
 	if !ok || r == nil {

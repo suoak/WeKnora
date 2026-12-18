@@ -70,11 +70,45 @@ func (c *nativeEnabledDocumentComposition) BuildNativeEnabledReads(frame *gorm.D
 	if err != nil {
 		return types.NativeEnabledReads{}, err
 	}
-	// The bounded identity counterpart is installed, but the complete policy
-	// read graph is not. Construction still refuses before acquisition.
-	return types.NativeEnabledReads{DocumentIdentity: identity}, access.ErrNativeEnabledDocumentIncomplete
+	store, err := repository.NewNativeEnabledPolicyStore(c.graph.Store, frame)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	rows, err := repository.NewNativeEnabledDocumentRows(c.repo, frame)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	members, err := repository.NewNativeEnabledMemberRead(c.memberRepo, frame)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	keys, err := repository.NewNativeEnabledKeyRead(c.graph.Keys, frame)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	kbs, err := repository.NewNativeEnabledKBRead(c.graph.KBs, frame)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	account, err := repository.NewNativeEnabledAccountRead(c.graph.Account, frame)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	public, err := access.NewNativeEnabledPublicReader(frame, c.graph.Public, store.(access.EnterprisePolicyReadStore), account)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	enterprise := &portalEnterpriseDocumentBaseRead{public: public}
+	reader, err := access.NewNativeEnabledDocumentReader(frame, c.graph.Reader, store, members, keys, kbs, account, enterprise)
+	if err != nil {
+		return types.NativeEnabledReads{}, err
+	}
+	read := &nativeEnabledKnowledge{composition: c, core: knowledgeNamespaceReadCore{rows: rows, metadata: c.service, policy: &DocumentReadPolicy{enabled: true, reader: reader}}}
+	identities := c.NativeEnabledOriginalReads().Identity
+	identities.Active = [12]any{store, identity, rows, members, kbs, keys, account, public, reader, enterprise, read, nil}
+	return types.NativeEnabledReads{KnowledgeByID: read, DocumentRows: rows, DocumentIdentity: identity, Identity: identities}, nil
 }
 
 func (c *nativeEnabledDocumentComposition) NativeEnabledOriginalReads() types.NativeEnabledReads {
-	return types.NativeEnabledReads{KnowledgeByID: c.service}
+	return types.NativeEnabledReads{KnowledgeByID: c.service, Identity: types.NativeEnabledIdentitySet{Original: [12]any{c.graph.Store, nil, c.repo, c.memberRepo, c.graph.KBs, c.graph.Keys, c.graph.Account, c.graph.Public, c.graph.Reader, c.graph.Enterprise, c.service, c.policy}}}
 }

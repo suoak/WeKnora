@@ -14,16 +14,17 @@ import (
 // object. The sole existing owner remains responsible for Conn/Tx/Rows and
 // independent raw transaction lifetime cancellation.
 type nativeEnabledDocumentOperation struct {
-	composition types.NativeEnabledDocumentComposition
-	root        *gorm.DB
-	base        context.Context
-	id          string
-	owner       *nativeWikiNamespaceA0Owner
-	inventory   *types.NativeWikiKBGuardInventory
-	reads       types.NativeEnabledReads
-	persisted   types.NativeEnabledDocumentIdentity
-	ledger      *nativeD1NamespaceParent
-	legacy      *types.NativeDefaultLegacyObservationBinding
+	composition   types.NativeEnabledDocumentComposition
+	root          *gorm.DB
+	base          context.Context
+	id            string
+	owner         *nativeWikiNamespaceA0Owner
+	inventory     *types.NativeWikiKBGuardInventory
+	reads         types.NativeEnabledReads
+	persisted     types.NativeEnabledDocumentIdentity
+	ledger        *nativeD1NamespaceParent
+	legacy        *types.NativeDefaultLegacyObservationBinding
+	documentStamp string
 }
 
 type nativeEnabledIdentityConsumer struct {
@@ -35,8 +36,9 @@ type nativeEnabledIdentityConsumer struct {
 // A load belongs to one fixed issued repository facade. Its recipe is selected
 // by that facade's nominal factory, never supplied by a query or context marker.
 type nativeEnabledLoadCall struct {
-	sequence []types.NativeEnabledStep
-	index    int
+	sequence  []types.NativeEnabledStep
+	index     int
+	published bool
 }
 
 type nativeEnabledStepState struct {
@@ -47,9 +49,122 @@ type nativeEnabledStepState struct {
 	headerClosed, material bool
 }
 
+// The only snapshot entry is the exact factory-issued policy-store reader.
+// Caller arguments must match the persisted identity already consumed on this
+// frame; neither a document ID nor a pool marker substitutes for that check.
+func BeginNativeEnabledSnapshot(frame *gorm.DB, ctx context.Context, reader any, user string, key uint64, kb string, published bool) (*NativeWikiNamespaceA0Call, error) {
+	if frame == nil || frame.Statement == nil || ctx == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	p, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || p == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	op := p.provenance.n.enabled
+	if reader != op.reads.Identity.Active[0] || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledPolicyStore") ||
+		user != types.CallerFromContext(op.base).UserID || op.persisted.Count != 1 || kb != op.persisted.KB {
+		return nil, p.nPoison(ErrForbidden)
+	}
+	wantKey := uint64(0)
+	if credential, present := types.TenantAPIKeyScopeFromContext(op.base); present {
+		wantKey = credential.KeyID
+	}
+	if key != wantKey {
+		return nil, p.nPoison(ErrForbidden)
+	}
+	if err := p.nCheckContext(ctx); err != nil {
+		return nil, p.nPoison(err)
+	}
+	s := p.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Value(nativeA0FrameKey{}) != s.identity || ctx.Value(nativeA0CallKey{}) != nil || s.phase != nativeA0Active || s.current != nil || s.rootBusy || s.namespaceUses != 0 || s.driverInFlight != 0 || s.tx == nil || s.poison != nil {
+		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
+	}
+	if err := op.ledger.reserveEncoded(2048); err != nil {
+		s.poison = errors.Join(s.poison, err)
+		return nil, err
+	}
+	sequence := []types.NativeEnabledStep{types.NativeEnabledUserActive}
+	if key != 0 {
+		sequence = append(sequence, types.NativeEnabledCredential)
+	}
+	sequence = append(sequence, types.NativeEnabledSnapshotAnchor, types.NativeEnabledSpacePolicy, types.NativeEnabledKBPolicy, types.NativeEnabledSpaceVersion, types.NativeEnabledKBVersion, types.NativeEnabledKBVersionChildren, types.NativeEnabledSnapshotDocuments, types.NativeEnabledEpochCoverage, types.NativeEnabledSnapshotPolicies, types.NativeEnabledSnapshotDocumentRows, types.NativeEnabledSnapshotEpochs)
+	if !published {
+		sequence = append(sequence, types.NativeEnabledCanonicalChunks)
+	}
+	child, cancel := context.WithCancel(ctx)
+	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceKBs, cancel: cancel,
+		n: &nativeDefaultNamespaceCall{kb: kb, tenant: op.persisted.Tenant, entered: true, queryCap: 64,
+			sequence:    []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNEvaluationSQL},
+			enabledLoad: &nativeEnabledLoadCall{sequence: sequence, published: published}}}
+	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
+	s.current = c
+	return c, nil
+}
+
+func BeginNativeEnabledModel(frame *gorm.DB, ctx context.Context, reader any, role NativeWikiNamespaceA0Role, id string) (*NativeWikiNamespaceA0Call, error) {
+	if frame == nil || frame.Statement == nil || ctx == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	p, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || p == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	op := p.provenance.n.enabled
+	slot, name := 2, "nativeEnabledDocumentRows"
+	switch role {
+	case NativeWikiNamespaceDocuments:
+		if id != op.id {
+			return nil, p.nPoison(ErrForbidden)
+		}
+	case NativeWikiNamespaceA0Members:
+		slot, name = 3, "nativeEnabledMemberRead"
+		if id != types.CallerFromContext(op.base).UserID {
+			return nil, p.nPoison(ErrForbidden)
+		}
+	case NativeWikiNamespaceKBs:
+		slot, name = 4, "nativeEnabledKBRead"
+		if id != op.persisted.KB {
+			return nil, p.nPoison(ErrForbidden)
+		}
+	default:
+		return nil, p.nPoison(ErrForbidden)
+	}
+	if reader != op.reads.Identity.Active[slot] || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", name) || op.persisted.Count != 1 {
+		return nil, p.nPoison(ErrForbidden)
+	}
+	if err := p.nCheckContext(ctx); err != nil {
+		return nil, p.nPoison(err)
+	}
+	s := p.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Value(nativeA0FrameKey{}) != s.identity || ctx.Value(nativeA0CallKey{}) != nil || s.phase != nativeA0Active || s.current != nil || s.rootBusy || s.namespaceUses != 0 || s.driverInFlight != 0 || s.tx == nil || s.poison != nil {
+		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
+	}
+	if err := op.ledger.reserveEncoded(2048); err != nil {
+		s.poison = errors.Join(s.poison, err)
+		return nil, err
+	}
+	n := &nativeDefaultNamespaceCall{id: id, kb: op.persisted.KB, tenant: op.persisted.Tenant, queryCap: 32, read: &nativeDefaultNamespaceRead{}}
+	if role == NativeWikiNamespaceDocuments {
+		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNAssetSQL, types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNClassificationSQL, types.NativeWikiNamespaceNHandoffSQL, types.NativeWikiNamespaceNTenantSQL, types.NativeWikiNamespaceNDeniedSQL}
+	}
+	if role == NativeWikiNamespaceKBs {
+		n.id = ""
+		n.sequence = []types.NativeWikiNamespaceNSQL{types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNOwnerSQL, types.NativeWikiNamespaceNClassificationSQL, types.NativeWikiNamespaceNTenantSQL, types.NativeWikiNamespaceNDeniedSQL}
+	}
+	child, cancel := context.WithCancel(ctx)
+	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: role, cancel: cancel, n: n}
+	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
+	s.current = c
+	return c, nil
+}
+
 func nativeEnabledStepColumns(kind types.NativeEnabledStep) uint64 {
 	switch kind {
-	case types.NativeEnabledUserActive, types.NativeEnabledKeyMode, types.NativeEnabledAccount:
+	case types.NativeEnabledUserActive, types.NativeEnabledKeyMode, types.NativeEnabledAccount, types.NativeEnabledEpochCoverage:
 		return 1
 	case types.NativeEnabledCredential, types.NativeEnabledSnapshotDocuments, types.NativeEnabledKeyChildren:
 		return 7
@@ -97,6 +212,10 @@ func (p *nativeA0Pool) NativeEnabledStepBegin(db *gorm.DB, kind types.NativeEnab
 			return p.nPoison(ErrNativeWikiNamespaceUnsupportedTerminal)
 		}
 		t = &nativeEnabledStepState{kind: kind, config: db.Config}
+		if kind == types.NativeEnabledEpochCoverage || kind == types.NativeEnabledAccount {
+			t.header = types.NativeEnabledHeader{Count: 1, MaxRowBytes: 8, TotalBytes: 8}
+			t.headerClosed, t.material = true, true
+		}
 		n.enabledStep = t
 	}
 	if err = p.provenance.n.d1.reserve(1024+4*(64+8), 1); err == nil {
@@ -192,8 +311,79 @@ func (p *nativeA0Pool) NativeEnabledStepMaterialDone(db *gorm.DB, kind types.Nat
 	s.mu.Lock()
 	c.n.enabledStep = nil
 	c.n.enabledLoad.index++
+	c.n.read = nil
+	if kind == types.NativeEnabledSnapshotDocuments && count == 0 {
+		// The original body still checks real trigger coverage, then returns
+		// before policies/versions/chunks when there are no documents.
+		c.n.enabledLoad.sequence = c.n.enabledLoad.sequence[:c.n.enabledLoad.index+1]
+	}
 	s.mu.Unlock()
 	return cause
+}
+
+func BeginNativeEnabledKeyScope(frame *gorm.DB, ctx context.Context, reader any, key, tenant uint64) (*NativeWikiNamespaceA0Call, error) {
+	if frame == nil || frame.Statement == nil || ctx == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	p, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || p == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	op := p.provenance.n.enabled
+	credential, present := types.TenantAPIKeyScopeFromContext(op.base)
+	if !present || key != credential.KeyID || tenant != types.CallerFromContext(op.base).TenantID || reader != op.reads.Identity.Active[5] || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledKeyRead") {
+		return nil, p.nPoison(ErrForbidden)
+	}
+	if err := p.nCheckContext(ctx); err != nil {
+		return nil, p.nPoison(err)
+	}
+	s := p.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Value(nativeA0FrameKey{}) != s.identity || ctx.Value(nativeA0CallKey{}) != nil || s.phase != nativeA0Active || s.current != nil || s.rootBusy || s.driverInFlight != 0 || s.namespaceUses != 0 || s.tx == nil || s.poison != nil {
+		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
+	}
+	if err := op.ledger.reserveEncoded(2048); err != nil {
+		s.poison = errors.Join(s.poison, err)
+		return nil, err
+	}
+	child, cancel := context.WithCancel(ctx)
+	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceA0Users, cancel: cancel, n: &nativeDefaultNamespaceCall{queryCap: 16, enabledLoad: &nativeEnabledLoadCall{sequence: []types.NativeEnabledStep{types.NativeEnabledKeyMode, types.NativeEnabledKeyParent, types.NativeEnabledKeyChildren}}}}
+	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
+	s.current = c
+	return c, nil
+}
+
+func BeginNativeEnabledAccount(frame *gorm.DB, ctx context.Context, reader any, user string) (*NativeWikiNamespaceA0Call, error) {
+	if frame == nil || frame.Statement == nil || ctx == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	p, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || p == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	op := p.provenance.n.enabled
+	if reader != op.reads.Identity.Active[6] || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledAccountRead") || user != types.CallerFromContext(op.base).UserID {
+		return nil, p.nPoison(ErrForbidden)
+	}
+	if err := p.nCheckContext(ctx); err != nil {
+		return nil, p.nPoison(err)
+	}
+	s := p.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ctx.Value(nativeA0FrameKey{}) != s.identity || ctx.Value(nativeA0CallKey{}) != nil || s.phase != nativeA0Active || s.current != nil || s.driverInFlight != 0 || s.namespaceUses != 0 || s.rootBusy || s.tx == nil || s.poison != nil {
+		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
+	}
+	if err := op.ledger.reserveEncoded(2048); err != nil {
+		s.poison = errors.Join(s.poison, err)
+		return nil, err
+	}
+	child, cancel := context.WithCancel(ctx)
+	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceA0Users, cancel: cancel, n: &nativeDefaultNamespaceCall{queryCap: 1, enabledLoad: &nativeEnabledLoadCall{sequence: []types.NativeEnabledStep{types.NativeEnabledAccount}}}}
+	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
+	s.current = c
+	return c, nil
 }
 
 func (op *nativeEnabledDocumentOperation) reserveIdentityBytes(raw, copies uint64) error {
@@ -581,6 +771,12 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	// ordinary root fallback or a partial metadata result.
 	defer op.owner.close(false, ErrNativeEnabledDocumentIncomplete)
 	if _, err = op.reads.DocumentIdentity.ReadNativeEnabledDocumentIdentity(op.owner.state.ctx, id); err != nil {
+		return nil, errors.Join(err, op.owner.close(false, err))
+	}
+	// Run the genuine original enabled core now that the complete fixed read
+	// dependencies are installed. Release/fresh output settlement below is still
+	// incomplete and therefore never publishes this intermediate projection.
+	if _, err = op.reads.KnowledgeByID.GetKnowledgeByIDOnly(op.owner.state.ctx, id); err != nil {
 		return nil, errors.Join(err, op.owner.close(false, err))
 	}
 	return nil, errors.Join(ErrNativeEnabledDocumentIncomplete, op.owner.close(false, ErrNativeEnabledDocumentIncomplete))

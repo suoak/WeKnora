@@ -88,3 +88,55 @@ func CheckNativeEnabledOriginalRoot(root *gorm.DB) error {
 	_, err := nativeA0Root(root)
 	return err
 }
+
+type nativeEnabledPublishedStore interface {
+	LoadPublishedDocumentReadSnapshot(context.Context, string, uint64, string) (*types.EnterpriseReadSnapshot, error)
+}
+
+// These constructors accept only the fixed repository counterparts while the
+// exact service-owned composition is constructing. Interface method presence
+// alone never enrolls an arbitrary store, account or base collaborator.
+func NewNativeEnabledPublicReader(frame *gorm.DB, original *EnterprisePublicReader, store EnterprisePolicyReadStore, account EnterpriseEmployeeVerifier) (*EnterprisePublicReader, error) {
+	if frame == nil || frame.Statement == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	p, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || p == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := p.provenance.n.enabled.composition.ValidateNativeEnabledOriginal(p.provenance.root); err != nil {
+		return nil, err
+	}
+	p.state.mu.Lock()
+	constructing := p.state.phase == nativeA0Constructing && p.state.tx == nil && p.state.conn == nil
+	p.state.mu.Unlock()
+	if !constructing || original == nil || original != p.provenance.n.enabled.composition.NativeEnabledOriginalReads().Identity.Original[7] || !original.options.Enabled || !original.options.PortalPublishedDefault || !nativeEnabledNamedPointer(store, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledPolicyStore") || !nativeEnabledNamedPointer(account, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledAccountRead") {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	published, ok := store.(nativeEnabledPublishedStore)
+	if !ok {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	return &EnterprisePublicReader{options: original.options, store: store, employees: account, ownedPublishedStore: published}, nil
+}
+
+func NewNativeEnabledDocumentReader(frame *gorm.DB, original *DocumentReader, store DocumentPolicyReadStore, members DocumentMembershipLookup, keys DocumentKeyScopeLookup, kbs DocumentKBLookup, account EnterpriseEmployeeVerifier, enterprise EnterpriseDocumentBaseRead) (*DocumentReader, error) {
+	if frame == nil || frame.Statement == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	p, ok := frame.Statement.ConnPool.(*nativeA0Pool)
+	if !ok || p == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if err := p.provenance.n.enabled.composition.ValidateNativeEnabledOriginal(p.provenance.root); err != nil {
+		return nil, err
+	}
+	p.state.mu.Lock()
+	constructing := p.state.phase == nativeA0Constructing && p.state.tx == nil && p.state.conn == nil
+	p.state.mu.Unlock()
+	const repo = "github.com/Tencent/WeKnora/internal/application/repository"
+	if !constructing || original == nil || original != p.provenance.n.enabled.composition.NativeEnabledOriginalReads().Identity.Original[8] || !original.enabled || !nativeEnabledNamedPointer(store, repo, "nativeEnabledPolicyStore") || !nativeEnabledNamedPointer(members, repo, "nativeEnabledMemberRead") || !nativeEnabledNamedPointer(keys, repo, "nativeEnabledKeyRead") || !nativeEnabledNamedPointer(kbs, repo, "nativeEnabledKBRead") || !nativeEnabledNamedPointer(account, repo, "nativeEnabledAccountRead") || !nativeEnabledNamedPointer(enterprise, "github.com/Tencent/WeKnora/internal/application/service", "portalEnterpriseDocumentBaseRead") {
+		return nil, ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	return &DocumentReader{enabled: true, store: store, employees: account, base: &LiveDocumentBaseVerifier{Members: members, Keys: keys, KBs: kbs, EnterpriseBase: enterprise}}, nil
+}
