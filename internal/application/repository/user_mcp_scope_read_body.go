@@ -26,9 +26,25 @@ import (
 func readUserMCPTenantScope(
 	ctx context.Context, db *gorm.DB, keyID, tenantID uint64,
 ) (*types.APIKeyTenantScope, error) {
+	return readUserMCPTenantScopeBody(ctx, db, keyID, tenantID, db.WithContext)
+}
+
+// readUserMCPTenantScopeIssued runs the same fixed body on the exact
+// context-bound view issued by the private enabled Key facade. The issued view
+// already carries the caller context, so every fixed query derives from it and
+// retains its exact Config domain; no WithContext Config copy is created.
+func readUserMCPTenantScopeIssued(
+	ctx context.Context, view *gorm.DB, keyID, tenantID uint64,
+) (*types.APIKeyTenantScope, error) {
+	return readUserMCPTenantScopeBody(ctx, view, keyID, tenantID, func(db *gorm.DB) *gorm.DB { return db })
+}
+
+func readUserMCPTenantScopeBody(
+	ctx context.Context, db *gorm.DB, keyID, tenantID uint64, scope func(*gorm.DB) *gorm.DB,
+) (*types.APIKeyTenantScope, error) {
 	// Preserve the persisted mode read and its raw error identity.
 	var live struct{ PersonalScopeMode string }
-	modeQuery, modeMaterial, err := prepareNativeEnabledMaterial(db.WithContext(ctx).Table("tenant_api_keys").
+	modeQuery, modeMaterial, err := prepareNativeEnabledMaterial(scope(db).Table("tenant_api_keys").
 		Select("personal_scope_mode").Where("id=?", keyID), types.NativeEnabledKeyMode)
 	if err != nil {
 		return nil, err
@@ -38,7 +54,7 @@ func readUserMCPTenantScope(
 	}
 	if live.PersonalScopeMode == "dynamic_all" {
 		var count int64
-		err := db.WithContext(ctx).Table("tenant_api_keys k").
+		err := scope(db).Table("tenant_api_keys k").
 			Joins("JOIN users u ON u.id=k.owner_user_id AND u.deleted_at IS NULL AND u.is_active=true").
 			Joins("JOIN tenant_members m ON m.user_id=u.id AND m.tenant_id=? AND m.status='active' AND m.deleted_at IS NULL", tenantID).
 			Joins("JOIN tenants t ON t.id=m.tenant_id AND t.status='active' AND t.deleted_at IS NULL").
@@ -61,7 +77,7 @@ func readUserMCPTenantScope(
 	}
 
 	var scope types.APIKeyTenantScope
-	parentQuery, parentMaterial, err := prepareNativeEnabledMaterial(db.WithContext(ctx).
+	parentQuery, parentMaterial, err := prepareNativeEnabledMaterial(scope(db).
 		Where("api_key_id=? AND tenant_id=?", keyID, tenantID), types.NativeEnabledKeyParent)
 	if err != nil {
 		return nil, err
@@ -77,7 +93,7 @@ func readUserMCPTenantScope(
 	// GORM's Preload returns before any child query or has-many initialization
 	// when the parent primary key is zero, so do not load children in that case.
 	if scope.ID != 0 {
-		childQuery, childMaterial, err := prepareNativeEnabledMaterial(db.WithContext(ctx).
+		childQuery, childMaterial, err := prepareNativeEnabledMaterial(scope(db).
 			Model(&types.APIKeyKnowledgeBaseScope{}).
 			Where(clause.IN{
 				Column: clause.Column{Table: clause.CurrentTable, Name: "api_key_tenant_scope_id"},
@@ -110,7 +126,7 @@ func readUserMCPTenantScope(
 				continue
 			}
 			var count int64
-			queryErr := db.WithContext(ctx).Table("kb_shares AS ks").
+			queryErr := scope(db).Table("kb_shares AS ks").
 				Joins("JOIN organization_tenant_members otm ON otm.organization_id = ks.organization_id AND otm.tenant_id = ?", tenantID).
 				Joins("JOIN organizations o ON o.id = ks.organization_id AND o.deleted_at IS NULL").
 				Joins("JOIN knowledge_bases kb ON kb.id = ks.knowledge_base_id AND kb.deleted_at IS NULL").

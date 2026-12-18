@@ -421,6 +421,29 @@ type nativeEnabledLoadCall struct {
 	config        *gorm.Config
 	account       *gorm.DB
 	accountConfig *gorm.Config
+	key           *gorm.DB
+	keyConfig     *gorm.Config
+}
+
+// The Key facade issues one exact context-bound view for its three fixed
+// scope steps. Only that issued view and its GORM query clones share this
+// Config pointer; an equivalent WithContext copy is not enrolled.
+func (p *nativeA0Pool) enabledKeyViewLocked(c *NativeWikiNamespaceA0Call, db *gorm.DB) bool {
+	if c == nil || c.n == nil || c.n.enabledLoad == nil || c.finished || c.finishing || db == nil || db.Statement == nil {
+		return false
+	}
+	load := c.n.enabledLoad
+	return load.key != nil && load.keyConfig != nil && load.key.Config == load.keyConfig &&
+		load.key.Statement != nil && load.key.Statement.DB == load.key &&
+		load.key.Statement.Context == c.ctx && load.snapshot == nil && load.config == nil &&
+		load.account == nil && load.accountConfig == nil &&
+		len(load.sequence) == 3 && load.sequence[0] == types.NativeEnabledKeyMode &&
+		load.sequence[1] == types.NativeEnabledKeyParent && load.sequence[2] == types.NativeEnabledKeyChildren &&
+		load.index >= 0 && load.index < len(load.sequence) &&
+		(c.n.enabledStep == nil || c.n.enabledStep.kind == load.sequence[load.index]) &&
+		db.Config == load.keyConfig && db.Statement.Context == c.ctx && db.Statement.DB == db &&
+		db.Statement.ConnPool == p && db.ConnPool == p && c.ctx != nil && c.ctx.Err() == nil &&
+		c.ctx.Value(nativeA0CallKey{}) == c
 }
 
 // The account facade issues one exact context-bound view for its single
@@ -745,7 +768,7 @@ func (p *nativeA0Pool) NativeEnabledStepMaterialDone(db *gorm.DB, kind types.Nat
 	return cause
 }
 
-func BeginNativeEnabledKeyScope(frame *gorm.DB, ctx context.Context, reader any, key, tenant uint64) (*NativeWikiNamespaceA0Call, error) {
+func BeginNativeEnabledKeyScope(frame, view *gorm.DB, ctx context.Context, reader any, key, tenant uint64) (*NativeWikiNamespaceA0Call, error) {
 	if frame == nil || frame.Statement == nil || ctx == nil {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -754,6 +777,13 @@ func BeginNativeEnabledKeyScope(frame *gorm.DB, ctx context.Context, reader any,
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	op := p.provenance.n.enabled
+	if frame != op.owner.frame || frame.Config != p.provenance.frameConfig || view == nil || view == frame ||
+		view.Config == nil || view.Config == frame.Config || view.Statement == nil || view.Statement == frame.Statement ||
+		view.Statement.DB != view || view.Statement.Context != ctx || view.Statement.ConnPool != p || view.ConnPool != p ||
+		view.Callback() != frame.Callback() || view.DryRun || view.PrepareStmt || view.Statement.SkipHooks ||
+		view.Statement.SQL.Len() != 0 || len(view.Statement.Clauses) != 0 {
+		return nil, p.nPoison(ErrNativeWikiNamespaceUnsupportedProfile)
+	}
 	credential, present := types.TenantAPIKeyScopeFromContext(op.base)
 	if !present || key != credential.KeyID || tenant != types.CallerFromContext(op.base).TenantID || reader != op.reads.Identity.Active[5] || !nativeEnabledNamedPointer(reader, "github.com/Tencent/WeKnora/internal/application/repository", "nativeEnabledKeyRead") {
 		return nil, p.nPoison(ErrForbidden)
@@ -772,8 +802,12 @@ func BeginNativeEnabledKeyScope(frame *gorm.DB, ctx context.Context, reader any,
 		return nil, err
 	}
 	child, cancel := context.WithCancel(ctx)
-	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceA0Users, cancel: cancel, n: &nativeDefaultNamespaceCall{queryCap: 16, enabledLoad: &nativeEnabledLoadCall{sequence: []types.NativeEnabledStep{types.NativeEnabledKeyMode, types.NativeEnabledKeyParent, types.NativeEnabledKeyChildren}}}}
+	c := &NativeWikiNamespaceA0Call{state: s, identity: s.identity, role: NativeWikiNamespaceA0Users, cancel: cancel,
+		n: &nativeDefaultNamespaceCall{queryCap: 16, enabledLoad: &nativeEnabledLoadCall{
+			sequence: []types.NativeEnabledStep{types.NativeEnabledKeyMode, types.NativeEnabledKeyParent, types.NativeEnabledKeyChildren},
+			key:      view, keyConfig: view.Config}}}
 	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
+	view.Statement.Context = c.ctx
 	s.current = c
 	return c, nil
 }
@@ -1049,6 +1083,7 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		valid = valid || hookOK
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledSnapshotViewLocked(c, db)
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledAccountViewLocked(c, db)
+		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledKeyViewLocked(c, db)
 		s.mu.Unlock()
 		if !valid {
 			return diagnostic(1, 2, ErrNativeWikiNamespaceUnsupportedProfile)

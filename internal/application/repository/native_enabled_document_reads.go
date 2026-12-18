@@ -194,12 +194,14 @@ func NewNativeEnabledKeyRead(original any, frame *gorm.DB) (access.DocumentKeySc
 	return &nativeEnabledKeyRead{r, frame}, nil
 }
 func (r *nativeEnabledKeyRead) GetUserMCPTenantScope(ctx context.Context, key, tenant uint64) (result *types.APIKeyTenantScope, err error) {
-	call, err := access.BeginNativeEnabledKeyScope(r.frame, ctx, r, key, tenant)
+	view := r.frame.Session(&gorm.Session{NewDB: true, Context: ctx, Initialized: true}).Session(&gorm.Session{})
+	view.Statement.DB = view
+	call, err := access.BeginNativeEnabledKeyScope(r.frame, view, ctx, r, key, tenant)
 	if err != nil {
 		return nil, err
 	}
 	defer finishNativeEnabledRead(call, &result, &err)
-	return readUserMCPTenantScope(call.ReadContext(), r.frame, key, tenant)
+	return readUserMCPTenantScopeIssued(call.ReadContext(), view, key, tenant)
 }
 
 type nativeEnabledDocumentRows struct {
