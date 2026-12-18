@@ -249,7 +249,7 @@ func (op *nativeDefaultNamespaceOperation) captureOriginalNamespace(ctx context.
 		s := op.owner.state
 		s.mu.Lock()
 		err := op.d1.reserveEncoded(2 * bytes)
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(46, err)
 		s.mu.Unlock()
 		if err != nil {
 			scratch.observedMu.Unlock()

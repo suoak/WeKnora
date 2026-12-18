@@ -228,17 +228,17 @@ func (d *nativeD1NamespaceParent) chargeDocumentStamp(k *types.Knowledge) error 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := d.addAffected(2, k.ID, 0); err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(34, err)
 		return err
 	}
 	if err := d.addAffected(1, k.KnowledgeBaseID, 0); err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(34, err)
 		return err
 	}
 	// Channel/FileHash byte conversions, streaming metadata input, hash output
 	// and the fixed stamp/record copies are reserved before hashing/allocation.
 	err := d.reserveEncoded(4*uint64(len(k.Channel)+len(k.FileHash)+len(k.Metadata)) + 512)
-	s.poison = errors.Join(s.poison, err)
+	s.poison = s.poisonJoin(34, err)
 	return err
 }
 
@@ -286,7 +286,7 @@ func (op *nativeDefaultNamespaceOperation) chargeD1ScopeCopies() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := op.d1.reserveEncoded(4*bytes + 256*count + 1024)
-	s.poison = errors.Join(s.poison, err)
+	s.poison = s.poisonJoin(35, err)
 	return err
 }
 
@@ -314,7 +314,7 @@ func (op *nativeDefaultNamespaceOperation) chargeD1WorkspaceIdentity(a *WebWorks
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err := op.d1.reserveEncoded(bytes)
-	s.poison = errors.Join(s.poison, err)
+	s.poison = s.poisonJoin(36, err)
 	return err
 }
 
@@ -330,7 +330,7 @@ func (op *nativeDefaultNamespaceOperation) chargeD1LegacyCopies() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	err = op.d1.reserveEncoded(4*bytes + 1024*count + 1024)
-	s.poison = errors.Join(s.poison, err)
+	s.poison = s.poisonJoin(37, err)
 	return err
 }
 
@@ -342,7 +342,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderBegin(db *gorm.DB, kind types.
 	s := p.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	fail := func(e error) error { s.poison = errors.Join(s.poison, e); return e }
+	fail := func(e error) error { s.poison = s.poisonJoin(38, e); return e }
 	frontier, _ := d1Frontier(kind)
 	roleOK := kind == types.NativeWikiNamespaceD1User && c.role == NativeWikiNamespaceA0Users || (kind == types.NativeWikiNamespaceD1MemberGet || kind == types.NativeWikiNamespaceD1MemberList) && c.role == NativeWikiNamespaceA0Members || kind == types.NativeWikiNamespaceD1Tenants && c.role == NativeWikiNamespaceA0Tenants
 	if kind == types.NativeWikiNamespaceD1PrivateOwner && c.n.read != nil && c.n.read.kind == types.NativeWikiNamespaceNOwnerSQL {
@@ -455,7 +455,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderDone(db *gorm.DB, h types.Nati
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fail := func(e error) (types.NativeWikiNamespaceD1Predicate, error) {
-		s.poison = errors.Join(s.poison, e)
+		s.poison = s.poisonJoin(39, e)
 		return zero, e
 	}
 	t.headerOpen = false
@@ -532,7 +532,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialBegin(db *gorm.DB, predicate
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	fail := func() error {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(40, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if len(c.n.d1) == 0 || s.current != c || s.phase != nativeA0Active || s.poison != nil || c.ctx.Err() != nil {
@@ -543,7 +543,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialBegin(db *gorm.DB, predicate
 		return fail()
 	}
 	if t.kind == types.NativeWikiNamespaceD1KnowledgeBase && t.header.MaxRowBytes+t.aliasBytes > 256<<10 {
-		s.poison = errors.Join(s.poison, &types.WikiMetadataReadBudgetError{})
+		s.poison = s.poisonJoin(40, &types.WikiMetadataReadBudgetError{})
 		return &types.WikiMetadataReadBudgetError{}
 	}
 	t.material = true
@@ -588,7 +588,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1MaterialDone(db *gorm.DB, kind types
 		t.read.done = true
 	}
 	c.n.d1 = c.n.d1[:len(c.n.d1)-1]
-	s.poison = errors.Join(s.poison, cause)
+	s.poison = s.poisonJoin(41, cause)
 	s.mu.Unlock()
 	return cause
 }

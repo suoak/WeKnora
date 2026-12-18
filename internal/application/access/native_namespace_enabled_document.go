@@ -51,10 +51,18 @@ type nativeEnabledDiagnosticError struct {
 	snapView, sSnap, sCfg, sStmtCtx, sDBCfg, sDBCtx, sStmtDB     bool
 	sStmtPool, sConnPool, sCtxOK, sCtxKey, sNotFin, sPhase       bool
 	poisonMask                                                   uint32
+	firstSite, firstClass                                        uint8
+	firstRole                                                    uint8
+	firstLoadIndex, firstLoadLen                                 uint16
+	firstStep                                                    uint8
+	firstHasCall, firstRead, firstReadTry, firstFin              bool
+	firstIdentity, firstLoad, firstScan                          bool
+	firstAfterQuery, firstIssue, firstComp                       bool
+	firstQueries, firstDriver, firstRows                         uint64
 }
 
 func (e *nativeEnabledDiagnosticError) Error() string {
-	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t readTry=%t fin=%t fin2=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t callCtx=%t callKey=%t dbSnap=%t snapReady=%t ctxLive=%t poison=%t snapView=%t ss=%t sc=%t ssc=%t sdc=%t sdx=%t sdb=%t sdp=%t scp=%t sck=%t skk=%t sf=%t sph=%t pm=%#x: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.readAttempted, e.finishing, e.callFinished, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.callCtx, e.callKey, e.dbIsSnapshot, e.snapshotReady, e.ctxLive, e.poisoned, e.snapView, e.sSnap, e.sCfg, e.sStmtCtx, e.sDBCfg, e.sDBCtx, e.sStmtDB, e.sStmtPool, e.sConnPool, e.sCtxOK, e.sCtxKey, e.sNotFin, e.sPhase, e.poisonMask, e.cause)
+	return fmt.Sprintf("enabled diagnostic stage=%d branch=%d phase=%d config=%t configPool=%t statementPool=%t statementDB=%t frameContext=%t ledger=%d driver=%d Rows=%d role=%d load=%d/%d step=%d call=%t read=%t readTry=%t fin=%t fin2=%t identity=%t loadW=%t scan=%t afterQuery=%t issue=%t completion=%t scanAQ=%t hookIn=%t hookOut=%t hookDB=%t ctxCall=%t cfgSnap=%t stmtSnap=%t callCtx=%t callKey=%t dbSnap=%t snapReady=%t ctxLive=%t poison=%t snapView=%t ss=%t sc=%t ssc=%t sdc=%t sdx=%t sdb=%t sdp=%t scp=%t sck=%t skk=%t sf=%t sph=%t pm=%#x firstSite=%d firstClass=%#x firstRole=%d firstLoad=%d/%d firstStep=%d firstHasCall=%t firstRead=%t firstReadTry=%t firstFin=%t firstIdentity=%t firstLoadW=%t firstScan=%t firstAQ=%t firstIssue=%t firstComp=%t firstLedger=%d firstDriver=%d firstRows=%d: %v", e.stage, e.branch, e.phase, e.config, e.configPool, e.statementPool, e.statementDB, e.frameContext, e.queries, e.driver, e.rows, e.role, e.loadIndex, e.loadLen, e.stepKind, e.hasCall, e.readActive, e.readAttempted, e.finishing, e.callFinished, e.hasIdentity, e.hasLoad, e.hasScan, e.hasAfterQuery, e.hasIssue, e.hasCompletion, e.scanAfterQuery, e.hookEntered, e.hookExited, e.hookDBSet, e.ctxIsCall, e.configIsSnapshot, e.stmtIsSnapshot, e.callCtx, e.callKey, e.dbIsSnapshot, e.snapshotReady, e.ctxLive, e.poisoned, e.snapView, e.sSnap, e.sCfg, e.sStmtCtx, e.sDBCfg, e.sDBCtx, e.sStmtDB, e.sStmtPool, e.sConnPool, e.sCtxOK, e.sCtxKey, e.sNotFin, e.sPhase, e.poisonMask, e.firstSite, e.firstClass, e.firstRole, e.firstLoadIndex, e.firstLoadLen, e.firstStep, e.firstHasCall, e.firstRead, e.firstReadTry, e.firstFin, e.firstIdentity, e.firstLoad, e.firstScan, e.firstAfterQuery, e.firstIssue, e.firstComp, e.firstQueries, e.firstDriver, e.firstRows, e.cause)
 }
 
 // Fixed sentinel membership of the already-recorded sticky poison. It is a
@@ -138,6 +146,12 @@ func (op *nativeEnabledDocumentOperation) diagnose(stage, branch uint8, db *gorm
 		}
 		e.poisoned = s.poison != nil
 		e.poisonMask = nativeEnabledPoisonMask(s.poison)
+		e.firstSite, e.firstClass, e.firstRole = s.poisonSite, s.poisonClass, s.poisonCallRole
+		e.firstLoadIndex, e.firstLoadLen, e.firstStep = s.poisonLoadIndex, s.poisonLoadLen, s.poisonStep
+		e.firstHasCall, e.firstRead, e.firstReadTry, e.firstFin = s.poisonHasCall, s.poisonRead, s.poisonReadTry, s.poisonFin
+		e.firstIdentity, e.firstLoad, e.firstScan = s.poisonIdentity, s.poisonLoad, s.poisonScan
+		e.firstAfterQuery, e.firstIssue, e.firstComp = s.poisonAfterQuery, s.poisonIssue, s.poisonComp
+		e.firstQueries, e.firstDriver, e.firstRows = s.poisonQueries, s.poisonDriver, s.poisonRows
 		op.firstFailure = e
 	}
 	return op.firstFailure
@@ -306,7 +320,7 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 	s.mu.Lock()
 	c := s.current
 	fail := func() error {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(15, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
@@ -356,7 +370,7 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 		}
 	}
 	if err := p.provenance.n.d1.reserveEncoded(512); err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(15, err)
 		s.mu.Unlock()
 		return err
 	}
@@ -469,7 +483,7 @@ func BeginNativeEnabledSnapshot(frame, snapshot *gorm.DB, ctx context.Context, r
 		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
 	}
 	if err := op.ledger.reserveEncoded(2048); err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(16, err)
 		return nil, err
 	}
 	sequence := []types.NativeEnabledStep{types.NativeEnabledUserActive}
@@ -532,7 +546,7 @@ func BeginNativeEnabledModel(frame *gorm.DB, ctx context.Context, reader any, ro
 		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
 	}
 	if err := op.ledger.reserveEncoded(2048); err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(17, err)
 		return nil, err
 	}
 	n := &nativeDefaultNamespaceCall{id: id, kb: op.persisted.KB, tenant: op.persisted.Tenant, queryCap: 32, read: &nativeDefaultNamespaceRead{}}
@@ -638,7 +652,7 @@ func (p *nativeA0Pool) NativeEnabledStepHeaderDone(db *gorm.DB, kind types.Nativ
 		header.Count == 0 && (header.MaxRowBytes != 0 || header.TotalBytes != 0) ||
 		header.Count != 0 && (header.TotalBytes < header.MaxRowBytes || header.MaxRowBytes == 0) ||
 		t.headers == 1 && header.Count != 0 {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
+		s.poison = s.poisonJoin(18, ErrNativeWikiNamespaceUnsupportedTerminal)
 		return s.poison
 	}
 	columns := nativeEnabledStepColumns(kind)
@@ -649,7 +663,7 @@ func (p *nativeA0Pool) NativeEnabledStepHeaderDone(db *gorm.DB, kind types.Nativ
 		err = p.provenance.n.d1.reserveEncoded(4*raw + 1024)
 	}
 	if err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(18, err)
 		return err
 	}
 	t.header, t.headers = header, t.headers+1
@@ -732,7 +746,7 @@ func BeginNativeEnabledKeyScope(frame *gorm.DB, ctx context.Context, reader any,
 		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
 	}
 	if err := op.ledger.reserveEncoded(2048); err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(19, err)
 		return nil, err
 	}
 	child, cancel := context.WithCancel(ctx)
@@ -764,7 +778,7 @@ func BeginNativeEnabledAccount(frame *gorm.DB, ctx context.Context, reader any, 
 		return nil, errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
 	}
 	if err := op.ledger.reserveEncoded(2048); err != nil {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(20, err)
 		return nil, err
 	}
 	child, cancel := context.WithCancel(ctx)
@@ -804,11 +818,11 @@ func BeginNativeEnabledDocumentIdentity(frame *gorm.DB, ctx context.Context, rea
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	if state.phase != nativeA0Active || state.current != nil || state.driverInFlight != 0 || state.namespaceUses != 0 || state.rootBusy || state.tx == nil || state.poison != nil || ctx.Value(nativeA0CallKey{}) != nil || ctx != state.ctx {
-		state.poison = errors.Join(state.poison, ErrNativeWikiNamespaceBusy)
+		state.poison = state.poisonJoin(21, ErrNativeWikiNamespaceBusy)
 		return nil, errors.Join(ErrNativeWikiNamespaceBusy, state.poison)
 	}
 	if err := op.reserveIdentityBytes(1024+4*(64+8), 2048); err != nil {
-		state.poison = errors.Join(state.poison, err)
+		state.poison = state.poisonJoin(21, err)
 		return nil, err
 	}
 	child, cancel := context.WithCancel(ctx)
@@ -857,7 +871,7 @@ func NativeEnabledDocumentIdentityHeaderDone(frame *gorm.DB, ctx context.Context
 		raw, copies = 1024+4*(64+8), 256
 	}
 	if err = op.reserveIdentityBytes(raw, copies); err != nil {
-		pool.state.poison = errors.Join(pool.state.poison, err)
+		pool.state.poison = pool.state.poisonJoin(22, err)
 		return err
 	}
 	consumer.headerCount++

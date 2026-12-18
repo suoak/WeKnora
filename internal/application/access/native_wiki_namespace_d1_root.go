@@ -236,7 +236,7 @@ func (p *nativeA0Pool) poisonD1Root(cause error) error {
 	s := p.state
 	s.mu.Lock()
 	if s.rootRead && s.d1 == p.provenance.n.d1 && s.phase == nativeA0Active {
-		s.poison = errors.Join(s.poison, cause)
+		s.poison = s.poisonJoin(30, cause)
 	}
 	s.mu.Unlock()
 	return cause
@@ -272,7 +272,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	}
 	s.mu.Lock()
 	charge := op.d1.reserveEncoded(2048)
-	s.poison = errors.Join(s.poison, charge)
+	s.poison = s.poisonJoin(31, charge)
 	s.mu.Unlock()
 	if charge != nil {
 		return false, charge
@@ -316,7 +316,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	s.mu.Lock()
 	if s.phase != nativeA0Active || s.current != nil || s.driverInFlight != 0 || s.rootBusy || s.pendingBegin || s.tx != nil || s.poison != nil || ctx.Err() != nil || op.webPending != nil || s.namespaceUses != 0 {
 		cause := errors.Join(types.ErrNativeWikiNamespaceD1, s.poison, ctx.Err())
-		s.poison = errors.Join(s.poison, cause)
+		s.poison = s.poisonJoin(31, cause)
 		s.mu.Unlock()
 		c.cancel()
 		return false, cause
@@ -402,7 +402,7 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest, shortLifetimeEnd *con
 	}
 	s.mu.Lock()
 	if !s.rootRead || s.conn == nil || s.driverInFlight != 0 || r == nil {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(32, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
@@ -413,12 +413,12 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest, shortLifetimeEnd *con
 			if c != nil {
 				cause = errors.Join(cause, c.ctx.Err())
 			}
-			s.poison = errors.Join(s.poison, cause)
+			s.poison = s.poisonJoin(32, cause)
 			s.mu.Unlock()
 			return cause
 		}
 		if s.d1.txAttempts >= 131072 {
-			s.poison = errors.Join(s.poison, &types.WikiMetadataReadBudgetError{})
+			s.poison = s.poisonJoin(32, &types.WikiMetadataReadBudgetError{})
 			s.mu.Unlock()
 			return &types.WikiMetadataReadBudgetError{}
 		}
@@ -437,13 +437,13 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest, shortLifetimeEnd *con
 		if s.current != c || c.finished || c.finishing || s.phase != nativeA0Active || s.poison != nil {
 			cause = errors.Join(cause, s.poison, ErrNativeWikiNamespaceExpired)
 		}
-		s.poison = errors.Join(s.poison, cause)
+		s.poison = s.poisonJoin(32, cause)
 		s.mu.Unlock()
 		s.signal()
 		return cause
 	}
 	if c == nil || s.current != c || !c.finishing || !c.endPending || c.endAcknowledged || c.finished || s.pendingBegin || !s.rootBusy || c.n == nil || !c.n.returned && !c.admissionFailed {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(32, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
@@ -475,7 +475,7 @@ func (s *nativeA0State) ownD1ShortTx(r *nativeD1TxRequest, shortLifetimeEnd *con
 	c.endAcknowledged = true
 	c.endPending = false
 	c.endCause = cause
-	s.poison = errors.Join(s.poison, cause)
+	s.poison = s.poisonJoin(32, cause)
 	if c.endAbandoned {
 		c.err = errors.Join(c.err, cause)
 		c.finished = true
@@ -541,7 +541,7 @@ func (s *nativeA0State) quarantineD1Request(r *nativeD1TxRequest, cause error) e
 	}
 	s.quarantined = true
 	s.phase = nativeA0Quarantined
-	s.poison = errors.Join(s.poison, cause)
+	s.poison = s.poisonJoin(33, cause)
 	s.mu.Unlock()
 	s.fence(false, cause)
 	s.signal()

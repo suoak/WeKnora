@@ -106,6 +106,48 @@ type nativeA0State struct {
 	pendingAcquire, pendingBegin                bool
 	constructGate                               <-chan struct{}
 	ready, release, changed, done               chan struct{}
+	// Bounded first-poison evidence recorded only on the nil->nonnil
+	// transition. Fixed enums/scalars only, never text/handles/payloads.
+	poisonSite, poisonClass                   uint8
+	poisonCallRole                            uint8
+	poisonLoadIndex, poisonLoadLen            uint16
+	poisonStep                                uint8
+	poisonHasCall, poisonRead, poisonReadTry  bool
+	poisonIdentity, poisonLoad, poisonScan    bool
+	poisonAfterQuery, poisonIssue, poisonComp bool
+	poisonFin, poisonFinished                 bool
+	poisonQueries, poisonDriver, poisonRows   uint64
+}
+
+// Fixed-site classification of the cause on the first nil->nonnil poison
+// transition. Sentinel membership only; original error objects and join order
+// are untouched and nothing here is exported or returned as authority.
+func (s *nativeA0State) poisonJoin(site uint8, cause error) error {
+	if cause == nil {
+		return s.poison
+	}
+	if s.poison == nil {
+		s.poisonSite = site
+		s.poisonClass = nativeEnabledPoisonMask(cause)
+		if c := s.current; c != nil && c.n != nil {
+			s.poisonCallRole = uint8(c.role)
+			if load := c.n.enabledLoad; load != nil {
+				s.poisonLoad, s.poisonLoadIndex, s.poisonLoadLen = true, uint16(load.index), uint16(len(load.sequence))
+			}
+			if t := c.n.enabledStep; t != nil {
+				s.poisonStep = uint8(t.kind)
+			}
+			s.poisonHasCall, s.poisonRead, s.poisonReadTry = true, c.n.read != nil, c.n.read != nil && c.n.read.attempted
+			s.poisonIdentity, s.poisonScan = c.n.enabledIdentity != nil, c.n.enabledD1Scan != nil
+			s.poisonAfterQuery, s.poisonIssue, s.poisonComp = c.n.enabledD1AfterQuery != nil, c.n.enabledD1Issue != nil, c.n.enabledCompletion != nil
+			s.poisonFin, s.poisonFinished = c.finishing, c.finished
+		}
+		if d := s.d1; d != nil {
+			s.poisonQueries, s.poisonDriver, s.poisonRows = d.queries, d.actualDriverQueries, d.registeredRows
+		}
+	}
+	s.poison = errors.Join(s.poison, cause)
+	return s.poison
 }
 
 // Provenance lives outside the cleanup object; only synchronous pure binding
@@ -480,16 +522,16 @@ func (s *nativeA0State) fence(commit bool, cause error) {
 		s.commit = commit
 		if commit && s.phase != nativeA0Active {
 			s.commit = false
-			s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceExpired)
+			s.poison = s.poisonJoin(23, ErrNativeWikiNamespaceExpired)
 		}
 		if s.current != nil || s.driverInFlight != 0 || s.namespaceUses != 0 {
-			s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceExpired)
+			s.poison = s.poisonJoin(23, ErrNativeWikiNamespaceExpired)
 			s.commit = false
 		}
 		if s.phase != nativeA0Closed && s.phase != nativeA0Quarantined {
 			s.phase = nativeA0Closing
 		}
-		s.poison = errors.Join(s.poison, cause)
+		s.poison = s.poisonJoin(23, cause)
 		close(s.release)
 	}
 	cancel := !s.commit || s.poison != nil
@@ -525,7 +567,7 @@ func (o *nativeWikiNamespaceA0Owner) close(commit bool, cause error) error {
 		s.mu.Lock()
 		s.quarantined = true
 		s.phase = nativeA0Quarantined
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceReleaseUnconfirmed)
+		s.poison = s.poisonJoin(24, ErrNativeWikiNamespaceReleaseUnconfirmed)
 		err := s.poison
 		s.mu.Unlock()
 		s.cancel()
@@ -595,7 +637,7 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 			c.finished = true
 			c.finishing = false
 			c.err = errors.Join(c.err, c.endCause, s.poison, s.ctx.Err(), ErrNativeWikiNamespaceExpired)
-			s.poison = errors.Join(s.poison, c.err)
+			s.poison = s.poisonJoin(25, c.err)
 			s.current = nil
 			s.mu.Unlock()
 			s.signal()
@@ -696,7 +738,7 @@ func BeginNativeWikiNamespaceA0FacadeRead(frame *gorm.DB, ctx context.Context, r
 		return nil, errors.Join(ErrNativeWikiNamespaceExpired, s.poison)
 	}
 	if s.current != nil {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
+		s.poison = s.poisonJoin(26, ErrNativeWikiNamespaceBusy)
 		return nil, ErrNativeWikiNamespaceBusy
 	}
 	c := &NativeWikiNamespaceA0Call{identity: s.identity, state: s, role: role}
@@ -753,7 +795,7 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 	s := c.state
 	s.mu.Lock()
 	if c.n != nil && !c.n.returned && !c.admissionFailed {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
+		s.poison = s.poisonJoin(27, ErrNativeWikiNamespaceUnsupportedTerminal)
 		s.mu.Unlock()
 		return errors.Join(readErr, ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
@@ -816,7 +858,7 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		readErr = ErrNativeWikiNamespaceUnsupportedTerminal
 	}
 	c.err = readErr
-	s.poison = errors.Join(s.poison, readErr)
+	s.poison = s.poisonJoin(27, readErr)
 	if s.rootRead {
 		c.endPending = true
 		s.mu.Unlock()
@@ -842,7 +884,7 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 			readErr = errors.Join(readErr, ErrNativeWikiNamespaceReleaseUnconfirmed)
 		}
 		c.err = readErr
-		s.poison = errors.Join(s.poison, readErr)
+		s.poison = s.poisonJoin(27, readErr)
 		s.mu.Unlock()
 	} else {
 		c.finished = true
@@ -894,7 +936,7 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 		return nil, err
 	}
 	if s.tx == nil {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedProfile)
+		s.poison = s.poisonJoin(28, ErrNativeWikiNamespaceUnsupportedProfile)
 		s.mu.Unlock()
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -905,20 +947,20 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 			queryCap, rowCap = 3*queryCap+2, 3*rowCap+2
 		}
 		if err := p.d1AdmitQueryLocked(c); err != nil {
-			s.poison = errors.Join(s.poison, err)
+			s.poison = s.poisonJoin(28, err)
 			s.mu.Unlock()
 			return nil, err
 		}
 	} else if c.role == NativeWikiNamespaceKBs {
 		queryCap, rowCap = 9, 9
 		if err := p.kbAdmitQueryLocked(c); err != nil {
-			s.poison = errors.Join(s.poison, err)
+			s.poison = s.poisonJoin(28, err)
 			s.mu.Unlock()
 			return nil, err
 		}
 	}
 	if c.queries >= queryCap || len(c.rows) >= rowCap || s.driverInFlight != 0 {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
+		s.poison = s.poisonJoin(28, ErrNativeWikiNamespaceUnsupportedTerminal)
 		s.mu.Unlock()
 		return nil, ErrNativeWikiNamespaceUnsupportedTerminal
 	}
@@ -966,7 +1008,7 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	}
 	s.mu.Lock()
 	s.driverInFlight--
-	s.poison = errors.Join(s.poison, err)
+	s.poison = s.poisonJoin(28, err)
 	s.mu.Unlock()
 	s.signal()
 	return nil, err
@@ -1047,7 +1089,7 @@ func (p *nativeA0Pool) poisonTerminal(err error) {
 	}
 	p.state.mu.Lock()
 	if p.state.phase == nativeA0Active {
-		p.state.poison = errors.Join(p.state.poison, err)
+		p.state.poison = p.state.poisonJoin(29, err)
 	}
 	p.state.mu.Unlock()
 }

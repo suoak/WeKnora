@@ -199,7 +199,7 @@ func BeginNativeWikiNamespaceKBFacadeRead(frame *gorm.DB, ctx context.Context, s
 		return nil, errors.Join(ErrNativeWikiNamespaceExpired, s.poison)
 	}
 	if s.current != nil {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
+		s.poison = s.poisonJoin(55, ErrNativeWikiNamespaceBusy)
 		return nil, ErrNativeWikiNamespaceBusy
 	}
 	c := &NativeWikiNamespaceA0Call{identity: s.identity, state: s, role: NativeWikiNamespaceKBs, kb: &nativeKBCall{id: id, current: &nativeKBStep{sequence: 0}}}
@@ -282,7 +282,7 @@ func (p *nativeA0Pool) kbPoisonLocked(err error) error {
 	s := p.state
 	c := s.current
 	if s.phase == nativeA0Active && c != nil && c.state == s && c.role == NativeWikiNamespaceKBs && c.kb != nil && nativeA0IdentityValid(s, p.provenance.identity) {
-		s.poison = errors.Join(s.poison, err)
+		s.poison = s.poisonJoin(56, err)
 	}
 	return err
 }
@@ -413,7 +413,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceKBStepBegin(db *gorm.DB, kb string, ki
 	defer s.mu.Unlock()
 	k := c.kb
 	if s.phase != nativeA0Active || s.current != c || s.poison != nil || c.finishing || c.finished || !k.entered || k.exited || k.transition || k.id != kb || k.current != nil || s.driverInFlight != 0 || k.next >= len(nativeKBGrammar) || kind != nativeKBGrammar[k.next] {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
+		s.poison = s.poisonJoin(57, ErrNativeWikiNamespaceUnsupportedTerminal)
 		return ErrNativeWikiNamespaceUnsupportedTerminal
 	}
 	k.current = &nativeKBStep{kind: kind, sequence: k.next}
@@ -451,6 +451,6 @@ func (p *nativeA0Pool) NativeWikiNamespaceKBHookExit(db *gorm.DB, row *types.Kno
 		hookErr = errors.Join(hookErr, ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
 	k.exited = true
-	s.poison = errors.Join(s.poison, hookErr)
+	s.poison = s.poisonJoin(58, hookErr)
 	return hookErr
 }

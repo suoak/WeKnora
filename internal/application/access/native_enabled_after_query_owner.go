@@ -115,13 +115,13 @@ func (p *nativeA0Pool) NativeEnabledD1TerminalScanEnd(terminal types.NativeWikiN
 	c := s.current
 	if c == nil || c.n == nil || c.n.enabledD1Scan == nil || view == nil || statement == nil ||
 		statement != c.n.enabledD1Scan.statement || dest != c.n.enabledD1Scan.dest || c.n.enabledD1AfterQuery != nil {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(10, types.ErrNativeWikiNamespaceD1)
 		return errors.Join(cause, types.ErrNativeWikiNamespaceD1)
 	}
 	scan := c.n.enabledD1Scan
 	c.n.enabledD1Scan = nil
 	if panicked || scan.hookEntered != scan.hookExited {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(10, types.ErrNativeWikiNamespaceD1)
 		return errors.Join(cause, types.ErrNativeWikiNamespaceD1)
 	}
 	return cause
@@ -148,19 +148,19 @@ func (p *nativeA0Pool) NativeEnabledKnowledgeAfterQueryBegin(view *gorm.DB, stat
 		dest == nil || dest != scan.dest || scan.afterQuery || scan.ctx != c.ctx || scan.ctx.Err() != nil ||
 		view.Statement != statement || view.Statement.DB != view || view.Statement.Context != scan.ctx ||
 		view.Config == nil || view.Statement.ConnPool != p || view.Config.ConnPool != p {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(11, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if len(c.n.d1) == 0 {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(11, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
 	t := c.n.d1[len(c.n.d1)-1]
 	if t.kind != types.NativeWikiNamespaceD1Document || !t.material || t.done || t.headerOpen || t.read != c.n.read ||
 		c.n.read == nil || t.read.rows == nil || !t.read.attempted {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(11, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return types.ErrNativeWikiNamespaceD1
 	}
@@ -168,19 +168,19 @@ func (p *nativeA0Pool) NativeEnabledKnowledgeAfterQueryBegin(view *gorm.DB, stat
 	// Exactly one real closed-consumer acknowledgement before the witness.
 	if err := p.nConsume(view, 0, nil); err != nil {
 		s.mu.Lock()
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(11, types.ErrNativeWikiNamespaceD1)
 		s.mu.Unlock()
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(c.n.d1) == 0 {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(11, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	t = c.n.d1[len(c.n.d1)-1]
 	if s.current != c || c.n.enabledD1Scan != scan || scan.afterQuery || !t.read.done || t.done {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(11, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	scan.afterQuery = true
@@ -199,19 +199,19 @@ func (p *nativeA0Pool) NativeEnabledKnowledgeAfterQueryEnd(view *gorm.DB, statem
 	defer s.mu.Unlock()
 	c := s.current
 	if c == nil || c.n == nil || c.n.enabledD1Scan == nil || c.n.enabledD1AfterQuery == nil {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(12, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	scan := c.n.enabledD1Scan
 	aq := c.n.enabledD1AfterQuery
 	if scan.view != view || scan.statement != statement || scan.dest != dest || aq.view != view || aq.statement != statement || aq.dest != dest || !scan.afterQuery {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(12, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	c.n.enabledD1AfterQuery = nil
 	scan.afterQuery = false
 	if panicked || entered != exited || entered != scan.hookEntered || exited != scan.hookExited || entered && scan.hookDB == nil {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(12, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	return nil
@@ -258,29 +258,29 @@ func (p *nativeA0Pool) NativeEnabledKnowledgeHookEnter(db *gorm.DB, buffer any, 
 		c.role != NativeWikiNamespaceDocuments || c.n.enabledD1Scan == nil || c.n.enabledD1AfterQuery == nil ||
 		!c.n.enabledD1Scan.viewMatches(expected) || !c.n.enabledD1Scan.afterQuery {
 		s.mu.Unlock()
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(13, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	scan := c.n.enabledD1Scan
 	if scan.hookEntered || scan.hookExited || scan.hookDB != nil || c.n.entered || c.n.exited || len(c.n.stack) != 0 || len(c.n.records) != 0 || c.n.id != expected.ID || c.n.kb != expected.KB || c.n.tenant != expected.Tenant {
 		s.mu.Unlock()
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(13, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	row, ok := buffer.(*types.Knowledge)
 	if !ok || row == nil || row.ID != c.n.id || row.KnowledgeBaseID != c.n.kb || row.TenantID != c.n.tenant {
 		s.mu.Unlock()
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(13, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if p.provenance.n.enabled.persisted.Count != 1 || p.provenance.n.enabled.persisted.KB != c.n.kb || p.provenance.n.enabled.persisted.Tenant != c.n.tenant {
 		s.mu.Unlock()
-		s.poison = errors.Join(s.poison, ErrForbidden)
+		s.poison = s.poisonJoin(13, ErrForbidden)
 		return ErrForbidden
 	}
 	if len(c.n.d1) == 0 || c.n.d1[len(c.n.d1)-1].read != nil && !c.n.d1[len(c.n.d1)-1].read.done {
 		s.mu.Unlock()
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(13, types.ErrNativeWikiNamespaceD1)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	// Acknowledgement was recorded once by the adapter owner Begin. Here only
@@ -309,12 +309,12 @@ func (p *nativeA0Pool) NativeEnabledKnowledgeHookExit(db *gorm.DB, buffer any, e
 	c := s.current
 	if s.phase != nativeA0Active || c == nil || c.n == nil || c.n.enabledD1Scan == nil || !c.n.enabledD1Scan.viewMatches(expected) ||
 		c.n.buffer != buffer || !c.n.entered || c.n.exited || len(c.n.stack) != 0 || len(c.n.records) != 0 || cause == nil && c.n.read != nil && !c.n.read.done {
-		s.poison = errors.Join(s.poison, types.ErrNativeWikiNamespaceD1)
+		s.poison = s.poisonJoin(14, types.ErrNativeWikiNamespaceD1)
 		return errors.Join(cause, types.ErrNativeWikiNamespaceD1)
 	}
 	scan := c.n.enabledD1Scan
 	if cause == nil && (c.n.hookChildren[types.NativeWikiNamespaceNAssetBusiness] != 1 || c.n.hookChildren[types.NativeWikiNamespaceNSourceBusiness] != 1) {
-		s.poison = errors.Join(s.poison, ErrForbidden)
+		s.poison = s.poisonJoin(14, ErrForbidden)
 		return ErrForbidden
 	}
 	c.n.exited = true

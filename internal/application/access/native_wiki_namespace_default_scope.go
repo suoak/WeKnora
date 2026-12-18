@@ -315,7 +315,7 @@ func (op *nativeDefaultNamespaceOperation) beginFrameBody() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if op.webPending != nil {
-		s.poison = errors.Join(s.poison, ErrForbidden)
+		s.poison = s.poisonJoin(47, ErrForbidden)
 		return ErrForbidden
 	}
 	if s.phase != nativeA0Active || s.poison != nil || s.ctx.Err() != nil || s.namespaceUses == int(^uint(0)>>1) {
@@ -334,7 +334,7 @@ func (op *nativeDefaultNamespaceOperation) endFrameBody() {
 	if s.namespaceUses > 0 {
 		s.namespaceUses--
 	} else {
-		s.poison = errors.Join(s.poison, ErrForbidden)
+		s.poison = s.poisonJoin(48, ErrForbidden)
 	}
 	s.mu.Unlock()
 	s.signal()
@@ -346,7 +346,7 @@ func (op *nativeDefaultNamespaceOperation) poisonFrame(cause error) {
 	}
 	s := op.owner.state
 	s.mu.Lock()
-	s.poison = errors.Join(s.poison, cause)
+	s.poison = s.poisonJoin(49, cause)
 	s.mu.Unlock()
 }
 
@@ -376,7 +376,7 @@ func beginNativeDefaultWebRecord(use *webScopeUse, ctx context.Context, s *WebKn
 		return nil, cause
 	}
 	if op.webEvents == ^uint64(0) {
-		state.poison = errors.Join(state.poison, ErrForbidden)
+		state.poison = state.poisonJoin(50, ErrForbidden)
 		state.mu.Unlock()
 		return nil, ErrForbidden
 	}
@@ -400,19 +400,19 @@ func finishNativeDefaultWebRecord(s *WebKnowledgeReadScope, record *nativeDefaul
 	state := op.owner.state
 	state.mu.Lock()
 	if op.webPending != record || record.use.scope != s || state.namespaceUses == 0 {
-		state.poison = errors.Join(state.poison, ErrForbidden)
+		state.poison = state.poisonJoin(51, ErrForbidden)
 		*result = errors.Join(*result, ErrForbidden)
 	} else {
 		op.webPending = nil
 	}
 	if value != nil {
-		state.poison = errors.Join(state.poison, ErrNativeWikiNamespacePanic)
+		state.poison = state.poisonJoin(51, ErrNativeWikiNamespacePanic)
 	}
 	if *result != nil {
-		state.poison = errors.Join(state.poison, *result)
+		state.poison = state.poisonJoin(51, *result)
 	}
 	if state.phase != nativeA0Active {
-		state.poison = errors.Join(state.poison, ErrNativeWikiNamespaceExpired, state.ctx.Err())
+		state.poison = state.poisonJoin(51, ErrNativeWikiNamespaceExpired, state.ctx.Err())
 	}
 	*result = errors.Join(*result, state.poison)
 	state.mu.Unlock()
@@ -451,7 +451,7 @@ func (op *nativeDefaultNamespaceOperation) validateOriginalScope(ctx context.Con
 				op.d1.originalUse = nil
 				state.namespaceUses--
 			} else {
-				state.poison = errors.Join(state.poison, ErrForbidden)
+				state.poison = state.poisonJoin(52, ErrForbidden)
 			}
 			err = errors.Join(err, state.poison, state.ctx.Err(), ctx.Err())
 			state.mu.Unlock()
@@ -479,7 +479,7 @@ func (op *nativeDefaultNamespaceOperation) beginActiveScopeUse(use *webScopeUse)
 		return errors.Join(ErrNativeWikiNamespaceExpired, state.poison, state.ctx.Err())
 	}
 	if op.activeUse != nil || op.webPending != nil {
-		state.poison = errors.Join(state.poison, ErrNativeWikiNamespaceBusy)
+		state.poison = state.poisonJoin(53, ErrNativeWikiNamespaceBusy)
 		return ErrNativeWikiNamespaceBusy
 	}
 	op.activeUse = use
@@ -494,10 +494,10 @@ func (op *nativeDefaultNamespaceOperation) endActiveScopeUse(use *webScopeUse) {
 	state := op.owner.state
 	state.mu.Lock()
 	if op.activeUse != use || state.namespaceUses == 0 {
-		state.poison = errors.Join(state.poison, ErrForbidden)
+		state.poison = state.poisonJoin(54, ErrForbidden)
 	} else {
 		if op.webPending != nil {
-			state.poison = errors.Join(state.poison, ErrForbidden)
+			state.poison = state.poisonJoin(54, ErrForbidden)
 			op.webPending = nil
 		}
 		op.activeUse = nil

@@ -100,7 +100,7 @@ func (p *nativeA0Pool) nPoison(cause error) error {
 	s := p.state
 	s.mu.Lock()
 	if s.phase == nativeA0Active && s.current != nil && s.current.state == s && nativeA0IdentityValid(s, p.provenance.identity) {
-		s.poison = errors.Join(s.poison, cause)
+		s.poison = s.poisonJoin(42, cause)
 	}
 	s.mu.Unlock()
 	return cause
@@ -427,23 +427,23 @@ func (p *nativeA0Pool) NativeWikiNamespaceNObservationBegin(ctx context.Context,
 	if d := p.provenance.n.d1; d != nil {
 		charge := uint64(512 + 4*(len(b.ID)+len(b.KB)+len(b.Owner)+len(b.Source)+len(b.Attempt)+len(b.Manifest)+len(b.FileHash)))
 		if err := d.reserveEncoded(charge); err != nil {
-			s.poison = errors.Join(s.poison, err)
+			s.poison = s.poisonJoin(43, err)
 			s.mu.Unlock()
 			return b, err
 		}
 		if err := d.addAffected(1, b.KB, 0); err != nil {
-			s.poison = errors.Join(s.poison, err)
+			s.poison = s.poisonJoin(43, err)
 			s.mu.Unlock()
 			return b, err
 		}
 		if err := d.addAffected(2, b.ID, 0); err != nil {
-			s.poison = errors.Join(s.poison, err)
+			s.poison = s.poisonJoin(43, err)
 			s.mu.Unlock()
 			return b, err
 		}
 		if kind == types.NativeWikiNamespaceNHandoffRecord {
 			if err := d.addAffected(5, b.Source, 0); err != nil {
-				s.poison = errors.Join(s.poison, err)
+				s.poison = s.poisonJoin(43, err)
 				s.mu.Unlock()
 				return b, err
 			}
@@ -722,29 +722,29 @@ func (p *nativeA0Pool) nReserveFacade(ctx context.Context, role NativeWikiNamesp
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p.provenance.n.check.webPending != nil {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
+		s.poison = s.poisonJoin(44, ErrNativeWikiNamespaceUnsupportedTerminal)
 		return nil, ErrNativeWikiNamespaceUnsupportedTerminal
 	}
 	if s.current != nil || s.driverInFlight != 0 || s.rootRead && s.rootBusy {
-		s.poison = errors.Join(s.poison, ErrNativeWikiNamespaceBusy)
+		s.poison = s.poisonJoin(44, ErrNativeWikiNamespaceBusy)
 		return nil, ErrNativeWikiNamespaceBusy
 	}
 	if s.phase != nativeA0Active || s.poison != nil || s.tx == nil && !s.rootRead || s.rootRead && s.tx != nil || ctx.Err() != nil {
 		err := errors.Join(ErrNativeWikiNamespaceExpired, s.poison, ctx.Err())
 		if s.rootRead {
-			s.poison = errors.Join(s.poison, err)
+			s.poison = s.poisonJoin(44, err)
 		}
 		return nil, err
 	}
 	if (role == NativeWikiNamespaceA0Users || role == NativeWikiNamespaceA0Members) && id != p.provenance.n.check.workspaces.principal.ID {
 		if s.rootRead {
-			s.poison = errors.Join(s.poison, ErrForbidden)
+			s.poison = s.poisonJoin(44, ErrForbidden)
 		}
 		return nil, ErrForbidden
 	}
 	if d := p.provenance.n.d1; d != nil {
 		if err := d.reserveEncoded(2048); err != nil {
-			s.poison = errors.Join(s.poison, err)
+			s.poison = s.poisonJoin(44, err)
 			return nil, err
 		}
 	}
@@ -753,7 +753,7 @@ func (p *nativeA0Pool) nReserveFacade(ctx context.Context, role NativeWikiNamesp
 	if role == NativeWikiNamespaceKBs {
 		if id != "" && p.provenance.n.check.originKBs[id] == 0 {
 			if s.rootRead {
-				s.poison = errors.Join(s.poison, ErrForbidden)
+				s.poison = s.poisonJoin(44, ErrForbidden)
 			}
 			return nil, ErrForbidden
 		}
@@ -771,7 +771,7 @@ func (p *nativeA0Pool) nReserveFacade(ctx context.Context, role NativeWikiNamesp
 			// verifies its persisted KB/tenant and all original source guards.
 			kb, exists := p.provenance.n.d1.candidates[id]
 			if !exists || kb == "" {
-				s.poison = errors.Join(s.poison, ErrForbidden)
+				s.poison = s.poisonJoin(44, ErrForbidden)
 				return nil, ErrForbidden
 			}
 			n.kb = kb
@@ -779,7 +779,7 @@ func (p *nativeA0Pool) nReserveFacade(ctx context.Context, role NativeWikiNamesp
 			binding, exists := p.provenance.n.check.expectedDocs[id]
 			if !exists {
 				if s.rootRead {
-					s.poison = errors.Join(s.poison, ErrForbidden)
+					s.poison = s.poisonJoin(44, ErrForbidden)
 				}
 				return nil, ErrForbidden
 			}
@@ -861,7 +861,7 @@ func CompleteNativeWikiNamespaceNFacadeRead(call *NativeWikiNamespaceA0Call, cau
 	}
 	call.state.mu.Lock()
 	if cause == nil && (len(call.n.stack) != 0 || len(call.n.records) != 0 || call.n.read != nil && call.n.read.consuming) {
-		call.state.poison = errors.Join(call.state.poison, ErrNativeWikiNamespaceUnsupportedTerminal)
+		call.state.poison = call.state.poisonJoin(45, ErrNativeWikiNamespaceUnsupportedTerminal)
 		call.state.mu.Unlock()
 		return ErrNativeWikiNamespaceUnsupportedTerminal
 	}
