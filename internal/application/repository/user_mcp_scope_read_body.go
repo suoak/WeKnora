@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -29,8 +28,12 @@ func readUserMCPTenantScope(
 ) (*types.APIKeyTenantScope, error) {
 	// Preserve the persisted mode read and its raw error identity.
 	var live struct{ PersonalScopeMode string }
-	if err := db.WithContext(ctx).Table("tenant_api_keys").
-		Select("personal_scope_mode").Where("id=?", keyID).Take(&live).Error; err != nil {
+	modeQuery, modeMaterial, err := prepareNativeEnabledMaterial(db.WithContext(ctx).Table("tenant_api_keys").
+		Select("personal_scope_mode").Where("id=?", keyID), types.NativeEnabledKeyMode)
+	if err != nil {
+		return nil, err
+	}
+	if err := modeMaterial.finish(modeQuery.Take(&live)); err != nil {
 		return nil, err
 	}
 	if live.PersonalScopeMode == "dynamic_all" {
@@ -58,10 +61,13 @@ func readUserMCPTenantScope(
 	}
 
 	var scope types.APIKeyTenantScope
-	err := db.WithContext(ctx).
-		Where("api_key_id=? AND tenant_id=?", keyID, tenantID).
-		First(&scope).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	parentQuery, parentMaterial, err := prepareNativeEnabledMaterial(db.WithContext(ctx).
+		Where("api_key_id=? AND tenant_id=?", keyID, tenantID), types.NativeEnabledKeyParent)
+	if err != nil {
+		return nil, err
+	}
+	err = parentMaterial.finish(parentQuery.First(&scope))
+	if parentMaterial.missing(err) {
 		return nil, ErrTenantAPIKeyNotFound
 	}
 	if err != nil {
@@ -71,17 +77,20 @@ func readUserMCPTenantScope(
 	// GORM's Preload returns before any child query or has-many initialization
 	// when the parent primary key is zero, so do not load children in that case.
 	if scope.ID != 0 {
-		if err := db.WithContext(ctx).
+		childQuery, childMaterial, err := prepareNativeEnabledMaterial(db.WithContext(ctx).
 			Model(&types.APIKeyKnowledgeBaseScope{}).
 			Where(clause.IN{
 				Column: clause.Column{Table: clause.CurrentTable, Name: "api_key_tenant_scope_id"},
 				Values: []interface{}{scope.ID},
-			}).
-			Find(&scope.KnowledgeBases).Error; err != nil {
+			}), types.NativeEnabledKeyChildren)
+		if err != nil {
+			return nil, err
+		}
+		if err := childMaterial.finish(childQuery.Find(&scope.KnowledgeBases)); err != nil {
 			// The original method tests errors.Is(err, gorm.ErrRecordNotFound)
 			// on the combined First-with-Preload operation, so a child Find or
 			// Rows error matching that sentinel crosses the same mapping boundary.
-			if errors.Is(err, gorm.ErrRecordNotFound) {
+			if childMaterial.missing(err) {
 				return nil, ErrTenantAPIKeyNotFound
 			}
 			return nil, err

@@ -14,15 +14,16 @@ import (
 // object. The sole existing owner remains responsible for Conn/Tx/Rows and
 // independent raw transaction lifetime cancellation.
 type nativeEnabledDocumentOperation struct {
-	composition                                                      types.NativeEnabledDocumentComposition
-	root                                                             *gorm.DB
-	base                                                             context.Context
-	id                                                               string
-	owner                                                            *nativeWikiNamespaceA0Owner
-	inventory                                                        *types.NativeWikiKBGuardInventory
-	reads                                                            types.NativeEnabledReads
-	persisted                                                        types.NativeEnabledDocumentIdentity
-	queries, driverQueries, registeredRows, rawBytes, knownCopyBytes uint64
+	composition types.NativeEnabledDocumentComposition
+	root        *gorm.DB
+	base        context.Context
+	id          string
+	owner       *nativeWikiNamespaceA0Owner
+	inventory   *types.NativeWikiKBGuardInventory
+	reads       types.NativeEnabledReads
+	persisted   types.NativeEnabledDocumentIdentity
+	ledger      *nativeD1NamespaceParent
+	legacy      *types.NativeDefaultLegacyObservationBinding
 }
 
 type nativeEnabledIdentityConsumer struct {
@@ -32,12 +33,13 @@ type nativeEnabledIdentityConsumer struct {
 }
 
 func (op *nativeEnabledDocumentOperation) reserveIdentityBytes(raw, copies uint64) error {
-	if raw > 16<<20 || op.rawBytes > (16<<20)-raw || copies > 32<<20 || op.knownCopyBytes > (32<<20)-copies {
-		return &types.WikiMetadataReadBudgetError{}
+	if op.ledger == nil {
+		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
-	op.rawBytes += raw
-	op.knownCopyBytes += copies
-	return nil
+	if err := op.ledger.reserve(raw, 1); err != nil {
+		return err
+	}
+	return op.ledger.reserveEncoded(copies)
 }
 
 // One fixed operation, callable only by the exact factory-issued reader.
@@ -187,7 +189,8 @@ func (op *nativeEnabledDocumentOperation) checkBinding(pool *nativeA0Pool, ctx c
 	if op == nil || pool == nil || pool.provenance == nil || pool.state == nil || op.owner == nil ||
 		op.owner.state != pool.state || op.owner.provenance != pool.provenance ||
 		pool.provenance.root != op.root || pool.provenance.n == nil || pool.provenance.n.enabled != op ||
-		ctx == nil || ctx.Value(nativeA0FrameKey{}) != pool.state.identity {
+		ctx == nil || ctx.Value(nativeA0FrameKey{}) != pool.state.identity || op.ledger == nil ||
+		op.ledger != pool.provenance.n.d1 || op.ledger != pool.state.d1 || op.ledger.owner != op.owner || op.ledger.queryLimit != 512 {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	if err := op.base.Err(); err != nil {
@@ -204,6 +207,9 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		db.Statement == nil || db.Statement.ConnPool != pool || db.ConnPool != pool {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
+	if err := types.CheckNativeWikiNamespaceD1Phase(db, types.NativeWikiNamespaceD1PhaseFrame); err != nil {
+		return err
+	}
 	return pool.provenance.n.enabled.checkBinding(pool, db.Statement.Context)
 }
 
@@ -211,6 +217,21 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 // owner can touch the root. Incomplete counterparts therefore refuse without
 // acquiring a connection. No collaborator is retained by the cleanup state.
 func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err error) {
+	if op.owner != nil {
+		prior := op.owner.state
+		select {
+		case <-prior.done:
+		default:
+			return ErrNativeWikiNamespaceReleaseUnconfirmed
+		}
+		prior.mu.Lock()
+		released := prior.phase == nativeA0Closed && !prior.quarantined && prior.releaseErr == nil && prior.poison == nil &&
+			prior.current == nil && prior.tx == nil && prior.conn == nil && !prior.rootBusy && !prior.pendingAcquire && !prior.pendingBegin && prior.namespaceUses == 0
+		prior.mu.Unlock()
+		if !released {
+			return ErrNativeWikiNamespaceReleaseUnconfirmed
+		}
+	}
 	raw, err := nativeA0Root(op.root)
 	if err != nil {
 		return err
@@ -220,14 +241,30 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 		(dialect.DriverName != "" && dialect.DriverName != "sqlite3") || dialect.Conn != nil && dialect.Conn != raw {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
-	inventory, err := types.CaptureNativeWikiKBGuardInventory(op.root)
-	if err != nil {
-		return err
+	inventory := op.inventory
+	if inventory == nil {
+		inventory, err = types.CaptureNativeWikiKBGuardInventory(op.root)
+		if err != nil {
+			return err
+		}
+	} else {
+		if err = inventory.Check(op.root, true); err != nil {
+			return err
+		}
 	}
 	op.inventory = inventory
+	if op.ledger == nil {
+		op.ledger = &nativeD1NamespaceParent{queryLimit: 512, base: op.base,
+			phase: types.NativeWikiNamespaceD1PhaseFrame, affected: map[types.NativeWikiNamespaceD1Identity]struct{}{}}
+	}
+	if op.ledger.lifetimes >= 3 {
+		return &types.WikiMetadataReadBudgetError{}
+	}
+	op.ledger.lifetimes++
 	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
 	life, endLife := context.WithCancel(context.Background())
 	state := &nativeA0State{phase: nativeA0Constructing, token: &nativeA0Token{1}, cancel: cancel,
+		d1:       op.ledger,
 		lifetime: life, endLifetime: endLife, ready: make(chan struct{}), release: make(chan struct{}),
 		changed: make(chan struct{}), done: make(chan struct{})}
 	state.identity = &nativeA0Identity{state, state.token, 1}
@@ -235,9 +272,10 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 	provenance := &nativeA0Provenance{protocol: types.NativeWikiNamespaceProtocolN,
 		identity: state.identity, root: op.root, rootPool: raw, rootConfig: op.root.Config,
 		dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn,
-		n: &nativeDefaultNamespaceProfile{inventory: inventory, original: op.base, enabled: op}}
+		n: &nativeDefaultNamespaceProfile{inventory: inventory, original: op.base, enabled: op, d1: op.ledger}}
 	owner := &nativeWikiNamespaceA0Owner{identity: state.identity, state: state, provenance: provenance, grace: nativeA0CleanupGrace}
 	op.owner = owner
+	op.ledger.owner = owner
 	started := false
 	defer func() {
 		if !started {
@@ -256,7 +294,7 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 	if op.reads, err = op.composition.BuildNativeEnabledReads(frame); err != nil {
 		return err
 	}
-	if op.reads.KnowledgeByID == nil {
+	if op.reads.KnowledgeByID == nil || op.reads.DocumentIdentity == nil {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	enrolled, err := types.EnrollNativeEnabledDocumentContext(state.ctx, inventory)
@@ -306,6 +344,8 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
 	if err := types.CheckNativeEnabledDocumentContext(ctx); err != nil {
 		return nil, err
 	}
@@ -315,7 +355,69 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err := composition.ValidateNativeEnabledOriginal(root); err != nil {
 		return nil, err
 	}
-	// Incomplete owned transport explicitly refuses; ordinary fallback is
-	// forbidden even though original graph preflight has succeeded.
-	return nil, ErrNativeEnabledDocumentIncomplete
+	count, bytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ledger := &nativeD1NamespaceParent{queryLimit: 512, base: ctx, phase: types.NativeWikiNamespaceD1PhaseFrame,
+		affected: map[types.NativeWikiNamespaceD1Identity]struct{}{}}
+	if err = types.CheckNativeWikiNamespaceD1Affected(ctx, ledger.affected); err != nil {
+		return nil, err
+	}
+	if err = ledger.reserveEncoded(4*bytes + 1024*count + 4096); err != nil {
+		return nil, err
+	}
+	if err = ledger.addAffected(2, id, 0); err != nil {
+		return nil, err
+	}
+	if err = ledger.addAffected(3, types.CallerFromContext(ctx).UserID, 0); err != nil {
+		return nil, err
+	}
+	if key, ok := ctx.Value(types.TenantAPIKeyScopeContextKey).(types.TenantAPIKeyScope); ok {
+		copyBytes := uint64(len(key.Name))
+		for _, values := range []types.StringArray{key.Capabilities, key.KnowledgeBaseIDs} {
+			for _, value := range values {
+				copyBytes += uint64(len(value)) + 64
+			}
+		}
+		if err = ledger.reserveEncoded(4*copyBytes + 4096); err != nil {
+			return nil, err
+		}
+		if err = ledger.addAffected(4, "", key.KeyID); err != nil {
+			return nil, err
+		}
+		for _, kb := range key.KnowledgeBaseIDs {
+			if err = ledger.addAffected(1, kb, 0); err != nil {
+				return nil, err
+			}
+		}
+	}
+	legacy, err := types.ReserveNativeDefaultLegacyObservations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer legacy.Abort()
+	fork, err := legacy.Fork(ctx)
+	if err != nil {
+		return nil, err
+	}
+	count, bytes, err = legacy.D1CopyFootprint()
+	if err != nil {
+		return nil, err
+	}
+	if err = ledger.reserveEncoded(4*bytes + 1024*count + 4096); err != nil {
+		return nil, err
+	}
+	op := &nativeEnabledDocumentOperation{composition: composition, root: root, base: ctx, id: id, ledger: ledger, legacy: legacy}
+	if err = op.openFrame(fork); err != nil {
+		return nil, err
+	}
+	// Construction remains incomplete until every actual policy dependency is
+	// installed. The current factory refuses before acquisition, not after an
+	// ordinary root fallback or a partial metadata result.
+	defer op.owner.close(false, ErrNativeEnabledDocumentIncomplete)
+	if _, err = op.reads.DocumentIdentity.ReadNativeEnabledDocumentIdentity(op.owner.state.ctx, id); err != nil {
+		return nil, errors.Join(err, op.owner.close(false, err))
+	}
+	return nil, errors.Join(ErrNativeEnabledDocumentIncomplete, op.owner.close(false, ErrNativeEnabledDocumentIncomplete))
 }

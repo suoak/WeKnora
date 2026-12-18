@@ -9,9 +9,11 @@ import (
 
 // Exact named service-owned composition; it never copies service locks/caches.
 type nativeEnabledDocumentComposition struct {
-	service *knowledgeService
-	policy  *DocumentReadPolicy
-	graph   access.NativeEnabledDocumentGraph
+	service    *knowledgeService
+	policy     *DocumentReadPolicy
+	graph      access.NativeEnabledDocumentGraph
+	repo       any
+	memberRepo any
 }
 
 func newNativeEnabledDocumentComposition(s *knowledgeService) (*nativeEnabledDocumentComposition, error) {
@@ -30,21 +32,22 @@ func newNativeEnabledDocumentComposition(s *knowledgeService) (*nativeEnabledDoc
 	if err != nil {
 		return nil, err
 	}
-	if member, ok := graph.Members.(*tenantMemberService); !ok || member == nil {
+	member, ok := graph.Members.(*tenantMemberService)
+	if !ok || member == nil {
 		return nil, access.ErrNativeWikiNamespaceUnsupportedProfile
 	}
-	return &nativeEnabledDocumentComposition{service: s, policy: s.documentACL, graph: graph}, nil
+	return &nativeEnabledDocumentComposition{service: s, policy: s.documentACL, graph: graph, repo: s.repo, memberRepo: member.repo}, nil
 }
 
 func (c *nativeEnabledDocumentComposition) ValidateNativeEnabledOriginal(root *gorm.DB) error {
-	if c == nil || c.service == nil || c.service.documentACL != c.policy {
+	if c == nil || c.service == nil || c.service.documentACL != c.policy || c.service.repo != c.repo {
 		return access.ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	fresh, err := newNativeEnabledDocumentComposition(c.service)
 	if err != nil {
 		return err
 	}
-	if fresh.graph != c.graph {
+	if fresh.graph != c.graph || fresh.memberRepo != c.memberRepo {
 		return access.ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	if err := access.CheckNativeEnabledOriginalRoot(root); err != nil {

@@ -31,8 +31,12 @@ func (r *EnterpriseAccessRepository) readSnapshotModeOnOwnedTx(
 	if stamped {
 		userColumns += ", xmin::text AS candidate_epoch"
 	}
-	if err := tx.Table("users").Select(userColumns).
-		Where("id = ? AND deleted_at IS NULL", userID).Take(&user).Error; err != nil {
+	userQuery, userMaterial, err := prepareNativeEnabledMaterial(tx.Table("users").Select(userColumns).
+		Where("id = ? AND deleted_at IS NULL", userID), types.NativeEnabledUserActive)
+	if err != nil {
+		return nil, err
+	}
+	if err := userMaterial.finish(userQuery.Take(&user)); err != nil {
 		return nil, err
 	}
 	s.UserActive = user.IsActive
@@ -50,8 +54,12 @@ func (r *EnterpriseAccessRepository) readSnapshotModeOnOwnedTx(
  ARRAY(SELECT s.id::text || '/' || s.xmin::text FROM api_key_kb_scopes s
  WHERE s.api_key_id=tenant_api_keys.id ORDER BY s.id)::text) AS candidate_epoch`
 		}
-		if err := tx.Table("tenant_api_keys").Select(columns).
-			Where("id = ?", keyID).Take(&credential).Error; err != nil {
+		credentialQuery, credentialMaterial, err := prepareNativeEnabledMaterial(tx.Table("tenant_api_keys").Select(columns).
+			Where("id = ?", keyID), types.NativeEnabledCredential)
+		if err != nil {
+			return nil, err
+		}
+		if err := credentialMaterial.finish(credentialQuery.Take(&credential)); err != nil {
 			return nil, err
 		}
 		// SQLite TEXT and PostgreSQL JSONB must both be parsed strictly. The
@@ -92,17 +100,20 @@ func (r *EnterpriseAccessRepository) readSnapshotModeOnOwnedTx(
  ) AS candidate_epoch`
 		anchorArgs = append(anchorArgs, userID, userID)
 	}
-	if err := tx.Table("knowledge_bases kb").Select(anchorColumns, anchorArgs...).
+	anchorQuery, anchorMaterial, err := prepareNativeEnabledMaterial(tx.Table("knowledge_bases kb").Select(anchorColumns, anchorArgs...).
 		Joins("JOIN tenants t ON t.id=kb.tenant_id AND t.deleted_at IS NULL AND t.status='active'").
 		Joins("LEFT JOIN tenant_portal_configs pc ON pc.tenant_id=t.id").
-		Where("kb.id=? AND kb.deleted_at IS NULL", kbID).Take(&anchor).Error; err != nil {
+		Where("kb.id=? AND kb.deleted_at IS NULL", kbID), types.NativeEnabledSnapshotAnchor)
+	if err != nil {
+		return nil, err
+	}
+	if err := anchorMaterial.finish(anchorQuery.Take(&anchor)); err != nil {
 		return nil, err
 	}
 	s.TenantID, s.KBType, s.KBTemporary, s.TenantActive, s.PortalPublished = anchor.TenantID, anchor.Type, anchor.IsTemporary, true, anchor.Status == "published"
 	if stamped && user.CandidateEpoch != "" && credential.CandidateEpoch != "" && anchor.CandidateEpoch != "" {
 		s.CandidateEpoch = user.CandidateEpoch + ":" + credential.CandidateEpoch + ":" + anchor.CandidateEpoch
 	}
-	var err error
 	s.Space, err = loadEnterprisePolicy(tx, types.EnterprisePolicyTarget{Kind: "space", ID: strconv.FormatUint(s.TenantID, 10)}, false)
 	if err != nil {
 		return nil, err
@@ -131,7 +142,11 @@ func (r *EnterpriseAccessRepository) readSnapshotModeOnOwnedTx(
 			s.KB.State = types.EnterprisePolicyPending
 		}
 	}
-	if err := tx.Table("knowledges").Select("id,tenant_id,knowledge_base_id,type,parse_status,enable_status,channel").Where("knowledge_base_id=? AND deleted_at IS NULL", kbID).Order("id").Find(&s.Documents).Error; err != nil {
+	documentQuery, documentMaterial, err := prepareNativeEnabledMaterial(tx.Table("knowledges").Select("id,tenant_id,knowledge_base_id,type,parse_status,enable_status,channel").Where("knowledge_base_id=? AND deleted_at IS NULL", kbID).Order("id"), types.NativeEnabledSnapshotDocuments)
+	if err != nil {
+		return nil, err
+	}
+	if err := documentMaterial.finish(documentQuery.Find(&s.Documents)); err != nil {
 		return nil, err
 	}
 	if err := populateDocumentSnapshotVersions(tx, s.Documents, r.versions, true, 0, published); err != nil {

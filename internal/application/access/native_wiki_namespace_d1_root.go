@@ -637,7 +637,7 @@ func (s *nativeA0State) endD1Call(c *NativeWikiNamespaceA0Call) error {
 func (s *nativeA0State) checkD1Profile() error {
 	query := func(second bool) (result error) {
 		s.mu.Lock()
-		if s.d1.queries >= 131072 {
+		if s.d1.queries >= s.d1.queryCeiling() {
 			s.mu.Unlock()
 			return &types.WikiMetadataReadBudgetError{}
 		}

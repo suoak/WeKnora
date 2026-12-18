@@ -18,7 +18,7 @@ type nativeEnabledNamespaceContext struct {
 	credential *TenantAPIKeyScope
 }
 
-func nativeEnabledContextIdentity(ctx context.Context) (*nativeEnabledNamespaceContext, error) {
+func nativeEnabledContextIdentity(ctx context.Context, capture bool) (*nativeEnabledNamespaceContext, error) {
 	if ctx == nil {
 		return nil, ErrNativeWikiKBNilContext
 	}
@@ -30,7 +30,7 @@ func nativeEnabledContextIdentity(ctx context.Context) (*nativeEnabledNamespaceC
 	u, uok := ctx.Value(UserIDContextKey).(string)
 	t, tok := ctx.Value(TenantIDContextKey).(uint64)
 	if !pok || !cok || !uok || !tok || p.Type != PrincipalWebUser || u == "" ||
-		strings.TrimSpace(u) != u || IsSyntheticUserID(u) || p.ID != u || c.UserID != u ||
+		len(u) > 256 || strings.TrimSpace(u) != u || IsSyntheticUserID(u) || p.ID != u || c.UserID != u ||
 		c.TenantID == 0 || t != c.TenantID || !c.Role.IsValid() {
 		return nil, ErrNativeWikiNamespaceN
 	}
@@ -40,19 +40,41 @@ func nativeEnabledContextIdentity(ctx context.Context) (*nativeEnabledNamespaceC
 	identity := &nativeEnabledNamespaceContext{principal: p, caller: c, execution: t}
 	if raw := ctx.Value(TenantAPIKeyScopeContextKey); raw != nil {
 		scope, ok := raw.(TenantAPIKeyScope)
-		if !ok || scope.KeyID == 0 || scope.ScopeType != APIKeyScopeUserMCP || scope.FullAccess || !scope.HasCapability(APIKeyCapabilityRetrieve) {
+		if !ok || scope.KeyID == 0 || scope.ScopeType != APIKeyScopeUserMCP || scope.FullAccess || len(scope.Name) > 256 || len(scope.Capabilities) > 4096 || len(scope.KnowledgeBaseIDs) > 4096 {
 			return nil, ErrNativeWikiNamespaceN
 		}
-		copy := scope.Normalize()
-		copy.KnowledgeBaseIDs = append(StringArray(nil), copy.KnowledgeBaseIDs...)
-		copy.Capabilities = append(StringArray(nil), copy.Capabilities...)
+		for _, values := range []StringArray{scope.Capabilities, scope.KnowledgeBaseIDs} {
+			for _, value := range values {
+				if len(value) > 256 {
+					return nil, ErrNativeWikiNamespaceN
+				}
+			}
+		}
+		retrieve := false
+		for _, capability := range scope.Capabilities {
+			if capability == string(APIKeyCapabilityRetrieve) {
+				retrieve = true
+			}
+		}
+		if !retrieve {
+			return nil, ErrNativeWikiNamespaceN
+		}
+		copy := scope
+		if capture {
+			if scope.KnowledgeBaseIDs != nil {
+				copy.KnowledgeBaseIDs = append(make(StringArray, 0, len(scope.KnowledgeBaseIDs)), scope.KnowledgeBaseIDs...)
+			}
+			if scope.Capabilities != nil {
+				copy.Capabilities = append(make(StringArray, 0, len(scope.Capabilities)), scope.Capabilities...)
+			}
+		}
 		identity.credential = &copy
 	}
 	return identity, nil
 }
 
 func (identity *nativeEnabledNamespaceContext) check(ctx context.Context) error {
-	current, err := nativeEnabledContextIdentity(ctx)
+	current, err := nativeEnabledContextIdentity(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -65,7 +87,7 @@ func (identity *nativeEnabledNamespaceContext) check(ctx context.Context) error 
 // Pure caller/context admission, before an enabled owner can acquire a Conn.
 // Persisted document ownership is deliberately not inferred from its opaque ID.
 func CheckNativeEnabledDocumentContext(ctx context.Context) error {
-	identity, err := nativeEnabledContextIdentity(ctx)
+	identity, err := nativeEnabledContextIdentity(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -85,7 +107,7 @@ func EnrollNativeEnabledDocumentContext(ctx context.Context, inventory *NativeWi
 	if err := CheckNativeEnabledDocumentContext(ctx); err != nil {
 		return nil, err
 	}
-	identity, err := nativeEnabledContextIdentity(ctx)
+	identity, err := nativeEnabledContextIdentity(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +119,7 @@ func EnrollNativeEnabledDocumentContext(ctx context.Context, inventory *NativeWi
 		principal: identity.principal, caller: identity.caller, user: identity.principal.ID,
 		role: ctx.Value(TenantRoleContextKey), workspace: ctx.Value(WebWorkspaceAccessContextKey),
 		scope: ctx.Value(WebKnowledgeAccessContextKey), legacy: legacy,
-		local: ctx.Value(localSourceContentReadContextKey), enabled: identity}
+		local: ctx.Value(localSourceContentReadContextKey), enabled: identity, d1: NativeWikiNamespaceD1PhaseFrame}
 	return context.WithValue(ctx, nativeNContextKey{}, marker), nil
 }
 
@@ -111,6 +133,113 @@ type NativeEnabledDocumentComposition interface {
 
 type NativeEnabledKnowledgeRead interface {
 	GetKnowledgeByIDOnly(context.Context, string) (*Knowledge, error)
+}
+
+type NativeEnabledDocumentRows interface {
+	GetKnowledgeByIDOnly(context.Context, string) (*Knowledge, error)
+	GetKnowledgeByID(context.Context, uint64, string) (*Knowledge, error)
+}
+
+// Closed persisted consumers used by the original enabled metadata graph.
+// These names identify production bodies, never caller-supplied SQL.
+type NativeEnabledStep uint8
+
+const (
+	NativeEnabledUserActive NativeEnabledStep = iota + 1
+	NativeEnabledCredential
+	NativeEnabledSnapshotAnchor
+	NativeEnabledSpacePolicy
+	NativeEnabledKBPolicy
+	NativeEnabledSpaceVersion
+	NativeEnabledKBVersion
+	NativeEnabledKBVersionChildren
+	NativeEnabledSnapshotDocuments
+	NativeEnabledEpochCoverage
+	NativeEnabledSnapshotPolicies
+	NativeEnabledSnapshotDocumentRows
+	NativeEnabledSnapshotEpochs
+	NativeEnabledCanonicalChunks
+	NativeEnabledSubjectGrant
+	NativeEnabledKeyMode
+	NativeEnabledKeyDynamic
+	NativeEnabledKeyParent
+	NativeEnabledKeyChildren
+	NativeEnabledKeySharedChild
+	NativeEnabledAccount
+)
+
+type NativeEnabledHeader struct {
+	Count, MaxRowBytes, TotalBytes, Invalid uint64
+}
+
+type nativeEnabledStepPool interface {
+	NativeEnabledStepBegin(*gorm.DB, NativeEnabledStep) error
+	NativeEnabledStepHeaderDone(*gorm.DB, NativeEnabledStep, NativeEnabledHeader, error) error
+	NativeEnabledStepMaterialBegin(*gorm.DB, NativeEnabledStep) error
+	NativeEnabledStepMaterialDone(*gorm.DB, NativeEnabledStep, int64, error) error
+}
+
+func nativeEnabledStepOwner(db *gorm.DB) (nativeEnabledStepPool, bool, error) {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return nil, false, ErrNativeWikiNamespaceN
+	}
+	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	if m == nil || m.enabled == nil {
+		if carrier, _ := db.Plugins[nativeNEnrollmentKey].(*nativeNCarrier); carrier != nil && carrier.marker != nil && carrier.marker.enabled != nil {
+			return nil, true, ErrNativeWikiNamespaceN
+		}
+		return nil, false, nil
+	}
+	selection, err := selectNativeNamespaceProtocol(db)
+	if err != nil {
+		return nil, true, err
+	}
+	pool, ok := selection.n.(nativeEnabledStepPool)
+	if !ok || selection.protocol != NativeWikiNamespaceProtocolN || !nativeNamespaceExactPool(db.Statement.ConnPool) || any(m.pool) != any(selection.n) {
+		return nil, true, ErrNativeWikiNamespaceN
+	}
+	return pool, true, nil
+}
+
+func BeginNativeEnabledStep(db *gorm.DB, kind NativeEnabledStep) (bool, error) {
+	pool, selected, err := nativeEnabledStepOwner(db)
+	if err != nil || !selected {
+		return selected, err
+	}
+	return true, pool.NativeEnabledStepBegin(db, kind)
+}
+
+func CompleteNativeEnabledStepHeader(db *gorm.DB, kind NativeEnabledStep, header NativeEnabledHeader, cause error) error {
+	pool, selected, err := nativeEnabledStepOwner(db)
+	if err != nil {
+		return err
+	}
+	if !selected {
+		return ErrNativeWikiNamespaceN
+	}
+	return pool.NativeEnabledStepHeaderDone(db, kind, header, cause)
+}
+
+func BeginNativeEnabledStepMaterial(db *gorm.DB, kind NativeEnabledStep) error {
+	pool, selected, err := nativeEnabledStepOwner(db)
+	if err != nil {
+		return err
+	}
+	if !selected {
+		return ErrNativeWikiNamespaceN
+	}
+	return pool.NativeEnabledStepMaterialBegin(db, kind)
+}
+
+func CompleteNativeEnabledStepMaterial(db *gorm.DB, kind NativeEnabledStep, rows int64, cause error) error {
+	pool, selected, err := nativeEnabledStepOwner(db)
+	if err != nil {
+		return err
+	}
+	if !selected {
+		return ErrNativeWikiNamespaceN
+	}
+	return pool.NativeEnabledStepMaterialDone(db, kind, rows, cause)
 }
 
 // Plain persisted identity, never permission or a source receipt. Count zero
@@ -134,6 +263,7 @@ type NativeEnabledIdentitySet struct {
 // Plain identities are consistency inventory, never source authority.
 type NativeEnabledReads struct {
 	KnowledgeByID    NativeEnabledKnowledgeRead
+	DocumentRows     NativeEnabledDocumentRows
 	DocumentIdentity NativeEnabledDocumentIdentityRead
 	Identity         NativeEnabledIdentitySet
 }

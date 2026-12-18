@@ -887,15 +887,6 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	queryCap, rowCap := maxQueriesPerCall, maxRegisteredRowsPerCall
 	if c.n != nil {
 		queryCap, rowCap = c.n.queryCap, c.n.queryCap
-		if enabled := p.provenance.n.enabled; enabled != nil {
-			if enabled.queries >= 512 {
-				err := &types.WikiMetadataReadBudgetError{}
-				s.poison = errors.Join(s.poison, err)
-				s.mu.Unlock()
-				return nil, err
-			}
-			enabled.queries++
-		}
 		if p.provenance.n.d1 != nil {
 			queryCap, rowCap = 3*queryCap+2, 3*rowCap+2
 		}
@@ -920,9 +911,6 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	c.queries++
 	s.driverInFlight++
 	tx := s.tx
-	if p.provenance.n != nil && p.provenance.n.enabled != nil {
-		p.provenance.n.enabled.driverQueries++
-	}
 	if s.d1 != nil {
 		s.d1.actualDriverQueries++
 	}
@@ -932,9 +920,6 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 	active := s.phase == nativeA0Active && s.current == c && !c.finishing && ctx.Err() == nil && s.poison == nil
 	valid := err == nil && rows != nil && active
 	if valid {
-		if p.provenance.n != nil && p.provenance.n.enabled != nil {
-			p.provenance.n.enabled.registeredRows++
-		}
 		if s.d1 != nil {
 			s.d1.registeredRows++
 		}

@@ -47,7 +47,18 @@ func resourceVersion(tx *gorm.DB, target types.EnterprisePolicyTarget) (string, 
 	default:
 		return "", 0, errors.New("invalid enterprise resource kind")
 	}
-	if err := query.Take(&row).Error; err != nil {
+	var versionKind types.NativeEnabledStep
+	if target.Kind == "space" {
+		versionKind = types.NativeEnabledSpaceVersion
+	}
+	if target.Kind == "kb" {
+		versionKind = types.NativeEnabledKBVersion
+	}
+	query, versionMaterial, err := prepareNativeEnabledMaterial(query, versionKind)
+	if err != nil {
+		return "", 0, err
+	}
+	if err := versionMaterial.finish(query.Take(&row)); err != nil {
 		return "", 0, err
 	}
 	if row.TenantID == 0 || row.UpdatedAt.IsZero() {
@@ -74,7 +85,11 @@ func resourceVersion(tx *gorm.DB, target types.EnterprisePolicyTarget) (string, 
 			return "", 0, err
 		}
 	} else if target.Kind == "kb" {
-		if err := tx.Table("knowledges").Select("id, tenant_id").Where("knowledge_base_id = ? AND deleted_at IS NULL", target.ID).Order("id").Find(&children).Error; err != nil {
+		childQuery, childMaterial, err := prepareNativeEnabledMaterial(tx.Table("knowledges").Select("id, tenant_id").Where("knowledge_base_id = ? AND deleted_at IS NULL", target.ID).Order("id"), types.NativeEnabledKBVersionChildren)
+		if err != nil {
+			return "", 0, err
+		}
+		if err := childMaterial.finish(childQuery.Find(&children)); err != nil {
 			return "", 0, err
 		}
 	}
@@ -101,8 +116,19 @@ func loadEnterprisePolicy(tx *gorm.DB, target types.EnterprisePolicyTarget, lock
 	if lock {
 		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
-	err := q.Take(&p).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	var policyKind types.NativeEnabledStep
+	if target.Kind == "space" {
+		policyKind = types.NativeEnabledSpacePolicy
+	}
+	if target.Kind == "kb" {
+		policyKind = types.NativeEnabledKBPolicy
+	}
+	q, material, err := prepareNativeEnabledMaterial(q, policyKind)
+	if err != nil {
+		return types.EnterprisePolicy{}, err
+	}
+	err = material.finish(q.Take(&p))
+	if material.missing(err) {
 		return types.EnterprisePolicy{}, nil
 	}
 	return p, err

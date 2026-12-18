@@ -12,6 +12,7 @@ import (
 // The ledger is shared by all three lifetimes. It is private to this operation;
 // callers cannot install one through a context or reset a consumed reservation.
 type nativeD1NamespaceParent struct {
+	queryLimit                                               uint64
 	originalUse                                              *webScopeUse
 	affected                                                 map[types.NativeWikiNamespaceD1Identity]struct{}
 	actualDriverQueries, registeredRows                      uint64
@@ -32,6 +33,13 @@ type nativeD1NamespaceParent struct {
 	raw, rows, queries, ordinal                              uint64
 }
 
+func (d *nativeD1NamespaceParent) queryCeiling() uint64 {
+	if d.queryLimit != 0 {
+		return d.queryLimit
+	}
+	return 131072
+}
+
 type nativeD1TerminalState struct {
 	aliasBytes                                    uint64
 	clockKinds                                    uint8
@@ -48,7 +56,7 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 	if parent == nil {
 		return p.nAdmitQueryLocked(c)
 	}
-	if parent.queries >= 131072 {
+	if parent.queries >= parent.queryCeiling() {
 		return &types.WikiMetadataReadBudgetError{}
 	}
 	parent.queries++
@@ -57,6 +65,9 @@ func (p *nativeA0Pool) d1AdmitQueryLocked(c *NativeWikiNamespaceA0Call) error {
 	}
 	if err := parent.reserveEncoded(256); err != nil {
 		return err
+	}
+	if c.n.enabledIdentity != nil {
+		return p.nAdmitQueryLocked(c)
 	}
 	if c.n.released >= types.NativeWikiNamespaceD1ReleasedAlive && c.n.released <= types.NativeWikiNamespaceD1ReleasedDenied && c.n.read != nil && !c.n.read.attempted {
 		if err := parent.reserve(1024+64+8, 1); err != nil {

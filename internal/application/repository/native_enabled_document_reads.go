@@ -3,11 +3,137 @@ package repository
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 )
+
+type nativeEnabledMaterial struct {
+	tx     *gorm.DB
+	kind   types.NativeEnabledStep
+	header types.NativeEnabledHeader
+	empty  bool
+}
+
+// Every expression in this vocabulary is repository-owned and literal.
+// The query relation is supplied only by the fixed native bodies below.
+func nativeEnabledProjection(kind types.NativeEnabledStep) (projection string, columns []string, first bool) {
+	policy := "state,policy,content_class,source_acl_state,inherit_new_ordinary,revision,proposed_by,reviewed_by,reviewed_at,updated_by,updated_at,reason,resource_version"
+	switch kind {
+	case types.NativeEnabledUserActive:
+		projection, first = "is_active", true
+	case types.NativeEnabledCredential:
+		projection, first = "id,owner_user_id,scope_type,capabilities,revoked_at,expires_at,full_access", true
+	case types.NativeEnabledSnapshotAnchor:
+		projection, first = "kb.tenant_id,kb.type,kb.is_temporary,pc.status", true
+	case types.NativeEnabledSpacePolicy, types.NativeEnabledKBPolicy:
+		projection, first = policy, true
+	case types.NativeEnabledSpaceVersion:
+		projection, columns, first = "id AS tenant_id,updated_at", []string{"id", "updated_at"}, true
+	case types.NativeEnabledKBVersion:
+		projection, columns, first = "tenant_id,id AS kb_id,updated_at", []string{"tenant_id", "id", "updated_at"}, true
+	case types.NativeEnabledKBVersionChildren:
+		projection = "id,tenant_id"
+	case types.NativeEnabledSnapshotDocuments:
+		projection = "id,tenant_id,knowledge_base_id,type,parse_status,enable_status,channel"
+	case types.NativeEnabledSnapshotPolicies:
+		projection = "knowledge_id," + policy
+	case types.NativeEnabledSnapshotDocumentRows:
+		projection, columns = "id,tenant_id,knowledge_base_id AS kb_id,updated_at", []string{"id", "tenant_id", "knowledge_base_id", "updated_at"}
+	case types.NativeEnabledSnapshotEpochs:
+		projection = "knowledge_id,generation,incarnation"
+	case types.NativeEnabledCanonicalChunks:
+		projection = "knowledge_id,id,content_revision,updated_at,is_enabled,deleted_at"
+	case types.NativeEnabledSubjectGrant:
+		projection, first = "knowledge_id,user_id,operation,state,revision,resource_version", true
+	case types.NativeEnabledKeyMode:
+		projection, first = "personal_scope_mode", true
+	case types.NativeEnabledKeyParent:
+		projection, first = "id,api_key_id,tenant_id,kb_scope_mode", true
+	case types.NativeEnabledKeyChildren:
+		projection = "id,api_key_tenant_scope_id,api_key_id,tenant_id,knowledge_base_id,source_type,kb_share_id"
+	}
+	if columns == nil && projection != "" {
+		columns = strings.Split(projection, ",")
+	}
+	return
+}
+
+func nativeEnabledStepSize(columns []string) (string, string) {
+	sizes, bad := make([]string, len(columns)), make([]string, len(columns))
+	for i, column := range columns {
+		sizes[i] = "CASE typeof(" + column + ") WHEN 'null' THEN 0 WHEN 'integer' THEN 8 WHEN 'real' THEN 8 WHEN 'text' THEN octet_length(" + column + ") WHEN 'blob' THEN octet_length(" + column + ") ELSE 0 END"
+		bad[i] = "CASE typeof(" + column + ") WHEN 'null' THEN 0 WHEN 'integer' THEN 0 WHEN 'real' THEN 0 WHEN 'text' THEN 0 WHEN 'blob' THEN 0 ELSE 1 END"
+	}
+	return strings.Join(sizes, "+"), strings.Join(bad, "+")
+}
+
+// Ordinary calls keep their exact query and scanner. Issued enabled calls get
+// a numeric header, one Count0 fence and a whole-relation material predicate.
+// No arbitrary caller can supply this private helper with a query or SQL.
+func prepareNativeEnabledMaterial(q *gorm.DB, kind types.NativeEnabledStep) (*gorm.DB, *nativeEnabledMaterial, error) {
+	selected, err := types.BeginNativeEnabledStep(q, kind)
+	if err != nil || !selected {
+		return q, nil, err
+	}
+	projection, columns, first := nativeEnabledProjection(kind)
+	if projection == "" {
+		return nil, nil, access.ErrNativeWikiNamespaceUnsupportedTerminal
+	}
+	if kind == types.NativeEnabledKeyParent {
+		q = q.Model(&types.APIKeyTenantScope{}).Order("api_key_tenant_scopes.id")
+	}
+	size, bad := nativeEnabledStepSize(columns)
+	source := q.Session(&gorm.Session{}).Select(size + " AS n," + bad + " AS bad")
+	if first {
+		source = source.Limit(1)
+	}
+	material := &nativeEnabledMaterial{tx: q, kind: kind}
+	for fence := 0; fence < 2; fence++ {
+		rows, cause := q.Session(&gorm.Session{NewDB: true}).Table("(?) AS measured", source).
+			Select("COUNT(*),COALESCE(MAX(n),0),COALESCE(SUM(n),0),COALESCE(SUM(bad),0)").Rows()
+		if cause == nil {
+			if !rows.Next() {
+				cause = errors.Join(rows.Err(), access.ErrNativeWikiNamespaceUnsupportedTerminal)
+			} else {
+				cause = rows.Scan(&material.header.Count, &material.header.MaxRowBytes, &material.header.TotalBytes, &material.header.Invalid)
+				if cause == nil && rows.Next() {
+					cause = access.ErrNativeWikiNamespaceUnsupportedTerminal
+				}
+			}
+			cause = errors.Join(cause, rows.Close(), rows.Err())
+		}
+		if err = types.CompleteNativeEnabledStepHeader(q, kind, material.header, cause); err != nil {
+			return nil, nil, errors.Join(cause, err)
+		}
+		if material.header.Count != 0 || fence == 1 {
+			break
+		}
+		if _, err = types.BeginNativeEnabledStep(q, kind); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err = types.BeginNativeEnabledStepMaterial(q, kind); err != nil {
+		return nil, nil, err
+	}
+	return q.Session(&gorm.Session{}).Select(projection).Where(d1OuterWholeGate, source, material.header.Count,
+		material.header.MaxRowBytes, material.header.TotalBytes, uint64(16<<20)), material, nil
+}
+
+func (material *nativeEnabledMaterial) finish(read *gorm.DB) error {
+	if material == nil {
+		return read.Error
+	}
+	err := types.CompleteNativeEnabledStepMaterial(material.tx, material.kind, read.RowsAffected, read.Error)
+	material.empty = material.header.Count == 0 && (err == nil || err == gorm.ErrRecordNotFound)
+	return err
+}
+
+func (material *nativeEnabledMaterial) missing(err error) bool {
+	return errors.Is(err, gorm.ErrRecordNotFound) && (material == nil || material.empty)
+}
 
 type nativeEnabledDocumentIdentityRead struct {
 	original *knowledgeRepository
