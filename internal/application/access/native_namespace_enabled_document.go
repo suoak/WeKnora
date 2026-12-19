@@ -21,25 +21,25 @@ const nativeEnabledLegacyGuardPlugin = "knowhub.feishu_legacy_read_guard"
 // object. The sole existing owner remains responsible for Conn/Tx/Rows and
 // independent raw transaction lifetime cancellation.
 type nativeEnabledDocumentOperation struct {
-	composition   types.NativeEnabledDocumentComposition
-	root          *gorm.DB
-	base          context.Context
-	id            string
-	owner         *nativeWikiNamespaceA0Owner
-	inventory     *types.NativeWikiKBGuardInventory
-	reads         types.NativeEnabledReads
-	persisted     types.NativeEnabledDocumentIdentity
-	ledger        *nativeD1NamespaceParent
-	legacy        *types.NativeDefaultLegacyObservationBinding
-	documentStamp               string
-	freshAttempts               uint64
-	releasedActive              bool
-	releasedTok                 *types.NativeEnabledReleasedToken
-	walkTenant                  uint64
-	origCtx                     context.Context
-	firstFailure                *nativeEnabledDiagnosticError
-	frameOutput   *documentReadOutput
-	grantSink     *nativeEnabledGrantSink
+	composition    types.NativeEnabledDocumentComposition
+	root           *gorm.DB
+	base           context.Context
+	id             string
+	owner          *nativeWikiNamespaceA0Owner
+	inventory      *types.NativeWikiKBGuardInventory
+	reads          types.NativeEnabledReads
+	persisted      types.NativeEnabledDocumentIdentity
+	ledger         *nativeD1NamespaceParent
+	legacy         *types.NativeDefaultLegacyObservationBinding
+	documentStamp  string
+	freshAttempts  uint64
+	releasedActive bool
+	releasedTok    *types.NativeEnabledReleasedToken
+	walkTenant     uint64
+	origCtx        context.Context
+	firstFailure   *nativeEnabledDiagnosticError
+	frameOutput    *documentReadOutput
+	grantSink      *nativeEnabledGrantSink
 }
 
 // Temporary bounded failure diagnostics for the private acceptance control.
@@ -1130,14 +1130,20 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledAccountViewLocked(c, db)
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledKeyViewLocked(c, db)
 		if !valid && s.phase == nativeA0Active && s.poison == nil && c != nil && c.n != nil && c.n.enabledReleased != nil && db.Statement != nil && db.Config != nil {
-			// Internal context checks construct a synthetic view with no
-			// Statement.DB; caller-supplied views are admitted only through the
-			// witness path in NativeEnabledD1AdmitGuardView, and the fixed types
-			// issuance point requires that admission for every released call.
+			// Only an exact issued released view admitted for this live call may
+			// take the released enrollment path. The synthetic no-Statement.DB
+			// check view is constructed internally with the call ctx and does
+			// not carry a caller-supplied DB handle; every real DB must be the
+			// exact issued admitted view bound to the call context/token.
 			r := c.n.enabledReleased
-			valid = r.active && r.token != nil && c.ctx == db.Statement.Context && db.ConnPool == pool && db.Config.ConnPool == pool &&
-				(db.Statement.ConnPool == pool || db.Statement.DB == nil) &&
-				types.NativeEnabledReleasedTokenOf(db.Statement.Context) == r.token
+			if db.Statement.DB == nil && db.Statement.ConnPool == pool && db.Config.ConnPool == pool && c.ctx == db.Statement.Context {
+				valid = r.active && r.token != nil && types.NativeEnabledReleasedTokenOf(c.ctx) == r.token
+			} else {
+				valid = r.active && r.token != nil && c.ctx == db.Statement.Context && db.ConnPool == pool && db.Config.ConnPool == pool &&
+					db.Statement.DB == db && db.Statement.ConnPool == pool &&
+					types.NativeEnabledReleasedTokenOf(db.Statement.Context) == r.token &&
+					types.ReleasedGuardViewValid(r.token, db, r.kind, r.generation)
+			}
 		}
 		s.mu.Unlock()
 		if !valid {
@@ -1298,9 +1304,9 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 // used only to assert measured counters in acceptance tests.
 type NativeEnabledLedgerSnapshot struct {
 	Queries, DriverQueries, RegisteredRows, Rows, Raw, Encoded uint64
-	Affected                                                    int
-	Headers, ZeroFences, Materials, Profiles                    [25]uint64
-	Lifetimes                                                   uint8
+	Affected                                                   int
+	Headers, ZeroFences, Materials, Profiles                   [25]uint64
+	Lifetimes                                                  uint8
 }
 
 // snapshotLockedByState reads the ledger counters while the calling owner
