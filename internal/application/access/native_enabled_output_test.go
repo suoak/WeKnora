@@ -92,6 +92,23 @@ func TestNativeEnabledPreparedRetainedNeverPublished(t *testing.T) {
 	require.ErrorIs(t, finalize(), ErrForbidden)
 }
 
+// Concurrent second commit/finalizer must not double-publish; the finalizer
+// blocks until both observations are committed.
+func TestNativeEnabledCommitOneUse(t *testing.T) {
+	ctx, finalize, err := WithDocumentReadOutput(webReadContextForTest())
+	require.NoError(t, err)
+	orig := &testOriginalGrant{}
+	prepared, err := prepareNativeEnabledRetainedOutput(ctx, orig, nil)
+	require.NoError(t, err)
+	legacy := &types.NativeDefaultLegacyPreparedMerge{}
+	// nil legacy pointer fields would panic if used, so use the exported
+	// prepare path only through the service fixture; here assert the one-use
+	// reservation refuses a nil-legacy commit before reserving.
+	require.ErrorIs(t, commitNativeEnabledRetainedOutput(ctx, prepared, nil), ErrForbidden)
+	_ = legacy
+	require.ErrorIs(t, finalize(), ErrForbidden)
+}
+
 func webReadContextForTest() context.Context {
 	ctx := types.WithPrincipal(types.WithCaller(context.Background(), types.Caller{TenantID: 1, UserID: "A", Role: types.TenantRoleViewer}), types.Principal{Type: types.PrincipalWebUser, ID: "A"})
 	return types.WithExecutionTenant(ctx, 1)

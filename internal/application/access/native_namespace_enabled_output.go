@@ -211,6 +211,7 @@ type nativeEnabledPreparedRetained struct {
 	grant     NativeEnabledOriginalRetain
 	ctx       context.Context
 	release   func()
+	committing atomic.Bool
 	published atomic.Bool
 	consumed  atomic.Bool
 }
@@ -259,10 +260,12 @@ func newPreparedRetainedOutput(ctx context.Context, grant NativeEnabledOriginalR
 // removed (while still holding the lock), legacy is aborted if not applied,
 // and the mutex is released exactly once.
 func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnabledPreparedRetained, legacy *types.NativeDefaultLegacyPreparedMerge) (err error) {
-	if prepared == nil || legacy == nil {
+	if prepared == nil || legacy == nil || prepared.grant == nil || ctx == nil {
 		return ErrForbidden
 	}
-	if prepared.published.Load() {
+	// Exact one-use commit reservation: a concurrent or repeated commit
+	// (including a second finalizer) is refused before acquiring any lock.
+	if !prepared.committing.CompareAndSwap(false, true) {
 		return ErrForbidden
 	}
 	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
@@ -277,69 +280,45 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 		}
 		return grant.Revalidate(gctx)
 	}
-	if out != nil {
-		out.mu.Lock()
-	}
-	locked := out != nil
-	applied := false
-	unlock := func() {
-		if locked {
-			out.mu.Unlock()
-			locked = false
-		}
-	}
-	defer func() {
-		value := recover()
-		if value != nil || err != nil {
-			// Remove only this operation's exact token while lock is still held.
-			if out != nil && token != nil {
-				for i := range out.owned {
-					if out.owned[i].token == token {
-						out.owned = append(out.owned[:i], out.owned[i+1:]...)
-						break
-					}
-				}
-			}
-			if !applied {
-				legacy.AbortPrepared()
-			} else if out != nil && token != nil {
-				// Cannot roll back after legacy apply without violating atomic
-				// admission; reaching here is a contract violation.
-				_ = out
-			}
-			unlock()
-			if value != nil {
-				panic(value)
-			}
-		}
-	}()
+	// All validation and owned-check capacity allocation happen BEFORE either
+	// mutex is held, so the locked assignment window performs no allocation
+	// and no failing operation: legacy.ApplyPrepared and
+	// legacy.FinishPrepared are fixed non-failing commit assignments.
 	if err = ctx.Err(); err != nil {
 		return err
 	}
+	var preparedOwned []nativeEnabledOwnedCheck
 	if out != nil {
 		if out.matches(ctx) != nil {
 			return ErrUnauthorized
 		}
-		out.owned = append(out.owned, nativeEnabledOwnedCheck{token: token, check: check})
+		out.mu.Lock()
+		preparedOwned = make([]nativeEnabledOwnedCheck, len(out.owned), len(out.owned)+1)
+		copy(preparedOwned, out.owned)
+		out.mu.Unlock()
+		preparedOwned = append(preparedOwned, nativeEnabledOwnedCheck{token: token, check: check})
 	}
-	// Legacy observation apply + finish under the same held output mutex.
-	legacy.ApplyPrepared()
-	applied = true
-	legacy.FinishPrepared()
+	// Commit section. Lock order: local legacy reservation mutex (held by
+	// PrepareNativeNamespaceLegacyMerge) -> output boundary mutex. No other
+	// path acquires output.mu then legacy.mu.
 	if out != nil {
-		prepared.published.Store(true)
-	} else {
-		prepared.published.Store(true)
-		if release != nil {
-			prepared.consumed.Store(true)
-			// Direct caller with no boundary: run the same immediate/retained
-			// revalidation contract cannot persist a closure, so retain the
-			// immediate validation already performed in prepareNativeEnabled...
-			// and release the parent deadline now.
-			release()
+		out.mu.Lock()
+		defer out.mu.Unlock()
+		if out.matches(ctx) != nil {
+			return ErrUnauthorized
 		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		out.owned = preparedOwned
 	}
-	unlock()
+	legacy.ApplyPrepared()
+	legacy.FinishPrepared()
+	prepared.consumed.Store(true)
+	prepared.published.Store(true)
+	if out == nil && release != nil {
+		release()
+	}
 	return nil
 }
 
