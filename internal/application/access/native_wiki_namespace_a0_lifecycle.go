@@ -952,6 +952,14 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 		if p.provenance.n.d1 != nil {
 			queryCap, rowCap = 3*queryCap+2, 3*rowCap+2
 		}
+		if c.n.enabledReleased != nil && c.n.released >= types.NativeWikiNamespaceD1ReleasedAlive && c.n.released <= types.NativeWikiNamespaceD1ReleasedDenied {
+			if !types.CheckNativeEnabledReleasedScalar(c.n.released, query, len(args)) {
+				err := ErrNativeWikiNamespaceUnsupportedTerminal
+				s.poison = s.poisonJoin(62, err)
+				s.mu.Unlock()
+				return nil, err
+			}
+		}
 		if err := p.d1AdmitQueryLocked(c); err != nil {
 			s.poison = s.poisonJoin(28, err)
 			s.mu.Unlock()

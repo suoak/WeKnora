@@ -173,3 +173,51 @@ func nativeEnabledReleasedMarkerOK(ctx context.Context, m, carrier *nativeNMarke
 	}
 	return NativeEnabledReleasedTokenOf(ctx) != nil
 }
+
+// CheckNativeEnabledReleasedScalar authenticates the exact fixed scalar EXISTS
+// body of the three released scalar kinds (Alive/Invalid/Denied) before the
+// driver call. These bodies project a single numeric 0/1 row with no variable
+// material; the pool admission pre-reserves the fixed 1024+64+8 raw / 1 row
+// and 256 encoded bytes. Exact SQL text and placeholder/arg counts are
+// compared against the original bodies verbatim; any other SQL on these kinds
+// is refused.
+func CheckNativeEnabledReleasedScalar(kind NativeWikiNamespaceD1Released, query string, argc int) bool {
+	inList := func(n int) string {
+		if n <= 0 {
+			return ""
+		}
+		out := make([]byte, 0, 2*n-1)
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				out = append(out, ',')
+			}
+			out = append(out, '?')
+		}
+		return string(out)
+	}
+	switch kind {
+	case NativeWikiNamespaceD1ReleasedAlive:
+		return argc == 1 && query == `SELECT EXISTS(SELECT 1 FROM knowledge_bases WHERE id=? AND deleted_at IS NULL)`
+	case NativeWikiNamespaceD1ReleasedInvalid:
+		if argc <= 0 {
+			return false
+		}
+		const head = `SELECT EXISTS(SELECT 1 FROM (
+ SELECT knowledge_base_id FROM feishu_legacy_resources
+ UNION SELECT knowledge_base_id FROM data_sources WHERE type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'
+ ) s LEFT JOIN knowledge_bases k ON k.id=s.knowledge_base_id LEFT JOIN tenants t ON t.id=k.tenant_id
+ WHERE s.knowledge_base_id IN (`
+		const tail = `) AND (k.id IS NULL OR k.deleted_at IS NOT NULL OR t.id IS NULL OR t.status<>'active' OR t.deleted_at IS NOT NULL))`
+		return query == head+inList(argc)+tail
+	case NativeWikiNamespaceD1ReleasedDenied:
+		if argc <= 0 || argc%2 != 0 {
+			return false
+		}
+		n := argc / 2
+		const head = `SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id IN (`
+		const mid = `) AND state IN ('hold','revoked')) OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id IN (`
+		const tail = `) AND legacy_access_state IN ('hold','revoked'))`
+		return query == head+inList(n)+mid+inList(n)+tail
+	}
+	return false
+}
