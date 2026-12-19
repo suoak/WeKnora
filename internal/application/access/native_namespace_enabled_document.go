@@ -13,6 +13,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// Fixed registered name of the trusted legacy read guard plugin (from types);
+// access only compares the exact plugin pointer across the released views.
+const nativeEnabledLegacyGuardPlugin = "knowhub.feishu_legacy_read_guard"
+
 // The operation retains the composition outside the raw-resource cleanup
 // object. The sole existing owner remains responsible for Conn/Tx/Rows and
 // independent raw transaction lifetime cancellation.
@@ -390,9 +394,23 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 			frame.Statement.DB != frame || frame.Statement.ConnPool != p || frame.ConnPool != p || frame.Config.ConnPool != p ||
 			view == nil || view.Statement == nil || view.Config == nil || view == frame ||
 			view.Statement.Context != c.ctx || view.Statement.DB != view || view.Statement.ConnPool != p || view.ConnPool != p || view.Config.ConnPool != p ||
-			types.NativeEnabledReleasedTokenOf(c.ctx) != r.token {
+			types.NativeEnabledReleasedTokenOf(c.ctx) != r.token ||
+			frame.Plugins[nativeEnabledLegacyGuardPlugin] == nil ||
+			frame.Plugins[nativeEnabledLegacyGuardPlugin] != view.Plugins[nativeEnabledLegacyGuardPlugin] {
 			return fail()
 		}
+		// Exact per-call view pinning: each causal guard clone is admitted once
+		// and recorded; re-presenting the same clone refuses.
+		for i := uint8(0); i < r.viewCount; i++ {
+			if r.views[i] == frame || r.views[i] == view {
+				return fail()
+			}
+		}
+		if r.viewCount+2 > uint8(len(r.views)) {
+			return fail()
+		}
+		r.views[r.viewCount], r.views[r.viewCount+1] = frame, view
+		r.viewCount += 2
 	} else if owner := p.provenance.n.enabled.owner; owner == nil || frame != owner.frame {
 		if p.enabledSnapshotViewLocked(c, frame) {
 			// Only the original snapshot's private-KB guard may issue a D1

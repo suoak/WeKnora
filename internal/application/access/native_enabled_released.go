@@ -32,6 +32,29 @@ func (op *nativeEnabledDocumentOperation) runEnabledReleasedWalk(legacy *types.N
 	if op.releasedActive {
 		return types.ErrNativeWikiNamespaceD1
 	}
+	// Charge the known original+fork union copy footprint to the shared parent
+	// ledger BEFORE BuildNativeEnabledReleasedContext allocates the union and
+	// scratch maps. Reservations are cumulative and never refunded.
+	count, bytes, err := legacy.D1CopyFootprint()
+	if err != nil {
+		return err
+	}
+	if op.owner == nil || op.owner.state == nil || op.ledger == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	st := op.owner.state
+	st.mu.Lock()
+	if err := op.ledger.reserve(1024+64*count, count); err != nil {
+		st.poison = st.poisonJoin(63, err)
+		st.mu.Unlock()
+		return err
+	}
+	if err := op.ledger.reserveEncoded(4*bytes + 256*count + 4096); err != nil {
+		st.poison = st.poisonJoin(63, err)
+		st.mu.Unlock()
+		return err
+	}
+	st.mu.Unlock()
 	ctx, tok, err := types.BuildNativeEnabledReleasedContext(frame, op.origCtx, legacy)
 	if err != nil {
 		return err
