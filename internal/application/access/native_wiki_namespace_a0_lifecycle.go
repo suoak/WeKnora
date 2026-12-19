@@ -963,8 +963,8 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 				}
 			} else if c.n.read != nil {
 				switch c.n.read.kind {
-				case types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNLocalSQL, types.NativeWikiNamespaceNClassificationSQL:
-					if !types.CheckNativeEnabledReleasedReadSQL(p.provenance.root, tok, c.n.read.kind, c.n.id, c.n.kb, query, args) {
+				case types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNLocalSQL, types.NativeWikiNamespaceNClassificationSQL, types.NativeWikiNamespaceNDeniedSQL:
+					if !types.CheckNativeEnabledReleasedReadSQL(c.ctx, p.provenance.root, tok, c.n.read.kind, c.n.id, c.n.kb, query, args) {
 						err := ErrNativeWikiNamespaceUnsupportedTerminal
 						s.poison = s.poisonJoin(62, err)
 						s.mu.Unlock()

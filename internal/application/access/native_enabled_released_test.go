@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -16,5 +17,5 @@ func TestNativeEnabledReleasedScalarAuthExactBodies(t *testing.T) {
 	require.False(t, types.CheckNativeEnabledReleasedScalar(nil, types.NativeWikiNamespaceD1ReleasedAlive, "", "kb", alive, []any{"kb"}))
 	require.False(t, types.CheckNativeEnabledReleasedScalar(nil, types.NativeWikiNamespaceD1ReleasedInvalid, "", "", alive, []any{"kb"}))
 	require.False(t, types.CheckNativeEnabledReleasedScalar(nil, types.NativeWikiNamespaceD1ReleasedDenied, "", "", alive, []any{"kb", "kb"}))
-	require.False(t, types.CheckNativeEnabledReleasedReadSQL(nil, nil, types.NativeWikiNamespaceNLocalSQL, "", "kb", alive, []any{"kb"}))
+	require.False(t, types.CheckNativeEnabledReleasedReadSQL(context.Background(), nil, nil, types.NativeWikiNamespaceNLocalSQL, "", "kb", alive, []any{"kb"}))
 }

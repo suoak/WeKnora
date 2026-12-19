@@ -344,13 +344,48 @@ func CheckNativeEnabledReleasedScalar(tok *NativeEnabledReleasedToken, kind Nati
 
 // CheckNativeEnabledReleasedReadSQL authenticates the fixed scalar guard
 // bodies executed through a released read on the enabled fresh lease,
-// including the bound identities against the released call's own id/kb.
-// Only the original literal bodies with their exact original bound values are
-// admitted; any other SQL or different bound value is refused before the
-// driver (no generic Raw allowance).
-func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, tok *NativeEnabledReleasedToken, readKind NativeWikiNamespaceNSQL, callID, callKB string, query string, args []any) bool {
-	if root == nil || tok == nil || callKB == "" || len(callKB) > 256 || len(callID) > 256 {
+// including the bound identities against the released call's own id/kb and
+// the executing context's original policy values. Only the original literal
+// bodies with their exact original bound values are admitted; any other SQL or
+// different bound value is refused before the driver (no generic Raw
+// allowance).
+func CheckNativeEnabledReleasedReadSQL(ctx context.Context, root *gorm.DB, tok *NativeEnabledReleasedToken, readKind NativeWikiNamespaceNSQL, callID, callKB string, query string, args []any) bool {
+	if ctx == nil || root == nil || tok == nil || callKB == "" || len(callKB) > 256 || len(callID) > 256 {
 		return false
+	}
+	stringArg := func(arg any) (string, bool) {
+		s, ok := arg.(string)
+		return s, ok
+	}
+	tenantArg := func(arg any) (uint64, bool) {
+		switch v := arg.(type) {
+		case uint64:
+			return v, true
+		case int64:
+			if v < 0 {
+				return 0, false
+			}
+			return uint64(v), true
+		case int:
+			if v < 0 {
+				return 0, false
+			}
+			return uint64(v), true
+		}
+		return 0, false
+	}
+	placeholders := func(n int) string {
+		if n <= 0 {
+			return ""
+		}
+		out := make([]byte, 0, 2*n-1)
+		for k := 0; k < n; k++ {
+			if k > 0 {
+				out = append(out, ',')
+			}
+			out = append(out, '?')
+		}
+		return string(out)
 	}
 	switch readKind {
 	case NativeWikiNamespaceNEvaluationSQL:
@@ -358,24 +393,22 @@ func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, tok *NativeEnabledReleased
 		if !schema.typed && !schema.history || len(args) != 3 {
 			return false
 		}
-		kb, ok := args[0].(string)
+		kb, ok := stringArg(args[0])
 		if !ok || kb != callKB {
 			return false
 		}
-		allowed, ok := args[1].(string)
-		if !ok || allowed != "" {
+		allowed, ok := stringArg(args[1])
+		if !ok {
 			return false
 		}
-		tenant := false
-		switch v := args[2].(type) {
-		case uint64:
-			tenant = v == 0
-		case int64:
-			tenant = v == 0
-		case int:
-			tenant = v == 0
+		tenant, ok := tenantArg(args[2])
+		if !ok {
+			return false
 		}
-		if !tenant {
+		// Compare against the actual original evaluation access policy bound
+		// in the executing context, never an invented restriction.
+		wantTenant, wantKB := EvaluationCorpusAccess(ctx)
+		if allowed != wantKB || tenant != wantTenant {
 			return false
 		}
 		predicate := EvaluationCorpusSQL(root, "checked_kb.id", "?", "?")
@@ -385,7 +418,7 @@ func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, tok *NativeEnabledReleased
 		if len(args) != 1 {
 			return false
 		}
-		id, ok := args[0].(string)
+		id, ok := stringArg(args[0])
 		if !ok || callID == "" || id != callID {
 			return false
 		}
@@ -398,7 +431,7 @@ func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, tok *NativeEnabledReleased
 		if len(args) != 1 {
 			return false
 		}
-		kb, ok := args[0].(string)
+		kb, ok := stringArg(args[0])
 		if !ok || kb != callKB {
 			return false
 		}
@@ -408,11 +441,11 @@ func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, tok *NativeEnabledReleased
 OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
 (type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'))`
 		if len(args) == 5 {
-			id0, ok0 := args[0].(string)
-			scope0, ok1 := args[1].(string)
-			id2, ok2 := args[2].(string)
-			kb3, ok3 := args[3].(string)
-			kb4, ok4 := args[4].(string)
+			id0, ok0 := stringArg(args[0])
+			scope0, ok1 := stringArg(args[1])
+			id2, ok2 := stringArg(args[2])
+			kb3, ok3 := stringArg(args[3])
+			kb4, ok4 := stringArg(args[4])
 			if !ok0 || !ok1 || !ok2 || !ok3 || !ok4 || callID == "" || id0 != callID || scope0 != PersonalExactReceiptScope || id2 != callID || kb3 != callKB || kb4 != callKB {
 				return false
 			}
@@ -420,14 +453,58 @@ OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
 			return query == expected
 		}
 		if len(args) == 2 {
-			kb0, ok0 := args[0].(string)
-			kb1, ok1 := args[1].(string)
+			kb0, ok0 := stringArg(args[0])
+			kb1, ok1 := stringArg(args[1])
 			if !ok0 || !ok1 || kb0 != callKB || kb1 != callKB {
 				return false
 			}
 			return query == "SELECT ("+managedSQL+") AS managed"
 		}
 		return false
+	case NativeWikiNamespaceNDeniedSQL:
+		if callID != "" {
+			if len(args) != 4 {
+				return false
+			}
+			kb0, ok0 := stringArg(args[0])
+			id1, ok1 := stringArg(args[1])
+			id2, ok2 := stringArg(args[2])
+			kb3, ok3 := stringArg(args[3])
+			if !ok0 || !ok1 || !ok2 || !ok3 || kb0 != callKB || id1 != callID || id2 != callID || kb3 != callKB {
+				return false
+			}
+			const body = `SELECT
+ EXISTS(SELECT 1 FROM feishu_legacy_resources
+ WHERE knowledge_base_id=? AND knowledge_id=? AND state IN ('hold','revoked'))
+ OR EXISTS(SELECT 1 FROM data_sources d JOIN knowledges k ON k.metadata->>'datasource_id'=d.id
+ WHERE k.id=? AND d.knowledge_base_id=? AND d.deleted_at IS NULL AND d.legacy_access_state='revoked')`
+			return query == body
+		}
+		// Whole-KB denied: kbID, WorkspaceWebReadTenant, kbID, then the
+		// sourceStates IN ? values (flattened by GORM, one placeholder each).
+		wantTenant := WorkspaceWebReadTenant(ctx)
+		states := []string{"hold", "revoked"}
+		if wantTenant != 0 {
+			states = []string{"revoked"}
+		}
+		if len(args) != 3+len(states) {
+			return false
+		}
+		kb0, ok0 := stringArg(args[0])
+		boundTenant, ok1 := tenantArg(args[1])
+		kb2, ok2 := stringArg(args[2])
+		if !ok0 || !ok1 || !ok2 || kb0 != callKB || kb2 != callKB || boundTenant != wantTenant {
+			return false
+		}
+		for k := range states {
+			v, ok := stringArg(args[3+k])
+			if !ok || v != states[k] {
+				return false
+			}
+		}
+		const head = "SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources lr\nWHERE knowledge_base_id=? AND state IN ('hold','revoked')\n AND (?=0 OR EXISTS(SELECT 1 FROM knowledges existing_doc\n WHERE existing_doc.id=lr.knowledge_id AND existing_doc.deleted_at IS NULL)))\n OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND legacy_access_state IN ("
+		const tail = "))"
+		return query == head+placeholders(len(states))+tail
 	}
 	return false
 }
