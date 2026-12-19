@@ -399,18 +399,16 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 		r.pendingNested != nil || r.viewCount >= uint8(len(r.views)) {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	// Closed nesting grammar: Source -> {Private, Handoff, Owner}; Owner is
-	// only reachable via an admitted Private child view (parentKind below).
-	allowed := r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
-		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff || kind == types.NativeWikiNamespaceD1ReleasedOwner)
+	// Closed nesting grammar: Source nests Private and Handoff; Private nests
+	// Owner. No other released guard nests.
+	allowed := (r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
+		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff)) ||
+		(r.kind == types.NativeWikiNamespaceD1ReleasedPrivate && kind == types.NativeWikiNamespaceD1ReleasedOwner)
 	if !allowed {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	parentKind := r.kind
-	if kind == types.NativeWikiNamespaceD1ReleasedOwner {
-		parentKind = types.NativeWikiNamespaceD1ReleasedPrivate
-	}
-	if !tok.AdmitNestedChild(db, kind, parentKind) {
+	if !tok.AdmitNestedChild(db, kind, r.kind) {
+		println("PROBE nested admit fail", int(kind), int(r.kind))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if r.viewCount < uint8(len(r.views)) {
