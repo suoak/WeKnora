@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
@@ -31,6 +32,55 @@ type nativeD1NamespaceParent struct {
 	owner                                                    *nativeWikiNamespaceA0Owner
 	phase                                                    types.NativeWikiNamespaceD1Phase
 	raw, rows, queries, ordinal                              uint64
+	// ownMu guards the owner pointer and the immutable published snapshot so
+	// a snapshot accessor never reads mutable ledger fields concurrently with
+	// another lease. It never serializes driver calls.
+	ownMu     sync.Mutex
+	published *NativeEnabledLedgerSnapshot
+}
+
+// publishSnapshot stores an immutable end-of-lease scalar snapshot. Called by
+// the sole owner goroutine after the lease has fully settled; concurrent
+// readers see only complete snapshots.
+func (d *nativeD1NamespaceParent) publishSnapshot(snap NativeEnabledLedgerSnapshot) {
+	if d == nil {
+		return
+	}
+	d.ownMu.Lock()
+	d.published = &snap
+	d.ownMu.Unlock()
+}
+
+// readSnapshot returns the last immutable published snapshot, or the zero
+// value when no lease has settled yet. It never reads mutable ledger fields.
+func (d *nativeD1NamespaceParent) readSnapshot() NativeEnabledLedgerSnapshot {
+	if d == nil {
+		return NativeEnabledLedgerSnapshot{}
+	}
+	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	if d.published == nil {
+		return NativeEnabledLedgerSnapshot{}
+	}
+	return *d.published
+}
+
+func (d *nativeD1NamespaceParent) setOwner(owner *nativeWikiNamespaceA0Owner) {
+	if d == nil {
+		return
+	}
+	d.ownMu.Lock()
+	d.owner = owner
+	d.ownMu.Unlock()
+}
+
+func (d *nativeD1NamespaceParent) currentOwner() *nativeWikiNamespaceA0Owner {
+	if d == nil {
+		return nil
+	}
+	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	return d.owner
 }
 
 func (d *nativeD1NamespaceParent) queryCeiling() uint64 {

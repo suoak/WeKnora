@@ -32,6 +32,7 @@ type nativeEnabledReleasedCall struct {
 	exited         bool
 	views          [16]*gorm.DB
 	viewCount      uint8
+	tokenCtx       context.Context
 }
 
 type nativeEnabledKBFlagsState struct {

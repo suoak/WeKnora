@@ -160,3 +160,67 @@ func mustAssetPredicate(t *testing.T, root *gorm.DB) string {
 	require.NoError(t, err)
 	return p.SQL
 }
+
+// H4: legitimate >8 KB unions must produce exact placeholder parity up to 4096,
+// and 4096/4097 boundaries refuse/allow before any driver call.
+func TestNativeEnabledReleasedScalarManyKBs(t *testing.T) {
+	head := `SELECT EXISTS(SELECT 1 FROM (
+ SELECT knowledge_base_id FROM feishu_legacy_resources
+ UNION SELECT knowledge_base_id FROM data_sources WHERE type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'
+ ) s LEFT JOIN knowledge_bases k ON k.id=s.knowledge_base_id LEFT JOIN tenants t ON t.id=k.tenant_id
+ WHERE s.knowledge_base_id IN (`
+	tail := `) AND (k.id IS NULL OR k.deleted_at IS NOT NULL OR t.id IS NULL OR t.status<>'active' OR t.deleted_at IS NOT NULL))`
+	ids := make([]string, 10)
+	args := make([]any, 10)
+	for i := range ids {
+		ids[i] = "kb-" + strconv.Itoa(i)
+		args[i] = ids[i]
+	}
+	tok := buildReleasedTokenForTest(ids...)
+	sql := head + "?,?,?,?,?,?,?,?,?,?" + tail
+	require.True(t, CheckNativeEnabledReleasedScalar(tok, NativeWikiNamespaceD1ReleasedInvalid, "", "", sql, args), "10 KB union must be accepted")
+
+	// 4096 KB union allowed at boundary.
+	big := make([]string, 4096)
+	bigArgs := make([]any, 4096)
+	for i := range big {
+		big[i] = "kb-" + strconv.Itoa(i)
+		bigArgs[i] = big[i]
+	}
+	bigTok := buildReleasedTokenForTest(big...)
+	// Build exact placeholder string without going through huge literal.
+	var b strings.Builder
+	for i := 0; i < 4096; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('?')
+	}
+	require.True(t, CheckNativeEnabledReleasedScalar(bigTok, NativeWikiNamespaceD1ReleasedInvalid, "", "", head+b.String()+tail, bigArgs), "4096 KB union allowed")
+
+	// 4097 KB union refused before allocation.
+	over := make([]string, 4097)
+	for i := range over {
+		over[i] = "kb-" + strconv.Itoa(i)
+	}
+	overTok := buildReleasedTokenForTest(over...)
+	_, ok := releasedExpectedKBs(overTok)
+	require.False(t, ok, "4097 KB union refused")
+}
+
+// A copied token pointer carried in a different context must not match: the
+// token identity is pointer-based and bound to the exact frame context.
+func TestNativeEnabledReleasedTokenBinding(t *testing.T) {
+	ctxA := WithLegacyReadScope(context.Background())
+	ctxB := WithLegacyReadScope(context.Background())
+	scopeA := ctxA.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	tok := &NativeEnabledReleasedToken{binding: &NativeDefaultLegacyObservationBinding{original: scopeA}, scratch: scopeA, frameCtx: ctxA}
+	tok.self = tok
+	require.True(t, NativeEnabledReleasedTokenMatches(tok, tok.binding, ctxA))
+	require.False(t, NativeEnabledReleasedTokenMatches(tok, tok.binding, ctxB), "different frame context refuses")
+	require.False(t, NativeEnabledReleasedTokenMatches(nil, tok.binding, ctxA))
+	require.False(t, NativeEnabledReleasedTokenMatches(tok, &NativeDefaultLegacyObservationBinding{original: scopeA}, ctxA), "different binding refuses")
+	// A copied token object is not the same pointer.
+	copied := *tok
+	require.False(t, NativeEnabledReleasedTokenMatches(&copied, tok.binding, ctxA), "copied token is not the sealed token")
+}

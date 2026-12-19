@@ -694,6 +694,12 @@ func (s *nativeA0State) ownResources(root *sql.DB) {
 	if !s.quarantined {
 		s.phase = nativeA0Closed
 	}
+	if s.d1 != nil {
+		// Publish an immutable end-of-lease snapshot only after every ledger
+		// write of this sole owner has finished (still under s.mu).
+		snap := s.d1.snapshotLockedByState()
+		s.d1.publishSnapshot(snap)
+	}
 	s.mu.Unlock()
 	s.cancel()
 	close(s.done)

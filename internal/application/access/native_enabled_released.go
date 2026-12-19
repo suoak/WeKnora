@@ -32,9 +32,10 @@ func (op *nativeEnabledDocumentOperation) runEnabledReleasedWalk(legacy *types.N
 	if op.releasedActive {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	// Charge the known original+fork union copy footprint to the shared parent
-	// ledger BEFORE BuildNativeEnabledReleasedContext allocates the union and
-	// scratch maps. Reservations are cumulative and never refunded.
+	// Two-pass fixed protocol: non-allocating measure of the original+fork
+	// union footprint under the scratch owners' locks -> parent reservation ->
+	// re-measure and refuse any drift BEFORE BuildNativeEnabledReleasedContext
+	// clones the union. Reservations are cumulative and never refunded.
 	count, bytes, err := legacy.D1CopyFootprint()
 	if err != nil {
 		return err
@@ -55,6 +56,14 @@ func (op *nativeEnabledDocumentOperation) runEnabledReleasedWalk(legacy *types.N
 		return err
 	}
 	st.mu.Unlock()
+	// Second non-allocating pass: same footprint and legacy stamp required.
+	count2, bytes2, err := legacy.D1CopyFootprint()
+	if err != nil {
+		return err
+	}
+	if count2 != count || bytes2 != bytes {
+		return ErrForbidden
+	}
 	ctx, tok, err := types.BuildNativeEnabledReleasedContext(frame, op.origCtx, legacy)
 	if err != nil {
 		return err
@@ -76,7 +85,11 @@ func (op *nativeEnabledDocumentOperation) releasedTokenFor(ctx context.Context) 
 		return nil
 	}
 	tok := types.NativeEnabledReleasedTokenOf(ctx)
-	if tok == nil || tok != op.releasedTok {
+	if tok == nil || tok != op.releasedTok || !tok.Binds(op.legacy) || tok.Frame() != op.owner.state.ctx {
+		return nil
+	}
+	tokBinds := types.NativeEnabledReleasedTokenMatches(tok, op.legacy, tok.Frame())
+	if !tokBinds {
 		return nil
 	}
 	return tok
@@ -160,7 +173,16 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 	child, cancel := context.WithCancel(ctx)
 	c := &NativeWikiNamespaceA0Call{n: n, identity: s.identity, state: s, role: NativeWikiNamespaceA0Role(6), cancel: cancel}
 	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
-	n.enabledReleased = &nativeEnabledReleasedCall{active: true, token: tok, kind: kind, id: id, kb: kb, releasedConfig: db.Config, releasedDB: db}
+	n.enabledReleased = &nativeEnabledReleasedCall{active: true, token: tok, kind: kind, id: id, kb: kb, releasedConfig: db.Config, releasedDB: db, tokenCtx: ctx}
+	// Admit the top-level guard view that reached the fixed types issuance
+	// point for this call. It is the only view that may act as a terminal
+	// frame for this call until other guards pass the same admission.
+	if n.enabledReleased.viewCount >= uint8(len(n.enabledReleased.views)) {
+		s.mu.Unlock()
+		return false, ErrNativeWikiNamespaceUnsupportedTerminal
+	}
+	n.enabledReleased.views[n.enabledReleased.viewCount] = db
+	n.enabledReleased.viewCount++
 	s.current = c
 	s.mu.Unlock()
 	db.Statement.Context = c.ctx
@@ -212,4 +234,68 @@ func (p *nativeA0Pool) finishEnabledReleased(db *gorm.DB, kind types.NativeWikiN
 	c.n.enabledReleased.active = false
 	s.mu.Unlock()
 	return c.Finish(cause)
+}
+
+// enabledReleasedGuardViewAdmitted reports whether db is one of the guard
+// views that a fixed types guard-issuance point (beginNativeD1Released) has
+// already admitted on the live released call. Clones created outside that
+// fixed issuance are never admitted.
+func (p *nativeA0Pool) enabledReleasedGuardViewAdmitted(c *NativeWikiNamespaceA0Call, db *gorm.DB) bool {
+	if p == nil || c == nil || c.n == nil || c.n.enabledReleased == nil || db == nil || db.Statement == nil {
+		return false
+	}
+	r := c.n.enabledReleased
+	for i := uint8(0); i < r.viewCount; i++ {
+		if r.views[i] == db {
+			return true
+		}
+	}
+	return false
+}
+
+// NativeEnabledD1AdmitGuardView is called by the fixed types guard-issuance
+// point (beginNativeD1Released) with the guard's own derived view before that
+// guard body can request any terminal. Only the exact live released call's
+// token-bearing views are admitted, once each, within a fixed slot bound.
+func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB) error {
+	if p == nil || p.state == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil || db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	op := p.provenance.n.enabled
+	ctx := db.Statement.Context
+	tok := op.releasedTokenFor(ctx)
+	if tok == nil || !tok.Binds(op.legacy) || tok.Frame() != p.state.ctx {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	s := p.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.current
+	if c == nil {
+		// Top-level call: admission happens when ReleasedBegin creates the
+		// call for this exact guard db.
+		return nil
+	}
+	if s.phase != nativeA0Active || c.n == nil || c.n.enabledReleased == nil || !c.n.enabledReleased.active ||
+		types.NativeEnabledReleasedTokenOf(c.ctx) != c.n.enabledReleased.token {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	r := c.n.enabledReleased
+	for i := uint8(0); i < r.viewCount; i++ {
+		if r.views[i] == db {
+			return types.ErrNativeWikiNamespaceD1
+		}
+	}
+	if db.Statement.DB != db || db.Statement.ConnPool != p || db.ConnPool != p || db.Config == nil || db.Config.ConnPool != p ||
+		db.Config == p.provenance.frameConfig ||
+		(db.Statement.Context != c.ctx && db.Statement.Context != r.tokenCtx) ||
+		db.Plugins[nativeEnabledLegacyGuardPlugin] == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	if r.viewCount >= uint8(len(r.views)) {
+		return ErrNativeWikiNamespaceUnsupportedTerminal
+	}
+	r.views[r.viewCount] = db
+	r.viewCount++
+	return nil
 }

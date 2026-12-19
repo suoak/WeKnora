@@ -257,16 +257,12 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 					c.n.enabledD1Scan != nil && c.n.enabledD1Scan.afterQuery && c.n.enabledD1Scan.hookEntered && !c.n.enabledD1Scan.hookExited &&
 					c.n.enabledD1Scan.hookDB == frame && p.enabledWitnessHookLocked(c, frame, view)
 			} else if c.n.enabledReleased != nil {
-				// Enabled released sub-mode: the guard walks derive Session
-				// clones from the leased frame while c.ctx (which carries the
-				// sealed released token) is the bound call context. Accept only
-				// such clones inside the live released call.
+				// Enabled released sub-mode: only the exact guard view admitted
+				// at the fixed types guard-issuance point for this live call.
 				r := c.n.enabledReleased
 				snapshotFrame = true
-				valid = r.active && r.token != nil && frame.Statement != nil && frame.Config != nil &&
-					frame.Config != p.provenance.frameConfig && frame.Statement.Context == c.ctx &&
-					frame.Statement.DB == frame && frame.Statement.ConnPool == p && frame.ConnPool == p &&
-					frame.Config.ConnPool == p && types.NativeEnabledReleasedTokenOf(c.ctx) == r.token
+				valid = r.active && r.token != nil && types.NativeEnabledReleasedTokenOf(c.ctx) == r.token &&
+					p.enabledReleasedGuardViewAdmitted(c, frame)
 			} else {
 				snapshotFrame = p.enabledSnapshotViewLocked(c, frame)
 				valid = snapshotFrame || frame.Statement.ConnPool == p && frame.ConnPool == p && p.enabledHookDerivedLocked(c, frame)
@@ -389,28 +385,10 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 	}
 	if c.n.enabledReleased != nil {
 		r := c.n.enabledReleased
-		if !r.active || r.token == nil || frame == nil || frame.Statement == nil || frame.Config == nil ||
-			frame.Config == p.provenance.frameConfig || frame.Statement.Context != c.ctx ||
-			frame.Statement.DB != frame || frame.Statement.ConnPool != p || frame.ConnPool != p || frame.Config.ConnPool != p ||
-			view == nil || view.Statement == nil || view.Config == nil || view == frame ||
-			view.Statement.Context != c.ctx || view.Statement.DB != view || view.Statement.ConnPool != p || view.ConnPool != p || view.Config.ConnPool != p ||
-			types.NativeEnabledReleasedTokenOf(c.ctx) != r.token ||
-			frame.Plugins[nativeEnabledLegacyGuardPlugin] == nil ||
-			frame.Plugins[nativeEnabledLegacyGuardPlugin] != view.Plugins[nativeEnabledLegacyGuardPlugin] {
+		if !r.active || r.token == nil || types.NativeEnabledReleasedTokenOf(c.ctx) != r.token || !p.enabledReleasedGuardViewAdmitted(c, frame) ||
+			(frame.Statement.Context != c.ctx && frame.Statement.Context != r.tokenCtx) {
 			return fail()
 		}
-		// Exact per-call view pinning: each causal guard clone is admitted once
-		// and recorded; re-presenting the same clone refuses.
-		for i := uint8(0); i < r.viewCount; i++ {
-			if r.views[i] == frame || r.views[i] == view {
-				return fail()
-			}
-		}
-		if r.viewCount+2 > uint8(len(r.views)) {
-			return fail()
-		}
-		r.views[r.viewCount], r.views[r.viewCount+1] = frame, view
-		r.viewCount += 2
 	} else if owner := p.provenance.n.enabled.owner; owner == nil || frame != owner.frame {
 		if p.enabledSnapshotViewLocked(c, frame) {
 			// Only the original snapshot's private-KB guard may issue a D1
@@ -1231,7 +1209,7 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 		n: &nativeDefaultNamespaceProfile{inventory: inventory, original: op.base, enabled: op, d1: op.ledger}}
 	owner := &nativeWikiNamespaceA0Owner{identity: state.identity, state: state, provenance: provenance, grace: nativeA0CleanupGrace}
 	op.owner = owner
-	op.ledger.owner = owner
+	op.ledger.setOwner(owner)
 	started := false
 	defer func() {
 		if !started {
@@ -1310,7 +1288,9 @@ type NativeEnabledLedgerSnapshot struct {
 	Lifetimes                                                   uint8
 }
 
-func (d *nativeD1NamespaceParent) snapshot() NativeEnabledLedgerSnapshot {
+// snapshotLockedByState reads the ledger counters while the calling owner
+// holds its state.mu, at the end of a settled lease.
+func (d *nativeD1NamespaceParent) snapshotLockedByState() NativeEnabledLedgerSnapshot {
 	if d == nil {
 		return NativeEnabledLedgerSnapshot{}
 	}
@@ -1327,9 +1307,9 @@ func ReadNativeEnabledKnowledgeByIDWithLedger(ctx context.Context, root *gorm.DB
 		if ledger == nil {
 			return NativeEnabledLedgerSnapshot{}
 		}
-		ledger.owner.state.mu.Lock()
-		defer ledger.owner.state.mu.Unlock()
-		return ledger.snapshot()
+		// Only immutable end-of-lease snapshots are published; no mutable
+		// ledger fields or owner pointers are read here.
+		return ledger.readSnapshot()
 	}
 	return row, snapshot, err
 }

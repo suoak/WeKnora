@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -287,6 +288,113 @@ func TestB2BEnabledActualLedgerTelemetry(t *testing.T) {
 	require.Positive(t, tel.Materials[types.NativeWikiNamespaceD1Document])
 	require.Positive(t, tel.Materials[types.NativeWikiNamespaceD1AssetVersion])
 	t.Logf("LEDGER %+v", tel)
+}
+
+// Real-lease negatives: a same-SQL released scalar query with a wrong bound
+// value must be refused before the driver, leaving no output and no merge.
+func TestB2BEnabledReleasedSameSQLWrongBoundValueRefusesBeforeDriver(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(base)
+	require.NoError(t, err)
+	var tampered int
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:b2b_released_tamper", func(work *gorm.DB) {
+		if work.Statement == nil || types.NativeEnabledReleasedTokenOf(work.Statement.Context) == nil {
+			return
+		}
+		if len(work.Statement.Vars) == 0 {
+			return
+		}
+		// Only mutate the exact KB identity argument ("public-two"); other
+		// values are left untouched so the refusal is attributable.
+		if v, ok := work.Statement.Vars[0].(string); ok && v == "public-two" {
+			tampered++
+			vars := append([]any(nil), work.Statement.Vars...)
+			vars[0] = "tampered-wrong-kb"
+			work.Statement.Vars = vars
+		}
+	}))
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, snapFn, err := s.readNativeEnabledKnowledgeByIDWithLedger(base, "public-two-doc")
+	require.Error(t, err)
+	require.Nil(t, actual)
+	t.Logf("tamper err=%v tampered=%d errIsUnsupportedTerminal=%v", err, tampered, errors.Is(err, access.ErrNativeWikiNamespaceUnsupportedTerminal))
+	require.Positive(t, tampered, "the tampering callback must have fired on a released query")
+	require.Zero(t, pool.Stats().InUse)
+	tel := snapFn()
+	t.Logf("tamper ledger queries=%d driver=%d rows=%d", tel.Queries, tel.DriverQueries, tel.RegisteredRows)
+	afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(base)
+	require.NoError(t, checkErr)
+	require.Equal(t, beforeCount, afterCount)
+	require.Equal(t, beforeBytes, afterBytes)
+}
+
+// Cancel during the released walk must settle cleanly with no output/merge.
+func TestB2BEnabledCancelDuringReleasedWalk(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(base)
+	require.NoError(t, err)
+	cancelCtx, cancel := context.WithCancel(base)
+	var fired int
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:b2b_released_cancel", func(work *gorm.DB) {
+		if work.Statement == nil || types.NativeEnabledReleasedTokenOf(work.Statement.Context) == nil {
+			return
+		}
+		if strings.Contains(work.Statement.SQL.String(), "FROM feishu_private_kbs") || strings.Contains(work.Statement.SQL.String(), "ordered_check") {
+			if fired == 0 {
+				fired++
+				cancel()
+			}
+		}
+	}))
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	actual, snapFn, err := s.readNativeEnabledKnowledgeByIDWithLedger(cancelCtx, "public-two-doc")
+	t.Logf("walk cancel err=%v fired=%d", err, fired)
+	if err == nil {
+		require.NotNil(t, actual)
+	} else {
+		require.Nil(t, actual)
+	}
+	tel := snapFn()
+	t.Logf("walk cancel ledger queries=%d driver=%d rows=%d", tel.Queries, tel.DriverQueries, tel.RegisteredRows)
+	require.Zero(t, pool.Stats().InUse)
+	afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(base)
+	require.NoError(t, checkErr)
+	require.Equal(t, beforeCount, afterCount)
+	require.Equal(t, beforeBytes, afterBytes)
+}
+
+// Output-boundary ledger: cumulative counters include the finalizer lease.
+func TestB2BEnabledOutputBoundaryLedgerIncludesFinalizer(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	original, err := s.GetKnowledgeByIDOnly(base, "public-two-doc")
+	require.NoError(t, err)
+	require.NotNil(t, original)
+	ctx, finalize, err := access.WithDocumentReadOutput(base)
+	require.NoError(t, err)
+	ctx = types.WithLegacyReadScope(ctx)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, snapFn, err := s.readNativeEnabledKnowledgeByIDWithLedger(ctx, "public-two-doc")
+	require.NoError(t, err)
+	require.Equal(t, original, actual)
+	require.Zero(t, pool.Stats().InUse)
+	pre := snapFn()
+	require.NoError(t, finalize())
+	require.Zero(t, pool.Stats().InUse)
+	post := snapFn()
+	require.Equal(t, post.Queries, post.DriverQueries)
+	require.Equal(t, post.DriverQueries, post.RegisteredRows)
+	require.LessOrEqual(t, post.Queries, uint64(512))
+	require.LessOrEqual(t, post.Lifetimes, uint8(3))
+	require.Greater(t, post.Queries, pre.Queries, "finalizer lease adds queries")
+	t.Logf("boundary ledger pre=%d/%d/%d post=%d/%d/%d lifetimes=%d/%d", pre.Queries, pre.DriverQueries, pre.RegisteredRows, post.Queries, post.DriverQueries, post.RegisteredRows, pre.Lifetimes, post.Lifetimes)
 }
 
 // These are earlier selector/exact-pool refusals. The context/config mutations

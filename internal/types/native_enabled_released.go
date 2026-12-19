@@ -15,6 +15,7 @@ import (
 // scratch token bound to the fresh lease marker, the original binding and the
 // original+fork union; the pool's released admission accepts only this token.
 type nativeEnabledReleasedToken struct {
+	self     *nativeEnabledReleasedToken
 	binding  *NativeDefaultLegacyObservationBinding
 	union    nativeDefaultLegacyData
 	scratch  *legacyReadScope
@@ -63,6 +64,7 @@ func BuildNativeEnabledReleasedContext(frame *gorm.DB, original context.Context,
 	}
 	scratch := union.scope()
 	tok := &nativeEnabledReleasedToken{binding: b, union: union, scratch: scratch, frameCtx: frameCtx}
+	tok.self = tok
 	ctx := context.WithValue(frameCtx, legacyReadScopeContextKey, scratch)
 	ctx = context.WithValue(ctx, nativeEnabledReleasedTokenKey{}, tok)
 	return ctx, tok, nil
@@ -106,7 +108,7 @@ func NativeEnabledReleasedTokenOf(ctx context.Context) *NativeEnabledReleasedTok
 // NativeEnabledReleasedTokenMatches reports whether tok was produced for the
 // exact binding and frame context (pointer identity only, never values).
 func NativeEnabledReleasedTokenMatches(tok *NativeEnabledReleasedToken, b *NativeDefaultLegacyObservationBinding, frameCtx context.Context) bool {
-	return tok != nil && b != nil && tok.binding == b && tok.frameCtx == frameCtx && tok.scratch != nil
+	return tok != nil && tok.self == tok && b != nil && tok.binding == b && tok.frameCtx == frameCtx && tok.scratch != nil
 }
 
 // CheckNativeEnabledReleased runs the original released walk (PrivateKBOwner
@@ -181,25 +183,34 @@ func releasedExpectedKBs(tok *NativeEnabledReleasedToken) (map[string]struct{}, 
 	if tok == nil || tok.scratch == nil {
 		return nil, false
 	}
-	// Snapshot under the scratch data-owner lock.
+	// Non-allocating bounds pass first: reject >4096 entries, over-long IDs
+	// and over-budget bytes BEFORE any slice or map allocation.
 	tok.scratch.mu.Lock()
 	n := len(tok.scratch.kb)
 	var bytes uint64
-	ids := make([]string, 0, n)
-	if n <= 4096 {
+	ok := n <= 4096
+	if ok {
 		for id := range tok.scratch.kb {
 			if len(id) == 0 || len(id) > 256 {
-				tok.scratch.mu.Unlock()
-				return nil, false
+				ok = false
+				break
 			}
 			bytes += uint64(len(id))
-			ids = append(ids, id)
+			if bytes > 32<<20 {
+				ok = false
+				break
+			}
 		}
 	}
-	tok.scratch.mu.Unlock()
-	if n > 4096 || bytes > 32<<20 {
+	if !ok {
+		tok.scratch.mu.Unlock()
 		return nil, false
 	}
+	ids := make([]string, 0, n)
+	for id := range tok.scratch.kb {
+		ids = append(ids, id)
+	}
+	tok.scratch.mu.Unlock()
 	set := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		set[id] = struct{}{}
@@ -281,7 +292,7 @@ func releasedFlatExactIDSet(args []any, expected map[string]struct{}) bool {
 // identity is refused.
 func CheckNativeEnabledReleasedScalar(tok *NativeEnabledReleasedToken, kind NativeWikiNamespaceD1Released, id, kb string, query string, args []any) bool {
 	inList := func(n int) string {
-		if n <= 0 || n > 8 {
+		if n <= 0 || n > 4096 {
 			return ""
 		}
 		out := make([]byte, 0, 2*n-1)
