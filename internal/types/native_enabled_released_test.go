@@ -274,9 +274,10 @@ func TestNativeEnabledReleasedTokenBinding(t *testing.T) {
 	require.False(t, NativeEnabledReleasedTokenMatches(tok, tok.binding, ctxB), "different frame context refuses")
 	require.False(t, NativeEnabledReleasedTokenMatches(nil, tok.binding, ctxA))
 	require.False(t, NativeEnabledReleasedTokenMatches(tok, &NativeDefaultLegacyObservationBinding{original: scopeA}, ctxA), "different binding refuses")
-	// A copied token object is not the same pointer.
-	copied := *tok
-	require.False(t, NativeEnabledReleasedTokenMatches(&copied, tok.binding, ctxA), "copied token is not the sealed token")
+	// A copied token object (same fields, different pointer) is not the
+	// sealed token: the self pointer must reference the receiver itself.
+	copied := &NativeEnabledReleasedToken{binding: tok.binding, scratch: tok.scratch, frameCtx: tok.frameCtx, self: tok}
+	require.False(t, NativeEnabledReleasedTokenMatches(copied, tok.binding, ctxA), "copied token is not the sealed token")
 }
 
 // H5: the sealed copy plan must detect equal-count/equal-length replacement
