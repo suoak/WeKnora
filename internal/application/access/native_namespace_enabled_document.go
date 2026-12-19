@@ -1387,23 +1387,21 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err = legacy.CheckReleased(root, releasedCtx); err != nil {
 		return nil, err
 	}
-	// Fresh original-root reauthorization through the original policy/reader
-	// and original authority/credentials. Scratch legacy scope keeps these
-	// original-root reads from mutating the original request observations.
-	freshCtx := restoreNativeEnabledOutput(types.WithLegacyReadScope(op.base), originalEnabledOutput(op.base))
-	freshCtx = types.WithNativeEnabledFreshCharge(freshCtx, op)
-	original, err := composition.AuthorizeNativeEnabledOriginalDocument(freshCtx, receipt.KB, id)
-	if err != nil {
+	// Fresh original-root reauthorization runs on a new fixed bounded native
+	// lease (same remaining parent deadline, cumulative ledger): identity read,
+	// original-policy Authorize, and the immediate retained-output
+	// revalidation, each compared with the active frame receipt.
+	if err = op.boundedFreshReceipt(receipt); err != nil {
 		return nil, err
 	}
-	if original == nil || !NativeEnabledObservationMatches(receipt, original.PlainObservation()) {
-		return nil, ErrForbidden
-	}
-	// Register only the original-root grant through the original retained
-	// output path: immediate revalidation plus one exact-token owned closure.
-	// The token removal runs if any later prepare/cancel/stamp/merge step
-	// refuses, restoring the original checks unchanged.
-	preparedOutput, err := prepareNativeEnabledRetainedOutput(freshCtx, original, releaseParent)
+	freshCtx := restoreNativeEnabledOutput(op.base, originalEnabledOutput(op.base))
+	// The retained output closure revalidates through the same fixed bounded
+	// reauthorization on its own fresh lease; it never reuses an original
+	// unbounded grant past its closed frame. The fresh original-policy
+	// authorization above is the one immediate revalidation; the registered
+	// closure supplies the final retained revalidation at output time.
+	retained := &nativeEnabledBoundedRetained{op: op, receipt: receipt}
+	preparedOutput, err := newPreparedRetainedOutput(freshCtx, retained, releaseParent)
 	if err != nil {
 		return nil, err
 	}
@@ -1430,6 +1428,114 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	return row, nil
 }
 
+// boundedReauthorize opens one fresh fixed native lease on the same remaining
+// parent deadline and cumulative ledger, runs the identity read, and invokes
+// fn with a bounded original-policy Authorize bound to that lease. Every
+// returned grant/observation is compared by the caller to the active receipt.
+// The lease is always closed before returning; no grant or handle outlives
+// it.
+func (op *nativeEnabledDocumentOperation) boundedReauthorize(fn func(authorize func() (types.NativeEnabledDocumentObservation, error)) error) (err error) {
+	if op == nil || op.composition == nil || op.root == nil || op.ledger == nil {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	// The fresh lease shares the cumulative parent ledger: its own pool
+	// admission charges each query attempt once into that ledger. The filter
+	// marker is deny-only telemetry for the fresh phase, never a second charge.
+	scratch := types.WithNativeEnabledFreshCharge(types.WithLegacyReadScope(op.base), op)
+	fresh := &nativeEnabledDocumentOperation{composition: op.composition, root: op.root, base: scratch, id: op.id, ledger: op.ledger}
+	if err = fresh.openFrame(scratch); err != nil {
+		return err
+	}
+	finished := false
+	defer func() {
+		if finished {
+			return
+		}
+		value := recover()
+		cause := err
+		if value != nil {
+			cause = ErrNativeWikiNamespacePanic
+		}
+		_ = fresh.owner.close(false, cause)
+		if value != nil {
+			panic(value)
+		}
+	}()
+	if _, err = fresh.reads.DocumentIdentity.ReadNativeEnabledDocumentIdentity(fresh.owner.state.ctx, op.id); err != nil {
+		return err
+	}
+	reader, ok := fresh.reads.OriginalReader.(*DocumentReader)
+	if !ok || reader == nil {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	persisted := fresh.persisted
+	if persisted.Count != 1 || persisted.KB == "" || persisted.Tenant == 0 {
+		return ErrForbidden
+	}
+	authorize := func() (types.NativeEnabledDocumentObservation, error) {
+		grant, aerr := reader.Authorize(fresh.owner.state.ctx, persisted.KB, op.id, types.DocumentRead)
+		if aerr != nil {
+			return types.NativeEnabledDocumentObservation{}, aerr
+		}
+		return grant.PlainObservation(), nil
+	}
+	if err = fn(authorize); err != nil {
+		return err
+	}
+	finished = true
+	if err = fresh.owner.close(true, nil); err != nil {
+		op.legacy.Quarantine()
+		return err
+	}
+	if err = fresh.confirmReleased(); err != nil {
+		op.legacy.Quarantine()
+		return err
+	}
+	return nil
+}
+
+// boundedFreshReceipt runs the fresh bounded original-root reauthorization
+// after confirmed release: one identity read and one original-policy
+// Authorize compared with the active frame receipt. It runs on a new fixed
+// lease under the remaining parent deadline.
+func (op *nativeEnabledDocumentOperation) boundedFreshReceipt(receipt types.NativeEnabledDocumentObservation) error {
+	return op.boundedReauthorize(func(authorize func() (types.NativeEnabledDocumentObservation, error)) error {
+		obs, err := authorize()
+		if err != nil {
+			return err
+		}
+		if !NativeEnabledObservationMatches(receipt, obs) {
+			return ErrForbidden
+		}
+		return nil
+	})
+}
+
+// nativeEnabledBoundedRetained is the retained output check for the enabled
+// terminal: its Revalidate runs the fixed bounded reauthorization on a fresh
+// lease under the same remaining parent deadline, never the original
+// unbounded grant.
+type nativeEnabledBoundedRetained struct {
+	op      *nativeEnabledDocumentOperation
+	receipt types.NativeEnabledDocumentObservation
+}
+
+func (g *nativeEnabledBoundedRetained) Revalidate(ctx context.Context) error {
+	if g == nil || g.op == nil {
+		return ErrForbidden
+	}
+	return g.op.boundedReauthorize(func(authorize func() (types.NativeEnabledDocumentObservation, error)) error {
+		obs, err := authorize()
+		if err != nil {
+			return err
+		}
+		if !NativeEnabledObservationMatches(g.receipt, obs) {
+			return ErrForbidden
+		}
+		return nil
+	})
+}
+
 // NativeEnabledFreshAttempt is the trusted-filter runtime charge for each
 // actual fresh original-root Query/Row attempt. Each attempt is charged
 // against the same cumulative parent ledger before its driver call; when the
@@ -1437,27 +1543,19 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 // charges attempts, not scan/hydration allocations, which remain bounded by the
 // original query caps and the parent raw/encoded/affected limits.
 func (op *nativeEnabledDocumentOperation) NativeEnabledFreshAttempt(ctx context.Context) error {
-	if op == nil || op.ledger == nil || op.owner == nil || op.owner.state == nil {
+	if op == nil || op.ledger == nil {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	if ctx == nil || ctx.Err() != nil {
 		return context.Canceled
 	}
-	s := op.owner.state
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	d := op.ledger
-	if d.queries >= d.queryCeiling() {
+	// Query attempts are charged by the pool's own D1 admission into the same
+	// cumulative parent ledger; this observer only refuses once the frozen
+	// parent query ceiling is already exhausted. It performs no second charge.
+	if op.ledger.queries >= op.ledger.queryCeiling() {
 		return &types.WikiMetadataReadBudgetError{}
 	}
-	if err := d.reserve(2048, 1); err != nil {
-		return err
-	}
-	if err := d.reserveEncoded(512); err != nil {
-		return err
-	}
 	op.freshAttempts++
-	d.queries++
 	return nil
 }
 

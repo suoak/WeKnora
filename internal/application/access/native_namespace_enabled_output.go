@@ -234,6 +234,22 @@ func prepareNativeEnabledRetainedOutput(ctx context.Context, grant NativeEnabled
 	return &nativeEnabledPreparedRetained{grant: grant, ctx: ctx, release: release}, nil
 }
 
+// newPreparedRetainedOutput wraps a retained grant whose immediate
+// revalidation was already performed by the caller on a bounded lease. It
+// validates only the boundary identity and returns an unpublished prepared
+// check for the atomic commit section.
+func newPreparedRetainedOutput(ctx context.Context, grant NativeEnabledOriginalRetain, release func()) (*nativeEnabledPreparedRetained, error) {
+	if grant == nil {
+		return nil, ErrForbidden
+	}
+	if out, ok := ctx.Value(documentReadOutputKey{}).(*documentReadOutput); ok && out != nil {
+		if out.matches(ctx) != nil {
+			return nil, ErrUnauthorized
+		}
+	}
+	return &nativeEnabledPreparedRetained{grant: grant, ctx: ctx, release: release}, nil
+}
+
 // commitNativeEnabledRetainedOutput publishes the prepared retained check and
 // commits the prepared legacy observation merge as one critical section under
 // the output boundary mutex (when present). Lock order: out.mu ->

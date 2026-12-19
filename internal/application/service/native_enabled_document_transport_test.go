@@ -46,7 +46,24 @@ func TestB2BActualEnabledSameTenantMetadata(t *testing.T) {
 	require.NoError(t, err)
 	pool.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	var totalQueries, freshQueries int
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:b2b_count_plain", func(work *gorm.DB) {
+		totalQueries++
+		if work.Statement != nil && types.NativeEnabledFreshChargeOf(work.Statement.Context) != nil {
+			freshQueries++
+		}
+	}))
+	require.NoError(t, db.Callback().Raw().After("gorm:raw").Register("test:b2b_count_plain_r", func(work *gorm.DB) {
+		totalQueries++
+		if work.Statement != nil && types.NativeEnabledFreshChargeOf(work.Statement.Context) != nil {
+			freshQueries++
+		}
+	}))
+	defer func() { t.Logf("PLAIN QUERY COUNTS total=%d fresh=%d", totalQueries, freshQueries) }()
 	actual, err := s.readNativeEnabledKnowledgeByID(ctx, "public-two-doc")
+	if err != nil {
+		t.Logf("bounded fresh err=%v", err)
+	}
 	require.NoError(t, err)
 	require.Equal(t, original, actual)
 	require.Zero(t, pool.Stats().InUse)
@@ -61,18 +78,37 @@ func TestB2BEnabledOutputBoundaryRetainedAndAtomicMerge(t *testing.T) {
 	require.NoError(t, err)
 	ctx = types.WithLegacyReadScope(ctx)
 	types.RecordLegacyCandidateRead(ctx, "preexisting-unrelated-kb")
+	var totalQueries, freshQueries, rawQueries int
+	require.NoError(t, db.Callback().Query().After("gorm:query").Register("test:b2b_count_q", func(work *gorm.DB) {
+		totalQueries++
+		if work.Statement != nil && types.NativeEnabledFreshChargeOf(work.Statement.Context) != nil {
+			freshQueries++
+		}
+	}))
+	require.NoError(t, db.Callback().Raw().After("gorm:raw").Register("test:b2b_count_r", func(work *gorm.DB) {
+		totalQueries++
+		rawQueries++
+		if work.Statement != nil && types.NativeEnabledFreshChargeOf(work.Statement.Context) != nil {
+			freshQueries++
+		}
+	}))
+	defer func() { t.Logf("QUERY COUNTS total=%d fresh=%d raw=%d", totalQueries, freshQueries, rawQueries) }()
 	beforeCount, _, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
 	require.NoError(t, err)
 	pool, err := db.DB()
 	require.NoError(t, err)
 	pool.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	counter := &countingFreshCharge{}
+	ctx = types.WithNativeEnabledFreshCharge(ctx, counter)
 	actual, err := s.readNativeEnabledKnowledgeByID(ctx, "public-two-doc")
 	require.NoError(t, err)
+	t.Logf("after read: phase attempts=%d totalQueries=%d", counter.n, totalQueries)
 	require.Equal(t, original, actual)
 	require.Zero(t, pool.Stats().InUse)
 	// The single original-root retained closure revalidates the fresh grant.
 	require.NoError(t, finalize())
+	t.Logf("after finalize: phase attempts=%d totalQueries=%d", counter.n, totalQueries)
 	afterCount, _, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
 	require.NoError(t, err)
 	require.Greater(t, afterCount, beforeCount, "merged request observations include the read and preexisting obligation")
@@ -261,4 +297,13 @@ func TestB2BEnabledSelectorClonesAndCanceledReplayRefuseBeforeDataSQL(t *testing
 			require.Equal(t, 1, attempts, "retained context/view replay performs no query")
 		})
 	}
+}
+
+// countingFreshCharge is observational only: it records the number of
+// trusted-filter fresh-phase attempts without refusing or charging.
+type countingFreshCharge struct{ n int }
+
+func (c *countingFreshCharge) NativeEnabledFreshAttempt(ctx context.Context) error {
+	c.n++
+	return nil
 }

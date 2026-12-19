@@ -316,4 +316,8 @@ type NativeEnabledReads struct {
 	DocumentRows     NativeEnabledDocumentRows
 	DocumentIdentity NativeEnabledDocumentIdentityRead
 	Identity         NativeEnabledIdentitySet
+	// OriginalReader is the freshly built fixed DocumentReader over the
+	// bound factories; it is private construction plumbing used only for the
+	// bounded fresh original-root reauthorization.
+	OriginalReader any
 }

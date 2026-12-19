@@ -108,7 +108,7 @@ func (c *nativeEnabledDocumentComposition) BuildNativeEnabledReads(frame *gorm.D
 	read := &nativeEnabledKnowledge{composition: c, core: knowledgeNamespaceReadCore{rows: rows, metadata: c.service, policy: &DocumentReadPolicy{enabled: true, reader: reader}}}
 	identities := c.NativeEnabledOriginalReads().Identity
 	identities.Active = [12]any{store, identity, rows, members, kbs, keys, account, public, reader, enterprise, read, nil}
-	return types.NativeEnabledReads{KnowledgeByID: read, DocumentRows: rows, DocumentIdentity: identity, Identity: identities}, nil
+	return types.NativeEnabledReads{KnowledgeByID: read, DocumentRows: rows, DocumentIdentity: identity, Identity: identities, OriginalReader: reader}, nil
 }
 
 func (c *nativeEnabledDocumentComposition) NativeEnabledOriginalReads() types.NativeEnabledReads {
