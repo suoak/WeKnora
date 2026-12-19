@@ -2,6 +2,7 @@ package types
 
 import (
 	"context"
+	"fmt"
 	"errors"
 	"strconv"
 	"strings"
@@ -437,4 +438,125 @@ func TestNativeEnabledReleasedCopyPlanFlagsAndConcurrentConsume(t *testing.T) {
 	}
 	require.Equal(t, 1, winners, "exactly one concurrent consumer may claim the plan")
 	require.True(t, plan3.ConsumedForTest())
+}
+
+// Residual controls: canonical handoff source kind5, original/fork dedupe,
+// 4096/4097 unique frontier, and concurrent Verify/Consume/Clone one winner
+// with full state validation by Consume.
+func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidation(t *testing.T) {
+	// Handoff source identity is kind 5; duplicates original/fork collapse.
+	ctx, _ := n1UnitScope()
+	recordLegacyRead(ctx, "kb-handoff")
+	recordSourceHandoffRead(ctx, "handoff-doc", "kb-handoff")
+	// Original and fork both observe same handoff source; add a fork handoff.
+	b, err := ReserveNativeDefaultLegacyObservations(ctx)
+	require.NoError(t, err)
+	fork, err := b.Fork(ctx)
+	require.NoError(t, err)
+	recordSourceHandoffRead(fork, "handoff-doc-2", "kb-handoff")
+	plan, err := b.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	require.NoError(t, b.BindD1CopyDescriptor(plan))
+	seen5 := map[string]bool{}
+	keys := map[string]bool{}
+	n := plan.AffectedIdentityCount()
+	require.Greater(t, n, 0)
+	for i := 0; i < n; i++ {
+		kind, id, _, ok := plan.AffectedIdentityAt(i)
+		require.True(t, ok)
+		key := string(rune(kind)) + "\x00" + id
+		require.False(t, keys[key], "canonical identity descriptor must be deduplicated: kind=%d id=%s", kind, id)
+		keys[key] = true
+		if kind == 5 {
+			seen5[id] = true
+		}
+	}
+	require.NotEmpty(t, seen5, "handoff source identities are kind 5")
+
+	// 4096 unique identity frontier allowed; 4097 distinct refused.
+	ctxBig, _ := n1UnitScope()
+	for i := 0; i < 4096; i++ {
+		recordLegacyRead(ctxBig, "k"+fmt.Sprintf("%04d", i))
+	}
+	bBig, err := ReserveNativeDefaultLegacyObservations(ctxBig)
+	require.NoError(t, err)
+	_, err = bBig.Fork(ctxBig)
+	require.NoError(t, err)
+	planBig, err := bBig.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	require.NoError(t, bBig.BindD1CopyDescriptor(planBig))
+	require.Equal(t, 4096, planBig.AffectedIdentityCount(), "4096 unique KB identities allowed")
+	// 4097 distinct frontier through fork.
+	ctxOver, _ := n1UnitScope()
+	for i := 0; i < 4096; i++ {
+		recordLegacyRead(ctxOver, "k"+fmt.Sprintf("%04d", i))
+	}
+	bOver, err := ReserveNativeDefaultLegacyObservations(ctxOver)
+	require.NoError(t, err)
+	forkOver, err := bOver.Fork(ctxOver)
+	require.NoError(t, err)
+	recordLegacyRead(forkOver, "k-extra-4097")
+	planOver, err := bOver.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	err = bOver.BindD1CopyDescriptor(planOver)
+	require.Error(t, err, "4097 distinct identities must refuse the descriptor bound")
+	require.False(t, planOver.DescriptorBoundForTest())
+
+	// Concurrent Verify / Consume / Clone on one plan: exactly one consuming
+	// winner; Consume validates full state (shape/bytes/count/identity).
+	ctxC, _ := n1UnitScope()
+	recordLegacyRead(ctxC, "kb-c1")
+	recordLegacyDocumentRead(ctxC, "doc-c1", "kb-c1")
+	bC, err := ReserveNativeDefaultLegacyObservations(ctxC)
+	require.NoError(t, err)
+	forkC, err := bC.Fork(ctxC)
+	require.NoError(t, err)
+	recordLegacyRead(forkC, "kb-c2")
+	planC, err := bC.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	require.NoError(t, bC.BindD1CopyDescriptor(planC))
+	type outcome struct {
+		kind string
+		err  error
+	}
+	start := make(chan struct{})
+	out := make(chan outcome, 3)
+	go func() { <-start; out <- outcome{"verify", bC.VerifyD1CopyPlan(planC)} }()
+	go func() { <-start; out <- outcome{"consume", bC.ConsumeD1CopyPlan(planC)} }()
+	go func() { <-start; _, e := bC.CloneUnderPlan(planC); out <- outcome{"clone", e} }()
+	close(start)
+	claimants := 0
+	for i := 0; i < 3; i++ {
+		o := <-out
+		if o.kind == "verify" {
+			require.NoError(t, o.err)
+			continue
+		}
+		if o.err == nil {
+			claimants++
+		} else {
+			require.ErrorIs(t, o.err, ErrNativeWikiNamespaceD1)
+		}
+	}
+	require.Equal(t, 1, claimants, "exactly one consuming operation (Consume or Clone) may win")
+
+	// Consume refuses a drifted plan whose count/shape changed after binding.
+	ctxD, _ := n1UnitScope()
+	recordLegacyRead(ctxD, "kb-d1")
+	recordLegacyDocumentRead(ctxD, "doc-d1", "kb-d1")
+	bD, err := ReserveNativeDefaultLegacyObservations(ctxD)
+	require.NoError(t, err)
+	forkD, err := bD.Fork(ctxD)
+	require.NoError(t, err)
+	recordLegacyRead(forkD, "kb-d2")
+	planD, err := bD.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	require.NoError(t, bD.BindD1CopyDescriptor(planD))
+	forkScopeD := forkD.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	forkScopeD.mu.Lock()
+	forkScopeD.documents["doc-d-extra"] = "kb-d2"
+	forkScopeD.nativeMutationLocked()
+	forkScopeD.mu.Unlock()
+	require.Error(t, bD.ConsumeD1CopyPlan(planD), "Consume must validate full state (shape/count/identity), not just stamp")
+	require.False(t, planD.ConsumedForTest())
 }
