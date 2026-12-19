@@ -397,6 +397,7 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	r := c.n.enabledReleased
 	if c.n == nil || r == nil || !r.active || r.token != tok || types.NativeEnabledReleasedTokenOf(c.ctx) != tok || c.ctx != ctx ||
 		r.pendingNested != nil || r.viewCount >= uint8(len(r.views)) {
+		println("PROBE admitnested pre fail", c.n != nil, r != nil, r != nil && r.active, r != nil && r.token == tok, types.NativeEnabledReleasedTokenOf(c.ctx) == tok, c.ctx == ctx, r != nil && r.pendingNested != nil, r != nil && int(r.viewCount))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	// Closed nesting grammar: Source nests Private and Handoff; Private nests
@@ -405,6 +406,7 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff)) ||
 		(r.kind == types.NativeWikiNamespaceD1ReleasedPrivate && kind == types.NativeWikiNamespaceD1ReleasedOwner)
 	if !allowed {
+		println("PROBE admitnested allowed fail", int(r.kind), int(kind))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if !tok.AdmitNestedChild(db, kind, r.kind) {
