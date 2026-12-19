@@ -279,3 +279,170 @@ func TestAssetWikiBrowserFinalReadKeepsCallerAndCurrentAuthority(t *testing.T) {
 		require.ErrorIs(t, err, want)
 	})
 }
+
+func TestAssetWikiFabricatedVerifiedGuardsCannotExposeAffectedMetadata(t *testing.T) {
+	db, repo, shared, _ := assetWikiRevokedBrowserFixture(t, false)
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+	base := types.WithLegacyReadScope(documentaccess.Web("A", 1))
+	noop := func(*gorm.DB, string, string, *types.WikiPage) error { return nil }
+	cases := map[string]context.Context{
+		"page_guard": types.WithWikiVerifiedPageReadGuard(
+			base, "public-two", []string{shared.ID}, noop),
+		"producer_restricted": types.WithWikiProducerRestrictedPageReadGuard(
+			base, "public-two", shared.ID, noop),
+		"generation_guard": types.WithWikiGenerationPageReadGuard(
+			base, "public-two", func() []string { return []string{shared.ID} }, noop),
+		"kb_guard": types.WithWikiVerifiedReadGuard(base, "public-two", noop),
+		"page_subset": types.WithWikiVerifiedPageSubset(
+			types.WithWikiVerifiedPageReadGuard(base, "public-two", []string{"other", shared.ID}, noop),
+			"public-two", []string{shared.ID}),
+		"wrong_kb": types.WithWikiVerifiedPageReadGuard(
+			base, "other-kb", []string{shared.ID}, noop),
+		"wrong_tenant": types.WithWikiVerifiedPageReadGuard(
+			types.WithLegacyReadScope(documentaccess.Web("C", 99)), "public-two", []string{shared.ID}, noop),
+	}
+	for name, ctx := range cases {
+		t.Run(name, func(t *testing.T) {
+			var page types.WikiPage
+			err := db.WithContext(ctx).First(&page, "id=?", shared.ID).Error
+			if err == nil {
+				require.NotEqual(t, shared.ID, page.ID, "fabricated guard must not expose affected metadata row")
+				require.NotContains(t, page.Content, "FRESH_B_ONLY_BODY")
+			}
+			visible, getErr := repo.GetBySlug(ctx, "public-two", shared.Slug)
+			if getErr == nil {
+				require.NotEqual(t, shared.ID, visible.ID, "fabricated guard must not expose affected page")
+				require.NotContains(t, visible.Content, "FRESH_B_ONLY_BODY")
+			}
+			pages, err := repo.ListAll(ctx, "public-two")
+			if err == nil {
+				for _, p := range pages {
+					require.NotEqual(t, shared.ID, p.ID, "fabricated guard must not expose affected page in list")
+					require.NotContains(t, p.Content, "FRESH_B_ONLY_BODY")
+				}
+			}
+			var count int64
+			if err := db.WithContext(ctx).Model(&types.WikiPage{}).
+				Where("id=?", shared.ID).Count(&count).Error; err == nil {
+				require.Zero(t, count, "fabricated guard must not expose affected row in SQL count")
+			}
+		})
+	}
+}
+
+func TestAssetWikiGenuineBrowserRefusesChangedSealSourceAndHold(t *testing.T) {
+	for _, mode := range []string{
+		"healthy", "changed_seal", "changed_source_epoch", "revoked_source", "unresolved_hold", "changed_page_row",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			db, repo, shared, source := assetWikiRevokedBrowserFixture(t, false)
+			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+			browser, err := repository.BeginVerifiedWikiBrowserRead(
+				types.WithLegacyReadScope(documentaccess.Web("A", 1)), repo, "public-two")
+			require.NoError(t, err)
+			visible, err := repo.GetBySlug(browser, "public-two", shared.Slug)
+			require.NoError(t, err)
+			require.Equal(t, "FRESH_B_ONLY_BODY", visible.Content)
+			if mode == "healthy" {
+				return
+			}
+			tx := db.Begin()
+			require.NoError(t, tx.Error)
+			defer tx.Rollback()
+			switch mode {
+			case "changed_seal":
+				require.NoError(t, tx.Exec("UPDATE wiki_mcp_provenance SET page_sha256=? WHERE page_id=?",
+					"wrong", shared.ID).Error)
+			case "changed_source_epoch":
+				require.NoError(t, tx.Exec("UPDATE document_access_epochs SET generation=generation+1 WHERE knowledge_id=?",
+					"browser-current-b").Error)
+			case "revoked_source":
+				require.NoError(t, tx.Exec("UPDATE data_sources SET legacy_access_state='revoked' WHERE id=?",
+					"browser-b-source").Error)
+			case "unresolved_hold":
+				require.NoError(t, tx.Exec(`INSERT INTO knowledge_asset_wiki_holds
+ (tenant_id,page_id,trash_record_id,knowledge_id,page_version,resolved_at,created_at)
+ SELECT p.tenant_id,p.id,?,?,p.version,NULL,CURRENT_TIMESTAMP FROM wiki_pages p WHERE p.id=? AND p.tenant_id=?`,
+					"hold-test-trash", source.ID, shared.ID, 1).Error)
+			case "changed_page_row":
+				require.NoError(t, tx.Exec("UPDATE wiki_pages SET title=? WHERE id=?", "Changed title", shared.ID).Error)
+			}
+			_, err = repository.NewWikiPageRepository(tx).GetBySlug(browser, "public-two", shared.Slug)
+			require.Error(t, err, "changed current seal/source/hold must refuse")
+			if mode == "changed_source_epoch" || mode == "revoked_source" || mode == "changed_page_row" {
+				require.Error(t, types.CheckLegacyReadScope(tx.WithContext(browser)))
+			}
+		})
+	}
+}
+
+func TestAssetWikiBrowserAfterCandidatePhaseCannotReplayMetadata(t *testing.T) {
+	db, repo, shared, _ := assetWikiRevokedBrowserFixture(t, false)
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+	browser, err := repository.BeginVerifiedWikiBrowserRead(
+		types.WithLegacyReadScope(documentaccess.Web("A", 1)), repo, "public-two")
+	require.NoError(t, err)
+	// The returned sealed context must not delegate affected-row authority to
+	// arbitrary callbacks: altering the guard context still revalidates exact
+	// current authority at read time.
+	changed := types.WithPrincipal(types.WithCaller(browser,
+		types.Caller{UserID: "C", TenantID: 99, Role: types.TenantRoleViewer}),
+		types.Principal{ID: "C", Type: types.PrincipalWebUser})
+	changed = types.WithExecutionTenant(changed, 99)
+	_, err = repo.GetBySlug(changed, "public-two", shared.Slug)
+	require.Error(t, err)
+	var count int64
+	if err := db.WithContext(changed).Model(&types.WikiPage{}).
+		Where("tenant_id=? AND knowledge_base_id=?", 1, "public-two").Count(&count).Error; err == nil {
+		require.Zero(t, count)
+	}
+	// Candidate phase is expired after the genuine transaction; no context
+	// returned from BeginVerifiedWikiBrowserRead is in candidate mode.
+	require.NoError(t, types.CheckLegacyReadScope(db.WithContext(browser)))
+}
+
+func TestAssetWikiFabricatedGuardCannotWidenAlongsideGenuineSealedContext(t *testing.T) {
+	db, repo, shared, _ := assetWikiRevokedBrowserFixture(t, false)
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+	base := types.WithLegacyReadScope(documentaccess.Web("A", 1))
+	browser, err := repository.BeginVerifiedWikiBrowserRead(base, repo, "public-two")
+	require.NoError(t, err)
+	noop := func(*gorm.DB, string, string, *types.WikiPage) error { return nil }
+	replaced := []string{}
+	pages, total, err := repo.List(browser, &types.WikiPageListRequest{KnowledgeBaseID: "public-two", Page: 1, PageSize: 20})
+	require.NoError(t, err)
+	require.Len(t, pages, 1)
+	require.EqualValues(t, 1, total)
+	replaced = append(replaced, pages[0].ID)
+	// Replacing the guard via each exported constructor must not inherit the
+	// sealed receipt or admit any affected metadata/output row.
+	for name, replacedCtx := range map[string]context.Context{
+		"page_guard": types.WithWikiVerifiedPageReadGuard(browser, "public-two", []string{shared.ID}, noop),
+		"restricted": types.WithWikiProducerRestrictedPageReadGuard(browser, "public-two", shared.ID, noop),
+		"generation": types.WithWikiGenerationPageReadGuard(browser, "public-two",
+			func() []string { return []string{shared.ID} }, noop),
+		"kb_guard": types.WithWikiVerifiedReadGuard(browser, "public-two", noop),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var page types.WikiPage
+			err := db.WithContext(replacedCtx).First(&page, "id=?", shared.ID).Error
+			if err == nil {
+				require.NotEqual(t, shared.ID, page.ID)
+				require.NotContains(t, page.Content, "FRESH_B_ONLY_BODY")
+			}
+			visible, err := repo.GetBySlug(replacedCtx, "public-two", shared.Slug)
+			if err == nil {
+				require.NotEqual(t, shared.ID, visible.ID)
+				require.NotContains(t, visible.Content, "FRESH_B_ONLY_BODY")
+			}
+			var count int64
+			if err := db.WithContext(replacedCtx).Model(&types.WikiPage{}).Where("id=?", shared.ID).Count(&count).Error; err == nil {
+				require.Zero(t, count)
+			}
+		})
+	}
+}

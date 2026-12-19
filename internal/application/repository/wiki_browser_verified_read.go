@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
@@ -29,82 +30,6 @@ func BeginVerifiedWikiBrowserRead(
 	ids := []string{}
 	versions := map[string]string{}
 	partial := false
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		anchor, err := wikiPageReadProof(tx, kb, nil)
-		if err != nil {
-			return err
-		}
-		if anchor.Tenant != tenant {
-			return types.ErrLegacySourceRestricted
-		}
-		selection, captured, err := selectWikiDocumentInputs(tx, kb, tenant)
-		if err != nil {
-			return err
-		}
-		proof = captured
-		partial = len(selection.Skipped) > 0
-		var pages []*types.WikiPage
-		// Private candidates are not reads authorized for the caller. Find's
-		// projection callbacks would exclude every page in a KB containing a
-		// revoked source before we can independently prove healthy contributors.
-		// Keep lifecycle holds explicit here; only current sealed pages enter
-		// the scope below, and ordinary guarded reads still check all authority.
-		query := "SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=? " +
-			"AND p.deleted_at IS NULL"
-		args := []any{tenant, kb}
-		if types.AssetLifecycleGuardsEnabled(tx) {
-			// Private unproved candidates only: keep the unresolved-hold fence;
-			// every candidate must still pass verifyWikiProof before it enters
-			// the verified page allowlist below.
-			query += " AND NOT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h " +
-				"WHERE h.tenant_id=p.tenant_id AND h.page_id=p.id AND h.resolved_at IS NULL)"
-		}
-		args = append(args, wikiMCPMaxPages+1)
-		if err := tx.Raw(query+" ORDER BY p.id LIMIT ?", args...).
-			Scan(&pages).Error; err != nil {
-			return err
-		}
-		if len(pages) > wikiMCPMaxPages {
-			return ErrWikiMCPUnverified
-		}
-		for _, page := range pages {
-			// The candidate proof is a private internal verification phase for
-			// this exact page ID in this exact transaction. Bind a restricted
-			// page-read guard for the duration of verifyWikiProof so the
-			// whole-KB legacy source predicate does not mask a page whose own
-			// contributors are healthy; the returned browser context installs
-			// the full revalidating guard below.
-			pageDigest := wikiPageDigest(page)
-			active := true
-			var phased context.Context
-			guard := func(db *gorm.DB, knowledge, target string, row *types.WikiPage) error {
-				if !active || db == nil || db.Statement == nil || db.Statement.Context != phased ||
-					knowledge != "" || target != kb || row == nil || row.ID != page.ID ||
-					wikiPageDigest(row) != pageDigest {
-					return types.ErrLegacySourceRestricted
-				}
-				return nil
-			}
-			phased = types.WithWikiProducerRestrictedPageReadGuard(tx.Statement.Context, kb, page.ID, guard)
-			err := func() error {
-				defer func() { active = false }()
-				return verifyWikiProof(tx.WithContext(phased), page, proof, false, nil)
-			}()
-			if errors.Is(err, ErrWikiMCPUnverified) {
-				partial = true
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			ids = append(ids, page.ID)
-			versions[page.ID] = pageDigest
-		}
-		return nil
-	})
-	if err != nil {
-		return ctx, err
-	}
 	var readsMu sync.Mutex
 	reads := map[string]string{}
 	guard := func(db *gorm.DB, knowledge, target string, page *types.WikiPage) error {
@@ -170,7 +95,75 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 		}
 		return nil
 	}
-	ctx = types.WithWikiVerifiedPageReadGuard(ctx, kb, ids, guard)
+	sealedBase := ctx
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return types.WithWikiAssetMetadataSnapshot(tx.Statement.Context, tx, func(scoped context.Context) error {
+			work := tx.WithContext(scoped)
+			anchor, err := wikiPageReadProof(work, kb, nil)
+			if err != nil {
+				return err
+			}
+			if anchor.Tenant != tenant {
+				return types.ErrLegacySourceRestricted
+			}
+			selection, captured, err := selectWikiDocumentInputs(work, kb, tenant)
+			if err != nil {
+				return err
+			}
+			proof = captured
+			partial = len(selection.Skipped) > 0
+			var pages []*types.WikiPage
+			// Private candidates are not reads authorized for the caller. Keep
+			// unresolved-hold, tenant and soft-delete limits; every candidate
+			// must pass the genuine verifyWikiProof below before its ID enters
+			// the returned verified scope. No body leaves this transaction.
+			query := "SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=? " +
+				"AND p.deleted_at IS NULL"
+			args := []any{tenant, kb}
+			if types.AssetLifecycleGuardsEnabled(work) {
+				query += " AND NOT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h " +
+					"WHERE h.tenant_id=p.tenant_id AND h.page_id=p.id AND h.resolved_at IS NULL)"
+			}
+			args = append(args, wikiMCPMaxPages+1)
+			if err := work.Raw(query+" ORDER BY p.id LIMIT ?", args...).
+				Scan(&pages).Error; err != nil {
+				return err
+			}
+			if len(pages) > wikiMCPMaxPages {
+				return ErrWikiMCPUnverified
+			}
+			for _, page := range pages {
+				pageDigest := wikiPageDigest(page)
+				// The candidate callback only inspects this exact page's
+				// metadata check in an expiring phase; it mints no authority.
+				if err := types.WithBrowserCandidatePageProof(work, page, func(candidate *gorm.DB) error {
+					return verifyWikiProof(candidate, page, proof, false, nil)
+				}); err != nil {
+					if errors.Is(err, ErrWikiMCPUnverified) {
+						partial = true
+						continue
+					}
+					return err
+				}
+				// Only after the genuine verifier accepts the page does the
+				// fixed sealed-proof issuer independently validate this exact
+				// affected page's receipt/seal/source/epoch/navigation/hold
+				// proof and extend the sealed receipt. Failed pages never seal.
+				sealed, err := types.SealVerifiedBrowserPageProof(sealedBase, work, tenant, kb, page)
+				if err != nil {
+					return err
+				}
+				sealedBase = sealed
+				ids = append(ids, page.ID)
+				versions[page.ID] = pageDigest
+			}
+			return nil
+		}, access.WikiReadIdentity)
+	})
+	if err != nil {
+		return ctx, err
+	}
+	ctx = types.WithSealedVerifiedBrowserPageReadGuard(sealedBase, kb, ids, guard)
 	types.RecordLegacyCandidateRead(ctx, kb)
 	if partial {
 		types.RecordLegacyReadExclusion(ctx)

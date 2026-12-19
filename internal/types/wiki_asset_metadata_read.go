@@ -83,19 +83,15 @@ func checkWikiAssetMetadataPage(db *gorm.DB, p *WikiPage) error {
 		return err
 	}
 	if db.Name() == "sqlite" {
-		// A server-issued verified page-read guard proved this exact page's
-		// current provenance and source closure before allowlisting it. The
-		// ordinary verified-page guard revalidates each returned page after
-		// this check; only exact same-KB allowlisted page IDs may pass here.
-		if scope, ok := db.Statement.Context.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead); ok && scope.Guard != nil && scope.PageRestricted && scope.KB == p.KnowledgeBaseID {
-			ids := scope.PageIDs
-			if scope.GenerationPages != nil {
-				ids = scope.GenerationPages()
-			}
-			for _, id := range ids {
-				if id == p.ID && id != "" {
-					return nil
-				}
+		// Only a genuinely sealed metadata-proof receipt for this exact
+		// pool/tenant/KB/page and Go row digest admits an affected row here.
+		// Exported callback guard constructors never mint that receipt. A
+		// private candidate-verification phase covers only that exact page
+		// inside the owner transaction and expires before any output.
+		if goDigest, dgErr := WikiAssetMetadataGoDigest(p); dgErr == nil {
+			if sealedBrowserProofAllowsValid(db, p.KnowledgeBaseID, p.ID, p.TenantID, goDigest) ||
+				browserCandidateMetadataAllows(db, p) {
+				return nil
 			}
 		}
 		selected, ok := db.Statement.Context.Value(wikiMetadataSelectedKey{}).(*wikiMetadataSelected)

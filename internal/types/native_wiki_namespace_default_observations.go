@@ -209,16 +209,23 @@ type NativeDefaultLegacyCopyPlan struct {
 // VerifyD1CopyPlan and CloneUnderPlan rebuild the same bounded descriptor
 // under the owner locks; three descriptor buffers plus three dedupe maps
 // cover Bind, Verify and Clone. Every buffer is preallocated at the fixed
-// 4096 ceiling (no append growth), each identity slot budgets 48 bytes for
-// the struct slice element and 64 bytes per dedupe-map slot, plus a fixed
-// 4096-byte plan/header allowance. Maximum live buffers: 3 descriptor
-// tables + 3 dedupe maps (sequential, never more than one live at a time per
-// call because each is released before the next step), cumulative at most 3
-// per walk. All within the frozen 32 MiB encoded cap.
+// 4096 ceiling (no append growth). The 48-byte identity slot allowance covers
+// the 32-byte NativeWikiNamespaceD1Identity slice element with margin. The
+// 128-byte dedupe slot allowance covers the pinned Go 1.26.11 amd64 runtime's
+// requested Swiss-map cost (~82.1 bytes/requested entry: 40-byte key slot due
+// to trailing zero-size element rounding, eager 4096-hint capacity of eight
+// 1024-slot tables = eight 41,984-byte group arrays, map/table/directory
+// headers) as well as its 8 KiB span-rounded cost (~96.1 bytes/entry); it is
+// a reservation allowance, not a claim about total Go/RSS memory. A fixed
+// 4096-byte plan/header allowance covers headers. Maximum live buffers: 3
+// descriptor tables + 3 dedupe maps (sequential, never more than one live at a
+// time per call because each is released before the next step), cumulative at
+// most 3 per walk. The total 2,166,784-byte reservation stays inside the
+// unchanged 32 MiB encoded cap.
 const (
 	D1CopyPlanMaxIdentities       = 4096
 	D1CopyPlanDescriptorSlotBytes = 48
-	D1CopyPlanDedupeSlotBytes     = 64
+	D1CopyPlanDedupeSlotBytes     = 128
 	D1CopyPlanDescriptorBuffers   = 3
 	D1CopyPlanWorkingBytes        = uint64(D1CopyPlanDescriptorBuffers)*uint64(D1CopyPlanMaxIdentities)*(D1CopyPlanDescriptorSlotBytes+D1CopyPlanDedupeSlotBytes) + 4096
 )
