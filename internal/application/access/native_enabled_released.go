@@ -130,7 +130,6 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 	if !issued || !admitted || db.Statement.DB != db || generation != tok.ActiveGeneration() || !rootCausal {
 		return false, types.ErrNativeWikiNamespaceD1
 	}
-	println("PROBE started kind", int(kind), "parentSlot", int(slot), "admitted", admitted)
 	s := p.state
 	s.mu.Lock()
 	// A nested released request inside an active enabled released call (for
@@ -396,28 +395,27 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 		r.pendingNested != nil || r.viewCount >= uint8(len(r.views)) {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	// Closed nesting grammar: a nested released guard reached from the live
-	// top-level call: Source nests Private/Handoff/Owner, Private nests
-	// Owner. A nested body reached from an admitted walk-root-derived
-	// traversal/loop view may re-enter Source (document loop) or Private/
-	// Alive (metadata loop) or Handoff.
-	parentPin, pslot, _, pcausal, padmitted, _, pissued := tok.IssuedViewInfo(witness.Parent())
-	println("PROBE admit nested c.rkind", int(r.kind), "kind", int(kind), "parentSlot", int(pslot), "pissued", pissued, "padmitted", padmitted, "pcausal", pcausal)
-	_ = parentPin
-	fromLoop := pIssuedGuardLoop(tok, witness.Parent())
-	println("PROBE fromLoop", fromLoop)
-	allowed := fromLoop || (r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
-		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff || kind == types.NativeWikiNamespaceD1ReleasedOwner))
-	if !allowed {
-		println("PROBE allowed false c.rkind", int(r.kind), "kind", int(kind), "pslot", int(pslot))
+	// Closed nesting grammar for a guard body reached inside the active
+	// released walk: a view derived directly from the walk root or from a
+	// fixed traversal loop view may open any released guard body; otherwise a
+	// nested call view may open only its fixed children (Source -> Private/
+	// Handoff/Owner, Private -> Owner).
+	fromRootOrLoop := pIssuedGuardLoop(tok, witness.Parent())
+	nestedAllowed := fromRootOrLoop ||
+		(r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
+			(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff || kind == types.NativeWikiNamespaceD1ReleasedOwner)) ||
+		(r.kind == types.NativeWikiNamespaceD1ReleasedPrivate && kind == types.NativeWikiNamespaceD1ReleasedOwner)
+	if !nestedAllowed {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	parentKind := r.kind
 	if kind == types.NativeWikiNamespaceD1ReleasedOwner {
 		parentKind = types.NativeWikiNamespaceD1ReleasedPrivate
 	}
+	if fromRootOrLoop {
+		parentKind = 0
+	}
 	if !tok.AdmitNestedChild(db, kind, parentKind) {
-		println("PROBE nested admit fail2")
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if r.viewCount < uint8(len(r.views)) {
@@ -434,11 +432,14 @@ func pIssuedGuardLoop(tok *types.NativeEnabledReleasedToken, db *gorm.DB) bool {
 	if tok == nil || db == nil {
 		return false
 	}
-	parent, _, slot, _, admitted, _, ok := tok.IssuedViewInfo(db)
-	if !ok || !admitted || parent == nil || parent != tok.WalkRoot() {
+	parent, _, slot, causal, admitted, _, ok := tok.IssuedViewInfo(db)
+	if !ok || !admitted || !causal {
 		return false
 	}
-	return slot == 2 || slot == 3
+	if db == tok.WalkRoot() {
+		return true
+	}
+	return slot == 2 || slot == 3 && (parent == nil || parent == tok.WalkRoot())
 }
 
 // NativeEnabledD1AdmitBodyView is the nominal admission for a released guard
