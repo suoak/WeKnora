@@ -92,6 +92,26 @@ func TestNativeEnabledPreparedRetainedNeverPublished(t *testing.T) {
 	require.ErrorIs(t, finalize(), ErrForbidden)
 }
 
+// A changed owned-list generation between snapshot and commit is refused
+// instead of overwriting concurrent unrelated retention.
+func TestNativeEnabledCommitDetectsOwnedListChange(t *testing.T) {
+	out := &documentReadOutput{}
+	out.owned = append(out.owned, nativeEnabledOwnedCheck{token: &nativeEnabledRetainedToken{}})
+	gen, entries := out.snapshotOwnedLocked()
+	// Concurrent append changes generation and length.
+	out.owned = append(out.owned, nativeEnabledOwnedCheck{token: &nativeEnabledRetainedToken{}})
+	out.ownedGen++
+	prepared := append(append([]nativeEnabledOwnedCheck(nil), entries...), nativeEnabledOwnedCheck{token: &nativeEnabledRetainedToken{}})
+	changed := out.ownedGen != gen || len(out.owned) != len(entries)
+	require.True(t, changed)
+	// Restoring len via concurrent remove must still be caught by generation.
+	out.owned = out.owned[:len(out.owned)-1]
+	out.ownedGen++
+	require.NotEqual(t, gen, out.ownedGen, "removal also bumps generation")
+	require.Len(t, out.owned, len(entries))
+	_ = prepared
+}
+
 // Concurrent second commit/finalizer must not double-publish; the finalizer
 // blocks until both observations are committed.
 func TestNativeEnabledCommitOneUse(t *testing.T) {

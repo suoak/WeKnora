@@ -197,6 +197,13 @@ type nativeEnabledOwnedCheck struct {
 	check func() error
 }
 
+// snapshotOwnedLocked captures the exact owned-list generation and entries.
+// Any concurrent append/removal increments ownedGen so a commit prepared
+// against a stale snapshot must refuse instead of overwriting.
+func (out *documentReadOutput) snapshotOwnedLocked() (uint64, []nativeEnabledOwnedCheck) {
+	return out.ownedGen, append([]nativeEnabledOwnedCheck(nil), out.owned...)
+}
+
 // Non-zero size so distinct token allocations have distinct addresses and
 // exact-token comparison cannot alias.
 type nativeEnabledRetainedToken struct{ _ byte }
@@ -288,14 +295,18 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 		return err
 	}
 	var preparedOwned []nativeEnabledOwnedCheck
+	var snapshotGen uint64
+	var snapshotEntries []nativeEnabledOwnedCheck
 	if out != nil {
 		if out.matches(ctx) != nil {
 			return ErrUnauthorized
 		}
 		out.mu.Lock()
-		preparedOwned = make([]nativeEnabledOwnedCheck, len(out.owned), len(out.owned)+1)
-		copy(preparedOwned, out.owned)
+		gen, entries := out.snapshotOwnedLocked()
 		out.mu.Unlock()
+		snapshotGen, snapshotEntries = gen, entries
+		preparedOwned = make([]nativeEnabledOwnedCheck, len(entries), len(entries)+1)
+		copy(preparedOwned, entries)
 		preparedOwned = append(preparedOwned, nativeEnabledOwnedCheck{token: token, check: check})
 	}
 	// Commit section. Lock order: local legacy reservation mutex (held by
@@ -310,7 +321,20 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 		if err = ctx.Err(); err != nil {
 			return err
 		}
+		// Re-validate the owned-list version and entries under the lock: a
+		// concurrent unrelated retention/removal refuses the commit instead of
+		// silently overwriting it. The owner may retry preparation outside the
+		// critical section with the same parent/caps.
+		if out.ownedGen != snapshotGen || len(out.owned) != len(snapshotEntries) {
+			return ErrNativeWikiNamespaceBusy
+		}
+		for i := range snapshotEntries {
+			if out.owned[i].token != snapshotEntries[i].token {
+				return ErrNativeWikiNamespaceBusy
+			}
+		}
 		out.owned = preparedOwned
+		out.ownedGen++
 	}
 	legacy.ApplyPrepared()
 	legacy.FinishPrepared()

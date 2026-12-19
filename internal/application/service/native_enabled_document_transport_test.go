@@ -207,6 +207,27 @@ func TestB2BEnabledCancelDuringFreshPhaseSuppressesOutput(t *testing.T) {
 	require.Equal(t, beforeBytes, afterBytes)
 }
 
+func TestB2BEnabledRetainedFinalizerRefusesDriftAfterCommit(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	ctx, finalize, err := access.WithDocumentReadOutput(base)
+	require.NoError(t, err)
+	ctx = types.WithLegacyReadScope(ctx)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, err := s.readNativeEnabledKnowledgeByID(ctx, "public-two-doc")
+	require.NoError(t, err)
+	require.NotNil(t, actual)
+	require.Zero(t, pool.Stats().InUse)
+	// Drift the credential or user activity after the read committed; the
+	// retained closure revalidates through the fixed bounded fresh lease and
+	// must refuse rather than trust the earlier authorization.
+	require.NoError(t, db.Exec(`UPDATE users SET is_active=false WHERE id='A'`).Error)
+	require.Error(t, finalize())
+	require.Zero(t, pool.Stats().InUse)
+}
+
 func TestB2BEnabledMissingKnowledgeBaseRefusesWithoutOutput(t *testing.T) {
 	s, db, base := b2bActualEnabledFixture(t)
 	require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,parse_status,enable_status,channel) VALUES('orphan-doc',1,'missing-kb','file','orphan','synthetic-local','orphan.txt','completed','enabled','web')`).Error)

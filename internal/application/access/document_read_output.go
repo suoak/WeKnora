@@ -17,6 +17,7 @@ type (
 		credential *types.TenantAPIKeyScope
 		checks     []func() error
 		owned      []nativeEnabledOwnedCheck
+		ownedGen   uint64
 	}
 )
 
