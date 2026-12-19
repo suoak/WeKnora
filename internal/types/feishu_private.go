@@ -340,6 +340,7 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 		return err
 	}
 	owner, err := PrivateKBOwner(db, kb)
+	if err != nil { println("PROBE priv owner err", err.Error()) }
 	println("PROBE priv owner err?", err != nil, "owner", owner)
 	if err != nil {
 		return err
