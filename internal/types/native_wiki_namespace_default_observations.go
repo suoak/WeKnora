@@ -195,6 +195,8 @@ type NativeDefaultLegacyCopyPlan struct {
 	shape           [7]uint64
 	count           uint64
 	bytes           uint64
+	unionShape      [7]uint64
+	unionCount      uint64
 	consumed        bool
 	descriptorBound bool
 	identities      []NativeWikiNamespaceD1Identity
@@ -264,7 +266,10 @@ func measureD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalS
 	}
 	inspect(original)
 	inspect(fork)
-	if count > 4096 || bytes > 32<<20 {
+	// Physical copy footprint is charged fully (never refunded or capped
+	// against the logical union): all original and fork entries are copied
+	// into the union maps.
+	if bytes > 32<<20 {
 		return nil, ErrLegacySourceRestricted
 	}
 	total := [7]uint64{}
@@ -272,9 +277,65 @@ func measureD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalS
 	for i := 0; i < 7; i++ {
 		total[i] = os[i] + fs[i]
 	}
-	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes}
+	// Logical merged union cardinality, computed non-allocating by membership
+	// against the original maps under the held locks. The frozen 4096 bound
+	// applies to the merged union (nativeDefaultUnion.bounded), not to the
+	// physical sum of original+fork copies.
+	union := legacyUnionShape(original, fork)
+	var unionCount uint64
+	for _, n := range union {
+		unionCount += n
+	}
+	if unionCount > 4096 || union[6] != 0 {
+		return nil, ErrLegacySourceRestricted
+	}
+	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes, unionShape: union, unionCount: unionCount}
 	p.self = p
 	return p, nil
+}
+
+// legacyUnionShape returns the per-map sizes of the merged union without
+// allocating, under original -> fork locks. Each fork entry missing from the
+// corresponding original map adds one; fork entries already present (including
+// equal-key/equal-value duplicates) are one logical record.
+func legacyUnionShape(original, fork nativeDefaultLegacyData) [7]uint64 {
+	out := [7]uint64{uint64(len(original.bindings)), uint64(len(original.kb)), uint64(len(original.metadata)), uint64(len(original.documents)), uint64(len(original.handoffs)), uint64(len(original.assets)), uint64(len(original.wiki))}
+	for k := range fork.bindings {
+		if _, ok := original.bindings[k]; !ok {
+			out[0]++
+		}
+	}
+	for k := range fork.kb {
+		if _, ok := original.kb[k]; !ok {
+			out[1]++
+		}
+	}
+	for k := range fork.metadata {
+		if _, ok := original.metadata[k]; !ok {
+			out[2]++
+		}
+	}
+	for k := range fork.documents {
+		if _, ok := original.documents[k]; !ok {
+			out[3]++
+		}
+	}
+	for k := range fork.handoffs {
+		if _, ok := original.handoffs[k]; !ok {
+			out[4]++
+		}
+	}
+	for k := range fork.assets {
+		if _, ok := original.assets[k]; !ok {
+			out[5]++
+		}
+	}
+	for k := range fork.wiki {
+		if _, ok := original.wiki[k]; !ok {
+			out[6]++
+		}
+	}
+	return out
 }
 
 // MeasureD1CopyPlan performs a fully non-allocating scalar measurement under
@@ -424,6 +485,14 @@ func (b *NativeDefaultLegacyObservationBinding) validateD1CopyPlanLocked(p *Nati
 	if nativeDataCopyBytes(original)+nativeDataCopyBytes(fork) != p.bytes || os[0]+os[1]+os[2]+os[3]+os[4]+os[5]+os[6]+fs[0]+fs[1]+fs[2]+fs[3]+fs[4]+fs[5]+fs[6] != p.count {
 		return ErrNativeWikiNamespaceD1
 	}
+	union := legacyUnionShape(original, fork)
+	var unionCount uint64
+	for _, n := range union {
+		unionCount += n
+	}
+	if unionCount != p.unionCount || union != p.unionShape || unionCount > 4096 || union[6] != 0 {
+		return ErrNativeWikiNamespaceD1
+	}
 	if requireDescriptor {
 		rebuilt, err := canonicalD1CopyIdentitiesLocked(original, fork)
 		if err != nil {
@@ -525,6 +594,14 @@ func (p *NativeDefaultLegacyCopyPlan) AffectedIdentityAt(i int) (kind uint8, id 
 	}
 	v := p.identities[i]
 	return v.Kind, v.ID, v.Tenant, true
+}
+
+// UnionCount returns the logical merged union record count (<=4096).
+func (p *NativeDefaultLegacyCopyPlan) UnionCount() uint64 {
+	if p == nil {
+		return 0
+	}
+	return p.unionCount
 }
 
 func (p *NativeDefaultLegacyCopyPlan) ShapeForTest() [7]uint64 {
