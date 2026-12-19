@@ -288,7 +288,7 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 			}
 			db = replaced
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedPrivate, knowledge, kb)
-			println("PROBE priv begin", owned, rootErr != nil)
+			println("PROBE priv begin", owned, rootErr != nil, "kb", kb)
 			if rootErr != nil {
 				println("PROBE priv begin err", rootErr.Error())
 				err = rootErr
@@ -312,13 +312,16 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 
 	started, beginErr := beginNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNPrivateBusiness)
 	if beginErr != nil {
+		println("PROBE priv nbusiness begin err", beginErr.Error())
 		return beginErr
 	}
+	println("PROBE priv nbusiness started", started)
 	if started {
 		defer finishNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNPrivateBusiness, &err)
 	}
 
 	if err := checkNativeWikiKBSourceShape(db, knowledge); err != nil {
+		println("PROBE priv shape err", err.Error())
 		return err
 	}
 	if _, ok := db.Plugins[privateKBGuard]; !ok {
@@ -333,9 +336,11 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 		return nil
 	}
 	if err := CheckEvaluationCorpusRead(db, kb); err != nil {
+		println("PROBE priv eval err", err.Error())
 		return err
 	}
 	owner, err := PrivateKBOwner(db, kb)
+	println("PROBE priv owner err?", err != nil, "owner", owner)
 	if err != nil {
 		return err
 	}
