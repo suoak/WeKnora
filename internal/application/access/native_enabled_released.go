@@ -341,12 +341,14 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	ctx := db.Statement.Context
 	tok := op.releasedTokenFor(ctx)
 	if tok == nil || !tok.Binds(op.legacy) || tok.Frame() != p.state.ctx {
+		println("PROBE admit tokfail", tok == nil)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if kind < types.NativeWikiNamespaceD1ReleasedOwner || kind > types.NativeWikiNamespaceD1ReleasedDenied {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if witness.Slot() == 0 || witness.Kind() != kind || !witness.Matches(db, tok, kind) || witness.Generation() != tok.ActiveGeneration() || witness.Parent() == nil || !witness.RootCausal() {
+		println("PROBE admit witnessfail slot", int(witness.Slot()), "kind", int(kind), "match", witness.Matches(db, tok, kind), "gen", int(witness.Generation()), int(tok.ActiveGeneration()), witness.Parent() == nil, witness.RootCausal())
 		return types.ErrNativeWikiNamespaceD1
 	}
 	dialect := p.provenance.dialect
@@ -359,6 +361,7 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	// fixed causal clone-site slot, and its parent is a fixed traversal loop
 	// view or another admitted call view.
 	if witness.Slot() != releasedGuardSlot(kind) {
+		println("PROBE admit slotfail", int(witness.Slot()), int(kind))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if witness.ParentSlot() == 0 || witness.ParentSlot() == types.ReleasedSlotWalkRoot && witness.Slot() == 0 {
@@ -383,6 +386,7 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 			return types.ErrNativeWikiNamespaceD1
 		}
 		if !tok.AdmitTopLevelChild(db, kind) {
+			println("PROBE admit toplevelfail kind", int(kind), "parentslot", int(witness.ParentSlot()))
 			return types.ErrNativeWikiNamespaceD1
 		}
 		return nil
