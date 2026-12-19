@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -91,6 +92,81 @@ func TestB2BEnabledMissingDocumentRefusesWithoutOutputOrMerge(t *testing.T) {
 	require.Zero(t, pool.Stats().InUse)
 	afterCount, afterBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
 	require.NoError(t, err)
+	require.Equal(t, beforeCount, afterCount)
+	require.Equal(t, beforeBytes, afterBytes)
+}
+
+func TestB2BEnabledParentDeadlineCoversFreshPhase(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	ctx, finalize, err := access.WithDocumentReadOutput(base)
+	require.NoError(t, err)
+	ctx = types.WithLegacyReadScope(ctx)
+	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, err)
+	deadline, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+	defer cancel()
+	// Simulate a fresh original-root attempt that runs past the remaining
+	// parent deadline: the fresh phase runs only after the frame released.
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:b2b_fresh_delay", func(work *gorm.DB) {
+		if work.Statement != nil && types.NativeEnabledFreshChargeOf(work.Statement.Context) != nil {
+			time.Sleep(1600 * time.Millisecond)
+		}
+	}))
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, err := s.readNativeEnabledKnowledgeByID(deadline, "public-two-doc")
+	require.Error(t, err)
+	require.Nil(t, actual)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Zero(t, pool.Stats().InUse)
+	require.ErrorIs(t, finalize(), access.ErrForbidden, "no retained closure or observations are published on parent timeout")
+	afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, checkErr)
+	require.Equal(t, beforeCount, afterCount)
+	require.Equal(t, beforeBytes, afterBytes)
+}
+
+func TestB2BEnabledCancelDuringFreshPhaseSuppressesOutput(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	ctx, finalize, err := access.WithDocumentReadOutput(base)
+	require.NoError(t, err)
+	ctx = types.WithLegacyReadScope(ctx)
+	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, err)
+	cancelCtx, cancel := context.WithCancel(ctx)
+	started := make(chan struct{}, 1)
+	require.NoError(t, db.Callback().Query().Before("gorm:query").Register("test:b2b_fresh_cancel", func(work *gorm.DB) {
+		if work.Statement != nil && types.NativeEnabledFreshChargeOf(work.Statement.Context) != nil {
+			select {
+			case started <- struct{}{}:
+			default:
+			}
+		}
+	}))
+	go func() {
+		<-started
+		cancel()
+	}()
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	actual, err := s.readNativeEnabledKnowledgeByID(cancelCtx, "public-two-doc")
+	require.Error(t, err)
+	require.Nil(t, actual)
+	require.ErrorIs(t, err, context.Canceled)
+	// A canceled driver connection is closed asynchronously by database/sql;
+	// wait a bounded time for the pool to report zero in-use connections.
+	deadline := time.Now().Add(2 * time.Second)
+	for pool.Stats().InUse != 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	require.Zero(t, pool.Stats().InUse)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	require.ErrorIs(t, finalize(), access.ErrForbidden)
+	afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, checkErr)
 	require.Equal(t, beforeCount, afterCount)
 	require.Equal(t, beforeBytes, afterBytes)
 }

@@ -292,6 +292,9 @@ func (r *nativeEnabledKBRead) GetKnowledgeBaseByID(ctx context.Context, id strin
 		return nil, err
 	}
 	defer finishNativeEnabledRead(call, &result, &err)
+	if err = access.BindNativeEnabledKBFlags(call, r.original.contentClocks, r.original.contentDocuments, r.original.contentEntries); err != nil {
+		return nil, err
+	}
 	return (&nativeNKBRead{original: r.original, frame: r.frame, clocks: r.original.contentClocks, documents: r.original.contentDocuments, entries: r.original.contentEntries}).readD1KB(call.ReadContext(), id)
 }
 

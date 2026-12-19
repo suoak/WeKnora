@@ -188,22 +188,64 @@ func restoreNativeEnabledOutput(ctx context.Context, orig *documentReadOutput) c
 	return context.WithValue(ctx, documentReadOutputKey{}, orig)
 }
 
-// outputBoundaryRollback returns a rollback that removes a single closure
-// added to the original output boundary after base was observed. It is used
-// only when a bounded post-registration step fails before output publication.
-func outputBoundaryRollback(ctx context.Context) func() {
-	out, ok := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
-	if !ok || out == nil {
-		return func() {}
+// nativeEnabledOwnedCheck is a retained revalidation closure with an exact
+// unique token. Removal targets only the token, never a saved slice length,
+// so preexisting or concurrent unrelated checks are preserved.
+type nativeEnabledOwnedCheck struct {
+	token *nativeEnabledRetainedToken
+	check func() error
+}
+
+type nativeEnabledRetainedToken struct{}
+
+// retainOriginalEnabledGrant revalidates the fresh original-root grant
+// immediately (the same RetainForOutput immediate check) and appends one
+// owned closure under the exact output boundary object. The owned closure
+// revalidates once under the same remaining parent deadline and then
+// releases the parent timer. Removal targets only the exact token.
+func retainOriginalEnabledGrant(ctx context.Context, grant NativeEnabledOriginalRetain, release func()) (*nativeEnabledRetainedToken, func(), error) {
+	if grant == nil {
+		return nil, nil, ErrForbidden
+	}
+	if err := grant.Revalidate(ctx); err != nil {
+		return nil, nil, err
+	}
+	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
+	if out == nil {
+		return nil, nil, nil
+	}
+	if out.matches(ctx) != nil {
+		return nil, nil, ErrUnauthorized
+	}
+	token := &nativeEnabledRetainedToken{}
+	once := true
+	check := func() error {
+		if once {
+			once = false
+			if release != nil {
+				defer release()
+			}
+		}
+		return grant.Revalidate(ctx)
 	}
 	out.mu.Lock()
-	before := len(out.checks)
+	out.owned = append(out.owned, nativeEnabledOwnedCheck{token: token, check: check})
 	out.mu.Unlock()
-	return func() {
+	remove := func() {
 		out.mu.Lock()
-		if len(out.checks) > before {
-			out.checks = out.checks[:before]
+		for i := range out.owned {
+			if out.owned[i].token == token {
+				out.owned = append(out.owned[:i], out.owned[i+1:]...)
+				break
+			}
 		}
 		out.mu.Unlock()
 	}
+	return token, remove, nil
+}
+
+// NativeEnabledOriginalRetain is the minimal opaque original-root grant
+// surface: immediate revalidation and the final revalidation closure.
+type NativeEnabledOriginalRetain interface {
+	Revalidate(context.Context) error
 }

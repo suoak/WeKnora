@@ -13,6 +13,8 @@ var ErrLegacySourceRestricted = errors.New("Feishu source access requires verifi
 
 const legacyReadGuardSetting = "knowhub.feishu_legacy_read_guard"
 
+type nativeEnabledFreshChargedKey struct{}
+
 type legacyReadGuardPlugin struct {
 	filter                            func(*gorm.DB)
 	nativeQuery, nativeRow, nativeRaw func(*gorm.DB)
@@ -28,6 +30,13 @@ func (p *legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 	filter := func(tx *gorm.DB) {
 		if tx.Statement == nil {
 			return
+		}
+		if charge := NativeEnabledFreshChargeOf(tx.Statement.Context); charge != nil && func() bool { _, loaded := tx.Statement.Settings.Load(nativeEnabledFreshChargedKey{}); return !loaded }() {
+			tx.Statement.Settings.Store(nativeEnabledFreshChargedKey{}, true)
+			if err := charge.NativeEnabledFreshAttempt(tx.Statement.Context); err != nil {
+				_ = tx.AddError(err)
+				return
+			}
 		}
 		// A private closed execution must pass its gate before ANY legacy
 		// bypass. This only restricts execution; it grants no source access.

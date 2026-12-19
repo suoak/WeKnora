@@ -517,6 +517,20 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1HeaderDone(db *gorm.DB, h types.Nati
 		if outer.kind != types.NativeWikiNamespaceD1KnowledgeBase || outer.material || outer.headerOpen {
 			return fail(types.ErrNativeWikiNamespaceD1)
 		}
+		slot := 0
+		if t.kind == types.NativeWikiNamespaceD1KnowledgeBaseAddition {
+			slot = 1
+		}
+		if c.n.enabledClockRecords[slot].set {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
+		c.n.enabledClockRecords[slot] = nativeEnabledClockRecordState{
+			set: true, record: types.NativeEnabledD1KBClockRecord{Count: t.header.Count, MaxRowBytes: t.header.MaxRowBytes, TotalBytes: t.header.TotalBytes},
+			fenced: t.fenced, ordinal: t.predicate.Ordinal, header: t.header,
+		}
+		if t.header.Count == 0 && !t.fenced {
+			return fail(types.ErrNativeWikiNamespaceD1)
+		}
 		outer.aliasBytes += h.TotalBytes
 		c.n.d1 = c.n.d1[:len(c.n.d1)-1]
 	}

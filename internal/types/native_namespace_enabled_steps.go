@@ -137,7 +137,7 @@ type NativeEnabledDocumentComposition interface {
 // register it through the original RetainForOutput path after full success.
 type NativeEnabledOriginalGrant interface {
 	PlainObservation() NativeEnabledDocumentObservation
-	RetainForOutput(context.Context) error
+	Revalidate(context.Context) error
 }
 
 type NativeEnabledKnowledgeRead interface {
@@ -266,6 +266,30 @@ type NativeEnabledDocumentIdentityRead interface {
 type NativeEnabledIdentitySet struct {
 	Original [12]any
 	Active   [12]any
+}
+
+// NativeEnabledFreshCharge is a deny/charge-only runtime counter for the
+// fresh original-root phase that runs after the enabled frame released. It
+// grants nothing and is consulted only by the trusted bootstrap filter.
+type NativeEnabledFreshCharge interface {
+	NativeEnabledFreshAttempt(context.Context) error
+}
+
+type nativeEnabledFreshChargeKey struct{}
+
+// WithNativeEnabledFreshCharge attaches the charge-only observer used by the
+// fixed bootstrap filter for the fresh original-root phase. It never
+// replaces the original scope, policy, credential or context identity.
+func WithNativeEnabledFreshCharge(ctx context.Context, charge NativeEnabledFreshCharge) context.Context {
+	return context.WithValue(ctx, nativeEnabledFreshChargeKey{}, charge)
+}
+
+func NativeEnabledFreshChargeOf(ctx context.Context) NativeEnabledFreshCharge {
+	if ctx == nil {
+		return nil
+	}
+	charge, _ := ctx.Value(nativeEnabledFreshChargeKey{}).(NativeEnabledFreshCharge)
+	return charge
 }
 
 // NativeEnabledDocumentObservation is a plain copy of the values in one

@@ -94,6 +94,16 @@ func (p *nativeA0Pool) NativeEnabledD1TerminalScanBegin(terminal types.NativeWik
 	if c.n.id == "" || c.n.kb == "" || c.n.tenant == 0 {
 		return zero, types.ErrNativeWikiNamespaceD1
 	}
+	// The optional original tenant predicate is caller-supplied plain data:
+	// it is admitted only when it equals the owner-persisted identity and the
+	// caller's original tenant, and only when it is the same value that was
+	// bound to the terminal before MaterialBegin.
+	if op.persisted.Count != 1 || c.n.tenant != op.persisted.Tenant || c.n.tenant != types.CallerFromContext(op.base).TenantID {
+		return zero, types.ErrNativeWikiNamespaceD1
+	}
+	if tenant != nil && *tenant != c.n.tenant {
+		return zero, types.ErrNativeWikiNamespaceD1
+	}
 	parent := p.provenance.n.d1
 	if parent.owner != op.owner || parent.lifetimes == 0 || parent.phase != types.NativeWikiNamespaceD1PhaseFrame && parent.phase != types.NativeWikiNamespaceD1PhaseFresh ||
 		len(c.n.causes) != 0 {
@@ -255,6 +265,9 @@ func (p *nativeA0Pool) NativeEnabledD1KBTerminalScanBegin(terminal types.NativeW
 		t.predicate.Kind != t.kind || t.predicate.Count != t.header.Count || t.header.Count == 0 && !t.fenced || t.clockKinds > 3 {
 		return zero, types.ErrNativeWikiNamespaceD1
 	}
+	if err := p.enabledKBOptionsLocked(c, opts, t); err != nil {
+		return zero, err
+	}
 	pin := t.enabled
 	if pin == nil || pin.terminal != terminal || pin.kind != types.NativeWikiNamespaceD1KnowledgeBase || pin.ctx != ctx || pin.db != view ||
 		pin.db == frame || pin.db == op.owner.frame || !types.CheckNativeEnabledD1ConcreteTerminal(terminal, frame, pin.db, ctx, types.NativeWikiNamespaceD1KnowledgeBase, false) ||
@@ -263,7 +276,8 @@ func (p *nativeA0Pool) NativeEnabledD1KBTerminalScanBegin(terminal types.NativeW
 		pin.db.Config == frame.Config || frame.Statement == nil || frame.Statement.Context != p.state.ctx || c.ctx != ctx {
 		return zero, types.ErrNativeWikiNamespaceD1
 	}
-	if c.n.kb == "" || c.n.tenant == 0 || c.n.kb != op.persisted.KB || c.n.tenant != op.persisted.Tenant || op.persisted.Count != 1 {
+	if c.n.kb == "" || c.n.tenant == 0 || c.n.kb != op.persisted.KB || c.n.tenant != op.persisted.Tenant || op.persisted.Count != 1 ||
+		c.n.tenant != types.CallerFromContext(op.base).TenantID {
 		return zero, types.ErrNativeWikiNamespaceD1
 	}
 	if (opts.Clocks && t.header.Count > 0) != (t.clockKinds&1 != 0) || (opts.Documents && t.header.Count > 0) != (t.clockKinds&2 != 0) {

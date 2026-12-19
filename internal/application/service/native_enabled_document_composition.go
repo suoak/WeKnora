@@ -116,12 +116,50 @@ func (c *nativeEnabledDocumentComposition) NativeEnabledOriginalReads() types.Na
 }
 
 // AuthorizeNativeEnabledOriginalDocument performs the fresh original-root
-// authorization with the original enabled policy and DocumentReader. The grant
-// stays opaque to the service; access compares its plain observation with the
-// active frame receipt and retains only the original grant on success.
+// authorization with the original enabled policy and DocumentReader. The
+// returned opaque grant carries only the plain observation for comparison and
+// a fixed revalidation that re-authorizes through the same original reader and
+// compares the complete resulting observation.
 func (c *nativeEnabledDocumentComposition) AuthorizeNativeEnabledOriginalDocument(ctx context.Context, kb, doc string) (types.NativeEnabledOriginalGrant, error) {
 	if c == nil || c.service == nil || c.policy == nil || c.policy != c.service.documentACL || !c.policy.enabled || c.policy.reader == nil || kb == "" || doc == "" {
 		return nil, access.ErrForbidden
 	}
-	return c.policy.reader.Authorize(ctx, kb, doc, types.DocumentRead)
+	grant, err := c.policy.reader.Authorize(ctx, kb, doc, types.DocumentRead)
+	if err != nil {
+		return nil, err
+	}
+	if grant == nil {
+		return nil, access.ErrForbidden
+	}
+	obs := grant.PlainObservation()
+	return &nativeEnabledOriginalGrant{policy: c.policy, kb: kb, doc: doc, obs: obs}, nil
+}
+
+type nativeEnabledOriginalGrant struct {
+	policy     *DocumentReadPolicy
+	kb, doc    string
+	obs        types.NativeEnabledDocumentObservation
+}
+
+func (g *nativeEnabledOriginalGrant) PlainObservation() types.NativeEnabledDocumentObservation {
+	if g == nil {
+		return types.NativeEnabledDocumentObservation{}
+	}
+	return g.obs
+}
+
+// Revalidate re-authorizes through the same original enabled reader and
+// compares the complete plain observation with the captured original grant.
+func (g *nativeEnabledOriginalGrant) Revalidate(ctx context.Context) error {
+	if g == nil || g.policy == nil || g.policy.reader == nil || g.doc == "" || g.kb == "" {
+		return access.ErrForbidden
+	}
+	fresh, err := g.policy.reader.Authorize(ctx, g.kb, g.doc, types.DocumentRead)
+	if err != nil {
+		return err
+	}
+	if fresh == nil || !access.NativeEnabledObservationMatches(g.obs, fresh.PlainObservation()) {
+		return access.ErrForbidden
+	}
+	return nil
 }

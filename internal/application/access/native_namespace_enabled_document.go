@@ -25,9 +25,9 @@ type nativeEnabledDocumentOperation struct {
 	persisted     types.NativeEnabledDocumentIdentity
 	ledger        *nativeD1NamespaceParent
 	legacy        *types.NativeDefaultLegacyObservationBinding
-	documentStamp string
-	request       context.Context
-	firstFailure  *nativeEnabledDiagnosticError
+	documentStamp               string
+	freshAttempts               uint64
+	firstFailure                *nativeEnabledDiagnosticError
 	frameOutput   *documentReadOutput
 	grantSink     *nativeEnabledGrantSink
 }
@@ -1146,7 +1146,10 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 		return &types.WikiMetadataReadBudgetError{}
 	}
 	op.ledger.lifetimes++
-	limited, cancel := context.WithTimeout(ctx, 2*time.Second)
+	// The parent operation context owns the single original 2s deadline. The
+	// frame attaches only a cancel-only local child so closing the frame never
+	// resets or extends the remaining original parent deadline.
+	limited, cancel := context.WithCancel(ctx)
 	life, endLife := context.WithCancel(context.Background())
 	state := &nativeA0State{phase: nativeA0Constructing, token: &nativeA0Token{1}, cancel: cancel,
 		d1:       op.ledger,
@@ -1229,9 +1232,21 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	requestCtx := ctx
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
+	parentCtx, parentCancel := context.WithTimeout(ctx, 2*time.Second)
+	ctx = parentCtx
+	parentReleased := false
+	releaseParent := func() {
+		if !parentReleased {
+			parentReleased = true
+			parentCancel()
+		}
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			releaseParent()
+		}
+	}()
 	if err := types.CheckNativeEnabledDocumentContext(ctx); err != nil {
 		return nil, err
 	}
@@ -1294,7 +1309,7 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err = ledger.reserveEncoded(4*bytes + 1024*count + 4096); err != nil {
 		return nil, err
 	}
-	op := &nativeEnabledDocumentOperation{composition: composition, root: root, base: ctx, request: requestCtx, id: id, ledger: ledger, legacy: legacy}
+	op := &nativeEnabledDocumentOperation{composition: composition, root: root, base: ctx, id: id, ledger: ledger, legacy: legacy}
 	if err = op.openFrame(fork); err != nil {
 		return nil, op.diagnose(4, 0, nil, err)
 	}
@@ -1360,12 +1375,6 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	// parent ledger before it runs. The full contract bounds are reserved up
 	// front: CheckReleased plus one fresh original Authorize (110) and the
 	// original RetainForOutput immediate revalidation (110).
-	charge := func(queries uint64) error {
-		if err := op.chargeFreshPhase(queries); err != nil {
-			return op.diagnose(7, 1, op.owner.frame, err)
-		}
-		return nil
-	}
 	if err = op.base.Err(); err != nil {
 		return nil, err
 	}
@@ -1377,19 +1386,15 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	// Scratch fresh-root validation of the complete original+fork union only
 	// after confirmed release. It never mutates the original observations.
-	if err = charge(5); err != nil {
-		return nil, err
-	}
-	if err = legacy.CheckReleased(root, op.base); err != nil {
+	releasedCtx := restoreNativeEnabledOutput(types.WithNativeEnabledFreshCharge(op.base, op), originalEnabledOutput(op.base))
+	if err = legacy.CheckReleased(root, releasedCtx); err != nil {
 		return nil, err
 	}
 	// Fresh original-root reauthorization through the original policy/reader
 	// and original authority/credentials. Scratch legacy scope keeps these
 	// original-root reads from mutating the original request observations.
-	freshCtx := restoreNativeEnabledOutput(types.WithLegacyReadScope(op.request), originalEnabledOutput(op.request))
-	if err = charge(110); err != nil {
-		return nil, err
-	}
+	freshCtx := restoreNativeEnabledOutput(types.WithLegacyReadScope(op.base), originalEnabledOutput(op.base))
+	freshCtx = types.WithNativeEnabledFreshCharge(freshCtx, op)
 	original, err := composition.AuthorizeNativeEnabledOriginalDocument(freshCtx, receipt.KB, id)
 	if err != nil {
 		return nil, err
@@ -1397,56 +1402,76 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if original == nil || !NativeEnabledObservationMatches(receipt, original.PlainObservation()) {
 		return nil, ErrForbidden
 	}
-	// Register only the original-root grant through the original path. The
-	// rollback removes that single closure if the final atomic merge refuses.
-	if err = charge(110); err != nil {
+	// Register only the original-root grant through the original retained
+	// output path: immediate revalidation plus one exact-token owned closure.
+	// The token removal runs if any later prepare/cancel/stamp/merge step
+	// refuses, restoring the original checks unchanged.
+	token, removeRetained, err := retainOriginalEnabledGrant(freshCtx, original, releaseParent)
+	if err != nil {
 		return nil, err
 	}
-	rollback := outputBoundaryRollback(freshCtx)
-	if err = original.RetainForOutput(freshCtx); err != nil {
-		return nil, err
-	}
+	mergeCommitted := false
+	defer func() {
+		if !mergeCommitted {
+			removeRetained()
+		}
+	}()
 	prepared, err := types.PrepareNativeNamespaceLegacyUnion(op.legacy)
 	if err != nil {
-		rollback()
 		return nil, err
 	}
 	if err = types.PrepareNativeNamespaceLegacyMerge(prepared); err != nil {
-		rollback()
 		return nil, err
 	}
 	// Cancellation is checked after all blocking locks and before either
 	// observation assignment; no DB or callback runs while locks are held.
 	if err = op.base.Err(); err != nil {
 		prepared.AbortPrepared()
-		rollback()
 		return nil, err
 	}
 	prepared.ApplyPrepared()
 	prepared.FinishPrepared()
+	mergeCommitted = true
+	if token != nil {
+		// The registered original retained closure owns the parent deadline
+		// release at finalization; the parent timer is the exact remaining
+		// original 2s operation deadline created once at entry.
+		committed = true
+	} else {
+		releaseParent()
+		committed = true
+	}
 	return row, nil
 }
 
-// chargeFreshPhase reserves the cumulative parent budget for the fresh
-// original-root validation/reauthorization after the sole owner released.
-func (op *nativeEnabledDocumentOperation) chargeFreshPhase(queries uint64) error {
+// NativeEnabledFreshAttempt is the trusted-filter runtime charge for each
+// actual fresh original-root Query/Row attempt. Each attempt is charged
+// against the same cumulative parent ledger before its driver call; when the
+// frozen 512-query parent cap would be exceeded the attempt is refused. This
+// charges attempts, not scan/hydration allocations, which remain bounded by the
+// original query caps and the parent raw/encoded/affected limits.
+func (op *nativeEnabledDocumentOperation) NativeEnabledFreshAttempt(ctx context.Context) error {
 	if op == nil || op.ledger == nil || op.owner == nil || op.owner.state == nil {
 		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	if ctx == nil || ctx.Err() != nil {
+		return context.Canceled
 	}
 	s := op.owner.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := op.ledger
-	if d.queries+queries > d.queryCeiling() {
+	if d.queries >= d.queryCeiling() {
 		return &types.WikiMetadataReadBudgetError{}
 	}
-	if err := d.reserve(256*queries, queries); err != nil {
+	if err := d.reserve(2048, 1); err != nil {
 		return err
 	}
-	if err := d.reserveEncoded(256*queries + 1024); err != nil {
+	if err := d.reserveEncoded(512); err != nil {
 		return err
 	}
-	d.queries += queries
+	op.freshAttempts++
+	d.queries++
 	return nil
 }
 
