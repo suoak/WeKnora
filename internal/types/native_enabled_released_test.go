@@ -393,7 +393,7 @@ func TestNativeEnabledReleasedCopyPlanFlagsAndConcurrentConsume(t *testing.T) {
 	require.NoError(t, err)
 	_, err = b2.Fork(ctx2)
 	require.NoError(t, err)
-	recordLegacyReadExclusion(ctx2)
+	RecordLegacyReadExclusion(ctx2)
 	_, err = b2.MeasureD1CopyPlan()
 	require.ErrorIs(t, err, ErrLegacySourceRestricted, "bad original flags must refuse plan")
 
