@@ -129,6 +129,15 @@ type NativeEnabledDocumentComposition interface {
 	ValidateNativeEnabledOriginal(*gorm.DB) error
 	BuildNativeEnabledReads(*gorm.DB) (NativeEnabledReads, error)
 	NativeEnabledOriginalReads() NativeEnabledReads
+	AuthorizeNativeEnabledOriginalDocument(context.Context, string, string) (NativeEnabledOriginalGrant, error)
+}
+
+// NativeEnabledOriginalGrant is an opaque original-root read grant. Access
+// compares its plain observation with the active frame receipt and may only
+// register it through the original RetainForOutput path after full success.
+type NativeEnabledOriginalGrant interface {
+	PlainObservation() NativeEnabledDocumentObservation
+	RetainForOutput(context.Context) error
 }
 
 type NativeEnabledKnowledgeRead interface {
@@ -257,6 +266,23 @@ type NativeEnabledDocumentIdentityRead interface {
 type NativeEnabledIdentitySet struct {
 	Original [12]any
 	Active   [12]any
+}
+
+// NativeEnabledDocumentObservation is a plain copy of the values in one
+// server-issued document read grant. It is evidence for consistency
+// comparison between the active frame and a fresh original-root grant; it is
+// never authority, a reusable grant or a receipt capability.
+type NativeEnabledDocumentObservation struct {
+	Public            bool
+	User              string
+	Key               uint64
+	Tenant            uint64
+	KB, Document      string
+	Operation         DocumentOperation
+	Caller            Caller
+	CredentialContext *TenantAPIKeyScope
+	Snapshot          *EnterpriseReadSnapshot
+	Subject           *DocumentSubjectGrant
 }
 
 // Only the enabled metadata terminal is installed in this implementation.

@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -111,4 +113,15 @@ func (c *nativeEnabledDocumentComposition) BuildNativeEnabledReads(frame *gorm.D
 
 func (c *nativeEnabledDocumentComposition) NativeEnabledOriginalReads() types.NativeEnabledReads {
 	return types.NativeEnabledReads{KnowledgeByID: c.service, Identity: types.NativeEnabledIdentitySet{Original: [12]any{c.graph.Store, nil, c.repo, c.memberRepo, c.graph.KBs, c.graph.Keys, c.graph.Account, c.graph.Public, c.graph.Reader, c.graph.Enterprise, c.service, c.policy}}}
+}
+
+// AuthorizeNativeEnabledOriginalDocument performs the fresh original-root
+// authorization with the original enabled policy and DocumentReader. The grant
+// stays opaque to the service; access compares its plain observation with the
+// active frame receipt and retains only the original grant on success.
+func (c *nativeEnabledDocumentComposition) AuthorizeNativeEnabledOriginalDocument(ctx context.Context, kb, doc string) (types.NativeEnabledOriginalGrant, error) {
+	if c == nil || c.service == nil || c.policy == nil || c.policy != c.service.documentACL || !c.policy.enabled || c.policy.reader == nil || kb == "" || doc == "" {
+		return nil, access.ErrForbidden
+	}
+	return c.policy.reader.Authorize(ctx, kb, doc, types.DocumentRead)
 }

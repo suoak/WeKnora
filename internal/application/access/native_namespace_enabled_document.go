@@ -27,6 +27,8 @@ type nativeEnabledDocumentOperation struct {
 	legacy        *types.NativeDefaultLegacyObservationBinding
 	documentStamp string
 	firstFailure  *nativeEnabledDiagnosticError
+	frameOutput   *documentReadOutput
+	grantSink     *nativeEnabledGrantSink
 }
 
 // Temporary bounded failure diagnostics for the private acceptance control.
@@ -1294,20 +1296,159 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err = op.openFrame(fork); err != nil {
 		return nil, op.diagnose(4, 0, nil, err)
 	}
-	// Construction remains incomplete until every actual policy dependency is
-	// installed. The current factory refuses before acquisition, not after an
-	// ordinary root fallback or a partial metadata result.
-	defer op.owner.close(false, ErrNativeEnabledDocumentIncomplete)
+	// On any return before the confirmed release below, the sole owner is
+	// fenced closed without commit; no frame-bound output closure survives.
+	released := false
+	defer func() {
+		if !released {
+			op.owner.close(false, ErrNativeEnabledDocumentIncomplete)
+		}
+	}()
 	if _, err = op.reads.DocumentIdentity.ReadNativeEnabledDocumentIdentity(op.owner.state.ctx, id); err != nil {
 		first := op.diagnose(5, 0, op.owner.frame, err)
 		return nil, errors.Join(first, op.owner.close(false, err))
 	}
 	// Run the genuine original enabled core now that the complete fixed read
-	// dependencies are installed. Release/fresh output settlement below is still
-	// incomplete and therefore never publishes this intermediate projection.
-	if _, err = op.reads.KnowledgeByID.GetKnowledgeByIDOnly(op.owner.state.ctx, id); err != nil {
+	// dependencies are installed. The frame receives an independent output
+	// object whenever the incoming context already carries an output boundary;
+	// no frame-bound closure is ever published to that original object.
+	frameCtx, frameOut, err := forkNativeEnabledOutput(op.owner.state.ctx)
+	if err != nil {
 		first := op.diagnose(6, 0, op.owner.frame, err)
 		return nil, errors.Join(first, op.owner.close(false, err))
 	}
-	return nil, errors.Join(ErrNativeEnabledDocumentIncomplete, op.owner.close(false, ErrNativeEnabledDocumentIncomplete))
+	op.frameOutput = frameOut
+	frameCtx, op.grantSink = withNativeEnabledGrantSink(frameCtx)
+	row, err := op.reads.KnowledgeByID.GetKnowledgeByIDOnly(frameCtx, id)
+	if err != nil {
+		first := op.diagnose(6, 0, op.owner.frame, err)
+		return nil, errors.Join(first, op.owner.close(false, err))
+	}
+	receipt, err := op.grantSink.observation()
+	if err != nil || row == nil || row.ID != id || receipt.Document != id || receipt.KB == "" || receipt.Tenant == 0 ||
+		op.reads.DocumentIdentity == nil || types.NativeWikiNamespaceDocumentStamp(row) == "" {
+		if err == nil {
+			err = ErrForbidden
+		}
+		first := op.diagnose(6, 0, op.owner.frame, err)
+		return nil, errors.Join(first, op.owner.close(false, err))
+	}
+	op.documentStamp = types.NativeWikiNamespaceDocumentStamp(row)
+	if op.frameOutput != nil {
+		if err = runNativeEnabledRetainedOutput(frameCtx, op.frameOutput); err != nil {
+			first := op.diagnose(6, 0, op.owner.frame, err)
+			return nil, errors.Join(first, op.owner.close(false, err))
+		}
+	}
+	op.grantSink.retireKey()
+	// Release the sole owner with commit BEFORE any fresh original-root read.
+	if err = op.owner.close(true, nil); err != nil {
+		op.legacy.Quarantine()
+		return nil, err
+	}
+	released = true
+	if err = op.confirmReleased(); err != nil {
+		op.legacy.Quarantine()
+		return nil, err
+	}
+	// Fresh original-root reads belong to the same cumulative parent budget.
+	// The conservative reservation covers CheckReleased plus the fresh
+	// original Authorize and the original RetainForOutput revalidation.
+	if err = op.chargeFreshPhase(220); err != nil {
+		return nil, op.diagnose(7, 1, op.owner.frame, err)
+	}
+	if err = op.base.Err(); err != nil {
+		return nil, err
+	}
+	if err = CheckNativeEnabledOriginalRoot(root); err != nil {
+		return nil, err
+	}
+	if err = composition.ValidateNativeEnabledOriginal(root); err != nil {
+		return nil, err
+	}
+	// Scratch fresh-root validation of the complete original+fork union only
+	// after confirmed release. It never mutates the original observations.
+	if err = legacy.CheckReleased(root, op.base); err != nil {
+		return nil, err
+	}
+	// Fresh original-root reauthorization through the original policy/reader
+	// and original authority/credentials. Scratch legacy scope keeps these
+	// original-root reads from mutating the original request observations.
+	freshCtx := restoreNativeEnabledOutput(types.WithLegacyReadScope(op.base), originalEnabledOutput(op.base))
+	original, err := composition.AuthorizeNativeEnabledOriginalDocument(freshCtx, receipt.KB, id)
+	if err != nil {
+		return nil, err
+	}
+	if original == nil || !NativeEnabledObservationMatches(receipt, original.PlainObservation()) {
+		return nil, ErrForbidden
+	}
+	// Register only the original-root grant through the original path. The
+	// rollback removes that single closure if the final atomic merge refuses.
+	rollback := outputBoundaryRollback(freshCtx)
+	if err = original.RetainForOutput(freshCtx); err != nil {
+		return nil, err
+	}
+	prepared, err := types.PrepareNativeNamespaceLegacyUnion(op.legacy)
+	if err != nil {
+		rollback()
+		return nil, err
+	}
+	if err = types.PrepareNativeNamespaceLegacyMerge(prepared); err != nil {
+		rollback()
+		return nil, err
+	}
+	// Cancellation is checked after all blocking locks and before either
+	// observation assignment; no DB or callback runs while locks are held.
+	if err = op.base.Err(); err != nil {
+		prepared.AbortPrepared()
+		rollback()
+		return nil, err
+	}
+	prepared.ApplyPrepared()
+	prepared.FinishPrepared()
+	return row, nil
+}
+
+// chargeFreshPhase reserves the cumulative parent budget for the fresh
+// original-root validation/reauthorization after the sole owner released.
+func (op *nativeEnabledDocumentOperation) chargeFreshPhase(queries uint64) error {
+	if op == nil || op.ledger == nil || op.owner == nil || op.owner.state == nil {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	s := op.owner.state
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d := op.ledger
+	if d.queries+queries > d.queryCeiling() {
+		return &types.WikiMetadataReadBudgetError{}
+	}
+	if err := d.reserve(256*queries, queries); err != nil {
+		return err
+	}
+	if err := d.reserveEncoded(256*queries + 1024); err != nil {
+		return err
+	}
+	d.queries += queries
+	return nil
+}
+
+// confirmReleased proves the frame's sole owner finished a non-quarantined
+// release with no retained connection, transaction, call or use.
+func (op *nativeEnabledDocumentOperation) confirmReleased() error {
+	if op == nil || op.owner == nil || op.owner.state == nil {
+		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	}
+	s := op.owner.state
+	select {
+	case <-s.done:
+	default:
+		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.phase != nativeA0Closed || s.quarantined || s.releaseErr != nil || s.current != nil || s.tx != nil ||
+		s.conn != nil || s.rootBusy || s.pendingBegin || s.driverInFlight != 0 || s.namespaceUses != 0 {
+		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	}
+	return nil
 }

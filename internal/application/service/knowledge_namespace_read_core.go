@@ -135,5 +135,8 @@ func (s knowledgeNamespaceReadCore) readAuthorizedKnowledgeWithGrant(ctx context
 	if err = grant.RetainForOutput(ctx); err != nil {
 		return nil, nil, err
 	}
+	if err = access.CaptureNativeEnabledGrant(ctx, grant); err != nil {
+		return nil, nil, err
+	}
 	return result, grant, nil
 }
