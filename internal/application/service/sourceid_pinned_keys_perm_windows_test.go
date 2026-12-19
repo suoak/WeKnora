@@ -33,15 +33,16 @@ func sidTestOpenAllowed(t *testing.T, path string, want bool) {
 	t.Helper()
 	info, err := os.Lstat(path)
 	require.NoError(t, err)
-	f, err := sidPinnedOpenKeyFile(path, info)
+	opened, err := sidPinnedOpenKeyFile(path, info)
 	if want {
 		require.NoError(t, err)
-		if f != nil {
-			_ = f.Close()
+		require.NotNil(t, opened)
+		if opened != nil {
+			_ = opened.Close()
 		}
 	} else {
 		require.Error(t, err)
-		require.Nil(t, f, "refused open must close the handle and return no file")
+		require.Nil(t, opened, "refused open must close the handle and return no file")
 	}
 }
 
@@ -117,12 +118,22 @@ func TestSIDPinnedKeyMaskClassifierTreatsMaximumAllowedAsDangerous(t *testing.T)
 func TestSIDPinnedKeyHandleACLRefusesReplacedIdentity(t *testing.T) {
 	first := sidTestPrivateFile(t, "first.json")
 	second := sidTestPrivateFile(t, "second.json")
-	info, err := os.Lstat(first)
+	opened, err := sidPinnedOpenKeyFile(first, nil)
 	require.NoError(t, err)
-	_, err = sidPinnedOpenKeyFile(second, info)
-	require.Error(t, err, "opened handle must match the Lstat identity; path swap refuses")
-	// Original path still opens safely.
-	sidTestOpenAllowed(t, first, true)
+	identity := opened.identity
+	_ = opened.Close()
+	// Replace the same path with a distinct file after baseline capture; the
+	// eager volume/file-index stability check must refuse the old identity.
+	require.NoError(t, os.Remove(first))
+	require.NoError(t, os.Rename(second, first))
+	p, err := windows.UTF16PtrFromString(first)
+	require.NoError(t, err)
+	require.Error(t, sidPinnedVerifyPathStability(p, identity, 18),
+		"same-path replacement must not match the captured eager identity")
+	openedNew, err := sidPinnedOpenKeyFile(first, nil)
+	require.NoError(t, err, "new replacement file itself can be validated as a new baseline")
+	require.NotEqual(t, identity, openedNew.identity)
+	_ = openedNew.Close()
 }
 
 func sidPinnedHandleACLCheckPathForTest(t *testing.T, path string, info os.FileInfo) error {
@@ -169,5 +180,36 @@ func TestSIDPinnedKeyACESIDBoundsFailClosed(t *testing.T) {
 	two[8], two[9] = 1, 2
 	if _, err := sidPinnedACESID(two); err != nil {
 		t.Fatalf("valid two-subauth SID shape rejected: %v", err)
+	}
+}
+
+func TestSIDPinnedKeyOpenRefusesFinalReparseSubstitution(t *testing.T) {
+	dir := t.TempDir()
+	target := sidTestPrivateFile(t, "target.json")
+	link := filepath.Join(dir, "final.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("Windows symlink creation prerequisite unavailable: %v", err)
+	}
+	info, err := os.Lstat(target)
+	require.NoError(t, err)
+	_, err = sidPinnedOpenKeyFile(link, info)
+	require.Error(t, err, "final reparse substitution must refuse")
+	sidTestOpenAllowed(t, target, true)
+}
+
+func TestSIDPinnedKeyOpenClosesOnErrors(t *testing.T) {
+	// A mismatched identity / unsafe ACL must return no file handle and must
+	// not leak the opened handle; repeated calls remain deterministic.
+	for i := 0; i < 3; i++ {
+		path := sidTestPrivateFile(t, "acl.json")
+		user, err := windows.GetCurrentProcessToken().GetTokenUser()
+		require.NoError(t, err)
+		base := "D:P(A;;FA;;;" + user.User.Sid.String() + ")(A;;FA;;;SY)(A;;FA;;;BA)"
+		sidTestSetDACL(t, path, base+"(A;;0x00120100;;;WD)")
+		info, err := os.Lstat(path)
+		require.NoError(t, err)
+		f, err := sidPinnedOpenKeyFile(path, info)
+		require.Error(t, err)
+		require.Nil(t, f)
 	}
 }

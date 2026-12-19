@@ -4,12 +4,46 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
 )
+
+// nativeBrowserPageProofOwner is the immutable server-owned revalidator object
+// for one genuine browser read. It is deliberately unexported and its type is
+// attested by types; no wrapper, callback or no-op can satisfy the interface.
+type nativeBrowserPageProofOwner struct {
+	tenant uint64
+	kb     string
+	proof  *wikiGenerationProof
+	ids    []string
+	guard  types.WikiVerifiedReadGuard
+	mu     sync.RWMutex
+	active atomic.Bool
+}
+
+func (o *nativeBrowserPageProofOwner) RevalidateNativeBrowserPage(
+	db *gorm.DB, knowledge, target string, page *types.WikiPage,
+) error {
+	if o == nil || !o.active.Load() || db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return types.ErrAssetNotVisible
+	}
+	if target != o.kb || knowledge != "" || types.WorkspaceWebReadTenant(db.Statement.Context) != o.tenant {
+		return types.ErrLegacySourceRestricted
+	}
+	o.mu.RLock()
+	guard := o.guard
+	o.mu.RUnlock()
+	if guard == nil {
+		return types.ErrAssetNotVisible
+	}
+	return guard(db, knowledge, target, page)
+}
+
+func (o *nativeBrowserPageProofOwner) close() { o.active.Store(false) }
 
 // BeginVerifiedWikiBrowserRead opens a transaction with verified Wiki read guards.
 // access nor certifies historical revisions, and never mutates Wiki state.
@@ -96,6 +130,8 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 		return nil
 	}
 	sealedBase := ctx
+	owner := &nativeBrowserPageProofOwner{tenant: tenant, kb: kb, guard: guard}
+	owner.active.Store(true)
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		return types.WithWikiAssetMetadataSnapshot(tx.Statement.Context, tx, func(scoped context.Context) error {
 			work := tx.WithContext(scoped)
@@ -111,6 +147,7 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 				return err
 			}
 			proof = captured
+			owner.proof = captured
 			partial = len(selection.Skipped) > 0
 			var pages []*types.WikiPage
 			// Private candidates are not reads authorized for the caller. Keep
@@ -148,8 +185,8 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 				// Only after the genuine verifier accepts the page does the
 				// fixed sealed-proof issuer independently validate this exact
 				// affected page's receipt/seal/source/epoch/navigation/hold
-				// proof and extend the sealed receipt. Failed pages never seal.
-				sealed, err := types.SealVerifiedBrowserPageProof(sealedBase, work, tenant, kb, page)
+				// proof and extend the sealed receipt bound to this owner.
+				sealed, err := types.SealVerifiedBrowserPageProof(sealedBase, work, owner, tenant, kb, page)
 				if err != nil {
 					return err
 				}
@@ -161,9 +198,17 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 		}, access.WikiReadIdentity)
 	})
 	if err != nil {
+		owner.close()
 		return ctx, err
 	}
-	ctx = types.WithSealedVerifiedBrowserPageReadGuard(sealedBase, kb, ids, guard)
+	owner.ids = append([]string(nil), ids...)
+	var installed context.Context
+	installed, err = types.InstallNativeBrowserPageProofGuard(sealedBase, kb, ids, owner)
+	if err != nil {
+		owner.close()
+		return ctx, err
+	}
+	ctx = installed
 	types.RecordLegacyCandidateRead(ctx, kb)
 	if partial {
 		types.RecordLegacyReadExclusion(ctx)

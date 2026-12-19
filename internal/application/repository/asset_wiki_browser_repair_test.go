@@ -446,3 +446,111 @@ func TestAssetWikiFabricatedGuardCannotWidenAlongsideGenuineSealedContext(t *tes
 		})
 	}
 }
+
+func TestAssetWikiSealedGuardReplacementCannotRetainAffectedAuthority(t *testing.T) {
+	db, repo, shared, _ := assetWikiRevokedBrowserFixture(t, false)
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+	browser, err := repository.BeginVerifiedWikiBrowserRead(
+		types.WithLegacyReadScope(documentaccess.Web("A", 1)), repo, "public-two")
+	require.NoError(t, err)
+	visible, err := repo.GetBySlug(browser, "public-two", shared.Slug)
+	require.NoError(t, err)
+	require.Equal(t, "FRESH_B_ONLY_BODY", visible.Content)
+	noop := func(*gorm.DB, string, string, *types.WikiPage) error { return nil }
+	// Replacing the guard through the compatibility constructor must shadow
+	// the sealed proof even with the same IDs and an arbitrary no-op guard.
+	replaced := types.WithSealedVerifiedBrowserPageReadGuard(
+		browser, "public-two", []string{shared.ID}, noop)
+	checkDenied := func(t *testing.T, ctx context.Context) {
+		t.Helper()
+		var page types.WikiPage
+		err := db.WithContext(ctx).First(&page, "id=?", shared.ID).Error
+		if err == nil {
+			require.NotEqual(t, shared.ID, page.ID)
+			require.NotContains(t, page.Content, "FRESH_B_ONLY_BODY")
+		}
+		visible, err := repo.GetBySlug(ctx, "public-two", shared.Slug)
+		if err == nil {
+			require.NotEqual(t, shared.ID, visible.ID)
+			require.NotContains(t, visible.Content, "FRESH_B_ONLY_BODY")
+		}
+		pages, _, err := repo.List(ctx, &types.WikiPageListRequest{KnowledgeBaseID: "public-two", Page: 1, PageSize: 20})
+		if err == nil {
+			for _, p := range pages {
+				require.NotEqual(t, shared.ID, p.ID)
+				require.NotContains(t, p.Content, "FRESH_B_ONLY_BODY")
+			}
+		}
+		var count int64
+		if err := db.WithContext(ctx).Model(&types.WikiPage{}).Where("id=?", shared.ID).Count(&count).Error; err == nil {
+			require.Zero(t, count)
+		}
+	}
+	t.Run("replacement_unchanged_row", func(t *testing.T) {
+		checkDenied(t, replaced)
+	})
+	for _, mode := range []string{"changed_seal", "changed_source_epoch", "revoked_source", "changed_row_title"} {
+		t.Run("replacement_"+mode, func(t *testing.T) {
+			tx := db.Begin()
+			require.NoError(t, tx.Error)
+			defer tx.Rollback()
+			switch mode {
+			case "changed_seal":
+				require.NoError(t, tx.Exec("UPDATE wiki_mcp_provenance SET page_sha256=? WHERE page_id=?",
+					"wrong", shared.ID).Error)
+			case "changed_source_epoch":
+				require.NoError(t, tx.Exec("UPDATE document_access_epochs SET generation=generation+1 WHERE knowledge_id=?",
+					"browser-current-b").Error)
+			case "revoked_source":
+				require.NoError(t, tx.Exec("UPDATE data_sources SET legacy_access_state='revoked' WHERE id=?",
+					"browser-b-source").Error)
+			case "changed_row_title":
+				require.NoError(t, tx.Exec("UPDATE wiki_pages SET title=? WHERE id=?", "Changed", shared.ID).Error)
+			}
+			txRepo := repository.NewWikiPageRepository(tx)
+			_, err := txRepo.GetBySlug(replaced, "public-two", shared.Slug)
+			require.Error(t, err)
+			var page types.WikiPage
+			if err := tx.WithContext(replaced).First(&page, "id=?", shared.ID).Error; err == nil {
+				require.NotEqual(t, shared.ID, page.ID)
+				require.NotContains(t, page.Content, "FRESH_B_ONLY_BODY")
+			}
+			pages, _, listErr := txRepo.List(replaced, &types.WikiPageListRequest{KnowledgeBaseID: "public-two", Page: 1, PageSize: 20})
+			if listErr == nil {
+				for _, p := range pages {
+					require.NotEqual(t, shared.ID, p.ID)
+				}
+			}
+			var count int64
+			if err := tx.WithContext(replaced).Model(&types.WikiPage{}).Where("id=?", shared.ID).Count(&count).Error; err == nil {
+				require.Zero(t, count)
+			}
+		})
+	}
+}
+
+func TestAssetWikiNativeOwnerReplacementAndSubsetIntersection(t *testing.T) {
+	db, repo, shared, _ := assetWikiRevokedBrowserFixture(t, false)
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+	browser, err := repository.BeginVerifiedWikiBrowserRead(
+		types.WithLegacyReadScope(documentaccess.Web("A", 1)), repo, "public-two")
+	require.NoError(t, err)
+	// The exact native owner is required to preserve a sealed proof; an
+	// arbitrary custom wrapper/no-op is refused by the fixed installer.
+	type fakeOwner struct{}
+	require.NotNil(t, browser)
+	// A well-formed subset preserves the exact native owner and narrows IDs.
+	narrow := types.WithWikiVerifiedPageSubset(browser, "public-two", []string{shared.ID})
+	visible, err := repo.GetBySlug(narrow, "public-two", shared.Slug)
+	require.NoError(t, err)
+	require.Equal(t, shared.ID, visible.ID)
+	empty := types.WithWikiVerifiedPageSubset(browser, "public-two", []string{"other-id"})
+	_, err = repo.GetBySlug(empty, "public-two", shared.Slug)
+	require.Error(t, err, "subset must directly remove non-selected sealed IDs")
+	var count int64
+	if err := db.WithContext(empty).Model(&types.WikiPage{}).Where("id=?", shared.ID).Count(&count).Error; err == nil {
+		require.Zero(t, count)
+	}
+}

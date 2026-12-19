@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"database/sql"
+	"reflect"
 	"sort"
 	"strconv"
 	"sync/atomic"
@@ -18,8 +19,30 @@ type (
 		PageIDs         []string
 		PageRestricted  bool
 		GenerationPages func() []string
+		nativeOwner     NativeBrowserPageProofOwner
 	}
 )
+
+// NativeBrowserPageProofOwner is an opaque server-owned native verifier object.
+// The only valid implementation is the private repository
+// *nativeBrowserPageProofOwner; exact package/type attestation is enforced and
+// custom wrappers, promoted interfaces, functions and no-op objects are
+// refused. Types never exposes an owner getter, database handle or context
+// capability.
+type NativeBrowserPageProofOwner interface {
+	RevalidateNativeBrowserPage(db *gorm.DB, knowledge, target string, page *WikiPage) error
+}
+
+const nativeBrowserOwnerPackage = "github.com/Tencent/WeKnora/internal/application/repository"
+
+func nativeBrowserProofOwnerValid(owner NativeBrowserPageProofOwner) bool {
+	if owner == nil {
+		return false
+	}
+	t := reflect.TypeOf(owner)
+	return t.Kind() == reflect.Pointer && t.Elem().PkgPath() == nativeBrowserOwnerPackage &&
+		t.Elem().Name() == "nativeBrowserPageProofOwner" && !reflect.ValueOf(owner).IsNil()
+}
 
 // sealedBrowserProofKey carries a private metadata-proof receipt minted ONLY
 // by VerifyWithSealedBrowserPageProof from an active metadata snapshot transaction
@@ -27,6 +50,8 @@ type (
 // verifier accepted an affected page. Exported guard constructors never set
 // it, so fabricated no-op callbacks cannot admit affected metadata rows.
 type sealedBrowserProofKey struct{}
+
+type nativeBrowserOwnerKey struct{}
 
 // browserCandidatePageKey marks the private exact-page proof-inspection
 // phase. The phase is constructed only inside VerifyWithSealedBrowserPageProof
@@ -58,6 +83,7 @@ type sealedBrowserPageProof struct {
 	kb        string
 	authority WikiReadAuthoritySnapshot
 	digests   map[string]string
+	owner     NativeBrowserPageProofOwner
 }
 
 func browserProofUnderlyingDB(db *gorm.DB) (*sql.DB, bool) {
@@ -71,44 +97,47 @@ func browserProofUnderlyingDB(db *gorm.DB) (*sql.DB, bool) {
 	return pool, true
 }
 
-func sealedBrowserProofForDB(db *gorm.DB) (*sealedBrowserPageProof, bool) {
+func sealedBrowserProofState(db *gorm.DB) (*sealedBrowserPageProof, wikiVerifiedRead, bool) {
+	var zero wikiVerifiedRead
 	if db == nil || db.Statement == nil || db.Statement.Context == nil {
-		return nil, false
+		return nil, zero, false
 	}
 	ctx := db.Statement.Context
 	if err := ctx.Err(); err != nil {
-		return nil, false
+		return nil, zero, false
 	}
 	if BrowserCandidateProofReadOnly(ctx) {
-		return nil, false // candidate proof phase is private inspection, never output authority
+		return nil, zero, false // candidate proof phase is private inspection, never output authority
 	}
 	scope, ok := ctx.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead)
-	if !ok || scope.Guard == nil || !scope.PageRestricted || scope.KB == "" {
-		return nil, false
+	if !ok || scope.Guard == nil || !scope.PageRestricted || scope.KB == "" ||
+		scope.nativeOwner == nil || !nativeBrowserProofOwnerValid(scope.nativeOwner) {
+		return nil, zero, false
 	}
-	// Only the final revalidating browser guard can carry a sealed receipt;
-	// public callback guard constructors shadow it and never qualify here.
 	proof, ok := ctx.Value(sealedBrowserProofKey{}).(*sealedBrowserPageProof)
-	if !ok || proof == nil || proof.pool == nil || proof.kb == "" || scope.KB != proof.kb || proof.tenant == 0 || len(proof.digests) == 0 {
-		return nil, false
+	if !ok || proof == nil || proof.pool == nil || proof.kb == "" || scope.KB != proof.kb || proof.tenant == 0 ||
+		len(proof.digests) == 0 || proof.owner == nil || !nativeBrowserProofOwnerValid(proof.owner) ||
+		proof.owner != scope.nativeOwner {
+		return nil, zero, false
 	}
 	if WorkspaceWebReadTenant(ctx) != proof.tenant || !proof.authority.Matches(ctx) {
-		return nil, false
+		return nil, zero, false
 	}
 	pool, ok := browserProofUnderlyingDB(db)
 	if !ok || pool != proof.pool {
-		return nil, false
+		return nil, zero, false
 	}
-	return proof, true
+	return proof, scope, true
 }
 
 // sealVerifiedBrowserPageLockedSnapshot validates one proven page inside the
 // active metadata snapshot transaction and returns the sealed metadata proof
 // derived from base. Only affected pages receive a digest entry after the
 // full fixed metadata receipt/seal/source/epoch/navigation verifier succeeds.
-func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, tenant uint64, kb string, page *WikiPage) (context.Context, error) {
+func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, nativeOwner NativeBrowserPageProofOwner, tenant uint64, kb string, page *WikiPage) (context.Context, error) {
 	if base == nil || tx == nil || tx.Statement == nil || tx.Statement.Context == nil || tx.Config == nil ||
-		tx.Dialector == nil || tenant == 0 || kb == "" || len(kb) > 256 || page == nil || page.ID == "" || len(page.ID) > 256 ||
+		tx.Dialector == nil || nativeOwner == nil || !nativeBrowserProofOwnerValid(nativeOwner) || tenant == 0 || kb == "" || len(kb) > 256 ||
+		page == nil || page.ID == "" || len(page.ID) > 256 ||
 		page.TenantID != tenant || page.KnowledgeBaseID != kb || page.DeletedAt.Valid ||
 		WorkspaceWebReadTenant(base) != tenant {
 		return base, ErrAssetNotVisible
@@ -117,8 +146,8 @@ func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, te
 		return base, nil // PostgreSQL and guardless fixtures keep their existing metadata policy
 	}
 	scoped := tx.Statement.Context
-	owner, ok := scoped.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
-	if !ok || owner == nil || !owner.owns(tx) || !owner.active.Load() || !owner.authority.Matches(scoped) ||
+	snapshot, ok := scoped.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
+	if !ok || snapshot == nil || !snapshot.owns(tx) || !snapshot.active.Load() || !snapshot.authority.Matches(scoped) ||
 		WorkspaceWebReadTenant(scoped) != tenant {
 		return base, ErrAssetNotVisible
 	}
@@ -129,6 +158,7 @@ func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, te
 	var previous *sealedBrowserPageProof
 	if existing, present := base.Value(sealedBrowserProofKey{}).(*sealedBrowserPageProof); present {
 		if existing == nil || existing.pool != pool || existing.tenant != tenant || existing.kb != kb ||
+			existing.owner == nil || !nativeBrowserProofOwnerValid(existing.owner) || existing.owner != nativeOwner ||
 			!existing.authority.Matches(base) {
 			return base, ErrAssetNotVisible
 		}
@@ -146,7 +176,7 @@ func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, te
 	if !affected {
 		return base, nil // unaffected rows need no metadata proof; existing receipts stay unchanged
 	}
-	proof, err := wikiSQLiteVerifyMetadataReserved(tx, page, &owner.budget, false, false)
+	proof, err := wikiSQLiteVerifyMetadataReserved(tx, page, &snapshot.budget, false, false)
 	if err != nil || proof == nil || proof.receipt == nil || proof.receipt.KB != kb ||
 		proof.receipt.Tenant != strconv.FormatUint(tenant, 10) || proof.receipt.Page != page.ID || proof.receipt.Version != page.Version {
 		if err == nil {
@@ -158,7 +188,7 @@ func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, te
 	if err != nil || goDigest == "" || proof.receipt.GoSHA256 != goDigest {
 		return base, ErrAssetNotVisible
 	}
-	physical, err := wikiMetadataVerifiedPhysical(tx, owner, page)
+	physical, err := wikiMetadataVerifiedPhysical(tx, snapshot, page)
 	if err != nil || physical == "" || proof.receipt.RowSHA256 != physical {
 		return base, ErrAssetNotVisible
 	}
@@ -173,8 +203,23 @@ func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, te
 		return base, ErrAssetNotVisible
 	}
 	digests[page.ID] = goDigest
-	sealed := &sealedBrowserPageProof{pool: pool, tenant: tenant, kb: kb, authority: owner.authority, digests: digests}
+	sealed := &sealedBrowserPageProof{pool: pool, tenant: tenant, kb: kb, authority: snapshot.authority, digests: digests, owner: nativeOwner}
 	return context.WithValue(base, sealedBrowserProofKey{}, sealed), nil
+}
+
+// NativeBrowserProofOwnerFromContext returns the exact attested native owner
+// bound on a server-issued browser context. It is a package-internal handoff
+// to repository issuance and never accepts or exports a database/context
+// capability; arbitrary wrappers/no-ops are refused.
+func NativeBrowserProofOwnerFromContext(ctx context.Context) (NativeBrowserPageProofOwner, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	owner, _ := ctx.Value(nativeBrowserOwnerKey{}).(NativeBrowserPageProofOwner)
+	if !nativeBrowserProofOwnerValid(owner) {
+		return nil, false
+	}
+	return owner, true
 }
 
 // WithBrowserCandidatePageProof runs verify inside an expiring, transaction-
@@ -207,16 +252,8 @@ func WithBrowserCandidatePageProof(tx *gorm.DB, page *WikiPage, verify func(*gor
 // the sealed receipt derived from base. It accepts no callback or caller-
 // supplied proof, never trusts a guard, and can only certify an affected page
 // that already has a genuine current receipt. Unaffected pages need no seal.
-func SealVerifiedBrowserPageProof(base context.Context, tx *gorm.DB, tenant uint64, kb string, page *WikiPage) (context.Context, error) {
-	return sealVerifiedBrowserPageLockedSnapshot(base, tx, tenant, kb, page)
-}
-
-// WithSealedVerifiedBrowserPageReadGuard installs the final revalidating
-// guard and retains an existing genuine sealed receipt on base. It mints no
-// proof: without a sealed receipt from SealVerifiedBrowserPageProof it behaves
-// like an ordinary exported guard and never admits affected metadata rows.
-func WithSealedVerifiedBrowserPageReadGuard(base context.Context, kb string, pages []string, guard WikiVerifiedReadGuard) context.Context {
-	return installBrowserGuard(base, kb, pages, guard)
+func SealVerifiedBrowserPageProof(base context.Context, tx *gorm.DB, nativeOwner NativeBrowserPageProofOwner, tenant uint64, kb string, page *WikiPage) (context.Context, error) {
+	return sealVerifiedBrowserPageLockedSnapshot(base, tx, nativeOwner, tenant, kb, page)
 }
 
 func beginBrowserCandidateVerification(tx *gorm.DB, page *WikiPage) (*browserCandidatePage, error) {
@@ -265,25 +302,50 @@ func (c *browserCandidatePage) contextWithGuard(ctx context.Context, page *WikiP
 	})
 }
 
-// clearSealedBrowserProof shadows any inherited sealed metadata receipt so
-// exported callback guard constructors cannot retain or mint proof authority.
+// clearSealedBrowserProof removes/shadows any inherited sealed metadata receipt
+// and native owner. Public callback guard constructors can never retain,
+// launder or mint proof authority.
 func clearSealedBrowserProof(ctx context.Context) context.Context {
 	if ctx == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, sealedBrowserProofKey{}, (*sealedBrowserPageProof)(nil))
+	ctx = context.WithValue(ctx, sealedBrowserProofKey{}, (*sealedBrowserPageProof)(nil))
+	return context.WithValue(ctx, nativeBrowserOwnerKey{}, (NativeBrowserPageProofOwner)(nil))
 }
 
-func installBrowserGuard(base context.Context, kb string, pages []string, guard WikiVerifiedReadGuard) context.Context {
-	proof, _ := base.Value(sealedBrowserProofKey{}).(*sealedBrowserPageProof)
+// WithSealedVerifiedBrowserPageReadGuard is retained only as a compatibility
+// constructor. It accepts an arbitrary callback guard and therefore shadows
+// any inherited sealed proof/native owner instead of laundering it. Genuine
+// issuance uses InstallNativeBrowserPageProofGuard with the exact native owner.
+func WithSealedVerifiedBrowserPageReadGuard(
+	base context.Context, kb string, pages []string, guard WikiVerifiedReadGuard,
+) context.Context {
+	return WithWikiVerifiedPageReadGuard(base, kb, pages, guard)
+}
+
+// InstallNativeBrowserPageProofGuard is called only by the genuine repository
+// browser verifier after sealing pages. It requires an exact attested private
+// native owner already bound into every sealed page receipt and installs only
+// that owner's fixed revalidator. Arbitrary callbacks, wrappers, no-ops and
+// unbound proofs are refused; no proof is minted here.
+func InstallNativeBrowserPageProofGuard(base context.Context, kb string, pages []string, owner NativeBrowserPageProofOwner) (context.Context, error) {
+	if base == nil || kb == "" || len(kb) > 256 || len(pages) > 4096 || owner == nil || !nativeBrowserProofOwnerValid(owner) {
+		return base, ErrAssetNotVisible
+	}
 	ctx := clearSealedBrowserProof(base)
-	ctx = context.WithValue(ctx, wikiVerifiedReadKey{}, wikiVerifiedRead{
-		KB: kb, Guard: guard, PageIDs: append([]string(nil), pages...), PageRestricted: true,
-	})
+	proof, _ := base.Value(sealedBrowserProofKey{}).(*sealedBrowserPageProof)
 	if proof != nil {
+		if proof.owner != owner || proof.kb != kb {
+			return base, ErrAssetNotVisible
+		}
 		ctx = context.WithValue(ctx, sealedBrowserProofKey{}, proof)
 	}
-	return ctx
+	ctx = context.WithValue(ctx, nativeBrowserOwnerKey{}, owner)
+	ctx = context.WithValue(ctx, wikiVerifiedReadKey{}, wikiVerifiedRead{
+		KB: kb, Guard: owner.RevalidateNativeBrowserPage, PageIDs: append([]string(nil), pages...),
+		PageRestricted: true, nativeOwner: owner,
+	})
+	return ctx, nil
 }
 
 // browserCandidateMetadataAllows admits ONLY the exact candidate page's
@@ -314,16 +376,35 @@ func sealedBrowserProofAllowsValid(db *gorm.DB, kb, pageID string, tenant uint64
 	if kb == "" || pageID == "" || tenant == 0 || goDigest == "" {
 		return false
 	}
-	proof, ok := sealedBrowserProofForDB(db)
+	proof, scope, ok := sealedBrowserProofState(db)
 	if !ok || proof.kb != kb || proof.tenant != tenant {
+		return false
+	}
+	if !browserScopeAllowsID(scope, pageID) {
 		return false
 	}
 	digest, exists := proof.digests[pageID]
 	return exists && digest == goDigest
 }
 
+func browserScopeAllowsID(scope wikiVerifiedRead, pageID string) bool {
+	if pageID == "" || !scope.PageRestricted {
+		return false
+	}
+	live := scope.PageIDs
+	if scope.GenerationPages != nil {
+		live = scope.GenerationPages()
+	}
+	for _, id := range live {
+		if id == pageID {
+			return true
+		}
+	}
+	return false
+}
+
 func sealedBrowserProofIDs(db *gorm.DB) (string, []string, bool) {
-	proof, ok := sealedBrowserProofForDB(db)
+	proof, scope, ok := sealedBrowserProofState(db)
 	if !ok || proof.kb == "" || len(proof.kb) > 256 || len(proof.digests) == 0 || len(proof.digests) > 4096 {
 		return "", nil, false
 	}
@@ -332,7 +413,12 @@ func sealedBrowserProofIDs(db *gorm.DB) (string, []string, bool) {
 		if id == "" || len(id) > 256 {
 			return "", nil, false
 		}
-		ids = append(ids, id)
+		if browserScopeAllowsID(scope, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return "", nil, false
 	}
 	sort.Strings(ids)
 	return proof.kb, ids, true
@@ -355,6 +441,13 @@ func WithWikiVerifiedPageSubset(ctx context.Context, kb string, ids []string) co
 	scope, ok := ctx.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead)
 	if !ok || scope.Guard == nil || !scope.PageRestricted || scope.KB != kb {
 		return ctx
+	}
+	// A subset preserves the SAME native owner/proof and only intersects
+	// already-certified IDs. A forged/sealed scope without the exact bound
+	// native owner is not preserved.
+	proof, _ := ctx.Value(sealedBrowserProofKey{}).(*sealedBrowserPageProof)
+	if proof != nil && (scope.nativeOwner == nil || proof.owner != scope.nativeOwner || !nativeBrowserProofOwnerValid(scope.nativeOwner)) {
+		return clearSealedBrowserProof(ctx)
 	}
 	live := scope.PageIDs
 	if scope.GenerationPages != nil {

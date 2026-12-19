@@ -31,21 +31,67 @@ func sidPinnedKeyFileACLAllowed(path string, info os.FileInfo) bool {
 	return err == nil && attrs&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
 
-// sidPinnedOpenKeyFile opens path without following a final reparse point,
-// confirms the opened handle itself is a regular non-reparse object matching
-// the expected Lstat identity, then validates the current process user's
-// ownership and the handle's DACL. Bytes are read from the SAME handle only.
-// Every error closes the handle exactly once. No caller callback or race hook
-// is used; a path swap between Lstat and open yields a different final handle
-// object/ACL/identity and is refused.
-func sidPinnedOpenKeyFile(path string, expected os.FileInfo) (f *os.File, err error) {
-	if path == "" || expected == nil || !sidPinnedKeyFilePermissionsAllowed(expected) {
-		return nil, sidPinnedErrUnsafe
+// sidPinnedFileIdentity is the explicit eager identity of a secured open
+// handle (volume serial + file index). It is captured with
+// GetFileInformationByHandle from the handle itself and never re-derived from
+// a lazy path-based os.FileInfo.
+type sidPinnedFileIdentity struct {
+	volume uint32
+	index  uint64
+}
+
+type sidPinnedKeyFile struct {
+	file *os.File
+	size int64
+	id   sidPinnedFileIdentity
+}
+
+func sidPinnedHandleIdentity(h windows.Handle) (sidPinnedKeyFile, error) {
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil ||
+		info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
+		info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return sidPinnedKeyFile{}, sidPinnedErrUnsafe
 	}
-	p, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return nil, sidPinnedErrUnsafe
+	id := sidPinnedFileIdentity{
+		volume: info.VolumeSerialNumber,
+		index:  uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow),
 	}
+	if id.volume == 0 || id.index == 0 {
+		return sidPinnedKeyFile{}, sidPinnedErrUnsafe
+	}
+	size := int64(info.FileSizeHigh)<<32 | int64(info.FileSizeLow)
+	if size < 0 || size > sidPinnedMaxBytes {
+		return sidPinnedKeyFile{}, sidPinnedErrUnsafe
+	}
+	return sidPinnedKeyFile{file: nil, size: size, id: id}, nil
+}
+
+// sidPinnedOpenedKey is a validated secured read handle together with its
+// eager identity and path-stability baseline. Bytes are read from File(); the
+// loader must call Recheck after reading and Close on all exits.
+type sidPinnedOpenedKey struct {
+	file     *os.File
+	path     string
+	identity sidPinnedFileIdentity
+	size     int64
+}
+
+func (k *sidPinnedOpenedKey) File() *os.File {
+	if k == nil {
+		return nil
+	}
+	return k.file
+}
+
+func (k *sidPinnedOpenedKey) Close() error {
+	if k == nil || k.file == nil {
+		return nil
+	}
+	return k.file.Close()
+}
+
+func sidPinnedOpenRaw(p *uint16) (windows.Handle, error) {
 	h, err := windows.CreateFile(p,
 		windows.GENERIC_READ|windows.READ_CONTROL,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
@@ -56,12 +102,48 @@ func sidPinnedOpenKeyFile(path string, expected os.FileInfo) (f *os.File, err er
 		if h != 0 && h != windows.InvalidHandle {
 			_ = windows.CloseHandle(h)
 		}
+		return 0, sidPinnedErrUnsafe
+	}
+	return h, nil
+}
+
+func sidPinnedVerifyPathStability(p *uint16, want sidPinnedFileIdentity, wantSize int64) error {
+	h, err := sidPinnedOpenRaw(p)
+	if err != nil {
+		return sidPinnedErrUnsafe
+	}
+	current, idErr := sidPinnedHandleIdentity(h)
+	closeErr := windows.CloseHandle(h)
+	if idErr != nil || closeErr != nil {
+		return sidPinnedErrUnsafe
+	}
+	if current.id != want || current.size != wantSize {
+		return sidPinnedErrUnsafe
+	}
+	return nil
+}
+
+// sidPinnedOpenKeyFile opens path without following a final reparse point,
+// checks the opened handle is a regular non-reparse object with a captured
+// eager volume/file-index identity and bounded size, validates the current
+// process user's ownership and handle DACL, then captures a second secured
+// handle at the same path to require path stability (same eager identity).
+// Bytes must be read only from the returned validated handle and Recheck must
+// run after reading. Every error closes every handle exactly once.
+func sidPinnedOpenKeyFile(path string, _ os.FileInfo) (*sidPinnedOpenedKey, error) {
+	if path == "" {
 		return nil, sidPinnedErrUnsafe
 	}
-	var info windows.ByHandleFileInformation
-	if err := windows.GetFileInformationByHandle(h, &info); err != nil ||
-		info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
-		info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, sidPinnedErrUnsafe
+	}
+	h, err := sidPinnedOpenRaw(p)
+	if err != nil {
+		return nil, sidPinnedErrUnsafe
+	}
+	captured, err := sidPinnedHandleIdentity(h)
+	if err != nil {
 		_ = windows.CloseHandle(h)
 		return nil, sidPinnedErrUnsafe
 	}
@@ -69,17 +151,32 @@ func sidPinnedOpenKeyFile(path string, expected os.FileInfo) (f *os.File, err er
 		_ = windows.CloseHandle(h)
 		return nil, sidPinnedErrUnsafe
 	}
-	f = os.NewFile(uintptr(h), path)
+	f := os.NewFile(uintptr(h), path)
 	if f == nil {
 		_ = windows.CloseHandle(h)
 		return nil, sidPinnedErrUnsafe
 	}
-	after, err := f.Stat()
-	if err != nil || !os.SameFile(expected, after) || after.IsDir() {
+	if err := sidPinnedVerifyPathStability(p, captured.id, captured.size); err != nil {
 		_ = f.Close()
 		return nil, sidPinnedErrUnsafe
 	}
-	return f, nil
+	return &sidPinnedOpenedKey{file: f, path: path, identity: captured.id, size: captured.size}, nil
+}
+
+func (k *sidPinnedOpenedKey) Recheck() error {
+	if k == nil || k.file == nil || k.path == "" {
+		return sidPinnedErrUnsafe
+	}
+	h := windows.Handle(k.file.Fd())
+	current, err := sidPinnedHandleIdentity(h)
+	if err != nil || current.id != k.identity || current.size != k.size {
+		return sidPinnedErrUnsafe
+	}
+	p, err := windows.UTF16PtrFromString(k.path)
+	if err != nil {
+		return sidPinnedErrUnsafe
+	}
+	return sidPinnedVerifyPathStability(p, k.identity, k.size)
 }
 
 func sidPinnedHandleACLAllowed(handle windows.Handle) error {
