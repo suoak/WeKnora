@@ -103,6 +103,38 @@ func (d *nativeD1NamespaceParent) claimFrameOwner(prior, owner *nativeWikiNamesp
 	return nil
 }
 
+// advanceOrdinaryFrame transitions an ordinary (non-enabled) D1 parent from
+// prefix to frame, checking the exact prior lifetime count under ownMu.
+func (d *nativeD1NamespaceParent) advanceOrdinaryFrame() error {
+	if d == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	if d.phase != types.NativeWikiNamespaceD1PhasePrefix || d.lifetimes != 1 {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	d.phase = types.NativeWikiNamespaceD1PhaseFrame
+	d.lifetimes++
+	return nil
+}
+
+// beginOrdinaryLifetime enters the prefix (expect=0) or fresh (expect=2)
+// lifetime of an ordinary D1 parent under ownMu with the frozen 3 ceiling.
+func (d *nativeD1NamespaceParent) beginOrdinaryLifetime(expect uint8, next types.NativeWikiNamespaceD1Phase) error {
+	if d == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	if d.lifetimes != expect || d.lifetimes >= 3 {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	d.phase = next
+	d.lifetimes++
+	return nil
+}
+
 func (d *nativeD1NamespaceParent) currentOwner() *nativeWikiNamespaceA0Owner {
 	if d == nil {
 		return nil

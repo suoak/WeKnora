@@ -163,8 +163,9 @@ func (op *nativeDefaultNamespaceOperation) openD1Prefix() error {
 	if err := op.requireD1PriorRelease(); err != nil {
 		return err
 	}
-	d.phase = types.NativeWikiNamespaceD1PhasePrefix
-	d.lifetimes++
+	if err := d.beginOrdinaryLifetime(0, types.NativeWikiNamespaceD1PhasePrefix); err != nil {
+		return err
+	}
 	return op.openNamespaceLifetime(d.fork, d.inventory, true)
 }
 func (op *nativeDefaultNamespaceOperation) closeD1Prefix(cause error) error {
@@ -181,8 +182,9 @@ func (op *nativeDefaultNamespaceOperation) openD1Fresh() error {
 	if err := op.requireD1PriorRelease(); err != nil {
 		return err
 	}
-	d.phase = types.NativeWikiNamespaceD1PhaseFresh
-	d.lifetimes++
+	if err := d.beginOrdinaryLifetime(2, types.NativeWikiNamespaceD1PhaseFresh); err != nil {
+		return err
+	}
 	return op.openNamespaceLifetime(d.fork, d.inventory, true)
 }
 
@@ -255,7 +257,7 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	}
 	s, op := p.state, p.provenance.n.check
 	ctx := db.Statement.Context
-	if !s.rootRead || op.owner == nil || op.owner.state != s || op.d1.owner != op.owner || op.d1.phase == types.NativeWikiNamespaceD1PhaseFrame {
+	if !s.rootRead || op.owner == nil || op.owner.state != s || op.d1.currentOwner() != op.owner || op.d1.phase == types.NativeWikiNamespaceD1PhaseFrame {
 		return false, p.poisonD1Root(types.ErrNativeWikiNamespaceD1)
 	}
 	if c, _ := ctx.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call); c != nil {

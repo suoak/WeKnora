@@ -137,16 +137,6 @@ func (w NativeEnabledReleasedGuardWitness) Matches(db *gorm.DB, tok *NativeEnabl
 	return true
 }
 
-// Parent returns the previously issued parent view the child was derived
-// from (the fixed walk root, a fixed traversal loop view, or an admitted call
-// or body view).
-func (w NativeEnabledReleasedGuardWitness) Parent() *gorm.DB {
-	if w.v == nil {
-		return nil
-	}
-	return w.v.parent
-}
-
 // RootCausal reports whether the view descends causally from the per-walk
 // root through only fixed traversal-loop hops.
 func (w NativeEnabledReleasedGuardWitness) RootCausal() bool {
@@ -312,10 +302,10 @@ func nativeReleasedWalkDB(db *gorm.DB, slot uint8, kind NativeWikiNamespaceD1Rel
 	return child, true, nil
 }
 
-// RebindIssuedView updates the recorded context of an already issued view
+// rebindIssuedView updates the recorded context of an already issued view
 // after released-call admission binds the view Statement to the live call
-// context. It never issues or registers a view.
-func (t *NativeEnabledReleasedToken) RebindIssuedView(db *gorm.DB) bool {
+// context. Private: only fixed issuance callers inside package types invoke it.
+func (t *nativeEnabledReleasedToken) rebindIssuedView(db *gorm.DB) bool {
 	if t == nil || t.self != t || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
 		return false
 	}
@@ -332,155 +322,9 @@ func (t *NativeEnabledReleasedToken) RebindIssuedView(db *gorm.DB) bool {
 	return true
 }
 
-// releasedGuardViewAdmitted verifies that db is an exact issued view of kind
-// that already passed the nominal witness admission (the witness was consumed
-// at the fixed clone site). It never consumes a witness.
-func releasedGuardViewAdmitted(db *gorm.DB, kind NativeWikiNamespaceD1Released) error {
-	tok, issued, released := releasedIssuedView(db)
-	if !released || tok == nil || !issued {
-		return ErrNativeWikiNamespaceD1
-	}
-	tok.mu.Lock()
-	defer tok.mu.Unlock()
-	pin, ok := tok.issued[db]
-	if !ok || pin == nil || pin.token != tok || pin.generation != tok.generation || pin.kind != kind || !pin.admitted || pin.parent == nil {
-		return ErrNativeWikiNamespaceD1
-	}
-	if _, already := tok.witnesses[db]; already {
-		return ErrNativeWikiNamespaceD1
-	}
-	return nil
-}
-
-// admitNativeReleasedGuard consumes the one-use witness for an issued guard
-// view and requires the nominal pool admission dispatch.
-func admitNativeReleasedGuard(db *gorm.DB, kind NativeWikiNamespaceD1Released) error {
-	tok, issued, released := releasedIssuedView(db)
-	if !released {
-		return nil
-	}
-	if tok == nil || !issued {
-		return ErrNativeWikiNamespaceD1
-	}
-	w, ok := tok.takeReleasedGuardWitness(db, kind)
-	if !ok {
-		return ErrNativeWikiNamespaceD1
-	}
-	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
-	if m == nil || m.pool == nil || !nativeNamespaceExactPool(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool {
-		return ErrNativeWikiNamespaceD1
-	}
-	admit, ok := m.pool.(interface {
-		NativeEnabledD1AdmitGuardView(*gorm.DB, NativeWikiNamespaceD1Released, NativeEnabledReleasedGuardWitness) error
-	})
-	if !ok {
-		return ErrNativeWikiNamespaceD1
-	}
-	err := admit.NativeEnabledD1AdmitGuardView(db, kind, w)
-	return err
-}
-
-func admitNativeReleasedBodyView(db *gorm.DB, kind NativeWikiNamespaceD1Released) error {
-	tok, issued, released := releasedIssuedView(db)
-	if !released || tok == nil || !issued {
-		return ErrNativeWikiNamespaceD1
-	}
-	w, ok := tok.takeReleasedGuardWitness(db, kind)
-	if !ok {
-		return ErrNativeWikiNamespaceD1
-	}
-	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
-	if m == nil || m.pool == nil || !nativeNamespaceExactPool(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool {
-		return ErrNativeWikiNamespaceD1
-	}
-	admit, ok := m.pool.(interface {
-		NativeEnabledD1AdmitBodyView(*gorm.DB, NativeWikiNamespaceD1Released, NativeEnabledReleasedGuardWitness) error
-	})
-	if !ok {
-		return ErrNativeWikiNamespaceD1
-	}
-	return admit.NativeEnabledD1AdmitBodyView(db, kind, w)
-}
-
-// InitReleasedWalk binds the token to its exact per-walk root guard view
-// (`check`, a derived context of the fresh lease frame that carries the
-// sealed scratch marker). It is called once by CheckNativeEnabledReleased
-// before any guard body runs.
-func (t *nativeEnabledReleasedToken) InitReleasedWalk(root *gorm.DB) error {
-	if t == nil || t.self != t || t.binding == nil || root == nil || root.Statement == nil || root.Config == nil || root.Statement.Context == nil {
-		return ErrNativeWikiNamespaceD1
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.active {
-		return ErrNativeWikiNamespaceD1
-	}
-	t.active = true
-	t.generation++
-	t.walkRoot = root
-	t.topCall = nil
-	t.issued = map[*gorm.DB]*nativeEnabledReleasedIssuedView{root: {db: root, kind: 0, slot: releasedSlotWalkRoot, parentSlot: 0, generation: t.generation, rootCausal: true, admitted: true, token: t, config: root.Config, statement: root.Statement, ctx: root.Statement.Context}}
-	t.witnesses = map[*gorm.DB]*nativeEnabledReleasedGuardWitness{}
-	return nil
-}
-
-func (t *nativeEnabledReleasedToken) endReleasedWalk() {
-	if t == nil {
-		return
-	}
-	t.mu.Lock()
-	t.active, t.walkRoot, t.issued, t.witnesses, t.topCall = false, nil, nil, nil, nil
-	t.mu.Unlock()
-}
-
-// WalkRoot returns the issued per-walk root guard view while the walk runs.
-func (t *NativeEnabledReleasedToken) WalkRoot() *gorm.DB {
-	if t == nil || t.self != t {
-		return nil
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.active {
-		return nil
-	}
-	return t.walkRoot
-}
-
-// ActiveGeneration returns the active walk generation, or zero when inactive.
-func (t *NativeEnabledReleasedToken) ActiveGeneration() uint64 {
-	if t == nil || t.self != t {
-		return 0
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.active {
-		return 0
-	}
-	return t.generation
-}
-
-// IssuedViewInfo exposes fixed issuance facts for db when it is an exact
-// issued view of this token's active walk. It never mints views.
-func (t *NativeEnabledReleasedToken) IssuedViewInfo(db *gorm.DB) (parent *gorm.DB, parentSlot, slot uint8, rootCausal, admitted bool, generation uint64, ok bool) {
-	if t == nil || t.self != t || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
-		return nil, 0, 0, false, false, 0, false
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.active {
-		return nil, 0, 0, false, false, 0, false
-	}
-	pin, exists := t.issued[db]
-	if !exists || pin == nil || pin.token != t || pin.generation != t.generation || pin.config != db.Config || pin.statement != db.Statement || db.Statement.DB != db {
-		return nil, 0, 0, false, false, 0, false
-	}
-	return pin.parent, pin.parentSlot, pin.slot, pin.rootCausal, pin.admitted, pin.generation, true
-}
-
-// AdmitTopLevelChild records the single top-level released call view issued
-// from the walk root (or a fixed traversal-loop view directly derived from
-// it). Each issued guard view is admitted at most once.
-func (t *NativeEnabledReleasedToken) AdmitTopLevelChild(db *gorm.DB, kind NativeWikiNamespaceD1Released) bool {
+// admitsTopLevelChild is private: validates an issued view against the fixed
+// walk-root/loop parent rule and consumes the single top-level slot.
+func (t *nativeEnabledReleasedToken) admitsTopLevelChild(db *gorm.DB, kind NativeWikiNamespaceD1Released) bool {
 	if t == nil || t.self != t || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
 		return false
 	}
@@ -507,10 +351,10 @@ func (t *NativeEnabledReleasedToken) AdmitTopLevelChild(db *gorm.DB, kind Native
 	return true
 }
 
-// AdmitNestedChild records an issued child view derived from the live
-// top-level call view (or an already admitted nested call view of the same
-// kind).
-func (t *NativeEnabledReleasedToken) AdmitNestedChild(db *gorm.DB, kind, parentKind NativeWikiNamespaceD1Released) bool {
+// admitsNestedChild is private: validates an issued child view derived from
+// an admitted parent view of parentKind (or a walk-root/loop parent when
+// parentKind is 0).
+func (t *nativeEnabledReleasedToken) admitsNestedChild(db *gorm.DB, kind, parentKind NativeWikiNamespaceD1Released) bool {
 	if t == nil || t.self != t || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
 		return false
 	}
@@ -528,8 +372,6 @@ func (t *NativeEnabledReleasedToken) AdmitNestedChild(db *gorm.DB, kind, parentK
 	if !ok || parentPin == nil || parentPin.token != t || parentPin.generation != t.generation || !parentPin.admitted {
 		return false
 	}
-	// Parent is either an admitted call view of parentKind or a fixed
-	// walk-root-derived traversal loop view (kind 0) already admitted.
 	rootOrLoopParent := parentKind == 0 || (parentPin.kind == 0 && parentPin.parent == t.walkRoot && (parentPin.slot == releasedSlotDocumentLoop || parentPin.slot == releasedSlotMetadataLoop))
 	if !rootOrLoopParent && parentPin.kind != parentKind {
 		return false
@@ -538,9 +380,9 @@ func (t *NativeEnabledReleasedToken) AdmitNestedChild(db *gorm.DB, kind, parentK
 	return true
 }
 
-// AdmitBodyView records the single released guard body view (the handoff
-// material query view) derived from an admitted call view of the same kind.
-func (t *NativeEnabledReleasedToken) AdmitBodyView(db *gorm.DB, kind NativeWikiNamespaceD1Released) bool {
+// admitsBodyView is private: records the single released guard body view
+// derived from an admitted call view of the same kind.
+func (t *nativeEnabledReleasedToken) admitsBodyView(db *gorm.DB, kind NativeWikiNamespaceD1Released) bool {
 	if t == nil || t.self != t || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
 		return false
 	}
@@ -562,9 +404,7 @@ func (t *NativeEnabledReleasedToken) AdmitBodyView(db *gorm.DB, kind NativeWikiN
 	return true
 }
 
-// FinishTopCall releases the single top-level call slot when the released
-// call for db settles.
-func (t *NativeEnabledReleasedToken) FinishTopCall(db *gorm.DB) {
+func (t *nativeEnabledReleasedToken) finishTopCall(db *gorm.DB) {
 	if t == nil || t.self != t {
 		return
 	}
@@ -573,6 +413,243 @@ func (t *NativeEnabledReleasedToken) FinishTopCall(db *gorm.DB) {
 		t.topCall = nil
 	}
 	t.mu.Unlock()
+}
+
+// Fixed package-level validation functions for the nominal access owner. They
+// accept the actual caller DB/token/kind and return only booleans/scalars,
+// never a DB, context or parent handle, and never register a caller-provided
+// view; issued-view/witness state remains private to package types.
+
+// ReleasedTokenBinds reports whether tok was built for the exact binding.
+func ReleasedTokenBinds(tok *NativeEnabledReleasedToken, b *NativeDefaultLegacyObservationBinding) bool {
+	return tok != nil && tok.self == tok && b != nil && tok.binding == b
+}
+
+// ReleasedGuardViewState returns fixed scalar issuance facts for db, which
+// must be an exact issued view of the active walk. ok=false for any other DB.
+func ReleasedGuardViewState(tok *NativeEnabledReleasedToken, db *gorm.DB) (parentSlot, slot uint8, rootCausal, admitted bool, generation uint64, ok bool) {
+	if tok == nil || tok.self != tok || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
+		return 0, 0, false, false, 0, false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	if !tok.active {
+		return 0, 0, false, false, 0, false
+	}
+	pin, exists := tok.issued[db]
+	if !exists || pin == nil || pin.token != tok || pin.generation != tok.generation || pin.config != db.Config || pin.statement != db.Statement || db.Statement.DB != db {
+		return 0, 0, false, false, 0, false
+	}
+	return pin.parentSlot, pin.slot, pin.rootCausal, pin.admitted, pin.generation, true
+}
+
+// ReleasedGuardWitnessParentIssued checks the witness parent is an issued
+// admitted view whose slot equals the witness's recorded parent slot.
+func ReleasedGuardWitnessParentIssued(witness NativeEnabledReleasedGuardWitness, tok *NativeEnabledReleasedToken) bool {
+	if tok == nil || tok.self != tok || witness.v == nil || witness.v.parent == nil {
+		return false
+	}
+	return releasedParentAdmitted(tok, witness.v.parent, witness.v.parentSlot, 0, false)
+}
+
+func releasedParentAdmitted(tok *nativeEnabledReleasedToken, parent *gorm.DB, wantSlot uint8, wantKind NativeWikiNamespaceD1Released, requireKind bool) bool {
+	if tok == nil || parent == nil {
+		return false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	if !tok.active {
+		return false
+	}
+	pin, ok := tok.issued[parent]
+	if !ok || pin == nil || pin.token != tok || pin.generation != tok.generation || !pin.admitted || pin.slot != wantSlot {
+		return false
+	}
+	if requireKind && pin.kind != wantKind {
+		return false
+	}
+	return true
+}
+
+// ReleasedGuardWitnessFromRootOrLoop reports whether the witness parent is
+// the fixed walk root or a fixed traversal-loop view derived directly from it.
+func ReleasedGuardWitnessFromRootOrLoop(witness NativeEnabledReleasedGuardWitness, tok *NativeEnabledReleasedToken) bool {
+	if tok == nil || tok.self != tok || witness.v == nil || witness.v.parent == nil {
+		return false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	if !tok.active || tok.walkRoot == nil {
+		return false
+	}
+	parent := witness.v.parent
+	if parent == tok.walkRoot {
+		return true
+	}
+	pin, ok := tok.issued[parent]
+	if !ok || pin == nil || pin.token != tok || pin.generation != tok.generation || pin.kind != 0 || pin.parent != tok.walkRoot {
+		return false
+	}
+	return pin.slot == releasedSlotDocumentLoop || pin.slot == releasedSlotMetadataLoop
+}
+
+// ReleasedGuardWitnessParentIsKindSlot checks the witness parent is an
+// admitted issued view of exactly parentKind and parentSlot.
+func ReleasedGuardWitnessParentIsKindSlot(witness NativeEnabledReleasedGuardWitness, tok *NativeEnabledReleasedToken, parentKind NativeWikiNamespaceD1Released, parentSlot uint8) bool {
+	if tok == nil || tok.self != tok || witness.v == nil || witness.v.parent == nil {
+		return false
+	}
+	return releasedParentAdmitted(tok, witness.v.parent, parentSlot, parentKind, true)
+}
+
+// ReleasedGuardRootExists reports whether an issued walk root is active.
+func ReleasedGuardRootExists(tok *NativeEnabledReleasedToken) bool {
+	if tok == nil || tok.self != tok {
+		return false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	return tok.active && tok.walkRoot != nil && tok.issued[tok.walkRoot] != nil
+}
+
+// ReleasedGuardWalkRootIs reports whether db is the exact fixed walk root view.
+func ReleasedGuardWalkRootIs(tok *NativeEnabledReleasedToken, db *gorm.DB) bool {
+	if tok == nil || tok.self != tok || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
+		return false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	if !tok.active || tok.walkRoot == nil || db != tok.walkRoot {
+		return false
+	}
+	pin, ok := tok.issued[db]
+	return ok && pin != nil && pin.token == tok && pin.generation == tok.generation && pin.config == db.Config && pin.statement == db.Statement && db.Statement.DB == db
+}
+
+// ReleasedGuardViewFromRootOrLoop reports whether db is an issued view derived
+// directly from the walk root or from a fixed walk-root traversal-loop view.
+func ReleasedGuardViewFromRootOrLoop(tok *NativeEnabledReleasedToken, db *gorm.DB) bool {
+	if tok == nil || tok.self != tok || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
+		return false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	if !tok.active {
+		return false
+	}
+	pin, exists := tok.issued[db]
+	if !exists || pin == nil || pin.token != tok || pin.generation != tok.generation || pin.config != db.Config || pin.statement != db.Statement || db.Statement.DB != db || !pin.rootCausal {
+		return false
+	}
+	if db == tok.walkRoot {
+		return true
+	}
+	if pin.parent == tok.walkRoot {
+		return true
+	}
+	parentPin := tok.issued[pin.parent]
+	if parentPin == nil || parentPin.parent != tok.walkRoot || parentPin.kind != 0 {
+		return false
+	}
+	return parentPin.slot == releasedSlotDocumentLoop || parentPin.slot == releasedSlotMetadataLoop
+}
+
+// ReleasedGuardViewValid reports whether db is an exact issued view already
+// admitted for this active call's kind and generation.
+func ReleasedGuardViewValid(tok *NativeEnabledReleasedToken, db *gorm.DB, kind NativeWikiNamespaceD1Released, generation uint64) bool {
+	if tok == nil || tok.self != tok || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
+		return false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	if !tok.active || generation != tok.generation {
+		return false
+	}
+	pin, ok := tok.issued[db]
+	if !ok || pin == nil || pin.token != tok || pin.generation != tok.generation || pin.config != db.Config || pin.statement != db.Statement || db.Statement.DB != db {
+		return false
+	}
+	return pin.admitted && pin.kind == kind
+}
+
+// ReleasedCallViewValid reports whether db is an issued guard view admitted
+// for an active released call of kind. It returns scalar facts plus an
+// opaque call-view handle (opaque to callers; never a DB) only for comparison
+// with the same DB by the owner.
+func ReleasedCallViewValid(tok *NativeEnabledReleasedToken, db *gorm.DB, kind NativeWikiNamespaceD1Released, generation uint64) bool {
+	return ReleasedGuardViewValid(tok, db, kind, generation)
+}
+
+// ReleasedTokenAdmitTopLevel performs the nominal top-level witness admission:
+// the concrete witness bound to an issued view of kind must validate and pass
+// the fixed parent/loop grammar before the single top-level slot is claimed.
+func ReleasedTokenAdmitTopLevel(tok *NativeEnabledReleasedToken, db *gorm.DB, kind NativeWikiNamespaceD1Released, witness NativeEnabledReleasedGuardWitness) (parentSlot, slot uint8, rootCausal bool, generation uint64, ok bool) {
+	if tok == nil || tok.self != tok || !witness.Matches(db, tok, kind) || witness.Kind() != kind {
+		return 0, 0, false, 0, false
+	}
+	parentSlot, slot, rootCausal, _, generation, stOK := ReleasedGuardViewState(tok, db)
+	if !stOK || !tok.admitsTopLevelChild(db, kind) {
+		return 0, 0, false, 0, false
+	}
+	return parentSlot, slot, rootCausal, generation, true
+}
+
+// ReleasedTokenAdmitNested performs the nominal nested witness admission.
+func ReleasedTokenAdmitNested(tok *NativeEnabledReleasedToken, db *gorm.DB, kind, parentKind NativeWikiNamespaceD1Released, witness NativeEnabledReleasedGuardWitness) (parentSlot, slot uint8, rootCausal bool, generation uint64, ok bool) {
+	if tok == nil || tok.self != tok || !witness.Matches(db, tok, kind) || witness.Kind() != kind {
+		return 0, 0, false, 0, false
+	}
+	parentSlot, slot, rootCausal, _, generation, stOK := ReleasedGuardViewState(tok, db)
+	if !stOK || !tok.admitsNestedChild(db, kind, parentKind) {
+		return 0, 0, false, 0, false
+	}
+	return parentSlot, slot, rootCausal, generation, true
+}
+
+// ReleasedTokenAdmitBody performs the nominal guard body-view admission.
+func ReleasedTokenAdmitBody(tok *NativeEnabledReleasedToken, db *gorm.DB, kind NativeWikiNamespaceD1Released, witness NativeEnabledReleasedGuardWitness) bool {
+	if tok == nil || tok.self != tok || !witness.Matches(db, tok, kind) || witness.Kind() != kind {
+		return false
+	}
+	return tok.admitsBodyView(db, kind)
+}
+
+// ReleasedTokenRebindCallView binds an admitted issued view to its live call
+// context after call creation; it never issues or registers a view.
+func ReleasedTokenRebindCallView(tok *NativeEnabledReleasedToken, db *gorm.DB) bool {
+	return tok.rebindIssuedView(db)
+}
+
+// ReleasedTokenFinishTopCall releases the single top-level call slot.
+func ReleasedTokenFinishTopCall(tok *NativeEnabledReleasedToken, db *gorm.DB) {
+	tok.finishTopCall(db)
+}
+
+// ReleasedTokenActiveGeneration returns the active generation scalar.
+func ReleasedTokenActiveGeneration(tok *NativeEnabledReleasedToken) uint64 {
+	if tok == nil || tok.self != tok {
+		return 0
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	if !tok.active {
+		return 0
+	}
+	return tok.generation
+}
+
+// ReleasedGuardWitnessMatches reports whether the one-use witness is bound to
+// the exact view/token/kind and its own generation matches the active walk.
+func ReleasedGuardWitnessMatches(witness NativeEnabledReleasedGuardWitness, tok *NativeEnabledReleasedToken, db *gorm.DB, kind NativeWikiNamespaceD1Released) bool {
+	if tok == nil || tok.self != tok || db == nil || witness.Kind() != kind {
+		return false
+	}
+	if !witness.Matches(db, tok, kind) {
+		return false
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	return tok.active && witness.Generation() == tok.generation
 }
 
 type nativeEnabledReleasedTokenKey struct{}
@@ -655,31 +732,6 @@ func BuildNativeEnabledReleasedContextWithPlan(frame *gorm.DB, original context.
 	ctx := context.WithValue(frameCtx, legacyReadScopeContextKey, scratch)
 	ctx = context.WithValue(ctx, nativeEnabledReleasedTokenKey{}, tok)
 	return ctx, tok, nil
-}
-
-// Binds reports whether this token was built for the exact legacy
-// observation binding. Pointer identity only.
-func (t *NativeEnabledReleasedToken) Binds(b *NativeDefaultLegacyObservationBinding) bool {
-	return t != nil && b != nil && t.binding == b
-}
-
-// Frame returns the exact enabled fresh frame context the token was built
-// against. Pointer identity only; it is not a capability.
-func (t *NativeEnabledReleasedToken) Frame() context.Context {
-	if t == nil {
-		return nil
-	}
-	return t.frameCtx
-}
-
-// ScratchScope returns the private scratch legacy scope only for the fully
-// matching released context; never authority, and never the original scope.
-func (t *NativeEnabledReleasedToken) ScratchIs(scope any) bool {
-	if t == nil || scope == nil || t.scratch == nil {
-		return false
-	}
-	s, ok := scope.(*legacyReadScope)
-	return ok && s == t.scratch
 }
 
 // NativeEnabledReleasedTokenOf returns the sealed released token on ctx, or

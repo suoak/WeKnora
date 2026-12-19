@@ -213,8 +213,9 @@ func prepareNativeDefaultWebNamespaceMode(ctx context.Context, root *gorm.DB, re
 		if err = op.closeD1Prefix(nil); err != nil {
 			return op, err
 		}
-		parent.phase = types.NativeWikiNamespaceD1PhaseFrame
-		parent.lifetimes++
+		if err = parent.advanceOrdinaryFrame(); err != nil {
+			return op, err
+		}
 		fork = parent.fork
 	}
 	if err = op.openNamespaceFrame(fork, inventory); err != nil {

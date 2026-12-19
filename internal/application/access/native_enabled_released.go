@@ -91,21 +91,22 @@ func (op *nativeEnabledDocumentOperation) releasedTokenFor(ctx context.Context) 
 		return nil
 	}
 	tok := types.NativeEnabledReleasedTokenOf(ctx)
-	if tok == nil || tok != op.releasedTok || !tok.Binds(op.legacy) || tok.Frame() != op.owner.state.ctx {
+	if tok == nil || tok != op.releasedTok || !types.ReleasedTokenBinds(tok, op.legacy) {
 		return nil
 	}
-	if !types.NativeEnabledReleasedTokenMatches(tok, op.legacy, tok.Frame()) {
+	if !types.NativeEnabledReleasedTokenMatches(tok, op.legacy, op.owner.state.ctx) {
 		return nil
 	}
 	return tok
 }
 
 type releasedGuardExecution struct {
-	parent     *gorm.DB
+	parentSlot uint8
 	kind       types.NativeWikiNamespaceD1Released
 	slot       uint8
 	generation uint64
 	rootCausal bool
+	topLevel   bool
 }
 
 // startedEnabledReleased opens the enabled released call on the fresh lease.
@@ -120,14 +121,18 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 	op := p.provenance.n.enabled
 	ctx := db.Statement.Context
 	tok := op.releasedTokenFor(ctx)
-	if tok == nil || !tok.Binds(op.legacy) || tok.Frame() != p.state.ctx {
+	if tok == nil || !types.ReleasedTokenBinds(tok, op.legacy) {
 		return false, types.ErrNativeWikiNamespaceD1
 	}
 	if kind < types.NativeWikiNamespaceD1ReleasedOwner || kind > types.NativeWikiNamespaceD1ReleasedDenied {
 		return false, fmt.Errorf("enabled released kind %d unsupported: %w", kind, ErrNativeWikiNamespaceUnsupportedTerminal)
 	}
-	parent, _, slot, rootCausal, admitted, generation, issued := tok.IssuedViewInfo(db)
-	if !issued || !admitted || db.Statement.DB != db || generation != tok.ActiveGeneration() || !rootCausal {
+	parentSlot, slot, rootCausal, admitted, generation, issued := types.ReleasedGuardViewState(tok, db)
+	if !issued || !admitted || db.Statement.DB != db || generation != types.ReleasedTokenActiveGeneration(tok) || !rootCausal {
+		return false, types.ErrNativeWikiNamespaceD1
+	}
+	// The caller ctx must be an exact sealed context of the active walk.
+	if !types.NativeEnabledReleasedTokenMatches(tok, op.legacy, ctx) && !types.NativeEnabledReleasedTokenMatches(tok, op.legacy, op.owner.state.ctx) {
 		return false, types.ErrNativeWikiNamespaceD1
 	}
 	s := p.state
@@ -140,9 +145,9 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 		outer := s.current
 		valid := outer == c && c.n != nil && c.n.enabledReleased != nil && c.n.enabledReleased.active &&
 			c.n.enabledReleased.token == tok && types.NativeEnabledReleasedTokenOf(c.ctx) == tok &&
-			c.n.enabledReleased.pendingNested != nil && c.n.enabledReleased.pendingNested.parent == parent &&
+			c.n.enabledReleased.pendingNested != nil && c.n.enabledReleased.pendingNested.parentSlot == parentSlot &&
 			c.n.enabledReleased.pendingNested.slot == slot && c.n.enabledReleased.pendingNested.kind == kind &&
-			c.n.enabledReleased.pendingNested.generation == generation && parent != nil
+			c.n.enabledReleased.pendingNested.generation == generation && !c.n.enabledReleased.pendingNested.topLevel
 		c.n.enabledReleased.pendingNested = nil
 		if !valid {
 			s.poison = s.poisonJoin(61, types.ErrNativeWikiNamespaceD1)
@@ -153,9 +158,13 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 		}
 		return false, nil
 	}
-	if s.current != nil || s.phase != nativeA0Active || s.tx == nil || s.poison != nil || s.driverInFlight != 0 || s.rootBusy || s.pendingBegin || s.ctx.Err() != nil || ctx.Err() != nil || op.ledger == nil || op.ledger.currentOwner() != op.owner || tok.Frame() != s.ctx {
+	if s.current != nil || s.phase != nativeA0Active || s.tx == nil || s.poison != nil || s.driverInFlight != 0 || s.rootBusy || s.pendingBegin || s.ctx.Err() != nil || ctx.Err() != nil || op.ledger == nil || op.ledger.currentOwner() != op.owner {
 		s.mu.Unlock()
 		return false, errors.Join(types.ErrNativeWikiNamespaceD1, s.poison)
+	}
+	if !types.ReleasedGuardRootExists(tok) || types.ReleasedTokenActiveGeneration(tok) != generation {
+		s.mu.Unlock()
+		return false, types.ErrNativeWikiNamespaceD1
 	}
 	if err := op.ledger.reserveEncoded(2048); err != nil {
 		s.poison = s.poisonJoin(61, err)
@@ -202,14 +211,14 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 	c := &NativeWikiNamespaceA0Call{n: n, identity: s.identity, state: s, role: NativeWikiNamespaceA0Role(6), cancel: cancel}
 	c.ctx = context.WithValue(child, nativeA0CallKey{}, c)
 	rec := &nativeEnabledReleasedCall{active: true, token: tok, kind: kind, id: id, kb: kb, releasedConfig: db.Config, releasedDB: db, releasedStmt: db.Statement,
-		view: db, parent: parent, config: db.Config, statement: db.Statement, ctx: ctx, slot: slot, generation: generation, rootCausal: rootCausal, topLevel: true}
+		view: db, config: db.Config, statement: db.Statement, ctx: ctx, slot: slot, generation: generation, rootCausal: rootCausal, topLevel: true}
 	rec.views[0] = nativeEnabledReleasedView{db: db, cfg: db.Config, ctx: ctx}
 	rec.viewCount = 1
 	n.enabledReleased = rec
 	s.current = c
 	s.mu.Unlock()
 	db.Statement.Context = c.ctx
-	if !tok.RebindIssuedView(db) {
+	if !types.ReleasedTokenRebindCallView(tok, db) {
 		_ = p.poisonReleasedIssue(c)
 		return false, types.ErrNativeWikiNamespaceD1
 	}
@@ -242,7 +251,7 @@ func (p *nativeA0Pool) finishEnabledReleased(db *gorm.DB, kind types.NativeWikiN
 		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
 	}
 	if c.n.enabledReleased.topLevel {
-		c.n.enabledReleased.token.FinishTopCall(db)
+		types.ReleasedTokenFinishTopCall(c.n.enabledReleased.token, db)
 	}
 	s := p.state
 	s.mu.Lock()
@@ -297,8 +306,7 @@ func (p *nativeA0Pool) enabledReleasedGuardViewAdmitted(c *NativeWikiNamespaceA0
 	}
 	// After the fixed call admission binds the issued view to the live call
 	// context, admission is attested by the token's one-use admitted record.
-	_, _, _, _, admitted, generation, issued := r.token.IssuedViewInfo(db)
-	return issued && admitted && generation == r.token.ActiveGeneration() && generation == r.generation
+	return types.ReleasedGuardViewValid(r.token, db, r.kind, r.generation)
 }
 
 // releasedGuardSlot maps each released guard kind to its single fixed causal
@@ -332,36 +340,28 @@ func releasedGuardSlot(kind types.NativeWikiNamespaceD1Released) uint8 {
 // the fixed 16-slot bound. Arbitrary or copied DBs carry no witness and are
 // refused before any call is created.
 func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.NativeWikiNamespaceD1Released, witness types.NativeEnabledReleasedGuardWitness) error {
-	// The guard-derived view reaches admission from the fixed clone site with
-	// the sealed walk context (token context), not yet the call context.
 	if p == nil || p.state == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.enabled == nil || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	op := p.provenance.n.enabled
 	ctx := db.Statement.Context
 	tok := op.releasedTokenFor(ctx)
-	if tok == nil || !tok.Binds(op.legacy) || tok.Frame() != p.state.ctx {
+	if tok == nil || !types.ReleasedTokenBinds(tok, op.legacy) {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if kind < types.NativeWikiNamespaceD1ReleasedOwner || kind > types.NativeWikiNamespaceD1ReleasedDenied {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	if witness.Slot() == 0 || witness.Kind() != kind || !witness.Matches(db, tok, kind) || witness.Generation() != tok.ActiveGeneration() || witness.Parent() == nil || !witness.RootCausal() {
+	if witness.Slot() == 0 || witness.Kind() != kind || !types.ReleasedGuardWitnessMatches(witness, tok, db, kind) || witness.ParentSlot() == 0 || !witness.RootCausal() {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	if witness.Slot() != releasedGuardSlot(kind) {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	dialect := p.provenance.dialect
 	if db.Statement.DB != db || db.Config == p.provenance.frameConfig ||
 		db.ConnPool != p || db.Config.ConnPool != p || db.Statement.ConnPool != p ||
 		dialect == nil || p.provenance.root == nil || p.provenance.root.Config != p.provenance.rootConfig {
-		return types.ErrNativeWikiNamespaceD1
-	}
-	// Closed witness-slot grammar: each released guard kind has exactly one
-	// fixed causal clone-site slot, and its parent is a fixed traversal loop
-	// view or another admitted call view.
-	if witness.Slot() != releasedGuardSlot(kind) {
-		return types.ErrNativeWikiNamespaceD1
-	}
-	if witness.ParentSlot() == 0 || witness.ParentSlot() == types.ReleasedSlotWalkRoot && witness.Slot() == 0 {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	s := p.state
@@ -373,34 +373,29 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	c := s.current
 	if c == nil {
 		// Top-level call: the issued guard view directly on the fixed walk
-		// root (or a fixed traversal-loop view derived from it); slot denotes
-		// the closed released kind.
+		// root or a fixed traversal loop view derived from it; the one-use
+		// witness must validate and claim the single top-level slot.
 		if s.tx == nil || s.rootBusy || s.driverInFlight != 0 || s.pendingBegin || s.ctx.Err() != nil || ctx.Err() != nil ||
-			op.ledger == nil || op.ledger.currentOwner() != op.owner || tok.Frame() != s.ctx {
+			op.ledger == nil || op.ledger.currentOwner() != op.owner || !types.ReleasedGuardRootExists(tok) {
 			return types.ErrNativeWikiNamespaceD1
 		}
-		if tok.WalkRoot() == nil {
+		if !types.ReleasedGuardWitnessParentIssued(witness, tok) {
 			return types.ErrNativeWikiNamespaceD1
 		}
-		if !tok.AdmitTopLevelChild(db, kind) {
+		if _, _, _, _, ok := types.ReleasedTokenAdmitTopLevel(tok, db, kind, witness); !ok {
 			return types.ErrNativeWikiNamespaceD1
 		}
 		return nil
 	}
 	// Nested released call inside the live top-level released call: closed
-	// grammar Source -> {Private, Handoff} from the issued call view of the
-	// outer call (or a traversal loop view derived from the walk root).
+	// grammar Source -> {Private, Handoff, Owner}, Private -> {Owner}, or any
+	// fixed root/loop-derived released guard body.
 	r := c.n.enabledReleased
 	if c.n == nil || r == nil || !r.active || r.token != tok || types.NativeEnabledReleasedTokenOf(c.ctx) != tok || c.ctx != ctx ||
 		r.pendingNested != nil || r.viewCount >= uint8(len(r.views)) {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	// Closed nesting grammar for a guard body reached inside the active
-	// released walk: a view derived directly from the walk root or from a
-	// fixed traversal loop view may open any released guard body; otherwise a
-	// nested call view may open only its fixed children (Source -> Private/
-	// Handoff/Owner, Private -> Owner).
-	fromRootOrLoop := pIssuedGuardLoop(tok, witness.Parent())
+	fromRootOrLoop := types.ReleasedGuardWitnessFromRootOrLoop(witness, tok)
 	nestedAllowed := fromRootOrLoop ||
 		(r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
 			(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff || kind == types.NativeWikiNamespaceD1ReleasedOwner)) ||
@@ -415,31 +410,16 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	if fromRootOrLoop {
 		parentKind = 0
 	}
-	if !tok.AdmitNestedChild(db, kind, parentKind) {
+	parentSlot, slot, rootCausal, generation, ok := types.ReleasedTokenAdmitNested(tok, db, kind, parentKind, witness)
+	if !ok {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if r.viewCount < uint8(len(r.views)) {
 		r.views[r.viewCount] = nativeEnabledReleasedView{db: db, cfg: db.Config, ctx: db.Statement.Context}
 		r.viewCount++
 	}
-	c.n.enabledReleased.pendingNested = &releasedGuardExecution{parent: witness.Parent(), kind: kind, slot: witness.Slot(), generation: witness.Generation(), rootCausal: witness.RootCausal()}
+	c.n.enabledReleased.pendingNested = &releasedGuardExecution{parentSlot: parentSlot, kind: kind, slot: slot, generation: generation, rootCausal: rootCausal, topLevel: false}
 	return nil
-}
-
-// pIssuedGuardLoop reports whether db is a fixed traversal loop view issued
-// directly from the walk root (document/metadata loop).
-func pIssuedGuardLoop(tok *types.NativeEnabledReleasedToken, db *gorm.DB) bool {
-	if tok == nil || db == nil {
-		return false
-	}
-	parent, _, slot, causal, admitted, _, ok := tok.IssuedViewInfo(db)
-	if !ok || !admitted || !causal {
-		return false
-	}
-	if db == tok.WalkRoot() {
-		return true
-	}
-	return slot == 2 || slot == 3 && (parent == nil || parent == tok.WalkRoot())
 }
 
 // NativeEnabledD1AdmitBodyView is the nominal admission for a released guard
@@ -451,13 +431,13 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitBodyView(db *gorm.DB, kind types.Nati
 	op := p.provenance.n.enabled
 	ctx := db.Statement.Context
 	tok := op.releasedTokenFor(ctx)
-	if tok == nil || !tok.Binds(op.legacy) || tok.Frame() != p.state.ctx || kind != types.NativeWikiNamespaceD1ReleasedHandoff {
+	if tok == nil || !types.ReleasedTokenBinds(tok, op.legacy) || kind != types.NativeWikiNamespaceD1ReleasedHandoff {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	if witness.Slot() != 12 || witness.Kind() != kind || !witness.Matches(db, tok, kind) || witness.Generation() != tok.ActiveGeneration() || witness.Parent() == nil {
+	if witness.Slot() != 12 || witness.Kind() != kind || !types.ReleasedGuardWitnessMatches(witness, tok, db, kind) || witness.ParentSlot() == 0 {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	if _, _, pSlot, _, pAdmitted, _, pIssued := tok.IssuedViewInfo(witness.Parent()); !pIssued || !pAdmitted || pSlot != releasedGuardSlot(types.NativeWikiNamespaceD1ReleasedHandoff) {
+	if !types.ReleasedGuardWitnessParentIsKindSlot(witness, tok, types.NativeWikiNamespaceD1ReleasedHandoff, releasedGuardSlot(types.NativeWikiNamespaceD1ReleasedHandoff)) {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	s := p.state
@@ -479,7 +459,7 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitBodyView(db *gorm.DB, kind types.Nati
 	if r.viewCount >= uint8(len(r.views)) {
 		return ErrNativeWikiNamespaceUnsupportedTerminal
 	}
-	if !tok.AdmitBodyView(db, kind) {
+	if !types.ReleasedTokenAdmitBody(tok, db, kind, witness) {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	r.views[r.viewCount] = nativeEnabledReleasedView{db: db, cfg: db.Config, ctx: db.Statement.Context}
