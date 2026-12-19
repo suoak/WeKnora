@@ -415,6 +415,103 @@ func (t *nativeEnabledReleasedToken) finishTopCall(db *gorm.DB) {
 	t.mu.Unlock()
 }
 
+// releasedGuardViewAdmitted verifies that db is an exact issued view of kind
+// that already passed the nominal witness admission. It never consumes one.
+func releasedGuardViewAdmitted(db *gorm.DB, kind NativeWikiNamespaceD1Released) error {
+	tok, issued, released := releasedIssuedView(db)
+	if !released || tok == nil || !issued {
+		return ErrNativeWikiNamespaceD1
+	}
+	tok.mu.Lock()
+	defer tok.mu.Unlock()
+	pin, ok := tok.issued[db]
+	if !ok || pin == nil || pin.token != tok || pin.generation != tok.generation || pin.kind != kind || !pin.admitted || pin.parent == nil {
+		return ErrNativeWikiNamespaceD1
+	}
+	if _, already := tok.witnesses[db]; already {
+		return ErrNativeWikiNamespaceD1
+	}
+	return nil
+}
+
+// admitNativeReleasedGuard consumes the one-use witness for an issued guard
+// view and requires the nominal pool admission dispatch.
+func admitNativeReleasedGuard(db *gorm.DB, kind NativeWikiNamespaceD1Released) error {
+	tok, issued, released := releasedIssuedView(db)
+	if !released {
+		return nil
+	}
+	if tok == nil || !issued {
+		return ErrNativeWikiNamespaceD1
+	}
+	w, ok := tok.takeReleasedGuardWitness(db, kind)
+	if !ok {
+		return ErrNativeWikiNamespaceD1
+	}
+	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	if m == nil || m.pool == nil || !nativeNamespaceExactPool(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool {
+		return ErrNativeWikiNamespaceD1
+	}
+	admit, ok := m.pool.(interface {
+		NativeEnabledD1AdmitGuardView(*gorm.DB, NativeWikiNamespaceD1Released, NativeEnabledReleasedGuardWitness) error
+	})
+	if !ok {
+		return ErrNativeWikiNamespaceD1
+	}
+	return admit.NativeEnabledD1AdmitGuardView(db, kind, w)
+}
+
+func admitNativeReleasedBodyView(db *gorm.DB, kind NativeWikiNamespaceD1Released) error {
+	tok, issued, released := releasedIssuedView(db)
+	if !released || tok == nil || !issued {
+		return ErrNativeWikiNamespaceD1
+	}
+	w, ok := tok.takeReleasedGuardWitness(db, kind)
+	if !ok {
+		return ErrNativeWikiNamespaceD1
+	}
+	m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	if m == nil || m.pool == nil || !nativeNamespaceExactPool(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool {
+		return ErrNativeWikiNamespaceD1
+	}
+	admit, ok := m.pool.(interface {
+		NativeEnabledD1AdmitBodyView(*gorm.DB, NativeWikiNamespaceD1Released, NativeEnabledReleasedGuardWitness) error
+	})
+	if !ok {
+		return ErrNativeWikiNamespaceD1
+	}
+	return admit.NativeEnabledD1AdmitBodyView(db, kind, w)
+}
+
+// initReleasedWalk binds the token to its exact per-walk root guard view
+// (`check`), called once by CheckNativeEnabledReleased.
+func (t *nativeEnabledReleasedToken) initReleasedWalk(root *gorm.DB) error {
+	if t == nil || t.self != t || t.binding == nil || root == nil || root.Statement == nil || root.Config == nil || root.Statement.Context == nil {
+		return ErrNativeWikiNamespaceD1
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.active {
+		return ErrNativeWikiNamespaceD1
+	}
+	t.active = true
+	t.generation++
+	t.walkRoot = root
+	t.topCall = nil
+	t.issued = map[*gorm.DB]*nativeEnabledReleasedIssuedView{root: {db: root, kind: 0, slot: releasedSlotWalkRoot, parentSlot: 0, generation: t.generation, rootCausal: true, admitted: true, token: t, config: root.Config, statement: root.Statement, ctx: root.Statement.Context}}
+	t.witnesses = map[*gorm.DB]*nativeEnabledReleasedGuardWitness{}
+	return nil
+}
+
+func (t *nativeEnabledReleasedToken) endReleasedWalk() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	t.active, t.walkRoot, t.issued, t.witnesses, t.topCall = false, nil, nil, nil, nil
+	t.mu.Unlock()
+}
+
 // Fixed package-level validation functions for the nominal access owner. They
 // accept the actual caller DB/token/kind and return only booleans/scalars,
 // never a DB, context or parent handle, and never register a caller-provided
@@ -780,7 +877,7 @@ func CheckNativeEnabledReleased(frame *gorm.DB, ctx context.Context, b *NativeDe
 	checkContext = context.WithValue(checkContext, nativeNContextKey{}, &copy)
 	checkContext = context.WithValue(checkContext, nativeEnabledReleasedTokenKey{}, tok)
 	check := frame.WithContext(checkContext)
-	if err := tok.InitReleasedWalk(check); err != nil {
+	if err := tok.initReleasedWalk(check); err != nil {
 		return err
 	}
 

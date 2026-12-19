@@ -242,6 +242,46 @@ func (b *NativeDefaultLegacyObservationBinding) MeasureD1CopyPlan() (plan *Nativ
 	return buildD1CopyPlanLocked(b, originalStamp, forkVer, forkEpoch, forkFlags, original, fork)
 }
 
+// buildD1CopyPlanLocked inspects the borrowed owner maps while the caller
+// holds the original->fork lock pair; it never allocates map/slice copies.
+func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalStamp nativeDefaultLegacyStamp, forkVer, forkEpoch uint64, forkFlags uint8, original, fork nativeDefaultLegacyData) (*NativeDefaultLegacyCopyPlan, error) {
+	var count, bytes uint64
+	inspect := func(d nativeDefaultLegacyData) {
+		count += uint64(len(d.bindings) + len(d.kb) + len(d.metadata) + len(d.documents) + len(d.handoffs) + len(d.assets) + len(d.wiki))
+		for k, v := range d.bindings {
+			bytes += uint64(len(k.ID) + len(k.KB) + len(v.ID) + len(v.KB) + len(v.Owner) + len(v.Source) + len(v.Attempt) + len(v.Manifest) + len(v.FileHash))
+		}
+		for k := range d.kb {
+			bytes += uint64(len(k))
+		}
+		for k := range d.metadata {
+			bytes += uint64(len(k))
+		}
+		for k, v := range d.documents {
+			bytes += uint64(len(k) + len(v))
+		}
+		for k, v := range d.handoffs {
+			bytes += uint64(len(k) + len(v))
+		}
+		for k, v := range d.assets {
+			bytes += uint64(len(k) + len(v.KBID))
+		}
+	}
+	inspect(original)
+	inspect(fork)
+	if count > 4096 || bytes > 32<<20 {
+		return nil, ErrLegacySourceRestricted
+	}
+	total := [7]uint64{}
+	os, fs := legacyDataShape(original), legacyDataShape(fork)
+	for i := 0; i < 7; i++ {
+		total[i] = os[i] + fs[i]
+	}
+	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes}
+	p.self = p
+	return p, nil
+}
+
 // VerifyD1CopyPlan re-measures under the owners' locks and requires the
 // complete bound package (original stamp, fork version/epoch/flags, shape and
 // measured count/bytes) to equal the plan exactly. Any drift, including an
