@@ -452,6 +452,9 @@ func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidat
 	// Source identity) on both original and fork to exercise kind-5 dedupe.
 	scope := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope)
 	scope.mu.Lock()
+	if scope.documents == nil {
+		scope.documents = map[string]string{}
+	}
 	scope.kb["kb-handoff"] = true
 	scope.documents["handoff-doc"] = "kb-handoff"
 	scope.documents["handoff-doc-2"] = "kb-handoff"
@@ -467,6 +470,9 @@ func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidat
 	require.NoError(t, err)
 	forkScope := fork.Value(legacyReadScopeContextKey).(*legacyReadScope)
 	forkScope.mu.Lock()
+	if forkScope.nativeBindings == nil {
+		forkScope.nativeBindings = map[nativeDefaultLegacyBindingKey]NativeWikiNamespaceNBinding{}
+	}
 	// Duplicate the exact same handoff source on fork plus a distinct one.
 	forkScope.nativeBindings[nativeDefaultLegacyBindingKey{Kind: NativeWikiNamespaceNHandoffRecord, ID: "handoff-doc"}] =
 		NativeWikiNamespaceNBinding{ID: "handoff-doc", KB: "kb-handoff", Source: "handoff-source", Tenant: 1}
@@ -515,6 +521,8 @@ func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidat
 	require.NoError(t, err)
 	forkOver, err := bOver.Fork(ctxOver)
 	require.NoError(t, err)
+	// The initial 4096 plus one distinct identity exercises the 4097 bound;
+	// the reserve steps remain the frozen caps.
 	recordLegacyRead(forkOver, "k-extra-4097")
 	planOver, err := bOver.MeasureD1CopyPlan()
 	require.NoError(t, err)
