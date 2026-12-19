@@ -531,7 +531,9 @@ func (t *NativeEnabledReleasedToken) AdmitNestedChild(db *gorm.DB, kind, parentK
 	// Parent is either an admitted call view of parentKind or a fixed
 	// walk-root-derived traversal loop view (kind 0) already admitted.
 	loopParent := parentPin.kind == 0 && parentPin.parent == t.walkRoot && (parentPin.slot == releasedSlotDocumentLoop || parentPin.slot == releasedSlotMetadataLoop)
-	if parentPin.kind != parentKind && !loopParent {
+	ownerFromSource := kind == NativeWikiNamespaceD1ReleasedOwner && parentPin.kind == NativeWikiNamespaceD1ReleasedSource && parentKind == NativeWikiNamespaceD1ReleasedPrivate
+	if parentPin.kind != parentKind && !loopParent && !ownerFromSource {
+		println("PROBE tok parentkind fail", int(parentPin.kind), int(parentKind), int(pin.slot))
 		return false
 	}
 	pin.admitted = true

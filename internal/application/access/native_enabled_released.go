@@ -130,6 +130,7 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 	if !issued || !admitted || db.Statement.DB != db || generation != tok.ActiveGeneration() || !rootCausal {
 		return false, types.ErrNativeWikiNamespaceD1
 	}
+	println("PROBE started kind", int(kind), "parentSlot", int(slot), "admitted", admitted)
 	s := p.state
 	s.mu.Lock()
 	// A nested released request inside an active enabled released call (for
@@ -408,6 +409,7 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	allowed := fromLoop || (r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
 		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff || kind == types.NativeWikiNamespaceD1ReleasedOwner))
 	if !allowed {
+		println("PROBE allowed false c.rkind", int(r.kind), "kind", int(kind), "pslot", int(pslot))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	parentKind := r.kind
