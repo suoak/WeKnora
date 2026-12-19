@@ -17,7 +17,7 @@ import (
 
 var grantExpiryUTC8 = time.FixedZone("UTC+8", 8*60*60)
 
-func issueTemporaryWebGrant(t *testing.T, f *grantAuthorityFixture, expires time.Time) (context.Context, string, string) {
+func issueTemporaryWebGrant(t *testing.T, f *grantAuthorityFixture) (context.Context, string, string) {
 	t.Helper()
 	ctx := grantWebContext(f.userID, f.tenantID)
 	session := &types.Session{TenantID: f.tenantID, UserID: f.userID}
@@ -38,7 +38,7 @@ func issueTemporaryWebGrant(t *testing.T, f *grantAuthorityFixture, expires time
 	return ctx, token, document.ID
 }
 
-func issueTemporaryAPIGrant(t *testing.T, f *grantAuthorityFixture, expires time.Time) (context.Context, string, string) {
+func issueTemporaryAPIGrant(t *testing.T, f *grantAuthorityFixture) (context.Context, string, string) {
 	t.Helper()
 	ctx := apiGrantTestKey(t, f, 102)
 	session := &types.Session{TenantID: f.tenantID, UserID: types.SessionOwnerIDFromContext(ctx)}
@@ -102,13 +102,13 @@ func TestTemporaryDocumentExpirySQLiteActualEntrypoints(t *testing.T) {
 				var token, ownerID string
 				switch mode {
 				case "web":
-					ctx, token, ownerID = issueTemporaryWebGrant(t, f, wantExpiry)
+					ctx, token, ownerID = issueTemporaryWebGrant(t, f)
 				case "api":
-					ctx, token, ownerID = issueTemporaryAPIGrant(t, f, wantExpiry)
+					ctx, token, ownerID = issueTemporaryAPIGrant(t, f)
 				case "machine":
 					ctx, token, ownerID = issueTemporaryMachineGrant(t, f, types.PrincipalMCPEndpoint)
-					setTemporaryDocumentExpiry(t, f, ownerID, wantExpiry)
 				}
+				setTemporaryDocumentExpiry(t, f, ownerID, wantExpiry)
 				_ = ctx
 				stored := temporaryDocumentStoredExpiry(t, f, ownerID)
 				if strings.Contains(tc.name, "plus08") {
@@ -132,9 +132,9 @@ func TestTemporaryDocumentExpirySQLiteActualEntrypoints(t *testing.T) {
 			var token, ownerID string
 			switch mode {
 			case "web":
-				ctx, token, ownerID = issueTemporaryWebGrant(t, f, time.Now().Add(time.Hour))
+				ctx, token, ownerID = issueTemporaryWebGrant(t, f)
 			case "api":
-				ctx, token, ownerID = issueTemporaryAPIGrant(t, f, time.Now().Add(time.Hour))
+				ctx, token, ownerID = issueTemporaryAPIGrant(t, f)
 			case "machine":
 				ctx, token, ownerID = issueTemporaryMachineGrant(t, f, types.PrincipalMCPEndpoint)
 			}
@@ -148,7 +148,7 @@ func TestTemporaryDocumentExpirySQLiteActualEntrypoints(t *testing.T) {
 
 func TestTemporaryDocumentExpiryExactAndUnreachableBoundaries(t *testing.T) {
 	f := newGrantAuthorityFixture(t)
-	ctx, token, ownerID := issueTemporaryWebGrant(t, f, time.Now().Add(time.Hour))
+	ctx, token, ownerID := issueTemporaryWebGrant(t, f)
 
 	// Fixed-offset equality and ordering at the exact SQL predicate boundary.
 	const stored = "2030-01-02 11:04:05.000000000+08:00"
