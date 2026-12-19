@@ -129,13 +129,6 @@ func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
 		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotOwner, NativeWikiNamespaceD1ReleasedOwner); released {
 			if relErr != nil {
-				tok := NativeEnabledReleasedTokenOf(db.Statement.Context)
-				_, issued, rel := releasedIssuedView(db)
-				if tok != nil {
-					tok.mu.Lock()
-					_, inMap := tok.issued[db]
-					tok.mu.Unlock()
-				}
 				err = relErr
 				return "", err
 			}
