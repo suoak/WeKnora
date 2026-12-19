@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
@@ -159,15 +160,48 @@ func TestNativeEnabledCommitConcurrentOneUse(t *testing.T) {
 	legacy, err := types.PrepareNativeNamespaceLegacyUnion(binding)
 	require.NoError(t, err)
 	require.NoError(t, types.PrepareNativeNamespaceLegacyMerge(legacy))
-	require.NoError(t, commitNativeEnabledRetainedOutput(ctx, prepared, legacy))
-	results := make(chan error, 8)
+	// Pause the first committer after its exclusive claim and before publish;
+	// rival callers must all be refused while it is paused, and the finalizer
+	// must not observe any half-committed check.
+	reached := make(chan string, 2)
+	release := make(chan struct{})
+	nativeEnabledCommitBarrier = func(stage string) {
+		reached <- stage
+		<-release
+	}
+	defer func() { nativeEnabledCommitBarrier = nil }()
+	first := make(chan error, 1)
+	go func() { first <- commitNativeEnabledRetainedOutput(ctx, prepared, legacy) }()
+	stage := <-reached
+	require.Equal(t, "claimed", stage)
+	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
+	out.mu.Lock()
+	ownedBefore := len(out.owned)
+	out.mu.Unlock()
+	require.Zero(t, ownedBefore)
+	rivals := make(chan error, 8)
 	for i := 0; i < 8; i++ {
-		go func() { results <- commitNativeEnabledRetainedOutput(ctx, prepared, legacy) }()
+		go func() { rivals <- commitNativeEnabledRetainedOutput(ctx, prepared, legacy) }()
 	}
 	for i := 0; i < 8; i++ {
-		require.Error(t, <-results)
+		require.Error(t, <-rivals)
 	}
-	require.NoError(t, finalize())
+	release <- struct{}{}
+	// The suspended first committer proceeds to pre-publish after taking
+	// out.mu, then waits again; a concurrent finalizer must block on that
+	// lock rather than observe a half-committed check.
+	stage = <-reached
+	require.Equal(t, "pre-publish", stage)
+	finalized := make(chan error, 1)
+	go func() { finalized <- finalize() }()
+	select {
+	case err := <-finalized:
+		t.Fatalf("finalizer observed pre-commit state: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	release <- struct{}{}
+	require.NoError(t, <-first)
+	require.NoError(t, <-finalized)
 	require.Equal(t, 2, orig.revalidations)
 }
 

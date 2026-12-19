@@ -280,6 +280,17 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 	if !prepared.committing.CompareAndSwap(false, true) {
 		return ErrForbidden
 	}
+	// A second commit over the same prepared legacy value is refused by the
+	// legacy's own mutex-guarded state before any original lock is touched.
+	legacyClaim := legacy.ClaimPrepared()
+	if !legacyClaim {
+		return ErrForbidden
+	}
+	// Test-only synchronization point after the exclusive claim and before
+	// the commit barrier; nil in production.
+	if nativeEnabledCommitBarrier != nil {
+		nativeEnabledCommitBarrier("claimed")
+	}
 	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
 	var token *nativeEnabledRetainedToken
 	if out != nil {
@@ -344,28 +355,39 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 	// From here the fixed non-failing assignments run. If an unexpected panic
 	// occurs after ApplyPrepared, the deferred handler restores the original
 	// observation maps and releases the legacy lock.
+	if nativeEnabledCommitBarrier != nil {
+		nativeEnabledCommitBarrier("pre-publish")
+	}
 	applied := false
+	finished := false
 	defer func() {
 		value := recover()
 		if value != nil {
-			if applied {
-				legacy.AbortAppliedPrepared()
-			}
-			if out != nil && token != nil {
-				for i := range out.owned {
-					if out.owned[i].token == token {
-						out.owned = append(out.owned[:i], out.owned[i+1:]...)
-						out.ownedGen++
-						break
+			if !finished {
+				// Before FinishPrepared the merge is not committed; restore the
+				// original maps and native version stamp and release the lock.
+				legacy.AbortCommittedPrepared()
+				// The result never committed, so the check is not published.
+				if out != nil && token != nil {
+					for i := range out.owned {
+						if out.owned[i].token == token {
+							out.owned = append(out.owned[:i], out.owned[i+1:]...)
+							out.ownedGen++
+							break
+						}
 					}
 				}
 			}
+			// Once FinishPrepared committed the merge, never remove the check
+			// or the observations: the committed state stays coherent.
+			_ = applied
 			panic(value)
 		}
 	}()
 	legacy.ApplyPrepared()
 	applied = true
 	legacy.FinishPrepared()
+	finished = true
 	prepared.consumed.Store(true)
 	prepared.published.Store(true)
 	if out == nil && release != nil {
@@ -373,6 +395,10 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 	}
 	return nil
 }
+
+// Test-only barrier observed by concurrent commit/finalizer controls; nil in
+// production.
+var nativeEnabledCommitBarrier func(stage string)
 
 // NativeEnabledOriginalRetain is the minimal opaque original-root grant
 // surface: immediate revalidation and the final revalidation closure.

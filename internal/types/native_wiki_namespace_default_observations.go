@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"maps"
+	"sync"
 
 	"gorm.io/gorm"
 )
@@ -450,19 +451,45 @@ func CheckNativeWikiNamespaceD1ReleasedTerminal(db *gorm.DB, b *NativeDefaultLeg
 }
 
 type NativeDefaultLegacyPreparedMerge struct {
+	mu        sync.Mutex
 	binding   *NativeDefaultLegacyObservationBinding
 	data      nativeDefaultLegacyData
 	next      uint64
 	locked    bool
 	applied   bool
+	committed bool
+	claimed   bool
 	forkStamp nativeDefaultLegacyStamp
 }
 
+// ClaimPrepared reserves the single commit right on this prepared merge. It
+// returns false if the merge is not locked, already applied, already
+// committed, or already claimed by another commit. Claimed state is protected
+// by the prepared mutex and is cleared by FinishPrepared/Abort*.
+func (p *NativeDefaultLegacyPreparedMerge) ClaimPrepared() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.locked || p.applied || p.committed || p.claimed {
+		return false
+	}
+	p.claimed = true
+	return true
+}
+
 // PreparedLocked reports whether the prepared merge still holds its legacy
-// reservation lock and has not been applied or aborted. Access uses it to
-// validate the exact locked commit binding before entering the commit window.
+// reservation lock and has not been committed or aborted. The state is
+// guarded by the prepared value's own mutex, so concurrent callers cannot
+// read a half-updated state as authority.
 func (p *NativeDefaultLegacyPreparedMerge) PreparedLocked() bool {
-	return p != nil && p.locked && !p.applied
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.locked && !p.applied && !p.committed
 }
 
 // Called under Web observedMu. Lock order is ALWAYS Web -> Legacy; this type
@@ -498,7 +525,12 @@ func PrepareNativeNamespaceLegacyUnion(b *NativeDefaultLegacyObservationBinding)
 // Apply contains only non-failing assignments; access installs its preallocated
 // Web union before FinishPrepared releases either reservation/lock.
 func (p *NativeDefaultLegacyPreparedMerge) ApplyPrepared() {
-	if p == nil || !p.locked || p.applied {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.locked || p.applied || p.committed {
 		return
 	}
 	p.applied = true
@@ -514,21 +546,37 @@ func (p *NativeDefaultLegacyPreparedMerge) ApplyPrepared() {
 }
 
 func (p *NativeDefaultLegacyPreparedMerge) FinishPrepared() {
-	if p == nil || !p.locked {
+	if p == nil {
 		return
 	}
+	p.mu.Lock()
+	if !p.locked {
+		p.mu.Unlock()
+		return
+	}
+	if p.applied {
+		p.committed = true
+	}
+	p.claimed = false
 	p.binding.original.nativeReservation = nil
 	p.binding.active = false
 	p.locked = false
+	p.mu.Unlock()
 	p.binding.original.mu.Unlock()
 }
 
-// AbortAppliedPrepared releases the legacy lock and reservation after
-// ApplyPrepared was performed, restoring the pre-merge observation maps of
-// the original scope. Used only by the fixed access commit path if an
-// unexpected panic occurs between ApplyPrepared and FinishPrepared.
-func (p *NativeDefaultLegacyPreparedMerge) AbortAppliedPrepared() {
-	if p == nil || !p.locked {
+// AbortCommittedPrepared is called only if an unexpected panic occurs after
+// ApplyPrepared but before FinishPrepared committed the legacy mutation. It
+// restores every observation map and the native version stamp to the exact
+// pre-merge snapshot, then releases the legacy lock. It is a no-op once the
+// merge was committed by FinishPrepared.
+func (p *NativeDefaultLegacyPreparedMerge) AbortCommittedPrepared() {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	if !p.locked || p.committed {
+		p.mu.Unlock()
 		return
 	}
 	if p.applied {
@@ -540,19 +588,30 @@ func (p *NativeDefaultLegacyPreparedMerge) AbortAppliedPrepared() {
 		s.handoffs = p.binding.originalData.handoffs
 		s.assetVersions = p.binding.originalData.assets
 		s.wikiMetadata = p.binding.originalData.wiki
+		s.nativeVersion = p.binding.stamp.version
 		p.applied = false
 	}
+	p.claimed = false
 	p.binding.original.nativeReservation = nil
 	p.binding.active = false
 	p.locked = false
+	p.mu.Unlock()
 	p.binding.original.mu.Unlock()
 }
 
 func (p *NativeDefaultLegacyPreparedMerge) AbortPrepared() {
-	if p != nil && p.locked {
-		p.locked = false
-		p.binding.original.mu.Unlock()
+	if p == nil {
+		return
 	}
+	p.mu.Lock()
+	if !p.locked || p.committed {
+		p.mu.Unlock()
+		return
+	}
+	p.locked = false
+	p.claimed = false
+	p.mu.Unlock()
+	p.binding.original.mu.Unlock()
 }
 
 func (b *NativeDefaultLegacyObservationBinding) Abort() {
@@ -583,7 +642,9 @@ func PrepareNativeNamespaceLegacyMerge(p *NativeDefaultLegacyPreparedMerge) erro
 		b.original.mu.Unlock()
 		return err
 	}
+	p.mu.Lock()
 	p.locked = true
+	p.mu.Unlock()
 	return nil
 }
 
