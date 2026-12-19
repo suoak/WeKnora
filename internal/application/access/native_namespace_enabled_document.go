@@ -1420,11 +1420,12 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 		prepared.AbortPrepared()
 		return nil, err
 	}
-	// Atomic commit admission: publish the prepared retained output check
-	// under its boundary mutex, then both observations. No failure follows.
-	publishNativeEnabledRetainedOutput(preparedOutput)
-	prepared.ApplyPrepared()
-	prepared.FinishPrepared()
+	// One commit section under the output boundary mutex: publish the retained
+	// check and apply the prepared legacy observations together, so a
+	// concurrent finalizer can never observe the check before both are fixed.
+	if err = commitNativeEnabledRetainedOutput(freshCtx, preparedOutput, prepared); err != nil {
+		return nil, err
+	}
 	committed.Store(true)
 	return row, nil
 }

@@ -173,6 +173,12 @@ func CheckNativeEnabledD1ConcreteTerminal(terminal NativeWikiNamespaceD1Terminal
 
 func (*nativeD1Terminal) nativeD1Terminal() {}
 
+// Enabled Document tenure binding must be fixed BEFORE MaterialBegin so the
+// material scan cannot begin with an unbound or re-bound tenant predicate.
+func (t *nativeD1Terminal) tenantBoundBeforeMaterial() bool {
+	return t == nil || t.kind != NativeWikiNamespaceD1Document || t.enabledOriginal == nil || t.scanTenantSet
+}
+
 // NativeWikiNamespaceD1Selected reports whether db with ctx selects the exact
 // enrolled N/D1 subprofile. Ordinary and non-D1 N/K1/A0 return false, nil.
 func NativeWikiNamespaceD1Selected(db *gorm.DB, ctx context.Context) (bool, error) {
@@ -356,6 +362,9 @@ func (t *nativeD1Terminal) HeaderDone(header NativeWikiNamespaceD1Header, cause 
 }
 
 func (t *nativeD1Terminal) MaterialBegin(predicate NativeWikiNamespaceD1Predicate) error {
+	if !t.tenantBoundBeforeMaterial() {
+		return ErrNativeWikiNamespaceD1
+	}
 	pool, db, err := t.pool()
 	if err != nil {
 		if pool != nil && db != nil {

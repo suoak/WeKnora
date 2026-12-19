@@ -150,6 +150,13 @@ func (r *nativeNDocumentRead) readD1Document(ctx context.Context, id string, ten
 	if err != nil {
 		return nil, err
 	}
+	if types.IsNativeEnabledD1Terminal(t) {
+		// The optional original tenant predicate is bound once before material
+		// admission; a later or repeated bind is refused in MaterialBegin.
+		if err = types.BindNativeEnabledDocumentTenant(t, tenant); err != nil {
+			return nil, err
+		}
+	}
 	if err = t.MaterialBegin(p); err != nil {
 		return nil, err
 	}
@@ -158,9 +165,6 @@ func (r *nativeNDocumentRead) readD1Document(ctx context.Context, id string, ten
 	if types.IsNativeEnabledD1Terminal(t) {
 		// Enabled: the fixed types scanner privately constructs the identical
 		// original Document recipe on a pinned view; no SQL/Clause is caller-supplied.
-		if err = types.BindNativeEnabledDocumentTenant(t, tenant); err != nil {
-			return nil, err
-		}
 		rows, scanErr := types.ScanNativeEnabledKnowledgeFirst(t, &row)
 		read = &gorm.DB{Error: scanErr, RowsAffected: rows}
 	} else {

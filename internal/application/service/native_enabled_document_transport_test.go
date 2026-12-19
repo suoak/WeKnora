@@ -183,6 +183,9 @@ func TestB2BEnabledMissingKnowledgeBaseRefusesWithoutOutput(t *testing.T) {
 	require.NoError(t, err)
 	pool.SetMaxOpenConns(1)
 	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	// A document whose KB row is absent is refused before any KB material scan
+	// (the policy snapshot anchor cannot resolve the missing KB). The zero-row
+	// readD1KB empty branch is separately guarded in enabledKBOptionsLocked.
 	actual, err := s.readNativeEnabledKnowledgeByID(ctx, "orphan-doc")
 	require.Error(t, err)
 	require.Nil(t, actual)

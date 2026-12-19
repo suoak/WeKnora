@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
@@ -201,22 +202,23 @@ type nativeEnabledOwnedCheck struct {
 type nativeEnabledRetainedToken struct{ _ byte }
 
 // nativeEnabledPreparedRetained is an unpublished retained check. It is
-// validated by PrepareNativeEnabledRetainedOutput, then published atomically
-// under the exact output boundary lock at final commit after the legacy
-// observation merge admission. The finalizer only ever observes committed
-// checks; there is no append-then-rollback window.
+// validated by prepareNativeEnabledRetainedOutput, then published ONLY inside
+// commitNativeEnabledRetainedOutput, which keeps the output boundary mutex
+// held across publication, legacy observation apply and finish, so the
+// finalizer can never snapshot the check before both observations are
+// committed. State flags are atomic and guard against reuse/panic paths.
 type nativeEnabledPreparedRetained struct {
 	grant     NativeEnabledOriginalRetain
 	ctx       context.Context
 	release   func()
-	published bool
-	consumed  bool
+	published atomic.Bool
+	consumed  atomic.Bool
 }
 
 // PrepareNativeEnabledRetainedOutput validates the fresh original-root grant
 // immediately (the same RetainForOutput immediate revalidation) without
-// touching the original output boundary. The returned prepared value is
-// published only by publishNativeEnabledRetainedOutput at commit admission.
+// touching the original output boundary. Publication and legacy commit happen
+// together in commitNativeEnabledRetainedOutput.
 func prepareNativeEnabledRetainedOutput(ctx context.Context, grant NativeEnabledOriginalRetain, release func()) (*nativeEnabledPreparedRetained, error) {
 	if grant == nil {
 		return nil, ErrForbidden
@@ -232,38 +234,97 @@ func prepareNativeEnabledRetainedOutput(ctx context.Context, grant NativeEnabled
 	return &nativeEnabledPreparedRetained{grant: grant, ctx: ctx, release: release}, nil
 }
 
-// publishNativeEnabledRetainedOutput atomically adds the prepared check to
-// the original boundary under its mutex. Must be called only after all
-// legacy/observation admission locks and cancellation checks passed; no
-// failure path follows. The first committed finalizer invocation releases the
-// parent deadline once.
-func publishNativeEnabledRetainedOutput(prepared *nativeEnabledPreparedRetained) {
-	if prepared == nil || prepared.published || prepared.grant == nil {
-		return
+// commitNativeEnabledRetainedOutput publishes the prepared retained check and
+// commits the prepared legacy observation merge as one critical section under
+// the output boundary mutex (when present). Lock order: out.mu ->
+// legacy/release. No reauth, SQL, callback or wait runs while locked; the
+// check closure only runs later in the finalizer after the lock is dropped.
+// On panic/error before completion only this exact operation's token is
+// removed (while still holding the lock), legacy is aborted if not applied,
+// and the mutex is released exactly once.
+func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnabledPreparedRetained, legacy *types.NativeDefaultLegacyPreparedMerge) (err error) {
+	if prepared == nil || legacy == nil {
+		return ErrForbidden
 	}
-	out, _ := prepared.ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
-	if out == nil {
-		if prepared.release != nil {
-			prepared.release()
-		}
-		prepared.published, prepared.consumed = true, true
-		return
+	if prepared.published.Load() {
+		return ErrForbidden
 	}
-	grant, ctx, release := prepared.grant, prepared.ctx, prepared.release
-	token := &nativeEnabledRetainedToken{}
+	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
+	var token *nativeEnabledRetainedToken
+	if out != nil {
+		token = &nativeEnabledRetainedToken{}
+	}
+	grant, gctx, release := prepared.grant, prepared.ctx, prepared.release
 	check := func() error {
-		if !prepared.consumed {
-			prepared.consumed = true
-			if release != nil {
-				defer release()
+		if prepared.consumed.CompareAndSwap(false, true) && release != nil {
+			defer release()
+		}
+		return grant.Revalidate(gctx)
+	}
+	if out != nil {
+		out.mu.Lock()
+	}
+	locked := out != nil
+	applied := false
+	unlock := func() {
+		if locked {
+			out.mu.Unlock()
+			locked = false
+		}
+	}
+	defer func() {
+		value := recover()
+		if value != nil || err != nil {
+			// Remove only this operation's exact token while lock is still held.
+			if out != nil && token != nil {
+				for i := range out.owned {
+					if out.owned[i].token == token {
+						out.owned = append(out.owned[:i], out.owned[i+1:]...)
+						break
+					}
+				}
+			}
+			if !applied {
+				legacy.AbortPrepared()
+			} else if out != nil && token != nil {
+				// Cannot roll back after legacy apply without violating atomic
+				// admission; reaching here is a contract violation.
+				_ = out
+			}
+			unlock()
+			if value != nil {
+				panic(value)
 			}
 		}
-		return grant.Revalidate(ctx)
+	}()
+	if err = ctx.Err(); err != nil {
+		return err
 	}
-	out.mu.Lock()
-	out.owned = append(out.owned, nativeEnabledOwnedCheck{token: token, check: check})
-	out.mu.Unlock()
-	prepared.published = true
+	if out != nil {
+		if out.matches(ctx) != nil {
+			return ErrUnauthorized
+		}
+		out.owned = append(out.owned, nativeEnabledOwnedCheck{token: token, check: check})
+	}
+	// Legacy observation apply + finish under the same held output mutex.
+	legacy.ApplyPrepared()
+	applied = true
+	legacy.FinishPrepared()
+	if out != nil {
+		prepared.published.Store(true)
+	} else {
+		prepared.published.Store(true)
+		if release != nil {
+			prepared.consumed.Store(true)
+			// Direct caller with no boundary: run the same immediate/retained
+			// revalidation contract cannot persist a closure, so retain the
+			// immediate validation already performed in prepareNativeEnabled...
+			// and release the parent deadline now.
+			release()
+		}
+	}
+	unlock()
+	return nil
 }
 
 // NativeEnabledOriginalRetain is the minimal opaque original-root grant
