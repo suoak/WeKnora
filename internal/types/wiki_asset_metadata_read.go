@@ -83,6 +83,21 @@ func checkWikiAssetMetadataPage(db *gorm.DB, p *WikiPage) error {
 		return err
 	}
 	if db.Name() == "sqlite" {
+		// A server-issued verified page-read guard proved this exact page's
+		// current provenance and source closure before allowlisting it. The
+		// ordinary verified-page guard revalidates each returned page after
+		// this check; only exact same-KB allowlisted page IDs may pass here.
+		if scope, ok := db.Statement.Context.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead); ok && scope.Guard != nil && scope.PageRestricted && scope.KB == p.KnowledgeBaseID {
+			ids := scope.PageIDs
+			if scope.GenerationPages != nil {
+				ids = scope.GenerationPages()
+			}
+			for _, id := range ids {
+				if id == p.ID && id != "" {
+					return nil
+				}
+			}
+		}
 		selected, ok := db.Statement.Context.Value(wikiMetadataSelectedKey{}).(*wikiMetadataSelected)
 		if !ok || selected == nil || !selected.owner.owns(db) {
 			return ErrAssetNotVisible

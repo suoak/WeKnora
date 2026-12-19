@@ -158,6 +158,36 @@ func wikiAssetMetadataReadPredicate(db *gorm.DB, alias string) (clause.Expressio
 		if selected, ok := db.Statement.Context.Value(wikiMetadataSelectedKey{}).(*wikiMetadataSelected); ok {
 			return selected.predicate(db, alias, affected)
 		}
+		// A server-issued verified page-read guard already proved current page
+		// provenance and source closure for its exact allowlist. Affected rows
+		// may reach SQL only when they are in that exact KB/ID allowlist; the
+		// ordinary AfterFind verified-page guard revalidates each returned row.
+		if scope, ok := db.Statement.Context.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead); ok && scope.Guard != nil && scope.PageRestricted && scope.KB != "" {
+			ids := scope.PageIDs
+			if scope.GenerationPages != nil {
+				ids = scope.GenerationPages()
+			}
+			if len(ids) > 4096 {
+				return nil, ErrAssetNotVisible
+			}
+			if len(ids) > 0 {
+				var b strings.Builder
+				vars := make([]any, 0, len(ids)+1)
+				vars = append(vars, scope.KB)
+				for i, id := range ids {
+					if id == "" || len(id) > 256 {
+						return nil, ErrAssetNotVisible
+					}
+					if i > 0 {
+						b.WriteByte(',')
+					}
+					b.WriteByte('?')
+					vars = append(vars, id)
+				}
+				q := `"` + alias + `"`
+				return clause.Expr{SQL: "NOT (" + affected + ") OR (" + q + ".knowledge_base_id=? AND " + q + ".id IN (" + b.String() + "))", Vars: vars}, nil
+			}
+		}
 	}
 	ready, err := WikiAssetMetadataSQLReady(db)
 	if err != nil {

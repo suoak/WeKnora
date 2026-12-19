@@ -53,14 +53,11 @@ func BeginVerifiedWikiBrowserRead(
 			"AND p.deleted_at IS NULL"
 		args := []any{tenant, kb}
 		if types.AssetLifecycleGuardsEnabled(tx) {
+			// Private unproved candidates only: keep the unresolved-hold fence;
+			// every candidate must still pass verifyWikiProof before it enters
+			// the verified page allowlist below.
 			query += " AND NOT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h " +
 				"WHERE h.tenant_id=p.tenant_id AND h.page_id=p.id AND h.resolved_at IS NULL)"
-			metadata, err := types.WikiAssetMetadataReadPredicate(tx, "p")
-			if err != nil {
-				return err
-			}
-			query += " AND (?)"
-			args = append(args, metadata)
 		}
 		args = append(args, wikiMCPMaxPages+1)
 		if err := tx.Raw(query+" ORDER BY p.id LIMIT ?", args...).
