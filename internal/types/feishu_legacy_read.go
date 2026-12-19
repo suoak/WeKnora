@@ -176,7 +176,21 @@ func LegacyReadGuardsEnabled(db *gorm.DB) bool {
 // legacy source closes the whole affected KB. No body is released then filtered.
 func CheckLegacySourceRead(db *gorm.DB, knowledgeID, kbID string) (err error) {
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
-		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotSource, NativeWikiNamespaceD1ReleasedSource); released {
+			if relErr != nil {
+				err = relErr
+				return err
+			}
+			db = replaced
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, knowledgeID, kbID)
+			if rootErr != nil {
+				err = rootErr
+				return err
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, &err)
+			}
+		} else if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
 			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedSource, knowledgeID, kbID)
 			if rootErr != nil {

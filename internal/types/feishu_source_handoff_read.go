@@ -39,7 +39,21 @@ const nativeD1HandoffMeasure = `SELECT COALESCE(octet_length(k.metadata),0)+COAL
 
 func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (result bool, err error) {
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
-		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotHandoff, NativeWikiNamespaceD1ReleasedHandoff); released {
+			if relErr != nil {
+				err = relErr
+				return false, err
+			}
+			db = replaced
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedHandoff, knowledge, kb)
+			if rootErr != nil {
+				err = rootErr
+				return false, err
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedHandoff, &err)
+			}
+		} else if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
 			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedHandoff, knowledge, kb)
 			if rootErr != nil {
@@ -65,7 +79,17 @@ func VerifiedSourceHandoff(db *gorm.DB, knowledge, kb string) (result bool, err 
 	if tenant == 0 || !ok || effective != tenant {
 		return false, nil
 	}
-	db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+	if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotHandoffBody, NativeWikiNamespaceD1ReleasedHandoff); released {
+		if relErr != nil {
+			return false, relErr
+		}
+		if admitErr := admitNativeReleasedBodyView(replaced, NativeWikiNamespaceD1ReleasedHandoff); admitErr != nil {
+			return false, admitErr
+		}
+		db = replaced
+	} else {
+		db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
+	}
 	var rows []struct {
 		Metadata                                    JSON
 		FileHash, AttemptID, ManifestHash, SourceID string

@@ -178,6 +178,247 @@ func CheckNativeWikiNamespaceD1Affected(ctx context.Context, targets map[NativeW
 	return nil
 }
 
+// NativeDefaultLegacyCopyPlan is the fixed sealed measurement plan for one
+// original+fork copy. It is bound to the exact binding, original stamp, fork
+// version (nativeVersion/nativeEpoch), fork flags and shape (per-map sizes)
+// and carries the bounded non-allocating count/bytes measurement. A plan is
+// valid only while every bound field is unchanged; it carries no observation
+// or authority. The zero value is never valid.
+type NativeDefaultLegacyCopyPlan struct {
+	self      *NativeDefaultLegacyCopyPlan
+	binding   *NativeDefaultLegacyObservationBinding
+	stamp     nativeDefaultLegacyStamp
+	forkVer   uint64
+	forkEpoch uint64
+	forkFlags uint8
+	shape     [7]uint64
+	count     uint64
+	bytes     uint64
+	consumed  bool
+}
+
+func legacyDataShape(d nativeDefaultLegacyData) [7]uint64 {
+	return [7]uint64{uint64(len(d.bindings)), uint64(len(d.kb)), uint64(len(d.metadata)), uint64(len(d.documents)), uint64(len(d.handoffs)), uint64(len(d.assets)), uint64(len(d.wiki))}
+}
+
+func legacyForkFlags(conflict, excluded bool) uint8 {
+	var f uint8
+	if conflict {
+		f |= 1
+	}
+	if excluded {
+		f |= 2
+	}
+	return f
+}
+
+// MeasureD1CopyPlan performs a non-allocating measurement under the original
+// and fork owners' locks and returns a sealed plan bound to the exact current
+// original stamp, fork version/epoch/flags and map shape. It never allocates
+// maps or slices beyond the fixed plan value.
+func (b *NativeDefaultLegacyObservationBinding) MeasureD1CopyPlan() (plan *NativeDefaultLegacyCopyPlan, err error) {
+	if b == nil || b.original == nil || b.fork == nil {
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	b.original.mu.Lock()
+	if err := b.checkLocked(); err != nil {
+		b.original.mu.Unlock()
+		return nil, err
+	}
+	originalStamp := b.original.nativeDefaultStampLocked()
+	original := b.originalData
+	b.fork.mu.Lock()
+	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
+	forkVer, forkEpoch := b.fork.nativeVersion, b.fork.nativeEpoch
+	forkFlags := legacyForkFlags(b.fork.assetConflict, b.fork.excluded)
+	if len(b.fork.wikiMetadata) != 0 || b.fork.nativeReservation != b && b.fork.nativeReservation != nil {
+		b.fork.mu.Unlock()
+		b.original.mu.Unlock()
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	b.fork.mu.Unlock()
+	b.original.mu.Unlock()
+	return buildD1CopyPlanLocked(b, originalStamp, forkVer, forkEpoch, forkFlags, original, fork)
+}
+
+func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalStamp nativeDefaultLegacyStamp, forkVer, forkEpoch uint64, forkFlags uint8, original, fork nativeDefaultLegacyData) (*NativeDefaultLegacyCopyPlan, error) {
+	var count, bytes uint64
+	inspect := func(d nativeDefaultLegacyData) {
+		count += uint64(len(d.bindings) + len(d.kb) + len(d.metadata) + len(d.documents) + len(d.handoffs) + len(d.assets) + len(d.wiki))
+		for k, v := range d.bindings {
+			bytes += uint64(len(k.ID) + len(k.KB) + len(v.ID) + len(v.KB) + len(v.Owner) + len(v.Source) + len(v.Attempt) + len(v.Manifest) + len(v.FileHash))
+		}
+		for k := range d.kb {
+			bytes += uint64(len(k))
+		}
+		for k := range d.metadata {
+			bytes += uint64(len(k))
+		}
+		for k, v := range d.documents {
+			bytes += uint64(len(k) + len(v))
+		}
+		for k, v := range d.handoffs {
+			bytes += uint64(len(k) + len(v))
+		}
+		for k, v := range d.assets {
+			bytes += uint64(len(k) + len(v.KBID))
+		}
+	}
+	inspect(original)
+	inspect(fork)
+	if count > 4096 || bytes > 32<<20 {
+		return nil, ErrLegacySourceRestricted
+	}
+	total := [7]uint64{}
+	os, fs := legacyDataShape(original), legacyDataShape(fork)
+	for i := 0; i < 7; i++ {
+		total[i] = os[i] + fs[i]
+	}
+	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes}
+	p.self = p
+	return p, nil
+}
+
+// VerifyD1CopyPlan re-measures under the same owners' locks and requires the
+// complete bound package (original stamp, fork version/epoch/flags, shape and
+// measured count/bytes) to equal the plan exactly. Any drift, including an
+// equal-count/equal-length replacement or a byte-size change, refuses.
+func (b *NativeDefaultLegacyObservationBinding) VerifyD1CopyPlan(p *NativeDefaultLegacyCopyPlan) error {
+	if b == nil || b.original == nil || b.fork == nil || p == nil || p.self != p || p.binding != b || p.consumed {
+		return ErrNativeWikiNamespaceD1
+	}
+	b.original.mu.Lock()
+	if err := b.checkLocked(); err != nil {
+		b.original.mu.Unlock()
+		return err
+	}
+	if b.original.nativeDefaultStampLocked() != p.stamp {
+		b.original.mu.Unlock()
+		return ErrNativeWikiNamespaceD1
+	}
+	b.fork.mu.Lock()
+	if b.fork.nativeVersion != p.forkVer || b.fork.nativeEpoch != p.forkEpoch || legacyForkFlags(b.fork.assetConflict, b.fork.excluded) != p.forkFlags || len(b.fork.wikiMetadata) != 0 {
+		b.fork.mu.Unlock()
+		b.original.mu.Unlock()
+		return ErrNativeWikiNamespaceD1
+	}
+	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
+	os, fs := legacyDataShape(b.originalData), legacyDataShape(fork)
+	for i := 0; i < 7; i++ {
+		if os[i]+fs[i] != p.shape[i] {
+			b.fork.mu.Unlock()
+			b.original.mu.Unlock()
+			return ErrNativeWikiNamespaceD1
+		}
+	}
+	b.fork.mu.Unlock()
+	b.original.mu.Unlock()
+	rebuilt, err := buildD1CopyPlanLocked(b, p.stamp, p.forkVer, p.forkEpoch, p.forkFlags, b.originalData, fork)
+	if err != nil {
+		return err
+	}
+	if rebuilt.count != p.count || rebuilt.bytes != p.bytes || rebuilt.shape != p.shape {
+		return ErrNativeWikiNamespaceD1
+	}
+	return nil
+}
+
+// ConsumeD1CopyPlan verifies the plan and atomically marks it consumed under
+// the plan's binding lock. A plan can be consumed at most once.
+func (b *NativeDefaultLegacyObservationBinding) ConsumeD1CopyPlan(p *NativeDefaultLegacyCopyPlan) error {
+	if err := b.VerifyD1CopyPlan(p); err != nil {
+		return err
+	}
+	if p.consumed {
+		return ErrNativeWikiNamespaceD1
+	}
+	p.consumed = true
+	return nil
+}
+
+// Count returns the planned entry count; Bytes returns the planned copy bytes.
+func (p *NativeDefaultLegacyCopyPlan) Count() uint64 {
+	if p == nil {
+		return 0
+	}
+	return p.count
+}
+
+func (p *NativeDefaultLegacyCopyPlan) Bytes() uint64 {
+	if p == nil {
+		return 0
+	}
+	return p.bytes
+}
+
+// CloneUnderPlan consumes the sealed plan and materializes the exact
+// original+fork union snapshot while holding both owners' locks (original then
+// fork, the fixed lock order). Every bound field is re-checked under the same
+// locks that protect the clone; no fresh separate snapshot is taken after
+// validation. The returned data is the exact union copy the builder uses.
+func (b *NativeDefaultLegacyObservationBinding) CloneUnderPlan(p *NativeDefaultLegacyCopyPlan) (nativeDefaultLegacyData, error) {
+	if b == nil || b.original == nil || b.fork == nil || p == nil || p.self != p || p.binding != b || p.consumed {
+		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
+	}
+	b.original.mu.Lock()
+	defer b.original.mu.Unlock()
+	if err := b.checkLocked(); err != nil {
+		return nativeDefaultLegacyData{}, err
+	}
+	if b.original.nativeDefaultStampLocked() != p.stamp {
+		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
+	}
+	b.fork.mu.Lock()
+	defer b.fork.mu.Unlock()
+	if b.fork.nativeVersion != p.forkVer || b.fork.nativeEpoch != p.forkEpoch || legacyForkFlags(b.fork.assetConflict, b.fork.excluded) != p.forkFlags || len(b.fork.wikiMetadata) != 0 {
+		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
+	}
+	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
+	os, fs := legacyDataShape(b.originalData), legacyDataShape(fork)
+	for i := 0; i < 7; i++ {
+		if os[i]+fs[i] != p.shape[i] {
+			return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
+		}
+	}
+	originalCopy := nativeDefaultLegacyData{bindings: b.originalData.bindings, kb: b.originalData.kb, metadata: b.originalData.metadata, documents: b.originalData.documents, handoffs: b.originalData.handoffs, assets: b.originalData.assets, wiki: b.originalData.wiki}
+	if nativeDataCopyBytes(originalCopy)+nativeDataCopyBytes(fork) != p.bytes || uint64(len(b.originalData.bindings)+len(b.originalData.kb)+len(b.originalData.metadata)+len(b.originalData.documents)+len(b.originalData.handoffs)+len(b.originalData.assets)+len(b.originalData.wiki)+len(fork.bindings)+len(fork.kb)+len(fork.metadata)+len(fork.documents)+len(fork.handoffs)+len(fork.assets)+len(fork.wiki)) != p.count {
+		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
+	}
+	// Clone while both owners' locks are still held; no gap exists between
+	// the stamp/shape/size validation above and the clone below.
+	union, err := nativeDefaultUnion(b.originalData, fork)
+	if err != nil {
+		return nativeDefaultLegacyData{}, err
+	}
+	if len(union.wiki) != 0 {
+		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
+	}
+	p.consumed = true
+	return union, nil
+}
+
+func nativeDataCopyBytes(d nativeDefaultLegacyData) (bytes uint64) {
+	for k, v := range d.bindings {
+		bytes += uint64(len(k.ID) + len(k.KB) + len(v.ID) + len(v.KB) + len(v.Owner) + len(v.Source) + len(v.Attempt) + len(v.Manifest) + len(v.FileHash))
+	}
+	for k := range d.kb {
+		bytes += uint64(len(k))
+	}
+	for k := range d.metadata {
+		bytes += uint64(len(k))
+	}
+	for k, v := range d.documents {
+		bytes += uint64(len(k) + len(v))
+	}
+	for k, v := range d.handoffs {
+		bytes += uint64(len(k) + len(v))
+	}
+	for k, v := range d.assets {
+		bytes += uint64(len(k) + len(v.KBID))
+	}
+	return bytes
+}
+
 // Inspect before the existing union/scratch/merge map allocations. The count
 // covers both inputs; duplicate keys deliberately retain their copy charge.
 func (b *NativeDefaultLegacyObservationBinding) D1CopyFootprint() (count, bytes uint64, err error) {

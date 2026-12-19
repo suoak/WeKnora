@@ -172,7 +172,21 @@ func CheckAssetObservedVersions(db *gorm.DB) (err error) {
 		ids = append(ids, id)
 	}
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
-		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotAssets, NativeWikiNamespaceD1ReleasedAssets); released {
+			if relErr != nil {
+				err = relErr
+				return err
+			}
+			db = replaced
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, "", "")
+			if rootErr != nil {
+				err = rootErr
+				return err
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, &err)
+			}
+		} else if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
 			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAssets, "", "")
 			if rootErr != nil {

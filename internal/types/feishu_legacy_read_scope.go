@@ -357,16 +357,28 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 		}
 		scope.mu.Unlock()
 		for id, kb := range documents {
-			checkCtx := WithLegacyReadScope(db.Statement.Context)
-			if WikiVerifiedReadActive(db.Statement.Context) {
-				// A page capability cannot authorize a raw document read. Recheck
-				// its observed contributors using the original caller's independent
-				// private/source/lifecycle authority, retaining the asset ledger and
-				// every other context value. This internal check issues no grant;
-				// the original page/provenance guard still runs below before output.
-				checkCtx = context.WithValue(db.Statement.Context, wikiVerifiedReadKey{}, wikiVerifiedRead{})
+			var check *gorm.DB
+			if tok, issued, released := releasedIssuedView(db); released {
+				if tok == nil || !issued || tok.scratch == nil || db.Statement.Context.Value(legacyReadScopeContextKey) != tok.scratch {
+					return ErrNativeWikiNamespaceD1
+				}
+				cloned, cloneErr := openNativeReleasedGuardView(db, 0, releasedSlotDocumentLoop)
+				if cloneErr != nil {
+					return cloneErr
+				}
+				check = cloned
+			} else {
+				checkCtx := WithLegacyReadScope(db.Statement.Context)
+				if WikiVerifiedReadActive(db.Statement.Context) {
+					// A page capability cannot authorize a raw document read. Recheck
+					// its observed contributors using the original caller's independent
+					// private/source/lifecycle authority, retaining the asset ledger and
+					// every other context value. This internal check issues no grant;
+					// the original page/provenance guard still runs below before output.
+					checkCtx = context.WithValue(db.Statement.Context, wikiVerifiedReadKey{}, wikiVerifiedRead{})
+				}
+				check = db.WithContext(checkCtx)
 			}
-			check := db.WithContext(checkCtx)
 			if err := CheckLegacySourceRead(check, id, kb); err != nil {
 				return err
 			}
@@ -385,7 +397,19 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 		}
 		for _, kb := range metadata {
 			// Final checking must not register metadata as a body read.
-			check := db.WithContext(WithLegacyReadScope(db.Statement.Context))
+			var check *gorm.DB
+			if tok, issued, released := releasedIssuedView(db); released {
+				if tok == nil || !issued || tok.scratch == nil || db.Statement.Context.Value(legacyReadScopeContextKey) != tok.scratch {
+					return ErrNativeWikiNamespaceD1
+				}
+				cloned, cloneErr := openNativeReleasedGuardView(db, 0, releasedSlotMetadataLoop)
+				if cloneErr != nil {
+					return cloneErr
+				}
+				check = cloned
+			} else {
+				check = db.WithContext(WithLegacyReadScope(db.Statement.Context))
+			}
 			if err := CheckPrivateKBRead(check, "", kb); err != nil {
 				return err
 			}
@@ -445,7 +469,19 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 func checkNativeLegacyReleasedAlive(db *gorm.DB, kb string) (alive bool, err error) {
 
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
-		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotAlive, NativeWikiNamespaceD1ReleasedAlive); released {
+			if relErr != nil {
+				return false, relErr
+			}
+			db = replaced
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAlive, "", kb)
+			if rootErr != nil {
+				return false, rootErr
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedAlive, &err)
+			}
+		} else if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
 			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedAlive, "", kb)
 			if rootErr != nil {
@@ -463,7 +499,19 @@ func checkNativeLegacyReleasedAlive(db *gorm.DB, kb string) (alive bool, err err
 func checkNativeLegacyReleasedInvalid(db *gorm.DB, ids []string) (invalid bool, err error) {
 
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
-		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotInvalid, NativeWikiNamespaceD1ReleasedInvalid); released {
+			if relErr != nil {
+				return false, relErr
+			}
+			db = replaced
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedInvalid, "", "")
+			if rootErr != nil {
+				return false, rootErr
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedInvalid, &err)
+			}
+		} else if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
 			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedInvalid, "", "")
 			if rootErr != nil {
@@ -485,7 +533,19 @@ func checkNativeLegacyReleasedInvalid(db *gorm.DB, ids []string) (invalid bool, 
 func checkNativeLegacyReleasedDenied(db *gorm.DB, ids []string) (denied bool, err error) {
 
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
-		if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
+		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotDenied, NativeWikiNamespaceD1ReleasedDenied); released {
+			if relErr != nil {
+				return false, relErr
+			}
+			db = replaced
+			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedDenied, "", "")
+			if rootErr != nil {
+				return false, rootErr
+			}
+			if owned {
+				defer finishNativeD1Released(db, NativeWikiNamespaceD1ReleasedDenied, &err)
+			}
+		} else if m, _ := db.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker); m != nil && m.d1Released != nil {
 			db = db.Session(&gorm.Session{NewDB: true, Context: db.Statement.Context})
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedDenied, "", "")
 			if rootErr != nil {

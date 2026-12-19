@@ -19,6 +19,12 @@ type nativeDefaultNamespaceProfile struct {
 	original  context.Context
 	check     *nativeDefaultNamespaceOperation
 }
+type nativeEnabledReleasedView struct {
+	db  *gorm.DB
+	cfg *gorm.Config
+	ctx context.Context
+}
+
 type nativeEnabledReleasedCall struct {
 	active         bool
 	token          *types.NativeEnabledReleasedToken
@@ -26,13 +32,21 @@ type nativeEnabledReleasedCall struct {
 	id, kb         string
 	releasedConfig *gorm.Config
 	releasedDB     *gorm.DB
+	releasedStmt   *gorm.Statement
 	view           *gorm.DB
+	parent         *gorm.DB
 	config         *gorm.Config
+	statement      *gorm.Statement
+	ctx            context.Context
+	slot           uint8
+	generation     uint64
+	rootCausal     bool
+	topLevel       bool
+	pendingNested  *releasedGuardExecution
 	entered        bool
 	exited         bool
-	views          [16]*gorm.DB
+	views          [16]nativeEnabledReleasedView
 	viewCount      uint8
-	tokenCtx       context.Context
 }
 
 type nativeEnabledKBFlagsState struct {

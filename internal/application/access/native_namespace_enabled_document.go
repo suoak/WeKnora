@@ -282,6 +282,8 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 	defer s.mu.Unlock()
 	c := s.current
 	if s.phase != nativeA0Active || s.tx == nil || s.rootBusy || s.poison != nil || c == nil || c.n == nil || c.ctx != ctx || ctx.Err() != nil || c.finishing || c.finished || c.n.enabledIdentity != nil || ctx.Value(nativeA0CallKey{}) != c {
+	}
+	if s.phase != nativeA0Active || s.tx == nil || s.rootBusy || s.poison != nil || c == nil || c.n == nil || c.ctx != ctx || ctx.Err() != nil || c.finishing || c.finished || c.n.enabledIdentity != nil || ctx.Value(nativeA0CallKey{}) != c {
 		return errors.Join(s.poison, ctx.Err(), types.ErrNativeWikiNamespaceD1)
 	}
 	if hookFrame && (c.n.enabledD1Scan == nil || !c.n.enabledD1Scan.afterQuery || c.n.enabledD1Scan.hookDB != frame) {
@@ -386,7 +388,7 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 	if c.n.enabledReleased != nil {
 		r := c.n.enabledReleased
 		if !r.active || r.token == nil || types.NativeEnabledReleasedTokenOf(c.ctx) != r.token || !p.enabledReleasedGuardViewAdmitted(c, frame) ||
-			(frame.Statement.Context != c.ctx && frame.Statement.Context != r.tokenCtx) {
+			(frame.Statement.Context != c.ctx && frame.Statement.Context != r.ctx) {
 			return fail()
 		}
 	} else if owner := p.provenance.n.enabled.owner; owner == nil || frame != owner.frame {
@@ -1128,6 +1130,10 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledAccountViewLocked(c, db)
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledKeyViewLocked(c, db)
 		if !valid && s.phase == nativeA0Active && s.poison == nil && c != nil && c.n != nil && c.n.enabledReleased != nil && db.Statement != nil && db.Config != nil {
+			// Internal context checks construct a synthetic view with no
+			// Statement.DB; caller-supplied views are admitted only through the
+			// witness path in NativeEnabledD1AdmitGuardView, and the fixed types
+			// issuance point requires that admission for every released call.
 			r := c.n.enabledReleased
 			valid = r.active && r.token != nil && c.ctx == db.Statement.Context && db.ConnPool == pool && db.Config.ConnPool == pool &&
 				(db.Statement.ConnPool == pool || db.Statement.DB == nil) &&

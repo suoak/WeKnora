@@ -72,14 +72,13 @@ func beginNativeD1Released(db *gorm.DB, kind NativeWikiNamespaceD1Released, id, 
 	if m.pool == nil || !nativeNamespaceExactPool(db.Statement.ConnPool) || db.ConnPool != db.Statement.ConnPool {
 		return false, ErrNativeWikiNamespaceD1
 	}
-	// Enabled-only fixed guard issuance point: the guard body's own derived
-	// view must be admitted here before it can request any terminal. An
-	// inserted clone that never passed this point is refused by the owner.
+	// Enabled-only fixed guard issuance point: the guard body's derived view
+	// must carry a private one-use witness issued at the fixed clone site and
+	// pass the nominal pool admission before any call can be opened. An
+	// arbitrary or copied view has no witness and is refused here.
 	if NativeEnabledReleasedTokenOf(db.Statement.Context) != nil {
-		if admit, ok := m.pool.(interface{ NativeEnabledD1AdmitGuardView(*gorm.DB) error }); ok {
-			if err := admit.NativeEnabledD1AdmitGuardView(db); err != nil {
-				return false, err
-			}
+		if err := releasedGuardViewAdmitted(db, kind); err != nil {
+			return false, err
 		}
 	}
 	return m.pool.NativeWikiNamespaceD1ReleasedBegin(db, kind, id, kb)
