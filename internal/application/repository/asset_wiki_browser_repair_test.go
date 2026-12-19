@@ -166,26 +166,25 @@ func assetWikiRevokedBrowserFixtureNavigationExtra(
 	next := *shared
 	var nextSecond *types.WikiPage
 	for _, target := range targets {
-		base := shared
 		nextPage := next
+		content := "FRESH_B_ONLY_BODY"
 		if sharedSecond != nil && target.PageID == sharedSecond.ID {
-			base = sharedSecond
 			nextPage = *sharedSecond
-			nextPage.SourceRefs, nextPage.Content = target.SourceRefs, "FRESH_SECOND_BODY"
-		} else {
-			nextPage.SourceRefs, nextPage.Content = target.SourceRefs, "FRESH_B_ONLY_BODY"
+			content = "FRESH_SECOND_BODY"
 		}
-		_ = base
+		nextPage.SourceRefs, nextPage.Content = target.SourceRefs, content
 		traceB, _ := repository.StartWikiInputTrace(work, "browser-current-b")
 		traceB = parsedAssetRepairFixture(t, traceB, &nextPage,
-			`{"supported":true,"title":"Repaired","aliases":[],"summary":"Current repaired source","markdown":"`+nextPage.Content+`"}`)
+			`{"supported":true,"title":"Repaired","aliases":[],"summary":"Current repaired source","markdown":"`+content+`"}`)
 		require.NoError(t, repo.Create(traceB, &nextPage))
 		if sharedSecond != nil && nextPage.ID == sharedSecond.ID {
 			nextSecond = &nextPage
+		} else {
+			next = nextPage
 		}
 	}
 	if sharedSecond != nil && nextSecond != nil {
-		next = *shared
+		// Keep next cloned from shared (already updated above for its own target).
 	}
 	return db, repo, &next, &source
 }
