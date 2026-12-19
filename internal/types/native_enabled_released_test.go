@@ -499,46 +499,51 @@ func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidat
 	}
 	require.Equal(t, map[string]bool{"handoff-source": true, "handoff-source-2": true}, seen5, "handoff source identities are kind 5 and deduplicated")
 
-	// 4096 unique identity frontier allowed (2048 original + 2048 fork
-	// entries = union count 4096). A 4097+ distinct frontier is refused
-	// before any descriptor copy is bound.
+	// 4096 unique identity frontier allowed while union count stays within
+	// the frozen 4096 cap: original 1024 document entries (each contributes
+	// doc + KB identity), fork adds 1024 distinct document entries -> union
+	// count 3072, unique canonical identities 4096.
 	ctxBig, _ := n1UnitScope()
-	for i := 0; i < 2048; i++ {
-		recordLegacyRead(ctxBig, "k"+fmt.Sprintf("%04d", i))
+	scopeBig, _ := ctxBig.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	_ = scopeBig
+	for i := 0; i < 1024; i++ {
+		recordLegacyDocumentRead(ctxBig, fmt.Sprintf("doc-%04d", i), fmt.Sprintf("dkb-%04d", i))
 	}
 	bBig, err := ReserveNativeDefaultLegacyObservations(ctxBig)
 	require.NoError(t, err)
 	forkBig, err := bBig.Fork(ctxBig)
 	require.NoError(t, err)
-	for i := 0; i < 2048; i++ {
-		recordLegacyRead(forkBig, "f"+fmt.Sprintf("%04d", i))
+	for i := 1024; i < 2048; i++ {
+		recordLegacyDocumentRead(forkBig, fmt.Sprintf("doc-%04d", i), fmt.Sprintf("dkb-%04d", i))
 	}
 	planBig, err := bBig.MeasureD1CopyPlan()
 	require.NoError(t, err)
 	require.NoError(t, bBig.BindD1CopyDescriptor(planBig))
-	require.Equal(t, 4096, planBig.AffectedIdentityCount(), "4096 unique KB identities allowed")
-	// Distinct identity frontier above 4096: 2048 original KBs plus 2048
-	// documents with distinct doc ids/KB ids (2049+ entries, 6144+ unique
-	// doc/KB identities) must refuse.
+	require.Equal(t, 4096, planBig.AffectedIdentityCount(), "4096 unique identities allowed at frozen count cap")
+
+	// 4097 unique identities within the count cap: original 1024 documents,
+	// fork adds 1024 distinct documents plus one distinct KB key -> unique
+	// identities 4097, union count 3073 <= 4096; descriptor bound refuses.
 	ctxOver, _ := n1UnitScope()
-	for i := 0; i < 2048; i++ {
-		recordLegacyRead(ctxOver, "k"+fmt.Sprintf("%04d", i))
+	for i := 0; i < 1024; i++ {
+		recordLegacyDocumentRead(ctxOver, fmt.Sprintf("odoc-%04d", i), fmt.Sprintf("okb-%04d", i))
 	}
 	bOver, err := ReserveNativeDefaultLegacyObservations(ctxOver)
 	require.NoError(t, err)
 	forkOver, err := bOver.Fork(ctxOver)
 	require.NoError(t, err)
+	for i := 0; i < 1024; i++ {
+		recordLegacyDocumentRead(forkOver, fmt.Sprintf("fdoc-%04d", i), fmt.Sprintf("fkb-%04d", i))
+	}
 	forkScopeOver := forkOver.Value(legacyReadScopeContextKey).(*legacyReadScope)
 	forkScopeOver.mu.Lock()
-	for i := 0; i < 2048; i++ {
-		forkScopeOver.documents[fmt.Sprintf("doc-%04d", i)] = fmt.Sprintf("dkb-%04d", i)
-	}
+	forkScopeOver.kb["extra-kb-4097"] = true
 	forkScopeOver.nativeMutationLocked()
 	forkScopeOver.mu.Unlock()
 	planOver, err := bOver.MeasureD1CopyPlan()
 	require.NoError(t, err)
 	err = bOver.BindD1CopyDescriptor(planOver)
-	require.Error(t, err, "distinct identities above 4096 must refuse the descriptor bound")
+	require.Error(t, err, "4097 unique identities must refuse the descriptor bound")
 	require.False(t, planOver.DescriptorBoundForTest())
 
 	// Concurrent Verify / Consume / Clone on one plan: exactly one consuming
