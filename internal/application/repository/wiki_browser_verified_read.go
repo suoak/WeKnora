@@ -43,6 +43,13 @@ func (o *nativeBrowserPageProofOwner) RevalidateNativeBrowserPage(
 	return guard(db, knowledge, target, page)
 }
 
+func (o *nativeBrowserPageProofOwner) NativeBrowserPageProofScope() []string {
+	if o == nil {
+		return nil
+	}
+	return append([]string(nil), o.ids...)
+}
+
 func (o *nativeBrowserPageProofOwner) close() { o.active.Store(false) }
 
 // BeginVerifiedWikiBrowserRead opens a transaction with verified Wiki read guards.

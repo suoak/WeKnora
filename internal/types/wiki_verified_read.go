@@ -31,6 +31,7 @@ type (
 // capability.
 type NativeBrowserPageProofOwner interface {
 	RevalidateNativeBrowserPage(db *gorm.DB, knowledge, target string, page *WikiPage) error
+	NativeBrowserPageProofScope() []string
 }
 
 const nativeBrowserOwnerPackage = "github.com/Tencent/WeKnora/internal/application/repository"
@@ -52,6 +53,8 @@ func nativeBrowserProofOwnerValid(owner NativeBrowserPageProofOwner) bool {
 type sealedBrowserProofKey struct{}
 
 type nativeBrowserOwnerKey struct{}
+
+type nativeBrowserProofInstallKey struct{}
 
 // browserCandidatePageKey marks the private exact-page proof-inspection
 // phase. The phase is constructed only inside VerifyWithSealedBrowserPageProof
@@ -207,21 +210,6 @@ func sealVerifiedBrowserPageLockedSnapshot(base context.Context, tx *gorm.DB, na
 	return context.WithValue(base, sealedBrowserProofKey{}, sealed), nil
 }
 
-// NativeBrowserProofOwnerFromContext returns the exact attested native owner
-// bound on a server-issued browser context. It is a package-internal handoff
-// to repository issuance and never accepts or exports a database/context
-// capability; arbitrary wrappers/no-ops are refused.
-func NativeBrowserProofOwnerFromContext(ctx context.Context) (NativeBrowserPageProofOwner, bool) {
-	if ctx == nil {
-		return nil, false
-	}
-	owner, _ := ctx.Value(nativeBrowserOwnerKey{}).(NativeBrowserPageProofOwner)
-	if !nativeBrowserProofOwnerValid(owner) {
-		return nil, false
-	}
-	return owner, true
-}
-
 // WithBrowserCandidatePageProof runs verify inside an expiring, transaction-
 // bound candidate-inspection phase for exactly one page in an active metadata
 // snapshot transaction. It lets the genuine repository verifier inspect the
@@ -310,7 +298,8 @@ func clearSealedBrowserProof(ctx context.Context) context.Context {
 		return ctx
 	}
 	ctx = context.WithValue(ctx, sealedBrowserProofKey{}, (*sealedBrowserPageProof)(nil))
-	return context.WithValue(ctx, nativeBrowserOwnerKey{}, (NativeBrowserPageProofOwner)(nil))
+	ctx = context.WithValue(ctx, nativeBrowserOwnerKey{}, (NativeBrowserPageProofOwner)(nil))
+	return context.WithValue(ctx, nativeBrowserProofInstallKey{}, true)
 }
 
 // WithSealedVerifiedBrowserPageReadGuard is retained only as a compatibility
@@ -326,11 +315,40 @@ func WithSealedVerifiedBrowserPageReadGuard(
 // InstallNativeBrowserPageProofGuard is called only by the genuine repository
 // browser verifier after sealing pages. It requires an exact attested private
 // native owner already bound into every sealed page receipt and installs only
-// that owner's fixed revalidator. Arbitrary callbacks, wrappers, no-ops and
-// unbound proofs are refused; no proof is minted here.
+// that owner's fixed revalidator. It refuses any existing verified page scope,
+// any existing native owner capability, any prior installation marker, and any
+// request to expand beyond an existing restricted scope. Arbitrary callbacks,
+// wrappers, no-ops and unbound proofs are refused; no proof is minted here and
+// the installer is a one-time issuance boundary.
 func InstallNativeBrowserPageProofGuard(base context.Context, kb string, pages []string, owner NativeBrowserPageProofOwner) (context.Context, error) {
 	if base == nil || kb == "" || len(kb) > 256 || len(pages) > 4096 || owner == nil || !nativeBrowserProofOwnerValid(owner) {
 		return base, ErrAssetNotVisible
+	}
+	// Monotonic issuance: never reinstall or widen from any existing verified
+	// page scope or previously installed native proof capability.
+	if _, exists := base.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead); exists {
+		return base, ErrAssetNotVisible
+	}
+	if installed, _ := base.Value(nativeBrowserProofInstallKey{}).(bool); installed {
+		return base, ErrAssetNotVisible
+	}
+	if existing, present := base.Value(nativeBrowserOwnerKey{}).(NativeBrowserPageProofOwner); present && existing != nil {
+		return base, ErrAssetNotVisible
+	}
+	allowed := owner.NativeBrowserPageProofScope()
+	allowedSet := make(map[string]bool, len(allowed))
+	for _, id := range allowed {
+		if id == "" || len(id) > 256 || allowedSet[id] {
+			return base, ErrAssetNotVisible
+		}
+		allowedSet[id] = true
+	}
+	seen := make(map[string]bool, len(pages))
+	for _, id := range pages {
+		if id == "" || len(id) > 256 || seen[id] || !allowedSet[id] {
+			return base, ErrAssetNotVisible
+		}
+		seen[id] = true
 	}
 	ctx := clearSealedBrowserProof(base)
 	proof, _ := base.Value(sealedBrowserProofKey{}).(*sealedBrowserPageProof)
@@ -338,9 +356,14 @@ func InstallNativeBrowserPageProofGuard(base context.Context, kb string, pages [
 		if proof.owner != owner || proof.kb != kb {
 			return base, ErrAssetNotVisible
 		}
+		for id := range proof.digests {
+			if !seen[id] {
+				return base, ErrAssetNotVisible
+			}
+		}
 		ctx = context.WithValue(ctx, sealedBrowserProofKey{}, proof)
 	}
-	ctx = context.WithValue(ctx, nativeBrowserOwnerKey{}, owner)
+	ctx = context.WithValue(ctx, nativeBrowserProofInstallKey{}, true)
 	ctx = context.WithValue(ctx, wikiVerifiedReadKey{}, wikiVerifiedRead{
 		KB: kb, Guard: owner.RevalidateNativeBrowserPage, PageIDs: append([]string(nil), pages...),
 		PageRestricted: true, nativeOwner: owner,
@@ -442,9 +465,11 @@ func WithWikiVerifiedPageSubset(ctx context.Context, kb string, ids []string) co
 	if !ok || scope.Guard == nil || !scope.PageRestricted || scope.KB != kb {
 		return ctx
 	}
-	// A subset preserves the SAME native owner/proof and only intersects
-	// already-certified IDs. A forged/sealed scope without the exact bound
-	// native owner is not preserved.
+	// A subset preserves the SAME native owner/proof for revalidation and only
+	// intersects already-certified IDs. An inherited/exported owner capability
+	// and any previous installation marker are shadowed on the returned
+	// context, so neither extraction nor reinstall can re-expand the subset. A
+	// forged/sealed scope without the exact bound native owner is not preserved.
 	proof, _ := ctx.Value(sealedBrowserProofKey{}).(*sealedBrowserPageProof)
 	if proof != nil && (scope.nativeOwner == nil || proof.owner != scope.nativeOwner || !nativeBrowserProofOwnerValid(scope.nativeOwner)) {
 		return clearSealedBrowserProof(ctx)
@@ -464,7 +489,10 @@ func WithWikiVerifiedPageSubset(ctx context.Context, kb string, ids []string) co
 		}
 	}
 	scope.GenerationPages = nil
-	return context.WithValue(ctx, wikiVerifiedReadKey{}, scope)
+	out := context.WithValue(ctx, wikiVerifiedReadKey{}, scope)
+	out = context.WithValue(out, nativeBrowserOwnerKey{}, (NativeBrowserPageProofOwner)(nil))
+	out = context.WithValue(out, nativeBrowserProofInstallKey{}, true)
+	return out
 }
 
 // WithWikiVerifiedPageReadGuard attaches a page-specific verified-read guard.

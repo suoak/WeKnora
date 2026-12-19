@@ -33,6 +33,12 @@ func assetWikiRevokedBrowserFixtureParent(
 func assetWikiRevokedBrowserFixtureNavigation(
 	t *testing.T, deleteAOnly, withParent, withFolder bool,
 ) (*gorm.DB, interfaces.WikiPageRepository, *types.WikiPage, *types.Knowledge) {
+	return assetWikiRevokedBrowserFixtureNavigationExtra(t, deleteAOnly, withParent, withFolder, false)
+}
+
+func assetWikiRevokedBrowserFixtureNavigationExtra(
+	t *testing.T, deleteAOnly, withParent, withFolder, withSecond bool,
+) (*gorm.DB, interfaces.WikiPageRepository, *types.WikiPage, *types.Knowledge) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
@@ -102,6 +108,18 @@ func assetWikiRevokedBrowserFixtureNavigation(
 		shared.PlannedFolderPath = []string{"Root", "Child"}
 	}
 	require.NoError(t, repo.Create(initial, shared))
+	var sharedSecond *types.WikiPage
+	if withSecond {
+		sharedSecond = &types.WikiPage{
+			ID: "browser-repaired-second", TenantID: 1, KnowledgeBaseID: "public-two",
+			Slug: "summary/current-b", Title: "Second", PageType: "summary", Status: "published", Version: 1,
+			LastEditSource: types.WikiEditSourcePipeline,
+			Content:        "OLD_COMBINED_SECOND_BODY",
+			SourceRefs:     types.StringArray{"public-two-doc", "browser-current-b"},
+		}
+		traceSecond, _ := repository.StartWikiInputTrace(initial, "browser-current-b")
+		require.NoError(t, repo.Create(traceSecond, sharedSecond))
+	}
 	onlyA := &types.WikiPage{
 		ID: "browser-held-a", TenantID: 1, KnowledgeBaseID: "public-two",
 		Slug: "summary/private-a", Title: "PRIVATE_A_TITLE", PageType: "summary", Status: "published", Version: 1,
@@ -140,13 +158,35 @@ func assetWikiRevokedBrowserFixtureNavigation(
 	work, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-two", "browser-current-b")
 	require.NoError(t, err)
 	targets := repository.WikiDerivedRefreshTargets(work, "browser-current-b")
-	require.Len(t, targets, 1)
+	wantTargets := 1
+	if withSecond {
+		wantTargets = 2
+	}
+	require.Len(t, targets, wantTargets)
 	next := *shared
-	next.SourceRefs, next.Content = targets[0].SourceRefs, "FRESH_B_ONLY_BODY"
-	traceB, _ := repository.StartWikiInputTrace(work, "browser-current-b")
-	traceB = parsedAssetRepairFixture(t, traceB, &next,
-		`{"supported":true,"title":"Repaired","aliases":[],"summary":"Current repaired source","markdown":"FRESH_B_ONLY_BODY"}`)
-	require.NoError(t, repo.Create(traceB, &next))
+	var nextSecond *types.WikiPage
+	for _, target := range targets {
+		base := shared
+		nextPage := next
+		if sharedSecond != nil && target.PageID == sharedSecond.ID {
+			base = sharedSecond
+			nextPage = *sharedSecond
+			nextPage.SourceRefs, nextPage.Content = target.SourceRefs, "FRESH_SECOND_BODY"
+		} else {
+			nextPage.SourceRefs, nextPage.Content = target.SourceRefs, "FRESH_B_ONLY_BODY"
+		}
+		_ = base
+		traceB, _ := repository.StartWikiInputTrace(work, "browser-current-b")
+		traceB = parsedAssetRepairFixture(t, traceB, &nextPage,
+			`{"supported":true,"title":"Repaired","aliases":[],"summary":"Current repaired source","markdown":"`+nextPage.Content+`"}`)
+		require.NoError(t, repo.Create(traceB, &nextPage))
+		if sharedSecond != nil && nextPage.ID == sharedSecond.ID {
+			nextSecond = &nextPage
+		}
+	}
+	if sharedSecond != nil && nextSecond != nil {
+		next = *shared
+	}
 	return db, repo, &next, &source
 }
 
@@ -553,4 +593,47 @@ func TestAssetWikiNativeOwnerReplacementAndSubsetIntersection(t *testing.T) {
 	if err := db.WithContext(empty).Model(&types.WikiPage{}).Where("id=?", shared.ID).Count(&count).Error; err == nil {
 		require.Zero(t, count)
 	}
+}
+
+func TestAssetWikiNativeOwnerSubsetCapabilityCannotReexpand(t *testing.T) {
+	db, repo, shared, source := assetWikiRevokedBrowserFixtureNavigationExtra(t, false, false, false, true)
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+	browser, err := repository.BeginVerifiedWikiBrowserRead(
+		types.WithLegacyReadScope(documentaccess.Web("A", 1)), repo, "public-two")
+	require.NoError(t, err)
+	all, err := repo.ListAll(browser, "public-two")
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(all), 2)
+	// Narrow to only the first repaired page; the second affected page is
+	// excluded and must stay denied even through generic guard constructors.
+	narrow := types.WithWikiVerifiedPageSubset(browser, "public-two", []string{shared.ID})
+	noop := func(*gorm.DB, string, string, *types.WikiPage) error { return nil }
+	for name, ctx2 := range map[string]context.Context{
+		"with_narrow":        narrow,
+		"generic_page_guard": types.WithWikiVerifiedPageReadGuard(narrow, "public-two", []string{shared.ID, "browser-repaired-second"}, noop),
+		"generic_kb_guard":   types.WithWikiVerifiedReadGuard(narrow, "public-two", noop),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if name == "with_narrow" {
+				visible, getErr := repo.GetBySlug(ctx2, "public-two", shared.Slug)
+				require.NoError(t, getErr)
+				require.Equal(t, shared.ID, visible.ID)
+			}
+			_, getErr := repo.GetBySlug(ctx2, "public-two", "summary/current-b")
+			require.Error(t, getErr, "subset must keep excluded sealed affected page denied")
+			var count int64
+			if err := db.WithContext(ctx2).Model(&types.WikiPage{}).Where("id=?", "browser-repaired-second").Count(&count).Error; err == nil {
+				require.Zero(t, count)
+			}
+		})
+	}
+	tx := db.Begin()
+	require.NoError(t, tx.Error)
+	defer tx.Rollback()
+	require.NoError(t, tx.Exec("UPDATE document_access_epochs SET generation=generation+1 WHERE knowledge_id=?",
+		"browser-current-b").Error)
+	_, err = repository.NewWikiPageRepository(tx).GetBySlug(narrow, "public-two", shared.Slug)
+	require.Error(t, err, "narrowed genuine context must revalidate current authority")
+	_ = source
 }
