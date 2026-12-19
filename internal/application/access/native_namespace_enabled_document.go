@@ -1412,10 +1412,17 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err = types.PrepareNativeNamespaceLegacyMerge(prepared); err != nil {
 		return nil, err
 	}
+	// The prepared merge holds the legacy reservation lock from here on:
+	// every failure or panic path before FinishPrepared releases it.
+	mergeCommitted := false
+	defer func() {
+		if !mergeCommitted {
+			prepared.AbortPrepared()
+		}
+	}()
 	// Cancellation is checked after all blocking locks and before either
 	// observation assignment; no DB or callback runs while locks are held.
 	if err = op.base.Err(); err != nil {
-		prepared.AbortPrepared()
 		return nil, err
 	}
 	// One commit section under the output boundary mutex: publish the retained
@@ -1424,6 +1431,7 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err = commitNativeEnabledRetainedOutput(freshCtx, preparedOutput, prepared); err != nil {
 		return nil, err
 	}
+	mergeCommitted = true
 	committed.Store(true)
 	return row, nil
 }

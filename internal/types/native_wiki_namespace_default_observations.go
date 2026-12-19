@@ -454,7 +454,15 @@ type NativeDefaultLegacyPreparedMerge struct {
 	data      nativeDefaultLegacyData
 	next      uint64
 	locked    bool
+	applied   bool
 	forkStamp nativeDefaultLegacyStamp
+}
+
+// PreparedLocked reports whether the prepared merge still holds its legacy
+// reservation lock and has not been applied or aborted. Access uses it to
+// validate the exact locked commit binding before entering the commit window.
+func (p *NativeDefaultLegacyPreparedMerge) PreparedLocked() bool {
+	return p != nil && p.locked && !p.applied
 }
 
 // Called under Web observedMu. Lock order is ALWAYS Web -> Legacy; this type
@@ -490,9 +498,10 @@ func PrepareNativeNamespaceLegacyUnion(b *NativeDefaultLegacyObservationBinding)
 // Apply contains only non-failing assignments; access installs its preallocated
 // Web union before FinishPrepared releases either reservation/lock.
 func (p *NativeDefaultLegacyPreparedMerge) ApplyPrepared() {
-	if p == nil || !p.locked {
+	if p == nil || !p.locked || p.applied {
 		return
 	}
+	p.applied = true
 	s := p.binding.original
 	s.nativeBindings = p.data.bindings
 	s.kb = p.data.kb
@@ -507,6 +516,31 @@ func (p *NativeDefaultLegacyPreparedMerge) ApplyPrepared() {
 func (p *NativeDefaultLegacyPreparedMerge) FinishPrepared() {
 	if p == nil || !p.locked {
 		return
+	}
+	p.binding.original.nativeReservation = nil
+	p.binding.active = false
+	p.locked = false
+	p.binding.original.mu.Unlock()
+}
+
+// AbortAppliedPrepared releases the legacy lock and reservation after
+// ApplyPrepared was performed, restoring the pre-merge observation maps of
+// the original scope. Used only by the fixed access commit path if an
+// unexpected panic occurs between ApplyPrepared and FinishPrepared.
+func (p *NativeDefaultLegacyPreparedMerge) AbortAppliedPrepared() {
+	if p == nil || !p.locked {
+		return
+	}
+	if p.applied {
+		s := p.binding.original
+		s.nativeBindings = p.binding.originalData.bindings
+		s.kb = p.binding.originalData.kb
+		s.metadata = p.binding.originalData.metadata
+		s.documents = p.binding.originalData.documents
+		s.handoffs = p.binding.originalData.handoffs
+		s.assetVersions = p.binding.originalData.assets
+		s.wikiMetadata = p.binding.originalData.wiki
+		p.applied = false
 	}
 	p.binding.original.nativeReservation = nil
 	p.binding.active = false

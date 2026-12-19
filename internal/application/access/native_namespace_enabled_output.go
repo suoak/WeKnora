@@ -270,6 +270,11 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 	if prepared == nil || legacy == nil || prepared.grant == nil || ctx == nil {
 		return ErrForbidden
 	}
+	// Validate the exact prepared legacy binding before anything is touched:
+	// access may commit only a locked, unapplied prepared merge.
+	if !legacy.PreparedLocked() {
+		return ErrForbidden
+	}
 	// Exact one-use commit reservation: a concurrent or repeated commit
 	// (including a second finalizer) is refused before acquiring any lock.
 	if !prepared.committing.CompareAndSwap(false, true) {
@@ -336,7 +341,30 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 		out.owned = preparedOwned
 		out.ownedGen++
 	}
+	// From here the fixed non-failing assignments run. If an unexpected panic
+	// occurs after ApplyPrepared, the deferred handler restores the original
+	// observation maps and releases the legacy lock.
+	applied := false
+	defer func() {
+		value := recover()
+		if value != nil {
+			if applied {
+				legacy.AbortAppliedPrepared()
+			}
+			if out != nil && token != nil {
+				for i := range out.owned {
+					if out.owned[i].token == token {
+						out.owned = append(out.owned[:i], out.owned[i+1:]...)
+						out.ownedGen++
+						break
+					}
+				}
+			}
+			panic(value)
+		}
+	}()
 	legacy.ApplyPrepared()
+	applied = true
 	legacy.FinishPrepared()
 	prepared.consumed.Store(true)
 	prepared.published.Store(true)

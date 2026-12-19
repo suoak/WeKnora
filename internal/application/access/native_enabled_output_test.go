@@ -112,21 +112,63 @@ func TestNativeEnabledCommitDetectsOwnedListChange(t *testing.T) {
 	_ = prepared
 }
 
-// Concurrent second commit/finalizer must not double-publish; the finalizer
-// blocks until both observations are committed.
+// A real prepared legacy merge backs the commit: one-use reservation refuses
+// a repeated or concurrent second commit before any lock, and the legacy
+// prepared lock is always released exactly once.
 func TestNativeEnabledCommitOneUse(t *testing.T) {
-	ctx, finalize, err := WithDocumentReadOutput(webReadContextForTest())
+	base := types.WithLegacyReadScope(webReadContextForTest())
+	ctx, finalize, err := WithDocumentReadOutput(base)
 	require.NoError(t, err)
+	binding, err := types.ReserveNativeDefaultLegacyObservations(base)
+	require.NoError(t, err)
+	defer binding.Abort()
+	if _, err = binding.Fork(base); err != nil {
+		require.NoError(t, err)
+	}
 	orig := &testOriginalGrant{}
 	prepared, err := prepareNativeEnabledRetainedOutput(ctx, orig, nil)
 	require.NoError(t, err)
-	legacy := &types.NativeDefaultLegacyPreparedMerge{}
-	// nil legacy pointer fields would panic if used, so use the exported
-	// prepare path only through the service fixture; here assert the one-use
-	// reservation refuses a nil-legacy commit before reserving.
-	require.ErrorIs(t, commitNativeEnabledRetainedOutput(ctx, prepared, nil), ErrForbidden)
-	_ = legacy
-	require.ErrorIs(t, finalize(), ErrForbidden)
+	legacy, err := types.PrepareNativeNamespaceLegacyUnion(binding)
+	require.NoError(t, err)
+	require.NoError(t, types.PrepareNativeNamespaceLegacyMerge(legacy))
+	require.True(t, legacy.PreparedLocked())
+	require.NoError(t, commitNativeEnabledRetainedOutput(ctx, prepared, legacy))
+	require.False(t, legacy.PreparedLocked(), "legacy lock released by commit")
+	require.True(t, prepared.published.Load())
+	// Repeating the commit is refused by the one-use reservation.
+	require.ErrorIs(t, commitNativeEnabledRetainedOutput(ctx, prepared, legacy), ErrForbidden)
+	require.NoError(t, finalize())
+	require.Equal(t, 2, orig.revalidations)
+}
+
+// A concurrent second commit racing the first is refused (CAS) while the
+// winner holds the locks across the commit barrier.
+func TestNativeEnabledCommitConcurrentOneUse(t *testing.T) {
+	base := types.WithLegacyReadScope(webReadContextForTest())
+	ctx, finalize, err := WithDocumentReadOutput(base)
+	require.NoError(t, err)
+	binding, err := types.ReserveNativeDefaultLegacyObservations(base)
+	require.NoError(t, err)
+	defer binding.Abort()
+	if _, err = binding.Fork(base); err != nil {
+		require.NoError(t, err)
+	}
+	orig := &testOriginalGrant{}
+	prepared, err := prepareNativeEnabledRetainedOutput(ctx, orig, nil)
+	require.NoError(t, err)
+	legacy, err := types.PrepareNativeNamespaceLegacyUnion(binding)
+	require.NoError(t, err)
+	require.NoError(t, types.PrepareNativeNamespaceLegacyMerge(legacy))
+	require.NoError(t, commitNativeEnabledRetainedOutput(ctx, prepared, legacy))
+	results := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		go func() { results <- commitNativeEnabledRetainedOutput(ctx, prepared, legacy) }()
+	}
+	for i := 0; i < 8; i++ {
+		require.Error(t, <-results)
+	}
+	require.NoError(t, finalize())
+	require.Equal(t, 2, orig.revalidations)
 }
 
 func webReadContextForTest() context.Context {
