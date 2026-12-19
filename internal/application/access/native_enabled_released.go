@@ -402,7 +402,11 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	if !allowed {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	if !tok.AdmitNestedChild(db, kind, r.kind) {
+	parentKind := types.NativeWikiNamespaceD1ReleasedSource
+	if kind == types.NativeWikiNamespaceD1ReleasedOwner {
+		parentKind = types.NativeWikiNamespaceD1ReleasedPrivate
+	}
+	if !tok.AdmitNestedChild(db, kind, parentKind) {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if r.viewCount < uint8(len(r.views)) {
