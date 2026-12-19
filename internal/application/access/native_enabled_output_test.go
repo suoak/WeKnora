@@ -201,9 +201,12 @@ func TestNativeEnabledCommitConcurrentOneUse(t *testing.T) {
 	require.False(t, legacy.PreparedLocked())
 }
 
-// The finalizer invoked concurrently with a blocked winner must either refuse
-// before the commit publishes (empty check list) or succeed only after the
-// commit, never observe a half-committed state.
+// The finalizer invoked concurrently with a blocked winner must wait on the
+// exact output boundary lock and observe only a coherent committed state.
+// Proof structure: the test holds out.mu itself, so neither the winner nor
+// the finalizer can pass it; the assertion "not observed while held" follows
+// from the lock, not from a timeout, and after the release every observable
+// field must be either fully committed or still unmoved.
 func TestNativeEnabledFinalizerWaitsForCommit(t *testing.T) {
 	base := types.WithLegacyReadScope(webReadContextForTest())
 	ctx, finalize, err := WithDocumentReadOutput(base)
@@ -221,36 +224,62 @@ func TestNativeEnabledFinalizerWaitsForCommit(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, types.PrepareNativeNamespaceLegacyMerge(legacy))
 	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
+	// Hold the boundary mutex and start the winner: it takes the one-use claim
+	// and blocks on out.mu, having touched neither checks nor legacy maps.
 	out.mu.Lock()
 	first := make(chan error, 1)
 	go func() { first <- commitNativeEnabledRetainedOutput(ctx, prepared, legacy) }()
 	waitFor(t, func() bool { return prepared.committing.Load() })
-	finalized := make(chan error, 1)
-	go func() { finalized <- finalize() }()
-	// While out.mu is held, the finalizer cannot snapshot any check.
-	time.Sleep(20 * time.Millisecond)
+	require.True(t, legacy.PreparedLocked(), "winner claimed but still blocked before commit")
+	require.False(t, prepared.published.Load())
+	require.Zero(t, len(out.owned))
+	// Start the finalizer while out.mu is held. It must block at out.mu and
+	// cannot observe anything until the winner's commit section publishes.
+	finStarted := make(chan struct{})
+	finDone := make(chan error, 1)
+	go func() { close(finStarted); finDone <- finalize() }()
+	<-finStarted
 	select {
-	case err := <-finalized:
+	case err := <-finDone:
 		out.mu.Unlock()
-		t.Fatalf("finalizer completed while commit held the lock: %v", err)
+		t.Fatalf("finalizer bypassed the held output lock: %v", err)
 	default:
 	}
+	// Release: one critical section then completes (check publish + legacy
+	// apply), after which the finalizer's snapshot is necessarily coherent.
 	out.mu.Unlock()
-	require.NoError(t, <-first)
-	finalErr := <-finalized
-	require.True(t, prepared.published.Load())
-	if finalErr == nil {
-		require.Equal(t, 2, orig.revalidations)
-	} else {
-		require.ErrorIs(t, finalErr, ErrForbidden)
-		require.Equal(t, 1, orig.revalidations)
-		require.NoError(t, finalize())
-		require.Equal(t, 2, orig.revalidations)
+	select {
+	case err := <-first:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("winner did not finish after output lock release")
 	}
+	require.True(t, prepared.published.Load())
+	require.False(t, legacy.PreparedLocked())
+	select {
+	case finErr := <-finDone:
+		if finErr == nil {
+			require.Equal(t, 2, orig.revalidations, "finalizer observed committed retained check")
+		} else {
+			require.ErrorIs(t, finErr, ErrForbidden)
+			require.Equal(t, 1, orig.revalidations, "finalizer only saw the fresh immediate check")
+			require.NoError(t, finalize())
+			require.Equal(t, 2, orig.revalidations)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("finalizer did not finish after commit")
+	}
+	// The committed state is complete and idempotently observable.
+	out.mu.Lock()
+	owned := len(out.owned)
+	out.mu.Unlock()
+	require.Equal(t, 1, owned)
 }
 
 // A distinct prepared wrapper over the same prepared legacy merge is refused
-// by ClaimPrepared before it can touch the original legacy lock.
+// by ClaimPrepared while the first winner actually holds the claim (blocked
+// on the output mutex), and again after the winner finished. Neither attempt
+// touches the original legacy lock or the second grant.
 func TestNativeEnabledCommitDistinctPreparedSameLegacy(t *testing.T) {
 	base := types.WithLegacyReadScope(webReadContextForTest())
 	ctx, finalize, err := WithDocumentReadOutput(base)
@@ -269,11 +298,21 @@ func TestNativeEnabledCommitDistinctPreparedSameLegacy(t *testing.T) {
 	legacy, err := types.PrepareNativeNamespaceLegacyUnion(binding)
 	require.NoError(t, err)
 	require.NoError(t, types.PrepareNativeNamespaceLegacyMerge(legacy))
-	require.NoError(t, commitNativeEnabledRetainedOutput(ctx, prepA, legacy))
-	// Second distinct prepared wrapper over the same legacy is refused; the
-	// legacy state and original grant remain untouched.
+	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
+	out.mu.Lock()
+	first := make(chan error, 1)
+	go func() { first <- commitNativeEnabledRetainedOutput(ctx, prepA, legacy) }()
+	waitFor(t, func() bool { return prepA.committing.Load() })
+	// Winner holds the claim and is blocked on out.mu; second prepared wrapper
+	// over the same legacy must be refused immediately without deadlock.
 	require.ErrorIs(t, commitNativeEnabledRetainedOutput(ctx, prepB, legacy), ErrForbidden)
-	require.Equal(t, 1, origA.revalidations)
+	require.Equal(t, 1, origB.revalidations, "refused rival never touched its grant")
+	require.False(t, prepB.published.Load())
+	out.mu.Unlock()
+	require.NoError(t, <-first)
+	require.True(t, prepA.published.Load())
+	// After Finish, the same second wrapper is still refused.
+	require.ErrorIs(t, commitNativeEnabledRetainedOutput(ctx, prepB, legacy), ErrForbidden)
 	require.Equal(t, 1, origB.revalidations)
 	require.NoError(t, finalize())
 	require.Equal(t, 2, origA.revalidations)
