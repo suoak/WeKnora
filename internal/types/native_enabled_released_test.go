@@ -590,7 +590,11 @@ func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidat
 	for i := 0; i < 3; i++ {
 		o := <-out
 		if o.kind == "verify" {
-			require.NoError(t, o.err)
+			// Verify may run before or after a claim; when it loses the race
+			// it must observe the consumed state and refuse.
+			if o.err != nil {
+				require.ErrorIs(t, o.err, ErrNativeWikiNamespaceD1)
+			}
 			continue
 		}
 		if o.err == nil {
