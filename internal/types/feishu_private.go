@@ -282,12 +282,15 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
 		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotPrivate, NativeWikiNamespaceD1ReleasedPrivate); released {
 			if relErr != nil {
+				println("PROBE priv walkdb err", relErr.Error())
 				err = relErr
 				return err
 			}
 			db = replaced
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedPrivate, knowledge, kb)
+			println("PROBE priv begin", owned, rootErr != nil)
 			if rootErr != nil {
+				println("PROBE priv begin err", rootErr.Error())
 				err = rootErr
 				return err
 			}
