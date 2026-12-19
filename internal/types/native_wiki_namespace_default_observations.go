@@ -185,16 +185,17 @@ func CheckNativeWikiNamespaceD1Affected(ctx context.Context, targets map[NativeW
 // valid only while every bound field is unchanged; it carries no observation
 // or authority. The zero value is never valid.
 type NativeDefaultLegacyCopyPlan struct {
-	self      *NativeDefaultLegacyCopyPlan
-	binding   *NativeDefaultLegacyObservationBinding
-	stamp     nativeDefaultLegacyStamp
-	forkVer   uint64
-	forkEpoch uint64
-	forkFlags uint8
-	shape     [7]uint64
-	count     uint64
-	bytes     uint64
-	consumed  bool
+	self       *NativeDefaultLegacyCopyPlan
+	binding    *NativeDefaultLegacyObservationBinding
+	stamp      nativeDefaultLegacyStamp
+	forkVer    uint64
+	forkEpoch  uint64
+	forkFlags  uint8
+	shape      [7]uint64
+	count      uint64
+	bytes      uint64
+	consumed   bool
+	identities []NativeWikiNamespaceD1Identity
 }
 
 func legacyDataShape(d nativeDefaultLegacyData) [7]uint64 {
@@ -277,7 +278,57 @@ func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalSta
 	for i := 0; i < 7; i++ {
 		total[i] = os[i] + fs[i]
 	}
-	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes}
+	// Fixed bounded affected-identity descriptor: every typed union identity
+	// (KB kind 1, document/asset/handoff kind 2) for both original and fork
+	// inputs. Built under the held owners' locks from the same maps measured
+	// above; existing keys may duplicate and are bounded at 4096 entries and
+	// 256 bytes per ID. It is a descriptor, not a reservation.
+	identities := make([]NativeWikiNamespaceD1Identity, 0, 64)
+	addID := func(kind uint8, id string) bool {
+		if id == "" || len(id) > 256 || len(identities) >= 4096 {
+			return false
+		}
+		identities = append(identities, NativeWikiNamespaceD1Identity{Kind: kind, ID: id})
+		return true
+	}
+	for _, d := range []nativeDefaultLegacyData{original, fork} {
+		for kb := range d.kb {
+			if !addID(1, kb) {
+				return nil, ErrLegacySourceRestricted
+			}
+		}
+		for kb := range d.metadata {
+			if !addID(1, kb) {
+				return nil, ErrLegacySourceRestricted
+			}
+		}
+		for id, kb := range d.documents {
+			if !addID(2, id) || !addID(1, kb) {
+				return nil, ErrLegacySourceRestricted
+			}
+		}
+		for id, kb := range d.handoffs {
+			if !addID(2, id) || !addID(1, kb) {
+				return nil, ErrLegacySourceRestricted
+			}
+		}
+		for id, v := range d.assets {
+			if !addID(2, id) || !addID(1, v.KBID) {
+				return nil, ErrLegacySourceRestricted
+			}
+		}
+		for key, v := range d.bindings {
+			if !addID(2, v.ID) || !addID(1, v.KB) {
+				return nil, ErrLegacySourceRestricted
+			}
+			if key.Kind == NativeWikiNamespaceNHandoffRecord && v.Source != "" {
+				if !addID(2, v.Source) {
+					return nil, ErrLegacySourceRestricted
+				}
+			}
+		}
+	}
+	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes, identities: identities}
 	p.self = p
 	return p, nil
 }
@@ -316,6 +367,18 @@ func (b *NativeDefaultLegacyObservationBinding) VerifyD1CopyPlan(p *NativeDefaul
 	if nativeDataCopyBytes(original)+nativeDataCopyBytes(fork) != p.bytes || os[0]+os[1]+os[2]+os[3]+os[4]+os[5]+os[6]+fs[0]+fs[1]+fs[2]+fs[3]+fs[4]+fs[5]+fs[6] != p.count {
 		return ErrNativeWikiNamespaceD1
 	}
+	rebuilt, err := buildD1CopyPlanLocked(b, p.stamp, p.forkVer, p.forkEpoch, p.forkFlags, original, fork)
+	if err != nil {
+		return err
+	}
+	if len(rebuilt.identities) != len(p.identities) {
+		return ErrNativeWikiNamespaceD1
+	}
+	for i := range rebuilt.identities {
+		if rebuilt.identities[i] != p.identities[i] {
+			return ErrNativeWikiNamespaceD1
+		}
+	}
 	return nil
 }
 
@@ -338,6 +401,15 @@ func (p *NativeDefaultLegacyCopyPlan) Count() uint64 {
 		return 0
 	}
 	return p.count
+}
+
+// AffectedIdentities returns a copy of the sealed bounded affected-identity
+// descriptor. It grants no authority and is bounded to 4096 entries.
+func (p *NativeDefaultLegacyCopyPlan) AffectedIdentities() []NativeWikiNamespaceD1Identity {
+	if p == nil || len(p.identities) == 0 {
+		return nil
+	}
+	return append([]NativeWikiNamespaceD1Identity(nil), p.identities...)
 }
 
 // ShapeForTest returns the frozen per-map shape. Test telemetry only.

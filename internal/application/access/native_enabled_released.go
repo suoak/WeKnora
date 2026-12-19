@@ -50,6 +50,18 @@ func (op *nativeEnabledDocumentOperation) runEnabledReleasedWalk(legacy *types.N
 	if op.owner == nil || op.owner.state == nil || op.ledger == nil {
 		return types.ErrNativeWikiNamespaceD1
 	}
+	// Bounded union affected-identity descriptor: every typed union identity
+	// is validated against the frozen caps and charged into the parent ledger
+	// BEFORE any union copy allocation. Reservations are never refunded; a
+	// failure after partial addAffected keeps the ledger monotonic.
+	for _, identity := range plan.AffectedIdentities() {
+		if identity.Kind != 1 && identity.Kind != 2 || identity.ID == "" || len(identity.ID) > 256 {
+			return types.ErrNativeWikiNamespaceD1
+		}
+		if err := op.ledger.addAffected(identity.Kind, identity.ID, identity.Tenant); err != nil {
+			return err
+		}
+	}
 	st := op.owner.state
 	st.mu.Lock()
 	if err := op.ledger.reserve(1024+64*count, count); err != nil {
