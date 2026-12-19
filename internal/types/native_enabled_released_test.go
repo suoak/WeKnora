@@ -298,6 +298,7 @@ func TestNativeEnabledReleasedCopyPlanDriftAndLockedClone(t *testing.T) {
 	plan, err := b.MeasureD1CopyPlan()
 	require.NoError(t, err)
 	require.NotNil(t, plan)
+	require.NoError(t, b.BindD1CopyDescriptor(plan))
 	require.NoError(t, b.VerifyD1CopyPlan(plan))
 	// 2 KB-record bindings + 2 KB keys + 2 document bindings + 2 document
 	// entries (original empty at reservation, fork adds its own observations
@@ -327,6 +328,7 @@ func TestNativeEnabledReleasedCopyPlanDriftAndLockedClone(t *testing.T) {
 	forkScope2 := fork2.Value(legacyReadScopeContextKey).(*legacyReadScope)
 	plan2, err := b2.MeasureD1CopyPlan()
 	require.NoError(t, err)
+	require.NoError(t, b2.BindD1CopyDescriptor(plan2))
 	before := plan2.Count()
 	beforeBytes := plan2.Bytes()
 	// Replace the document identity with a different equal-length id and KB
@@ -355,6 +357,7 @@ func TestNativeEnabledReleasedCopyPlanDriftAndLockedClone(t *testing.T) {
 	recordLegacyRead(fork3, "kb-yyy")
 	plan3, err := b3.MeasureD1CopyPlan()
 	require.NoError(t, err)
+	require.NoError(t, b3.BindD1CopyDescriptor(plan3))
 	union, err := b3.CloneUnderPlan(plan3)
 	require.NoError(t, err)
 	require.True(t, union.kb["kb-xxx"] && union.kb["kb-yyy"])
@@ -407,6 +410,7 @@ func TestNativeEnabledReleasedCopyPlanFlagsAndConcurrentConsume(t *testing.T) {
 	recordLegacyRead(fork3, "kb-y")
 	plan3, err := b3.MeasureD1CopyPlan()
 	require.NoError(t, err)
+	require.NoError(t, b3.BindD1CopyDescriptor(plan3))
 	type res struct {
 		data nativeDefaultLegacyData
 		err  error
