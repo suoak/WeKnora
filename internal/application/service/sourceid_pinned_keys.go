@@ -114,7 +114,8 @@ func loadSIDPinnedKeys(c *config.OIDCAuthConfig, now time.Time) (*sidPinnedSet, 
 		approved[v] = true
 	}
 	before, e := os.Lstat(c.SourceIDPinnedKeysFile)
-	if e != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0o022 != 0 ||
+	if e != nil || !sidPinnedKeyFilePermissionsAllowed(before) ||
+		!sidPinnedKeyFileACLAllowed(c.SourceIDPinnedKeysFile, before) ||
 		before.Size() > sidPinnedMaxBytes {
 		return nil, errors.New("SID runtime key file unavailable or unsafe")
 	}

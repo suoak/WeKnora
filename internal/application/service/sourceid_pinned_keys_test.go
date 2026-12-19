@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/config"
+	"github.com/Tencent/WeKnora/internal/testutil/privatefile"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/require"
@@ -77,11 +79,21 @@ func pinnedTestConfig(
 	return c, d
 }
 
+func pinnedWriteRaw(t *testing.T, path string, raw []byte) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		require.NoError(t, privatefile.WriteFile(path, raw, 0o600))
+		return
+	}
+	require.NoError(t, os.WriteFile(path, raw, 0o600))
+	require.NoError(t, os.Chmod(path, 0o600))
+}
+
 func pinnedWrite(t *testing.T, c *config.OIDCAuthConfig, d *sidPinnedKeyDocument) {
 	t.Helper()
 	raw, e := json.Marshal(d)
 	require.NoError(t, e)
-	require.NoError(t, os.WriteFile(c.SourceIDPinnedKeysFile, raw, 0o600))
+	pinnedWriteRaw(t, c.SourceIDPinnedKeysFile, raw)
 }
 
 func pinnedToken(
@@ -314,27 +326,21 @@ func TestSIDPinnedKeysControlledLifecycle(t *testing.T) {
 				raw, e := os.ReadFile(cfg.SourceIDPinnedKeysFile)
 				require.NoError(t, e)
 				raw = bytesReplaceFirst(raw, `"kty":"RSA"`, `"d":"not-allowed","kty":"RSA"`)
-				require.NoError(t, os.WriteFile(cfg.SourceIDPinnedKeysFile, raw, 0o600))
+				pinnedWriteRaw(t, cfg.SourceIDPinnedKeysFile, raw)
 			case "missing_file":
 				require.NoError(t, os.Remove(cfg.SourceIDPinnedKeysFile))
 			case "unsafe_permissions":
-				require.NoError(t, os.Chmod(cfg.SourceIDPinnedKeysFile, 0o666))
+				makeUnsafeSIDKeyFile(t, cfg.SourceIDPinnedKeysFile)
 			case "malformed":
-				require.NoError(t, os.WriteFile(cfg.SourceIDPinnedKeysFile, []byte("{"), 0o600))
+				pinnedWriteRaw(t, cfg.SourceIDPinnedKeysFile, []byte("{"))
 			case "oversize_file":
-				require.NoError(
-					t,
-					os.WriteFile(
-						cfg.SourceIDPinnedKeysFile,
-						[]byte(strings.Repeat(" ", sidPinnedMaxBytes+1)),
-						0o600,
-					),
-				)
+				pinnedWriteRaw(t, cfg.SourceIDPinnedKeysFile,
+					[]byte(strings.Repeat(" ", sidPinnedMaxBytes+1)))
 			case "duplicate_json":
 				raw, e := os.ReadFile(cfg.SourceIDPinnedKeysFile)
 				require.NoError(t, e)
 				raw = append([]byte(`{"version":1,`), raw[1:]...)
-				require.NoError(t, os.WriteFile(cfg.SourceIDPinnedKeysFile, raw, 0o600))
+				pinnedWriteRaw(t, cfg.SourceIDPinnedKeysFile, raw)
 			case "symlink":
 				old := cfg.SourceIDPinnedKeysFile
 				cfg.SourceIDPinnedKeysFile += ".link"
