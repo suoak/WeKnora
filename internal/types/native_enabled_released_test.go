@@ -446,14 +446,34 @@ func TestNativeEnabledReleasedCopyPlanFlagsAndConcurrentConsume(t *testing.T) {
 func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidation(t *testing.T) {
 	// Handoff source identity is kind 5; duplicates original/fork collapse.
 	ctx, _ := n1UnitScope()
-	recordLegacyRead(ctx, "kb-handoff")
-	recordSourceHandoffRead(ctx, "handoff-doc", "kb-handoff")
-	// Original and fork both observe same handoff source; add a fork handoff.
+	// Handoff observations only create native bindings inside a native lease;
+	// for the plan descriptor unit test add the canonical handoff binding
+	// records directly with the exact typed fields (kind NHandoffRecord,
+	// Source identity) on both original and fork to exercise kind-5 dedupe.
+	scope := ctx.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	scope.mu.Lock()
+	scope.kb["kb-handoff"] = true
+	scope.documents["handoff-doc"] = "kb-handoff"
+	scope.documents["handoff-doc-2"] = "kb-handoff"
+	if scope.nativeBindings == nil {
+		scope.nativeBindings = map[nativeDefaultLegacyBindingKey]NativeWikiNamespaceNBinding{}
+	}
+	scope.nativeBindings[nativeDefaultLegacyBindingKey{Kind: NativeWikiNamespaceNHandoffRecord, ID: "handoff-doc"}] =
+		NativeWikiNamespaceNBinding{ID: "handoff-doc", KB: "kb-handoff", Source: "handoff-source", Tenant: 1}
+	scope.mu.Unlock()
 	b, err := ReserveNativeDefaultLegacyObservations(ctx)
 	require.NoError(t, err)
 	fork, err := b.Fork(ctx)
 	require.NoError(t, err)
-	recordSourceHandoffRead(fork, "handoff-doc-2", "kb-handoff")
+	forkScope := fork.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	forkScope.mu.Lock()
+	// Duplicate the exact same handoff source on fork plus a distinct one.
+	forkScope.nativeBindings[nativeDefaultLegacyBindingKey{Kind: NativeWikiNamespaceNHandoffRecord, ID: "handoff-doc"}] =
+		NativeWikiNamespaceNBinding{ID: "handoff-doc", KB: "kb-handoff", Source: "handoff-source", Tenant: 1}
+	forkScope.nativeBindings[nativeDefaultLegacyBindingKey{Kind: NativeWikiNamespaceNHandoffRecord, ID: "handoff-doc-2"}] =
+		NativeWikiNamespaceNBinding{ID: "handoff-doc-2", KB: "kb-handoff", Source: "handoff-source-2", Tenant: 1}
+	forkScope.nativeMutationLocked()
+	forkScope.mu.Unlock()
 	plan, err := b.MeasureD1CopyPlan()
 	require.NoError(t, err)
 	require.NoError(t, b.BindD1CopyDescriptor(plan))
@@ -471,7 +491,7 @@ func TestNativeEnabledReleasedCopyPlanCanonicalIdentityFrontierAndConsumeValidat
 			seen5[id] = true
 		}
 	}
-	require.NotEmpty(t, seen5, "handoff source identities are kind 5")
+	require.Equal(t, map[string]bool{"handoff-source": true, "handoff-source-2": true}, seen5, "handoff source identities are kind 5 and deduplicated")
 
 	// 4096 unique identity frontier allowed; 4097 distinct refused.
 	ctxBig, _ := n1UnitScope()
