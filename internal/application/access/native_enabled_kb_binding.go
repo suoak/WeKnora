@@ -33,6 +33,19 @@ func (p *nativeA0Pool) enabledKBOptionsLocked(c *NativeWikiNamespaceA0Call, opts
 	if !flags.set || flags.clocks != opts.Clocks || flags.documents != opts.Documents || flags.entries != opts.Entries {
 		return types.ErrNativeWikiNamespaceD1
 	}
+	if t.header.Count == 0 {
+		// The original empty-KB branch never measures the two clock recipes;
+		// immutable facade flags still travel with the scan, but no clock
+		// record or kind may be present.
+		if t.clockKinds != 0 || c.n.enabledClockRecords[0].set || c.n.enabledClockRecords[1].set ||
+			opts.Clock != (types.NativeEnabledD1KBClockRecord{}) || opts.Addition != (types.NativeEnabledD1KBClockRecord{}) {
+			return types.ErrNativeWikiNamespaceD1
+		}
+		return nil
+	}
+	if c.n.enabledClockRecords[0].consumed || c.n.enabledClockRecords[1].consumed {
+		return types.ErrNativeWikiNamespaceD1
+	}
 	wantBits := uint8(0)
 	if opts.Clocks {
 		wantBits |= 1
@@ -51,7 +64,7 @@ func (p *nativeA0Pool) enabledKBOptionsLocked(c *NativeWikiNamespaceA0Call, opts
 			}
 			return nil
 		}
-		if !stored.set || stored.header.Kind != kind || stored.record != rec || stored.ordinal == 0 ||
+		if !stored.set || stored.consumed || stored.header.Kind != kind || stored.record != rec || stored.ordinal == 0 ||
 			stored.header.Count != rec.Count || stored.header.MaxRowBytes != rec.MaxRowBytes || stored.header.TotalBytes != rec.TotalBytes ||
 			(rec.Count == 0) != stored.fenced {
 			return types.ErrNativeWikiNamespaceD1
@@ -61,5 +74,14 @@ func (p *nativeA0Pool) enabledKBOptionsLocked(c *NativeWikiNamespaceA0Call, opts
 	if err := want(0, opts.Clocks, types.NativeWikiNamespaceD1KnowledgeBaseClock, opts.Clock); err != nil {
 		return err
 	}
-	return want(1, opts.Documents, types.NativeWikiNamespaceD1KnowledgeBaseAddition, opts.Addition)
+	if err := want(1, opts.Documents, types.NativeWikiNamespaceD1KnowledgeBaseAddition, opts.Addition); err != nil {
+		return err
+	}
+	if opts.Clocks {
+		c.n.enabledClockRecords[0].consumed = true
+	}
+	if opts.Documents {
+		c.n.enabledClockRecords[1].consumed = true
+	}
+	return nil
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -1234,16 +1236,11 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	parentCtx, parentCancel := context.WithTimeout(ctx, 2*time.Second)
 	ctx = parentCtx
-	parentReleased := false
-	releaseParent := func() {
-		if !parentReleased {
-			parentReleased = true
-			parentCancel()
-		}
-	}
-	committed := false
+	var releaseOnce sync.Once
+	var committed atomic.Bool
+	releaseParent := func() { releaseOnce.Do(parentCancel) }
 	defer func() {
-		if !committed {
+		if !committed.Load() {
 			releaseParent()
 		}
 	}()
@@ -1406,16 +1403,10 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	// output path: immediate revalidation plus one exact-token owned closure.
 	// The token removal runs if any later prepare/cancel/stamp/merge step
 	// refuses, restoring the original checks unchanged.
-	token, removeRetained, err := retainOriginalEnabledGrant(freshCtx, original, releaseParent)
+	preparedOutput, err := prepareNativeEnabledRetainedOutput(freshCtx, original, releaseParent)
 	if err != nil {
 		return nil, err
 	}
-	mergeCommitted := false
-	defer func() {
-		if !mergeCommitted {
-			removeRetained()
-		}
-	}()
 	prepared, err := types.PrepareNativeNamespaceLegacyUnion(op.legacy)
 	if err != nil {
 		return nil, err
@@ -1429,18 +1420,12 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 		prepared.AbortPrepared()
 		return nil, err
 	}
+	// Atomic commit admission: publish the prepared retained output check
+	// under its boundary mutex, then both observations. No failure follows.
+	publishNativeEnabledRetainedOutput(preparedOutput)
 	prepared.ApplyPrepared()
 	prepared.FinishPrepared()
-	mergeCommitted = true
-	if token != nil {
-		// The registered original retained closure owns the parent deadline
-		// release at finalization; the parent timer is the exact remaining
-		// original 2s operation deadline created once at entry.
-		committed = true
-	} else {
-		releaseParent()
-		committed = true
-	}
+	committed.Store(true)
 	return row, nil
 }
 

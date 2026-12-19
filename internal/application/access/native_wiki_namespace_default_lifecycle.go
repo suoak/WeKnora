@@ -24,7 +24,7 @@ type nativeEnabledKBFlagsState struct {
 	clocks, documents, entries bool
 }
 type nativeEnabledClockRecordState struct {
-	set                                    bool
+	set, consumed                          bool
 	record                                 types.NativeEnabledD1KBClockRecord
 	fenced                                 bool
 	ordinal                                uint64

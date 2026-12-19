@@ -196,32 +196,64 @@ type nativeEnabledOwnedCheck struct {
 	check func() error
 }
 
-type nativeEnabledRetainedToken struct{}
+// Non-zero size so distinct token allocations have distinct addresses and
+// exact-token comparison cannot alias.
+type nativeEnabledRetainedToken struct{ _ byte }
 
-// retainOriginalEnabledGrant revalidates the fresh original-root grant
-// immediately (the same RetainForOutput immediate check) and appends one
-// owned closure under the exact output boundary object. The owned closure
-// revalidates once under the same remaining parent deadline and then
-// releases the parent timer. Removal targets only the exact token.
-func retainOriginalEnabledGrant(ctx context.Context, grant NativeEnabledOriginalRetain, release func()) (*nativeEnabledRetainedToken, func(), error) {
+// nativeEnabledPreparedRetained is an unpublished retained check. It is
+// validated by PrepareNativeEnabledRetainedOutput, then published atomically
+// under the exact output boundary lock at final commit after the legacy
+// observation merge admission. The finalizer only ever observes committed
+// checks; there is no append-then-rollback window.
+type nativeEnabledPreparedRetained struct {
+	grant     NativeEnabledOriginalRetain
+	ctx       context.Context
+	release   func()
+	published bool
+	consumed  bool
+}
+
+// PrepareNativeEnabledRetainedOutput validates the fresh original-root grant
+// immediately (the same RetainForOutput immediate revalidation) without
+// touching the original output boundary. The returned prepared value is
+// published only by publishNativeEnabledRetainedOutput at commit admission.
+func prepareNativeEnabledRetainedOutput(ctx context.Context, grant NativeEnabledOriginalRetain, release func()) (*nativeEnabledPreparedRetained, error) {
 	if grant == nil {
-		return nil, nil, ErrForbidden
+		return nil, ErrForbidden
 	}
 	if err := grant.Revalidate(ctx); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
+	if out, ok := ctx.Value(documentReadOutputKey{}).(*documentReadOutput); ok && out != nil {
+		if out.matches(ctx) != nil {
+			return nil, ErrUnauthorized
+		}
+	}
+	return &nativeEnabledPreparedRetained{grant: grant, ctx: ctx, release: release}, nil
+}
+
+// publishNativeEnabledRetainedOutput atomically adds the prepared check to
+// the original boundary under its mutex. Must be called only after all
+// legacy/observation admission locks and cancellation checks passed; no
+// failure path follows. The first committed finalizer invocation releases the
+// parent deadline once.
+func publishNativeEnabledRetainedOutput(prepared *nativeEnabledPreparedRetained) {
+	if prepared == nil || prepared.published || prepared.grant == nil {
+		return
+	}
+	out, _ := prepared.ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
 	if out == nil {
-		return nil, nil, nil
+		if prepared.release != nil {
+			prepared.release()
+		}
+		prepared.published, prepared.consumed = true, true
+		return
 	}
-	if out.matches(ctx) != nil {
-		return nil, nil, ErrUnauthorized
-	}
+	grant, ctx, release := prepared.grant, prepared.ctx, prepared.release
 	token := &nativeEnabledRetainedToken{}
-	once := true
 	check := func() error {
-		if once {
-			once = false
+		if !prepared.consumed {
+			prepared.consumed = true
 			if release != nil {
 				defer release()
 			}
@@ -231,17 +263,7 @@ func retainOriginalEnabledGrant(ctx context.Context, grant NativeEnabledOriginal
 	out.mu.Lock()
 	out.owned = append(out.owned, nativeEnabledOwnedCheck{token: token, check: check})
 	out.mu.Unlock()
-	remove := func() {
-		out.mu.Lock()
-		for i := range out.owned {
-			if out.owned[i].token == token {
-				out.owned = append(out.owned[:i], out.owned[i+1:]...)
-				break
-			}
-		}
-		out.mu.Unlock()
-	}
-	return token, remove, nil
+	prepared.published = true
 }
 
 // NativeEnabledOriginalRetain is the minimal opaque original-root grant

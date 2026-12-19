@@ -171,6 +171,30 @@ func TestB2BEnabledCancelDuringFreshPhaseSuppressesOutput(t *testing.T) {
 	require.Equal(t, beforeBytes, afterBytes)
 }
 
+func TestB2BEnabledMissingKnowledgeBaseRefusesWithoutOutput(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,parse_status,enable_status,channel) VALUES('orphan-doc',1,'missing-kb','file','orphan','synthetic-local','orphan.txt','completed','enabled','web')`).Error)
+	ctx, finalize, err := access.WithDocumentReadOutput(base)
+	require.NoError(t, err)
+	ctx = types.WithLegacyReadScope(ctx)
+	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, err := s.readNativeEnabledKnowledgeByID(ctx, "orphan-doc")
+	require.Error(t, err)
+	require.Nil(t, actual)
+	require.NotErrorIs(t, err, types.ErrNativeWikiNamespaceD1)
+	require.Zero(t, pool.Stats().InUse)
+	require.ErrorIs(t, finalize(), access.ErrForbidden)
+	afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, checkErr)
+	require.Equal(t, beforeCount, afterCount)
+	require.Equal(t, beforeBytes, afterBytes)
+}
+
 // These are earlier selector/exact-pool refusals. The context/config mutations
 // below do not independently reach the native enrollment identity checks: the
 // fresh Session already fails exact-frame selection. Direct enrollment mutation
