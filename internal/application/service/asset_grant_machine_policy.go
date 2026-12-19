@@ -337,7 +337,7 @@ func (l *AssetResourceAccessLoader) machineGrantOwner(ctx context.Context, db *g
 		}
 	case types.ResourceOwnerTemporaryDocument:
 		if err := db.Table("temporary_documents").Select("session_id,resource_ref,image_refs").
-			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND expires_at>? AND status IN ?",
+			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND "+temporaryDocumentLiveSQL(db)+" AND status IN ?",
 				g.OwnerID, resource.TenantID, time.Now().UTC(), []string{"uploaded", "processing", "ready"}).
 			Take(&owner).Error; err != nil {
 			return machineRowError(err)

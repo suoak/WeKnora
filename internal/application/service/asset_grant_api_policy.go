@@ -169,7 +169,7 @@ func (l *AssetResourceAccessLoader) tenantAPIOwnerAllowed(ctx context.Context,
 		}
 	case types.ResourceOwnerTemporaryDocument:
 		if db.Table("temporary_documents").Select("session_id,resource_ref,image_refs").
-			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND expires_at>? AND status IN ?",
+			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND "+temporaryDocumentLiveSQL(db)+" AND status IN ?",
 				grant.OwnerID, ownerTenant, time.Now().UTC(), []string{
 					types.TemporaryDocumentStatusUploaded, types.TemporaryDocumentStatusProcessing,
 					types.TemporaryDocumentStatusReady,

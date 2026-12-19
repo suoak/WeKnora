@@ -11,6 +11,17 @@ import (
 	"gorm.io/gorm"
 )
 
+// temporaryDocumentLiveSQL keeps expiry comparison timezone-correct on SQLite.
+// Timestamps stored there are text with their original offsets; lexical
+// comparison of e.g. +08:00 against a UTC bind can accept an expired row.
+// julianday parses the offset, and invalid values yield NULL (fail closed).
+func temporaryDocumentLiveSQL(db *gorm.DB) string {
+	if db != nil && db.Name() == "sqlite" {
+		return "julianday(expires_at)>julianday(?)"
+	}
+	return "expires_at>?"
+}
+
 // Both the issuer workspace and the resource workspace must still be active.
 // Membership alone cannot keep an anonymous capability alive after suspension.
 func requireActiveGrantTenants(db *gorm.DB, issuer, owner uint64) error {
@@ -136,7 +147,7 @@ func webGrantOwnerAllowed(ctx context.Context, db *gorm.DB, resource *types.Stor
 		}
 	case types.ResourceOwnerTemporaryDocument:
 		if db.Table("temporary_documents").Select("session_id,resource_ref,image_refs").
-			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND status IN ? AND expires_at>?",
+			Where("id=? AND tenant_id=? AND deleted_at IS NULL AND status IN ? AND "+temporaryDocumentLiveSQL(db),
 				grant.OwnerID, resource.TenantID,
 				[]string{
 					types.TemporaryDocumentStatusUploaded, types.TemporaryDocumentStatusProcessing,
