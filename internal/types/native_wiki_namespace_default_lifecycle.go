@@ -179,7 +179,7 @@ func CheckNativeWikiNamespaceNEnrollment(db *gorm.DB, i *NativeWikiKBGuardInvent
 	ctx := db.Statement.Context
 	m, ok := ctx.Value(nativeNContextKey{}).(*nativeNMarker)
 	c, cok := db.Plugins[nativeNEnrollmentKey].(*nativeNCarrier)
-	if !ok || m == nil || m.inventory != i || !cok || c == nil || (c.marker != m && (m.d1Released == nil || m.d1Origin != c.marker || m.d1 != NativeWikiNamespaceD1PhasePrefix && m.d1 != NativeWikiNamespaceD1PhaseFresh)) || m.pool == nil {
+	if !ok || m == nil || m.inventory != i || !cok || c == nil || (c.marker != m && (m.d1Released == nil || m.d1Origin != c.marker || m.d1 != NativeWikiNamespaceD1PhasePrefix && m.d1 != NativeWikiNamespaceD1PhaseFresh) && !nativeEnabledReleasedMarkerOK(ctx, m, c.marker)) || m.pool == nil {
 		return ErrNativeWikiNamespaceN
 	}
 	if err := nativeNRefuseEnrollmentCapabilities(ctx, m.enabled); err != nil {

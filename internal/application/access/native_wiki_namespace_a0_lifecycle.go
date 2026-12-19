@@ -844,6 +844,7 @@ func (c *NativeWikiNamespaceA0Call) Finish(readErr error) error {
 		// Pending issuance remains a finish error, then every enabled view token
 		// is invalidated before the current call can settle or be reused.
 		c.n.enabledD1Issue = nil
+		c.n.enabledReleased = nil
 		c.n.enabledCompletion = nil
 		c.n.enabledD1Scan = nil
 		c.n.enabledD1AfterQuery = nil

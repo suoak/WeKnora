@@ -1,0 +1,175 @@
+package types
+
+import (
+	"context"
+
+	"gorm.io/gorm"
+)
+
+// Enabled-only released observation validation sub-mode.
+//
+// The original CheckReleased contract (scratch union + PrivateKBOwner walk +
+// CheckLegacyReadScope) runs after the fresh lease released the frame. On the
+// enabled terminal it must run on the fresh lease's own bounded transaction
+// instead of the original root handle. These types provide the exact sealed
+// scratch token bound to the fresh lease marker, the original binding and the
+// original+fork union; the pool's released admission accepts only this token.
+type nativeEnabledReleasedToken struct {
+	binding  *NativeDefaultLegacyObservationBinding
+	union    nativeDefaultLegacyData
+	scratch  *legacyReadScope
+	frameCtx context.Context
+}
+
+type nativeEnabledReleasedTokenKey struct{}
+
+// NativeEnabledReleasedToken is the sealed released-scratch identity. It
+// carries no authority and is not reusable outside the exact fresh lease walk.
+type NativeEnabledReleasedToken = nativeEnabledReleasedToken
+
+// BuildNativeEnabledReleasedContext prepares the exact original+fork union
+// scratch context for the released walk on the fresh enabled lease frame. The
+// original context must carry the binding's original legacy scope; the fresh
+// frame must be the enrolled enabled frame (PhaseFrame, no released marker
+// yet). It never mutates the original observations.
+func BuildNativeEnabledReleasedContext(frame *gorm.DB, original context.Context, b *NativeDefaultLegacyObservationBinding) (context.Context, *NativeEnabledReleasedToken, error) {
+	if frame == nil || frame.Statement == nil || frame.Statement.Context == nil || original == nil || b == nil || b.original == nil || b.fork == nil {
+		return nil, nil, ErrLegacySourceRestricted
+	}
+	if original.Value(legacyReadScopeContextKey) != b.original {
+		return nil, nil, ErrLegacySourceRestricted
+	}
+	if err := b.Check(); err != nil {
+		return nil, nil, err
+	}
+	frameCtx := frame.Statement.Context
+	m, ok := frameCtx.Value(nativeNContextKey{}).(*nativeNMarker)
+	if !ok || m == nil || m.enabled == nil || m.pool == nil || m.d1Released != nil || m.d1 != NativeWikiNamespaceD1PhaseFrame {
+		return nil, nil, ErrNativeWikiNamespaceD1
+	}
+	b.fork.mu.Lock()
+	fork := b.fork.nativeDefaultDataLocked()
+	bad := b.fork.assetConflict || b.fork.excluded
+	b.fork.mu.Unlock()
+	if bad {
+		return nil, nil, ErrLegacySourceRestricted
+	}
+	union, err := nativeDefaultUnion(b.originalData, fork)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(union.wiki) != 0 {
+		return nil, nil, ErrNativeWikiNamespaceD1
+	}
+	scratch := union.scope()
+	tok := &nativeEnabledReleasedToken{binding: b, union: union, scratch: scratch, frameCtx: frameCtx}
+	ctx := context.WithValue(frameCtx, legacyReadScopeContextKey, scratch)
+	ctx = context.WithValue(ctx, nativeEnabledReleasedTokenKey{}, tok)
+	return ctx, tok, nil
+}
+
+// Binds reports whether this token was built for the exact legacy
+// observation binding. Pointer identity only.
+func (t *NativeEnabledReleasedToken) Binds(b *NativeDefaultLegacyObservationBinding) bool {
+	return t != nil && b != nil && t.binding == b
+}
+
+// Frame returns the exact enabled fresh frame context the token was built
+// against. Pointer identity only; it is not a capability.
+func (t *NativeEnabledReleasedToken) Frame() context.Context {
+	if t == nil {
+		return nil
+	}
+	return t.frameCtx
+}
+
+// ScratchScope returns the private scratch legacy scope only for the fully
+// matching released context; never authority, and never the original scope.
+func (t *NativeEnabledReleasedToken) ScratchIs(scope any) bool {
+	if t == nil || scope == nil || t.scratch == nil {
+		return false
+	}
+	s, ok := scope.(*legacyReadScope)
+	return ok && s == t.scratch
+}
+
+// NativeEnabledReleasedTokenOf returns the sealed released token on ctx, or
+// nil when ctx is not an enabled released scratch context.
+func NativeEnabledReleasedTokenOf(ctx context.Context) *NativeEnabledReleasedToken {
+	if ctx == nil {
+		return nil
+	}
+	tok, _ := ctx.Value(nativeEnabledReleasedTokenKey{}).(*nativeEnabledReleasedToken)
+	return tok
+}
+
+// NativeEnabledReleasedTokenMatches reports whether tok was produced for the
+// exact binding and frame context (pointer identity only, never values).
+func NativeEnabledReleasedTokenMatches(tok *NativeEnabledReleasedToken, b *NativeDefaultLegacyObservationBinding, frameCtx context.Context) bool {
+	return tok != nil && b != nil && tok.binding == b && tok.frameCtx == frameCtx && tok.scratch != nil
+}
+
+// CheckNativeEnabledReleased runs the original released walk (PrivateKBOwner
+// loop, CheckLegacyReadScope and b.Check) against the fresh enabled lease
+// frame using ctx produced by BuildNativeEnabledReleasedContext. Every guard
+// query inside is admitted only through the token-authenticated enabled
+// released call on the fresh lease transaction; the original root is never
+// used and the original observations are never written.
+func CheckNativeEnabledReleased(frame *gorm.DB, ctx context.Context, b *NativeDefaultLegacyObservationBinding) error {
+	if frame == nil || frame.Statement == nil || frame.Statement.Context == nil || ctx == nil || b == nil {
+		return ErrLegacySourceRestricted
+	}
+	tok := NativeEnabledReleasedTokenOf(ctx)
+	if !NativeEnabledReleasedTokenMatches(tok, b, frame.Statement.Context) || ctx.Value(legacyReadScopeContextKey) != tok.scratch {
+		return ErrNativeWikiNamespaceD1
+	}
+	if err := b.Check(); err != nil {
+		return err
+	}
+	if len(tok.union.wiki) != 0 {
+		return ErrNativeWikiNamespaceD1
+	}
+	if err := checkNativeEnabledReleasedMarker(frame.Statement.Context, tok); err != nil {
+		return err
+	}
+	m, _ := frame.Statement.Context.Value(nativeNContextKey{}).(*nativeNMarker)
+	copy := *m
+	copy.legacy, copy.d1Origin, copy.d1Released, copy.d1ReleasedData = tok.scratch, m, b, &tok.union
+	checkContext := context.WithValue(frame.Statement.Context, legacyReadScopeContextKey, tok.scratch)
+	checkContext = context.WithValue(checkContext, nativeNContextKey{}, &copy)
+	checkContext = context.WithValue(checkContext, nativeEnabledReleasedTokenKey{}, tok)
+	check := frame.WithContext(checkContext)
+	for key, binding := range tok.union.bindings {
+		if key.Kind == NativeWikiNamespaceNKBRecord || key.Kind == NativeWikiNamespaceNPrivateRecord {
+			owner, err := PrivateKBOwner(check, binding.KB)
+			if err != nil {
+				return err
+			}
+			if owner != binding.Owner {
+				return ErrAssetTaskSuperseded
+			}
+		}
+	}
+	if err := CheckLegacyReadScope(check); err != nil {
+		return err
+	}
+	return b.Check()
+}
+
+func checkNativeEnabledReleasedMarker(frameCtx context.Context, tok *NativeEnabledReleasedToken) error {
+	m, _ := frameCtx.Value(nativeNContextKey{}).(*nativeNMarker)
+	if m == nil || m.enabled == nil || m.pool == nil || m.d1Released != nil || m.d1 != NativeWikiNamespaceD1PhaseFrame {
+		return ErrNativeWikiNamespaceD1
+	}
+	return nil
+}
+
+// nativeEnabledReleasedMarkerOK reports whether a copied N marker is an
+// enabled released-scratch marker for the exact token on ctx. Ordinary
+// (non-enabled) markers keep their separate Prefix/Fresh requirement.
+func nativeEnabledReleasedMarkerOK(ctx context.Context, m, carrier *nativeNMarker) bool {
+	if m == nil || carrier == nil || m.enabled == nil || m.d1Released == nil || m.d1Origin != carrier || m.d1 != NativeWikiNamespaceD1PhaseFrame {
+		return false
+	}
+	return NativeEnabledReleasedTokenOf(ctx) != nil
+}

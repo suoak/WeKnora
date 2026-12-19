@@ -246,6 +246,13 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 	if p == nil || p.state == nil || p.provenance == nil || p.provenance.n == nil || p.provenance.n.d1 == nil || db == nil || db.Statement == nil || db.Config == nil || db.ConnPool != p || db.Statement.ConnPool != p {
 		return false, types.ErrNativeWikiNamespaceD1
 	}
+	// Enabled-only released observation walk on the fresh lease. This branch
+	// is taken only when the sealed token is present in the context produced by
+	// CheckNativeEnabledReleased; the ordinary non-enabled path below is
+	// unchanged.
+	if types.NativeEnabledReleasedTokenOf(db.Statement.Context) != nil {
+		return p.startedEnabledReleased(db, kind, id, kb)
+	}
 	s, op := p.state, p.provenance.n.check
 	ctx := db.Statement.Context
 	if !s.rootRead || op.owner == nil || op.owner.state != s || op.d1.owner != op.owner || op.d1.phase == types.NativeWikiNamespaceD1PhaseFrame {
@@ -343,6 +350,9 @@ func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedBegin(db *gorm.DB, kind type
 func (p *nativeA0Pool) NativeWikiNamespaceD1ReleasedDone(db *gorm.DB, kind types.NativeWikiNamespaceD1Released, cause error) error {
 	if db == nil || db.Statement == nil || db.ConnPool != p || db.Statement.ConnPool != p {
 		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
+	}
+	if types.NativeEnabledReleasedTokenOf(db.Statement.Context) != nil {
+		return p.finishEnabledReleased(db, kind, cause)
 	}
 	c, _ := db.Statement.Context.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call)
 	if c == nil || c.state != p.state || c.ctx != db.Statement.Context || c.n == nil || c.n.released != kind || c.n.releasedDB != db || c.n.releasedConfig != db.Config || db.Statement.Context.Value(nativeA0FrameKey{}) != p.state.identity || !nativeA0IdentityValid(p.state, c.identity) {

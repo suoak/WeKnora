@@ -19,6 +19,19 @@ type nativeDefaultNamespaceProfile struct {
 	original  context.Context
 	check     *nativeDefaultNamespaceOperation
 }
+type nativeEnabledReleasedCall struct {
+	active         bool
+	token          *types.NativeEnabledReleasedToken
+	kind           types.NativeWikiNamespaceD1Released
+	id, kb         string
+	releasedConfig *gorm.Config
+	releasedDB     *gorm.DB
+	view           *gorm.DB
+	config         *gorm.Config
+	entered        bool
+	exited         bool
+}
+
 type nativeEnabledKBFlagsState struct {
 	set                     bool
 	clocks, documents, entries bool
@@ -57,8 +70,9 @@ type (
 		enabledD1Scan                              *nativeEnabledD1ScanState
 		enabledD1AfterQuery                        *nativeEnabledD1AfterQueryState
 		enabledD1Issue                             *nativeEnabledD1IssuedTerminal
-	enabledKBFlags                             nativeEnabledKBFlagsState
-	enabledClockRecords                        [2]nativeEnabledClockRecordState
+		enabledReleased                            *nativeEnabledReleasedCall
+		enabledKBFlags                             nativeEnabledKBFlagsState
+		enabledClockRecords                        [2]nativeEnabledClockRecordState
 		released                                   types.NativeWikiNamespaceD1Released
 		releasedConfig                             *gorm.Config
 		releasedDB                                 *gorm.DB

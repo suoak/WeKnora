@@ -29,6 +29,10 @@ type nativeEnabledDocumentOperation struct {
 	legacy        *types.NativeDefaultLegacyObservationBinding
 	documentStamp               string
 	freshAttempts               uint64
+	releasedActive              bool
+	releasedTok                 *types.NativeEnabledReleasedToken
+	walkTenant                  uint64
+	origCtx                     context.Context
 	firstFailure                *nativeEnabledDiagnosticError
 	frameOutput   *documentReadOutput
 	grantSink     *nativeEnabledGrantSink
@@ -248,6 +252,17 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 					frame.Statement == view.Statement && frame.Statement.DB == view.View &&
 					c.n.enabledD1Scan != nil && c.n.enabledD1Scan.afterQuery && c.n.enabledD1Scan.hookEntered && !c.n.enabledD1Scan.hookExited &&
 					c.n.enabledD1Scan.hookDB == frame && p.enabledWitnessHookLocked(c, frame, view)
+			} else if c.n.enabledReleased != nil {
+				// Enabled released sub-mode: the guard walks derive Session
+				// clones from the leased frame while c.ctx (which carries the
+				// sealed released token) is the bound call context. Accept only
+				// such clones inside the live released call.
+				r := c.n.enabledReleased
+				snapshotFrame = true
+				valid = r.active && r.token != nil && frame.Statement != nil && frame.Config != nil &&
+					frame.Config != p.provenance.frameConfig && frame.Statement.Context == c.ctx &&
+					frame.Statement.DB == frame && frame.Statement.ConnPool == p && frame.ConnPool == p &&
+					frame.Config.ConnPool == p && types.NativeEnabledReleasedTokenOf(c.ctx) == r.token
 			} else {
 				snapshotFrame = p.enabledSnapshotViewLocked(c, frame)
 				valid = snapshotFrame || frame.Statement.ConnPool == p && frame.ConnPool == p && p.enabledHookDerivedLocked(c, frame)
@@ -286,6 +301,23 @@ func nativeEnabledHookChildKind(kind types.NativeWikiNamespaceD1Kind) bool {
 func nativeEnabledD1KindAllowed(c *NativeWikiNamespaceA0Call, kind types.NativeWikiNamespaceD1Kind) bool {
 	n := c.n
 	if n == nil || n.read == nil {
+		return false
+	}
+	if n.enabledReleased != nil {
+		// Closed enabled released mapping: only the typed terminal whose read
+		// kind is currently armed in the released call's fixed sequence.
+		switch kind {
+		case types.NativeWikiNamespaceD1PrivateOwner:
+			return n.read.kind == types.NativeWikiNamespaceNOwnerSQL
+		case types.NativeWikiNamespaceD1AssetVersion:
+			return n.read.kind == types.NativeWikiNamespaceNAssetSQL
+		case types.NativeWikiNamespaceD1ManagedTenant:
+			return n.read.kind == types.NativeWikiNamespaceNTenantSQL
+		case types.NativeWikiNamespaceD1SourceHandoff:
+			return n.read.kind == types.NativeWikiNamespaceNHandoffSQL
+		case types.NativeWikiNamespaceD1ObservedAssetVersions:
+			return n.released == types.NativeWikiNamespaceD1ReleasedAssets && n.read.kind == 0
+		}
 		return false
 	}
 	switch kind {
@@ -351,7 +383,17 @@ func (p *nativeA0Pool) NativeEnabledD1Issue(frame, view *gorm.DB, ctx context.Co
 	if !types.CheckNativeEnabledD1ConcreteTerminal(terminal, frame, view, ctx, kind, true) || n.enabledD1Issue != nil || n.read == nil || n.read.attempted || s.driverInFlight != 0 || len(n.d1) >= 4 {
 		return fail()
 	}
-	if owner := p.provenance.n.enabled.owner; owner == nil || frame != owner.frame {
+	if c.n.enabledReleased != nil {
+		r := c.n.enabledReleased
+		if !r.active || r.token == nil || frame == nil || frame.Statement == nil || frame.Config == nil ||
+			frame.Config == p.provenance.frameConfig || frame.Statement.Context != c.ctx ||
+			frame.Statement.DB != frame || frame.Statement.ConnPool != p || frame.ConnPool != p || frame.Config.ConnPool != p ||
+			view == nil || view.Statement == nil || view.Config == nil || view == frame ||
+			view.Statement.Context != c.ctx || view.Statement.DB != view || view.Statement.ConnPool != p || view.ConnPool != p || view.Config.ConnPool != p ||
+			types.NativeEnabledReleasedTokenOf(c.ctx) != r.token {
+			return fail()
+		}
+	} else if owner := p.provenance.n.enabled.owner; owner == nil || frame != owner.frame {
 		if p.enabledSnapshotViewLocked(c, frame) {
 			// Only the original snapshot's private-KB guard may issue a D1
 			// child. Its exact read kind is checked again below.
@@ -1089,6 +1131,12 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledSnapshotViewLocked(c, db)
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledAccountViewLocked(c, db)
 		valid = valid || s.phase == nativeA0Active && s.poison == nil && pool.enabledKeyViewLocked(c, db)
+		if !valid && s.phase == nativeA0Active && s.poison == nil && c != nil && c.n != nil && c.n.enabledReleased != nil && db.Statement != nil && db.Config != nil {
+			r := c.n.enabledReleased
+			valid = r.active && r.token != nil && c.ctx == db.Statement.Context && db.ConnPool == pool && db.Config.ConnPool == pool &&
+				(db.Statement.ConnPool == pool || db.Statement.DB == nil) &&
+				types.NativeEnabledReleasedTokenOf(db.Statement.Context) == r.token
+		}
 		s.mu.Unlock()
 		if !valid {
 			return diagnostic(1, 2, ErrNativeWikiNamespaceUnsupportedProfile)
@@ -1381,14 +1429,9 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err = composition.ValidateNativeEnabledOriginal(root); err != nil {
 		return nil, err
 	}
-	// Scratch fresh-root validation of the complete original+fork union only
-	// after confirmed release. It never mutates the original observations.
-	releasedCtx := restoreNativeEnabledOutput(types.WithNativeEnabledFreshCharge(op.base, op), originalEnabledOutput(op.base))
-	if err = legacy.CheckReleased(root, releasedCtx); err != nil {
-		return nil, err
-	}
 	// Fresh original-root reauthorization runs on a new fixed bounded native
-	// lease (same remaining parent deadline, cumulative ledger): identity read,
+	// lease (same remaining parent deadline, cumulative ledger): the enabled
+	// released observation walk on that lease's own Tx, then identity read,
 	// original-policy Authorize, and the immediate retained-output
 	// revalidation, each compared with the active frame receipt.
 	if err = op.boundedFreshReceipt(receipt); err != nil {
@@ -1442,7 +1485,7 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 // returned grant/observation is compared by the caller to the active receipt.
 // The lease is always closed before returning; no grant or handle outlives
 // it.
-func (op *nativeEnabledDocumentOperation) boundedReauthorize(fn func(authorize func() (types.NativeEnabledDocumentObservation, error)) error) (err error) {
+func (op *nativeEnabledDocumentOperation) boundedReauthorize(withReleasedWalk bool, fn func(authorize func() (types.NativeEnabledDocumentObservation, error)) error) (err error) {
 	if op == nil || op.composition == nil || op.root == nil || op.ledger == nil {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -1450,7 +1493,7 @@ func (op *nativeEnabledDocumentOperation) boundedReauthorize(fn func(authorize f
 	// admission charges each query attempt once into that ledger. The filter
 	// marker is deny-only telemetry for the fresh phase, never a second charge.
 	scratch := types.WithNativeEnabledFreshCharge(types.WithLegacyReadScope(op.base), op)
-	fresh := &nativeEnabledDocumentOperation{composition: op.composition, root: op.root, base: scratch, id: op.id, ledger: op.ledger}
+	fresh := &nativeEnabledDocumentOperation{composition: op.composition, root: op.root, base: scratch, origCtx: op.base, legacy: op.legacy, id: op.id, ledger: op.ledger, walkTenant: op.persisted.Tenant}
 	if err = fresh.openFrame(scratch); err != nil {
 		return err
 	}
@@ -1469,6 +1512,14 @@ func (op *nativeEnabledDocumentOperation) boundedReauthorize(fn func(authorize f
 			panic(value)
 		}
 	}()
+	if withReleasedWalk {
+		// A2: run the released observation walk (original union/scratch
+		// guard walk) in the enabled released sub-mode on this same lease/Tx
+		// before its identity/Authorize work. No root handle is used.
+		if err = fresh.runEnabledReleasedWalk(op.legacy); err != nil {
+			return err
+		}
+	}
 	if _, err = fresh.reads.DocumentIdentity.ReadNativeEnabledDocumentIdentity(fresh.owner.state.ctx, op.id); err != nil {
 		return err
 	}
@@ -1507,7 +1558,7 @@ func (op *nativeEnabledDocumentOperation) boundedReauthorize(fn func(authorize f
 // Authorize compared with the active frame receipt. It runs on a new fixed
 // lease under the remaining parent deadline.
 func (op *nativeEnabledDocumentOperation) boundedFreshReceipt(receipt types.NativeEnabledDocumentObservation) error {
-	return op.boundedReauthorize(func(authorize func() (types.NativeEnabledDocumentObservation, error)) error {
+	return op.boundedReauthorize(true, func(authorize func() (types.NativeEnabledDocumentObservation, error)) error {
 		obs, err := authorize()
 		if err != nil {
 			return err
@@ -1532,7 +1583,7 @@ func (g *nativeEnabledBoundedRetained) Revalidate(ctx context.Context) error {
 	if g == nil || g.op == nil {
 		return ErrForbidden
 	}
-	return g.op.boundedReauthorize(func(authorize func() (types.NativeEnabledDocumentObservation, error)) error {
+	return g.op.boundedReauthorize(false, func(authorize func() (types.NativeEnabledDocumentObservation, error)) error {
 		obs, err := authorize()
 		if err != nil {
 			return err
