@@ -207,6 +207,59 @@ func TestNativeEnabledReleasedScalarManyKBs(t *testing.T) {
 	overTok := buildReleasedTokenForTest(over...)
 	_, ok := releasedExpectedKBs(overTok)
 	require.False(t, ok, "4097 KB union refused")
+
+	// Denied >8 and 4096 boundaries: both flattened halves must match the
+	// exact expected set; a one-half mismatch at scale refuses.
+	dh := `SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id IN (`
+	dm := `) AND state IN ('hold','revoked')) OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id IN (`
+	dt := `) AND legacy_access_state IN ('hold','revoked'))`
+	placeholders := func(n int) string {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteByte('?')
+		}
+		return b.String()
+	}
+	ph10 := placeholders(10)
+	denied10Args := make([]any, 0, 20)
+	for _, id := range ids {
+		denied10Args = append(denied10Args, id)
+	}
+	for _, id := range ids {
+		denied10Args = append(denied10Args, id)
+	}
+	denied10 := dh + ph10 + dm + ph10 + dt
+	require.True(t, CheckNativeEnabledReleasedScalar(tok, NativeWikiNamespaceD1ReleasedDenied, "", "", denied10, denied10Args), "10 KB denied both halves accepted")
+	// One-half mismatch at 10: second half has an unknown id.
+	badHalf := append([]any(nil), denied10Args...)
+	badHalf[15] = "kb-unknown"
+	require.False(t, CheckNativeEnabledReleasedScalar(tok, NativeWikiNamespaceD1ReleasedDenied, "", "", denied10, badHalf), "10 KB denied wrong second half refuses")
+	// Swapped halves (sets still exact) accepted; duplicates refused.
+	swapped := append(append([]any(nil), denied10Args[10:]...), denied10Args[:10]...)
+	require.True(t, CheckNativeEnabledReleasedScalar(tok, NativeWikiNamespaceD1ReleasedDenied, "", "", denied10, swapped), "denied halves are set equality")
+	dupHalf := append([]any(nil), denied10Args...)
+	dupHalf[0] = dupHalf[1]
+	require.False(t, CheckNativeEnabledReleasedScalar(tok, NativeWikiNamespaceD1ReleasedDenied, "", "", denied10, dupHalf), "duplicate id refuses")
+
+	// 4096 KB denied both halves at boundary.
+	ph4096 := b.String()
+	denied4096Args := make([]any, 0, 8192)
+	for _, id := range big {
+		denied4096Args = append(denied4096Args, id)
+	}
+	for _, id := range big {
+		denied4096Args = append(denied4096Args, id)
+	}
+	denied4096 := dh + ph4096 + dm + ph4096 + dt
+	require.True(t, CheckNativeEnabledReleasedScalar(bigTok, NativeWikiNamespaceD1ReleasedDenied, "", "", denied4096, denied4096Args), "4096 KB denied both halves accepted")
+	bad4096 := append([]any(nil), denied4096Args...)
+	bad4096[4095] = "kb-unknown"
+	require.False(t, CheckNativeEnabledReleasedScalar(bigTok, NativeWikiNamespaceD1ReleasedDenied, "", "", denied4096, bad4096), "4096 KB denied one-half mismatch refuses")
+	_, ok = releasedExpectedKBs(overTok)
+	require.False(t, ok, "4097 KB denied refuses via expected bound")
 }
 
 // A copied token pointer carried in a different context must not match: the

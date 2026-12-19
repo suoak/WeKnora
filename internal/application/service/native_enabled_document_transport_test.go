@@ -331,7 +331,8 @@ func TestB2BEnabledReleasedSameSQLWrongBoundValueRefusesBeforeDriver(t *testing.
 	require.Equal(t, beforeBytes, afterBytes)
 }
 
-// Cancel during the released walk must settle cleanly with no output/merge.
+// Cancel during the released walk must fire once inside the released call and
+// settle cleanly with context.Canceled, no output and no merge.
 func TestB2BEnabledCancelDuringReleasedWalk(t *testing.T) {
 	s, db, base := b2bActualEnabledFixture(t)
 	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(base)
@@ -342,9 +343,9 @@ func TestB2BEnabledCancelDuringReleasedWalk(t *testing.T) {
 		if work.Statement == nil || types.NativeEnabledReleasedTokenOf(work.Statement.Context) == nil {
 			return
 		}
-		if strings.Contains(work.Statement.SQL.String(), "FROM feishu_private_kbs") || strings.Contains(work.Statement.SQL.String(), "ordered_check") {
-			if fired == 0 {
-				fired++
+		if strings.Contains(work.Statement.SQL.String(), "FROM feishu_private_kbs") {
+			fired++
+			if fired == 1 {
 				cancel()
 			}
 		}
@@ -352,15 +353,64 @@ func TestB2BEnabledCancelDuringReleasedWalk(t *testing.T) {
 	pool, err := db.DB()
 	require.NoError(t, err)
 	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
 	actual, snapFn, err := s.readNativeEnabledKnowledgeByIDWithLedger(cancelCtx, "public-two-doc")
 	t.Logf("walk cancel err=%v fired=%d", err, fired)
-	if err == nil {
-		require.NotNil(t, actual)
-	} else {
-		require.Nil(t, actual)
-	}
+	require.Error(t, err, "cancel during released walk must fail")
+	require.ErrorIs(t, err, context.Canceled, "released walk cancellation preserves context.Canceled")
+	require.Nil(t, actual)
+	require.GreaterOrEqual(t, fired, 1, "callback must have fired inside the released walk")
 	tel := snapFn()
 	t.Logf("walk cancel ledger queries=%d driver=%d rows=%d", tel.Queries, tel.DriverQueries, tel.RegisteredRows)
+	require.Zero(t, pool.Stats().InUse)
+	afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(base)
+	require.NoError(t, checkErr)
+	require.Equal(t, beforeCount, afterCount)
+	require.Equal(t, beforeBytes, afterBytes)
+}
+
+// H2 real-lease negative: inside an active released walk, a guard invoked on
+// an arbitrary caller-copied Session (same token-bearing context and plugins,
+// but not an issued guard view) must be refused before the driver; the
+// genuine released walk continues on its issued guard views and completes.
+func TestB2BEnabledReleasedCopiedSessionRefusesBeforeDriver(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(base)
+	require.NoError(t, err)
+	var copiedAttempts, copiedDriverQueries int
+	var copiedErr error
+	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:b2b_copied_released_view", func(work *gorm.DB) {
+		if work.Statement == nil || types.NativeEnabledReleasedTokenOf(work.Statement.Context) == nil || copiedAttempts != 0 {
+			return
+		}
+		// First released scalar owner guard query which starts the released
+		// walk: call PrivateKBOwner on a copied Session sharing the exact
+		// sealed context and plugin map (same Config/Statement clone as an
+		// ordinary Session), which the private issuance protocol never issued.
+		if !strings.Contains(work.Statement.SQL.String(), "SELECT EXISTS(SELECT 1 FROM knowledge_bases WHERE id=? AND deleted_at IS NULL)") {
+			return
+		}
+		copiedAttempts++
+		copied := work.Session(&gorm.Session{NewDB: true, Context: work.Statement.Context})
+		if copied != nil && copied.Statement != nil && copied.Statement.Context == work.Statement.Context &&
+			copied.Config != nil && copied.Config.Plugins["knowhub.feishu_legacy_read_guard"] != nil {
+			_, copiedErr = types.PrivateKBOwner(copied, "public-two")
+		}
+		if strings.Contains(work.Statement.SQL.String(), "SELECT owner_id FROM feishu_private_kbs") {
+			copiedDriverQueries++
+		}
+	}))
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, _, err := s.readNativeEnabledKnowledgeByIDWithLedger(base, "public-two-doc")
+	require.Equal(t, 1, copiedAttempts, "copied-view attempt must run inside the live released walk")
+	require.ErrorIs(t, copiedErr, types.ErrNativeWikiNamespaceD1, "copied released Session is refused before any driver call")
+	require.Zero(t, copiedDriverQueries, "refused copied view issues no data SQL")
+	// The genuine issued guards on the same walk still complete.
+	require.NoError(t, err)
+	require.NotNil(t, actual)
 	require.Zero(t, pool.Stats().InUse)
 	afterCount, afterBytes, checkErr := types.CheckNativeWikiNamespaceD1PlainObservations(base)
 	require.NoError(t, checkErr)
