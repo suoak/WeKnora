@@ -302,10 +302,13 @@ func nativeReleasedWalkDB(db *gorm.DB, slot uint8, kind NativeWikiNamespaceD1Rel
 	}
 	child, err := openNativeReleasedGuardView(db, kind, slot)
 	if err != nil {
+		println("PROBE walkdb open err", int(slot), err.Error())
 		return nil, true, err
 	}
+	println("PROBE walkdb opened slot", int(slot))
 	if slot != releasedSlotHandoffBody {
 		if err := admitNativeReleasedGuard(child, kind); err != nil {
+			println("PROBE walkdb admit err", int(slot), err.Error())
 			return nil, true, err
 		}
 	}
@@ -374,9 +377,12 @@ func admitNativeReleasedGuard(db *gorm.DB, kind NativeWikiNamespaceD1Released) e
 		NativeEnabledD1AdmitGuardView(*gorm.DB, NativeWikiNamespaceD1Released, NativeEnabledReleasedGuardWitness) error
 	})
 	if !ok {
+		println("PROBE walkdb no admit iface")
 		return ErrNativeWikiNamespaceD1
 	}
-	return admit.NativeEnabledD1AdmitGuardView(db, kind, w)
+	err := admit.NativeEnabledD1AdmitGuardView(db, kind, w)
+	if err != nil { println("PROBE walkdb pool admit err", err.Error()) }
+	return err
 }
 
 func admitNativeReleasedBodyView(db *gorm.DB, kind NativeWikiNamespaceD1Released) error {
