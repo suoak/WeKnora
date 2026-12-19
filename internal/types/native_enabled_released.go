@@ -527,10 +527,12 @@ func (t *NativeEnabledReleasedToken) AdmitNestedChild(db *gorm.DB, kind, parentK
 	pin, ok := t.issued[db]
 	if !ok || pin == nil || pin.token != t || pin.generation != t.generation || pin.kind != kind || pin.admitted ||
 		pin.parent == nil || !pin.rootCausal || pin.config != db.Config || pin.statement != db.Statement || db.Statement.DB != db {
+		println("PROBE tok nested child fail", ok, pin != nil)
 		return false
 	}
 	parentPin, ok := t.issued[pin.parent]
 	if !ok || parentPin == nil || parentPin.token != t || parentPin.generation != t.generation || !parentPin.admitted || parentPin.kind != parentKind {
+		println("PROBE tok nested parent fail", ok, parentPin != nil)
 		return false
 	}
 	pin.admitted = true
