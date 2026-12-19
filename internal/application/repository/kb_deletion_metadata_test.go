@@ -24,6 +24,9 @@ func TestKBDeletionMetadataScope(t *testing.T) {
 				var err error
 				db, err = gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "delete.db")), &gorm.Config{})
 				require.NoError(t, err)
+				sqlDB, err := db.DB()
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = sqlDB.Close() })
 			}
 			for _, ddl := range []string{
 				"CREATE TABLE knowledge_bases(id TEXT PRIMARY KEY,tenant_id BIGINT,creator_id TEXT,name TEXT," +

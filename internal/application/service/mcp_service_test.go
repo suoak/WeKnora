@@ -185,11 +185,11 @@ func TestUpdateMCPService_AppliesNonScalarUpdateWithoutName(t *testing.T) {
 	id := seedService(t, repo, "stored-api", "stored-token")
 	// Use resolvable example.com paths: subdomains like before.example.com fail
 	// SSRF DNS checks because they do not resolve to a public IP.
-	beforeURL := "https://example.com/before"
+	beforeURL := "https://203.0.113.10/before"
 	repo.store[id].Description = "before"
 	repo.store[id].URL = &beforeURL
 
-	afterURL := "https://example.com/after"
+	afterURL := "https://203.0.113.10/after"
 	update := &types.MCPService{
 		ID:       id,
 		TenantID: 1,
