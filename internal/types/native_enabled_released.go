@@ -609,48 +609,6 @@ func ReleasedGuardRootExists(tok *NativeEnabledReleasedToken) bool {
 	return tok.active && tok.walkRoot != nil && tok.issued[tok.walkRoot] != nil
 }
 
-// ReleasedGuardWalkRootIs reports whether db is the exact fixed walk root view.
-func ReleasedGuardWalkRootIs(tok *NativeEnabledReleasedToken, db *gorm.DB) bool {
-	if tok == nil || tok.self != tok || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
-		return false
-	}
-	tok.mu.Lock()
-	defer tok.mu.Unlock()
-	if !tok.active || tok.walkRoot == nil || db != tok.walkRoot {
-		return false
-	}
-	pin, ok := tok.issued[db]
-	return ok && pin != nil && pin.token == tok && pin.generation == tok.generation && pin.config == db.Config && pin.statement == db.Statement && db.Statement.DB == db
-}
-
-// ReleasedGuardViewFromRootOrLoop reports whether db is an issued view derived
-// directly from the walk root or from a fixed walk-root traversal-loop view.
-func ReleasedGuardViewFromRootOrLoop(tok *NativeEnabledReleasedToken, db *gorm.DB) bool {
-	if tok == nil || tok.self != tok || db == nil || db.Statement == nil || db.Statement.Context == nil || db.Config == nil {
-		return false
-	}
-	tok.mu.Lock()
-	defer tok.mu.Unlock()
-	if !tok.active {
-		return false
-	}
-	pin, exists := tok.issued[db]
-	if !exists || pin == nil || pin.token != tok || pin.generation != tok.generation || pin.config != db.Config || pin.statement != db.Statement || db.Statement.DB != db || !pin.rootCausal {
-		return false
-	}
-	if db == tok.walkRoot {
-		return true
-	}
-	if pin.parent == tok.walkRoot {
-		return true
-	}
-	parentPin := tok.issued[pin.parent]
-	if parentPin == nil || parentPin.parent != tok.walkRoot || parentPin.kind != 0 {
-		return false
-	}
-	return parentPin.slot == releasedSlotDocumentLoop || parentPin.slot == releasedSlotMetadataLoop
-}
-
 // ReleasedGuardViewValid reports whether db is an exact issued view already
 // admitted for this active call's kind and generation.
 func ReleasedGuardViewValid(tok *NativeEnabledReleasedToken, db *gorm.DB, kind NativeWikiNamespaceD1Released, generation uint64) bool {
@@ -667,14 +625,6 @@ func ReleasedGuardViewValid(tok *NativeEnabledReleasedToken, db *gorm.DB, kind N
 		return false
 	}
 	return pin.admitted && pin.kind == kind
-}
-
-// ReleasedCallViewValid reports whether db is an issued guard view admitted
-// for an active released call of kind. It returns scalar facts plus an
-// opaque call-view handle (opaque to callers; never a DB) only for comparison
-// with the same DB by the owner.
-func ReleasedCallViewValid(tok *NativeEnabledReleasedToken, db *gorm.DB, kind NativeWikiNamespaceD1Released, generation uint64) bool {
-	return ReleasedGuardViewValid(tok, db, kind, generation)
 }
 
 // ReleasedTokenAdmitTopLevel performs the nominal top-level witness admission:
@@ -755,50 +705,9 @@ type nativeEnabledReleasedTokenKey struct{}
 // carries no authority and is not reusable outside the exact fresh lease walk.
 type NativeEnabledReleasedToken = nativeEnabledReleasedToken
 
-// BuildNativeEnabledReleasedContext prepares the exact original+fork union
-// scratch context for the released walk on the fresh enabled lease frame. The
-// original context must carry the binding's original legacy scope; the fresh
-// frame must be the enrolled enabled frame (PhaseFrame, no released marker
-// yet). It never mutates the original observations.
-func BuildNativeEnabledReleasedContext(frame *gorm.DB, original context.Context, b *NativeDefaultLegacyObservationBinding) (context.Context, *NativeEnabledReleasedToken, error) {
-	if frame == nil || frame.Statement == nil || frame.Statement.Context == nil || original == nil || b == nil || b.original == nil || b.fork == nil {
-		return nil, nil, ErrLegacySourceRestricted
-	}
-	if original.Value(legacyReadScopeContextKey) != b.original {
-		return nil, nil, ErrLegacySourceRestricted
-	}
-	if err := b.Check(); err != nil {
-		return nil, nil, err
-	}
-	frameCtx := frame.Statement.Context
-	m, ok := frameCtx.Value(nativeNContextKey{}).(*nativeNMarker)
-	if !ok || m == nil || m.enabled == nil || m.pool == nil || m.d1Released != nil || m.d1 != NativeWikiNamespaceD1PhaseFrame {
-		return nil, nil, ErrNativeWikiNamespaceD1
-	}
-	b.fork.mu.Lock()
-	fork := b.fork.nativeDefaultDataLocked()
-	bad := b.fork.assetConflict || b.fork.excluded
-	b.fork.mu.Unlock()
-	if bad {
-		return nil, nil, ErrLegacySourceRestricted
-	}
-	union, err := nativeDefaultUnion(b.originalData, fork)
-	if err != nil {
-		return nil, nil, err
-	}
-	if len(union.wiki) != 0 {
-		return nil, nil, ErrNativeWikiNamespaceD1
-	}
-	scratch := union.scope()
-	tok := &nativeEnabledReleasedToken{binding: b, union: union, scratch: scratch, frameCtx: frameCtx}
-	tok.self = tok
-	ctx := context.WithValue(frameCtx, legacyReadScopeContextKey, scratch)
-	ctx = context.WithValue(ctx, nativeEnabledReleasedTokenKey{}, tok)
-	return ctx, tok, nil
-}
-
 // BuildNativeEnabledReleasedContextWithPlan is the only enabled walk builder
-// that allocates. It consumes the sealed copy plan and materializes the exact
+// that allocates. It refuses bad original/fork flags exactly like the
+// original builder, consumes the sealed copy plan and materializes the exact
 // original+fork union snapshot while holding the owners' locks (plan
 // verification, union clone and scratch derivation all under the same locked
 // window in CloneUnderPlan); no fresh separate snapshot is taken after
@@ -849,7 +758,7 @@ func NativeEnabledReleasedTokenMatches(tok *NativeEnabledReleasedToken, b *Nativ
 
 // CheckNativeEnabledReleased runs the original released walk (PrivateKBOwner
 // loop, CheckLegacyReadScope and b.Check) against the fresh enabled lease
-// frame using ctx produced by BuildNativeEnabledReleasedContext. Every guard
+// frame using ctx produced by BuildNativeEnabledReleasedContextWithPlan. Every guard
 // query inside is admitted only through a view issued by the private guard
 // clone protocol on the sealed token; the original root is never used and the
 // original observations are never written.

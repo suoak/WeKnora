@@ -364,3 +364,73 @@ func TestNativeEnabledReleasedCopyPlanDriftAndLockedClone(t *testing.T) {
 	// Unconsumed plan on a binding whose fork changed shape refuses clone.
 	_ = forkScope
 }
+
+// H5 parity: bad original/fork flags (assetConflict/excluded) must refuse the
+// plan exactly like the original CheckReleased/builder, and concurrent
+// consumers of one plan must have exactly one winner under race.
+func TestNativeEnabledReleasedCopyPlanFlagsAndConcurrentConsume(t *testing.T) {
+	// Fork excluded parity.
+	ctx, _ := n1UnitScope()
+	recordLegacyRead(ctx, "kb-one")
+	b, err := ReserveNativeDefaultLegacyObservations(ctx)
+	require.NoError(t, err)
+	fork, err := b.Fork(ctx)
+	require.NoError(t, err)
+	recordLegacyRead(fork, "kb-two")
+	forkScope := fork.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	forkScope.mu.Lock()
+	forkScope.excluded = true
+	forkScope.assetConflict = true
+	forkScope.nativeFailureLocked()
+	forkScope.mu.Unlock()
+	_, err = b.MeasureD1CopyPlan()
+	require.ErrorIs(t, err, ErrLegacySourceRestricted, "bad fork flags must refuse plan before clone")
+
+	// Original excluded parity.
+	ctx2, _ := n1UnitScope()
+	recordLegacyRead(ctx2, "kb-a")
+	b2, err := ReserveNativeDefaultLegacyObservations(ctx2)
+	require.NoError(t, err)
+	_, err = b2.Fork(ctx2)
+	require.NoError(t, err)
+	recordLegacyReadExclusion(ctx2)
+	_, err = b2.MeasureD1CopyPlan()
+	require.ErrorIs(t, err, ErrLegacySourceRestricted, "bad original flags must refuse plan")
+
+	// Concurrent consumers: one plan, two goroutines.
+	ctx3, _ := n1UnitScope()
+	recordLegacyRead(ctx3, "kb-x")
+	b3, err := ReserveNativeDefaultLegacyObservations(ctx3)
+	require.NoError(t, err)
+	fork3, err := b3.Fork(ctx3)
+	require.NoError(t, err)
+	recordLegacyRead(fork3, "kb-y")
+	plan3, err := b3.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	type res struct {
+		data nativeDefaultLegacyData
+		err  error
+	}
+	start := make(chan struct{})
+	out := make(chan res, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-start
+			d, e := b3.CloneUnderPlan(plan3)
+			out <- res{d, e}
+		}()
+	}
+	close(start)
+	r1, r2 := <-out, <-out
+	winners := 0
+	for _, r := range []res{r1, r2} {
+		if r.err == nil {
+			winners++
+			require.True(t, r.data.kb["kb-x"] && r.data.kb["kb-y"])
+		} else {
+			require.ErrorIs(t, r.err, ErrNativeWikiNamespaceD1)
+		}
+	}
+	require.Equal(t, 1, winners, "exactly one concurrent consumer may claim the plan")
+	require.True(t, plan3.ConsumedForTest())
+}
