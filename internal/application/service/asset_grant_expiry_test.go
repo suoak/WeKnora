@@ -28,7 +28,7 @@ func issueTemporaryWebGrant(t *testing.T, f *grantAuthorityFixture) (context.Con
 	document := &types.TemporaryDocument{
 		ID: "expiry-web-doc", TenantID: f.tenantID, SessionID: session.ID, ResourceRef: ref,
 		FileName: "expiry-web.md", FileType: "md", Status: types.TemporaryDocumentStatusReady,
-		ExpiresAt: expires,
+		ExpiresAt: time.Now().Add(time.Hour),
 	}
 	require.NoError(t, f.db.Create(document).Error)
 	require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerTemporaryDocument,
@@ -49,7 +49,7 @@ func issueTemporaryAPIGrant(t *testing.T, f *grantAuthorityFixture) (context.Con
 	document := &types.TemporaryDocument{
 		ID: "expiry-api-doc", TenantID: f.tenantID, SessionID: session.ID, ResourceRef: ref,
 		FileName: "expiry-api.md", FileType: "md", Status: types.TemporaryDocumentStatusReady,
-		ExpiresAt: expires,
+		ExpiresAt: time.Now().Add(time.Hour),
 	}
 	require.NoError(t, f.db.Create(document).Error)
 	require.NoError(t, f.catalog.Bind(ctx, ref, types.ResourceOwnerTemporaryDocument,
