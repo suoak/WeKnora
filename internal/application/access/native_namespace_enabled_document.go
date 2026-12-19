@@ -1138,11 +1138,14 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 			r := c.n.enabledReleased
 			if db.Statement.DB == nil && db.Statement.ConnPool == pool && db.Config.ConnPool == pool && c.ctx == db.Statement.Context {
 				valid = r.active && r.token != nil && types.NativeEnabledReleasedTokenOf(c.ctx) == r.token
-			} else {
-				valid = r.active && r.token != nil && c.ctx == db.Statement.Context && db.ConnPool == pool && db.Config.ConnPool == pool &&
-					db.Statement.DB == db && db.Statement.ConnPool == pool &&
-					types.NativeEnabledReleasedTokenOf(db.Statement.Context) == r.token &&
-					types.ReleasedGuardViewValid(r.token, db, r.kind, r.generation)
+			} else if r.active && r.token != nil && c.ctx == db.Statement.Context && db.ConnPool == pool && db.Config.ConnPool == pool &&
+				db.Statement.DB == db && db.Statement.ConnPool == pool &&
+				types.NativeEnabledReleasedTokenOf(db.Statement.Context) == r.token {
+				// The real DB must be an exact issued guard view admitted for
+				// this walk generation (nested released guards have their own
+				// issued kind).
+				_, _, _, admitted, generation, issued := types.ReleasedGuardViewState(r.token, db)
+				valid = issued && admitted && generation == r.generation
 			}
 		}
 		s.mu.Unlock()
