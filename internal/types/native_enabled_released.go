@@ -730,6 +730,7 @@ func CheckNativeEnabledReleased(frame *gorm.DB, ctx context.Context, b *NativeDe
 		if key.Kind == NativeWikiNamespaceNKBRecord || key.Kind == NativeWikiNamespaceNPrivateRecord {
 			owner, err := PrivateKBOwner(check, binding.KB)
 			if err != nil {
+				println("PROBE walk pkbo err kb", binding.KB, err.Error())
 				return err
 			}
 			if owner != binding.Owner {
@@ -738,6 +739,7 @@ func CheckNativeEnabledReleased(frame *gorm.DB, ctx context.Context, b *NativeDe
 		}
 	}
 	if err := CheckLegacyReadScope(check); err != nil {
+		println("PROBE walk scope err", err.Error())
 		return err
 	}
 	return b.Check()

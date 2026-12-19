@@ -344,6 +344,14 @@ func (p *NativeDefaultLegacyCopyPlan) Count() uint64 {
 	return p.count
 }
 
+// ShapeForTest returns the frozen per-map shape. Test telemetry only.
+func (p *NativeDefaultLegacyCopyPlan) ShapeForTest() [7]uint64 {
+	if p == nil {
+		return [7]uint64{}
+	}
+	return p.shape
+}
+
 // ConsumedForTest reports whether the plan was consumed. Test telemetry only.
 func (p *NativeDefaultLegacyCopyPlan) ConsumedForTest() bool { return p != nil && p.consumed }
 

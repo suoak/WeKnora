@@ -407,7 +407,6 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 		parentKind = types.NativeWikiNamespaceD1ReleasedPrivate
 	}
 	if !tok.AdmitNestedChild(db, kind, parentKind) {
-		parent, pslot, _, pcausal, padmitted, pgen, pissued := tok.IssuedViewInfo(witness.Parent())
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if r.viewCount < uint8(len(r.views)) {
