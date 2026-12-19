@@ -482,7 +482,16 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 			require.EqualValues(t, 1, retained, "protected original aliases remain in retained history")
 			var historical types.WikiPageRevision
 			require.ErrorIs(t, db.WithContext(browser).First(&historical,
-				"page_id=? AND version=?", old.ID, old.Version).Error, gorm.ErrRecordNotFound)
+				"page_id=? AND version=?", old.ID, old.Version).Error, types.ErrLegacySourceRestricted,
+				"verified browser page capability keeps historical revisions closed by the blanket source restriction")
+			require.Zero(t, historical.Version, "denied historical payload must not be populated")
+			require.Empty(t, historical.Content, "denied historical body must not be returned")
+			require.Empty(t, historical.Title, "denied historical title must not be returned")
+			require.Empty(t, historical.Summary, "denied historical summary must not be returned")
+			require.Empty(t, historical.Aliases, "denied historical aliases must not be returned")
+			historicalJSON, marshalErr := json.Marshal(historical)
+			require.NoError(t, marshalErr)
+			require.NotContains(t, string(historicalJSON), "PRIVATE_INVALID_SOURCE_A_")
 			var seal repository.WikiMCPProvenance
 			require.NoError(t, db.First(&seal, "page_id=?", old.ID).Error)
 			var versions map[string]string
