@@ -75,10 +75,11 @@ func forkNativeEnabledOutput(ctx context.Context) (context.Context, *documentRea
 	return context.WithValue(ctx, documentReadOutputKey{}, frame), frame, nil
 }
 
-// runNativeEnabledRetainedOutput performs the retained grant revalidation
-// closures registered inside the active frame before the owner releases.
-// Exactly one registered grant closure is admitted by the bounded profile.
-func runNativeEnabledRetainedOutput(ctx context.Context, out *documentReadOutput) error {
+// checkNativeEnabledRetainedOutput verifies the exact retained grant
+// registration inside the active frame after RetainForOutput's immediate
+// revalidation. The registered closure revalidates later at final output; it
+// is never invoked again inside the frame and is never copied outward.
+func checkNativeEnabledRetainedOutput(ctx context.Context, out *documentReadOutput) error {
 	if out == nil {
 		return nil
 	}
@@ -86,15 +87,10 @@ func runNativeEnabledRetainedOutput(ctx context.Context, out *documentReadOutput
 		return err
 	}
 	out.mu.Lock()
-	checks := append([]func() error(nil), out.checks...)
+	checks := len(out.checks)
 	out.mu.Unlock()
-	if len(checks) != 1 {
+	if checks != 1 {
 		return ErrForbidden
-	}
-	for _, check := range checks {
-		if err := check(); err != nil {
-			return err
-		}
 	}
 	return nil
 }

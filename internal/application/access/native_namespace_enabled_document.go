@@ -26,6 +26,7 @@ type nativeEnabledDocumentOperation struct {
 	ledger        *nativeD1NamespaceParent
 	legacy        *types.NativeDefaultLegacyObservationBinding
 	documentStamp string
+	request       context.Context
 	firstFailure  *nativeEnabledDiagnosticError
 	frameOutput   *documentReadOutput
 	grantSink     *nativeEnabledGrantSink
@@ -1228,6 +1229,7 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	requestCtx := ctx
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := types.CheckNativeEnabledDocumentContext(ctx); err != nil {
@@ -1292,7 +1294,7 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	if err = ledger.reserveEncoded(4*bytes + 1024*count + 4096); err != nil {
 		return nil, err
 	}
-	op := &nativeEnabledDocumentOperation{composition: composition, root: root, base: ctx, id: id, ledger: ledger, legacy: legacy}
+	op := &nativeEnabledDocumentOperation{composition: composition, root: root, base: ctx, request: requestCtx, id: id, ledger: ledger, legacy: legacy}
 	if err = op.openFrame(fork); err != nil {
 		return nil, op.diagnose(4, 0, nil, err)
 	}
@@ -1335,7 +1337,7 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	op.documentStamp = types.NativeWikiNamespaceDocumentStamp(row)
 	if op.frameOutput != nil {
-		if err = runNativeEnabledRetainedOutput(frameCtx, op.frameOutput); err != nil {
+		if err = checkNativeEnabledRetainedOutput(frameCtx, op.frameOutput); err != nil {
 			first := op.diagnose(6, 0, op.owner.frame, err)
 			return nil, errors.Join(first, op.owner.close(false, err))
 		}
@@ -1354,8 +1356,15 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	// Fresh original-root reads belong to the same cumulative parent budget.
 	// The conservative reservation covers CheckReleased plus the fresh
 	// original Authorize and the original RetainForOutput revalidation.
-	if err = op.chargeFreshPhase(220); err != nil {
-		return nil, op.diagnose(7, 1, op.owner.frame, err)
+	// Every fresh original-root phase is charged to the same cumulative
+	// parent ledger before it runs. The full contract bounds are reserved up
+	// front: CheckReleased plus one fresh original Authorize (110) and the
+	// original RetainForOutput immediate revalidation (110).
+	charge := func(queries uint64) error {
+		if err := op.chargeFreshPhase(queries); err != nil {
+			return op.diagnose(7, 1, op.owner.frame, err)
+		}
+		return nil
 	}
 	if err = op.base.Err(); err != nil {
 		return nil, err
@@ -1368,13 +1377,19 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	// Scratch fresh-root validation of the complete original+fork union only
 	// after confirmed release. It never mutates the original observations.
+	if err = charge(5); err != nil {
+		return nil, err
+	}
 	if err = legacy.CheckReleased(root, op.base); err != nil {
 		return nil, err
 	}
 	// Fresh original-root reauthorization through the original policy/reader
 	// and original authority/credentials. Scratch legacy scope keeps these
 	// original-root reads from mutating the original request observations.
-	freshCtx := restoreNativeEnabledOutput(types.WithLegacyReadScope(op.base), originalEnabledOutput(op.base))
+	freshCtx := restoreNativeEnabledOutput(types.WithLegacyReadScope(op.request), originalEnabledOutput(op.request))
+	if err = charge(110); err != nil {
+		return nil, err
+	}
 	original, err := composition.AuthorizeNativeEnabledOriginalDocument(freshCtx, receipt.KB, id)
 	if err != nil {
 		return nil, err
@@ -1384,6 +1399,9 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	// Register only the original-root grant through the original path. The
 	// rollback removes that single closure if the final atomic merge refuses.
+	if err = charge(110); err != nil {
+		return nil, err
+	}
 	rollback := outputBoundaryRollback(freshCtx)
 	if err = original.RetainForOutput(freshCtx); err != nil {
 		return nil, err

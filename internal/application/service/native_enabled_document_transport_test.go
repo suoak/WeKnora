@@ -51,6 +51,50 @@ func TestB2BActualEnabledSameTenantMetadata(t *testing.T) {
 	require.Zero(t, pool.Stats().InUse)
 }
 
+func TestB2BEnabledOutputBoundaryRetainedAndAtomicMerge(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	original, err := s.GetKnowledgeByIDOnly(base, "public-two-doc")
+	require.NoError(t, err)
+	require.NotNil(t, original)
+	ctx, finalize, err := access.WithDocumentReadOutput(base)
+	require.NoError(t, err)
+	ctx = types.WithLegacyReadScope(ctx)
+	types.RecordLegacyCandidateRead(ctx, "preexisting-unrelated-kb")
+	beforeCount, _, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, err := s.readNativeEnabledKnowledgeByID(ctx, "public-two-doc")
+	require.NoError(t, err)
+	require.Equal(t, original, actual)
+	require.Zero(t, pool.Stats().InUse)
+	// The single original-root retained closure revalidates the fresh grant.
+	require.NoError(t, finalize())
+	afterCount, _, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, err)
+	require.Greater(t, afterCount, beforeCount, "merged request observations include the read and preexisting obligation")
+}
+
+func TestB2BEnabledMissingDocumentRefusesWithoutOutputOrMerge(t *testing.T) {
+	s, db, ctx := b2bActualEnabledFixture(t)
+	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, err)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, err := s.readNativeEnabledKnowledgeByID(ctx, "missing-b2b-doc")
+	require.Error(t, err)
+	require.Nil(t, actual)
+	require.Zero(t, pool.Stats().InUse)
+	afterCount, afterBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(ctx)
+	require.NoError(t, err)
+	require.Equal(t, beforeCount, afterCount)
+	require.Equal(t, beforeBytes, afterBytes)
+}
+
 // These are earlier selector/exact-pool refusals. The context/config mutations
 // below do not independently reach the native enrollment identity checks: the
 // fresh Session already fails exact-frame selection. Direct enrollment mutation
