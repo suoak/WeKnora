@@ -377,10 +377,18 @@ func TestB2BEnabledReleasedCopiedSessionRefusesBeforeDriver(t *testing.T) {
 	s, db, base := b2bActualEnabledFixture(t)
 	beforeCount, beforeBytes, err := types.CheckNativeWikiNamespaceD1PlainObservations(base)
 	require.NoError(t, err)
-	var copiedAttempts, copiedDriverQueries int
+	var copiedAttempts, copiedQueryHits int
 	var copiedErr error
+	var copyTarget *gorm.DB
 	require.NoError(t, db.Callback().Row().Before("gorm:row").Register("test:b2b_copied_released_view", func(work *gorm.DB) {
-		if work.Statement == nil || types.NativeEnabledReleasedTokenOf(work.Statement.Context) == nil || copiedAttempts != 0 {
+		if work.Statement == nil || types.NativeEnabledReleasedTokenOf(work.Statement.Context) == nil {
+			return
+		}
+		if copyTarget != nil && work.Statement.DB == copyTarget {
+			copiedQueryHits++
+			return
+		}
+		if copiedAttempts != 0 {
 			return
 		}
 		// First released guard query inside the walk: call PrivateKBOwner on a
@@ -391,10 +399,9 @@ func TestB2BEnabledReleasedCopiedSessionRefusesBeforeDriver(t *testing.T) {
 		copied := work.Session(&gorm.Session{NewDB: true, Context: work.Statement.Context})
 		if copied != nil && copied.Statement != nil && copied.Statement.Context == work.Statement.Context &&
 			copied.Config != nil && copied.Config.Plugins["knowhub.feishu_legacy_read_guard"] != nil {
+			copyTarget = copied
 			_, copiedErr = types.PrivateKBOwner(copied, "public-two")
-		}
-		if strings.Contains(work.Statement.SQL.String(), "SELECT owner_id FROM feishu_private_kbs") {
-			copiedDriverQueries++
+			copyTarget = nil
 		}
 	}))
 	pool, err := db.DB()
@@ -404,7 +411,7 @@ func TestB2BEnabledReleasedCopiedSessionRefusesBeforeDriver(t *testing.T) {
 	actual, _, err := s.readNativeEnabledKnowledgeByIDWithLedger(base, "public-two-doc")
 	require.Equal(t, 1, copiedAttempts, "copied-view attempt must run inside the live released walk")
 	require.ErrorIs(t, copiedErr, types.ErrNativeWikiNamespaceD1, "copied released Session is refused before any driver call")
-	require.Zero(t, copiedDriverQueries, "refused copied view issues no data SQL")
+	require.Zero(t, copiedQueryHits, "refused copied view issues no data SQL")
 	// The genuine issued guards on the same walk still complete.
 	require.NoError(t, err)
 	require.NotNil(t, actual)
