@@ -344,6 +344,9 @@ func (p *NativeDefaultLegacyCopyPlan) Count() uint64 {
 	return p.count
 }
 
+// ConsumedForTest reports whether the plan was consumed. Test telemetry only.
+func (p *NativeDefaultLegacyCopyPlan) ConsumedForTest() bool { return p != nil && p.consumed }
+
 func (p *NativeDefaultLegacyCopyPlan) Bytes() uint64 {
 	if p == nil {
 		return 0

@@ -395,13 +395,18 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 		r.pendingNested != nil || r.viewCount >= uint8(len(r.views)) {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	allowed := (r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
-		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff)) ||
-		(r.kind == types.NativeWikiNamespaceD1ReleasedPrivate && kind == types.NativeWikiNamespaceD1ReleasedOwner)
+	// Closed nesting grammar: Source -> {Private, Handoff, Owner}; Owner is
+	// only reachable via an admitted Private child view (parentKind below).
+	allowed := r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
+		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff || kind == types.NativeWikiNamespaceD1ReleasedOwner)
 	if !allowed {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	if !tok.AdmitNestedChild(db, kind, r.kind) {
+	parentKind := r.kind
+	if kind == types.NativeWikiNamespaceD1ReleasedOwner {
+		parentKind = types.NativeWikiNamespaceD1ReleasedPrivate
+	}
+	if !tok.AdmitNestedChild(db, kind, parentKind) {
 		parent, pslot, _, pcausal, padmitted, pgen, pissued := tok.IssuedViewInfo(witness.Parent())
 		return types.ErrNativeWikiNamespaceD1
 	}

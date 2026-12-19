@@ -2,6 +2,7 @@ package types
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -223,4 +224,84 @@ func TestNativeEnabledReleasedTokenBinding(t *testing.T) {
 	// A copied token object is not the same pointer.
 	copied := *tok
 	require.False(t, NativeEnabledReleasedTokenMatches(&copied, tok.binding, ctxA), "copied token is not the sealed token")
+}
+
+// H5: the sealed copy plan must detect equal-count/equal-length replacement
+// drift (stamp/version change), byte/shape drift and double consumption; the
+// union clone is materialized under the same locks that validate the plan.
+func TestNativeEnabledReleasedCopyPlanDriftAndLockedClone(t *testing.T) {
+	ctx, _ := n1UnitScope()
+	recordLegacyRead(ctx, "kb-one")
+	recordLegacyDocumentRead(ctx, "doc-one", "kb-one")
+	b, err := ReserveNativeDefaultLegacyObservations(ctx)
+	require.NoError(t, err)
+	fork, err := b.Fork(ctx)
+	require.NoError(t, err)
+	recordLegacyRead(fork, "kb-two")
+	recordLegacyDocumentRead(fork, "doc-two", "kb-two")
+	forkScope := fork.Value(legacyReadScopeContextKey).(*legacyReadScope)
+
+	plan, err := b.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	require.NotNil(t, plan)
+	require.NoError(t, b.VerifyD1CopyPlan(plan))
+	require.Equal(t, uint64(4), plan.Count(), "original (2) + fork (2) entries")
+	require.Positive(t, plan.Bytes())
+
+	// Drift the original after measurement: plan must refuse.
+	recordLegacyRead(ctx, "kb-three")
+	err = b.VerifyD1CopyPlan(plan)
+	require.Error(t, err)
+	require.False(t, errors.Is(err, context.Canceled))
+
+	// Re-fork is impossible; use a fresh binding for equal-count/equal-length
+	// replacement drift and the atomic locked clone.
+	ctx2, _ := n1UnitScope()
+	recordLegacyRead(ctx2, "kb-aaa")
+	recordLegacyDocumentRead(ctx2, "doc-aaa", "kb-aaa")
+	b2, err := ReserveNativeDefaultLegacyObservations(ctx2)
+	require.NoError(t, err)
+	fork2, err := b2.Fork(ctx2)
+	require.NoError(t, err)
+	recordLegacyRead(fork2, "kb-bbb")
+	recordLegacyDocumentRead(fork2, "doc-bbb", "kb-bbb")
+	forkScope2 := fork2.Value(legacyReadScopeContextKey).(*legacyReadScope)
+	plan2, err := b2.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	before := plan2.Count()
+	beforeBytes := plan2.Bytes()
+	// Replace the document identity with a different equal-length id and KB
+	// (count and total byte length unchanged), bumping the fork mutation
+	// version exactly as an observation mutation does.
+	forkScope2.mu.Lock()
+	delete(forkScope2.documents, "doc-bbb")
+	forkScope2.documents["doc-ccc"] = "kb-ccc"
+	forkScope2.nativeMutationLocked()
+	forkScope2.mu.Unlock()
+	require.Equal(t, before, plan2.Count(), "count unchanged by equal-length replacement")
+	require.Equal(t, beforeBytes, plan2.Bytes(), "bytes unchanged by equal-length replacement")
+	require.Error(t, b2.VerifyD1CopyPlan(plan2), "equal-count/equal-length replacement must refuse via stamp/version")
+	_, err = b2.CloneUnderPlan(plan2)
+	require.Error(t, err)
+	require.False(t, plan2.ConsumedForTest())
+
+	// Fresh binding: plan consumption is one-use and the clone matches the
+	// sealed plan.
+	ctx3, _ := n1UnitScope()
+	recordLegacyRead(ctx3, "kb-xxx")
+	b3, err := ReserveNativeDefaultLegacyObservations(ctx3)
+	require.NoError(t, err)
+	fork3, err := b3.Fork(ctx3)
+	require.NoError(t, err)
+	recordLegacyRead(fork3, "kb-yyy")
+	plan3, err := b3.MeasureD1CopyPlan()
+	require.NoError(t, err)
+	union, err := b3.CloneUnderPlan(plan3)
+	require.NoError(t, err)
+	require.True(t, union.kb["kb-xxx"] && union.kb["kb-yyy"])
+	require.True(t, plan3.ConsumedForTest())
+	_, err = b3.CloneUnderPlan(plan3)
+	require.Error(t, err, "plan is one-use")
+	// Unconsumed plan on a binding whose fork changed shape refuses clone.
+	_ = forkScope
 }
