@@ -255,6 +255,40 @@ func TestB2BEnabledMissingKnowledgeBaseRefusesWithoutOutput(t *testing.T) {
 	require.Equal(t, beforeBytes, afterBytes)
 }
 
+// Real cumulative parent-ledger telemetry on the healthy path: actual queries,
+// driver attempts, registered Rows, bytes/copies and per-kind header/material
+// tallies measured through the shared parent ledger (no inferred counters).
+func TestB2BEnabledActualLedgerTelemetry(t *testing.T) {
+	s, db, base := b2bActualEnabledFixture(t)
+	original, err := s.GetKnowledgeByIDOnly(base, "public-two-doc")
+	require.NoError(t, err)
+	require.NotNil(t, original)
+	pool, err := db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { require.Zero(t, pool.Stats().InUse) })
+	actual, snapFn, err := s.readNativeEnabledKnowledgeByIDWithLedger(base, "public-two-doc")
+	require.NoError(t, err)
+	require.Equal(t, original, actual)
+	require.Zero(t, pool.Stats().InUse)
+	tel := snapFn()
+	require.Equal(t, tel.Queries, tel.DriverQueries, "ledger queries equal actual driver attempts")
+	require.Equal(t, tel.DriverQueries, tel.RegisteredRows, "actual driver attempts equal registered Rows")
+	require.Positive(t, tel.Rows)
+	require.Positive(t, tel.Raw)
+	require.Positive(t, tel.Encoded)
+	// Without an output boundary only the frame and the fresh lease are
+	// opened; the finalizer lease belongs to the retained-output path.
+	require.Equal(t, uint8(2), tel.Lifetimes)
+	require.LessOrEqual(t, tel.Queries, uint64(512))
+	require.Positive(t, tel.Headers[types.NativeWikiNamespaceD1Document])
+	require.Positive(t, tel.Headers[types.NativeWikiNamespaceD1AssetVersion])
+	require.Positive(t, tel.Headers[types.NativeWikiNamespaceD1PrivateOwner])
+	require.Positive(t, tel.Materials[types.NativeWikiNamespaceD1Document])
+	require.Positive(t, tel.Materials[types.NativeWikiNamespaceD1AssetVersion])
+	t.Logf("LEDGER %+v", tel)
+}
+
 // These are earlier selector/exact-pool refusals. The context/config mutations
 // below do not independently reach the native enrollment identity checks: the
 // fresh Session already fails exact-frame selection. Direct enrollment mutation

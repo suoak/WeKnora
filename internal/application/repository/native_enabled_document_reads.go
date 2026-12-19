@@ -477,6 +477,14 @@ func CheckNativeEnabledRepositoryRoot(original any, root *gorm.DB) error {
 
 // Fixed root forwarding only: no root/DB/pool getter leaves the repository.
 // Access owns preflight, resource lifetime and the actual enabled operation.
+func ReadNativeEnabledKnowledgeByIDWithLedger(ctx context.Context, original any, composition types.NativeEnabledDocumentComposition, id string) (*types.Knowledge, func() access.NativeEnabledLedgerSnapshot, error) {
+	r, ok := original.(*knowledgeRepository)
+	if !ok || r == nil {
+		return nil, nil, access.ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	return access.ReadNativeEnabledKnowledgeByIDWithLedger(ctx, r.db, composition, id)
+}
+
 func ReadNativeEnabledKnowledgeByID(ctx context.Context, original any, composition types.NativeEnabledDocumentComposition, id string) (*types.Knowledge, error) {
 	r, ok := original.(*knowledgeRepository)
 	if !ok || r == nil {

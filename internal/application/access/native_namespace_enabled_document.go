@@ -1293,7 +1293,48 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 
 // Fixed operation entry, called only through the exact native repository's
 // root forwarding seam. No callback, query or caller-supplied factory runs.
+// ReadNativeEnabledKnowledgeByID is the fixed operation entry. It returns
+// only the persisted knowledge projection and error; ledger telemetry for
+// tests is collected through the shared parent ledger snapshot below.
 func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composition types.NativeEnabledDocumentComposition, id string) (*types.Knowledge, error) {
+	return readNativeEnabledKnowledgeByIDWithLedger(ctx, root, composition, id, nil)
+}
+
+// NativeEnabledLedgerSnapshot is a scalar-only cumulative view of the shared
+// parent ledger. It contains no handles, SQL, payloads or authority and is
+// used only to assert measured counters in acceptance tests.
+type NativeEnabledLedgerSnapshot struct {
+	Queries, DriverQueries, RegisteredRows, Rows, Raw, Encoded uint64
+	Affected                                                    int
+	Headers, ZeroFences, Materials, Profiles                    [25]uint64
+	Lifetimes                                                   uint8
+}
+
+func (d *nativeD1NamespaceParent) snapshot() NativeEnabledLedgerSnapshot {
+	if d == nil {
+		return NativeEnabledLedgerSnapshot{}
+	}
+	return NativeEnabledLedgerSnapshot{Queries: d.queries, DriverQueries: d.actualDriverQueries, RegisteredRows: d.registeredRows, Rows: d.rows, Raw: d.raw, Encoded: d.encoded, Affected: len(d.affected), Headers: d.headerKinds, ZeroFences: d.zeroFenceKinds, Materials: d.materialKinds, Profiles: d.profileKinds, Lifetimes: d.lifetimes}
+}
+
+// ReadNativeEnabledKnowledgeByIDWithLedger is the same fixed entry, returning
+// a scalar-only snapshot accessor of the cumulative parent ledger for test
+// telemetry. It exposes no handle, SQL, payload or authority.
+func ReadNativeEnabledKnowledgeByIDWithLedger(ctx context.Context, root *gorm.DB, composition types.NativeEnabledDocumentComposition, id string) (*types.Knowledge, func() NativeEnabledLedgerSnapshot, error) {
+	var ledger *nativeD1NamespaceParent
+	row, err := readNativeEnabledKnowledgeByIDWithLedger(ctx, root, composition, id, func(d *nativeD1NamespaceParent) { ledger = d })
+	snapshot := func() NativeEnabledLedgerSnapshot {
+		if ledger == nil {
+			return NativeEnabledLedgerSnapshot{}
+		}
+		ledger.owner.state.mu.Lock()
+		defer ledger.owner.state.mu.Unlock()
+		return ledger.snapshot()
+	}
+	return row, snapshot, err
+}
+
+func readNativeEnabledKnowledgeByIDWithLedger(ctx context.Context, root *gorm.DB, composition types.NativeEnabledDocumentComposition, id string, observe func(*nativeD1NamespaceParent)) (*types.Knowledge, error) {
 	if ctx == nil || id == "" || !nativeEnabledNamedPointer(composition, "github.com/Tencent/WeKnora/internal/application/service", "nativeEnabledDocumentComposition") {
 		return nil, ErrNativeWikiNamespaceUnsupportedProfile
 	}
@@ -1325,6 +1366,9 @@ func ReadNativeEnabledKnowledgeByID(ctx context.Context, root *gorm.DB, composit
 	}
 	ledger := &nativeD1NamespaceParent{queryLimit: 512, base: ctx, phase: types.NativeWikiNamespaceD1PhaseFrame,
 		affected: map[types.NativeWikiNamespaceD1Identity]struct{}{}}
+	if observe != nil {
+		observe(ledger)
+	}
 	if err = types.CheckNativeWikiNamespaceD1Affected(ctx, ledger.affected); err != nil {
 		return nil, err
 	}

@@ -31,3 +31,13 @@ func (s *knowledgeService) readNativeEnabledKnowledgeByID(ctx context.Context, i
 	}
 	return repository.ReadNativeEnabledKnowledgeByID(ctx, s.repo, composition, id)
 }
+
+// readNativeEnabledKnowledgeByIDWithLedger runs the same fixed entry and
+// returns a scalar-only ledger snapshot accessor for acceptance telemetry.
+func (s *knowledgeService) readNativeEnabledKnowledgeByIDWithLedger(ctx context.Context, id string) (*types.Knowledge, func() access.NativeEnabledLedgerSnapshot, error) {
+	composition, err := newNativeEnabledDocumentComposition(s)
+	if err != nil {
+		return nil, nil, err
+	}
+	return repository.ReadNativeEnabledKnowledgeByIDWithLedger(ctx, s.repo, composition, id)
+}
