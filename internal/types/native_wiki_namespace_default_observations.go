@@ -627,12 +627,20 @@ func (b *NativeDefaultLegacyObservationBinding) Abort() {
 }
 
 func PrepareNativeNamespaceLegacyMerge(p *NativeDefaultLegacyPreparedMerge) error {
-	if p == nil || p.binding == nil || p.locked {
+	if p == nil {
 		return ErrLegacySourceRestricted
 	}
-	b := p.binding
+	// Read mutable prepared state under its own mutex; lock order is always
+	// original (legacy) -> prepared.mu, never the inverse.
+	p.mu.Lock()
+	claimed := p.locked || p.applied || p.committed || p.claimed
+	b, forkStamp := p.binding, p.forkStamp
+	p.mu.Unlock()
+	if claimed || b == nil {
+		return ErrLegacySourceRestricted
+	}
 	b.fork.mu.Lock()
-	valid := b.fork.nativeDefaultStampLocked() == p.forkStamp
+	valid := b.fork.nativeDefaultStampLocked() == forkStamp
 	b.fork.mu.Unlock()
 	if !valid {
 		return ErrLegacySourceRestricted
@@ -643,6 +651,11 @@ func PrepareNativeNamespaceLegacyMerge(p *NativeDefaultLegacyPreparedMerge) erro
 		return err
 	}
 	p.mu.Lock()
+	if p.locked || p.applied || p.committed || p.claimed {
+		p.mu.Unlock()
+		b.original.mu.Unlock()
+		return ErrLegacySourceRestricted
+	}
 	p.locked = true
 	p.mu.Unlock()
 	return nil

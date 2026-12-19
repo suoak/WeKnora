@@ -286,11 +286,6 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 	if !legacyClaim {
 		return ErrForbidden
 	}
-	// Test-only synchronization point after the exclusive claim and before
-	// the commit barrier; nil in production.
-	if nativeEnabledCommitBarrier != nil {
-		nativeEnabledCommitBarrier("claimed")
-	}
 	out, _ := ctx.Value(documentReadOutputKey{}).(*documentReadOutput)
 	var token *nativeEnabledRetainedToken
 	if out != nil {
@@ -355,9 +350,6 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 	// From here the fixed non-failing assignments run. If an unexpected panic
 	// occurs after ApplyPrepared, the deferred handler restores the original
 	// observation maps and releases the legacy lock.
-	if nativeEnabledCommitBarrier != nil {
-		nativeEnabledCommitBarrier("pre-publish")
-	}
 	applied := false
 	finished := false
 	defer func() {
@@ -395,10 +387,6 @@ func commitNativeEnabledRetainedOutput(ctx context.Context, prepared *nativeEnab
 	}
 	return nil
 }
-
-// Test-only barrier observed by concurrent commit/finalizer controls; nil in
-// production.
-var nativeEnabledCommitBarrier func(stage string)
 
 // NativeEnabledOriginalRetain is the minimal opaque original-root grant
 // surface: immediate revalidation and the final revalidation closure.
