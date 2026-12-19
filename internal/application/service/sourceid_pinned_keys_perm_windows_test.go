@@ -1,0 +1,136 @@
+//go:build windows
+
+package service
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/Tencent/WeKnora/internal/testutil/privatefile"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/sys/windows"
+)
+
+func sidTestSetDACL(t *testing.T, path, sddl string) {
+	t.Helper()
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	require.NoError(t, err)
+	dacl, _, err := sd.DACL()
+	require.NoError(t, err)
+	require.NoError(t, windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil))
+}
+
+func sidTestPrivateFile(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	require.NoError(t, privatefile.WriteFile(path, []byte(`{"synthetic":true}`), 0o600))
+	return path
+}
+
+func sidTestOpenAllowed(t *testing.T, path string, want bool) {
+	t.Helper()
+	info, err := os.Lstat(path)
+	require.NoError(t, err)
+	f, err := sidPinnedOpenKeyFile(path, info)
+	if want {
+		require.NoError(t, err)
+		if f != nil {
+			_ = f.Close()
+		}
+	} else {
+		require.Error(t, err)
+		require.Nil(t, f, "refused open must close the handle and return no file")
+	}
+}
+
+func TestSIDPinnedKeyHandleACLAllowsPrivateOwnerAndReadOnlyUntrusted(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	require.NoError(t, err)
+	owner := user.User.Sid.String()
+	base := "D:P(A;;FA;;;" + owner + ")(A;;FA;;;SY)(A;;FA;;;BA)"
+
+	t.Run("private_owner", func(t *testing.T) {
+		path := sidTestPrivateFile(t, "private.json")
+		sidTestSetDACL(t, path, base)
+		sidTestOpenAllowed(t, path, true)
+	})
+	for name, ace := range map[string]string{
+		"untrusted_read_generic": "(A;;FR;;;WD)",
+		"untrusted_read_data":    "(A;;0x120089;;;WD)",
+		"untrusted_deny_only":    "(D;;FW;;;WD)(A;;FR;;;WD)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := sidTestPrivateFile(t, name+".json")
+			sidTestSetDACL(t, path, base+ace)
+			sidTestOpenAllowed(t, path, true)
+		})
+	}
+	t.Run("empty_dacl_is_unreachable", func(t *testing.T) {
+		path := sidTestPrivateFile(t, "empty.json")
+		// Protected empty DACL grants no one access; normal open must fail and
+		// must not be treated as a valid key file.
+		sidTestSetDACL(t, path, "D:P")
+		sidTestOpenAllowed(t, path, false)
+	})
+}
+
+func TestSIDPinnedKeyHandleACLRefusesUntrustedDangerousRights(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	require.NoError(t, err)
+	owner := user.User.Sid.String()
+	base := "D:P(A;;FA;;;" + owner + ")(A;;FA;;;SY)(A;;FA;;;BA)"
+	for name, ace := range map[string]string{
+		"write_data":    "(A;;0x00000002;;;WD)",
+		"append_data":   "(A;;0x00000004;;;WD)",
+		"write_ea":      "(A;;0x00000010;;;WD)",
+		"delete_child":  "(A;;0x00000040;;;WD)",
+		"delete":        "(A;;0x00010000;;;WD)",
+		"write_dac":     "(A;;0x00040000;;;WD)",
+		"write_owner":   "(A;;0x00080000;;;WD)",
+		"generic_write": "(A;;GW;;;WD)",
+		"generic_all":   "(A;;GA;;;WD)",
+		"full_control":  "(A;;FA;;;WD)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := sidTestPrivateFile(t, name+".json")
+			sidTestSetDACL(t, path, base+ace)
+			info, err := os.Lstat(path)
+			require.NoError(t, err)
+			// Direct helper validation must refuse undefined untrusted write
+			// even if a normal read-open would succeed.
+			require.Error(t, sidPinnedHandleACLCheckPathForTest(t, path, info))
+			sidTestOpenAllowed(t, path, false)
+		})
+	}
+}
+
+func TestSIDPinnedKeyMaskClassifierTreatsMaximumAllowedAsDangerous(t *testing.T) {
+	require.True(t, sidPinnedDangerousWriteMask(windows.MAXIMUM_ALLOWED))
+	require.False(t, sidPinnedDangerousWriteMask(windows.READ_CONTROL|windows.SYNCHRONIZE|0x1))
+	require.False(t, sidPinnedDangerousWriteMask(0x120089))
+}
+
+func TestSIDPinnedKeyHandleACLRefusesReplacedIdentity(t *testing.T) {
+	first := sidTestPrivateFile(t, "first.json")
+	second := sidTestPrivateFile(t, "second.json")
+	info, err := os.Lstat(first)
+	require.NoError(t, err)
+	_, err = sidPinnedOpenKeyFile(second, info)
+	require.Error(t, err, "opened handle must match the Lstat identity; path swap refuses")
+	// Original path still opens safely.
+	sidTestOpenAllowed(t, first, true)
+}
+
+func sidPinnedHandleACLCheckPathForTest(t *testing.T, path string, info os.FileInfo) error {
+	t.Helper()
+	f, err := os.Open(path)
+	if err != nil {
+		return sidPinnedErrUnsafe
+	}
+	defer f.Close()
+	_ = info
+	h := windows.Handle(f.Fd())
+	return sidPinnedHandleACLAllowed(h)
+}

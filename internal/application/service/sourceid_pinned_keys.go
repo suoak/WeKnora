@@ -119,9 +119,9 @@ func loadSIDPinnedKeys(c *config.OIDCAuthConfig, now time.Time) (*sidPinnedSet, 
 		before.Size() > sidPinnedMaxBytes {
 		return nil, errors.New("SID runtime key file unavailable or unsafe")
 	}
-	f, e := os.Open(c.SourceIDPinnedKeysFile)
+	f, e := sidPinnedOpenKeyFile(c.SourceIDPinnedKeysFile, before)
 	if e != nil {
-		return nil, errors.New("SID runtime key file unavailable")
+		return nil, errors.New("SID runtime key file unavailable or unsafe")
 	}
 	defer func(cleanup func() error) { _ = cleanup() }(f.Close)
 	after, e := f.Stat()
