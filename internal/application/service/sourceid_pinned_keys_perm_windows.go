@@ -92,6 +92,10 @@ func sidPinnedHandleACLAllowed(handle windows.Handle) error {
 	if err != nil || owner == nil || !sidValidSID(owner) {
 		return sidPinnedErrUnsafe
 	}
+	// Supported ownership scope is deliberately fail-closed: the key file
+	// must be owned by the current process user. SYSTEM/Administrators-owned
+	// files are not accepted here (stricter availability, never broader
+	// authorization) unless a concrete deployment requirement is reviewed.
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil || user == nil || user.User.Sid == nil || !owner.Equals(user.User.Sid) {
 		return sidPinnedErrUnsafe
@@ -100,66 +104,111 @@ func sidPinnedHandleACLAllowed(handle windows.Handle) error {
 	if err != nil || dacl == nil || dacl.AceCount == 0 {
 		return sidPinnedErrUnsafe
 	}
-	// Validate ACL structure bounds before using AceCount.
-	if dacl.AceCount > 4096 {
+	header := (*sidACLHeader)(unsafe.Pointer(dacl))
+	if int(header.Size) < 8 || int(header.Size) > sidMaxACLBytes || header.AceCount > 4096 ||
+		uint32(header.AceCount) != uint32(dacl.AceCount) {
 		return sidPinnedErrUnsafe
 	}
+	remaining := uint32(header.Size) - 8
+	var consumed uint32
 	for i := uint32(0); i < uint32(dacl.AceCount); i++ {
 		ace, err := sidPinnedACE(dacl, i)
 		if err != nil {
 			return sidPinnedErrUnsafe
 		}
+		size := uint32(ace.Header.AceSize)
+		if size > remaining-consumed {
+			return sidPinnedErrUnsafe
+		}
+		aceBytes := unsafe.Slice((*byte)(unsafe.Pointer(ace)), size)
 		aceType := ace.Header.AceType
-		mask := ace.Mask
-		trusted := sidPinnedTrustedPrincipal(owner, ace)
 		switch aceType {
 		case windows.ACCESS_ALLOWED_ACE_TYPE:
-			if !trusted && sidPinnedDangerousWriteMask(mask) {
+			sid, err := sidPinnedACESID(aceBytes)
+			if err != nil {
+				return sidPinnedErrUnsafe
+			}
+			if !sidPinnedTrustedPrincipal(owner, sid) && sidPinnedDangerousWriteMask(ace.Mask) {
 				return sidPinnedErrUnsafe
 			}
 		case windows.ACCESS_DENIED_ACE_TYPE:
-			// A deny ACE cannot grant; only read it safely and ignore for allow policy.
+			if _, err := sidPinnedACESID(aceBytes); err != nil {
+				return sidPinnedErrUnsafe
+			}
 		case 5, 6: // ACCESS_ALLOWED_OBJECT_ACE_TYPE / ACCESS_DENIED_OBJECT_ACE_TYPE
-			// Object ACEs on a file object are not accepted: fail closed rather
-			// than misparse a variable object SID and miss a write grant.
+			// Object ACEs are variable-length with optional GUID prefixes;
+			// refuse them fail-closed rather than misparse a SID bit.
 			return sidPinnedErrUnsafe
 		default:
 			return sidPinnedErrUnsafe
 		}
+		consumed += size
+	}
+	if consumed != remaining {
+		return sidPinnedErrUnsafe
 	}
 	return nil
+}
+
+type sidACLHeader struct {
+	Revision byte
+	Sbz1     byte
+	Size     uint16
+	AceCount uint16
+	Sbz2     uint16
 }
 
 func sidValidSID(sid *windows.SID) bool {
 	if sid == nil {
 		return false
 	}
-	n := windows.GetLengthSid(sid)
+	if !sid.IsValid() {
+		return false
+	}
+	n := sid.Len()
 	return n >= 8 && n <= 1024
 }
 
-// sidPinnedACE extracts an ACE with validated bounds from ACL memory.
+// sidPinnedACE extracts an ACE pointer after checking the fixed header bounds.
+// Layout, SID-length and ACL-total bounds are verified by the caller.
 func sidPinnedACE(dacl *windows.ACL, index uint32) (*windows.ACCESS_ALLOWED_ACE, error) {
 	var raw *windows.ACCESS_ALLOWED_ACE
 	if err := windows.GetAce(dacl, index, &raw); err != nil || raw == nil {
 		return nil, sidPinnedErrUnsafe
 	}
-	if raw.Header.AceSize < 8 || raw.Header.AceSize > 2048 {
+	if raw.Header.AceSize < 16 || raw.Header.AceSize > 2048 {
 		return nil, sidPinnedErrUnsafe
 	}
 	return raw, nil
 }
 
-func sidPinnedACEPrincipal(raw *windows.ACCESS_ALLOWED_ACE) *windows.SID {
-	ptr := (*windows.SID)(unsafe.Pointer(&raw.SidStart))
-	if !sidValidSID(ptr) {
-		return nil
+// sidPinnedACESID validates the fixed ACE prefix and SID layout before any SID
+// dereference. Minimum SID is 8 bytes (revision, subauthority count, 6-byte
+// authority); maximum subauthority count is 15 (8+60=68 bytes).
+func sidPinnedACESID(ace []byte) (*windows.SID, error) {
+	if len(ace) < 16 || len(ace) > 2048 {
+		return nil, sidPinnedErrUnsafe
 	}
-	return ptr
+	sidStart := 8 // ACE_HEADER (4) + ACCESS_MASK (4)
+	if len(ace) < sidStart+8 {
+		return nil, sidPinnedErrUnsafe
+	}
+	sidBytes := ace[sidStart:]
+	if sidBytes[0] != 1 || sidBytes[1] > 15 {
+		return nil, sidPinnedErrUnsafe
+	}
+	sidLen := 8 + 4*int(sidBytes[1])
+	if sidLen > len(sidBytes) || sidLen < 8 {
+		return nil, sidPinnedErrUnsafe
+	}
+	sid := (*windows.SID)(unsafe.Pointer(&ace[sidStart]))
+	if !sid.IsValid() || sid.Len() != sidLen {
+		return nil, sidPinnedErrUnsafe
+	}
+	return sid, nil
 }
 
-func sidPinnedTrustedPrincipal(owner *windows.SID, ace *windows.ACCESS_ALLOWED_ACE) bool {
-	sid := sidPinnedACEPrincipal(ace)
+func sidPinnedTrustedPrincipal(owner, sid *windows.SID) bool {
 	if sid == nil || owner == nil {
 		return false
 	}
@@ -182,6 +231,7 @@ func sidPinnedDangerousWriteMask(mask windows.ACCESS_MASK) bool {
 		fileAppendData  = windows.ACCESS_MASK(0x0004)
 		fileWriteEA     = windows.ACCESS_MASK(0x0010)
 		fileDeleteChild = windows.ACCESS_MASK(0x0040)
+		fileWriteAttr   = windows.ACCESS_MASK(0x0100)
 		deleteRight     = windows.ACCESS_MASK(0x00010000)
 		writeDAC        = windows.ACCESS_MASK(0x00040000)
 		writeOwner      = windows.ACCESS_MASK(0x00080000)
@@ -189,6 +239,6 @@ func sidPinnedDangerousWriteMask(mask windows.ACCESS_MASK) bool {
 		genericAll      = windows.ACCESS_MASK(windows.GENERIC_ALL)
 		maximumAllowed  = windows.ACCESS_MASK(windows.MAXIMUM_ALLOWED)
 	)
-	return mask&(fileWriteData|fileAppendData|fileWriteEA|fileDeleteChild|deleteRight|
-		writeDAC|writeOwner|genericWrite|genericAll|maximumAllowed) != 0
+	return mask&(fileWriteData|fileAppendData|fileWriteEA|fileDeleteChild|fileWriteAttr|
+		deleteRight|writeDAC|writeOwner|genericWrite|genericAll|maximumAllowed) != 0
 }

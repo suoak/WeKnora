@@ -82,16 +82,18 @@ func TestSIDPinnedKeyHandleACLRefusesUntrustedDangerousRights(t *testing.T) {
 	owner := user.User.Sid.String()
 	base := "D:P(A;;FA;;;" + owner + ")(A;;FA;;;SY)(A;;FA;;;BA)"
 	for name, ace := range map[string]string{
-		"write_data":    "(A;;0x00000002;;;WD)",
-		"append_data":   "(A;;0x00000004;;;WD)",
-		"write_ea":      "(A;;0x00000010;;;WD)",
-		"delete_child":  "(A;;0x00000040;;;WD)",
-		"delete":        "(A;;0x00010000;;;WD)",
-		"write_dac":     "(A;;0x00040000;;;WD)",
-		"write_owner":   "(A;;0x00080000;;;WD)",
-		"generic_write": "(A;;GW;;;WD)",
-		"generic_all":   "(A;;GA;;;WD)",
-		"full_control":  "(A;;FA;;;WD)",
+		"write_data":       "(A;;0x00000002;;;WD)",
+		"append_data":      "(A;;0x00000004;;;WD)",
+		"write_ea":         "(A;;0x00000010;;;WD)",
+		"write_attributes": "(A;;0x00000100;;;WD)",
+		"mixed_0x00120100": "(A;;0x00120100;;;WD)",
+		"delete_child":     "(A;;0x00000040;;;WD)",
+		"delete":           "(A;;0x00010000;;;WD)",
+		"write_dac":        "(A;;0x00040000;;;WD)",
+		"write_owner":      "(A;;0x00080000;;;WD)",
+		"generic_write":    "(A;;GW;;;WD)",
+		"generic_all":      "(A;;GA;;;WD)",
+		"full_control":     "(A;;FA;;;WD)",
 	} {
 		t.Run(name, func(t *testing.T) {
 			path := sidTestPrivateFile(t, name+".json")
@@ -133,4 +135,39 @@ func sidPinnedHandleACLCheckPathForTest(t *testing.T, path string, info os.FileI
 	_ = info
 	h := windows.Handle(f.Fd())
 	return sidPinnedHandleACLAllowed(h)
+}
+
+func TestSIDPinnedKeyACESIDBoundsFailClosed(t *testing.T) {
+	fixed := make([]byte, 8+8)
+	fixed[0] = 0    // ACCESS_ALLOWED_ACE_TYPE
+	fixed[4] = 0x02 // write data
+	fixed[8] = 1    // SID revision
+	fixed[9] = 0    // zero subauthorities => SID length 8
+	if _, err := sidPinnedACESID(fixed); err != nil {
+		t.Fatalf("minimum valid SID shape should parse: %v", err)
+	}
+	bad := map[string][]byte{
+		"short_header":     append([]byte(nil), fixed[:7]...),
+		"bad_revision":     append([]byte(nil), fixed...),
+		"subauth_overflow": append([]byte(nil), fixed...),
+		"truncated_sid":    append([]byte(nil), fixed...),
+		"sid_too_long":     append([]byte(nil), fixed...),
+	}
+	bad["bad_revision"][8] = 2
+	bad["subauth_overflow"][9] = 16
+	bad["truncated_sid"][9] = 2
+	bad["sid_too_long"][9] = 1
+	for name, b := range bad {
+		t.Run(name, func(t *testing.T) {
+			if _, err := sidPinnedACESID(b); err == nil {
+				t.Fatalf("%s must fail closed", name)
+			}
+		})
+	}
+	// A valid two-subauth SID fits exactly in 24 bytes (8 prefix + 8+8).
+	two := make([]byte, 24)
+	two[8], two[9] = 1, 2
+	if _, err := sidPinnedACESID(two); err != nil {
+		t.Fatalf("valid two-subauth SID shape rejected: %v", err)
+	}
 }
