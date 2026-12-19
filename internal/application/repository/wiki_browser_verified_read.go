@@ -68,7 +68,28 @@ func BeginVerifiedWikiBrowserRead(
 			return ErrWikiMCPUnverified
 		}
 		for _, page := range pages {
-			err := verifyWikiProof(tx, page, proof, false, nil)
+			// The candidate proof is a private internal verification phase for
+			// this exact page ID in this exact transaction. Bind a restricted
+			// page-read guard for the duration of verifyWikiProof so the
+			// whole-KB legacy source predicate does not mask a page whose own
+			// contributors are healthy; the returned browser context installs
+			// the full revalidating guard below.
+			pageDigest := wikiPageDigest(page)
+			active := true
+			var phased context.Context
+			guard := func(db *gorm.DB, knowledge, target string, row *types.WikiPage) error {
+				if !active || db == nil || db.Statement == nil || db.Statement.Context != phased ||
+					knowledge != "" || target != kb || row == nil || row.ID != page.ID ||
+					wikiPageDigest(row) != pageDigest {
+					return types.ErrLegacySourceRestricted
+				}
+				return nil
+			}
+			phased = types.WithWikiProducerRestrictedPageReadGuard(tx.Statement.Context, kb, page.ID, guard)
+			err := func() error {
+				defer func() { active = false }()
+				return verifyWikiProof(tx.WithContext(phased), page, proof, false, nil)
+			}()
 			if errors.Is(err, ErrWikiMCPUnverified) {
 				partial = true
 				continue
@@ -77,7 +98,7 @@ func BeginVerifiedWikiBrowserRead(
 				return err
 			}
 			ids = append(ids, page.ID)
-			versions[page.ID] = wikiPageDigest(page)
+			versions[page.ID] = pageDigest
 		}
 		return nil
 	})
