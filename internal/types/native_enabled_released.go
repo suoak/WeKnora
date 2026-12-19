@@ -174,16 +174,114 @@ func nativeEnabledReleasedMarkerOK(ctx context.Context, m, carrier *nativeNMarke
 	return NativeEnabledReleasedTokenOf(ctx) != nil
 }
 
+// releasedExpectedKBs returns the exact KB identity set of the released
+// scratch union after enforcing the frozen affected/byte ceilings BEFORE any
+// comparison or list allocation.
+func releasedExpectedKBs(tok *NativeEnabledReleasedToken) (map[string]struct{}, bool) {
+	if tok == nil || tok.scratch == nil {
+		return nil, false
+	}
+	// Snapshot under the scratch data-owner lock.
+	tok.scratch.mu.Lock()
+	n := len(tok.scratch.kb)
+	var bytes uint64
+	ids := make([]string, 0, n)
+	if n <= 4096 {
+		for id := range tok.scratch.kb {
+			if len(id) == 0 || len(id) > 256 {
+				tok.scratch.mu.Unlock()
+				return nil, false
+			}
+			bytes += uint64(len(id))
+			ids = append(ids, id)
+		}
+	}
+	tok.scratch.mu.Unlock()
+	if n > 4096 || bytes > 32<<20 {
+		return nil, false
+	}
+	set := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		set[id] = struct{}{}
+	}
+	return set, true
+}
+
+func stringSliceArg(arg any) ([]string, bool) {
+	switch v := arg.(type) {
+	case []string:
+		return v, true
+	case []any:
+		out := make([]string, len(v))
+		for i, item := range v {
+			s, ok := item.(string)
+			if !ok {
+				return nil, false
+			}
+			out[i] = s
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// releasedExactIDSet reports whether ids is a duplicate-free exact permutation
+// of expected, within the frozen 4096/256 ceilings.
+func releasedExactIDSet(ids []string, expected map[string]struct{}) bool {
+	if len(ids) > 4096 || len(ids) != len(expected) {
+		return false
+	}
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if len(id) == 0 || len(id) > 256 {
+			return false
+		}
+		if _, ok := expected[id]; !ok {
+			return false
+		}
+		if _, dup := seen[id]; dup {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	return len(seen) == len(expected)
+}
+
+// releasedFlatExactIDSet reports whether the flat scalar args (GORM's
+// expanded placeholder values) form the exact expected ID set, within the
+// frozen 4096/256 ceilings and without duplicate entries.
+func releasedFlatExactIDSet(args []any, expected map[string]struct{}) bool {
+	if len(args) != len(expected) || len(args) > 4096 {
+		return false
+	}
+	seen := make(map[string]struct{}, len(args))
+	for _, arg := range args {
+		id, ok := arg.(string)
+		if !ok || len(id) == 0 || len(id) > 256 {
+			return false
+		}
+		if _, ok := expected[id]; !ok {
+			return false
+		}
+		if _, dup := seen[id]; dup {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	return len(seen) == len(expected)
+}
+
 // CheckNativeEnabledReleasedScalar authenticates the exact fixed scalar EXISTS
 // body of the three released scalar kinds (Alive/Invalid/Denied) before the
-// driver call. These bodies project a single numeric 0/1 row with no variable
-// material; the pool admission pre-reserves the fixed 1024+64+8 raw / 1 row
-// and 256 encoded bytes. Exact SQL text and placeholder/arg counts are
-// compared against the original bodies verbatim; any other SQL on these kinds
-// is refused.
-func CheckNativeEnabledReleasedScalar(kind NativeWikiNamespaceD1Released, query string, argc int) bool {
+// driver call, including the bound argument values. These bodies project a
+// single numeric 0/1 row with no variable material; the pool admission
+// pre-reserves the fixed 1024+64+8 raw / 1 row and 256 encoded bytes. Exact
+// SQL text and the bound identities are compared against the original bodies
+// and the released call's own id/kb/union set; any other SQL or mismatched
+// identity is refused.
+func CheckNativeEnabledReleasedScalar(tok *NativeEnabledReleasedToken, kind NativeWikiNamespaceD1Released, id, kb string, query string, args []any) bool {
 	inList := func(n int) string {
-		if n <= 0 {
+		if n <= 0 || n > 8 {
 			return ""
 		}
 		out := make([]byte, 0, 2*n-1)
@@ -195,11 +293,24 @@ func CheckNativeEnabledReleasedScalar(kind NativeWikiNamespaceD1Released, query 
 		}
 		return string(out)
 	}
+	if tok == nil {
+		return false
+	}
 	switch kind {
 	case NativeWikiNamespaceD1ReleasedAlive:
-		return argc == 1 && query == `SELECT EXISTS(SELECT 1 FROM knowledge_bases WHERE id=? AND deleted_at IS NULL)`
+		if len(args) != 1 {
+			return false
+		}
+		v, ok := args[0].(string)
+		if !ok || v != kb || len(kb) == 0 || len(kb) > 256 {
+			return false
+		}
+		return query == `SELECT EXISTS(SELECT 1 FROM knowledge_bases WHERE id=? AND deleted_at IS NULL)`
 	case NativeWikiNamespaceD1ReleasedInvalid:
-		if argc <= 0 {
+		// GORM expands `IN ?` with a []string into one placeholder per element,
+		// so QueryContext receives the flat scalar IDs as separate args.
+		expected, ok := releasedExpectedKBs(tok)
+		if !ok || !releasedFlatExactIDSet(args, expected) {
 			return false
 		}
 		const head = `SELECT EXISTS(SELECT 1 FROM (
@@ -208,12 +319,21 @@ func CheckNativeEnabledReleasedScalar(kind NativeWikiNamespaceD1Released, query 
  ) s LEFT JOIN knowledge_bases k ON k.id=s.knowledge_base_id LEFT JOIN tenants t ON t.id=k.tenant_id
  WHERE s.knowledge_base_id IN (`
 		const tail = `) AND (k.id IS NULL OR k.deleted_at IS NOT NULL OR t.id IS NULL OR t.status<>'active' OR t.deleted_at IS NOT NULL))`
-		return query == head+inList(argc)+tail
+		return query == head+inList(len(args))+tail
 	case NativeWikiNamespaceD1ReleasedDenied:
-		if argc <= 0 || argc%2 != 0 {
+		// Two `IN ?` halves flatten to 2*len(expected) scalar args; each half
+		// must be the exact expected ID set.
+		expected, ok := releasedExpectedKBs(tok)
+		if !ok {
 			return false
 		}
-		n := argc / 2
+		n := len(expected)
+		if n == 0 || len(args) != 2*n {
+			return false
+		}
+		if !releasedFlatExactIDSet(args[:n], expected) || !releasedFlatExactIDSet(args[n:], expected) {
+			return false
+		}
 		const head = `SELECT EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id IN (`
 		const mid = `) AND state IN ('hold','revoked')) OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id IN (`
 		const tail = `) AND legacy_access_state IN ('hold','revoked'))`
@@ -223,46 +343,50 @@ func CheckNativeEnabledReleasedScalar(kind NativeWikiNamespaceD1Released, query 
 }
 
 // CheckNativeEnabledReleasedReadSQL authenticates the fixed scalar guard
-// bodies executed through a released read on the enabled fresh lease.
-// Only the original literal bodies are admitted; any other SQL on these read
-// kinds is refused before the driver (no generic Raw allowance).
-func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, readKind NativeWikiNamespaceNSQL, query string, args []any) bool {
-	if root == nil {
+// bodies executed through a released read on the enabled fresh lease,
+// including the bound identities against the released call's own id/kb.
+// Only the original literal bodies with their exact original bound values are
+// admitted; any other SQL or different bound value is refused before the
+// driver (no generic Raw allowance).
+func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, tok *NativeEnabledReleasedToken, readKind NativeWikiNamespaceNSQL, callID, callKB string, query string, args []any) bool {
+	if root == nil || tok == nil || callKB == "" || len(callKB) > 256 || len(callID) > 256 {
 		return false
 	}
 	switch readKind {
 	case NativeWikiNamespaceNEvaluationSQL:
 		schema := evaluationSchema(root)
-		if !schema.typed && !schema.history {
+		if !schema.typed && !schema.history || len(args) != 3 {
 			return false
 		}
-		if len(args) != 3 {
+		kb, ok := args[0].(string)
+		if !ok || kb != callKB {
+			return false
+		}
+		allowed, ok := args[1].(string)
+		if !ok || allowed != "" {
+			return false
+		}
+		tenant := false
+		switch v := args[2].(type) {
+		case uint64:
+			tenant = v == 0
+		case int64:
+			tenant = v == 0
+		case int:
+			tenant = v == 0
+		}
+		if !tenant {
 			return false
 		}
 		predicate := EvaluationCorpusSQL(root, "checked_kb.id", "?", "?")
 		expected := "SELECT EXISTS(SELECT 1 FROM knowledge_bases checked_kb\n WHERE checked_kb.id=? AND NOT (" + predicate + "))"
-		if query != expected {
-			return false
-		}
-		_, ok0 := args[0].(string)
-		s1, ok1 := args[1].(string)
-		if !ok0 || !ok1 || s1 != "" {
-			return false
-		}
-		switch v := args[2].(type) {
-		case uint64:
-			return v == 0
-		case int:
-			return v == 0
-		case int64:
-			return v == 0
-		}
-		return false
+		return query == expected
 	case NativeWikiNamespaceNRevocationSQL:
 		if len(args) != 1 {
 			return false
 		}
-		if _, ok := args[0].(string); !ok {
+		id, ok := args[0].(string)
+		if !ok || callID == "" || id != callID {
 			return false
 		}
 		predicate, err := AssetSourceReadPredicate(root, "asset_source")
@@ -274,7 +398,8 @@ func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, readKind NativeWikiNamespa
 		if len(args) != 1 {
 			return false
 		}
-		if _, ok := args[0].(string); !ok {
+		kb, ok := args[0].(string)
+		if !ok || kb != callKB {
 			return false
 		}
 		return query == "SELECT EXISTS(SELECT 1 FROM knowledge_bases k\nJOIN tenants t ON t.id=k.tenant_id WHERE k.id=? AND k.deleted_at IS NULL\nAND t.status='active' AND t.deleted_at IS NULL)"
@@ -283,19 +408,22 @@ func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, readKind NativeWikiNamespa
 OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
 (type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'))`
 		if len(args) == 5 {
-			for _, a := range args {
-				if _, ok := a.(string); !ok {
-					return false
-				}
+			id0, ok0 := args[0].(string)
+			scope0, ok1 := args[1].(string)
+			id2, ok2 := args[2].(string)
+			kb3, ok3 := args[3].(string)
+			kb4, ok4 := args[4].(string)
+			if !ok0 || !ok1 || !ok2 || !ok3 || !ok4 || callID == "" || id0 != callID || scope0 != PersonalExactReceiptScope || id2 != callID || kb3 != callKB || kb4 != callKB {
+				return false
 			}
 			expected := "SELECT\nEXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal') AS personal,\nEXISTS(SELECT 1 FROM task_pending_ops WHERE scope=? AND scope_id=?) AS exact_receipt,\n(" + managedSQL + ") AS managed"
 			return query == expected
 		}
 		if len(args) == 2 {
-			for _, a := range args {
-				if _, ok := a.(string); !ok {
-					return false
-				}
+			kb0, ok0 := args[0].(string)
+			kb1, ok1 := args[1].(string)
+			if !ok0 || !ok1 || kb0 != callKB || kb1 != callKB {
+				return false
 			}
 			return query == "SELECT ("+managedSQL+") AS managed"
 		}

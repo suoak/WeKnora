@@ -952,21 +952,24 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 		if p.provenance.n.d1 != nil {
 			queryCap, rowCap = 3*queryCap+2, 3*rowCap+2
 		}
-		if c.n.enabledReleased != nil && c.n.released >= types.NativeWikiNamespaceD1ReleasedAlive && c.n.released <= types.NativeWikiNamespaceD1ReleasedDenied {
-			if !types.CheckNativeEnabledReleasedScalar(c.n.released, query, len(args)) {
-				err := ErrNativeWikiNamespaceUnsupportedTerminal
-				s.poison = s.poisonJoin(62, err)
-				s.mu.Unlock()
-				return nil, err
-			}
-		} else if c.n.enabledReleased != nil && c.n.read != nil {
-			switch c.n.read.kind {
-			case types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNLocalSQL, types.NativeWikiNamespaceNClassificationSQL:
-				if !types.CheckNativeEnabledReleasedReadSQL(p.provenance.root, c.n.read.kind, query, args) {
+		if c.n.enabledReleased != nil {
+			tok := types.NativeEnabledReleasedTokenOf(c.ctx)
+			if c.n.released >= types.NativeWikiNamespaceD1ReleasedAlive && c.n.released <= types.NativeWikiNamespaceD1ReleasedDenied {
+				if !types.CheckNativeEnabledReleasedScalar(tok, c.n.released, c.n.id, c.n.kb, query, args) {
 					err := ErrNativeWikiNamespaceUnsupportedTerminal
 					s.poison = s.poisonJoin(62, err)
 					s.mu.Unlock()
 					return nil, err
+				}
+			} else if c.n.read != nil {
+				switch c.n.read.kind {
+				case types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNLocalSQL, types.NativeWikiNamespaceNClassificationSQL:
+					if !types.CheckNativeEnabledReleasedReadSQL(p.provenance.root, tok, c.n.read.kind, c.n.id, c.n.kb, query, args) {
+						err := ErrNativeWikiNamespaceUnsupportedTerminal
+						s.poison = s.poisonJoin(62, err)
+						s.mu.Unlock()
+						return nil, err
+					}
 				}
 			}
 		}
