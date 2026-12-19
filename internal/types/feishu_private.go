@@ -129,12 +129,15 @@ func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
 		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotOwner, NativeWikiNamespaceD1ReleasedOwner); released {
 			if relErr != nil {
+				println("PROBE owner walkdb err", relErr.Error())
 				err = relErr
 				return "", err
 			}
 			db = replaced
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedOwner, "", kb)
+			println("PROBE owner begin", owned, rootErr != nil)
 			if rootErr != nil {
+				println("PROBE owner begin err", rootErr.Error())
 				err = rootErr
 				return "", err
 			}
