@@ -221,3 +221,85 @@ func CheckNativeEnabledReleasedScalar(kind NativeWikiNamespaceD1Released, query 
 	}
 	return false
 }
+
+// CheckNativeEnabledReleasedReadSQL authenticates the fixed scalar guard
+// bodies executed through a released read on the enabled fresh lease.
+// Only the original literal bodies are admitted; any other SQL on these read
+// kinds is refused before the driver (no generic Raw allowance).
+func CheckNativeEnabledReleasedReadSQL(root *gorm.DB, readKind NativeWikiNamespaceNSQL, query string, args []any) bool {
+	if root == nil {
+		return false
+	}
+	switch readKind {
+	case NativeWikiNamespaceNEvaluationSQL:
+		schema := evaluationSchema(root)
+		if !schema.typed && !schema.history {
+			return false
+		}
+		if len(args) != 3 {
+			return false
+		}
+		predicate := EvaluationCorpusSQL(root, "checked_kb.id", "?", "?")
+		expected := "SELECT EXISTS(SELECT 1 FROM knowledge_bases checked_kb\n WHERE checked_kb.id=? AND NOT (" + predicate + "))"
+		if query != expected {
+			return false
+		}
+		_, ok0 := args[0].(string)
+		s1, ok1 := args[1].(string)
+		if !ok0 || !ok1 || s1 != "" {
+			return false
+		}
+		switch v := args[2].(type) {
+		case uint64:
+			return v == 0
+		case int:
+			return v == 0
+		case int64:
+			return v == 0
+		}
+		return false
+	case NativeWikiNamespaceNRevocationSQL:
+		if len(args) != 1 {
+			return false
+		}
+		if _, ok := args[0].(string); !ok {
+			return false
+		}
+		predicate, err := AssetSourceReadPredicate(root, "asset_source")
+		if err != nil {
+			return false
+		}
+		return query == "SELECT EXISTS(SELECT 1 FROM knowledges asset_source WHERE asset_source.id=? AND NOT ("+predicate.SQL+"))"
+	case NativeWikiNamespaceNLocalSQL:
+		if len(args) != 1 {
+			return false
+		}
+		if _, ok := args[0].(string); !ok {
+			return false
+		}
+		return query == "SELECT EXISTS(SELECT 1 FROM knowledge_bases k\nJOIN tenants t ON t.id=k.tenant_id WHERE k.id=? AND k.deleted_at IS NULL\nAND t.status='active' AND t.deleted_at IS NULL)"
+	case NativeWikiNamespaceNClassificationSQL:
+		const managedSQL = `EXISTS(SELECT 1 FROM feishu_legacy_resources WHERE knowledge_base_id=?)
+OR EXISTS(SELECT 1 FROM data_sources WHERE knowledge_base_id=? AND
+(type IN ('feishu','feishu_drive','lark','lark_drive') OR legacy_access_state<>'unmanaged'))`
+		if len(args) == 5 {
+			for _, a := range args {
+				if _, ok := a.(string); !ok {
+					return false
+				}
+			}
+			expected := "SELECT\nEXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal') AS personal,\nEXISTS(SELECT 1 FROM task_pending_ops WHERE scope=? AND scope_id=?) AS exact_receipt,\n(" + managedSQL + ") AS managed"
+			return query == expected
+		}
+		if len(args) == 2 {
+			for _, a := range args {
+				if _, ok := a.(string); !ok {
+					return false
+				}
+			}
+			return query == "SELECT ("+managedSQL+") AS managed"
+		}
+		return false
+	}
+	return false
+}

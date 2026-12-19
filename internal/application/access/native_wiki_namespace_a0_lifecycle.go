@@ -959,6 +959,16 @@ func (p *nativeA0Pool) QueryContext(ctx context.Context, query string, args ...a
 				s.mu.Unlock()
 				return nil, err
 			}
+		} else if c.n.enabledReleased != nil && c.n.read != nil {
+			switch c.n.read.kind {
+			case types.NativeWikiNamespaceNEvaluationSQL, types.NativeWikiNamespaceNRevocationSQL, types.NativeWikiNamespaceNLocalSQL, types.NativeWikiNamespaceNClassificationSQL:
+				if !types.CheckNativeEnabledReleasedReadSQL(p.provenance.root, c.n.read.kind, query, args) {
+					err := ErrNativeWikiNamespaceUnsupportedTerminal
+					s.poison = s.poisonJoin(62, err)
+					s.mu.Unlock()
+					return nil, err
+				}
+			}
 		}
 		if err := p.d1AdmitQueryLocked(c); err != nil {
 			s.poison = s.poisonJoin(28, err)
