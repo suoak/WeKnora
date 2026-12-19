@@ -383,13 +383,10 @@ func TestB2BEnabledReleasedCopiedSessionRefusesBeforeDriver(t *testing.T) {
 		if work.Statement == nil || types.NativeEnabledReleasedTokenOf(work.Statement.Context) == nil || copiedAttempts != 0 {
 			return
 		}
-		// First released scalar owner guard query which starts the released
-		// walk: call PrivateKBOwner on a copied Session sharing the exact
-		// sealed context and plugin map (same Config/Statement clone as an
-		// ordinary Session), which the private issuance protocol never issued.
-		if !strings.Contains(work.Statement.SQL.String(), "SELECT EXISTS(SELECT 1 FROM knowledge_bases WHERE id=? AND deleted_at IS NULL)") {
-			return
-		}
+		// First released guard query inside the walk: call PrivateKBOwner on a
+		// copied Session sharing the exact sealed context and plugin map (same
+		// Config/Statement clone as an ordinary Session), which the private
+		// issuance protocol never issued.
 		copiedAttempts++
 		copied := work.Session(&gorm.Session{NewDB: true, Context: work.Statement.Context})
 		if copied != nil && copied.Statement != nil && copied.Statement.Context == work.Statement.Context &&
