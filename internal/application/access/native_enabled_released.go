@@ -341,14 +341,12 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	ctx := db.Statement.Context
 	tok := op.releasedTokenFor(ctx)
 	if tok == nil || !tok.Binds(op.legacy) || tok.Frame() != p.state.ctx {
-		println("PROBE admit tokfail", tok == nil)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if kind < types.NativeWikiNamespaceD1ReleasedOwner || kind > types.NativeWikiNamespaceD1ReleasedDenied {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if witness.Slot() == 0 || witness.Kind() != kind || !witness.Matches(db, tok, kind) || witness.Generation() != tok.ActiveGeneration() || witness.Parent() == nil || !witness.RootCausal() {
-		println("PROBE admit witnessfail slot", int(witness.Slot()), "kind", int(kind), "match", witness.Matches(db, tok, kind), "gen", int(witness.Generation()), int(tok.ActiveGeneration()), witness.Parent() == nil, witness.RootCausal())
 		return types.ErrNativeWikiNamespaceD1
 	}
 	dialect := p.provenance.dialect
@@ -361,7 +359,6 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	// fixed causal clone-site slot, and its parent is a fixed traversal loop
 	// view or another admitted call view.
 	if witness.Slot() != releasedGuardSlot(kind) {
-		println("PROBE admit slotfail", int(witness.Slot()), int(kind))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if witness.ParentSlot() == 0 || witness.ParentSlot() == types.ReleasedSlotWalkRoot && witness.Slot() == 0 {
@@ -386,7 +383,6 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 			return types.ErrNativeWikiNamespaceD1
 		}
 		if !tok.AdmitTopLevelChild(db, kind) {
-			println("PROBE admit toplevelfail kind", int(kind), "parentslot", int(witness.ParentSlot()))
 			return types.ErrNativeWikiNamespaceD1
 		}
 		return nil
@@ -397,20 +393,16 @@ func (p *nativeA0Pool) NativeEnabledD1AdmitGuardView(db *gorm.DB, kind types.Nat
 	r := c.n.enabledReleased
 	if c.n == nil || r == nil || !r.active || r.token != tok || types.NativeEnabledReleasedTokenOf(c.ctx) != tok || c.ctx != ctx ||
 		r.pendingNested != nil || r.viewCount >= uint8(len(r.views)) {
-		println("PROBE admitnested pre fail", c.n != nil, r != nil)
 		return types.ErrNativeWikiNamespaceD1
 	}
 	// Closed nesting grammar: Source nests Private and Handoff; Private nests
 	// Owner. No other released guard nests.
-	allowed := (r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
-		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff)) ||
-		(r.kind == types.NativeWikiNamespaceD1ReleasedPrivate && kind == types.NativeWikiNamespaceD1ReleasedOwner)
+	allowed := r.kind == types.NativeWikiNamespaceD1ReleasedSource &&
+		(kind == types.NativeWikiNamespaceD1ReleasedPrivate || kind == types.NativeWikiNamespaceD1ReleasedHandoff || kind == types.NativeWikiNamespaceD1ReleasedOwner)
 	if !allowed {
-		println("PROBE admitnested allowed fail", int(r.kind), int(kind))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if !tok.AdmitNestedChild(db, kind, r.kind) {
-		println("PROBE nested admit fail", int(kind), int(r.kind))
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if r.viewCount < uint8(len(r.views)) {

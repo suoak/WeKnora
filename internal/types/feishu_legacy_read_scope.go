@@ -333,11 +333,9 @@ func legacyReadKBs(ctx context.Context) []string {
 // owned by another tenant. This never widens the original read authorization.
 func CheckLegacyReadScope(db *gorm.DB) error {
 	if err := CheckAssetObservedVersions(db); err != nil {
-		println("PROBE scope assets err", err.Error())
 		return err
 	}
 	if err := checkWikiMetadataObserved(db); err != nil {
-		println("PROBE scope wikimeta err", err.Error())
 		return err
 	}
 	if !LegacyReadGuardsEnabled(db) && !PrivateKBGuardsEnabled(db) && !AssetLifecycleGuardsEnabled(db) {
@@ -358,7 +356,6 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 			metadata = append(metadata, kb)
 		}
 		scope.mu.Unlock()
-		println("PROBE scope docs", len(documents), "handoffs", len(handoffs), "metadata", len(metadata))
 		for id, kb := range documents {
 			var check *gorm.DB
 			if tok, issued, released := releasedIssuedView(db); released {
@@ -383,7 +380,6 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 				check = db.WithContext(checkCtx)
 			}
 			if err := CheckLegacySourceRead(check, id, kb); err != nil {
-				println("PROBE scope doc source err", id, kb, err.Error())
 				return err
 			}
 		}
@@ -415,12 +411,10 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 				check = db.WithContext(WithLegacyReadScope(db.Statement.Context))
 			}
 			if err := CheckPrivateKBRead(check, "", kb); err != nil {
-				println("PROBE scope meta private err", kb, err.Error())
 				return err
 			}
 			alive, err := checkNativeLegacyReleasedAlive(check, kb)
 			if err != nil {
-				println("PROBE scope meta alive err", kb, err.Error())
 				return err
 			}
 			if !alive {
@@ -431,7 +425,6 @@ func CheckLegacyReadScope(db *gorm.DB) error {
 	ids := legacyReadKBs(db.Statement.Context)
 	for _, kb := range ids {
 		if err := CheckPrivateKBRead(db, "", kb); err != nil {
-			println("PROBE scope ids private err", kb, err.Error())
 			return err
 		}
 	}

@@ -302,13 +302,10 @@ func nativeReleasedWalkDB(db *gorm.DB, slot uint8, kind NativeWikiNamespaceD1Rel
 	}
 	child, err := openNativeReleasedGuardView(db, kind, slot)
 	if err != nil {
-		println("PROBE walkdb open err", int(slot), err.Error())
 		return nil, true, err
 	}
-	println("PROBE walkdb opened slot", int(slot))
 	if slot != releasedSlotHandoffBody {
 		if err := admitNativeReleasedGuard(child, kind); err != nil {
-			println("PROBE walkdb admit err", int(slot), err.Error())
 			return nil, true, err
 		}
 	}
@@ -377,11 +374,9 @@ func admitNativeReleasedGuard(db *gorm.DB, kind NativeWikiNamespaceD1Released) e
 		NativeEnabledD1AdmitGuardView(*gorm.DB, NativeWikiNamespaceD1Released, NativeEnabledReleasedGuardWitness) error
 	})
 	if !ok {
-		println("PROBE walkdb no admit iface")
 		return ErrNativeWikiNamespaceD1
 	}
 	err := admit.NativeEnabledD1AdmitGuardView(db, kind, w)
-	if err != nil { println("PROBE walkdb pool admit err", err.Error()) }
 	return err
 }
 
@@ -527,12 +522,10 @@ func (t *NativeEnabledReleasedToken) AdmitNestedChild(db *gorm.DB, kind, parentK
 	pin, ok := t.issued[db]
 	if !ok || pin == nil || pin.token != t || pin.generation != t.generation || pin.kind != kind || pin.admitted ||
 		pin.parent == nil || !pin.rootCausal || pin.config != db.Config || pin.statement != db.Statement || db.Statement.DB != db {
-		println("PROBE tok nested child fail", ok, pin != nil)
 		return false
 	}
 	parentPin, ok := t.issued[pin.parent]
 	if !ok || parentPin == nil || parentPin.token != t || parentPin.generation != t.generation || !parentPin.admitted || parentPin.kind != parentKind {
-		println("PROBE tok nested parent fail", ok, parentPin != nil)
 		return false
 	}
 	pin.admitted = true
@@ -738,7 +731,6 @@ func CheckNativeEnabledReleased(frame *gorm.DB, ctx context.Context, b *NativeDe
 		if key.Kind == NativeWikiNamespaceNKBRecord || key.Kind == NativeWikiNamespaceNPrivateRecord {
 			owner, err := PrivateKBOwner(check, binding.KB)
 			if err != nil {
-				println("PROBE walk pkbo err kb", binding.KB, err.Error())
 				return err
 			}
 			if owner != binding.Owner {
@@ -747,7 +739,6 @@ func CheckNativeEnabledReleased(frame *gorm.DB, ctx context.Context, b *NativeDe
 		}
 	}
 	if err := CheckLegacyReadScope(check); err != nil {
-		println("PROBE walk scope err", err.Error())
 		return err
 	}
 	return b.Check()

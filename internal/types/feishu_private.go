@@ -134,18 +134,14 @@ func PrivateKBOwner(db *gorm.DB, kb string) (result string, err error) {
 				if tok != nil {
 					tok.mu.Lock()
 					_, inMap := tok.issued[db]
-					println("PROBE owner walkdb err tok!=nil rel", rel, "issued", issued, "inMap", inMap, "active", tok.active, "stmtdb", db.Statement.DB == db)
 					tok.mu.Unlock()
 				}
-				println("PROBE owner walkdb err", relErr.Error())
 				err = relErr
 				return "", err
 			}
 			db = replaced
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedOwner, "", kb)
-			println("PROBE owner begin", owned, rootErr != nil)
 			if rootErr != nil {
-				println("PROBE owner begin err", rootErr.Error())
 				err = rootErr
 				return "", err
 			}
@@ -293,15 +289,12 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 	if db != nil && db.Statement != nil && db.Statement.Context != nil {
 		if replaced, released, relErr := nativeReleasedWalkDB(db, releasedSlotPrivate, NativeWikiNamespaceD1ReleasedPrivate); released {
 			if relErr != nil {
-				println("PROBE priv walkdb err", relErr.Error())
 				err = relErr
 				return err
 			}
 			db = replaced
 			owned, rootErr := beginNativeD1Released(db, NativeWikiNamespaceD1ReleasedPrivate, knowledge, kb)
-			println("PROBE priv begin", owned, rootErr != nil, "kb", kb)
 			if rootErr != nil {
-				println("PROBE priv begin err", rootErr.Error())
 				err = rootErr
 				return err
 			}
@@ -323,16 +316,13 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 
 	started, beginErr := beginNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNPrivateBusiness)
 	if beginErr != nil {
-		println("PROBE priv nbusiness begin err", beginErr.Error())
 		return beginErr
 	}
-	println("PROBE priv nbusiness started", started)
 	if started {
 		defer finishNativeNBusiness(db, knowledge, kb, NativeWikiNamespaceNPrivateBusiness, &err)
 	}
 
 	if err := checkNativeWikiKBSourceShape(db, knowledge); err != nil {
-		println("PROBE priv shape err", err.Error())
 		return err
 	}
 	if _, ok := db.Plugins[privateKBGuard]; !ok {
@@ -347,12 +337,9 @@ func CheckPrivateKBRead(db *gorm.DB, knowledge, kb string) (err error) {
 		return nil
 	}
 	if err := CheckEvaluationCorpusRead(db, kb); err != nil {
-		println("PROBE priv eval err", err.Error())
 		return err
 	}
 	owner, err := PrivateKBOwner(db, kb)
-	if err != nil { println("PROBE priv owner err", err.Error()) }
-	println("PROBE priv owner err?", err != nil, "owner", owner)
 	if err != nil {
 		return err
 	}
