@@ -183,8 +183,12 @@ func TestUpdateMCPService_AppliesNonScalarUpdateWithoutName(t *testing.T) {
 	ctx := context.Background()
 	svc, repo := newTestService()
 	id := seedService(t, repo, "stored-api", "stored-token")
-	// Use resolvable example.com paths: subdomains like before.example.com fail
-	// SSRF DNS checks because they do not resolve to a public IP.
+	// Use the existing process-local SSRF test whitelist seam for the
+	// Documentation literal host instead of weakening production SSRF rules.
+	t.Setenv("SSRF_WHITELIST", "203.0.113.10")
+	utils.ResetSSRFWhitelistForTest()
+	utils.SetSSRFWhitelistFromRaw("203.0.113.10")
+	t.Cleanup(func() { utils.ResetSSRFWhitelistForTest() })
 	beforeURL := "https://203.0.113.10/before"
 	repo.store[id].Description = "before"
 	repo.store[id].URL = &beforeURL
