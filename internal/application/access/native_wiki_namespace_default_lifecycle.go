@@ -168,7 +168,8 @@ func (p *nativeA0Pool) nCheckContext(ctx context.Context) error {
 		return n.enabled.checkBinding(p, ctx)
 	}
 	if n.d1 != nil {
-		if n.d1.owner == nil || n.d1.owner.state != p.state || p.state.d1 != n.d1 || p.state.rootRead != (n.d1.phase != types.NativeWikiNamespaceD1PhaseFrame) {
+		owner := n.d1.currentOwner()
+		if owner == nil || owner.state != p.state || p.state.d1 != n.d1 || p.state.rootRead != (n.d1.phase != types.NativeWikiNamespaceD1PhaseFrame) {
 			return types.ErrNativeWikiNamespaceD1
 		}
 		if err := types.CheckNativeWikiNamespaceD1Phase(db, n.d1.phase); err != nil {

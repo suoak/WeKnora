@@ -478,10 +478,13 @@ func (op *nativeDefaultNamespaceOperation) openNamespaceLifetime(ctx context.Con
 	provenance := &nativeA0Provenance{protocol: types.NativeWikiNamespaceProtocolN, identity: state.identity, root: root, rootPool: pool, rootConfig: root.Config, dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn, n: &nativeDefaultNamespaceProfile{inventory: inventory, services: op.services, identity: op.grantIdentity, original: op.original, check: op}}
 	provenance.n.d1 = op.d1
 	owner := &nativeWikiNamespaceA0Owner{identity: state.identity, state: state, provenance: provenance, grace: nativeA0CleanupGrace}
-	op.owner = owner
+	priorOwner := op.owner
 	if op.d1 != nil {
-		op.d1.owner = owner
+		if err := op.d1.claimOwner(priorOwner, owner); err != nil {
+			return err
+		}
 	}
+	op.owner = owner
 	gateOpened := false
 	go state.ownResources(pool)
 	defer func() {

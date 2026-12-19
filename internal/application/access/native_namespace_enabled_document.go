@@ -1063,7 +1063,7 @@ func (op *nativeEnabledDocumentOperation) checkBinding(pool *nativeA0Pool, ctx c
 		op.owner.state != pool.state || op.owner.provenance != pool.provenance ||
 		pool.provenance.root != op.root || pool.provenance.n == nil || pool.provenance.n.enabled != op ||
 		ctx == nil || ctx.Value(nativeA0FrameKey{}) != pool.state.identity || op.ledger == nil ||
-		op.ledger != pool.provenance.n.d1 || op.ledger != pool.state.d1 || op.ledger.owner != op.owner || op.ledger.queryLimit != 512 {
+		op.ledger != pool.provenance.n.d1 || op.ledger != pool.state.d1 || op.ledger.currentOwner() != op.owner || op.ledger.queryLimit != 512 {
 		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	if err := op.base.Err(); err != nil {
@@ -1148,8 +1148,19 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 // owner can touch the root. Incomplete counterparts therefore refuse without
 // acquiring a connection. No collaborator is retained by the cleanup state.
 func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err error) {
-	if op.owner != nil {
-		prior := op.owner.state
+	// The prior lease on a shared ledger may belong to another operation (a
+	// bounded reauthorization/finalizer creates a fresh op with owner nil).
+	// Resolve it from the synchronized owner pointer and require that exact
+	// prior owner to be fully released before this lease may claim.
+	priorOwner := op.owner
+	if priorOwner == nil && op.ledger != nil {
+		priorOwner = op.ledger.currentOwner()
+	}
+	if priorOwner != nil {
+		prior := priorOwner.state
+		if prior == nil {
+			return ErrNativeWikiNamespaceReleaseUnconfirmed
+		}
 		select {
 		case <-prior.done:
 		default:
@@ -1188,10 +1199,6 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 		op.ledger = &nativeD1NamespaceParent{queryLimit: 512, base: op.base,
 			phase: types.NativeWikiNamespaceD1PhaseFrame, affected: map[types.NativeWikiNamespaceD1Identity]struct{}{}}
 	}
-	if op.ledger.lifetimes >= 3 {
-		return &types.WikiMetadataReadBudgetError{}
-	}
-	op.ledger.lifetimes++
 	// The parent operation context owns the single original 2s deadline. The
 	// frame attaches only a cancel-only local child so closing the frame never
 	// resets or extends the remaining original parent deadline.
@@ -1208,8 +1215,10 @@ func (op *nativeEnabledDocumentOperation) openFrame(ctx context.Context) (err er
 		dialect: dialect, driverName: dialect.DriverName, dsn: dialect.DSN, dialectConn: dialect.Conn,
 		n: &nativeDefaultNamespaceProfile{inventory: inventory, original: op.base, enabled: op, d1: op.ledger}}
 	owner := &nativeWikiNamespaceA0Owner{identity: state.identity, state: state, provenance: provenance, grace: nativeA0CleanupGrace}
+	if claimErr := op.ledger.claimFrameOwner(priorOwner, owner); claimErr != nil {
+		return claimErr
+	}
 	op.owner = owner
-	op.ledger.setOwner(owner)
 	started := false
 	defer func() {
 		if !started {

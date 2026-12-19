@@ -738,7 +738,11 @@ type nativeD1NamespaceReaders struct {
 }
 
 func (d *nativeD1NamespaceParent) check(ctx context.Context) error {
-	if d == nil || d.op == nil || d.owner == nil || d.owner.state == nil || d.op.finished.Load() {
+	if d == nil || d.op == nil || d.op.finished.Load() {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	owner := d.currentOwner()
+	if owner == nil || owner.state == nil {
 		return types.ErrNativeWikiNamespaceD1
 	}
 	if ctx == nil {
@@ -747,7 +751,7 @@ func (d *nativeD1NamespaceParent) check(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	s := d.owner.state
+	s := owner.state
 	s.mu.Lock()
 	valid := s.phase == nativeA0Active && s.poison == nil && !s.quarantined && s.ctx.Err() == nil && s.d1 == d && ctx.Value(nativeA0FrameKey{}) == s.identity && ctx.Value(nativeA0CallKey{}) == nil
 	cause := errors.Join(s.poison, s.ctx.Err())

@@ -105,7 +105,7 @@ func (p *nativeA0Pool) NativeEnabledD1TerminalScanBegin(terminal types.NativeWik
 		return zero, types.ErrNativeWikiNamespaceD1
 	}
 	parent := p.provenance.n.d1
-	if parent.owner != op.owner || parent.lifetimes == 0 || parent.phase != types.NativeWikiNamespaceD1PhaseFrame && parent.phase != types.NativeWikiNamespaceD1PhaseFresh ||
+	if parent.currentOwner() != op.owner || parent.lifetimes == 0 || parent.phase != types.NativeWikiNamespaceD1PhaseFrame && parent.phase != types.NativeWikiNamespaceD1PhaseFresh ||
 		len(c.n.causes) != 0 {
 		return zero, types.ErrNativeWikiNamespaceD1
 	}
@@ -284,7 +284,7 @@ func (p *nativeA0Pool) NativeEnabledD1KBTerminalScanBegin(terminal types.NativeW
 		return zero, types.ErrNativeWikiNamespaceD1
 	}
 	parent := p.provenance.n.d1
-	if parent.owner != op.owner || parent.lifetimes == 0 || parent.phase != types.NativeWikiNamespaceD1PhaseFrame && parent.phase != types.NativeWikiNamespaceD1PhaseFresh ||
+	if parent.currentOwner() != op.owner || parent.lifetimes == 0 || parent.phase != types.NativeWikiNamespaceD1PhaseFrame && parent.phase != types.NativeWikiNamespaceD1PhaseFresh ||
 		len(c.n.causes) != 0 {
 		return zero, types.ErrNativeWikiNamespaceD1
 	}

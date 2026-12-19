@@ -125,7 +125,7 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 		}
 		return false, nil
 	}
-	if s.phase != nativeA0Active || s.tx == nil || s.current != nil || s.poison != nil || s.driverInFlight != 0 || s.rootBusy || s.pendingBegin || s.ctx.Err() != nil || ctx.Err() != nil || op.ledger == nil || op.ledger.owner != op.owner {
+	if s.phase != nativeA0Active || s.tx == nil || s.current != nil || s.poison != nil || s.driverInFlight != 0 || s.rootBusy || s.pendingBegin || s.ctx.Err() != nil || ctx.Err() != nil || op.ledger == nil || op.ledger.currentOwner() != op.owner {
 		s.mu.Unlock()
 		return false, errors.Join(types.ErrNativeWikiNamespaceD1, s.poison)
 	}

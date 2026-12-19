@@ -65,13 +65,42 @@ func (d *nativeD1NamespaceParent) readSnapshot() NativeEnabledLedgerSnapshot {
 	return *d.published
 }
 
-func (d *nativeD1NamespaceParent) setOwner(owner *nativeWikiNamespaceA0Owner) {
-	if d == nil {
-		return
+// claimOwner installs owner only if the ledger's current owner is the exact
+// expected prior owner (nil for the first lease). Each lease claim is
+// serialized under ownMu so two concurrent leases cannot both observe the
+// same prior owner and overwrite one another. The caller must have observed
+// the prior lease's done channel closed before claiming.
+func (d *nativeD1NamespaceParent) claimOwner(prior, owner *nativeWikiNamespaceA0Owner) error {
+	if d == nil || owner == nil || owner.state == nil || owner.state.d1 != d {
+		return ErrNativeWikiNamespaceUnsupportedProfile
 	}
 	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	if d.owner != prior {
+		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	}
 	d.owner = owner
-	d.ownMu.Unlock()
+	return nil
+}
+
+// claimFrameOwner claims the enabled operation frame lifetime: it checks the
+// prior owner and the frozen 3-lifetime ceiling, increments lifetimes and
+// installs owner atomically under ownMu.
+func (d *nativeD1NamespaceParent) claimFrameOwner(prior, owner *nativeWikiNamespaceA0Owner) error {
+	if d == nil || owner == nil || owner.state == nil || owner.state.d1 != d {
+		return ErrNativeWikiNamespaceUnsupportedProfile
+	}
+	d.ownMu.Lock()
+	defer d.ownMu.Unlock()
+	if d.owner != prior {
+		return ErrNativeWikiNamespaceReleaseUnconfirmed
+	}
+	if d.lifetimes >= 3 {
+		return &types.WikiMetadataReadBudgetError{}
+	}
+	d.lifetimes++
+	d.owner = owner
+	return nil
 }
 
 func (d *nativeD1NamespaceParent) currentOwner() *nativeWikiNamespaceA0Owner {
@@ -274,7 +303,11 @@ func (d *nativeD1NamespaceParent) addAffected(kind uint8, id string, tenant uint
 }
 
 func (d *nativeD1NamespaceParent) chargeDocumentStamp(k *types.Knowledge) error {
-	s := d.owner.state
+	owner := d.currentOwner()
+	if owner == nil || owner.state == nil {
+		return types.ErrNativeWikiNamespaceD1
+	}
+	s := owner.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := d.addAffected(2, k.ID, 0); err != nil {
