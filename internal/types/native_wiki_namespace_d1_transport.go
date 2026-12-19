@@ -81,7 +81,18 @@ func beginNativeD1Released(db *gorm.DB, kind NativeWikiNamespaceD1Released, id, 
 			return false, err
 		}
 	}
-	return m.pool.NativeWikiNamespaceD1ReleasedBegin(db, kind, id, kb)
+	owned, err := m.pool.NativeWikiNamespaceD1ReleasedBegin(db, kind, id, kb)
+	if owned && err == nil {
+		// Fixed lifecycle transition: bind the issued guard view to the live
+		// call context inside package types only, after the nominal pool
+		// admission/creation succeeded. Access never needs a rebind mutator.
+		if tok := NativeEnabledReleasedTokenOf(db.Statement.Context); tok != nil {
+			if !tok.rebindIssuedView(db) {
+				return false, ErrNativeWikiNamespaceD1
+			}
+		}
+	}
+	return owned, err
 }
 
 func finishNativeD1Released(db *gorm.DB, kind NativeWikiNamespaceD1Released, result *error) {
@@ -94,7 +105,13 @@ func finishNativeD1Released(db *gorm.DB, kind NativeWikiNamespaceD1Released, res
 	if m == nil || m.pool == nil {
 		*result = errors.Join(cause, ErrNativeWikiNamespaceD1)
 	} else {
-		*result = errors.Join(cause, m.pool.NativeWikiNamespaceD1ReleasedDone(db, kind, cause))
+		doneErr := m.pool.NativeWikiNamespaceD1ReleasedDone(db, kind, cause)
+		// Fixed lifecycle transition: release the top-level call slot inside
+		// package types only after the nominal pool completion settled.
+		if tok := NativeEnabledReleasedTokenOf(db.Statement.Context); tok != nil {
+			tok.finishTopCall(db)
+		}
+		*result = errors.Join(cause, doneErr)
 	}
 	if value != nil {
 		panic(value)

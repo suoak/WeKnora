@@ -372,8 +372,13 @@ func (t *nativeEnabledReleasedToken) admitsNestedChild(db *gorm.DB, kind, parent
 	if !ok || parentPin == nil || parentPin.token != t || parentPin.generation != t.generation || !parentPin.admitted {
 		return false
 	}
-	rootOrLoopParent := parentKind == 0 || (parentPin.kind == 0 && parentPin.parent == t.walkRoot && (parentPin.slot == releasedSlotDocumentLoop || parentPin.slot == releasedSlotMetadataLoop))
-	if !rootOrLoopParent && parentPin.kind != parentKind {
+	// parentKind==0 means a released call body issued directly on the fixed
+	// walk root or a fixed walk-root traversal loop view; require the parent
+	// pin to actually be that root/loop view, never an arbitrary admitted pin.
+	loopParent := parentPin.kind == 0 && (pin.parent == t.walkRoot && parentPin.kind == 0 ||
+		(parentPin.parent == t.walkRoot && (parentPin.slot == releasedSlotDocumentLoop || parentPin.slot == releasedSlotMetadataLoop)))
+	rootOrLoopParent := parentKind == 0 && loopParent
+	if !rootOrLoopParent && (parentKind == 0 || parentPin.kind != parentKind) {
 		return false
 	}
 	pin.admitted = true
@@ -659,17 +664,6 @@ func ReleasedTokenAdmitBody(tok *NativeEnabledReleasedToken, db *gorm.DB, kind N
 		return false
 	}
 	return tok.admitsBodyView(db, kind)
-}
-
-// ReleasedTokenRebindCallView binds an admitted issued view to its live call
-// context after call creation; it never issues or registers a view.
-func ReleasedTokenRebindCallView(tok *NativeEnabledReleasedToken, db *gorm.DB) bool {
-	return tok.rebindIssuedView(db)
-}
-
-// ReleasedTokenFinishTopCall releases the single top-level call slot.
-func ReleasedTokenFinishTopCall(tok *NativeEnabledReleasedToken, db *gorm.DB) {
-	tok.finishTopCall(db)
 }
 
 // ReleasedTokenActiveGeneration returns the active generation scalar.

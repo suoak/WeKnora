@@ -186,18 +186,40 @@ func CheckNativeWikiNamespaceD1Affected(ctx context.Context, targets map[NativeW
 // valid only while every bound field is unchanged; it carries no observation
 // or authority. The zero value is never valid.
 type NativeDefaultLegacyCopyPlan struct {
-	self       *NativeDefaultLegacyCopyPlan
-	binding    *NativeDefaultLegacyObservationBinding
-	stamp      nativeDefaultLegacyStamp
-	forkVer    uint64
-	forkEpoch  uint64
-	forkFlags  uint8
-	shape      [7]uint64
-	count      uint64
-	bytes      uint64
-	consumed   bool
-	identities []NativeWikiNamespaceD1Identity
+	self            *NativeDefaultLegacyCopyPlan
+	binding         *NativeDefaultLegacyObservationBinding
+	stamp           nativeDefaultLegacyStamp
+	forkVer         uint64
+	forkEpoch       uint64
+	forkFlags       uint8
+	shape           [7]uint64
+	count           uint64
+	bytes           uint64
+	consumed        bool
+	descriptorBound bool
+	identities      []NativeWikiNamespaceD1Identity
 }
+
+// Fixed working-copy recipe for the sealed plan protocol. The production
+// caller first performs a non-allocating scalar measurement, then reserves
+// this documented scalar worst case from the parent ledger BEFORE the first
+// descriptor allocation (BindD1CopyDescriptor). Later full validations in
+// VerifyD1CopyPlan and CloneUnderPlan rebuild the same bounded descriptor
+// under the owner locks; three descriptor buffers plus three dedupe maps
+// cover Bind, Verify and Clone. Every buffer is preallocated at the fixed
+// 4096 ceiling (no append growth), each identity slot budgets 48 bytes for
+// the struct slice element and 64 bytes per dedupe-map slot, plus a fixed
+// 4096-byte plan/header allowance. Maximum live buffers: 3 descriptor
+// tables + 3 dedupe maps (sequential, never more than one live at a time per
+// call because each is released before the next step), cumulative at most 3
+// per walk. All within the frozen 32 MiB encoded cap.
+const (
+	D1CopyPlanMaxIdentities       = 4096
+	D1CopyPlanDescriptorSlotBytes = 48
+	D1CopyPlanDedupeSlotBytes     = 64
+	D1CopyPlanDescriptorBuffers   = 3
+	D1CopyPlanWorkingBytes        = uint64(D1CopyPlanDescriptorBuffers)*uint64(D1CopyPlanMaxIdentities)*(D1CopyPlanDescriptorSlotBytes+D1CopyPlanDedupeSlotBytes) + 4096
+)
 
 func legacyDataShape(d nativeDefaultLegacyData) [7]uint64 {
 	return [7]uint64{uint64(len(d.bindings)), uint64(len(d.kb)), uint64(len(d.metadata)), uint64(len(d.documents)), uint64(len(d.handoffs)), uint64(len(d.assets)), uint64(len(d.wiki))}
@@ -214,45 +236,10 @@ func legacyForkFlags(conflict, excluded bool) uint8 {
 	return f
 }
 
-// MeasureD1CopyPlan performs a non-allocating measurement under the original
-// and fork owners' locks and returns a sealed plan bound to the exact current
-// original stamp, fork version/epoch/flags and map shape. It never allocates
-// maps or slices beyond the fixed plan value.
-func (b *NativeDefaultLegacyObservationBinding) MeasureD1CopyPlan() (plan *NativeDefaultLegacyCopyPlan, err error) {
-	if b == nil || b.original == nil || b.fork == nil {
-		return nil, ErrNativeWikiNamespaceD1
-	}
-	// Hold the original lock across the fork lock and the entire
-	// non-allocating measurement so the borrowed fork maps cannot change
-	// while they are inspected (fixed lock order original -> fork).
-	b.original.mu.Lock()
-	defer b.original.mu.Unlock()
-	if err := b.checkLocked(); err != nil {
-		return nil, err
-	}
-	if b.original.assetConflict || b.original.excluded {
-		return nil, ErrLegacySourceRestricted
-	}
-	originalStamp := b.original.nativeDefaultStampLocked()
-	original := nativeDefaultLegacyData{bindings: b.originalData.bindings, kb: b.originalData.kb, metadata: b.originalData.metadata, documents: b.originalData.documents, handoffs: b.originalData.handoffs, assets: b.originalData.assets, wiki: b.originalData.wiki}
-	b.fork.mu.Lock()
-	defer b.fork.mu.Unlock()
-	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
-	forkVer, forkEpoch := b.fork.nativeVersion, b.fork.nativeEpoch
-	forkFlags := legacyForkFlags(b.fork.assetConflict, b.fork.excluded)
-	if len(b.fork.wikiMetadata) != 0 || b.fork.nativeReservation != b && b.fork.nativeReservation != nil {
-		return nil, ErrNativeWikiNamespaceD1
-	}
-	if b.fork.assetConflict || b.fork.excluded {
-		return nil, ErrLegacySourceRestricted
-	}
-	// Measurement happens entirely while both owner locks are held.
-	return buildD1CopyPlanLocked(b, originalStamp, forkVer, forkEpoch, forkFlags, original, fork)
-}
-
-// buildD1CopyPlanLocked inspects the borrowed owner maps while the caller
-// holds the original->fork lock pair; it never allocates map/slice copies.
-func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalStamp nativeDefaultLegacyStamp, forkVer, forkEpoch uint64, forkFlags uint8, original, fork nativeDefaultLegacyData) (*NativeDefaultLegacyCopyPlan, error) {
+// measureD1CopyPlanLocked performs the complete non-allocating scalar
+// measurement under the original -> fork locks held by the caller. It never
+// allocates slices, maps or descriptor storage.
+func measureD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalStamp nativeDefaultLegacyStamp, forkVer, forkEpoch uint64, forkFlags uint8, original, fork nativeDefaultLegacyData) (*NativeDefaultLegacyCopyPlan, error) {
 	var count, bytes uint64
 	inspect := func(d nativeDefaultLegacyData) {
 		count += uint64(len(d.bindings) + len(d.kb) + len(d.metadata) + len(d.documents) + len(d.handoffs) + len(d.assets) + len(d.wiki))
@@ -285,17 +272,67 @@ func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalSta
 	for i := 0; i < 7; i++ {
 		total[i] = os[i] + fs[i]
 	}
-	// Fixed bounded affected-identity descriptor: every typed union identity
-	// (KB kind 1, document/asset/handoff kind 2) for both original and fork
-	// inputs. Built under the held owners' locks from the same maps measured
-	// above; existing keys may duplicate and are bounded at 4096 entries and
-	// 256 bytes per ID. It is a descriptor, not a reservation.
-	identities := make([]NativeWikiNamespaceD1Identity, 0, 64)
+	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes}
+	p.self = p
+	return p, nil
+}
+
+// MeasureD1CopyPlan performs a fully non-allocating scalar measurement under
+// the original and fork owners' locks (original -> fork) and returns a sealed
+// scalar plan bound to the exact original stamp, fork version/epoch/flags and
+// map shape. It allocates no descriptor slice or map; BindD1CopyDescriptor
+// builds the canonical identity descriptor only after the caller has reserved
+// D1CopyPlanWorkingBytes.
+func (b *NativeDefaultLegacyObservationBinding) MeasureD1CopyPlan() (plan *NativeDefaultLegacyCopyPlan, err error) {
+	if b == nil || b.original == nil || b.fork == nil {
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	b.original.mu.Lock()
+	defer b.original.mu.Unlock()
+	if err := b.checkLocked(); err != nil {
+		return nil, err
+	}
+	if b.original.assetConflict || b.original.excluded {
+		return nil, ErrLegacySourceRestricted
+	}
+	originalStamp := b.original.nativeDefaultStampLocked()
+	original := nativeDefaultLegacyData{bindings: b.originalData.bindings, kb: b.originalData.kb, metadata: b.originalData.metadata, documents: b.originalData.documents, handoffs: b.originalData.handoffs, assets: b.originalData.assets, wiki: b.originalData.wiki}
+	b.fork.mu.Lock()
+	defer b.fork.mu.Unlock()
+	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
+	if len(b.fork.wikiMetadata) != 0 || b.fork.nativeReservation != b && b.fork.nativeReservation != nil {
+		return nil, ErrNativeWikiNamespaceD1
+	}
+	if b.fork.assetConflict || b.fork.excluded {
+		return nil, ErrLegacySourceRestricted
+	}
+	return measureD1CopyPlanLocked(b, originalStamp, b.fork.nativeVersion, b.fork.nativeEpoch, legacyForkFlags(b.fork.assetConflict, b.fork.excluded), original, fork)
+}
+
+// canonicalD1CopyIdentitiesLocked builds the canonical bounded identity set
+// descriptor from the borrowed owner maps while the caller holds the
+// original -> fork lock pair. Typed mapping matches the ledger
+// CheckNativeWikiNamespaceD1Affected convention: KB/metadata keys kind 1,
+// document/asset/handoff record IDs kind 2, handoff source IDs kind 5.
+// Original/fork duplicates collapse via the dedupe set before the 4096 unique
+// ceiling is checked. Both the slice and map are allocated at the fixed
+// 4096 ceiling so append never grows beyond the precharged recipe.
+func canonicalD1CopyIdentitiesLocked(original, fork nativeDefaultLegacyData) ([]NativeWikiNamespaceD1Identity, error) {
+	identities := make([]NativeWikiNamespaceD1Identity, 0, D1CopyPlanMaxIdentities)
+	seen := make(map[NativeWikiNamespaceD1Identity]struct{}, D1CopyPlanMaxIdentities)
 	addID := func(kind uint8, id string) bool {
-		if id == "" || len(id) > 256 || len(identities) >= 4096 {
+		if id == "" || len(id) > 256 {
 			return false
 		}
-		identities = append(identities, NativeWikiNamespaceD1Identity{Kind: kind, ID: id})
+		key := NativeWikiNamespaceD1Identity{Kind: kind, ID: id}
+		if _, exists := seen[key]; exists {
+			return true
+		}
+		if len(seen) >= D1CopyPlanMaxIdentities {
+			return false
+		}
+		seen[key] = struct{}{}
+		identities = append(identities, key)
 		return true
 	}
 	for _, d := range []nativeDefaultLegacyData{original, fork} {
@@ -329,7 +366,7 @@ func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalSta
 				return nil, ErrLegacySourceRestricted
 			}
 			if key.Kind == NativeWikiNamespaceNHandoffRecord && v.Source != "" {
-				if !addID(2, v.Source) {
+				if !addID(5, v.Source) {
 					return nil, ErrLegacySourceRestricted
 				}
 			}
@@ -344,23 +381,20 @@ func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalSta
 		}
 		return identities[i].Tenant < identities[j].Tenant
 	})
-	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes, identities: identities}
-	p.self = p
-	return p, nil
+	return identities, nil
 }
 
-// VerifyD1CopyPlan re-measures under the owners' locks and requires the
-// complete bound package (original stamp, fork version/epoch/flags, shape and
-// measured count/bytes) to equal the plan exactly. Any drift, including an
-// equal-count/equal-length replacement or a byte-size change, refuses.
-func (b *NativeDefaultLegacyObservationBinding) VerifyD1CopyPlan(p *NativeDefaultLegacyCopyPlan) error {
+// validateD1CopyPlanLocked is the single private state validation used by
+// VerifyD1CopyPlan, ConsumeD1CopyPlan, CloneUnderPlan and
+// BindD1CopyDescriptor. The caller MUST hold the original -> fork lock pair.
+// It checks consumed state, binding/self identity, original stamp, fork
+// version/epoch/flags, shape, count, bytes and (when descriptorBound) the
+// canonical identity descriptor against a rebuild from the locked maps.
+// claim=true atomically marks the plan consumed inside the same lock window.
+func (b *NativeDefaultLegacyObservationBinding) validateD1CopyPlanLocked(p *NativeDefaultLegacyCopyPlan, requireDescriptor, claim bool) error {
 	if b == nil || b.original == nil || b.fork == nil || p == nil || p.self != p || p.binding != b || p.consumed {
 		return ErrNativeWikiNamespaceD1
 	}
-	// Check and re-measure entirely under the original -> fork lock pair; the
-	// borrowed fork maps are never inspected after unlocking.
-	b.original.mu.Lock()
-	defer b.original.mu.Unlock()
 	if err := b.checkLocked(); err != nil {
 		return err
 	}
@@ -370,13 +404,14 @@ func (b *NativeDefaultLegacyObservationBinding) VerifyD1CopyPlan(p *NativeDefaul
 	if b.original.nativeDefaultStampLocked() != p.stamp {
 		return ErrNativeWikiNamespaceD1
 	}
-	b.fork.mu.Lock()
-	defer b.fork.mu.Unlock()
 	if b.fork.nativeVersion != p.forkVer || b.fork.nativeEpoch != p.forkEpoch || legacyForkFlags(b.fork.assetConflict, b.fork.excluded) != p.forkFlags || len(b.fork.wikiMetadata) != 0 {
 		return ErrLegacySourceRestricted
 	}
 	if b.fork.assetConflict || b.fork.excluded {
 		return ErrLegacySourceRestricted
+	}
+	if requireDescriptor && !p.descriptorBound {
+		return ErrNativeWikiNamespaceD1
 	}
 	original := nativeDefaultLegacyData{bindings: b.originalData.bindings, kb: b.originalData.kb, metadata: b.originalData.metadata, documents: b.originalData.documents, handoffs: b.originalData.handoffs, assets: b.originalData.assets, wiki: b.originalData.wiki}
 	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
@@ -389,49 +424,84 @@ func (b *NativeDefaultLegacyObservationBinding) VerifyD1CopyPlan(p *NativeDefaul
 	if nativeDataCopyBytes(original)+nativeDataCopyBytes(fork) != p.bytes || os[0]+os[1]+os[2]+os[3]+os[4]+os[5]+os[6]+fs[0]+fs[1]+fs[2]+fs[3]+fs[4]+fs[5]+fs[6] != p.count {
 		return ErrNativeWikiNamespaceD1
 	}
-	rebuilt, err := buildD1CopyPlanLocked(b, p.stamp, p.forkVer, p.forkEpoch, p.forkFlags, original, fork)
-	if err != nil {
-		return err
-	}
-	if len(rebuilt.identities) != len(p.identities) {
-		return ErrNativeWikiNamespaceD1
-	}
-	for i := range rebuilt.identities {
-		if rebuilt.identities[i] != p.identities[i] {
+	if requireDescriptor {
+		rebuilt, err := canonicalD1CopyIdentitiesLocked(original, fork)
+		if err != nil {
+			return err
+		}
+		if len(rebuilt) != len(p.identities) {
 			return ErrNativeWikiNamespaceD1
 		}
+		for i := range rebuilt {
+			if rebuilt[i] != p.identities[i] {
+				return ErrNativeWikiNamespaceD1
+			}
+		}
+	}
+	if claim {
+		p.consumed = true
 	}
 	return nil
 }
 
-// ConsumeD1CopyPlan verifies the plan and atomically marks it consumed under
-// the plan's binding lock. A plan can be consumed at most once.
+// BindD1CopyDescriptor allocates the sealed canonical identity descriptor
+// only after the caller reserved D1CopyPlanWorkingBytes. It validates the
+// scalar plan under the original -> fork lock pair before allocating and
+// stores the canonical deduplicated identity set at the fixed 4096 ceiling.
+// It never claims/consumes the plan.
+func (b *NativeDefaultLegacyObservationBinding) BindD1CopyDescriptor(p *NativeDefaultLegacyCopyPlan) error {
+	if b == nil || b.original == nil || b.fork == nil || p == nil || p.self != p || p.binding != b {
+		return ErrNativeWikiNamespaceD1
+	}
+	b.original.mu.Lock()
+	defer b.original.mu.Unlock()
+	b.fork.mu.Lock()
+	defer b.fork.mu.Unlock()
+	if err := b.validateD1CopyPlanLocked(p, false, false); err != nil {
+		return err
+	}
+	if p.descriptorBound {
+		return ErrNativeWikiNamespaceD1
+	}
+	original := nativeDefaultLegacyData{bindings: b.originalData.bindings, kb: b.originalData.kb, metadata: b.originalData.metadata, documents: b.originalData.documents, handoffs: b.originalData.handoffs, assets: b.originalData.assets, wiki: b.originalData.wiki}
+	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
+	identities, err := canonicalD1CopyIdentitiesLocked(original, fork)
+	if err != nil {
+		return err
+	}
+	p.identities, p.descriptorBound = identities, true
+	return nil
+}
+
+// VerifyD1CopyPlan re-measures fully (scalar + canonical identity descriptor)
+// under the original -> fork lock pair through the common private validation
+// routine and requires the complete bound package to equal the plan exactly.
+// It requires a bound descriptor and never claims/consumes the plan.
+func (b *NativeDefaultLegacyObservationBinding) VerifyD1CopyPlan(p *NativeDefaultLegacyCopyPlan) error {
+	if b == nil || b.original == nil || b.fork == nil || p == nil || p.self != p || p.binding != b {
+		return ErrNativeWikiNamespaceD1
+	}
+	b.original.mu.Lock()
+	defer b.original.mu.Unlock()
+	b.fork.mu.Lock()
+	defer b.fork.mu.Unlock()
+	return b.validateD1CopyPlanLocked(p, true, false)
+}
+
+// ConsumeD1CopyPlan validates the complete plan state (scalar + canonical
+// identity descriptor) under the original -> fork lock pair and atomically
+// claims it once through the same private routine as CloneUnderPlan.
 func (b *NativeDefaultLegacyObservationBinding) ConsumeD1CopyPlan(p *NativeDefaultLegacyCopyPlan) error {
 	if b == nil || b.original == nil || b.fork == nil || p == nil || p.self != p || p.binding != b {
 		return ErrNativeWikiNamespaceD1
 	}
 	b.original.mu.Lock()
 	defer b.original.mu.Unlock()
-	if err := b.checkLocked(); err != nil {
-		return err
-	}
-	if b.original.assetConflict || b.original.excluded {
-		return ErrLegacySourceRestricted
-	}
 	b.fork.mu.Lock()
 	defer b.fork.mu.Unlock()
-	if b.fork.assetConflict || b.fork.excluded {
-		return ErrLegacySourceRestricted
-	}
-	if p.consumed || b.original.nativeDefaultStampLocked() != p.stamp ||
-		b.fork.nativeVersion != p.forkVer || b.fork.nativeEpoch != p.forkEpoch || legacyForkFlags(b.fork.assetConflict, b.fork.excluded) != p.forkFlags || len(b.fork.wikiMetadata) != 0 {
-		return ErrNativeWikiNamespaceD1
-	}
-	p.consumed = true
-	return nil
+	return b.validateD1CopyPlanLocked(p, true, true)
 }
 
-// Count returns the planned entry count; Bytes returns the planned copy bytes.
 func (p *NativeDefaultLegacyCopyPlan) Count() uint64 {
 	if p == nil {
 		return 0
@@ -439,16 +509,24 @@ func (p *NativeDefaultLegacyCopyPlan) Count() uint64 {
 	return p.count
 }
 
-// AffectedIdentities returns a copy of the sealed bounded affected-identity
-// descriptor. It grants no authority and is bounded to 4096 entries.
-func (p *NativeDefaultLegacyCopyPlan) AffectedIdentities() []NativeWikiNamespaceD1Identity {
-	if p == nil || len(p.identities) == 0 {
-		return nil
+// AffectedIdentityCount returns the sealed canonical identity count (scalar).
+func (p *NativeDefaultLegacyCopyPlan) AffectedIdentityCount() int {
+	if p == nil || !p.descriptorBound {
+		return 0
 	}
-	return append([]NativeWikiNamespaceD1Identity(nil), p.identities...)
+	return len(p.identities)
 }
 
-// ShapeForTest returns the frozen per-map shape. Test telemetry only.
+// AffectedIdentityAt returns scalar fields of one sealed canonical identity
+// without allocating or copying the slice.
+func (p *NativeDefaultLegacyCopyPlan) AffectedIdentityAt(i int) (kind uint8, id string, tenant uint64, ok bool) {
+	if p == nil || !p.descriptorBound || i < 0 || i >= len(p.identities) {
+		return 0, "", 0, false
+	}
+	v := p.identities[i]
+	return v.Kind, v.ID, v.Tenant, true
+}
+
 func (p *NativeDefaultLegacyCopyPlan) ShapeForTest() [7]uint64 {
 	if p == nil {
 		return [7]uint64{}
@@ -456,8 +534,11 @@ func (p *NativeDefaultLegacyCopyPlan) ShapeForTest() [7]uint64 {
 	return p.shape
 }
 
-// ConsumedForTest reports whether the plan was consumed. Test telemetry only.
 func (p *NativeDefaultLegacyCopyPlan) ConsumedForTest() bool { return p != nil && p.consumed }
+
+func (p *NativeDefaultLegacyCopyPlan) DescriptorBoundForTest() bool {
+	return p != nil && p.descriptorBound
+}
 
 func (p *NativeDefaultLegacyCopyPlan) Bytes() uint64 {
 	if p == nil {
@@ -466,66 +547,25 @@ func (p *NativeDefaultLegacyCopyPlan) Bytes() uint64 {
 	return p.bytes
 }
 
-// CloneUnderPlan consumes the sealed plan and materializes the exact
-// original+fork union snapshot while holding both owners' locks (original then
-// fork, the fixed lock order). Every bound field is re-checked under the same
-// locks that protect the clone; no fresh separate snapshot is taken after
-// validation. The returned data is the exact union copy the builder uses.
+// CloneUnderPlan validates (scalar + canonical identity descriptor) and claims
+// the sealed plan atomically under the original -> fork lock pair through the
+// common private routine, then clones the exact original+fork union while the
+// same locks remain held. Concurrent consumers serialize on the locks and
+// exactly one consumes the plan. Consumption occurs before the union
+// allocation; a failed union returns an error with the plan already consumed
+// (fail-closed, never retriable) and locks released by defer.
 func (b *NativeDefaultLegacyObservationBinding) CloneUnderPlan(p *NativeDefaultLegacyCopyPlan) (nativeDefaultLegacyData, error) {
 	if b == nil || b.original == nil || b.fork == nil || p == nil || p.self != p || p.binding != b {
 		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
 	}
-	// The entire plan claim/validation/clone is one critical section under
-	// the original -> fork lock pair. No consumer can observe a consumed plan
-	// outside this section; the consumed flag is claimed only after all
-	// checks succeed and before allocation, with no unlock window.
 	b.original.mu.Lock()
 	defer b.original.mu.Unlock()
-	if err := b.checkLocked(); err != nil {
-		return nativeDefaultLegacyData{}, err
-	}
-	if b.original.assetConflict || b.original.excluded {
-		return nativeDefaultLegacyData{}, ErrLegacySourceRestricted
-	}
-	if p.consumed || b.original.nativeDefaultStampLocked() != p.stamp {
-		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
-	}
 	b.fork.mu.Lock()
 	defer b.fork.mu.Unlock()
-	if b.fork.nativeVersion != p.forkVer || b.fork.nativeEpoch != p.forkEpoch || legacyForkFlags(b.fork.assetConflict, b.fork.excluded) != p.forkFlags || len(b.fork.wikiMetadata) != 0 {
-		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
-	}
-	if b.fork.assetConflict || b.fork.excluded {
-		return nativeDefaultLegacyData{}, ErrLegacySourceRestricted
-	}
-	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
-	os, fs := legacyDataShape(b.originalData), legacyDataShape(fork)
-	for i := 0; i < 7; i++ {
-		if os[i]+fs[i] != p.shape[i] {
-			return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
-		}
-	}
-	originalCopy := nativeDefaultLegacyData{bindings: b.originalData.bindings, kb: b.originalData.kb, metadata: b.originalData.metadata, documents: b.originalData.documents, handoffs: b.originalData.handoffs, assets: b.originalData.assets, wiki: b.originalData.wiki}
-	if nativeDataCopyBytes(originalCopy)+nativeDataCopyBytes(fork) != p.bytes || uint64(len(b.originalData.bindings)+len(b.originalData.kb)+len(b.originalData.metadata)+len(b.originalData.documents)+len(b.originalData.handoffs)+len(b.originalData.assets)+len(b.originalData.wiki)+len(fork.bindings)+len(fork.kb)+len(fork.metadata)+len(fork.documents)+len(fork.handoffs)+len(fork.assets)+len(fork.wiki)) != p.count {
-		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
-	}
-	// Identity descriptor parity: the sealed affected-identity set must still
-	// describe the current union before any clone allocation.
-	recheck, err := buildD1CopyPlanLocked(b, p.stamp, p.forkVer, p.forkEpoch, p.forkFlags, originalCopy, fork)
-	if err != nil {
+	if err := b.validateD1CopyPlanLocked(p, true, true); err != nil {
 		return nativeDefaultLegacyData{}, err
 	}
-	if len(recheck.identities) != len(p.identities) {
-		return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
-	}
-	for i := range recheck.identities {
-		if recheck.identities[i] != p.identities[i] {
-			return nativeDefaultLegacyData{}, ErrNativeWikiNamespaceD1
-		}
-	}
-	// Claim the one-use plan atomically inside the same lock window before
-	// the first allocation of the union clone.
-	p.consumed = true
+	fork := nativeDefaultLegacyData{bindings: b.fork.nativeBindings, kb: b.fork.kb, metadata: b.fork.metadata, documents: b.fork.documents, handoffs: b.fork.handoffs, assets: b.fork.assetVersions, wiki: b.fork.wikiMetadata}
 	union, err := nativeDefaultUnion(b.originalData, fork)
 	if err != nil {
 		return nativeDefaultLegacyData{}, err

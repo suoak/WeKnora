@@ -282,8 +282,6 @@ func (p *nativeA0Pool) NativeEnabledD1Selected(frame *gorm.DB, ctx context.Conte
 	defer s.mu.Unlock()
 	c := s.current
 	if s.phase != nativeA0Active || s.tx == nil || s.rootBusy || s.poison != nil || c == nil || c.n == nil || c.ctx != ctx || ctx.Err() != nil || c.finishing || c.finished || c.n.enabledIdentity != nil || ctx.Value(nativeA0CallKey{}) != c {
-	}
-	if s.phase != nativeA0Active || s.tx == nil || s.rootBusy || s.poison != nil || c == nil || c.n == nil || c.ctx != ctx || ctx.Err() != nil || c.finishing || c.finished || c.n.enabledIdentity != nil || ctx.Value(nativeA0CallKey{}) != c {
 		return errors.Join(s.poison, ctx.Err(), types.ErrNativeWikiNamespaceD1)
 	}
 	if hookFrame && (c.n.enabledD1Scan == nil || !c.n.enabledD1Scan.afterQuery || c.n.enabledD1Scan.hookDB != frame) {
@@ -1137,7 +1135,15 @@ func (pool *nativeA0Pool) NativeEnabledDocumentEnrollment(db *gorm.DB) error {
 			// exact issued admitted view bound to the call context/token.
 			r := c.n.enabledReleased
 			if db.Statement.DB == nil && db.Statement.ConnPool == pool && db.Config.ConnPool == pool && c.ctx == db.Statement.Context {
-				valid = r.active && r.token != nil && types.NativeEnabledReleasedTokenOf(c.ctx) == r.token
+				// Synthetic internal validation view only: requires the exact
+				// live call context binding (private call key pointing to the
+				// current call) plus the active sealed token for this walk
+				// generation. A token-bearing caller context never carries the
+				// internal call key; token presence alone is insufficient.
+				call, _ := c.ctx.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call)
+				valid = call == c && s.current == c && r.active && r.token != nil &&
+					types.NativeEnabledReleasedTokenOf(c.ctx) == r.token && r.generation == types.ReleasedTokenActiveGeneration(r.token) &&
+					types.ReleasedGuardRootExists(r.token)
 			} else if r.active && r.token != nil && c.ctx == db.Statement.Context && db.ConnPool == pool && db.Config.ConnPool == pool &&
 				db.Statement.DB == db && db.Statement.ConnPool == pool &&
 				types.NativeEnabledReleasedTokenOf(db.Statement.Context) == r.token {

@@ -33,37 +33,52 @@ func (op *nativeEnabledDocumentOperation) runEnabledReleasedWalk(legacy *types.N
 	if op.releasedActive {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	// Fixed sealed-plan protocol: non-allocating measurement bound to the
-	// exact binding/original stamp/fork version/epoch/flags/shape -> parent
-	// reservation -> drift re-verification of the same plan -> the builder
-	// consumes that same plan and clones the original+fork union under the
-	// owners' locks with no gap after validation. Reservations are cumulative
-	// and never refunded.
+	// Fixed sealed-plan protocol: non-allocating scalar measurement (no
+	// descriptor slice/map allocation) -> under state.mu validate the current
+	// owner/phase/cancellation, reserve the documented worst-case descriptor
+	// working-copy recipe BEFORE any descriptor allocation, bind the canonical
+	// deduplicated identity descriptor (bounded 4096 preallocated buffers),
+	// charge affected identities and raw/encoded union copies in the SAME
+	// state.mu reservation window -> Verify (locks held internally) -> builder
+	// consumes the same plan and clones union under original->fork locks.
+	// Reservations are monotonic and never refunded.
 	plan, err := legacy.MeasureD1CopyPlan()
 	if err != nil {
 		return err
 	}
-	if err := legacy.VerifyD1CopyPlan(plan); err != nil {
-		return err
-	}
-	count, bytes := plan.Count(), plan.Bytes()
 	if op.owner == nil || op.owner.state == nil || op.ledger == nil {
 		return types.ErrNativeWikiNamespaceD1
 	}
-	// Bounded union affected-identity descriptor: every typed union identity
-	// is validated against the frozen caps and charged into the parent ledger
-	// BEFORE any union copy allocation. Reservations are never refunded; a
-	// failure after partial addAffected keeps the ledger monotonic.
-	for _, identity := range plan.AffectedIdentities() {
-		if identity.Kind != 1 && identity.Kind != 2 || identity.ID == "" || len(identity.ID) > 256 {
+	count, bytes := plan.Count(), plan.Bytes()
+	st := op.owner.state
+	st.mu.Lock()
+	if st.phase != nativeA0Active || st.poison != nil || st.ctx.Err() != nil || st.current != nil || st.tx == nil || !nativeA0IdentityValid(st, op.owner.identity) || op.ledger.currentOwner() != op.owner {
+		st.mu.Unlock()
+		return types.ErrNativeWikiNamespaceD1
+	}
+	if err := op.ledger.reserveEncoded(types.D1CopyPlanWorkingBytes); err != nil {
+		st.poison = st.poisonJoin(63, err)
+		st.mu.Unlock()
+		return err
+	}
+	if err := legacy.BindD1CopyDescriptor(plan); err != nil {
+		st.poison = st.poisonJoin(63, err)
+		st.mu.Unlock()
+		return err
+	}
+	for i := 0; i < plan.AffectedIdentityCount(); i++ {
+		kind, id, tenant, ok := plan.AffectedIdentityAt(i)
+		if !ok || (kind != 1 && kind != 2 && kind != 5) || id == "" || len(id) > 256 {
+			st.poison = st.poisonJoin(63, types.ErrNativeWikiNamespaceD1)
+			st.mu.Unlock()
 			return types.ErrNativeWikiNamespaceD1
 		}
-		if err := op.ledger.addAffected(identity.Kind, identity.ID, identity.Tenant); err != nil {
+		if err := op.ledger.addAffected(kind, id, tenant); err != nil {
+			st.poison = st.poisonJoin(63, err)
+			st.mu.Unlock()
 			return err
 		}
 	}
-	st := op.owner.state
-	st.mu.Lock()
 	if err := op.ledger.reserve(1024+64*count, count); err != nil {
 		st.poison = st.poisonJoin(63, err)
 		st.mu.Unlock()
@@ -75,9 +90,9 @@ func (op *nativeEnabledDocumentOperation) runEnabledReleasedWalk(legacy *types.N
 		return err
 	}
 	st.mu.Unlock()
-	// Re-verify the same sealed plan (complete stamp/version/flags/shape/size
-	// equality); any drift, including equal-count/equal-length replacement,
-	// refuses before the builder consumes it.
+	// Re-verify the same sealed plan (complete stamp/version/flags/shape/size/
+	// descriptor equality) under original->fork locks; any drift refuses
+	// before the builder consumes it.
 	if err := legacy.VerifyD1CopyPlan(plan); err != nil {
 		return err
 	}
@@ -230,10 +245,6 @@ func (p *nativeA0Pool) startedEnabledReleased(db *gorm.DB, kind types.NativeWiki
 	s.current = c
 	s.mu.Unlock()
 	db.Statement.Context = c.ctx
-	if !types.ReleasedTokenRebindCallView(tok, db) {
-		_ = p.poisonReleasedIssue(c)
-		return false, types.ErrNativeWikiNamespaceD1
-	}
 	return true, nil
 }
 
@@ -261,9 +272,6 @@ func (p *nativeA0Pool) finishEnabledReleased(db *gorm.DB, kind types.NativeWikiN
 	c, _ := db.Statement.Context.Value(nativeA0CallKey{}).(*NativeWikiNamespaceA0Call)
 	if c == nil || c.state != p.state || c.n == nil || c.n.released != kind || c.n.releasedDB != db || c.n.releasedConfig != db.Config || c.n.enabledReleased == nil || c.n.enabledReleased.token == nil || !nativeA0IdentityValid(p.state, c.identity) {
 		return errors.Join(cause, p.nPoison(types.ErrNativeWikiNamespaceD1))
-	}
-	if c.n.enabledReleased.topLevel {
-		types.ReleasedTokenFinishTopCall(c.n.enabledReleased.token, db)
 	}
 	s := p.state
 	s.mu.Lock()
