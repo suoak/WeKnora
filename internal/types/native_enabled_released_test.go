@@ -248,7 +248,8 @@ func TestNativeEnabledReleasedCopyPlanDriftAndLockedClone(t *testing.T) {
 	// 2 KB-record bindings + 2 KB keys + 2 document bindings + 2 document
 	// entries (original empty at reservation, fork adds its own observations
 	// plus native bindings for both original and fork observations).
-	require.Equal(t, plan.Count(), uint64(len(plan.ShapeForTest()[0])+plan.ShapeForTest()[1]+plan.ShapeForTest()[2]+plan.ShapeForTest()[3]+plan.ShapeForTest()[4]+plan.ShapeForTest()[5]+plan.ShapeForTest()[6]))
+	shape := plan.ShapeForTest()
+	require.Equal(t, plan.Count(), shape[0]+shape[1]+shape[2]+shape[3]+shape[4]+shape[5]+shape[6])
 	require.GreaterOrEqual(t, plan.Count(), uint64(4))
 	require.Positive(t, plan.Bytes())
 
