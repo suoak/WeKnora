@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"maps"
+	"sort"
 	"sync"
 
 	"gorm.io/gorm"
@@ -328,6 +329,15 @@ func buildD1CopyPlanLocked(b *NativeDefaultLegacyObservationBinding, originalSta
 			}
 		}
 	}
+	sort.Slice(identities, func(i, j int) bool {
+		if identities[i].Kind != identities[j].Kind {
+			return identities[i].Kind < identities[j].Kind
+		}
+		if identities[i].ID != identities[j].ID {
+			return identities[i].ID < identities[j].ID
+		}
+		return identities[i].Tenant < identities[j].Tenant
+	})
 	p := &NativeDefaultLegacyCopyPlan{binding: b, stamp: originalStamp, forkVer: forkVer, forkEpoch: forkEpoch, forkFlags: forkFlags, shape: total, count: count, bytes: bytes, identities: identities}
 	p.self = p
 	return p, nil
