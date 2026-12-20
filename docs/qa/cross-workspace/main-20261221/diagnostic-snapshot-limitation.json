@@ -1,0 +1,8 @@
+{
+  "raw_result": "access-session-fresh-cache/linux-result.json",
+  "raw_test_status": "PASS",
+  "acceptance_eligible_as_exact_commit": false,
+  "reason": "Archive was created with checkout core.autocrlf=true; independently identified text-file CRLF conversions invalidate byte-identical Git commit provenance.",
+  "corrected_result": "access-session-exact-blobs/linux-result.json",
+  "prior_result_preserved": true
+}

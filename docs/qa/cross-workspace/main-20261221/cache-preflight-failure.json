@@ -1,0 +1,10 @@
+{
+  "status": "FAIL",
+  "stage": "remote_cache_preflight_before_archive_upload_or_test",
+  "source_commit": "7bd5cbb1afc6e9c3d4c8e31518f14f5bb14f68db",
+  "requested_cache_snapshot": "knowhub-cross-space-linux-84e5b8f2b9ee",
+  "error": "Existing cache directory/writability assertion failed",
+  "go_tests_started": false,
+  "app_or_database_mutations": false,
+  "next_attempt": "Separate task-owned default cache, without --reuse-cache-from"
+}

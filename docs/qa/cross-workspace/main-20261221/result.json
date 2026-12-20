@@ -1,0 +1,45 @@
+{
+  "status": "PASS",
+  "scope": "bounded independent delta review and exact-source Linux package regression",
+  "source_commit": "7bd5cbb1afc6e9c3d4c8e31518f14f5bb14f68db",
+  "previous_application_acceptance": "b262dc10fa80f4288d8e9d7c1eb5ae425c7fb6ec",
+  "helper_sha256": "9180db714cf49daeab2a4798a5626add63364a0666effd3ce3e5b7688ecbff21",
+  "source_files": 6201,
+  "packages": [
+    "./internal/application/access",
+    "./internal/handler/session"
+  ],
+  "top_level_tests_passed": 62,
+  "top_level_tests_skipped": [],
+  "a1_tests_passed": [
+    "TestNativeWikiA1ReservedEntryPointsRefuseBeforeLookup",
+    "TestNativeWikiA1AdmittedNestingAndPublicReentryAreDistinct",
+    "TestNativeWikiA1UseReleaseOnErrorCancelAndPanic",
+    "TestNativeWikiA1GraphRegistersBeforeSlotAndReleasesOnCancel",
+    "TestNativeWikiA1ReservationIdentityConflictAndStickyEpoch",
+    "TestNativeWikiA1WrongStaleUseAndLegacyFallback",
+    "TestNativeWikiA1OutputDetectsCoverageDuringRevalidation",
+    "TestNativeWikiA1GraphPanicReleasesSlotAndUse"
+  ],
+  "required_test_markers": [
+    "TestKnowledgeScopeCatalogReportsServerRolloutCapability",
+    "TestKnowledgeScopeCatalogDisabledReturnsEmptyCapabilityWithoutMetadataAccess",
+    "TestKnowledgeScopeCatalogExcludesNonMemberAndForeignPrivate",
+    "TestKnowledgeScopeCatalogRejectsNonWebPrincipal",
+    "TestWebKnowledgeGraphRequiresFullSourceClosure",
+    "TestWebKnowledgeEvidenceSnapshotIncludesUncitedSourcesAndVersions",
+    "TestSteerKnowledgeScopeFollowUpRefreshesMemberships",
+    "TestScopedStreamProducerRevocationStopsBeforeProtectedAppend",
+    "TestScopedStreamReconnectRequiresProofBeforeHeadersAndChecksEveryFrame",
+    "TestResourceAuthorizationRejectsEveryRevocationEpoch",
+    "TestNativeWikiA1OutputDetectsCoverageDuringRevalidation"
+  ],
+  "independent_review_task": "task_8e1ebd6aefb5",
+  "archive_fix_review_task": "task_626e42f888b7",
+  "archive_byte_mismatches": 0,
+  "model_calls": 0,
+  "application_or_database_changes": false,
+  "latest_main_full_live_acceptance": "NOT_RUN",
+  "migration_acceptance": "NOT_RUN",
+  "prior_diagnostic_snapshot": "diagnostic-snapshot-limitation.json"
+}

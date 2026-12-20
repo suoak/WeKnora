@@ -24,6 +24,7 @@ from office_test_remote import connect
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--source-ref', help='Archive this exact Git commit instead of working-tree bytes')
     parser.add_argument('--run', default='TestPrepareWebKnowledge|TestWebSearchTargets|TestWebKnowledge|TestAgentSharedWiki')
     parser.add_argument('--package', action='append', dest='packages')
     parser.add_argument('--reuse-cache-from', help='Reuse an earlier task-owned Linux snapshot build cache')
@@ -54,6 +55,14 @@ def main():
                'started_at_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
                'go_package_timeout': '20m', 'runner_timeout_seconds': 2400,
                'postgres_enabled': args.postgres, 'required_postgres_tests': args.require_postgres_test}
+    source_commit = None
+    if args.source_ref:
+        source_commit = subprocess.check_output(
+            ['git', 'rev-parse', '--verify', '--end-of-options', args.source_ref + '^{commit}'], cwd=root,
+        ).decode().strip()
+        if not re.fullmatch(r'[0-9a-f]{40}', source_commit):
+            raise ValueError('Expected an exact Git commit')
+        receipt['source_commit'] = source_commit
     names = subprocess.check_output(
         ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=root,
     ).decode().split('\0')
@@ -65,8 +74,27 @@ def main():
     receipt['source_sha256'] = {}
     with tempfile.TemporaryDirectory(prefix=name) as temporary:
         archive = Path(temporary) / 'source.tar.gz'
+        reference_archive = Path(temporary) / 'reference.tar'
+        if source_commit:
+            with reference_archive.open('wb') as target:
+                subprocess.run(['git', '-c', 'core.autocrlf=false', 'archive', '--format=tar', source_commit], cwd=root,
+                               stdout=target, check=True)
         with tarfile.open(archive, 'w:gz') as tar:
-            for n in names:
+            if source_commit:
+                with tarfile.open(reference_archive, 'r:') as reference:
+                    for entry in reference:
+                        n = entry.name
+                        root_doc_go = n.startswith('docs/') and n.count('/') == 1 and n.endswith('.go')
+                        if not entry.isfile() or n.startswith('.env') or (n.startswith(
+                                ('frontend/', 'docs/', 'website-docs/', '.git', 'scripts/', 'images/'))
+                                and not root_doc_go):
+                            continue
+                        if n.startswith('/') or '..' in Path(n).parts or '\\' in n:
+                            raise RuntimeError('Unsafe Git source archive path')
+                        data = reference.extractfile(entry).read()
+                        receipt['source_sha256'][n] = hashlib.sha256(data).hexdigest()
+                        tar.addfile(entry, io.BytesIO(data))
+            for n in ([] if source_commit else names):
                 original = root / n
                 source = original.resolve()
                 if not source.is_relative_to(root.resolve()) or original.is_symlink():

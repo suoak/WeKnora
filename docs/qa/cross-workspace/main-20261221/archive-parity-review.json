@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "evidence_kind": "independent local Git archive versus exact Git blob comparison",
+  "source_commit": "7bd5cbb1afc6e9c3d4c8e31518f14f5bb14f68db",
+  "helper_sha256": "9180db714cf49daeab2a4798a5626add63364a0666effd3ce3e5b7688ecbff21",
+  "included_paths": 6201,
+  "missing": 0,
+  "extra": 0,
+  "byte_mismatches": 0,
+  "root_docs_go_files": 2,
+  "env_files_excluded": true,
+  "task_id": "task_626e42f888b7",
+  "dispatch_id": "ctx_eee0ad023e01",
+  "configured_model": "deepseek-v4.1-flash",
+  "upstream_routing_independently_observable": false,
+  "build_or_remote_calls_by_reviewer": false
+}
