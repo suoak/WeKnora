@@ -74,7 +74,12 @@ func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *ty
 	parentTrace, parentInputs := StartWikiInputTrace(initial, "b")
 	require.NotNil(t, parentInputs)
 	require.False(t, parentInputs.broad)
+	// Match wikiPageService.Create's persisted producer identity fields. These
+	// are derived from the genuine operation context, never proof/grant flags.
+	parent.LastEditSource = types.WikiEditSourceFromContext(parentTrace)
+	parent.LastEditorID, _ = types.UserIDFromContext(parentTrace)
 	require.NoError(t, repo.Create(parentTrace, parent))
+	require.Equal(t, types.WikiEditSourcePipeline, parent.LastEditSource)
 	var parentSeal WikiMCPProvenance
 	require.NoError(t, db.Where("page_id=?", parent.ID).Take(&parentSeal).Error)
 	var parentVersions map[string]string
@@ -87,7 +92,10 @@ func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *ty
 	childTrace, childInputs := StartWikiInputTrace(initial, "a", "b")
 	require.NotNil(t, childInputs)
 	require.False(t, childInputs.broad)
+	page.LastEditSource = types.WikiEditSourceFromContext(childTrace)
+	page.LastEditorID, _ = types.UserIDFromContext(childTrace)
 	require.NoError(t, repo.Create(childTrace, page))
+	require.Equal(t, types.WikiEditSourcePipeline, page.LastEditSource)
 	var source types.Knowledge
 	require.NoError(t, db.First(&source, "id='a'").Error)
 	_, err = recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 1, KBID: "generation-kb", ActorID: "owner", OperationID: "generation-trash", Items: []recycle.Selection{{ID: "a", UpdatedAt: source.UpdatedAt}}})
@@ -111,6 +119,8 @@ func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *ty
 	trace, inputTrace := StartWikiInputTrace(work, "b")
 	require.NotNil(t, inputTrace)
 	require.False(t, inputTrace.broad)
+	next.LastEditSource = types.WikiEditSourceFromContext(trace)
+	next.LastEditorID, _ = types.UserIDFromContext(trace)
 	output, err := ParseWikiAssetReconstructionOutput(trace, `{"supported":true,"title":"Subject","aliases":[],"summary":"Current B","markdown":"CURRENT_B Subject"}`)
 	require.NoError(t, err)
 	_, next.Title, next.Aliases, next.Summary, next.Content = output.Values()
@@ -123,6 +133,8 @@ func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *ty
 	require.NoError(t, repo.Create(trace, &next))
 	require.NoError(t, db.Raw("SELECT * FROM wiki_pages WHERE id=?", page.ID).Scan(page).Error)
 	require.Equal(t, 2, page.Version)
+	require.Equal(t, types.WikiEditSourcePipeline, page.LastEditSource)
+	require.Empty(t, page.LastEditorID)
 	var receipts int64
 	require.NoError(t, db.Table("task_pending_ops").Where("scope=? AND op='attested'", types.WikiAssetMetadataAttestationScope).Count(&receipts).Error)
 	require.Positive(t, receipts, "positive evidence must be issued by the actual producer, not synthetic ledger insertion")
