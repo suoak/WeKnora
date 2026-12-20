@@ -15,8 +15,8 @@ test('bound Key scope, delayed reveal isolation, masked Secret, protocol state a
   await dialog.locator('.t-dialog__close').click()
   await openKey(page, 4)
   await chooseClient(page, 'Pi')
-  await expect(dialog).toContainText('指定范围')
-  await expect(dialog).toContainText('1 个知识库')
+  await expect(dialog).toContainText('授权范围：研发空间（1 个知识库）')
+  await expect(page.locator('.personal-key-card[data-key-id="4"]').getByText('指定范围', { exact: true })).toBeVisible()
   api.release()
   await dialog.getByRole('button', { name: '复制完整配置（含密钥）', exact: true }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Bearer synthetic-key-4')
@@ -31,7 +31,7 @@ test('bound Key scope, delayed reveal isolation, masked Secret, protocol state a
     const rpc = route.request().postDataJSON(); rpcMethods.push(rpc.method)
     expect(route.request().headers().authorization).toBe('Bearer synthetic-key-4')
     const result = rpc.method === 'initialize' ? { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'synthetic', version: '1' } }
-      : { tools: ['grep_chunks', 'list_documents', 'list_knowledge_bases', 'read_document', 'search_knowledge', 'wiki_index', 'wiki_read_page', 'wiki_search'].map(name => ({ name })) }
+      : { tools: ['grep_chunks', 'list_documents', 'list_knowledge_bases', 'read_document', 'search_knowledge', 'wiki_index', 'wiki_read_page', 'wiki_search', 'list_writable_knowledge_bases', 'add_document', 'upload_document', 'get_document_processing_status'].map(name => ({ name })) }
     await route.fulfill({ json: { jsonrpc: '2.0', id: rpc.id, result } })
   })
   await dialog.getByRole('button', { name: '验证 MCP 协议', exact: true }).click()
@@ -45,7 +45,8 @@ test('bound Key scope, delayed reveal isolation, masked Secret, protocol state a
   await dialog.locator('.t-dialog__close').click()
   expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('synthetic-key-')
   await openKey(page, 5)
-  await expect(dialog).toContainText('历史固定范围')
+  await expect(page.locator('.personal-key-card[data-key-id="5"]').getByText('历史固定范围', { exact: true })).toBeVisible()
+  await expect(dialog).toContainText('授权范围：研发空间（全部已授权知识库）')
   await dialog.locator('.t-dialog__close').click()
   await page.getByRole('button', { name: '创建个人 Key', exact: true }).click()
   await expect(dialog.getByPlaceholder('例如：个人知识检索')).toBeVisible()
@@ -56,7 +57,7 @@ test('bound Key scope, delayed reveal isolation, masked Secret, protocol state a
   await expect(dialog.locator('.connection-identity')).toHaveAttribute('data-key-id', '100')
   await expect(dialog).not.toContainText('synthetic-key-100')
   const payload = api.mutations[0].body
-  expect(payload).toMatchObject({ name: '新建知识检索 Key', client_type: 'generic', personal_scope_mode: 'dynamic_all', capabilities: ['retrieve', 'enterprise_retrieve'], never_expires: true })
+  expect(payload).toMatchObject({ name: '新建知识检索 Key', client_type: 'generic', personal_scope_mode: 'dynamic_all', capabilities: ['retrieve', 'enterprise_retrieve', 'add_content'], never_expires: true })
   await chooseClient(page, 'Pi')
   await dialog.getByRole('button', { name: '复制完整配置（含密钥）', exact: true }).click()
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Bearer synthetic-key-100')
