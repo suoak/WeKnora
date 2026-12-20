@@ -95,7 +95,9 @@ func TestWikiGenerationMetadataPostgresOwnerControls(t *testing.T) {
 				case "source":
 					require.NoError(t, tx.Exec("UPDATE chunks SET content='ACTUAL_SOURCE_DRIFT' WHERE knowledge_id='b'").Error)
 				case "private":
-					require.NoError(t, tx.Exec("UPDATE knowledge_bases SET private_owner_id='owner' WHERE id=?", page.KnowledgeBaseID).Error)
+					// PrivateOwnerID is a hydrated model field, not a persisted KB
+					// column. Exercise the actual migrated private-owner relation.
+					require.NoError(t, tx.Exec("INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES(?,'owner')", page.KnowledgeBaseID).Error)
 				case "source_lifecycle":
 					require.NoError(t, tx.Exec(`INSERT INTO knowledge_asset_lifecycles(tenant_id,knowledge_id,state,version,updated_at)
  VALUES(1,'b','revoked',1,CURRENT_TIMESTAMP) ON CONFLICT(tenant_id,knowledge_id) DO UPDATE SET state='revoked',version=knowledge_asset_lifecycles.version+1`).Error)
