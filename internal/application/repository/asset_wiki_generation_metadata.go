@@ -10,8 +10,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// Constructed only by the settled-generated repair branch. Never returned,
-// registered, installed in context, or accepted from request/model data.
+// Constructed only at the settled-generated repair branch and the matching
+// private capture verify/recheck boundaries. Never returned, registered,
+// installed in context, or accepted from request/model data.
 type nativeWikiGenerationMetadataOwner struct {
 	capture     *wikiSelectedCapture
 	root        *types.WikiPage

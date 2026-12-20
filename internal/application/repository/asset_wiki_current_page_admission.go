@@ -229,6 +229,32 @@ func (c *wikiSelectedCapture) verify(page *types.WikiPage, allowed map[string]bo
 	if err != nil {
 		return err
 	}
+	// A settled affected generated row needs a NEW synchronous metadata proof
+	// here too. The earlier repair decision returned no selected capability.
+	// This substitutes only its otherwise-circular metadata/page-asset re-entry;
+	// ordinary successes, unaffected/manual rows and unresolved holds keep their
+	// existing admission behavior and the complete source verifier remains below.
+	metadataAdmission := false
+	if page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == "" {
+		affected, err := types.WikiAssetMetadataAffected(c.db, page)
+		if err != nil {
+			return err
+		}
+		if affected {
+			var unresolved int64
+			if err := c.db.Raw("SELECT count(*) FROM knowledge_asset_wiki_holds WHERE tenant_id=? AND page_id=? AND resolved_at IS NULL", page.TenantID, page.ID).Scan(&unresolved).Error; err != nil {
+				return err
+			}
+			if unresolved != 0 {
+				return originalErr
+			}
+			owner := &nativeWikiGenerationMetadataOwner{capture: c, root: page}
+			if err := checkSettledGeneratedWikiMetadata(c.db, page, owner); err != nil {
+				return err
+			}
+			metadataAdmission = true
+		}
+	}
 	physical, err := types.WikiAssetMetadataPhysicalDigest(c.db, "page", page.ID, page.TenantID, page.KnowledgeBaseID)
 	if err != nil {
 		return err
@@ -277,10 +303,18 @@ func (c *wikiSelectedCapture) verify(page *types.WikiPage, allowed map[string]bo
 		return nil
 	}
 	phased = types.WithWikiProducerRestrictedPageReadGuard(c.db.Statement.Context, c.proof.KB, page.ID, guard)
-	err = func() error {
-		defer active.Store(false) // before ANY original-context revalidation, including panic
-		return verifyWikiProof(c.db.WithContext(phased), page, fresh, false, allowed)
-	}()
+	if metadataAdmission {
+		active.Store(false)
+		// Row/hold/private/lifecycle/metadata and independent parents were just
+		// proved in the synchronous compositor. Retain the ordinary full source
+		// verifier, including non-index nonempty refs, on ORIGINAL authority.
+		err = verifyWikiSourceProof(c.db, page, fresh, false, allowed)
+	} else {
+		err = func() error {
+			defer active.Store(false) // before ANY original-context revalidation, including panic
+			return verifyWikiProof(c.db.WithContext(phased), page, fresh, false, allowed)
+		}()
+	}
 	if err != nil {
 		return err
 	}
@@ -322,6 +356,18 @@ func (c *wikiSelectedCapture) recheck(a *wikiSelectedAdmission) error {
 	}
 	if wikiDigest(seal) != a.sealDigest {
 		return ErrWikiMCPInputsChanged
+	}
+	if a.page.LastEditSource == types.WikiEditSourcePipeline && a.page.LastEditorID == "" {
+		affected, err := types.WikiAssetMetadataAffected(c.db, a.page)
+		if err != nil {
+			return err
+		}
+		if affected {
+			owner := &nativeWikiGenerationMetadataOwner{capture: c, root: a.page}
+			if err := checkSettledGeneratedWikiMetadata(c.db, a.page, owner); err != nil {
+				return err
+			}
+		}
 	}
 	if err := types.CheckAssetObservedVersions(c.db); err != nil {
 		return err
