@@ -325,6 +325,9 @@ func (r *wikiPageRepository) DeleteRevisionsByPage(ctx context.Context, pageID s
 	}
 	return r.db.WithContext(ctx).
 		Where("page_id = ? AND edit_source=? AND COALESCE(editor_id,'')=''", pageID, types.WikiEditSourcePipeline).
+		Where(`NOT EXISTS (SELECT 1 FROM knowledge_asset_wiki_holds retained
+ WHERE retained.tenant_id=wiki_page_revisions.tenant_id
+ AND retained.page_id=wiki_page_revisions.page_id)`).
 		Delete(&types.WikiPageRevision{}).Error
 }
 
