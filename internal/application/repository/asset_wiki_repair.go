@@ -45,6 +45,12 @@ func checkSettledGeneratedWikiMetadata(tx *gorm.DB, page *types.WikiPage, owner 
 	if owner == nil || owner.capture == nil || !wikiSamePool(tx.Statement.ConnPool, owner.capture.db.Statement.ConnPool) {
 		return ErrWikiMCPUnverified
 	}
+	if err := tx.Statement.Context.Err(); err != nil {
+		return err
+	}
+	if !owner.started.CompareAndSwap(false, true) {
+		return types.ErrAssetNotVisible
+	}
 	owner.active.Store(true)
 	defer owner.active.Store(false)
 	if err := owner.capture.enter(); err != nil {

@@ -17,6 +17,7 @@ type nativeWikiGenerationMetadataOwner struct {
 	root        *types.WikiPage
 	rootDigest  string
 	proofDigest string
+	started     atomic.Bool
 	active      atomic.Bool
 }
 
@@ -26,11 +27,19 @@ func (o *nativeWikiGenerationMetadataOwner) RevalidateWikiGenerationMetadata(bud
 		return types.ErrAssetNotVisible
 	}
 	c := o.capture
+	if c.db != nil && c.db.Statement != nil && c.db.Statement.Context != nil {
+		if err := c.db.Statement.Context.Err(); err != nil {
+			return err
+		}
+	}
 	if c.db == nil || c.db.Statement == nil || !wikiSamePool(c.db.Statement.ConnPool, budgetDB.Statement.ConnPool) ||
 		!c.authority.MatchesOriginal(c.db.Statement.Context) || page.TenantID != o.root.TenantID ||
 		page.KnowledgeBaseID != o.root.KnowledgeBaseID || page.DeletedAt.Valid ||
 		page.LastEditSource != types.WikiEditSourcePipeline || page.LastEditorID != "" {
 		return types.ErrAssetNotVisible
+	}
+	if len(page.SourceRefs) == 0 && page.PageType != types.WikiPageTypeIndex {
+		return ErrWikiMCPUnverified
 	}
 	if _, owned := c.db.Statement.ConnPool.(gorm.TxCommitter); !owned {
 		return types.ErrAssetNotVisible
