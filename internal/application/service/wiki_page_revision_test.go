@@ -24,6 +24,13 @@ func newWikiRevisionTestService(t *testing.T) (context.Context, wikiRevisionTest
 	require.NoError(t, db.AutoMigrate(
 		&types.KnowledgeBase{}, &types.WikiFolder{}, &types.WikiPage{}, &types.WikiPageRevision{},
 	))
+	// Partial fixture: retention schema matches formal SQLite 003069.
+	require.NoError(t, db.Exec(`CREATE TABLE knowledge_asset_wiki_holds (
+ tenant_id BIGINT NOT NULL, page_id VARCHAR(36) NOT NULL, trash_record_id VARCHAR(36) NOT NULL,
+ knowledge_id VARCHAR(36) NOT NULL, page_version INTEGER NOT NULL,
+ created_at DATETIME NOT NULL, resolved_at DATETIME,
+ PRIMARY KEY(tenant_id,page_id,trash_record_id)
+);`).Error)
 	repo := repository.NewWikiPageRepository(db)
 	svc := NewWikiPageService(repo, nil, nil, nil, nil, nil)
 	return context.Background(), wikiRevisionTestHarness{svc: svc}, db

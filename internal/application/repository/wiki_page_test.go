@@ -120,6 +120,13 @@ func setupWikiPagesTestDB(t *testing.T) *gorm.DB {
 	require.NoError(t, db.Exec(wikiPagesTestDDL).Error)
 	require.NoError(t, db.Exec(`CREATE TABLE IF NOT EXISTS knowledge_bases (id TEXT PRIMARY KEY,
  tenant_id BIGINT, wiki_config TEXT, deleted_at DATETIME)`).Error)
+	// Partial fixture: retention schema matches formal SQLite 003069.
+	require.NoError(t, db.Exec(`CREATE TABLE knowledge_asset_wiki_holds (
+ tenant_id BIGINT NOT NULL, page_id VARCHAR(36) NOT NULL, trash_record_id VARCHAR(36) NOT NULL,
+ knowledge_id VARCHAR(36) NOT NULL, page_version INTEGER NOT NULL,
+ created_at DATETIME NOT NULL, resolved_at DATETIME,
+ PRIMARY KEY(tenant_id,page_id,trash_record_id)
+);`).Error)
 	require.NoError(t, db.Exec(wikiFoldersTestDDL).Error)
 	require.NoError(t, db.Exec(wikiPageIssuesTestDDL).Error)
 	for _, stmt := range strings.Split(strings.TrimSpace(wikiPageRevisionsTestDDL), ";") {
