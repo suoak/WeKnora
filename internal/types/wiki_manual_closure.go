@@ -685,7 +685,7 @@ LIMIT 2`
 	q := `"` + alias + `"`
 	mp := prefix + "mp"
 	man := prefix + "man"
-	expr := fmt.Sprintf(`EXISTS(SELECT 1 FROM jsonb_array_elements(?::jsonb) %[1]s
+	expr := fmt.Sprintf(`EXISTS(SELECT 1 FROM jsonb_array_elements((?::text)::jsonb) %[1]s
 WHERE %[1]s->>0=%[2]s.id
  AND %[1]s->>1=%[2]s.tenant_id::text
  AND %[1]s->>2=%[2]s.knowledge_base_id
