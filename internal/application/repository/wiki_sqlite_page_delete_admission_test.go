@@ -164,6 +164,15 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 				require.NoError(t, db.Raw("SELECT generation FROM document_access_epochs WHERE knowledge_id='b'").Scan(&epoch).Error)
 				require.Equal(t, originalEpoch, epoch, "callback source/epoch mutations must rollback too")
 			}
+			if mode == "inherited_output" {
+				// The pre-existing exact canonical protected snapshot can remain a
+				// valid observation after soft deletion. It must not be erased:
+				// an epoch-only change must still invalidate that ORIGINAL ledger.
+				require.NoError(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
+				require.NoError(t, db.Exec("UPDATE document_access_epochs SET generation=generation+1 WHERE knowledge_id='b'").Error)
+				require.Error(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
+				require.NoError(t, types.CheckLegacyReadScope(db.WithContext(wikiDeleteFixtureWeb())))
+			}
 		})
 	}
 }
@@ -227,15 +236,6 @@ func TestWikiSQLiteDeleteGenuineStagedEpochBinding(t *testing.T) {
 					}
 					observed = types.CheckWikiMetadataStagedSourceEpochs(view, current, versions, epochs)
 					return observed
-				}
-				if mode == "inherited_output" {
-					// The pre-existing exact canonical protected snapshot can remain a
-					// valid observation after soft deletion. It must not be erased:
-					// an epoch-only change must still invalidate that ORIGINAL ledger.
-					require.NoError(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
-					require.NoError(t, db.Exec("UPDATE document_access_epochs SET generation=generation+1 WHERE knowledge_id='b'").Error)
-					require.Error(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
-					require.NoError(t, types.CheckLegacyReadScope(db.WithContext(wikiDeleteFixtureWeb())))
 				}
 				prepared, err := types.PrepareWikiAssetMetadataRead(tx.WithContext(types.WithWikiMetadataWriteRead(scoped)).Model(&types.WikiPage{}).Where("id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, page.TenantID, page.KnowledgeBaseID), "wiki_pages", ordinary, ordinary)
 				if err != nil {
