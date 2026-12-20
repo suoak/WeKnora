@@ -211,7 +211,7 @@ func (o *nativePGBrowserCandidateOwner) VerifyNativePGBrowserCandidate(db *gorm.
 	if manual {
 		verifyDB = source
 	}
-	if err := verifyWikiProof(verifyDB, page, o.proof, false, nil); err != nil {
+	if err := verifyWikiProofWithSealReader(verifyDB, page, o.proof, false, nil, readPGBrowserCandidateSeal); err != nil {
 		return err
 	}
 	if page.ParentSlug != "" {
