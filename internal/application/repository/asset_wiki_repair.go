@@ -95,7 +95,10 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 		}
 		if affected {
 			var err error
-			if (tx.Name() == "sqlite" || tx.Name() == "postgres") && page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == "" {
+			// Only selected PG generation owns the capture required by the
+			// native verifier. Ordinary preserving/queue callers retain their
+			// existing receipt-attestation path when no capture was issued.
+			if (tx.Name() == "sqlite" || tx.Name() == "postgres" && capture != nil) && page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == "" {
 				owner := newNativeWikiGenerationMetadataOwner(capture, page)
 				err = checkSettledGeneratedWikiMetadata(tx, page, owner)
 			} else {
