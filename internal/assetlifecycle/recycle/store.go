@@ -104,6 +104,20 @@ func operationID(request, knowledgeID string) string {
 // first, then commits soft visibility and lifecycle/audit events atomically.
 // It does not call any destructive deletion service or adjust physical quota.
 func (s *Store) Trash(ctx context.Context, c TrashCommand) ([]TrashRecord, error) {
+	return s.trash(ctx, c, false)
+}
+
+// TrashManagedFeishuLocal is the fixed service composition's retained local
+// operation, not a source/publisher grant. Its private issuer independently
+// binds the actual recovery record, current publication and exact CAS.
+func (s *Store) TrashManagedFeishuLocal(ctx context.Context, c TrashCommand) ([]TrashRecord, error) {
+	if c.Cause != "" && c.Cause != assetlifecycle.UserTrash {
+		return nil, ErrIncomplete
+	}
+	return s.trash(ctx, c, true)
+}
+
+func (s *Store) trash(ctx context.Context, c TrashCommand, managedLocal bool) ([]TrashRecord, error) {
 	if c.Cause == "" {
 		c.Cause = assetlifecycle.UserTrash
 	}
@@ -293,6 +307,11 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			stamp, err := knowledgeTimestampCAS(tx, c.TenantID, item.ID, item.UpdatedAt)
 			if err != nil {
 				return err
+			}
+			if managedLocal {
+				if err := issueManagedFeishuTrash(tx, c, item, record); err != nil {
+					return err
+				}
 			}
 			changed := tx.Table("knowledges").Where("id=? AND tenant_id=? AND deleted_at IS NULL AND updated_at=?",
 				item.ID, c.TenantID, stamp).Updates(map[string]any{"deleted_at": record.TrashedAt})

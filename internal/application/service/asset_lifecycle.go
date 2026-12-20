@@ -179,8 +179,28 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 			}
 			return nil
 		}
+		managed, err := repository.ManagedFeishuTrashSelection(tx, ids)
+		if err != nil {
+			return err
+		}
+		if managed {
+			if err := s.checkManagedFeishuTrashProfile(ctx, rows); err != nil {
+				return err
+			}
+			if err := repository.CheckManagedFeishuTrashLocalStorage(tx, ids); err != nil {
+				return err
+			}
+			if err := repository.LockManagedFeishuTrashSources(tx, rows[0].TenantID, rows[0].KnowledgeBaseID, ids); err != nil {
+				return err
+			}
+		}
 		if err := lockAssetOperation(ctx, tx, refs); err != nil {
 			return err
+		}
+		if managed {
+			if err := repository.LockManagedFeishuTrashLocalStorage(tx, ids); err != nil {
+				return err
+			}
 		}
 		grant, err := access.NewResourceAuthorizer(s.transactionLoader(tx)).
 			AuthorizeBatch(ctx, types.ResourceTrash, refs)
@@ -227,7 +247,12 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 		if err := grant.Require(ctx, types.ResourceTrash, refs); err != nil {
 			return err
 		}
-		records, err := recycle.New(tx).Trash(ctx, command)
+		var records []recycle.TrashRecord
+		if managed {
+			records, err = recycle.New(tx).TrashManagedFeishuLocal(ctx, command)
+		} else {
+			records, err = recycle.New(tx).Trash(ctx, command)
+		}
 		if err != nil {
 			return err
 		}
@@ -272,6 +297,37 @@ WHERE tenant_id=? AND knowledge_id=?),0)`, row.TenantID, row.ID).Scan(&version).
 	}
 	dispatchAssetWikiRepairs(ctx, s.db, s.task)
 	return results, nil
+}
+
+// This first managed admission supports only the proven native, unkeyed,
+// same-caller local graph. The existing authorizer remains authoritative;
+// unsupported managed profiles are refused, never stripped or downgraded.
+func (s *AssetLifecycleService) checkManagedFeishuTrashProfile(ctx context.Context, rows []types.Knowledge) error {
+	if s == nil || s.access == nil || s.db == nil || s.access.db != s.db ||
+		s.access.document == nil || s.access.document.enabled || s.access.document.reader != nil ||
+		s.access.shares != nil || s.access.agents != nil || s.access.portal != nil || ctx == nil || len(rows) == 0 {
+		return repository.ErrManagedFeishuTrashUnsupported
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	principal, pok := ctx.Value(types.PrincipalContextKey).(types.Principal)
+	caller, cok := ctx.Value(types.CallerContextKey).(types.Caller)
+	tenant, tok := ctx.Value(types.TenantIDContextKey).(uint64)
+	if !pok || !cok || !tok || principal.Type != types.PrincipalWebUser || principal.ID == "" || types.IsSyntheticUserID(principal.ID) ||
+		caller.UserID != principal.ID || caller.TenantID == 0 || tenant != caller.TenantID || !caller.Role.IsValid() ||
+		ctx.Value(types.TenantAPIKeyScopeContextKey) != nil || ctx.Value(assetSourceMaintenanceKey{}) != nil || ctx.Value(knowledgeCleanupKey{}) != nil ||
+		ctx.Value(types.WebWorkspaceAccessContextKey) != nil || ctx.Value(types.WebKnowledgeAccessContextKey) != nil {
+		return repository.ErrManagedFeishuTrashUnsupported
+	}
+	seen := map[string]bool{}
+	for _, row := range rows {
+		if row.ID == "" || seen[row.ID] || row.TenantID != caller.TenantID || row.KnowledgeBaseID == "" || row.KnowledgeBaseID != rows[0].KnowledgeBaseID {
+			return repository.ErrManagedFeishuTrashUnsupported
+		}
+		seen[row.ID] = true
+	}
+	return repository.CheckManagedFeishuTrashRoots(s.db, s.access.keys, s.tenants)
 }
 
 func lockAssetOperation(ctx context.Context, tx *gorm.DB, refs []access.ResourceRef) error {
