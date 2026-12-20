@@ -25,6 +25,9 @@ func CheckWikiMetadataStagedSourceEpochs(db *gorm.DB, page *WikiPage, versions m
 	if !ok || s == nil || s.owner == nil || s.proof == nil || s.proof.receipt == nil {
 		return ErrAssetNotVisible
 	}
+	if owner, ok := db.Statement.Context.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot); !ok || owner != s.owner {
+		return ErrAssetNotVisible
+	}
 	for id, version := range versions {
 		epoch, present := epochs[id]
 		generation, err := strconv.ParseUint(epoch[2], 10, 64)
