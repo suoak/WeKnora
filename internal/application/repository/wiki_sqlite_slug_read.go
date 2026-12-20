@@ -31,7 +31,7 @@ func (r *wikiPageRepository) getBySlugOwnedRead(ctx context.Context, kbID, slug 
 	// Deny-only profile validation prevents copying an issued, selected, staged
 	// or native operation capability into a newly created ordinary snapshot.
 	// Non-plain profiles continue through their original checked entrypoint.
-	if err := types.CheckNativeWikiNamespaceNPlainContext(ctx); err != nil {
+	if err := types.CheckWikiOrdinaryReadContext(ctx); err != nil {
 		return nil, nil, false
 	}
 	var buffered types.WikiPage
