@@ -33,15 +33,16 @@ func CheckManagedFeishuTrashRoots(root *gorm.DB, keys, tenants any) error {
 }
 
 type managedTrashBinding struct {
-	ID, KB, Channel, Source, External, Resource, ResourceKnowledge, ResourceSource, ResourceExternal string
-	Current, Active, State, AttemptStatus, AttemptResource                                           string
-	Tenant, ResourceTenant                                                                           uint64
-	Generation, AttemptGeneration                                                                    int64
+	ID, KB, Channel, Source, External, Resource, ResourceKnowledge, ResourceKB, ResourceSource, ResourceExternal string
+	Current, Active, State, AttemptStatus, AttemptResource                                                       string
+	Tenant, ResourceTenant                                                                                       uint64
+	Generation, AttemptGeneration                                                                                int64
 }
 
 const managedTrashDiscovery = `SELECT k.id,k.tenant_id AS tenant,k.knowledge_base_id AS kb,k.channel,
 COALESCE(k.metadata->>'datasource_id','') AS source,COALESCE(k.metadata->>'external_id','') AS external,
 COALESCE(r.id,'') AS resource,COALESCE(r.knowledge_id,'') AS resource_knowledge,
+COALESCE(r.knowledge_base_id,'') AS resource_kb,
 COALESCE(r.data_source_id,'') AS resource_source,COALESCE(r.external_id,'') AS resource_external,
 COALESCE(r.tenant_id,0) AS resource_tenant,COALESCE(r.current_attempt,'') AS current,
 COALESCE(r.active_attempt,'') AS active,COALESCE(r.state,'') AS state,COALESCE(r.generation,0) AS generation,
@@ -102,7 +103,7 @@ func ManagedFeishuTrashSelection(tx *gorm.DB, ids []string) (bool, error) {
 }
 
 func validManagedTrashBinding(row managedTrashBinding, tenant uint64, kb string) bool {
-	return row.Tenant == tenant && row.ResourceTenant == tenant && row.KB == kb && legacySourceKind(row.Channel) &&
+	return row.Tenant == tenant && row.ResourceTenant == tenant && row.KB == kb && row.ResourceKB == kb && legacySourceKind(row.Channel) &&
 		row.Resource != "" && row.ResourceKnowledge == row.ID && row.Source != "" && row.External != "" &&
 		row.Source == row.ResourceSource && row.External == row.ResourceExternal && row.State == "active" &&
 		row.Current != "" && row.Current == row.Active && row.AttemptStatus == "published" &&
@@ -206,13 +207,16 @@ func CheckManagedFeishuTrashLocalStorage(tx *gorm.DB, ids []string) error {
 func LockManagedFeishuTrashLocalStorage(tx *gorm.DB, ids []string) error {
 	var locked []string
 	if err := tx.Raw(`SELECT r.id FROM resources r WHERE EXISTS(SELECT 1 FROM resource_bindings b
-WHERE b.resource_id=r.id AND b.owner_type='knowledge' AND b.owner_id IN ?) ORDER BY r.id FOR UPDATE`, ids).Scan(&locked).Error; err != nil {
+JOIN knowledges k ON k.id=b.owner_id AND k.tenant_id=b.tenant_id
+WHERE b.resource_id=r.id AND r.tenant_id=k.tenant_id AND b.owner_type='knowledge'
+AND k.id IN ?) ORDER BY r.id FOR UPDATE`, ids).Scan(&locked).Error; err != nil {
 		return err
 	}
 	locked = nil
 	if err := tx.Raw(`SELECT sb.id FROM storage_backends sb WHERE EXISTS(SELECT 1 FROM resources r
-JOIN resource_bindings b ON b.resource_id=r.id WHERE r.storage_backend_id=sb.id
-AND b.owner_type='knowledge' AND b.owner_id IN ?) ORDER BY sb.id FOR SHARE`, ids).Scan(&locked).Error; err != nil {
+JOIN resource_bindings b ON b.resource_id=r.id JOIN knowledges k ON k.id=b.owner_id AND k.tenant_id=b.tenant_id
+WHERE r.storage_backend_id=sb.id AND r.tenant_id=k.tenant_id AND sb.tenant_id=k.tenant_id
+AND b.owner_type='knowledge' AND k.id IN ?) ORDER BY sb.id FOR SHARE`, ids).Scan(&locked).Error; err != nil {
 		return err
 	}
 	return CheckManagedFeishuTrashLocalStorage(tx, ids)
