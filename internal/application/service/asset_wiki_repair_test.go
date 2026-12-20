@@ -428,6 +428,20 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				require.NotContains(t, message.Content, "PRIVATE_INVALID_SOURCE_A_TITLE")
 				require.NotContains(t, message.Content, old.Slug)
 			}
+			if mode == "unsupported" {
+				// The unsupported retry deliberately changes B. Renew this independent
+				// B-only control through the actual producer path before browser proof;
+				// its prior seal must continue to refuse the changed source version.
+				healthyWork, proofErr := svc.personalWikiProofContext(ctx, "public-two", "other-current")
+				require.NoError(t, proofErr)
+				healthyTrace, _ := repository.StartWikiInputTrace(healthyWork, "other-current")
+				renewed := *healthy
+				current, writeErr := svc.wikiService.CreatePage(healthyTrace, &renewed)
+				require.NoError(t, writeErr)
+				require.Equal(t, healthy.ID, current.ID)
+				require.Equal(t, healthy.Content, current.Content)
+				require.Equal(t, healthy.SourceRefs, current.SourceRefs)
+			}
 			var page types.WikiPage
 			if mode == "revoked" || mode == "revocation_rejoin" {
 				require.ErrorIs(t, db.First(&page, "id=?", old.ID).Error, gorm.ErrRecordNotFound,
