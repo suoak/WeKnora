@@ -156,7 +156,7 @@ type promotedWikiGenerationMetadataOwner struct {
 }
 
 func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
-	for _, mode := range []string{"healthy", "nil_owner", "foreign_owner", "promoted_owner", "expired_owner", "replay", "pool", "page", "tenant", "kb", "version", "empty_refs", "missing_receipt", "corrupted_receipt", "source", "epoch", "incarnation", "navigation", "parent_source", "parent_hold", "unresolved_hold", "hold_identity", "source_revoked", "source_versions", "source_set", "operational", "cancel", "proof_cancel", "proof_cancel_during_source", "deadline", "parent_oversize_header", "source_asset", "capture_source_asset", "capture_missing_seal"} {
+	for _, mode := range []string{"healthy", "nil_owner", "foreign_owner", "promoted_owner", "expired_owner", "replay", "pool", "page", "tenant", "kb", "version", "empty_refs", "missing_receipt", "corrupted_receipt", "source", "epoch", "incarnation", "navigation", "parent_source", "parent_hold", "unresolved_hold", "hold_identity", "source_revoked", "source_versions", "source_set", "operational", "cancel", "proof_cancel", "proof_cancel_during_source", "deadline", "parent_oversize_header", "source_asset", "capture_source_asset", "capture_missing_seal", "operational_cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			db, ctx, page := wikiGenerationMetadataFixture(t)
 			failure := errors.New("generation proof operational dependency")
@@ -268,7 +268,7 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 					}
 					return checkSettledGeneratedWikiMetadata(tx, page, owner)
 				}
-				if mode == "nil_owner" || mode == "foreign_owner" || mode == "promoted_owner" || mode == "expired_owner" || mode == "pool" || mode == "cancel" || mode == "proof_cancel" || mode == "deadline" || mode == "empty_refs" || mode == "source_versions" || mode == "source_set" || mode == "proof_cancel_during_source" || mode == "parent_oversize_header" {
+				if mode == "nil_owner" || mode == "foreign_owner" || mode == "promoted_owner" || mode == "expired_owner" || mode == "pool" || mode == "cancel" || mode == "proof_cancel" || mode == "deadline" || mode == "empty_refs" || mode == "source_versions" || mode == "source_set" || mode == "proof_cancel_during_source" || mode == "parent_oversize_header" || mode == "operational_cancel" {
 					return types.WithWikiAssetMetadataSnapshot(tx.Statement.Context, tx, func(scoped context.Context) error {
 						return types.RunWikiMetadataInputProof(tx.WithContext(scoped), func(budget *gorm.DB) error {
 							var native types.NativeWikiGenerationMetadataOwner = owner
@@ -323,6 +323,22 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 								}
 								defer tx.Callback().Row().Remove(callback)
 								return owner.RevalidateWikiGenerationMetadata(budget.WithContext(proofCtx), page, nil)
+							case "operational_cancel":
+								owner.active.Store(true)
+								defer owner.active.Store(false)
+								proofCtx, cancel := context.WithCancel(budget.Statement.Context)
+								defer cancel()
+								callback := "generation_operational_cancel"
+								if err := tx.Callback().Row().Before("gorm:row").Register(callback, func(db *gorm.DB) {
+									if strings.Contains(db.Statement.SQL.String(), "wiki_mcp_provenance") {
+										cancel()
+										db.AddError(errors.Join(failure, context.Canceled))
+									}
+								}); err != nil {
+									return err
+								}
+								defer tx.Callback().Row().Remove(callback)
+								return owner.RevalidateWikiGenerationMetadata(budget.WithContext(proofCtx), page, nil)
 							case "cancel", "proof_cancel", "deadline":
 								owner.active.Store(true)
 								defer owner.active.Store(false)
@@ -347,13 +363,13 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 			} else {
 				require.Error(t, err, "a denied producer/receipt/parent must never attest")
 			}
-			if mode == "operational" {
+			if mode == "operational" || mode == "operational_cancel" {
 				require.ErrorIs(t, err, failure)
 			}
 			if mode == "empty_refs" {
 				require.ErrorIs(t, err, ErrWikiMCPUnverified)
 			}
-			if mode == "cancel" || mode == "proof_cancel" || mode == "proof_cancel_during_source" {
+			if mode == "cancel" || mode == "proof_cancel" || mode == "proof_cancel_during_source" || mode == "operational_cancel" {
 				require.ErrorIs(t, err, context.Canceled)
 			}
 			if mode == "deadline" {
