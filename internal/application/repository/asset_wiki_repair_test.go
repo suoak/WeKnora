@@ -396,7 +396,12 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 		`{"supported":true,"title":"Reduced","aliases":[],"summary":"Current reduced source","markdown":"FRESH_B_ONLY_BODY"}`)
 	require.NoError(t, repo.Create(traceB, &next))
 	var page types.WikiPage
-	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
+	require.ErrorIs(t, db.First(&page, "id=?", shared.ID).Error, gorm.ErrRecordNotFound,
+		"unowned ORM must still refuse affected current metadata")
+	observed, err := repo.GetBySlug(types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("C", 99))), "public-kb", shared.Slug)
+	require.NoError(t, err)
+	require.Equal(t, shared.ID, observed.ID)
+	page = *observed
 	require.Equal(t, "FRESH_B_ONLY_BODY", page.Content)
 	var seal repository.WikiMCPProvenance
 	require.NoError(t, db.First(&seal, "page_id=?", shared.ID).Error)
@@ -440,7 +445,13 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
 		return repository.ReconcileRestoredAssetWiki(ctx, tx, 99, "public-kb", source.ID)
 	}))
-	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
+	var bareAfterRestore types.WikiPage
+	require.ErrorIs(t, db.First(&bareAfterRestore, "id=?", shared.ID).Error, gorm.ErrRecordNotFound,
+		"restore alone must not grant unowned affected-row inspection")
+	observed, err = repo.GetBySlug(types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("C", 99))), "public-kb", shared.Slug)
+	require.NoError(t, err)
+	require.Equal(t, shared.ID, observed.ID)
+	page = *observed
 	require.Equal(t, "FRESH_B_ONLY_BODY", page.Content, "the current B-only page stays readable until fresh A+B "+
 		"reconstruction commits")
 	fresh, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-kb", source.ID)
@@ -453,7 +464,16 @@ func TestAssetWikiReducedContributorsAndRestoredSource(t *testing.T) {
 	final.Content = "FRESH_RECONSTRUCTED_A_AND_B"
 	traceBoth, _ := repository.StartWikiInputTrace(fresh, restored[0].Sources...)
 	require.NoError(t, repo.Create(traceBoth, &final))
-	require.NoError(t, db.First(&page, "id=?", shared.ID).Error)
+	affected, err := types.WikiAssetMetadataAffected(db, &final)
+	require.NoError(t, err)
+	if affected {
+		var bareAfterRejoin types.WikiPage
+		require.ErrorIs(t, db.First(&bareAfterRejoin, "id=?", shared.ID).Error, gorm.ErrRecordNotFound)
+	}
+	observed, err = repo.GetBySlug(types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("C", 99))), "public-kb", shared.Slug)
+	require.NoError(t, err)
+	require.Equal(t, shared.ID, observed.ID)
+	page = *observed
 	require.Equal(t, 3, page.Version)
 	require.Equal(t, "FRESH_RECONSTRUCTED_A_AND_B", page.Content)
 }
