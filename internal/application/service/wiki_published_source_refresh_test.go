@@ -23,6 +23,14 @@ func wikiPublishedSourceRefreshFixture(
 func wikiPublishedSourceFixtureInputs(t *testing.T, other bool, prepare func(*gorm.DB), changeAfterSeal bool,
 	configure ...func(*types.WikiPage),
 ) (*gorm.DB, *wikiIngestService, *types.WikiPage) {
+	return wikiPublishedSourceFixtureSchema(t, other, prepare, changeAfterSeal, false, configure...)
+}
+
+// Native-schema acceptance must not rebuild the revision table and discard
+// formal migration triggers. Existing callers retain their original fixture.
+func wikiPublishedSourceFixtureSchema(t *testing.T, other bool, prepare func(*gorm.DB), changeAfterSeal, nativeSchema bool,
+	configure ...func(*types.WikiPage),
+) (*gorm.DB, *wikiIngestService, *types.WikiPage) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "")
@@ -43,7 +51,11 @@ func wikiPublishedSourceFixtureInputs(t *testing.T, other bool, prepare func(*go
 			"synthetic input current B B_CURRENT_ALIAS", "other-current").Error)
 	}
 	db := types.EnableLegacyReadGuards(f.DB)
-	require.NoError(t, db.AutoMigrate(&types.WikiPageRevision{}))
+	if nativeSchema {
+		assertWikiAssetDeleteNativeSchema(t, db, "before_producer")
+	} else {
+		require.NoError(t, db.AutoMigrate(&types.WikiPageRevision{}))
+	}
 	if prepare != nil {
 		prepare(db)
 	}

@@ -2,6 +2,12 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
@@ -18,11 +24,8 @@ import (
 func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 	t.Run("healthy", func(t *testing.T) {
 		t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false") // isolated real SQLite only
-		db, ingest, original := wikiPublishedSourceFixtureInputs(t, true, nil, false)
-		var revisionGuard int64
-		require.NoError(t, db.Raw("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='knowledge_asset_wiki_revision_delete'").Scan(&revisionGuard).Error)
-		t.Logf("SERVICE_DELETE_SCHEMA revision_delete_trigger=%d", revisionGuard)
-		require.EqualValues(t, 1, revisionGuard, "real migrated native history-retention guard must survive fixture setup")
+		db, ingest, original := wikiPublishedSourceFixtureSchema(t, true, nil, false, true)
+		assertWikiAssetDeleteNativeSchema(t, db, "fixture_complete")
 		db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
 		db, err := types.EnableAssetLifecycleGuards(db)
 		require.NoError(t, err)
@@ -133,6 +136,7 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		var revisionsBefore int64
 		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&revisionsBefore).Error)
 		require.Positive(t, revisionsBefore)
+		assertWikiAssetDeleteNativeSchema(t, db, "before_delete")
 		t.Log("SERVICE_DELETE_GENUINE_STAGE affected_read_backlink_history_hold_ready")
 		deleteErr := pages.DeletePage(web(), kb, targetSlug)
 		if deleteErr != nil {
@@ -173,4 +177,54 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		require.Empty(t, denied.ID)
 		require.Empty(t, denied.Title)
 	})
+}
+
+// Bounded schema metadata only. Never restore triggers or repair schema here:
+// these definitions must be supplied by the real formal migrations.
+func assertWikiAssetDeleteNativeSchema(t *testing.T, db *gorm.DB, phase string) {
+	t.Helper()
+	root, err := os.Getwd()
+	require.NoError(t, err)
+	for {
+		if _, err := os.Stat(filepath.Join(root, "go.mod")); err == nil {
+			break
+		}
+		parent := filepath.Dir(root)
+		require.NotEqual(t, root, parent)
+		root = parent
+	}
+	formal, err := os.ReadFile(filepath.Join(root, "migrations", "sqlite", "003071_knowledge_asset_wiki_guard.up.sql"))
+	require.NoError(t, err)
+	canonical := func(sql string) string {
+		return strings.Join(strings.Fields(strings.TrimSuffix(strings.TrimSpace(sql), ";")), " ")
+	}
+	matches := regexp.MustCompile(`(?s)CREATE TRIGGER ([a-z_]+)\b.*?END;`).FindAllStringSubmatch(string(formal), -1)
+	require.Len(t, matches, 8)
+	expected := map[string]string{}
+	var names []string
+	for _, match := range matches {
+		expected[match[1]] = canonical(match[0])
+		names = append(names, match[1])
+	}
+	sort.Strings(names)
+	var guards []struct{ Name, SQL string }
+	require.NoError(t, db.Raw("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name IN ? AND length(sql)<=32768 ORDER BY name LIMIT 9", names).Scan(&guards).Error)
+	require.Len(t, guards, len(names), "all formal native page/revision/hold guards must exist")
+	for _, guard := range guards {
+		actual := canonical(guard.SQL)
+		require.Equal(t, expected[guard.Name], actual, "native trigger definition must match formal migration")
+		t.Logf("SERVICE_DELETE_NATIVE_SCHEMA phase=%s trigger=%s sha256=%x", phase, guard.Name, sha256.Sum256([]byte(actual)))
+	}
+	var version int
+	var dirty bool
+	require.NoError(t, db.Raw("SELECT version,dirty FROM schema_migrations").Row().Scan(&version, &dirty))
+	require.Equal(t, 3072, version)
+	require.False(t, dirty)
+	var tables []struct{ Name, SQL string }
+	require.NoError(t, db.Raw("SELECT name,sql FROM sqlite_master WHERE type='table' AND name IN ('wiki_pages','wiki_page_revisions','knowledge_asset_wiki_holds') AND length(sql)<=65536 ORDER BY name LIMIT 4").Scan(&tables).Error)
+	require.Len(t, tables, 3)
+	for _, table := range tables {
+		t.Logf("SERVICE_DELETE_NATIVE_SCHEMA phase=%s table=%s sha256=%x", phase, table.Name, sha256.Sum256([]byte(canonical(table.SQL))))
+	}
+	t.Logf("SERVICE_DELETE_NATIVE_SCHEMA phase=%s version=%d dirty=%t formal_sha256=%x", phase, version, dirty, sha256.Sum256(formal))
 }
