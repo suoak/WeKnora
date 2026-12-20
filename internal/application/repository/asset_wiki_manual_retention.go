@@ -31,7 +31,8 @@ func WithRegenerableWikiPageDelete(
 	if wikiOrdinarySQLiteDelete(ctx, r.db) {
 		ctx = types.WithAssetReadScope(ctx)
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	admitted := false
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current types.WikiPage
 		admission, err := readWikiPageForDelete(tx, expected, &current)
 		if err != nil {
@@ -40,6 +41,7 @@ func WithRegenerableWikiPageDelete(
 			}
 			return err
 		}
+		admitted = admission != nil
 		if current.Version != expected.Version || current.BodyDependencyETag() != expected.BodyDependencyETag() {
 			return ErrWikiPageConflict
 		}
@@ -67,4 +69,10 @@ func WithRegenerableWikiPageDelete(
 		}
 		return admission.finish(tx)
 	})
+	if admitted && err != nil && ctx.Err() != nil {
+		// Preserve an operational/commit cause alongside concurrent caller
+		// cancellation; neither cause may disappear behind the other.
+		return errors.Join(err, ctx.Err())
+	}
+	return err
 }
