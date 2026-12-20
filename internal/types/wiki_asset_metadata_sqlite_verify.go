@@ -35,6 +35,10 @@ func wikiSQLiteVerifyMetadataWork(db *gorm.DB, p *WikiPage, budget *wikiMetadata
 // rowReserved is private budget bookkeeping only: the selection loader must
 // reserve the exact physical header size BEFORE hydrating a candidate body.
 func wikiSQLiteVerifyMetadataReserved(db *gorm.DB, p *WikiPage, budget *wikiMetadataProofBudget, countCandidate, rowReserved bool) (proof *wikiSQLiteMetadataProof, verifyErr error) {
+	return wikiSQLiteVerifyMetadataReservedMode(db, p, budget, countCandidate, rowReserved, nil)
+}
+
+func wikiSQLiteVerifyMetadataReservedMode(db *gorm.DB, p *WikiPage, budget *wikiMetadataProofBudget, countCandidate, rowReserved bool, generation *wikiGenerationMetadataMode) (proof *wikiSQLiteMetadataProof, verifyErr error) {
 	if db == nil || db.Statement == nil || db.Statement.Context == nil || p == nil || budget == nil {
 		return nil, ErrAssetNotVisible
 	}
@@ -141,6 +145,14 @@ func wikiSQLiteVerifyMetadataReserved(db *gorm.DB, p *WikiPage, budget *wikiMeta
 			return nil, ErrAssetNotVisible
 		}
 	}
+	if generation != nil {
+		if err := generation.holds(db, p, r); err != nil {
+			return nil, err
+		}
+		if err := generation.revalidate(db, p, r.SourceVersions); err != nil {
+			return nil, err
+		}
+	}
 	// Reconstruct original caller document authority independently of a
 	// page-only browser capability; retain every other context key and ledger.
 	ctx := context.WithValue(db.Statement.Context, wikiVerifiedReadKey{}, wikiVerifiedRead{})
@@ -155,8 +167,10 @@ func wikiSQLiteVerifyMetadataReserved(db *gorm.DB, p *WikiPage, budget *wikiMeta
 		if err := CheckAssetDocumentRead(documents, id, p.KnowledgeBaseID); err != nil {
 			return nil, err
 		}
-		if err := CheckLegacySourceRead(documents, id, p.KnowledgeBaseID); err != nil {
-			return nil, err
+		if generation == nil {
+			if err := CheckLegacySourceRead(documents, id, p.KnowledgeBaseID); err != nil {
+				return nil, err
+			}
 		}
 		var current struct {
 			Tenant                      uint64

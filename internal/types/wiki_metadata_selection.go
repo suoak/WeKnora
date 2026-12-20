@@ -344,6 +344,12 @@ func PrepareWikiAssetMetadataRead(query *gorm.DB, alias string, ordinary func(*g
 func wikiMetadataVerifyTree(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetadataProof, owner *wikiMetadataSnapshot,
 	ordinary func(*gorm.DB, *WikiPage) error, path map[string]bool,
 ) error {
+	return wikiMetadataVerifyTreeMode(db, page, proof, owner, ordinary, path, nil)
+}
+
+func wikiMetadataVerifyTreeMode(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetadataProof, owner *wikiMetadataSnapshot,
+	ordinary func(*gorm.DB, *WikiPage) error, path map[string]bool, generation *wikiGenerationMetadataMode,
+) error {
 	// Private source verification returns no raw document/page to the caller.
 	// Remove only the page-only derived-read capability; retain the ORIGINAL
 	// caller, exact document/workspace/private/source policy and every guard.
@@ -354,7 +360,17 @@ func wikiMetadataVerifyTree(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetada
 	}
 	path[page.ID] = true
 	defer delete(path, page.ID)
-	if proof != nil {
+	if generation != nil {
+		if err := generation.bind(db, page); err != nil {
+			return err
+		}
+		if err := generation.revalidate(db, page, nil); err != nil {
+			return err
+		}
+		if err := generation.bind(db, page); err != nil {
+			return err
+		}
+	} else if proof != nil {
 		if err := withWikiMetadataStaging(db, page, proof, func(staged *gorm.DB) error { return ordinary(staged, page) }); err != nil {
 			return err
 		}
@@ -402,12 +418,12 @@ func wikiMetadataVerifyTree(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMetada
 		if err := owner.reserveCandidate(db.Statement.Context, wikiMetadataCandidateFor(parent)); err != nil {
 			return err
 		}
-		parentProof, err = wikiSQLiteVerifyMetadataReserved(db, parent, &owner.budget, false, true)
+		parentProof, err = wikiSQLiteVerifyMetadataReservedMode(db, parent, &owner.budget, false, true, generation)
 		if err != nil {
 			return err
 		}
 	}
-	return wikiMetadataVerifyTree(db, parent, parentProof, owner, ordinary, path)
+	return wikiMetadataVerifyTreeMode(db, parent, parentProof, owner, ordinary, path, generation)
 }
 
 func (s *wikiMetadataSelected) predicate(db *gorm.DB, alias, affected string) (clause.Expression, error) {

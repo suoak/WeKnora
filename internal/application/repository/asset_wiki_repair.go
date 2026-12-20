@@ -41,58 +41,20 @@ ORDER BY h.trash_record_id,h.knowledge_id`, page.TenantID, page.ID).Scan(&holds)
 // A settled generated page still needs the complete current metadata proof on
 // restart. Bind that proof to the existing generation transaction; no selected
 // context or receipt escapes the snapshot's final source/authority checks.
-func checkSettledGeneratedWikiMetadata(tx *gorm.DB, page *types.WikiPage, capture *wikiSelectedCapture) error {
-	if capture == nil || !wikiSamePool(tx.Statement.ConnPool, capture.db.Statement.ConnPool) {
+func checkSettledGeneratedWikiMetadata(tx *gorm.DB, page *types.WikiPage, owner *nativeWikiGenerationMetadataOwner) error {
+	if owner == nil || owner.capture == nil || !wikiSamePool(tx.Statement.ConnPool, owner.capture.db.Statement.ConnPool) {
 		return ErrWikiMCPUnverified
 	}
-	if err := capture.enter(); err != nil {
+	owner.active.Store(true)
+	defer owner.active.Store(false)
+	if err := owner.capture.enter(); err != nil {
 		return err
 	}
 	return types.WithWikiAssetMetadataSnapshot(tx.Statement.Context, tx, func(scoped context.Context) error {
-		query := tx.WithContext(scoped).Model(&types.WikiPage{}).Where(
-			"wiki_pages.id=? AND wiki_pages.tenant_id=? AND wiki_pages.knowledge_base_id=? AND wiki_pages.version=?",
-			page.ID, page.TenantID, page.KnowledgeBaseID, page.Version,
-		)
-		// The ordinary serving predicate can hide the whole KB because an
-		// unrelated historical source is revoked. Prove CURRENT producer
-		// inputs first, then use the existing exact-page metadata compositor.
-		before := func(work *gorm.DB, current *types.WikiPage) error {
-			seal, versions, err := readWikiMetadataSeal(work, work, current)
-			if err != nil {
-				return err
-			}
-			if isWikiManualSeal(seal) {
-				return types.ErrAssetNotVisible
-			}
-			ids, err := wikiSelectedSealSources(seal.SourceVersions)
-			if err != nil {
-				return err
-			}
-			if err := reserveWikiMetadataSourceInputsWithBudget(capture.db, work, current.TenantID, current.KnowledgeBaseID, ids); err != nil {
-				return err
-			}
-			fresh, err := capture.currentSources(current, ids)
-			if err != nil {
-				return err
-			}
-			for id, version := range versions {
-				if fresh.Sources[id] != version {
-					return ErrWikiMCPInputsChanged
-				}
-			}
-			if err := verifyWikiSeal(current, fresh, seal, ids, true); err != nil {
-				return err
-			}
-			return verifyWikiMetadataSealUnchanged(work, work, current, seal)
-		}
-		prepared, err := types.PrepareWikiMetadataReadVerifiedPages(query, "wiki_pages", []*types.WikiPage{page},
-			before, verifyWikiMetadataSelectionSource, verifyWikiMetadataSelectionSource)
-		if err != nil {
-			return err
-		}
-		// An empty prepared selection cannot attest the page. This checks its
-		// exact row digest against the genuinely verified selected receipt.
-		return types.CheckWikiAssetMetadataAttestation(prepared, page)
+		query := tx.WithContext(scoped)
+		return types.RunWikiMetadataInputProof(query, func(work *gorm.DB) error {
+			return types.VerifyWikiGenerationMetadata(work, owner.capture.db, page, owner)
+		})
 	}, access.WikiReadIdentity)
 }
 
@@ -125,7 +87,8 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 		if affected {
 			var err error
 			if tx.Name() == "sqlite" && page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == "" {
-				err = checkSettledGeneratedWikiMetadata(tx, page, capture)
+				owner := &nativeWikiGenerationMetadataOwner{capture: capture, root: page}
+				err = checkSettledGeneratedWikiMetadata(tx, page, owner)
 			} else {
 				err = types.CheckWikiAssetMetadataAttestation(tx, page)
 			}
