@@ -13,8 +13,10 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/recycle"
 	"github.com/Tencent/WeKnora/internal/database"
+	"github.com/Tencent/WeKnora/internal/testutil/feishulegacy"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -23,6 +25,12 @@ import (
 // Real migrations, selected producer publication, trash, parsed reconstruction
 // and receipt issuer. Only the adversarial cases below edit stored proof data.
 func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *types.WikiPage) {
+	return wikiGenerationMetadataFixtureBackend(t, false)
+}
+
+// Same established local-source producer/Trash/real reconstruction recipe on
+// formal PG. This does not alter the separate managed-Feishu browser fixture.
+func wikiGenerationMetadataFixtureBackend(t *testing.T, nativePG bool) (*gorm.DB, context.Context, *types.WikiPage) {
 	t.Helper()
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "generation-kb")
@@ -37,12 +45,22 @@ func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *ty
 		require.NotEqual(t, parent, root)
 		root = parent
 	}
-	path := filepath.Join(t.TempDir(), "generation.sqlite")
-	require.NoError(t, os.Chdir(root))
-	migrationErr := database.RunMigrationsWithOptions("sqlite3://unused", database.MigrationOptions{SQLiteDBPath: path})
-	require.NoError(t, os.Chdir(cwd))
-	require.NoError(t, migrationErr)
-	db, err := gorm.Open(sqlite.Open(path+"?_foreign_keys=on&_busy_timeout=5000"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	var db *gorm.DB
+	if nativePG {
+		dsn := feishulegacy.PrivateDSN(t)
+		require.NoError(t, os.Chdir(root))
+		migrationErr := database.RunMigrations(dsn)
+		require.NoError(t, os.Chdir(cwd))
+		require.NoError(t, migrationErr)
+		db, err = gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	} else {
+		path := filepath.Join(t.TempDir(), "generation.sqlite")
+		require.NoError(t, os.Chdir(root))
+		migrationErr := database.RunMigrationsWithOptions("sqlite3://unused", database.MigrationOptions{SQLiteDBPath: path})
+		require.NoError(t, os.Chdir(cwd))
+		require.NoError(t, migrationErr)
+		db, err = gorm.Open(sqlite.Open(path+"?_foreign_keys=on&_busy_timeout=5000"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	}
 	require.NoError(t, err)
 	connection, err := db.DB()
 	require.NoError(t, err)
