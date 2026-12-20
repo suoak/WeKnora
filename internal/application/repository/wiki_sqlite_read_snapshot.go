@@ -15,6 +15,7 @@ import (
 type wikiSQLiteSnapshotKey struct{}
 
 type wikiSQLiteSnapshot struct {
+	self     *wikiSQLiteSnapshot
 	original gorm.ConnPool
 	// Exact original pre-browser context; never reconstructed by stripping a
 	// caller's existing page/task policy. Used only by private selected proof.
@@ -35,7 +36,9 @@ func wikiSamePool(a, b gorm.ConnPool) bool {
 }
 
 func (s *wikiSQLiteSnapshot) accepts(ctx context.Context, db *gorm.DB) bool {
-	return s != nil && s.active.Load() && db != nil && db.Config != nil && db.Dialector != nil && db.Statement != nil && db.Name() == "sqlite" &&
+	return s != nil && s.self == s && s.active.Load() && s.original != nil &&
+		s.tx != nil && s.tx.Config != nil && s.tx.Dialector != nil && s.tx.Statement != nil && s.tx.Statement.ConnPool != nil &&
+		db != nil && db.Config != nil && db.Dialector != nil && db.Statement != nil && db.Name() == "sqlite" &&
 		(wikiSamePool(db.Statement.ConnPool, s.original) || wikiSamePool(db.Statement.ConnPool, s.tx.Statement.ConnPool)) &&
 		types.WorkspaceWebReadTenant(ctx) == s.tenant && types.CallerFromContext(ctx) == s.caller &&
 		s.authority.Matches(ctx)
@@ -86,6 +89,7 @@ func WithWikiInteractiveSnapshot(ctx context.Context, repo interfaces.WikiPageRe
 		original: r.db.Statement.ConnPool, caller: types.CallerFromContext(ctx),
 		tenant: types.WorkspaceWebReadTenant(ctx), authority: authority, originalContext: ctx,
 	}
+	owner.self = owner
 	execute := func(tx *gorm.DB) error {
 		owner.tx = tx
 		owner.active.Store(true)

@@ -28,6 +28,12 @@ func (r *wikiPageRepository) getBySlugOwnedRead(ctx context.Context, kbID, slug 
 		types.WikiVerifiedReadActive(ctx) {
 		return nil, nil, false
 	}
+	if _, parent := r.db.Statement.ConnPool.(gorm.TxCommitter); parent {
+		// An unenrolled caller transaction still owns its commit and output.
+		// Only an authentic existing snapshot above can reuse that ownership;
+		// this method cannot independently promise completion of a parent tx.
+		return nil, nil, false
+	}
 	// Deny-only profile validation prevents copying an issued, selected, staged
 	// or native operation capability into a newly created ordinary snapshot.
 	// Non-plain profiles continue through their original checked entrypoint.
