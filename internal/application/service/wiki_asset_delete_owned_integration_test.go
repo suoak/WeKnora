@@ -19,6 +19,10 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 	t.Run("healthy", func(t *testing.T) {
 		t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false") // isolated real SQLite only
 		db, ingest, original := wikiPublishedSourceFixtureInputs(t, true, nil, false)
+		var revisionGuard int64
+		require.NoError(t, db.Raw("SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='knowledge_asset_wiki_revision_delete'").Scan(&revisionGuard).Error)
+		t.Logf("SERVICE_DELETE_SCHEMA revision_delete_trigger=%d", revisionGuard)
+		require.EqualValues(t, 1, revisionGuard, "real migrated native history-retention guard must survive fixture setup")
 		db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
 		db, err := types.EnableAssetLifecycleGuards(db)
 		require.NoError(t, err)
