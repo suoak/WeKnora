@@ -18,6 +18,42 @@ const pgBrowserSourceProofDuration = 2 * time.Second
 
 type pgBrowserCandidateState struct{ used, running, invoked, active atomic.Bool }
 type pgBrowserCandidateBudget struct{ remaining int64 }
+
+// pgBrowserContextError classifies explicit original/work cancellation before
+// authority predicates or SQL can convert it into a generic denial.
+func pgBrowserContextError(original, work context.Context) error {
+	if original != nil {
+		if err := original.Err(); err != nil {
+			return err
+		}
+	}
+	if work != nil {
+		if err := work.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// pgBrowserAuthorityResult revalidates exact current authority after explicit
+// original/work context cancellation has been classified. Cancellation arriving
+// during a predicate is rechecked before returning the generic mismatch refusal.
+func pgBrowserAuthorityResult(original, work context.Context, authority types.WikiReadAuthoritySnapshot, mismatch error) error {
+	if err := pgBrowserContextError(original, work); err != nil {
+		return err
+	}
+	if !authority.Matches(original) || !authority.Matches(work) {
+		if err := pgBrowserContextError(original, work); err != nil {
+			return err
+		}
+		return mismatch
+	}
+	if err := pgBrowserContextError(original, work); err != nil {
+		return err
+	}
+	return nil
+}
+
 type nativePGBrowserCandidateOwner struct {
 	self             *nativePGBrowserCandidateOwner
 	state            *pgBrowserCandidateState
@@ -34,6 +70,13 @@ type nativePGBrowserCandidateOwner struct {
 }
 
 func verifyWikiBrowserCandidate(db *gorm.DB, original context.Context, page *types.WikiPage, proof *wikiGenerationProof) error {
+	if db == nil || db.Config == nil || db.Dialector == nil || db.Statement == nil || db.Statement.Context == nil ||
+		original == nil || page == nil || proof == nil {
+		return types.ErrAssetNotVisible
+	}
+	if err := pgBrowserContextError(original, db.Statement.Context); err != nil {
+		return err
+	}
 	if db.Name() != "postgres" || !types.AssetLifecycleGuardsEnabled(db) || types.LocalSourceContentRead(original) {
 		return types.WithBrowserCandidatePageProof(db, page, func(candidate *gorm.DB) error { return verifyWikiProof(candidate, page, proof, false, nil) })
 	}
@@ -54,13 +97,16 @@ func newNativePGBrowserCandidateOwner(db *gorm.DB, original context.Context, pag
 	if db == nil || db.Config == nil || db.Dialector == nil || db.Statement == nil || db.Statement.Context == nil || original == nil ||
 		db.Name() != "postgres" || page == nil || proof == nil || budget == nil || path == nil ||
 		page.ID == "" || len(page.ID) > 36 || page.KnowledgeBaseID == "" || len(page.KnowledgeBaseID) > 36 ||
-		page.DeletedAt.Valid || page.TenantID != proof.Tenant || page.KnowledgeBaseID != proof.KB ||
-		types.WorkspaceWebReadTenant(original) != page.TenantID || types.LocalSourceContentRead(original) ||
-		types.WikiVerifiedReadActive(original) {
+		page.DeletedAt.Valid || page.TenantID != proof.Tenant || page.KnowledgeBaseID != proof.KB {
 		return nil, types.ErrAssetNotVisible
 	}
-	if err := original.Err(); err != nil {
+	workCtx := db.Statement.Context
+	if err := pgBrowserContextError(original, workCtx); err != nil {
 		return nil, err
+	}
+	if types.WorkspaceWebReadTenant(original) != page.TenantID || types.LocalSourceContentRead(original) ||
+		types.WikiVerifiedReadActive(original) {
+		return nil, types.ErrAssetNotVisible
 	}
 	if err := types.CheckWikiOrdinaryReadContext(original); err != nil {
 		return nil, err
@@ -72,8 +118,8 @@ func newNativePGBrowserCandidateOwner(db *gorm.DB, original context.Context, pag
 	if err != nil {
 		return nil, err
 	}
-	if !authority.Matches(db.Statement.Context) {
-		return nil, types.ErrAssetNotVisible
+	if err := pgBrowserAuthorityResult(original, workCtx, authority, types.ErrAssetNotVisible); err != nil {
+		return nil, err
 	}
 	digest, err := types.WikiAssetMetadataGoDigest(page)
 	if err != nil {
@@ -127,7 +173,7 @@ func (o *nativePGBrowserCandidateOwner) VerifyNativePGBrowserCandidate(db *gorm.
 	}
 	workCtx := db.Statement.Context
 	defer func() {
-		if err := workCtx.Err(); err != nil {
+		if err := pgBrowserContextError(o.original, workCtx); err != nil {
 			if result == nil || wikiGenerationMetadataCancellationOnly(result) {
 				result = err
 			} else {
@@ -135,13 +181,16 @@ func (o *nativePGBrowserCandidateOwner) VerifyNativePGBrowserCandidate(db *gorm.
 			}
 		}
 	}()
-	if err := workCtx.Err(); err != nil {
+	if err := pgBrowserContextError(o.original, workCtx); err != nil {
 		return err
 	}
 	if db.Name() != "postgres" || !wikiSamePool(o.pool, db.Statement.ConnPool) || !wikiSamePool(o.configPool, db.Config.ConnPool) ||
-		!o.authority.Matches(o.original) || !o.authority.Matches(workCtx) || page.ID != o.id || page.TenantID != o.tenant ||
-		page.KnowledgeBaseID != o.kb || page.Version != o.version || page.DeletedAt.Valid {
+		page.ID != o.id || page.TenantID != o.tenant || page.KnowledgeBaseID != o.kb || page.Version != o.version ||
+		page.DeletedAt.Valid {
 		return types.ErrAssetNotVisible
+	}
+	if err := pgBrowserAuthorityResult(o.original, workCtx, o.authority, types.ErrAssetNotVisible); err != nil {
+		return err
 	}
 	digest, err := types.WikiAssetMetadataGoDigest(page)
 	if err != nil {
@@ -243,13 +292,28 @@ func (o *nativePGBrowserCandidateOwner) VerifyNativePGBrowserCandidate(db *gorm.
 	if err != nil {
 		return err
 	}
-	if actual != o.digest || !o.authority.Matches(o.original) || !o.authority.Matches(workCtx) {
+	if err := pgBrowserContextError(o.original, workCtx); err != nil {
+		return err
+	}
+	if actual != o.digest {
 		return ErrWikiMCPInputsChanged
+	}
+	if err := pgBrowserAuthorityResult(o.original, workCtx, o.authority, ErrWikiMCPInputsChanged); err != nil {
+		return err
+	}
+	if err := pgBrowserContextError(o.original, workCtx); err != nil {
+		return err
 	}
 	return workCtx.Err()
 }
 
 func readPGBrowserCandidateSeal(db *gorm.DB, page *types.WikiPage) (*WikiMCPProvenance, error) {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil || page == nil {
+		return nil, types.ErrAssetNotVisible
+	}
+	if err := db.Statement.Context.Err(); err != nil {
+		return nil, err
+	}
 	var seal WikiMCPProvenance
 	err := db.Where(`page_id=? AND tenant_id=? AND knowledge_base_id=? AND octet_length(source_versions) BETWEEN 1 AND 262144
  AND octet_length(page_sha256)=64 AND octet_length(dependency_sha256)=64`, page.ID, page.TenantID, page.KnowledgeBaseID).Take(&seal).Error
@@ -271,6 +335,12 @@ func readPGBrowserCandidateSeal(db *gorm.DB, page *types.WikiPage) (*WikiMCPProv
 func loadPGBrowserCandidatePage(db *gorm.DB, tenant uint64, kb, field, key string, version int, budget *pgBrowserCandidateBudget) (*types.WikiPage, error) {
 	if field != "id" && field != "slug" || budget == nil {
 		return nil, types.ErrAssetNotVisible
+	}
+	if db == nil || db.Statement == nil || db.Statement.Context == nil {
+		return nil, types.ErrAssetNotVisible
+	}
+	if err := db.Statement.Context.Err(); err != nil {
+		return nil, err
 	}
 	where := "p.tenant_id=? AND p.knowledge_base_id=? AND p." + field + "=? AND p.deleted_at IS NULL"
 	args := []any{tenant, kb, key}
@@ -304,11 +374,14 @@ func loadPGBrowserCandidatePage(db *gorm.DB, tenant uint64, kb, field, key strin
 // Fixed error-only original-source revalidation, shared with the final native
 // browser guard. No page capability is copied to source work or returned.
 func verifyPGBrowserOriginalSources(work *gorm.DB, original context.Context, authority types.WikiReadAuthoritySnapshot, proof *wikiGenerationProof, selected map[string]bool) (result error) {
-	if work == nil || work.Statement == nil || work.Statement.Context == nil || original == nil || proof == nil ||
-		len(selected) == 0 || len(selected) > 2048 || !authority.Matches(original) || !authority.Matches(work.Statement.Context) {
+	if work == nil || work.Config == nil || work.Dialector == nil || work.Statement == nil || work.Statement.Context == nil ||
+		original == nil || proof == nil || len(selected) == 0 || len(selected) > 2048 {
 		return types.ErrAssetNotVisible
 	}
 	workCtx := work.Statement.Context
+	if err := pgBrowserAuthorityResult(original, workCtx, authority, types.ErrAssetNotVisible); err != nil {
+		return err
+	}
 	sourceCtx, cancel := context.WithTimeout(original, pgBrowserSourceProofDuration)
 	if deadline, ok := workCtx.Deadline(); ok {
 		var earlier context.CancelFunc
@@ -319,7 +392,7 @@ func verifyPGBrowserOriginalSources(work *gorm.DB, original context.Context, aut
 	defer func() {
 		stop()
 		cancel()
-		if err := workCtx.Err(); err != nil {
+		if err := pgBrowserContextError(original, workCtx); err != nil {
 			if result == nil || wikiGenerationMetadataCancellationOnly(result) {
 				result = err
 			} else {
@@ -328,6 +401,9 @@ func verifyPGBrowserOriginalSources(work *gorm.DB, original context.Context, aut
 		}
 	}()
 	source := work.Session(&gorm.Session{NewDB: true, Context: sourceCtx, Initialized: true}).Session(&gorm.Session{})
+	if err := pgBrowserContextError(original, workCtx); err != nil {
+		return err
+	}
 	if err := sourceCtx.Err(); err != nil {
 		return err
 	}
@@ -360,8 +436,17 @@ func verifyPGBrowserOriginalSources(work *gorm.DB, original context.Context, aut
 			return ErrWikiMCPInputsChanged
 		}
 	}
-	if !authority.Matches(original) || !authority.Matches(workCtx) {
-		return types.ErrAssetNotVisible
+	if err := pgBrowserContextError(original, workCtx); err != nil {
+		return err
+	}
+	if err := sourceCtx.Err(); err != nil {
+		return err
+	}
+	if err := pgBrowserAuthorityResult(original, workCtx, authority, types.ErrAssetNotVisible); err != nil {
+		return err
+	}
+	if err := pgBrowserContextError(original, workCtx); err != nil {
+		return err
 	}
 	return sourceCtx.Err()
 }
