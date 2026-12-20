@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -67,17 +68,33 @@ func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *ty
 	require.NoError(t, err)
 	ctx := types.WithExecutionTenant(context.Background(), 1)
 	repo := NewWikiPageRepository(db)
-	initial, err := BeginWikiMCPGeneration(ctx, repo, "generation-kb")
+	initial, _, err := BeginWikiDocumentRefreshGeneration(ctx, repo, "generation-kb", "b")
 	require.NoError(t, err)
 	parent := &types.WikiPage{ID: "generation-parent", TenantID: 1, KnowledgeBaseID: "generation-kb", Slug: "concept/parent", Title: "Parent", Content: "CURRENT_B Parent", PageType: "concept", Status: "published", Version: 1, SourceRefs: types.StringArray{"b"}}
-	parentTrace, _ := StartWikiInputTrace(initial, "b")
+	parentTrace, parentInputs := StartWikiInputTrace(initial, "b")
+	require.NotNil(t, parentInputs)
+	require.False(t, parentInputs.broad)
 	require.NoError(t, repo.Create(parentTrace, parent))
+	var parentSeal WikiMCPProvenance
+	require.NoError(t, db.Where("page_id=?", parent.ID).Take(&parentSeal).Error)
+	var parentVersions map[string]string
+	require.NoError(t, json.Unmarshal([]byte(parentSeal.SourceVersions), &parentVersions))
+	require.Len(t, parentVersions, 1)
+	require.NotEmpty(t, parentVersions["b"])
+	initial, _, err = BeginWikiDocumentRefreshGeneration(ctx, repo, "generation-kb", "a", "b")
+	require.NoError(t, err)
 	page := &types.WikiPage{ID: "generation-page", TenantID: 1, KnowledgeBaseID: "generation-kb", Slug: "concept/subject", Title: "Subject", Content: "OLD_A_AND_B", PageType: "concept", Status: "published", Version: 1, ParentSlug: parent.Slug, SourceRefs: types.StringArray{"a", "b"}}
-	require.NoError(t, repo.Create(initial, page))
+	childTrace, childInputs := StartWikiInputTrace(initial, "a", "b")
+	require.NotNil(t, childInputs)
+	require.False(t, childInputs.broad)
+	require.NoError(t, repo.Create(childTrace, page))
 	var source types.Knowledge
 	require.NoError(t, db.First(&source, "id='a'").Error)
 	_, err = recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 1, KBID: "generation-kb", ActorID: "owner", OperationID: "generation-trash", Items: []recycle.Selection{{ID: "a", UpdatedAt: source.UpdatedAt}}})
 	require.NoError(t, err)
+	var parentHolds int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM knowledge_asset_wiki_holds WHERE page_id=?", parent.ID).Scan(&parentHolds).Error)
+	require.Zero(t, parentHolds, "A was never a producer of the independently traced parent")
 	require.NoError(t, db.Exec("UPDATE data_sources SET legacy_access_state='revoked' WHERE id='withdrawn-source'").Error)
 	require.NoError(t, db.Transaction(func(tx *gorm.DB) error { return QueueAssetWikiRepairs(ctx, tx, 1, "generation-kb", "a") }))
 	work, _, err := BeginWikiDocumentRefreshGeneration(ctx, repo, "generation-kb", "b")
@@ -85,6 +102,7 @@ func wikiGenerationMetadataFixture(t *testing.T) (*gorm.DB, context.Context, *ty
 	targets := WikiDerivedRefreshTargets(work, "b")
 	require.Len(t, targets, 1)
 	require.Equal(t, page.ID, targets[0].PageID)
+	require.Equal(t, page.Version, targets[0].Version)
 	require.True(t, targets[0].AssetReconstruction)
 	require.True(t, targets[0].FreshFromVerifiedSource)
 	require.Equal(t, []string{"b"}, targets[0].Sources)
