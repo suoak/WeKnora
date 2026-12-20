@@ -62,7 +62,7 @@ func (o *nativeWikiGenerationMetadataOwner) RevalidateWikiGenerationMetadata(bud
 		stop()
 		cancel()
 		if err := proofCtx.Err(); err != nil {
-			if result == nil || errors.Is(result, context.Canceled) || errors.Is(result, context.DeadlineExceeded) {
+			if result == nil || wikiGenerationMetadataCancellationOnly(result) {
 				result = err
 			} else {
 				result = errors.Join(result, err)
@@ -156,6 +156,27 @@ func (o *nativeWikiGenerationMetadataOwner) RevalidateWikiGenerationMetadata(bud
 		return ErrWikiMCPInputsChanged
 	}
 	return sourceCtx.Err()
+}
+
+// Normalize only pure proof cancellation. A joined dependency/close failure
+// must keep its identity even when cancellation is one of its causes.
+func wikiGenerationMetadataCancellationOnly(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes := joined.Unwrap()
+		if len(causes) == 0 {
+			return false
+		}
+		for _, cause := range causes {
+			if !wikiGenerationMetadataCancellationOnly(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		return wikiGenerationMetadataCancellationOnly(wrapped.Unwrap())
+	}
+	return err == context.Canceled || err == context.DeadlineExceeded
 }
 
 // A non-root page must be an actual current ancestor of the bound root.
