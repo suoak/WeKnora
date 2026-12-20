@@ -3,12 +3,15 @@ package service
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/recycle"
@@ -227,4 +230,95 @@ func assertWikiAssetDeleteNativeSchema(t *testing.T, db *gorm.DB, phase string) 
 		t.Logf("SERVICE_DELETE_NATIVE_SCHEMA phase=%s table=%s sha256=%x", phase, table.Name, sha256.Sum256([]byte(canonical(table.SQL))))
 	}
 	t.Logf("SERVICE_DELETE_NATIVE_SCHEMA phase=%s version=%d dirty=%t formal_sha256=%x", phase, version, dirty, sha256.Sum256(formal))
+}
+
+// This is a storage-policy test, not a serving grant: adversarial revision
+// attribution is deliberately inserted through normal GORM writes. Holds and
+// their resolution come from the real lifecycle service and native schema.
+func TestWikiDeleteRevisionsNativeRetention(t *testing.T) {
+	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false")
+	db, ingest, held := wikiPublishedSourceFixtureSchema(t, true, nil, false, true)
+	repo := repository.NewWikiPageRepository(db)
+	ctx := types.WithExecutionTenant(context.Background(), 1)
+	add := func(id, page string, tenant uint64, version int, source, editor string) {
+		t.Helper()
+		require.NoError(t, db.Create(&types.WikiPageRevision{ID: id, TenantID: tenant,
+			KnowledgeBaseID: "public-two", PageID: page, Slug: "concept/storage-control",
+			Version: version, EditSource: source, EditorID: editor, EditedAt: time.Now(), CreatedAt: time.Now()}).Error)
+	}
+	exists := func(id string, want int64) {
+		t.Helper()
+		var count int64
+		require.NoError(t, db.Table("wiki_page_revisions").Where("id=?", id).Count(&count).Error)
+		require.Equal(t, want, count, id)
+	}
+	add("held-generated", held.ID, 1, 10, types.WikiEditSourcePipeline, "")
+	add("held-authored", held.ID, 1, 11, types.WikiEditSourceUser, "A")
+	// A foreign-tenant row with the same pageID must not inherit tenant1's hold.
+	add("foreign-generated", held.ID, 99, 12, types.WikiEditSourcePipeline, "")
+	var source types.Knowledge
+	require.NoError(t, db.WithContext(ctx).First(&source, "id=?", "public-two-doc").Error)
+	records, err := recycle.New(db).Trash(ctx, recycle.TrashCommand{TenantID: 1, KBID: "public-two", ActorID: "A",
+		OperationID: "revision-retention-trash", Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}}})
+	require.NoError(t, err)
+	var hold struct {
+		PageVersion int
+		ResolvedAt  *time.Time
+	}
+	require.NoError(t, db.Table("knowledge_asset_wiki_holds").Select("page_version,resolved_at").Where("tenant_id=? AND page_id=?", 1, held.ID).Take(&hold).Error)
+	require.Equal(t, held.Version, hold.PageVersion)
+	require.NotEqual(t, 10, hold.PageVersion, "old-version revision is retained by a page hold")
+	require.Nil(t, hold.ResolvedAt)
+	require.NoError(t, repo.DeleteRevisionsByPage(ctx, held.ID))
+	exists("held-generated", 1)
+	exists("held-authored", 1)
+	exists("foreign-generated", 0)
+	digest := sha256.Sum256([]byte(records[0].Manifest))
+	restore := recycle.RestoreCommand{TenantID: 1, KBID: "public-two", ActorID: "A", RecordID: records[0].ID,
+		OperationID: "revision-retention-restore", ExpectedVersion: 1, ManifestDigest: hex.EncodeToString(digest[:]), IndexesVerified: true}
+	_, err = recycle.New(db).BeginRestore(ctx, restore)
+	require.NoError(t, err)
+	restore.ExpectedVersion++
+	_, err = recycle.New(db).FinishRestore(ctx, restore)
+	require.NoError(t, err)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return repository.ReconcileRestoredAssetWiki(ctx, tx, 1, "public-two", source.ID)
+	}))
+	require.NoError(t, db.Table("knowledge_asset_wiki_holds").Select("page_version,resolved_at").Where("tenant_id=? AND page_id=?", 1, held.ID).Take(&hold).Error)
+	require.NotNil(t, hold.ResolvedAt)
+	require.NoError(t, repo.DeleteRevisionsByPage(ctx, held.ID))
+	exists("held-generated", 1)
+	exists("held-authored", 1)
+	work, err := ingest.personalWikiProofContext(ctx, "public-two", "other-current")
+	require.NoError(t, err)
+	trace, _ := repository.StartWikiInputTrace(work, "other-current")
+	unheld, err := ingest.wikiService.CreatePage(trace, &types.WikiPage{ID: "unheld-retention-control", TenantID: 1,
+		KnowledgeBaseID: "public-two", Slug: "summary/retention", Title: "Retention", PageType: types.WikiPageTypeSummary,
+		Content: "CURRENT_B_RETENTION", SourceRefs: types.StringArray{"other-current"}})
+	require.NoError(t, err)
+	add("unheld-generated", unheld.ID, 1, 10, types.WikiEditSourcePipeline, "")
+	add("unheld-authored", unheld.ID, 1, 11, types.WikiEditSourceUser, "A")
+	add("unheld-unknown", unheld.ID, 1, 12, "", "")
+	add("unheld-editor", unheld.ID, 1, 13, types.WikiEditSourcePipeline, "A")
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	require.ErrorIs(t, repo.DeleteRevisionsByPage(canceled, unheld.ID), context.Canceled)
+	exists("unheld-generated", 1)
+	operational := errors.New("native revision delete operational control")
+	require.NoError(t, db.Callback().Delete().Before("gorm:delete").Register("test:revision_operational", func(tx *gorm.DB) {
+		if tx.Statement.Table == "wiki_page_revisions" {
+			tx.AddError(operational)
+		}
+	}))
+	require.ErrorIs(t, repo.DeleteRevisionsByPage(ctx, unheld.ID), operational)
+	exists("unheld-generated", 1)
+	require.NoError(t, db.Callback().Delete().Remove("test:revision_operational"))
+	require.NoError(t, repo.DeleteRevisionsByPage(ctx, unheld.ID))
+	exists("unheld-generated", 0)
+	exists("unheld-authored", 1)
+	exists("unheld-unknown", 1)
+	exists("unheld-editor", 1)
+	exists("held-generated", 1)
+	exists("held-authored", 1)
+	assertWikiAssetDeleteNativeSchema(t, db, "retention_controls_complete")
 }
