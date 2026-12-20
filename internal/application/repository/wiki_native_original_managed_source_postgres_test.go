@@ -81,7 +81,7 @@ func wikiNativeManagedPublicationPG(t *testing.T) *wikiNativeManagedPGFixture {
 	manifest := types.FeishuLegacyManifest{
 		Knowledge: types.Knowledge{
 			ID: resource.KnowledgeID, TenantID: tenant.ID, KnowledgeBaseID: kb.ID,
-			Title: "Managed source", Type: "file", Channel: "feishu", FileHash: body, Metadata: types.JSON(metadata),
+			Title: "Managed source", Type: "file", Channel: "feishu", FileHash: hex.EncodeToString(digest[:]), Metadata: types.JSON(metadata),
 		},
 		Chunks: []*types.Chunk{{
 			ID: uuid.NewString(), TenantID: tenant.ID, KnowledgeBaseID: kb.ID,
@@ -90,6 +90,7 @@ func wikiNativeManagedPublicationPG(t *testing.T) *wikiNativeManagedPGFixture {
 		}},
 		EmbeddingModelID: model.ID, KBConfigSHA256: LegacyKBConfigHash(kb), ModelStamp: stamp, Dimension: 3,
 	}
+	require.Len(t, manifest.Knowledge.FileHash, 64, "knowledges.file_hash is VARCHAR(64); supply the source revision digest")
 	require.NoError(t, store.Prepare(publishCtx, ds, attempt, manifest, [][]float32{{1, 0, 0}}))
 	receipt, err := store.Publish(publishCtx, ds, attempt)
 	require.NoError(t, err)
