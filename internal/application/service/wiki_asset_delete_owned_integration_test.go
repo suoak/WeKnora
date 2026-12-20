@@ -17,6 +17,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/assetlifecycle/recycle"
 	"github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
+	ifaces "github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -24,122 +25,163 @@ import (
 // Exercise the actual service, native backlink store, retained revisions and
 // chunk repository. Only the model response is the existing offline producer
 // fixture; all generation, parsing, publication and receipt work is real.
+// WikiAssetDeleteOwnedTestFixture contains isolated real services and plain
+// fixture identities only. No generation proof or authority context escapes.
+type WikiAssetDeleteOwnedTestFixture struct {
+	DB                                         *gorm.DB
+	Wiki                                       ifaces.WikiPageService
+	KB                                         ifaces.KnowledgeBaseService
+	TargetID, NeighborID, OriginalID, SourceID string
+	Holds, Revisions                           int64
+}
+
+// NewWikiAssetDeleteOwnedTestFixture is compiled only into this package's test
+// binary so external service_test can compose the real handler without cycles.
+func NewWikiAssetDeleteOwnedTestFixture(t *testing.T) WikiAssetDeleteOwnedTestFixture {
+	t.Helper()
+	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false") // isolated real SQLite only
+	db, ingest, original := wikiPublishedSourceFixtureSchema(t, true, nil, false, true)
+	assertWikiAssetDeleteNativeSchema(t, db, "fixture_complete")
+	db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
+	db, err := types.EnableAssetLifecycleGuards(db)
+	require.NoError(t, err)
+	require.Equal(t, "sqlite", db.Name())
+	pages := ingest.wikiService.(*wikiPageService)
+	pages.repo = repository.NewWikiPageRepository(db)
+	pages.chunkRepo = repository.NewChunkRepository(db)
+	ingest.chunkRepo = pages.chunkRepo
+	ingest.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
+	ctx := types.WithExecutionTenant(context.Background(), 1)
+	const kb, targetID, targetSlug, neighborSlug = "public-two", "service-owned-delete", "index", "summary/healthy-b"
+	// Seed a real persisted retrieval chunk through the actual repository.
+	// Wiki chunks are excluded from producer source text. Create it before
+	// capturing any source generation/epochs; no receipt is patched later.
+	require.NoError(t, pages.chunkRepo.CreateChunks(ctx, []*types.Chunk{{
+		ID: "wp-" + targetID, TenantID: 1, KnowledgeBaseID: kb, KnowledgeID: "other-current",
+		ChunkType: types.ChunkTypeWikiPage, Content: "SYNCED_WIKI_DELETE_CONTROL", IsEnabled: true,
+	}}))
+	neighborWork, err := ingest.personalWikiProofContext(ctx, kb, "other-current")
+	require.NoError(t, err)
+	neighborTrace, _ := repository.StartWikiInputTrace(neighborWork, "other-current")
+	neighbor, err := pages.CreatePage(neighborTrace, &types.WikiPage{
+		ID: "service-delete-neighbor", TenantID: 1, KnowledgeBaseID: kb, Slug: neighborSlug,
+		Title: "Healthy B", PageType: types.WikiPageTypeSummary, Content: "CURRENT_B_NEIGHBOR", Summary: "CURRENT_B_INDEX_INPUT",
+		SourceRefs: types.StringArray{"other-current"},
+	})
+	require.NoError(t, err)
+	initial, err := ingest.personalWikiProofContext(ctx, kb, "public-two-doc", "other-current")
+	require.NoError(t, err)
+	trace, _ := repository.StartWikiInputTrace(initial, "public-two-doc", "other-current")
+	target, err := pages.CreatePage(trace, &types.WikiPage{
+		ID: targetID, TenantID: 1, KnowledgeBaseID: kb, Slug: targetSlug, Title: "Index",
+		PageType: types.WikiPageTypeIndex, Content: "INITIAL_PIPELINE_DELETE_BODY [[" + neighborSlug + "]]",
+		SourceRefs: types.StringArray{"public-two-doc", "other-current"},
+	})
+	require.NoError(t, err)
+	require.Equal(t, types.WikiEditSourcePipeline, target.LastEditSource)
+	require.Empty(t, target.LastEditorID)
+	var source types.Knowledge
+	require.NoError(t, db.WithContext(ctx).First(&source, "id=?", "public-two-doc").Error)
+	_, err = recycle.New(db).Trash(ctx, recycle.TrashCommand{
+		TenantID: 1, KBID: kb, ActorID: "A", OperationID: "service-delete-trash",
+		Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}},
+	})
+	require.NoError(t, err)
+	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
+		return repository.QueueAssetWikiRepairs(ctx, tx, 1, kb, source.ID)
+	}))
+	work, err := ingest.personalWikiProofContext(ctx, kb, "other-current")
+	require.NoError(t, err)
+	indexTarget, held, err := repository.WikiAssetIndexTarget(work, pages.repo, kb)
+	require.NoError(t, err)
+	require.True(t, held)
+	require.NotNil(t, indexTarget)
+	require.Equal(t, targetID, indexTarget.ID)
+	inputs, sources, err := repository.WikiAssetIndexInputs(work, pages.repo, kb)
+	require.NoError(t, err)
+	require.Len(t, inputs, 1)
+	require.Equal(t, neighbor.ID, inputs[0].ID)
+	require.Equal(t, types.StringArray{"other-current"}, sources)
+	// Use the real separate index protocol. Fresh concept output correctly
+	// forbids internal links; no concept parser/receipt is weakened here.
+	model := &derivedRefreshModel{answer: "CURRENT_B_ONLY_INDEX [[" + neighborSlug + "]]"}
+	handled, err := ingest.rebuildAssetWikiIndex(work, model, WikiIngestPayload{TenantID: 1, KnowledgeBaseID: kb}, "en", "")
+	require.NoError(t, err)
+	require.True(t, handled)
+	require.Equal(t, 1, model.calls)
+	for _, message := range model.messages {
+		require.NotContains(t, message.Content, "INITIAL_PIPELINE_DELETE_BODY")
+		require.NotContains(t, message.Content, "SYNCED_WIKI_DELETE_CONTROL")
+	}
+	web := func() context.Context {
+		return types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("A", 1)))
+	}
+	require.False(t, repository.WikiDocumentSelectionForKB(kb))
+	visible, err := pages.GetPageBySlug(web(), kb, targetSlug)
+	require.NoError(t, err)
+	require.Equal(t, targetID, visible.ID)
+	require.Equal(t, 2, visible.Version)
+	require.Equal(t, types.WikiPageTypeIndex, visible.PageType)
+	require.Equal(t, types.WikiPageStatusPublished, visible.Status)
+	require.Contains(t, visible.OutLinks, neighborSlug)
+	require.Equal(t, types.StringArray{"other-current"}, visible.SourceRefs)
+	require.Equal(t, types.WikiEditSourcePipeline, visible.LastEditSource)
+	require.Empty(t, visible.LastEditorID)
+	affected, err := types.WikiAssetMetadataAffected(db, visible)
+	require.NoError(t, err)
+	require.True(t, affected, "healthy service case must reach a genuinely affected current receipt")
+	linked, err := pages.GetPageBySlug(web(), kb, neighborSlug)
+	require.NoError(t, err)
+	require.Equal(t, neighbor.ID, linked.ID)
+	require.Contains(t, linked.InLinks, targetSlug, "actual CreatePage/updateInLinks must establish backlink")
+	count := func(table, predicate string, args ...any) int64 {
+		t.Helper()
+		var n int64
+		require.NoError(t, db.Table(table).Where(predicate, args...).Count(&n).Error)
+		return n
+	}
+	holdsBefore := count("knowledge_asset_wiki_holds", "page_id=?", targetID)
+	require.Positive(t, holdsBefore)
+	chunkCount := func() int64 {
+		t.Helper()
+		var n int64
+		require.NoError(t, db.Raw("SELECT count(*) FROM chunks WHERE id=? AND deleted_at IS NULL", "wp-"+targetID).Scan(&n).Error)
+		return n
+	}
+	require.EqualValues(t, 1, chunkCount(), "actual retrieval chunk must exist before deletion")
+	var revisionsBefore int64
+	require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&revisionsBefore).Error)
+	require.Positive(t, revisionsBefore)
+	assertWikiAssetDeleteNativeSchema(t, db, "before_delete")
+	return WikiAssetDeleteOwnedTestFixture{DB: db, Wiki: pages,
+		KB:       &knowledgeBaseService{repo: repository.NewKnowledgeBaseRepository(db)},
+		TargetID: targetID, NeighborID: neighbor.ID, OriginalID: original.ID, SourceID: source.ID,
+		Holds: holdsBefore, Revisions: revisionsBefore}
+}
+
 func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 	t.Run("healthy", func(t *testing.T) {
-		t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false") // isolated real SQLite only
-		db, ingest, original := wikiPublishedSourceFixtureSchema(t, true, nil, false, true)
-		assertWikiAssetDeleteNativeSchema(t, db, "fixture_complete")
-		db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
-		db, err := types.EnableAssetLifecycleGuards(db)
-		require.NoError(t, err)
-		require.Equal(t, "sqlite", db.Name())
-		pages := ingest.wikiService.(*wikiPageService)
-		pages.repo = repository.NewWikiPageRepository(db)
-		pages.chunkRepo = repository.NewChunkRepository(db)
-		ingest.chunkRepo = pages.chunkRepo
-		ingest.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
-		ctx := types.WithExecutionTenant(context.Background(), 1)
+		data := NewWikiAssetDeleteOwnedTestFixture(t)
+		db, pages := data.DB, data.Wiki
 		const kb, targetID, targetSlug, neighborSlug = "public-two", "service-owned-delete", "index", "summary/healthy-b"
-		// Seed a real persisted retrieval chunk through the actual repository.
-		// Wiki chunks are excluded from producer source text. Create it before
-		// capturing any source generation/epochs; no receipt is patched later.
-		require.NoError(t, pages.chunkRepo.CreateChunks(ctx, []*types.Chunk{{
-			ID: "wp-" + targetID, TenantID: 1, KnowledgeBaseID: kb, KnowledgeID: "other-current",
-			ChunkType: types.ChunkTypeWikiPage, Content: "SYNCED_WIKI_DELETE_CONTROL", IsEnabled: true,
-		}}))
-		neighborWork, err := ingest.personalWikiProofContext(ctx, kb, "other-current")
-		require.NoError(t, err)
-		neighborTrace, _ := repository.StartWikiInputTrace(neighborWork, "other-current")
-		neighbor, err := pages.CreatePage(neighborTrace, &types.WikiPage{
-			ID: "service-delete-neighbor", TenantID: 1, KnowledgeBaseID: kb, Slug: neighborSlug,
-			Title: "Healthy B", PageType: types.WikiPageTypeSummary, Content: "CURRENT_B_NEIGHBOR", Summary: "CURRENT_B_INDEX_INPUT",
-			SourceRefs: types.StringArray{"other-current"},
-		})
-		require.NoError(t, err)
-		initial, err := ingest.personalWikiProofContext(ctx, kb, "public-two-doc", "other-current")
-		require.NoError(t, err)
-		trace, _ := repository.StartWikiInputTrace(initial, "public-two-doc", "other-current")
-		target, err := pages.CreatePage(trace, &types.WikiPage{
-			ID: targetID, TenantID: 1, KnowledgeBaseID: kb, Slug: targetSlug, Title: "Index",
-			PageType: types.WikiPageTypeIndex, Content: "INITIAL_PIPELINE_DELETE_BODY [[" + neighborSlug + "]]",
-			SourceRefs: types.StringArray{"public-two-doc", "other-current"},
-		})
-		require.NoError(t, err)
-		require.Equal(t, types.WikiEditSourcePipeline, target.LastEditSource)
-		require.Empty(t, target.LastEditorID)
-		var source types.Knowledge
-		require.NoError(t, db.WithContext(ctx).First(&source, "id=?", "public-two-doc").Error)
-		_, err = recycle.New(db).Trash(ctx, recycle.TrashCommand{
-			TenantID: 1, KBID: kb, ActorID: "A", OperationID: "service-delete-trash",
-			Items: []recycle.Selection{{ID: source.ID, UpdatedAt: source.UpdatedAt}},
-		})
-		require.NoError(t, err)
-		require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
-			return repository.QueueAssetWikiRepairs(ctx, tx, 1, kb, source.ID)
-		}))
-		work, err := ingest.personalWikiProofContext(ctx, kb, "other-current")
-		require.NoError(t, err)
-		indexTarget, held, err := repository.WikiAssetIndexTarget(work, pages.repo, kb)
-		require.NoError(t, err)
-		require.True(t, held)
-		require.NotNil(t, indexTarget)
-		require.Equal(t, targetID, indexTarget.ID)
-		inputs, sources, err := repository.WikiAssetIndexInputs(work, pages.repo, kb)
-		require.NoError(t, err)
-		require.Len(t, inputs, 1)
-		require.Equal(t, neighbor.ID, inputs[0].ID)
-		require.Equal(t, types.StringArray{"other-current"}, sources)
-		// Use the real separate index protocol. Fresh concept output correctly
-		// forbids internal links; no concept parser/receipt is weakened here.
-		model := &derivedRefreshModel{answer: "CURRENT_B_ONLY_INDEX [[" + neighborSlug + "]]"}
-		handled, err := ingest.rebuildAssetWikiIndex(work, model, WikiIngestPayload{TenantID: 1, KnowledgeBaseID: kb}, "en", "")
-		require.NoError(t, err)
-		require.True(t, handled)
-		require.Equal(t, 1, model.calls)
-		for _, message := range model.messages {
-			require.NotContains(t, message.Content, "INITIAL_PIPELINE_DELETE_BODY")
-			require.NotContains(t, message.Content, "SYNCED_WIKI_DELETE_CONTROL")
-		}
 		web := func() context.Context {
 			return types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("A", 1)))
 		}
-		require.False(t, repository.WikiDocumentSelectionForKB(kb))
-		visible, err := pages.GetPageBySlug(web(), kb, targetSlug)
-		require.NoError(t, err)
-		require.Equal(t, targetID, visible.ID)
-		require.Equal(t, 2, visible.Version)
-		require.Equal(t, types.WikiPageTypeIndex, visible.PageType)
-		require.Equal(t, types.WikiPageStatusPublished, visible.Status)
-		require.Contains(t, visible.OutLinks, neighborSlug)
-		require.Equal(t, types.StringArray{"other-current"}, visible.SourceRefs)
-		require.Equal(t, types.WikiEditSourcePipeline, visible.LastEditSource)
-		require.Empty(t, visible.LastEditorID)
-		affected, err := types.WikiAssetMetadataAffected(db, visible)
-		require.NoError(t, err)
-		require.True(t, affected, "healthy service case must reach a genuinely affected current receipt")
-		linked, err := pages.GetPageBySlug(web(), kb, neighborSlug)
-		require.NoError(t, err)
-		require.Equal(t, neighbor.ID, linked.ID)
-		require.Contains(t, linked.InLinks, targetSlug, "actual CreatePage/updateInLinks must establish backlink")
 		count := func(table, predicate string, args ...any) int64 {
 			t.Helper()
 			var n int64
 			require.NoError(t, db.Table(table).Where(predicate, args...).Count(&n).Error)
 			return n
 		}
-		holdsBefore := count("knowledge_asset_wiki_holds", "page_id=?", targetID)
-		require.Positive(t, holdsBefore)
 		chunkCount := func() int64 {
 			t.Helper()
 			var n int64
 			require.NoError(t, db.Raw("SELECT count(*) FROM chunks WHERE id=? AND deleted_at IS NULL", "wp-"+targetID).Scan(&n).Error)
 			return n
 		}
-		require.EqualValues(t, 1, chunkCount(), "actual retrieval chunk must exist before deletion")
-		var revisionsBefore int64
-		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&revisionsBefore).Error)
-		require.Positive(t, revisionsBefore)
-		assertWikiAssetDeleteNativeSchema(t, db, "before_delete")
+		holdsBefore, revisionsBefore := data.Holds, data.Revisions
+		var linked *types.WikiPage
+		var err error
 		t.Log("SERVICE_DELETE_GENUINE_STAGE affected_read_backlink_history_hold_ready")
 		deleteErr := pages.DeletePage(web(), kb, targetSlug)
 		if deleteErr != nil {
@@ -170,13 +212,13 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&retained).Error)
 		require.Equal(t, revisionsBefore, retained, "held historical snapshots remain protected")
 		var untouched int64
-		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_pages WHERE id=? AND deleted_at IS NULL", original.ID).Scan(&untouched).Error)
+		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_pages WHERE id=? AND deleted_at IS NULL", data.OriginalID).Scan(&untouched).Error)
 		require.EqualValues(t, 1, untouched)
 		currentSource, err := repository.NewKnowledgeRepository(db).GetKnowledgeByID(web(), 1, "other-current")
 		require.NoError(t, err)
 		require.Equal(t, "other-current", currentSource.ID)
 		var denied types.Knowledge
-		require.Error(t, db.WithContext(web()).First(&denied, "id=?", source.ID).Error)
+		require.Error(t, db.WithContext(web()).First(&denied, "id=?", data.SourceID).Error)
 		require.Empty(t, denied.ID)
 		require.Empty(t, denied.Title)
 	})
@@ -253,7 +295,7 @@ func TestWikiDeleteRevisionsNativeRetention(t *testing.T) {
 	exists := func(id string, want int64) {
 		t.Helper()
 		var count int64
-		require.NoError(t, db.Table("wiki_page_revisions").Where("id=?", id).Count(&count).Error)
+		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE id=?", id).Scan(&count).Error)
 		require.Equal(t, want, count, id)
 	}
 	add("held-generated", held.ID, 1, 10, types.WikiEditSourcePipeline, "")
