@@ -29,7 +29,11 @@ func readWikiBrowserSnapshot[T any](
 		if err := c.Request.Context().Err(); err != nil {
 			return zero, err
 		}
-		result, err := read(c.Request.Context())
+		ctx := c.Request.Context()
+		if c.Request.Method == http.MethodGet {
+			ctx = repository.WithWikiInteractiveRead(ctx, frontendBaseURLFor(h.configInfo))
+		}
+		result, err := read(ctx)
 		if err == nil {
 			if err := c.Request.Context().Err(); err != nil {
 				return zero, err
@@ -58,7 +62,42 @@ func readWikiBrowserSnapshot[T any](
 	return zero, repository.ErrWikiMCPInputsChanged
 }
 
+// Only pure denial chains may be hidden. A joined operational/dependency
+// failure must keep its existing classification even alongside a denial.
+func wikiReadOnlyDenials(err error) bool {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		causes := joined.Unwrap()
+		if len(causes) == 0 {
+			return false
+		}
+		for _, cause := range causes {
+			if !wikiReadOnlyDenials(cause) {
+				return false
+			}
+		}
+		return true
+	}
+	if wrapped, ok := err.(interface{ Unwrap() error }); ok {
+		return wikiReadOnlyDenials(wrapped.Unwrap())
+	}
+	return errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrLegacySourceRestricted) ||
+		errors.Is(err, types.ErrPrivateKnowledgeBase)
+}
+
 func writeWikiReadError(c *gin.Context, fallback int, err error) {
+	if writeWikiMetadataBudgetError(c, err) {
+		return
+	}
+	if wikiReadOnlyDenials(err) {
+		if errors.Is(err, types.ErrAssetNotVisible) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "Wiki page not found"})
+			return
+		}
+		if errors.Is(err, types.ErrLegacySourceRestricted) || errors.Is(err, types.ErrPrivateKnowledgeBase) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "Wiki page access denied"})
+			return
+		}
+	}
 	if errors.Is(err, repository.ErrWikiMCPInputsChanged) && c.Request.Method == http.MethodGet {
 		c.Header("Retry-After", "1")
 		c.JSON(http.StatusConflict, gin.H{
@@ -72,4 +111,16 @@ func writeWikiReadError(c *gin.Context, fallback int, err error) {
 		fallback = app.HTTPCode
 	}
 	c.JSON(fallback, gin.H{"error": err.Error()})
+}
+
+func writeWikiMetadataBudgetError(c *gin.Context, err error) bool {
+	if !types.WikiMetadataReadBudgetOnly(err) {
+		return false
+	}
+	c.Header("Retry-After", "1")
+	c.JSON(http.StatusServiceUnavailable, gin.H{
+		"error": "Wiki read validation budget exhausted. Please retry.",
+		"code":  "wiki_read_validation_budget_exhausted", "retryable": true,
+	})
+	return true
 }

@@ -1,0 +1,19 @@
+{
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "action": "status",
+  "knowledge_id": "dbeb75f5-b97c-4b61-a401-6922f4b2983d",
+  "scope": "real DOCX with embedded PNG; original file and bound physical resources",
+  "source_sha256": "53d9c06de1fe60c3721c41f1511ba6b1b9bae846925dfb563702fb0424d6e248",
+  "embedded_media_sha256": {
+    "word/media/image1.png": "cb997d58396c9a80695636fd34331015d7dc7c82640143972c782814a7d42bc2"
+  },
+  "status": "PARTIAL",
+  "checks": [
+    {
+      "check": "real parser completed the image-bearing DOCX",
+      "status": "NOT_RUN",
+      "parse_status": "finalizing"
+    }
+  ],
+  "independent_attachment_upload": "NOT_RUN"
+}

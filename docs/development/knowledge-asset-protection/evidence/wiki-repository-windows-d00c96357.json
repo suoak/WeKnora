@@ -1,0 +1,130 @@
+{
+  "source_sha": "d00c9635737e74f069d994828f68be71aa8939dc",
+  "status": "PARTIAL",
+  "scope": "Unmodified Windows repository TestAssetWiki selection using SQLite; PG cases skipped; not service/application acceptance",
+  "command": "go test -mod=readonly -buildvcs=false -ldflags=-extldflags=-lssp -json ./internal/application/repository -run ^TestAssetWiki -count=1",
+  "toolchain": "installed Go 1.26.11 windows_amd64",
+  "exit_code": 0,
+  "case_event_counts": {
+    "NOT_RUN": 2,
+    "PASS": 21
+  },
+  "log_sha256": "1ff512e586736c8ef82bec4720ff1a86f3ef471482a65800a885d28162411e16",
+  "cases": [
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRepairConnectorLockOrderPostgres/data_sources",
+      "status": "NOT_RUN"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRepairConnectorLockOrderPostgres/feishu_legacy_resources",
+      "status": "NOT_RUN"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRepairConnectorLockOrderPostgres",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRestoreRequiresCompleteCurrentProvenance/unchanged_sources",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRestoreRequiresCompleteCurrentProvenance/changed_remaining_source",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRestoreRequiresCompleteCurrentProvenance",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/#00",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/source_changes",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/source_revoked",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/retrash",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/write_failure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/seal_failure",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/dropped_contributor",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair/external_context",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTargetedRepair",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTrashAdmissionIgnoresUnrelatedLargeInventory/false",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTrashAdmissionIgnoresUnrelatedLargeInventory/true",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiTrashAdmissionIgnoresUnrelatedLargeInventory",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiReducedContributorsAndRestoredSource",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiUnchangedReleaseRetiresRepairReceipt",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiRepairWakeRetriesAreBoundedAndRetainHistory",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiIndexTargetIgnoresResolvedAndDeletedHolds",
+      "status": "PASS"
+    },
+    {
+      "package": "github.com/Tencent/WeKnora/internal/application/repository",
+      "test": "TestAssetWikiDeleteRaceReturnsTypedErrorsBeforeMutation",
+      "status": "PASS"
+    }
+  ]
+}

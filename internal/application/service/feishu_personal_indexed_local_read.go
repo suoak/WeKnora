@@ -196,7 +196,8 @@ LIMIT 2`, personalIndexReceiptScope, id, view.TenantID, view.KnowledgeBaseID, ty
 		return row, nil, errPersonalExactDocument
 	}
 	var bindings []types.ResourceBinding
-	if err = p.service.db.WithContext(ctx).Where("resource_id=?", stored.ID).Limit(2).Find(&bindings).
+	if err = types.KnowledgeResourceOrigins(p.service.db.WithContext(ctx), view.TenantID, id).
+		Where("resource_id=?", stored.ID).Limit(2).Find(&bindings).
 		Error; err != nil {
 		return row, nil, err
 	}

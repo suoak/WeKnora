@@ -31,6 +31,8 @@ const kbTaskCleanupTimeout = 5 * time.Second
 
 // knowledgeBaseService implements the knowledge base service interface
 type knowledgeBaseService struct {
+	assetsGoverned   bool
+	assets           *AssetLifecycleService
 	personalRecovery *PersonalRecovery
 	documentACL      *DocumentReadPolicy
 	repo             interfaces.KnowledgeBaseRepository
@@ -344,21 +346,7 @@ func (s *knowledgeBaseService) GetKnowledgeBaseByID(ctx context.Context, id stri
 // GetKnowledgeBaseByIDOnly retrieves knowledge base by ID without tenant filter
 // Used for cross-tenant shared KB access where permission is checked elsewhere
 func (s *knowledgeBaseService) GetKnowledgeBaseByIDOnly(ctx context.Context, id string) (*types.KnowledgeBase, error) {
-	if id == "" {
-		logger.Error(ctx, "Knowledge base ID is empty")
-		return nil, errors.New("knowledge base ID cannot be empty")
-	}
-
-	kb, err := s.repo.GetKnowledgeBaseByID(ctx, id)
-	if err != nil {
-		logger.ErrorWithFields(ctx, err, map[string]interface{}{
-			"knowledge_base_id": id,
-		})
-		return nil, err
-	}
-
-	kb.EnsureDefaults()
-	return kb, nil
+	return nativeKBGetByIDOnly(ctx, s.repo, id)
 }
 
 // GetKnowledgeBasesByIDsOnly retrieves knowledge bases by IDs without tenant filter (batch).
@@ -757,6 +745,9 @@ func (s *knowledgeBaseService) applyUserKBPins(
 // This method marks the knowledge base as deleted and enqueues an async task
 // to handle the heavy cleanup operations (embeddings, chunks, files, graph data)
 func (s *knowledgeBaseService) DeleteKnowledgeBase(ctx context.Context, id string) error {
+	if s.assetsGoverned {
+		return assetDestructiveOperationUnavailable()
+	}
 	if id == "" {
 		logger.Error(ctx, "Knowledge base ID is empty")
 		return errors.New("knowledge base ID cannot be empty")
@@ -842,6 +833,7 @@ func (s *knowledgeBaseService) DeleteKnowledgeBase(ctx context.Context, id strin
 		EffectiveEngines: tenantInfo.GetEffectiveEngines(),
 		VectorStoreID:    vectorStoreIDSnapshot, // snapshot taken before soft-delete
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 
 	payloadBytes, err := json.Marshal(payload)
@@ -868,6 +860,9 @@ func (s *knowledgeBaseService) DeleteKnowledgeBase(ctx context.Context, id strin
 // ProcessKBDelete handles async knowledge base deletion task
 // This method performs heavy cleanup operations: deleting embeddings, chunks, files, and graph data
 func (s *knowledgeBaseService) ProcessKBDelete(ctx context.Context, t *asynq.Task) (err error) {
+	if s.assets != nil {
+		return s.assets.IsolateLegacyDelete(ctx, t)
+	}
 	var payload types.KBDeletePayload
 	if unmarshalErr := json.Unmarshal(t.Payload(), &payload); unmarshalErr != nil {
 		logger.Errorf(ctx, "Failed to unmarshal KB delete payload: %v", unmarshalErr)

@@ -56,6 +56,9 @@ func (s *retryReadWiki) ListPages(ctx context.Context, _ *types.WikiPageListRequ
 	*types.WikiPageListResponse, error,
 ) {
 	s.readCalls++
+	if !repository.WikiInteractiveReadActive(ctx) {
+		return nil, fmt.Errorf("interactive presentation marker missing")
+	}
 	// Returning a non-nil partial response with the error catches accidental
 	// serialization of stale content when a proof or a later attempt fails.
 	title := "discarded-old-result"
@@ -117,7 +120,7 @@ func TestWikiBrowserReadRecapturesProofAndDiscardsFailedResults(t *testing.T) {
 					return 1, nil
 				}
 			case "revoked proof":
-				status, readCalls = http.StatusInternalServerError, 1
+				status, readCalls = http.StatusForbidden, 1
 				wiki.proof = func(n int) error {
 					if n == 2 {
 						return types.ErrLegacySourceRestricted
@@ -125,7 +128,7 @@ func TestWikiBrowserReadRecapturesProofAndDiscardsFailedResults(t *testing.T) {
 					return nil
 				}
 			case "changed workspace":
-				status, proofCalls, readCalls = http.StatusInternalServerError, 1, 1
+				status, proofCalls, readCalls = http.StatusForbidden, 1, 1
 				kb.get = func(n int) (uint64, error) { return uint64(n), nil }
 			case "unverified history":
 				status, proofCalls, readCalls = http.StatusBadRequest, 1, 0

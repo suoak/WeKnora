@@ -1,0 +1,24 @@
+{
+  "source_sha": "7f439aabe0da0fe1f5335299724eb1918c4ec5e5",
+  "status": "PASS",
+  "scope": "actual browser low-frequency recycle entry relocation",
+  "checks": [
+    {
+      "check": "workspace sidebar has no recycle entry",
+      "status": "PASS"
+    },
+    {
+      "check": "knowledge bases More menu contains recycle entry",
+      "status": "PASS"
+    },
+    {
+      "check": "trusted menu click navigates to working recycle page",
+      "status": "PASS"
+    }
+  ],
+  "browser_actions": [
+    "bdf77482-6597-4c12-a7ab-447cd64956fc",
+    "5e3cddbe-c75b-4747-b7a6-ba8ab5988cb7"
+  ],
+  "screenshot": "ui-recycle-entry-7f439aa.png"
+}

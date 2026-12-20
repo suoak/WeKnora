@@ -20,6 +20,7 @@ type DocumentReadPolicy struct {
 func NewDocumentReadPolicy(enabled bool, reader *access.DocumentReader) *DocumentReadPolicy {
 	return &DocumentReadPolicy{enabled: enabled, reader: reader}
 }
+
 func ConfigureKnowledgeDocumentReads(s interfaces.KnowledgeService, p *DocumentReadPolicy) (interfaces.KnowledgeService, error) {
 	concrete, ok := s.(*knowledgeService)
 	if !ok {
@@ -28,6 +29,7 @@ func ConfigureKnowledgeDocumentReads(s interfaces.KnowledgeService, p *DocumentR
 	concrete.documentACL = p
 	return s, nil
 }
+
 func ConfigureChunkDocumentReads(s interfaces.ChunkService, p *DocumentReadPolicy) (interfaces.ChunkService, error) {
 	concrete, ok := s.(*chunkService)
 	if !ok {
@@ -36,9 +38,11 @@ func ConfigureChunkDocumentReads(s interfaces.ChunkService, p *DocumentReadPolic
 	concrete.documentACL = p
 	return s, nil
 }
+
 func (s *knowledgeService) DocumentACLReadEnabled() bool {
 	return s.documentACL != nil && s.documentACL.enabled
 }
+
 func (s *chunkService) DocumentACLReadEnabled() bool {
 	return s.documentACL != nil && s.documentACL.enabled
 }
@@ -64,7 +68,8 @@ func (s *knowledgeService) DocumentKBReadContext(ctx context.Context, kb string)
 	}
 	return guarded, nil
 }
-func authorizeStoredDocument(ctx context.Context, p *DocumentReadPolicy, repo interfaces.KnowledgeRepository, id string) (*types.Knowledge, *access.DocumentReadGrant, error) {
+
+func authorizeStoredDocument(ctx context.Context, p *DocumentReadPolicy, repo knowledgeNamespaceDocumentRows, id string) (*types.Knowledge, *access.DocumentReadGrant, error) {
 	if p == nil || !p.enabled || p.reader == nil || repo == nil || id == "" {
 		return nil, nil, access.ErrForbidden
 	}
@@ -93,6 +98,7 @@ func authorizeStoredDocument(ctx context.Context, p *DocumentReadPolicy, repo in
 	}
 	return fresh, grant, nil
 }
+
 func protectedKnowledgeProjection(row *types.Knowledge) (*types.Knowledge, error) {
 	if row == nil || !access.SafeDocumentText(row.Title) || !access.SafeDocumentText(row.FileName) || !access.SafeDocumentText(row.FolderPath) {
 		return nil, access.ErrForbidden
@@ -101,25 +107,16 @@ func protectedKnowledgeProjection(row *types.Knowledge) (*types.Knowledge, error
 	// summaries require their own resource/provenance proof and remain HOLD.
 	return &types.Knowledge{ID: row.ID, TenantID: row.TenantID, KnowledgeBaseID: row.KnowledgeBaseID, Type: row.Type, Title: row.Title, FileName: row.FileName, FolderPath: row.FolderPath, FileType: row.FileType, ParseStatus: row.ParseStatus, EnableStatus: row.EnableStatus, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt}, nil
 }
+
 func (s *knowledgeService) readAuthorizedKnowledgeWithGrant(ctx context.Context, id string) (*types.Knowledge, *access.DocumentReadGrant, error) {
-	row, grant, err := authorizeStoredDocument(ctx, s.documentACL, s.repo, id)
-	if err != nil {
-		return nil, nil, err
-	}
-	result, err := protectedKnowledgeProjection(row)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Tags are held until tag/relation writes participate in the content epoch.
-	if err = grant.RetainForOutput(ctx); err != nil {
-		return nil, nil, err
-	}
-	return result, grant, nil
+	return (knowledgeNamespaceReadCore{rows: s.repo, policy: s.documentACL}).readAuthorizedKnowledgeWithGrant(ctx, id)
 }
+
 func (s *knowledgeService) readAuthorizedKnowledge(ctx context.Context, id string) (*types.Knowledge, error) {
 	row, _, err := s.readAuthorizedKnowledgeWithGrant(ctx, id)
 	return row, err
 }
+
 func (s *knowledgeService) readAuthorizedPage(ctx context.Context, kb string, page *types.Pagination, filter types.KnowledgeListFilter) (*types.PageResult, error) {
 	if len(filter.TagIDs) > 0 {
 		return nil, access.ErrForbidden
@@ -151,6 +148,7 @@ func (s *knowledgeService) readAuthorizedPage(ctx context.Context, kb string, pa
 	}
 	return types.NewPageResult(total, page, result), nil
 }
+
 func (s *knowledgeService) readAuthorizedBatch(ctx context.Context, ids []string) ([]*types.Knowledge, error) {
 	if len(ids) > access.MaxDocumentAllowSet {
 		return nil, access.ErrForbidden
@@ -187,6 +185,7 @@ func (s *knowledgeService) readAuthorizedBatch(ctx context.Context, ids []string
 	}
 	return out, nil
 }
+
 func (s *chunkService) readAuthorizedChunkWithGrant(ctx context.Context, id string) (*types.Chunk, *access.DocumentReadGrant, error) {
 	row, err := s.chunkRepository.GetChunkByIDOnly(ctx, id)
 	if err != nil {
@@ -215,10 +214,12 @@ func (s *chunkService) readAuthorizedChunkWithGrant(ctx context.Context, id stri
 	}
 	return result, grant, nil
 }
+
 func (s *chunkService) readAuthorizedChunk(ctx context.Context, id string) (*types.Chunk, error) {
 	row, _, err := s.readAuthorizedChunkWithGrant(ctx, id)
 	return row, err
 }
+
 func (s *chunkService) readAuthorizedChunks(ctx context.Context, id string) ([]*types.Chunk, error) {
 	doc, grant, err := authorizeStoredDocument(ctx, s.documentACL, s.knowledgeRepo, id)
 	if err != nil {
@@ -275,6 +276,7 @@ func (s *chunkService) readAuthorizedChunkPage(ctx context.Context, id string, p
 	}
 	return types.NewPageResult(int64(total), page, rows[offset:end]), nil
 }
+
 func (s *chunkService) readAuthorizedChildren(ctx context.Context, tenant uint64, parentID string) ([]*types.Chunk, error) {
 	parent, err := s.chunkRepository.GetChunkByIDOnly(ctx, parentID)
 	if err != nil {

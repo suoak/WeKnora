@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
 	fixture "github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/hibiken/asynq"
@@ -36,6 +37,8 @@ func TestDeadLetterOrdinaryUploadInMixedKBDoesNotRemainPending(t *testing.T) {
 		LegacyAccessState: "hold", Config: types.JSON(`{}`),
 	}).Error)
 	db = types.EnableLegacyReadGuards(types.EnablePrivateKBGuards(db))
+	db, err := types.EnableAssetLifecycleGuards(db)
+	require.NoError(t, err)
 	repo := repository.NewKnowledgeRepository(db)
 	callback := newDeadLetterKnowledgeFailer(transferFailureKnowledge{repo: repo}, nil)
 	payload, err := json.Marshal(types.DocumentProcessPayload{
@@ -157,7 +160,9 @@ func TestDeadLetterCallbackRespectsSupersededAttempt(t *testing.T) {
 	sqlDB, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
-	require.NoError(t, db.AutoMigrate(&types.Knowledge{}))
+	require.NoError(t, db.AutoMigrate(&types.Knowledge{}, &journal.Record{}))
+	db, err = types.EnableAssetLifecycleGuards(db)
+	require.NoError(t, err)
 	repo := repository.NewKnowledgeRepository(db)
 
 	for _, tc := range []struct {

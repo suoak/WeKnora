@@ -1,0 +1,63 @@
+{
+  "components": [
+    {
+      "component": "docreader",
+      "container_id": "61209afd2d3d77c34d755b66dcf7827e04d7d005f9912e758ab1abcd0be49f0e",
+      "image": "sha256:7927716f942a36798b6b5f4e49c73773f793a239b1e4ff29fdb5ef000e022029",
+      "running": true,
+      "health": "healthy",
+      "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75"
+    },
+    {
+      "component": "app",
+      "container_id": "56c4ee695e0e4b14c6d1b959d30c4566e0275f70058e8ca8b5f98c151fe3f823",
+      "image": "sha256:939be0a259d26c4ce2a2d72b88ac0576632cf1a043173ce3aee740407336b5d4",
+      "running": true,
+      "health": null,
+      "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+      "worker_identity_mode": "automatic-host-pid",
+      "redis_db": 15,
+      "entrypoint": "./scripts/docker-entrypoint.sh",
+      "working_directory": "/app",
+      "binary_sha256": "90d80f026ac25161445dc42e6a3208cfe3ab1dfbb10fb7b7b8cb1a313b0de9f7"
+    },
+    {
+      "component": "frontend",
+      "container_id": "136937e1c9e0698e827430542f94c08b693ffe135b606784c98b387d94969302",
+      "image": "sha256:c7fe5e1991dab51b847c881050978889fcd0bb88529b1533b05f65e6010edfd6",
+      "running": true,
+      "health": null,
+      "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75"
+    }
+  ],
+  "old_components": [
+    {
+      "id": "759b29195838f6ac2b5936e722d7a6ad219c8c276bc7e15c18a10f7834177247",
+      "running": false,
+      "restart_policy": "no"
+    },
+    {
+      "id": "8300c34feec9244d8bd2244af23fc55b5c40b19319cb69ea8d3d95dd3db35da3",
+      "running": false,
+      "restart_policy": "no"
+    },
+    {
+      "id": "2a167d94957a7ed78d12f8de4cc954fb6ea3f414f840b5c21fb20d256beced14",
+      "running": false,
+      "restart_policy": "no"
+    }
+  ],
+  "mysql_pid_before": "1518",
+  "legacy_identity_refresh_rejected_before_mutation": false,
+  "mysql_pid": "1518",
+  "api_runtime": {
+    "version": "asset-p0-test",
+    "commit_id": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+    "db_version": "3072"
+  },
+  "expected_db_version": "3072",
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "scope": "current runtime identity and readiness; business E2E is separate",
+  "status": "PASS",
+  "observed_utc": "2026-12-15T21:32:57.996378+00:00"
+}

@@ -180,7 +180,18 @@ func FilterEvaluationCorpora(ctx context.Context, db *gorm.DB, params RetrievePa
 
 // CheckEvaluationCorpusRead also protects direct/AfterFind reads and retained
 // historical KBs. A caller role or creator identity is not an internal scope.
-func CheckEvaluationCorpusRead(db *gorm.DB, kb string) error {
+func CheckEvaluationCorpusRead(db *gorm.DB, kb string) (err error) {
+	started, beginErr := beginNativeNBusiness(db, "", kb, NativeWikiNamespaceNEvaluationBusiness)
+	if beginErr != nil {
+		return beginErr
+	}
+	if started {
+		defer finishNativeNBusiness(db, "", kb, NativeWikiNamespaceNEvaluationBusiness, &err)
+	}
+
+	if err := checkNativeWikiKBPresence(db); err != nil {
+		return err
+	}
 	if kb == "" || !EvaluationCorpusGuardsEnabled(db) {
 		return nil
 	}
@@ -190,9 +201,13 @@ func CheckEvaluationCorpusRead(db *gorm.DB, kb string) error {
 	}
 	tenant, allowedKB := EvaluationCorpusAccess(ctx)
 	predicate := EvaluationCorpusSQL(db, "checked_kb.id", "?", "?")
+	if err := beginNativeWikiKBStep(db, kb, NativeWikiKBEvaluation); err != nil {
+		return err
+	}
 	var denied bool
-	err := db.Raw(`SELECT EXISTS(SELECT 1 FROM knowledge_bases checked_kb
+	err = db.Raw(`SELECT EXISTS(SELECT 1 FROM knowledge_bases checked_kb
  WHERE checked_kb.id=? AND NOT (`+predicate+`))`, kb, allowedKB, tenant).Scan(&denied).Error
+	err = endNativeWikiKBStep(db, kb, NativeWikiKBEvaluation, err)
 	if err != nil {
 		return err
 	}

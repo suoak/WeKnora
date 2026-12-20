@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/perftrace"
+
 	"github.com/stretchr/testify/require"
 	gormlog "gorm.io/gorm/logger"
 )
@@ -41,9 +43,12 @@ func TestPrivatePayloadCannotEnterDiagnosticsOrDetachedDebug(t *testing.T) {
 func TestPrivatePayloadSQLNeverFormatsBoundArguments(t *testing.T) {
 	l := WithPrivateGORMPayload(gormlog.Default).LogMode(gormlog.Info)
 	formatted := false
-	l.Trace(WithPrivatePayload(context.Background()), time.Now(), func() (string, int64) {
+	ctx, trace := perftrace.New(context.Background())
+	l.Trace(WithPrivatePayload(ctx), time.Now(), func() (string, int64) {
 		formatted = true
 		return "SYNTHETIC_SQL_PAYLOAD_CANARY", 0
 	}, nil)
 	require.False(t, formatted)
+	stages := trace.Summary()["inclusive_stages"].(map[string]any)
+	require.EqualValues(t, 1, stages["database_sql"].(map[string]any)["calls"])
 }

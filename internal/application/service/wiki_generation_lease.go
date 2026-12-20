@@ -14,12 +14,16 @@ import (
 func (s *wikiIngestService) withGenerationLease(
 	ctx context.Context, task *asynq.Task, fn func(context.Context, *asynq.Task) error,
 ) error {
-	if !s.personalWikiProofEnabled() {
-		return fn(ctx, task)
-	}
 	var payload WikiIngestPayload
 	if err := json.Unmarshal(task.Payload(), &payload); err != nil {
 		return err
+	}
+	required, err := s.workerWikiProofRequired(ctx, payload.KnowledgeBaseID)
+	if err != nil {
+		return err
+	}
+	if !required {
+		return fn(ctx, task)
 	}
 	run := func(locked context.Context) error {
 		if s.redisClient != nil && (task.Type() == wikiTaskType || task.Type() == "wiki:finalize") {
@@ -34,7 +38,7 @@ func (s *wikiIngestService) withGenerationLease(
 		}
 		return fn(locked, task)
 	}
-	err := withWorkerWikiGenerationLease(ctx, s.redisClient, payload.KnowledgeBaseID, run)
+	err = withWorkerWikiGenerationLease(ctx, s.redisClient, payload.KnowledgeBaseID, run)
 	if errors.Is(err, ErrWikiIngestConcurrent) && s.coalesceWikiGenerationWait(ctx, task, payload, time.Now()) {
 		s.releaseFollowUpTask(ctx, payload.KnowledgeBaseID)
 		return nil

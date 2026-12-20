@@ -1,0 +1,22 @@
+CREATE TEMP TABLE IF NOT EXISTS resource_grant_authority_rollback_guard(safe INTEGER CHECK(safe=1));
+DELETE FROM resource_grant_authority_rollback_guard;
+INSERT INTO resource_grant_authority_rollback_guard(safe) SELECT CASE WHEN
+ EXISTS(SELECT 1 FROM resource_access_grants WHERE authority_version > 0) THEN 0 ELSE 1 END;
+DROP INDEX IF EXISTS idx_resource_access_grants_owner;
+DROP INDEX IF EXISTS idx_resource_access_grants_knowledge;
+DROP INDEX IF EXISTS idx_resource_access_grants_key;
+DROP INDEX IF EXISTS idx_resource_access_grants_issuer;
+ALTER TABLE resource_access_grants DROP COLUMN operation;
+ALTER TABLE resource_access_grants DROP COLUMN content_hash;
+ALTER TABLE resource_access_grants DROP COLUMN document_version;
+ALTER TABLE resource_access_grants DROP COLUMN knowledge_id;
+ALTER TABLE resource_access_grants DROP COLUMN knowledge_base_id;
+ALTER TABLE resource_access_grants DROP COLUMN owner_id;
+ALTER TABLE resource_access_grants DROP COLUMN owner_type;
+ALTER TABLE resource_access_grants DROP COLUMN credential_key_id;
+ALTER TABLE resource_access_grants DROP COLUMN issuer_tenant_id;
+ALTER TABLE resource_access_grants DROP COLUMN issuer_user_id;
+ALTER TABLE resource_access_grants DROP COLUMN issuer_principal_id;
+ALTER TABLE resource_access_grants DROP COLUMN issuer_principal_type;
+ALTER TABLE resource_access_grants DROP COLUMN authority_version;
+DROP TABLE resource_grant_authority_rollback_guard;

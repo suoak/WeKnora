@@ -1,0 +1,47 @@
+{
+  "scope": "real REST single Word deletion; restore/browser/MCP/Wiki not yet accepted",
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "checks": [
+    {
+      "check": "/api/v1/knowledge/4bf5c136-23a5-4745-8b35-f89530e7792a",
+      "http_status": 404,
+      "status": "PASS"
+    },
+    {
+      "check": "/api/v1/knowledge/4bf5c136-23a5-4745-8b35-f89530e7792a/download",
+      "http_status": 404,
+      "status": "PASS"
+    },
+    {
+      "check": "/api/v1/chunks/4bf5c136-23a5-4745-8b35-f89530e7792a",
+      "http_status": 404,
+      "status": "PASS"
+    },
+    {
+      "check": "direct Chunk ID",
+      "http_status": 404,
+      "status": "PASS"
+    },
+    {
+      "check": "idempotent ordinary delete",
+      "status": "PASS"
+    },
+    {
+      "check": "own recycle entry with current restore authority",
+      "status": "PASS"
+    },
+    {
+      "check": "bm25 delete isolation and healthy sibling recall",
+      "status": "PASS"
+    },
+    {
+      "check": "vector delete isolation and healthy sibling recall",
+      "status": "PASS"
+    },
+    {
+      "check": "hybrid delete isolation and healthy sibling recall",
+      "status": "PASS"
+    }
+  ],
+  "status": "PASS"
+}

@@ -184,6 +184,7 @@ func enqueueSummaryRefresh(
 		payload.ManualVersion = manualVersion
 		payload.ManualContentSHA256 = manualSHA
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {

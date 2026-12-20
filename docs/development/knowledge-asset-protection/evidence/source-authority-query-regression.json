@@ -1,0 +1,41 @@
+{
+  "status": "PARTIAL",
+  "source_sha": "a605894d0c9c7b5de91c5c359719906478d837b2",
+  "observed_utc": "2026-12-14T10:28:55.215922+00:00",
+  "sqlite_boundary_regression": "PASS",
+  "existing_source_revocation_regression": "PASS",
+  "existing_private_projection_regression": "PASS",
+  "go_vet_types": "PASS",
+  "ordinary_authority_query_count": 2,
+  "previous_query_count": 4,
+  "previous_count_evidence": "Static count in parent source, not a measured before/after application benchmark",
+  "postgres_and_native_build": "PASS",
+  "independent_review": "BLOCKED",
+  "deployed": false,
+  "production_performance": "NOT_RUN",
+  "note": "SQLite/PostgreSQL source-authority regressions and native application build PASS. Independent review is still blocked and the commit is not deployed. This is not a production performance or P0 acceptance result.",
+  "full_local_types_suite": {
+    "status": "PARTIAL",
+    "passed_events": 967,
+    "failed_events": 0,
+    "skipped_events": 23,
+    "log_sha256": "05a59556760b5f5544a0bae02dbaeeb44495a00c0679189bc930985f9b83fbdd",
+    "skip_reason": "Disposable PostgreSQL DSN is absent locally; isolated Linux/PostgreSQL runner is executing separately"
+  },
+  "postgres_boundary_regression": "PASS",
+  "linux_application_suite": {
+    "status": "PASS",
+    "passed_events": 260,
+    "failed_events": 0,
+    "skipped_events": 0
+  },
+  "native_application_build": "PASS",
+  "source_classification_sql_count": 1,
+  "previous_source_classification_sql_count": 3,
+  "query_measurement_scope": "Synthetic public document fixture with asset/source guards enabled; excludes private-KB and other application authorization queries",
+  "linux_test_log_sha256": "516acf0938992250856c46b390daed744dc58d80b6215211025e66d779d8d4c8",
+  "native_binary_sha256": "c5f7b368d8e0fa3eda92d4e471489224069a40b3d4aa1aea2aedf7e478228e0e",
+  "runner_finished_utc": "2026-12-14T10:33:36.832187+00:00",
+  "ci": "PARTIAL",
+  "source_pushed_to_existing_pr": 633
+}

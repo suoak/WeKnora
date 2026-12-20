@@ -380,6 +380,7 @@ func (s *knowledgeService) CreateKnowledgeFromFile(
 		Language:                 lang,
 	}
 
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	// Bind the parse epoch before queuing an ordinary upload. A retry keeps
 	// this payload; allocating another epoch inside the worker invalidates
@@ -647,6 +648,7 @@ func (s *knowledgeService) CreateKnowledgeFromURL(
 		Language:                 lang,
 	}
 
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	payloadBytes, err := json.Marshal(taskPayload)
 	if err != nil {
@@ -912,6 +914,7 @@ func (s *knowledgeService) createKnowledgeFromFileURL(
 		Language:                 lang,
 	}
 
+	types.StampAssetTask(ctx, &taskPayload)
 	langfuse.InjectTracing(ctx, &taskPayload)
 	payloadBytes, err := json.Marshal(taskPayload)
 	if err != nil {
@@ -1240,6 +1243,7 @@ func (s *knowledgeService) createKnowledgeFromPassageInternal(ctx context.Contex
 			Language:                 lang,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {
@@ -1440,6 +1444,7 @@ func (s *knowledgeService) enqueueManualProcessing(ctx context.Context,
 	if meta, err := knowledge.ManualMetadata(); err == nil && meta != nil {
 		payload.ManualVersion = meta.Version
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {

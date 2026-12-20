@@ -1,0 +1,86 @@
+{
+  "source_sha": "aec7b9c7c0db612d731828ee920be731799361d1",
+  "scope": "actual private owner vs system/space governance and batch authority",
+  "status": "PASS",
+  "checks": [
+    {
+      "check": "system admin and space owner cannot obtain private content through /api/v1/knowledge/d424ef36-3cde-4715-a766-86056807f644",
+      "status": "PASS",
+      "http_status": 404
+    },
+    {
+      "check": "system admin and space owner cannot obtain private content through /api/v1/knowledge/d424ef36-3cde-4715-a766-86056807f644/download",
+      "status": "PASS",
+      "http_status": 404
+    },
+    {
+      "check": "system admin and space owner cannot obtain private content through /api/v1/chunks/d424ef36-3cde-4715-a766-86056807f644",
+      "status": "PASS",
+      "http_status": 404
+    },
+    {
+      "check": "system admin and space owner cannot obtain private content through /api/v1/chunks/by-id/85d442d6-dcba-4065-9fab-e0665398b45c",
+      "status": "PASS",
+      "http_status": 404
+    },
+    {
+      "check": "same-space reader cannot obtain private content through /api/v1/knowledge/d424ef36-3cde-4715-a766-86056807f644",
+      "status": "PASS",
+      "http_status": 404
+    },
+    {
+      "check": "same-space reader cannot obtain private content through /api/v1/knowledge/d424ef36-3cde-4715-a766-86056807f644/download",
+      "status": "PASS",
+      "http_status": 403
+    },
+    {
+      "check": "same-space reader cannot obtain private content through /api/v1/chunks/d424ef36-3cde-4715-a766-86056807f644",
+      "status": "PASS",
+      "http_status": 404
+    },
+    {
+      "check": "same-space reader cannot obtain private content through /api/v1/chunks/by-id/85d442d6-dcba-4065-9fab-e0665398b45c",
+      "status": "PASS",
+      "http_status": 404
+    },
+    {
+      "check": "mixed-authority batch deletion rejects entire selection",
+      "status": "PASS"
+    },
+    {
+      "check": "denied batch leaves ordinary sibling active",
+      "status": "PASS"
+    },
+    {
+      "check": "enterprise governance projects only opaque private inventory",
+      "status": "PASS"
+    },
+    {
+      "check": "sensitive filename search and count provide no oracle",
+      "status": "PASS"
+    },
+    {
+      "check": "governance listing cannot download retained private bytes",
+      "status": "PASS"
+    },
+    {
+      "check": "current private owner restores original asset",
+      "status": "PASS"
+    },
+    {
+      "check": "private identity, original submitter and metadata retained",
+      "status": "PASS"
+    },
+    {
+      "check": "private original file Hash retained",
+      "status": "PASS"
+    },
+    {
+      "check": "restoration grants no private body access to system admin",
+      "status": "PASS"
+    }
+  ],
+  "knowledge_id": "d424ef36-3cde-4715-a766-86056807f644",
+  "historical_resource_links": "NOT_RUN",
+  "mcp_private_key": "NOT_RUN"
+}

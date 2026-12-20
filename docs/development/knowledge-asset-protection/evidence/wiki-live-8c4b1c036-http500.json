@@ -1,0 +1,830 @@
+{
+  "task_id": "task_afb03d6d4f6c",
+  "run_id": "026b76c345c7444db7c1faf1115f76e0",
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "model": "UNKNOWN",
+  "status": "FAIL",
+  "started_utc": "2026-12-15T21:54:30.486003+00:00",
+  "events": [
+    {
+      "phase": "create-kb",
+      "status": "PASS",
+      "observed_utc": "2026-12-15T21:54:30.632674+00:00",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070"
+    },
+    {
+      "phase": "upload-A",
+      "status": "PASS",
+      "observed_utc": "2026-12-15T21:54:30.692949+00:00",
+      "knowledge_id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+      "sha256": "837beebc82cd7a7ab0259518c3c34b1b41f407d7d8ecff9f0f651aeec7c414e5"
+    },
+    {
+      "phase": "upload-B",
+      "status": "PASS",
+      "observed_utc": "2026-12-15T21:54:30.752785+00:00",
+      "knowledge_id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+      "sha256": "3311be9168c598e37597a110d57cd91a167fef4d8a4d7c4eefcaffa622b3982b"
+    },
+    {
+      "phase": "parse-wait",
+      "status": "PARTIAL",
+      "observed_utc": "2026-12-15T21:54:30.782803+00:00",
+      "documents": [
+        {
+          "label": "A",
+          "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+          "parse_status": "pending",
+          "summary_status": "none",
+          "pending": 0
+        },
+        {
+          "label": "B",
+          "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+          "parse_status": "pending",
+          "summary_status": "none",
+          "pending": 0
+        }
+      ],
+      "elapsed_seconds": 0.03
+    },
+    {
+      "phase": "parse-wait",
+      "status": "PARTIAL",
+      "observed_utc": "2026-12-15T21:54:55.829639+00:00",
+      "documents": [
+        {
+          "label": "A",
+          "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        },
+        {
+          "label": "B",
+          "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        }
+      ],
+      "elapsed_seconds": 25.08
+    },
+    {
+      "phase": "parse-wait",
+      "status": "PARTIAL",
+      "observed_utc": "2026-12-15T21:55:20.992057+00:00",
+      "documents": [
+        {
+          "label": "A",
+          "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        },
+        {
+          "label": "B",
+          "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        }
+      ],
+      "elapsed_seconds": 50.23
+    },
+    {
+      "phase": "parse-wait",
+      "status": "PARTIAL",
+      "observed_utc": "2026-12-15T21:55:46.020873+00:00",
+      "documents": [
+        {
+          "label": "A",
+          "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        },
+        {
+          "label": "B",
+          "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        }
+      ],
+      "elapsed_seconds": 75.27
+    },
+    {
+      "phase": "parse-wait",
+      "status": "PARTIAL",
+      "observed_utc": "2026-12-15T21:56:11.050172+00:00",
+      "documents": [
+        {
+          "label": "A",
+          "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        },
+        {
+          "label": "B",
+          "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+          "parse_status": "finalizing",
+          "summary_status": "completed",
+          "pending": 1
+        }
+      ],
+      "elapsed_seconds": 100.3
+    },
+    {
+      "phase": "parse-complete",
+      "status": "PASS",
+      "observed_utc": "2026-12-15T21:56:36.089219+00:00",
+      "documents": [
+        {
+          "label": "A",
+          "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+          "parse_status": "completed",
+          "summary_status": "completed",
+          "pending": 0
+        },
+        {
+          "label": "B",
+          "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+          "parse_status": "completed",
+          "summary_status": "completed",
+          "pending": 0
+        }
+      ],
+      "elapsed_seconds": 125.33
+    },
+    {
+      "phase": "baseline-pages",
+      "status": "PASS",
+      "observed_utc": "2026-12-15T21:56:36.446546+00:00",
+      "pages": [
+        {
+          "id": "b3cecf63-5c99-4407-a8df-c044ad9dae70",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "concept",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:11.264685+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "concept/qi-ci-jiao-zhun-mai-chong",
+          "source_refs": [
+            "1c01eaae-1f83-499c-80c1-04ba8de2f74b"
+          ],
+          "body_sha256": "2743042bcf1fec13d307b157897713da8f4a47dc3f5a5a115e269cf823108eb1",
+          "summary_sha256": "c1ba98b7dc96510f37c46d7e92f8c5551480b23fb5615564a0d2ffa236588019"
+        },
+        {
+          "id": "073e4cf7-2eb5-4e0b-a97d-2bda16f03974",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "entity",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:19.548061+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "entity/hu-po-kong-zhi-qi",
+          "source_refs": [
+            "1c01eaae-1f83-499c-80c1-04ba8de2f74b"
+          ],
+          "body_sha256": "45990b6b1203e5a11ff6d25582e3123ddf169e0346776d913d169322015e6240",
+          "summary_sha256": "ec6fc8cfac9c13d749a2e95ed7aa09dc8199e7ed750fe115bb1211842825c1cd"
+        },
+        {
+          "id": "f636bbde-0afc-4889-9c69-f651d0c327b6",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "summary",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:06.742149+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "summary/1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+          "source_refs": [
+            "1c01eaae-1f83-499c-80c1-04ba8de2f74b"
+          ],
+          "body_sha256": "586bcf29d7130c663b5bc75e8fb86a17249af7d158771d237c1ccd51f0b0d636",
+          "summary_sha256": "fef75c3fb29e4e074af1f006833236820d0a20bb1fa45210100da39ad646ec3d"
+        },
+        {
+          "id": "de27c555-9d0c-4ed3-ad4a-e14bc635dc91",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "summary",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:06.746683+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "summary/eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+          "source_refs": [
+            "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+          ],
+          "body_sha256": "d0d95b2ff461350d35be3749a7bf58b7ceaaccdba7cbef767dba65d92c0fc638",
+          "summary_sha256": "853544db9522522595557a62605a8f0b45928fcd4573f33c3fcec7a05364df4a"
+        },
+        {
+          "id": "42c52466-04b2-48ac-9e84-46f3f5fb4638",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "entity",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:09.163563+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "entity/hu-po-se-kong-zhi-qi",
+          "source_refs": [
+            "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+          ],
+          "body_sha256": "eb8ff85d0628c0a4d591f171db10be7549004d32334df34c17303576ecbd55b0",
+          "summary_sha256": "31e961a63a4e234bcaff5d32dce9601d64006845fe7323a4b0eb69bd2b3295e1"
+        },
+        {
+          "id": "dde8b73b-2063-4ef4-8ba6-e7a951cee10d",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "entity",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:21.326979+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "entity/ji-di-lu-wei-xin-biao-026b76c345c7",
+          "source_refs": [
+            "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+            "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+          ],
+          "body_sha256": "8f3ce994bd5c66c09af19fe35df524fb9eb18fb653c369f2b4d22369ac1c383b",
+          "summary_sha256": "db2e1f1c9bb59f5975f6d3e1229af0d281085c5732d93e00aab892c5b7377ecd"
+        },
+        {
+          "id": "f021675b-3419-4b05-92ea-f8e66836f6c3",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "concept",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:14.308072+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "concept/gong-xiang-xie-yi",
+          "source_refs": [
+            "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+            "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+          ],
+          "body_sha256": "c7a8903f327910723f323663fcd47ab4013fcc60162b5a3579779adc189f8293",
+          "summary_sha256": "0e103fe5423327daed22b16584bc16fd5da1eca05f5192e537745aafc37c6842"
+        },
+        {
+          "id": "cf019835-e5ca-4640-8985-022f73475d60",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "concept",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:17.462729+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "concept/shi-yi-yang-ben-que-ren",
+          "source_refs": [
+            "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+          ],
+          "body_sha256": "e459625ee37da43ec556b6e2f896285b6620e3b767237deb40b3413d76bafdad",
+          "summary_sha256": "0abd190fea59978fc427e526bfd9183c7ae9fb097c65cc000bd315b89338b7f7"
+        },
+        {
+          "id": "2207eb3f-c013-4101-82cb-593ed1d6bce6",
+          "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+          "page_type": "entity",
+          "status": "published",
+          "version": 1,
+          "last_edit_source": "pipeline",
+          "created_at": "2026-12-16T05:56:24.395968+08:00",
+          "updated_at": "2026-12-16T05:56:24.510611+08:00",
+          "slug": "entity/lan-se-jie-shou-qi",
+          "source_refs": [
+            "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+            "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+          ],
+          "body_sha256": "585a38c0dd888ee5c76fc29370ff201cd2a1985b5cc2b5e654d0016131261f60",
+          "summary_sha256": "f0d12df04e53251bc8b8e93c105437b8d82ecc3b5fed8f118ff15b832941b9ee"
+        }
+      ],
+      "composite_page_id": "dde8b73b-2063-4ef4-8ba6-e7a951cee10d"
+    },
+    {
+      "phase": "baseline-proof-metadata",
+      "status": "PASS",
+      "observed_utc": "2026-12-15T21:56:37.819451+00:00",
+      "metadata": {
+        "pages": [
+          {
+            "id": "073e4cf7-2eb5-4e0b-a97d-2bda16f03974",
+            "status": "published",
+            "version": 1,
+            "page_type": "entity",
+            "created_at": "2026-12-15T21:56:19.548061+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "d4f0f00556a4d9391517c673a7326959878ac08b610565b6c0749451bf4459d7",
+            "source_versions": {
+              "1c01eaae-1f83-499c-80c1-04ba8de2f74b": "637b8df9ae9f7059c3712b8883f5b5509ed6896240b8cff260328e0ec445108b"
+            },
+            "dependency_sha256": "3b471fa8ac9917fa8aaea193a0738c90fd92518d6d744beba1dea07517f383d2"
+          },
+          {
+            "id": "2207eb3f-c013-4101-82cb-593ed1d6bce6",
+            "status": "published",
+            "version": 1,
+            "page_type": "entity",
+            "created_at": "2026-12-15T21:56:24.395968+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "94bbfecf7d274f714594f6d0ce8923f85eb795ca31673bc50d5f039b86adf8b7",
+            "source_versions": {
+              "1c01eaae-1f83-499c-80c1-04ba8de2f74b": "637b8df9ae9f7059c3712b8883f5b5509ed6896240b8cff260328e0ec445108b",
+              "eff68045-e7ce-45da-ab4a-8c5425bae5e0": "8138829e806aa9522070721b67ef57ab536cd60545067c6832eb3c0ce6dbaf89"
+            },
+            "dependency_sha256": "1b053285e01d5baa26d9e3a3be95570eb1db32a8bcb6277b135d30c26d8b66e6"
+          },
+          {
+            "id": "42c52466-04b2-48ac-9e84-46f3f5fb4638",
+            "status": "published",
+            "version": 1,
+            "page_type": "entity",
+            "created_at": "2026-12-15T21:56:09.163563+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "4ddfd8474f51e66b0d72ce75edf397b63800497198fb6d7e4dfb75a1c885c23a",
+            "source_versions": {
+              "eff68045-e7ce-45da-ab4a-8c5425bae5e0": "8138829e806aa9522070721b67ef57ab536cd60545067c6832eb3c0ce6dbaf89"
+            },
+            "dependency_sha256": "c1a66a1d4dea8200a5cb5b70aa2676dc2826b9fa8fab041eea863acc3ede872b"
+          },
+          {
+            "id": "b3cecf63-5c99-4407-a8df-c044ad9dae70",
+            "status": "published",
+            "version": 1,
+            "page_type": "concept",
+            "created_at": "2026-12-15T21:56:11.264685+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "542e1225ccc51e9475715859d9b0b2ef75077171e752e9f37f8a704f42098fd8",
+            "source_versions": {
+              "1c01eaae-1f83-499c-80c1-04ba8de2f74b": "637b8df9ae9f7059c3712b8883f5b5509ed6896240b8cff260328e0ec445108b"
+            },
+            "dependency_sha256": "3b471fa8ac9917fa8aaea193a0738c90fd92518d6d744beba1dea07517f383d2"
+          },
+          {
+            "id": "cf019835-e5ca-4640-8985-022f73475d60",
+            "status": "published",
+            "version": 1,
+            "page_type": "concept",
+            "created_at": "2026-12-15T21:56:17.462729+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "3d63e5b849151fc5cfdee12058573257e4d3531158ddfc12bd389fa6019f3d2d",
+            "source_versions": {
+              "eff68045-e7ce-45da-ab4a-8c5425bae5e0": "8138829e806aa9522070721b67ef57ab536cd60545067c6832eb3c0ce6dbaf89"
+            },
+            "dependency_sha256": "c1a66a1d4dea8200a5cb5b70aa2676dc2826b9fa8fab041eea863acc3ede872b"
+          },
+          {
+            "id": "dde8b73b-2063-4ef4-8ba6-e7a951cee10d",
+            "status": "published",
+            "version": 1,
+            "page_type": "entity",
+            "created_at": "2026-12-15T21:56:21.326979+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "0e0a7296458edf97f9b46bc453f62a7e73eeb1a0b69e67c6bc79f55715e02156",
+            "source_versions": {
+              "1c01eaae-1f83-499c-80c1-04ba8de2f74b": "637b8df9ae9f7059c3712b8883f5b5509ed6896240b8cff260328e0ec445108b",
+              "eff68045-e7ce-45da-ab4a-8c5425bae5e0": "8138829e806aa9522070721b67ef57ab536cd60545067c6832eb3c0ce6dbaf89"
+            },
+            "dependency_sha256": "1b053285e01d5baa26d9e3a3be95570eb1db32a8bcb6277b135d30c26d8b66e6"
+          },
+          {
+            "id": "de27c555-9d0c-4ed3-ad4a-e14bc635dc91",
+            "status": "published",
+            "version": 1,
+            "page_type": "summary",
+            "created_at": "2026-12-15T21:56:06.746683+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "71e3a874a5352e4f5274d66d4d69ab7e3eb606168654463954c12d3e292ab08c",
+            "source_versions": {
+              "eff68045-e7ce-45da-ab4a-8c5425bae5e0": "8138829e806aa9522070721b67ef57ab536cd60545067c6832eb3c0ce6dbaf89"
+            },
+            "dependency_sha256": "c1a66a1d4dea8200a5cb5b70aa2676dc2826b9fa8fab041eea863acc3ede872b"
+          },
+          {
+            "id": "f021675b-3419-4b05-92ea-f8e66836f6c3",
+            "status": "published",
+            "version": 1,
+            "page_type": "concept",
+            "created_at": "2026-12-15T21:56:14.308072+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "fe7b44183543a52c6cf15095a066a7df2934b8bf1f6cc7a8927455e581a706e7",
+            "source_versions": {
+              "1c01eaae-1f83-499c-80c1-04ba8de2f74b": "637b8df9ae9f7059c3712b8883f5b5509ed6896240b8cff260328e0ec445108b",
+              "eff68045-e7ce-45da-ab4a-8c5425bae5e0": "8138829e806aa9522070721b67ef57ab536cd60545067c6832eb3c0ce6dbaf89"
+            },
+            "dependency_sha256": "1b053285e01d5baa26d9e3a3be95570eb1db32a8bcb6277b135d30c26d8b66e6"
+          },
+          {
+            "id": "f636bbde-0afc-4889-9c69-f651d0c327b6",
+            "status": "published",
+            "version": 1,
+            "page_type": "summary",
+            "created_at": "2026-12-15T21:56:06.742149+00:00",
+            "deleted_at": null,
+            "updated_at": "2026-12-15T21:56:24.510611+00:00",
+            "page_sha256": "abe1d0344119a83c88dee89ca58dff176b785cdec1085da5c51480d4639369cd",
+            "source_versions": {
+              "1c01eaae-1f83-499c-80c1-04ba8de2f74b": "637b8df9ae9f7059c3712b8883f5b5509ed6896240b8cff260328e0ec445108b"
+            },
+            "dependency_sha256": "3b471fa8ac9917fa8aaea193a0738c90fd92518d6d744beba1dea07517f383d2"
+          }
+        ],
+        "holds": [],
+        "revisions": [],
+        "pending": [
+          {
+            "id": 523,
+            "op": "cached",
+            "scope": "wiki_source_map_checkpoint",
+            "task_type": "wiki:map_checkpoint",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:55:45.978489+00:00",
+            "tracked_map_sources": {
+              "1c01eaae-1f83-499c-80c1-04ba8de2f74b": "637b8df9ae9f7059c3712b8883f5b5509ed6896240b8cff260328e0ec445108b"
+            }
+          },
+          {
+            "id": 524,
+            "op": "cached",
+            "scope": "wiki_source_map_checkpoint",
+            "task_type": "wiki:map_checkpoint",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:02.856567+00:00",
+            "tracked_map_sources": {
+              "eff68045-e7ce-45da-ab4a-8c5425bae5e0": "8138829e806aa9522070721b67ef57ab536cd60545067c6832eb3c0ce6dbaf89"
+            }
+          },
+          {
+            "id": 525,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 526,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 527,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 528,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 529,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 530,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 531,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 532,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 533,
+            "op": "slug",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 534,
+            "op": "change",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          },
+          {
+            "id": 535,
+            "op": "change",
+            "scope": "knowledge_base",
+            "task_type": "wiki:finalize",
+            "claimed_at": null,
+            "fail_count": 0,
+            "enqueued_at": "2026-12-15T21:56:24.544428+00:00",
+            "tracked_map_sources": null
+          }
+        ]
+      }
+    },
+    {
+      "phase": "trash-intent",
+      "status": "NOT_RUN",
+      "observed_utc": "2026-12-15T21:56:37.837832+00:00",
+      "knowledge_id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+      "operation_id": "97bc16ded4e146829dd8797f3432926b"
+    },
+    {
+      "phase": "trash-a",
+      "status": "FAIL",
+      "observed_utc": "2026-12-15T21:56:38.025275+00:00",
+      "code": "UNEXPECTED_HTTP_500",
+      "method": "GET",
+      "route_hash": "676fec6136c2573231731b08718dc84cc3ec99e3afc7f7446b40b3f1d6a17a4f"
+    },
+    {
+      "phase": "trash-a",
+      "status": "FAIL",
+      "observed_utc": "2026-12-15T21:56:38.026246+00:00",
+      "code": "UNEXPECTED_HTTP_500"
+    }
+  ],
+  "direct_provider_prompt_inspection": "NOT_RUN",
+  "manual_retention": "NOT_RUN",
+  "actor_id": "7a54ef1a-9f68-4b70-bd87-99bca8e21f55",
+  "tenant_id": 10031,
+  "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+  "baseline_pages": [
+    {
+      "id": "b3cecf63-5c99-4407-a8df-c044ad9dae70",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "concept",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:11.264685+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "concept/qi-ci-jiao-zhun-mai-chong",
+      "source_refs": [
+        "1c01eaae-1f83-499c-80c1-04ba8de2f74b"
+      ],
+      "body_sha256": "2743042bcf1fec13d307b157897713da8f4a47dc3f5a5a115e269cf823108eb1",
+      "summary_sha256": "c1ba98b7dc96510f37c46d7e92f8c5551480b23fb5615564a0d2ffa236588019"
+    },
+    {
+      "id": "073e4cf7-2eb5-4e0b-a97d-2bda16f03974",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "entity",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:19.548061+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "entity/hu-po-kong-zhi-qi",
+      "source_refs": [
+        "1c01eaae-1f83-499c-80c1-04ba8de2f74b"
+      ],
+      "body_sha256": "45990b6b1203e5a11ff6d25582e3123ddf169e0346776d913d169322015e6240",
+      "summary_sha256": "ec6fc8cfac9c13d749a2e95ed7aa09dc8199e7ed750fe115bb1211842825c1cd"
+    },
+    {
+      "id": "f636bbde-0afc-4889-9c69-f651d0c327b6",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "summary",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:06.742149+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "summary/1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+      "source_refs": [
+        "1c01eaae-1f83-499c-80c1-04ba8de2f74b"
+      ],
+      "body_sha256": "586bcf29d7130c663b5bc75e8fb86a17249af7d158771d237c1ccd51f0b0d636",
+      "summary_sha256": "fef75c3fb29e4e074af1f006833236820d0a20bb1fa45210100da39ad646ec3d"
+    },
+    {
+      "id": "de27c555-9d0c-4ed3-ad4a-e14bc635dc91",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "summary",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:06.746683+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "summary/eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+      "source_refs": [
+        "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+      ],
+      "body_sha256": "d0d95b2ff461350d35be3749a7bf58b7ceaaccdba7cbef767dba65d92c0fc638",
+      "summary_sha256": "853544db9522522595557a62605a8f0b45928fcd4573f33c3fcec7a05364df4a"
+    },
+    {
+      "id": "42c52466-04b2-48ac-9e84-46f3f5fb4638",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "entity",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:09.163563+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "entity/hu-po-se-kong-zhi-qi",
+      "source_refs": [
+        "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+      ],
+      "body_sha256": "eb8ff85d0628c0a4d591f171db10be7549004d32334df34c17303576ecbd55b0",
+      "summary_sha256": "31e961a63a4e234bcaff5d32dce9601d64006845fe7323a4b0eb69bd2b3295e1"
+    },
+    {
+      "id": "dde8b73b-2063-4ef4-8ba6-e7a951cee10d",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "entity",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:21.326979+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "entity/ji-di-lu-wei-xin-biao-026b76c345c7",
+      "source_refs": [
+        "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+        "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+      ],
+      "body_sha256": "8f3ce994bd5c66c09af19fe35df524fb9eb18fb653c369f2b4d22369ac1c383b",
+      "summary_sha256": "db2e1f1c9bb59f5975f6d3e1229af0d281085c5732d93e00aab892c5b7377ecd"
+    },
+    {
+      "id": "f021675b-3419-4b05-92ea-f8e66836f6c3",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "concept",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:14.308072+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "concept/gong-xiang-xie-yi",
+      "source_refs": [
+        "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+        "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+      ],
+      "body_sha256": "c7a8903f327910723f323663fcd47ab4013fcc60162b5a3579779adc189f8293",
+      "summary_sha256": "0e103fe5423327daed22b16584bc16fd5da1eca05f5192e537745aafc37c6842"
+    },
+    {
+      "id": "cf019835-e5ca-4640-8985-022f73475d60",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "concept",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:17.462729+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "concept/shi-yi-yang-ben-que-ren",
+      "source_refs": [
+        "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+      ],
+      "body_sha256": "e459625ee37da43ec556b6e2f896285b6620e3b767237deb40b3413d76bafdad",
+      "summary_sha256": "0abd190fea59978fc427e526bfd9183c7ae9fb097c65cc000bd315b89338b7f7"
+    },
+    {
+      "id": "2207eb3f-c013-4101-82cb-593ed1d6bce6",
+      "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+      "page_type": "entity",
+      "status": "published",
+      "version": 1,
+      "last_edit_source": "pipeline",
+      "created_at": "2026-12-16T05:56:24.395968+08:00",
+      "updated_at": "2026-12-16T05:56:24.510611+08:00",
+      "slug": "entity/lan-se-jie-shou-qi",
+      "source_refs": [
+        "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+        "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+      ],
+      "body_sha256": "585a38c0dd888ee5c76fc29370ff201cd2a1985b5cc2b5e654d0016131261f60",
+      "summary_sha256": "f0d12df04e53251bc8b8e93c105437b8d82ecc3b5fed8f118ff15b832941b9ee"
+    }
+  ],
+  "composite": {
+    "id": "dde8b73b-2063-4ef4-8ba6-e7a951cee10d",
+    "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+    "page_type": "entity",
+    "status": "published",
+    "version": 1,
+    "last_edit_source": "pipeline",
+    "created_at": "2026-12-16T05:56:21.326979+08:00",
+    "updated_at": "2026-12-16T05:56:24.510611+08:00",
+    "slug": "entity/ji-di-lu-wei-xin-biao-026b76c345c7",
+    "source_refs": [
+      "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+      "eff68045-e7ce-45da-ab4a-8c5425bae5e0"
+    ],
+    "body_sha256": "8f3ce994bd5c66c09af19fe35df524fb9eb18fb653c369f2b4d22369ac1c383b",
+    "summary_sha256": "db2e1f1c9bb59f5975f6d3e1229af0d281085c5732d93e00aab892c5b7377ecd"
+  },
+  "trash_records": [
+    {
+      "knowledge_id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+      "record_id": "48662e80-f5b4-5faf-9941-66a3be12bbbd",
+      "state": "trashed",
+      "version": 1
+    }
+  ],
+  "failure": {
+    "phase": "trash-a",
+    "code": "UNEXPECTED_HTTP_500"
+  },
+  "documents": {
+    "A": {
+      "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+      "sha256": "837beebc82cd7a7ab0259518c3c34b1b41f407d7d8ecff9f0f651aeec7c414e5",
+      "created_at": "2026-12-16T05:54:31.152670619+08:00",
+      "baseline": {
+        "id": "1c01eaae-1f83-499c-80c1-04ba8de2f74b",
+        "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+        "tenant_id": 10031,
+        "folder_path": "",
+        "file_hash": "df8b5fdadb006fa8c3ac3ab5afc5167d",
+        "file_size": 825,
+        "file_name": "wikilive-026b76c345c7444db7c1faf1115f76e0-A.md",
+        "created_at": "2026-12-16T05:54:31.15267+08:00"
+      }
+    },
+    "B": {
+      "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+      "sha256": "3311be9168c598e37597a110d57cd91a167fef4d8a4d7c4eefcaffa622b3982b",
+      "created_at": "2026-12-16T05:54:31.213086826+08:00",
+      "baseline": {
+        "id": "eff68045-e7ce-45da-ab4a-8c5425bae5e0",
+        "knowledge_base_id": "e6b48f74-d3a9-4600-82de-0326f4f7c070",
+        "tenant_id": 10031,
+        "folder_path": "",
+        "file_hash": "2b54ad5bca24ca36dbeba9180043e96e",
+        "file_size": 812,
+        "file_name": "wikilive-026b76c345c7444db7c1faf1115f76e0-B.md",
+        "created_at": "2026-12-16T05:54:31.213086+08:00"
+      }
+    }
+  },
+  "finished_utc": "2026-12-15T21:56:38.026246+00:00"
+}

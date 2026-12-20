@@ -8,9 +8,13 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-type DocumentPolicyStore interface {
+type DocumentPolicyReadStore interface {
 	LoadDocumentReadSnapshot(context.Context, string, uint64, string) (*types.EnterpriseReadSnapshot, error)
 	LoadDocumentSubjectGrant(context.Context, string, string, types.DocumentOperation) (*types.DocumentSubjectGrant, error)
+}
+
+type DocumentPolicyStore interface {
+	DocumentPolicyReadStore
 	ChangeDocumentSubjectGrant(context.Context, types.DocumentGrantChange) (*types.DocumentSubjectGrant, error)
 }
 
@@ -29,7 +33,7 @@ type DocumentGrantAuthority interface {
 
 type DocumentReader struct {
 	enabled   bool
-	store     DocumentPolicyStore
+	store     DocumentPolicyReadStore
 	base      DocumentBaseVerifier
 	employees EnterpriseEmployeeVerifier
 }

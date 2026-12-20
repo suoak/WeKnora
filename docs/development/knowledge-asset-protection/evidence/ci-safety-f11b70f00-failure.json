@@ -1,0 +1,59 @@
+{
+  "observed_at": "2026-12-15T19:23:53.378696+00:00",
+  "head_sha": "f11b70f00f77bb584bee2d7473bc1875162987da",
+  "run_id": 49624937420,
+  "job_id": 152830022100,
+  "url": "https://github.com/suoak/WeKnora/actions/runs/49624937420/job/152830022100",
+  "failed_events": [
+    {
+      "test": "TestWikiAssetRepairReducedSourceModelInputs/revoked",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "elapsed": 0.64
+    },
+    {
+      "test": "TestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "elapsed": 0.64
+    },
+    {
+      "test": "TestWikiAssetRepairReducedSourceModelInputs",
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "elapsed": 3.21
+    },
+    {
+      "test": null,
+      "package": "github.com/Tencent/WeKnora/internal/application/service",
+      "elapsed": 106.157
+    }
+  ],
+  "excerpts": {
+    "TestWikiAssetRepairReducedSourceModelInputs/revoked": [
+      "    asset_wiki_repair_test.go:317: ",
+      "        \tError Trace:\t/home/runner/work/WeKnora/WeKnora/internal/application/service/asset_wiki_repair_test.go:317",
+      "        \tError:      \tReceived unexpected error:",
+      "        \t            \trecord not found",
+      "        \tTest:       \tTestWikiAssetRepairReducedSourceModelInputs/revoked",
+      "--- FAIL: TestWikiAssetRepairReducedSourceModelInputs/revoked (0.64s)"
+    ],
+    "TestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin": [
+      "    asset_wiki_repair_test.go:317: ",
+      "        \tError Trace:\t/home/runner/work/WeKnora/WeKnora/internal/application/service/asset_wiki_repair_test.go:317",
+      "        \tError:      \tReceived unexpected error:",
+      "        \t            \trecord not found",
+      "        \tTest:       \tTestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin",
+      "--- FAIL: TestWikiAssetRepairReducedSourceModelInputs/revocation_rejoin (0.64s)"
+    ],
+    "TestWikiAssetRepairReducedSourceModelInputs": [
+      "=== RUN   TestWikiAssetRepairReducedSourceModelInputs",
+      "--- FAIL: TestWikiAssetRepairReducedSourceModelInputs (3.21s)"
+    ],
+    "(package)": []
+  },
+  "unstructured_tail": [
+    "safety\tReal service deletion and reparse regressions\t\ufeff2026-12-15T19:17:14.9301498Z ##[group]Run set -o pipefail",
+    "safety\tReal service deletion and reparse regressions\t2026-12-15T19:17:14.9301823Z ^[[36;1mset -o pipefail^[[0m",
+    "safety\tReal service deletion and reparse regressions\t2026-12-15T19:19:53.8499101Z ##[error]Process completed with exit code 1."
+  ],
+  "log_total_lines": 3429,
+  "bounded": true
+}

@@ -68,16 +68,54 @@ func (r *resourceRepository) MarkDeleted(ctx context.Context, id string) error {
 }
 
 func (r *resourceRepository) CreateBinding(ctx context.Context, binding *types.ResourceBinding) error {
-	return r.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(binding).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(binding).Error; err != nil {
+			return err
+		}
+		if binding.OwnerType != types.ResourceOwnerKnowledge || !types.AssetLifecycleGuardsEnabled(tx) {
+			return nil
+		}
+		var resource types.StoredResource
+		if err := tx.Where("id=?", binding.ResourceID).Take(&resource).Error; err != nil {
+			return err
+		}
+		if resource.Lifecycle != types.ResourceLifecyclePersistent || resource.StorageBackendID == "" {
+			return nil
+		}
+		return retainActiveKnowledgeResource(tx, binding)
+	})
 }
 
 // DeleteBinding removes one owner's claim on a resource. Deleting a claim that
 // was never recorded is not an error: callers release optimistically, from a
 // content scan that cannot know which references were bound.
 func (r *resourceRepository) DeleteBinding(ctx context.Context, resourceID, ownerType, ownerID string) error {
-	return r.db.WithContext(ctx).
-		Where("resource_id = ? AND owner_type = ? AND owner_id = ?", resourceID, ownerType, ownerID).
-		Delete(&types.ResourceBinding{}).Error
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if ownerType == types.ResourceOwnerKnowledge && types.AssetLifecycleGuardsEnabled(tx) {
+			var originals []types.ResourceBinding
+			if err := tx.Where("resource_id=? AND owner_type=? AND owner_id=?",
+				resourceID, ownerType, ownerID).Find(&originals).Error; err != nil {
+				return err
+			}
+			for _, binding := range originals {
+				if err := retainActiveKnowledgeResource(tx, &binding); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Where("resource_id = ? AND owner_type = ? AND owner_id = ?", resourceID, ownerType, ownerID).
+			Delete(&types.ResourceBinding{}).Error
+	})
+}
+
+func retainActiveKnowledgeResource(tx *gorm.DB, binding *types.ResourceBinding) error {
+	// A retention relationship confers no read permission and persists after a
+	// source/reparse relationship changes. TemporaryDocument/Message owners use
+	// their original cleanup path and are never classified by a caller flag.
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&types.ResourceBinding{
+		ResourceID: binding.ResourceID, TenantID: binding.TenantID, OwnerType: "knowledge_asset",
+		OwnerID: "active:" + binding.OwnerID, Relation: "asset_original", CreatedAt: time.Now().UTC(),
+	}).Error
 }
 
 func (r *resourceRepository) CountBindings(ctx context.Context, resourceID string) (int64, error) {

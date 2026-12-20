@@ -253,7 +253,8 @@ func (p *PersonalRecovery) checkExactPersonalSource(
 	}
 	mark("file_binding")
 	var bindings []types.ResourceBinding
-	if err = p.service.db.WithContext(ctx).Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
+	if err = types.KnowledgeResourceOrigins(p.service.db.WithContext(ctx), a.CallerTenantID, m.KnowledgeID).
+		Where("resource_id=?", file.ID).Limit(2).Find(&bindings).Error; err != nil {
 		return nil, err
 	}
 	if len(bindings) != 1 || bindings[0].TenantID != a.CallerTenantID ||

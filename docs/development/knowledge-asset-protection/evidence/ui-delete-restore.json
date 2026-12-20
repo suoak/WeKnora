@@ -1,0 +1,30 @@
+{
+  "source_sha": "5512ac368df6a377133909bfe114136efd2df988",
+  "scope": "actual browser ordinary Word deletion and restore; not complete P0 acceptance",
+  "status": "PASS",
+  "checks": [
+    {
+      "check": "browser legacy document menu moves to recycle bin",
+      "status": "PASS"
+    },
+    {
+      "check": "browser restore confirmation and completed restore",
+      "status": "PASS"
+    },
+    {
+      "check": "original id, folder, tags, metadata and submitter fields",
+      "status": "PASS"
+    },
+    {
+      "check": "restored original SHA256",
+      "status": "PASS"
+    }
+  ],
+  "upload_sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+  "restored_sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+  "screenshot": "ui-recycle-bin-5512ac3.png",
+  "browser_action_ids": [
+    "65bad01c-2234-45dd-b848-bc8693eeaaf4",
+    "e179f074-5904-4226-8089-4537d3231647"
+  ]
+}

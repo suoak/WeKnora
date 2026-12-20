@@ -58,82 +58,11 @@ func (s *knowledgeService) ExactPublishedReadContext(ctx context.Context, id str
 // ReadExactPublishedPage still performs full live validation before selection
 // and again before returning any content. Row hooks retain the exact target.
 func (s *knowledgeService) readExactPublicKnowledge(ctx context.Context, id string) (*types.Knowledge, bool, error) {
-	read := ctx
-	_, tenant, knowledge, _, exact := types.ExactPublishedDocumentIdentity(ctx)
-	if exact && knowledge != id {
-		return nil, true, types.ErrExactDocumentScope
-	}
-	if !exact {
-		var err error
-		read, exact, err = s.exactPublicReadContext(ctx, id)
-		if err != nil || !exact {
-			return nil, exact, err
-		}
-		_, tenant, _, _, _ = types.ExactPublishedDocumentIdentity(read)
-	}
-	var row *types.Knowledge
-	err := types.ReadExactPublishedPage(read, id, func(selection context.Context) error {
-		var err error
-		row, err = s.repo.GetKnowledgeByID(selection, tenant, id)
-		return err
-	})
-	if err != nil {
-		return nil, true, err
-	}
-	return row, true, nil
+	return (knowledgeNamespaceReadCore{rows: s.repo, metadata: s, policy: s.documentACL, recovery: s.personalRecovery}).readExactPublicKnowledge(ctx, id)
 }
 
 func (s *knowledgeService) exactPublicReadContext(ctx context.Context, id string) (context.Context, bool, error) {
-	if _, _, knowledge, _, ok := types.ExactPublishedDocumentIdentity(ctx); ok {
-		if knowledge != id {
-			return ctx, true, types.ErrExactDocumentScope
-		}
-		_, err := types.CheckExactPublishedDocumentRead(ctx)
-		return ctx, true, err
-	}
-	if ordinaryLocalSourceRead(ctx) {
-		return ctx, false, nil
-	}
-	p, ok := s.personalRecovery.(*PersonalRecovery)
-	if !ok {
-		return ctx, false, nil
-	}
-	var count int64
-	if err := p.service.db.WithContext(ctx).Model(&types.TaskPendingOp{}).Where(
-		"scope=? AND scope_id=?", types.PersonalExactReceiptScope, id).Count(&count).Error; err != nil {
-		return ctx, false, err
-	}
-	if count == 0 {
-		var personal bool
-		if err := p.service.db.WithContext(ctx).
-			Raw("SELECT EXISTS(SELECT 1 FROM knowledges WHERE id=? AND channel='feishu_personal')", id).
-			Scan(&personal).Error; err != nil {
-			return ctx, true, err
-		}
-		if personal {
-			var kb string
-			if err := p.service.db.WithContext(ctx).Table("knowledges").Select("knowledge_base_id").
-				Where("id=?", id).Scan(&kb).Error; err != nil {
-				return ctx, true, err
-			}
-			handedOff, err := types.VerifiedSourceHandoff(p.service.db.WithContext(ctx), id, kb)
-			if err != nil {
-				return ctx, true, err
-			}
-			if !handedOff {
-				if local, handled, err := p.indexedLocalReadContext(ctx, id); handled || err != nil {
-					return local, handled, err
-				}
-				return ctx, true, errPersonalExactDocument
-			}
-			// A verified source handoff uses the ordinary source read policy, not
-			// the stricter independent personal-file publication proof.
-			// The ordinary repository still enforces private owner, ACL and source revocation.
-		}
-		return ctx, false, nil
-	}
-	guarded, err := p.exactPublishedReadContext(ctx, id)
-	return guarded, true, err
+	return (knowledgeNamespaceReadCore{rows: s.repo, metadata: s, policy: s.documentACL, recovery: s.personalRecovery}).exactPublicReadContext(ctx, id)
 }
 
 // Enumerate metadata only, then fetch each body with its independent proof.

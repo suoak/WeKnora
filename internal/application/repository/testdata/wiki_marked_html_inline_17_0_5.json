@@ -1,0 +1,10 @@
+[
+  {"name":"inline-unclosed","input":"before <!-- https://app.example/wiki/concept/a","expected_slugs":["concept/a"]},
+  {"name":"inline-unclosed-emphasis","input":"**before** <!-- https://app.example/wiki/concept/a","expected_slugs":["concept/a"]},
+  {"name":"inline-closed","input":"before <!-- https://app.example/wiki/concept/a --> after","expected_slugs":[]},
+  {"name":"incomplete-tag","input":"before <a href=\"https://app.example/wiki/concept/a","expected_slugs":["concept/a"]},
+  {"name":"incomplete-pi","input":"before <?pi https://app.example/wiki/concept/a","expected_slugs":["concept/a"]},
+  {"name":"incomplete-cdata","input":"before <![CDATA[ https://app.example/wiki/concept/a","expected_slugs":["concept/a"]},
+  {"name":"malformed-closing-tag","input":"</a https://app.example/wiki/concept/a>","expected_slugs":["concept/a>"]},
+  {"name":"block-unclosed-comment","input":"<!-- https://app.example/wiki/concept/a","expected_slugs":[]}
+]

@@ -1,0 +1,28 @@
+{
+  "test_host": "172.30.232.42",
+  "authorization": "User explicitly authorized unused test-host historical images and backups cleanup",
+  "image_tags_removed": 69,
+  "image_skips": [],
+  "image_policy": "KnowHub images older than 14 days; no references from any of 222 containers; newest two per repository retained; Docker rm without force; current references rechecked",
+  "backup_files_removed": 8,
+  "backup_allocated_bytes_removed": 25930326016,
+  "backup_policy": "Only obsolete image archives in October release build directory; latest two image archives and all database backups retained; no symlink/mount/open-file match",
+  "retained_archives": [
+    "/mnt/sata0/knowhub-feishu-main-release-20261024/080f7bb6a01f/image.tar.gz",
+    "/mnt/sata0/knowhub-feishu-main-release-20261024/089e89c8ec28/image.tar.gz"
+  ],
+  "disk_before": "Filesystem                            1B-blocks          Used    Available Use% Mounted on\n/dev/mapper/ubuntu--vg-ubuntu--lv  524594610176  319182868480 178688573440  65% /\n/dev/mapper/data--vg-data--lov0   3407821250560 3234981535744            0 100% /mnt/sata0\n",
+  "disk_after": "Filesystem                            1B-blocks          Used    Available Use% Mounted on\n/dev/mapper/ubuntu--vg-ubuntu--lv  524594610176  318973771776 178897670144  65% /\n/dev/mapper/data--vg-data--lov0   3407821250560 3165627219968  69009752064  98% /mnt/sata0\n",
+  "health_check": {
+    "utc": "2026-12-13T15:08:34.028260+00:00",
+    "mode": "READ_ONLY",
+    "postgres_health": "healthy",
+    "schema_query_exit": 0,
+    "schema": "3064|f",
+    "disk": "Filesystem                          1B-blocks          Used   Available Use% Mounted on\n/dev/mapper/data--vg-data--lov0 3407821250560 3165627392000 69009580032  98% /mnt/sata0\n"
+  },
+  "containers_deleted": 0,
+  "volumes_deleted": 0,
+  "queue_tasks_modified": 0,
+  "production_changed": false
+}

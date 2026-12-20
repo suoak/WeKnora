@@ -1,0 +1,15 @@
+{
+  "scope": "read-only native Codex model preflight; no MCP acceptance or configuration writes",
+  "status": "PASS",
+  "exit_code": 0,
+  "event_types": [
+    "thread.started",
+    "item.completed",
+    "item.completed",
+    "turn.started",
+    "item.completed",
+    "turn.completed"
+  ],
+  "stdout_bytes": 919,
+  "stderr_bytes": 492
+}

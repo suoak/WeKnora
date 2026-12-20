@@ -1,7 +1,9 @@
+import { assetMessagesZh } from '../assetMessages'
 import { notificationsZh } from '../notificationMessages'
 import { branding } from '../../config/branding'
 
 export default {
+  assets: assetMessagesZh,
   wikiTableReview: {
     open: "查看保留的复核元数据",
     boundary: "查看元数据不会调用模型。恢复调度不等于采用候选内容；输入变化后可能产生新的模型费用。",
@@ -4976,6 +4978,8 @@ export default {
         'knowledge.historical_attribution_reverted': '撤回历史归属补充',
         'knowledge.updated': '更新知识',
         'knowledge.deleted': '删除知识',
+        'knowledge.trashed': '知识移入回收站',
+        'knowledge.restored': '恢复知识',
         'knowledge.batch_deleted': '批量删除知识',
         'knowledge.reparse_started': '开始重新解析',
         'knowledge.parse_canceled': '取消解析',

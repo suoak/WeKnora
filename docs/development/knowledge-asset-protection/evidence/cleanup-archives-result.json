@@ -1,0 +1,47 @@
+{
+  "utc": "2026-12-13T15:07:49.757626+00:00",
+  "removed": [
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/ce699bb5065e/image.tar.gz",
+      "bytes": 2656929898,
+      "allocated_bytes": 2656935936
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/52e9868fd370/image.tar.gz",
+      "bytes": 2656904102,
+      "allocated_bytes": 2656911360
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/ccd27c2fc1d6/image.tar.gz",
+      "bytes": 2656546056,
+      "allocated_bytes": 2656550912
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/a03fd52205b4/image.tar.gz",
+      "bytes": 2656579929,
+      "allocated_bytes": 2656587776
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/75e4bcc6ea47/image.tar.gz",
+      "bytes": 2656483847,
+      "allocated_bytes": 2656489472
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/6e168beac29e/image.tar.gz",
+      "bytes": 2656471533,
+      "allocated_bytes": 2656477184
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/f8d7c580ac5b/image.tar.gz",
+      "bytes": 2656435486,
+      "allocated_bytes": 2656440320
+    },
+    {
+      "path": "/mnt/sata0/knowhub-feishu-main-release-20261024/delta-validation-20261024/candidate-reconstructed.tar",
+      "bytes": 7333928960,
+      "allocated_bytes": 7333933056
+    }
+  ],
+  "skipped": [],
+  "disk_after": "Filesystem                          1B-blocks          Used   Available Use% Mounted on\n/dev/mapper/data--vg-data--lov0 3407821250560 3179975544832 54661427200  99% /mnt/sata0\n"
+}

@@ -100,19 +100,19 @@ func WikiSourceManualIntent(ctx context.Context, repo interfaces.WikiPageReposit
 	// historical bodies cannot enter the producer's verified prompt scope.
 	// The explicit aliases select only identifiers, versions and one-way hashes;
 	// this never exposes an old body or changes the generation/read proof fence.
-	if err := r.db.WithContext(ctx).Table("wiki_pages AS manual_intent_inputs").
-		Select("id,md5(slug) AS slug_hash,md5(title) AS title_hash,version,last_edit_source,md5(content) AS "+
-			"body_hash,md5(COALESCE(aliases::text,'')) AS aliases_hash").
-		Where("tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL AND "+
-			"last_edit_source IN ('user','agent','revert')", p.Tenant, p.KB).
-		Order("id").Limit(wikiMCPMaxPages + 1).Find(&current).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`SELECT id,md5(slug) AS slug_hash,
+md5(title) AS title_hash,version,last_edit_source,md5(content) AS body_hash,
+md5(COALESCE(aliases::text,'')) AS aliases_hash FROM wiki_pages
+WHERE tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL
+AND last_edit_source IN ('user','agent','revert') ORDER BY id LIMIT ?`,
+		p.Tenant, p.KB, wikiMCPMaxPages+1).Scan(&current).Error; err != nil {
 		return "", err
 	}
 	var revisions []map[string]interface{}
-	if err := r.db.WithContext(ctx).Table("wiki_page_revisions AS manual_revision_intent_inputs").
-		Select("id,page_id,version,edit_source").
-		Where("tenant_id=? AND knowledge_base_id=? AND edit_source IN ('user','agent','revert')", p.Tenant, p.KB).
-		Order("id").Limit(wikiMCPMaxPages + 1).Find(&revisions).Error; err != nil {
+	if err := r.db.WithContext(ctx).Raw(`SELECT id,page_id,version,edit_source
+FROM wiki_page_revisions WHERE tenant_id=? AND knowledge_base_id=?
+AND edit_source IN ('user','agent','revert') ORDER BY id LIMIT ?`,
+		p.Tenant, p.KB, wikiMCPMaxPages+1).Scan(&revisions).Error; err != nil {
 		return "", err
 	}
 	if len(current) > wikiMCPMaxPages || len(revisions) > wikiMCPMaxPages {

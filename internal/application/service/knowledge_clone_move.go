@@ -1066,6 +1066,14 @@ func (s *knowledgeService) ProcessKnowledgeMove(ctx context.Context, t *asynq.Ta
 	ctx = payload.Initiator.Apply(ctx)
 	ctx = withKBActivityTask(ctx, payload.TaskID, kbActivityTrigger(ctx))
 	ctx = types.WithExecutionTenant(ctx, payload.TenantID)
+	payload.AssetTaskContext, payload.KnowledgeIDs = types.BindAssetMoveTask(payload.AssetTaskContext,
+		payload.TenantID, payload.SourceKBID, payload.TargetKBID, payload.TaskID, payload.Mode, payload.KnowledgeIDs)
+	ctx, admitted, admissionErr := s.admitAssetBatch(ctx, payload.TenantID, payload.SourceKBID,
+		payload.KnowledgeIDs, payload.AssetTaskContext)
+	if admissionErr != nil || len(admitted) == 0 {
+		return admissionErr
+	}
+	payload.KnowledgeIDs = admitted
 	sourceKB, err := s.kbService.GetKnowledgeBaseByID(ctx, payload.SourceKBID)
 	if err != nil {
 		return err
@@ -1155,10 +1163,14 @@ func (s *knowledgeService) ProcessKnowledgeMove(ctx context.Context, t *asynq.Ta
 	}
 	var failures error
 	for _, item := range items {
-		if err := s.moveOneKnowledge(ctx, item.ID, sourceKB, targetKB, payload.Mode); err != nil {
+		itemCtx := types.AssetTaskResourceContext(ctx, item.ID)
+		if err := s.moveOneKnowledge(itemCtx, item.ID, sourceKB, targetKB, payload.Mode); err != nil {
+			if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+				continue
+			}
 			failures = errors.Join(failures, fmt.Errorf("knowledge %s: %w", item.ID, err))
 			if retry >= maxRetry {
-				s.markMoveItemFailed(ctx, item.ID, sourceKB, targetKB, payload.Mode, err)
+				s.markMoveItemFailed(itemCtx, item.ID, sourceKB, targetKB, payload.Mode, err)
 			}
 			progress.Failed++
 		}
@@ -1502,6 +1514,7 @@ func (s *knowledgeService) enqueueMovedKnowledge(
 			Language:                 lang,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {

@@ -308,6 +308,7 @@ func WikiDeletedTombstoneKey(kbID, knowledgeID string) string {
 // are queued under it.
 type WikiIngestPayload struct {
 	types.TracingContext
+	types.AssetTaskContext
 	TenantID        uint64 `json:"tenant_id"`
 	KnowledgeBaseID string `json:"knowledge_base_id"`
 	// KnowledgeID restricts an operator trigger to one existing durable key.
@@ -321,6 +322,7 @@ type WikiIngestPayload struct {
 // WikiRetractPayload is the asynq task payload for wiki content retraction
 type WikiRetractPayload struct {
 	types.TracingContext
+	types.AssetTaskContext
 	TenantID        uint64   `json:"tenant_id"`
 	KnowledgeBaseID string   `json:"knowledge_base_id"`
 	KnowledgeID     string   `json:"knowledge_id"`
@@ -626,6 +628,7 @@ func enqueueWikiIngestTrigger(
 		KnowledgeBaseID: kbID,
 		Language:        lang,
 	}
+	types.StampAssetTask(ctx, &trigger)
 	langfuse.InjectTracing(ctx, &trigger)
 	triggerBytes, err := json.Marshal(trigger)
 	if err != nil {
@@ -705,6 +708,7 @@ func enqueueWikiRetract(
 		KnowledgeBaseID: payload.KnowledgeBaseID,
 		Language:        payload.Language,
 	}
+	types.StampAssetTask(ctx, &trigger)
 	langfuse.InjectTracing(ctx, &trigger)
 	triggerBytes, _ := json.Marshal(trigger)
 	t := asynq.NewTask(types.TypeWikiIngest, triggerBytes,
@@ -929,6 +933,16 @@ func uniqueWikiFolderIDs(values []string) []string {
 	return out
 }
 
+// normalizeCoalescedKBTrigger clears single-document identity and enqueue-time
+// asset scope on non-recovery KB-coalesced triggers; workers dynamically
+// re-prove claimed pending rows against current lifecycle and hold state.
+func normalizeCoalescedKBTrigger(ctx context.Context, payload WikiIngestPayload) WikiIngestPayload {
+	payload.KnowledgeID = ""
+	payload.AssetTaskContext = types.AssetTaskContext{}
+	langfuse.InjectTracing(ctx, &payload)
+	return payload
+}
+
 // scheduleFinalize enqueues a debounced, coalesced KB-global finalize trigger.
 // asynq.TaskID ("wiki-finalize-<kbID>") makes concurrent schedules within the
 // debounce window collapse into one pending task; the conflict error is the
@@ -937,17 +951,19 @@ func uniqueWikiFolderIDs(values []string) []string {
 func (s *wikiIngestService) scheduleFinalize(ctx context.Context, payload WikiIngestPayload) {
 	// The durable finalize rows are already written. Converge them once as a
 	// separately audited KB operation after the bounded source batches finish.
-	if payload.RecoveryPlanID != "" {
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly {
 		return
 	}
-	payload.KnowledgeID = ""
 	if err := s.rearmFinalize(ctx, payload); err != nil {
 		logger.Warnf(ctx, "wiki finalize: rearm failed: %v", err)
 	}
 }
 
 func (s *wikiIngestService) rearmFinalize(ctx context.Context, payload WikiIngestPayload) error {
-	langfuse.InjectTracing(ctx, &payload)
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly {
+		return nil
+	}
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiFinalize, b,
 		asynq.Queue(types.QueueWiki),
@@ -1003,8 +1019,10 @@ func (s *wikiIngestService) rearmFinalize(ctx context.Context, payload WikiInges
 // coalesce the only retry away. Duplicate retries are harmless because the
 // durable prune row is deleted exactly once and an empty lane is a no-op.
 func (s *wikiIngestService) scheduleFinalizeRetry(ctx context.Context, payload WikiIngestPayload) {
-	payload.KnowledgeID = ""
-	langfuse.InjectTracing(ctx, &payload)
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly {
+		return
+	}
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiFinalize, b,
 		asynq.Queue(types.QueueWiki),
@@ -1302,6 +1320,7 @@ func (s *wikiIngestService) activeInflightSlots(ctx context.Context, kbID string
 // once a slot frees.
 func (s *wikiIngestService) scheduleCappedRetry(ctx context.Context, payload WikiIngestPayload) {
 	if payload.RecoveryPlanID != "" {
+		types.StampAssetTask(ctx, &payload)
 		langfuse.InjectTracing(ctx, &payload)
 		b, _ := json.Marshal(payload)
 		taskType := types.TypeWikiIngest
@@ -1316,8 +1335,10 @@ func (s *wikiIngestService) scheduleCappedRetry(ctx context.Context, payload Wik
 		}
 		return
 	}
-	payload.KnowledgeID = ""
-	langfuse.InjectTracing(ctx, &payload)
+	if payload.PageRefreshOnly {
+		return
+	}
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiIngest, b,
 		asynq.Queue(types.QueueWiki),
@@ -1349,10 +1370,10 @@ func (s *wikiIngestService) scheduleCappedRetry(ctx context.Context, payload Wik
 // drained and no net is needed. Returns true if a net is (or already was)
 // scheduled.
 func (s *wikiIngestService) scheduleStaleClaimRecheck(ctx context.Context, payload WikiIngestPayload) bool {
-	payload.KnowledgeID = ""
-	if s.pendingRepo == nil {
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly || s.pendingRepo == nil {
 		return false
 	}
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	count, err := s.pendingRepo.PendingCount(ctx, wikiTaskType, wikiTaskScope, payload.KnowledgeBaseID)
 	if err != nil || count == 0 {
 		return false
@@ -1366,7 +1387,6 @@ func (s *wikiIngestService) scheduleStaleClaimRecheck(ctx context.Context, paylo
 		payload.KnowledgeBaseID,
 	)
 
-	langfuse.InjectTracing(ctx, &payload)
 	b, _ := json.Marshal(payload)
 	t := asynq.NewTask(types.TypeWikiIngest, b,
 		asynq.Queue(types.QueueWiki),
@@ -2689,6 +2709,9 @@ func (s *wikiIngestService) rebuildIndexPage(
 	payload WikiIngestPayload,
 	changeDesc, lang, customInstructions string,
 ) error {
+	if handled, err := s.rebuildAssetWikiIndex(ctx, chatModel, payload, lang, customInstructions); handled {
+		return err
+	}
 	strict, _ := ctx.Value(wikiFirstAddFinalizeKey{}).(bool)
 	indexPage, indexErr := s.wikiService.GetIndex(ctx, payload.KnowledgeBaseID)
 	if strict && indexErr != nil {

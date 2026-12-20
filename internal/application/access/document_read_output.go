@@ -16,6 +16,8 @@ type (
 		caller     types.Caller
 		credential *types.TenantAPIKeyScope
 		checks     []func() error
+		owned      []nativeEnabledOwnedCheck
+		ownedGen   uint64
 	}
 )
 
@@ -45,12 +47,21 @@ func WithDocumentReadOutput(ctx context.Context) (context.Context, func() error,
 		}
 		out.mu.Lock()
 		checks := append([]func() error(nil), out.checks...)
+		owned := append([]nativeEnabledOwnedCheck(nil), out.owned...)
 		out.mu.Unlock()
-		if len(checks) == 0 {
+		if len(checks) == 0 && len(owned) == 0 {
 			return ErrForbidden
 		}
 		for _, check := range checks {
 			if err := check(); err != nil {
+				return err
+			}
+		}
+		for _, entry := range owned {
+			if entry.check == nil {
+				continue
+			}
+			if err := entry.check(); err != nil {
 				return err
 			}
 		}

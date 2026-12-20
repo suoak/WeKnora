@@ -111,6 +111,10 @@ func RegisterChunkRoutes(r *gin.RouterGroup, handler *handler.ChunkHandler, g *r
 // administration. Contributor + an explicit target-KB Editor grant authorizes
 // content writes; ownership and existing deletion policies remain independent.
 func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandler, g *rbacGuards) {
+	assets := g.apiKeyGroup(r.Group("/knowledge-assets"), apiKeyIngest(apiKeyFullAccess()))
+	assets.POST("/trash", g.Viewer(), handler.TrashKnowledgeAssets)
+	assets.POST("/restore", g.Viewer(), handler.RestoreKnowledgeAssets)
+	assets.With(apiKeyRetrieve(apiKeyFullAccess())).GET("/recycle-bin", g.Viewer(), handler.ListKnowledgeAssets)
 	// 知识库下的知识路由组（URL :id is the KB id）。Scoped API key 需要
 	// ingest 能力才能写内容，且仍受 KB 范围限制；清空 KB 只允许 full-access key。
 	kb := g.apiKeyGroup(r.Group("/knowledge-bases/:id/knowledge"), apiKeyIngest(apiKeyFullAccess()))

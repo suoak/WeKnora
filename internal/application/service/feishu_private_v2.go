@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"gorm.io/gorm"
@@ -85,8 +86,18 @@ func (s *FeishuPersonalService) CreatePrivateKnowledgeBase(
 	if err != nil {
 		return nil, err
 	}
-	if cfg.Capabilities == nil || !cfg.modeEnabled(types.FeishuUserOAuth) ||
-		!types.PrivateKBGuardsEnabled(s.db) {
+	// Creating an empty local privacy boundary performs no OAuth exchange or
+	// source import. A callback exception expiring must not disable this local
+	// operation. Keep deployment/capability gates, owner checks and atomic
+	// private markers; Authorize/Complete retain their callback validation.
+	identityEnabled := false
+	if cfg.Enabled && cfg.Capabilities != nil {
+		capabilities := *cfg.Capabilities
+		capabilities.RolloutEnabled = os.Getenv("FEISHU_ACCESS_V2_ENABLED") == "1"
+		_, modeErr := capabilities.ResolveMode(types.FeishuUserOAuth)
+		identityEnabled = modeErr == nil
+	}
+	if !identityEnabled || !types.PrivateKBGuardsEnabled(s.db) {
 		return nil, errors.New("private_knowledge_base_unavailable")
 	}
 	name = strings.TrimSpace(name)

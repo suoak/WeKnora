@@ -142,6 +142,9 @@ func (h *HousekeepingService) StopWithin(timeout time.Duration) {
 // runSweep is exported on the type for testability — tests can drive a
 // single sweep without waiting for the cron tick.
 func (h *HousekeepingService) runSweep(ctx context.Context) {
+	if err := drainAssetTaskCancellations(ctx, h.db, h.inspector, nil); err != nil {
+		logger.Warnf(ctx, "[Housekeeping] Asset cancellation retained for retry: %v", err)
+	}
 	h.recoverPersonalWikiHandoffs(ctx)
 	h.rearmExpiredWikiBlocks(ctx)
 	if wikiDocumentSelectionEnabled() && h.task != nil {
@@ -158,6 +161,7 @@ func (h *HousekeepingService) runSweep(ctx context.Context) {
 	threshold := h.staleThreshold()
 	cutoff := time.Now().Add(-threshold)
 	h.rearmWikiFinalizers(ctx, threshold)
+	dispatchAssetWikiRepairs(ctx, h.db, h.task)
 
 	// Sweep A: knowledge stuck in "pending", "processing", or "finalizing".
 	//

@@ -1,0 +1,33 @@
+export const assetMessagesEn = {
+  recycle: 'Recycle bin', enterpriseAssets: 'Enterprise knowledge assets', mine: 'Deleted by me',
+  space: 'Workspace recycle bin', enterprise: 'Enterprise recycle bin', search: 'Search accessible document names',
+  help: 'Trashed knowledge is excluded from search and AI answers. Original files are retained. Restoration uses current permissions.',
+  refresh: 'Refresh', restore: 'Restore', restoreSelected: 'Restore selected ({count})',
+  restoreConfirm: 'Restore {count} documents to their original knowledge bases and folders?',
+  restoreHelp: 'Files, source permissions and indexes are checked before search is reopened. Historical grants are not restored.',
+  trash: 'Move to recycle bin', deleteConfirm: 'Move “{fileName}” to the recycle bin? Original files will be retained.',
+  batchDeleteConfirm: 'Move {count} selected documents to the recycle bin? Original files will be retained.',
+  trashed: 'Moved to recycle bin', restoring: 'Restoring', restored: 'Documents restored',
+  name: 'Document', deletedAt: 'Deleted at', reason: 'Reason', state: 'State', actions: 'Actions',
+  redacted: 'Protected metadata', noReason: 'Not provided', empty: 'No accessible recycle records',
+  failed: 'Unable to complete the operation. Refresh permissions and retry.',
+  restoreRestricted: 'Current permissions, source authorization or the recovery window do not allow restoration.',
+  retention: 'Recovery windows and permissions follow your organization’s asset policy. Permanent deletion is unavailable.',
+}
+
+export const assetMessagesZh: typeof assetMessagesEn = {
+  recycle: '知识回收站', enterpriseAssets: '企业知识资产', mine: '我删除的',
+  space: '空间回收站', enterprise: '企业回收站', search: '搜索当前有权查看的文档名称',
+  help: '移入回收站后停止检索和 AI 引用，原始文件继续保留；恢复时重新校验当前权限。',
+  refresh: '刷新', restore: '恢复', restoreSelected: '恢复所选（{count}）',
+  restoreConfirm: '将 {count} 份文档恢复到原知识库和原目录？',
+  restoreHelp: '文件、来源授权和索引通过校验后才重新开放检索，不恢复已经撤销的历史授权。',
+  trash: '移入回收站', deleteConfirm: '将“{fileName}”移入回收站？原始文件会继续保留。',
+  batchDeleteConfirm: '将选中的 {count} 份文档移入回收站？原始文件会继续保留。',
+  trashed: '已移入回收站', restoring: '恢复中', restored: '文档已恢复',
+  name: '文档', deletedAt: '删除时间', reason: '删除原因', state: '状态', actions: '操作',
+  redacted: '受保护的元数据', noReason: '未填写', empty: '暂无当前有权查看的回收记录',
+  failed: '操作未完成，请刷新当前权限后重试。',
+  restoreRestricted: '当前权限、来源授权或恢复时限不允许直接恢复。',
+  retention: '恢复期限和操作权限遵循组织资产策略；本期不提供永久删除。',
+}

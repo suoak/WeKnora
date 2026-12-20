@@ -594,28 +594,72 @@ func verifyWikiProof(
 	published bool,
 	allowed map[string]bool,
 ) error {
+	return verifyWikiProofWithSealReader(db, page, p, published, allowed, nil)
+}
+
+// The private metadata reader may narrow transport without replacing any
+// ordinary row, lifecycle/hold/metadata, source or manual authority check.
+// No caller outside this package can supply a seal reader or proof issuer.
+type wikiProvenanceSealReader func(*gorm.DB, *types.WikiPage) (*WikiMCPProvenance, error)
+
+func verifyWikiProofWithSealReader(db *gorm.DB, page *types.WikiPage, p *wikiGenerationProof,
+	published bool, allowed map[string]bool, reader wikiProvenanceSealReader,
+) error {
 	if page == nil || page.DeletedAt.Valid || page.KnowledgeBaseID != p.KB || page.TenantID != p.Tenant ||
 		published && page.Status != types.WikiPageStatusPublished {
 		return ErrWikiMCPUnverified
 	}
-	var seal WikiMCPProvenance
-	if e := db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, p.Tenant, p.KB).
-		Take(&seal).Error; e != nil {
+	if err := types.CheckAssetWikiPageRead(db, page); err != nil {
+		return err
+	}
+	return verifyWikiSourceProofWithSealReader(db, page, p, published, allowed, reader)
+}
+
+// Source verification for private lifecycle admission. Serving callers must
+// use verifyWikiProof/ordinary row guards instead: an unresolved hold is
+// exactly what restoration is deciding whether it can reconcile. No body is
+// returned, model input admitted, hold changed or metadata receipt issued here.
+func verifyWikiSourceProof(db *gorm.DB, page *types.WikiPage, p *wikiGenerationProof,
+	published bool, allowed map[string]bool,
+) error {
+	return verifyWikiSourceProofWithSealReader(db, page, p, published, allowed, nil)
+}
+
+func verifyWikiSourceProofWithSealReader(db *gorm.DB, page *types.WikiPage, p *wikiGenerationProof,
+	published bool, allowed map[string]bool, reader wikiProvenanceSealReader,
+) error {
+	if p == nil || page == nil || page.DeletedAt.Valid || page.KnowledgeBaseID != p.KB || page.TenantID != p.Tenant ||
+		published && page.Status != types.WikiPageStatusPublished {
+		return ErrWikiMCPUnverified
+	}
+	var seal *WikiMCPProvenance
+	var e error
+	if reader == nil {
+		// Ordinary/global callers retain their exact existing load behavior.
+		seal = &WikiMCPProvenance{}
+		e = db.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, p.Tenant, p.KB).Take(seal).Error
+	} else {
+		seal, e = reader(db, page)
+	}
+	if e != nil {
 		if errors.Is(e, gorm.ErrRecordNotFound) {
 			return wikiVerificationError("missing_provenance")
 		}
 		return e
 	}
-	if isWikiManualSeal(&seal) {
+	if seal == nil {
+		return ErrWikiMCPUnverified
+	}
+	if isWikiManualSeal(seal) {
 		if _, err := wikiManualReadProof(db, page); err != nil {
 			return err
 		}
-		return verifyWikiManualSeal(page, &seal)
+		return verifyWikiManualSeal(page, seal)
 	}
 	if len(page.SourceRefs) == 0 && page.PageType != types.WikiPageTypeIndex {
 		return ErrWikiMCPUnverified
 	}
-	return verifyWikiSeal(page, p, &seal, allowed, true)
+	return verifyWikiSeal(page, p, seal, allowed, true)
 }
 
 // Verify the persisted page seal before loading any current source bodies.
@@ -687,7 +731,11 @@ func (s *PersonalWikiStore) RevalidatePages(
 		}
 		pageQuery := tx
 		if types.LocalSourceContentRead(ctx) || WikiDocumentSelectionForKB(kb) {
-			pageQuery = tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS page_validation_inputs")
+			// The exact seal/current-source checks below replace the legacy
+			// whole-KB hold for this internal candidate read. Lifecycle holds
+			// and explicit per-source revocation remain SQL predicates.
+			pageQuery = tx.WithContext(types.WithLocalSourceContentRead(ctx)).
+				Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS page_validation_inputs")
 		}
 		var currentPages []*types.WikiPage
 		if e := pageQuery.Where("id IN ? AND tenant_id=? AND knowledge_base_id=?", ids, tenant, kb).
@@ -852,6 +900,9 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 	slug, query, pattern string, slugs []string, limit int,
 ) ([]*types.WikiPage, bool, error) {
 	defer perftrace.Measure(ctx, perftrace.WikiCandidates)()
+	if WikiInteractiveReadActive(ctx) {
+		ctx = types.WithWikiMetadataOutputRead(ctx)
+	}
 	ctx, finishAuthority, err := access.BeginPortalWikiRead(ctx, tenant, kb)
 	if err != nil {
 		return nil, false, err
@@ -885,6 +936,10 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 	}
 	e := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var e error
+		candidates := tx
+		if types.LocalSourceContentRead(ctx) || WikiDocumentSelectionForKB(kb) {
+			candidates = tx.WithContext(types.WithLocalSourceContentRead(ctx))
+		}
 		if paged {
 			current, err := wikiCursorSnapshot(tx, tenant, kb)
 			if err != nil {
@@ -896,8 +951,15 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 			cursor.Snapshot = current
 		}
 		var total int64
-		countQuery := tx.Model(&types.WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND status=?",
+		countQuery := candidates.Model(&types.WikiPage{}).Where("tenant_id=? AND knowledge_base_id=? AND status=?",
 			tenant, kb, types.WikiPageStatusPublished)
+		if types.AssetLifecycleGuardsEnabled(tx) {
+			metadata, err := types.WikiAssetMetadataReadPredicate(tx, "wiki_pages")
+			if err != nil {
+				return err
+			}
+			countQuery = countQuery.Where(metadata)
+		}
 		// Web ACLs constrain the SQL body candidate set using the persisted
 		// full-source seal. The ordinary seal/version checks below remain
 		// necessary to prove that this source set still describes the page.
@@ -942,15 +1004,24 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 			return ErrWikiMCPUnverified
 		}
 		var pages []*types.WikiPage
-		pageQuery := tx
-		if strictWeb {
-			pageQuery = pageQuery.Where("id IN (?)", webPageIDs)
-		}
+		pageQuery := candidates
 		pageTable := "wiki_pages"
 		if types.LocalSourceContentRead(ctx) || WikiDocumentSelectionForKB(kb) {
 			pageTable = "page_validation_inputs"
-			pageQuery = tx.Session(&gorm.Session{SkipHooks: true}).
+			pageQuery = candidates.Session(&gorm.Session{SkipHooks: true}).
 				Table("wiki_pages AS page_validation_inputs")
+		}
+		if strictWeb {
+			// Keep the full-source permission constraint after choosing the
+			// validation table, alongside lifecycle-aware candidate isolation.
+			pageQuery = pageQuery.Where(pageTable+".id IN (?)", webPageIDs)
+		}
+		if types.AssetLifecycleGuardsEnabled(tx) {
+			metadata, err := types.WikiAssetMetadataReadPredicate(tx, pageTable)
+			if err != nil {
+				return err
+			}
+			pageQuery = pageQuery.Where(metadata)
 		}
 		if index {
 			// A historical prefix of broad or absent seals must not starve

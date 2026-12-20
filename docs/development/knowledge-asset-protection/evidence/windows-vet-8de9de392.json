@@ -1,0 +1,15 @@
+{
+  "source_sha": "8de9de39281f2d5ab9225a8248ab65a8273be952",
+  "scope": "local Windows static package verification; no runtime assertions",
+  "status": "PASS",
+  "command": "go vet -buildvcs=false ./internal/application/service ./internal/router ./internal/mcpserver",
+  "toolchain": "Go 1.26.11 windows-amd64",
+  "exit_code": 0,
+  "environment": {
+    "GOTOOLCHAIN": "local",
+    "GOPROXY": "off",
+    "CGO_LDFLAGS": "-lssp"
+  },
+  "runtime_tests": "NOT_RUN",
+  "full_p0_acceptance": "PARTIAL"
+}

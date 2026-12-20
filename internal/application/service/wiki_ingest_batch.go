@@ -17,7 +17,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/models/physicalcall"
-	"github.com/Tencent/WeKnora/internal/tracing/langfuse"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/Tencent/WeKnora/internal/wiki/tableguard"
@@ -57,17 +56,22 @@ func (s *wikiIngestService) scheduleFollowUp(
 ) bool {
 	// Operator source plans are finite deliveries. Keep unfinished original
 	// SQL work for a reviewed continuation instead of escaping into a KB batch.
-	if payload.RecoveryPlanID != "" {
+	if payload.RecoveryPlanID != "" || payload.PageRefreshOnly {
 		return false
 	}
 	// A document-bound operator request returns to the ordinary bounded backlog.
-	payload.KnowledgeID = ""
+	payload = normalizeCoalescedKBTrigger(ctx, payload)
 	if s.pendingRepo == nil {
 		return false
 	}
 	// Proof-backed generation serializes this KB under one renewable lease.
 	// Its follow-ups cannot use the legacy parallel-batch fan-out capacity.
-	if s.personalWikiProofEnabled() {
+	proofRequired, proofErr := s.workerWikiProofRequired(ctx, payload.KnowledgeBaseID)
+	if proofErr != nil {
+		logger.Warnf(ctx, "wiki follow-up proof admission failed: %v", proofErr)
+		return false
+	}
+	if proofRequired {
 		maxInflight = 1
 	}
 	count, err := s.pendingRepo.PendingCount(ctx, wikiTaskType, wikiTaskScope, payload.KnowledgeBaseID)
@@ -116,7 +120,6 @@ func (s *wikiIngestService) scheduleFollowUp(
 	logger.Infof(ctx, "wiki ingest: %d claimable documents for KB %s, scheduling %d follow-up(s) in %s",
 		count, payload.KnowledgeBaseID, n, delay)
 
-	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, _ := json.Marshal(payload)
 	scheduled := false
 	needsRecheck := false
@@ -534,6 +537,13 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// its cap we schedule a coalesced retry and bail without claiming, so the
 	// rows stay available for whichever running batch frees a slot first.
 	maxInflight := kb.WikiConfig.IngestMaxInflightOrDefault(wikiInflightDefault)
+	proofRequired, err := s.workerWikiProofRequired(ctx, payload.KnowledgeBaseID)
+	if err != nil {
+		return err
+	}
+	if proofRequired {
+		maxInflight = 1
+	}
 	loggedMaxInflight = maxInflight
 	releaseSlot, gotSlot := s.reserveInflightSlot(ctx, payload.KnowledgeBaseID, maxInflight)
 	if !gotSlot {
@@ -833,8 +843,12 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		followUpScheduled = s.scheduleFollowUp(ctx, payload, wikiFollowUpDelay, batchSize, maxInflight, false)
 		return nil
 	}
-	if proofErr := s.checkPersonalWikiPending(pendingOps); proofErr != nil {
-		return proofErr
+	if _, proved := apprepo.WikiMCPGenerationTenant(ctx); proved {
+		if err := checkWikiProvedPending(pendingOps); err != nil {
+			return err
+		}
+	} else if err := s.checkPersonalWikiPending(pendingOps); err != nil {
+		return err
 	}
 	if err := s.clearWikiBlock(ctx, payload); err != nil {
 		return err
@@ -1797,7 +1811,16 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 
 	synthesisModelID := ""
 	firstAddFinalize := false
-	if !s.personalWikiProofEnabled() {
+	assetProofRequired := false
+	if pages, ok := s.wikiService.(*wikiPageService); ok {
+		var err error
+		assetProofRequired, err = apprepo.WikiAssetGenerationProofRequired(ctx, pages.repo, payload.KnowledgeBaseID)
+		if err != nil {
+			return err
+		}
+	}
+	proofRequired := s.personalWikiProofEnabled() || assetProofRequired
+	if !proofRequired {
 		// Proof-backed finalization below already requires a synthesis model
 		// and a fresh generation proof regardless of first-add markers. Do not
 		// read every affected body just to compute an unused marker flag.
@@ -1819,7 +1842,7 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		synthesisModelID = kb.SummaryModelID
 	}
 	if synthesisModelID == "" {
-		if firstAddFinalize || changeDesc.Len() > 0 || s.personalWikiProofEnabled() {
+		if firstAddFinalize || changeDesc.Len() > 0 || proofRequired {
 			return errors.New("wiki first-add synthesis model unavailable")
 		}
 		// No model to rebuild the index with; still run the pure-text passes,
@@ -1833,7 +1856,11 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 
 	proofCtx, proofErr := s.personalWikiFinalizeProofContext(ctx, payload.KnowledgeBaseID, affectedSlugs)
 	if proofErr != nil {
-		if wikiDocumentSelectionEnabled() && errors.Is(proofErr, apprepo.ErrWikiNoEligibleDocuments) {
+		if proofCtx == nil {
+			return proofErr
+		}
+		_, selected := apprepo.WikiSelectedDocument(proofCtx, "")
+		if (wikiDocumentSelectionEnabled() || selected) && errors.Is(proofErr, apprepo.ErrWikiNoEligibleDocuments) {
 			if err := s.parkWikiFinalize(proofCtx, payload.KnowledgeBaseID, ids); err != nil {
 				return err
 			}
@@ -1848,6 +1875,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	batchCtx := s.newWikiBatchContext(payload.KnowledgeBaseID, kb.WikiConfig)
 	lang := types.LanguageNameFromContext(ctx)
 	verifiedDescription, verifiedRefs := s.personalWikiFinalizeInputs(changeDesc.String(), freshRefs)
+	if _, proved := apprepo.WikiMCPGenerationTenant(ctx); proved {
+		verifiedDescription, verifiedRefs = wikiCurrentFinalizeDescription, nil
+	}
 	changeDesc.Reset()
 	changeDesc.WriteString(verifiedDescription)
 	freshRefs = verifiedRefs

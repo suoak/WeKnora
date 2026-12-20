@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	filesvc "github.com/Tencent/WeKnora/internal/application/service/file"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/journal"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
@@ -70,12 +72,41 @@ func (s *resourceURLStorage) ResolveFileService(
 	s.tenant = tenant.ID
 	s.backend = backend
 	// Like StorageBackendService, wrap per call so APP_EXTERNAL_URL is read then.
-	return filesvc.NewResourceCatalogFileService(s.files, s.catalog), provider, s.err
+	selected := backend
+	if selected == "" {
+		selected = "fixture-legacy-" + provider
+	}
+	svc := filesvc.NewResourceCatalogFileService(filesvc.NewBackendScopedFileService(selected, s.files), s.catalog)
+	if backend == "" {
+		svc = filesvc.WithVerifiedLegacyAlias(svc, selected, provider)
+	}
+	return svc, provider, s.err
 }
 
 // catalogWrapped mirrors initFileService, which decorates the global service.
 func (f *resourceURLFixture) catalogWrapped() interfaces.FileService {
 	return filesvc.NewResourceCatalogFileService(f.files, f.srv.resourceCatalog)
+}
+
+// catalogWithGrantAuthority builds the production pair: the catalog plus the
+// live AssetResourceAccessLoader adapter. A catalog without it fails closed, so
+// these tests must exercise the real issuance/revalidation path. shares is the
+// same lookup the server authorizes with, so withdrawing a share stops both the
+// request-time grant and the persisted capability.
+func catalogWithGrantAuthority(
+	db *gorm.DB, shares *stubKBShareService,
+) (interfaces.ResourceCatalog, error) {
+	catalog := service.NewResourceCatalog(repository.NewResourceRepository(db))
+	setter, ok := catalog.(interface {
+		SetGrantAuthority(access.GrantAuthorityIssuer, access.IssuedGrantRevalidator)
+	})
+	if !ok {
+		return nil, errors.New("catalog does not accept a grant authority adapter")
+	}
+	loader := service.NewAssetResourceAccessLoader(db, repository.NewTenantAPIKeyRepository(db),
+		shares, nil, service.NewDocumentReadPolicy(false, nil), nil)
+	setter.SetGrantAuthority(loader, loader)
+	return catalog, nil
 }
 
 // The real binding repository distinguishes extracted images from unowned
@@ -93,13 +124,24 @@ func newResourceURLFixture(t *testing.T) *resourceURLFixture {
 	require.NoError(t, db.AutoMigrate(
 		&types.StoredResource{}, &types.ResourceBinding{}, &types.ResourceAccessGrant{},
 		&types.Knowledge{}, &types.KnowledgeBase{}, &types.Chunk{}, &types.StorageBackend{},
+		// Issuance/revalidation compose the live lifecycle state exactly as the
+		// application does; the migration-managed table must exist here too.
+		&journal.Record{}, &journal.Event{},
 	))
+	// The grant authority adapter composes live identities; the rows it reads
+	// must exist in this fixture exactly as production middleware writes them.
+	require.NoError(t, db.AutoMigrate(&types.Tenant{}, &types.MCPEndpoint{}))
+	require.NoError(t, db.Exec(`CREATE TABLE feishu_private_kbs(kb_id TEXT PRIMARY KEY,owner_id TEXT)`).Error)
+	require.NoError(t, db.Create(&types.Tenant{ID: 1, Status: "active"}).Error)
+	require.NoError(t, db.Create(&types.Tenant{ID: 2, Status: "active"}).Error)
 	kb := &types.KnowledgeBase{ID: "kb-1", TenantID: 2, Name: "Shared"}
 	require.NoError(t, db.Create(kb).Error)
 	require.NoError(t, db.Create(&types.Knowledge{
 		ID: "doc-1", TenantID: 2, KnowledgeBaseID: kb.ID, Type: "file",
 	}).Error)
-	catalog := service.NewResourceCatalog(repository.NewResourceRepository(db))
+	shares := &stubKBShareService{shared: map[string]types.OrgMemberRole{kb.ID: types.OrgRoleViewer}}
+	catalog, err := catalogWithGrantAuthority(db, shares)
+	require.NoError(t, err)
 	path := "local://2/exports/figure.png"
 	ref, err := catalog.Register(context.Background(), 2, path, interfaces.ResourceRegistration{
 		Kind: "image", MimeType: "image/png", OriginalName: "figure.png",
@@ -112,14 +154,16 @@ func newResourceURLFixture(t *testing.T) *resourceURLFixture {
 	storage := &resourceURLStorage{files: files, catalog: catalog}
 	srv := &Server{
 		kbService:       &stubKBService{kbs: map[string]*types.KnowledgeBase{kb.ID: kb}},
-		kbShareService:  &stubKBShareService{shared: map[string]types.OrgMemberRole{kb.ID: types.OrgRoleViewer}},
+		kbShareService:  shares,
 		tenantService:   &stubTenantService{tenants: map[uint64]*types.Tenant{2: {ID: 2}}},
 		resourceCatalog: catalog, storageResolver: storage,
 	}
 	ep := &types.MCPEndpoint{
-		ID: "ep", TenantID: 1, KnowledgeBaseIDs: types.StringArray{kb.ID},
-		Tools: types.StringArray{types.MCPEndpointToolReadDocument, types.MCPEndpointToolAsk},
+		ID: "ep", TenantID: 1, KnowledgeBaseIDs: types.StringArray{kb.ID}, Enabled: true,
+		TokenHash: "synthetic-endpoint-credential",
+		Tools:     types.StringArray{types.MCPEndpointToolReadDocument, types.MCPEndpointToolAsk},
 	}
+	require.NoError(t, db.Create(ep).Error, "redemption re-reads the live endpoint row")
 	ctx := context.WithValue(mcpCallContext(1, ep), types.TenantInfoContextKey, &types.Tenant{ID: 1})
 	return &resourceURLFixture{
 		srv: srv, ctx: ctx, ep: ep, db: db, ref: ref, path: path, files: files, storage: storage,
@@ -269,17 +313,43 @@ func TestMCPResourceURLsLegacyGlobalFallbackUsesOwner(t *testing.T) {
 	)
 	f.srv.fileService = f.catalogWrapped()
 	result := f.rewrite(mcp.NewToolResultText(f.ref))
-	require.Equal(t, f.files.url, result.Content[0].(mcp.TextContent).Text)
-	require.Equal(t, "minio://bucket/2/exports/figure.png", f.files.path)
-	require.Equal(t, uint64(2), f.files.tenant)
-	require.Equal(t, uint64(2), f.files.tenantInfo)
+	require.Equal(t, f.ref, result.Content[0].(mcp.TextContent).Text,
+		"missing application base must not disclose a native provider URL")
+	require.Zero(t, f.files.calls)
+	// With a valid application base, the same global storage fallback produces
+	// a revocable capability for the resource owner, not the endpoint tenant.
+	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example")
+	f.srv.fileService = f.catalogWrapped()
+	result = f.rewrite(mcp.NewToolResultText(f.ref))
+	url := result.Content[0].(mcp.TextContent).Text
+	require.True(t, strings.HasPrefix(url, "https://weknora.example/r/"))
+	resource, err := f.srv.resourceCatalog.ResolveAccessGrant(context.Background(),
+		strings.TrimPrefix(url, "https://weknora.example/r/"))
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), resource.TenantID)
+	require.Equal(t, "minio://bucket/2/exports/figure.png", resource.PhysicalPath)
+	require.Zero(t, f.files.calls, "grant creation must not call native URL signing")
 }
 
-func TestMCPResourceURLsLegacyPathsAndSafeFallback(t *testing.T) {
+func TestMCPResourceURLsRegisteredAliasesAndSafeFallback(t *testing.T) {
 	f := newResourceURLFixture(t)
 	t.Setenv("APP_EXTERNAL_URL", "")
 	result := f.rewrite(mcp.NewToolResultText(f.path))
-	require.Equal(t, f.files.url, result.Content[0].(mcp.TextContent).Text)
+	require.Equal(t, f.path, result.Content[0].(mcp.TextContent).Text,
+		"registered aliases cannot disclose native signed URLs without an application base")
+	require.Zero(t, f.files.calls, "registered alias signing must not call the provider")
+	require.Equal(t, uint64(2), f.storage.tenant, "storage selection still uses the resource owner")
+	t.Setenv("APP_EXTERNAL_URL", "https://weknora.example")
+	result = f.rewrite(mcp.NewToolResultText(f.path))
+	url := result.Content[0].(mcp.TextContent).Text
+	require.True(t, strings.HasPrefix(url, "https://weknora.example/r/"))
+	resource, err := f.srv.resourceCatalog.ResolveAccessGrant(context.Background(),
+		strings.TrimPrefix(url, "https://weknora.example/r/"))
+	require.NoError(t, err)
+	require.Equal(t, uint64(2), resource.TenantID)
+	require.Equal(t, f.path, resource.PhysicalPath)
+	require.Zero(t, f.files.calls, "the current-authority URL must not be a native provider capability")
+	t.Setenv("APP_EXTERNAL_URL", "")
 	f.files.url = f.path
 	result = f.rewrite(mcp.NewToolResultText(f.ref))
 	require.Equal(t, f.ref, result.Content[0].(mcp.TextContent).Text, "no public URL leaves reference intact")

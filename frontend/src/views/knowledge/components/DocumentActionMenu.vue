@@ -128,13 +128,13 @@ const { locale } = useI18n();
 
   <!-- 删除文档 -->
   <t-popconfirm v-if="canDeleteKnowledge ?? canMutateKnowledge" theme="warning"
-    :content="$t('knowledgeBase.confirmDeleteDocument', { fileName })"
-    :confirm-btn="{ content: $t('knowledgeBase.confirmDelete'), theme: 'danger' }"
+    :content="$t('assets.deleteConfirm', { fileName })"
+    :confirm-btn="{ content: $t('assets.trash'), theme: 'danger' }"
     :cancel-btn="{ content: $t('common.cancel') }" placement="left"
     @confirm="emit('delete')">
     <div class="doc-action-menu-item danger" @click.stop>
       <t-icon class="icon" name="delete" />
-      <span>{{ $t('knowledgeBase.deleteDocument') }}</span>
+      <span>{{ $t('assets.trash') }}</span>
     </div>
   </t-popconfirm>
 </template>

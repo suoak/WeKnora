@@ -1,0 +1,36 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "phase": "restored",
+  "scope": "real Go SDK over actual test Personal MCP; explicit fresh cohort",
+  "status": "PASS",
+  "checks": [
+    {
+      "check": "real Go SDK initialized and completed all five tools",
+      "status": "PASS"
+    },
+    {
+      "check": "search_knowledge keyword full active cohort recall",
+      "status": "PASS"
+    },
+    {
+      "check": "search_knowledge semantic full active cohort recall",
+      "status": "PASS"
+    },
+    {
+      "check": "search_knowledge hybrid full active cohort recall",
+      "status": "PASS"
+    },
+    {
+      "check": "grep_chunks  full active cohort recall",
+      "status": "PASS"
+    },
+    {
+      "check": "restored document ID direct read",
+      "status": "PASS"
+    }
+  ],
+  "client_sha256": "66765ed1065f81709faf05b9d18410936ce07283fbe941d6b212869850afcb69",
+  "sdk_exit_code": 0,
+  "codex_client": "NOT_RUN",
+  "tls_8443": "NOT_RUN"
+}

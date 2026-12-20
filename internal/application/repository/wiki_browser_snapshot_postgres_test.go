@@ -71,8 +71,16 @@ func TestWikiBrowserSnapshotPostgresStatistics(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, orphans)
 	var page types.WikiPage
+	require.Equal(t, "wiki_pages", wikiBrowserPageDB(web, db).Statement.Table)
 	require.NoError(t, wikiBrowserPageDB(web, db).Where("id=?", retained.ID).First(&page).Error)
 	require.Equal(t, "verified old browser content", page.Content)
+	var projectedCount int64
+	require.NoError(t, wikiBrowserPageDB(web, db).Model(&types.WikiPage{}).Where("knowledge_base_id=?", "kb").Count(&projectedCount).Error)
+	require.EqualValues(t, 2, projectedCount)
+	listed, total, err := repo.List(web, &types.WikiPageListRequest{KnowledgeBaseID: "kb", Page: 1, PageSize: 10})
+	require.NoError(t, err)
+	require.EqualValues(t, 2, total)
+	require.Len(t, listed, 2)
 	page = types.WikiPage{}
 	require.NoError(t, wikiBrowserPageDB(context.Background(), db).Where("id=?", retained.ID).First(&page).Error)
 	require.Equal(t, "unfinished model content", page.Content)

@@ -716,7 +716,7 @@ func (s *userService) LoginWithOIDC(
 
 // GetUserByID gets a user by ID
 func (s *userService) GetUserByID(ctx context.Context, id string) (*types.User, error) {
-	return s.userRepo.GetUserByID(ctx, id)
+	return nativeA0GetUser(ctx, s.userRepo, id)
 }
 
 // GetUsersByIDs proxies to the repository batch fetch. Returns an empty

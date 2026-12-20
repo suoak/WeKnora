@@ -99,13 +99,13 @@ const folderPickerVisible = ref(false);
             </template>
           </t-popup>
 
-          <t-popconfirm v-if="canDelete ?? canMutate" theme="warning" :content="t('knowledgeBase.confirmBatchDeleteDocument', { count })"
-            :confirm-btn="{ content: t('knowledgeBase.confirmDelete'), theme: 'danger' }"
+          <t-popconfirm v-if="canDelete ?? canMutate" theme="warning" :content="t('assets.batchDeleteConfirm', { count })"
+            :confirm-btn="{ content: t('assets.trash'), theme: 'danger' }"
             :cancel-btn="{ content: t('common.cancel') }" placement="top" @confirm="emit('delete')">
             <t-button theme="danger" variant="outline" size="small"
               :disabled="count === 0 || deleteLoading || reparseLoading || tagLoading || downloadLoading" :loading="deleteLoading" @click.stop>
               <template #icon><t-icon name="delete" size="14px" /></template>
-              {{ t('knowledgeBase.batchDelete') }}
+              {{ t('assets.trash') }}
             </t-button>
           </t-popconfirm>
         </div>

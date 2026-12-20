@@ -1,0 +1,9 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "scope": "read-only earlier owned synthetic image fixture after upgrade; no historical task/control mutation",
+  "knowledge_id": "dbeb75f5-b97c-4b61-a401-6922f4b2983d",
+  "parse_status": "completed",
+  "pending_subtasks_count": 0,
+  "status": "PASS",
+  "observed_utc": "2026-12-15T22:06:09.042645+00:00"
+}

@@ -60,6 +60,8 @@ export const KB_ACTIVITY_ACTIONS = [
   'knowledge.historical_attribution_reverted',
   'knowledge.updated',
   'knowledge.deleted',
+  'knowledge.trashed',
+  'knowledge.restored',
   'knowledge.batch_deleted',
   'knowledge.reparse_started',
   'knowledge.parse_canceled',

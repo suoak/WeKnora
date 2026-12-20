@@ -219,6 +219,16 @@ func finishOrdinarySink(ctx context.Context, svc interfaces.KnowledgeService,
 		return errOrdinarySinkAttention
 	}
 	if receipt.PreviousID != "" {
+		if lifecycle, ok := svc.(interface {
+			RetainOrdinarySinkRevision(context.Context, *types.OrdinarySinkReceipt) (bool, error)
+		}); ok {
+			if handled, err := lifecycle.RetainOrdinarySinkRevision(ctx, receipt); handled {
+				if err != nil {
+					return err
+				}
+				return store.PromoteOrdinarySink(ctx, receipt)
+			}
+		}
 		prior, err := store.OrdinarySinkPrior(ctx, receipt)
 		if err != nil {
 			return err
@@ -322,6 +332,21 @@ func (s *DataSourceService) deleteOrdinaryItem(
 			}
 			if target == nil {
 				return nil
+			}
+			if lifecycle, ok := s.knowledgeService.(interface {
+				RetainOrdinarySourceDeletion(context.Context, *types.DataSource, string, string) (bool, error)
+			}); ok {
+				handled, err := lifecycle.RetainOrdinarySourceDeletion(ctx, ds, item.ExternalID, target.ID)
+				if handled {
+					if err != nil {
+						return err
+					}
+					if err := journal.CompleteOrdinaryDeletion(ctx, ds, item.ExternalID, target.ID); err != nil {
+						return err
+					}
+					deleted = true
+					continue
+				}
 			}
 			if !target.DeletedAt.Valid {
 				if err := s.knowledgeService.DeleteKnowledge(ctx, target.ID); err != nil {

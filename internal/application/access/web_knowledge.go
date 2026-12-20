@@ -51,6 +51,9 @@ type WebDocumentLookup interface {
 // after agent/request intersection. Its workspace and ACL facts are reloaded
 // at every boundary. It never becomes a tenant role or a write grant.
 type WebKnowledgeReadScope struct {
+	d1                 *nativeD1NamespaceParent
+	nativeDefault      *nativeDefaultNamespaceOperation
+	nativeMaterials    *nativeDefaultMaterialRecords
 	workspaces         *WebWorkspaceAccess
 	kbs                map[string]uint64
 	lookup             WebKnowledgeLookup
@@ -62,6 +65,9 @@ type WebKnowledgeReadScope struct {
 	observationVersion uint64
 	coverageIncomplete bool
 	graphSlots         chan struct{}
+	nativeUses         uint64
+	nativeReservation  *webScopeReservation
+	coverageEpoch      uint64
 }
 
 // ErrWebKnowledgeCoverageIncomplete prevents partial search from appearing complete.
@@ -74,7 +80,7 @@ func (s *WebKnowledgeReadScope) RecordCoverageFailure() {
 		return
 	}
 	s.observedMu.Lock()
-	s.coverageIncomplete = true
+	s.coverageFailureLocked()
 	s.observedMu.Unlock()
 }
 
@@ -105,12 +111,17 @@ func NewWebKnowledgeReadScope(ctx context.Context, workspaces *WebWorkspaceAcces
 	if len(documents) > 0 {
 		s.documents = documents[0]
 	}
+	use, err := s.beginWebScopeUse()
+	if err != nil {
+		return nil, err
+	}
+	defer use.finish()
 	for _, kb := range kbs {
-		if err := s.checkLoadedKB(ctx, kb); err != nil {
+		if err := s.checkLoadedKBAdmitted(use, ctx, kb); err != nil {
 			return nil, err
 		}
 		s.kbs[kb.ID] = kb.TenantID
-		selection, err := s.Documents(ctx, kb.ID, kb.TenantID)
+		selection, err := s.documentsAdmitted(use, ctx, kb.ID, kb.TenantID)
 		if err != nil {
 			return nil, err
 		}
@@ -120,12 +131,24 @@ func NewWebKnowledgeReadScope(ctx context.Context, workspaces *WebWorkspaceAcces
 }
 
 func (s *WebKnowledgeReadScope) checkLoadedKB(ctx context.Context, kb *types.KnowledgeBase) error {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.checkLoadedKBAdmitted(use, ctx, kb)
+}
+
+func (s *WebKnowledgeReadScope) checkLoadedKBAdmitted(use *webScopeUse, ctx context.Context, kb *types.KnowledgeBase) error {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
 	if s == nil || s.workspaces == nil || kb == nil || kb.ID == "" || kb.DeletedAt.Valid || kb.IsTemporary ||
 		!s.workspaces.AllowsTenant(kb.TenantID) || !s.workspaces.AllowsKnowledgeBaseFilter(kb.ID) ||
 		kb.PrivateOwnerID != "" && kb.PrivateOwnerID != s.workspaces.Caller().UserID {
 		return ErrForbidden
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return err
 	}
 	if s.policy != nil {
@@ -136,10 +159,22 @@ func (s *WebKnowledgeReadScope) checkLoadedKB(ctx context.Context, kb *types.Kno
 
 // Context attaches the server-only proof after live membership validation.
 func (s *WebKnowledgeReadScope) Context(ctx context.Context) (context.Context, error) {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return nil, ErrForbidden
+	}
+	defer use.finish()
+	return s.contextAdmitted(use, ctx)
+}
+
+func (s *WebKnowledgeReadScope) contextAdmitted(use *webScopeUse, ctx context.Context) (context.Context, error) {
+	if err := use.valid(s); err != nil {
+		return nil, ErrForbidden
+	}
 	if s == nil || s.workspaces == nil {
 		return nil, ErrForbidden
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return nil, err
 	}
 	return context.WithValue(ctx, types.WebKnowledgeAccessContextKey, s), nil
@@ -148,6 +183,22 @@ func (s *WebKnowledgeReadScope) Context(ctx context.Context) (context.Context, e
 // WebKnowledgeReadScopeFromContext distinguishes absent legacy scope from a
 // malformed strict scope. A present-but-invalid value must never fall back.
 func WebKnowledgeReadScopeFromContext(ctx context.Context) (*WebKnowledgeReadScope, bool, error) {
+	s, strict, err := extractWebKnowledgeReadScope(ctx)
+	if err != nil || !strict {
+		return s, strict, err
+	}
+	use, err := s.beginWebScopeUse()
+	if err != nil {
+		return nil, true, err
+	}
+	defer use.finish()
+	if err := s.revalidateNamespace(ctx); err != nil {
+		return nil, true, err
+	}
+	return s, true, nil
+}
+
+func extractWebKnowledgeReadScope(ctx context.Context) (*WebKnowledgeReadScope, bool, error) {
 	if ctx == nil {
 		return nil, false, nil
 	}
@@ -161,14 +212,27 @@ func WebKnowledgeReadScopeFromContext(ctx context.Context) (*WebKnowledgeReadSco
 	if workspace := ctx.Value(types.WebWorkspaceAccessContextKey); workspace != nil && workspace != s.workspaces {
 		return nil, true, ErrForbidden
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
-		return nil, true, err
-	}
 	return s, true, nil
 }
 
 // KnowledgeBaseIDs returns an independent list of exact authorized KB IDs.
+// An internally reserved scope returns nil and records incomplete coverage;
+// the no-error accessor must never expose a reservation as an ordinary grant.
 func (s *WebKnowledgeReadScope) KnowledgeBaseIDs() []string {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return nil
+	}
+	defer use.finish()
+	return s.knowledgeBaseIDsAdmitted(use)
+}
+
+func (s *WebKnowledgeReadScope) knowledgeBaseIDsAdmitted(use *webScopeUse) []string {
+	if err := use.valid(s); err != nil {
+		return nil
+	}
+	s.observedMu.Lock()
+	defer s.observedMu.Unlock()
 	if s == nil {
 		return nil
 	}
@@ -182,22 +246,49 @@ func (s *WebKnowledgeReadScope) KnowledgeBaseIDs() []string {
 
 // CheckKnowledgeBase revalidates an exact KB owner against current policy.
 func (s *WebKnowledgeReadScope) CheckKnowledgeBase(ctx context.Context, id string, tenant uint64) error {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.checkKnowledgeBaseAdmitted(use, ctx, id, tenant)
+}
+
+func (s *WebKnowledgeReadScope) checkKnowledgeBaseAdmitted(use *webScopeUse, ctx context.Context, id string, tenant uint64) error {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
 	if s == nil || s.lookup == nil || tenant == 0 || s.kbs[id] != tenant {
 		return ErrForbidden
 	}
-	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, id)
+	kb, err := s.readKBForNamespace(ctx, id)
 	if err != nil {
 		return err
 	}
 	if kb == nil || kb.ID != id || kb.TenantID != tenant {
 		return ErrForbidden
 	}
-	return s.checkLoadedKB(ctx, kb)
+	return s.checkLoadedKBAdmitted(use, ctx, kb)
 }
 
 // KnowledgeBaseTenant returns the immutable owner binding, never a new grant.
 // Consumers still call Documents/CheckKnowledgeBase before executing reads.
+// During internal reservation it returns 0 and records incomplete coverage.
 func (s *WebKnowledgeReadScope) KnowledgeBaseTenant(id string) uint64 {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return 0
+	}
+	defer use.finish()
+	return s.knowledgeBaseTenantAdmitted(use, id)
+}
+
+func (s *WebKnowledgeReadScope) knowledgeBaseTenantAdmitted(use *webScopeUse, id string) uint64 {
+	if err := use.valid(s); err != nil {
+		return 0
+	}
+	s.observedMu.Lock()
+	defer s.observedMu.Unlock()
 	if s == nil {
 		return 0
 	}
@@ -207,11 +298,23 @@ func (s *WebKnowledgeReadScope) KnowledgeBaseTenant(id string) uint64 {
 // SourceMetadata uses persisted owner bindings and live workspace records. A
 // result's client/index metadata cannot name another space or impersonate a KB.
 func (s *WebKnowledgeReadScope) SourceMetadata(ctx context.Context, id string) (map[string]string, error) {
-	owner := s.KnowledgeBaseTenant(id)
-	if err := s.CheckKnowledgeBase(ctx, id, owner); err != nil {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return nil, ErrForbidden
+	}
+	defer use.finish()
+	return s.sourceMetadataAdmitted(use, ctx, id)
+}
+
+func (s *WebKnowledgeReadScope) sourceMetadataAdmitted(use *webScopeUse, ctx context.Context, id string) (map[string]string, error) {
+	if err := use.valid(s); err != nil {
+		return nil, ErrForbidden
+	}
+	owner := s.knowledgeBaseTenantAdmitted(use, id)
+	if err := s.checkKnowledgeBaseAdmitted(use, ctx, id, owner); err != nil {
 		return nil, err
 	}
-	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, id)
+	kb, err := s.readKBForNamespace(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +329,7 @@ func (s *WebKnowledgeReadScope) SourceMetadata(ctx context.Context, id string) (
 	if tenant == nil || tenant.ID != owner || !isActiveWebTenant(tenant, owner) {
 		return nil, ErrForbidden
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return nil, err
 	}
 	return map[string]string{
@@ -237,13 +340,25 @@ func (s *WebKnowledgeReadScope) SourceMetadata(ctx context.Context, id string) (
 
 // Documents returns live document grants capped by the original round selection.
 func (s *WebKnowledgeReadScope) Documents(ctx context.Context, id string, tenant uint64) (WebDocumentSelection, error) {
-	if err := s.CheckKnowledgeBase(ctx, id, tenant); err != nil {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return WebDocumentSelection{}, ErrForbidden
+	}
+	defer use.finish()
+	return s.documentsAdmitted(use, ctx, id, tenant)
+}
+
+func (s *WebKnowledgeReadScope) documentsAdmitted(use *webScopeUse, ctx context.Context, id string, tenant uint64) (WebDocumentSelection, error) {
+	if err := use.valid(s); err != nil {
+		return WebDocumentSelection{}, ErrForbidden
+	}
+	if err := s.checkKnowledgeBaseAdmitted(use, ctx, id, tenant); err != nil {
 		return WebDocumentSelection{}, err
 	}
 	if s.policy == nil {
 		return WebDocumentSelection{Mode: WebDocumentsInherit}, nil
 	}
-	kb, err := s.lookup.GetKnowledgeBaseByIDOnly(ctx, id)
+	kb, err := s.readKBForNamespace(ctx, id)
 	if err != nil {
 		return WebDocumentSelection{}, err
 	}
@@ -294,11 +409,23 @@ func (s *WebKnowledgeReadScope) Documents(ctx context.Context, id string, tenant
 
 // CheckDocument validates a live document and records its immutable source binding.
 func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Knowledge) error {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.checkDocumentAdmitted(use, ctx, k)
+}
+
+func (s *WebKnowledgeReadScope) checkDocumentAdmitted(use *webScopeUse, ctx context.Context, k *types.Knowledge) (err error) {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
 	if k == nil || k.ID == "" || k.DeletedAt.Valid || k.ParseStatus == types.ParseStatusDeleting ||
 		k.EnableStatus == "disabled" {
 		return ErrForbidden
 	}
-	selection, err := s.Documents(ctx, k.KnowledgeBaseID, k.TenantID)
+	selection, err := s.documentsAdmitted(use, ctx, k.KnowledgeBaseID, k.TenantID)
 	if err != nil {
 		return err
 	}
@@ -306,11 +433,37 @@ func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Know
 		selection.Mode == WebDocumentsSelected && !slices.Contains(selection.IDs, k.ID) {
 		return ErrForbidden
 	}
+	binding := webDocumentBinding{tenant: k.TenantID, kb: k.KnowledgeBaseID, updated: k.UpdatedAt}
+	if s.d1 != nil {
+		if err := s.d1.chargeDocumentStamp(k); err != nil {
+			return err
+		}
+	}
+	record, recordErr := beginNativeDefaultWebRecord(use, ctx, s, k.ID, binding)
+	if recordErr != nil {
+		return recordErr
+	}
+	if record != nil {
+		defer finishNativeDefaultWebRecord(s, record, &err)
+	}
 	s.observedMu.Lock()
 	defer s.observedMu.Unlock()
-	binding := webDocumentBinding{tenant: k.TenantID, kb: k.KnowledgeBaseID, updated: k.UpdatedAt}
+	if s.nativeMaterials != nil {
+		stamp := types.NativeWikiNamespaceDocumentStamp(k)
+		if expected, exists := s.nativeMaterials.expected[k.ID]; s.nativeMaterials.expected != nil && (!exists || expected != stamp) {
+			s.coverageFailureLocked()
+			return ErrForbidden
+		}
+		if s.nativeMaterials.observed == nil {
+			s.nativeMaterials.observed = map[string]string{}
+		}
+		s.nativeMaterials.observed[k.ID] = stamp
+	}
 	if original, exists := s.observed[k.ID]; exists {
 		if original != binding {
+			if s.nativeDefault != nil {
+				s.coverageFailureLocked()
+			}
 			return ErrForbidden
 		}
 	} else {
@@ -322,23 +475,47 @@ func (s *WebKnowledgeReadScope) CheckDocument(ctx context.Context, k *types.Know
 
 // CheckSourceDocuments proves every document in a derived content source closure.
 func (s *WebKnowledgeReadScope) CheckSourceDocuments(ctx context.Context, kbID string, sourceIDs []string) error {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.checkSourceDocumentsAdmitted(use, ctx, kbID, sourceIDs)
+}
+
+func (s *WebKnowledgeReadScope) checkSourceDocumentsAdmitted(use *webScopeUse, ctx context.Context, kbID string, sourceIDs []string) error {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
 	if s == nil || s.documents == nil {
 		return ErrForbidden
 	}
 	return CheckDerivedSources(sourceIDs, func(id string) error {
-		row, err := s.documents.GetKnowledgeByIDOnly(ctx, id)
+		row, err := s.readDocumentForNamespace(ctx, id)
 		if err != nil {
 			return err
 		}
 		if row == nil || row.KnowledgeBaseID != kbID {
 			return ErrForbidden
 		}
-		return s.CheckDocument(ctx, row)
+		return s.checkDocumentAdmitted(use, ctx, row)
 	})
 }
 
 // CheckReferences revalidates each reference and its nested citation sources.
 func (s *WebKnowledgeReadScope) CheckReferences(ctx context.Context, references types.References) error {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.checkReferencesAdmitted(use, ctx, references)
+}
+
+func (s *WebKnowledgeReadScope) checkReferencesAdmitted(use *webScopeUse, ctx context.Context, references types.References) error {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
 	if s == nil || s.documents == nil || len(references) == 0 {
 		return ErrForbidden
 	}
@@ -347,7 +524,7 @@ func (s *WebKnowledgeReadScope) CheckReferences(ctx context.Context, references 
 		if reference == nil || reference.KnowledgeID == "" || reference.KnowledgeBaseID == "" {
 			return ErrForbidden
 		}
-		row, err := s.documents.GetKnowledgeByIDOnly(ctx, reference.KnowledgeID)
+		row, err := s.readDocumentForNamespace(ctx, reference.KnowledgeID)
 		if err != nil {
 			return err
 		}
@@ -361,7 +538,7 @@ func (s *WebKnowledgeReadScope) CheckReferences(ctx context.Context, references 
 		if owner := reference.Metadata["tenant_id"]; owner != "" && owner != strconv.FormatUint(row.TenantID, 10) {
 			return ErrForbidden
 		}
-		if err := s.CheckDocument(ctx, row); err != nil {
+		if err := s.checkDocumentAdmitted(use, ctx, row); err != nil {
 			return err
 		}
 		for _, source := range reference.CitationSources {
@@ -382,6 +559,18 @@ func (s *WebKnowledgeReadScope) CheckReferences(ctx context.Context, references 
 // CheckEvidence reauthorizes the complete server-verified source closure of a
 // stored answer. A verified empty closure is valid; missing proof is denied.
 func (s *WebKnowledgeReadScope) CheckEvidence(ctx context.Context, verified bool, evidence types.References) error {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.checkEvidenceAdmitted(use, ctx, verified, evidence)
+}
+
+func (s *WebKnowledgeReadScope) checkEvidenceAdmitted(use *webScopeUse, ctx context.Context, verified bool, evidence types.References) error {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
 	if !verified {
 		return ErrForbidden
 	}
@@ -391,11 +580,11 @@ func (s *WebKnowledgeReadScope) CheckEvidence(ctx context.Context, verified bool
 		}
 	}
 	if len(evidence) > 0 {
-		if err := s.CheckReferences(ctx, evidence); err != nil {
+		if err := s.checkReferencesAdmitted(use, ctx, evidence); err != nil {
 			return err
 		}
 	}
-	return s.ValidateOutput(ctx)
+	return s.validateOutputAdmitted(use, ctx)
 }
 
 // CheckEvidenceReferences additionally proves that displayed/stored references
@@ -403,14 +592,28 @@ func (s *WebKnowledgeReadScope) CheckEvidence(ctx context.Context, verified bool
 func (s *WebKnowledgeReadScope) CheckEvidenceReferences(ctx context.Context, verified bool,
 	evidence, references types.References,
 ) error {
-	if err := s.CheckEvidence(ctx, verified, evidence); err != nil {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.checkEvidenceReferencesAdmitted(use, ctx, verified, evidence, references)
+}
+
+func (s *WebKnowledgeReadScope) checkEvidenceReferencesAdmitted(use *webScopeUse, ctx context.Context, verified bool,
+	evidence, references types.References,
+) error {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
+	if err := s.checkEvidenceAdmitted(use, ctx, verified, evidence); err != nil {
 		return err
 	}
 	if err := checkCitedReferencesInEvidence(references, evidence); err != nil {
 		return err
 	}
 	if len(references) > 0 {
-		return s.CheckReferences(ctx, references)
+		return s.checkReferencesAdmitted(use, ctx, references)
 	}
 	return nil
 }
@@ -421,7 +624,7 @@ func CheckWebHistoryMessage(ctx context.Context, message *types.Message) error {
 	if message == nil {
 		return ErrForbidden
 	}
-	scope, strict, err := WebKnowledgeReadScopeFromContext(ctx)
+	scope, strict, err := extractWebKnowledgeReadScope(ctx)
 	if err != nil {
 		return err
 	}
@@ -431,25 +634,46 @@ func CheckWebHistoryMessage(ctx context.Context, message *types.Message) error {
 		}
 		return nil
 	}
+	use, err := scope.beginWebScopeUse()
+	if err != nil {
+		return err
+	}
+	defer use.finish()
+	if err := scope.revalidateNamespace(ctx); err != nil {
+		return err
+	}
 	if message.Role == "user" {
-		return scope.ValidateOutput(ctx)
+		return scope.validateOutputAdmitted(use, ctx)
 	}
 	proof := message.ExecutionContext
 	if proof.KnowledgeScope == nil || !message.IsCompleted {
 		return ErrForbidden
 	}
-	return scope.CheckEvidenceReferences(ctx, proof.KnowledgeEvidenceVerified,
+	return scope.checkEvidenceReferencesAdmitted(use, ctx, proof.KnowledgeEvidenceVerified,
 		proof.KnowledgeEvidence, message.KnowledgeReferences)
 }
 
 // EvidenceSnapshot persists every observed source, rather than only citations
 // selected by the model. It saves no content, storage handle or model secrets.
 func (s *WebKnowledgeReadScope) EvidenceSnapshot(ctx context.Context) (types.References, error) {
-	if err := s.ValidateOutput(ctx); err != nil {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return nil, ErrForbidden
+	}
+	defer use.finish()
+	return s.evidenceSnapshotAdmitted(use, ctx)
+}
+
+func (s *WebKnowledgeReadScope) evidenceSnapshotAdmitted(use *webScopeUse, ctx context.Context) (types.References, error) {
+	if err := use.valid(s); err != nil {
+		return nil, ErrForbidden
+	}
+	if err := s.validateOutputAdmitted(use, ctx); err != nil {
 		return nil, err
 	}
 	s.observedMu.Lock()
 	version := s.observationVersion
+	epoch := s.coverageEpoch
 	ids := make([]string, 0, len(s.observed))
 	bindings := make(map[string]webDocumentBinding, len(s.observed))
 	for id, binding := range s.observed {
@@ -469,11 +693,11 @@ func (s *WebKnowledgeReadScope) EvidenceSnapshot(ctx context.Context) (types.Ref
 			},
 		})
 	}
-	if err := s.ValidateOutput(ctx); err != nil {
+	if err := s.validateOutputAdmitted(use, ctx); err != nil {
 		return nil, err
 	}
 	s.observedMu.Lock()
-	stable := version == s.observationVersion
+	stable := version == s.observationVersion && epoch == s.coverageEpoch && !s.coverageIncomplete
 	s.observedMu.Unlock()
 	if !stable {
 		return nil, ErrForbidden
@@ -485,20 +709,33 @@ func (s *WebKnowledgeReadScope) EvidenceSnapshot(ctx context.Context) (types.Ref
 // sources retained from history. The set is monotonic and synchronized across
 // parallel tools; a revoke fails the whole output instead of erasing its proof.
 func (s *WebKnowledgeReadScope) ValidateOutput(ctx context.Context) error {
+	use, admissionErr := s.beginWebScopeUse()
+	if admissionErr != nil {
+		return ErrForbidden
+	}
+	defer use.finish()
+	return s.validateOutputAdmitted(use, ctx)
+}
+
+func (s *WebKnowledgeReadScope) validateOutputAdmitted(use *webScopeUse, ctx context.Context) error {
+	if err := use.valid(s); err != nil {
+		return ErrForbidden
+	}
 	if s == nil || s.workspaces == nil {
 		return ErrForbidden
 	}
 	s.observedMu.Lock()
 	incomplete := s.coverageIncomplete
+	epoch := s.coverageEpoch
 	s.observedMu.Unlock()
 	if incomplete {
 		return ErrWebKnowledgeCoverageIncomplete
 	}
-	if err := s.workspaces.Revalidate(ctx); err != nil {
+	if err := s.revalidateNamespace(ctx); err != nil {
 		return err
 	}
 	for id, original := range s.selections {
-		current, err := s.Documents(ctx, id, s.kbs[id])
+		current, err := s.documentsAdmitted(use, ctx, id, s.kbs[id])
 		if err != nil {
 			return err
 		}
@@ -526,16 +763,25 @@ func (s *WebKnowledgeReadScope) ValidateOutput(ctx context.Context) error {
 		return ErrForbidden
 	}
 	for _, id := range ids {
-		row, err := s.documents.GetKnowledgeByIDOnly(ctx, id)
+		row, err := s.readDocumentForNamespace(ctx, id)
 		if err != nil {
 			return err
 		}
 		if row == nil || row.ID != id {
 			return ErrForbidden
 		}
-		if err := s.CheckDocument(ctx, row); err != nil {
+		if err := s.checkDocumentAdmitted(use, ctx, row); err != nil {
 			return err
 		}
 	}
-	return s.workspaces.Revalidate(ctx)
+	if err := s.revalidateNamespace(ctx); err != nil {
+		return err
+	}
+	s.observedMu.Lock()
+	stable := epoch == s.coverageEpoch && !s.coverageIncomplete
+	s.observedMu.Unlock()
+	if !stable {
+		return ErrWebKnowledgeCoverageIncomplete
+	}
+	return nil
 }

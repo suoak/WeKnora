@@ -1,0 +1,45 @@
+{
+  "source_sha": "301a0aa1bb35beba56d8d99ddf5d7d9752b88a11",
+  "status": "PASS",
+  "scope": "real authenticated browser tabs, search and selected-two-file restore on unified test stack",
+  "scope_switches": {
+    "mine": "PASS",
+    "space": "PASS",
+    "enterprise": "PASS"
+  },
+  "underline_height_px": 2,
+  "search_and_restore_separate_from_tabs": "PASS",
+  "sidebar_recycle_and_enterprise_entries_absent": "PASS",
+  "search_own_filenames": "PASS",
+  "batch_restore": [
+    {
+      "file": "asset-p0-original.pdf",
+      "status": "PASS",
+      "knowledge_id": "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+      "upload_sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8",
+      "restored_sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8"
+    },
+    {
+      "file": "asset-p0-original.md",
+      "status": "PASS",
+      "knowledge_id": "235284b5-9ff2-4762-a646-b6a5094b16d3",
+      "upload_sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374",
+      "restored_sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374"
+    }
+  ],
+  "desktop_screenshot": "ui-scope-tabs-301a0aa1b.png",
+  "other_role_authenticated_browser": "NOT_RUN",
+  "restore_lock_long_running_authenticated_browser": "NOT_RUN",
+  "observed_utc": "2026-12-14T09:33:49.906677+00:00",
+  "narrow_viewport": {
+    "status": "PASS",
+    "width": 640,
+    "document_scroll_width": 640,
+    "scope_tab_widths": [
+      84,
+      98,
+      98
+    ],
+    "screenshot": "ui-scope-tabs-640-301a0aa1b.png"
+  }
+}

@@ -114,22 +114,27 @@ func loadSIDPinnedKeys(c *config.OIDCAuthConfig, now time.Time) (*sidPinnedSet, 
 		approved[v] = true
 	}
 	before, e := os.Lstat(c.SourceIDPinnedKeysFile)
-	if e != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0o022 != 0 ||
+	if e != nil || !sidPinnedKeyFilePermissionsAllowed(before) ||
+		!sidPinnedKeyFileACLAllowed(c.SourceIDPinnedKeysFile, before) ||
 		before.Size() > sidPinnedMaxBytes {
 		return nil, errors.New("SID runtime key file unavailable or unsafe")
 	}
-	f, e := os.Open(c.SourceIDPinnedKeysFile)
+	opened, e := sidPinnedOpenKeyFile(c.SourceIDPinnedKeysFile, before)
 	if e != nil {
-		return nil, errors.New("SID runtime key file unavailable")
+		return nil, errors.New("SID runtime key file unavailable or unsafe")
 	}
-	defer func(cleanup func() error) { _ = cleanup() }(f.Close)
+	f := opened.File()
+	defer func(cleanup func() error) { _ = cleanup() }(opened.Close)
 	after, e := f.Stat()
-	if e != nil || !os.SameFile(before, after) || !after.Mode().IsRegular() {
+	if e != nil || !after.Mode().IsRegular() {
 		return nil, errors.New("SID runtime key file changed during open")
 	}
 	raw, e := io.ReadAll(io.LimitReader(f, sidPinnedMaxBytes+1))
 	if e != nil || len(raw) > sidPinnedMaxBytes {
 		return nil, errors.New("SID runtime key file too large")
+	}
+	if e := opened.Recheck(); e != nil {
+		return nil, errors.New("SID runtime key file changed during read")
 	}
 	if _, e = sidPinnedJSONObject(raw); e != nil {
 		return nil, e

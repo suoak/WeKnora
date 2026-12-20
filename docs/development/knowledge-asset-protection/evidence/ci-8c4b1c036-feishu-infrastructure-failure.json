@@ -1,0 +1,22 @@
+{
+  "head_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "run_id": 49637416433,
+  "attempt": 1,
+  "job_id": 152874767096,
+  "observed_at": "2026-12-15T20:55:04.293391+00:00",
+  "log_exitcode": 0,
+  "stderr": "",
+  "lines": [
+    "backend\tRun actions/checkout@v6\t2026-12-15T20:30:57.8225403Z [command]/usr/bin/git config --local --name-only --get-regexp core\\.sshCommand",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:36.7233092Z Hit:2 http://us-west-2.ec2.archive.ubuntu.com/ubuntu resolute InRelease",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:36.7272536Z Get:3 http://us-west-2.ec2.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:36.7322294Z Get:4 http://us-west-2.ec2.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:36.7732777Z Get:5 http://us-west-2.ec2.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:36.8212619Z Err:6 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:36.8213417Z   403  Forbidden [IP: 13.107.213.70 443]",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:51.1329486Z E: Failed to fetch https://packages.microsoft.com/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden [IP: 13.107.213.70 443]",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:51.1330340Z E: The repository 'https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease' is no longer signed.",
+    "backend\tRun sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev\t2026-12-15T20:31:51.1358670Z ##[error]Process completed with exit code 100."
+  ],
+  "classification": "Infrastructure dependency installation failure before backend tests; backend tests NOT_RUN, parser job PASS; preserve attempt1 FAIL independently of root-authorized attempt2"
+}

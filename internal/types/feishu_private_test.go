@@ -60,7 +60,10 @@ func TestPrivateKBGuardsDenyOtherUsersKeysAndWikiProjections(t *testing.T) {
 		require.NoError(t, call.Where("id = ?", "public").First(&public).Error)
 		// Portal/MCP directory queries and counts use aliases and projections,
 		// so model AfterFind hooks cannot enforce these read boundaries.
-		for _, table := range []string{"knowledge_bases kb", "knowledge_bases AS kb", `"knowledge_bases" AS kb`} {
+		for _, table := range []string{
+			"knowledge_bases kb", "knowledge_bases AS kb", `"knowledge_bases" AS kb`,
+			`"main"."knowledge_bases" AS kb`, `"KNOWLEDGE_BASES" AS kb`,
+		} {
 			var ids []string
 			require.NoError(t, call.Table(table).Select("kb.id").Order("kb.id").Scan(&ids).Error)
 			if user == "A" {

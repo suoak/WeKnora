@@ -36,6 +36,7 @@ const (
 	WikiSeal
 	WikiLinkedPages
 	GitLabAuthorization
+	DatabaseSQL
 	stageCount
 )
 
@@ -53,7 +54,7 @@ var names = [stageCount]string{
 	"usage_analytics", "wiki_source_proof", "wiki_candidates", "wiki_output_proof",
 	"search_work_queue",
 	"candidate_compute", "candidate_join",
-	"wiki_candidate_sql", "wiki_seal", "wiki_linked_pages", "gitlab_authorization",
+	"wiki_candidate_sql", "wiki_seal", "wiki_linked_pages", "gitlab_authorization", "database_sql",
 }
 
 // Trace belongs to one HTTP request; no user ID, query, result, or Key is stored.
@@ -106,6 +107,19 @@ func Measure(ctx context.Context, stage Stage) func() {
 		t.duration[stage] += time.Since(start)
 		t.count[stage]++
 	}
+}
+
+// RecordSQLQuery counts database work without evaluating SQL or bound arguments.
+// It is a no-op outside an already traced request and adds no identity fields.
+func RecordSQLQuery(ctx context.Context, elapsed time.Duration) {
+	t, _ := ctx.Value(key{}).(*Trace)
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.duration[DatabaseSQL] += max(elapsed, 0)
+	t.count[DatabaseSQL]++
 }
 
 // Authenticated marks entry into the authenticated handler, before scope resolve.

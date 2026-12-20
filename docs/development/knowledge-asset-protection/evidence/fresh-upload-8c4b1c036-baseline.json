@@ -1,0 +1,54 @@
+{
+  "source_sha": "8c4b1c036212582e6075f1f2f88b0f1474ecdb75",
+  "scope": "fresh REST parser, original bytes and retrieval",
+  "checks": [
+    {
+      "file": "asset-p0-original.docx",
+      "check": "fresh download Hash and parsed chunks",
+      "sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+      "status": "PASS"
+    },
+    {
+      "file": "asset-p0-original.pdf",
+      "check": "fresh download Hash and parsed chunks",
+      "sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8",
+      "status": "PASS"
+    },
+    {
+      "file": "asset-p0-original.xlsx",
+      "check": "fresh download Hash and parsed chunks",
+      "sha256": "2e650ed0e363ee569d3e665635933edff18010aa871be7aa996662f597c1b8ec",
+      "status": "PASS"
+    },
+    {
+      "file": "asset-p0-original.md",
+      "check": "fresh download Hash and parsed chunks",
+      "sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374",
+      "status": "PASS"
+    },
+    {
+      "check": "bm25 full fresh cohort recall",
+      "elapsed_ms": 971.24,
+      "status": "PASS",
+      "matched_documents": 4,
+      "expected_documents": 4
+    },
+    {
+      "check": "vector full fresh cohort recall",
+      "elapsed_ms": 532.93,
+      "status": "PASS",
+      "matched_documents": 4,
+      "expected_documents": 4
+    },
+    {
+      "check": "hybrid full fresh cohort recall",
+      "elapsed_ms": 758.34,
+      "status": "PASS",
+      "matched_documents": 4,
+      "expected_documents": 4
+    }
+  ],
+  "status": "PASS",
+  "p95": "NOT_RUN",
+  "sql_query_count": "NOT_RUN"
+}

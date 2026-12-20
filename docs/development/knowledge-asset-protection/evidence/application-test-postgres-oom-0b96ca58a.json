@@ -1,0 +1,19 @@
+{
+  "scope": "read-only isolated native test PostgreSQL diagnostics",
+  "source_sha": "0b96ca58aadc5dc21b39493fc46accdcd8779c21",
+  "container": "knowhub-asset-application-0b96ca58aadc-1-pg",
+  "running": true,
+  "oom_killed": false,
+  "memory_limit_bytes": 536870912,
+  "memory_events": "unavailable",
+  "memory.failcnt": "0",
+  "memory.oom_control": "oom_kill_disable 0\nunder_oom 0\noom_kill 1",
+  "memory.max_usage_in_bytes": "536883200",
+  "bounded_crash_lines": [
+    "This user must also own the server process.",
+    "selecting dynamic shared memory implementation ... posix",
+    "2026-12-15 19:52:19.347 UTC [1] LOG:  server process (PID 182) was terminated by signal 9: Killed",
+    "2026-12-15 19:52:19.347 UTC [1] LOG:  terminating any other active server processes",
+    "2026-12-15 19:52:19.357 UTC [1] LOG:  all server processes terminated; reinitializing"
+  ]
+}

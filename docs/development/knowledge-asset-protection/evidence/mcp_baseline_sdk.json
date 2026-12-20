@@ -1,0 +1,92 @@
+{
+  "status": "PARTIAL",
+  "scope": "real Go SDK call evidence, individual return values; final complete acceptance pending",
+  "source_sha": "247caccf8f14a3b6fd4a618b9f2a1830f2a255a3",
+  "results": [
+    {
+      "tool": "",
+      "elapsed_ms": 7.87,
+      "is_error": false,
+      "document_ids": [],
+      "search_status": null,
+      "tools": [
+        "add_document",
+        "get_document_processing_status",
+        "get_knowledge_base",
+        "grep_chunks",
+        "list_documents",
+        "list_knowledge_bases",
+        "list_writable_knowledge_bases",
+        "read_document",
+        "search_documents",
+        "search_knowledge",
+        "upload_document",
+        "wiki_index",
+        "wiki_read_page",
+        "wiki_search"
+      ]
+    },
+    {
+      "tool": "search_knowledge",
+      "elapsed_ms": 629.621,
+      "is_error": false,
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312",
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "search_knowledge",
+      "elapsed_ms": 5732.323,
+      "is_error": false,
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312",
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "search_knowledge",
+      "elapsed_ms": 4141.968,
+      "is_error": false,
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312",
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "grep_chunks",
+      "elapsed_ms": 282.95,
+      "is_error": false,
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312",
+        "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+        "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+        "235284b5-9ff2-4762-a646-b6a5094b16d3"
+      ],
+      "search_status": "complete",
+      "tools": null
+    },
+    {
+      "tool": "read_document",
+      "elapsed_ms": 83.277,
+      "is_error": false,
+      "document_ids": [
+        "3c26e510-13b2-4e64-b06b-b1c40a124312"
+      ],
+      "search_status": null,
+      "tools": null
+    }
+  ]
+}

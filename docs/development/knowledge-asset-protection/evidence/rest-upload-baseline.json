@@ -1,0 +1,43 @@
+{
+  "scope": "real test application REST upload/parse; not deletion/restore acceptance",
+  "status": "PASS",
+  "knowledge_base_id": "809cb36f-ed84-4fa5-ad96-f94a9bc55b1e",
+  "documents": [
+    {
+      "file": "asset-p0-original.docx",
+      "knowledge_id": "3c26e510-13b2-4e64-b06b-b1c40a124312",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "folder_preserved": true,
+      "original_sha256": "e54cf93be96eb2f7901b12edb3e3335d7667f6a635b969514018656e0ecafe30",
+      "original_size": 10001
+    },
+    {
+      "file": "asset-p0-original.pdf",
+      "knowledge_id": "c22455d9-a53e-47cd-b817-c9e6e7acabc9",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "folder_preserved": true,
+      "original_sha256": "546ed1513e486405bac597599a1460a09fb95d35a8d3391612ffd4912dc8bcd8",
+      "original_size": 663
+    },
+    {
+      "file": "asset-p0-original.xlsx",
+      "knowledge_id": "60e86b88-d074-4c1d-ab8d-38afd89b998e",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "folder_preserved": true,
+      "original_sha256": "2e650ed0e363ee569d3e665635933edff18010aa871be7aa996662f597c1b8ec",
+      "original_size": 6421
+    },
+    {
+      "file": "asset-p0-original.md",
+      "knowledge_id": "235284b5-9ff2-4762-a646-b6a5094b16d3",
+      "parse_status": "completed",
+      "enable_status": "enabled",
+      "folder_preserved": true,
+      "original_sha256": "293d9b17ead1da2164177c73f569d6823ffc911798daca94ba3722b27903e374",
+      "original_size": 137
+    }
+  ]
+}

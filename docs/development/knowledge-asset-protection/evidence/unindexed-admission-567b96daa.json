@@ -1,0 +1,26 @@
+{
+  "commit": "567b96daa0d768318301bacb6a18f8afa03187fe",
+  "base": "0b96ca58aadc5dc21b39493fc46accdcd8779c21",
+  "model": "UNKNOWN",
+  "owned_files": [
+    "internal/application/repository/chunk.go",
+    "internal/application/repository/asset_large_task_batch_test.go"
+  ],
+  "diagnosis": "Initial Find hydrated every candidate Chunk before WithAssetTaskRows. Foreign-KB sibling with same knowledgeID failed normal Chunk.AfterFind -> CheckLegacySourceRead -> CheckAssetDocumentRead before exact owner admission could filter it. Actual d00 PG failure at asset_large_task_batch_test.go:107 was knowledge asset is not active.",
+  "change": "Single outer transaction discovers IDs with Model/Pluck only; existing WithAssetTaskRows locks/admission and bounded callbacks remain intact. Each admitted callback uses the exact row owner predicate, normal Find and PostgreSQL chunk row UPDATE locks before delete; only hydrated/deleted admitted bodies aggregate. Any failure returns nil and rolls back all batches. No parent-KB equality shortcut, source bypass or SkipHooks.",
+  "tests_added_or_extended": [
+    "Existing 14000-row unindexed positive retains all foreign/unselected sibling assertions and now checks returned body content.",
+    "Existing late-batch mutation test now includes unindexed, checks nil returned records on rollback.",
+    "TestAssetUnindexedCleanupPreservesHydrationGuardFailure injects a source sentinel through a normal body query callback and verifies propagation, no returned records and retained row."
+  ],
+  "validation": {
+    "installed_Go_1_26_11_vet_types_repository": "PASS, no-link; repeated after final test addition",
+    "gofumpt": "PASS",
+    "expanded_tabs_4_changed_lines_max_120": "PASS",
+    "git_diff_check": "PASS",
+    "runtime_PG": "NOT_RUN, root-owned",
+    "Windows_service_or_DuckDB_links": "NOT_RUN"
+  },
+  "scope_notes": "No changes to parent/source admission, move continuation proof or current KB guard semantics; metadata discovery does not impose new source=parentKB equality. Existing normal Chunk body guards still reject bodies they previously rejected. No source cause beyond observed initial body hydration is claimed.",
+  "remaining": "Root combined native Linux/PG rerun and independent acceptance required; no P0 approval. Default go launcher could not select go1.26.0 with GOSUMDB off, so already-installed go1.26.11 binary was used without installation/configuration changes."
+}

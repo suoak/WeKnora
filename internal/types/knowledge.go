@@ -319,6 +319,17 @@ func (k *Knowledge) GetMetadata() map[string]string {
 
 // BeforeCreate initializes required defaults for new Knowledge entities.
 func (k *Knowledge) BeforeCreate(tx *gorm.DB) (err error) {
+	if tx != nil && AssetLifecycleGuardsEnabled(tx) {
+		metadata := k.GetMetadata()
+		external := metadata["external_id"]
+		if metadata["sink_protocol"] == "ordinary-v1" {
+			external = metadata["sink_external_id"]
+		}
+		err := CheckAssetSourceWrite(tx, k.TenantID, k.KnowledgeBaseID, metadata["datasource_id"], external)
+		if err != nil {
+			return err
+		}
+	}
 	if k.ID == "" {
 		k.ID = uuid.New().String()
 	}

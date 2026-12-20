@@ -277,13 +277,22 @@ func serveResourceGrants(
 	}
 	handler := func(c *gin.Context) {
 		ctx := c.Request.Context()
-		resource, err := resourceCatalog.ResolveAccessGrant(ctx, c.Param("token"))
-		if err != nil || resource == nil {
+		var resource *types.StoredResource
+		var err error
+		if contextual, ok := resourceCatalog.(interface {
+			ResolveAccessGrantContext(context.Context, string) (*types.StoredResource, context.Context, error)
+		}); ok {
+			resource, ctx, err = contextual.ResolveAccessGrantContext(ctx, c.Param("token"))
+		} else {
+			resource, err = resourceCatalog.ResolveAccessGrant(ctx, c.Param("token"))
+		}
+		if err != nil || resource == nil || ctx == nil {
 			c.Status(http.StatusNotFound)
 			return
 		}
+		c.Request = c.Request.WithContext(ctx)
 		tenant, err := tenantService.GetTenantByID(ctx, resource.TenantID)
-		if err != nil || tenant == nil {
+		if err != nil || tenant == nil || tenant.Status != "active" {
 			c.Status(http.StatusNotFound)
 			return
 		}
@@ -312,17 +321,34 @@ func serveResourceGrants(
 			c.Status(http.StatusNotFound)
 			return
 		}
+		checkGrant := func() error {
+			current, err := resourceCatalog.ResolveAccessGrant(ctx, c.Param("token"))
+			if err != nil {
+				return err
+			}
+			if current == nil || current.ID != resource.ID || current.TenantID != resource.TenantID ||
+				current.PhysicalPath != resource.PhysicalPath ||
+				current.StorageBackendID != resource.StorageBackendID ||
+				current.ContentHash != resource.ContentHash {
+				return types.ErrAssetNotVisible
+			}
+			return nil
+		}
+		if err := checkGrant(); err != nil {
+			_ = reader.Close()
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
 
 		fileName := resource.OriginalName
 		if fileName == "" {
 			fileName = resource.PhysicalPath
 		}
 		contentType, inline := secutils.SafeContentTypeByFilename(fileName)
-		cache := "private, max-age=300"
-		if managed {
-			cache = "private, no-store"
-		}
-		streamStoredFile(c, guardLegacyFileReader(c, tenantService, resource.TenantID, resource.PhysicalPath, reader, managed), contentType, inline, cache,
+		reader = guardLegacyFileReader(c, tenantService, resource.TenantID, resource.PhysicalPath, reader, managed)
+		reader = guardAnonymousFileReader(reader, checkGrant)
+		streamStoredFile(c, reader, contentType, inline, "private, no-store",
 			"resource grant (resource_id="+resource.ID+")", fileName)
 	}
 	r.GET("/r/:token", handler)
@@ -731,6 +757,36 @@ func presignedFileHandler(tenantService interfaces.TenantService, absDir string,
 			c.Status(http.StatusNotFound)
 			return
 		}
+		if tenant == nil || tenant.Status != "active" || tenant.DeletedAt.Valid {
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
+		// A path/expiry HMAC cannot prove current document or session access.
+		// Registered and original knowledge resources require issuer-bound /r.
+		gate, ok := tenantService.(interface {
+			CheckAnonymousFileRead(context.Context, uint64, string) error
+		})
+		if !ok || gate.CheckAnonymousFileRead(ctx, tenantID, filePath) != nil {
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
+		checkAnonymous := func() error {
+			current, err := tenantService.GetTenantByID(ctx, tenantID)
+			if err != nil {
+				return err
+			}
+			if current == nil || current.Status != "active" || current.DeletedAt.Valid {
+				return types.ErrAssetNotVisible
+			}
+			return gate.CheckAnonymousFileRead(ctx, tenantID, filePath)
+		}
+		if err := secutils.ValidateStoragePathTenant(filePath, tenantID); err != nil {
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
+		}
 
 		backendID, provider := parseStorageTarget(filePath)
 		fileSvc, resolvedProvider, err := resolveFileService(ctx, tenant, backendID, provider, absDir, storageResolver)
@@ -758,12 +814,16 @@ func presignedFileHandler(tenantService interfaces.TenantService, absDir string,
 			return
 		}
 
-		contentType, inline := secutils.SafeContentTypeByFilename(filePath)
-		cache := "public, max-age=86400"
-		if managed {
-			cache = "private, no-store"
+		if err := checkAnonymous(); err != nil {
+			_ = reader.Close()
+			c.Header("Cache-Control", "private, no-store")
+			c.Status(http.StatusForbidden)
+			return
 		}
-		streamStoredFile(c, guardLegacyFileReader(c, tenantService, tenantID, filePath, reader, managed), contentType, inline, cache, "/files/presigned")
+		contentType, inline := secutils.SafeContentTypeByFilename(filePath)
+		reader = guardLegacyFileReader(c, tenantService, tenantID, filePath, reader, managed)
+		reader = guardAnonymousFileReader(reader, checkAnonymous)
+		streamStoredFile(c, reader, contentType, inline, "private, no-store", "/files/presigned")
 	}
 }
 

@@ -1,6 +1,8 @@
+import { assetMessagesEn } from '../assetMessages'
 import enUS from './en-US'
 
 const messages = {
+  assets: assetMessagesEn,
   wikiTableReview: {
     open: "保持された確認用メタデータを表示",
     boundary: "メタデータの表示ではモデルを呼び出しません。処理の再開は候補の採用ではありません。入力が変わると、新たなモデル料金が発生する場合があります。",
@@ -3236,6 +3238,8 @@ const messages = {
         'knowledge.historical_attribution_reverted': '履歴の帰属情報の補完を取り消し',
         'knowledge.updated': 'ナレッジを更新',
         'knowledge.deleted': 'ナレッジを削除',
+        'knowledge.trashed': 'Knowledge moved to recycle bin',
+        'knowledge.restored': 'Knowledge restored',
         'knowledge.batch_deleted': 'ナレッジを一括削除',
         'knowledge.reparse_started': '再解析を開始',
         'knowledge.parse_canceled': '解析をキャンセル',

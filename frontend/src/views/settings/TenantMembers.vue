@@ -350,7 +350,7 @@
             : $t('tenantMember.empty')
             " />
         </div>
-        <div v-else class="data-table-shell data-table-shell--with-footer">
+        <div v-else class="data-table-shell data-table-shell--with-footer" data-testid="tenant-members-table">
           <div class="data-table-shell__scroll">
             <t-table row-key="user_id" :data="members" :columns="columns" size="medium" hover stripe :loading="loading">
               <template #member="{ row }">

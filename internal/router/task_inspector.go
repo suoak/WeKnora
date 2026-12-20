@@ -200,7 +200,11 @@ func (a *asynqTaskInspector) HasQueuedTasksForKnowledge(
 	}
 	for _, queue := range queuesScanned {
 		for _, state := range a.cancellableTaskStates() {
-			if a.queueStateHasMatch(ctx, queue, state.name, state.list, matcher) {
+			found, err := a.queueStateHasMatch(ctx, queue, state.name, state.list, matcher)
+			if err != nil {
+				return false, err
+			}
+			if found {
 				return true, nil
 			}
 		}
@@ -258,7 +262,11 @@ func (a *asynqTaskInspector) HasQueuedDeleteTasksForKnowledge(
 	}
 	for _, queue := range queuesScanned {
 		for _, state := range a.cancellableTaskStates() {
-			if a.queueStateHasMatch(ctx, queue, state.name, state.list, matcher) {
+			found, err := a.queueStateHasMatch(ctx, queue, state.name, state.list, matcher)
+			if err != nil {
+				return false, err
+			}
+			if found {
 				return true, nil
 			}
 		}
@@ -1043,34 +1051,40 @@ func (a *asynqTaskInspector) processQueueStateMatches(
 }
 
 // queueStateHasMatch pages through one (queue, state) list looking for a
-// matching task. It is strictly read-only and returns on the first hit. A
-// backend error is logged and treated as "no match" (false).
+// matching task. It is strictly read-only and returns on the first hit.
+// Backend errors propagate: an unavailable queue is not proof of absence.
 func (a *asynqTaskInspector) queueStateHasMatch(
 	ctx context.Context,
 	queue string,
 	state string,
 	list func(string, ...asynq.ListOption) ([]*asynq.TaskInfo, error),
 	matcher taskMatcher,
-) bool {
+) (bool, error) {
 	page := 1
 	for {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
 		tasks, err := list(queue, asynq.PageSize(listPageSize), asynq.Page(page))
+		if cancelled := ctx.Err(); cancelled != nil {
+			return false, cancelled
+		}
 		if err != nil {
-			if !errors.Is(err, asynq.ErrQueueNotFound) {
-				logger.Warnf(ctx, "[TaskInspector] probe %s queue=%s page=%d: %v", state, queue, page, err)
+			if isAsynqQueueNotFound(err) {
+				return false, nil
 			}
-			return false
+			return false, fmt.Errorf("probe %s tasks in queue %s page %d: %w", state, queue, page, err)
 		}
 		if len(tasks) == 0 {
-			return false
+			return false, nil
 		}
 		for _, task := range tasks {
 			if matcher(task.Type, task.Payload) {
-				return true
+				return true, nil
 			}
 		}
 		if len(tasks) < listPageSize {
-			return false
+			return false, nil
 		}
 		page++
 	}

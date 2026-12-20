@@ -76,6 +76,18 @@ type ResourceCatalog interface {
 	ResolveAccessGrant(ctx context.Context, token string) (*types.StoredResource, error)
 }
 
+// RegisteredResourceAliasRepository includes tombstones and all tenant/backend
+// candidates. Callers must reject ambiguity before applying current policy.
+type RegisteredResourceAliasRepository interface {
+	FindRegisteredResourceAliases(context.Context, string) ([]types.StoredResource, error)
+}
+
+// RegisteredResourceAliasCatalog is a file-boundary extension. ResolvePath
+// remains an internal IO mapping, without introducing grant policy there.
+type RegisteredResourceAliasCatalog interface {
+	ResolveRegisteredResourceAlias(context.Context, string) (*types.StoredResource, error)
+}
+
 // KBResourceLookup verifies an explicit binding to a live knowledge document.
 // Text references and common storage tenancy never establish ownership.
 type KBResourceLookup interface {
@@ -90,4 +102,40 @@ type MessageFileBindingLookup interface {
 		tenantID uint64,
 		reference, messageID string,
 	) (*types.MessageFileBindings, error)
+}
+
+// LegacyResourceHashInit describes a CAS-guarded one-time content_hash and
+// size initialization for an active historical resource whose hash is empty.
+type LegacyResourceHashInit struct {
+	Expected    *types.StoredResource
+	OwnerType   string
+	OwnerID     string
+	ContentHash string
+	Size        int64
+}
+
+// ResourceIntegrityRepository is a narrow optional extension implemented by
+// the persistent ResourceRepository to initialize missing legacy hashes without
+// mutating populated, deleted, expired, or knowledge-retained resources.
+type ResourceIntegrityRepository interface {
+	InitializeLegacyContentHash(ctx context.Context, init LegacyResourceHashInit) (bool, error)
+}
+
+// ResourceContentHasher computes the actual SHA-256 hex digest and byte size
+// from a resource's exact stored storage backend and physical path.
+type ResourceContentHasher func(
+	ctx context.Context,
+	resource *types.StoredResource,
+) (contentHash string, size int64, err error)
+
+// LegacyResourceGrantCatalog is a narrow optional extension on ResourceCatalog
+// allowing trusted file-layer callers to supply an exact-backend hasher before
+// ordinary grant issuance when a legacy Web resource has an empty content_hash.
+type LegacyResourceGrantCatalog interface {
+	CreateAccessGrantWithLegacyHashInit(
+		ctx context.Context,
+		reference string,
+		ttl time.Duration,
+		hashFn ResourceContentHasher,
+	) (string, error)
 }

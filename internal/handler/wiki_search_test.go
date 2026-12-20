@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/middleware"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -22,18 +23,20 @@ type fakeWikiSearchService struct {
 	pages []*types.WikiPage
 	err   error
 	got   struct {
-		kbIDs []string
-		query string
-		limit int
+		kbIDs       []string
+		query       string
+		limit       int
+		interactive bool
 	}
 }
 
 func (f *fakeWikiSearchService) SearchPagesAcross(
-	_ context.Context, kbIDs []string, query string, limit int,
+	ctx context.Context, kbIDs []string, query string, limit int,
 ) ([]*types.WikiPage, error) {
 	f.got.kbIDs = append([]string(nil), kbIDs...)
 	f.got.query = query
 	f.got.limit = limit
+	f.got.interactive = repository.WikiInteractiveReadActive(ctx)
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -79,6 +82,7 @@ func TestSearchPagesAcross_ReturnsSuccessData(t *testing.T) {
 	require.NotNil(t, got["data"])
 	assert.Equal(t, []string{"kb-a", "kb-b"}, fake.got.kbIDs)
 	assert.Equal(t, "部署", fake.got.query)
+	require.True(t, fake.got.interactive)
 }
 
 func TestSearchPagesAcross_ReturnsSlimHitsWithoutContent(t *testing.T) {

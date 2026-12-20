@@ -62,8 +62,12 @@ func populateDocumentSnapshotVersions(
 	}
 	var policies []policyRow
 	if includePolicies {
-		if err := tx.Table("knowledge_access_policies").
-			Where("knowledge_id IN ?", ids).Find(&policies).Error; err != nil {
+		policyQuery, policyMaterial, err := prepareNativeEnabledMaterial(tx.Table("knowledge_access_policies").
+			Where("knowledge_id IN ?", ids), types.NativeEnabledSnapshotPolicies)
+		if err != nil {
+			return err
+		}
+		if err := policyMaterial.finish(policyQuery.Find(&policies)); err != nil {
 			return err
 		}
 	}
@@ -83,7 +87,11 @@ func populateDocumentSnapshotVersions(
 		UpdatedAt time.Time
 	}
 	var rows []documentRow
-	if err := tx.Table("knowledges").Select("id,tenant_id,knowledge_base_id AS kb_id,updated_at").Where("id IN ? AND deleted_at IS NULL", ids).Find(&rows).Error; err != nil {
+	rowQuery, rowMaterial, err := prepareNativeEnabledMaterial(tx.Table("knowledges").Select("id,tenant_id,knowledge_base_id AS kb_id,updated_at").Where("id IN ? AND deleted_at IS NULL", ids), types.NativeEnabledSnapshotDocumentRows)
+	if err != nil {
+		return err
+	}
+	if err := rowMaterial.finish(rowQuery.Find(&rows)); err != nil {
 		return err
 	}
 	rm := map[string]versionRow{}
@@ -96,7 +104,11 @@ func populateDocumentSnapshotVersions(
 		Incarnation string
 	}
 	var epochs []epochRow
-	if err := tx.Table("document_access_epochs").Where("knowledge_id IN ?", ids).Find(&epochs).Error; err != nil {
+	epochQuery, epochMaterial, err := prepareNativeEnabledMaterial(tx.Table("document_access_epochs").Where("knowledge_id IN ?", ids), types.NativeEnabledSnapshotEpochs)
+	if err != nil {
+		return err
+	}
+	if err := epochMaterial.finish(epochQuery.Find(&epochs)); err != nil {
 		return err
 	}
 	em := map[string]epochRow{}
@@ -150,7 +162,11 @@ func populateDocumentSnapshotVersions(
 	if chunkLimit > 0 {
 		chunkQuery = chunkQuery.Limit(chunkLimit + 1)
 	}
-	if err := chunkQuery.Find(&chunks).Error; err != nil {
+	chunkQuery, chunkMaterial, err := prepareNativeEnabledMaterial(chunkQuery, types.NativeEnabledCanonicalChunks)
+	if err != nil {
+		return err
+	}
+	if err := chunkMaterial.finish(chunkQuery.Find(&chunks)); err != nil {
 		return err
 	}
 	if chunkLimit > 0 && len(chunks) > chunkLimit {

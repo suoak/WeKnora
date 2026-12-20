@@ -55,7 +55,7 @@ func (p *PersonalRecovery) commitExactPersonalDocument(tx *gorm.DB, proof *perso
 		ID: proof.attempt, Fence: proof.generation, OwnerNonce: proof.nonce,
 		CandidateVersionID: proof.candidate, ExpectedActiveVersion: proof.expectedActive,
 	}
-	return local.mutate(tx.Statement.Context, owner, 0, func(locked *gorm.DB, a *types.FeishuPersonalAttempt) error {
+	if err := local.mutate(tx.Statement.Context, owner, 0, func(locked *gorm.DB, a *types.FeishuPersonalAttempt) error {
 		if a.ManifestHash != proof.manifestSHA256 || a.GrantEpoch != proof.grantEpoch ||
 			a.AppConfigVersion != proof.appVersion || a.Revision != proof.revision ||
 			a.ImportID != proof.importID || a.LogicalKnowledgeID != proof.knowledge ||
@@ -87,7 +87,8 @@ func (p *PersonalRecovery) commitExactPersonalDocument(tx *gorm.DB, proof *perso
 			return errPersonalExactDocument
 		}
 		var bindings []types.ResourceBinding
-		if err = locked.Clauses(clause.Locking{Strength: "SHARE"}).Where("resource_id=?", resource.ID).
+		if err = types.KnowledgeResourceOrigins(locked, proof.tenant, proof.knowledge).
+			Clauses(clause.Locking{Strength: "SHARE"}).Where("resource_id=?", resource.ID).
 			Limit(2).Find(&bindings).Error; err != nil {
 			return err
 		}
@@ -97,5 +98,8 @@ func (p *PersonalRecovery) commitExactPersonalDocument(tx *gorm.DB, proof *perso
 			return errPersonalExactDocument
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	return types.HoldExactDocumentAssetParents(tx, proof.tenant, proof.kb, proof.knowledge)
 }

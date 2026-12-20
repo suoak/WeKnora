@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/assetlifecycle/wikiref"
 	"gorm.io/gorm"
 )
 
@@ -314,6 +315,9 @@ func (p *WikiPage) BodyDependencyETag() string {
 
 // AfterFind provides the after find operation.
 func (p *WikiPage) AfterFind(tx *gorm.DB) error {
+	if err := CheckAssetWikiPageRead(tx, p); err != nil {
+		return err
+	}
 	if err := CheckLegacySourceRead(tx, "", p.KnowledgeBaseID); err != nil {
 		return err
 	}
@@ -409,9 +413,9 @@ const (
 )
 
 // WikiPrunableEditSources lists the edit sources whose snapshots may be
-// dropped by the soft cap. Everything else (user / agent / revert) survives
-// until the hard cap. Legacy rows carry an empty source, hence "".
-var WikiPrunableEditSources = []string{"", WikiEditSourcePipeline}
+// dropped by the soft cap. Authored and unknown bodies survive every ordinary
+// cap and cleanup; they require a separately protected recoverable operation.
+var WikiPrunableEditSources = []string{WikiEditSourcePipeline}
 
 // WikiRevisionPruneRequest describes the two-tier retention applied to one
 // page's snapshot history. A version threshold <= 0 disables that tier.
@@ -421,8 +425,8 @@ type WikiRevisionPruneRequest struct {
 	// when their edit source is listed in PrunableSources.
 	KeepFromVersion int
 	PrunableSources []string
-	// HardKeepFromVersion: snapshots below this version are always dropped,
-	// whatever their author.
+	// HardKeepFromVersion bounds generated snapshots only. It cannot authorize
+	// destruction of authored or unknown historical bodies.
 	HardKeepFromVersion int
 }
 
@@ -891,15 +895,7 @@ type WikiPageLite struct {
 // with stray whitespace resolves identically on the scope-authorization,
 // deletion, lint, and rendering paths.
 func ParseWikiSourceRef(ref string) (knowledgeID, title string) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
-		return "", ""
-	}
-	i := strings.IndexByte(ref, '|')
-	if i < 0 {
-		return ref, ""
-	}
-	return strings.TrimSpace(ref[:i]), strings.TrimSpace(ref[i+1:])
+	return wikiref.Parse(ref)
 }
 
 // FormatWikiSourceRef builds the stored source_refs entry for a knowledge ID

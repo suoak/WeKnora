@@ -36,6 +36,7 @@ type SyncTaskParams struct {
 // Used in Lite mode instead of RunAsynqServer.
 func RegisterSyncHandlers(params SyncTaskParams) {
 	register := func(pattern string, handler func(context.Context, *asynq.Task) error) {
+		handler = withAssetTaskFence(params.KnowledgeService, handler)
 		if params.FeishuPersonalService != nil {
 			handler = params.FeishuPersonalService.WrapPrivateTaskHandler(handler)
 		}

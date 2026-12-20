@@ -366,6 +366,11 @@ func (s *wikiPageService) GetPageBySlug(ctx context.Context, kbID string, slug s
 	if err != nil {
 		return nil, err
 	}
+	projected, err := s.projectWikiPages(ctx, []*types.WikiPage{page})
+	if err != nil {
+		return nil, err
+	}
+	page = projected[0]
 	stripWikiPageInlineChunkCitations(page)
 	return page, nil
 }
@@ -376,13 +381,28 @@ func (s *wikiPageService) GetPageByID(ctx context.Context, id string) (*types.Wi
 	if err != nil {
 		return nil, err
 	}
+	projected, err := s.projectWikiPages(ctx, []*types.WikiPage{page})
+	if err != nil {
+		return nil, err
+	}
+	page = projected[0]
 	stripWikiPageInlineChunkCitations(page)
 	return page, nil
 }
 
 // ListPages lists wiki pages with optional filtering and pagination
-func (s *wikiPageService) ListPages(ctx context.Context, req *types.WikiPageListRequest) (*types.WikiPageListResponse, error) {
+func (s *wikiPageService) ListPages(
+	ctx context.Context,
+	req *types.WikiPageListRequest,
+) (
+	*types.WikiPageListResponse,
+	error,
+) {
 	pages, total, err := s.repo.List(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	pages, err = s.projectWikiPages(ctx, pages)
 	if err != nil {
 		return nil, err
 	}
@@ -420,19 +440,21 @@ func (s *wikiPageService) DeletePage(ctx context.Context, kbID string, slug stri
 		return err
 	}
 
-	// Remove inbound link references from pages this page links to
-	s.removeInLinks(ctx, kbID, slug, page.OutLinks)
-
-	// Delete the page
-	if err := s.repo.Delete(ctx, kbID, slug); err != nil {
+	if err := repository.WithRegenerableWikiPageDelete(
+		ctx,
+		s.repo,
+		page,
+		func(txRepo interfaces.WikiPageRepository) error {
+			work := *s
+			work.repo = txRepo
+			work.removeInLinks(ctx, kbID, slug, page.OutLinks)
+			if err := txRepo.Delete(ctx, kbID, slug); err != nil {
+				return err
+			}
+			return txRepo.DeleteRevisionsByPage(ctx, page.ID)
+		},
+	); err != nil {
 		return err
-	}
-
-	// Drop the snapshot history too: the page is gone from every read path,
-	// so its revisions are unreachable rows holding full content bodies.
-	// Best-effort — the page is already deleted and cannot be rolled back.
-	if err := s.repo.DeleteRevisionsByPage(ctx, page.ID); err != nil {
-		logger.Warnf(ctx, "delete wiki page revisions for %s failed: %v", page.ID, err)
 	}
 
 	// Delete synced chunk
@@ -499,6 +521,12 @@ func (s *wikiPageService) GetIndexView(
 		return nil, fmt.Errorf("load index page: %w", err)
 	}
 
+	projected, err := s.projectWikiPages(ctx, []*types.WikiPage{indexPage})
+	if err != nil {
+		return nil, err
+	}
+	indexPage = projected[0]
+
 	if limit <= 0 {
 		limit = 50
 	}
@@ -529,6 +557,10 @@ func (s *wikiPageService) GetIndexView(
 		entries, total, listErr := s.repo.ListByTypeLight(ctx, kbID, pt, limit, offset)
 		if listErr != nil {
 			return nil, fmt.Errorf("list %s pages: %w", pt, listErr)
+		}
+		entries, listErr = s.projectWikiEntries(ctx, kbID, entries)
+		if listErr != nil {
+			return nil, listErr
 		}
 		if entries == nil {
 			entries = []types.WikiIndexEntry{}
@@ -603,6 +635,10 @@ func (s *wikiPageService) GetGraph(ctx context.Context, req *types.WikiGraphRequ
 	}
 
 	pages, err := s.repo.ListAll(ctx, req.KnowledgeBaseID)
+	if err != nil {
+		return nil, err
+	}
+	pages, err = s.projectWikiPages(ctx, pages)
 	if err != nil {
 		return nil, err
 	}
@@ -881,6 +917,10 @@ func (s *wikiPageService) GetStats(ctx context.Context, kbID string) (*types.Wik
 	if err != nil {
 		return nil, err
 	}
+	recentPages, err = s.projectWikiPages(ctx, recentPages)
+	if err != nil {
+		return nil, err
+	}
 
 	var pendingTasks int64
 	var pendingIssues int64
@@ -1059,21 +1099,40 @@ func wikiLinkSetsEqual(a, b types.StringArray) bool {
 
 // ListAllPages retrieves all non-archived wiki pages without pagination.
 func (s *wikiPageService) ListAllPages(ctx context.Context, kbID string) ([]*types.WikiPage, error) {
-	return s.repo.ListAll(ctx, kbID)
+	pages, err := s.repo.ListAll(ctx, kbID)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 // ListByType returns every wiki page of a given type for a KB. Exposed so
 // callers like intro regeneration can load only the page type they need
 // (summaries) instead of paying for the full ListAll scan.
 func (s *wikiPageService) ListByType(ctx context.Context, kbID string, pageType string) ([]*types.WikiPage, error) {
-	return s.repo.ListByType(ctx, kbID, pageType)
+	pages, err := s.repo.ListByType(ctx, kbID, pageType)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 // ListPagesBySourceRef exposes the repository's source-ref lookup so higher
 // layers (delete flow, retract reconciliation) can re-query the current wiki
 // state without depending on a stale caller-captured slug list.
-func (s *wikiPageService) ListPagesBySourceRef(ctx context.Context, kbID string, knowledgeID string) ([]*types.WikiPage, error) {
-	return s.repo.ListBySourceRef(ctx, kbID, knowledgeID)
+func (s *wikiPageService) ListPagesBySourceRef(
+	ctx context.Context,
+	kbID string,
+	knowledgeID string,
+) (
+	[]*types.WikiPage,
+	error,
+) {
+	pages, err := s.repo.ListBySourceRef(ctx, kbID, knowledgeID)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 // ListSlugsBySourceRef returns just the slugs of pages that cite the given
@@ -1089,14 +1148,28 @@ func (s *wikiPageService) ListSlugsBySourceRef(ctx context.Context, kbID string,
 // for the requested slugs, in a single IN query. Used in place of the
 // pre-batch ListAllPages dump that historically pulled hundreds of MB
 // for KBs in the tens of thousands of pages.
-func (s *wikiPageService) ListBySlugs(ctx context.Context, kbID string, slugs []string) (map[string]*types.WikiPageLite, error) {
+func (s *wikiPageService) ListBySlugs(
+	ctx context.Context,
+	kbID string,
+	slugs []string,
+) (
+	map[string]*types.WikiPageLite,
+	error,
+) {
 	return s.repo.ListBySlugs(ctx, kbID, slugs)
 }
 
 // ListSummariesByKnowledgeIDs is the lazy fetcher for the retract /
 // reparse branches of reduceSlugUpdates. Returns the content of each
 // surviving summary page keyed by its source knowledge id.
-func (s *wikiPageService) ListSummariesByKnowledgeIDs(ctx context.Context, kbID string, kids []string) (map[string]string, error) {
+func (s *wikiPageService) ListSummariesByKnowledgeIDs(
+	ctx context.Context,
+	kbID string,
+	kids []string,
+) (
+	map[string]string,
+	error,
+) {
 	return s.repo.ListSummariesByKnowledgeIDs(ctx, kbID, kids)
 }
 
@@ -1115,37 +1188,95 @@ func (s *wikiPageService) ListAllSlugs(ctx context.Context, kbID string) ([]stri
 }
 
 // ListPagesCursor is the lint-side cursor pagination over wiki_pages.
-func (s *wikiPageService) ListPagesCursor(ctx context.Context, kbID string, cursor string, limit int) ([]*types.WikiPage, string, error) {
-	return s.repo.ListPagesCursor(ctx, kbID, cursor, limit)
+func (s *wikiPageService) ListPagesCursor(
+	ctx context.Context,
+	kbID string,
+	cursor string,
+	limit int,
+) (
+	[]*types.WikiPage,
+	string,
+	error,
+) {
+	pages, next, err := s.repo.ListPagesCursor(ctx, kbID, cursor, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	pages, err = s.projectWikiPages(ctx, pages)
+	return pages, next, err
 }
 
 // ListByTypeRecent caps the page count for first-time index intro
 // generation so the LLM prompt stays bounded on large KBs.
-func (s *wikiPageService) ListByTypeRecent(ctx context.Context, kbID string, pageType string, limit int) ([]types.WikiIndexEntry, error) {
-	return s.repo.ListByTypeRecent(ctx, kbID, pageType, limit)
+func (s *wikiPageService) ListByTypeRecent(
+	ctx context.Context,
+	kbID string,
+	pageType string,
+	limit int,
+) (
+	[]types.WikiIndexEntry,
+	error,
+) {
+	entries, err := s.repo.ListByTypeRecent(ctx, kbID, pageType, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiEntries(ctx, kbID, entries)
 }
 
 // FindSimilarPages performs a pg_trgm similarity search; used by the
 // dedup pre-filter to surface candidate merge targets.
-func (s *wikiPageService) FindSimilarPages(ctx context.Context, kbID string, query string, pageTypes []string, limit int) ([]*types.WikiPageLite, error) {
+func (s *wikiPageService) FindSimilarPages(
+	ctx context.Context,
+	kbID string,
+	query string,
+	pageTypes []string,
+	limit int,
+) (
+	[]*types.WikiPageLite,
+	error,
+) {
 	return s.repo.FindSimilarPages(ctx, kbID, query, pageTypes, limit)
 }
 
 // FindPagesByNormalizedTitle looks up exact same-type title identities for
 // wiki ingest, independent of the trigram top-K used for semantic dedup.
-func (s *wikiPageService) FindPagesByNormalizedTitle(ctx context.Context, kbID, pageType, identity string) ([]*types.WikiPageLite, error) {
+func (s *wikiPageService) FindPagesByNormalizedTitle(
+	ctx context.Context,
+	kbID,
+	pageType,
+	identity string,
+) (
+	[]*types.WikiPageLite,
+	error,
+) {
 	return s.repo.FindPagesByNormalizedTitle(ctx, kbID, pageType, identity)
 }
 
 // FindPagesByNormalizedTitles looks up several normalized title identities
 // in one query so wiki ingest does not seq-scan once per extracted item.
-func (s *wikiPageService) FindPagesByNormalizedTitles(ctx context.Context, kbID, pageType string, identities []string) ([]*types.WikiPageLite, error) {
+func (s *wikiPageService) FindPagesByNormalizedTitles(
+	ctx context.Context,
+	kbID,
+	pageType string,
+	identities []string,
+) (
+	[]*types.WikiPageLite,
+	error,
+) {
 	return s.repo.FindPagesByNormalizedTitles(ctx, kbID, pageType, identities)
 }
 
 // ListDistinctCategoryPaths returns the existing wiki folder paths. Used by
 // wiki ingest's taxonomy planner to ground folder reuse.
-func (s *wikiPageService) ListDistinctCategoryPaths(ctx context.Context, kbID string, maxPaths int) ([][]string, error) {
+func (s *wikiPageService) ListDistinctCategoryPaths(
+	ctx context.Context,
+	kbID string,
+	maxPaths int,
+) (
+	[][]string,
+	error,
+) {
 	return s.repo.ListDistinctCategoryPaths(ctx, kbID, maxPaths)
 }
 
@@ -1156,8 +1287,20 @@ func (s *wikiPageService) CountByType(ctx context.Context, kbID string) (map[str
 }
 
 // SearchPages performs full-text search over wiki pages
-func (s *wikiPageService) SearchPages(ctx context.Context, kbID string, query string, limit int) ([]*types.WikiPage, error) {
-	return s.repo.Search(ctx, kbID, query, limit)
+func (s *wikiPageService) SearchPages(
+	ctx context.Context,
+	kbID string,
+	query string,
+	limit int,
+) (
+	[]*types.WikiPage,
+	error,
+) {
+	pages, err := s.repo.Search(ctx, kbID, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.projectWikiPages(ctx, pages)
 }
 
 func (s *wikiPageService) SearchPagesAcross(
@@ -1231,7 +1374,7 @@ func (s *wikiPageService) SearchPagesAcross(
 	if pages == nil {
 		return []*types.WikiPage{}, nil
 	}
-	return pages, nil
+	return s.projectWikiPages(ctx, pages)
 }
 
 func uniqueNonEmptyWikiSearchKBIDs(ids []string) []string {
@@ -1461,7 +1604,12 @@ func (s *wikiPageService) syncInLinks(
 }
 
 // updateInLinks adds the source slug to the in_links of target pages
-func (s *wikiPageService) updateInLinks(ctx context.Context, kbID string, sourceSlug string, targets types.StringArray) {
+func (s *wikiPageService) updateInLinks(
+	ctx context.Context,
+	kbID string,
+	sourceSlug string,
+	targets types.StringArray,
+) {
 	for _, targetSlug := range targets {
 		if store, ok := s.repo.(wikiBacklinkStore); ok {
 			if err := store.UpdateBacklink(ctx, kbID, targetSlug, sourceSlug, true); err != nil {
@@ -1484,7 +1632,12 @@ func (s *wikiPageService) updateInLinks(ctx context.Context, kbID string, source
 }
 
 // removeInLinks removes the source slug from the in_links of target pages
-func (s *wikiPageService) removeInLinks(ctx context.Context, kbID string, sourceSlug string, targets types.StringArray) {
+func (s *wikiPageService) removeInLinks(
+	ctx context.Context,
+	kbID string,
+	sourceSlug string,
+	targets types.StringArray,
+) {
 	for _, targetSlug := range targets {
 		if store, ok := s.repo.(wikiBacklinkStore); ok {
 			if err := store.UpdateBacklink(ctx, kbID, targetSlug, sourceSlug, false); err != nil {
@@ -1521,7 +1674,17 @@ func (s *wikiPageService) deleteChunkForPage(ctx context.Context, page *types.Wi
 }
 
 // createDefaultPage creates the default index page.
-func (s *wikiPageService) createDefaultPage(ctx context.Context, kbID string, slug string, title string, pageType string, content string) (*types.WikiPage, error) {
+func (s *wikiPageService) createDefaultPage(
+	ctx context.Context,
+	kbID string,
+	slug string,
+	title string,
+	pageType string,
+	content string,
+) (
+	*types.WikiPage,
+	error,
+) {
 	// Get KB to get tenant ID
 	kb, err := s.kbService.GetKnowledgeBaseByIDOnly(ctx, kbID)
 	if err != nil {
@@ -1637,7 +1800,15 @@ func (s *wikiPageService) CreateIssue(ctx context.Context, issue *types.WikiPage
 }
 
 // ListIssues retrieves issues for a knowledge base
-func (s *wikiPageService) ListIssues(ctx context.Context, kbID string, slug string, status string) ([]*types.WikiPageIssue, error) {
+func (s *wikiPageService) ListIssues(
+	ctx context.Context,
+	kbID string,
+	slug string,
+	status string,
+) (
+	[]*types.WikiPageIssue,
+	error,
+) {
 	return s.repo.ListIssues(ctx, kbID, slug, status)
 }
 

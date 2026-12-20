@@ -1,0 +1,7 @@
+{
+  "source_sha": "aec7b9c7c0db612d731828ee920be731799361d1",
+  "phase": "trashed",
+  "scope": "actual Codex CLI source-pinned synthetic Personal MCP lifecycle acceptance",
+  "status": "BLOCKED",
+  "reason": "Codex client timeout; no PASS asserted"
+}

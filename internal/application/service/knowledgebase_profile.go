@@ -108,6 +108,7 @@ func requestKnowledgeBaseProfileRefresh(
 		Language:        types.LanguageFromContextOrDefault(ctx),
 		Force:           force,
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -252,6 +253,7 @@ func (s *KnowledgeBaseProfileService) attachTags(ctx context.Context, rows []*ty
 func (s *KnowledgeBaseProfileService) GenerateKnowledgeBaseProfile(
 	ctx context.Context, kb *types.KnowledgeBase, force bool,
 ) (*types.KnowledgeBaseProfile, error) {
+	ctx = types.WithAssetReadScope(ctx)
 	if !knowledgeBaseProfileEligible(kb) {
 		return nil, ErrKnowledgeBaseProfileUnsupported
 	}

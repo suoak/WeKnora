@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -9,6 +10,23 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/hibiken/asynq"
 )
+
+func (s *knowledgeService) admitAssetBatch(ctx context.Context, tenant uint64, kb string,
+	ids []string, proof types.AssetTaskContext,
+) (context.Context, []string, error) {
+	if adapter, ok := s.repo.(interface {
+		AssetBatchTaskContext(
+			context.Context, uint64, string, []string, []string, types.AssetTaskContext,
+		) (context.Context, []string, []string, error)
+	}); ok {
+		guarded, allowed, _, err := adapter.AssetBatchTaskContext(ctx, tenant, kb, ids, nil, proof)
+		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			return guarded, nil, nil
+		}
+		return guarded, allowed, err
+	}
+	return ctx, ids, nil
+}
 
 // Validate the whole batch before any destructive submission. The exact KB
 // grant is consumed again when ReparseKnowledge reloads each document.

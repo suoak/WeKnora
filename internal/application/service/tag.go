@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
@@ -276,8 +277,49 @@ func (s *knowledgeTagService) DeleteTag(ctx context.Context, id string, force bo
 
 	// Helper function to delete chunks and enqueue index deletion task
 	deleteChunksAndEnqueueIndexDelete := func() error {
+		work := ctx
+		proof := types.AssetTaskContext{}
+		if snapshot, ok := s.chunkRepo.(interface {
+			SnapshotAssetTagDelete(
+				context.Context, uint64, string, string, []string,
+			) (types.AssetTaskContext, []string, error)
+		}); ok {
+			captured, ids, err := snapshot.SnapshotAssetTagDelete(ctx, tenantID, kb.ID, tag.ID, excludeIDs)
+			if err != nil {
+				return err
+			}
+			proof = captured
+			if adapter, ok := s.knowledgeRepo.(interface {
+				AssetBatchTaskContext(
+					context.Context, uint64, string, []string, []string, types.AssetTaskContext,
+				) (context.Context, []string, []string, error)
+			}); ok {
+				guarded, _, _, err := adapter.AssetBatchTaskContext(ctx, tenantID, kb.ID, nil, ids, proof)
+				if err != nil {
+					return err
+				}
+				work = guarded
+			}
+		}
 		// Delete chunks and get their IDs
-		deletedIDs, err := s.chunkRepo.DeleteChunksByTagID(ctx, tenantID, tag.KnowledgeBaseID, tag.ID, excludeIDs)
+		var deletedIDs []string
+		var err error
+		if atomic, ok := s.chunkRepo.(interface {
+			DeleteChunksByTagIDWithAssetTask(
+				context.Context, uint64, string, string, []string, types.IndexDeletePayload,
+			) ([]string, error)
+		}); ok && len(proof.Resources) != 0 {
+			proof.DispatchKey = "asset-index-delete:" + uuid.NewString()
+			intent := types.IndexDeletePayload{
+				AssetTaskContext: proof, TenantID: tenantID, KnowledgeBaseID: kb.ID,
+				EmbeddingModelID: kb.EmbeddingModelID, KBType: string(kb.Type),
+				EffectiveEngines: tenantInfo.GetEffectiveEngines(), VectorStoreID: kb.VectorStoreID,
+			}
+			langfuse.InjectTracing(work, &intent)
+			deletedIDs, err = atomic.DeleteChunksByTagIDWithAssetTask(work, tenantID, kb.ID, tag.ID, excludeIDs, intent)
+		} else {
+			deletedIDs, err = s.chunkRepo.DeleteChunksByTagID(work, tenantID, tag.KnowledgeBaseID, tag.ID, excludeIDs)
+		}
 		if err != nil {
 			logger.Errorf(ctx, "Failed to delete chunks by tag ID %s: %v", tag.ID, err)
 			return werrors.NewInternalServerError("删除标签下的数据失败")
@@ -285,7 +327,8 @@ func (s *knowledgeTagService) DeleteTag(ctx context.Context, id string, force bo
 
 		// Enqueue async index deletion task for the deleted chunks
 		if len(deletedIDs) > 0 {
-			s.enqueueIndexDeleteTask(ctx, tenantID, kb.ID, kb.EmbeddingModelID, string(kb.Type), deletedIDs, tenantInfo.GetEffectiveEngines(), kb.VectorStoreID)
+			s.enqueueIndexDeleteTask(work, tenantID, kb.ID, kb.EmbeddingModelID, string(kb.Type), deletedIDs,
+				tenantInfo.GetEffectiveEngines(), kb.VectorStoreID, proof)
 		}
 
 		logger.Infof(ctx, "Deleted %d chunks under tag %s", len(deletedIDs), tag.ID)
@@ -313,6 +356,7 @@ func (s *knowledgeTagService) DeleteTag(ctx context.Context, id string, force bo
 			KnowledgeIDs:    knowledgeIDs,
 			Initiator:       types.TaskInitiatorFromContext(ctx),
 		}
+		types.StampAssetTask(ctx, &payload)
 		langfuse.InjectTracing(ctx, &payload)
 		payloadBytes, err := json.Marshal(payload)
 		if err != nil {
@@ -392,6 +436,7 @@ func (s *knowledgeTagService) DeleteTag(ctx context.Context, id string, force bo
 func (s *knowledgeTagService) enqueueIndexDeleteTask(ctx context.Context,
 	tenantID uint64, kbID, embeddingModelID, kbType string, chunkIDs []string,
 	effectiveEngines []types.RetrieverEngineParams, vectorStoreID *string,
+	proof ...types.AssetTaskContext,
 ) {
 	payload := types.IndexDeletePayload{
 		TenantID:         tenantID,
@@ -402,6 +447,10 @@ func (s *knowledgeTagService) enqueueIndexDeleteTask(ctx context.Context,
 		EffectiveEngines: effectiveEngines,
 		VectorStoreID:    vectorStoreID,
 	}
+	if len(proof) != 0 {
+		payload.AssetTaskContext = proof[0]
+	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -409,8 +458,11 @@ func (s *knowledgeTagService) enqueueIndexDeleteTask(ctx context.Context,
 		return
 	}
 
-	task := asynq.NewTask(types.TypeIndexDelete, payloadBytes,
-		asynq.Queue(types.QueueMaintenance), asynq.MaxRetry(10), asynq.Timeout(time.Hour))
+	options := []asynq.Option{asynq.Queue(types.QueueMaintenance), asynq.MaxRetry(10), asynq.Timeout(time.Hour)}
+	if payload.DispatchKey != "" {
+		options = append(options, asynq.TaskID(payload.DispatchKey))
+	}
+	task := asynq.NewTask(types.TypeIndexDelete, payloadBytes, options...)
 	info, err := s.task.Enqueue(task)
 	if err != nil {
 		logger.Errorf(ctx, "Failed to enqueue index delete task: %v", err)
@@ -420,15 +472,61 @@ func (s *knowledgeTagService) enqueueIndexDeleteTask(ctx context.Context,
 }
 
 // ProcessIndexDelete handles async index deletion task
-func (s *knowledgeTagService) ProcessIndexDelete(ctx context.Context, t *asynq.Task) error {
+func (s *knowledgeTagService) ProcessIndexDelete(ctx context.Context, t *asynq.Task) (result error) {
 	var payload types.IndexDeletePayload
 	if err := json.Unmarshal(t.Payload(), &payload); err != nil {
 		logger.Errorf(ctx, "Failed to unmarshal index delete payload: %v", err)
 		return err
 	}
+	defer func() {
+		if payload.DispatchKey == "" {
+			return
+		}
+		if errors.Is(result, asynq.SkipRetry) {
+			if outbox, ok := s.knowledgeRepo.(interface {
+				TerminalAssetIndexDispatch(context.Context, uint64, string) error
+			}); ok {
+				if err := outbox.TerminalAssetIndexDispatch(ctx, payload.TenantID, payload.DispatchKey); err != nil {
+					// Keep dependency/cancellation failures retryable until the
+					// permanent denial is durable; SkipRetry would strand it.
+					result = fmt.Errorf("record permanent index cleanup denial: %w", err)
+				}
+			}
+			return
+		}
+		if result != nil {
+			return
+		}
+		if outbox, ok := s.knowledgeRepo.(interface {
+			CompleteAssetIndexDispatch(context.Context, uint64, string) error
+		}); ok {
+			result = outbox.CompleteAssetIndexDispatch(ctx, payload.TenantID, payload.DispatchKey)
+		}
+	}()
 
 	// Set tenant context for downstream services
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, payload.TenantID)
+	if adapter, ok := s.knowledgeRepo.(interface {
+		AssetBatchTaskContext(
+			context.Context, uint64, string, []string, []string, types.AssetTaskContext,
+		) (context.Context, []string, []string, error)
+	}); ok {
+		guarded, _, chunks, err := adapter.AssetBatchTaskContext(ctx, payload.TenantID, payload.KnowledgeBaseID,
+			nil, payload.ChunkIDs, payload.AssetTaskContext)
+		if errors.Is(err, types.ErrAssetTaskSuperseded) || errors.Is(err, types.ErrAssetNotVisible) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if len(chunks) == 0 {
+			return nil
+		}
+		ctx, payload.ChunkIDs = guarded, chunks
+	} else {
+		// No adapter can prove this legacy chunk-only delivery's owner.
+		return nil
+	}
 
 	logger.Infof(ctx, "Processing index delete task for %d chunks in KB %s", len(payload.ChunkIDs), payload.KnowledgeBaseID)
 

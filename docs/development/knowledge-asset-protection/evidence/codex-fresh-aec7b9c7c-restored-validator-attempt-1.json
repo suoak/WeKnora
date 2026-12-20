@@ -1,0 +1,69 @@
+{
+  "source_sha": "aec7b9c7c0db612d731828ee920be731799361d1",
+  "phase": "restored",
+  "scope": "actual Codex CLI source-pinned synthetic Personal MCP lifecycle acceptance",
+  "exit_code": 0,
+  "checks": [
+    {
+      "tool": "list_knowledge_bases",
+      "mode": "",
+      "status": "FAIL"
+    },
+    {
+      "tool": "list_knowledge_bases",
+      "mode": "",
+      "status": "FAIL"
+    },
+    {
+      "tool": "grep_chunks",
+      "mode": "",
+      "status": "FAIL"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "semantic",
+      "status": "FAIL"
+    },
+    {
+      "tool": "read_document",
+      "mode": "",
+      "status": "FAIL"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "keyword",
+      "status": "FAIL"
+    },
+    {
+      "tool": "read_document",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "hybrid",
+      "status": "FAIL"
+    },
+    {
+      "tool": "grep_chunks",
+      "mode": "",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "semantic",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "keyword",
+      "status": "PASS"
+    },
+    {
+      "tool": "search_knowledge",
+      "mode": "hybrid",
+      "status": "PASS"
+    }
+  ],
+  "status": "FAIL"
+}

@@ -3139,6 +3139,12 @@ func (s *knowledgeService) reparseKnowledge(
 		}
 		manualContent = meta.Content
 	} else {
+		if !hasReparseSource(existing) {
+			return existing, werrors.NewBadRequestError("Knowledge has no parseable content")
+		}
+		if err := s.preflightReparseEngine(ctx, existing, reparseEff); err != nil {
+			return nil, err
+		}
 		// Cleanup synchronously; manual knowledge is cleaned up by its worker.
 		logger.Infof(ctx, "Cleaning up existing resources for knowledge: %s", knowledgeID)
 		if err := s.cleanupKnowledgeResources(ctx, existing); err != nil {
@@ -3276,6 +3282,7 @@ func (s *knowledgeService) reparseKnowledge(
 			Attempt:                  reparseAttempt,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {
@@ -3347,6 +3354,7 @@ func (s *knowledgeService) reparseKnowledge(
 			Attempt:                  reparseAttempt,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {
@@ -3415,6 +3423,7 @@ func (s *knowledgeService) reparseKnowledge(
 			Attempt:                  reparseAttempt,
 		}
 
+		types.StampAssetTask(ctx, &taskPayload)
 		langfuse.InjectTracing(ctx, &taskPayload)
 		payloadBytes, err := json.Marshal(taskPayload)
 		if err != nil {
@@ -5107,11 +5116,11 @@ func isLikelyRateLimitError(err error) bool {
 func (s *knowledgeService) resolveDocReader(
 	ctx context.Context, engine, fileType string, isURL bool, overrides map[string]string,
 ) interfaces.DocReader {
-	reader, err := docparser.NewReader(ctx, engine, fileType, isURL, docparser.ReaderDeps{
-		Overrides:               overrides,
-		Remote:                  s.documentReader,
-		WeKnoraCloudCredentials: s.tenantService.GetWeKnoraCloudCredentials,
-	})
+	deps := docparser.ReaderDeps{Overrides: overrides, Remote: s.documentReader}
+	if s.tenantService != nil {
+		deps.WeKnoraCloudCredentials = s.tenantService.GetWeKnoraCloudCredentials
+	}
+	reader, err := docparser.NewReader(ctx, engine, fileType, isURL, deps)
 	if err != nil {
 		logger.Warnf(ctx, "[resolveDocReader] engine=%q fileType=%q unusable: %v", engine, fileType, err)
 		return nil
@@ -5224,6 +5233,7 @@ func (s *knowledgeService) enqueueImageMultimodalTasks(
 			SourceLocators:    img.SourceLocators,
 		}
 
+		types.StampAssetTask(ctx, &payload)
 		langfuse.InjectTracing(ctx, &payload)
 		payloadBytes, err := json.Marshal(payload)
 		if err != nil {
@@ -5415,6 +5425,7 @@ func (s *knowledgeService) enqueueKnowledgePostProcessTask(
 		Language:        types.LanguageFromContextOrDefault(ctx),
 		Attempt:         attemptFromCtx(ctx),
 	}
+	types.StampAssetTask(ctx, &payload)
 	langfuse.InjectTracing(ctx, &payload)
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
@@ -5444,17 +5455,41 @@ func (s *knowledgeService) ProcessKnowledgeListReparse(ctx context.Context, t *a
 	ctx = payload.Initiator.Apply(ctx)
 	taskID, _ := asynq.GetTaskID(ctx)
 	ctx = withKBActivityTask(ctx, taskID, kbActivityTrigger(ctx))
+	ctx, admitted, admissionErr := s.admitAssetBatch(ctx, payload.TenantID, payload.KnowledgeBaseID,
+		payload.KnowledgeIDs, payload.AssetTaskContext)
+	if admissionErr != nil || len(admitted) == 0 {
+		return admissionErr
+	}
+	payload.KnowledgeIDs = admitted
+	// Finish every current item's live source/write preflight before the first
+	// ReparseKnowledge can remove chunks or indices from an earlier item.
+	itemContexts := make(map[string]context.Context, len(admitted))
+	var preflightIDs []string
+	for _, id := range admitted {
+		item := payload
+		item.KnowledgeIDs = []string{id}
+		itemCtx, ids, err := s.reparseTaskScope(types.AssetTaskResourceContext(ctx, id), item)
+		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if len(ids) != 0 {
+			itemContexts[id] = itemCtx
+			preflightIDs = append(preflightIDs, id)
+		}
+	}
+	payload.KnowledgeIDs = preflightIDs
+	if len(preflightIDs) == 0 {
+		return nil
+	}
 
 	logger.Infof(
 		ctx,
 		"Processing knowledge list reparse task for %d knowledge items",
 		len(payload.KnowledgeIDs),
 	)
-
-	ctx, ids, err := s.reparseTaskScope(ctx, payload)
-	if err != nil || len(ids) == 0 {
-		return err
-	}
 
 	tenant, err := s.tenantRepo.GetTenantByID(ctx, payload.TenantID)
 	if err != nil {
@@ -5465,8 +5500,12 @@ func (s *knowledgeService) ProcessKnowledgeListReparse(ctx context.Context, t *a
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, payload.TenantID)
 	ctx = context.WithValue(ctx, types.TenantInfoContextKey, tenant)
 
-	outcome, err := runKnowledgeListReparseSubmissions(ids, func(id string) error {
-		_, err := s.ReparseKnowledge(ctx, id, payload.ProcessConfig)
+	outcome, err := runKnowledgeListReparseSubmissions(payload.KnowledgeIDs, func(id string) error {
+		itemCtx := context.WithValue(itemContexts[id], types.TenantInfoContextKey, tenant)
+		_, err := s.ReparseKnowledge(itemCtx, id, payload.ProcessConfig)
+		if errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrAssetTaskSuperseded) {
+			return nil
+		}
 		return err
 	})
 	logger.Infof(ctx, "Knowledge list reparse task finished: %d submitted, %d failed",

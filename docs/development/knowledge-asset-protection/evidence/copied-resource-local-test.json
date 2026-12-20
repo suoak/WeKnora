@@ -1,0 +1,17 @@
+{
+  "status": "PASS",
+  "scope": "focused file-service tests; not full application or historical-resource reconciliation",
+  "base_source_sha": "5b04770c6e0ddd9a3e3e37a90322e18be9680c5c",
+  "uncommitted_go_delta": "resource_catalog.go line wrapping only; resource_catalog_test.go unchanged from base",
+  "toolchain": "go1.26.11 windows-amd64",
+  "environment_overrides": {"GOTOOLCHAIN": "local", "GOSUMDB": "sum.golang.org", "CGO_LDFLAGS": "-lssp"},
+  "command": "go test ./internal/application/service/file -run TestAsset|TestResourceCatalog -count=1",
+  "exit_code": 0,
+  "package_result": "ok github.com/Tencent/WeKnora/internal/application/service/file 2.182s",
+  "prior_attempts": [
+    {"status": "PARTIAL", "reason": "first go1.26.0 process stopped before test output; no assertions confirmed"},
+    {"status": "PARTIAL", "reason": "second process stopped during completion; package reported ok 3.235s but process exit was 1; not counted as PASS"}
+  ],
+  "copy_file_deployment": "NOT_RUN",
+  "historical_empty_hash_compatibility": "NOT_RUN"
+}

@@ -1,0 +1,47 @@
+{
+  "source_sha": "2dfd17fb42384b63abae228f4383f38f966f89e3",
+  "status": "PASS",
+  "scope": "image staging only; no application deployment or E2E",
+  "started_utc": "2026-12-15T15:55:51.919239+00:00",
+  "images": {
+    "app": {
+      "id": "sha256:48e84c6c23329328d75dd606082dc9acac60daf7eeb4162d113a197511f432af",
+      "tag": "knowhub-asset-p0-app:2dfd17fb42384b63abae228f4383f38f966f89e3",
+      "base_image": "sha256:a2121206cb374c0f72af8e34c71c5a5dc9ae1d8df2c2428975999daaadff2a74"
+    },
+    "frontend": {
+      "id": "sha256:c04280c3d9848f83620b9550ea457cf06a843e18c44f440f902740c4202fbcc5",
+      "tag": "knowhub-asset-p0-frontend:2dfd17fb42384b63abae228f4383f38f966f89e3",
+      "base_image": "sha256:dcfe0aa4938036cb7629f47271fb890180fa1ca2713075e165f7f76e0277c660"
+    },
+    "docreader": {
+      "id": "sha256:f8d23336578321f4c6e67b25d37db95e228b0434ab61eeb82495570a41c43a65",
+      "tag": "knowhub-asset-p0-docreader:2dfd17fb42384b63abae228f4383f38f966f89e3",
+      "base_image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676"
+    }
+  },
+  "admission": {
+    "status": "ADMITTED",
+    "action": "start",
+    "snapshot": {
+      "observed_utc": "2026-12-15T15:55:51.920770+00:00",
+      "available_memory": 21088190464,
+      "swap_total": 8589930496,
+      "swap_free": 8333004800,
+      "available_disk": 44420341760,
+      "cpu_count": 16,
+      "load1": 0.53,
+      "io_full_avg10": 0.12,
+      "memory_full_avg10": 0.0,
+      "docker_available": true,
+      "memory_limit": true,
+      "swap_limit": true,
+      "active_task_containers": 0
+    },
+    "planned_disk_bytes": 4294967296,
+    "peak_memory_bytes": 4294967296
+  },
+  "phase": "docreader",
+  "docreader_dependency_identity": "LF-normalized lock and project files match the installed pinned runtime",
+  "finished_utc": "2026-12-15T15:56:14.546696+00:00"
+}

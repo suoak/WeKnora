@@ -1,0 +1,151 @@
+{
+  "source_sha": "58ae9a2d7495a864e8942c13aa7da716c7564b3d",
+  "scope": "actual Codex CLI using source-pinned synthetic fixture MCP key",
+  "status": "PARTIAL",
+  "exit_code": 0,
+  "calls": [
+    {
+      "tool": "list_knowledge_bases",
+      "status": "in_progress",
+      "arguments": {},
+      "has_error": false,
+      "has_result": false
+    },
+    {
+      "tool": "list_knowledge_bases",
+      "status": "completed",
+      "arguments": {},
+      "has_error": false,
+      "has_result": true
+    },
+    {
+      "tool": "grep_chunks",
+      "status": "in_progress",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ]
+      },
+      "has_error": false,
+      "has_result": false
+    },
+    {
+      "tool": "search_knowledge",
+      "status": "in_progress",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ],
+        "mode": "keyword"
+      },
+      "has_error": false,
+      "has_result": false
+    },
+    {
+      "tool": "search_knowledge",
+      "status": "in_progress",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ],
+        "mode": "semantic"
+      },
+      "has_error": false,
+      "has_result": false
+    },
+    {
+      "tool": "search_knowledge",
+      "status": "in_progress",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ],
+        "mode": "hybrid"
+      },
+      "has_error": false,
+      "has_result": false
+    },
+    {
+      "tool": "read_document",
+      "status": "in_progress",
+      "arguments": {
+        "knowledge_id": "c54216db-5602-44b2-b996-2d41ee65821e"
+      },
+      "has_error": false,
+      "has_result": false
+    },
+    {
+      "tool": "grep_chunks",
+      "status": "completed",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ]
+      },
+      "has_error": false,
+      "has_result": true
+    },
+    {
+      "tool": "search_knowledge",
+      "status": "completed",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ],
+        "mode": "keyword"
+      },
+      "has_error": false,
+      "has_result": true
+    },
+    {
+      "tool": "read_document",
+      "status": "completed",
+      "arguments": {
+        "knowledge_id": "c54216db-5602-44b2-b996-2d41ee65821e"
+      },
+      "has_error": false,
+      "has_result": true
+    },
+    {
+      "tool": "search_knowledge",
+      "status": "completed",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ],
+        "mode": "hybrid"
+      },
+      "has_error": false,
+      "has_result": true
+    },
+    {
+      "tool": "search_knowledge",
+      "status": "completed",
+      "arguments": {
+        "query": "quartzretentionb372855e98",
+        "limit": 30,
+        "knowledge_base_ids": [
+          "fe505121-ba1e-44af-955e-15ed334bc0be"
+        ],
+        "mode": "semantic"
+      },
+      "has_error": false,
+      "has_result": true
+    }
+  ],
+  "reason": "Coordinator must inspect captured tool payload completeness and identity before PASS"
+}

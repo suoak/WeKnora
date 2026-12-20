@@ -1,0 +1,877 @@
+{
+  "observed_utc": "2026-12-13T14:48:26.538584+00:00",
+  "host": "aqyfzx10",
+  "mode": "READ_ONLY",
+  "containers": [
+    {
+      "id": "5400eb463f0c",
+      "name": "/knowhub-ingestion-d72f173c5-frontend",
+      "image": "sha256:ce49120aaef47804e01aa4a2a7cadeabe3e327ab6efc3ad690746471052025c6",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "df0d253ad5fb8c84a0dceea238c9efac5d49e122"
+    },
+    {
+      "id": "99c95c165084",
+      "name": "/knowhub-ingestion-d72f173c5-app",
+      "image": "sha256:837b0b7e548dc822667db801da684f0920e9d2f9736d89877c5890e0f9537143",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "df0d253ad5fb8c84a0dceea238c9efac5d49e122"
+    },
+    {
+      "id": "99927ca5790b",
+      "name": "/knowhub-ingestion-90b1a7303-restore",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "b67017acfc35",
+      "name": "/knowhub-ingestion-d72f173c5-docreader",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "8dc9184dcf55",
+      "name": "/knowhub-ingestion-d72f173c5-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "80d6e12b750c",
+      "name": "/knowhub-ingestion-d72f173c5-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "62670dbd110e",
+      "name": "/knowhub-feishu-v2-d6e99d894d3a-frontend-1",
+      "image": "sha256:dcfe0aa4938036cb7629f47271fb890180fa1ca2713075e165f7f76e0277c660",
+      "health": null,
+      "project": "knowhub-feishu-v2-d6e99d894d3a",
+      "service": "frontend",
+      "revision": "7a055a42c9e418280865f2dd10e582e1e2114797"
+    },
+    {
+      "id": "3951f54693d8",
+      "name": "/knowhub-feishu-single-app-20261211",
+      "image": "sha256:a2121206cb374c0f72af8e34c71c5a5dc9ae1d8df2c2428975999daaadff2a74",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "7a055a42c9e418280865f2dd10e582e1e2114797"
+    },
+    {
+      "id": "7cd97338973a",
+      "name": "/knowhub-wiki-stable-0b4251f77e2e-frontend",
+      "image": "sha256:b4b6ceffb73fc8156dea4adf51f0cafb22cd66d64a4203b37ead3e3635a72a9c",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0b4251f77e2efd3bcd9f0d693f4a982608871b8a"
+    },
+    {
+      "id": "b18dc3aa0519",
+      "name": "/knowhub-wiki-stable-0b4251f77e2e-app",
+      "image": "sha256:fa84a893a17be140afc57a32f9ae756bbf77783705dcc89426b16043274f3c1e",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0b4251f77e2efd3bcd9f0d693f4a982608871b8a"
+    },
+    {
+      "id": "845ce44b6bcd",
+      "name": "/knowhub-wiki-stable-0b4251f77e2e-docreader",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "a750e161dd90",
+      "name": "/knowhub-wiki-stable-0b4251f77e2e-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "826a41f4216d",
+      "name": "/knowhub-wiki-stable-0b4251f77e2e-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "490558abb20b",
+      "name": "/knowhub-wiki-stable-fab8e1129559-frontend",
+      "image": "sha256:808b7430b6ba07e795f965d564487229f6ea9835ff22807ea03f65fa832b952f",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "fab8e1129559ab2c9a9f95a03943b42b0ce69a2f"
+    },
+    {
+      "id": "0d365c3f8655",
+      "name": "/knowhub-wiki-stable-fab8e1129559-app",
+      "image": "sha256:4a610f13bcb979c0584600b3e534891fdacedcab0f461ae0841f9b39979222b1",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "fab8e1129559ab2c9a9f95a03943b42b0ce69a2f"
+    },
+    {
+      "id": "09559167250d",
+      "name": "/knowhub-wiki-stable-fab8e1129559-docreader",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "8716eeae2792",
+      "name": "/knowhub-wiki-stable-fab8e1129559-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "d10f4d1d9ee7",
+      "name": "/knowhub-wiki-stable-fab8e1129559-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "562dd292ac30",
+      "name": "/knowhub-wiki-stable-a02392fb7a6f-frontend",
+      "image": "sha256:d31c64d8555ef4e9664e929c7229d07fc33ba832268e5beeefc866fd55bfabea",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "a02392fb7a6f946d13bc28d20f0b0fa23c3b1638"
+    },
+    {
+      "id": "d333b2a08957",
+      "name": "/knowhub-wiki-stable-a02392fb7a6f-app",
+      "image": "sha256:ec4c3bc19ae8a93c6c8e96f79f3d9da1992c98f71b4a616d8d9a5a185c73aab4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "a02392fb7a6f946d13bc28d20f0b0fa23c3b1638"
+    },
+    {
+      "id": "24c8ebd07853",
+      "name": "/knowhub-wiki-stable-a02392fb7a6f-docreader",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "e4c0db8c4529",
+      "name": "/knowhub-wiki-stable-a02392fb7a6f-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "2c9a061d5d06",
+      "name": "/knowhub-wiki-stable-a02392fb7a6f-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "ceae50103b33",
+      "name": "/knowhub-wiki-stable-0ff8669433bd-frontend",
+      "image": "sha256:da7e1373a81657dcea1de2f91de0083873f18e3275e5dc33149f3a8ab619c119",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0ff8669433bd80a77af98d33f5118841409e45cf"
+    },
+    {
+      "id": "952af1993d20",
+      "name": "/knowhub-wiki-stable-0ff8669433bd-app",
+      "image": "sha256:458537083c2dbd0bf5446fcb20434314be90a005cbf47a7399825a4f92191caf",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0ff8669433bd80a77af98d33f5118841409e45cf"
+    },
+    {
+      "id": "cd338c5f9f56",
+      "name": "/knowhub-wiki-stable-0ff8669433bd-docreader",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "863d47c8cc6f",
+      "name": "/knowhub-wiki-stable-0ff8669433bd-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "16821f5bb87c",
+      "name": "/knowhub-wiki-stable-0ff8669433bd-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "6a185bf7f1bd",
+      "name": "/knowhub-wiki-stable-a063686ac228-frontend",
+      "image": "sha256:9ef3c44c7bfa0c9ad6ab7f857d6f14f73602faacf967d31e87afea6ba94b36a6",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "a063686ac228df51f90eb64c3980f92bf5e39dd5"
+    },
+    {
+      "id": "aabcfffd9bac",
+      "name": "/knowhub-wiki-stable-a063686ac228-app",
+      "image": "sha256:b1805845b3b9b1d7a2f974c168a5854bf4205bdb55dcb05d8578eb5c98ff6d84",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "a063686ac228df51f90eb64c3980f92bf5e39dd5"
+    },
+    {
+      "id": "87e9871e5d6c",
+      "name": "/knowhub-wiki-stable-a063686ac228-docreader",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "cdb98eb97525",
+      "name": "/knowhub-wiki-stable-a063686ac228-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "82bc82492719",
+      "name": "/knowhub-wiki-stable-a063686ac228-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "bd303e7205ad",
+      "name": "/knowhub-wiki-stable-7e69b14c1a55-frontend",
+      "image": "sha256:f13699e82d31c62166d0265b959d5ae773a3e24934c6147ecc14c40668ef0d8b",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "7e69b14c1a555126355a50d28ecf1796a3b103b9"
+    },
+    {
+      "id": "0f0c9c250773",
+      "name": "/knowhub-wiki-stable-7e69b14c1a55-app",
+      "image": "sha256:6c2b56af5843e6e00b5d7cb946379fa38bdfb7d37d9a891f347f07440db31876",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "7e69b14c1a555126355a50d28ecf1796a3b103b9"
+    },
+    {
+      "id": "b055ee7d26c2",
+      "name": "/knowhub-wiki-stable-7e69b14c1a55-docreader",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "7fbe55983b2a",
+      "name": "/knowhub-wiki-stable-7e69b14c1a55-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "f3070c1c0199",
+      "name": "/knowhub-wiki-stable-7e69b14c1a55-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "975aadf81194",
+      "name": "/knowhub-feishu-v2-d6e99d894d3a-docreader-1",
+      "image": "sha256:551ecfe2d4c91cbf90ff8e77c3189f5cff74131e7c841002e4a0020f03dcd676",
+      "health": "healthy",
+      "project": "knowhub-feishu-v2-d6e99d894d3a",
+      "service": "docreader",
+      "revision": "0f70d32892921bede84b69eb14df189ab5a6d91b"
+    },
+    {
+      "id": "75b608149115",
+      "name": "/knowhub-feishu-acceptance-redis-1bd713001",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "5b529a5a838f",
+      "name": "/knowhub-feishu-acceptance-redis-3d6a363b8",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "6e3a00c0d17f",
+      "name": "/knowhub-feishu-acceptance-redis-45920db15",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "dc8e1ef8c5a8",
+      "name": "/knowhub-feishu-acceptance-redis-e9a8c4b7c",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "871f1f0423c7",
+      "name": "/knowhub-feishu-acceptance-redis-02fd525cb",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "807fe9080d72",
+      "name": "/knowhub-gitlab-p0-main-0f58043b15b0-phase2-sid-v6-frontend",
+      "image": "sha256:149ff912e9f0fee3475baa830da1214f466724f7ee3489e8a23aad4c3b95c0d2",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f58043b15b0c54c4493c3fb78391fc10cda0885"
+    },
+    {
+      "id": "712fce5e538f",
+      "name": "/knowhub-gitlab-p0-main-0f58043b15b0-phase2-sid-v6-app",
+      "image": "sha256:cec999a282d19bc165865471f5c56f990615567931ea0e4a62979917716ffd69",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "0f58043b15b0c54c4493c3fb78391fc10cda0885"
+    },
+    {
+      "id": "1bcede3e477f",
+      "name": "/knowhub-gitlab-p0-main-0f58043b15b0-phase2-sid-v6-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "92c06d8a893c",
+      "name": "/knowhub-gitlab-p0-main-0f58043b15b0-phase2-sid-v6-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "8300329445f8",
+      "name": "/knowhub-feishu-acceptance-redis-edf14b1d0",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "e483d97f87f1",
+      "name": "/knowhub-feishu-acceptance-redis-ae70b4f31",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "2d4524336418",
+      "name": "/knowhub-feishu-acceptance-redis-9e8b242d4",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "328159f121a2",
+      "name": "/knowhub-feishu-acceptance-pg-131513319",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "e6a91fdb9c5b",
+      "name": "/knowhub-feishu-acceptance-redis-131513319",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "6730fdd96a31",
+      "name": "/knowhub-feishu-acceptance-redis-ec0bea85c",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "510307e37a8f",
+      "name": "/knowhub-feishu-acceptance-redis-8ac1636f7",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "51838dd5fe8c",
+      "name": "/knowhub-feishu-acceptance-redis-37483c2c0",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "699c2a1e9834",
+      "name": "/knowhub-feishu-single-redis-20261211",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "52d27457f3f9",
+      "name": "/knowhub-feishu-acceptance-redis-c9e05ba16",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "38434013aab5",
+      "name": "/knowhub-feishu-tls8443-20261211",
+      "image": "sha256:8e69814e4e4675b190e312b03a513f5ca1de396b519af8f96e4472751ed00b51",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "1444b404b2cc71605cac59e29579160056e1fd32"
+    },
+    {
+      "id": "74927a801c13",
+      "name": "/knowhub-feishu-acceptance-redis-f7636f032",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "3e70c1a513c3",
+      "name": "/knowhub-feishu-acceptance-redis-237b2245b",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "d4fc0ffe5601",
+      "name": "/knowhub-feishu-wiki-redis-loopback-20261211",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "84c449ae07a4",
+      "name": "/knowhub-feishu-wiki-pg-loopback-20261211",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "6335f293d2c2",
+      "name": "/knowhub-feishu-acceptance-redis-331119583",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "3bd965bc4c75",
+      "name": "/knowhub-gitlab-p0-main-40cae8e01cef-phase2-sid-v6-frontend",
+      "image": "sha256:d80b00e7eabe75f83c8cf641ba9e638643d49a50fd8f26cc203749f9652de3a3",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "40cae8e01cef96daeb52242c6aee3be6d1114462"
+    },
+    {
+      "id": "50bce8068ee2",
+      "name": "/knowhub-gitlab-p0-main-40cae8e01cef-phase2-sid-v6-app",
+      "image": "sha256:05cfa7ae5dfd4d9a546ca36412e02eab84b2f67d414994231a48cb56314a82c3",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "40cae8e01cef96daeb52242c6aee3be6d1114462"
+    },
+    {
+      "id": "865be738f43e",
+      "name": "/knowhub-gitlab-p0-main-40cae8e01cef-phase2-sid-v6-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "78661484e659",
+      "name": "/knowhub-gitlab-p0-main-40cae8e01cef-phase2-sid-v6-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "4f00dfcdca97",
+      "name": "/knowhub-feishu-acceptance-redis-de93eb272",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "e1500c2b82db",
+      "name": "/knowhub-gitlab-p0-main-a56b6b9cc346-phase2-sid-v6-frontend",
+      "image": "sha256:4c37d639e2d599817a91eabb97847ccd8db702efbcef37181fe5db4ff660dab2",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "a56b6b9cc346820d1b89a3b901c1683a83d520db"
+    },
+    {
+      "id": "0a2af8051978",
+      "name": "/knowhub-gitlab-p0-main-a56b6b9cc346-phase2-sid-v6-app",
+      "image": "sha256:94aea7974eef53b3cef0009a31b36ddecaae0237a16696c0af2c2c9c7d69f001",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "a56b6b9cc346820d1b89a3b901c1683a83d520db"
+    },
+    {
+      "id": "7607feb3e028",
+      "name": "/knowhub-gitlab-p0-main-a56b6b9cc346-phase2-sid-v6-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "329cb046b278",
+      "name": "/knowhub-gitlab-p0-main-a56b6b9cc346-phase2-sid-v6-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "3507d786b2e7",
+      "name": "/knowhub-gitlab-p0-main-a56b6b9cc346-phase2-sid-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "3b08fd3d6c9b",
+      "name": "/knowhub-gitlab-p0-main-a56b6b9cc346-phase2-sid-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "27df6ec70154",
+      "name": "/knowhub-feishu-acceptance-pg-bbfe3d612",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "051ad4cf1a35",
+      "name": "/knowhub-feishu-acceptance-pg-46a3f1e1f",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "60080b7fbd4a",
+      "name": "/knowhub-feishu-acceptance-pg-4c110f0e7",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "128b469d6414",
+      "name": "/knowhub-feishu-acceptance-pg-60dd6ec70",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "8142f2d10fcb",
+      "name": "/knowhub-feishu-clean-frontend-20261211",
+      "image": "sha256:654dc27ed3e8b975e39547a295d2e52203ed721da426f4a15fcc3098619898a1",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "e70dc794383357249eae52775934feb8d9e8c19f"
+    },
+    {
+      "id": "6219a48a887d",
+      "name": "/wiki-explicit-6408f529c5cd-frontend",
+      "image": "sha256:a9bb6142be60127ffd6c165a0db653ad089a187d64baa3286e0419ef4ddfd0a4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "6408f529c5cdddbeabc83aa8630a02f61aa02a33"
+    },
+    {
+      "id": "d2162b713bba",
+      "name": "/wiki-explicit-6408f529c5cd-app",
+      "image": "sha256:e0fc4ce730af92d66ad5897b4e35eb785c76af4d86f4b84a4d3d7ad79d5b7827",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "6408f529c5cdddbeabc83aa8630a02f61aa02a33"
+    },
+    {
+      "id": "1550bdfaea57",
+      "name": "/wiki-explicit-6408f529c5cd-docreader",
+      "image": "sha256:116c96f80b0e147c002ae7c5bf88557cbb59695bc352d542c898538cf2964754",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": "6408f529c5cdddbeabc83aa8630a02f61aa02a33"
+    },
+    {
+      "id": "ef5ac0255f39",
+      "name": "/wiki-explicit-6408f529c5cd-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "68c80303dd3b",
+      "name": "/knowhub-feishu-acceptance-pg-e70dc7943",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "8fad9799ae8e",
+      "name": "/knowhub-feishu-clean-redis-20261211",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "d7837f5a0a0e",
+      "name": "/knowhub-feishu-acceptance-redis-e70dc7943",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "0ce3902524a6",
+      "name": "/knowhub-feishu-acceptance-pg-1e9765b60",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "1f3d3d2c8469",
+      "name": "/knowhub-feishu-acceptance-redis-1e9765b60",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "3257c477719d",
+      "name": "/knowhub-feishu-acceptance-redis-4697c7348",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "ffeba5d20f39",
+      "name": "/knowhub-gitlab-p0-20261210-redis",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "a7e55903213f",
+      "name": "/knowhub-gitlab-p0-20261210-postgres",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": null,
+      "project": null,
+      "service": null,
+      "revision": null
+    },
+    {
+      "id": "583d837845e6",
+      "name": "/knowhub-feishu-v2-d6e99d894d3a-redis-1",
+      "image": "sha256:426f6fb54a1b82a2254bce70e5f4a72d15c14ecd3cc70d799465b956e7a32548",
+      "health": null,
+      "project": "knowhub-feishu-v2-d6e99d894d3a",
+      "service": "redis",
+      "revision": null
+    },
+    {
+      "id": "c78dc14c4750",
+      "name": "/knowhub-feishu-v2-d6e99d894d3a-entry-1",
+      "image": "sha256:8e69814e4e4675b190e312b03a513f5ca1de396b519af8f96e4472751ed00b51",
+      "health": null,
+      "project": "knowhub-feishu-v2-d6e99d894d3a",
+      "service": "entry",
+      "revision": "1444b404b2cc71605cac59e29579160056e1fd32"
+    },
+    {
+      "id": "911afa0b5e70",
+      "name": "/knowhub-feishu-v2-d6e99d894d3a-entry-preview-1",
+      "image": "sha256:8e69814e4e4675b190e312b03a513f5ca1de396b519af8f96e4472751ed00b51",
+      "health": null,
+      "project": "knowhub-feishu-v2-d6e99d894d3a",
+      "service": "entry-preview",
+      "revision": "1444b404b2cc71605cac59e29579160056e1fd32"
+    },
+    {
+      "id": "a28745cef55e",
+      "name": "/knowhub-feishu-v2-d6e99d894d3a-postgres-1",
+      "image": "sha256:d6fb8f50e25ea880d20e3acad6862931f97cb23abf4efa9c6256d2e112ed8de4",
+      "health": "unhealthy",
+      "project": "knowhub-feishu-v2-d6e99d894d3a",
+      "service": "postgres",
+      "revision": null,
+      "schema_and_deleted_count": {
+        "exit_code": 2
+      }
+    }
+  ],
+  "local_go": "/snap/bin/go",
+  "capacity": "Filesystem                         Size  Used Avail Use% Mounted on\n/dev/mapper/ubuntu--vg-ubuntu--lv  489G  298G  167G  65% /\n/dev/mapper/data--vg-data--lov0    3.1T  3.0T     0 100% /mnt/sata0",
+  "recorded_utc": "2026-12-13T14:48:45.556649+00:00"
+}

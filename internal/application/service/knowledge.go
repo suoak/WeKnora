@@ -50,6 +50,7 @@ var (
 // knowledgeService implements the knowledge service interface
 // service 实现知识服务接口
 type knowledgeService struct {
+	assets              *AssetLifecycleService
 	derivedSourceBinder func(context.Context, *types.DataSource) (context.Context, error)
 	documentACL         *DocumentReadPolicy
 	personalRecovery    personalDispatchRunner
@@ -505,6 +506,8 @@ func (s *knowledgeService) isKnowledgeAborted(
 ) (bool, string) {
 	knowledge, err := s.repo.GetKnowledgeByID(ctx, tenantID, knowledgeID)
 	switch {
+	case errors.Is(err, types.ErrAssetTaskSuperseded), errors.Is(err, types.ErrAssetNotVisible):
+		return true, types.ParseStatusCancelled
 	case err == nil && knowledge == nil, errors.Is(err, repository.ErrKnowledgeNotFound):
 		return true, types.ParseStatusDeleting
 	case err != nil && ctx.Err() != nil:
@@ -529,6 +532,9 @@ func (s *knowledgeService) isKnowledgeSourceReplaced(ctx context.Context, knowle
 		return false
 	}
 	current, err := s.repo.GetKnowledgeByID(ctx, knowledge.TenantID, knowledge.ID)
+	if errors.Is(err, types.ErrAssetTaskSuperseded) || errors.Is(err, types.ErrAssetNotVisible) {
+		return true
+	}
 	if err != nil || current == nil {
 		return false
 	}
@@ -625,20 +631,7 @@ func (s *knowledgeService) GetKnowledgeByID(ctx context.Context, id string) (*ty
 
 // GetKnowledgeByIDOnly retrieves knowledge by ID without tenant filter (for permission resolution).
 func (s *knowledgeService) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
-	if types.IsKnowledgeProcessingMetadata(ctx, id) {
-		return s.GetKnowledgeProcessingMetadata(ctx, id)
-	}
-	if types.IsKnowledgeDeletionMetadata(ctx, id) {
-		return s.GetKnowledgeDeletionMetadata(ctx, id)
-	}
-	if row, exact, err := s.readExactPublicKnowledge(ctx, id); exact || err != nil {
-		return row, err
-	}
-	if s.DocumentACLReadEnabled() {
-		return s.readAuthorizedKnowledge(ctx, id)
-	}
-
-	return s.repo.GetKnowledgeByIDOnly(ctx, id)
+	return (knowledgeNamespaceReadCore{rows: s.repo, metadata: s, policy: s.documentACL, recovery: s.personalRecovery}).get(ctx, id)
 }
 
 // GetOwningKBCreatorID walks knowledge_id -> kb_id -> KB.CreatorID for

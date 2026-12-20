@@ -100,6 +100,10 @@ func beginWikiDocumentGeneration(
 		if err != nil {
 			return err
 		}
+		capture, err := newWikiSelectedCapture(tx, proof)
+		if err != nil {
+			return err
+		}
 		for id := range selection.Eligible {
 			if err := writeWikiDocumentSkip(tx, anchor.TenantID, kb, id, ""); err != nil {
 				return err
@@ -134,27 +138,38 @@ func beginWikiDocumentGeneration(
 		var pages []*types.WikiPage
 		// Internal inspection only: no historical body is returned to the
 		// caller. Each page is proved below or moved out of the live namespace.
-		if err := tx.Session(&gorm.Session{SkipHooks: true}).Table("wiki_pages AS isolation_inputs").
-			Where("knowledge_base_id=? AND tenant_id=?", kb, anchor.TenantID).Order("id").
-			Limit(wikiMCPMaxPages + 1).Find(&pages).Error; err != nil {
+		if err := tx.Raw(`SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND tenant_id=? ORDER BY id LIMIT ?`,
+			kb, anchor.TenantID, wikiMCPMaxPages+1).Scan(&pages).Error; err != nil {
 			return err
 		}
 		if len(pages) > wikiMCPMaxPages {
 			return ErrWikiMCPUnverified
 		}
 		now := time.Now().UTC()
+		inputs := map[string]bool{}
+		for _, id := range activeInputs {
+			inputs[id] = true
+		}
 		for _, page := range pages {
-			err := verifyWikiProof(tx, page, proof, false, nil)
+			if page.DeletedAt.Valid {
+				continue // Retained deleted identities are not live repair or model inputs.
+			}
+			if held, err := captureAssetWikiRepair(tx, page, proof, inputs, state, capture); err != nil {
+				return err
+			} else if held {
+				continue
+			}
+			err := capture.verify(page, nil)
 			if err == nil {
 				if modelInputs != nil {
-					if mapErr := verifyWikiProof(tx, page, proof, false, modelInputs); mapErr == nil {
+					if mapErr := capture.verify(page, modelInputs); mapErr == nil {
 						state.mapInputs[page.ID] = true
 					} else if !errors.Is(mapErr, ErrWikiMCPUnverified) {
 						return mapErr
 					}
 				}
 				if inputs := wikiPromptPageSources(page, modelInputs); inputs != nil {
-					if inputErr := verifyWikiProof(tx, page, proof, false, inputs); inputErr != nil {
+					if inputErr := capture.verify(page, inputs); inputErr != nil {
 						if !errors.Is(inputErr, ErrWikiMCPUnverified) {
 							return inputErr
 						}
@@ -174,10 +189,22 @@ func beginWikiDocumentGeneration(
 			// replacement without ever presenting unverified old text to a model.
 			if retain {
 				state.stale[page.Slug] = wikiDigest(page)
-			} else if err := tx.Model(&types.WikiPage{}).Where("id=? AND tenant_id=? AND knowledge_base_id=?",
-				page.ID, anchor.TenantID, kb).Updates(map[string]any{"slug": "isolated/" + uuid.
-				NewString() + "/" + page.ID, "deleted_at": now, "updated_at": now}).Error; err != nil {
-				return err
+			} else {
+				if err := capture.beforeIsolation(); err != nil {
+					return err
+				}
+				result := tx.Model(&types.WikiPage{}).Where("id=? AND tenant_id=? AND knowledge_base_id=?",
+					page.ID, anchor.TenantID, kb).Updates(map[string]any{"slug": "isolated/" + uuid.
+					NewString() + "/" + page.ID, "deleted_at": now, "updated_at": now})
+				if result.Error != nil {
+					return result.Error
+				}
+				if result.RowsAffected != 1 {
+					return ErrWikiMCPInputsChanged
+				}
+				if err := capture.afterIsolation(); err != nil {
+					return err
+				}
 			}
 			if !retain {
 				selection.IsolatedPages++
@@ -246,6 +273,9 @@ func beginWikiDocumentGeneration(
 				Where(wikiRestoreNoLiveDuplicate).Update("scope", "knowledge_base").Error; err != nil {
 				return err
 			}
+		}
+		if err := capture.finish(); err != nil {
+			return err
 		}
 		epoch, err := readWikiMCPEpoch(tx, kb)
 		if err != nil {
@@ -585,11 +615,23 @@ func selectWikiGenerationInputs(
 func selectWikiInputs(
 	tx *gorm.DB, kb string, tenant uint64, generation bool,
 ) (*WikiDocumentSelection, *wikiGenerationProof, error) {
+	return selectWikiInputsWithin(tx, kb, tenant, generation, nil)
+}
+
+// A non-nil candidate set bounds repair admission to affected page contributors.
+// Ordinary generation retains its existing complete inventory and authority checks.
+func selectWikiInputsWithin(
+	tx *gorm.DB, kb string, tenant uint64, generation bool, candidates map[string]bool,
+) (*WikiDocumentSelection, *wikiGenerationProof, error) {
 	selection := &WikiDocumentSelection{Eligible: map[string]bool{}, Skipped: map[string]string{}}
 	var proof *wikiGenerationProof
 	var docs []struct{ ID, Channel, ParseStatus, EnableStatus string }
-	if err := tx.Table("knowledges").Select("id,channel,parse_status,enable_status").
-		Where("knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL", kb, tenant).Order("id").
+	query := tx.Table("knowledges").Select("id,channel,parse_status,enable_status").
+		Where("knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL", kb, tenant)
+	if candidates != nil {
+		query = query.Where("id IN ?", wikiSelectionIDs(candidates))
+	}
+	if err := query.Order("id").
 		Limit(2049).Find(&docs).Error; err != nil {
 		return nil, nil, err
 	}
@@ -609,8 +651,20 @@ func selectWikiInputs(
 	// repeating the KB-level dependency preflight for every ready document
 	// adds unnecessary work to both generation and browser reads.
 	ready := map[string]bool{}
+	withdrawn := map[string]bool{}
+	if generation && types.AssetLifecycleGuardsEnabled(tx) {
+		for _, doc := range docs {
+			gone, err := assetWikiSourceWithdrawn(tx, tenant, kb, doc.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			withdrawn[doc.ID] = gone
+		}
+	}
 	for _, doc := range docs {
 		switch {
+		case withdrawn[doc.ID]:
+			selection.Skipped[doc.ID] = "asset_source_withdrawn"
 		case replaced[doc.ID]:
 			selection.Skipped[doc.ID] = "ordinary_version_superseded"
 		case doc.EnableStatus != "enabled":
@@ -637,6 +691,8 @@ func selectWikiInputs(
 	for _, doc := range docs {
 		reason := ""
 		switch {
+		case withdrawn[doc.ID]:
+			reason = "asset_source_withdrawn"
 		case replaced[doc.ID]:
 			reason = "ordinary_version_superseded"
 		case doc.EnableStatus != "enabled":

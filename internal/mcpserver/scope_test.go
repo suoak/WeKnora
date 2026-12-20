@@ -54,7 +54,10 @@ func mcpCallContext(tenantID uint64, ep *types.MCPEndpoint) context.Context {
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, tenantID)
 	ctx = context.WithValue(ctx, types.MCPEndpointContextKey, ep)
 	ctx = types.WithTenantAPIKeyScope(ctx, types.MCPEndpointScope(ep))
-	return types.WithCaller(ctx, types.Caller{TenantID: tenantID, UserID: "mcp-" + ep.ID, Role: types.TenantRoleViewer})
+	ctx = types.WithCaller(ctx, types.Caller{TenantID: tenantID, UserID: "mcp-" + ep.ID, Role: types.TenantRoleViewer})
+	// Production MCP authentication attaches the endpoint principal; contexts
+	// without it cannot mint or redeem a capability.
+	return types.WithPrincipal(ctx, types.MCPEndpointPrincipal(tenantID, ep.ID))
 }
 
 func newScopeTestServer(kbs ...*types.KnowledgeBase) *Server {

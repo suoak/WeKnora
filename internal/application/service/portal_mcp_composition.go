@@ -1,8 +1,6 @@
 package service
 
 import (
-	"context"
-
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
@@ -25,16 +23,7 @@ func NewPortalPersonalKnowledge(cfg *config.Config, db *gorm.DB, members interfa
 	store := repository.NewEnterpriseAccessRepository(db)
 	accounts := &repository.KnowHubPersonalUserVerifier{DB: db}
 	public := access.NewEnterprisePublicReader(access.EnterprisePublicOptions{Enabled: true, PortalPublishedDefault: true}, store, accounts, chunks)
-	base := &access.LiveDocumentBaseVerifier{Members: members, Keys: liveKeys, KBs: kbs, Shares: shares, Agents: agents, EnterpriseScope: func(ctx context.Context, tenant uint64, kb string) error {
-		grant, err := public.Authorize(ctx, kb)
-		if err != nil {
-			return err
-		}
-		if !grant.ResourceMatches(tenant, kb) {
-			return access.ErrForbidden
-		}
-		return nil
-	}}
+	base := &access.LiveDocumentBaseVerifier{Members: members, Keys: liveKeys, KBs: kbs, Shares: shares, Agents: agents, EnterpriseBase: &portalEnterpriseDocumentBaseRead{public: public}}
 	documents := access.NewDocumentReader(true, store, base, accounts)
 	resolver := &access.PortalMCPResolver{Enabled: true, PublishedDefaults: true, Directory: store, Store: store, Public: public, Documents: documents, Employees: accounts}
 	s := &PortalMCPKnowledge{Resolver: resolver, Knowledge: knowledge, Chunks: chunks, Wiki: &repository.PersonalWikiStore{DB: db}}

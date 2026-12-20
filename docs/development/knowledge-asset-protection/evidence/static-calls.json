@@ -1,0 +1,1773 @@
+{
+  "scope": "static index; requires semantic review",
+  "matches": [
+    {
+      "file": "internal/accountprep/prepare.go",
+      "line": 146,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if tx.Unscoped()."
+    },
+    {
+      "file": "internal/accountprep/prepare.go",
+      "line": 206,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if tx.Unscoped()."
+    },
+    {
+      "file": "internal/accountprep/prepare.go",
+      "line": 279,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "res := tx.Unscoped()."
+    },
+    {
+      "file": "internal/agent/tools/wiki_delete_page.go",
+      "line": 100,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err = t.wikiPageService.DeletePage(ctx, kbID, params.Slug)"
+    },
+    {
+      "file": "internal/agent/tools/wiki_rename_page.go",
+      "line": 131,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "cleanupErr := t.wikiPageService.DeletePage(ctx, kbID, params.NewSlug)"
+    },
+    {
+      "file": "internal/agent/tools/wiki_rename_page.go",
+      "line": 141,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err = t.wikiPageService.DeletePage(ctx, kbID, params.Slug)"
+    },
+    {
+      "file": "internal/agent/tools/wiki_rename_page.go",
+      "line": 144,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "cleanupErr := t.wikiPageService.DeletePage(ctx, kbID, params.NewSlug)"
+    },
+    {
+      "file": "internal/application/access/portal_mcp.go",
+      "line": 25,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (d PortalKBDescriptor) SearchCapabilities() []string {"
+    },
+    {
+      "file": "internal/application/access/portal_mcp.go",
+      "line": 427,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (t *PortalKBTarget) SearchContext(ctx context.Context) (context.Context, error) {"
+    },
+    {
+      "file": "internal/application/access/portal_mcp.go",
+      "line": 441,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func PortalGroupSearchContext(ctx context.Context, targets []*PortalKBTarget) (context.Context, error) {"
+    },
+    {
+      "file": "internal/application/repository/chunk.go",
+      "line": 826,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err := tx.Unscoped().Model(&types.Chunk{})."
+    },
+    {
+      "file": "internal/application/repository/chunk.go",
+      "line": 883,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *chunkRepository) DeleteChunk(ctx context.Context, tenantID uint64, id string) error {"
+    },
+    {
+      "file": "internal/application/repository/chunk.go",
+      "line": 892,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *chunkRepository) DeleteChunks(ctx context.Context, tenantID uint64, ids []string) error {"
+    },
+    {
+      "file": "internal/application/repository/chunk.go",
+      "line": 914,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *chunkRepository) DeleteChunksByKnowledgeID("
+    },
+    {
+      "file": "internal/application/repository/chunk.go",
+      "line": 984,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *chunkRepository) DeleteChunksByTagID("
+    },
+    {
+      "file": "internal/application/repository/datasource_sink.go",
+      "line": 91,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := tx.Unscoped().Model(&types.Knowledge{}).Where(\"id = ?\","
+    },
+    {
+      "file": "internal/application/repository/datasource_sink.go",
+      "line": 225,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err := r.db.Unscoped().WithContext(ctx).Where(\"id = ? AND tenant_id = ?\"+"
+    },
+    {
+      "file": "internal/application/repository/datasource_sink.go",
+      "line": 327,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err := tx.Unscoped().Where(\"id = ? AND tenant_id = ? AND knowledge_base_id = ?\","
+    },
+    {
+      "file": "internal/application/repository/datasource_sink.go",
+      "line": 422,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err := r.db.Unscoped().WithContext(ctx).Select(\"metadata\").Where(\"tenant_id = ?\"+"
+    },
+    {
+      "file": "internal/application/repository/knowledge.go",
+      "line": 436,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeRepository) DeleteKnowledge(ctx context.Context, tenantID uint64, id string) error {"
+    },
+    {
+      "file": "internal/application/repository/knowledge.go",
+      "line": 444,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeRepository) DeleteKnowledgeList(ctx context.Context, tenantID uint64, ids []string) error {"
+    },
+    {
+      "file": "internal/application/repository/knowledge.go",
+      "line": 1021,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeRepository) HardDeleteKnowledge(ctx context.Context, tenantID uint64, id string) error {"
+    },
+    {
+      "file": "internal/application/repository/knowledge.go",
+      "line": 1022,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "return r.db.Unscoped().WithContext(ctx)."
+    },
+    {
+      "file": "internal/application/repository/knowledge.go",
+      "line": 1028,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeRepository) HardDeleteKnowledgeList(ctx context.Context, tenantID uint64, ids []string) error {"
+    },
+    {
+      "file": "internal/application/repository/knowledge.go",
+      "line": 1032,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "return r.db.Unscoped().WithContext(ctx)."
+    },
+    {
+      "file": "internal/application/repository/knowledge_folder_explicit.go",
+      "line": 174,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeRepository) DeleteKnowledgeFolder(ctx context.Context, tenantID uint64, kbID, path string) error {"
+    },
+    {
+      "file": "internal/application/repository/knowledge_folder_explicit.go",
+      "line": 202,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeRepository) DeleteKnowledgeFolders(ctx context.Context, tenantID uint64, kbID string) error {"
+    },
+    {
+      "file": "internal/application/repository/knowledge_ingestion.go",
+      "line": 68,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := r.db.WithContext(ctx).Unscoped()."
+    },
+    {
+      "file": "internal/application/repository/knowledge_legacy_deletion.go",
+      "line": 32,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := tx.Unscoped().Clauses(clause.Locking{Strength: \"UPDATE\"}).Where("
+    },
+    {
+      "file": "internal/application/repository/knowledge_tag.go",
+      "line": 152,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeRepository) DeleteKnowledgeTagRelations("
+    },
+    {
+      "file": "internal/application/repository/knowledgebase.go",
+      "line": 302,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *knowledgeBaseRepository) DeleteKnowledgeBase(ctx context.Context, id string) error {"
+    },
+    {
+      "file": "internal/application/repository/platform_user_bulk.go",
+      "line": 153,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := tx.Unscoped()."
+    },
+    {
+      "file": "internal/application/repository/session.go",
+      "line": 453,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "return r.db.WithContext(ctx).Unscoped().Model(&types.Session{})."
+    },
+    {
+      "file": "internal/application/repository/session.go",
+      "line": 472,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := r.db.WithContext(ctx).Unscoped()."
+    },
+    {
+      "file": "internal/application/repository/sourceid_jit.go",
+      "line": 128,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if tx.Unscoped().Model(&types.User{}).Where(\"LOWER(TRIM(email))=?\", email).Count(&n).Error != nil ||"
+    },
+    {
+      "file": "internal/application/repository/sourceid_jit.go",
+      "line": 185,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if tx.Unscoped().Model(q.model).Where(q.where, q.args...).Count(&n).Error != nil || n != 0 {"
+    },
+    {
+      "file": "internal/application/repository/sourceid_verified_email.go",
+      "line": 220,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if tx.Unscoped().Where(\"LOWER(TRIM(email))=?\", email).Limit(2).Find(&users).Error != nil {"
+    },
+    {
+      "file": "internal/application/repository/tenant.go",
+      "line": 132,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *tenantRepository) DeleteTenant(ctx context.Context, id uint64) error {"
+    },
+    {
+      "file": "internal/application/repository/user.go",
+      "line": 147,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (r *userRepository) DeleteUser(ctx context.Context, id string) error {"
+    },
+    {
+      "file": "internal/application/service/agent_web_pages.go",
+      "line": 60,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = fs.DeleteFile(ctx, ref)"
+    },
+    {
+      "file": "internal/application/service/agent_web_pages.go",
+      "line": 64,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = fs.DeleteFile(ctx, ref)"
+    },
+    {
+      "file": "internal/application/service/chunk.go",
+      "line": 447,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *chunkService) DeleteChunk(ctx context.Context, id string) error {"
+    },
+    {
+      "file": "internal/application/service/chunk.go",
+      "line": 452,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err := s.chunkRepository.DeleteChunk(ctx, tenantID, id)"
+    },
+    {
+      "file": "internal/application/service/chunk.go",
+      "line": 471,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *chunkService) DeleteChunks(ctx context.Context, ids []string) error {"
+    },
+    {
+      "file": "internal/application/service/chunk.go",
+      "line": 486,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err = s.chunkRepository.DeleteChunks(ctx, tenantID, ids)"
+    },
+    {
+      "file": "internal/application/service/chunk.go",
+      "line": 507,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *chunkService) DeleteChunksByKnowledgeID(ctx context.Context, knowledgeID string) error {"
+    },
+    {
+      "file": "internal/application/service/chunk.go",
+      "line": 517,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err := s.chunkRepository.DeleteChunksByKnowledgeID(ctx, tenantID, knowledgeID)"
+    },
+    {
+      "file": "internal/application/service/datasource_service.go",
+      "line": 1646,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if deleteErr := s.knowledgeService.DeleteKnowledge(ctx, existing.ID); deleteErr != nil {"
+    },
+    {
+      "file": "internal/application/service/datasource_service.go",
+      "line": 1664,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if herr := repo.HardDeleteKnowledge(ctx, ds.TenantID, existing.ID); herr != nil {"
+    },
+    {
+      "file": "internal/application/service/datasource_service.go",
+      "line": 2581,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if derr := s.knowledgeService.DeleteKnowledgeList(ctx, ids); derr != nil {"
+    },
+    {
+      "file": "internal/application/service/datasource_service.go",
+      "line": 2584,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "} else if herr := repo.HardDeleteKnowledgeList(ctx, ds.TenantID, ids); herr != nil {"
+    },
+    {
+      "file": "internal/application/service/datasource_sink.go",
+      "line": 229,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := svc.DeleteKnowledge(cleanup, prior.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/datasource_sink.go",
+      "line": 236,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := svc.GetRepository().HardDeleteKnowledge(ctx, receipt.TenantID, prior.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/datasource_sink.go",
+      "line": 327,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.knowledgeService.DeleteKnowledge(ctx, target.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/datasource_sink.go",
+      "line": 334,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := repo.HardDeleteKnowledge(ctx, ds.TenantID, target.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/evaluation.go",
+      "line": 239,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := e.knowledgeBaseService.DeleteKnowledgeBase(cleanupCtx, temporaryKBID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/evaluation.go",
+      "line": 566,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge(cleanupCtx,"
+    },
+    {
+      "file": "internal/application/service/evaluation.go",
+      "line": 580,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := e.knowledgeBaseService.DeleteKnowledgeBase(cleanupCtx, knowledgeBaseID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/evaluation_runs.go",
+      "line": 714,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge(cleanup, e.knowledgeService, row.KBID, ids); err != nil {"
+    },
+    {
+      "file": "internal/application/service/evaluation_runs.go",
+      "line": 720,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := e.knowledgeBaseService.DeleteKnowledgeBase(cleanup, row.KBID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/extract.go",
+      "line": 820,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkService.GetRepository().DeleteChunks(ctx, resources.knowledge.TenantID, chunkIDs); err != nil {"
+    },
+    {
+      "file": "internal/application/service/feishu_batch_parser_retry.go",
+      "line": 90,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err = s.db.WithContext(fresh).Unscoped().Model(&types.Chunk{})."
+    },
+    {
+      "file": "internal/application/service/file/backend_scoped.go",
+      "line": 108,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *backendScopedFileService) DeleteFile(ctx context.Context, path string) error {"
+    },
+    {
+      "file": "internal/application/service/file/backend_scoped.go",
+      "line": 113,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "return s.inner.DeleteFile(ctx, p)"
+    },
+    {
+      "file": "internal/application/service/file/cos.go",
+      "line": 149,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *cosFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/dummy.go",
+      "line": 43,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *DummyFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/ks3.go",
+      "line": 298,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *ks3FileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/local.go",
+      "line": 137,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *localFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/minio.go",
+      "line": 165,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *minioFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/obs.go",
+      "line": 233,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *obsFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/oss.go",
+      "line": 329,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *ossFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/resource_catalog.go",
+      "line": 81,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.inner.DeleteFile(ctx, physical)"
+    },
+    {
+      "file": "internal/application/service/file/resource_catalog.go",
+      "line": 103,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.DeleteFile(ctx, ref)"
+    },
+    {
+      "file": "internal/application/service/file/resource_catalog.go",
+      "line": 153,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *resourceCatalogFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/resource_catalog.go",
+      "line": 158,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.inner.DeleteFile(ctx, physical); err != nil {"
+    },
+    {
+      "file": "internal/application/service/file/resource_catalog.go",
+      "line": 187,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.DeleteFile(ctx, ref)"
+    },
+    {
+      "file": "internal/application/service/file/s3.go",
+      "line": 286,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *s3FileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/file/tos.go",
+      "line": 305,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *tosFileService) DeleteFile(ctx context.Context, filePath string) error {"
+    },
+    {
+      "file": "internal/application/service/knowledge_clone_move.go",
+      "line": 198,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := svc.DeleteFile(ctx, p); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_clone_move.go",
+      "line": 299,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if cleanupErr := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, dst.TenantID, dst.ID); cleanupErr != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_clone_move.go",
+      "line": 773,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunks(ctx, dstKB.TenantID, chunksToDelete); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_clone_move.go",
+      "line": 1377,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.repo.DeleteKnowledgeTagRelations(ctx, knowledge.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_clone_move.go",
+      "line": 1411,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := s.cleanupKnowledgeResources(ctx, &cleanup); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_clone_move.go",
+      "line": 1414,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.repo.DeleteKnowledgeTagRelations(ctx, knowledge.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_create.go",
+      "line": 342,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if deleteErr := fileSvc.DeleteFile(ctx, filePath); deleteErr != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 101,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "func deleteExtractedImages("
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 116,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := fileSvc.DeleteFile(ctx, url); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 123,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *knowledgeService) DeleteKnowledge(ctx context.Context, id string) error {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 254,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.wikiService.DeletePage(ctx, kbID, page.Slug); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 435,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *knowledgeService) DeleteKnowledgeList(ctx context.Context, ids []string) error {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 580,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.repo.DeleteKnowledgeTagRelations(ctx, knowledgeID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 589,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.repo.DeleteKnowledgeList(ctx, tenantInfo.ID, ids); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 598,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := fSvc.DeleteFile(ctx, knowledge.FilePath); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 611,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "deleteExtractedImages(ctx, fSvc, knowledgeResourceOwners(s.resourceCatalog, kbKnowledgeIDs[kbID]...), urls)"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 650,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "func (s *knowledgeService) cleanupKnowledgeResources(ctx context.Context, knowledge *types.Knowledge) error {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 698,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, knowledge.TenantID, knowledge.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 706,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "deleteExtractedImages(ctx, fileSvc, knowledgeResourceOwners(s.resourceCatalog, knowledge.ID), imageURLs)"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete.go",
+      "line": 781,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.DeleteKnowledgeList(ctx, ids); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_delete_plan.go",
+      "line": 36,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "func deleteReferencedKnowledge("
+    },
+    {
+      "file": "internal/application/service/knowledge_delete_plan.go",
+      "line": 71,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "return svc.DeleteKnowledgeList(withKnowledgeCleanup(ctx, tenant, bindings), remaining)"
+    },
+    {
+      "file": "internal/application/service/knowledge_dispatch.go",
+      "line": 62,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = fileSvc.DeleteFile(readCtx, k.FilePath)"
+    },
+    {
+      "file": "internal/application/service/knowledge_faq.go",
+      "line": 222,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if delErr := s.chunkService.DeleteChunk(ctx, chunk.ID); delErr != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_faq.go",
+      "line": 1291,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkService.DeleteChunk(ctx, chunk.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_faq_import.go",
+      "line": 1440,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunks(ctx, tenantID, chunkIDsToDelete); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_faq_import.go",
+      "line": 1719,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.fileSvc.DeleteFile(ctx, entriesURL); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_faq_import.go",
+      "line": 2497,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.fileSvc.DeleteFile(ctx, payload.EntriesURL); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_folder_explicit.go",
+      "line": 81,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *knowledgeService) DeleteKnowledgeFolder(ctx context.Context, kbID, path string) error {"
+    },
+    {
+      "file": "internal/application/service/knowledge_folder_explicit.go",
+      "line": 99,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "return knowledgeFolderError(s.repo.DeleteKnowledgeFolder(ctx, kb.TenantID, kbID, path))"
+    },
+    {
+      "file": "internal/application/service/knowledge_process.go",
+      "line": 489,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, knowledge.TenantID, knowledge.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_process.go",
+      "line": 830,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, knowledge.TenantID, knowledge.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_process.go",
+      "line": 863,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, knowledge.TenantID, knowledge.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_process.go",
+      "line": 904,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, knowledge.TenantID, knowledge.ID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_process.go",
+      "line": 3112,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := s.cleanupKnowledgeResources(ctx, existing); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_process.go",
+      "line": 3946,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := s.cleanupKnowledgeResources(ctx, knowledge); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_replace.go",
+      "line": 221,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := oldFileSvc.DeleteFile(cleanupCtx, existing.FilePath); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_replace.go",
+      "line": 252,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := fileSvc.DeleteFile(ctx, filePath); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledge_transfer.go",
+      "line": 352,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge(ctx, s, target.ID, plan.remove); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledgebase.go",
+      "line": 759,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *knowledgeBaseService) DeleteKnowledgeBase(ctx context.Context, id string) error {"
+    },
+    {
+      "file": "internal/application/service/knowledgebase.go",
+      "line": 791,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err = s.repo.DeleteKnowledgeBase(ctx, id)"
+    },
+    {
+      "file": "internal/application/service/knowledgebase.go",
+      "line": 1041,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunksByKnowledgeID(ctx, tenantID, knowledgeID); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledgebase.go",
+      "line": 1052,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.fileSvc.DeleteFile(ctx, knowledge.FilePath); err != nil {"
+    },
+    {
+      "file": "internal/application/service/knowledgebase.go",
+      "line": 1058,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "deleteExtractedImages(ctx, s.fileSvc, knowledgeResourceOwners(s.resourceCatalog, knowledgeIDs...), imageURLs)"
+    },
+    {
+      "file": "internal/application/service/knowledgebase.go",
+      "line": 1082,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.kgRepo.DeleteKnowledgeList(ctx, tenantID, knowledgeIDs); err != nil {"
+    },
+    {
+      "file": "internal/application/service/message.go",
+      "line": 449,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge(ctx, s.knowService, \"\", []string{knowledgeID}); err != nil {"
+    },
+    {
+      "file": "internal/application/service/message.go",
+      "line": 469,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge(ctx, s.knowService, \"\", knowledgeIDs); err != nil {"
+    },
+    {
+      "file": "internal/application/service/portal_mcp.go",
+      "line": 216,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *PortalMCPKnowledge) ReadDocument(ctx context.Context, id string) ([]PortalMCPHit, error) {"
+    },
+    {
+      "file": "internal/application/service/portal_mcp.go",
+      "line": 544,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *PortalMCPKnowledge) Search("
+    },
+    {
+      "file": "internal/application/service/portal_mcp.go",
+      "line": 558,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *PortalMCPKnowledge) SearchPattern("
+    },
+    {
+      "file": "internal/application/service/portal_mcp_wiki.go",
+      "line": 86,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *PortalMCPKnowledge) PersonalWiki("
+    },
+    {
+      "file": "internal/application/service/portal_mcp_wiki.go",
+      "line": 96,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *PortalMCPKnowledge) PersonalWikiCursor(ctx context.Context, operation, query, kb, slug string,"
+    },
+    {
+      "file": "internal/application/service/portal_mcp_wiki.go",
+      "line": 111,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *PortalMCPKnowledge) personalWiki(ctx context.Context, operation, query, kb, slug string,"
+    },
+    {
+      "file": "internal/application/service/session.go",
+      "line": 515,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge(bgCtx, s.knowledgeService, \"\", knowledgeIDs); err != nil {"
+    },
+    {
+      "file": "internal/application/service/session.go",
+      "line": 596,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge(bgCtx, s.knowledgeService, \"\", knowledgeIDs); err != nil {"
+    },
+    {
+      "file": "internal/application/service/session.go",
+      "line": 666,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if err := deleteReferencedKnowledge("
+    },
+    {
+      "file": "internal/application/service/tag.go",
+      "line": 280,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "deletedIDs, err := s.chunkRepo.DeleteChunksByTagID(ctx, tenantID, tag.KnowledgeBaseID, tag.ID, excludeIDs)"
+    },
+    {
+      "file": "internal/application/service/temporary_document.go",
+      "line": 207,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.fileService.DeleteFile(ctx, resourceRef)"
+    },
+    {
+      "file": "internal/application/service/temporary_document.go",
+      "line": 213,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.fileService.DeleteFile(ctx, resourceRef)"
+    },
+    {
+      "file": "internal/application/service/temporary_document.go",
+      "line": 338,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.fileService.DeleteFile(ctx, ref.URL)"
+    },
+    {
+      "file": "internal/application/service/temporary_document.go",
+      "line": 340,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.fileService.DeleteFile(ctx, document.ResourceRef)"
+    },
+    {
+      "file": "internal/application/service/tenant.go",
+      "line": 83,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.repo.DeleteTenant(ctx, tenant.ID)"
+    },
+    {
+      "file": "internal/application/service/tenant.go",
+      "line": 184,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *tenantService) DeleteTenant(ctx context.Context, id uint64) error {"
+    },
+    {
+      "file": "internal/application/service/tenant.go",
+      "line": 209,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "err = s.repo.DeleteTenant(ctx, id)"
+    },
+    {
+      "file": "internal/application/service/tenant_sandbox_config.go",
+      "line": 1516,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := fs.DeleteFile(ctx, ref); err != nil {"
+    },
+    {
+      "file": "internal/application/service/tenant_skill_remove.go",
+      "line": 568,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := fs.DeleteFile(ctx, bundleRef); err != nil {"
+    },
+    {
+      "file": "internal/application/service/user.go",
+      "line": 240,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if rollbackErr := s.tenantService.DeleteTenant(ctx, createdTenant.ID); rollbackErr != nil {"
+    },
+    {
+      "file": "internal/application/service/user.go",
+      "line": 260,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.userRepo.DeleteUser(ctx, user.ID)"
+    },
+    {
+      "file": "internal/application/service/user.go",
+      "line": 261,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = s.tenantService.DeleteTenant(ctx, createdTenant.ID)"
+    },
+    {
+      "file": "internal/application/service/user.go",
+      "line": 874,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *userService) DeleteUser(ctx context.Context, id string) error {"
+    },
+    {
+      "file": "internal/application/service/user.go",
+      "line": 875,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "return s.userRepo.DeleteUser(ctx, id)"
+    },
+    {
+      "file": "internal/application/service/web_search_state.go",
+      "line": 124,
+      "kinds": [
+        "internal_cleanup"
+      ],
+      "code": "if delErr := deleteReferencedKnowledge(ctx, s.knowledgeService, state.KBID, []string{kid}); delErr != nil {"
+    },
+    {
+      "file": "internal/application/service/web_search_state.go",
+      "line": 130,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if delErr := s.knowledgeBaseService.DeleteKnowledgeBase(ctx, state.KBID); delErr != nil {"
+    },
+    {
+      "file": "internal/application/service/wiki_lint.go",
+      "line": 408,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.wikiService.DeletePage(ctx, kbID, page.Slug); err == nil {"
+    },
+    {
+      "file": "internal/application/service/wiki_page.go",
+      "line": 417,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (s *wikiPageService) DeletePage(ctx context.Context, kbID string, slug string) error {"
+    },
+    {
+      "file": "internal/application/service/wiki_page.go",
+      "line": 1518,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.chunkRepo.DeleteChunk(ctx, page.TenantID, chunkID); err != nil {"
+    },
+    {
+      "file": "internal/handler/auth_register_by_invite.go",
+      "line": 202,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = h.userService.DeleteUser(ctx, user.ID)"
+    },
+    {
+      "file": "internal/handler/auth_register_by_invite.go",
+      "line": 216,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = h.userService.DeleteUser(ctx, user.ID)"
+    },
+    {
+      "file": "internal/handler/chunk.go",
+      "line": 385,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (h *ChunkHandler) DeleteChunk(c *gin.Context) {"
+    },
+    {
+      "file": "internal/handler/chunk.go",
+      "line": 395,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := h.service.DeleteChunk(ctx, chunk.ID); err != nil {"
+    },
+    {
+      "file": "internal/handler/chunk.go",
+      "line": 419,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (h *ChunkHandler) DeleteChunksByKnowledgeID(c *gin.Context) {"
+    },
+    {
+      "file": "internal/handler/chunk.go",
+      "line": 430,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := h.service.DeleteChunksByKnowledgeID(ctx, knowledgeID); err != nil {"
+    },
+    {
+      "file": "internal/handler/knowledge.go",
+      "line": 1740,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {"
+    },
+    {
+      "file": "internal/handler/knowledge_folder_explicit.go",
+      "line": 88,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (h *KnowledgeHandler) DeleteKnowledgeFolder(c *gin.Context) {"
+    },
+    {
+      "file": "internal/handler/knowledge_folder_explicit.go",
+      "line": 100,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := h.kgService.DeleteKnowledgeFolder(ctx, kbID, path); err != nil {"
+    },
+    {
+      "file": "internal/handler/knowledgebase.go",
+      "line": 892,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (h *KnowledgeBaseHandler) DeleteKnowledgeBase(c *gin.Context) {"
+    },
+    {
+      "file": "internal/handler/knowledgebase.go",
+      "line": 914,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := h.service.DeleteKnowledgeBase(ctx, id); err != nil {"
+    },
+    {
+      "file": "internal/handler/session/artifact_storage.go",
+      "line": 89,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := fileService.DeleteFile(blobCtx, ref.URL); err != nil {"
+    },
+    {
+      "file": "internal/handler/tenant.go",
+      "line": 384,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if delErr := h.service.DeleteTenant(ctx, createdTenant.ID); delErr != nil {"
+    },
+    {
+      "file": "internal/handler/tenant.go",
+      "line": 425,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if delErr := h.service.DeleteTenant(ctx, createdTenant.ID); delErr != nil {"
+    },
+    {
+      "file": "internal/handler/tenant.go",
+      "line": 451,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "_ = h.service.DeleteTenant(ctx, createdTenant.ID)"
+    },
+    {
+      "file": "internal/handler/tenant.go",
+      "line": 1134,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (h *TenantHandler) DeleteTenant(c *gin.Context) {"
+    },
+    {
+      "file": "internal/handler/tenant.go",
+      "line": 1148,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := h.service.DeleteTenant(ctx, id); err != nil {"
+    },
+    {
+      "file": "internal/handler/wiki_page.go",
+      "line": 747,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "func (h *WikiPageHandler) DeletePage(c *gin.Context) {"
+    },
+    {
+      "file": "internal/handler/wiki_page.go",
+      "line": 764,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := h.wikiService.DeletePage(ctx, kbID, slug); err != nil {"
+    },
+    {
+      "file": "internal/mcpserver/personal_documents.go",
+      "line": 15,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func personalSearchDocumentsTool() mcp.Tool {"
+    },
+    {
+      "file": "internal/mcpserver/personal_metadata.go",
+      "line": 31,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func personalGetKnowledgeBaseTool() mcp.Tool {"
+    },
+    {
+      "file": "internal/mcpserver/personal_search_work.go",
+      "line": 18,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func newPersonalSearchWork(c config.PersonalMCPConcurrencyConfig) *personalAdmission {"
+    },
+    {
+      "file": "internal/mcpserver/personal_search_work.go",
+      "line": 23,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func personalNeedsSearchWork(tool string, targets []string) bool {"
+    },
+    {
+      "file": "internal/mcpserver/personal_search_work.go",
+      "line": 32,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *PersonalServer) acquireSearchWork(w http.ResponseWriter, r *http.Request, user string) (func(), bool) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_ask.go",
+      "line": 62,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) handleAsk(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_ask.go",
+      "line": 129,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) resolveAskAgent(ctx context.Context, ep *types.MCPEndpoint) (*types.CustomAgent, error) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_ask.go",
+      "line": 149,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) resolveAskKnowledgeBases("
+    },
+    {
+      "file": "internal/mcpserver/tools_ask.go",
+      "line": 185,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) resolveAskSession("
+    },
+    {
+      "file": "internal/mcpserver/tools_ingest.go",
+      "line": 167,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := s.knowledgeService.DeleteKnowledge(ctx, existing.ID); err != nil {"
+    },
+    {
+      "file": "internal/mcpserver/tools_retrieve.go",
+      "line": 145,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) handleSearchKnowledge(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_retrieve.go",
+      "line": 173,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) runSearchKnowledge("
+    },
+    {
+      "file": "internal/mcpserver/tools_retrieve.go",
+      "line": 179,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) runSearchKnowledgeWithFilter("
+    },
+    {
+      "file": "internal/mcpserver/tools_retrieve.go",
+      "line": 204,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) handleGrepChunks(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_retrieve.go",
+      "line": 348,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) handleReadDocument(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_wiki.go",
+      "line": 20,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func wikiSearchTool() mcp.Tool {"
+    },
+    {
+      "file": "internal/mcpserver/tools_wiki.go",
+      "line": 36,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func wikiReadPageTool() mcp.Tool {"
+    },
+    {
+      "file": "internal/mcpserver/tools_wiki.go",
+      "line": 94,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) handleWikiSearch(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_wiki.go",
+      "line": 136,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) handleWikiReadPage(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {"
+    },
+    {
+      "file": "internal/mcpserver/tools_wiki.go",
+      "line": 161,
+      "kinds": [
+        "mcp_reads"
+      ],
+      "code": "func (s *Server) handleWikiIndex(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {"
+    },
+    {
+      "file": "internal/types/builtin_models_config.go",
+      "line": 151,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "lookupErr := db.WithContext(ctx).Unscoped()."
+    },
+    {
+      "file": "internal/types/chunk.go",
+      "line": 243,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "if err := tx.Unscoped().Model(&Chunk{}).Select(\"MAX(seq_id)\").Scan(&maxSeqID).Error; err != nil {"
+    },
+    {
+      "file": "internal/types/interfaces/chunk.go",
+      "line": 106,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteChunk(ctx context.Context, tenantID uint64, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/chunk.go",
+      "line": 108,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteChunks(ctx context.Context, tenantID uint64, ids []string) error"
+    },
+    {
+      "file": "internal/types/interfaces/chunk.go",
+      "line": 110,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteChunksByKnowledgeID(ctx context.Context, tenantID uint64, knowledgeID string) error"
+    },
+    {
+      "file": "internal/types/interfaces/chunk.go",
+      "line": 125,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteChunksByTagID(ctx context.Context, tenantID uint64, kbID string, tagID string, excludeIDs []string) ([]string, error)"
+    },
+    {
+      "file": "internal/types/interfaces/chunk.go",
+      "line": 198,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteChunk(ctx context.Context, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/chunk.go",
+      "line": 200,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteChunks(ctx context.Context, ids []string) error"
+    },
+    {
+      "file": "internal/types/interfaces/chunk.go",
+      "line": 202,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteChunksByKnowledgeID(ctx context.Context, knowledgeID string) error"
+    },
+    {
+      "file": "internal/types/interfaces/file.go",
+      "line": 25,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteFile(ctx context.Context, filePath string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 92,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeFolder(ctx context.Context, kbID, path string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 105,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledge(ctx context.Context, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 108,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeList(ctx context.Context, ids []string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 266,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledge(ctx context.Context, tenantID uint64, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 267,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeList(ctx context.Context, tenantID uint64, ids []string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 296,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeFolder(ctx context.Context, tenantID uint64, kbID, path string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 297,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeFolders(ctx context.Context, tenantID uint64, kbID string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 368,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "HardDeleteKnowledge(ctx context.Context, tenantID uint64, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 370,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "HardDeleteKnowledgeList(ctx context.Context, tenantID uint64, ids []string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledge.go",
+      "line": 389,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeTagRelations(ctx context.Context, knowledgeID string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledgebase.go",
+      "line": 83,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeBase(ctx context.Context, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/knowledgebase.go",
+      "line": 219,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteKnowledgeBase(ctx context.Context, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/tenant.go",
+      "line": 25,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteTenant(ctx context.Context, id uint64) error"
+    },
+    {
+      "file": "internal/types/interfaces/tenant.go",
+      "line": 60,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteTenant(ctx context.Context, id uint64) error"
+    },
+    {
+      "file": "internal/types/interfaces/user.go",
+      "line": 41,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteUser(ctx context.Context, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/user.go",
+      "line": 152,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeleteUser(ctx context.Context, id string) error"
+    },
+    {
+      "file": "internal/types/interfaces/wiki_page.go",
+      "line": 56,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "DeletePage(ctx context.Context, kbID string, slug string) error"
+    },
+    {
+      "file": "internal/types/tag.go",
+      "line": 43,
+      "kinds": [
+        "destructive"
+      ],
+      "code": "tx.Unscoped().Model(&KnowledgeTag{})."
+    }
+  ]
+}
