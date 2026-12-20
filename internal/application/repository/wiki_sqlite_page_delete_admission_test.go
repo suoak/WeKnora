@@ -147,7 +147,9 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 				}
 			}
 			var live int64
-			require.NoError(t, db.Table("wiki_pages").Where("id=? AND deleted_at IS NULL", page.ID).Count(&live).Error)
+			// Persistence metadata only: ordinary ORM correctly hides affected
+			// rows and cannot establish whether a rejected mutation rolled back.
+			require.NoError(t, db.Raw("SELECT count(*) FROM wiki_pages WHERE id=? AND deleted_at IS NULL", page.ID).Scan(&live).Error)
 			if mode == "healthy" {
 				require.Zero(t, live)
 			} else {
