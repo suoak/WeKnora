@@ -70,7 +70,11 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 			case "etag":
 				expected.Content += "STALE"
 			case "history":
-				require.NoError(t, db.Exec("UPDATE wiki_page_revisions SET edit_source=? WHERE page_id=?", types.WikiEditSourceUser, page.ID).Error)
+				// Existing retained history is immutable. Add adversarial authored
+				// evidence rather than rewriting a protected historical row.
+				require.NoError(t, db.Create(&types.WikiPageRevision{ID: "authored-delete-control", PageID: page.ID, TenantID: page.TenantID,
+					KnowledgeBaseID: page.KnowledgeBaseID, Slug: page.Slug, Version: 99, EditSource: types.WikiEditSourceUser,
+					EditorID: "owner", Content: "AUTHORED_CONTROL"}).Error)
 			case "manual":
 				require.NoError(t, db.Exec("UPDATE wiki_pages SET last_edit_source=?,last_editor_id='owner' WHERE id=?", types.WikiEditSourceUser, page.ID).Error)
 			case "cancel":
@@ -123,12 +127,12 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 				}
 				return nil
 			})
-			if mode == "healthy" {
+			if mode == "healthy" || mode == "inherited_output" {
 				require.NoError(t, err)
 				require.Equal(t, 1, called)
 			} else {
 				require.Error(t, err)
-				if strings.HasPrefix(mode, "final_") || strings.HasPrefix(mode, "callback_error") || mode == "inherited_output" {
+				if strings.HasPrefix(mode, "final_") || strings.HasPrefix(mode, "callback_error") {
 					require.Equal(t, 1, called)
 				} else {
 					require.Zero(t, called)
@@ -150,7 +154,7 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 			// Persistence metadata only: ordinary ORM correctly hides affected
 			// rows and cannot establish whether a rejected mutation rolled back.
 			require.NoError(t, db.Raw("SELECT count(*) FROM wiki_pages WHERE id=? AND deleted_at IS NULL", page.ID).Scan(&live).Error)
-			if mode == "healthy" {
+			if mode == "healthy" || mode == "inherited_output" {
 				require.Zero(t, live)
 			} else {
 				require.EqualValues(t, 1, live, "all denied mutations must rollback")
@@ -223,6 +227,15 @@ func TestWikiSQLiteDeleteGenuineStagedEpochBinding(t *testing.T) {
 					}
 					observed = types.CheckWikiMetadataStagedSourceEpochs(view, current, versions, epochs)
 					return observed
+				}
+				if mode == "inherited_output" {
+					// The pre-existing exact canonical protected snapshot can remain a
+					// valid observation after soft deletion. It must not be erased:
+					// an epoch-only change must still invalidate that ORIGINAL ledger.
+					require.NoError(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
+					require.NoError(t, db.Exec("UPDATE document_access_epochs SET generation=generation+1 WHERE knowledge_id='b'").Error)
+					require.Error(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
+					require.NoError(t, types.CheckLegacyReadScope(db.WithContext(wikiDeleteFixtureWeb())))
 				}
 				prepared, err := types.PrepareWikiAssetMetadataRead(tx.WithContext(types.WithWikiMetadataWriteRead(scoped)).Model(&types.WikiPage{}).Where("id=? AND tenant_id=? AND knowledge_base_id=?", page.ID, page.TenantID, page.KnowledgeBaseID), "wiki_pages", ordinary, ordinary)
 				if err != nil {
