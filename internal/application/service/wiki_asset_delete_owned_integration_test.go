@@ -116,6 +116,13 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		}
 		holdsBefore := count("knowledge_asset_wiki_holds", "page_id=?", targetID)
 		require.Positive(t, holdsBefore)
+		chunkCount := func() int64 {
+			t.Helper()
+			var n int64
+			require.NoError(t, db.Raw("SELECT count(*) FROM chunks WHERE id=?", "wp-"+targetID).Scan(&n).Error)
+			return n
+		}
+		require.EqualValues(t, 1, chunkCount(), "actual retrieval chunk must exist before deletion")
 		var revisionsBefore int64
 		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&revisionsBefore).Error)
 		require.Positive(t, revisionsBefore)
@@ -129,6 +136,7 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 			require.EqualValues(t, 1, live)
 			require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&history).Error)
 			require.Equal(t, revisionsBefore, history)
+			require.EqualValues(t, 1, chunkCount())
 			linked, readErr := pages.GetPageBySlug(web(), kb, neighborSlug)
 			require.NoError(t, readErr)
 			require.Contains(t, linked.InLinks, targetSlug)
@@ -139,7 +147,7 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		linked, err = pages.GetPageBySlug(web(), kb, neighborSlug)
 		require.NoError(t, err)
 		require.NotContains(t, linked.InLinks, targetSlug)
-		require.Zero(t, count("chunks", "id=?", "wp-"+targetID), "real chunk repository must remove synced retrieval chunk")
+		require.Zero(t, chunkCount(), "real chunk repository must remove synced retrieval chunk")
 		require.Equal(t, holdsBefore, count("knowledge_asset_wiki_holds", "page_id=?", targetID))
 		var retained int64
 		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&retained).Error)
@@ -152,6 +160,7 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		require.Equal(t, "other-current", currentSource.ID)
 		var denied types.Knowledge
 		require.Error(t, db.WithContext(web()).First(&denied, "id=?", source.ID).Error)
-		require.Empty(t, denied.Content)
+		require.Empty(t, denied.ID)
+		require.Empty(t, denied.Title)
 	})
 }
