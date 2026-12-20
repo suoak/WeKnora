@@ -811,6 +811,12 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		}
 		candidateProjection = true
 	}
+	if phase, present := ctx.Value(pgGenerationMetadataKey{}).(*pgGenerationMetadataPhase); present {
+		if !phase.matches(db, page) {
+			return ErrAssetNotVisible
+		}
+		candidateProjection = true
+	}
 	if assetSourceProjectionRequired(db) && !candidateProjection {
 		sources = sources.Where(legacySourceKBReadExpression(db.Statement.Context,
 			clause.Column{Table: "k", Name: "knowledge_base_id"}))

@@ -128,6 +128,9 @@ func VerifyWikiGenerationMetadata(query, originalSourceDB *gorm.DB, page *WikiPa
 		query.Statement.SkipHooks || originalSourceDB.Statement.SkipHooks || !nativeWikiGenerationMetadataOwnerValid(nativeOwner) {
 		return ErrAssetNotVisible
 	}
+	if query.Config != nil && query.Dialector != nil && query.Name() == "postgres" {
+		return verifyPGWikiGenerationMetadata(query, originalSourceDB, page, nativeOwner)
+	}
 	ctx := query.Statement.Context
 	owner, ok := ctx.Value(wikiMetadataSnapshotKey{}).(*wikiMetadataSnapshot)
 	if !ok || !owner.owns(query) || !owner.owns(originalSourceDB) || !LegacyReadGuardsEnabled(query) ||

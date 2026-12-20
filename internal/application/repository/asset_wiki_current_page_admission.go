@@ -248,7 +248,7 @@ func (c *wikiSelectedCapture) verify(page *types.WikiPage, allowed map[string]bo
 			if unresolved != 0 {
 				return originalErr
 			}
-			owner := &nativeWikiGenerationMetadataOwner{capture: c, root: page}
+			owner := newNativeWikiGenerationMetadataOwner(c, page)
 			if err := checkSettledGeneratedWikiMetadata(c.db, page, owner); err != nil {
 				return err
 			}
@@ -308,7 +308,11 @@ func (c *wikiSelectedCapture) verify(page *types.WikiPage, allowed map[string]bo
 		// Row/hold/private/lifecycle/metadata and independent parents were just
 		// proved in the synchronous compositor. Retain the ordinary full source
 		// verifier, including non-index nonempty refs, on ORIGINAL authority.
-		err = verifyWikiSourceProof(c.db, page, fresh, false, allowed)
+		if c.db.Name() == "postgres" {
+			err = verifyWikiSourceProofWithSealReader(c.db, page, fresh, false, allowed, readPGBrowserCandidateSeal)
+		} else {
+			err = verifyWikiSourceProof(c.db, page, fresh, false, allowed)
+		}
 	} else {
 		err = func() error {
 			defer active.Store(false) // before ANY original-context revalidation, including panic
@@ -363,7 +367,7 @@ func (c *wikiSelectedCapture) recheck(a *wikiSelectedAdmission) error {
 			return err
 		}
 		if affected {
-			owner := &nativeWikiGenerationMetadataOwner{capture: c, root: a.page}
+			owner := newNativeWikiGenerationMetadataOwner(c, a.page)
 			if err := checkSettledGeneratedWikiMetadata(c.db, a.page, owner); err != nil {
 				return err
 			}

@@ -11,9 +11,12 @@ import (
 )
 
 // Constructed only at the settled-generated repair branch and the matching
-// private capture verify/recheck boundaries. Never returned, registered,
+// private capture verify/recheck boundaries, and independently reached PG
+// persisted parents. Never returned, registered,
 // installed in context, or accepted from request/model data.
 type nativeWikiGenerationMetadataOwner struct {
+	self        *nativeWikiGenerationMetadataOwner
+	pg          *wikiPGGenerationOwnerState
 	capture     *wikiSelectedCapture
 	root        *types.WikiPage
 	rootDigest  string
@@ -23,6 +26,9 @@ type nativeWikiGenerationMetadataOwner struct {
 }
 
 func (o *nativeWikiGenerationMetadataOwner) RevalidateWikiGenerationMetadata(budgetDB *gorm.DB, page *types.WikiPage, versions map[string]string) (result error) {
+	if budgetDB != nil && budgetDB.Config != nil && budgetDB.Dialector != nil && budgetDB.Name() == "postgres" {
+		return o.revalidatePGGenerationMetadata(budgetDB, page, versions)
+	}
 	if o == nil || !o.active.Load() || o.capture == nil || o.root == nil ||
 		budgetDB == nil || budgetDB.Statement == nil || budgetDB.Statement.Context == nil || page == nil {
 		return types.ErrAssetNotVisible

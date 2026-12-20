@@ -42,6 +42,9 @@ ORDER BY h.trash_record_id,h.knowledge_id`, page.TenantID, page.ID).Scan(&holds)
 // restart. Bind that proof to the existing generation transaction; no selected
 // context or receipt escapes the snapshot's final source/authority checks.
 func checkSettledGeneratedWikiMetadata(tx *gorm.DB, page *types.WikiPage, owner *nativeWikiGenerationMetadataOwner) error {
+	if tx != nil && tx.Config != nil && tx.Dialector != nil && tx.Name() == "postgres" {
+		return checkPGSettledGeneratedWikiMetadata(tx, page, owner)
+	}
 	if owner == nil || owner.capture == nil || !wikiSamePool(tx.Statement.ConnPool, owner.capture.db.Statement.ConnPool) {
 		return ErrWikiMCPUnverified
 	}
@@ -92,8 +95,8 @@ func captureAssetWikiRepair(tx *gorm.DB, page *types.WikiPage, proof *wikiGenera
 		}
 		if affected {
 			var err error
-			if tx.Name() == "sqlite" && page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == "" {
-				owner := &nativeWikiGenerationMetadataOwner{capture: capture, root: page}
+			if (tx.Name() == "sqlite" || tx.Name() == "postgres") && page.LastEditSource == types.WikiEditSourcePipeline && page.LastEditorID == "" {
+				owner := newNativeWikiGenerationMetadataOwner(capture, page)
 				err = checkSettledGeneratedWikiMetadata(tx, page, owner)
 			} else {
 				err = types.CheckWikiAssetMetadataAttestation(tx, page)
