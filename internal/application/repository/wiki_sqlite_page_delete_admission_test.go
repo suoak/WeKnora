@@ -97,7 +97,7 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 					cancel()
 				}
 				if mode == "final_operational" {
-					return tx.AddError(failure).Error
+					return tx.AddError(failure)
 				}
 				if strings.HasPrefix(mode, "final_") {
 					mutate(tx, strings.TrimPrefix(mode, "final_"))
