@@ -294,7 +294,7 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				require.NoError(t, db.First(&sibling, "id=?", healthy.ID).Error)
 				// Unrelated C obtains a normal current proof and can publish while
 				// this page's routing remains unsupported; it is never used as B.
-				addWikiSelectionDocument(t, db, "healthy-c", "web", "completed", "enabled")
+				addWikiSelectionDocumentFrom(t, db, "other-current", "healthy-c", "web", "completed", "enabled")
 				c, err := svc.personalWikiProofContext(ctx, "public-two", "healthy-c")
 				require.NoError(t, err)
 				trace, _ := repository.StartWikiInputTrace(c, "healthy-c")
@@ -448,7 +448,14 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 					"verified Wiki page scope cannot return the revoked source body")
 				require.NoError(t, types.CheckLegacyReadScope(db.WithContext(browser)))
 			} else {
-				require.NoError(t, db.First(&page, "id=?", old.ID).Error)
+				require.ErrorIs(t, db.First(&page, "id=?", old.ID).Error, gorm.ErrRecordNotFound,
+					"bare ORM cannot enroll affected current metadata")
+				visible, readErr := svc.wikiService.GetPageBySlug(
+					types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("A", 1))),
+					"public-two", old.Slug)
+				require.NoError(t, readErr)
+				require.Equal(t, old.ID, visible.ID)
+				page = *visible
 			}
 			require.Equal(t, types.StringArray{"other-current"}, page.SourceRefs)
 			require.Contains(t, page.Content, "CURRENT_B_ONLY_BODY")
@@ -840,7 +847,14 @@ func TestWikiAssetRepairHeldIndexRealFinalizeAndRetry(t *testing.T) {
 				require.ErrorIs(t, db.First(&visible, "id=?", index.ID).Error, gorm.ErrRecordNotFound)
 				return
 			}
-			require.NoError(t, db.First(&visible, "id=?", index.ID).Error)
+			require.ErrorIs(t, db.First(&visible, "id=?", index.ID).Error, gorm.ErrRecordNotFound,
+				"bare ORM cannot enroll affected current index metadata")
+			current, readErr := svc.wikiService.GetPageBySlug(
+				types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("A", 1))),
+				"public-two", index.Slug)
+			require.NoError(t, readErr)
+			require.Equal(t, index.ID, current.ID)
+			visible = *current
 			require.Equal(t, "NEW_INDEX_FROM_CURRENT_B", visible.Content)
 			require.Equal(t, types.StringArray{"other-current"}, visible.SourceRefs)
 			require.Equal(t, types.WikiPageStatusPublished, visible.Status)

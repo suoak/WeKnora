@@ -117,8 +117,15 @@ func TestWikiDocumentSelectionRetainsSkippedOperationAndRestoresExactRow(t *test
 
 func addWikiSelectionDocument(t *testing.T, db *gorm.DB, id, channel, status, enabled string) {
 	t.Helper()
+	addWikiSelectionDocumentFrom(t, db, "public-two-doc", id, channel, status, enabled)
+}
+
+// A fixture needing an independent source after Trash must clone an actually
+// current readable template; this does not hydrate retained source bodies.
+func addWikiSelectionDocumentFrom(t *testing.T, db *gorm.DB, templateID, id, channel, status, enabled string) {
+	t.Helper()
 	var doc types.Knowledge
-	require.NoError(t, db.First(&doc, "id='public-two-doc'").Error)
+	require.NoError(t, db.First(&doc, "id=?", templateID).Error)
 	doc.ID = id
 	doc.Channel = channel
 	doc.ParseStatus = status
