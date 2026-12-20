@@ -534,7 +534,12 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				require.Len(t, targets, 1)
 				require.ElementsMatch(t, []string{source.ID, "other-current"}, targets[0].Sources)
 				var current types.WikiPage
-				require.NoError(t, db.First(&current, "id=?", old.ID).Error)
+				currentReadContext, readErr := svc.wikiService.(*wikiPageService).VerifiedWikiBrowserReadContext(
+					types.WithLegacyReadScope(documentaccess.Web("A", 1)), "public-two")
+				require.NoError(t, readErr)
+				currentPage, readErr := svc.wikiService.GetPageBySlug(currentReadContext, "public-two", old.Slug)
+				require.NoError(t, readErr)
+				current = *currentPage
 				require.Contains(t, current.Content, "CURRENT_B_ONLY_BODY")
 				updates := reconcileWikiDerivedRefresh(
 					rejoin,
@@ -561,7 +566,12 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 				)
 				require.NoError(t, err)
 				require.True(t, changed)
-				require.NoError(t, db.First(&current, "id=?", old.ID).Error)
+				currentReadContext, readErr = svc.wikiService.(*wikiPageService).VerifiedWikiBrowserReadContext(
+					types.WithLegacyReadScope(documentaccess.Web("A", 1)), "public-two")
+				require.NoError(t, readErr)
+				currentPage, readErr = svc.wikiService.GetPageBySlug(currentReadContext, "public-two", old.Slug)
+				require.NoError(t, readErr)
+				current = *currentPage
 				require.Contains(t, current.Content, "FRESH_A_AND_B_AFTER_REAUTHORIZATION")
 				require.ElementsMatch(t, []string{source.ID, "other-current"}, current.SourceRefs)
 				require.Equal(t, types.StringArray{"RESTORED_CURRENT_ALIAS"}, current.Aliases)
