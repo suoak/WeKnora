@@ -238,7 +238,11 @@ func assertWikiAssetDeleteNativeSchema(t *testing.T, db *gorm.DB, phase string) 
 func TestWikiDeleteRevisionsNativeRetention(t *testing.T) {
 	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false")
 	db, ingest, held := wikiPublishedSourceFixtureSchema(t, true, nil, false, true)
+	// Reconciliation intentionally does no work without installed lifecycle guards.
+	db, guardErr := types.EnableAssetLifecycleGuards(db)
+	require.NoError(t, guardErr)
 	repo := repository.NewWikiPageRepository(db)
+	ingest.wikiService.(*wikiPageService).repo = repo
 	ctx := types.WithExecutionTenant(context.Background(), 1)
 	add := func(id, page string, tenant uint64, version int, source, editor string) {
 		t.Helper()
