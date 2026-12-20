@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -76,7 +77,13 @@ func TestWikiOriginalManagedChannelTuplePostgres(t *testing.T) {
 						require.NoError(t, json.Unmarshal(active.Manifest, &manifest))
 						manifest.Knowledge.FileHash += " republished-current-bytes"
 						for _, chunk := range manifest.Chunks {
+							previousID := chunk.ID
+							chunk.ID = uuid.NewString()
 							chunk.Content += " republished-current-bytes"
+							if header, ok := manifest.ChunkHeaders[previousID]; ok {
+								delete(manifest.ChunkHeaders, previousID)
+								manifest.ChunkHeaders[chunk.ID] = header
+							}
 						}
 						sum := sha256.Sum256([]byte(manifest.Knowledge.FileHash))
 						sourceHash = hex.EncodeToString(sum[:])
