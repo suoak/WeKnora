@@ -273,3 +273,57 @@ func TestWikiPGBrowserAffectedCandidateReceipt(t *testing.T) {
 		require.NoError(t, f.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return check(tx, ctx) }), "denied mutation rolls back; genuine receipt remains healthy")
 	})
 }
+
+// The actual installed final owner must recapture bounded provenance too,
+// independently of the earlier successful issuance and output read.
+func TestWikiPGBrowserFinalGuardSealGrowth(t *testing.T) {
+	f := wikiNativeManagedPublicationPG(t)
+	ctx := pgBrowserCandidateWeb(f)
+	rollback := errors.New("rollback final native seal growth")
+	reads, transported := 0, 0
+	grown, bounded := false, false
+	err := f.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		repo := NewWikiPageRepository(tx)
+		issued, err := BeginVerifiedWikiBrowserRead(ctx, repo, f.kb)
+		require.NoError(t, err, "actual native construction must succeed before the final guard fault")
+		current, err := repo.GetBySlug(issued, f.kb, f.root.Slug)
+		require.NoError(t, err, "real final owner baseline, not a forged owner/callback")
+		require.Equal(t, f.root.ID, current.ID)
+		require.Equal(t, f.root.Content, current.Content)
+		const before = "test:pg_browser_final_seal_growth"
+		const after = "test:pg_browser_final_seal_transport"
+		require.NoError(t, tx.Callback().Query().Before("gorm:query").Register(before, func(q *gorm.DB) {
+			if q.Statement.Table != "wiki_mcp_provenance" {
+				return
+			}
+			reads++
+			if reads != 1 {
+				return
+			}
+			changed := tx.Exec("UPDATE wiki_mcp_provenance SET source_versions=repeat(' ',262145)||source_versions WHERE page_id=?", f.root.ID)
+			require.NoError(t, changed.Error)
+			require.EqualValues(t, 1, changed.RowsAffected)
+			grown = true
+		}))
+		defer tx.Callback().Query().Remove(before)
+		require.NoError(t, tx.Callback().Query().After("gorm:query").Register(after, func(q *gorm.DB) {
+			if q.Statement.Table != "wiki_mcp_provenance" || reads != 1 {
+				return
+			}
+			if seal, ok := q.Statement.Dest.(*WikiMCPProvenance); ok {
+				transported = len(seal.SourceVersions)
+			}
+			bounded = errors.Is(q.Error, gorm.ErrRecordNotFound) && q.RowsAffected == 0
+		}))
+		defer tx.Callback().Query().Remove(after)
+		denied, err := repo.GetBySlug(issued, f.kb, f.root.Slug)
+		require.Error(t, err)
+		require.Nil(t, denied, "no output may survive final proof failure")
+		require.True(t, grown, "actual final owner must reach the provenance recapture")
+		require.Equal(t, 1, reads)
+		require.True(t, bounded, "full final recapture must refuse before hydration")
+		require.Zero(t, transported, "oversized provenance must not reach its destination")
+		return rollback
+	})
+	require.ErrorIs(t, err, rollback)
+}
