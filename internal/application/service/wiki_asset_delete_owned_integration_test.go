@@ -122,7 +122,7 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		chunkCount := func() int64 {
 			t.Helper()
 			var n int64
-			require.NoError(t, db.Raw("SELECT count(*) FROM chunks WHERE id=?", "wp-"+targetID).Scan(&n).Error)
+			require.NoError(t, db.Raw("SELECT count(*) FROM chunks WHERE id=? AND deleted_at IS NULL", "wp-"+targetID).Scan(&n).Error)
 			return n
 		}
 		require.EqualValues(t, 1, chunkCount(), "actual retrieval chunk must exist before deletion")
@@ -151,6 +151,9 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		require.NoError(t, err)
 		require.NotContains(t, linked.InLinks, targetSlug)
 		require.Zero(t, chunkCount(), "real chunk repository must remove synced retrieval chunk")
+		var softDeleted int64
+		require.NoError(t, db.Raw("SELECT count(*) FROM chunks WHERE id=? AND deleted_at IS NOT NULL", "wp-"+targetID).Scan(&softDeleted).Error)
+		require.EqualValues(t, 1, softDeleted, "normal chunk deletion retains the soft-deleted physical row")
 		require.Equal(t, holdsBefore, count("knowledge_asset_wiki_holds", "page_id=?", targetID))
 		var retained int64
 		require.NoError(t, db.Raw("SELECT count(*) FROM wiki_page_revisions WHERE page_id=?", targetID).Scan(&retained).Error)
