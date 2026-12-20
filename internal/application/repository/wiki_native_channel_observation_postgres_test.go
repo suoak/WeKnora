@@ -80,6 +80,7 @@ func TestWikiOriginalManagedChannelTuplePostgres(t *testing.T) {
 						}
 						sum := sha256.Sum256([]byte(manifest.Knowledge.FileHash))
 						sourceHash = hex.EncodeToString(sum[:])
+						manifest.Knowledge.FileHash = sourceHash
 					}
 					next, attempt, err := NewFeishuLegacyStore(f.db).Begin(publishCtx, &ds, &types.FetchedItem{
 						ExternalID: f.resource.ExternalID, UpdatedAt: updated.Add(time.Second),
@@ -90,6 +91,7 @@ func TestWikiOriginalManagedChannelTuplePostgres(t *testing.T) {
 					if mode == "genuine_republish" {
 						require.NotEqual(t, active.ID, attempt.ID)
 						store := NewFeishuLegacyStore(f.db)
+						require.Len(t, manifest.Knowledge.FileHash, 64, "knowledges.file_hash is VARCHAR(64); supply the republished source digest")
 						require.NoError(t, store.Prepare(publishCtx, &ds, attempt, manifest, [][]float32{{1, 0, 0}}))
 						receipt, err := store.Publish(publishCtx, &ds, attempt)
 						if err != nil {
