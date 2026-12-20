@@ -172,7 +172,15 @@ func (o *nativeWikiGenerationMetadataOwner) verifyParent(source, budget *gorm.DB
 			Version int
 			Bytes   int64
 		}
-		if err := source.Raw(`SELECT id,version,COALESCE(length(CAST(parent_slug AS BLOB)),0) AS bytes
+		if err := types.ReserveWikiMetadataSourceBytes(budget, 2*512); err != nil {
+			return err
+		}
+		// SQLite does not enforce VARCHAR length or INTEGER affinity. Return
+		// only bounded scalar headers; keep malformed matches as sentinel rows
+		// so a second malformed parent cannot disappear from duplicate checks.
+		if err := source.Raw(`SELECT CASE WHEN typeof(id)='text' AND length(CAST(id AS BLOB)) BETWEEN 1 AND 36 THEN id ELSE NULL END AS id,
+ CASE WHEN typeof(version)='integer' AND version BETWEEN 1 AND 2147483647 THEN version ELSE 0 END AS version,
+ COALESCE(length(CAST(parent_slug AS BLOB)),0) AS bytes
  FROM wiki_pages WHERE tenant_id=? AND knowledge_base_id=? AND slug=? AND deleted_at IS NULL LIMIT 2`,
 			o.root.TenantID, o.root.KnowledgeBaseID, slug).Scan(&headers).Error; err != nil {
 			return err

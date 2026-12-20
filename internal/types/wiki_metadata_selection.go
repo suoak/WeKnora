@@ -384,12 +384,22 @@ func wikiMetadataVerifyTreeMode(db *gorm.DB, page *WikiPage, proof *wikiSQLiteMe
 		ID    string
 		Bytes int64
 	}
-	if err := db.Raw(`SELECT id,`+wikiMetadataRawSizeSQL("parent")+` AS bytes FROM wiki_pages parent
+	parentID := "id"
+	if generation != nil {
+		if err := owner.budget.consume(db.Statement.Context, 0, 2*512, 0, 0); err != nil {
+			return err
+		}
+		parentID = `CASE WHEN typeof(parent.id)='text' AND length(CAST(parent.id AS BLOB)) BETWEEN 1 AND 36 THEN parent.id ELSE NULL END AS id`
+	}
+	if err := db.Raw(`SELECT `+parentID+`,`+wikiMetadataRawSizeSQL("parent")+` AS bytes FROM wiki_pages parent
  WHERE tenant_id=? AND knowledge_base_id=? AND slug=? AND deleted_at IS NULL AND (`+wikiMetadataJSONShapeSQL("parent")+`) LIMIT 2`,
 		page.TenantID, page.KnowledgeBaseID, page.ParentSlug).Scan(&headers).Error; err != nil {
 		return err
 	}
 	if len(headers) != 1 {
+		return ErrAssetNotVisible
+	}
+	if generation != nil && (headers[0].ID == "" || len(headers[0].ID) > 36) {
 		return ErrAssetNotVisible
 	}
 	encoded, err := wikiMetadataHexTransportBytes(headers[0].Bytes)
