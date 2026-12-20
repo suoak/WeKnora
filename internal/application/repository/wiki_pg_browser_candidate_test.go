@@ -56,11 +56,13 @@ func TestWikiPGBrowserCandidateNativeOwner(t *testing.T) {
 	if !healthy {
 		t.Fatal("native healthy boundary must pass before interpreting negative cases")
 	}
-	for _, mode := range []string{"copied", "expired", "wrong_pool", "wrong_page", "wrong_authority", "no_op", "promoted", "missing_seal", "source_revoked", "cancel", "operational"} {
+	for _, mode := range []string{"copied", "expired", "wrong_pool", "wrong_page", "wrong_authority", "no_op", "promoted", "missing_seal", "seal_growth", "source_revoked", "cancel", "operational"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(pgBrowserCandidateWeb(f))
 			defer cancel()
 			reached := false
+			provenanceReads, transportedBytes := 0, 0
+			boundedRefusal := false
 			failure := errors.New("native PG original-source operational failure")
 			err := f.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 				_, proof, err := selectWikiDocumentInputs(tx, f.kb, f.tenant)
@@ -100,6 +102,36 @@ func TestWikiPGBrowserCandidateNativeOwner(t *testing.T) {
 					if err := tx.Exec("DELETE FROM wiki_mcp_provenance WHERE page_id=?", page.ID).Error; err != nil {
 						return err
 					}
+				case "seal_growth":
+					const before = "test:pg_browser_candidate_seal_growth"
+					const after = "test:pg_browser_candidate_seal_transport"
+					require.NoError(t, tx.Callback().Query().Before("gorm:query").Register(before, func(q *gorm.DB) {
+						if q.Statement.Table != "wiki_mcp_provenance" {
+							return
+						}
+						provenanceReads++
+						if provenanceReads != 2 {
+							return
+						}
+						// Change the actual row after the first bounded read and just
+						// before the full verifier's recapture. The page lock alone
+						// does not freeze this provenance cell; no proof is fabricated.
+						changed := tx.Exec("UPDATE wiki_mcp_provenance SET source_versions=repeat(' ',262145)||source_versions WHERE page_id=?", page.ID)
+						require.NoError(t, changed.Error)
+						require.EqualValues(t, 1, changed.RowsAffected)
+						reached = true
+					}))
+					defer tx.Callback().Query().Remove(before)
+					require.NoError(t, tx.Callback().Query().After("gorm:query").Register(after, func(q *gorm.DB) {
+						if q.Statement.Table != "wiki_mcp_provenance" || provenanceReads != 2 {
+							return
+						}
+						if seal, ok := q.Statement.Dest.(*WikiMCPProvenance); ok {
+							transportedBytes = len(seal.SourceVersions)
+						}
+						boundedRefusal = errors.Is(q.Error, gorm.ErrRecordNotFound) && q.RowsAffected == 0
+					}))
+					defer tx.Callback().Query().Remove(after)
 				case "source_revoked":
 					if err := f.change(tx, "resource_revoked"); err != nil {
 						return err
@@ -118,13 +150,19 @@ func TestWikiPGBrowserCandidateNativeOwner(t *testing.T) {
 					}
 					defer tx.Callback().Query().Remove(hook)
 				}
-				if mode != "operational" {
+				if mode != "operational" && mode != "seal_growth" {
 					reached = true
 				}
 				return owner.run(actual, &page)
 			})
 			require.True(t, reached, "control must reach its intended boundary")
 			require.Error(t, err)
+			if mode == "seal_growth" {
+				require.Equal(t, 2, provenanceReads, "full verifier must independently recapture after first read")
+				require.True(t, boundedRefusal, "oversized provenance must refuse before unrestricted hydration")
+				require.Zero(t, transportedBytes, "grown source_versions must never reach the full reader destination")
+				require.ErrorIs(t, err, ErrWikiMCPUnverified)
+			}
 			if mode == "cancel" {
 				require.ErrorIs(t, err, context.Canceled)
 			}
