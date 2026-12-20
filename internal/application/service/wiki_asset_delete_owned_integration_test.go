@@ -29,7 +29,7 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		ingest.chunkRepo = pages.chunkRepo
 		ingest.knowledgeSvc.(*knowledgeService).repo = repository.NewKnowledgeRepository(db)
 		ctx := types.WithExecutionTenant(context.Background(), 1)
-		const kb, targetID, targetSlug, neighborSlug = "public-two", "service-owned-delete", "concept/current-b", "concept/b"
+		const kb, targetID, targetSlug, neighborSlug = "public-two", "service-owned-delete", "index", "summary/healthy-b"
 		// Seed a real persisted retrieval chunk through the actual repository.
 		// Wiki chunks are excluded from producer source text. Create it before
 		// capturing any source generation/epochs; no receipt is patched later.
@@ -42,7 +42,7 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		neighborTrace, _ := repository.StartWikiInputTrace(neighborWork, "other-current")
 		neighbor, err := pages.CreatePage(neighborTrace, &types.WikiPage{
 			ID: "service-delete-neighbor", TenantID: 1, KnowledgeBaseID: kb, Slug: neighborSlug,
-			Title: "B", PageType: types.WikiPageTypeConcept, Content: "CURRENT_B_NEIGHBOR",
+			Title: "Healthy B", PageType: types.WikiPageTypeSummary, Content: "CURRENT_B_NEIGHBOR", Summary: "CURRENT_B_INDEX_INPUT",
 			SourceRefs: types.StringArray{"other-current"},
 		})
 		require.NoError(t, err)
@@ -50,8 +50,8 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		require.NoError(t, err)
 		trace, _ := repository.StartWikiInputTrace(initial, "public-two-doc", "other-current")
 		target, err := pages.CreatePage(trace, &types.WikiPage{
-			ID: targetID, TenantID: 1, KnowledgeBaseID: kb, Slug: targetSlug, Title: "Current B",
-			PageType: types.WikiPageTypeConcept, Content: "INITIAL_PIPELINE_DELETE_BODY [[" + neighborSlug + "]]",
+			ID: targetID, TenantID: 1, KnowledgeBaseID: kb, Slug: targetSlug, Title: "Index",
+			PageType: types.WikiPageTypeIndex, Content: "INITIAL_PIPELINE_DELETE_BODY [[" + neighborSlug + "]]",
 			SourceRefs: types.StringArray{"public-two-doc", "other-current"},
 		})
 		require.NoError(t, err)
@@ -69,23 +69,23 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		}))
 		work, err := ingest.personalWikiProofContext(ctx, kb, "other-current")
 		require.NoError(t, err)
-		found := 0
-		for _, candidate := range repository.WikiDerivedRefreshTargets(work, "other-current") {
-			if candidate.PageID == targetID {
-				found++
-				require.True(t, candidate.AssetReconstruction)
-				require.Equal(t, []string{"other-current"}, candidate.Sources)
-			}
-		}
-		require.Equal(t, 1, found)
-		updates := reconcileWikiDerivedRefresh(work, WikiPendingOp{KnowledgeID: "other-current", Op: WikiOpIngest, DerivedRefreshOnly: true}, nil)
-		model := &derivedRefreshModel{answer: `{"supported":true,"title":"Current B","aliases":["B_CURRENT_ALIAS"],"summary":"B only","markdown":"CURRENT_B_ONLY_BODY [[concept/b]]"}`}
-		var repaired *types.WikiPage
-		changed, _, _, err := ingest.refreshDerivedWikiPage(work, model, kb, targetSlug, updates, 1, nil, &repaired)
+		indexTarget, held, err := repository.WikiAssetIndexTarget(work, pages.repo, kb)
 		require.NoError(t, err)
-		require.True(t, changed)
-		require.NotNil(t, repaired)
-		require.NoError(t, ingest.publishDraftPages(work, kb, []string{targetSlug}))
+		require.True(t, held)
+		require.NotNil(t, indexTarget)
+		require.Equal(t, targetID, indexTarget.ID)
+		inputs, sources, err := repository.WikiAssetIndexInputs(work, pages.repo, kb)
+		require.NoError(t, err)
+		require.Len(t, inputs, 1)
+		require.Equal(t, neighbor.ID, inputs[0].ID)
+		require.Equal(t, types.StringArray{"other-current"}, sources)
+		// Use the real separate index protocol. Fresh concept output correctly
+		// forbids internal links; no concept parser/receipt is weakened here.
+		model := &derivedRefreshModel{answer: "CURRENT_B_ONLY_INDEX [[" + neighborSlug + "]]"}
+		handled, err := ingest.rebuildAssetWikiIndex(work, model, WikiIngestPayload{TenantID: 1, KnowledgeBaseID: kb}, "en", "")
+		require.NoError(t, err)
+		require.True(t, handled)
+		require.Equal(t, 1, model.calls)
 		for _, message := range model.messages {
 			require.NotContains(t, message.Content, "INITIAL_PIPELINE_DELETE_BODY")
 			require.NotContains(t, message.Content, "SYNCED_WIKI_DELETE_CONTROL")
@@ -98,6 +98,9 @@ func TestWikiAssetDeleteOwnedServiceIntegration(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, targetID, visible.ID)
 		require.Equal(t, 2, visible.Version)
+		require.Equal(t, types.WikiPageTypeIndex, visible.PageType)
+		require.Equal(t, types.WikiPageStatusPublished, visible.Status)
+		require.Contains(t, visible.OutLinks, neighborSlug)
 		require.Equal(t, types.StringArray{"other-current"}, visible.SourceRefs)
 		require.Equal(t, types.WikiEditSourcePipeline, visible.LastEditSource)
 		require.Empty(t, visible.LastEditorID)
