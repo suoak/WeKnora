@@ -53,14 +53,31 @@ func wikiProducerManualClosureFixture(t *testing.T, backend string) *gorm.DB {
 	t.Helper()
 	db := assetReadFixtureBackend(t, backend)
 	if backend == "postgres" {
-		require.NoError(t, db.AutoMigrate(&TaskPendingOp{}))
+		require.NoError(t, db.AutoMigrate(&TaskPendingOp{}, &WikiFolder{}))
+		// Complete the structural relations referenced by the full deferred
+		// metadata predicate. No source epoch or attestation is fabricated.
+		require.NoError(t, db.Exec(`CREATE TABLE document_access_epochs (
+ knowledge_id VARCHAR(36) PRIMARY KEY,
+ generation BIGINT NOT NULL CHECK (generation > 0),
+ incarnation VARCHAR(32) NOT NULL CHECK (length(incarnation) = 32)
+)`).Error)
 		for _, column := range wikiPublishedJSONColumns {
 			require.NoError(t, db.Exec(`ALTER TABLE wiki_pages ALTER COLUMN "`+column+`" TYPE jsonb USING "`+
 				column+`"::jsonb`).Error)
 		}
+	}
+	createProducerClosureProvenanceTable(t, db)
+	if backend == "postgres" {
 		ready, err := WikiAssetMetadataSQLReady(db)
 		require.NoError(t, err)
 		require.True(t, ready)
+		predicate, err := WikiAssetMetadataReadPredicate(db, "p")
+		require.NoError(t, err)
+		// Planning the actual predicate resolves every table/column before
+		// the count or growth assertion begins; EXPLAIN returns no page body.
+		rows, err := db.Raw("EXPLAIN SELECT 1 FROM wiki_pages p WHERE ?", predicate).Rows()
+		require.NoError(t, err)
+		require.NoError(t, rows.Close())
 	}
 	return db
 }
@@ -69,7 +86,6 @@ func TestWikiProducerNarrowCountIgnoresUnrelatedManualCandidates(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			db := wikiProducerManualClosureFixture(t, backend)
-			createProducerClosureProvenanceTable(t, db)
 			manual := &WikiPage{ID: "current-manual", TenantID: 1, KnowledgeBaseID: "kb", Slug: "current",
 				Title: "Current", Content: "Human prose", PageType: WikiPageTypeConcept, Status: WikiPageStatusPublished,
 				Version: 1, LastEditSource: WikiEditSourceUser, LastEditorID: "owner"}
@@ -141,7 +157,6 @@ func TestWikiProducerManualSealGrowthStopsBeforeHydration(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
 			db := wikiProducerManualClosureFixture(t, backend)
-			createProducerClosureProvenanceTable(t, db)
 			manual := &WikiPage{ID: "growing-seal", TenantID: 1, KnowledgeBaseID: "kb", Slug: "growth",
 				Version: 1, LastEditSource: WikiEditSourceUser, LastEditorID: "owner"}
 			require.NoError(t, db.Create(manual).Error)
