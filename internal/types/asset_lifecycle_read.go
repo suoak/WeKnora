@@ -800,7 +800,18 @@ func CheckAssetWikiPageRead(db *gorm.DB, page *WikiPage) error {
 		Joins("LEFT JOIN knowledge_asset_lifecycles al ON al.knowledge_id=k.id AND al.tenant_id=k.tenant_id").
 		Where("k.tenant_id=? AND k.id IN ? AND k.deleted_at IS NULL AND kb.deleted_at IS NULL",
 			page.TenantID, ids)
-	if assetSourceProjectionRequired(db) {
+	// Only the fixed synchronous PG native verifier can establish this exact
+	// page phase. It independently checks original per-document authority before
+	// reaching here. Every lifecycle/private/explicit-source/metadata fence below
+	// remains in place; ordinary callers retain the whole-KB fallback.
+	candidateProjection := false
+	if phase, present := ctx.Value(pgBrowserCandidateKey{}).(*pgBrowserCandidatePhase); present {
+		if !phase.matches(db, page) {
+			return ErrAssetNotVisible
+		}
+		candidateProjection = true
+	}
+	if assetSourceProjectionRequired(db) && !candidateProjection {
 		sources = sources.Where(legacySourceKBReadExpression(db.Statement.Context,
 			clause.Column{Table: "k", Name: "knowledge_base_id"}))
 	}

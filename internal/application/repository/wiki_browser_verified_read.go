@@ -67,6 +67,15 @@ func BeginVerifiedWikiBrowserRead(
 	if tenant == 0 {
 		return ctx, types.ErrLegacySourceRestricted
 	}
+	original := ctx
+	var pgAuthority *types.WikiReadAuthoritySnapshot
+	if r.db.Name() == "postgres" && types.AssetLifecycleGuardsEnabled(r.db) && !types.LocalSourceContentRead(original) {
+		authority, err := types.CaptureWikiReadAuthority(original, access.WikiReadIdentity)
+		if err != nil {
+			return ctx, err
+		}
+		pgAuthority = &authority
+	}
 	var proof *wikiGenerationProof
 	ids := []string{}
 	versions := map[string]string{}
@@ -81,6 +90,11 @@ func BeginVerifiedWikiBrowserRead(
 		// empty statement before deriving nested readers; a second Session
 		// alone would retain the parent's SELECT and destination.
 		db = db.Session(&gorm.Session{NewDB: true}).Model(nil).Session(&gorm.Session{NewDB: true})
+		if pgAuthority != nil && len(proof.SelectedSources) > 0 {
+			if err := verifyPGBrowserOriginalSources(db, original, *pgAuthority, proof, proof.SelectedSources); err != nil {
+				return err
+			}
+		}
 		if err := types.CheckPrivateKBRead(db, "", kb); err != nil {
 			return err
 		}
@@ -104,6 +118,11 @@ func BeginVerifiedWikiBrowserRead(
 			}
 			if err := verifyWikiProof(db, page, proof, false, nil); err != nil {
 				return err
+			}
+			if pgAuthority != nil && len(proof.SelectedSources) > 0 {
+				if err := verifyPGBrowserOriginalSources(db, original, *pgAuthority, proof, proof.SelectedSources); err != nil {
+					return err
+				}
 			}
 			readsMu.Lock()
 			reads[page.ID] = versions[page.ID]
@@ -133,6 +152,9 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 					return ErrWikiMCPInputsChanged
 				}
 			}
+		}
+		if pgAuthority != nil && len(proof.SelectedSources) > 0 {
+			return verifyPGBrowserOriginalSources(db, original, *pgAuthority, proof, proof.SelectedSources)
 		}
 		return nil
 	}
@@ -180,9 +202,7 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 				pageDigest := wikiPageDigest(page)
 				// The candidate callback only inspects this exact page's
 				// metadata check in an expiring phase; it mints no authority.
-				if err := types.WithBrowserCandidatePageProof(work, page, func(candidate *gorm.DB) error {
-					return verifyWikiProof(candidate, page, proof, false, nil)
-				}); err != nil {
+				if err := verifyWikiBrowserCandidate(work, original, page, proof); err != nil {
 					if errors.Is(err, ErrWikiMCPUnverified) {
 						partial = true
 						continue
