@@ -116,8 +116,14 @@ func BeginVerifiedWikiBrowserRead(
 			if versions[page.ID] == "" || versions[page.ID] != wikiPageDigest(page) {
 				return ErrWikiMCPInputsChanged
 			}
-			if err := verifyWikiProof(db, page, proof, false, nil); err != nil {
-				return err
+			var verifyErr error
+			if pgAuthority != nil {
+				verifyErr = verifyWikiProofWithSealReader(db, page, proof, false, nil, readPGBrowserCandidateSeal)
+			} else {
+				verifyErr = verifyWikiProof(db, page, proof, false, nil)
+			}
+			if verifyErr != nil {
+				return verifyErr
 			}
 			if pgAuthority != nil && len(proof.SelectedSources) > 0 {
 				if err := verifyPGBrowserOriginalSources(db, original, *pgAuthority, proof, proof.SelectedSources); err != nil {
