@@ -46,10 +46,28 @@ func TestWikiProducerManualStatementFiltersPreserveConjunction(t *testing.T) {
 	}
 }
 
+// Private fixture for the two PG manual-closure tests: the shared AutoMigrate
+// fixture emits the WikiPage JSON tags as json, while the formal migrations
+// define the seven JSONB columns required by WikiAssetMetadataSQLReady.
+func wikiProducerManualClosureFixture(t *testing.T, backend string) *gorm.DB {
+	t.Helper()
+	db := assetReadFixtureBackend(t, backend)
+	if backend == "postgres" {
+		for _, column := range wikiPublishedJSONColumns {
+			require.NoError(t, db.Exec(`ALTER TABLE wiki_pages ALTER COLUMN "`+column+`" TYPE jsonb USING "`+
+				column+`"::jsonb`).Error)
+		}
+		ready, err := WikiAssetMetadataSQLReady(db)
+		require.NoError(t, err)
+		require.True(t, ready)
+	}
+	return db
+}
+
 func TestWikiProducerNarrowCountIgnoresUnrelatedManualCandidates(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
-			db := assetReadFixtureBackend(t, backend)
+			db := wikiProducerManualClosureFixture(t, backend)
 			createProducerClosureProvenanceTable(t, db)
 			manual := &WikiPage{ID: "current-manual", TenantID: 1, KnowledgeBaseID: "kb", Slug: "current",
 				Title: "Current", Content: "Human prose", PageType: WikiPageTypeConcept, Status: WikiPageStatusPublished,
@@ -121,7 +139,7 @@ func TestWikiProducerProvenancePayloadBoundBeforeTransport(t *testing.T) {
 func TestWikiProducerManualSealGrowthStopsBeforeHydration(t *testing.T) {
 	for _, backend := range []string{"sqlite", "postgres"} {
 		t.Run(backend, func(t *testing.T) {
-			db := assetReadFixtureBackend(t, backend)
+			db := wikiProducerManualClosureFixture(t, backend)
 			createProducerClosureProvenanceTable(t, db)
 			manual := &WikiPage{ID: "growing-seal", TenantID: 1, KnowledgeBaseID: "kb", Slug: "growth",
 				Version: 1, LastEditSource: WikiEditSourceUser, LastEditorID: "owner"}
