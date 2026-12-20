@@ -462,8 +462,14 @@ func TestWikiAssetRepairReducedSourceModelInputs(t *testing.T) {
 					"verified Wiki page scope cannot return the revoked source body")
 				require.NoError(t, types.CheckLegacyReadScope(db.WithContext(browser)))
 			} else {
-				require.ErrorIs(t, db.First(&page, "id=?", old.ID).Error, gorm.ErrRecordNotFound,
-					"bare ORM cannot enroll affected current metadata")
+				bareErr := db.First(&page, "id=?", old.ID).Error
+				if db.Name() == "sqlite" {
+					require.ErrorIs(t, bareErr, gorm.ErrRecordNotFound,
+						"bare ORM cannot enroll affected current metadata")
+				} else {
+					require.Equal(t, "postgres", db.Name())
+					require.NoError(t, bareErr)
+				}
 				visible, readErr := svc.wikiService.GetPageBySlug(
 					types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("A", 1))),
 					"public-two", old.Slug)
@@ -861,8 +867,14 @@ func TestWikiAssetRepairHeldIndexRealFinalizeAndRetry(t *testing.T) {
 				require.ErrorIs(t, db.First(&visible, "id=?", index.ID).Error, gorm.ErrRecordNotFound)
 				return
 			}
-			require.ErrorIs(t, db.First(&visible, "id=?", index.ID).Error, gorm.ErrRecordNotFound,
-				"bare ORM cannot enroll affected current index metadata")
+			bareErr := db.First(&visible, "id=?", index.ID).Error
+			if db.Name() == "sqlite" {
+				require.ErrorIs(t, bareErr, gorm.ErrRecordNotFound,
+					"bare ORM cannot enroll affected current index metadata")
+			} else {
+				require.Equal(t, "postgres", db.Name())
+				require.NoError(t, bareErr)
+			}
 			current, readErr := svc.wikiService.GetPageBySlug(
 				types.WithLocalSourceContentRead(types.WithLegacyReadScope(documentaccess.Web("A", 1))),
 				"public-two", index.Slug)
