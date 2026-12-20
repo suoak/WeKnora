@@ -40,7 +40,15 @@ type WikiAssetDeleteOwnedTestFixture struct {
 func NewWikiAssetDeleteOwnedTestFixture(t *testing.T) WikiAssetDeleteOwnedTestFixture {
 	t.Helper()
 	t.Setenv("WIKI_SELECTION_NATIVE_TEST", "false") // isolated real SQLite only
-	db, ingest, original := wikiPublishedSourceFixtureSchema(t, true, nil, false, true)
+	db, ingest, original := wikiPublishedSourceFixtureSchema(t, true, func(db *gorm.DB) {
+		// Explicit isolated fixture configuration, before producer/seal capture.
+		// Preserve real handler validation and the production default.
+		require.NoError(t, db.Model(&types.KnowledgeBase{}).Where("id=? AND tenant_id=?", "public-two", 1).
+			Update("indexing_strategy", types.IndexingStrategy{WikiEnabled: true}).Error)
+		kb, err := repository.NewKnowledgeBaseRepository(db).GetKnowledgeBaseByID(types.WithExecutionTenant(context.Background(), 1), "public-two")
+		require.NoError(t, err)
+		require.True(t, kb.IsWikiEnabled())
+	}, false, true)
 	assertWikiAssetDeleteNativeSchema(t, db, "fixture_complete")
 	db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
 	db, err := types.EnableAssetLifecycleGuards(db)
