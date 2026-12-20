@@ -53,6 +53,7 @@ func wikiProducerManualClosureFixture(t *testing.T, backend string) *gorm.DB {
 	t.Helper()
 	db := assetReadFixtureBackend(t, backend)
 	if backend == "postgres" {
+		require.NoError(t, db.AutoMigrate(&TaskPendingOp{}))
 		for _, column := range wikiPublishedJSONColumns {
 			require.NoError(t, db.Exec(`ALTER TABLE wiki_pages ALTER COLUMN "`+column+`" TYPE jsonb USING "`+
 				column+`"::jsonb`).Error)
