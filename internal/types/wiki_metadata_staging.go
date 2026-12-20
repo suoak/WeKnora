@@ -2,10 +2,51 @@ package types
 
 import (
 	"context"
+	"reflect"
+	"strconv"
 	"sync/atomic"
 
 	"gorm.io/gorm"
 )
+
+// CheckWikiMetadataStagedSourceEpochs compares data with the exact privately
+// verified receipt during its existing ordinary phase. It exports no proof.
+func CheckWikiMetadataStagedSourceEpochs(db *gorm.DB, page *WikiPage, versions map[string]string, epochs map[string][4]string) error {
+	if db == nil || db.Statement == nil || db.Statement.Context == nil || page == nil {
+		return ErrAssetNotVisible
+	}
+	if err := db.Statement.Context.Err(); err != nil {
+		return err
+	}
+	if len(versions) == 0 || len(versions) > 2048 || len(epochs) != len(versions) {
+		return ErrAssetNotVisible
+	}
+	s, ok := db.Statement.Context.Value(wikiMetadataStagingKey{}).(*wikiMetadataStaging)
+	if !ok || s == nil || s.owner == nil || s.proof == nil || s.proof.receipt == nil {
+		return ErrAssetNotVisible
+	}
+	for id, version := range versions {
+		epoch, present := epochs[id]
+		generation, err := strconv.ParseUint(epoch[2], 10, 64)
+		if id == "" || len(id) > 36 || !wikiMetadataHex(version) || !present ||
+			epoch[0] != strconv.FormatUint(page.TenantID, 10) || epoch[1] != page.KnowledgeBaseID ||
+			err != nil || generation == 0 || strconv.FormatUint(generation, 10) != epoch[2] || len(epoch[3]) != 32 {
+			return ErrAssetNotVisible
+		}
+		for _, c := range epoch[3] {
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+				return ErrAssetNotVisible
+			}
+		}
+	}
+	if err := checkWikiMetadataStaging(db, page); err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(versions, s.proof.receipt.SourceVersions) || !reflect.DeepEqual(epochs, s.proof.receipt.SourceEpochs) {
+		return ErrAssetNotVisible
+	}
+	return db.Statement.Context.Err()
+}
 
 type wikiMetadataStagingKey struct{}
 

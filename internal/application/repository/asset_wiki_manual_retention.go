@@ -7,7 +7,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // ErrWikiAuthoredContentRetained closes ordinary deletion until a protected
@@ -29,17 +28,13 @@ func WithRegenerableWikiPageDelete(
 	if !ok || expected == nil {
 		return ErrWikiAuthoredContentRetained
 	}
+	if wikiOrdinarySQLiteDelete(ctx, r.db) {
+		ctx = types.WithAssetReadScope(ctx)
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var current types.WikiPage
-		if err := tx.Clauses(clause.Locking{
-			Strength: "UPDATE",
-		}).Where(
-			"id=? AND tenant_id=? AND knowledge_base_id=? AND slug=?",
-			expected.ID,
-			expected.TenantID,
-			expected.KnowledgeBaseID,
-			expected.Slug,
-		).Take(&current).Error; err != nil {
+		admission, err := readWikiPageForDelete(tx, expected, &current)
+		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrWikiPageNotFound
 			}
@@ -67,6 +62,9 @@ func WithRegenerableWikiPageDelete(
 		if authored != 0 {
 			return ErrWikiAuthoredContentRetained
 		}
-		return remove(&wikiPageRepository{db: tx})
+		if err := remove(&wikiPageRepository{db: tx}); err != nil {
+			return err
+		}
+		return admission.finish(tx)
 	})
 }
