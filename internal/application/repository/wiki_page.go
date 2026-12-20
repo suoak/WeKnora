@@ -410,6 +410,12 @@ func (r *wikiPageRepository) GetBySlug(
 	kbID string,
 	slug string,
 ) (*types.WikiPage, error) {
+	if page, err, handled := r.getBySlugOwnedRead(ctx, kbID, slug); handled {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrWikiPageNotFound
+		}
+		return page, err
+	}
 	var page types.WikiPage
 	if err := wikiBrowserPageDB(ctx, r.db).
 		Where("knowledge_base_id = ? AND slug = ?", kbID, slug).
