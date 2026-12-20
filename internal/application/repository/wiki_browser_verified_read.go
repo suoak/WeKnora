@@ -199,6 +199,16 @@ WHERE tenant_id=? AND knowledge_base_id=? AND id IN ? AND deleted_at IS NULL`,
 				return ErrWikiMCPUnverified
 			}
 			for _, page := range pages {
+				if work.Name() == "postgres" && types.AssetLifecycleGuardsEnabled(work) {
+					eligible, err := wikiPGBrowserCandidateMetadataEligible(work, page)
+					if err != nil {
+						return err
+					}
+					if !eligible {
+						partial = true
+						continue
+					}
+				}
 				pageDigest := wikiPageDigest(page)
 				// The candidate callback only inspects this exact page's
 				// metadata check in an expiring phase; it mints no authority.
