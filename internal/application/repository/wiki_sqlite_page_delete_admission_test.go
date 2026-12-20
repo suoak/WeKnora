@@ -19,7 +19,7 @@ func wikiDeleteFixtureWeb() context.Context {
 }
 
 func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
-	for _, mode := range []string{"healthy", "missing_receipt", "corrupt_receipt", "hold", "source", "epoch", "incarnation", "wrongcaller", "conflict", "etag", "history", "manual", "cancel", "callback_error", "final_cancel", "final_operational", "final_epoch", "final_incarnation", "final_missing_epoch", "final_source", "final_source_same_epoch", "final_source_revoked", "final_tenant", "final_kb", "inherited_output"} {
+	for _, mode := range []string{"healthy", "missing_receipt", "corrupt_receipt", "hold", "source", "epoch", "incarnation", "wrongcaller", "conflict", "etag", "history", "manual", "cancel", "callback_error", "callback_error_cancel", "final_cancel", "final_operational", "final_fence_operational", "final_epoch", "final_incarnation", "final_missing_epoch", "final_source", "final_source_same_epoch", "final_source_revoked", "final_tenant", "final_kb", "inherited_output"} {
 		t.Run(mode, func(t *testing.T) {
 			db, _, page := wikiGenerationMetadataFixture(t)
 			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "false")
@@ -28,6 +28,10 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 			defer cancel()
 			expected := *page
 			failure := errors.New("delete callback operational failure")
+			if mode == "final_tenant" || mode == "final_kb" {
+				require.NoError(t, db.Exec("INSERT INTO tenants(id,name,business) VALUES(2,'foreign-negative','synthetic')").Error)
+				require.NoError(t, db.Exec("INSERT INTO knowledge_bases(id,name,tenant_id,embedding_model_id,summary_model_id,type) VALUES('foreign-kb','foreign-negative',2,'synthetic','synthetic','document')").Error)
+			}
 			var originalEpoch int64
 			require.NoError(t, db.Raw("SELECT generation FROM document_access_epochs WHERE knowledge_id='b'").Scan(&originalEpoch).Error)
 			mutate := func(tx *gorm.DB, kind string) {
@@ -80,6 +84,7 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 				}
 			}
 			called := 0
+			fenceQueries := 0
 			err := WithRegenerableWikiPageDelete(ctx, NewWikiPageRepository(db), &expected, func(pages interfaces.WikiPageRepository) error {
 				called++
 				tx := pages.(*wikiPageRepository).db
@@ -93,11 +98,25 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 				if mode == "callback_error" {
 					return failure
 				}
+				if mode == "callback_error_cancel" {
+					cancel()
+					return failure
+				}
 				if mode == "final_cancel" {
 					cancel()
 				}
 				if mode == "final_operational" {
 					return tx.AddError(failure)
+				}
+				if mode == "final_fence_operational" {
+					const key = "test:delete_final_epoch_operational"
+					require.NoError(t, tx.Callback().Row().Before("gorm:row").Register(key, func(q *gorm.DB) {
+						if strings.Contains(q.Statement.SQL.String(), "JOIN document_access_epochs") {
+							fenceQueries++
+							_ = q.AddError(failure)
+						}
+					}))
+					t.Cleanup(func() { require.NoError(t, tx.Callback().Row().Remove(key)) })
 				}
 				if strings.HasPrefix(mode, "final_") {
 					mutate(tx, strings.TrimPrefix(mode, "final_"))
@@ -109,16 +128,19 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 				require.Equal(t, 1, called)
 			} else {
 				require.Error(t, err)
-				if strings.HasPrefix(mode, "final_") || mode == "callback_error" || mode == "inherited_output" {
+				if strings.HasPrefix(mode, "final_") || strings.HasPrefix(mode, "callback_error") || mode == "inherited_output" {
 					require.Equal(t, 1, called)
 				} else {
 					require.Zero(t, called)
 				}
-				if mode == "cancel" || mode == "final_cancel" {
+				if mode == "cancel" || mode == "final_cancel" || mode == "callback_error_cancel" {
 					require.ErrorIs(t, err, context.Canceled)
 				}
-				if mode == "callback_error" || mode == "final_operational" {
+				if strings.HasPrefix(mode, "callback_error") || mode == "final_operational" || mode == "final_fence_operational" {
 					require.ErrorIs(t, err, failure)
+				}
+				if mode == "final_fence_operational" {
+					require.Positive(t, fenceQueries)
 				}
 				if mode == "conflict" || mode == "etag" {
 					require.ErrorIs(t, err, ErrWikiPageConflict)
