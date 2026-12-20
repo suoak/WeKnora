@@ -80,6 +80,7 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 			case "cancel":
 				cancel()
 			case "inherited_output":
+				require.NoError(t, types.CheckAssetDocumentRead(db.WithContext(ctx), "b", page.KnowledgeBaseID))
 				_, err := NewWikiPageRepository(db).GetBySlug(ctx, page.KnowledgeBaseID, page.Slug)
 				require.NoError(t, err)
 			default:
@@ -92,6 +93,7 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 			err := WithRegenerableWikiPageDelete(ctx, NewWikiPageRepository(db), &expected, func(pages interfaces.WikiPageRepository) error {
 				called++
 				tx := pages.(*wikiPageRepository).db
+				require.Equal(t, ctx, tx.Statement.Context, "removal keeps the exact original caller ledger")
 				require.Nil(t, tx.Statement.Context.Value(wikiSQLiteSnapshotKey{}))
 				require.False(t, WikiInteractiveReadActive(tx.Statement.Context))
 				require.False(t, types.WikiVerifiedReadActive(tx.Statement.Context))
@@ -165,12 +167,13 @@ func TestWikiSQLiteDeleteGenuineAdmissionAndRollback(t *testing.T) {
 				require.Equal(t, originalEpoch, epoch, "callback source/epoch mutations must rollback too")
 			}
 			if mode == "inherited_output" {
-				// The pre-existing exact canonical protected snapshot can remain a
-				// valid observation after soft deletion. It must not be erased:
-				// an epoch-only change must still invalidate that ORIGINAL ledger.
+				// SQLite's owner finishes its receipt/epoch proof in the read
+				// operation. Preserve the actual original asset/source observation;
+				// do not fabricate a persistent metadata epoch observer.
 				require.NoError(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
-				require.NoError(t, db.Exec("UPDATE document_access_epochs SET generation=generation+1 WHERE knowledge_id='b'").Error)
-				require.Error(t, types.CheckLegacyReadScope(db.WithContext(ctx)))
+				require.NoError(t, db.Exec("UPDATE knowledges SET deleted_at=CURRENT_TIMESTAMP WHERE id='b'").Error)
+				require.ErrorIs(t, types.CheckAssetObservedVersions(db.WithContext(ctx)), types.ErrAssetTaskSuperseded)
+				require.ErrorIs(t, types.CheckLegacyReadScope(db.WithContext(ctx)), types.ErrAssetTaskSuperseded)
 				require.NoError(t, types.CheckLegacyReadScope(db.WithContext(wikiDeleteFixtureWeb())))
 			}
 		})
