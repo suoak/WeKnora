@@ -156,7 +156,7 @@ type promotedWikiGenerationMetadataOwner struct {
 }
 
 func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
-	for _, mode := range []string{"healthy", "nil_owner", "foreign_owner", "promoted_owner", "expired_owner", "replay", "pool", "page", "tenant", "kb", "version", "empty_refs", "missing_receipt", "corrupted_receipt", "source", "epoch", "incarnation", "navigation", "parent_source", "parent_hold", "unresolved_hold", "hold_identity", "source_revoked", "source_versions", "source_set", "operational", "cancel", "proof_cancel", "proof_cancel_during_source", "deadline"} {
+	for _, mode := range []string{"healthy", "nil_owner", "foreign_owner", "promoted_owner", "expired_owner", "replay", "pool", "page", "tenant", "kb", "version", "empty_refs", "missing_receipt", "corrupted_receipt", "source", "epoch", "incarnation", "navigation", "parent_source", "parent_hold", "unresolved_hold", "hold_identity", "source_revoked", "source_versions", "source_set", "operational", "cancel", "proof_cancel", "proof_cancel_during_source", "deadline", "parent_oversize_header", "source_asset", "capture_source_asset", "capture_missing_seal"} {
 		t.Run(mode, func(t *testing.T) {
 			db, ctx, page := wikiGenerationMetadataFixture(t)
 			failure := errors.New("generation proof operational dependency")
@@ -176,12 +176,24 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 			case "parent_source":
 				require.NoError(t, db.Exec("UPDATE wiki_mcp_provenance SET source_versions='{}' WHERE page_id='generation-parent'").Error)
 			case "parent_hold":
-				require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds(tenant_id,page_id,page_version,trash_record_id,knowledge_id)
- SELECT tenant_id,'generation-parent',1,trash_record_id,knowledge_id FROM knowledge_asset_wiki_holds WHERE page_id=?`, page.ID).Error)
+				require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds(tenant_id,page_id,page_version,trash_record_id,knowledge_id,created_at)
+ SELECT tenant_id,'generation-parent',1,trash_record_id,knowledge_id,created_at FROM knowledge_asset_wiki_holds WHERE page_id=?`, page.ID).Error)
 			case "unresolved_hold":
 				require.NoError(t, db.Exec("UPDATE knowledge_asset_wiki_holds SET resolved_at=NULL WHERE page_id=?", page.ID).Error)
 			case "hold_identity":
-				require.NoError(t, db.Exec("UPDATE knowledge_asset_wiki_holds SET page_version=page_version+1 WHERE page_id=?", page.ID).Error)
+				// Corrupt only the already genuinely issued receipt's expected hold
+				// digest. Preserve canonical/key consistency so the actual hold
+				// verifier is reached; immutable hold evidence stays untouched.
+				var op types.TaskPendingOp
+				require.NoError(t, db.Where("scope=?", types.WikiAssetMetadataAttestationScope).First(&op).Error)
+				receipt, err := types.ParseWikiAssetMetadataReceipt(op.Payload)
+				require.NoError(t, err)
+				receipt.HoldSHA256 = strings.Repeat("f", 64)
+				payload, err := json.Marshal(receipt)
+				require.NoError(t, err)
+				canonical, key, err := types.CanonicalWikiAssetMetadataPayload(db, payload)
+				require.NoError(t, err)
+				require.NoError(t, db.Exec("UPDATE task_pending_ops SET payload=?,dedup_key=? WHERE id=?", canonical, key, op.ID).Error)
 			}
 			requestCtx, requestCancel := context.WithCancel(ctx)
 			defer requestCancel()
@@ -214,6 +226,16 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 					if err := tx.Exec("UPDATE knowledges SET enable_status='disabled' WHERE id='b'").Error; err != nil {
 						return err
 					}
+				case "source_asset", "capture_source_asset":
+					if err := tx.Exec(`INSERT INTO knowledge_asset_lifecycles(tenant_id,knowledge_id,state,version,updated_at)
+ VALUES(1,'b','revoked',1,CURRENT_TIMESTAMP) ON CONFLICT(tenant_id,knowledge_id)
+ DO UPDATE SET state='revoked',version=version+1,updated_at=CURRENT_TIMESTAMP`).Error; err != nil {
+						return err
+					}
+				case "capture_missing_seal":
+					if err := tx.Exec("DELETE FROM wiki_mcp_provenance WHERE page_id=?", page.ID).Error; err != nil {
+						return err
+					}
 				case "operational":
 					callback := "generation_metadata_control"
 					if err := tx.Callback().Row().Before("gorm:row").Register(callback, func(db *gorm.DB) {
@@ -224,6 +246,9 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 						return err
 					}
 					defer tx.Callback().Row().Remove(callback)
+				}
+				if mode == "capture_source_asset" || mode == "capture_missing_seal" {
+					return capture.verify(page, nil)
 				}
 				if mode == "cancel" {
 					requestCancel()
@@ -243,7 +268,7 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 					}
 					return checkSettledGeneratedWikiMetadata(tx, page, owner)
 				}
-				if mode == "nil_owner" || mode == "foreign_owner" || mode == "promoted_owner" || mode == "expired_owner" || mode == "pool" || mode == "cancel" || mode == "proof_cancel" || mode == "deadline" || mode == "empty_refs" || mode == "source_versions" || mode == "source_set" || mode == "proof_cancel_during_source" {
+				if mode == "nil_owner" || mode == "foreign_owner" || mode == "promoted_owner" || mode == "expired_owner" || mode == "pool" || mode == "cancel" || mode == "proof_cancel" || mode == "deadline" || mode == "empty_refs" || mode == "source_versions" || mode == "source_set" || mode == "proof_cancel_during_source" || mode == "parent_oversize_header" {
 					return types.WithWikiAssetMetadataSnapshot(tx.Statement.Context, tx, func(scoped context.Context) error {
 						return types.RunWikiMetadataInputProof(tx.WithContext(scoped), func(budget *gorm.DB) error {
 							var native types.NativeWikiGenerationMetadataOwner = owner
@@ -258,6 +283,20 @@ func TestWikiGenerationMetadataNativeOwnerControls(t *testing.T) {
 								owner.active.Store(true)
 								defer owner.active.Store(false)
 								return owner.RevalidateWikiGenerationMetadata(db.WithContext(budget.Statement.Context), page, nil)
+							case "parent_oversize_header":
+								owner.active.Store(true)
+								defer owner.active.Store(false)
+								if err := owner.RevalidateWikiGenerationMetadata(budget, page, nil); err != nil {
+									return err
+								}
+								var parent types.WikiPage
+								if err := tx.Raw("SELECT * FROM wiki_pages WHERE id='generation-parent'").Scan(&parent).Error; err != nil {
+									return err
+								}
+								if err := tx.Exec("UPDATE wiki_pages SET id=? WHERE id='generation-parent'", strings.Repeat("p", 256<<10)).Error; err != nil {
+									return err
+								}
+								return owner.RevalidateWikiGenerationMetadata(budget, &parent, nil)
 							case "empty_refs", "source_versions", "source_set":
 								owner.active.Store(true)
 								defer owner.active.Store(false)
