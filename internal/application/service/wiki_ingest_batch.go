@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -1307,6 +1308,12 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		return strictTableErr // Retain operations and original claims; abnormal-exit cleanup only releases ownership.
 	}
 
+	// These sources already retain their operations and finalizing slots after
+	// Reduce. A later post-processing failure cannot make them consumable, so
+	// do not perform another ownership read just to retain them again. Snapshot
+	// now: publication failures below must not exempt otherwise successful
+	// sources from the existing fail-closed ownership check.
+	retainedAfterReduce := maps.Clone(unappliedSlugKIDs)
 	advanceStage("postprocess")
 
 	tailCtx, tailCancel := wikiIngestPostProcessContext(ctx, len(allPagesAffected))
@@ -1454,6 +1461,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	failedAdditionSlugCount := len(failedAdditionSlugs)
 	if firstAddPostErrors.hasFailure() {
 		for _, op := range pendingOps {
+			if _, retained := retainedAfterReduce[op.KnowledgeID]; retained {
+				continue
+			}
 			first, lookupErr := s.firstAddOwnership(tailCtx, payload.KnowledgeBaseID, op)
 			if lookupErr != nil {
 				return lookupErr
