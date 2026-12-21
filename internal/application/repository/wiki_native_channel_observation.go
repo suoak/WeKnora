@@ -122,7 +122,18 @@ type wikiNativeChannelObservation struct {
 	stamp [sha256.Size]byte
 }
 
-func (v *wikiSelectedBrowserSourceVerifier) observeChannels(work *gorm.DB, page *types.WikiPage) (*wikiNativeChannelObservation, error) {
+func (v *wikiSelectedBrowserSourceVerifier) observeChannels(work *gorm.DB, page *types.WikiPage) (observed *wikiNativeChannelObservation, readErr error) {
+	// The original-context bridge propagates cancellation asynchronously. Keep
+	// the operation's cancellation even when a canceled authority check or a
+	// concurrent dependency failure reaches this boundary first.
+	if work != nil && work.Statement != nil && work.Statement.Context != nil {
+		defer func() {
+			if err := work.Statement.Context.Err(); err != nil {
+				observed = nil
+				readErr = errors.Join(readErr, err)
+			}
+		}()
+	}
 	db, release, err := v.originalDB(work)
 	if err != nil {
 		return nil, err
@@ -182,7 +193,7 @@ func (v *wikiSelectedBrowserSourceVerifier) observeChannels(work *gorm.DB, page 
 	h := sha256.New()
 	_, _ = h.Write(beforeStamp[:])
 	_, _ = h.Write(first[:])
-	observed := &wikiNativeChannelObservation{owner: v.owner, page: page.ID}
+	observed = &wikiNativeChannelObservation{owner: v.owner, page: page.ID}
 	copy(observed.stamp[:], h.Sum(nil))
 	return observed, nil
 }
