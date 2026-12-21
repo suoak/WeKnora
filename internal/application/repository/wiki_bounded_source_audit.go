@@ -67,6 +67,11 @@ func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*Wik
 	if err := rejectWikiBoundedSourceHolds(tx, tenant, kb, source); err != nil {
 		return nil, err
 	}
+	if err := rejectUnresolvedPageRefreshCalls(tx.Table("physical_model_calls").Where(
+		"tenant_id=? AND metadata->>'knowledge_base_id'=? AND (jsonb_exists(metadata->'document_ids',?) OR metadata->>'recovery_knowledge_id'=?)",
+		tenant, kb, source, source)); err != nil {
+		return nil, err
+	}
 	selection, proof, err := selectWikiInputsWithin(tx, kb, tenant, true, map[string]bool{source: true})
 	if err != nil {
 		return nil, err

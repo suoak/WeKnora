@@ -52,14 +52,19 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			require.NoError(t, db.Where("id='public-two'").Take(&anchor).Error)
 			anchor.ID = kb
 			require.NoError(t, db.Create(&anchor).Error)
+			addTarget := func(id string) {
+				var doc types.Knowledge
+				require.NoError(t, db.Where("id='public-two-doc'").Take(&doc).Error)
+				doc.ID, doc.KnowledgeBaseID, doc.Channel = id, kb, "web"
+				doc.ParseStatus, doc.EnableStatus = "finalizing", "enabled"
+				doc.PendingSubtasksCount, doc.SummaryStatus = 1, types.SummaryStatusCompleted
+				require.NoError(t, db.Create(&doc).Error)
+				require.NoError(t, db.Create(&types.Chunk{ID: uuid.NewString(), TenantID: 1, KnowledgeBaseID: kb, KnowledgeID: id,
+					Content:   "Verified current operational document explaining Unsealed Collision rules, requirements and procedures in sufficient detail for Wiki extraction.",
+					ChunkType: "text", IsEnabled: true, IndexStatus: "ready"}).Error)
+			}
 			for _, id := range []string{first, second, outside} {
-				addWikiSelectionDocument(t, db, id, "web", "finalizing", "enabled")
-				require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", id).Updates(map[string]any{
-					"knowledge_base_id": kb, "pending_subtasks_count": 1, "summary_status": types.SummaryStatusCompleted,
-				}).Error)
-				require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id=?", id).Updates(map[string]any{
-					"knowledge_base_id": kb, "content": "Verified current operational document explaining Unsealed Collision rules, requirements and procedures in sufficient detail for Wiki extraction.",
-				}).Error)
+				addTarget(id)
 			}
 			now := time.Now().UTC()
 			require.NoError(t, db.Exec(`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
@@ -264,13 +269,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			// model or claim another source, even with a real persisted plan ID.
 			for _, race := range []string{"source", "epoch", "claim", "block", "hold"} {
 				negative := uuid.NewString()
-				addWikiSelectionDocument(t, db, negative, "web", "finalizing", "enabled")
-				require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", negative).Updates(map[string]any{
-					"knowledge_base_id": kb, "pending_subtasks_count": 1, "summary_status": types.SummaryStatusCompleted,
-				}).Error)
-				require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id=?", negative).Updates(map[string]any{
-					"knowledge_base_id": kb, "content": "Verified current operational document explaining Unsealed Collision requirements and practical procedures in sufficient detail for safe Wiki extraction.",
-				}).Error)
+				addTarget(negative)
 				payload, _ := json.Marshal(WikiPendingOp{Op: WikiOpIngest, KnowledgeID: negative, Attempt: 1})
 				op := types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb, Op: WikiOpIngest, DedupKey: negative, Payload: payload, FailCount: 2, EnqueuedAt: time.Now().UTC()}
 				require.NoError(t, db.Create(&op).Error)
