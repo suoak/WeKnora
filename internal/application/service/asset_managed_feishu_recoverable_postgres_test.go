@@ -388,7 +388,7 @@ func managedFeishuServiceCount(t *testing.T, db *gorm.DB, query string, args ...
 
 func managedFeishuServiceAssertRollback(
 	t *testing.T, db *gorm.DB, tenantID uint64, kbID, resourceID, attemptID, knowledgeID,
-	dsID, externalID, pageID, userID string, beforeUpdatedAt time.Time,
+	dsID, externalID, pageID, _ string, beforeUpdatedAt time.Time,
 	before managedFeishuServicePublication,
 ) {
 	t.Helper()
