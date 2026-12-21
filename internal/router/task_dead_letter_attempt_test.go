@@ -80,6 +80,9 @@ func TestDeadLetterAPIManualWithRevokedSiblingDoesNotRemainPending(t *testing.T)
 	}).Error)
 	require.NoError(t, db.Exec("UPDATE data_sources SET deleted_at=CURRENT_TIMESTAMP WHERE id='source'").Error)
 	db = types.EnableLegacyReadGuards(types.EnablePrivateKBGuards(db))
+	guarded, guardErr := types.EnableAssetLifecycleGuards(db)
+	require.NoError(t, guardErr)
+	db = guarded
 	repo := repository.NewKnowledgeRepository(db)
 	callback := newDeadLetterKnowledgeFailer(transferFailureKnowledge{repo: repo}, nil)
 	payload, err := json.Marshal(types.ManualProcessPayload{
@@ -117,6 +120,9 @@ func TestDeadLetterRejectedManualRevisionDoesNotFailNewEdit(t *testing.T) {
 	}).Error)
 	// With no held source an unscoped fallback would successfully overwrite the newer edit.
 	db = types.EnableLegacyReadGuards(types.EnablePrivateKBGuards(db))
+	guarded, guardErr := types.EnableAssetLifecycleGuards(db)
+	require.NoError(t, guardErr)
+	db = guarded
 	repo := repository.NewKnowledgeRepository(db)
 	payload, err := json.Marshal(types.ManualProcessPayload{
 		TenantID: 99, KnowledgeID: "upload", KnowledgeBaseID: "public-kb", Content: "same text", ManualVersion: 2,
