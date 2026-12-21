@@ -17,6 +17,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/testutil/feishulegacy"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -430,5 +431,415 @@ FROM generate_series(1, 6) AS g`, now, now).Error)
 			SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
 		})
 		require.ErrorIs(t, err, repository.ErrWikiMCPInputsChanged)
+	})
+}
+
+func TestWikiEagerEWEBShapeAndDerivedRefreshGuardsPostgres(t *testing.T) {
+	t.Run("eweb_5949_active_plus_15000_soft_deleted_eager_mode", func(t *testing.T) {
+		_, db := openOnDemandPostgresFixture(t)
+		repo := repository.NewWikiPageRepository(db)
+		ctx := types.WithExecutionTenant(context.Background(), 1)
+
+		seedOnDemandDocument(t, db, "eweb-doc-active", "finalizing", "enabled", "EWEB_ACTIVE_DOC_CONTENT")
+		seedOnDemandDocument(t, db, "eweb-doc-revoked", "completed", "enabled", "EWEB_REVOKED_CONTENT")
+		seedOnDemandDocument(t, db, "eweb-doc-stale", "completed", "enabled", "EWEB_STALE_V1_CONTENT")
+
+		seedCtx, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-two")
+		require.NoError(t, err)
+		seedFor := func(source string, p *types.WikiPage) {
+			t.Helper()
+			tracedSeed, _ := repository.StartWikiInputTrace(seedCtx, source)
+			require.NoError(t, repo.Create(tracedSeed, p))
+		}
+
+		valid := &types.WikiPage{
+			ID: "eweb-valid", TenantID: 1, KnowledgeBaseID: "public-two",
+			Slug: "concept/eweb-valid", Title: "EWEB Valid Topic",
+			PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+			Content: "EWEB_VERIFIED_VALID_BODY", Summary: "Valid", Version: 1,
+			SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+		}
+		seedFor("public-two-doc", valid)
+
+		tampered := &types.WikiPage{
+			ID: "eweb-tampered", TenantID: 1, KnowledgeBaseID: "public-two",
+			Slug: "concept/eweb-tampered", Title: "EWEB Tampered Topic",
+			PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+			Content: "BEFORE_TAMPER", Summary: "Tampered", Version: 1,
+			SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+		}
+		seedFor("public-two-doc", tampered)
+
+		revoked := &types.WikiPage{
+			ID: "eweb-revoked", TenantID: 1, KnowledgeBaseID: "public-two",
+			Slug: "concept/eweb-revoked", Title: "EWEB Revoked Topic",
+			PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+			Content: "EWEB_REVOKED_BODY_SECRET", Summary: "Revoked", Version: 1,
+			SourceRefs: types.StringArray{"eweb-doc-revoked"}, LastEditSource: types.WikiEditSourcePipeline,
+		}
+		seedFor("eweb-doc-revoked", revoked)
+
+		staleSrc := &types.WikiPage{
+			ID: "eweb-stale-src", TenantID: 1, KnowledgeBaseID: "public-two",
+			Slug: "concept/eweb-stale-src", Title: "EWEB Stale Source Topic",
+			PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+			Content: "EWEB_STALE_SRC_BODY_SECRET", Summary: "Stale", Version: 1,
+			Aliases:      types.StringArray{"EWEB_STALE_ALIAS_SECRET"},
+			PageMetadata: types.JSON(`{"old_stale":"EWEB_STALE_META_SECRET"}`),
+			SourceRefs:   types.StringArray{"eweb-doc-stale"}, LastEditSource: types.WikiEditSourcePipeline,
+		}
+		seedFor("eweb-doc-stale", staleSrc)
+
+		held := &types.WikiPage{
+			ID: "eweb-held", TenantID: 1, KnowledgeBaseID: "public-two",
+			Slug: "concept/eweb-held", Title: "EWEB Held Topic",
+			PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+			Content: "EWEB_HELD_BODY_SECRET", Summary: "Held", Version: 1,
+			SourceRefs:     types.StringArray{"public-two-doc"},
+			LastEditSource: types.WikiEditSourceUser, LastEditorID: "human-owner",
+		}
+		seedFor("public-two-doc", held)
+
+		// Tamper content/aliases/metadata while keeping a forged stale seal.
+		var oldTamperedSeal repository.WikiMCPProvenance
+		require.NoError(t, db.Where("page_id='eweb-tampered'").Take(&oldTamperedSeal).Error)
+		require.NoError(t, db.Exec(
+			`UPDATE wiki_pages SET content='EWEB_TAMPERED_BODY', `+
+				`aliases='["EWEB_TAMPERED_ALIAS_SECRET"]'::json, `+
+				`page_metadata='{"old_tampered":"EWEB_TAMPERED_META_SECRET"}'::json `+
+				`WHERE id='eweb-tampered'`,
+		).Error)
+		require.NoError(t, db.Create(&oldTamperedSeal).Error)
+
+		// Attach malicious historical aliases/metadata to revoked page and disable its source.
+		require.NoError(t, db.Exec(
+			`UPDATE wiki_pages SET aliases='["EWEB_REVOKED_ALIAS_SECRET"]'::json, `+
+				`page_metadata='{"old_revoked":"EWEB_REVOKED_META_SECRET"}'::json `+
+				`WHERE id='eweb-revoked'`,
+		).Error)
+		require.NoError(t, db.Model(&types.Knowledge{}).
+			Where("id='eweb-doc-revoked'").Update("enable_status", "disabled").Error)
+
+		// Advance eweb-doc-stale version so eweb-stale-src fails verification in eager scan.
+		require.NoError(t, db.Model(&types.Knowledge{}).
+			Where("id='eweb-doc-stale'").Update("title", "EWEB Stale V2 Title").Error)
+
+		now := time.Now().UTC()
+		require.NoError(t, db.Exec(
+			`INSERT INTO knowledge_asset_wiki_holds(`+
+				`tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at`+
+				`) VALUES(1,'eweb-held','eweb-trash-1','public-two-doc',1,?)`, now,
+		).Error)
+
+		// 5 seeded + 5,944 unsealed active = 5,949 active (EWEB shape, <= real 20,000 cap),
+		// plus 15,000 soft-deleted/isolated historical rows -> 20,949 total rows > 20,000!
+		require.NoError(t, db.Exec(`
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
+SELECT 'eweb-bulk-' || g, 1, 'public-two', 'concept/eweb-bulk-' || g, 'EWEB Bulk ' || g, 'concept', 'published',
+       'EWEB_UNSEALED_BODY_' || g, 'bulk',
+       CASE WHEN g <= 2 THEN ('["EWEB_UNSEALED_ALIAS_SECRET_' || g || '"]')::json ELSE '[]'::json END,
+       CASE WHEN g <= 2 THEN ('{"old_bulk":"EWEB_UNSEALED_META_SECRET_' || g || '"}')::json ELSE '{}'::json END,
+       '["public-two-doc"]'::json, 1, 'pipeline', ?, ?
+FROM generate_series(1, 5944) AS g`, now, now).Error)
+
+		require.NoError(t, db.Exec(`
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
+SELECT 'eweb-del-' || g, 1, 'public-two', 'isolated/eweb-del-' || g, 'Deleted ' || g, 'concept', 'published',
+       'EWEB_SOFT_DELETED_SECRET', 'del', '["EWEB_DEL_ALIAS_SECRET"]'::json,
+       '{"old_del":"EWEB_DEL_META_SECRET"}'::json, '["public-two-doc"]'::json, 1, 'pipeline', ?, ?, ?
+FROM generate_series(1, 15000) AS g`, now, now, now).Error)
+
+		var activeCount, totalCount int64
+		require.NoError(t, db.Raw(
+			"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL",
+		).Scan(&activeCount).Error)
+		require.NoError(t, db.Raw(
+			"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two'",
+		).Scan(&totalCount).Error)
+		require.EqualValues(t, 5949, activeCount)
+		require.EqualValues(t, 20949, totalCount)
+
+		// Begin refresh generation under REAL unmodified 20,000 eager cap -> enters eager branch!
+		work, sel, err := repository.BeginWikiDocumentRefreshGeneration(
+			ctx, repo, "public-two", "eweb-doc-active",
+		)
+		require.NoError(t, err)
+		require.True(t, sel.Eligible["eweb-doc-active"])
+		require.Equal(t, "document_disabled", sel.Skipped["eweb-doc-revoked"])
+
+		readTrace, _ := repository.StartWikiInputTrace(work, "eweb-doc-active")
+
+		// Only valid page is readable; unsealed/tampered/revoked/stale/held/deleted are hidden.
+		got, err := repo.GetBySlug(readTrace, "public-two", valid.Slug)
+		require.NoError(t, err)
+		require.Equal(t, valid.Content, got.Content)
+		for _, deniedSlug := range []string{
+			"concept/eweb-bulk-1", "concept/eweb-tampered", "concept/eweb-revoked",
+			"concept/eweb-stale-src", "concept/eweb-held", "isolated/eweb-del-1",
+		} {
+			_, err := repo.GetBySlug(readTrace, "public-two", deniedSlug)
+			require.ErrorIs(t, err, repository.ErrWikiPageNotFound, "eager read must hide %s", deniedSlug)
+		}
+
+		// Historical revision read fence: generation contexts must never read wiki_page_revisions.
+		_, _, err = repo.ListRevisions(readTrace, "public-two", valid.ID, 10, 0)
+		require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+		_, err = repo.GetRevision(readTrace, "public-two", valid.ID, 1)
+		require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+
+		// Protected valid and held slugs refuse Create overwrite.
+		writeTrace, _ := repository.StartWikiInputTrace(work, "eweb-doc-active")
+		for _, protectedSlug := range []string{valid.Slug, held.Slug} {
+			err := repo.Create(writeTrace, &types.WikiPage{
+				ID: "forged-" + protectedSlug, TenantID: 1, KnowledgeBaseID: "public-two",
+				Slug: protectedSlug, Title: "Overwrite", PageType: types.WikiPageTypeConcept,
+				Status: types.WikiPageStatusPublished, Content: "FORGED", Version: 1,
+				SourceRefs: types.StringArray{"eweb-doc-active"}, LastEditSource: types.WikiEditSourcePipeline,
+			})
+			require.Error(t, err, "protected slug %s must refuse Create in eager mode", protectedSlug)
+		}
+
+		// Replace unsealed (read-first & direct), tampered, revoked, and stale-source pages in EAGER mode:
+		// ZERO historical aliases or metadata may enter the newly sealed rows!
+		cases := []struct {
+			slug, oldID, oldAlias, oldMeta string
+		}{
+			{"concept/eweb-bulk-1", "eweb-bulk-1", "EWEB_UNSEALED_ALIAS_SECRET_1", "EWEB_UNSEALED_META_SECRET_1"},
+			{"concept/eweb-bulk-2", "eweb-bulk-2", "EWEB_UNSEALED_ALIAS_SECRET_2", "EWEB_UNSEALED_META_SECRET_2"},
+			{"concept/eweb-tampered", "eweb-tampered", "EWEB_TAMPERED_ALIAS_SECRET", "EWEB_TAMPERED_META_SECRET"},
+			{"concept/eweb-revoked", "eweb-revoked", "EWEB_REVOKED_ALIAS_SECRET", "EWEB_REVOKED_META_SECRET"},
+			{"concept/eweb-stale-src", "eweb-stale-src", "EWEB_STALE_ALIAS_SECRET", "EWEB_STALE_META_SECRET"},
+		}
+		for _, tc := range cases {
+			replacement := &types.WikiPage{
+				ID: "fresh-" + tc.oldID, TenantID: 1, KnowledgeBaseID: "public-two",
+				Slug: tc.slug, Title: "Fresh " + tc.oldID,
+				PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+				Content: "FRESH_EAGER_BODY_" + tc.oldID, Summary: "Fresh",
+				PageMetadata: types.JSON(`{"fresh_eager":true}`), Version: 1,
+				SourceRefs: types.StringArray{"eweb-doc-active"}, LastEditSource: types.WikiEditSourcePipeline,
+			}
+			require.NoError(t, repo.Create(writeTrace, replacement))
+			require.Equal(t, tc.oldID, replacement.ID)
+			require.Equal(t, 2, replacement.Version)
+			require.Empty(t, replacement.Aliases, "eager replace of %s must not inherit old aliases", tc.slug)
+			require.NotContains(t, string(replacement.PageMetadata), tc.oldMeta)
+
+			var rev types.WikiPageRevision
+			require.NoError(t, db.Where("page_id=? AND version=1", tc.oldID).Take(&rev).Error)
+			require.Contains(t, []string(rev.Aliases), tc.oldAlias)
+
+			// Re-reading in a second eager generation session sees ONLY clean newly sealed fields.
+			reloaded, err := repo.GetBySlug(writeTrace, "public-two", tc.slug)
+			require.NoError(t, err)
+			require.Empty(t, reloaded.Aliases)
+			require.NotContains(t, string(reloaded.PageMetadata), tc.oldMeta)
+		}
+
+		// Active page count stays 5,949 (no pages deleted) and second session reads clean replacements.
+		var afterActive int64
+		require.NoError(t, db.Raw(
+			"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL",
+		).Scan(&afterActive).Error)
+		require.EqualValues(t, 5949, afterActive)
+
+		batch2, _, err := repository.BeginWikiDocumentRefreshGeneration(
+			ctx, repo, "public-two", "eweb-doc-active",
+		)
+		require.NoError(t, err)
+		b2Trace, _ := repository.StartWikiInputTrace(batch2, "eweb-doc-active")
+		for _, tc := range cases {
+			got2, err := repo.GetBySlug(b2Trace, "public-two", tc.slug)
+			require.NoError(t, err)
+			require.Empty(t, got2.Aliases)
+			require.NotContains(t, string(got2.PageMetadata), tc.oldMeta)
+		}
+	})
+
+	t.Run("explicit_derived_refresh_positive_and_negative_rejections", func(t *testing.T) {
+		setupSealedStalePage := func(
+			t *testing.T, slug string,
+		) (*gorm.DB, interfaces.WikiPageRepository, *types.WikiPage) {
+			t.Helper()
+			_, db := openOnDemandPostgresFixture(t)
+			repo := repository.NewWikiPageRepository(db)
+			ctx := types.WithExecutionTenant(context.Background(), 1)
+			initCtx, err := repository.BeginWikiMCPGeneration(ctx, repo, "public-two")
+			require.NoError(t, err)
+			old := &types.WikiPage{
+				ID: "derived-target-page", TenantID: 1, KnowledgeBaseID: "public-two",
+				Slug: slug, Title: "Derived Topic",
+				PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+				Content: "OLD_SEALED_BODY", Summary: "Old",
+				Aliases:      types.StringArray{"retained-verified-alias"},
+				PageMetadata: types.JSON(`{"verified_note":"keep-on-derived-refresh"}`),
+				Version:      1, SourceRefs: types.StringArray{"public-two-doc"},
+				LastEditSource: types.WikiEditSourcePipeline,
+			}
+			require.NoError(t, repo.Create(initCtx, old))
+			require.NoError(t, db.Model(&types.Knowledge{}).
+				Where("id='public-two-doc'").Update("title", "Published V2").Error)
+			return db, repo, old
+		}
+
+		// Positive case: genuine BeginWikiPublishedSourceRefresh retains verified aliases/metadata + revision proof.
+		t.Run("valid_explicit_derived_refresh_target_succeeds", func(t *testing.T) {
+			db, repo, old := setupSealedStalePage(t, "concept/derived-valid")
+			ctx := types.WithExecutionTenant(context.Background(), 1)
+			work, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-two", "public-two-doc")
+			require.NoError(t, err)
+			_, err = repo.GetBySlug(work, "public-two", old.Slug)
+			require.ErrorIs(t, err, repository.ErrWikiPageNotFound)
+			_, _, err = repo.ListRevisions(work, "public-two", old.ID, 10, 0)
+			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+
+			candidate := &types.WikiPage{
+				ID: "derived-new", TenantID: 1, KnowledgeBaseID: "public-two",
+				Slug: old.Slug, Title: "Derived Topic V2",
+				PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+				Content: "NEW_VERIFIED_DERIVED_BODY", Summary: "New",
+				PageMetadata: types.JSON(`{"refresh_marker":"v2"}`), Version: 1,
+				SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+			}
+			require.NoError(t, repo.Create(work, candidate))
+			require.Equal(t, old.ID, candidate.ID)
+			require.Equal(t, 2, candidate.Version)
+			require.Equal(t, types.StringArray{"retained-verified-alias"}, candidate.Aliases)
+			require.Contains(t, string(candidate.PageMetadata), "keep-on-derived-refresh")
+			require.Contains(t, string(candidate.PageMetadata), "refresh_marker")
+			require.Contains(t, string(candidate.PageMetadata), "wiki_derived_revision_proofs")
+
+			var rev types.WikiPageRevision
+			require.NoError(t, db.Where("page_id=? AND version=1", old.ID).Take(&rev).Error)
+			require.Equal(t, old.Content, rev.Content)
+		})
+
+		// Negative rejection cases: wrong page, expired version/ETag, unverified PageID,
+		// forged AssetReconstruction, AlreadyProduced, concurrent seal deletion, hold, and source revocation.
+		negCases := []struct {
+			name    string
+			wantErr error
+			tamper  func(t *testing.T, db *gorm.DB, work context.Context, old *types.WikiPage)
+		}{
+			{
+				name:    "wrong_page_id_rejected",
+				wantErr: repository.ErrWikiPageConflict,
+				tamper: func(t *testing.T, _ *gorm.DB, work context.Context, old *types.WikiPage) {
+					require.True(t, repository.MutateWikiRefreshTargetForTest(work, old.Slug,
+						func(target *repository.WikiDerivedRefreshTarget, ok bool) {
+							require.True(t, ok)
+							target.PageID = "different-page-id"
+						}))
+				},
+			},
+			{
+				name:    "expired_version_rejected",
+				wantErr: repository.ErrWikiPageConflict,
+				tamper: func(t *testing.T, _ *gorm.DB, work context.Context, old *types.WikiPage) {
+					require.True(t, repository.MutateWikiRefreshTargetForTest(work, old.Slug,
+						func(target *repository.WikiDerivedRefreshTarget, ok bool) {
+							require.True(t, ok)
+							target.Version = old.Version + 1
+						}))
+				},
+			},
+			{
+				name:    "expired_body_etag_rejected",
+				wantErr: repository.ErrWikiPageConflict,
+				tamper: func(t *testing.T, _ *gorm.DB, work context.Context, old *types.WikiPage) {
+					require.True(t, repository.MutateWikiRefreshTargetForTest(work, old.Slug,
+						func(target *repository.WikiDerivedRefreshTarget, ok bool) {
+							require.True(t, ok)
+							target.BodyETag = "stale-body-etag"
+						}))
+				},
+			},
+			{
+				name:    "unverified_non_empty_page_id_rejected",
+				wantErr: repository.ErrWikiMCPUnverified,
+				tamper: func(t *testing.T, _ *gorm.DB, work context.Context, old *types.WikiPage) {
+					require.True(t, repository.ClearWikiRefreshVerifiedFlagForTest(work, old.Slug))
+				},
+			},
+			{
+				name:    "forged_asset_reconstruction_without_repair_snapshot_rejected",
+				wantErr: repository.ErrWikiMCPUnverified,
+				tamper: func(t *testing.T, _ *gorm.DB, work context.Context, old *types.WikiPage) {
+					require.True(t, repository.MutateWikiRefreshTargetForTest(work, old.Slug,
+						func(target *repository.WikiDerivedRefreshTarget, ok bool) {
+							require.True(t, ok)
+							target.AssetReconstruction = true
+							target.FreshFromVerifiedSource = true
+						}))
+				},
+			},
+			{
+				name:    "already_produced_target_rejected",
+				wantErr: repository.ErrWikiPageConflict,
+				tamper: func(t *testing.T, _ *gorm.DB, work context.Context, old *types.WikiPage) {
+					require.True(t, repository.MutateWikiRefreshTargetForTest(work, old.Slug,
+						func(target *repository.WikiDerivedRefreshTarget, ok bool) {
+							require.True(t, ok)
+							target.AlreadyProduced = true
+						}))
+				},
+			},
+			{
+				name:    "concurrent_seal_deletion_rejected",
+				wantErr: repository.ErrWikiMCPUnverified,
+				tamper: func(t *testing.T, db *gorm.DB, _ context.Context, old *types.WikiPage) {
+					require.NoError(t, db.Exec("DELETE FROM wiki_mcp_provenance WHERE page_id=?", old.ID).Error)
+				},
+			},
+			{
+				name:    "concurrent_unresolved_hold_rejected",
+				wantErr: repository.ErrWikiPageConflict,
+				tamper: func(t *testing.T, db *gorm.DB, _ context.Context, old *types.WikiPage) {
+					require.NoError(t, db.Exec(
+						`INSERT INTO knowledge_asset_wiki_holds(`+
+							`tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at`+
+							`) VALUES(1,?,'neg-trash','public-two-doc',1,?)`,
+						old.ID, time.Now().UTC(),
+					).Error)
+				},
+			},
+			{
+				name:    "concurrent_source_revocation_rejected",
+				wantErr: repository.ErrWikiMCPUnverified,
+				tamper: func(t *testing.T, db *gorm.DB, _ context.Context, _ *types.WikiPage) {
+					require.NoError(t, db.Model(&types.Knowledge{}).
+						Where("id='public-two-doc'").Update("enable_status", "disabled").Error)
+				},
+			},
+		}
+		for _, tc := range negCases {
+			t.Run(tc.name, func(t *testing.T) {
+				db, repo, old := setupSealedStalePage(t, "concept/derived-neg")
+				ctx := types.WithExecutionTenant(context.Background(), 1)
+				work, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-two", "public-two-doc")
+				require.NoError(t, err)
+				tc.tamper(t, db, work, old)
+
+				err = repo.Create(work, &types.WikiPage{
+					ID: "neg-candidate", TenantID: 1, KnowledgeBaseID: "public-two",
+					Slug: old.Slug, Title: "Rejected",
+					PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+					Content: "MUST_NOT_COMMIT", Summary: "No", Version: 1,
+					SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+				})
+				require.ErrorIs(t, err, tc.wantErr)
+
+				var retained types.WikiPage
+				require.NoError(t, db.Where("id=?", old.ID).Take(&retained).Error)
+				require.Equal(t, old.Content, retained.Content)
+				require.Equal(t, old.Version, retained.Version)
+				var revCount int64
+				require.NoError(t, db.Model(&types.WikiPageRevision{}).
+					Where("page_id=?", old.ID).Count(&revCount).Error)
+				require.Zero(t, revCount, "rejected target must leave zero revisions")
+			})
+		}
 	})
 }

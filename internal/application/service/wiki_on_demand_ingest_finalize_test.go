@@ -19,6 +19,20 @@ import (
 	"gorm.io/gorm"
 )
 
+type onDemandTestKBService struct {
+	durableFinalizeKB
+	tenantID uint64
+}
+
+func (s *onDemandTestKBService) GetKnowledgeBaseByIDOnly(
+	_ context.Context, id string,
+) (*types.KnowledgeBase, error) {
+	return &types.KnowledgeBase{
+		ID: id, TenantID: s.tenantID, SummaryModelID: s.model,
+		IndexingStrategy: types.IndexingStrategy{WikiEnabled: true},
+	}, nil
+}
+
 type onDemandTestChatModel struct {
 	mvpUnavailableIndexModel
 	mu            sync.Mutex
@@ -267,9 +281,13 @@ func TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument(t *testing.T) {
 	taskQueue := &wikiGuardTaskQueue{}
 	knowledgeRepo := repository.NewKnowledgeRepository(db)
 	chunkRepo := repository.NewChunkRepository(db)
+	kbSvc := &onDemandTestKBService{
+		durableFinalizeKB: durableFinalizeKB{model: "test-wiki-model"},
+		tenantID:          1,
+	}
 	svc := &wikiIngestService{
-		wikiService: &wikiPageService{repo: repo},
-		kbService:   &durableFinalizeKB{model: "test-wiki-model"},
+		wikiService: &wikiPageService{repo: repo, kbService: kbSvc},
+		kbService:   kbSvc,
 		knowledgeSvc: &knowledgeService{
 			repo:   knowledgeRepo,
 			config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}},
@@ -440,9 +458,13 @@ VALUES
 		},
 	}
 	knowledgeRepo := repository.NewKnowledgeRepository(db)
+	kbSvc := &onDemandTestKBService{
+		durableFinalizeKB: durableFinalizeKB{model: "test-wiki-model"},
+		tenantID:          1,
+	}
 	svc := &wikiIngestService{
-		wikiService: &wikiPageService{repo: repo},
-		kbService:   &durableFinalizeKB{model: "test-wiki-model"},
+		wikiService: &wikiPageService{repo: repo, kbService: kbSvc},
+		kbService:   kbSvc,
 		knowledgeSvc: &knowledgeService{
 			repo:   knowledgeRepo,
 			config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}},
@@ -475,4 +497,286 @@ VALUES
 	require.NoError(t, err)
 	require.Zero(t, finalizeRemaining)
 	require.Empty(t, chatModel.forbiddenHits)
+}
+
+func TestWikiEagerEWEB5949TwoBatchIngestFinalizePostgres(t *testing.T) {
+	if os.Getenv("WIKI_SELECTION_NATIVE_TEST") != "true" || os.Getenv("FEISHU_LEGACY_TEST_DSN") == "" {
+		if os.Getenv("REQUIRE_WIKI_ON_DEMAND_POSTGRES") == "1" {
+			t.Fatal(
+				"REQUIRE_WIKI_ON_DEMAND_POSTGRES=1 requires WIKI_SELECTION_NATIVE_TEST=true " +
+					"and FEISHU_LEGACY_TEST_DSN",
+			)
+		}
+		t.Skip("real PostgreSQL env not set")
+	}
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
+	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+
+	// Uses REAL unmodified 20,000 eager cap with EWEB shape:
+	// 5,949 active pages + 15,000 soft-deleted/isolated rows = 20,949 total rows!
+	f := prepareWikiSelectionFixture(t)
+	require.Equal(t, "postgres", f.DB.Name())
+	db := types.EnableLegacyReadGuards(f.DB)
+	repo := repository.NewWikiPageRepository(db)
+	ctx := types.WithExecutionTenant(context.Background(), 1)
+
+	addWikiSelectionDocument(t, db, "doc-eweb-revoked", "web", "completed", "enabled")
+	addWikiSelectionDocument(t, db, "doc-eweb-batch1", "web", "finalizing", "enabled")
+	addWikiSelectionDocument(t, db, "doc-eweb-batch2", "web", "finalizing", "enabled")
+	for _, id := range []string{"doc-eweb-batch1", "doc-eweb-batch2"} {
+		require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", id).Updates(map[string]any{
+			"pending_subtasks_count": 1,
+			"summary_status":         types.SummaryStatusCompleted,
+		}).Error)
+	}
+	require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id='doc-eweb-batch1'").Update(
+		"content",
+		"EWEB batch one verified policy document explaining Unsealed Collision rules "+
+			"and operational procedures in detail for eager Wiki extraction.",
+	).Error)
+	require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id='doc-eweb-batch2'").Update(
+		"content",
+		"EWEB batch two verified document updating Unsealed Collision with newly "+
+			"published operational guidance for second-batch PageAliases verification.",
+	).Error)
+
+	// Seed valid, tampered, and revoked sealed pages before populating bulk EWEB rows.
+	seedCtx, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-two")
+	require.NoError(t, err)
+	for _, entry := range []struct {
+		source string
+		page   *types.WikiPage
+	}{
+		{
+			source: "public-two-doc",
+			page: &types.WikiPage{
+				ID: "eweb-svc-valid", TenantID: 1, KnowledgeBaseID: "public-two",
+				Slug: "concept/eweb-svc-valid", Title: "EWEB Valid",
+				PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+				Content: "EWEB_VALID_BODY", Summary: "Valid", Version: 1,
+				SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+			},
+		},
+		{
+			source: "public-two-doc",
+			page: &types.WikiPage{
+				ID: "eweb-svc-tampered", TenantID: 1, KnowledgeBaseID: "public-two",
+				Slug: "concept/eweb-svc-tampered", Title: "EWEB Tampered",
+				PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+				Content: "BEFORE_TAMPER", Summary: "Tampered", Version: 1,
+				SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+			},
+		},
+		{
+			source: "doc-eweb-revoked",
+			page: &types.WikiPage{
+				ID: "eweb-svc-revoked", TenantID: 1, KnowledgeBaseID: "public-two",
+				Slug: "concept/eweb-svc-revoked", Title: "EWEB Revoked",
+				PageType: types.WikiPageTypeConcept, Status: types.WikiPageStatusPublished,
+				Content: "EWEB_REVOKED_BODY_SECRET", Summary: "Revoked", Version: 1,
+				SourceRefs: types.StringArray{"doc-eweb-revoked"}, LastEditSource: types.WikiEditSourcePipeline,
+			},
+		},
+	} {
+		tracedSeed, _ := repository.StartWikiInputTrace(seedCtx, entry.source)
+		require.NoError(t, repo.Create(tracedSeed, entry.page))
+	}
+	var oldTamperedSeal repository.WikiMCPProvenance
+	require.NoError(t, db.Where("page_id='eweb-svc-tampered'").Take(&oldTamperedSeal).Error)
+	require.NoError(t, db.Exec(
+		`UPDATE wiki_pages SET content='EWEB_TAMPERED_BODY_SECRET', `+
+			`aliases='["EWEB_TAMPERED_ALIAS_SECRET"]'::json, `+
+			`page_metadata='{"old":"EWEB_TAMPERED_META_SECRET"}'::json `+
+			`WHERE id='eweb-svc-tampered'`,
+	).Error)
+	require.NoError(t, db.Create(&oldTamperedSeal).Error)
+	require.NoError(t, db.Exec(
+		`UPDATE wiki_pages SET aliases='["EWEB_REVOKED_ALIAS_SECRET"]'::json, `+
+			`page_metadata='{"old":"EWEB_REVOKED_META_SECRET"}'::json `+
+			`WHERE id='eweb-svc-revoked'`,
+	).Error)
+	require.NoError(t, db.Model(&types.Knowledge{}).
+		Where("id='doc-eweb-revoked'").Update("enable_status", "disabled").Error)
+
+	// 3 seeded + 2 colliding (concept + index) + 5,944 bulk = 5,949 active rows,
+	// plus 15,000 soft-deleted/isolated rows = 20,949 total rows.
+	now := time.Now().UTC()
+	require.NoError(t, db.Exec(`
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
+VALUES
+('eweb-svc-collision',1,'public-two','concept/unsealed-collision','Unsealed Collision','concept','published',
+ 'EWEB_COLLISION_BODY_SECRET','old','["EWEB_UNSEALED_ALIAS_SECRET"]'::json,
+ '{"old":"EWEB_UNSEALED_META_SECRET"}'::json,'["public-two-doc"]'::json,1,'pipeline',?,?),
+('eweb-svc-index',1,'public-two','index','Old Index','index','published',
+ 'EWEB_INDEX_BODY_SECRET','old','["EWEB_INDEX_ALIAS_SECRET"]'::json,
+ '{"old":"EWEB_INDEX_META_SECRET"}'::json,'["public-two-doc"]'::json,1,'pipeline',?,?)`,
+		now, now, now, now).Error)
+
+	require.NoError(t, db.Exec(`
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
+SELECT 'eweb-svc-bulk-' || g, 1, 'public-two', 'concept/eweb-svc-bulk-' || g, 'EWEB Page ' || g, 'concept', 'published',
+       'EWEB_BULK_BODY_SECRET', 'bulk', '[]'::json, '{}'::json, '["public-two-doc"]'::json, 1, 'pipeline', ?, ?
+FROM generate_series(1, 5944) AS g`, now, now).Error)
+
+	require.NoError(t, db.Exec(`
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
+SELECT 'eweb-svc-del-' || g, 1, 'public-two', 'isolated/eweb-svc-del-' || g, 'Deleted ' || g, 'concept', 'published',
+       'EWEB_SOFT_DELETED_SECRET', 'del', '["EWEB_DEL_ALIAS_SECRET"]'::json,
+       '{"old":"EWEB_DEL_META_SECRET"}'::json, '["public-two-doc"]'::json, 1, 'pipeline', ?, ?, ?
+FROM generate_series(1, 15000) AS g`, now, now, now).Error)
+
+	var activeCount, totalCount int64
+	require.NoError(t, db.Raw(
+		"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL",
+	).Scan(&activeCount).Error)
+	require.NoError(t, db.Raw(
+		"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two'",
+	).Scan(&totalCount).Error)
+	require.EqualValues(t, 5949, activeCount)
+	require.EqualValues(t, 20949, totalCount)
+
+	pendingRepo := repository.NewTaskPendingOpsRepository(db)
+	chatModel := &onDemandTestChatModel{
+		forbidden: []string{
+			"EWEB_COLLISION_BODY_SECRET", "EWEB_UNSEALED_ALIAS_SECRET", "EWEB_UNSEALED_META_SECRET",
+			"EWEB_INDEX_BODY_SECRET", "EWEB_INDEX_ALIAS_SECRET", "EWEB_INDEX_META_SECRET",
+			"EWEB_TAMPERED_BODY_SECRET", "EWEB_TAMPERED_ALIAS_SECRET", "EWEB_TAMPERED_META_SECRET",
+			"EWEB_REVOKED_BODY_SECRET", "EWEB_REVOKED_ALIAS_SECRET", "EWEB_REVOKED_META_SECRET",
+			"EWEB_BULK_BODY_SECRET", "EWEB_SOFT_DELETED_SECRET", "EWEB_DEL_ALIAS_SECRET", "EWEB_DEL_META_SECRET",
+		},
+	}
+	knowledgeRepo := repository.NewKnowledgeRepository(db)
+	kbSvc := &onDemandTestKBService{
+		durableFinalizeKB: durableFinalizeKB{model: "test-wiki-model"},
+		tenantID:          1,
+	}
+	svc := &wikiIngestService{
+		wikiService: &wikiPageService{repo: repo, kbService: kbSvc},
+		kbService:   kbSvc,
+		knowledgeSvc: &knowledgeService{
+			repo:   knowledgeRepo,
+			config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}},
+		},
+		knowledgeRepo:  knowledgeRepo,
+		chunkRepo:      repository.NewChunkRepository(db),
+		modelService:   &durableFinalizeModels{model: chatModel},
+		task:           &wikiGuardTaskQueue{},
+		pendingRepo:    pendingRepo,
+		deadLetterRepo: repository.NewTaskDeadLetterRepository(db),
+	}
+
+	// Batch 1: eager scan (5,949 active <= 20,000), replaces colliding unsealed concept page cleanly.
+	op1, err := json.Marshal(WikiPendingOp{
+		Op: WikiOpIngest, KnowledgeID: "doc-eweb-batch1", Language: "zh-CN", Attempt: 1,
+	})
+	require.NoError(t, err)
+	require.NoError(t, pendingRepo.Enqueue(ctx, &types.TaskPendingOp{
+		TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: "public-two",
+		Op: WikiOpIngest, DedupKey: "doc-eweb-batch1", Payload: op1, EnqueuedAt: now,
+	}))
+	payload, err := json.Marshal(WikiIngestPayload{TenantID: 1, KnowledgeBaseID: "public-two", Language: "zh-CN"})
+	require.NoError(t, err)
+	require.NoError(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(types.TypeWikiIngest, payload)))
+
+	var doc1 types.Knowledge
+	require.NoError(t, db.Where("id='doc-eweb-batch1'").Take(&doc1).Error)
+	require.Equal(t, types.ParseStatusCompleted, doc1.ParseStatus)
+	require.Equal(t, 0, doc1.PendingSubtasksCount)
+
+	var replaced1 types.WikiPage
+	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced1).Error)
+	require.Equal(t, 2, replaced1.Version)
+	require.Equal(t, types.WikiPageStatusPublished, replaced1.Status)
+	require.Empty(t, replaced1.Aliases, "eager Batch 1 must not inherit unsealed historical aliases")
+	require.NotContains(t, string(replaced1.PageMetadata), "EWEB_UNSEALED_META_SECRET")
+	var seal1 repository.WikiMCPProvenance
+	require.NoError(t, db.Where("page_id='eweb-svc-collision'").Take(&seal1).Error)
+	var rev1 types.WikiPageRevision
+	require.NoError(t, db.Where("page_id='eweb-svc-collision' AND version=1").Take(&rev1).Error)
+	require.Equal(t, "EWEB_COLLISION_BODY_SECRET", rev1.Content)
+	require.Contains(t, []string(rev1.Aliases), "EWEB_UNSEALED_ALIAS_SECRET")
+
+	batch1PromptCount := len(chatModel.prompts)
+
+	// Batch 2: re-reads the now-sealed concept/unsealed-collision page and feeds PageAliases into LLM prompt.
+	op2, err := json.Marshal(WikiPendingOp{
+		Op: WikiOpIngest, KnowledgeID: "doc-eweb-batch2", Language: "zh-CN", Attempt: 1,
+	})
+	require.NoError(t, err)
+	require.NoError(t, pendingRepo.Enqueue(ctx, &types.TaskPendingOp{
+		TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: "public-two",
+		Op: WikiOpIngest, DedupKey: "doc-eweb-batch2", Payload: op2, EnqueuedAt: time.Now().UTC(),
+	}))
+	require.NoError(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(types.TypeWikiIngest, payload)))
+
+	var doc2 types.Knowledge
+	require.NoError(t, db.Where("id='doc-eweb-batch2'").Take(&doc2).Error)
+	require.Equal(t, types.ParseStatusCompleted, doc2.ParseStatus)
+	require.Equal(t, 0, doc2.PendingSubtasksCount)
+
+	ingestRemaining, err := pendingRepo.PendingCount(ctx, wikiTaskType, wikiTaskScope, "public-two")
+	require.NoError(t, err)
+	require.Zero(t, ingestRemaining)
+
+	// Prove Batch 2 actually re-read the replaced page from Batch 1 when assembling the modify prompt.
+	sawBatch2ModifyPrompt := false
+	for _, prompt := range chatModel.prompts[batch1PromptCount:] {
+		if strings.Contains(prompt, "Freshly synthesized from verified current document content.") {
+			sawBatch2ModifyPrompt = true
+		}
+	}
+	require.True(t, sawBatch2ModifyPrompt, "Batch 2 must re-read the Batch 1 replaced page")
+
+	var replaced2 types.WikiPage
+	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced2).Error)
+	require.GreaterOrEqual(t, replaced2.Version, 3)
+	require.Empty(t, replaced2.Aliases)
+	require.NotContains(t, string(replaced2.PageMetadata), "EWEB_UNSEALED_META_SECRET")
+
+	// Finalize: replaces old unsealed index cleanly, rebuilds links, and drains pending finalize ops to 0.
+	finalizePending, err := pendingRepo.PendingCount(ctx, wikiFinalizeTaskType, wikiTaskScope, "public-two")
+	require.NoError(t, err)
+	require.Positive(t, finalizePending)
+	require.NoError(t, svc.ProcessWikiFinalize(ctx, asynq.NewTask(types.TypeWikiFinalize, payload)))
+	finalizeRemaining, err := pendingRepo.PendingCount(ctx, wikiFinalizeTaskType, wikiTaskScope, "public-two")
+	require.NoError(t, err)
+	require.Zero(t, finalizeRemaining)
+
+	var deadLetters int64
+	require.NoError(t, db.Model(&types.TaskDeadLetter{}).Count(&deadLetters).Error)
+	require.Zero(t, deadLetters)
+
+	var newIndex types.WikiPage
+	require.NoError(t, db.Where("id='eweb-svc-index'").Take(&newIndex).Error)
+	require.Equal(t, types.WikiPageStatusPublished, newIndex.Status)
+	require.NotEmpty(t, newIndex.Content)
+	require.NotContains(t, []string(newIndex.Aliases), "EWEB_INDEX_ALIAS_SECRET")
+	require.NotContains(t, string(newIndex.PageMetadata), "EWEB_INDEX_META_SECRET")
+	var indexRev types.WikiPageRevision
+	require.NoError(t, db.Where("page_id='eweb-svc-index' AND version=1").Take(&indexRev).Error)
+	require.Equal(t, "EWEB_INDEX_BODY_SECRET", indexRev.Content)
+	var indexSeal repository.WikiMCPProvenance
+	require.NoError(t, db.Where("page_id='eweb-svc-index'").Take(&indexSeal).Error)
+
+	// Verify links and backlinks are populated and usable after finalize.
+	var summary1 types.WikiPage
+	require.NoError(t, db.Where(
+		"knowledge_base_id='public-two' AND slug='summary/doc-eweb-batch1'",
+	).Take(&summary1).Error)
+	require.Contains(t, []string(summary1.OutLinks), "concept/unsealed-collision")
+	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced2).Error)
+	require.Contains(t, []string(replaced2.InLinks), "summary/doc-eweb-batch1")
+
+	// Verify no pages were deleted (5,949 original active + 2 new summaries = 5,951 active).
+	var finalActive int64
+	require.NoError(t, db.Raw(
+		"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL",
+	).Scan(&finalActive).Error)
+	require.EqualValues(t, 5951, finalActive)
+
+	require.Empty(t, chatModel.forbiddenHits,
+		fmt.Sprintf("unverified content or historical aliases/metadata leaked: %v", chatModel.forbiddenHits))
 }
