@@ -90,6 +90,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				op := types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb, Op: WikiOpIngest,
 					DedupKey: id, Payload: payload, EnqueuedAt: now, FailCount: 2}
 				require.NoError(t, db.Create(&op).Error)
+				require.NoError(t, db.Where("id=?", op.ID).Take(&op).Error)
 				ops[id] = op
 			}
 			require.NoError(t, repository.WriteWikiProcessingBlock(ctx, repo, 1, kb, "verified_regeneration_required"))
@@ -273,6 +274,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				payload, _ := json.Marshal(WikiPendingOp{Op: WikiOpIngest, KnowledgeID: negative, Attempt: 1})
 				op := types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb, Op: WikiOpIngest, DedupKey: negative, Payload: payload, FailCount: 2, EnqueuedAt: time.Now().UTC()}
 				require.NoError(t, db.Create(&op).Error)
+				require.NoError(t, db.Where("id=?", op.ID).Take(&op).Error)
 				raw, _ = json.Marshal(map[string]any{"tenant": 1, "kb": kb, "count": 1, "docs": []map[string]string{{"id": negative}}})
 				require.NoError(t, os.WriteFile(manifest, raw, 0600))
 				output, err = invoke(negative)
