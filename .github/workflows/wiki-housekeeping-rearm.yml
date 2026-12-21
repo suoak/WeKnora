@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'internal/application/service/knowledge_housekeeping*.go'
+      - 'internal/application/repository/wiki_block_dependencies*.go'
       - '.github/workflows/wiki-housekeeping-rearm.yml'
   workflow_dispatch:
 permissions:
@@ -48,6 +49,18 @@ jobs:
           mkdir -p evidence
           git rev-parse HEAD > evidence/source.txt
           go test -race -json -count=1 -timeout=15m ./internal/application/service -run 'TestHousekeeping|TestSplitExpiredWikiHolds|TestStalledWikiReport|TestWikiFinalizeHistorical|TestWikiFinalizeSchedules|TestWikiFinalizeRetains' | tee evidence/tests.jsonl
+      - name: Actual PostgreSQL Wiki block dependency fingerprint regressions
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: '1'
+          WIKI_BLOCK_DEPENDENCY_POSTGRES_DSN: postgres://postgres:synthetic-housekeeping-only@127.0.0.1:5432/wiki_block_dependency_test?sslmode=disable
+          REQUIRE_WIKI_BLOCK_DEPENDENCY_POSTGRES: '1'
+          PGPASSWORD: synthetic-housekeeping-only
+        run: |
+          set -o pipefail
+          psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE wiki_block_dependency_test'
+          go test -race -json -count=1 -timeout=10m ./internal/application/repository \
+            -run '^TestWikiBlock(ChunkFingerprint|DependencyFingerprint).*Postgres$' | tee evidence/block-dependencies.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
