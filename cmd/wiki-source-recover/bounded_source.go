@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -100,9 +101,24 @@ func previewBoundedSource(tx *gorm.DB, tenant uint64, kb, source string,
 }
 
 func writeSourceBackup(dir, name string, result *sourcePreview) error {
+	if !filepath.IsAbs(dir) {
+		return errors.New("absolute private output directory required")
+	}
 	if result.BoundedAudit != nil {
 		raw, err := os.ReadFile(filepath.Join(dir, name))
 		if err == nil {
+			directory, statErr := os.Lstat(dir)
+			if statErr != nil {
+				return statErr
+			}
+			file, statErr := os.Lstat(filepath.Join(dir, name))
+			if statErr != nil {
+				return statErr
+			}
+			if !directory.IsDir() || directory.Mode()&os.ModeSymlink != 0 || !file.Mode().IsRegular() ||
+				runtime.GOOS != "windows" && (directory.Mode().Perm()&0077 != 0 || file.Mode().Perm()&0077 != 0) {
+				return errors.New("existing source backup must remain private and not a symlink")
+			}
 			var original sourcePreview
 			if json.Unmarshal(raw, &original) != nil || original.Snapshot != result.Snapshot || digest(original.Plan) != digest(result.Plan) {
 				return errors.New("existing private source backup differs from reviewed plan")

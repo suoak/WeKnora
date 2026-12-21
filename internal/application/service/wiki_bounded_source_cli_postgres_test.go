@@ -259,6 +259,61 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			require.Equal(t, "UNREVIEWED_OLD_SECRET", revision.Content)
 			require.Contains(t, []string(revision.Aliases), "OLD_ALIAS_SECRET")
 			require.Empty(t, model.forbiddenHits)
+			// Revoke authority AFTER a real CLI apply. No mutation may reach a
+			// model or claim another source, even with a real persisted plan ID.
+			for _, race := range []string{"source", "epoch", "claim", "block", "hold"} {
+				negative := uuid.NewString()
+				addWikiSelectionDocument(t, db, negative, "web", "finalizing", "enabled")
+				require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", negative).Updates(map[string]any{
+					"knowledge_base_id": kb, "pending_subtasks_count": 1, "summary_status": types.SummaryStatusCompleted,
+				}).Error)
+				require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id=?", negative).Updates(map[string]any{
+					"knowledge_base_id": kb, "content": "Verified current operational document explaining Unsealed Collision requirements and practical procedures in sufficient detail for safe Wiki extraction.",
+				}).Error)
+				payload, _ := json.Marshal(WikiPendingOp{Op: WikiOpIngest, KnowledgeID: negative, Attempt: 1})
+				op := types.TaskPendingOp{TenantID: 1, TaskType: wikiTaskType, Scope: wikiTaskScope, ScopeID: kb, Op: WikiOpIngest, DedupKey: negative, Payload: payload, FailCount: 2, EnqueuedAt: time.Now().UTC()}
+				require.NoError(t, db.Create(&op).Error)
+				raw, _ = json.Marshal(map[string]any{"tenant": 1, "kb": kb, "count": 1, "docs": []map[string]string{{"id": negative}}})
+				require.NoError(t, os.WriteFile(manifest, raw, 0600))
+				output, err = invoke(negative)
+				require.NoError(t, err, string(output))
+				require.NoError(t, json.Unmarshal(output, &staged))
+				output, err = invoke(negative, "-apply", "-snapshot", staged.Snapshot, "-output-dir", filepath.Join(t.TempDir(), "race-private"))
+				require.NoError(t, err, string(output))
+				var receipt struct {
+					TaskID string `json:"task_id"`
+				}
+				require.NoError(t, json.Unmarshal(output, &receipt))
+				inspector := asynq.NewInspector(asynq.RedisClientOpt{Addr: os.Getenv("REDIS_ADDR"), DB: 14})
+				t.Cleanup(func() { _ = inspector.DeleteTask(types.QueueWiki, receipt.TaskID); _ = inspector.Close() })
+				queued, queueErr := inspector.GetTaskInfo(types.QueueWiki, receipt.TaskID)
+				require.NoError(t, queueErr)
+				switch race {
+				case "source":
+					require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", negative).Update("enable_status", "disabled").Error)
+				case "epoch":
+					require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", negative).Update("updated_at", time.Now().Add(time.Second)).Error)
+				case "claim":
+					require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", op.ID).Update("claimed_at", time.Now().UTC()).Error)
+				case "block":
+					require.NoError(t, repository.WriteWikiProcessingBlock(ctx, repo, 1, kb, "verified_regeneration_required"))
+				case "hold":
+					require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
+ (tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at) VALUES(1,?,?,?,?,?)`, prefix+"2", uuid.NewString(), negative, 1, time.Now().UTC()).Error)
+				}
+				require.Error(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(queued.Type, queued.Payload)), race)
+				var retained types.TaskPendingOp
+				require.NoError(t, db.Where("id=?", op.ID).Take(&retained).Error)
+				require.Equal(t, repository.WikiSourceRecoveryOperationDigest(op), repository.WikiSourceRecoveryOperationDigest(retained))
+				if race != "claim" {
+					require.Nil(t, retained.ClaimedAt)
+				} else {
+					require.NotNil(t, retained.ClaimedAt)
+				}
+				var calls int64
+				require.NoError(t, db.Table("physical_model_calls").Where("metadata->>'recovery_plan_id'=?", staged.Plan.PlanID).Count(&calls).Error)
+				require.Zero(t, calls, race+" must fail before model admission")
+			}
 			// A newly reviewed manifest cannot override a retained page/source hold.
 			raw, _ = json.Marshal(map[string]any{"tenant": 1, "kb": kb, "count": 1, "docs": []map[string]string{{"id": outside}}})
 			require.NoError(t, os.WriteFile(manifest, raw, 0600))
