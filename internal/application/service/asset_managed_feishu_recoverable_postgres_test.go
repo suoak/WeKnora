@@ -91,7 +91,7 @@ WHERE NOT tgisinternal AND tgenabled='O'
 	model := &types.Model{
 		ID: uuid.NewString(), TenantID: tenant.ID, Name: "managed fixture embedding",
 		Type: types.ModelTypeEmbedding, Source: types.ModelSourceRemote,
-		Status: types.ModelStatusActive,
+		Status:     types.ModelStatusActive,
 		Parameters: types.ModelParameters{EmbeddingParameters: types.EmbeddingParameters{Dimension: 1024}},
 	}
 	require.NoError(t, db.Create(model).Error)
@@ -260,7 +260,7 @@ WHERE id=? AND tenant_id=?`, resource.KnowledgeID, tenant.ID).Scan(&publishedRow
 		Slug: "concept/managed-feishu-source", Title: "Managed Feishu source page",
 		Content: "Genuine managed source page body", PageType: types.WikiPageTypeConcept,
 		Status: types.WikiPageStatusPublished, Version: 1,
-		SourceRefs: types.StringArray{resource.KnowledgeID},
+		SourceRefs:     types.StringArray{resource.KnowledgeID},
 		LastEditSource: types.WikiEditSourcePipeline,
 	}
 	require.NoError(t, wikiRepo.Create(traced, page))
@@ -316,19 +316,19 @@ WHERE id=? AND tenant_id=?`, resource.KnowledgeID, tenant.ID).Scan(&publishedRow
 }
 
 type managedFeishuServicePublication struct {
-	ResourceState    string
-	ActiveAttempt    string
-	CurrentAttempt   string
-	ResourceID       string
-	Generation       int64
-	AttemptStatus    string
+	ResourceState     string
+	ActiveAttempt     string
+	CurrentAttempt    string
+	ResourceID        string
+	Generation        int64
+	AttemptStatus     string
 	AttemptGeneration int64
-	SourceHash       string
-	ManifestText     string
-	ReceiptText      string
-	PhysicalPath     string
-	ContentHash      string
-	ResourceSize     int64
+	SourceHash        string
+	ManifestText      string
+	ReceiptText       string
+	PhysicalPath      string
+	ContentHash       string
+	ResourceSize      int64
 	ResourceLifecycle string
 	ResourceDeletedAt *time.Time
 }
@@ -388,7 +388,7 @@ func managedFeishuServiceCount(t *testing.T, db *gorm.DB, query string, args ...
 
 func managedFeishuServiceAssertRollback(
 	t *testing.T, db *gorm.DB, tenantID uint64, kbID, resourceID, attemptID, knowledgeID,
-	dsID, externalID, pageID, userID string,         beforeUpdatedAt time.Time,
+	dsID, externalID, pageID, _ string, beforeUpdatedAt time.Time,
 	before managedFeishuServicePublication,
 ) {
 	t.Helper()
@@ -442,9 +442,9 @@ func managedFeishuServiceAssertTrashed(
 	require.Equal(t, before.PhysicalPath, after.PhysicalPath)
 	require.Equal(t, before.ResourceLifecycle, after.ResourceLifecycle)
 	var stored struct {
-		State     string
-		Lifecycle string
-		Size      int64
+		State       string
+		Lifecycle   string
+		Size        int64
 		ContentHash string
 	}
 	require.NoError(t, db.Raw(`SELECT state,lifecycle,size,content_hash FROM resources
@@ -488,12 +488,12 @@ WHERE knowledge_id=? AND knowledge_base_id=?`, knowledgeID, kbID))
 	require.Equal(t, assetlifecycle.Trashed, life.State)
 	require.EqualValues(t, 1, life.Version)
 	var event struct {
-		FromState assetlifecycle.State
-		ToState   assetlifecycle.State
-		Cause     assetlifecycle.Cause
-		ActorID   string
+		FromState   assetlifecycle.State
+		ToState     assetlifecycle.State
+		Cause       assetlifecycle.Cause
+		ActorID     string
 		FromVersion int64
-		ToVersion int64
+		ToVersion   int64
 	}
 	require.NoError(t, db.Table("knowledge_asset_events").
 		Select("from_state,to_state,cause,actor_id,from_version,to_version").
