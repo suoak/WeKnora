@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -41,12 +43,13 @@ type onDemandTestChatModel struct {
 	forbidden     []string
 	rewriteInput  string
 	rewriteOutput string
+	beforeRewrite func(context.Context, string) error
 }
 
 func (m *onDemandTestChatModel) GetModelID() string { return "test-wiki-model" }
 
 func (m *onDemandTestChatModel) Chat(
-	_ context.Context, messages []chat.Message, _ *chat.ChatOptions,
+	ctx context.Context, messages []chat.Message, _ *chat.ChatOptions,
 ) (*types.ChatResponse, error) {
 	var joined strings.Builder
 	for _, msg := range messages {
@@ -96,6 +99,11 @@ func (m *onDemandTestChatModel) Chat(
 			FinishReason: "stop",
 		}, nil
 	default:
+		if m.beforeRewrite != nil {
+			if err := m.beforeRewrite(ctx, prompt); err != nil {
+				return nil, err
+			}
+		}
 		content := "# Unsealed Collision\n\nFreshly synthesized from verified current document content."
 		if m.rewriteInput != "" && strings.Contains(prompt, "<existing_page_content>") &&
 			strings.Contains(prompt, m.rewriteInput) {
@@ -649,11 +657,44 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 	require.EqualValues(t, 20949, totalCount)
 
 	pendingRepo := repository.NewTaskPendingOpsRepository(db)
+	earlyBacklinkMiss := make(chan struct{})
+	var observedEarlyMiss sync.Once
+	require.NoError(
+		t,
+		db.Callback().Query().After("gorm:query").Register("test:eweb_early_backlink", func(tx *gorm.DB) {
+			if tx.Statement == nil || !errors.Is(tx.Error, gorm.ErrRecordNotFound) ||
+				!strings.Contains(tx.Statement.SQL.String(), "FOR UPDATE") {
+				return
+			}
+			for _, value := range tx.Statement.Vars {
+				if slug, ok := value.(string); ok && slug == "concept/unsealed-collision" {
+					observedEarlyMiss.Do(func() { close(earlyBacklinkMiss) })
+				}
+			}
+		}),
+	)
 	chatModel := &onDemandTestChatModel{
 		// Only a real Batch 2 page rewrite should change the deterministic body.
 		// Identical bodies correctly persist source metadata without a version bump.
 		rewriteInput:  batch2Source,
 		rewriteOutput: batch2Rewrite,
+		beforeRewrite: func(ctx context.Context, prompt string) error {
+			if !strings.Contains(prompt, "<slug>concept/unsealed-collision</slug>") ||
+				!strings.Contains(prompt, "EWEB batch one verified policy document") ||
+				strings.Contains(prompt, batch2Source) {
+				return nil
+			}
+			// Hold the target's first rewrite until the sibling summary has
+			// tried its backlink while that target is outside the verified IDs.
+			select {
+			case <-earlyBacklinkMiss:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(10 * time.Second):
+				return errors.New("synthetic summary-first backlink order was not reached")
+			}
+		},
 		forbidden: []string{
 			"EWEB_COLLISION_BODY_SECRET", "EWEB_UNSEALED_ALIAS_SECRET", "EWEB_UNSEALED_META_SECRET",
 			"EWEB_INDEX_BODY_SECRET", "EWEB_INDEX_ALIAS_SECRET", "EWEB_INDEX_META_SECRET",
@@ -706,6 +747,8 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 	require.Contains(t, replaced1.SourceKnowledgeIDs(), "doc-eweb-batch1")
 	require.Equal(t, types.WikiPageStatusPublished, replaced1.Status)
 	require.Empty(t, replaced1.Aliases, "eager Batch 1 must not inherit unsealed historical aliases")
+	require.NotContains(t, []string(replaced1.InLinks), "summary/doc-eweb-batch1",
+		"the forced early attempt must leave the retained edge missing before finalize")
 	require.NotContains(t, string(replaced1.PageMetadata), "EWEB_UNSEALED_META_SECRET")
 	var seal1 repository.WikiMCPProvenance
 	require.NoError(t, db.Where("page_id='eweb-svc-collision'").Take(&seal1).Error)
@@ -770,6 +813,34 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 	finalizePending, err := pendingRepo.PendingCount(ctx, wikiFinalizeTaskType, wikiTaskScope, "public-two")
 	require.NoError(t, err)
 	require.Positive(t, finalizePending)
+	repairFailure := errors.New("synthetic backlink repair write failure")
+	var failRepair atomic.Bool
+	failRepair.Store(true)
+	require.NoError(
+		t,
+		db.Callback().Update().Before("gorm:update").Register("test:eweb_repair_failure", func(tx *gorm.DB) {
+			page, ok := tx.Statement.Model.(*types.WikiPage)
+			if !ok || page.ID != "eweb-svc-collision" || !failRepair.Load() {
+				return
+			}
+			updates, ok := tx.Statement.Dest.(map[string]interface{})
+			if !ok {
+				return
+			}
+			incoming, ok := updates["in_links"].(types.StringArray)
+			if ok && containsString(incoming, "summary/doc-eweb-batch1") {
+				_ = tx.AddError(repairFailure)
+			}
+		}),
+	)
+	require.ErrorIs(t, svc.ProcessWikiFinalize(ctx, asynq.NewTask(types.TypeWikiFinalize, payload)), repairFailure)
+	afterFailure, err := pendingRepo.PendingCount(ctx, wikiFinalizeTaskType, wikiTaskScope, "public-two")
+	require.NoError(t, err)
+	require.Equal(t, finalizePending, afterFailure, "a failed repair must retain the original durable lane")
+	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced2).Error)
+	require.NotContains(t, []string(replaced2.InLinks), "summary/doc-eweb-batch1")
+	require.Contains(t, []string(replaced2.InLinks), "summary/doc-eweb-batch2")
+	failRepair.Store(false)
 	require.NoError(t, svc.ProcessWikiFinalize(ctx, asynq.NewTask(types.TypeWikiFinalize, payload)))
 	finalizeRemaining, err := pendingRepo.PendingCount(ctx, wikiFinalizeTaskType, wikiTaskScope, "public-two")
 	require.NoError(t, err)
@@ -799,6 +870,20 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 	require.Contains(t, []string(summary1.OutLinks), "concept/unsealed-collision")
 	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced2).Error)
 	require.Contains(t, []string(replaced2.InLinks), "summary/doc-eweb-batch1")
+	require.Contains(t, []string(replaced2.InLinks), "summary/doc-eweb-batch2")
+	var summary2 types.WikiPage
+	require.NoError(
+		t,
+		db.Where("knowledge_base_id='public-two' AND slug='summary/doc-eweb-batch2'").Take(&summary2).Error,
+	)
+	require.Contains(t, []string(summary2.OutLinks), "concept/unsealed-collision")
+	var finalSeal repository.WikiMCPProvenance
+	require.NoError(t, db.Where("page_id='eweb-svc-collision'").Take(&finalSeal).Error)
+	require.Equal(t, seal2, finalSeal, "incoming-link repair must preserve the current body/source seal")
+	beforeDuplicate := replaced2
+	require.NoError(t, svc.ProcessWikiFinalize(ctx, asynq.NewTask(types.TypeWikiFinalize, payload)))
+	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced2).Error)
+	require.Equal(t, beforeDuplicate, replaced2, "duplicate finalize must not rewrite the completed target")
 
 	// Verify no pages were deleted (5,949 original active + 2 new summaries = 5,951 active).
 	var finalActive int64

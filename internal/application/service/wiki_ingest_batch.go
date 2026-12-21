@@ -1992,6 +1992,11 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	if len(affectedSlugs) > 0 {
 		s.cleanDeadLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, batchCtx)
 		s.injectCrossLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, freshRefs, batchCtx)
+		if pages, ok := s.wikiService.(*wikiPageService); ok {
+			if err := pages.reconcileAffectedBacklinks(ctx, payload.KnowledgeBaseID, affectedSlugs); err != nil {
+				return fmt.Errorf("wiki finalize: reconcile backlinks: %w", err)
+			}
+		}
 	}
 	if finalizePostErrors.hasFailure() {
 		return errors.New("wiki link finalization pending")

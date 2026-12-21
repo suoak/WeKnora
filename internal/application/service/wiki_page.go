@@ -15,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
@@ -1601,6 +1602,42 @@ func (s *wikiPageService) syncInLinks(
 	}
 	s.removeInLinks(ctx, kbID, sourceSlug, removed)
 	s.updateInLinks(ctx, kbID, sourceSlug, newTargets)
+}
+
+// reconcileAffectedBacklinks repairs retained edges after sibling pages become
+// readable. It never replaces the incoming set or expands the caller's scope.
+func (s *wikiPageService) reconcileAffectedBacklinks(ctx context.Context, kbID string, slugs []string) error {
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		return err
+	}
+	store, ok := s.repo.(wikiBacklinkStore)
+	if !ok {
+		return errors.New("wiki: repository does not support atomic backlink reconciliation")
+	}
+	for _, slug := range slugs {
+		if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+			return err
+		}
+		pageCtx, _ := repository.StartWikiInputTrace(ctx)
+		page, err := s.repo.GetBySlug(pageCtx, kbID, slug)
+		if err != nil {
+			return fmt.Errorf("wiki backlink source %s: %w", slug, err)
+		}
+		if page == nil {
+			return fmt.Errorf("wiki backlink source %s: %w", slug, repository.ErrWikiPageNotFound)
+		}
+		if page.Status == types.WikiPageStatusArchived {
+			continue
+		}
+		// Read the actual current body under the generation proof. A cached
+		// OutLinks array or queue payload cannot manufacture an edge.
+		for _, target := range s.parseOutLinks(page.Content) {
+			if err := store.UpdateBacklink(pageCtx, kbID, target, page.Slug, true); err != nil {
+				return fmt.Errorf("wiki backlink %s -> %s: %w", page.Slug, target, err)
+			}
+		}
+	}
+	return nil
 }
 
 // updateInLinks adds the source slug to the in_links of target pages
