@@ -88,6 +88,14 @@ func CheckSelectedWikiChannelObservationForTest(query *gorm.DB, page *types.Wiki
 	}
 	switch mode {
 	case "current":
+	case "cancel_before":
+		ctx, cancel := context.WithCancel(query.Statement.Context)
+		cancel()
+		current, err := v.observeChannels(query.WithContext(ctx), page)
+		if current != nil {
+			return errors.New("canceled channel observation returned comparison data")
+		}
+		return err
 	case "config", "status":
 		column, value := "config", `{"valid_current_binding_change":true}`
 		if mode == "status" {
@@ -122,11 +130,11 @@ func CheckSelectedWikiChannelObservationForTest(query *gorm.DB, page *types.Wiki
 			}
 		}
 		return errors.New("channel observations failed to charge repeated transport to their existing owner")
-	case "growth", "dependency", "cancel":
+	case "growth", "dependency", "cancel", "cancel_dependency":
 		const name = "test:native_channel_exact_fetch"
 		hit := false
 		var cancel context.CancelFunc
-		if mode == "cancel" {
+		if mode == "cancel" || mode == "cancel_dependency" {
 			ctx, stop := context.WithCancel(query.Statement.Context)
 			cancel = stop
 			defer cancel()
@@ -146,6 +154,11 @@ func CheckSelectedWikiChannelObservationForTest(query *gorm.DB, page *types.Wiki
 			case "cancel":
 				cancel()
 				_ = work.AddError(work.Statement.Context.Err())
+			case "cancel_dependency":
+				cancel()
+				_ = work.AddError(errors.Join(
+					WikiNativeChannelDependencyForTest, work.Statement.Context.Err(),
+				))
 			}
 		})
 		if err != nil {
