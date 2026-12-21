@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -750,7 +751,9 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 						// Crash after durable Start but before any HTTP: never invent
 						// a Finish or treat the old lease as current in-flight work.
 						require.NoError(t, repository.NewPhysicalModelRecorder(db).Start(fresh, physicalcall.Started{
-							PhysicalCallID: uuid.NewString(), Metadata: metadata, StartedAt: time.Now().UTC(),
+							PhysicalCallID: strings.ReplaceAll(uuid.NewString(), "-", ""),
+							Metadata:       metadata,
+							StartedAt:      time.Now().UTC(),
 						}))
 						require.NoError(t, pending.ReleaseByIDs(fresh, []int64{claimed[0].ID}))
 						claimed, claimErr = claimer.ClaimWikiSourceRecovery(ctx, kb, negative, staged.Plan.PlanID,
