@@ -112,6 +112,7 @@ jobs:
         env:
           WIKI_SELECTION_NATIVE_TEST: "true"
           REQUIRE_WIKI_ABORT_PROGRESS_POSTGRES: "1"
+          WIKI_ABORT_PINNED_BASELINE: "1"
           FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
           REDIS_ADDR: 127.0.0.1:6379
         run: |
@@ -122,6 +123,8 @@ jobs:
           trap 'cp "$fixed" "$file"; rm -f "$fixed" "$log"' EXIT
           git fetch --no-tags --depth=1 origin a42f185ae51f85b1cb4c323407c3f0ca50f7b8e9
           git show a42f185ae51f85b1cb4c323407c3f0ca50f7b8e9:"$file" > "$file"
+          go test -race -v -count=1 -timeout=5m ./internal/application/service \
+            -run '^TestWikiIngestAbortBaselinePostgres$'
           set +e
           go test -race -count=1 -timeout=5m ./internal/application/service \
             -run '^TestWikiIngestAbortProgressPostgres$' > "$log" 2>&1
@@ -139,7 +142,7 @@ jobs:
           REDIS_ADDR: 127.0.0.1:6379
         run: >-
           go test -race -count=1 -timeout=5m ./internal/application/service
-          -run '^TestWikiIngestAbortProgressPostgres$'
+          -run '^TestWikiIngestAbort(Progress|Ownership)Postgres$'
       - name: Verify concrete retired finalize guards on PostgreSQL
         if: ${{ !cancelled() }}
         env:
