@@ -39,6 +39,8 @@ type onDemandTestChatModel struct {
 	prompts       []string
 	forbiddenHits []string
 	forbidden     []string
+	rewriteInput  string
+	rewriteOutput string
 }
 
 func (m *onDemandTestChatModel) GetModelID() string { return "test-wiki-model" }
@@ -94,8 +96,13 @@ func (m *onDemandTestChatModel) Chat(
 			FinishReason: "stop",
 		}, nil
 	default:
+		content := "# Unsealed Collision\n\nFreshly synthesized from verified current document content."
+		if m.rewriteInput != "" && strings.Contains(prompt, "<existing_page_content>") &&
+			strings.Contains(prompt, m.rewriteInput) {
+			content = m.rewriteOutput
+		}
 		return &types.ChatResponse{
-			Content:      "# Unsealed Collision\n\nFreshly synthesized from verified current document content.",
+			Content:      content,
 			FinishReason: "stop",
 		}, nil
 	}
@@ -511,6 +518,10 @@ func TestWikiEagerEWEB5949TwoBatchIngestFinalizePostgres(t *testing.T) {
 	}
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION", "true")
 	t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", "public-two")
+	const batch2Source = "EWEB batch two verified document updating Unsealed Collision with newly " +
+		"published operational guidance for second-batch PageAliases verification."
+	const batch2Rewrite = "# Unsealed Collision\n\nFreshly synthesized from verified current document content.\n\n" +
+		"Batch two verified operational guidance is now incorporated."
 
 	// Uses REAL unmodified 20,000 eager cap with EWEB shape:
 	// 5,949 active pages + 15,000 soft-deleted/isolated rows = 20,949 total rows!
@@ -536,8 +547,7 @@ func TestWikiEagerEWEB5949TwoBatchIngestFinalizePostgres(t *testing.T) {
 	).Error)
 	require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id='doc-eweb-batch2'").Update(
 		"content",
-		"EWEB batch two verified document updating Unsealed Collision with newly "+
-			"published operational guidance for second-batch PageAliases verification.",
+		batch2Source,
 	).Error)
 
 	// Seed valid, tampered, and revoked sealed pages before populating bulk EWEB rows.
@@ -640,6 +650,10 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 
 	pendingRepo := repository.NewTaskPendingOpsRepository(db)
 	chatModel := &onDemandTestChatModel{
+		// Only a real Batch 2 page rewrite should change the deterministic body.
+		// Identical bodies correctly persist source metadata without a version bump.
+		rewriteInput:  batch2Source,
+		rewriteOutput: batch2Rewrite,
 		forbidden: []string{
 			"EWEB_COLLISION_BODY_SECRET", "EWEB_UNSEALED_ALIAS_SECRET", "EWEB_UNSEALED_META_SECRET",
 			"EWEB_INDEX_BODY_SECRET", "EWEB_INDEX_ALIAS_SECRET", "EWEB_INDEX_META_SECRET",
@@ -689,6 +703,7 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 	var replaced1 types.WikiPage
 	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced1).Error)
 	require.Equal(t, 2, replaced1.Version)
+	require.Contains(t, replaced1.SourceKnowledgeIDs(), "doc-eweb-batch1")
 	require.Equal(t, types.WikiPageStatusPublished, replaced1.Status)
 	require.Empty(t, replaced1.Aliases, "eager Batch 1 must not inherit unsealed historical aliases")
 	require.NotContains(t, string(replaced1.PageMetadata), "EWEB_UNSEALED_META_SECRET")
@@ -724,7 +739,8 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 	// Prove Batch 2 actually re-read the replaced page from Batch 1 when assembling the modify prompt.
 	sawBatch2ModifyPrompt := false
 	for _, prompt := range chatModel.prompts[batch1PromptCount:] {
-		if strings.Contains(prompt, "Freshly synthesized from verified current document content.") {
+		if strings.Contains(prompt, "<existing_page_content>") && strings.Contains(prompt, batch2Source) &&
+			strings.Contains(prompt, "Freshly synthesized from verified current document content.") {
 			sawBatch2ModifyPrompt = true
 		}
 	}
@@ -733,8 +749,22 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 	var replaced2 types.WikiPage
 	require.NoError(t, db.Where("id='eweb-svc-collision'").Take(&replaced2).Error)
 	require.GreaterOrEqual(t, replaced2.Version, 3)
+	require.Equal(t, batch2Rewrite, replaced2.Content)
+	require.NotEqual(t, replaced1.Content, replaced2.Content)
+	require.Contains(t, replaced2.SourceKnowledgeIDs(), "doc-eweb-batch1")
+	require.Contains(t, replaced2.SourceKnowledgeIDs(), "doc-eweb-batch2")
 	require.Empty(t, replaced2.Aliases)
 	require.NotContains(t, string(replaced2.PageMetadata), "EWEB_UNSEALED_META_SECRET")
+	var seal2 repository.WikiMCPProvenance
+	require.NoError(t, db.Where("page_id='eweb-svc-collision'").Take(&seal2).Error)
+	require.NotEqual(t, seal1.PageSHA256, seal2.PageSHA256, "the new body needs its own current seal")
+	var sources2 map[string]string
+	require.NoError(t, json.Unmarshal([]byte(seal2.SourceVersions), &sources2))
+	require.NotEmpty(t, sources2["doc-eweb-batch1"])
+	require.NotEmpty(t, sources2["doc-eweb-batch2"])
+	var rev2 types.WikiPageRevision
+	require.NoError(t, db.Where("page_id='eweb-svc-collision' AND version=2").Take(&rev2).Error)
+	require.Equal(t, replaced1.Content, rev2.Content)
 
 	// Finalize: replaces old unsealed index cleanly, rebuilds links, and drains pending finalize ops to 0.
 	finalizePending, err := pendingRepo.PendingCount(ctx, wikiFinalizeTaskType, wikiTaskScope, "public-two")
