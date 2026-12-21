@@ -19,6 +19,10 @@ func (s *wikiIngestService) personalWikiProofContext(
 		}
 		return nil, repository.ErrWikiMCPUnverified
 	}
+	if repository.WikiBoundedSourceRecoveryActive(ctx) {
+		fresh, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, pages.repo, kb, activeInputs...)
+		return fresh, err
+	}
 	assetProofRequired, err := repository.WikiAssetGenerationProofRequired(ctx, pages.repo, kb)
 	if err != nil {
 		return nil, err

@@ -887,6 +887,18 @@ func (s *wikiIngestService) enqueueFinalize(
 	if len(rows) == 0 {
 		return 0, nil
 	}
+	if repository.WikiBoundedSourceRecoveryActive(ctx) {
+		pages, ok := s.wikiService.(*wikiPageService)
+		if !ok || len(folderIDs) != 0 {
+			return len(rows), repository.ErrWikiCheckpointConflict
+		}
+		if err := repository.EnqueueWikiBoundedSourceFinalize(ctx, pages.repo, rows); err != nil {
+			return len(rows), err
+		}
+		// The bounded worker performs this durable lane inline while it still
+		// owns the original ingest claim, source epoch and model budget.
+		return 0, nil
+	}
 	// Allow larger batches more time, but never detach unbounded work.
 	budget := max(30*time.Second, min(5*time.Minute, time.Duration((len(rows)-1)/100+1)*5*time.Second))
 	// Keep the independent cleanup budget without outliving generation ownership.
@@ -3339,6 +3351,9 @@ func (s *wikiIngestService) generateWithTemplateResult(
 	promptTpl string,
 	data map[string]string,
 ) (wikiTemplateResult, error) {
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		return wikiTemplateResult{}, err
+	}
 	tmpl, err := template.New("wiki").Parse(promptTpl)
 	if err != nil {
 		return wikiTemplateResult{}, fmt.Errorf("parse template: %w", err)
@@ -3406,7 +3421,7 @@ func (s *wikiIngestService) generateWithTemplateResult(
 		checkpoint := s.wikiModelCheckpoint(ctx, chatModel.GetModelID(), purpose, requestKey)
 		var recovery physicalcall.Metadata
 		physicalcall.ApplySourceRecovery(ctx, &recovery)
-		if recovery.RecoveryPlanID != "" && wikiModelStagePurpose(purpose) {
+		if recovery.RecoveryPlanID != "" && wikiRecoveryModelStagePurpose(purpose) {
 			if checkpoint == nil || checkpoint.durableBase == "" {
 				return wikiTemplateResult{}, repository.ErrWikiCheckpointUnavailable
 			}
@@ -3631,7 +3646,7 @@ func (s *wikiIngestService) generateWithTemplateResult(
 	pageCheckpoint, checkpointPage := ctx.Value(wikiCheckpointPageKey{}).(wikiCheckpointPage)
 	var recoveryScope physicalcall.Metadata
 	physicalcall.ApplySourceRecovery(ctx, &recoveryScope)
-	recoveryMapStage := recoveryScope.RecoveryPlanID != "" && wikiModelStagePurpose(purpose)
+	recoveryMapStage := recoveryScope.RecoveryPlanID != "" && wikiRecoveryModelStagePurpose(purpose)
 	// The durable checkpoint owns cross-worker coalescing for eligible pages.
 	// Sharing the legacy singleflight value would omit the second caller's
 	// publication receipt and could mix otherwise-identical prompts from

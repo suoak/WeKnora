@@ -397,6 +397,9 @@ func (r *wikiPageRepository) UpdateMeta(ctx context.Context, page *types.WikiPag
 
 // GetByID retrieves a wiki page by its unique ID
 func (r *wikiPageRepository) GetByID(ctx context.Context, id string) (*types.WikiPage, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandGetByID(ctx, proof, state, id)
+	}
 	var page types.WikiPage
 	if err := wikiBrowserPageDB(ctx, r.db).Where("id = ?", id).First(&page).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -413,6 +416,9 @@ func (r *wikiPageRepository) GetBySlug(
 	kbID string,
 	slug string,
 ) (*types.WikiPage, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandGetBySlug(ctx, proof, state, kbID, slug)
+	}
 	if page, err, handled := r.getBySlugOwnedRead(ctx, kbID, slug); handled {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrWikiPageNotFound
@@ -591,6 +597,9 @@ func (r *wikiPageRepository) ListBySourceRef(
 	kbID string,
 	sourceKnowledgeID string,
 ) ([]*types.WikiPage, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandListBySourceRef(ctx, proof, state, kbID, sourceKnowledgeID)
+	}
 	// Build the JSON needle safely so arbitrary IDs cannot break out of the
 	// quoted string (e.g. ids containing quotes or backslashes).
 	needle, err := json.Marshal([]string{sourceKnowledgeID})
@@ -641,6 +650,9 @@ func (r *wikiPageRepository) ListSlugsBySourceRef(
 	kbID string,
 	sourceKnowledgeID string,
 ) ([]string, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandListSlugsBySourceRef(ctx, proof, state, kbID, sourceKnowledgeID)
+	}
 	needle, err := json.Marshal([]string{sourceKnowledgeID})
 	if err != nil {
 		return nil, fmt.Errorf("marshal source ref needle: %w", err)
@@ -685,6 +697,9 @@ func (r *wikiPageRepository) ListBySlugs(
 	kbID string,
 	slugs []string,
 ) (map[string]*types.WikiPageLite, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandListBySlugs(ctx, proof, state, kbID, slugs)
+	}
 	if len(slugs) == 0 {
 		return nil, nil
 	}
@@ -961,6 +976,9 @@ func (r *wikiPageRepository) CountPagesByFolder(
 func (r *wikiPageRepository) ListPagesByFolderIDs(
 	ctx context.Context, kbID string, folderIDs []string,
 ) ([]*types.WikiPage, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandListPagesByFolderIDs(ctx, proof, state, kbID, folderIDs)
+	}
 	if len(folderIDs) == 0 {
 		return nil, nil
 	}
@@ -991,6 +1009,9 @@ func (r *wikiPageRepository) ListSummariesByKnowledgeIDs(
 	kbID string,
 	kids []string,
 ) (map[string]string, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandListSummariesByKnowledgeIDs(ctx, proof, state, kbID, kids)
+	}
 	if len(kids) == 0 {
 		return nil, nil
 	}
@@ -1096,6 +1117,9 @@ func (r *wikiPageRepository) ExistsSlugs(
 	kbID string,
 	slugs []string,
 ) (map[string]bool, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandExistsSlugs(ctx, proof, state, kbID, slugs)
+	}
 	if len(slugs) == 0 {
 		return nil, nil
 	}
@@ -1191,6 +1215,9 @@ func (r *wikiPageRepository) ListByTypeRecent(
 	pageType string,
 	limit int,
 ) ([]types.WikiIndexEntry, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandListByTypeRecent(ctx, proof, state, kbID, pageType, limit)
+	}
 	// Index framing is a KB-wide projection; retain the full closure.
 	BroadenWikiInputTrace(ctx)
 	if limit <= 0 {
@@ -1231,6 +1258,9 @@ func (r *wikiPageRepository) FindSimilarPages(
 	pageTypes []string,
 	limit int,
 ) ([]*types.WikiPageLite, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandFindSimilarPages(ctx, proof, state, kbID, query, pageTypes, limit)
+	}
 	if strings.TrimSpace(query) == "" {
 		return nil, nil
 	}
@@ -1335,6 +1365,9 @@ func (r *wikiPageRepository) FindPagesByNormalizedTitles(
 	kbID, pageType string,
 	identities []string,
 ) ([]*types.WikiPageLite, error) {
+	if proof, state := onDemandGeneration(ctx); state != nil {
+		return r.onDemandFindPagesByNormalizedTitles(ctx, proof, state, kbID, pageType, identities)
+	}
 	identities = uniqNormalizedTitleIdentities(identities)
 	if kbID == "" || pageType == "" || len(identities) == 0 {
 		return nil, nil

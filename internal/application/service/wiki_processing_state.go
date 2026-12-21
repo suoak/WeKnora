@@ -16,7 +16,14 @@ var errWikiStrictTableConfiguration = errors.New(
 	"strict Wiki tables require durable physical-call and page recovery protection",
 )
 
+var errWikiBoundedFinalizeBusy = errors.New("bounded source finalize is busy; original work retained")
+
 func (s *wikiIngestService) wikiBlocked(ctx context.Context, kb string) error {
+	if repository.WikiBoundedSourceRecoveryForKB(ctx, kb) {
+		// The capability was loaded from SQL and independently re-proved at
+		// admission. Each model/write boundary rechecks it again.
+		return nil
+	}
 	pages, ok := s.wikiService.(*wikiPageService)
 	if !ok {
 		return nil
@@ -24,6 +31,13 @@ func (s *wikiIngestService) wikiBlocked(ctx context.Context, kb string) error {
 	block, err := repository.ReadWikiProcessingBlock(ctx, pages.repo, kb)
 	if err != nil {
 		return err
+	}
+	fenced, err := repository.WikiBoundedSourceBlockFence(ctx, pages.repo, kb)
+	if err != nil {
+		return err
+	}
+	if fenced {
+		return fmt.Errorf("wiki source review retains the KB block and unselected operations: %w", asynq.SkipRetry)
 	}
 	if block != nil && block.Reason == "strict_table_review_required" {
 		return fmt.Errorf("strict Wiki table review required; operations retained: %w", asynq.SkipRetry)
@@ -55,6 +69,11 @@ func (s *wikiIngestService) wikiBlocked(ctx context.Context, kb string) error {
 }
 
 func (s *wikiIngestService) recordWikiBlock(ctx context.Context, payload WikiIngestPayload, result *error) {
+	if repository.WikiBoundedSourceRecoveryActive(ctx) &&
+		!errors.Is(*result, tableguard.ErrChanged) && !errors.Is(*result, tableguard.ErrUnsupported) &&
+		!errors.Is(*result, errWikiStrictTableConfiguration) {
+		return
+	}
 	if *result == nil || errors.Is(*result, asynq.SkipRetry) {
 		return
 	}
@@ -98,6 +117,9 @@ func (s *wikiIngestService) recordWikiBlock(ctx context.Context, payload WikiIng
 }
 
 func (s *wikiIngestService) clearWikiBlock(ctx context.Context, payload WikiIngestPayload) error {
+	if repository.WikiBoundedSourceRecoveryForKB(ctx, payload.KnowledgeBaseID) {
+		return nil
+	}
 	pages, ok := s.wikiService.(*wikiPageService)
 	if !ok {
 		return nil

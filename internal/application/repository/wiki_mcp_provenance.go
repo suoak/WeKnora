@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/perftrace"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -121,6 +122,12 @@ func withWikiMCPProofWrite(ctx context.Context, write func() error) error {
 }
 
 func beforeWikiMCPMutation(db *gorm.DB, ctx context.Context) error {
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		return err
+	}
+	if err := validateWikiBoundedSource(ctx, db); err != nil {
+		return err
+	}
 	if p, ok := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof); ok {
 		if err := checkWikiMCPEpochCoverage(db); err != nil {
 			return err

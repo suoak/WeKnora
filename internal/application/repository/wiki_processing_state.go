@@ -37,6 +37,13 @@ func ResolveWikiProcessingBlockIfIdle(
 		if err != nil {
 			return err
 		}
+		fenced, fenceErr := WikiBoundedSourceBlockFence(ctx, NewWikiPageRepository(tx), kb)
+		if fenceErr != nil {
+			return fenceErr
+		}
+		if fenced {
+			return nil
+		}
 		if block != nil && block.Reason == "strict_table_review_required" {
 			return nil
 		}
@@ -162,6 +169,15 @@ func WriteWikiProcessingBlock(
 			return err
 		}
 		var previous WikiProcessingBlock
+		if reason == "" {
+			fenced, err := wikiBoundedSourceBlockFence(tx, &row)
+			if err != nil {
+				return err
+			}
+			if fenced {
+				return ErrWikiSourceReviewFence
+			}
+		}
 		if json.Unmarshal(row.Payload, &previous) == nil {
 			if previous.Reason == "strict_table_review_required" {
 				if reason == previous.Reason {
