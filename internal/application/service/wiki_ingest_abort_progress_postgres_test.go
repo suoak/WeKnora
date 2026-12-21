@@ -239,7 +239,7 @@ func (f *abortProgressFixture) publicationFault(cause error, wait bool) (*abortP
 		p.hits.Add(1)
 		p.state = state
 		if !wait {
-			tx.AddError(cause)
+			require.ErrorIs(f.t, tx.AddError(cause), cause)
 			return
 		}
 		p.once.Do(func() {
@@ -250,7 +250,7 @@ func (f *abortProgressFixture) publicationFault(cause error, wait bool) (*abortP
 			<-tx.Statement.Context.Done()
 			p.timedOut = errors.Is(tx.Statement.Context.Err(), context.DeadlineExceeded)
 		})
-		tx.AddError(tx.Statement.Context.Err())
+		require.ErrorIs(f.t, tx.AddError(tx.Statement.Context.Err()), context.DeadlineExceeded)
 	}))
 	var removed sync.Once
 	remove := func() { removed.Do(func() { require.NoError(f.t, f.db.Callback().Query().Remove(name)) }) }
@@ -416,7 +416,7 @@ func TestWikiIngestAbortOwnershipPostgres(t *testing.T) {
 				require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
 					state, post := tx.Statement.Context.Value(wikiPostErrorsKey{}).(*wikiPostErrors)
 					if post && state.hasFailure() && tx.Statement.Table == "knowledges" {
-						tx.AddError(cause)
+						require.ErrorIs(t, tx.AddError(cause), cause)
 					}
 				}))
 				t.Cleanup(func() { require.NoError(t, f.db.Callback().Query().Remove(name)) })
