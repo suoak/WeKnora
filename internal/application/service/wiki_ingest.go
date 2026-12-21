@@ -887,6 +887,18 @@ func (s *wikiIngestService) enqueueFinalize(
 	if len(rows) == 0 {
 		return 0, nil
 	}
+	if repository.WikiBoundedSourceRecoveryActive(ctx) {
+		pages, ok := s.wikiService.(*wikiPageService)
+		if !ok || len(folderIDs) != 0 {
+			return len(rows), repository.ErrWikiCheckpointConflict
+		}
+		if err := repository.EnqueueWikiBoundedSourceFinalize(ctx, pages.repo, rows); err != nil {
+			return len(rows), err
+		}
+		// The bounded worker performs this durable lane inline while it still
+		// owns the original ingest claim, source epoch and model budget.
+		return 0, nil
+	}
 	// Allow larger batches more time, but never detach unbounded work.
 	budget := max(30*time.Second, min(5*time.Minute, time.Duration((len(rows)-1)/100+1)*5*time.Second))
 	// Keep the independent cleanup budget without outliving generation ownership.

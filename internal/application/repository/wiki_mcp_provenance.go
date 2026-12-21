@@ -121,6 +121,9 @@ func withWikiMCPProofWrite(ctx context.Context, write func() error) error {
 }
 
 func beforeWikiMCPMutation(db *gorm.DB, ctx context.Context) error {
+	if err := validateWikiBoundedSource(db, ctx); err != nil {
+		return err
+	}
 	if p, ok := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof); ok {
 		if err := checkWikiMCPEpochCoverage(db); err != nil {
 			return err

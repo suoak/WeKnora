@@ -96,7 +96,18 @@ func beginWikiDocumentGeneration(
 			return err
 		}
 		var err error
-		selection, proof, err = selectWikiGenerationInputs(tx, kb, anchor.TenantID)
+		bounded, scoped := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
+		if scoped {
+			if !retain || bounded.KB != kb || bounded.Tenant != anchor.TenantID {
+				return ErrWikiMCPUnverified
+			}
+			if err := validateWikiBoundedSource(tx, ctx); err != nil {
+				return err
+			}
+			selection, proof, err = selectWikiInputsWithin(tx, kb, anchor.TenantID, true, map[string]bool{bounded.Source: true})
+		} else {
+			selection, proof, err = selectWikiGenerationInputs(tx, kb, anchor.TenantID)
+		}
 		if err != nil {
 			return err
 		}
@@ -149,7 +160,7 @@ func beginWikiDocumentGeneration(
 		for _, id := range activeInputs {
 			inputs[id] = true
 		}
-		if activePageCount > int64(eagerLimit) {
+		if activePageCount > int64(eagerLimit) || scoped {
 			if !retain {
 				return ErrWikiMCPUnverified
 			}
@@ -164,7 +175,7 @@ func beginWikiDocumentGeneration(
 			}
 			state.modelInputs = modelInputs
 			state.activeInputs = inputs
-			if types.AssetLifecycleGuardsEnabled(tx) {
+			if types.AssetLifecycleGuardsEnabled(tx) && !scoped {
 				var heldPages []*types.WikiPage
 				if err := tx.Raw(
 					`SELECT p.* FROM wiki_pages p WHERE p.knowledge_base_id=? AND p.tenant_id=? AND p.deleted_at IS NULL

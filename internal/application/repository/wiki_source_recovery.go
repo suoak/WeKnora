@@ -22,10 +22,12 @@ type WikiSourceRecoveryPlan struct {
 	KnowledgeID         string                       `json:"knowledge_id"`
 	Attempt             int                          `json:"attempt"`
 	OperationID         int64                        `json:"operation_id"`
+	OperationDigest     string                       `json:"original_operation_digest,omitempty"`
 	SourceVersion       string                       `json:"source_version"`
 	MaxModelCalls       int                          `json:"max_model_calls"`
 	RebuildKnownResults []string                     `json:"rebuild_known_results,omitempty"`
 	PageRefresh         *WikiSinglePageRefreshTarget `json:"page_refresh,omitempty"`
+	BoundedSource       *WikiBoundedSourceAudit      `json:"bounded_source_v1,omitempty"`
 }
 
 func readWikiSourceRecoveryPlan(tx *gorm.DB, tenant uint64, kb, id string, lock bool) (*WikiSourceRecoveryPlan, error) {
