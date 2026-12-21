@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -81,6 +82,20 @@ type AgentEngine struct {
 	steerOverruns     int  // how many times this turn has already used the extra round
 	mcpUsageRecorder  func(context.Context, types.MCPUsageRecordRequest) error
 	workspaceLayout   sandbox.WorkspaceLayout
+
+	// now returns the time used for retrieval budget decisions. Tests replace
+	// it with a virtual clock; nil uses the wall clock.
+	now func() time.Time
+	// retrievalBudgets overrides the bounded retrieval defaults in tests.
+	// Zero values resolve to the production 180s/60s/240s limits.
+	retrievalBudgets retrievalBudgets
+}
+
+func (e *AgentEngine) currentTime() time.Time {
+	if e != nil && e.now != nil {
+		return e.now()
+	}
+	return time.Now()
 }
 
 // SetMCPUsageRecorder installs a best-effort hook at the logical Agent -> MCP
@@ -624,29 +639,29 @@ func (e *AgentEngine) executeLoop(
 	}
 	defer emitCompletion()
 
-	guards := &loopGuards{}
+	guards := &loopGuards{retrieval: retrievalProgress{budgets: e.retrievalBudgets}}
+	if deadline, ok := ctx.Deadline(); ok {
+		guards.retrieval.parentDeadline = deadline
+	}
+	retrievalSynthesis := false
 loop:
 	for e.withinIterationBudget(state.CurrentRound) || e.allowSteerOverrun {
-		if guards.retrieval.exhausted(time.Now()) {
-			e.finishStalledTurn(ctx, state, sessionID, &types.ChatResponse{Content: "Knowledge retrieval stopped after reaching its progress/time budget. Please narrow the question or selected documents; no additional source access was granted."}, false)
+		if state.IsComplete {
+			break loop
+		}
+		// Cancellation and a shorter parent deadline take priority over the
+		// retrieval clock: never let a budget path turn a cancelled turn into
+		// a successful one or start new work.
+		if err := ctx.Err(); err != nil {
+			logger.Warnf(ctx, "[Agent] Context cancelled at round %d: %v",
+				state.CurrentRound+1, err)
+			return state, err
+		}
+		if guards.retrieval.active() && guards.retrieval.exhausted(e.currentTime()) {
+			retrievalSynthesis = true
 			break loop
 		}
 		e.allowSteerOverrun = false
-		// Check for context cancellation (request timeout, user cancel, etc.)
-		select {
-		case <-ctx.Done():
-			logger.Warnf(ctx, "[Agent] Context cancelled at round %d: %v",
-				state.CurrentRound+1, ctx.Err())
-			// Try to salvage existing results
-			if totalTC := countTotalToolCalls(state.RoundSteps); totalTC > 0 {
-				logger.Infof(ctx, "[Agent] Synthesizing final answer from %d existing tool results",
-					totalTC)
-				_ = e.streamFinalAnswerToEventBus(ctx, query, state, sessionID, messages)
-				state.IsComplete = true
-			}
-			return state, ctx.Err()
-		default:
-		}
 
 		// A slow startup, OAuth discovery or explicit refresh may have produced
 		// new definitions since the previous response. Publish them only here,
@@ -655,12 +670,8 @@ loop:
 			e.toolRegistry.RefreshMCPTools(ctx)
 			tools = e.buildToolsForLLM()
 		}
-		if guards.retrieval.needsSynthesis() {
-			guards.retrieval.synthesis = true
-			messages = append(messages, chat.Message{Role: "user", Content: "The bounded knowledge retrieval phase is finished. Give your final answer now using only the verified passages already returned, with source citations. If evidence is insufficient or access was denied, state that clearly. Do not request more tools."})
-		}
-		if guards.retrieval.synthesis {
-			tools = nil
+		if notice := guards.retrieval.takeNotice(); notice != "" {
+			messages = append(messages, chat.Message{Role: "user", Content: notice})
 		}
 
 		// Each iteration runs inside an "agent.round.<N>" Langfuse span.
@@ -669,18 +680,27 @@ loop:
 		// manual finish calls throughout the many branches below.
 		roundCtx := ctx
 		cancelRound := func() {}
-		if !guards.retrieval.disabled && !guards.retrieval.started.IsZero() {
-			roundCtx, cancelRound = context.WithDeadline(ctx, guards.retrieval.started.Add(retrievalTurnBudget))
+		if guards.retrieval.active() {
+			roundCtx, cancelRound = context.WithDeadline(ctx, guards.retrieval.retrievalDeadline())
 		}
 		outcome, iterErr := e.runReActIteration(roundCtx, state, &messages, tools,
 			sessionID, messageID, query, guards)
+		budgetExpired := roundCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil
 		cancelRound()
-		if ctx.Err() == nil && guards.retrieval.exhausted(time.Now()) {
-			e.finishStalledTurn(ctx, state, sessionID, &types.ChatResponse{Content: "Knowledge retrieval stopped after reaching its progress/time budget. Please narrow the question or selected documents."}, false)
+		if state.IsComplete {
+			break loop
+		}
+		if budgetExpired && guards.retrieval.active() {
+			guards.retrieval.markStop(e.currentTime(), retrievalStopNone)
+			retrievalSynthesis = true
 			break loop
 		}
 		if iterErr != nil {
 			return state, iterErr
+		}
+		if guards.retrieval.active() && guards.retrieval.exhausted(e.currentTime()) {
+			retrievalSynthesis = true
+			break loop
 		}
 		switch outcome {
 		case iterOutcomeContinue:
@@ -692,19 +712,138 @@ loop:
 		}
 	}
 
+	if !state.IsComplete && ctx.Err() != nil {
+		return state, ctx.Err()
+	}
+
+	if retrievalSynthesis && !state.IsComplete {
+		reason := guards.retrieval.stopReason
+		if reason == retrievalStopNone {
+			reason = guards.retrieval.stopReasonAt(e.currentTime())
+		}
+		if err := e.synthesizeRetrievalAnswer(ctx, query, state, sessionID, messages, guards, reason); err != nil {
+			return state, err
+		}
+	}
+
 	// If loop finished without final answer, generate one — but skip this
 	// when the context was cancelled (user pressed stop). In that case the
 	// fallback LLM call would fail on the already-cancelled ctx and set
 	// state.FinalAnswer to the generic "Sorry, I was unable to generate a
 	// complete answer." message, which then leaks to the UI as the final
 	// answer for a conversation the user deliberately stopped.
-	if !state.IsComplete && ctx.Err() == nil {
-		if err := e.handleMaxIterations(ctx, query, state, sessionID, messages); err != nil {
+	if !state.IsComplete && ctx.Err() == nil && !guards.retrieval.synthesisAttempted {
+		if guards.retrieval.active() {
+			reason := guards.retrieval.stopReason
+			if reason == retrievalStopNone {
+				reason = retrievalStopMaxIterations
+			}
+			if err := e.synthesizeRetrievalAnswer(ctx, query, state, sessionID, messages, guards, reason); err != nil {
+				return state, err
+			}
+		} else if err := e.handleMaxIterations(ctx, query, state, sessionID, messages); err != nil {
 			return state, err
 		}
 	}
 
 	return state, nil
+}
+
+var (
+	errRetrievalSynthesisRequestedTools = errors.New("final answer synthesis requested tools")
+	errRetrievalSynthesisEmpty          = errors.New("final answer synthesis returned no visible answer")
+)
+
+// synthesizeRetrievalAnswer performs the single bounded tool-free synthesis
+// after retrieval stopped at a hard boundary. It derives its context from the
+// still-valid parent (never from the cancelled retrieval context), holds only
+// the existing verified transcript, and never dispatches a tool call.
+func (e *AgentEngine) synthesizeRetrievalAnswer(
+	ctx context.Context,
+	query string,
+	state *types.AgentState,
+	sessionID string,
+	messages []chat.Message,
+	guards *loopGuards,
+	reason retrievalStopReason,
+) error {
+	if state.IsComplete || guards.retrieval.synthesisAttempted {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := guards.retrieval.accessDenied; err != nil {
+		// A revoked or incomplete source closure must fail closed rather than
+		// let a budget fallback synthesize over cached text.
+		return err
+	}
+	guards.retrieval.markSynthesisAttempted()
+	now := e.currentTime()
+	guards.retrieval.markStop(now, reason)
+	synthCtx, cancel, ok := guards.retrieval.synthesisContext(ctx, now)
+	if !ok {
+		if guards.retrieval.exhausted(now) && guards.retrieval.parentExpiredAt(now) {
+			return ctx.Err()
+		}
+		return context.DeadlineExceeded
+	}
+	defer cancel()
+
+	notice := retrievalSynthesisPrompt(reason)
+	common.PipelineWarn(ctx, "Agent", "retrieval_synthesis_start", map[string]interface{}{
+		"session_id": sessionID,
+		"phase":      string(guards.retrieval.phase),
+		"reason":     string(reason),
+		"calls":      guards.retrieval.calls,
+		"seen":       guards.retrieval.seenCount,
+		"elapsed_ms": guards.retrieval.elapsed(now).Milliseconds(),
+	})
+	if err := e.streamFinalAnswerWithPrompt(synthCtx, query, state, sessionID, messages, notice); err != nil {
+		if errors.Is(err, errRetrievalSynthesisRequestedTools) || errors.Is(err, errRetrievalSynthesisEmpty) {
+			logger.Warnf(ctx, "[Agent][FinalAnswer] Bounded synthesis did not produce an answer: %v", err)
+			return err
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return err
+	}
+	state.IsComplete = true
+	guards.retrieval.markFinished()
+	common.PipelineInfo(ctx, "Agent", "retrieval_synthesis_done", map[string]interface{}{
+		"session_id":    sessionID,
+		"reason":        string(reason),
+		"answer_len":    len(state.FinalAnswer),
+		"elapsed_total": guards.retrieval.elapsed(e.currentTime()).Milliseconds(),
+	})
+	return nil
+}
+
+// retrievalSynthesisPrompt tells the tool-free synthesis what ended retrieval
+// and keeps the instruction limited to already-obtained verified evidence.
+func retrievalSynthesisPrompt(reason retrievalStopReason) string {
+	stop := "Retrieval stopped at its resource boundary. "
+	switch reason {
+	case retrievalStopNoProgress:
+		stop = "New retrieval stopped because recent calls repeated without new evidence. "
+	case retrievalStopCallLimit:
+		stop = "New retrieval stopped after reaching the retrieval tool-call limit. "
+	case retrievalStopRetrievalDeadline:
+		stop = "New retrieval stopped when the retrieval time window ended. "
+	case retrievalStopOverallDeadline:
+		stop = "New retrieval stopped when the turn time window ended. "
+	case retrievalStopMaxIterations:
+		stop = "New retrieval stopped at the agent iteration limit. "
+	case retrievalStopAccessDenied:
+		stop = "New retrieval stopped because a source authorization check denied access. "
+	}
+	return "Tool execution has ended for this run. " + stop +
+		"Respond to the current task, including the latest user corrections and source restrictions " +
+		"in the conversation. Base claims only on the evidence actually obtained; distinguish completed " +
+		"work from remaining work and state clearly what is incomplete or unverified. Cite the verified " +
+		"sources. Use the user's requested language and format. Do not claim that an unperformed action " +
+		"succeeded. Do not request more tools."
 }
 
 // iterOutcome directs executeLoop's control flow after one ReAct iteration.
@@ -1061,13 +1200,40 @@ func (e *AgentEngine) runReActIteration(
 	// Thought.
 
 	// 3. Act: Execute tool calls
-	if guards.retrieval.synthesis && len(response.ToolCalls) > 0 {
-		e.finishStalledTurn(ctx, state, sessionID, &types.ChatResponse{Content: "The knowledge retrieval budget is exhausted and the model did not produce a final answer. Please narrow the question or selected documents."}, false)
-		return iterOutcomeBreak, nil
+	// Start the retrieval clock immediately before the first retrieval batch
+	// executes, not after it returns. A mixed batch (any non-retrieval tool)
+	// disables this detector before execution while keeping the round's
+	// existing parent/deadline context intact.
+	if !guards.retrieval.disabled {
+		now := e.currentTime()
+		guards.retrieval.beginRound(response.ToolCalls, now, guards.retrieval.parentDeadline)
+		if guards.retrieval.stopReasonAt(now) != retrievalStopNone {
+			return iterOutcomeBreak, nil
+		}
+		if len(response.ToolCalls) > 0 && ctx.Err() != nil {
+			// Preserve tool calls refused by the stage deadline as a step for
+			// the transcript, without executing or emitting a fixed budget
+			// answer over them. The caller's synthesis path owns the final
+			// answer for this stage.
+			e.failTruncatedToolCalls(ctx, response, &step, state.CurrentRound, sessionID)
+			state.RoundSteps = append(state.RoundSteps, step)
+			return iterOutcomeBreak, nil
+		}
 	}
-	e.executeToolCalls(ctx, response, &step, state.CurrentRound, sessionID, assistantMessageID)
+	// Bound the actual tool execution (including the first batch, whose
+	// retrieval clock started just above) by the retrieval and parent
+	// deadlines. The preceding LLM call used the parent context.
+	actCtx := ctx
+	actCancel := func() {}
+	if guards.retrieval.active() {
+		actCtx, actCancel = context.WithDeadline(ctx, guards.retrieval.retrievalDeadline())
+	}
+	e.executeToolCalls(actCtx, response, &step, state.CurrentRound, sessionID, assistantMessageID)
+	actCancel()
 	toolCallCount = len(step.ToolCalls)
-	guards.retrieval.observe(step.ToolCalls, time.Now())
+	if !guards.retrieval.disabled {
+		guards.retrieval.observe(step.ToolCalls, e.currentTime())
+	}
 
 	// 4. Observe: Add tool results to messages and write to context
 	state.RoundSteps = append(state.RoundSteps, step)

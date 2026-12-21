@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,6 +14,12 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+const defaultFinalAnswerPrompt = "Tool execution has ended for this run. Respond to the current task, including " +
+	"the latest user corrections and source restrictions in the conversation. Base claims on " +
+	"the evidence actually obtained; distinguish completed work from remaining work and explain " +
+	"any missing evidence. Use the user's requested language and format. Do not claim that an " +
+	"unperformed action succeeded."
+
 // streamFinalAnswerToEventBus streams the final answer generation through EventBus
 func (e *AgentEngine) streamFinalAnswerToEventBus(
 	ctx context.Context,
@@ -23,7 +28,24 @@ func (e *AgentEngine) streamFinalAnswerToEventBus(
 	sessionID string,
 	conversation []chat.Message,
 ) error {
+	return e.streamFinalAnswerWithPrompt(ctx, query, state, sessionID, conversation, defaultFinalAnswerPrompt)
+}
+
+// streamFinalAnswerWithPrompt is the internal synthesis entry that lets a
+// bounded retrieval turn state why new tools stopped while keeping one
+// tool-free prompt appended to the live transcript.
+func (e *AgentEngine) streamFinalAnswerWithPrompt(
+	ctx context.Context,
+	query string,
+	state *types.AgentState,
+	sessionID string,
+	conversation []chat.Message,
+	userPrompt string,
+) error {
 	totalToolCalls := countTotalToolCalls(state.RoundSteps)
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	logger.Infof(ctx, "[Agent][FinalAnswer] Synthesizing from %d steps, %d tool calls",
 		len(state.RoundSteps), totalToolCalls)
 	common.PipelineInfo(ctx, "Agent", "final_answer_start", map[string]interface{}{
@@ -37,14 +59,7 @@ func (e *AgentEngine) streamFinalAnswerToEventBus(
 	// messages. Tool output must retain its role and call ID; never promote it
 	// into user instructions during error recovery or iteration-limit synthesis.
 	messages := append([]chat.Message(nil), conversation...)
-	messages = append(messages, chat.Message{
-		Role: "user",
-		Content: "Tool execution has ended for this run. Respond to the current task, including " +
-			"the latest user corrections and source restrictions in the conversation. Base claims on " +
-			"the evidence actually obtained; distinguish completed work from remaining work and explain " +
-			"any missing evidence. Use the user's requested language and format. Do not claim that an " +
-			"unperformed action succeeded.",
-	})
+	messages = append(messages, chat.Message{Role: "user", Content: userPrompt})
 
 	// Generate a single ID for this entire final answer stream
 	answerID := generateEventID("answer")
@@ -104,8 +119,11 @@ func (e *AgentEngine) streamFinalAnswerToEventBus(
 
 	// Safety net: strip any residual <think> blocks that may have leaked through
 	fullAnswer := agenttools.StripThinkBlocks(llmResult.Content)
+	if len(llmResult.ToolCalls) > 0 {
+		return errRetrievalSynthesisRequestedTools
+	}
 	if strings.TrimSpace(fullAnswer) == "" {
-		return errors.New("final synthesis returned no visible answer")
+		return errRetrievalSynthesisEmpty
 	}
 	_, tail := splitter.Flush()
 	truncated := isLengthFinishReason(llmResult.FinishReason)
