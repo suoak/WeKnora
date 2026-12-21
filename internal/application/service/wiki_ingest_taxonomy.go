@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/agent"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -43,6 +45,20 @@ func (s *wikiIngestService) planBatchTaxonomy(
 	if len(items) == 0 {
 		return nil
 	}
+	var recovery physicalcall.Metadata
+	physicalcall.ApplySourceRecovery(ctx, &recovery)
+	if recovery.RecoveryPlanID != "" {
+		// Taxonomy consumes Map outputs as well as the current folder pool.
+		// Carry every actual Map input into its protected result receipt;
+		// neither the planner's chosen slugs nor its answer grant authority.
+		var inputs []*repository.WikiInputTrace
+		for _, updates := range slugUpdates {
+			for _, update := range updates {
+				inputs = append(inputs, update.InputTrace)
+			}
+		}
+		ctx = repository.MergeWikiInputTraces(ctx, inputs...)
+	}
 
 	// Existing folders anchor reuse. Errors (e.g. a dialect without the query)
 	// just mean the plan designs a fresh tree — no fatal dependency.
@@ -63,6 +79,9 @@ func (s *wikiIngestService) planBatchTaxonomy(
 
 	result := make(map[string][]string, len(items))
 	for start := 0; start < len(items); start += wikiTaxonomyPlanChunkSize {
+		if physicalcall.SourceRecoveryDispatchError(ctx) != nil {
+			return nil
+		}
 		end := start + wikiTaxonomyPlanChunkSize
 		if end > len(items) {
 			end = len(items)
@@ -93,6 +112,9 @@ func (s *wikiIngestService) planBatchTaxonomy(
 		})
 		if err != nil {
 			logger.Warnf(ctx, "wiki ingest: taxonomy plan call failed (%d items): %v", len(chunk), err)
+			if physicalcall.SourceRecoveryDispatchError(ctx) != nil {
+				return nil
+			}
 			continue
 		}
 

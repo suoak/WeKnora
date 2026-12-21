@@ -75,6 +75,19 @@ func WikiLegacyBlockSourcesReady(ctx context.Context, db *gorm.DB, tenant uint64
 	return ready, err
 }
 
+// wikiBlockChunkFingerprintSQL hashes every chunk row per knowledge and orders
+// the per-knowledge digests by knowledge_id. It deliberately keeps the
+// historical JOIN's complete row set: soft-deleted knowledges and chunks are
+// included, while chunks without a matching knowledge row are excluded.
+// Resolving the knowledge ids as a scalar array lets PostgreSQL probe
+// idx_chunks_knowledge_enabled instead of scanning all chunks for the KB join.
+const wikiBlockChunkFingerprintSQL = `SELECT c.knowledge_id AS id,
+encode(sha256(convert_to(string_agg(
+ encode(sha256(convert_to((to_jsonb(c)-'created_at'-'updated_at'-'seq_id')::text,'UTF8')),'hex'),
+ '' ORDER BY c.id),'UTF8')),'hex') AS digest
+FROM chunks c WHERE c.knowledge_id = ANY(ARRAY(SELECT k.id FROM knowledges k WHERE
+k.knowledge_base_id=?)) GROUP BY c.knowledge_id ORDER BY c.knowledge_id LIMIT 65537`
+
 // WikiBlockDependencyFingerprint is a change detector, never an authorization
 // receipt. PostgreSQL returns only hashes of relevant source fields; no source
 // bodies leave the database and no model requests run. A later consumer must
@@ -114,12 +127,7 @@ FROM knowledges k WHERE k.knowledge_base_id=? ORDER BY k.id LIMIT 65537`,
 				[]any{kb},
 			},
 			{
-				`SELECT c.knowledge_id AS id,
-encode(sha256(convert_to(string_agg(
- encode(sha256(convert_to((to_jsonb(c)-'created_at'-'updated_at'-'seq_id')::text,'UTF8')),'hex'),
- '' ORDER BY c.id),'UTF8')),'hex') AS digest
-FROM chunks c JOIN knowledges k ON k.id=c.knowledge_id WHERE k.knowledge_base_id=? GROUP BY
-c.knowledge_id ORDER BY c.knowledge_id LIMIT 65537`,
+				wikiBlockChunkFingerprintSQL,
 				[]any{kb},
 			},
 			{

@@ -70,6 +70,15 @@ func (h *HousekeepingService) rearmExpiredWikiBlocks(ctx context.Context) {
 		if block.Reason != "source_verification_required" && block.Reason != "verified_regeneration_required" {
 			continue
 		}
+		fenced, fenceErr := repository.WikiBoundedSourceBlockFence(
+			ctx, repository.NewWikiPageRepository(h.db), lane.ScopeID)
+		if fenceErr != nil {
+			logger.Warnf(ctx, "[Housekeeping] Wiki source review fence failed for %s: %v", lane.ScopeID, fenceErr)
+			continue
+		}
+		if fenced {
+			continue
+		}
 		fingerprint := ""
 		if repository.WikiBlockDependencyRecoveryEnabled() {
 			probeKey := fmt.Sprintf("%d:%s", lane.TenantID, lane.ScopeID)

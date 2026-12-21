@@ -42,6 +42,22 @@ func (r *physicalModelRecorder) Start(ctx context.Context, call physicalcall.Sta
 		if err := admitWikiRecoveryBudget(tx, call); err != nil {
 			return err
 		}
+		if claim := wikiBoundedSourcePhysicalClaim(ctx); claim != "" && call.Metadata.RecoveryPlanID != "" {
+			// This reserved marker comes only from the validated SQL claim.
+			// Queue/model metadata cannot manufacture a current delivery lease.
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(metadata, &fields); err != nil {
+				return err
+			}
+			fields["bounded_source_claim_sha256"], err = json.Marshal(claim)
+			if err != nil {
+				return err
+			}
+			metadata, err = json.Marshal(fields)
+			if err != nil {
+				return err
+			}
+		}
 		if err := denyUncertainWikiReplay(tx, call.Metadata); err != nil {
 			return err
 		}
