@@ -115,10 +115,36 @@ func TestWikiConcreteRetiredFinalizePostgres(t *testing.T) {
 				name := "source"
 				if scenario == "target_held" {
 					name = "target"
+					require.NoError(t, repo.(wikiBacklinkStore).
+						UpdateBacklink(work, "public-two", "concept/target", "concept/source", false))
 				}
 				require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
  (tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at)
  VALUES(1,?,'retirement-hold','public-two-doc',1,?)`, "retirement-"+name, time.Now()).Error)
+			}
+			heldState := func() string {
+				sqlDB, sqlErr := db.DB()
+				require.NoError(t, sqlErr)
+				var state string
+				require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT jsonb_build_object(
+ 'pages',(SELECT jsonb_agg(to_jsonb(p) ORDER BY id) FROM wiki_pages p
+ WHERE tenant_id=1 AND knowledge_base_id='public-two' AND id IN ('retirement-source','retirement-target')),
+ 'seals',(SELECT jsonb_agg(to_jsonb(s) ORDER BY page_id) FROM wiki_mcp_provenance s
+ WHERE tenant_id=1 AND knowledge_base_id='public-two' AND page_id IN ('retirement-source','retirement-target')),
+ 'holds',(SELECT jsonb_agg(to_jsonb(h) ORDER BY page_id,trash_record_id) FROM knowledge_asset_wiki_holds h
+ WHERE tenant_id=1 AND page_id='retirement-target'),
+ 'lane',(SELECT jsonb_agg(to_jsonb(o) ORDER BY id) FROM task_pending_ops o
+ WHERE tenant_id=1 AND scope='knowledge_base' AND scope_id='public-two' AND task_type='wiki:finalize')
+ )::text`).Scan(&state))
+				return state
+			}
+			beforeHeld := ""
+			if scenario == "target_held" {
+				beforeHeld = heldState()
+				var linked bool
+				require.NoError(t, db.Raw(`SELECT jsonb_exists(in_links::jsonb,'concept/source') FROM wiki_pages
+ WHERE tenant_id=1 AND knowledge_base_id='public-two' AND id='retirement-target'`).Scan(&linked).Error)
+				require.False(t, linked, "held target starts with a real missing backlink")
 			}
 			if scenario == "cross_tenant" || scenario == "source_drift" || scenario == "slug_restored" {
 				work = repository.WithWikiBacklinkRetirements(begin(), "public-two")
@@ -185,7 +211,11 @@ func TestWikiConcreteRetiredFinalizePostgres(t *testing.T) {
 				case "source_held", "source_unverified":
 					require.ErrorIs(t, finalizeErr, repository.ErrWikiPageNotFound)
 				case "target_held":
-					require.ErrorIs(t, finalizeErr, types.ErrAssetNotVisible)
+					require.ErrorIs(t, finalizeErr, gorm.ErrRecordNotFound)
+					require.Equal(t, beforeHeld, heldState(), "refusal preserves pages, seals, hold and complete lane")
+					page, readErr := repo.GetBySlug(begin(), "public-two", "concept/target")
+					require.Nil(t, page)
+					require.ErrorIs(t, readErr, repository.ErrWikiPageNotFound)
 				case "target_unverified":
 					require.ErrorIs(t, finalizeErr, gorm.ErrRecordNotFound)
 				default:
