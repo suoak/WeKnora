@@ -667,13 +667,23 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				if race == "retired-finalize" {
 					seedCtx, _, seedErr := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, kb, negative)
 					require.NoError(t, seedErr)
+					// activeInputs narrows prompt inputs, not the complete authority
+					// fence. This producer uses only the verified negative source.
+					seedCtx, trace := repository.StartWikiInputTrace(seedCtx, negative)
+					require.NotNil(t, trace)
 					pages := svc.wikiService.(*wikiPageService)
-					_, seedErr = pages.CreatePage(seedCtx, &types.WikiPage{
+					seeded, seedErr := pages.CreatePage(seedCtx, &types.WikiPage{
 						ID: uuid.NewString(), TenantID: 1, KnowledgeBaseID: kb, Slug: retiredSlug, Title: "Retired",
 						PageType: types.WikiPageTypeConcept, Content: "Previously published source Wiki page",
 						SourceRefs: types.StringArray{negative}, Status: types.WikiPageStatusPublished,
 					})
 					require.NoError(t, seedErr)
+					var seal repository.WikiMCPProvenance
+					require.NoError(t, db.Where("page_id=?", seeded.ID).Take(&seal).Error)
+					var sources map[string]string
+					require.NoError(t, json.Unmarshal([]byte(seal.SourceVersions), &sources))
+					require.Len(t, sources, 1, "fixture must not inherit unrelated unfinished negative cases")
+					require.Len(t, sources[negative], 64)
 					retiredCtx = seedCtx
 				}
 				raw, _ = json.Marshal(
@@ -683,6 +693,13 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				output, err = invoke(negative)
 				require.NoError(t, err, string(output))
 				require.NoError(t, json.Unmarshal(output, &staged))
+				if race == "retired-finalize" {
+					output, err = invoke(negative)
+					require.NoError(t, err, string(output))
+					var repeated struct{ Snapshot string }
+					require.NoError(t, json.Unmarshal(output, &repeated))
+					require.Equal(t, staged.Snapshot, repeated.Snapshot, "read-only previews must be stable")
+				}
 				output, err = invoke(
 					negative,
 					"-apply",

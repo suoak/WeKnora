@@ -108,6 +108,15 @@ jobs:
           go test -race -count=1 -timeout=3m ./cmd/wiki-source-recover -run '^TestWikiBoundedSource'
           go test -race -count=1 -timeout=3m ./internal/application/service -run '^TestWikiSinglePageRefreshUnavailableRetainsAllWork$'
           go test -race -count=1 -timeout=12m ./internal/application/service -run '^TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres$'
+      - name: Verify concrete retired finalize guards on PostgreSQL
+        if: ${{ !cancelled() }}
+        env:
+          WIKI_SELECTION_NATIVE_TEST: "true"
+          REQUIRE_WIKI_ON_DEMAND_POSTGRES: "1"
+          FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+        run: >-
+          go test -race -count=1 -timeout=12m ./internal/application/service
+          -run '^TestWikiConcreteRetiredFinalizePostgres$'
       - name: Run Wiki recovery and provenance regressions with race detection
         run: >-
           go test -race -count=1 -timeout=15m
@@ -145,7 +154,7 @@ jobs:
           go test -race -count=1 -timeout=12m ./internal/application/repository \
             -run '^TestWiki(OnDemandGeneration|EagerEWEBShapeAndDerivedRefreshGuards).*Postgres$'
           go test -race -count=1 -timeout=12m ./internal/application/service \
-            -run '^TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument$|^TestWikiOnDemandOver20000ActivePagesIngestFinalizePostgres$|^TestWikiEagerEWEB5949TwoBatchIngestFinalizePostgres$|^TestWikiConcreteRetiredFinalizePostgres$'
+            -run '^TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument$|^TestWikiOnDemandOver20000ActivePagesIngestFinalizePostgres$|^TestWikiEagerEWEB5949TwoBatchIngestFinalizePostgres$'
       - name: Verify exact single-page archive continuation on PostgreSQL and Redis
         env:
           WIKI_HISTORY_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/physical_call_test?sslmode=disable
