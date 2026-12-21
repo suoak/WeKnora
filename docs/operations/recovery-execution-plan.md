@@ -68,6 +68,8 @@ apply 会在事务内重新检查原未 claim 操作与当前 source/block/epoch
 
 finalize 的专属结算同时核验计划、原 ingest claim、tenant/scope/任务类型/精确行 ID 与删除行数；不会删除其他队列行，也不移除通用 ingest claim 围栏。Redis/lite finalize 锁冲突保留原操作和计数，返回可重试失败；审计完成也必须确认专属 lane 为零。
 
+持久 source-v1 计划同时为原 block 保留全库隔离围栏，完成记录也保留该围栏。冷却结束或其他来源真实变化不会将这份 source 审查升级为全库权限；普通 worker、housekeeping 与通用自动 clear 不得恢复其他 pending。206 篇之外的工作仍需单独受审，不能通过完成 source 计划或改 block 解除隔离。
+
 对完全相同的工件和参数重复 apply 可返回原 receipt；若已自然完成，返回 `already_completed=true`。snapshot/CAS 不符、来源撤销、hold、claim 竞争、安全 block 或预算未决均停止，不能换参数绕过、换 source 扩范围、删除 claim、加大预算或直接改状态。Redis acknowledgement 不确定时，先按 `apply.json` 的稳定 task ID 查明现状，不生成替代任务 ID。
 
 ## 同计划归档重投

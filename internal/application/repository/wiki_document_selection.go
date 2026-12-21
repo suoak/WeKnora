@@ -141,9 +141,13 @@ func beginWikiDocumentGeneration(
 			// complete authority/write fence, but do not inherit a broad old
 			// page that depends on other batches' unpublished sources.
 			var completed []string
-			if err := tx.Table("knowledges").Where(
+			completedQuery := tx.Table("knowledges").Where(
 				"knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL AND parse_status=?",
-				kb, anchor.TenantID, types.ParseStatusCompleted).Pluck("id", &completed).Error; err != nil {
+				kb, anchor.TenantID, types.ParseStatusCompleted)
+			if scoped {
+				completedQuery = completedQuery.Where("id IN ?", wikiSelectionIDs(selection.Eligible))
+			}
+			if err := completedQuery.Pluck("id", &completed).Error; err != nil {
 				return err
 			}
 			modelInputs = map[string]bool{}

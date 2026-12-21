@@ -3,6 +3,8 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strconv"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -12,6 +14,9 @@ import (
 
 // WikiBoundedSourceFinalizeScope isolates convergence from ordinary KB work.
 const WikiBoundedSourceFinalizeScope = "wiki_source_finalize"
+
+// ErrWikiSourceReviewFence prevents a source review from resolving a whole KB.
+var ErrWikiSourceReviewFence = errors.New("source review cannot resolve the full-KB processing block")
 
 type (
 	wikiBoundedSourceKey   struct{}
@@ -40,6 +45,39 @@ func WikiBoundedSourceRecoveryActive(ctx context.Context) bool {
 func WikiBoundedSourceRecoveryForKB(ctx context.Context, kb string) bool {
 	g, ok := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
 	return ok && g.KB == kb
+}
+
+// WikiBoundedSourceBlockFence keeps unreviewed KB work quarantined even when
+// approved source writes change the dependency fingerprint or the cooldown ends.
+// Completed source plans retain this fence; they never certify the rest of a KB.
+func WikiBoundedSourceBlockFence(ctx context.Context, repo interfaces.WikiPageRepository, kb string) (bool, error) {
+	r, ok := repo.(*wikiPageRepository)
+	if !ok || r.db.Name() != "postgres" {
+		return false, nil
+	}
+	var row types.TaskPendingOp
+	err := r.db.WithContext(ctx).
+		Where("scope=? AND scope_id=? AND task_type='wiki:state'", wikiStateScope, kb).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return wikiBoundedSourceBlockFence(r.db.WithContext(ctx), &row)
+}
+
+func wikiBoundedSourceBlockFence(tx *gorm.DB, block *types.TaskPendingOp) (bool, error) {
+	if tx.Name() != "postgres" || block.Op != "blocked" {
+		return false, nil
+	}
+	var held bool
+	err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM task_pending_ops
+ WHERE tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:source_recovery'
+ AND op IN ('planned','ingest_applied') AND payload->'bounded_source_v1'->>'scope'='source-v1'
+ AND payload->'bounded_source_v1'->>'expected_block_operation_id'=?)`,
+		block.TenantID, wikiSourceRecoveryScope, block.ScopeID, strconv.FormatInt(block.ID, 10)).Scan(&held).Error
+	return held, err
 }
 
 // WikiBoundedSourceRecoveryCompleted recognizes only an observed natural

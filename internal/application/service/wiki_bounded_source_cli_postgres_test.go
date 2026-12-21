@@ -148,6 +148,19 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			}
 			require.NoError(t, db.Create(&regularFinalize).Error)
 			require.NoError(t, repository.WriteWikiProcessingBlock(ctx, repo, 1, kb, "verified_regeneration_required"))
+			expireBlock := func() {
+				var row types.TaskPendingOp
+				require.NoError(t, db.Where("scope='wiki_processing_state' AND scope_id=? AND task_type='wiki:state'",
+					kb).Take(&row).Error)
+				var metadata repository.WikiProcessingBlock
+				require.NoError(t, json.Unmarshal(row.Payload, &metadata))
+				metadata.RetryAfter = time.Now().UTC().Add(-time.Minute)
+				raw, err := json.Marshal(metadata)
+				require.NoError(t, err)
+				require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", row.ID).
+					Update("payload", json.RawMessage(raw)).Error)
+			}
+			expireBlock()
 			block, err := repository.ReadWikiProcessingBlock(ctx, repo, kb)
 			require.NoError(t, err)
 			require.NotEmpty(t, block.DependencyFingerprint)
@@ -250,6 +263,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			readPreview()
 			require.NoError(t, repository.WriteWikiProcessingBlock(ctx, repo, 1, kb, "verified_regeneration_required"))
 			rejectChangedApply()
+			expireBlock()
 			block, err = repository.ReadWikiProcessingBlock(ctx, repo, kb)
 			require.NoError(t, err)
 			model := &onDemandTestChatModel{
@@ -481,6 +495,24 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				require.Equal(t, block, current, "source plan must never clear or rotate the KB block")
 			}
 			var untouched types.TaskPendingOp
+			stillUnchanged, probeErr := repository.WikiProcessingBlockUnchanged(ctx, repo, kb, block)
+			require.NoError(t, probeErr)
+			require.True(t, stillUnchanged, "approved Wiki work preserves the original source fingerprint")
+			addTarget(uuid.NewString())
+			afterDrift, probeErr := repository.WikiProcessingBlockUnchanged(ctx, repo, kb, block)
+			require.NoError(t, probeErr)
+			require.False(t, afterDrift, "new unrelated source data changes the real fingerprint")
+			require.ErrorIs(t,
+				svc.ProcessWikiIngest(ctx, asynq.NewTask(types.TypeWikiIngest, ordinary)), asynq.SkipRetry)
+			wakeQueue := &wikiGuardTaskQueue{}
+			housekeeping := &HousekeepingService{db: db, task: wakeQueue}
+			housekeeping.rearmExpiredWikiBlocks(ctx)
+			require.Empty(t, wakeQueue.tasks, "reviewed source progress cannot rearm the ordinary backlog")
+			require.ErrorIs(t,
+				repository.WriteWikiProcessingBlock(ctx, repo, 1, kb, ""), repository.ErrWikiSourceReviewFence)
+			retainedBlock, readErr := repository.ReadWikiProcessingBlock(ctx, repo, kb)
+			require.NoError(t, readErr)
+			require.Equal(t, block, retainedBlock, "generic resolution cannot clear a source quarantine")
 			require.NoError(t, db.Where("id=?", ops[outside].ID).Take(&untouched).Error)
 			require.Equal(
 				t,

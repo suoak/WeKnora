@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/common/wikilock"
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
@@ -26,6 +28,17 @@ func (s *wikiIngestService) withGenerationLease(
 		return fn(ctx, task)
 	}
 	run := func(locked context.Context) error {
+		if payload.RecoveryPlanID == "" {
+			if pages, ok := s.wikiService.(*wikiPageService); ok {
+				fenced, err := repository.WikiBoundedSourceBlockFence(locked, pages.repo, payload.KnowledgeBaseID)
+				if err != nil {
+					return err
+				}
+				if fenced {
+					return fmt.Errorf("wiki source review retains unselected claims: %w", asynq.SkipRetry)
+				}
+			}
+		}
 		// Reviewed deliveries never own unrelated KB claims. Their exact SQL
 		// operation must remain unclaimed until the plan-specific admission.
 		if s.redisClient != nil && payload.RecoveryPlanID == "" &&

@@ -32,6 +32,13 @@ func (s *wikiIngestService) wikiBlocked(ctx context.Context, kb string) error {
 	if err != nil {
 		return err
 	}
+	fenced, err := repository.WikiBoundedSourceBlockFence(ctx, pages.repo, kb)
+	if err != nil {
+		return err
+	}
+	if fenced {
+		return fmt.Errorf("wiki source review retains the KB block and unselected operations: %w", asynq.SkipRetry)
+	}
 	if block != nil && block.Reason == "strict_table_review_required" {
 		return fmt.Errorf("strict Wiki table review required; operations retained: %w", asynq.SkipRetry)
 	}
