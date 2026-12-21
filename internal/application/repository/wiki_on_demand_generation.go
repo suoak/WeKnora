@@ -331,7 +331,11 @@ func verifyOnDemandCandidate(
 // verified page or an uncaptured held page when on-demand candidate reads did
 // not previously observe the slug.
 func verifyOnDemandReplaceTarget(
-	ctx context.Context, tx *gorm.DB, previous *types.WikiPage, proof *wikiGenerationProof, state *wikiPreservingGeneration,
+	ctx context.Context,
+	tx *gorm.DB,
+	previous *types.WikiPage,
+	proof *wikiGenerationProof,
+	state *wikiPreservingGeneration,
 ) error {
 	if proof == nil || state == nil || previous == nil ||
 		previous.TenantID != proof.Tenant || previous.KnowledgeBaseID != proof.KB {
@@ -362,12 +366,16 @@ func onDemandCandidateBaseQuery(db *gorm.DB, proof *wikiGenerationProof, alias s
 		Where(alias+".tenant_id = ? AND "+alias+".knowledge_base_id = ? AND "+alias+".deleted_at IS NULL",
 			proof.Tenant, proof.KB).
 		Where(fmt.Sprintf(
-			`EXISTS (SELECT 1 FROM wiki_mcp_provenance %[1]sp WHERE %[1]sp.page_id=%[1]s.id AND %[1]sp.tenant_id=%[1]s.tenant_id AND %[1]sp.knowledge_base_id=%[1]s.knowledge_base_id)`,
+			`EXISTS (SELECT 1 FROM wiki_mcp_provenance %[1]sp `+
+				`WHERE %[1]sp.page_id=%[1]s.id AND %[1]sp.tenant_id=%[1]s.tenant_id `+
+				`AND %[1]sp.knowledge_base_id=%[1]s.knowledge_base_id)`,
 			alias,
 		))
 	if types.AssetLifecycleGuardsEnabled(db) {
 		q = q.Where(fmt.Sprintf(
-			`NOT EXISTS (SELECT 1 FROM knowledge_asset_wiki_holds %[1]sh WHERE %[1]sh.tenant_id=%[1]s.tenant_id AND %[1]sh.page_id=%[1]s.id AND %[1]sh.resolved_at IS NULL)`,
+			`NOT EXISTS (SELECT 1 FROM knowledge_asset_wiki_holds %[1]sh `+
+				`WHERE %[1]sh.tenant_id=%[1]s.tenant_id AND %[1]sh.page_id=%[1]s.id `+
+				`AND %[1]sh.resolved_at IS NULL)`,
 			alias,
 		))
 	}
@@ -393,8 +401,11 @@ func (r *wikiPageRepository) onDemandGetBySlug(
 	}
 	var pages []*types.WikiPage
 	if err := r.db.WithContext(ctx).Session(&gorm.Session{NewDB: true, SkipHooks: true}).
-		Raw(`SELECT * FROM wiki_pages WHERE tenant_id=? AND knowledge_base_id=? AND slug=? AND deleted_at IS NULL LIMIT 1`,
-			proof.Tenant, kbID, slug).Scan(&pages).Error; err != nil {
+		Raw(
+			`SELECT * FROM wiki_pages WHERE tenant_id=? AND knowledge_base_id=? `+
+				`AND slug=? AND deleted_at IS NULL LIMIT 1`,
+			proof.Tenant, kbID, slug,
+		).Scan(&pages).Error; err != nil {
 		return nil, err
 	}
 	if len(pages) == 0 {
@@ -419,8 +430,11 @@ func (r *wikiPageRepository) onDemandGetByID(
 	}
 	var pages []*types.WikiPage
 	if err := r.db.WithContext(ctx).Session(&gorm.Session{NewDB: true, SkipHooks: true}).
-		Raw(`SELECT * FROM wiki_pages WHERE id=? AND tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL LIMIT 1`,
-			id, proof.Tenant, proof.KB).Scan(&pages).Error; err != nil {
+		Raw(
+			`SELECT * FROM wiki_pages WHERE id=? AND tenant_id=? AND knowledge_base_id=? `+
+				`AND deleted_at IS NULL LIMIT 1`,
+			id, proof.Tenant, proof.KB,
+		).Scan(&pages).Error; err != nil {
 		return nil, err
 	}
 	if len(pages) == 0 {

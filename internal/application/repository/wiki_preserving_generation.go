@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
@@ -23,6 +24,7 @@ type wikiPreservingGeneration struct {
 	eligible     map[string]bool
 	modelInputs  map[string]bool
 	activeInputs map[string]bool
+	published    map[string]bool // server-captured published sources authorized for derived refresh
 	readable     map[string]bool
 	mapInputs    map[string]bool                     // narrower prompt inputs; shared pages remain readable by Reduce
 	stale        map[string]string                   // slug -> exact previous row snapshot; never model input
@@ -148,6 +150,14 @@ WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL ORDER BY id LIM
 				return ErrWikiMCPUnverified
 			}
 		}
+		if len(published) > 0 {
+			state.published = make(map[string]bool, len(published))
+			for id, ok := range published {
+				if ok {
+					state.published[id] = true
+				}
+			}
+		}
 		for _, page := range pages {
 			if held, err := captureAssetWikiRepair(tx, page, proof, published, state, nil); err != nil {
 				return err
@@ -162,6 +172,9 @@ WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL ORDER BY id LIM
 				if err := tx.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?",
 					page.ID, proof.Tenant, proof.KB).Take(&seal).Error; err != nil {
 					return err
+				}
+				if isWikiManualSeal(&seal) {
+					return ErrWikiMCPUnverified
 				}
 				if err := verifyWikiSeal(page, proof, &seal, nil, false); err != nil {
 					return err
@@ -192,6 +205,10 @@ WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL ORDER BY id LIM
 					if targetErr != nil {
 						return targetErr
 					}
+					if len(target.ChangedSources) == 0 {
+						return ErrWikiMCPUnverified
+					}
+					target.derivedRefreshVerified = true
 					state.refresh[page.Slug] = target
 				}
 			} else {
@@ -249,9 +266,11 @@ func replacePreservedWikiPage(ctx context.Context, tx *gorm.DB, page *types.Wiki
 	if state == nil {
 		return false, nil
 	}
+	proof, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
 	state.mu.Lock()
 	expected := state.stale[page.Slug]
 	onDemand := state.onDemand
+	target, hasTarget := state.refresh[page.Slug]
 	state.mu.Unlock()
 	if expected == "" && !onDemand {
 		return false, nil
@@ -270,7 +289,6 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 		if previous.ID == "" {
 			return false, nil
 		}
-		proof, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
 		if err := verifyOnDemandReplaceTarget(ctx, tx, &previous, proof, state); err != nil {
 			return false, err
 		}
@@ -279,10 +297,19 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 	if previous.ID == "" || wikiDigest(&previous) != expected || previous.Slug != page.Slug {
 		return false, ErrWikiPageConflict
 	}
+	state.mu.Lock()
+	assetRepairSnapshot := state.assetRepairs[previous.ID]
+	state.mu.Unlock()
+	inheritDerived, err := allowDerivedRefreshInheritance(
+		tx, &previous, page, proof, state, target, hasTarget, expected, assetRepairSnapshot,
+	)
+	if err != nil {
+		return false, err
+	}
 	if err := checkStrictWikiTables(ctx, tx, &previous, page); err != nil {
 		return false, err
 	}
-	if state.assetRepairs[previous.ID] == "" {
+	if assetRepairSnapshot == "" {
 		if err := retainWikiPublishedSnapshot(ctx, tx, &previous, page); err != nil {
 			return false, err
 		}
@@ -299,30 +326,26 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 	if err := tx.Create(&revision).Error; err != nil {
 		return false, err
 	}
-	target := state.refresh[page.Slug]
-	// In on-demand over-cap mode, replacing an unverified/unsealed/tampered/stale
-	// historical row must rebuild strictly from current verified inputs unless an
-	// explicit verified derived-refresh target (FreshFromVerifiedSource=false)
-	// proved the prior seal. Never promote unverified historical metadata or
-	// aliases into the newly sealed row; historical data stays in wiki_page_revisions.
-	fresh := target.FreshFromVerifiedSource || (onDemand && target.PageID == "")
+	// Ordinary replacement in BOTH eager and on-demand modes builds strictly
+	// from current verified candidate inputs. Historical metadata and aliases
+	// may be retained ONLY when allowDerivedRefreshInheritance verified an
+	// explicit, server-captured derived-refresh target matching the locked row
+	// and its intact prior seal. Historical body/aliases remain in revisions.
 	var metadata types.JSON
-	if fresh {
+	if !inheritDerived {
 		metadata = page.PageMetadata
 	} else {
 		metadata, err = mergeWikiDerivedMetadata(previous.PageMetadata, page.PageMetadata)
 		if err != nil {
 			return false, err
 		}
-		if target.PageID != "" {
-			metadata, err = retainWikiDerivedRevisionProof(tx, &previous, revision.ID, metadata)
-			if err != nil {
-				return false, err
-			}
+		metadata, err = retainWikiDerivedRevisionProof(tx, &previous, revision.ID, metadata)
+		if err != nil {
+			return false, err
 		}
 	}
 	page.PageMetadata = metadata
-	if len(page.Aliases) == 0 && !fresh {
+	if len(page.Aliases) == 0 && inheritDerived {
 		page.Aliases = append(types.StringArray(nil), previous.Aliases...)
 	}
 	page.ID, page.Version, page.CreatedAt = previous.ID, previous.Version, previous.CreatedAt
@@ -339,6 +362,161 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 		return false, err
 	}
 	return true, nil
+}
+
+func targetMatchesPreviousIdentity(target WikiDerivedRefreshTarget, previous *types.WikiPage) bool {
+	return previous != nil &&
+		target.PageID != "" && target.PageID == previous.ID &&
+		target.Slug != "" && target.Slug == previous.Slug &&
+		target.PageType != "" && target.PageType == previous.PageType &&
+		target.Version > 0 && target.Version == previous.Version &&
+		target.BodyETag != "" && target.BodyETag == previous.BodyDependencyETag()
+}
+
+// allowDerivedRefreshInheritance enforces source isolation identically across
+// eager and on-demand modes. Ordinary replacements without an explicit target
+// always rebuild fresh (false, nil). Explicit fresh/asset targets must match
+// the locked row and rebuild fresh. Controlled metadata/alias inheritance is
+// granted ONLY when an explicit server-captured derived-refresh target passes
+// full commit-time identity, seal, hold, and source-closure verification.
+func allowDerivedRefreshInheritance(
+	tx *gorm.DB,
+	previous, next *types.WikiPage,
+	proof *wikiGenerationProof,
+	state *wikiPreservingGeneration,
+	target WikiDerivedRefreshTarget,
+	hasTarget bool,
+	expectedDigest, assetRepairSnapshot string,
+) (bool, error) {
+	if !hasTarget {
+		if assetRepairSnapshot != "" {
+			return false, ErrWikiMCPUnverified
+		}
+		return false, nil
+	}
+	if target.AlreadyProduced {
+		return false, ErrWikiPageConflict
+	}
+	if target.AssetReconstruction || assetRepairSnapshot != "" {
+		if !target.AssetReconstruction || !target.FreshFromVerifiedSource || assetRepairSnapshot == "" {
+			return false, ErrWikiMCPUnverified
+		}
+		if !targetMatchesPreviousIdentity(target, previous) {
+			return false, ErrWikiPageConflict
+		}
+		return false, nil
+	}
+	if target.FreshFromVerifiedSource {
+		if !targetMatchesPreviousIdentity(target, previous) {
+			return false, ErrWikiPageConflict
+		}
+		return false, nil
+	}
+	err := verifyDerivedRefreshInheritanceTarget(
+		tx, previous, next, proof, state, target, expectedDigest,
+	)
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func verifyDerivedRefreshInheritanceTarget(
+	tx *gorm.DB,
+	previous, next *types.WikiPage,
+	proof *wikiGenerationProof,
+	state *wikiPreservingGeneration,
+	target WikiDerivedRefreshTarget,
+	expectedDigest string,
+) error {
+	if proof == nil || state == nil || previous == nil || next == nil || !target.derivedRefreshVerified {
+		return ErrWikiMCPUnverified
+	}
+	state.mu.Lock()
+	published := make(map[string]bool, len(state.published))
+	for id, ok := range state.published {
+		if ok {
+			published[id] = true
+		}
+	}
+	state.mu.Unlock()
+	if len(published) == 0 {
+		return ErrWikiMCPUnverified
+	}
+	if previous.TenantID != proof.Tenant || previous.KnowledgeBaseID != proof.KB ||
+		next.TenantID != proof.Tenant || next.KnowledgeBaseID != proof.KB {
+		return ErrWikiMCPUnverified
+	}
+	if previous.PageType == types.WikiPageTypeIndex || !targetMatchesPreviousIdentity(target, previous) ||
+		target.EditSource != previous.LastEditSource ||
+		target.capturedPageDigest == "" || target.capturedPageDigest != expectedDigest ||
+		wikiDigest(previous) != expectedDigest ||
+		wikiDigest(previous.SourceRefs) != wikiDigest(target.SourceRefs) {
+		return ErrWikiPageConflict
+	}
+	held, err := hasUnresolvedAssetHold(tx, previous)
+	if err != nil {
+		return err
+	}
+	if held {
+		return ErrWikiPageConflict
+	}
+	if len(previous.SourceRefs) == 0 {
+		return ErrWikiMCPUnverified
+	}
+	var seal WikiMCPProvenance
+	if err := tx.Where("page_id=? AND tenant_id=? AND knowledge_base_id=?",
+		previous.ID, proof.Tenant, proof.KB).Take(&seal).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrWikiMCPUnverified
+		}
+		return err
+	}
+	if isWikiManualSeal(&seal) {
+		return ErrWikiMCPUnverified
+	}
+	if seal.PageSHA256 != target.capturedSealSHA256 || seal.DependencySHA256 != target.capturedDependencyHash {
+		return ErrWikiPageConflict
+	}
+	if err := verifyWikiSeal(previous, proof, &seal, nil, false); err != nil {
+		return err
+	}
+	fresh, err := wikiDependencies(tx, proof.KB, proof)
+	if err != nil {
+		return err
+	}
+	if fresh.DependencySHA256 != proof.DependencySHA256 || wikiDigest(fresh.Epochs) != wikiDigest(proof.Epochs) {
+		return ErrWikiMCPInputsChanged
+	}
+	var sealedSources map[string]string
+	if json.Unmarshal([]byte(seal.SourceVersions), &sealedSources) != nil ||
+		len(sealedSources) == 0 || len(sealedSources) > 2048 {
+		return ErrWikiMCPUnverified
+	}
+	sources := make([]string, 0, len(sealedSources))
+	changed := make([]string, 0, len(sealedSources))
+	for id, oldVer := range sealedSources {
+		curVer := fresh.Sources[id]
+		if curVer == "" {
+			return ErrWikiMCPUnverified
+		}
+		if curVer != oldVer {
+			if !published[id] || fresh.EmptySources[id] {
+				return ErrWikiMCPUnverified
+			}
+			changed = append(changed, id)
+		}
+		sources = append(sources, id)
+	}
+	if len(changed) == 0 {
+		return ErrWikiMCPUnverified
+	}
+	sort.Strings(sources)
+	sort.Strings(changed)
+	if wikiDigest(sources) != wikiDigest(target.Sources) || wikiDigest(changed) != wikiDigest(target.ChangedSources) {
+		return ErrWikiPageConflict
+	}
+	return nil
 }
 
 func readPreservingOutput(tx *gorm.DB, id string, saved *types.WikiPage) error {

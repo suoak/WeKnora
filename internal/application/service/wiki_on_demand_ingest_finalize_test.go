@@ -55,19 +55,22 @@ func (m *onDemandTestChatModel) Chat(
 		}, nil
 	case strings.Contains(prompt, "You are a knowledge extraction system."):
 		return &types.ChatResponse{
-			Content:      `{"entities":[],"concepts":[{"name":"Unsealed Collision","slug":"concept/unsealed-collision","aliases":[],"description":"Verified concept description","details":"Verified concept details"}]}`,
+			Content: `{"entities":[],"concepts":[{"name":"Unsealed Collision",` +
+				`"slug":"concept/unsealed-collision","aliases":[],` +
+				`"description":"Verified concept description","details":"Verified concept details"}]}`,
 			FinishReason: "stop",
 		}, nil
 	case strings.Contains(prompt, "You are a strict deduplication system."):
 		return &types.ChatResponse{Content: `{"merges":{}}`, FinishReason: "stop"}, nil
 	case strings.Contains(prompt, "You are a precise citation system."):
 		return &types.ChatResponse{
-			Content:      `{"citations":{"concept/unsealed-collision":["c001"]},"new_slugs":[]}`,
+			Content:      `{"citations":{"concept/unsealed-collision":["c000"]},"new_slugs":[]}`,
 			FinishReason: "stop",
 		}, nil
 	case strings.Contains(prompt, "create a structured wiki summary page in Markdown format."):
 		return &types.ChatResponse{
-			Content:      "SUMMARY: Verified finalizing document summary.\n\n# Verified Document\n\nCovers [[concept/unsealed-collision|Unsealed Collision]].",
+			Content: "SUMMARY: Verified finalizing document summary.\n\n# Verified Document\n\n" +
+				"Covers [[concept/unsealed-collision|Unsealed Collision]].",
 			FinishReason: "stop",
 		}, nil
 	case strings.Contains(prompt, "wiki knowledge base index page") ||
@@ -114,11 +117,13 @@ func TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument(t *testing.T) {
 	}
 	require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id=?", "doc-finalizing-72").Update(
 		"content",
-		"This is a verified finalizing policy document explaining Unsealed Collision rules and operational procedures in sufficient detail for Wiki extraction.",
+		"This is a verified finalizing policy document explaining Unsealed Collision rules "+
+			"and operational procedures in sufficient detail for Wiki extraction.",
 	).Error)
 	require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id=?", "doc-finalizing-second").Update(
 		"content",
-		"This second verified finalizing document updates Unsealed Collision with newly published operational details for batch two verification.",
+		"This second verified finalizing document updates Unsealed Collision with newly "+
+			"published operational details for batch two verification.",
 	).Error)
 
 	// Seed valid pages with per-source traced seals, then tamper one and disable doc-revoked-svc.
@@ -134,7 +139,8 @@ func TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument(t *testing.T) {
 				ID: "svc-valid", TenantID: 1, KnowledgeBaseID: "public-two",
 				Slug: "concept/valid-svc", Title: "Valid Svc", PageType: types.WikiPageTypeConcept,
 				Status: types.WikiPageStatusPublished, Content: "VERIFIED_SVC_BODY", Summary: "Valid",
-				Version: 1, SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+				Version: 1, SourceRefs: types.StringArray{"public-two-doc"},
+				LastEditSource: types.WikiEditSourcePipeline,
 			},
 		},
 		{
@@ -143,7 +149,8 @@ func TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument(t *testing.T) {
 				ID: "svc-tampered", TenantID: 1, KnowledgeBaseID: "public-two",
 				Slug: "concept/tampered-svc", Title: "Tampered Svc", PageType: types.WikiPageTypeConcept,
 				Status: types.WikiPageStatusPublished, Content: "BEFORE_TAMPER", Summary: "Tampered",
-				Version: 1, SourceRefs: types.StringArray{"public-two-doc"}, LastEditSource: types.WikiEditSourcePipeline,
+				Version: 1, SourceRefs: types.StringArray{"public-two-doc"},
+				LastEditSource: types.WikiEditSourcePipeline,
 			},
 		},
 		{
@@ -152,7 +159,8 @@ func TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument(t *testing.T) {
 				ID: "svc-revoked", TenantID: 1, KnowledgeBaseID: "public-two",
 				Slug: "concept/revoked-svc", Title: "Revoked Svc", PageType: types.WikiPageTypeConcept,
 				Status: types.WikiPageStatusPublished, Content: "REVOKED_SECRET_MUST_NOT_LEAK", Summary: "Revoked",
-				Version: 1, SourceRefs: types.StringArray{"doc-revoked-svc"}, LastEditSource: types.WikiEditSourcePipeline,
+				Version: 1, SourceRefs: types.StringArray{"doc-revoked-svc"},
+				LastEditSource: types.WikiEditSourcePipeline,
 			},
 		},
 	} {
@@ -161,42 +169,60 @@ func TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument(t *testing.T) {
 	}
 	var oldTamperedSeal repository.WikiMCPProvenance
 	require.NoError(t, db.Where("page_id='svc-tampered'").Take(&oldTamperedSeal).Error)
-	require.NoError(t, db.Exec("UPDATE wiki_pages SET content='TAMPERED_SECRET_MUST_NOT_LEAK' WHERE id='svc-tampered'").Error)
+	require.NoError(t, db.Exec(
+		"UPDATE wiki_pages SET content='TAMPERED_SECRET_MUST_NOT_LEAK' WHERE id='svc-tampered'",
+	).Error)
 	require.NoError(t, db.Create(&oldTamperedSeal).Error)
-	require.NoError(t, db.Model(&types.Knowledge{}).Where("id='doc-revoked-svc'").Update("enable_status", "disabled").Error)
+	require.NoError(t, db.Model(&types.Knowledge{}).
+		Where("id='doc-revoked-svc'").Update("enable_status", "disabled").Error)
 
-	// Insert unsealed historical pages (with sensitive historical aliases & metadata!) + unsealed index + soft-deleted page so active pages > 4.
+	// Insert unsealed historical pages (with sensitive historical aliases & metadata)
+	// plus an unsealed index and a soft-deleted page so active pages > 4.
+	// On PostgreSQL, colliding page is published so retainWikiPublishedSnapshot + draft
+	// publication are exercised end-to-end; on SQLite (where published snapshots are
+	// PG-only), seed the colliding row as draft while keeping the rest published.
+	collisionStatus := types.WikiPageStatusDraft
+	if db.Name() == "postgres" {
+		collisionStatus = types.WikiPageStatusPublished
+	}
 	now := time.Now().UTC()
-	for _, row := range []struct{ id, slug, title, ptype, content, aliases, meta string }{
+	for _, row := range []struct{ id, slug, title, ptype, status, content, aliases, meta string }{
 		{
-			"svc-unsealed-collision", "concept/unsealed-collision", "Unsealed Collision", types.WikiPageTypeConcept,
+			"svc-unsealed-collision", "concept/unsealed-collision", "Unsealed Collision",
+			types.WikiPageTypeConcept, collisionStatus,
 			"UNSEALED_SECRET_BODY_MUST_NOT_LEAK",
 			`["UNSEALED_HIST_ALIAS_MUST_NOT_LEAK"]`,
 			`{"malicious_old_meta":"UNSEALED_HIST_META_MUST_NOT_LEAK"}`,
 		},
 		{
-			"svc-unsealed-extra", "concept/unsealed-extra", "Unsealed Extra", types.WikiPageTypeConcept,
+			"svc-unsealed-extra", "concept/unsealed-extra", "Unsealed Extra",
+			types.WikiPageTypeConcept, types.WikiPageStatusPublished,
 			"UNSEALED_EXTRA_SECRET_MUST_NOT_LEAK",
 			`["UNSEALED_EXTRA_ALIAS_MUST_NOT_LEAK"]`,
 			`{"malicious_extra":"UNSEALED_EXTRA_META_MUST_NOT_LEAK"}`,
 		},
 		{
-			"svc-old-index", "index", "Old Index", types.WikiPageTypeIndex,
+			"svc-old-index", "index", "Old Index",
+			types.WikiPageTypeIndex, types.WikiPageStatusPublished,
 			"UNSEALED_INDEX_SECRET_MUST_NOT_LEAK",
 			`["UNSEALED_INDEX_ALIAS_MUST_NOT_LEAK"]`,
 			`{"malicious_index":"UNSEALED_INDEX_META_MUST_NOT_LEAK"}`,
 		},
 	} {
 		require.NoError(t, db.Exec(
-			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
-VALUES(?,1,'public-two',?,?,?,?,?,?,?,?,?,1,'pipeline',?,?)`,
-			row.id, row.slug, row.title, row.ptype, types.WikiPageStatusPublished,
+			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+				`content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at) `+
+				`VALUES(?,1,'public-two',?,?,?,?,?,?,?,?,?,1,'pipeline',?,?)`,
+			row.id, row.slug, row.title, row.ptype, row.status,
 			row.content, "old summary", row.aliases, row.meta, `["public-two-doc"]`, now, now,
 		).Error)
 	}
 	require.NoError(t, db.Exec(
-		`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
-VALUES('svc-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted','concept','published','SOFT_DELETED_SECRET_MUST_NOT_LEAK','s','["public-two-doc"]',1,'pipeline',?,?,?)`,
+		`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+			`content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at) `+
+			`VALUES('svc-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted',`+
+			`'concept','published','SOFT_DELETED_SECRET_MUST_NOT_LEAK','s','["public-two-doc"]',`+
+			`1,'pipeline',?,?,?)`,
 		now, now, now,
 	).Error)
 
@@ -242,9 +268,12 @@ VALUES('svc-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted','
 	knowledgeRepo := repository.NewKnowledgeRepository(db)
 	chunkRepo := repository.NewChunkRepository(db)
 	svc := &wikiIngestService{
-		wikiService:    &wikiPageService{repo: repo},
-		kbService:      &durableFinalizeKB{model: "test-wiki-model"},
-		knowledgeSvc:   &knowledgeService{repo: knowledgeRepo, config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}}},
+		wikiService: &wikiPageService{repo: repo},
+		kbService:   &durableFinalizeKB{model: "test-wiki-model"},
+		knowledgeSvc: &knowledgeService{
+			repo:   knowledgeRepo,
+			config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}},
+		},
 		knowledgeRepo:  knowledgeRepo,
 		chunkRepo:      chunkRepo,
 		modelService:   &durableFinalizeModels{model: chatModel},
@@ -273,7 +302,9 @@ VALUES('svc-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted','
 
 	// Verify summary page exists, is published, and carries a valid wiki_mcp_provenance seal.
 	var summaryPage types.WikiPage
-	require.NoError(t, db.Where("knowledge_base_id='public-two' AND slug='summary/doc-finalizing-72'").Take(&summaryPage).Error)
+	require.NoError(t, db.Where(
+		"knowledge_base_id='public-two' AND slug='summary/doc-finalizing-72'",
+	).Take(&summaryPage).Error)
 	require.Equal(t, types.WikiPageStatusPublished, summaryPage.Status)
 	var summarySeal repository.WikiMCPProvenance
 	require.NoError(t, db.Where("page_id=?", summaryPage.ID).Take(&summarySeal).Error)
@@ -328,15 +359,20 @@ VALUES('svc-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted','
 	var indexSeal repository.WikiMCPProvenance
 	require.NoError(t, db.Where("page_id='svc-old-index'").Take(&indexSeal).Error)
 
-	// Verify zero forbidden historical/tampered/revoked/deleted bodies or aliases ever reached the LLM in Batch 1 or Batch 2.
-	require.Empty(t, chatModel.forbiddenHits, fmt.Sprintf("unverified content leaked into LLM prompts: %v", chatModel.forbiddenHits))
-	require.False(t, sawFullIDIn, "over-cap ingest/finalize must never inject full-KB wiki_pages.id IN (...) clauses")
+	// Verify zero forbidden historical/tampered/revoked/deleted bodies or aliases ever reached the LLM.
+	require.Empty(t, chatModel.forbiddenHits,
+		fmt.Sprintf("unverified content leaked into LLM prompts: %v", chatModel.forbiddenHits))
+	require.False(t, sawFullIDIn,
+		"over-cap ingest/finalize must never inject full-KB wiki_pages.id IN (...) clauses")
 }
 
 func TestWikiOnDemandOver20000ActivePagesIngestFinalizePostgres(t *testing.T) {
 	if os.Getenv("WIKI_SELECTION_NATIVE_TEST") != "true" || os.Getenv("FEISHU_LEGACY_TEST_DSN") == "" {
 		if os.Getenv("REQUIRE_WIKI_ON_DEMAND_POSTGRES") == "1" {
-			t.Fatal("REQUIRE_WIKI_ON_DEMAND_POSTGRES=1 requires WIKI_SELECTION_NATIVE_TEST=true and FEISHU_LEGACY_TEST_DSN")
+			t.Fatal(
+				"REQUIRE_WIKI_ON_DEMAND_POSTGRES=1 requires WIKI_SELECTION_NATIVE_TEST=true " +
+					"and FEISHU_LEGACY_TEST_DSN",
+			)
 		}
 		t.Skip("real PostgreSQL env not set")
 	}
@@ -357,25 +393,34 @@ func TestWikiOnDemandOver20000ActivePagesIngestFinalizePostgres(t *testing.T) {
 	}).Error)
 	require.NoError(t, db.Model(&types.Chunk{}).Where("knowledge_id='doc-finalizing-20k'").Update(
 		"content",
-		"This verified production-scale finalizing document defines Unsealed Collision specifications for real PostgreSQL over-cap verification.",
+		"This verified production-scale finalizing document defines Unsealed Collision "+
+			"specifications for real PostgreSQL over-cap verification.",
 	).Error)
 
 	now := time.Now().UTC()
 	// Insert 20,031 unsealed pages + 1 colliding unsealed concept + 1 unsealed index = 20,033 active pages!
 	require.NoError(t, db.Exec(`
-INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
 SELECT 'svc-20k-' || g, 1, 'public-two', 'concept/svc-20k-' || g, 'Page ' || g, 'concept', 'published',
        'BULK_20K_UNSEALED_SECRET', 'bulk', '[]'::json, '{}'::json, '["public-two-doc"]'::json, 1, 'pipeline', ?, ?
 FROM generate_series(1, 20031) AS g`, now, now).Error)
 	require.NoError(t, db.Exec(`
-INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
 VALUES
-('svc-20k-collision',1,'public-two','concept/unsealed-collision','Unsealed Collision','concept','published','COLLISION_20K_SECRET','old','["COLLISION_20K_ALIAS_SECRET"]'::json,'{"old":"COLLISION_20K_META_SECRET"}'::json,'["public-two-doc"]'::json,1,'pipeline',?,?),
-('svc-20k-index',1,'public-two','index','Old Index','index','published','INDEX_20K_SECRET','old','["INDEX_20K_ALIAS_SECRET"]'::json,'{"old":"INDEX_20K_META_SECRET"}'::json,'["public-two-doc"]'::json,1,'pipeline',?,?)`,
+('svc-20k-collision',1,'public-two','concept/unsealed-collision','Unsealed Collision','concept','published',
+ 'COLLISION_20K_SECRET','old','["COLLISION_20K_ALIAS_SECRET"]'::json,
+ '{"old":"COLLISION_20K_META_SECRET"}'::json,'["public-two-doc"]'::json,1,'pipeline',?,?),
+('svc-20k-index',1,'public-two','index','Old Index','index','published',
+ 'INDEX_20K_SECRET','old','["INDEX_20K_ALIAS_SECRET"]'::json,
+ '{"old":"INDEX_20K_META_SECRET"}'::json,'["public-two-doc"]'::json,1,'pipeline',?,?)`,
 		now, now, now, now).Error)
 
 	var activeCount int64
-	require.NoError(t, db.Raw("SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL").Scan(&activeCount).Error)
+	require.NoError(t, db.Raw(
+		"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL",
+	).Scan(&activeCount).Error)
 	require.EqualValues(t, 20033, activeCount)
 
 	pendingRepo := repository.NewTaskPendingOpsRepository(db)
@@ -396,9 +441,12 @@ VALUES
 	}
 	knowledgeRepo := repository.NewKnowledgeRepository(db)
 	svc := &wikiIngestService{
-		wikiService:    &wikiPageService{repo: repo},
-		kbService:      &durableFinalizeKB{model: "test-wiki-model"},
-		knowledgeSvc:   &knowledgeService{repo: knowledgeRepo, config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}}},
+		wikiService: &wikiPageService{repo: repo},
+		kbService:   &durableFinalizeKB{model: "test-wiki-model"},
+		knowledgeSvc: &knowledgeService{
+			repo:   knowledgeRepo,
+			config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}},
+		},
 		knowledgeRepo:  knowledgeRepo,
 		chunkRepo:      repository.NewChunkRepository(db),
 		modelService:   &durableFinalizeModels{model: chatModel},

@@ -41,7 +41,9 @@ func TestWikiDocumentSelectionIgnoresSoftDeletedPagesAgainstCap(t *testing.T) {
 
 	f := documentaccess.New(t)
 	f.PreparePublished(t)
-	require.NoError(t, f.DB.AutoMigrate(&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{}))
+	require.NoError(t, f.DB.AutoMigrate(
+		&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{},
+	))
 	db := types.EnableLegacyReadGuards(f.DB)
 	repo := repository.NewWikiPageRepository(db)
 	ctx := types.WithExecutionTenant(context.Background(), 1)
@@ -71,8 +73,9 @@ func TestWikiDocumentSelectionIgnoresSoftDeletedPagesAgainstCap(t *testing.T) {
 	deletedAt := time.Now().UTC().Add(-time.Hour)
 	for i := 0; i < 8; i++ {
 		require.NoError(t, db.Exec(
-			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
-VALUES(?,1,'public-two',?,?,?,?,?,?,?,1,'pipeline',?,?,?)`,
+			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+				`content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at) `+
+				`VALUES(?,1,'public-two',?,?,?,?,?,?,?,1,'pipeline',?,?,?)`,
 			fmt.Sprintf("deleted-page-%d", i),
 			fmt.Sprintf("isolated/old-%d", i),
 			fmt.Sprintf("Deleted %d", i),
@@ -110,7 +113,9 @@ func TestWikiOnDemandGenerationOverCapBoundedCandidateVerification(t *testing.T)
 
 	f := documentaccess.New(t)
 	f.PreparePublished(t)
-	require.NoError(t, f.DB.AutoMigrate(&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{}))
+	require.NoError(t, f.DB.AutoMigrate(
+		&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{},
+	))
 	db := types.EnableLegacyReadGuards(f.DB)
 	repo := repository.NewWikiPageRepository(db)
 	ctx := types.WithExecutionTenant(context.Background(), 1)
@@ -214,18 +219,22 @@ func TestWikiOnDemandGenerationOverCapBoundedCandidateVerification(t *testing.T)
 	var oldTamperedSeal repository.WikiMCPProvenance
 	require.NoError(t, db.Where("page_id=?", tamperedPage.ID).Take(&oldTamperedSeal).Error)
 	require.NoError(t, db.Exec(
-		`UPDATE wiki_pages SET content='TAMPERED_BODY_MUST_NOT_LEAK', aliases='["TAMPERED_HIST_ALIAS_MUST_NOT_LEAK"]', page_metadata='{"tampered_meta":"HIST_META_MUST_NOT_LEAK"}' WHERE id=?`,
+		`UPDATE wiki_pages SET content='TAMPERED_BODY_MUST_NOT_LEAK', `+
+			`aliases='["TAMPERED_HIST_ALIAS_MUST_NOT_LEAK"]', `+
+			`page_metadata='{"tampered_meta":"HIST_META_MUST_NOT_LEAK"}' WHERE id=?`,
 		tamperedPage.ID,
 	).Error)
 	require.NoError(t, db.Create(&oldTamperedSeal).Error)
 
 	// Attach historical aliases/metadata to staleSourcePage before disabling doc-revoked.
 	require.NoError(t, db.Exec(
-		`UPDATE wiki_pages SET aliases='["REVOKED_HIST_ALIAS_MUST_NOT_LEAK"]', page_metadata='{"revoked_meta":"HIST_META_MUST_NOT_LEAK"}' WHERE id=?`,
+		`UPDATE wiki_pages SET aliases='["REVOKED_HIST_ALIAS_MUST_NOT_LEAK"]', `+
+			`page_metadata='{"revoked_meta":"HIST_META_MUST_NOT_LEAK"}' WHERE id=?`,
 		staleSourcePage.ID,
 	).Error)
 	// Disable doc-revoked so page-stale-source becomes unauthorized / unverified.
-	require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", "doc-revoked").Update("enable_status", "disabled").Error)
+	require.NoError(t, db.Model(&types.Knowledge{}).
+		Where("id=?", "doc-revoked").Update("enable_status", "disabled").Error)
 
 	// Add unsealed historical pages and an unsealed index page -> total active pages now > 4 (over eager cap!).
 	now := time.Now().UTC()
@@ -234,20 +243,27 @@ func TestWikiOnDemandGenerationOverCapBoundedCandidateVerification(t *testing.T)
 	}{
 		{
 			"page-unsealed-1", "concept/unsealed-direct", "Unsealed Direct", types.WikiPageTypeConcept,
-			"UNSEALED_DIRECT_OLD_BODY", `["UNSEALED_DIRECT_HIST_ALIAS_MUST_NOT_LEAK"]`, `{"old_secret":"UNSEALED_DIRECT_META_MUST_NOT_LEAK"}`,
+			"UNSEALED_DIRECT_OLD_BODY",
+			`["UNSEALED_DIRECT_HIST_ALIAS_MUST_NOT_LEAK"]`,
+			`{"old_secret":"UNSEALED_DIRECT_META_MUST_NOT_LEAK"}`,
 		},
 		{
 			"page-unsealed-2", "concept/unsealed-read-first", "Unsealed Read First", types.WikiPageTypeConcept,
-			"UNSEALED_READ_FIRST_OLD_BODY", `["UNSEALED_READ_FIRST_HIST_ALIAS_MUST_NOT_LEAK"]`, `{"old_secret":"UNSEALED_READ_FIRST_META_MUST_NOT_LEAK"}`,
+			"UNSEALED_READ_FIRST_OLD_BODY",
+			`["UNSEALED_READ_FIRST_HIST_ALIAS_MUST_NOT_LEAK"]`,
+			`{"old_secret":"UNSEALED_READ_FIRST_META_MUST_NOT_LEAK"}`,
 		},
 		{
 			"page-old-index", "index", "Old Index", types.WikiPageTypeIndex,
-			"UNSEALED_OLD_INDEX_BODY", `["OLD_INDEX_ALIAS_MUST_NOT_LEAK"]`, `{"old_index_meta":"OLD_INDEX_META_MUST_NOT_LEAK"}`,
+			"UNSEALED_OLD_INDEX_BODY",
+			`["OLD_INDEX_ALIAS_MUST_NOT_LEAK"]`,
+			`{"old_index_meta":"OLD_INDEX_META_MUST_NOT_LEAK"}`,
 		},
 	} {
 		require.NoError(t, db.Exec(
-			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
-VALUES(?,1,'public-two',?,?,?,?,?,?,?,?,?,1,'pipeline',?,?)`,
+			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+				`content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at) `+
+				`VALUES(?,1,'public-two',?,?,?,?,?,?,?,?,?,1,'pipeline',?,?)`,
 			row.id, row.slug, row.title, row.ptype, types.WikiPageStatusPublished,
 			row.content, "old summary", row.aliases, row.meta, `["public-two-doc"]`, now, now,
 		).Error)
@@ -255,13 +271,17 @@ VALUES(?,1,'public-two',?,?,?,?,?,?,?,?,?,1,'pipeline',?,?)`,
 
 	// Add a cross-tenant row in the same KB ID (defensive check) and a soft-deleted row.
 	require.NoError(t, db.Exec(
-		`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at)
-VALUES('page-wrong-tenant',999,'public-two','concept/wrong-tenant','Wrong Tenant','concept','published','CROSS_TENANT_MUST_NOT_LEAK','s','["public-two-doc"]',1,'pipeline',?,?)`,
+		`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+			`content,summary,source_refs,version,last_edit_source,created_at,updated_at) `+
+			`VALUES('page-wrong-tenant',999,'public-two','concept/wrong-tenant','Wrong Tenant',`+
+			`'concept','published','CROSS_TENANT_MUST_NOT_LEAK','s','["public-two-doc"]',1,'pipeline',?,?)`,
 		now, now,
 	).Error)
 	require.NoError(t, db.Exec(
-		`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
-VALUES('page-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted','concept','published','SOFT_DELETED_MUST_NOT_LEAK','s','["public-two-doc"]',1,'pipeline',?,?,?)`,
+		`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+			`content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at) `+
+			`VALUES('page-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted',`+
+			`'concept','published','SOFT_DELETED_MUST_NOT_LEAK','s','["public-two-doc"]',1,'pipeline',?,?,?)`,
 		now, now, now,
 	).Error)
 
@@ -290,7 +310,8 @@ VALUES('page-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted',
 
 	traced, _ := repository.StartWikiInputTrace(work, "doc-active")
 
-	// 1. Valid page is readable; unsealed/tampered/stale-source/wrong-tenant/soft-deleted/other-batch-single-source are excluded.
+	// 1. Valid page is readable; unsealed/tampered/stale-source/wrong-tenant/
+	// soft-deleted/other-batch-single-source are excluded.
 	got, err := repo.GetBySlug(traced, "public-two", validPage.Slug)
 	require.NoError(t, err)
 	require.Equal(t, validPage.Content, got.Content)
@@ -371,7 +392,7 @@ VALUES('page-soft-deleted',1,'public-two','concept/soft-deleted','Soft Deleted',
 	require.ErrorIs(t, repo.Create(writeTrace, overwriteValid), repository.ErrWikiPageConflict,
 		"Create must never silently overwrite an existing verified page")
 
-	// 4. Write replacement on unsealed/tampered/revoked slugs (BOTH after prior GetBySlug AND direct without prior read!)
+	// 4. Write replacement on unsealed/tampered/revoked slugs (BOTH after prior GetBySlug AND direct)
 	// must lock FOR UPDATE, preserve WikiPageRevision, retain page ID, bump version, write valid seal,
 	// AND NEVER inherit unverified historical aliases or page_metadata into the newly sealed row!
 	for _, tc := range []struct {
@@ -470,7 +491,9 @@ func TestWikiOnDemandGenerationOver20000ActivePages(t *testing.T) {
 	// Exercise the REAL unmodified 20000 eager cap with 20,033 active pages (matching production scale).
 	f := documentaccess.New(t)
 	f.PreparePublished(t)
-	require.NoError(t, f.DB.AutoMigrate(&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{}))
+	require.NoError(t, f.DB.AutoMigrate(
+		&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{},
+	))
 	db := types.EnableLegacyReadGuards(f.DB)
 	repo := repository.NewWikiPageRepository(db)
 	ctx := types.WithExecutionTenant(context.Background(), 1)
@@ -499,12 +522,16 @@ func TestWikiOnDemandGenerationOver20000ActivePages(t *testing.T) {
 	require.NoError(t, db.Exec(`WITH RECURSIVE seq(n) AS (
 SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 20032
 )
-INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at)
-SELECT 'bulk-page-' || n, 1, 'public-two', 'concept/bulk-' || n, 'Bulk ' || n, 'concept', 'published', 'UNSEALED_BULK_BODY', 'bulk', '["public-two-doc"]', 1, 'pipeline', ?, ?
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,source_refs,version,last_edit_source,created_at,updated_at)
+SELECT 'bulk-page-' || n, 1, 'public-two', 'concept/bulk-' || n, 'Bulk ' || n, 'concept', 'published',
+'UNSEALED_BULK_BODY', 'bulk', '["public-two-doc"]', 1, 'pipeline', ?, ?
 FROM seq`, now, now).Error)
 
 	var activeCount int64
-	require.NoError(t, db.Raw("SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL").Scan(&activeCount).Error)
+	require.NoError(t, db.Raw(
+		"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL",
+	).Scan(&activeCount).Error)
 	require.EqualValues(t, 20033, activeCount)
 
 	var sawFullIDIn bool
@@ -560,7 +587,9 @@ func TestWikiOnDemandGenerationExcludesAndProtectsAssetHeldPages(t *testing.T) {
 
 	f := documentaccess.New(t)
 	f.PreparePublished(t)
-	require.NoError(t, f.DB.AutoMigrate(&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{}))
+	require.NoError(t, f.DB.AutoMigrate(
+		&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{},
+	))
 	db, err := types.EnableAssetLifecycleGuards(f.DB)
 	require.NoError(t, err)
 	repo := repository.NewWikiPageRepository(db)
@@ -590,9 +619,14 @@ func TestWikiOnDemandGenerationExcludesAndProtectsAssetHeldPages(t *testing.T) {
 	now := time.Now().UTC()
 	for i := 0; i < 2; i++ {
 		require.NoError(t, db.Exec(
-			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at)
-VALUES(?,1,'public-two',?,?, 'concept','published','EXTRA_UNSEALED','s','["public-two-doc"]',1,'pipeline',?,?)`,
-			fmt.Sprintf("extra-active-%d", i), fmt.Sprintf("concept/extra-%d", i), fmt.Sprintf("Extra %d", i), now, now,
+			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+				`content,summary,source_refs,version,last_edit_source,created_at,updated_at) `+
+				`VALUES(?,1,'public-two',?,?, 'concept','published','EXTRA_UNSEALED','s',`+
+				`'["public-two-doc"]',1,'pipeline',?,?)`,
+			fmt.Sprintf("extra-active-%d", i),
+			fmt.Sprintf("concept/extra-%d", i),
+			fmt.Sprintf("Extra %d", i),
+			now, now,
 		).Error)
 	}
 
@@ -631,4 +665,132 @@ VALUES(1,'page-asset-held','trash-rec-1','public-two-doc',1,?)`, now,
 		LastEditSource:  types.WikiEditSourcePipeline,
 	}
 	require.ErrorIs(t, repo.Create(traced, overwriteHeld), repository.ErrWikiPageConflict)
+}
+
+func TestWikiDerivedRefreshInheritanceCommitTimeFences(t *testing.T) {
+	restore := repository.SetWikiGenerationEagerPageLimitForTest(2)
+	t.Cleanup(restore)
+
+	f := documentaccess.New(t)
+	f.PreparePublished(t)
+	require.NoError(t, f.DB.AutoMigrate(
+		&types.TaskPendingOp{}, &types.WikiPageRevision{}, &types.KnowledgeProcessingSpan{},
+	))
+	repo := repository.NewWikiPageRepository(f.DB)
+	ctx := types.WithExecutionTenant(context.Background(), 1)
+
+	now := time.Now().UTC()
+	for i := 0; i < 3; i++ {
+		require.NoError(t, f.DB.Exec(
+			`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,`+
+				`content,summary,aliases,page_metadata,source_refs,version,last_edit_source,`+
+				`created_at,updated_at) `+
+				`VALUES(?,1,'public-two',?,?,'concept','published','LEGACY_UNSEALED','s',`+
+				`'["poison-alias"]','{"poison_key":"poison-val"}','["public-two-doc"]',`+
+				`1,'pipeline',?,?)`,
+			fmt.Sprintf("fence-page-%d", i),
+			fmt.Sprintf("concept/fence-%d", i),
+			fmt.Sprintf("Fence %d", i),
+			now, now,
+		).Error)
+	}
+
+	var locked types.WikiPage
+	require.NoError(t, f.DB.Where("id='fence-page-0'").Take(&locked).Error)
+
+	// 1. Forged target carrying non-empty PageID but missing server-only
+	//    derivedRefreshVerified attestation MUST be rejected at commit time.
+	work, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, "public-two", "public-two-doc")
+	require.NoError(t, err)
+	traced, _ := repository.StartWikiInputTrace(work, "public-two-doc")
+	ok := repository.MutateWikiRefreshTargetForTest(
+		traced, locked.Slug,
+		func(target *repository.WikiDerivedRefreshTarget, _ bool) {
+			*target = repository.WikiDerivedRefreshTarget{
+				PageID:     locked.ID,
+				Slug:       locked.Slug,
+				PageType:   locked.PageType,
+				Version:    locked.Version,
+				BodyETag:   locked.BodyDependencyETag(),
+				EditSource: locked.LastEditSource,
+				SourceRefs: locked.SourceRefs,
+			}
+		},
+	)
+	require.True(t, ok)
+	require.True(t, repository.ClearWikiRefreshVerifiedFlagForTest(traced, locked.Slug))
+
+	err = repo.Create(traced, &types.WikiPage{
+		ID:              "forged-derived-replace",
+		TenantID:        1,
+		KnowledgeBaseID: "public-two",
+		Slug:            locked.Slug,
+		Title:           "Clean Rebuilt",
+		PageType:        types.WikiPageTypeConcept,
+		Status:          types.WikiPageStatusPublished,
+		Content:         "CLEAN_REBUILT_BODY",
+		Summary:         "Clean",
+		Version:         1,
+		SourceRefs:      types.StringArray{"public-two-doc"},
+		LastEditSource:  types.WikiEditSourcePipeline,
+	})
+	require.ErrorIs(t, err, repository.ErrWikiMCPUnverified)
+
+	// 2. FreshFromVerifiedSource target with mismatched Version/ETag MUST fail
+	//    with ErrWikiPageConflict rather than silently reusing the locked row.
+	ok = repository.MutateWikiRefreshTargetForTest(
+		traced, locked.Slug,
+		func(target *repository.WikiDerivedRefreshTarget, _ bool) {
+			target.FreshFromVerifiedSource = true
+			target.Version = locked.Version + 99
+		},
+	)
+	require.True(t, ok)
+	err = repo.Create(traced, &types.WikiPage{
+		ID:              "stale-fresh-target",
+		TenantID:        1,
+		KnowledgeBaseID: "public-two",
+		Slug:            locked.Slug,
+		Title:           "Stale Target",
+		PageType:        types.WikiPageTypeConcept,
+		Status:          types.WikiPageStatusPublished,
+		Content:         "STALE_TARGET_BODY",
+		Summary:         "Stale",
+		Version:         1,
+		SourceRefs:      types.StringArray{"public-two-doc"},
+		LastEditSource:  types.WikiEditSourcePipeline,
+	})
+	require.ErrorIs(t, err, repository.ErrWikiPageConflict)
+
+	// 3. Matching FreshFromVerifiedSource target succeeds cleanly and NEVER
+	//    inherits historical poison aliases or metadata.
+	ok = repository.MutateWikiRefreshTargetForTest(
+		traced, locked.Slug,
+		func(target *repository.WikiDerivedRefreshTarget, _ bool) {
+			target.FreshFromVerifiedSource = true
+			target.Version = locked.Version
+			target.BodyETag = locked.BodyDependencyETag()
+		},
+	)
+	require.True(t, ok)
+	require.NoError(t, repo.Create(traced, &types.WikiPage{
+		ID:              "clean-fresh-target",
+		TenantID:        1,
+		KnowledgeBaseID: "public-two",
+		Slug:            locked.Slug,
+		Title:           "Fresh Rebuilt",
+		PageType:        types.WikiPageTypeConcept,
+		Status:          types.WikiPageStatusPublished,
+		Content:         "FRESH_REBUILT_BODY",
+		Summary:         "Fresh",
+		Version:         1,
+		SourceRefs:      types.StringArray{"public-two-doc"},
+		LastEditSource:  types.WikiEditSourcePipeline,
+	}))
+
+	var after types.WikiPage
+	require.NoError(t, f.DB.Where("id=?", locked.ID).Take(&after).Error)
+	require.Empty(t, after.Aliases)
+	require.NotContains(t, string(after.PageMetadata), "poison_key")
+	require.NotContains(t, string(after.PageMetadata), "poison-val")
 }

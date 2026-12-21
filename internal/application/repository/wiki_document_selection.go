@@ -138,7 +138,8 @@ func beginWikiDocumentGeneration(
 		eagerLimit := wikiGenerationEagerLimit()
 		var activePageCount int64
 		if err := tx.Raw(
-			`SELECT COUNT(*) FROM (SELECT 1 FROM wiki_pages WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL LIMIT ?) AS active_page_probe`,
+			`SELECT COUNT(*) FROM (SELECT 1 FROM wiki_pages `+
+				`WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL LIMIT ?) AS active_page_probe`,
 			kb, anchor.TenantID, eagerLimit+1,
 		).Scan(&activePageCount).Error; err != nil {
 			return err
@@ -195,8 +196,11 @@ ORDER BY p.id LIMIT ?`,
 		var pages []*types.WikiPage
 		// Internal inspection only: no historical body is returned to the
 		// caller. Each page is proved below or moved out of the live namespace.
-		if err := tx.Raw(`SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL ORDER BY id LIMIT ?`,
-			kb, anchor.TenantID, eagerLimit+1).Scan(&pages).Error; err != nil {
+		if err := tx.Raw(
+			`SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL `+
+				`ORDER BY id LIMIT ?`,
+			kb, anchor.TenantID, eagerLimit+1,
+		).Scan(&pages).Error; err != nil {
 			return err
 		}
 		if len(pages) > eagerLimit {
@@ -394,7 +398,8 @@ ORDER BY p.id LIMIT ?`,
 				allowed = modelInputs
 			}
 			if err := verifyWikiProof(db, page, fresh, false, allowed); err != nil {
-				if state.onDemand && (errors.Is(err, types.ErrAssetNotVisible) || errors.Is(err, types.ErrLegacySourceRestricted)) {
+				if state.onDemand && (errors.Is(err, types.ErrAssetNotVisible) ||
+					errors.Is(err, types.ErrLegacySourceRestricted)) {
 					if capErr := verifyOnDemandSettledAssetPage(db, page, proof, allowed); capErr == nil {
 						return traceWikiRead(db, knowledge, page, proof)
 					}

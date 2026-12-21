@@ -146,15 +146,19 @@ func TestWikiOnDemandGenerationOver20000ActivePagesPostgres(t *testing.T) {
 	var oldTamperedSeal repository.WikiMCPProvenance
 	require.NoError(t, db.Where("page_id='pg-tampered'").Take(&oldTamperedSeal).Error)
 	require.NoError(t, db.Exec(
-		`UPDATE wiki_pages SET content='TAMPERED_PG_BODY', aliases='["TAMPERED_PG_ALIAS_SECRET"]'::json, page_metadata='{"old_tampered":"SECRET_META"}'::json WHERE id='pg-tampered'`,
+		`UPDATE wiki_pages SET content='TAMPERED_PG_BODY', `+
+			`aliases='["TAMPERED_PG_ALIAS_SECRET"]'::json, `+
+			`page_metadata='{"old_tampered":"SECRET_META"}'::json WHERE id='pg-tampered'`,
 	).Error)
 	require.NoError(t, db.Create(&oldTamperedSeal).Error)
 
 	// Add historical aliases/metadata to revoked page and disable its source.
 	require.NoError(t, db.Exec(
-		`UPDATE wiki_pages SET aliases='["REVOKED_PG_ALIAS_SECRET"]'::json, page_metadata='{"old_revoked":"SECRET_META"}'::json WHERE id='pg-revoked'`,
+		`UPDATE wiki_pages SET aliases='["REVOKED_PG_ALIAS_SECRET"]'::json, `+
+			`page_metadata='{"old_revoked":"SECRET_META"}'::json WHERE id='pg-revoked'`,
 	).Error)
-	require.NoError(t, db.Model(&types.Knowledge{}).Where("id='pg-doc-revoked'").Update("enable_status", "disabled").Error)
+	require.NoError(t, db.Model(&types.Knowledge{}).
+		Where("id='pg-doc-revoked'").Update("enable_status", "disabled").Error)
 
 	// Insert unresolved asset hold on human-authored held page.
 	now := time.Now().UTC()
@@ -166,7 +170,8 @@ VALUES(1,'pg-held','pg-trash-1','public-two-doc',1,?)`, now,
 	// Bulk insert 20,029 unsealed active rows (with malicious historical aliases/metadata on bulk-1 & bulk-2)
 	// + 500 soft-deleted rows -> total active = 20,033 > real 20,000 cap (no cap override!).
 	require.NoError(t, db.Exec(`
-INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
 SELECT 'pg-bulk-' || g, 1, 'public-two', 'concept/pg-bulk-' || g, 'Postgres Bulk Topic ' || g, 'concept', 'published',
        'UNSEALED_PG_BULK_BODY_' || g, 'bulk',
        CASE WHEN g <= 2 THEN ('["BULK_HIST_ALIAS_SECRET_' || g || '"]')::json ELSE '[]'::json END,
@@ -175,13 +180,16 @@ SELECT 'pg-bulk-' || g, 1, 'public-two', 'concept/pg-bulk-' || g, 'Postgres Bulk
 FROM generate_series(1, 20029) AS g`, now, now).Error)
 
 	require.NoError(t, db.Exec(`
-INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
 SELECT 'pg-del-' || g, 1, 'public-two', 'isolated/pg-del-' || g, 'Deleted ' || g, 'concept', 'published',
        'SOFT_DELETED_SECRET', 'del', '["public-two-doc"]'::json, 1, 'pipeline', ?, ?, ?
 FROM generate_series(1, 500) AS g`, now, now, now).Error)
 
 	var activeCount int64
-	require.NoError(t, db.Raw("SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL").Scan(&activeCount).Error)
+	require.NoError(t, db.Raw(
+		"SELECT COUNT(*) FROM wiki_pages WHERE knowledge_base_id='public-two' AND deleted_at IS NULL",
+	).Scan(&activeCount).Error)
 	require.EqualValues(t, 20033, activeCount)
 
 	var sawFullIDIn bool
@@ -216,7 +224,9 @@ FROM generate_series(1, 500) AS g`, now, now, now).Error)
 		require.ErrorIs(t, err, repository.ErrWikiPageNotFound, "must not expose %s", deniedSlug)
 	}
 
-	similar, err := repo.FindSimilarPages(readTrace, "public-two", "Postgres Valid Topic", []string{types.WikiPageTypeConcept}, 10)
+	similar, err := repo.FindSimilarPages(
+		readTrace, "public-two", "Postgres Valid Topic", []string{types.WikiPageTypeConcept}, 10,
+	)
 	require.NoError(t, err)
 	require.Len(t, similar, 1)
 	require.Equal(t, valid.Slug, similar[0].Slug)
@@ -297,7 +307,8 @@ func TestWikiOnDemandGenerationConcurrentSlugAndEpochPostgres(t *testing.T) {
 
 	now := time.Now().UTC()
 	require.NoError(t, db.Exec(`
-INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,content,summary,source_refs,version,last_edit_source,created_at,updated_at)
+INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
+content,summary,source_refs,version,last_edit_source,created_at,updated_at)
 SELECT 'pg-race-' || g, 1, 'public-two', 'concept/pg-race-' || g, 'Race ' || g, 'concept', 'published',
        'UNSEALED_RACE_OLD_' || g, 'race', '["public-two-doc"]'::json, 1, 'pipeline', ?, ?
 FROM generate_series(1, 6) AS g`, now, now).Error)
@@ -335,7 +346,8 @@ FROM generate_series(1, 6) AS g`, now, now).Error)
 				succeeded++
 			} else {
 				require.True(t,
-					errors.Is(err, repository.ErrWikiMCPInputsChanged) || errors.Is(err, repository.ErrWikiPageConflict),
+					errors.Is(err, repository.ErrWikiMCPInputsChanged) ||
+						errors.Is(err, repository.ErrWikiPageConflict),
 					"loser must fail closed with epoch or conflict error, got: %v", err)
 			}
 		}
@@ -345,7 +357,8 @@ FROM generate_series(1, 6) AS g`, now, now).Error)
 		require.NoError(t, db.Model(&types.WikiPageRevision{}).Where("page_id='pg-race-1'").Count(&revs).Error)
 		require.EqualValues(t, 1, revs, "exactly one historical revision preserved")
 		var sealCount int64
-		require.NoError(t, db.Model(&repository.WikiMCPProvenance{}).Where("page_id='pg-race-1'").Count(&sealCount).Error)
+		require.NoError(t, db.Model(&repository.WikiMCPProvenance{}).
+			Where("page_id='pg-race-1'").Count(&sealCount).Error)
 		require.EqualValues(t, 1, sealCount, "winning replacement must carry a valid seal")
 	})
 
@@ -385,9 +398,12 @@ FROM generate_series(1, 6) AS g`, now, now).Error)
 		require.Equal(t, 1, succeeded, "exactly one concurrent writer may insert the brand-new slug")
 
 		var page types.WikiPage
-		require.NoError(t, db.Where("knowledge_base_id='public-two' AND slug='concept/pg-race-brand-new'").Take(&page).Error)
+		require.NoError(t, db.Where(
+			"knowledge_base_id='public-two' AND slug='concept/pg-race-brand-new'",
+		).Take(&page).Error)
 		var sealCount int64
-		require.NoError(t, db.Model(&repository.WikiMCPProvenance{}).Where("page_id=?", page.ID).Count(&sealCount).Error)
+		require.NoError(t, db.Model(&repository.WikiMCPProvenance{}).
+			Where("page_id=?", page.ID).Count(&sealCount).Error)
 		require.EqualValues(t, 1, sealCount, "winning insert must carry a valid seal")
 	})
 
