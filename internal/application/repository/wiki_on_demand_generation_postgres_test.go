@@ -58,7 +58,8 @@ func openOnDemandPostgresFixture(t *testing.T) (*documentaccess.Fixture, *gorm.D
 	})
 	f := documentaccess.Seed(t, db)
 	f.PreparePublished(t)
-	guarded, err := types.EnableAssetLifecycleGuards(db)
+	// Match production guard ordering after the synthetic seed is complete.
+	guarded, err := types.EnableAssetLifecycleGuards(types.EnableLegacyReadGuards(db))
 	require.NoError(t, err)
 	return f, guarded
 }
@@ -576,24 +577,15 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 		got, err := repo.GetBySlug(readTrace, "public-two", valid.Slug)
 		require.NoError(t, err)
 		require.Equal(t, valid.Content, got.Content)
-		for _, denied := range []struct {
-			slug, reason string
-			wantErr      error
-		}{
-			{"concept/eweb-bulk-1", "missing_provenance", repository.ErrWikiMCPUnverified},
-			{"concept/eweb-tampered", "page_validation_failed", repository.ErrWikiMCPUnverified},
-			// The raw metadata update invalidates this seal through migration 3037.
-			{"concept/eweb-revoked", "missing_provenance", repository.ErrWikiMCPUnverified},
-			{"concept/eweb-stale-src", "source_version_changed", repository.ErrWikiMCPUnverified},
-			{"concept/eweb-held", "", repository.ErrWikiPageNotFound},
-			{"isolated/eweb-del-1", "", repository.ErrWikiPageNotFound},
+		// The production legacy query guard restricts eager reads to the
+		// generation's verified page IDs before AfterFind can load a stale row.
+		for _, deniedSlug := range []string{
+			"concept/eweb-bulk-1", "concept/eweb-tampered", "concept/eweb-revoked",
+			"concept/eweb-stale-src", "concept/eweb-held", "isolated/eweb-del-1",
 		} {
-			page, err := repo.GetBySlug(readTrace, "public-two", denied.slug)
-			require.Nil(t, page, "eager read must hide %s", denied.slug)
-			require.ErrorIs(t, err, denied.wantErr, "eager read must hide %s", denied.slug)
-			if denied.reason != "" {
-				require.EqualError(t, err, "wiki verification incomplete: "+denied.reason, denied.slug)
-			}
+			page, err := repo.GetBySlug(readTrace, "public-two", deniedSlug)
+			require.Nil(t, page, "eager read must hide %s", deniedSlug)
+			require.ErrorIs(t, err, repository.ErrWikiPageNotFound, "eager read must hide %s", deniedSlug)
 		}
 
 		// Historical revision read fence: generation contexts must never read wiki_page_revisions.
@@ -643,6 +635,11 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 			var rev types.WikiPageRevision
 			require.NoError(t, db.Where("page_id=? AND version=1", tc.oldID).Take(&rev).Error)
 			require.Contains(t, []string(rev.Aliases), tc.oldAlias)
+			// Prove denial against a real preserved revision, not an empty history.
+			_, _, err = repo.ListRevisions(writeTrace, "public-two", tc.oldID, 10, 0)
+			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+			_, err = repo.GetRevision(writeTrace, "public-two", tc.oldID, 1)
+			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
 
 			// Re-reading in a second eager generation session sees ONLY clean newly sealed fields.
 			reloaded, err := repo.GetBySlug(writeTrace, "public-two", tc.slug)
@@ -705,8 +702,7 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 			require.NoError(t, err)
 			page, err := repo.GetBySlug(work, "public-two", old.Slug)
 			require.Nil(t, page)
-			require.ErrorIs(t, err, repository.ErrWikiMCPUnverified)
-			require.EqualError(t, err, "wiki verification incomplete: source_version_changed")
+			require.ErrorIs(t, err, repository.ErrWikiPageNotFound)
 			_, _, err = repo.ListRevisions(work, "public-two", old.ID, 10, 0)
 			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
 
@@ -729,6 +725,10 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 			var rev types.WikiPageRevision
 			require.NoError(t, db.Where("page_id=? AND version=1", old.ID).Take(&rev).Error)
 			require.Equal(t, old.Content, rev.Content)
+			_, _, err = repo.ListRevisions(work, "public-two", old.ID, 10, 0)
+			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
+			_, err = repo.GetRevision(work, "public-two", old.ID, 1)
+			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
 		})
 
 		// Negative rejection cases: wrong page, expired version/ETag, unverified PageID,
