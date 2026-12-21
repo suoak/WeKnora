@@ -53,7 +53,8 @@ func ConfigureTenantAssetGovernance(s interfaces.TenantService,
 func assetDestructiveOperationUnavailable() error {
 	return &apperrors.AppError{
 		Code: apperrors.ErrConflict, HTTPCode: http.StatusConflict,
-		Message: "整库、清空或空间删除尚未完成受控审批，已保护组织知识资产；可正常将普通文档移入回收站",
+		Message: "该操作涉及组织或受保护知识资产，系统未执行删除；可将普通文档移入回收站，个人空间中的个人知识库可移入回收站",
+		Details: map[string]any{"reason": "protected_container"},
 	}
 }
 

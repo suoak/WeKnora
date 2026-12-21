@@ -53,6 +53,23 @@ type assetAccessKB struct {
 	TenantID                             uint64
 	IsTemporary                          bool
 	UpdatedAt                            time.Time
+	DeletedAt                            *time.Time
+}
+
+// personalKBContainerRestoreKey carries the server-created proof for the
+// dedicated personal knowledge-base restore operation. It is never decoded
+// from HTTP input and only permits the exact retained KB/tenant/owner.
+type personalKBContainerRestoreKey struct{}
+
+type personalKBContainerRestoreProof struct {
+	TenantID uint64
+	KBID     string
+	OwnerID  string
+	RecordID string
+}
+
+func (p *personalKBContainerRestoreProof) matches(tenant uint64, kb string) bool {
+	return p != nil && p.TenantID != 0 && p.TenantID == tenant && p.KBID != "" && p.KBID == kb && p.OwnerID != "" && p.RecordID != ""
 }
 
 type assetAccessIdentity struct {
@@ -151,12 +168,16 @@ WHERE k.id IN ?`, ids).Scan(&documents).Error; err != nil {
 	if len(documents) != len(refs) {
 		return nil, access.ErrForbidden
 	}
+	restoreProof, _ := fresh.Value(personalKBContainerRestoreKey{}).(*personalKBContainerRestoreProof)
 	var kbRows []assetAccessKB
-	if err := db.Raw(`SELECT kb.id,kb.tenant_id,kb.embedding_model_id,kb.is_temporary,kb.updated_at,
+	kbQuery := `SELECT kb.id,kb.tenant_id,kb.embedding_model_id,kb.is_temporary,kb.updated_at,kb.deleted_at,
 COALESCE(p.owner_id,'') AS private_owner_id FROM knowledge_bases kb
 JOIN tenants t ON t.id=kb.tenant_id AND t.status='active' AND t.deleted_at IS NULL
-LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_at IS NULL`, kbIDs).
-		Scan(&kbRows).Error; err != nil {
+LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ?`
+	if op != types.ResourceRestore || restoreProof == nil {
+		kbQuery += ` AND kb.deleted_at IS NULL`
+	}
+	if err := db.Raw(kbQuery, kbIDs).Scan(&kbRows).Error; err != nil {
 		return nil, err
 	}
 	kbs := make(map[string]assetAccessKB, len(kbRows))
@@ -217,6 +238,11 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 		if !found || !kbFound || doc.TenantID != ref.TenantID || doc.KnowledgeBaseID != ref.KBID ||
 			kb.TenantID != ref.TenantID || kb.IsTemporary || (doc.DeletedAt != nil && doc.AssetVersion == 0) {
 			return nil, access.ErrForbidden
+		}
+		if kb.DeletedAt != nil {
+			if op != types.ResourceRestore || !restoreProof.matches(kb.TenantID, kb.ID) {
+				return nil, access.ErrForbidden
+			}
 		}
 		if ref.OrganizationID != "" {
 			var count int64

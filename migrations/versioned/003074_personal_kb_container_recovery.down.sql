@@ -1,0 +1,42 @@
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM knowledge_base_trash_records)
+  OR EXISTS(SELECT 1 FROM knowledge_base_personal_recovery_grants) THEN
+  RAISE EXCEPTION 'personal knowledge base recovery records exist; use forward rollback';
+ END IF;
+END $$;
+DROP TRIGGER personal_kb_container_row_guard ON knowledge_bases;
+DROP FUNCTION protect_personal_kb_container_row();
+DROP TRIGGER knowledge_base_trash_record_guard ON knowledge_base_trash_records;
+DROP TRIGGER knowledge_base_trash_document_guard ON knowledge_base_trash_documents;
+DROP TRIGGER knowledge_base_personal_grant_guard ON knowledge_base_personal_recovery_grants;
+DROP FUNCTION protect_personal_kb_recovery_record();
+DROP FUNCTION protect_personal_kb_recovery_child();
+DROP TRIGGER kb_personal_guard_kb_shares ON kb_shares;
+DROP TRIGGER kb_personal_guard_agent_shares ON agent_shares;
+DROP TRIGGER kb_personal_guard_portal ON tenant_portal_configs;
+DROP TRIGGER kb_personal_guard_publication_policy ON kb_publication_policies;
+DROP TRIGGER kb_personal_guard_access_policy ON knowledge_access_policies;
+DROP TRIGGER kb_personal_guard_document_grant ON document_subject_grants;
+DROP TRIGGER kb_personal_guard_feishu_sharing ON feishu_sharing_approvals;
+DROP TRIGGER kb_personal_guard_data_sources ON data_sources;
+DROP TRIGGER kb_personal_guard_feishu_legacy ON feishu_legacy_resources;
+DROP TRIGGER kb_personal_guard_feishu_personal ON feishu_personal_imports;
+DROP TRIGGER kb_personal_guard_org_members ON organization_tenant_members;
+DROP TRIGGER kb_personal_guard_org_requests ON organization_join_requests;
+DROP TRIGGER kb_personal_guard_organizations_insert ON organizations;
+DROP TRIGGER kb_personal_guard_organizations_update ON organizations;
+DROP TRIGGER kb_personal_guard_tenant_members ON tenant_members;
+DROP TRIGGER kb_personal_guard_tenant_invitations ON tenant_invitations;
+DROP TRIGGER kb_personal_guard_api_key_kb_scopes ON api_key_kb_scopes;
+DROP TRIGGER kb_personal_guard_custom_agents ON custom_agents;
+DROP TRIGGER kb_personal_guard_mcp_endpoints ON mcp_endpoints;
+DROP TRIGGER kb_personal_guard_embed_channels ON embed_channels;
+DROP FUNCTION protect_personal_kb_relation();
+DROP INDEX IF EXISTS idx_kb_recovery_attempts_record;
+DROP TABLE knowledge_base_recovery_attempts;
+DROP TABLE knowledge_base_trash_documents;
+DROP INDEX IF EXISTS idx_kb_trash_one_active_container;
+DROP INDEX IF EXISTS idx_kb_trash_tenant_actor;
+DROP TABLE knowledge_base_trash_records;
+DROP INDEX IF EXISTS idx_kb_personal_recovery_grant_scope;
+DROP TABLE knowledge_base_personal_recovery_grants;
