@@ -17,6 +17,7 @@ type (
 		plan, source, version                                   string
 		denied                                                  atomic.Bool
 		unresolved                                              atomic.Bool
+		admissionMu                                             sync.Mutex
 		mapResults, mapPlans, summaries, pageResults, committed atomic.Int64
 		failureMu                                               sync.Mutex
 		failures                                                []SourceRecoveryFailure
@@ -26,8 +27,35 @@ type (
 // NoteSourceRecoveryUnresolved prevents settlement after an uncertain model call.
 func NoteSourceRecoveryUnresolved(ctx context.Context) {
 	if s, ok := ctx.Value(recoveryScopeKey{}).(*recoveryScope); ok {
+		s.admissionMu.Lock()
+		defer s.admissionMu.Unlock()
 		s.unresolved.Store(true)
 	}
+}
+
+// SourceRecoveryDispatchError stops all later stages of an unresolved recovery,
+// including different prompts. Already admitted requests remain real in-flight work.
+func SourceRecoveryDispatchError(ctx context.Context) error {
+	if SourceRecoveryUnresolved(ctx) {
+		return ErrOutcomeUnknown
+	}
+	if RecoveryBudgetDenied(ctx) {
+		return ErrRecoveryBudgetExhausted
+	}
+	return nil
+}
+
+func admitSourceRecoveryCall(ctx context.Context, start func() error) error {
+	if s, ok := ctx.Value(recoveryScopeKey{}).(*recoveryScope); ok {
+		// Linearize the durable admission against observing an unknown result.
+		// Never hold this mutex during provider I/O or while reading its body.
+		s.admissionMu.Lock()
+		defer s.admissionMu.Unlock()
+		if err := SourceRecoveryDispatchError(ctx); err != nil {
+			return err
+		}
+	}
+	return start()
 }
 
 // SourceRecoveryUnresolved reports an uncertain result in this recovery delivery.

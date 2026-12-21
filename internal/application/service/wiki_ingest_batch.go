@@ -1096,6 +1096,10 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// that reuses existing folders. Reduce then only applies the plan to pages
 	// that don't already have a category (user-curated pages are never churned).
 	batchCtx.PlannedFolderPath = s.planBatchTaxonomy(ctx, chatModel, kb, slugUpdates, lang)
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		s.failWikiSourceRecoveryDocs(ctx, docResults, "RECOVERY_TAXONOMY_UNFINISHED", err)
+		return err
+	}
 
 	advanceStage("reduce")
 	// 2. REDUCE PHASE (Parallel upserting grouped by Slug)
@@ -1161,6 +1165,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		slug := slug
 		updates := updates
 		egReduce.Go(func() error {
+			if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+				return err
+			}
 			var (
 				changed        bool
 				affectedType   string
@@ -1170,6 +1177,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			// Serialize same-slug read-modify-write across concurrent batches
 			// (standard mode). runs fn directly in Lite mode.
 			acquired, lockErr := s.withSlugLock(reduceCtx, payload.KnowledgeBaseID, slug, func() error {
+				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+					return err
+				}
 				// errgroup does not recover panics; see mapOneDocumentRecovered.
 				defer func() {
 					if r := recover(); r != nil {
@@ -1194,6 +1204,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			})
 			if lockErr != nil {
 				collectUnapplied(updates, nil)
+				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+					return err
+				}
 				// ctx cancelled (batch timeout / shutdown) — stop quietly.
 				return nil
 			}
@@ -1223,6 +1236,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 				// batch retries instead of silently dropping the row at trim time.
 				logger.Warnf(reduceCtx, "wiki ingest: reduce failed for slug %s: %v", slug, reduceErr)
 				collectUnapplied(updates, reduceErr)
+				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+					return err
+				}
 				if isLikelyRateLimitError(reduceErr) {
 					reduceMu.Lock()
 					rateLimited = true

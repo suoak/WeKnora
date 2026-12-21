@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,6 +32,17 @@ import (
 type boundedSourceTestModels struct {
 	*checkpointModelMetadata
 	chatModel chat.Chat
+}
+
+type boundedSourcePhaseTransport struct{ next http.RoundTripper }
+
+func (tr boundedSourcePhaseTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	phase, _ := types.LLMCallMetadataFromContext(req.Context())
+	metadata, _ := physicalcall.MetadataFromContext(req.Context())
+	clone.Header.Set("X-Synthetic-Phase", phase)
+	clone.Header.Set("X-Synthetic-Request-Hash", metadata.PromptHash)
+	return tr.next.RoundTrip(clone)
 }
 
 func (m *boundedSourceTestModels) GetChatModel(context.Context, string) (chat.Chat, error) {
@@ -289,10 +301,33 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				},
 			}
 			var providerCalls atomic.Int64
-			var truncateResponse atomic.Bool
+			var providerHashes sync.Map
+			var truncatePhase atomic.Value
+			truncatePhase.Store("")
+			parallelArrived := make(chan string, 2)
+			parallelUnknown, parallelKnown := make(chan struct{}), make(chan struct{})
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				providerCalls.Add(1)
-				if truncateResponse.Load() {
+				phase := r.Header.Get("X-Synthetic-Phase")
+				providerHashes.Store(r.Header.Get("X-Synthetic-Request-Hash"), phase)
+				if phase == "parallel-unknown" || phase == "parallel-known" {
+					parallelArrived <- phase
+					release := parallelKnown
+					if phase == "parallel-unknown" {
+						release = parallelUnknown
+					}
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+					if phase == "parallel-unknown" {
+						w.Header().Set("Content-Length", "1024")
+						_, _ = io.WriteString(w, `{"content":"incomplete`)
+						return
+					}
+				}
+				if phase := truncatePhase.Load().(string); phase != "" && r.Header.Get("X-Synthetic-Phase") == phase {
 					w.Header().Set("Content-Length", "1024")
 					_, _ = io.WriteString(w, `{"content":"incomplete`)
 					return
@@ -318,6 +353,8 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			}))
 			defer provider.Close()
 			svc, recorded := checkpointTestComposition(db, provider)
+			providerModel := recorded.(*legacyGuardedChat).inner.(*usageRecordingChat).inner.(*checkpointProviderChat)
+			providerModel.client.Transport = boundedSourcePhaseTransport{next: providerModel.client.Transport}
 			knowledgeRepo := repository.NewKnowledgeRepository(db)
 			kbSvc := &onDemandTestKBService{
 				durableFinalizeKB: durableFinalizeKB{model: recorded.GetModelID()},
@@ -604,7 +641,10 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			require.Empty(t, model.forbiddenHits)
 			// Revoke authority AFTER a real CLI apply. No mutation may reach a
 			// model or claim another source, even with a real persisted plan ID.
-			for _, race := range []string{"source", "epoch", "claim", "op", "block", "unknown", "hold"} {
+			for _, race := range []string{
+				"source", "epoch", "claim", "op", "block", "unknown", "unknown-reduce",
+				"inflight", "before-http-crash", "hold",
+			} {
 				negative := uuid.NewString()
 				addTarget(negative)
 				payload, _ := json.Marshal(WikiPendingOp{Op: WikiOpIngest, KnowledgeID: negative, Attempt: 1})
@@ -681,20 +721,238 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 						prefix+"2", uuid.NewString(), negative, 1, time.Now().UTC()).Error)
 				}
 				beforeProviderCalls := providerCalls.Load()
-				truncateResponse.Store(race == "unknown")
+				beforeBlock, readErr := repository.ReadWikiProcessingBlock(ctx, repo, kb)
+				require.NoError(t, readErr)
+				beforeLane, readErr := pending.PendingCount(ctx, wikiFinalizeTaskType,
+					repository.WikiBoundedSourceFinalizeScope, staged.Plan.PlanID)
+				require.NoError(t, readErr)
+				if race == "inflight" || race == "before-http-crash" {
+					claimer := pending.(interfaces.TaskPendingOpsWikiRecoveryClaimer)
+					claimed, claimErr := claimer.ClaimWikiSourceRecovery(ctx, kb, negative, staged.Plan.PlanID,
+						time.Now().Add(-time.Hour))
+					require.NoError(t, claimErr)
+					require.Len(t, claimed, 1)
+					fresh := types.WithWikiClaimOwner(ctx, 1, kb,
+						map[int64]time.Time{claimed[0].ID: *claimed[0].ClaimedAt})
+					fresh, claimErr = repository.BindWikiBoundedSourceRecovery(
+						fresh, repo, 1, kb, negative, staged.Plan.PlanID)
+					require.NoError(t, claimErr)
+					if race == "before-http-crash" {
+						metadata := physicalcall.Metadata{
+							TenantID:              1,
+							KnowledgeBaseID:       kb,
+							ModelID:               recorded.GetModelID(),
+							LogicalOperationID:    "admitted",
+							RecoveryPlanID:        staged.Plan.PlanID,
+							RecoveryKnowledgeID:   negative,
+							RecoverySourceVersion: staged.Plan.SourceVersion,
+						}
+						// Crash after durable Start but before any HTTP: never invent
+						// a Finish or treat the old lease as current in-flight work.
+						require.NoError(t, repository.NewPhysicalModelRecorder(db).Start(fresh, physicalcall.Started{
+							PhysicalCallID: uuid.NewString(), Metadata: metadata, StartedAt: time.Now().UTC(),
+						}))
+						require.NoError(t, pending.ReleaseByIDs(fresh, []int64{claimed[0].ID}))
+						claimed, claimErr = claimer.ClaimWikiSourceRecovery(ctx, kb, negative, staged.Plan.PlanID,
+							time.Now().Add(-time.Hour))
+						require.NoError(t, claimErr)
+						require.Len(t, claimed, 1)
+						fresh = types.WithWikiClaimOwner(ctx, 1, kb,
+							map[int64]time.Time{claimed[0].ID: *claimed[0].ClaimedAt})
+						fresh, claimErr = repository.BindWikiBoundedSourceRecovery(
+							fresh, repo, 1, kb, negative, staged.Plan.PlanID)
+						require.NoError(t, claimErr)
+						metadata.LogicalOperationID, metadata.PromptHash = "another-stage", physicalDigest(
+							"new-request",
+						)
+						require.ErrorIs(t, repository.NewPhysicalModelRecorder(db).Start(fresh, physicalcall.Started{
+							PhysicalCallID: uuid.NewString(), Metadata: metadata, StartedAt: time.Now().UTC(),
+						}), physicalcall.ErrOutcomeUnknown)
+						require.NoError(t, pending.ReleaseByIDs(fresh, []int64{claimed[0].ID}))
+						require.Equal(t, beforeProviderCalls, providerCalls.Load())
+						require.NoError(t, inspector.ArchiveTask(types.QueueWiki, receipt.TaskID))
+						output, err = invoke(negative, "-rearm-archived-task", receipt.TaskID)
+						require.Error(t, err, string(output))
+						var retained, unfinished int64
+						require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=? AND claimed_at IS NULL", op.ID).
+							Count(&retained).Error)
+						require.EqualValues(t, 1, retained)
+						require.NoError(t, db.Table("physical_model_calls").
+							Where("metadata->>'recovery_plan_id'=?", staged.Plan.PlanID).
+							Where("response_received_at IS NULL").
+							Count(&unfinished).Error)
+						require.EqualValues(t, 1, unfinished)
+						continue
+					}
+					work, cancel := context.WithTimeout(fresh, 10*time.Second)
+					defer cancel()
+					work = physicalcall.WithSourceRecovery(
+						work,
+						staged.Plan.PlanID,
+						negative,
+						staged.Plan.SourceVersion,
+					)
+					model := recorded.(*legacyGuardedChat).inner.(*usageRecordingChat)
+					run := func(phase string, base context.Context) error {
+						callCtx := types.WithLLMCallMetadata(base, phase, physicalDigest(phase))
+						callCtx = physicalcall.WithScope(callCtx, nil, physicalcall.Metadata{
+							TenantID:              1,
+							KnowledgeBaseID:       kb,
+							LogicalOperationID:    phase,
+							DocumentIDs:           []string{negative},
+							RecoveryPlanID:        staged.Plan.PlanID,
+							RecoveryKnowledgeID:   negative,
+							RecoverySourceVersion: staged.Plan.SourceVersion,
+							PromptVersion:         physicalDigest(phase),
+						})
+						_, callErr := model.Chat(
+							callCtx,
+							[]chat.Message{{Role: "user", Content: "synthetic " + phase}},
+							nil,
+						)
+						return callErr
+					}
+					unknownDone, knownDone := make(chan error, 1), make(chan error, 1)
+					go func() { unknownDone <- run("parallel-unknown", work) }()
+					go func() { knownDone <- run("parallel-known", work) }()
+					for range 2 {
+						select {
+						case <-parallelArrived:
+						case <-work.Done():
+							t.Fatal("both current-claim admissions must reach the synthetic endpoint")
+						}
+					}
+					close(parallelUnknown)
+					require.ErrorIs(t, <-unknownDone, physicalcall.ErrOutcomeUnknown)
+					require.ErrorIs(t, run("parallel-unknown", work), physicalcall.ErrOutcomeUnknown)
+					require.ErrorIs(t, run("never-started", work), physicalcall.ErrOutcomeUnknown)
+					// A replacement scope has no in-memory flag; PG must refuse it.
+					restarted := physicalcall.WithSourceRecovery(
+						fresh,
+						staged.Plan.PlanID,
+						negative,
+						staged.Plan.SourceVersion,
+					)
+					require.ErrorIs(t, run("fresh-context", restarted), physicalcall.ErrOutcomeUnknown)
+					close(parallelKnown)
+					require.NoError(t, <-knownDone, "previously admitted known result remains real")
+					require.Equal(
+						t,
+						beforeProviderCalls+2,
+						providerCalls.Load(),
+						"only the two pre-observation admissions ran",
+					)
+					var complete, incomplete int64
+					outcomes := map[string]*int64{"http_success": &complete, "response_incomplete": &incomplete}
+					for outcome, count := range outcomes {
+						require.NoError(t, db.Table("physical_model_calls").
+							Where("metadata->>'recovery_plan_id'=? AND outcome=?", staged.Plan.PlanID, outcome).
+							Count(count).Error)
+					}
+					require.EqualValues(t, 1, complete)
+					require.EqualValues(t, 1, incomplete)
+					require.NoError(t, pending.ReleaseByIDs(fresh, []int64{claimed[0].ID}))
+					require.NoError(t, inspector.ArchiveTask(types.QueueWiki, receipt.TaskID))
+					output, err = invoke(negative, "-rearm-archived-task", receipt.TaskID)
+					require.Error(t, err, string(output))
+					var retained types.TaskPendingOp
+					require.NoError(t, db.Where("id=?", op.ID).Take(&retained).Error)
+					require.Equal(t, repository.WikiSourceRecoveryOperationDigest(op),
+						repository.WikiSourceRecoveryOperationDigest(retained))
+					var doc types.Knowledge
+					require.NoError(t, db.Where("id=?", negative).Take(&doc).Error)
+					require.Equal(t, types.ParseStatusFinalizing, doc.ParseStatus)
+					require.Equal(t, 1, doc.PendingSubtasksCount)
+					afterBlock, readErr := repository.ReadWikiProcessingBlock(ctx, repo, kb)
+					require.NoError(t, readErr)
+					require.Equal(t, beforeBlock, afterBlock)
+					afterLane, readErr := pending.PendingCount(ctx, wikiFinalizeTaskType,
+						repository.WikiBoundedSourceFinalizeScope, staged.Plan.PlanID)
+					require.NoError(t, readErr)
+					require.Equal(t, beforeLane, afterLane)
+					continue
+				}
+				unknown := race == "unknown" || race == "unknown-reduce"
+				if race == "unknown" {
+					truncatePhase.Store("wiki_taxonomy_plan")
+				} else if race == "unknown-reduce" {
+					truncatePhase.Store("wiki_page_modify")
+				}
 				var before types.TaskPendingOp
 				require.NoError(t, db.Where("id=?", op.ID).Take(&before).Error)
 				processErr := svc.ProcessWikiIngest(ctx, asynq.NewTask(queued.Type, queued.Payload))
 				require.Error(t, processErr, race)
-				truncateResponse.Store(false)
-				if race == "unknown" {
+				truncatePhase.Store("")
+				if unknown {
+					var evidence []struct {
+						PhysicalCallID, RequestHash, PromptVersion, Outcome string
+						RequestStartedAt, ResponseReceivedAt                time.Time
+					}
+					require.NoError(t, db.Raw(`SELECT physical_call_id,metadata->>'prompt_hash' request_hash,
+ metadata->>'prompt_version' prompt_version,outcome,request_started_at,response_received_at
+ FROM physical_model_calls WHERE tenant_id=1 AND metadata->>'recovery_plan_id'=?
+ ORDER BY request_started_at`, staged.Plan.PlanID).Scan(&evidence).Error)
+					for _, item := range evidence {
+						phase, sent := providerHashes.Load(item.RequestHash)
+						require.True(t, sent, "physical request hash must reconcile with actual synthetic HTTP")
+						t.Logf("synthetic case=%s phase=%s physical evidence=%+v", race, phase, item)
+					}
 					require.ErrorIs(t, processErr, physicalcall.ErrOutcomeUnknown)
-					require.Equal(t, beforeProviderCalls+1, providerCalls.Load(), "unknown HTTP cannot be sent again")
+					var unknownCalls int64
+					require.NoError(t, db.Table("physical_model_calls").
+						Where("metadata->>'recovery_plan_id'=? AND outcome='response_incomplete'", staged.Plan.PlanID).
+						Count(&unknownCalls).Error)
+					require.EqualValues(t, 1, unknownCalls, "the first unknown stops subsequent stages/slugs")
+					// The taxonomy case has no preceding new paid Map request;
+					// Reduce also pays for its known taxonomy stage before the fault.
+					expected := beforeProviderCalls + 1
+					if race == "unknown-reduce" {
+						expected++
+					}
+					require.Equal(t, expected, providerCalls.Load(), "unknown HTTP cannot be sent again")
 					require.NoError(t, inspector.ArchiveTask(types.QueueWiki, receipt.TaskID))
 					output, err = invoke(negative, "-rearm-archived-task", receipt.TaskID)
 					require.Error(t, err, string(output))
 					require.Error(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(queued.Type, queued.Payload)))
-					require.Equal(t, beforeProviderCalls+1, providerCalls.Load(), "no automatic replay after archive")
+					require.Equal(t, expected, providerCalls.Load(), "no automatic replay after archive")
+					// A fresh delivery/context cannot use another prompt to bypass
+					// the plan-wide durable refusal, even after claiming the exact op.
+					claimer := pending.(interfaces.TaskPendingOpsWikiRecoveryClaimer)
+					claimed, claimErr := claimer.ClaimWikiSourceRecovery(ctx, kb, negative, staged.Plan.PlanID,
+						time.Now().Add(-time.Hour))
+					require.NoError(t, claimErr)
+					require.Len(t, claimed, 1)
+					fresh := types.WithWikiClaimOwner(ctx, 1, kb,
+						map[int64]time.Time{claimed[0].ID: *claimed[0].ClaimedAt})
+					fresh, claimErr = repository.BindWikiBoundedSourceRecovery(
+						fresh, repo, 1, kb, negative, staged.Plan.PlanID)
+					require.NoError(t, claimErr)
+					requestHashes := []string{evidence[len(evidence)-1].RequestHash, physicalDigest("other-request")}
+					for _, requestHash := range requestHashes {
+						metadata := physicalcall.Metadata{
+							TenantID: 1, KnowledgeBaseID: kb, ModelID: recorded.GetModelID(),
+							LogicalOperationID: "fresh-stage", PromptHash: requestHash,
+							RecoveryPlanID: staged.Plan.PlanID, RecoveryKnowledgeID: negative,
+							RecoverySourceVersion: staged.Plan.SourceVersion,
+						}
+						startErr := repository.NewPhysicalModelRecorder(db).Start(fresh, physicalcall.Started{
+							PhysicalCallID: uuid.NewString(), Metadata: metadata, StartedAt: time.Now().UTC(),
+						})
+						require.ErrorIs(t, startErr, physicalcall.ErrOutcomeUnknown)
+					}
+					require.NoError(t, pending.ReleaseByIDs(fresh, []int64{claimed[0].ID}))
+					afterBlock, readErr := repository.ReadWikiProcessingBlock(ctx, repo, kb)
+					require.NoError(t, readErr)
+					require.Equal(t, beforeBlock, afterBlock, "unknown cannot rotate the original block")
+					afterLane, readErr := pending.PendingCount(ctx, wikiFinalizeTaskType,
+						repository.WikiBoundedSourceFinalizeScope, staged.Plan.PlanID)
+					require.NoError(t, readErr)
+					require.Equal(t, beforeLane, afterLane, "unknown cannot settle or invent a finalize lane")
+					var untouched types.TaskPendingOp
+					require.NoError(t, db.Where("id=?", ops[outside].ID).Take(&untouched).Error)
+					require.Equal(t, repository.WikiSourceRecoveryOperationDigest(ops[outside]),
+						repository.WikiSourceRecoveryOperationDigest(untouched))
+					require.Nil(t, untouched.ClaimedAt)
 				}
 				var retained types.TaskPendingOp
 				require.NoError(t, db.Where("id=?", op.ID).Take(&retained).Error)
@@ -716,8 +974,12 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 						Count(&calls).
 						Error,
 				)
-				if race == "unknown" {
-					require.EqualValues(t, 1, calls, "retain the unresolved physical attempt and its budget")
+				if unknown {
+					wantCalls := int64(1)
+					if race == "unknown-reduce" {
+						wantCalls++
+					}
+					require.Equal(t, wantCalls, calls, "retain every actual admission and its budget")
 					var doc types.Knowledge
 					require.NoError(t, db.Where("id=?", negative).Take(&doc).Error)
 					require.Equal(t, types.ParseStatusFinalizing, doc.ParseStatus)

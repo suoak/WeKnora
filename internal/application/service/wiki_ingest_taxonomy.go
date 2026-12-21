@@ -79,6 +79,9 @@ func (s *wikiIngestService) planBatchTaxonomy(
 
 	result := make(map[string][]string, len(items))
 	for start := 0; start < len(items); start += wikiTaxonomyPlanChunkSize {
+		if physicalcall.SourceRecoveryDispatchError(ctx) != nil {
+			return nil
+		}
 		end := start + wikiTaxonomyPlanChunkSize
 		if end > len(items) {
 			end = len(items)
@@ -109,6 +112,9 @@ func (s *wikiIngestService) planBatchTaxonomy(
 		})
 		if err != nil {
 			logger.Warnf(ctx, "wiki ingest: taxonomy plan call failed (%d items): %v", len(chunk), err)
+			if physicalcall.SourceRecoveryDispatchError(ctx) != nil {
+				return nil
+			}
 			continue
 		}
 

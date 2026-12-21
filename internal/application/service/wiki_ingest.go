@@ -3351,6 +3351,9 @@ func (s *wikiIngestService) generateWithTemplateResult(
 	promptTpl string,
 	data map[string]string,
 ) (wikiTemplateResult, error) {
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		return wikiTemplateResult{}, err
+	}
 	tmpl, err := template.New("wiki").Parse(promptTpl)
 	if err != nil {
 		return wikiTemplateResult{}, fmt.Errorf("parse template: %w", err)

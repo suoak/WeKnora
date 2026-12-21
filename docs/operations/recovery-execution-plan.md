@@ -116,6 +116,8 @@ mkdir -p "$RECOVERY_ROOT/$RECOVERY_SOURCE"
 
 finalize 占锁发生在已付费的 Map/Reduce 之后时，重投复用受保护的 Map、taxonomy 与页面结果 checkpoint。taxonomy 绑定同一 PlanID、来源版本、实际输入 receipt、当前模型和完整请求。HTTP 已成功但缺少合法结果 checkpoint，或响应截断/连接中断导致结果未知时，保留原任务、ledger、预算和计数，归档 rearm 必须拒绝。停止该文档并交 Coordinator 核对供应商与持久证据，禁止删除 ledger、伪造 receipt、换计划或增加预算后重放；未取得可校验结果时保持未完成。
 
+一次 delivery 观察到未知物理结果后，taxonomy、后续 Reduce slug、模型准入和页面写入均停止；不同请求也不能继续消耗同一计划。观察未知前已准入并发出的在途请求仍按真实结果记录，不能伪装为未发送。服务器把原 op claim 摘要写入物理 ledger 的受保护 JSON 元数据：同 claim 当前在途调用与旧 claim 遗留未完成调用分别核验，不依赖主机时钟比较。新上下文或重新 claim 也不能绕过计划内持久未决结果。source 恢复的既有串行 Reduce 配置保持不变。
+
 ## 样本、节流和逐篇验收
 
 先串行执行公司级 `0bdaf73a-2de9-4521-bd95-517ee6660c9c`（原 fail 0）、`295c5e68-fd9e-4680-8cc6-64182522db1d`（原 fail 2）；再串行执行 EWEB `01d87fea-6b43-580c-b4f9-72c594de81f3`（原 fail 0）、`31f35639-db23-555b-a6ff-6092c46b7e41`（原 fail 1）。每篇单独 preview、审阅、apply、验收，上一篇未验收不启动下一篇。
