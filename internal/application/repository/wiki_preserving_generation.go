@@ -17,6 +17,12 @@ import (
 type wikiPreservingGeneration struct {
 	mu           sync.Mutex
 	selected     bool // ordinary guarded generation, rather than full-inventory operator recovery
+	onDemand     bool // bounded per-candidate verification mode when active pages exceed eager cap
+	tenant       uint64
+	kb           string
+	eligible     map[string]bool
+	modelInputs  map[string]bool
+	activeInputs map[string]bool
 	readable     map[string]bool
 	mapInputs    map[string]bool                     // narrower prompt inputs; shared pages remain readable by Reduce
 	stale        map[string]string                   // slug -> exact previous row snapshot; never model input
@@ -245,8 +251,9 @@ func replacePreservedWikiPage(ctx context.Context, tx *gorm.DB, page *types.Wiki
 	}
 	state.mu.Lock()
 	expected := state.stale[page.Slug]
+	onDemand := state.onDemand
 	state.mu.Unlock()
-	if expected == "" {
+	if expected == "" && !onDemand {
 		return false, nil
 	}
 	var previous types.WikiPage
@@ -258,6 +265,16 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 	err := tx.Raw(query, page.KnowledgeBaseID, page.TenantID, page.Slug).Scan(&previous).Error
 	if err != nil {
 		return false, err
+	}
+	if expected == "" && onDemand {
+		if previous.ID == "" {
+			return false, nil
+		}
+		proof, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
+		if err := verifyOnDemandReplaceTarget(ctx, tx, &previous, proof, state); err != nil {
+			return false, err
+		}
+		expected = wikiDigest(&previous)
 	}
 	if previous.ID == "" || wikiDigest(&previous) != expected || previous.Slug != page.Slug {
 		return false, ErrWikiPageConflict
@@ -282,20 +299,26 @@ WHERE knowledge_base_id=? AND tenant_id=? AND slug=? AND deleted_at IS NULL`
 	if err := tx.Create(&revision).Error; err != nil {
 		return false, err
 	}
-	metadata, err := mergeWikiDerivedMetadata(previous.PageMetadata, page.PageMetadata)
-	if err != nil {
-		return false, err
-	}
-	fresh := state.refresh[page.Slug].FreshFromVerifiedSource
+	target := state.refresh[page.Slug]
+	// In on-demand over-cap mode, replacing an unverified/unsealed/tampered/stale
+	// historical row must rebuild strictly from current verified inputs unless an
+	// explicit verified derived-refresh target (FreshFromVerifiedSource=false)
+	// proved the prior seal. Never promote unverified historical metadata or
+	// aliases into the newly sealed row; historical data stays in wiki_page_revisions.
+	fresh := target.FreshFromVerifiedSource || (onDemand && target.PageID == "")
+	var metadata types.JSON
 	if fresh {
-		// Do not promote historical metadata or aliases into the new source
-		// proof. The original body and aliases remain in the revision above.
 		metadata = page.PageMetadata
-	}
-	if target := state.refresh[page.Slug]; target.PageID != "" && !target.FreshFromVerifiedSource {
-		metadata, err = retainWikiDerivedRevisionProof(tx, &previous, revision.ID, metadata)
+	} else {
+		metadata, err = mergeWikiDerivedMetadata(previous.PageMetadata, page.PageMetadata)
 		if err != nil {
 			return false, err
+		}
+		if target.PageID != "" {
+			metadata, err = retainWikiDerivedRevisionProof(tx, &previous, revision.ID, metadata)
+			if err != nil {
+				return false, err
+			}
 		}
 	}
 	page.PageMetadata = metadata

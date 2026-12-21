@@ -14,6 +14,8 @@ on:
       - "internal/application/repository/task_queue.go"
       - "internal/types/wiki_claim_owner.go"
       - "internal/types/wiki_page.go"
+      - "internal/types/wiki_verified_read.go"
+      - "internal/types/feishu_legacy_read.go"
       - "cmd/wiki-regenerate/**"
       - "cmd/wiki-folder-quality/**"
       - "cmd/wiki-recovery-audit/**"
@@ -37,6 +39,8 @@ on:
       - "internal/application/repository/task_queue.go"
       - "internal/types/wiki_claim_owner.go"
       - "internal/types/wiki_page.go"
+      - "internal/types/wiki_verified_read.go"
+      - "internal/types/feishu_legacy_read.go"
       - "cmd/wiki-regenerate/**"
       - "cmd/wiki-folder-quality/**"
       - "cmd/wiki-recovery-audit/**"
@@ -117,6 +121,18 @@ jobs:
           # Keep the fixture's dedicated-database safety check intact.
           go test -race -count=1 -timeout=8m ./internal/application/service \
           -run '^TestWikiPublishedSourceRefresh|^TestWikiDocumentRefreshDoesNotAdmitHistoricalWork$|^TestWikiSinglePageRefresh|^TestWikiSinglePageEpoch'
+      - name: Verify over-cap on-demand Wiki generation and finalize on real PostgreSQL
+        env:
+          WIKI_SELECTION_NATIVE_TEST: "true"
+          REQUIRE_WIKI_ON_DEMAND_POSTGRES: "1"
+          FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+          SYNC_EXECUTION_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable
+          REQUIRE_SYNC_EXECUTION_POSTGRES: "1"
+        run: |
+          go test -race -count=1 -timeout=10m ./internal/application/repository \
+            -run '^TestWikiOnDemandGeneration.*Postgres$'
+          go test -race -count=1 -timeout=10m ./internal/application/service \
+            -run '^TestWikiOnDemandOverCapIngestToFinalizeCompletesDocument$|^TestWikiOnDemandOver20000ActivePagesIngestFinalizePostgres$'
       - name: Verify exact single-page archive continuation on PostgreSQL and Redis
         env:
           WIKI_HISTORY_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/physical_call_test?sslmode=disable
