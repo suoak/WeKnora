@@ -213,7 +213,7 @@ func TestWikiIngestAbortProgressPostgres(t *testing.T) {
 	require.NoError(t, db.Model(&repository.WikiMCPProvenance{}).Where("page_id=?", page.ID).
 		Count(&sealCount).Error)
 	require.EqualValues(t, 1, sealCount)
-	hits, err := svc.wikiService.(*wikiPageService).repo.SearchPages(ctx, "public-two", "Healthy Progress", 10)
+	hits, err := svc.wikiService.SearchPages(ctx, "public-two", "Healthy Progress", 10)
 	require.NoError(t, err)
 	var found bool
 	for _, hit := range hits {
