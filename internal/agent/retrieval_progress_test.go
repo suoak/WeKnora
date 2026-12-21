@@ -2,11 +2,14 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/event"
+	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -366,4 +369,119 @@ func TestRetrievalPromptMatchesStopReason(t *testing.T) {
 	require.Contains(t, retrievalSynthesisPrompt(retrievalStopNoProgress), "without new evidence")
 	require.Contains(t, retrievalSynthesisPrompt(retrievalStopRetrievalDeadline), "retrieval time window")
 	require.Contains(t, strings.ToLower(retrievalSynthesisPrompt(retrievalStopOverallDeadline)), "time window")
+}
+
+// Independent review regression: a guarded chat adapter closes its output
+// channel on ctx.Done() without synthesizing an error chunk. A provisional
+// non-terminal answer must not become a completed final answer.
+type retrievalCancelClosingChat struct{ *mockChat }
+
+func (m *retrievalCancelClosingChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+	ch := make(chan types.StreamResponse)
+	go func() {
+		defer close(ch)
+		select {
+		case ch <- types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "unvalidated partial"}:
+		case <-ctx.Done():
+			return
+		}
+		<-ctx.Done()
+	}()
+	return ch, nil
+}
+
+func TestRetrievalSynthesisCanceledStreamMustNotCompletePartial(t *testing.T) {
+	engine := newTestEngine(t, &mockChat{})
+	engine.chatModel = &retrievalCancelClosingChat{&mockChat{}}
+	var done int
+	engine.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
+		if evt.Data.(event.AgentFinalAnswerData).Done {
+			done++
+		}
+		return nil
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	state := &types.AgentState{}
+	err := engine.streamFinalAnswerWithPrompt(ctx, "synthetic", state, "review", emptyMessages(), "final")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Empty(t, state.FinalAnswer)
+	require.Zero(t, done)
+}
+
+func TestRetrievalInvisibleDirectoryFieldsDoNotResetProgress(t *testing.T) {
+	engine := newTestEngine(t, &mockChat{})
+	var p retrievalProgress
+	now := time.Now()
+	var visible string
+	for i := 0; i < 10; i++ {
+		call := lmtRetrievalCall("list_documents", "kb", "doc")
+		row := call.Result.Data["documents"].([]map[string]any)[0]
+		// Directory renderer exposes YYYY-MM-DD only and omits file_size.
+		row["updated_at"] = fmt.Sprintf("2026-12-21T12:00:%02dZ", i)
+		row["file_size"] = 100 + i
+		rendered := engine.modelContext.ModelToolResultForTool(call.Name, call.Result)
+		if i == 0 {
+			visible = rendered
+		} else {
+			require.Equal(t, visible, rendered)
+		}
+		p.observe([]types.ToolCall{call}, now)
+	}
+	require.True(t, p.exhausted(now), "identical model-visible evidence must reach a no-progress boundary")
+}
+
+func TestRetrievalNewKBNamespaceResetsLoopStreak(t *testing.T) {
+	var p retrievalProgress
+	now := time.Now()
+	for i := 0; i < 6; i++ {
+		call := lmtChunkCall("search_knowledge", fmt.Sprintf("kb-%d", i), "same-local-doc", "same-local-chunk")
+		call.Args = map[string]any{"query": "same query"}
+		row := call.Result.Data["results"].([]map[string]any)[0]
+		row["knowledge_base_id"] = fmt.Sprintf("kb-%d", i)
+		p.observe([]types.ToolCall{call}, now)
+	}
+	require.Equal(t, 6, p.seenCount, "every authorized KB namespace supplied new evidence")
+	require.False(t, p.exhausted(now), "new namespaced evidence must clear the no-progress streak")
+}
+
+// A visible deep_read change (match snippet/role shown by the renderer) must
+// count as progress, while an invisible field change must not.
+func TestRetrievalDeepReadVisibleChangeCountsAsProgress(t *testing.T) {
+	now := time.Now()
+	var progress retrievalProgress
+	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "read_document"}}}, now, time.Time{})
+
+	call := func(snippet, role string) types.ToolCall {
+		return types.ToolCall{Name: "read_document", Result: &types.ToolResult{Success: true, Data: map[string]any{
+			"display_type": "knowledge_chunks_list",
+			"knowledge_id": "doc-1",
+			"chunks": []map[string]any{{
+				"chunk_id": "chunk-1", "knowledge_id": "doc-1",
+				"content": "body", "match_snippet": snippet, "role": role,
+				"chunk_index": 0, "chunk_type": "text",
+			}},
+			"document": map[string]any{"knowledge_id": "doc-1", "title": "Doc", "chunk_count": 1},
+		}}}
+	}
+	// Same chunk, visible transient metadata (role/match_snippet) changes.
+	for i := 0; i < maxCyclicRetrievalRounds+4; i++ {
+		progress.observe([]types.ToolCall{call("snippet-"+string(rune('a'+i)), "context_before")}, now)
+		require.False(t, progress.exhausted(now), "visible deep-read change at round %d is progress", i+1)
+	}
+	// Invisible-only change (same rendered view) must not reset progress.
+	var quiet retrievalProgress
+	quiet.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "read_document"}}}, now, time.Time{})
+	for i := 0; i < maxCyclicRetrievalRounds+1; i++ {
+		row := call("same", "focus")
+		rows := row.Result.Data["chunks"].([]map[string]any)
+		rows[0]["knowledge_id"] = "doc-1"
+		rows[0]["content"] = "body"
+		rows[0]["match_snippet"] = "same"
+		if i > 0 {
+			rows[0]["chunk_index"] = 0 // unchanged visible view
+		}
+		quiet.observe([]types.ToolCall{row}, now)
+	}
+	require.True(t, quiet.exhausted(now), "unchanged rendered deep-read must reach a bound")
 }

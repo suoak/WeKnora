@@ -5,11 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/modelcontext"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -316,11 +317,14 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 	evidenceTracked := false
 	for _, call := range calls {
 		p.observeAccessDenied(call)
-		if evidenceResultTrackable(call) {
+		entries, trackable := retrievalEvidenceEntries(call)
+		if trackable {
 			evidenceTracked = true
 		}
-		if p.observeEvidence(call) {
-			progress = true
+		for _, entry := range entries {
+			if p.markIdentity(entry.key, entry.visible) {
+				progress = true
+			}
 		}
 	}
 
@@ -375,7 +379,12 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 		p.noEvidence = 0
 	}
 
+	// New evidence must clear every repetition streak; otherwise an authorized
+	// namespace or changed visible evidence that repeats the same batch
+	// signature or ordered calls is still misclassified as a loop.
 	if progress {
+		p.identical = 0
+		p.cyclic = 0
 		p.repeatNotified = false
 	}
 	if !p.repeatNotified &&
@@ -389,23 +398,6 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 		p.convergenceNotified = true
 		p.addNotice(retrievalConvergenceNotice)
 	}
-}
-
-// evidenceResultTrackable reports whether a call returned a successful
-// structured evidence payload. Retrieval tools always include one of these
-// fields (even when empty), so a repeated empty page or identical result is
-// still measured as a no-new-evidence round; fake tools without Data keep the
-// upstream identical/cyclic-only semantics.
-func evidenceResultTrackable(call types.ToolCall) bool {
-	if call.Result == nil || !call.Result.Success || call.Result.Data == nil {
-		return false
-	}
-	for _, key := range []string{"documents", "document", "chunks", "results", "chunk_results"} {
-		if _, ok := call.Result.Data[key]; ok {
-			return true
-		}
-	}
-	return false
 }
 
 func (p *retrievalProgress) resetObservations() {
@@ -479,11 +471,27 @@ func classifyRetrievalAccessError(message string) error {
 	return nil
 }
 
-func (p *retrievalProgress) observeEvidence(call types.ToolCall) bool {
+// retrievalEvidenceEntry is one evidence row observed by the model: its
+// namespaced identity (category + KB + document/chunk IDs) and a digest of the
+// exact model-visible projection produced by the shared renderer. Invisible
+// fields cannot change the digest, while any rendered change (including
+// deep-read match snippets and role annotations) does.
+type retrievalEvidenceEntry struct {
+	key     string
+	visible [sha256.Size]byte
+}
+
+// retrievalEvidenceEntries extracts namespaced evidence entries from one
+// successful retrieval result and renders each row through the same
+// model-context renderer the model actually sees. trackable reports that the
+// result is evidence-shaped (even when it contains no rows), so an empty or
+// repeated page still counts as a no-progress round.
+func retrievalEvidenceEntries(call types.ToolCall) (entries []retrievalEvidenceEntry, trackable bool) {
 	if call.Result == nil || !call.Result.Success || call.Result.Data == nil {
-		return false
+		return nil, false
 	}
 	data := call.Result.Data
+	display := retrievalString(data, "display_type")
 	defaultKB := retrievalString(data, "knowledge_base_id")
 	kbByKnowledge := map[string]string{}
 	for _, field := range []string{"chunks", "results", "chunk_results"} {
@@ -496,9 +504,9 @@ func (p *retrievalProgress) observeEvidence(call types.ToolCall) bool {
 			}
 		}
 	}
+	docInfo := retrievalMapValue(data["document"])
 
-	progress := false
-	record := func(category, kbID, knowledgeID, chunkID string, row map[string]any) {
+	add := func(category, kbID, knowledgeID, chunkID string, row map[string]any, doc map[string]any) {
 		knowledgeID = strings.TrimSpace(knowledgeID)
 		chunkID = strings.TrimSpace(chunkID)
 		kbID = strings.TrimSpace(kbID)
@@ -520,32 +528,154 @@ func (p *retrievalProgress) observeEvidence(call types.ToolCall) bool {
 				return
 			}
 			key = "chunk\x00" + kbID + "\x00" + knowledgeID + "\x00" + chunkID
+		default:
+			return
 		}
-		if p.markIdentity(key, visibleRowDigest(row)) {
-			progress = true
-		}
+		visibleText := renderRetrievalRow(call.Name, display, data, row, doc)
+		h := sha256.New()
+		h.Write([]byte(key))
+		h.Write([]byte{0})
+		h.Write([]byte(visibleText))
+		var digest [sha256.Size]byte
+		copy(digest[:], h.Sum(nil))
+		entries = append(entries, retrievalEvidenceEntry{key: key, visible: digest})
 	}
 
-	if documentInfo := retrievalMapValue(data["document"]); len(documentInfo) > 0 {
-		record("document",
-			firstNonEmptyString(retrievalString(documentInfo, "knowledge_base_id"), defaultKB),
-			retrievalString(documentInfo, "knowledge_id"), "", documentInfo)
+	switch display {
+	case "":
+		// Older or direct callers may omit display_type; infer the payload
+		// shape the same way the renderer's callers describe it.
+		switch {
+		case data["documents"] != nil || data["document"] != nil:
+			display = "document_info"
+		case data["chunks"] != nil:
+			display = "knowledge_chunks_list"
+		case data["results"] != nil:
+			display = "search_results"
+		case data["chunk_results"] != nil:
+			display = "grep_results"
+		}
 	}
-	for _, row := range retrievalRows(data["documents"]) {
-		kbID := firstNonEmptyString(retrievalString(row, "knowledge_base_id"),
-			retrievalString(row, "knowledge_base"), defaultKB)
-		record("document", kbID, retrievalString(row, "knowledge_id"), "", row)
-	}
-	for _, field := range []string{"chunks", "results", "chunk_results"} {
-		for _, row := range retrievalRows(data[field]) {
+	switch display {
+	case "document_info":
+		rows := retrievalRows(data["documents"])
+		if len(rows) == 0 && len(data) == 0 {
+			break
+		}
+		trackable = true
+		for _, row := range rows {
+			kbID := firstNonEmptyString(retrievalString(row, "knowledge_base_id"),
+				retrievalString(row, "knowledge_base"), defaultKB)
+			add("document", kbID, retrievalString(row, "knowledge_id"), "", row, nil)
+		}
+	case "knowledge_chunks_list":
+		trackable = true
+		for _, row := range retrievalRows(data["chunks"]) {
+			kbID := firstNonEmptyString(retrievalString(row, "knowledge_base_id"),
+				retrievalString(row, "knowledge_base"))
+			chunkID := firstNonEmptyString(retrievalString(row, "chunk_id"),
+				retrievalString(row, "faq_id"), retrievalString(row, "id"))
+			add("chunk", kbID, retrievalString(row, "knowledge_id"), chunkID, row, docInfo)
+		}
+	case "search_results":
+		trackable = true
+		for _, row := range retrievalRows(data["results"]) {
 			kbID := firstNonEmptyString(retrievalString(row, "knowledge_base_id"),
 				retrievalString(row, "knowledge_base"), defaultKB)
 			chunkID := firstNonEmptyString(retrievalString(row, "chunk_id"),
 				retrievalString(row, "faq_id"), retrievalString(row, "id"))
-			record("chunk", kbID, retrievalString(row, "knowledge_id"), chunkID, row)
+			add("chunk", kbID, retrievalString(row, "knowledge_id"), chunkID, row, nil)
+		}
+	case "grep_results":
+		trackable = true
+		for _, row := range retrievalRows(data["chunk_results"]) {
+			kbID := firstNonEmptyString(retrievalString(row, "knowledge_base_id"),
+				retrievalString(row, "knowledge_base"), defaultKB)
+			chunkID := firstNonEmptyString(retrievalString(row, "chunk_id"),
+				retrievalString(row, "faq_id"), retrievalString(row, "id"))
+			add("chunk", kbID, retrievalString(row, "knowledge_id"), chunkID, row, nil)
+		}
+	default:
+		// Shapes without a recognized display contract are not evidence rows.
+		return nil, false
+	}
+	// Any data map carrying a recognized evidence field (even with zero rows)
+	// is usable for tracking an empty repeated page as no progress.
+	return entries, trackable
+}
+
+// renderRetrievalRow renders a single evidence row through the production
+// model-context renderer with an isolated registry, so the digest follows
+// exactly the fields the model can see. Request parameters, pagination
+// cursors and diagnostic telemetry never enter the projection because the
+// renderer never reads them.
+func renderRetrievalRow(
+	toolName, display string, data, row, docInfo map[string]any,
+) string {
+	if display == "" {
+		switch {
+		case data["documents"] != nil:
+			display = "document_info"
+		case data["chunks"] != nil || data["document"] != nil:
+			display = "knowledge_chunks_list"
+		case data["results"] != nil:
+			display = "search_results"
+		case data["chunk_results"] != nil:
+			display = "grep_results"
 		}
 	}
-	return progress
+	single := map[string]any{"display_type": display}
+	switch display {
+	case "document_info":
+		single["knowledge_base_id"] = retrievalString(data, "knowledge_base_id")
+		single["documents"] = []map[string]any{row}
+	case "knowledge_chunks_list":
+		single["knowledge_id"] = firstNonEmptyString(
+			retrievalString(row, "knowledge_id"), retrievalString(data, "knowledge_id"))
+		single["knowledge_title"] = firstNonEmptyString(
+			retrievalString(row, "knowledge_title"), retrievalString(data, "knowledge_title"))
+		single["chunks"] = []map[string]any{row}
+		if len(docInfo) > 0 {
+			single["document"] = docInfo
+		}
+	case "search_results":
+		// The renderer labels the retrieval mode, so switching between
+		// semantic/keyword-only modes would otherwise change row text without
+		// any new evidence. Keep the visible content projection mode-neutral.
+		single["mode"] = "semantic"
+		single["results"] = []map[string]any{row}
+	case "grep_results":
+		single["chunk_results"] = []map[string]any{row}
+	}
+	registry := modelcontext.NewRegistry(true)
+	return registry.ModelToolResultForTool(toolName, &types.ToolResult{Success: true, Data: single})
+}
+
+// retrievalResultDigest hashes the evidence entries returned by one call.
+// Entries are sorted by namespaced key so batch row order is irrelevant, and
+// the key contains the KB namespace so the same local IDs in different
+// authorized KBs are distinct evidence. A repeated empty/evidence-shaped
+// result yields a stable per-tool digest so it cannot masquerade as progress.
+func retrievalResultDigest(name string, result *types.ToolResult) [sha256.Size]byte {
+	if result == nil || !result.Success {
+		return [sha256.Size]byte{}
+	}
+	entries, trackable := retrievalEvidenceEntries(types.ToolCall{Name: name, Result: result})
+	if !trackable {
+		registry := modelcontext.NewRegistry(true)
+		return sha256.Sum256([]byte(registry.ModelToolResultForTool(name, result)))
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
+	h := sha256.New()
+	h.Write([]byte("evidence\x00" + name + "\x00"))
+	for _, entry := range entries {
+		h.Write([]byte(entry.key))
+		h.Write([]byte{0})
+		h.Write(entry.visible[:])
+	}
+	var digest [sha256.Size]byte
+	copy(digest[:], h.Sum(nil))
+	return digest
 }
 
 func retrievalObservationForCall(call types.ToolCall) retrievalObservation {
@@ -564,135 +694,7 @@ func retrievalObservationForCall(call types.ToolCall) retrievalObservation {
 	}
 	return retrievalObservation{
 		call:   sha256.Sum256([]byte("success\x00" + call.Name + "\x00" + args)),
-		result: visibleResultDigest(call.Result),
-	}
-}
-
-// visibleResultDigest hashes only what the model can observe as evidence from
-// a successful retrieval result. Request parameters, query-derived fields,
-// pagination cursors and diagnostic telemetry are removed so changing a query
-// or offset alone cannot look like progress. OutputFiles distinguishes nil
-// (not inspected) from empty (inspected, none found); image blobs are hashed
-// individually so base64 never lands in detector state.
-func visibleResultDigest(result *types.ToolResult) [sha256.Size]byte {
-	if result == nil || !result.Success {
-		return [sha256.Size]byte{}
-	}
-	payload := map[string]any{"output_files": nil}
-	if result.Data != nil {
-		payload["data"] = filterRetrievalValue(result.Data, isRetrievalDataNoiseKey)
-	} else {
-		payload["output"] = result.Output
-	}
-	if result.OutputFiles != nil {
-		payload["output_files"] = result.OutputFiles
-	}
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		encoded = []byte(fmt.Sprintf("%v", payload))
-	}
-	h := sha256.New()
-	h.Write(encoded)
-	for _, image := range result.Images {
-		sum := sha256.Sum256([]byte(image))
-		h.Write(sum[:])
-	}
-	var digest [sha256.Size]byte
-	copy(digest[:], h.Sum(nil))
-	return digest
-}
-
-func visibleRowDigest(row map[string]any) [sha256.Size]byte {
-	filtered := filterRetrievalValue(row, isRetrievalRowNoiseKey)
-	encoded, err := json.Marshal(filtered)
-	if err != nil {
-		encoded = []byte(fmt.Sprintf("%v", filtered))
-	}
-	return sha256.Sum256(encoded)
-}
-
-var retrievalNoiseKeys = map[string]bool{
-	"trace_id": true, "traceid": true, "span_id": true, "spanid": true,
-	"request_id": true, "requestid": true, "request-id": true,
-	"call_id": true, "callid": true, "latency": true, "latency_ms": true,
-	"duration": true, "duration_ms": true, "elapsed": true, "elapsed_ms": true,
-	"took_ms": true, "timing": true, "timing_ms": true, "run_id": true,
-	"server_time": true, "diagnostic": true, "diagnostics": true,
-}
-
-var retrievalDataNoiseKeys = map[string]bool{
-	// Request parameters, pagination/cursor bookkeeping and query-derived
-	// presentation fields do not represent new evidence.
-	"query": true, "queries": true, "mode": true, "requested_mode": true,
-	"knowledge_base_ids": true, "knowledge_base_id": true,
-	"page": true, "page_size": true, "next_page": true,
-	"offset": true, "next_offset": true,
-	"requested_offset": true, "suggested_offset": true,
-	"total_docs": true, "total_chunks": true, "fetched_chunks": true,
-	"count": true, "match_count": true, "truncated": true, "single_chunk": true,
-	"focus_chunk_id": true, "display_type": true,
-	"source_query": true, "query_type": true, "match_type": true,
-	"match_snippet": true, "matched_content": true, "score": true,
-	"result_index": true, "rank": true, "role": true,
-}
-
-var retrievalRowNoiseKeys = map[string]bool{
-	"score": true, "result_index": true, "rank": true,
-	"source_query": true, "query_type": true, "match_type": true,
-	"match_snippet": true, "matched_content": true, "role": true,
-	"seq": true, "query": true, "page": true, "offset": true,
-	"next_offset": true, "next_page": true, "page_size": true,
-	"requested_offset": true, "suggested_offset": true,
-}
-
-func isRetrievalDataNoiseKey(key string) bool {
-	lower := strings.ToLower(key)
-	return retrievalNoiseKeys[lower] || retrievalDataNoiseKeys[lower]
-}
-
-func isRetrievalRowNoiseKey(key string) bool {
-	lower := strings.ToLower(key)
-	return retrievalNoiseKeys[lower] || retrievalRowNoiseKeys[lower]
-}
-
-func filterRetrievalValue(value any, drop func(string) bool) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(typed))
-		for key, item := range typed {
-			if drop(key) {
-				continue
-			}
-			out[key] = filterRetrievalValue(item, drop)
-		}
-		return out
-	case []any:
-		out := make([]any, len(typed))
-		for i, item := range typed {
-			out[i] = filterRetrievalValue(item, drop)
-		}
-		return out
-	case []map[string]any:
-		out := make([]any, len(typed))
-		for i, item := range typed {
-			out[i] = filterRetrievalValue(item, drop)
-		}
-		return out
-	default:
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return value
-		}
-		var generic any
-		if json.Unmarshal(encoded, &generic) != nil {
-			return value
-		}
-		switch generic.(type) {
-		case map[string]any, []any:
-			return filterRetrievalValue(generic, drop)
-		default:
-			return generic
-		}
+		result: retrievalResultDigest(call.Name, call.Result),
 	}
 }
 

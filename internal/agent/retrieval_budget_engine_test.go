@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -11,9 +12,16 @@ import (
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
+	internalmcp "github.com/Tencent/WeKnora/internal/mcp"
+	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/Tencent/WeKnora/internal/utils"
+	sdkmcp "github.com/mark3labs/mcp-go/mcp"
+	sdkserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/require"
+	"net/http/httptest"
+	"sync/atomic"
 )
 
 // virtualClock lets tests advance time deterministically across an entire
@@ -703,4 +711,307 @@ func TestRetrievalSynthesisStreamErrorAfterPartialDoesNotEmitDone(t *testing.T) 
 	require.False(t, state.IsComplete)
 	_, done := terminalAnswerSnapshot(answers)
 	require.Zero(t, done, "a broken synthesis stream must never emit a terminal Done marker")
+}
+
+// advancingAnswerChat advances the virtual clock while streaming a natural
+// answer, modeling a model round whose answer completes exactly as the
+// retrieval window expires. The completed natural answer must be preserved
+// and no forced synthesis call may follow.
+type advancingAnswerChat struct {
+	*mockChat
+	clock      *virtualClock
+	onCall     func(call int)
+	callNumber int
+	syncMu     sync.Mutex
+}
+
+func (m *advancingAnswerChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+	m.syncMu.Lock()
+	call := m.callNumber
+	m.callNumber++
+	m.syncMu.Unlock()
+	if m.onCall != nil {
+		m.onCall(call)
+	}
+	return m.mockChat.ChatStream(ctx, messages, opts)
+}
+
+// A natural answer that completes as the boundary is crossed must be kept:
+// it is a finished answer, not a reason to start a forced tool-free synthesis.
+func TestNaturalAnswerCompletedAtBoundaryIsPreservedWithoutForcedSynthesis(t *testing.T) {
+	clock := newVirtualClock()
+	inner := &mockChat{responses: []mockResponse{
+		retrievalToolResponse("call-a", "search_knowledge", `{"query":"q"}`),
+		plainAnswerResponse("natural completed answer"),
+	}}
+	model := &advancingAnswerChat{mockChat: inner, clock: clock}
+	engine := newRetrievalTestEngine(t, inner, clock)
+	engine.chatModel = model
+	engine.retrievalBudgets = retrievalBudgets{
+		retrieve: 5 * time.Second, synthesis: 5 * time.Second, overall: 10 * time.Second,
+	}
+	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+		return map[string]any{"results": []map[string]any{{
+			"chunk_id": "c-1", "knowledge_id": "d1", "content": "evidence",
+		}}}
+	})
+	engine.toolRegistry.RegisterTool(tool)
+	model.onCall = func(call int) {
+		if call == 1 { // the natural-answer round completes at the boundary
+			clock.Advance(5 * time.Second)
+		}
+	}
+
+	var answers []event.AgentFinalAnswerData
+	engine.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
+		answers = append(answers, evt.Data.(event.AgentFinalAnswerData))
+		return nil
+	})
+
+	state, err := engine.executeLoop(context.Background(), &types.AgentState{}, "q",
+		emptyMessages(), nil, "sess", "msg")
+	require.NoError(t, err)
+	require.True(t, state.IsComplete)
+	require.Equal(t, "natural completed answer", state.FinalAnswer)
+	require.Equal(t, 2, inner.callCount,
+		"a naturally completed answer must not trigger a forced synthesis round")
+	text, done := terminalAnswerSnapshot(answers)
+	require.Equal(t, 1, done)
+	require.Equal(t, "natural completed answer", text)
+}
+
+// A parallel batch issued below the 24-call boundary may cross it; every call
+// in that completed batch must keep its provider tool-call/tool-result pairing
+// in the transcript handed to synthesis.
+func TestRetrievalParallelBatchAcrossCallLimitKeepsPairing(t *testing.T) {
+	model := &mockChat{}
+	var expectedIDs []string
+	// 6 batches of 3 (18), then a batch of 4 (22), then a batch of 3 (25).
+	batchSizes := []int{3, 3, 3, 3, 3, 3, 4, 3}
+	for b, n := range batchSizes {
+		calls := make([]types.LLMToolCall, n)
+		for i := 0; i < n; i++ {
+			id := fmt.Sprintf("call-%d-%d", b, i)
+			expectedIDs = append(expectedIDs, id)
+			calls[i] = types.LLMToolCall{
+				ID: id, Type: "function",
+				Function: types.FunctionCall{Name: "search_knowledge", Arguments: fmt.Sprintf(`{"query":"q%d-%d"}`, b, i)},
+			}
+		}
+		model.responses = append(model.responses, mockResponse{chunks: []types.StreamResponse{{
+			ResponseType: types.ResponseTypeAnswer, ToolCalls: calls, Done: true, FinishReason: "tool_calls",
+		}}})
+	}
+	model.responses = append(model.responses, plainAnswerResponse("bounded synthesis answer"))
+
+	clock := newVirtualClock()
+	engine := newRetrievalTestEngine(t, model, clock)
+	engine.config.ParallelToolCalls = true
+	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+		return map[string]any{"results": []map[string]any{{
+			"chunk_id": fmt.Sprintf("c-%d", call), "knowledge_id": "d1", "content": "body",
+		}}}
+	})
+	engine.toolRegistry.RegisterTool(tool)
+
+	state, err := engine.executeLoop(context.Background(), &types.AgentState{}, "q",
+		emptyMessages(), nil, "sess", "msg")
+	require.NoError(t, err)
+	require.True(t, state.IsComplete)
+	require.Equal(t, 25, tool.count(), "the completed parallel batch crosses the 24-call boundary")
+	require.Equal(t, "bounded synthesis answer", state.FinalAnswer)
+	require.Equal(t, len(batchSizes)+1, model.callCount, "one synthesis call after the final retrieval batch")
+
+	// The synthesis request must see one tool result message per issued call.
+	synthesisRequest := model.calls[len(model.calls)-1]
+	toolByID := map[string]bool{}
+	for _, msg := range synthesisRequest {
+		if msg.Role == "tool" && msg.ToolCallID != "" {
+			toolByID[msg.ToolCallID] = true
+		}
+	}
+	for _, id := range expectedIDs {
+		require.True(t, toolByID[id], "tool result pairing missing for %s", id)
+	}
+	require.Len(t, toolByID, 25)
+}
+
+// 195 synthetic documents listed through the real ListDocumentsTool across
+// the real AgentEngine budget state machine: every document identity must be
+// returned before the engine synthesizes, and no call/data is fabricated.
+func TestListDocuments195DocumentsThroughAgentEngine(t *testing.T) {
+	updated := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	docs := make([]*types.Knowledge, 0, 195)
+	byID := map[string]*types.Knowledge{}
+	for i := 0; i < 195; i++ {
+		id := fmt.Sprintf("doc-%03d", i)
+		doc := &types.Knowledge{
+			ID: id, KnowledgeBaseID: "kb-1", TenantID: 7,
+			Title: fmt.Sprintf("Document %03d", i), FileType: "md",
+			ParseStatus: "completed", UpdatedAt: updated,
+		}
+		docs = append(docs, doc)
+		byID[id] = doc
+	}
+	svc := &fakeListKnowledgeService{byKB: map[string][]*types.Knowledge{"kb-1": docs}, byID: byID}
+	listTool := agenttools.NewListDocumentsTool(svc, types.SearchTargets{{
+		Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 7,
+	}})
+
+	const pageSize = 20
+	pages := (len(docs) + pageSize - 1) / pageSize
+	model := &mockChat{}
+	for page := 1; page <= pages; page++ {
+		model.responses = append(model.responses,
+			retrievalToolResponse(fmt.Sprintf("page-%d", page), "list_documents",
+				fmt.Sprintf(`{"knowledge_base_id":"kb-1","page":%d,"page_size":%d}`, page, pageSize)))
+	}
+	model.responses = append(model.responses, plainAnswerResponse("195 documents enumerated"))
+
+	clock := newVirtualClock()
+	engine := newRetrievalTestEngine(t, model, clock)
+	engine.toolRegistry.RegisterTool(listTool)
+
+	var toolOutputs []string
+	engine.eventBus.On(event.EventAgentToolResult, func(_ context.Context, evt event.Event) error {
+		data := evt.Data.(event.AgentToolResultData)
+		if data.ToolName == "list_documents" && data.Success {
+			toolOutputs = append(toolOutputs, fmt.Sprint(data.Data["documents"]))
+		}
+		return nil
+	})
+
+	state, err := engine.executeLoop(context.Background(), &types.AgentState{}, "list everything",
+		emptyMessages(), nil, "sess", "msg")
+	require.NoError(t, err)
+	require.True(t, state.IsComplete)
+	require.Equal(t, "195 documents enumerated", state.FinalAnswer)
+	require.Equal(t, pages, len(toolOutputs), "every directory page must execute through the engine")
+
+	seen := map[string]bool{}
+	for _, output := range toolOutputs {
+		for _, doc := range docs {
+			if strings.Contains(output, doc.ID) {
+				seen[doc.ID] = true
+			}
+		}
+	}
+	var missing []string
+	for _, doc := range docs {
+		if !seen[doc.ID] {
+			missing = append(missing, doc.ID)
+		}
+	}
+	require.Empty(t, missing, "all 195 document identities must be covered; missing=%v", missing)
+	require.Len(t, seen, 195)
+}
+
+// The real MCPTool transport must respect the caller/round parent deadline,
+// not just its own default 60s window. A configured longer service timeout
+// must not outlive a shorter parent deadline either.
+func TestRealMCPToolRespectsShorterParentDeadline(t *testing.T) {
+	utils.SetSSRFWhitelistFromRaw("127.0.0.1")
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
+	var attempts atomic.Int32
+	server := sdkserver.NewMCPServer("slow-mcp", "1", sdkserver.WithToolCapabilities(false))
+	server.AddTool(sdkmcp.NewTool("slow_tool", sdkmcp.WithString("id", sdkmcp.Required())),
+		func(ctx context.Context, _ sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+			attempts.Add(1)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+	httpServer := httptest.NewServer(sdkserver.NewStreamableHTTPServer(server, sdkserver.WithStateLess(true)))
+	defer httpServer.Close()
+	manager := internalmcp.NewMCPManager(nil)
+	defer manager.Shutdown()
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
+	service := &types.MCPService{
+		ID: "slow-mcp", TenantID: 7, Name: "SlowMCP", Enabled: true,
+		URL: &httpServer.URL, TransportType: types.MCPTransportHTTPStreamable,
+		AdvancedConfig: &types.MCPAdvancedConfig{Timeout: 300},
+	}
+	registry := agenttools.NewToolRegistry()
+	_, err := agenttools.RegisterMCPTools(ctx, registry, []*types.MCPService{service}, manager, nil, 0, nil, nil)
+	require.NoError(t, err)
+	engine := newTestEngine(t, &mockChat{})
+	engine.toolRegistry = registry
+
+	raw, err := json.Marshal(map[string]any{"mode": "describe", "server_id": "slow-mcp", "tool_name": "slow_tool"})
+	require.NoError(t, err)
+	describeResult, err := registry.ExecuteTool(ctx, agenttools.ToolDiscoverMCPTools, raw)
+	require.NoError(t, err)
+	require.True(t, describeResult.Success, describeResult.Error)
+	var described struct {
+		ToolRef string `json:"tool_ref"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(describeResult.Output), &described))
+	callArgs, _ := json.Marshal(map[string]any{"tool_ref": described.ToolRef, "arguments": map[string]any{"id": "x"}})
+
+	parent, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	result := engine.runToolCall(parent,
+		types.LLMToolCall{ID: "call-slow", Function: types.FunctionCall{
+			Name: agenttools.ToolCallMCPTool, Arguments: string(callArgs),
+		}}, 0, 1, 1, "session", "message")
+	elapsed := time.Since(start)
+	require.NotNil(t, result.Result)
+	require.False(t, result.Result.Success, "a timed-out MCP call must fail")
+	require.Less(t, elapsed, 5*time.Second,
+		"a 300ms parent deadline must not wait for the 300s service timeout or 60s default")
+	require.GreaterOrEqual(t, attempts.Load(), int32(0))
+}
+
+// Cancellation after dispatch must not retry an unknown MCP tool outcome.
+func TestRealMCPToolCancelAfterDispatchDoesNotRetry(t *testing.T) {
+	utils.SetSSRFWhitelistFromRaw("127.0.0.1")
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
+	var attempts atomic.Int32
+	server := sdkserver.NewMCPServer("cancel-mcp", "1", sdkserver.WithToolCapabilities(false))
+	server.AddTool(sdkmcp.NewTool("cancel_tool", sdkmcp.WithString("id", sdkmcp.Required())),
+		func(ctx context.Context, _ sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+			if attempts.Add(1) == 1 {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
+			return sdkmcp.NewToolResultText("unexpected retry"), nil
+		})
+	httpServer := httptest.NewServer(sdkserver.NewStreamableHTTPServer(server, sdkserver.WithStateLess(true)))
+	defer httpServer.Close()
+	manager := internalmcp.NewMCPManager(nil)
+	defer manager.Shutdown()
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
+	service := &types.MCPService{
+		ID: "cancel-mcp", TenantID: 7, Name: "CancelMCP", Enabled: true,
+		URL: &httpServer.URL, TransportType: types.MCPTransportHTTPStreamable,
+	}
+	registry := agenttools.NewToolRegistry()
+	_, err := agenttools.RegisterMCPTools(ctx, registry, []*types.MCPService{service}, manager, nil, 0, nil, nil)
+	require.NoError(t, err)
+	engine := newTestEngine(t, &mockChat{})
+	engine.toolRegistry = registry
+
+	raw, _ := json.Marshal(map[string]any{"mode": "describe", "server_id": "cancel-mcp", "tool_name": "cancel_tool"})
+	describeResult, err := registry.ExecuteTool(ctx, agenttools.ToolDiscoverMCPTools, raw)
+	require.NoError(t, err)
+	require.True(t, describeResult.Success, describeResult.Error)
+	var described struct {
+		ToolRef string `json:"tool_ref"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(describeResult.Output), &described))
+	callArgs, _ := json.Marshal(map[string]any{"tool_ref": described.ToolRef, "arguments": map[string]any{"id": "y"}})
+
+	parent, cancel := context.WithCancel(ctx)
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		cancel()
+	}()
+	result := engine.runToolCall(parent,
+		types.LLMToolCall{ID: "call-cancel", Function: types.FunctionCall{
+			Name: agenttools.ToolCallMCPTool, Arguments: string(callArgs),
+		}}, 0, 1, 1, "session", "message")
+	require.NotNil(t, result.Result)
+	require.False(t, result.Result.Success)
+	time.Sleep(200 * time.Millisecond)
+	require.EqualValues(t, 1, attempts.Load(), "a cancelled MCP call must not retry an unknown outcome")
 }

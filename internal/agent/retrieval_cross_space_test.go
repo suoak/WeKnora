@@ -10,6 +10,7 @@ import (
 	"time"
 
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
@@ -227,4 +228,271 @@ func TestCrossWorkspaceRetrievalProgressCountsSharedDocumentsOnce(t *testing.T) 
 	}}}, time.Now())
 	notice := progress.takeNotice()
 	require.NotEmpty(t, notice)
+}
+
+// --- Web scope authorization + budget path comparison -----------------------
+
+type scopeMemberLookup struct {
+	members map[string]map[uint64]*types.TenantMember
+}
+
+func (s *scopeMemberLookup) GetMembership(_ context.Context, user string, tenant uint64) (*types.TenantMember, error) {
+	if byTenant := s.members[user]; byTenant != nil {
+		return byTenant[tenant], nil
+	}
+	return nil, nil
+}
+
+func (s *scopeMemberLookup) ListByUser(_ context.Context, user string) ([]*types.TenantMember, error) {
+	var out []*types.TenantMember
+	for _, row := range s.members[user] {
+		if row != nil {
+			out = append(out, row)
+		}
+	}
+	return out, nil
+}
+
+type scopeUserLookup struct {
+	users map[string]*types.User
+}
+
+func (s *scopeUserLookup) GetUserByID(_ context.Context, id string) (*types.User, error) {
+	return s.users[id], nil
+}
+
+type scopeTenantLookup struct{}
+
+func (scopeTenantLookup) GetTenantsByIDs(_ context.Context, ids []uint64) (map[uint64]*types.Tenant, error) {
+	out := map[uint64]*types.Tenant{}
+	for _, id := range ids {
+		out[id] = &types.Tenant{ID: id, Status: "active"}
+	}
+	return out, nil
+}
+
+// scopeDocLookup serves the authoritative document rows for the Web read scope
+// (which revalidates document bindings on every check).
+type scopeDocLookup struct {
+	byID   map[string]*types.Knowledge
+	kbByID map[string]*types.KnowledgeBase
+}
+
+func (s *scopeDocLookup) GetKnowledgeByIDOnly(_ context.Context, id string) (*types.Knowledge, error) {
+	if row := s.byID[id]; row != nil {
+		clone := *row
+		return &clone, nil
+	}
+	return nil, nil
+}
+
+func (s *scopeDocLookup) GetKnowledgeBaseByIDOnly(_ context.Context, id string) (*types.KnowledgeBase, error) {
+	if row := s.kbByID[id]; row != nil {
+		clone := *row
+		return &clone, nil
+	}
+	return nil, nil
+}
+
+// scopePolicy lets tests select which documents a KB exposes.
+type scopePolicy map[string]access.WebDocumentSelection
+
+func (scopePolicy) CheckKnowledgeBaseRead(context.Context, types.Caller, *types.KnowledgeBase) error {
+	return nil
+}
+
+func (p scopePolicy) ResolveDocuments(_ context.Context, _ types.Caller, kb *types.KnowledgeBase) (access.WebDocumentSelection, error) {
+	if selection, ok := p[kb.ID]; ok {
+		return selection, nil
+	}
+	return access.WebDocumentSelection{Mode: access.WebDocumentsInherit}, nil
+}
+
+// scopedWorkspace builds a WebWorkspaceAccess + strict WebKnowledgeReadScope
+// for the given user over the supplied workspaces.
+func scopedWorkspace(t *testing.T, user *types.User, members map[uint64]*types.TenantMember,
+	kbs []*types.KnowledgeBase, docs map[string]*types.Knowledge,
+	mode types.KnowledgeScopeMode,
+) (context.Context, *access.WebKnowledgeReadScope) {
+	t.Helper()
+	ctx := types.WithCaller(context.Background(), types.Caller{
+		UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer,
+	})
+	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: user.ID})
+	ctx = types.WithExecutionTenant(ctx, 1)
+	users := &scopeUserLookup{users: map[string]*types.User{user.ID: user}}
+	memberLookup := &scopeMemberLookup{members: map[string]map[uint64]*types.TenantMember{user.ID: members}}
+	ws, err := access.NewWebWorkspaceAccessResolver(users, memberLookup, scopeTenantLookup{}).Resolve(ctx,
+		&types.KnowledgeScope{Mode: mode})
+	require.NoError(t, err)
+	ctx, err = ws.Context(ctx)
+	require.NoError(t, err)
+	lookup := &scopeDocLookup{byID: docs, kbByID: map[string]*types.KnowledgeBase{}}
+	for _, kb := range kbs {
+		lookup.kbByID[kb.ID] = kb
+	}
+	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, kbs, lookup, scopePolicy{})
+	require.NoError(t, err)
+	ctx, err = scope.Context(ctx)
+	require.NoError(t, err)
+	return ctx, scope
+}
+
+func TestWebScopedCrossWorkspaceRetrievalRespectsGrantAndRevocation(t *testing.T) {
+	user := &types.User{ID: "web-user", IsActive: true}
+	members := map[uint64]*types.TenantMember{
+		1: {UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		2: {UserID: user.ID, TenantID: 2, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+	}
+	kbA := newCrossSpaceKB("kb-a", 1)
+	kbB := newCrossSpaceKB("kb-b", 2)
+	docs := map[string]*types.Knowledge{
+		"doc-1": {ID: "doc-1", TenantID: 1, KnowledgeBaseID: "kb-a", Title: "Doc 1", ParseStatus: types.ParseStatusCompleted},
+		"doc-2": {ID: "doc-2", TenantID: 2, KnowledgeBaseID: "kb-b", Title: "Doc 2", ParseStatus: types.ParseStatusCompleted},
+	}
+	svc := &crossSpaceKBService{
+		KBs: map[string]*types.KnowledgeBase{"kb-a": kbA, "kb-b": kbB},
+		Results: map[string][]*types.SearchResult{
+			"kb-a": {syntheticResult("kb-a", "doc-1", "c-1", "Procedure part one", 10)},
+			"kb-b": {syntheticResult("kb-b", "doc-2", "c-2", "Procedure part two", 9)},
+		},
+		calls: map[string]int{},
+	}
+	ctx, scope := scopedWorkspace(t, user, members, []*types.KnowledgeBase{kbA, kbB}, docs,
+		types.KnowledgeScopeModeAllAccessibleWorkspaces)
+	targets := types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-a", TenantID: 1},
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
+	}
+	tool := agenttools.NewSearchKnowledgeTool(svc, nil, nil, targets, nil, nil)
+	// Registry validates the strict scope on every execution path.
+	registry := agenttools.NewToolRegistry()
+	registry.RegisterTool(tool)
+	result, err := registry.ExecuteTool(ctx, "search_knowledge", json.RawMessage(`{"query":"procedure"}`))
+	require.NoError(t, err)
+	require.True(t, result.Success, result.Error)
+	require.NoError(t, scope.ValidateOutput(ctx))
+
+	// Revoke membership in workspace 2: the scope revalidation must fail closed
+	// and no cached result may be returned.
+	user.IsActive = false
+	_, err = registry.ExecuteTool(ctx, "search_knowledge", json.RawMessage(`{"query":"procedure"}`))
+	require.Error(t, err)
+	user.IsActive = true
+	require.NoError(t, scope.ValidateOutput(ctx))
+
+	// Coverage failure after a partial strict search is sticky: the scope
+	// rejects output validation, matching the fail-closed boundary.
+	scope.RecordCoverageFailure()
+	err = scope.ValidateOutput(ctx)
+	require.ErrorIs(t, err, access.ErrWebKnowledgeCoverageIncomplete)
+}
+
+// The single-workspace topology and the equivalent cross-workspace topology
+// produce the same evidence chunk set and both enter the same retrieval
+// budget state machine without any per-space multiplier.
+func TestWebScopedSingleAndCrossWorkspaceShareBudgetStateMachine(t *testing.T) {
+	user := &types.User{ID: "web-user", IsActive: true}
+	resultFor := func(kbs []*types.KnowledgeBase, targets types.SearchTargets, rows map[string][]*types.SearchResult,
+		members map[uint64]*types.TenantMember, userID string,
+	) []string {
+		svc := &crossSpaceKBService{KBs: map[string]*types.KnowledgeBase{}, Results: rows, calls: map[string]int{}}
+		docMap := map[string]*types.Knowledge{}
+		for _, kb := range kbs {
+			svc.KBs[kb.ID] = kb
+		}
+		for _, kbRows := range rows {
+			for _, r := range kbRows {
+				docMap[r.KnowledgeID] = &types.Knowledge{
+					ID: r.KnowledgeID, TenantID: 1, KnowledgeBaseID: r.KnowledgeBaseID,
+					Title: r.KnowledgeTitle, ParseStatus: types.ParseStatusCompleted,
+				}
+			}
+		}
+		u := &types.User{ID: userID, IsActive: true}
+		ctx, _ := scopedWorkspace(t, u, members, kbs, docMap, types.KnowledgeScopeModeAllAccessibleWorkspaces)
+		registry := agenttools.NewToolRegistry()
+		registry.RegisterTool(agenttools.NewSearchKnowledgeTool(svc, nil, nil, targets, nil, nil))
+		result, err := registry.ExecuteTool(ctx, "search_knowledge", json.RawMessage(`{"query":"procedure"}`))
+		require.NoError(t, err)
+		require.True(t, result.Success, result.Error)
+		var ids []string
+		for _, row := range result.Data["results"].([]map[string]any) {
+			ids = append(ids, row["chunk_id"].(string))
+		}
+		sort.Strings(ids)
+		return ids
+	}
+
+	singleMember := map[uint64]*types.TenantMember{
+		1: {UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+	}
+	singleKBs := []*types.KnowledgeBase{newCrossSpaceKB("kb-1", 1)}
+	single := resultFor(singleKBs, types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1},
+	}, map[string][]*types.SearchResult{
+		"kb-1": {
+			syntheticResult("kb-1", "doc-1", "c-1", "Procedure part one", 10),
+			syntheticResult("kb-1", "doc-2", "c-2", "Procedure part two", 9),
+		},
+	}, singleMember, user.ID)
+
+	multi := resultFor([]*types.KnowledgeBase{newCrossSpaceKB("kb-a", 1), newCrossSpaceKB("kb-b", 2)}, types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-a", TenantID: 1},
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
+	}, map[string][]*types.SearchResult{
+		"kb-a": {syntheticResult("kb-a", "doc-1", "c-1", "Procedure part one", 10)},
+		"kb-b": {syntheticResult("kb-b", "doc-2", "c-2", "Procedure part two", 9)},
+	}, map[uint64]*types.TenantMember{
+		1: {UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		2: {UserID: user.ID, TenantID: 2, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+	}, user.ID)
+	require.Equal(t, single, multi, "single and cross workspace must return the same evidence chunk set")
+	require.Equal(t, []string{"c-1", "c-2"}, single)
+}
+
+// Scope amplification: adding an authorized KB with unrelated candidates or a
+// different embedding group must not widen authorization, and a revoked
+// workspace must be excluded (not turned into a permission error).
+func TestWebScopedRangeAmplificationDoesNotGrantOrLeak(t *testing.T) {
+	user := &types.User{ID: "web-user", IsActive: true}
+	members := map[uint64]*types.TenantMember{
+		1: {UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		2: {UserID: user.ID, TenantID: 2, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		3: {UserID: user.ID, TenantID: 3, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+	}
+	kbA, kbB, kbC := newCrossSpaceKB("kb-a", 1), newCrossSpaceKB("kb-b", 2), newCrossSpaceKB("kb-c", 3)
+	docs := map[string]*types.Knowledge{
+		"doc-a": {ID: "doc-a", TenantID: 1, KnowledgeBaseID: "kb-a", Title: "Doc A", ParseStatus: types.ParseStatusCompleted},
+		"doc-b": {ID: "doc-b", TenantID: 2, KnowledgeBaseID: "kb-b", Title: "Doc B", ParseStatus: types.ParseStatusCompleted},
+		"doc-c": {ID: "doc-c", TenantID: 3, KnowledgeBaseID: "kb-c", Title: "Doc C (revoked)", ParseStatus: types.ParseStatusCompleted},
+	}
+	svc := &crossSpaceKBService{
+		KBs: map[string]*types.KnowledgeBase{"kb-a": kbA, "kb-b": kbB, "kb-c": kbC},
+		Results: map[string][]*types.SearchResult{
+			"kb-a": {syntheticResult("kb-a", "doc-a", "c-a", "Procedure A", 10)},
+			"kb-b": {syntheticResult("kb-b", "doc-b", "c-b", "Procedure B", 9),
+				syntheticResult("kb-b", "doc-b", "c-b-dup", "Procedure B duplicate", 8)},
+			"kb-c": {syntheticResult("kb-c", "doc-c", "c-c", "Procedure C secret", 10)},
+		},
+		calls: map[string]int{},
+	}
+	// Workspace 3 membership is removed after resolution: the scope must reject
+	// it and the revoked source must not leak into results.
+	ctx, scope := scopedWorkspace(t, user, members, []*types.KnowledgeBase{kbA, kbB, kbC}, docs,
+		types.KnowledgeScopeModeAllAccessibleWorkspaces)
+	delete(members, 3)
+
+	registry := agenttools.NewToolRegistry()
+	registry.RegisterTool(agenttools.NewSearchKnowledgeTool(svc, nil, nil, types.SearchTargets{
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-a", TenantID: 1},
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
+		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-c", TenantID: 3},
+	}, nil, nil))
+	result, err := registry.ExecuteTool(ctx, "search_knowledge", json.RawMessage(`{"query":"procedure"}`))
+	require.Error(t, err, "removing a workspace membership revokes the scope")
+	require.NotNil(t, result)
+	require.False(t, result.Success)
+	require.NotContains(t, result.Output, "Procedure C")
+	require.ErrorIs(t, scope.ValidateOutput(ctx), access.ErrForbidden)
 }

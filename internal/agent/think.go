@@ -30,6 +30,11 @@ type streamLLMResult struct {
 	Usage              *types.TokenUsage
 	FinishReason       string // actual finish_reason from LLM (captured from last stream chunk)
 	StreamError        string // error message from stream (e.g., timeout), kept separate from Content
+	// TerminalObserved records that the provider itself delivered a terminal
+	// chunk (Done=true or a non-empty finish reason) before the stream closed.
+	// A channel closed by ctx cancellation without this marker only carried
+	// partial text, so callers must not treat it as a completed answer.
+	TerminalObserved bool
 }
 
 // streamLLMToEventBus streams LLM response through EventBus (generic method)
@@ -130,6 +135,10 @@ func (e *AgentEngine) streamLLMToEventBus(
 			result.ToolCalls = chunk.ToolCalls
 		}
 
+		if chunk.Done || chunk.FinishReason != "" {
+			result.TerminalObserved = true
+		}
+
 		if chunk.Usage != nil {
 			result.Usage = chunk.Usage
 		}
@@ -190,6 +199,13 @@ func (e *AgentEngine) streamLLMToEventBus(
 	if result.StreamError == "" && result.FinishReason == types.FinishReasonIncomplete {
 		result.StreamError = types.StreamEndedEarlyError
 	}
+	// A stream whose channel was closed by ctx cancellation or a stage deadline
+	// without a provider terminal chunk (Done or a finish reason) is partial,
+	// not a completed response. Guarded chat adapters close their channel on
+	// ctx.Done() and do not synthesize an error chunk.
+	if result.StreamError == "" && !result.TerminalObserved && ctx.Err() != nil {
+		result.StreamError = ctx.Err().Error()
+	}
 
 	// Stream diagnostic summary: helps identify non-streaming patterns
 	streamDuration := time.Duration(0)
@@ -208,6 +224,10 @@ func (e *AgentEngine) streamLLMToEventBus(
 	// preamble stand in as the final answer while a 30 KB write_sandbox_file
 	// call was silently dropped.
 	if result.StreamError != "" {
+		if ctxErr := ctx.Err(); ctxErr != nil && !result.TerminalObserved &&
+			result.StreamError == ctxErr.Error() {
+			return result, fmt.Errorf("LLM stream error: %w", ctxErr)
+		}
 		return result, fmt.Errorf("LLM stream error: %s", result.StreamError)
 	}
 
