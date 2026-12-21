@@ -13,7 +13,7 @@ import (
 )
 
 func TestWikiNativeChannelObservationGenuineSourceAndBinding(t *testing.T) {
-	for _, mode := range []string{"current", "config", "status", "config_blob", "oversize", "cumulative", "growth", "dependency", "cancel", "foreign_owner", "expired", "unsupported_personal", "unsupported_connector"} {
+	for _, mode := range []string{"current", "config", "status", "config_blob", "oversize", "cumulative", "growth", "dependency", "cancel", "cancel_before", "cancel_dependency", "foreign_owner", "expired", "unsupported_personal", "unsupported_connector"} {
 		t.Run(mode, func(t *testing.T) {
 			_, repo, page, _ := assetWikiRevokedBrowserFixtureParent(t, false, false)
 			ctx := repository.WithWikiInteractiveRead(documentaccess.Web("A", 1))
@@ -28,8 +28,11 @@ func TestWikiNativeChannelObservationGenuineSourceAndBinding(t *testing.T) {
 				require.ErrorIs(t, err, repository.ErrWikiMCPInputsChanged)
 			case "dependency":
 				require.ErrorIs(t, err, repository.WikiNativeChannelDependencyForTest)
-			case "cancel":
+			case "cancel", "cancel_before":
 				require.ErrorIs(t, err, context.Canceled)
+			case "cancel_dependency":
+				require.ErrorIs(t, err, context.Canceled)
+				require.ErrorIs(t, err, repository.WikiNativeChannelDependencyForTest)
 			case "oversize", "cumulative":
 				var budget *types.WikiMetadataReadBudgetError
 				require.ErrorAs(t, err, &budget)
