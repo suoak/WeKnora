@@ -136,9 +136,9 @@ func (c *nativeEnabledDocumentComposition) AuthorizeNativeEnabledOriginalDocumen
 }
 
 type nativeEnabledOriginalGrant struct {
-	policy     *DocumentReadPolicy
-	kb, doc    string
-	obs        types.NativeEnabledDocumentObservation
+	policy  *DocumentReadPolicy
+	kb, doc string
+	obs     types.NativeEnabledDocumentObservation
 }
 
 func (g *nativeEnabledOriginalGrant) PlainObservation() types.NativeEnabledDocumentObservation {

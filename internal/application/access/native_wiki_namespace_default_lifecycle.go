@@ -50,15 +50,15 @@ type nativeEnabledReleasedCall struct {
 }
 
 type nativeEnabledKBFlagsState struct {
-	set                     bool
+	set                        bool
 	clocks, documents, entries bool
 }
 type nativeEnabledClockRecordState struct {
-	set, consumed                          bool
-	record                                 types.NativeEnabledD1KBClockRecord
-	fenced                                 bool
-	ordinal                                uint64
-	header                                 types.NativeWikiNamespaceD1Header
+	set, consumed bool
+	record        types.NativeEnabledD1KBClockRecord
+	fenced        bool
+	ordinal       uint64
+	header        types.NativeWikiNamespaceD1Header
 }
 type nativeDefaultNamespaceRead struct {
 	depth                      int

@@ -28,7 +28,7 @@ func enabledKBOptionsFixture(t *testing.T) (*nativeA0Pool, *NativeWikiNamespaceA
 func TestEnabledKBOptionsBinding(t *testing.T) {
 	p, c, ts := enabledKBOptionsFixture(t)
 	gate := types.NativeEnabledKBScanOptions{Clocks: true, Documents: true, Entries: true,
-		Clock: types.NativeEnabledD1KBClockRecord{Count: 1, MaxRowBytes: 8, TotalBytes: 8},
+		Clock:    types.NativeEnabledD1KBClockRecord{Count: 1, MaxRowBytes: 8, TotalBytes: 8},
 		Addition: types.NativeEnabledD1KBClockRecord{Count: 1, MaxRowBytes: 8, TotalBytes: 8}}
 	require.NoError(t, p.enabledKBOptionsLocked(c, gate, ts))
 	// Replay of the consumed records is refused before any material.

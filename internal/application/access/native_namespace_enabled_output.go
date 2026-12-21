@@ -171,7 +171,6 @@ func (s *nativeEnabledGrantSink) retireKey() {
 	s.mu.Unlock()
 }
 
-
 // originalEnabledOutput returns the original context's output boundary
 // object, or nil when this is a direct service caller without one.
 func originalEnabledOutput(ctx context.Context) *documentReadOutput {
@@ -215,12 +214,12 @@ type nativeEnabledRetainedToken struct{ _ byte }
 // finalizer can never snapshot the check before both observations are
 // committed. State flags are atomic and guard against reuse/panic paths.
 type nativeEnabledPreparedRetained struct {
-	grant     NativeEnabledOriginalRetain
-	ctx       context.Context
-	release   func()
+	grant      NativeEnabledOriginalRetain
+	ctx        context.Context
+	release    func()
 	committing atomic.Bool
-	published atomic.Bool
-	consumed  atomic.Bool
+	published  atomic.Bool
+	consumed   atomic.Bool
 }
 
 // PrepareNativeEnabledRetainedOutput validates the fresh original-root grant
