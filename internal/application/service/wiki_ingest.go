@@ -3418,7 +3418,7 @@ func (s *wikiIngestService) generateWithTemplateResult(
 		checkpoint := s.wikiModelCheckpoint(ctx, chatModel.GetModelID(), purpose, requestKey)
 		var recovery physicalcall.Metadata
 		physicalcall.ApplySourceRecovery(ctx, &recovery)
-		if recovery.RecoveryPlanID != "" && wikiModelStagePurpose(purpose) {
+		if recovery.RecoveryPlanID != "" && wikiRecoveryModelStagePurpose(purpose) {
 			if checkpoint == nil || checkpoint.durableBase == "" {
 				return wikiTemplateResult{}, repository.ErrWikiCheckpointUnavailable
 			}
@@ -3643,7 +3643,7 @@ func (s *wikiIngestService) generateWithTemplateResult(
 	pageCheckpoint, checkpointPage := ctx.Value(wikiCheckpointPageKey{}).(wikiCheckpointPage)
 	var recoveryScope physicalcall.Metadata
 	physicalcall.ApplySourceRecovery(ctx, &recoveryScope)
-	recoveryMapStage := recoveryScope.RecoveryPlanID != "" && wikiModelStagePurpose(purpose)
+	recoveryMapStage := recoveryScope.RecoveryPlanID != "" && wikiRecoveryModelStagePurpose(purpose)
 	// The durable checkpoint owns cross-worker coalescing for eligible pages.
 	// Sharing the legacy singleflight value would omit the second caller's
 	// publication receipt and could mix otherwise-identical prompts from

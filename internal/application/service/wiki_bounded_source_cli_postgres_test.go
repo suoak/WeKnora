@@ -10,12 +10,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/agent"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
@@ -285,7 +288,15 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 					"SOFT_DELETED_SECRET",
 				},
 			}
+			var providerCalls atomic.Int64
+			var truncateResponse atomic.Bool
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				providerCalls.Add(1)
+				if truncateResponse.Load() {
+					w.Header().Set("Content-Length", "1024")
+					_, _ = io.WriteString(w, `{"content":"incomplete`)
+					return
+				}
 				raw, readErr := io.ReadAll(r.Body)
 				if readErr != nil {
 					http.Error(w, readErr.Error(), 500)
@@ -521,6 +532,13 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				)
 				require.Positive(t, calls)
 				require.LessOrEqual(t, calls, int64(16))
+				var taxonomyCalls int64
+				require.NoError(t, db.Table("physical_model_calls").
+					Where("metadata->>'recovery_plan_id'=? AND metadata->>'map_stage_receipt_key'<>''",
+						staged.Plan.PlanID).
+					Where("metadata->>'prompt_version'=?", physicalDigest(agent.WikiTaxonomyPlanPrompt)).
+					Count(&taxonomyCalls).Error)
+				require.EqualValues(t, 1, taxonomyCalls, "archive retry must reuse the persisted taxonomy answer")
 				current, readErr := repository.ReadWikiProcessingBlock(ctx, repo, kb)
 				require.NoError(t, readErr)
 				require.Equal(t, block, current, "source plan must never clear or rotate the KB block")
@@ -586,7 +604,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			require.Empty(t, model.forbiddenHits)
 			// Revoke authority AFTER a real CLI apply. No mutation may reach a
 			// model or claim another source, even with a real persisted plan ID.
-			for _, race := range []string{"source", "epoch", "claim", "op", "block", "hold"} {
+			for _, race := range []string{"source", "epoch", "claim", "op", "block", "unknown", "hold"} {
 				negative := uuid.NewString()
 				addTarget(negative)
 				payload, _ := json.Marshal(WikiPendingOp{Op: WikiOpIngest, KnowledgeID: negative, Attempt: 1})
@@ -662,9 +680,22 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
  (tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at) VALUES(1,?,?,?,?,?)`,
 						prefix+"2", uuid.NewString(), negative, 1, time.Now().UTC()).Error)
 				}
+				beforeProviderCalls := providerCalls.Load()
+				truncateResponse.Store(race == "unknown")
 				var before types.TaskPendingOp
 				require.NoError(t, db.Where("id=?", op.ID).Take(&before).Error)
-				require.Error(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(queued.Type, queued.Payload)), race)
+				processErr := svc.ProcessWikiIngest(ctx, asynq.NewTask(queued.Type, queued.Payload))
+				require.Error(t, processErr, race)
+				truncateResponse.Store(false)
+				if race == "unknown" {
+					require.ErrorIs(t, processErr, physicalcall.ErrOutcomeUnknown)
+					require.Equal(t, beforeProviderCalls+1, providerCalls.Load(), "unknown HTTP cannot be sent again")
+					require.NoError(t, inspector.ArchiveTask(types.QueueWiki, receipt.TaskID))
+					output, err = invoke(negative, "-rearm-archived-task", receipt.TaskID)
+					require.Error(t, err, string(output))
+					require.Error(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(queued.Type, queued.Payload)))
+					require.Equal(t, beforeProviderCalls+1, providerCalls.Load(), "no automatic replay after archive")
+				}
 				var retained types.TaskPendingOp
 				require.NoError(t, db.Where("id=?", op.ID).Take(&retained).Error)
 				require.Equal(
@@ -685,7 +716,15 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 						Count(&calls).
 						Error,
 				)
-				require.Zero(t, calls, race+" must fail before model admission")
+				if race == "unknown" {
+					require.EqualValues(t, 1, calls, "retain the unresolved physical attempt and its budget")
+					var doc types.Knowledge
+					require.NoError(t, db.Where("id=?", negative).Take(&doc).Error)
+					require.Equal(t, types.ParseStatusFinalizing, doc.ParseStatus)
+					require.Equal(t, 1, doc.PendingSubtasksCount)
+				} else {
+					require.Zero(t, calls, race+" must fail before model admission")
+				}
 			}
 			// A newly reviewed manifest cannot override a retained page/source hold.
 			raw, _ = json.Marshal(

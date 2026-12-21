@@ -9,8 +9,10 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/agent"
+	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -42,6 +44,20 @@ func (s *wikiIngestService) planBatchTaxonomy(
 	items := collectTaxonomyItems(slugUpdates)
 	if len(items) == 0 {
 		return nil
+	}
+	var recovery physicalcall.Metadata
+	physicalcall.ApplySourceRecovery(ctx, &recovery)
+	if recovery.RecoveryPlanID != "" {
+		// Taxonomy consumes Map outputs as well as the current folder pool.
+		// Carry every actual Map input into its protected result receipt;
+		// neither the planner's chosen slugs nor its answer grant authority.
+		var inputs []*repository.WikiInputTrace
+		for _, updates := range slugUpdates {
+			for _, update := range updates {
+				inputs = append(inputs, update.InputTrace)
+			}
+		}
+		ctx = repository.MergeWikiInputTraces(ctx, inputs...)
 	}
 
 	// Existing folders anchor reuse. Errors (e.g. a dialect without the query)

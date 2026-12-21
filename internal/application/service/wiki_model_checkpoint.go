@@ -36,15 +36,23 @@ func wikiModelStagePurpose(purpose string) bool {
 	}
 }
 
+func wikiRecoveryModelStagePurpose(purpose string) bool {
+	return wikiModelStagePurpose(purpose) || purpose == "wiki_taxonomy_plan"
+}
+
 func (s *wikiIngestService) wikiModelCheckpoint(
 	ctx context.Context, modelID, purpose, requestKey string,
 ) *wikiModelCheckpoint {
 	if s.redisClient == nil || s.modelService == nil || ctx.Err() != nil {
 		return nil
 	}
-	// Cache only source-derived map stages. Page rewrites, directory changes
-	// and other operations still run against their fresh page dependencies.
-	if !wikiModelStagePurpose(purpose) {
+	var recovery physicalcall.Metadata
+	physicalcall.ApplySourceRecovery(ctx, &recovery)
+	// Ordinary caches remain Map-only. A reviewed recovery also persists the
+	// exact taxonomy answer before Reduce; a later finalize conflict must not
+	// send that paid request again. Page rewrites retain their own checkpoints.
+	if !wikiModelStagePurpose(purpose) &&
+		(recovery.RecoveryPlanID == "" || !wikiRecoveryModelStagePurpose(purpose)) {
 		return nil
 	}
 	tenant, kb, inputs, ok := repository.WikiModelCheckpointScope(ctx)
@@ -83,8 +91,6 @@ func (s *wikiIngestService) wikiModelCheckpoint(
 			return repository.WikiModelCheckpointReady(fresh, pages.repo, kb, inputs)
 		},
 	}
-	var recovery physicalcall.Metadata
-	physicalcall.ApplySourceRecovery(ctx, &recovery)
 	if recovery.RecoveryPlanID != "" {
 		// Bind the exact rendered request and resolved model. The repository
 		// separately saves and restores the complete actual input receipt;
@@ -92,6 +98,12 @@ func (s *wikiIngestService) wikiModelCheckpoint(
 		checkpoint.durableBase = physicalDigest([]any{
 			"wiki-model-stage-v1", tenant, kb, modelID, config, purpose, requestKey,
 		})
+		if purpose == "wiki_taxonomy_plan" {
+			checkpoint.durableBase = physicalDigest([]any{
+				"wiki-recovery-taxonomy-v1", checkpoint.durableBase,
+				recovery.RecoveryPlanID, recovery.RecoveryKnowledgeID, recovery.RecoverySourceVersion,
+			})
+		}
 		checkpoint.pages = pages
 	}
 	return checkpoint
@@ -121,6 +133,14 @@ func validWikiModelStageResult(purpose string, result wikiTemplateResult, maxByt
 			Merges map[string]string `json:"merges"`
 		}
 		return json.Unmarshal([]byte(cleanLLMJSON(result.Content)), &parsed) == nil && parsed.Merges != nil
+	case "wiki_taxonomy_plan":
+		var parsed struct {
+			Assignments []struct {
+				Slug string   `json:"slug"`
+				Path []string `json:"path"`
+			} `json:"assignments"`
+		}
+		return json.Unmarshal([]byte(cleanLLMJSON(result.Content)), &parsed) == nil && parsed.Assignments != nil
 	default:
 		return false
 	}
