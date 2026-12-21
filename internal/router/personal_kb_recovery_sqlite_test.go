@@ -24,9 +24,11 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-var personalKBTemplateOnce sync.Once
-var personalKBTemplatePath string
-var personalKBTemplateErr error
+var (
+	personalKBTemplateOnce sync.Once
+	personalKBTemplatePath string
+	personalKBTemplateErr  error
+)
 
 func personalKBMigrationTemplate() (string, error) {
 	personalKBTemplateOnce.Do(func() {

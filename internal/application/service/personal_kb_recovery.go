@@ -58,7 +58,9 @@ func lockPersonalKBTenant(tx *gorm.DB, tenant uint64) error {
 	return nil
 }
 
-func personalKBBuildManifest(q *personalKBQualification, evidence map[string]personalDocumentEvidence) ([]personalKBDocManifest, error) {
+func personalKBBuildManifest(
+	q *personalKBQualification, evidence map[string]personalDocumentEvidence,
+) ([]personalKBDocManifest, error) {
 	out := make([]personalKBDocManifest, 0, len(q.Documents))
 	for i := range q.Documents {
 		doc := &q.Documents[i]
@@ -198,14 +200,16 @@ func (s *AssetLifecycleService) PersonalKBTrash(
 			if err != nil {
 				return err
 			}
-			if previous.KBID != request.KnowledgeBaseID || previous.ActorID != principal.ID || previous.RequestHash != hash {
+			if previous.KBID != request.KnowledgeBaseID || previous.ActorID != principal.ID ||
+				previous.RequestHash != hash {
 				return journal.ErrReplayMismatch
 			}
 			replayAllowDeleted := previous.Status == "trashed" || previous.Status == "restoring"
 			if previous.Status != "trashed" && previous.Status != "restoring" && previous.Status != "restored" {
 				return journal.ErrConflict
 			}
-			replayOwner, err := s.qualifyPersonalKBOwner(ctx, tx, principal.ID, previous.KBID, false, replayAllowDeleted)
+			replayOwner, err := s.qualifyPersonalKBOwner(
+				ctx, tx, principal.ID, previous.KBID, false, replayAllowDeleted)
 			if err != nil {
 				return err
 			}
@@ -261,7 +265,8 @@ func (s *AssetLifecycleService) PersonalKBTrash(
 			if err != nil {
 				return err
 			}
-			if previous.KBID != request.KnowledgeBaseID || previous.ActorID != principal.ID || previous.RequestHash != hash {
+			if previous.KBID != request.KnowledgeBaseID || previous.ActorID != principal.ID ||
+				previous.RequestHash != hash {
 				return journal.ErrReplayMismatch
 			}
 			replayAllowDeleted := previous.Status == "trashed" || previous.Status == "restoring"
@@ -408,7 +413,8 @@ func (s *AssetLifecycleService) PersonalKBTrash(
 				UpdatedAt time.Time
 				Token     string
 			}
-			if err := tx.Raw("SELECT updated_at,CAST(updated_at AS TEXT) AS token FROM knowledge_bases WHERE id=? AND tenant_id=?",
+			if err := tx.Raw(
+				"SELECT updated_at,CAST(updated_at AS TEXT) AS token FROM knowledge_bases WHERE id=? AND tenant_id=?",
 				q.KnowledgeBaseID, q.Base.TenantID).Scan(&token).Error; err != nil {
 				return err
 			}
@@ -713,7 +719,8 @@ func (s *AssetLifecycleService) PersonalKBRecycleList(
 		return nil, access.ErrForbidden
 	}
 	var memberCount int64
-	if err := s.db.WithContext(ctx).Unscoped().Table("tenant_members").Where("tenant_id=?", caller.TenantID).Count(&memberCount).Error; err != nil {
+	if err := s.db.WithContext(ctx).Unscoped().Table("tenant_members").Where("tenant_id=?", caller.TenantID).
+		Count(&memberCount).Error; err != nil {
 		return nil, err
 	}
 	if memberCount != 1 {
@@ -727,7 +734,8 @@ func (s *AssetLifecycleService) PersonalKBRecycleList(
 	}
 	base := s.db.WithContext(ctx).Table("knowledge_base_trash_records r").
 		Joins("JOIN knowledge_bases kb ON kb.id=r.knowledge_base_id AND kb.tenant_id=r.tenant_id").
-		Where("r.restored_at IS NULL AND kb.deleted_at IS NOT NULL AND kb.tenant_id=? AND r.actor_id=?", caller.TenantID, principal.ID)
+		Where("r.restored_at IS NULL AND kb.deleted_at IS NOT NULL AND kb.tenant_id=? AND r.actor_id=?",
+			caller.TenantID, principal.ID)
 	var total int64
 	if err := base.Count(&total).Error; err != nil {
 		return nil, err
@@ -743,8 +751,10 @@ func (s *AssetLifecycleService) PersonalKBRecycleList(
 		DocumentCount   int
 		Status          string
 	}
-	if err := base.Select("r.id,r.knowledge_base_id,r.tenant_id,kb.name,r.reason,r.trashed_at,r.restored_at,r.document_count,r.status").
-		Order("r.trashed_at DESC,r.id").Offset((page - 1) * pageSize).Limit(pageSize).Scan(&rows).Error; err != nil {
+	if err := base.Select("r.id,r.knowledge_base_id,r.tenant_id,kb.name,r.reason," +
+		"r.trashed_at,r.restored_at,r.document_count,r.status").
+		Order("r.trashed_at DESC,r.id").Offset((page - 1) * pageSize).Limit(pageSize).
+		Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	items := make([]PersonalKBRecoveryEntry, 0, len(rows))
@@ -779,7 +789,8 @@ func (s *AssetLifecycleService) PersonalKBRecycleHint(
 				return false, 0, nil
 			}
 		}
-		if errors.Is(err, access.ErrUnauthorized) || errors.Is(err, access.ErrForbidden) || errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, access.ErrUnauthorized) || errors.Is(err, access.ErrForbidden) ||
+			errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, 0, nil
 		}
 		return false, 0, err
@@ -812,7 +823,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 	}
 	var pre personalKBRestoreRecord
 	if err := s.db.WithContext(ctx).Table("knowledge_base_trash_records").
-		Select("id,tenant_id,knowledge_base_id,actor_id,status,document_count,snapshot,manifest,manifest_digest,grant_id,kb_updated_at,trashed_at,restored_at").
+		Select("id,tenant_id,knowledge_base_id,actor_id,status,document_count,snapshot,manifest,"+
+			"manifest_digest,grant_id,kb_updated_at,trashed_at,restored_at").
 		Where("id=?", request.RecordID).Take(&pre).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, access.ErrForbidden
@@ -824,10 +836,14 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 			if pre.ActorID != principal.ID || caller.TenantID != pre.TenantID {
 				return nil, access.ErrForbidden
 			}
-			if _, err := s.qualifyPersonalKBOwner(ctx, s.db.WithContext(ctx), principal.ID, pre.KnowledgeBaseID, false, false); err != nil {
+			if _, err := s.qualifyPersonalKBOwner(
+				ctx, s.db.WithContext(ctx), principal.ID, pre.KnowledgeBaseID, false, false); err != nil {
 				return nil, err
 			}
-			return &PersonalKBOperationResult{KnowledgeBaseID: pre.KnowledgeBaseID, RecordID: pre.ID, Status: "restored", DocumentCount: pre.DocumentCount}, nil
+			return &PersonalKBOperationResult{
+				KnowledgeBaseID: pre.KnowledgeBaseID, RecordID: pre.ID,
+				Status: "restored", DocumentCount: pre.DocumentCount,
+			}, nil
 		}
 		return nil, access.ErrForbidden
 	}
@@ -835,7 +851,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 	if err != nil {
 		return nil, err
 	}
-	if err := s.personalKRRestoreReplayCheck(ctx, pre.TenantID, pre.KnowledgeBaseID, pre.ActorID, pre.TrashedAt, principal.ID); err != nil {
+	if err := s.personalKRRestoreReplayCheck(
+		ctx, pre.TenantID, pre.KnowledgeBaseID, pre.ActorID, pre.TrashedAt, principal.ID); err != nil {
 		return nil, err
 	}
 	var manifest []personalKBDocManifest
@@ -851,7 +868,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 		return nil, recycle.ErrIncomplete
 	}
 	if snapshot.Base.TenantID != pre.TenantID || snapshot.Base.KnowledgeBaseID != pre.KnowledgeBaseID ||
-		snapshot.Base.OwnerID != pre.ActorID || len(snapshot.Documents) != len(manifest) || len(manifest) != pre.DocumentCount ||
+		snapshot.Base.OwnerID != pre.ActorID || len(snapshot.Documents) != len(manifest) ||
+		len(manifest) != pre.DocumentCount ||
 		(!pre.KBUpdatedAt.IsZero() && !snapshot.KBUpdated.Equal(pre.KBUpdatedAt)) {
 		return nil, recycle.ErrIncomplete
 	}
@@ -870,7 +888,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 	// visibility before Phase C publishes atomically.
 	restoreActor := principal.ID
 	restoreAdmin := false
-	if adminID, ok, adminErr := livePersonalKBRestoreAdmin(ctx, s.db.WithContext(ctx)); adminErr == nil && ok && adminID == principal.ID {
+	if adminID, ok, adminErr := livePersonalKBRestoreAdmin(
+		ctx, s.db.WithContext(ctx)); adminErr == nil && ok && adminID == principal.ID {
 		restoreAdmin = true
 	}
 	alreadyRestored := false
@@ -912,7 +931,10 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 		if record.Status == "trashed" {
 			if err := tx.Table("knowledge_base_trash_records").
 				Where("id=? AND tenant_id=? AND status='trashed' AND restored_at IS NULL", pre.ID, pre.TenantID).
-				Updates(map[string]any{"status": "restoring", "restoring_at": time.Now().UTC().Truncate(time.Microsecond)}).Error; err != nil {
+				Updates(map[string]any{
+					"status":       "restoring",
+					"restoring_at": time.Now().UTC().Truncate(time.Microsecond),
+				}).Error; err != nil {
 				return err
 			}
 			enteredRestoring = true
@@ -949,7 +971,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 				EnterpriseRestoreAdministrator: restoreAdmin || window == assetlifecycle.AdminWindow,
 			}
 			if _, err := store.BeginRestore(proofCtx, command); err != nil {
-				return fmt.Errorf("begin restore doc=%s version=%d state=%s: %w", link.KnowledgeID, life.Version, life.State, err)
+				return fmt.Errorf("begin restore doc=%s version=%d state=%s: %w",
+					link.KnowledgeID, life.Version, life.State, err)
 			}
 		}
 		if enteredRestoring {
@@ -965,7 +988,10 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 		return nil, err
 	}
 	if alreadyRestored {
-		return &PersonalKBOperationResult{KnowledgeBaseID: pre.KnowledgeBaseID, RecordID: pre.ID, Status: "restored", DocumentCount: pre.DocumentCount}, nil
+		return &PersonalKBOperationResult{
+			KnowledgeBaseID: pre.KnowledgeBaseID, RecordID: pre.ID,
+			Status: "restored", DocumentCount: pre.DocumentCount,
+		}, nil
 	}
 	// Phase B: bounded preflight verification outside final DB lock. This reads
 	// the exact persisted snapshot/manifest and rechecks provider bytes and
@@ -981,7 +1007,10 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 		return nil, s.personalRestoreFailure(err)
 	}
 	// Phase C: final atomic transaction.
-	result := &PersonalKBOperationResult{KnowledgeBaseID: pre.KnowledgeBaseID, RecordID: pre.ID, Status: "restoring", DocumentCount: pre.DocumentCount}
+	result := &PersonalKBOperationResult{
+		KnowledgeBaseID: pre.KnowledgeBaseID, RecordID: pre.ID,
+		Status: "restoring", DocumentCount: pre.DocumentCount,
+	}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockPersonalKBTenant(tx, pre.TenantID); err != nil {
 			return err
@@ -1011,7 +1040,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 			result.Status = "restored"
 			return nil
 		}
-		if record.Status != "restoring" || record.KnowledgeBaseID != pre.KnowledgeBaseID || record.TenantID != pre.TenantID {
+		if record.Status != "restoring" || record.KnowledgeBaseID != pre.KnowledgeBaseID ||
+			record.TenantID != pre.TenantID {
 			return fmt.Errorf("%w: restore record state %s", journal.ErrConflict, record.Status)
 		}
 		// Recheck the original owner's current personal qualification. Revoking
@@ -1031,7 +1061,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 			return fmt.Errorf("%w: restore kb lookup: %v", journal.ErrConflict, err)
 		}
 		if kb.DeletedAt == nil || (!snapshot.KBUpdated.IsZero() && !kb.UpdatedAt.Equal(snapshot.KBUpdated)) {
-			return fmt.Errorf("%w: restore kb state deleted=%v updated=%v snapshot=%v", journal.ErrConflict, kb.DeletedAt != nil, kb.UpdatedAt, snapshot.KBUpdated)
+			return fmt.Errorf("%w: restore kb state deleted=%v updated=%v snapshot=%v",
+				journal.ErrConflict, kb.DeletedAt != nil, kb.UpdatedAt, snapshot.KBUpdated)
 		}
 		links := map[string]string{}
 		var linkRows []struct {
@@ -1091,10 +1122,12 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 				row.ParseStatus != doc.ParseStatus || row.EnableStatus != doc.EnableStatus ||
 				!strings.EqualFold(row.Channel, doc.Channel) ||
 				!samePersonalJSON(row.Metadata, doc.Metadata) {
-				return fmt.Errorf("%w: restore doc drift %s row=%v doc=%v", journal.ErrConflict, doc.ID, row.UpdatedAt, doc.UpdatedAt)
+				return fmt.Errorf("%w: restore doc drift %s row=%v doc=%v",
+					journal.ErrConflict, doc.ID, row.UpdatedAt, doc.UpdatedAt)
 			}
 			var life journal.Record
-			if err := tx.Table("knowledge_asset_lifecycles").Where("tenant_id=? AND knowledge_id=?", pre.TenantID, doc.ID).
+			if err := tx.Table("knowledge_asset_lifecycles").
+				Where("tenant_id=? AND knowledge_id=?", pre.TenantID, doc.ID).
 				Take(&life).Error; err != nil {
 				return err
 			}
@@ -1108,7 +1141,8 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 				return err
 			}
 			receipts := preRoute[doc.ID].Resources
-			if err := verifyPersonalRestoreLocked(tx, pre.TenantID, pre.KnowledgeBaseID, doc.ID, receipts, doc.ResourceFingerprint); err != nil {
+			if err := verifyPersonalRestoreLocked(
+				tx, pre.TenantID, pre.KnowledgeBaseID, doc.ID, receipts, doc.ResourceFingerprint); err != nil {
 				return err
 			}
 			if err := grant.Require(proofCtx, types.ResourceRestore, []access.ResourceRef{ref}); err != nil {
@@ -1139,11 +1173,13 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 			} else if life.State != assetlifecycle.Restoring {
 				return journal.ErrConflict
 			}
-			if _, err := authorizer.AuthorizeBatch(proofCtx, types.ResourceRestore, []access.ResourceRef{ref}); err != nil {
+			if _, err := authorizer.AuthorizeBatch(
+				proofCtx, types.ResourceRestore, []access.ResourceRef{ref}); err != nil {
 				return err
 			}
 			if _, err := store.FinishRestore(proofCtx, command); err != nil {
-				return fmt.Errorf("finish restore doc=%s version=%d state=%s: %w", doc.ID, life.Version, life.State, err)
+				return fmt.Errorf("finish restore doc=%s version=%d state=%s: %w",
+					doc.ID, life.Version, life.State, err)
 			}
 			restoredKnowledgeIDs = append(restoredKnowledgeIDs, doc.ID)
 			if err := writeAssetLifecycleAudit(proofCtx, tx, pre.TenantID, pre.KnowledgeBaseID,
@@ -1152,23 +1188,31 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 				return err
 			}
 		}
-		kbUpd := tx.Table("knowledge_bases").Where("id=? AND tenant_id=? AND deleted_at IS NOT NULL", pre.KnowledgeBaseID, pre.TenantID).
+		kbUpd := tx.Table("knowledge_bases").
+			Where("id=? AND tenant_id=? AND deleted_at IS NOT NULL", pre.KnowledgeBaseID, pre.TenantID).
 			Update("deleted_at", nil)
 		if kbUpd.Error != nil || kbUpd.RowsAffected != 1 {
-			return fmt.Errorf("%w: restore kb publish rows=%d err=%v", journal.ErrConflict, kbUpd.RowsAffected, kbUpd.Error)
+			return fmt.Errorf("%w: restore kb publish rows=%d err=%v",
+				journal.ErrConflict, kbUpd.RowsAffected, kbUpd.Error)
 		}
 		// Reconcile retained Wiki pages only after the parent KB is visible to
 		// the proof dependency query. The transaction keeps it invisible until
 		// every verification and reconciliation step commits.
 		for _, knowledgeID := range restoredKnowledgeIDs {
-			if err := repository.ReconcileRestoredAssetWiki(proofCtx, tx, pre.TenantID, pre.KnowledgeBaseID, knowledgeID); err != nil {
+			if err := repository.ReconcileRestoredAssetWiki(
+				proofCtx, tx, pre.TenantID, pre.KnowledgeBaseID, knowledgeID); err != nil {
 				return err
 			}
 		}
-		containerUpd := tx.Table("knowledge_base_trash_records").Where("id=? AND tenant_id=? AND status='restoring'", pre.ID, pre.TenantID).
-			Updates(map[string]any{"status": "restored", "restored_at": time.Now().UTC().Truncate(time.Microsecond)})
+		containerUpd := tx.Table("knowledge_base_trash_records").
+			Where("id=? AND tenant_id=? AND status='restoring'", pre.ID, pre.TenantID).
+			Updates(map[string]any{
+				"status":      "restored",
+				"restored_at": time.Now().UTC().Truncate(time.Microsecond),
+			})
 		if containerUpd.Error != nil || containerUpd.RowsAffected != 1 {
-			return fmt.Errorf("%w: restore container publish rows=%d err=%v", journal.ErrConflict, containerUpd.RowsAffected, containerUpd.Error)
+			return fmt.Errorf("%w: restore container publish rows=%d err=%v",
+				journal.ErrConflict, containerUpd.RowsAffected, containerUpd.Error)
 		}
 		if err := tx.Table("knowledge_base_recovery_attempts").Create(map[string]any{
 			"id": uuid.NewString(), "tenant_id": pre.TenantID, "base_trash_record_id": pre.ID,
@@ -1230,7 +1274,8 @@ func verifyPersonalContainerEvidence(db *gorm.DB, pre *personalKBRestoreRecord,
 		DocumentCount       int
 	}
 	if err := db.Table("knowledge_base_personal_recovery_grants").
-		Select("id,tenant_id,knowledge_base_id,owner_id,kb_updated_at,qualification_digest,manifest_digest,document_count").
+		Select("id,tenant_id,knowledge_base_id,owner_id,kb_updated_at,qualification_digest,"+
+			"manifest_digest,document_count").
 		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND owner_id=?",
 			pre.GrantID, pre.TenantID, pre.KnowledgeBaseID, pre.ActorID).Take(&grant).Error; err != nil {
 		return recycle.ErrIncomplete
@@ -1359,7 +1404,8 @@ func (s *AssetLifecycleService) collectPersonalRestorePreflight(
 		}
 		containerDigest, err := personalKBReceiptDigest(containerReceipts)
 		if err != nil || manifestDigestExpected != containerDigest {
-			return nil, fmt.Errorf("%w: preflight receipt digest %s expected=%s got=%s", journal.ErrConflict, doc.ID, manifestDigestExpected, containerDigest)
+			return nil, fmt.Errorf("%w: preflight receipt digest %s expected=%s got=%s",
+				journal.ErrConflict, doc.ID, manifestDigestExpected, containerDigest)
 		}
 		ref := access.ResourceRef{TenantID: pre.TenantID, KBID: pre.KnowledgeBaseID, KnowledgeID: doc.ID}
 		grant, err := authorizer.AuthorizeBatch(proofCtx, types.ResourceRestore, []access.ResourceRef{ref})
@@ -1367,14 +1413,16 @@ func (s *AssetLifecycleService) collectPersonalRestorePreflight(
 			return nil, fmt.Errorf("preflight authorize %s: %w", doc.ID, err)
 		}
 		var row types.Knowledge
-		if err := s.db.WithContext(ctx).Raw("SELECT * FROM knowledges WHERE id=? AND tenant_id=? AND knowledge_base_id=?",
+		if err := s.db.WithContext(ctx).Raw(
+			"SELECT * FROM knowledges WHERE id=? AND tenant_id=? AND knowledge_base_id=?",
 			doc.ID, pre.TenantID, pre.KnowledgeBaseID).Scan(&row).Error; err != nil {
 			return nil, err
 		}
 		if row.ID == "" {
 			return nil, access.ErrForbidden
 		}
-		receipts, err := s.protectAssetManifest(proofCtx, s.db.WithContext(ctx), grant, types.ResourceRestore, ref, row, manifestReceipts)
+		receipts, err := s.protectAssetManifest(
+			proofCtx, s.db.WithContext(ctx), grant, types.ResourceRestore, ref, row, manifestReceipts)
 		if err != nil {
 			return nil, fmt.Errorf("preflight manifest %s: %w", doc.ID, err)
 		}

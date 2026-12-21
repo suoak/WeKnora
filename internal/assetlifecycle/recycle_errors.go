@@ -10,7 +10,10 @@ import (
 // responses and never grants an exemption from existing protection rules.
 type PersonalKBReason string
 
+// Personal knowledge base qualification failure reasons. These are stable
+// machine identifiers for API responses and never grant a protection exemption.
 const (
+	// KBReasonNotPersonalHome rejects a KB outside the caller's home tenant.
 	KBReasonNotPersonalHome           PersonalKBReason = "not_personal_home"
 	KBReasonNotSolePersonalOwner      PersonalKBReason = "not_sole_personal_owner"
 	KBReasonAmbiguousHomeOwnership    PersonalKBReason = "ambiguous_home_ownership"

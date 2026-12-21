@@ -36,8 +36,9 @@ func personalResourceRowsFingerprint(resources []types.StoredResource) (string, 
 	facts := make([]resourceFact, 0, len(resources))
 	for _, resource := range resources {
 		facts = append(facts, resourceFact{
-			ID: resource.ID, Handle: resource.Handle, TenantID: fmt.Sprint(resource.TenantID), BackendID: resource.StorageBackendID,
-			Provider: resource.Provider, PhysicalPath: resource.PhysicalPath, LocationHash: resource.LocationHash,
+			ID: resource.ID, Handle: resource.Handle, TenantID: fmt.Sprint(resource.TenantID),
+			BackendID: resource.StorageBackendID, Provider: resource.Provider,
+			PhysicalPath: resource.PhysicalPath, LocationHash: resource.LocationHash,
 			ContentHash: resource.ContentHash, State: resource.State, Lifecycle: resource.Lifecycle,
 			Size: resource.Size, Deleted: resource.DeletedAt.Valid, Expired: resource.ExpiresAt != nil,
 		})
@@ -129,8 +130,10 @@ WHERE b.tenant_id=? AND b.owner_type='knowledge' AND b.owner_id=? ORDER BY r.id`
 				resource.Provider == "dummy" {
 				return nil, recycle.ErrIncomplete
 			}
-			backend, err := repository.NewStorageBackendRepository(db).GetByID(ctx, q.Base.TenantID, resource.StorageBackendID)
-			if err != nil || backend == nil || backend.Status != types.StorageBackendStatusActive || backend.DeletedAt.Valid {
+			backend, err := repository.NewStorageBackendRepository(db).GetByID(
+				ctx, q.Base.TenantID, resource.StorageBackendID)
+			if err != nil || backend == nil || backend.Status != types.StorageBackendStatusActive ||
+				backend.DeletedAt.Valid {
 				return nil, recycle.ErrIncomplete
 			}
 			catalog := NewResourceCatalog(repository.NewResourceRepository(db))
@@ -248,7 +251,7 @@ func personalKBReceiptDigest(receipts []recycle.ResourceReceipt) (string, error)
 // immutable manifest evidence under the write lock. File hashes were collected
 // in the bounded preflight outside this lock.
 func verifyPersonalRestoreLocked(
-	tx *gorm.DB, tenant uint64, kb, knowledge string,
+	tx *gorm.DB, tenant uint64, _ string, knowledge string,
 	expected []recycle.ResourceReceipt, expectedFingerprint string,
 ) error {
 	var resources []types.StoredResource
@@ -309,13 +312,17 @@ WHERE b.tenant_id=? AND b.owner_type='knowledge' AND b.owner_id=? ORDER BY r.id`
 	return nil
 }
 
-func personalContainerRestoreProofContext(ctx context.Context, tenant uint64, kb, owner, recordID string) context.Context {
+func personalContainerRestoreProofContext(
+	ctx context.Context, tenant uint64, kb, owner, recordID string,
+) context.Context {
 	return context.WithValue(ctx, personalKBContainerRestoreKey{}, &personalKBContainerRestoreProof{
 		TenantID: tenant, KBID: kb, OwnerID: owner, RecordID: recordID,
 	})
 }
 
-func personalKBPolicyWindow(tx *gorm.DB, tenant uint64, kb string, trashedAt time.Time) (assetlifecycle.RestoreWindow, error) {
+func personalKBPolicyWindow(
+	tx *gorm.DB, tenant uint64, kb string, trashedAt time.Time,
+) (assetlifecycle.RestoreWindow, error) {
 	policy := assetlifecycle.DefaultPolicy()
 	var configured struct{ Settings string }
 	if err := tx.Table("knowledge_asset_policies").Select("settings").
@@ -372,6 +379,8 @@ func personalKBRestoreAuthority(
 	}
 }
 
-func qualifyPersonalKBOwnerForTest(ctx context.Context, tx *gorm.DB, ownerID, kbID string, lock, allowDeleted bool) (*personalKBQualification, error) {
+func qualifyPersonalKBOwnerForTest(
+	ctx context.Context, tx *gorm.DB, ownerID, kbID string, lock, allowDeleted bool,
+) (*personalKBQualification, error) {
 	return (&AssetLifecycleService{}).qualifyPersonalKBOwner(ctx, tx, ownerID, kbID, lock, allowDeleted)
 }

@@ -141,7 +141,7 @@ func personalKBString(value any) string {
 // real owner account and KB. When allowDeleted is true, the KB must already be
 // in retained container state and no active documents may remain.
 func (s *AssetLifecycleService) qualifyPersonalKBOwner(
-	ctx context.Context, tx *gorm.DB, ownerID, kbID string, lock, allowDeleted bool,
+	_ context.Context, tx *gorm.DB, ownerID, kbID string, lock, allowDeleted bool,
 ) (*personalKBQualification, error) {
 	if tx == nil || ownerID == "" || kbID == "" || types.IsSyntheticUserID(ownerID) {
 		return nil, ErrInvalidAssetRequest
@@ -184,7 +184,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 	if err := tx.Unscoped().Table("tenant_members").Where("tenant_id=?", home).Count(&memberCount).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Table("tenant_members").Where("tenant_id=? AND deleted_at IS NULL", home).Count(&activeMemberCount).Error; err != nil {
+	if err := tx.Table("tenant_members").Where("tenant_id=? AND deleted_at IS NULL", home).
+		Count(&activeMemberCount).Error; err != nil {
 		return nil, err
 	}
 	var member struct {
@@ -205,7 +206,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 		return nil, err
 	}
 	if memberCount != 1 || activeMemberCount != 1 || member.UserID != ownerID ||
-		member.Role != types.TenantRoleOwner || member.Status != types.TenantMemberStatusActive || member.DeletedAt != nil {
+		member.Role != types.TenantRoleOwner || member.Status != types.TenantMemberStatusActive ||
+		member.DeletedAt != nil {
 		return nil, personalKBErr(assetlifecycle.KBReasonNotSolePersonalOwner)
 	}
 	var invitationCount int64
@@ -222,7 +224,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 	if err := tx.Table("organizations").Where("owner_tenant_id=?", home).Count(&ownedOrgCount).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Table("organization_join_requests").Where("tenant_id=?", home).Count(&orgRequestCount).Error; err != nil {
+	if err := tx.Table("organization_join_requests").Where("tenant_id=?", home).
+		Count(&orgRequestCount).Error; err != nil {
 		return nil, err
 	}
 	if orgCount != 0 || ownedOrgCount != 0 || orgRequestCount != 0 {
@@ -249,7 +252,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 		return nil, err
 	}
 	var privateOwner string
-	if err := tx.Table("feishu_private_kbs").Select("owner_id").Where("kb_id=?", kbID).Limit(1).Scan(&privateOwner).Error; err != nil {
+	if err := tx.Table("feishu_private_kbs").Select("owner_id").Where("kb_id=?", kbID).
+		Limit(1).Scan(&privateOwner).Error; err != nil {
 		return nil, err
 	}
 	if privateOwner != "" && privateOwner != ownerID {
@@ -287,7 +291,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 		return nil, err
 	}
 	var sharingApprovalCount int64
-	if err := tx.Table("feishu_sharing_approvals").Where("kb_id=?", kb.ID).Count(&sharingApprovalCount).Error; err != nil {
+	if err := tx.Table("feishu_sharing_approvals").Where("kb_id=?", kb.ID).
+		Count(&sharingApprovalCount).Error; err != nil {
 		return nil, err
 	}
 	if shareCount != 0 || agentShareCount != 0 || sharingApprovalCount != 0 {
@@ -296,8 +301,9 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 	var endpointRows []struct {
 		Raw string `gorm:"column:knowledge_base_ids"`
 	}
-	if err := tx.Raw("SELECT CAST(knowledge_base_ids AS TEXT) AS knowledge_base_ids FROM mcp_endpoints WHERE tenant_id=?", home).
-		Scan(&endpointRows).Error; err != nil {
+	if err := tx.Raw(
+		"SELECT CAST(knowledge_base_ids AS TEXT) AS knowledge_base_ids FROM mcp_endpoints WHERE tenant_id=?",
+		home).Scan(&endpointRows).Error; err != nil {
 		return nil, err
 	}
 	for _, endpoint := range endpointRows {
@@ -363,7 +369,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 		ID     string
 		Config types.JSON
 	}
-	if err := tx.Table("custom_agents").Select("id,config").Where("tenant_id=? AND deleted_at IS NULL", home).Find(&agents).Error; err != nil {
+	if err := tx.Table("custom_agents").Select("id,config").
+		Where("tenant_id=? AND deleted_at IS NULL", home).Find(&agents).Error; err != nil {
 		return nil, err
 	}
 	for _, agent := range agents {
@@ -380,29 +387,39 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 		}
 	}
 	var portalCount, publicationPolicyCount, spacePolicyCount, knowledgePolicyCount int64
-	if err := tx.Table("tenant_portal_configs").Where("tenant_id=? AND (status IN ('published','archived') OR published_at IS NOT NULL)", home).Count(&portalCount).Error; err != nil {
+	if err := tx.Table("tenant_portal_configs").
+		Where("tenant_id=? AND (status IN ('published','archived') OR published_at IS NOT NULL)", home).
+		Count(&portalCount).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Table("kb_publication_policies").Where("knowledge_base_id=?", kb.ID).Count(&publicationPolicyCount).Error; err != nil {
+	if err := tx.Table("kb_publication_policies").Where("knowledge_base_id=?", kb.ID).
+		Count(&publicationPolicyCount).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Table("enterprise_space_policies").Where("tenant_id=?", home).Count(&spacePolicyCount).Error; err != nil {
+	if err := tx.Table("enterprise_space_policies").Where("tenant_id=?", home).
+		Count(&spacePolicyCount).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Table("knowledge_access_policies").Where("knowledge_id IN (SELECT id FROM knowledges WHERE tenant_id=? AND knowledge_base_id=?)", home, kb.ID).Count(&knowledgePolicyCount).Error; err != nil {
+	if err := tx.Table("knowledge_access_policies").
+		Where("knowledge_id IN (SELECT id FROM knowledges WHERE tenant_id=? AND knowledge_base_id=?)",
+			home, kb.ID).Count(&knowledgePolicyCount).Error; err != nil {
 		return nil, err
 	}
 	if portalCount != 0 || publicationPolicyCount != 0 || spacePolicyCount != 0 || knowledgePolicyCount != 0 {
 		return nil, personalKBErr(assetlifecycle.KBReasonPublishedOrPolicyBound)
 	}
 	var sourceCount, legacySourceCount, personalImportCount int64
-	if err := tx.Table("data_sources").Where("tenant_id=? AND knowledge_base_id=?", home, kb.ID).Count(&sourceCount).Error; err != nil {
+	if err := tx.Table("data_sources").Where("tenant_id=? AND knowledge_base_id=?", home, kb.ID).
+		Count(&sourceCount).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Table("feishu_legacy_resources").Where("tenant_id=? AND knowledge_base_id=?", home, kb.ID).Count(&legacySourceCount).Error; err != nil {
+	if err := tx.Table("feishu_legacy_resources").
+		Where("tenant_id=? AND knowledge_base_id=?", home, kb.ID).
+		Count(&legacySourceCount).Error; err != nil {
 		return nil, err
 	}
-	if err := tx.Table("feishu_personal_imports").Where("kb_id=?", kb.ID).Count(&personalImportCount).Error; err != nil {
+	if err := tx.Table("feishu_personal_imports").Where("kb_id=?", kb.ID).
+		Count(&personalImportCount).Error; err != nil {
 		return nil, err
 	}
 	if sourceCount != 0 || legacySourceCount != 0 || personalImportCount != 0 {
@@ -436,7 +453,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 	// Raw SQL deliberately bypasses the read-visibility GORM plugin: this is an
 	// administrative qualification read over retained rows, and every lifecycle
 	// or parse status must be observed rather than filtered out as invisible.
-	docSQL := "SELECT id,updated_at,file_path,file_hash,parse_status,enable_status,metadata,channel FROM knowledges WHERE tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL ORDER BY id"
+	docSQL := "SELECT id,updated_at,file_path,file_hash,parse_status,enable_status,metadata,channel " +
+		"FROM knowledges WHERE tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL ORDER BY id"
 	if lock && tx.Name() == "postgres" {
 		docSQL += " FOR UPDATE"
 	}

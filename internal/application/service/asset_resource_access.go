@@ -69,7 +69,8 @@ type personalKBContainerRestoreProof struct {
 }
 
 func (p *personalKBContainerRestoreProof) matches(tenant uint64, kb string) bool {
-	return p != nil && p.TenantID != 0 && p.TenantID == tenant && p.KBID != "" && p.KBID == kb && p.OwnerID != "" && p.RecordID != ""
+	return p != nil && p.TenantID != 0 && p.TenantID == tenant &&
+		p.KBID != "" && p.KBID == kb && p.OwnerID != "" && p.RecordID != ""
 }
 
 type assetAccessIdentity struct {
