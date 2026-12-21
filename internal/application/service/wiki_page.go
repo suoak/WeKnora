@@ -20,6 +20,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 // wikiLinkRegex matches [[wiki-link]] syntax in markdown content
@@ -1620,6 +1621,15 @@ func (s *wikiPageService) reconcileAffectedBacklinks(ctx context.Context, kbID s
 		}
 		pageCtx, _ := repository.StartWikiInputTrace(ctx)
 		page, err := s.repo.GetBySlug(pageCtx, kbID, slug)
+		if errors.Is(err, repository.ErrWikiPageNotFound) {
+			retired, retirementErr := repository.ObserveWikiBacklinkRetirement(pageCtx, s.repo, kbID, slug)
+			if retirementErr != nil {
+				return retirementErr
+			}
+			if retired {
+				continue
+			}
+		}
 		if err != nil {
 			return fmt.Errorf("wiki backlink source %s: %w", slug, err)
 		}
@@ -1633,6 +1643,15 @@ func (s *wikiPageService) reconcileAffectedBacklinks(ctx context.Context, kbID s
 		// OutLinks array or queue payload cannot manufacture an edge.
 		for _, target := range s.parseOutLinks(page.Content) {
 			if err := store.UpdateBacklink(pageCtx, kbID, target, page.Slug, true); err != nil {
+				if errors.Is(err, repository.ErrWikiPageNotFound) || errors.Is(err, gorm.ErrRecordNotFound) {
+					retired, retirementErr := repository.ObserveWikiBacklinkRetirement(pageCtx, s.repo, kbID, target)
+					if retirementErr != nil {
+						return retirementErr
+					}
+					if retired {
+						continue
+					}
+				}
 				return fmt.Errorf("wiki backlink %s -> %s: %w", page.Slug, target, err)
 			}
 		}

@@ -644,7 +644,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			// model or claim another source, even with a real persisted plan ID.
 			for _, race := range []string{
 				"source", "epoch", "claim", "op", "block", "unknown", "unknown-reduce",
-				"inflight", "before-http-crash", "hold",
+				"inflight", "before-http-crash", "retired-finalize", "hold",
 			} {
 				negative := uuid.NewString()
 				addTarget(negative)
@@ -662,6 +662,20 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				}
 				require.NoError(t, db.Create(&op).Error)
 				require.NoError(t, db.Where("id=?", op.ID).Take(&op).Error)
+				retiredSlug := "concept/retired-" + negative
+				var retiredCtx context.Context
+				if race == "retired-finalize" {
+					seedCtx, _, seedErr := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, kb, negative)
+					require.NoError(t, seedErr)
+					pages := svc.wikiService.(*wikiPageService)
+					_, seedErr = pages.CreatePage(seedCtx, &types.WikiPage{
+						ID: uuid.NewString(), TenantID: 1, KnowledgeBaseID: kb, Slug: retiredSlug, Title: "Retired",
+						PageType: types.WikiPageTypeConcept, Content: "Previously published source Wiki page",
+						SourceRefs: types.StringArray{negative}, Status: types.WikiPageStatusPublished,
+					})
+					require.NoError(t, seedErr)
+					retiredCtx = seedCtx
+				}
 				raw, _ = json.Marshal(
 					map[string]any{"tenant": 1, "kb": kb, "count": 1, "docs": []map[string]string{{"id": negative}}},
 				)
@@ -727,7 +741,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				beforeLane, readErr := pending.PendingCount(ctx, wikiFinalizeTaskType,
 					repository.WikiBoundedSourceFinalizeScope, staged.Plan.PlanID)
 				require.NoError(t, readErr)
-				if race == "inflight" || race == "before-http-crash" {
+				if race == "inflight" || race == "before-http-crash" || race == "retired-finalize" {
 					claimer := pending.(interfaces.TaskPendingOpsWikiRecoveryClaimer)
 					claimed, claimErr := claimer.ClaimWikiSourceRecovery(ctx, kb, negative, staged.Plan.PlanID,
 						time.Now().Add(-time.Hour))
@@ -738,6 +752,52 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 					fresh, claimErr = repository.BindWikiBoundedSourceRecovery(
 						fresh, repo, 1, kb, negative, staged.Plan.PlanID)
 					require.NoError(t, claimErr)
+					if race == "retired-finalize" {
+						fresh = physicalcall.WithSourceRecovery(
+							fresh,
+							staged.Plan.PlanID,
+							negative,
+							staged.Plan.SourceVersion,
+						)
+						encoded, _ := json.Marshal(wikiFinalizeRow{Slug: retiredSlug})
+						require.NoError(
+							t,
+							repository.EnqueueWikiBoundedSourceFinalize(fresh, repo, []*types.TaskPendingOp{{
+								TenantID: 1, TaskType: wikiFinalizeTaskType, Op: wikiFinalizeOpSlug,
+								Payload: encoded, EnqueuedAt: time.Now().UTC(),
+							}}),
+						)
+						// A real independently authorized deletion after durable enqueue
+						// must not wedge this reviewed plan's finalize lane.
+						require.NoError(t, svc.wikiService.(*wikiPageService).DeletePage(retiredCtx, kb, retiredSlug))
+						require.NoError(
+							t,
+							svc.ProcessWikiFinalize(fresh, asynq.NewTask(types.TypeWikiFinalize, queued.Payload)),
+						)
+						lane, laneErr := pending.PendingCount(ctx, wikiFinalizeTaskType,
+							repository.WikiBoundedSourceFinalizeScope, staged.Plan.PlanID)
+						require.NoError(t, laneErr)
+						require.Zero(t, lane)
+						require.LessOrEqual(t, providerCalls.Load()-beforeProviderCalls, int64(1),
+							"retirement adds no call beyond the existing index step")
+						var active int64
+						require.NoError(t, db.Raw("SELECT count(*) FROM wiki_pages WHERE knowledge_base_id=? "+
+							"AND slug=? AND deleted_at IS NULL", kb, retiredSlug).Scan(&active).Error)
+						require.Zero(t, active)
+						require.NoError(t, pending.ReleaseByIDs(fresh, []int64{claimed[0].ID}))
+						var retained types.TaskPendingOp
+						require.NoError(t, db.Where("id=?", op.ID).Take(&retained).Error)
+						require.Equal(t, repository.WikiSourceRecoveryOperationDigest(op),
+							repository.WikiSourceRecoveryOperationDigest(retained))
+						var doc types.Knowledge
+						require.NoError(t, db.Where("id=?", negative).Take(&doc).Error)
+						require.Equal(t, types.ParseStatusFinalizing, doc.ParseStatus)
+						require.Equal(t, 1, doc.PendingSubtasksCount)
+						afterBlock, blockErr := repository.ReadWikiProcessingBlock(ctx, repo, kb)
+						require.NoError(t, blockErr)
+						require.Equal(t, beforeBlock, afterBlock)
+						continue
+					}
 					if race == "before-http-crash" {
 						metadata := physicalcall.Metadata{
 							TenantID:              1,

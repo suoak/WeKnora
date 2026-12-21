@@ -1990,6 +1990,14 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	}
 
 	if len(affectedSlugs) > 0 {
+		ctx = apprepo.WithWikiBacklinkRetirements(ctx, payload.KnowledgeBaseID)
+		// Classify missing sources/targets before cleanup can remove an edge
+		// to an active-but-hidden target. Tombstones grant no content access.
+		if pages, ok := s.wikiService.(*wikiPageService); ok {
+			if err := pages.reconcileAffectedBacklinks(ctx, payload.KnowledgeBaseID, affectedSlugs); err != nil {
+				return fmt.Errorf("wiki finalize: preflight backlinks: %w", err)
+			}
+		}
 		s.cleanDeadLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, batchCtx)
 		s.injectCrossLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, freshRefs, batchCtx)
 		if pages, ok := s.wikiService.(*wikiPageService); ok {
@@ -2052,7 +2060,13 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		}
 		err = apprepo.SettleWikiBoundedSourceFinalize(drainCtx, pages.repo, idsToTrim)
 	} else {
-		err = s.trimPendingList(drainCtx, idsToTrim)
+		handled := false
+		if pages, ok := s.wikiService.(*wikiPageService); ok {
+			handled, err = apprepo.SettleWikiRetiredFinalize(drainCtx, pages.repo, payload.KnowledgeBaseID, idsToTrim)
+		}
+		if !handled && err == nil {
+			err = s.trimPendingList(drainCtx, idsToTrim)
+		}
 	}
 	drainCancel()
 	if err != nil {

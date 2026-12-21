@@ -254,6 +254,9 @@ func SettleWikiBoundedSourceFinalize(ctx context.Context, repo interfaces.WikiPa
 		return ErrWikiCheckpointConflict
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := checkWikiBacklinkRetirements(ctx, tx); err != nil {
+			return err
+		}
 		var anchor struct{ ID string }
 		if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
 			Where("tenant_id=? AND id=? AND deleted_at IS NULL", g.Tenant, g.KB).Take(&anchor).Error; err != nil {
