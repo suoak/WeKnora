@@ -17,12 +17,22 @@ import (
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 )
+
+type boundedSourceTestModels struct {
+	*checkpointModelMetadata
+	chatModel chat.Chat
+}
+
+func (m *boundedSourceTestModels) GetChatModel(context.Context, string) (chat.Chat, error) {
+	return m.chatModel, nil
+}
 
 // This test deliberately crosses the real process/SQL/Redis CLI boundary.
 // Ordinary worker tests cannot prove the reviewed recovery entry point works.
@@ -309,16 +319,16 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				repo:   knowledgeRepo,
 				config: &config.Config{PersonalMCP: &config.PersonalMCPConfig{Enabled: true}},
 			}
-			svc.modelService = &durableFinalizeModels{model: recorded}
+			metadata, ok := svc.modelService.(*checkpointModelMetadata)
+			require.True(t, ok)
+			svc.modelService = &boundedSourceTestModels{checkpointModelMetadata: metadata, chatModel: recorded}
 			svc.pendingRepo = pending
 			svc.task = &wikiGuardTaskQueue{}
 			svc.deadLetterRepo = repository.NewTaskDeadLetterRepository(db)
-			if shape.name == "company" {
-				client := redis.NewClient(&redis.Options{Addr: os.Getenv("REDIS_ADDR"), DB: 14})
-				require.NoError(t, client.Ping(ctx).Err())
-				t.Cleanup(func() { _ = client.Close() })
-				svc.redisClient = client
-			}
+			client := redis.NewClient(&redis.Options{Addr: os.Getenv("REDIS_ADDR"), DB: 14})
+			require.NoError(t, client.Ping(ctx).Err())
+			t.Cleanup(func() { _ = client.Close() })
+			svc.redisClient = client
 			ordinary, _ := json.Marshal(WikiIngestPayload{TenantID: 1, KnowledgeBaseID: kb})
 			require.ErrorIs(
 				t,
@@ -376,6 +386,27 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 					)
 					require.NoError(t, countErr)
 					require.Positive(t, lane)
+					// Check the lite lock branch with a real, plan-bound SQL claim;
+					// actual model/checkpoint work remains on the Redis composition.
+					claimer, ok := pending.(interfaces.TaskPendingOpsWikiRecoveryClaimer)
+					require.True(t, ok)
+					claimed, claimErr := claimer.ClaimWikiSourceRecovery(ctx, kb, id, staged.Plan.PlanID,
+						time.Now().Add(-time.Hour))
+					require.NoError(t, claimErr)
+					require.Len(t, claimed, 1)
+					require.NotNil(t, claimed[0].ClaimedAt)
+					liteCtx := types.WithWikiClaimOwner(ctx, 1, kb,
+						map[int64]time.Time{claimed[0].ID: *claimed[0].ClaimedAt})
+					liteCtx, claimErr = repository.BindWikiBoundedSourceRecovery(
+						liteCtx, repo, 1, kb, id, staged.Plan.PlanID)
+					require.NoError(t, claimErr)
+					svc.redisClient = nil
+					svc.liteFinalizeLocks.Store(kb, struct{}{})
+					liteErr := svc.ProcessWikiFinalize(liteCtx, asynq.NewTask(types.TypeWikiFinalize, trigger))
+					svc.liteFinalizeLocks.Delete(kb)
+					svc.redisClient = client
+					require.ErrorIs(t, liteErr, errWikiBoundedFinalizeBusy)
+					require.NoError(t, pending.ReleaseByIDs(liteCtx, []int64{claimed[0].ID}))
 					require.ErrorIs(t,
 						svc.ProcessWikiFinalize(ctx, asynq.NewTask(types.TypeWikiFinalize, ordinary)), asynq.SkipRetry)
 					afterOrdinary, countErr := pending.PendingCount(ctx, wikiFinalizeTaskType,
