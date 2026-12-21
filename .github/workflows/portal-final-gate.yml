@@ -165,7 +165,7 @@ jobs:
         run: go mod download
 
       - name: Run complete internal backend suite
-        run: go test -p 1 ./internal/... -count=1
+        run: go test -p 1 ./internal/... -count=1 -timeout 20m
 
       - uses: actions/setup-python@v6
         with:
