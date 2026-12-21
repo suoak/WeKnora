@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/url"
@@ -575,12 +576,24 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 		got, err := repo.GetBySlug(readTrace, "public-two", valid.Slug)
 		require.NoError(t, err)
 		require.Equal(t, valid.Content, got.Content)
-		for _, deniedSlug := range []string{
-			"concept/eweb-bulk-1", "concept/eweb-tampered", "concept/eweb-revoked",
-			"concept/eweb-stale-src", "concept/eweb-held", "isolated/eweb-del-1",
+		for _, denied := range []struct {
+			slug, reason string
+			wantErr      error
+		}{
+			{"concept/eweb-bulk-1", "missing_provenance", repository.ErrWikiMCPUnverified},
+			{"concept/eweb-tampered", "page_validation_failed", repository.ErrWikiMCPUnverified},
+			// The raw metadata update invalidates this seal through migration 3037.
+			{"concept/eweb-revoked", "missing_provenance", repository.ErrWikiMCPUnverified},
+			{"concept/eweb-stale-src", "source_version_changed", repository.ErrWikiMCPUnverified},
+			{"concept/eweb-held", "", repository.ErrWikiPageNotFound},
+			{"isolated/eweb-del-1", "", repository.ErrWikiPageNotFound},
 		} {
-			_, err := repo.GetBySlug(readTrace, "public-two", deniedSlug)
-			require.ErrorIs(t, err, repository.ErrWikiPageNotFound, "eager read must hide %s", deniedSlug)
+			page, err := repo.GetBySlug(readTrace, "public-two", denied.slug)
+			require.Nil(t, page, "eager read must hide %s", denied.slug)
+			require.ErrorIs(t, err, denied.wantErr, "eager read must hide %s", denied.slug)
+			if denied.reason != "" {
+				require.EqualError(t, err, "wiki verification incomplete: "+denied.reason, denied.slug)
+			}
 		}
 
 		// Historical revision read fence: generation contexts must never read wiki_page_revisions.
@@ -690,8 +703,10 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 			ctx := types.WithExecutionTenant(context.Background(), 1)
 			work, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-two", "public-two-doc")
 			require.NoError(t, err)
-			_, err = repo.GetBySlug(work, "public-two", old.Slug)
-			require.ErrorIs(t, err, repository.ErrWikiPageNotFound)
+			page, err := repo.GetBySlug(work, "public-two", old.Slug)
+			require.Nil(t, page)
+			require.ErrorIs(t, err, repository.ErrWikiMCPUnverified)
+			require.EqualError(t, err, "wiki verification incomplete: source_version_changed")
 			_, _, err = repo.ListRevisions(work, "public-two", old.ID, 10, 0)
 			require.ErrorIs(t, err, types.ErrLegacySourceRestricted)
 
@@ -821,6 +836,12 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 				work, err := repository.BeginWikiPublishedSourceRefresh(ctx, repo, "public-two", "public-two-doc")
 				require.NoError(t, err)
 				tc.tamper(t, db, work, old)
+				sqlDB, err := db.DB()
+				require.NoError(t, err)
+				const holdQuery = `SELECT COALESCE(jsonb_agg(to_jsonb(h) ORDER BY h.trash_record_id)::text,'[]')
+ FROM knowledge_asset_wiki_holds h WHERE h.tenant_id=1 AND h.page_id=$1`
+				var holdsBefore string
+				require.NoError(t, sqlDB.QueryRowContext(ctx, holdQuery, old.ID).Scan(&holdsBefore))
 
 				err = repo.Create(work, &types.WikiPage{
 					ID: "neg-candidate", TenantID: 1, KnowledgeBaseID: "public-two",
@@ -831,14 +852,35 @@ FROM generate_series(1, 15000) AS g`, now, now, now).Error)
 				})
 				require.ErrorIs(t, err, tc.wantErr)
 
-				var retained types.WikiPage
-				require.NoError(t, db.Where("id=?", old.ID).Take(&retained).Error)
-				require.Equal(t, old.Content, retained.Content)
-				require.Equal(t, old.Version, retained.Version)
+				// Observe storage through sql.DB; ORM reads correctly hide held rows.
+				var content string
+				var version int
+				var deletedAt sql.NullTime
+				require.NoError(t, sqlDB.QueryRowContext(ctx,
+					"SELECT content,version,deleted_at FROM wiki_pages WHERE tenant_id=1 AND id=$1", old.ID).
+					Scan(&content, &version, &deletedAt))
+				require.Equal(t, old.Content, content)
+				require.Equal(t, old.Version, version)
+				require.False(t, deletedAt.Valid, "rejected target must not be deleted")
 				var revCount int64
-				require.NoError(t, db.Model(&types.WikiPageRevision{}).
-					Where("page_id=?", old.ID).Count(&revCount).Error)
+				require.NoError(t, sqlDB.QueryRowContext(ctx,
+					"SELECT count(*) FROM wiki_page_revisions WHERE tenant_id=1 AND page_id=$1", old.ID).
+					Scan(&revCount))
 				require.Zero(t, revCount, "rejected target must leave zero revisions")
+				var holdsAfter string
+				require.NoError(t, sqlDB.QueryRowContext(ctx, holdQuery, old.ID).Scan(&holdsAfter))
+				require.JSONEq(t, holdsBefore, holdsAfter, "rejected target must leave holds unchanged")
+				if tc.name == "concurrent_unresolved_hold_rejected" {
+					var unresolved int64
+					require.NoError(t, sqlDB.QueryRowContext(ctx,
+						"SELECT count(*) FROM knowledge_asset_wiki_holds "+
+							"WHERE tenant_id=1 AND page_id=$1 AND resolved_at IS NULL",
+						old.ID).Scan(&unresolved))
+					require.EqualValues(t, 1, unresolved)
+					page, err := repo.GetBySlug(work, "public-two", old.Slug)
+					require.Nil(t, page)
+					require.ErrorIs(t, err, repository.ErrWikiPageNotFound)
+				}
 			})
 		}
 	})

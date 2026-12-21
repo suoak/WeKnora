@@ -876,9 +876,10 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 					continue
 				}
 				unknown := race == "unknown" || race == "unknown-reduce"
-				if race == "unknown" {
+				switch race {
+				case "unknown":
 					truncatePhase.Store("wiki_taxonomy_plan")
-				} else if race == "unknown-reduce" {
+				case "unknown-reduce":
 					truncatePhase.Store("wiki_page_modify")
 				}
 				var before types.TaskPendingOp
