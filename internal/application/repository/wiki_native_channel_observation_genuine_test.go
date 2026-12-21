@@ -13,7 +13,23 @@ import (
 )
 
 func TestWikiNativeChannelObservationGenuineSourceAndBinding(t *testing.T) {
-	for _, mode := range []string{"current", "config", "status", "config_blob", "oversize", "cumulative", "growth", "dependency", "cancel", "cancel_before", "cancel_dependency", "foreign_owner", "expired", "unsupported_personal", "unsupported_connector"} {
+	for _, mode := range []string{
+		"current",
+		"config",
+		"status",
+		"config_blob",
+		"oversize",
+		"cumulative",
+		"growth",
+		"dependency",
+		"cancel",
+		"cancel_before",
+		"cancel_dependency",
+		"foreign_owner",
+		"expired",
+		"unsupported_personal",
+		"unsupported_connector",
+	} {
 		t.Run(mode, func(t *testing.T) {
 			_, repo, page, _ := assetWikiRevokedBrowserFixtureParent(t, false, false)
 			ctx := repository.WithWikiInteractiveRead(documentaccess.Web("A", 1))

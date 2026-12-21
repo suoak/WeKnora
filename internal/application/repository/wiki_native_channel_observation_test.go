@@ -156,7 +156,9 @@ func CheckSelectedWikiChannelObservationForTest(query *gorm.DB, page *types.Wiki
 				_ = work.AddError(work.Statement.Context.Err())
 			case "cancel_dependency":
 				cancel()
-				_ = work.AddError(errors.Join(WikiNativeChannelDependencyForTest, work.Statement.Context.Err()))
+				_ = work.AddError(errors.Join(
+					WikiNativeChannelDependencyForTest, work.Statement.Context.Err(),
+				))
 			}
 		})
 		if err != nil {
