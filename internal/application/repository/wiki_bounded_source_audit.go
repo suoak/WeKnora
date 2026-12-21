@@ -26,6 +26,7 @@ type WikiBoundedSourceAudit struct {
 	ManifestDigest string                  `json:"reviewed_manifest_digest"`
 	Block          WikiProcessingBlock     `json:"expected_block"`
 	BlockDigest    string                  `json:"expected_block_digest"`
+	BlockRowID     int64                   `json:"expected_block_operation_id"`
 	Pages          []WikiRecoveryPageAudit `json:"pages"`
 	Snapshot       string                  `json:"snapshot"`
 }
@@ -47,10 +48,23 @@ func AuditWikiBoundedSourceRecovery(ctx context.Context, db *gorm.DB, tenant uin
 }
 
 func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*WikiBoundedSourceAudit, error) {
+	if !types.AssetLifecycleGuardsEnabled(tx) {
+		return nil, ErrWikiMCPUnverified
+	}
 	if err := checkWikiMCPEpochCoverage(tx); err != nil {
 		return nil, err
 	}
 	if err := types.CheckPrivateKBRead(tx, "", kb); err != nil {
+		return nil, err
+	}
+	block, err := ReadWikiProcessingBlock(tx.Statement.Context, NewWikiPageRepository(tx), kb)
+	if err != nil {
+		return nil, err
+	}
+	if block == nil || (block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") || block.DependencyFingerprint == "" {
+		return nil, errors.New("bounded source recovery requires an existing recovery-only fingerprinted block")
+	}
+	if err := rejectWikiBoundedSourceHolds(tx, tenant, kb, source); err != nil {
 		return nil, err
 	}
 	selection, proof, err := selectWikiInputsWithin(tx, kb, tenant, true, map[string]bool{source: true})
@@ -60,16 +74,17 @@ func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*Wik
 	if proof.Tenant != tenant || !selection.Eligible[source] || len(proof.Sources[source]) != 64 || proof.EmptySources[source] || proof.NoWikiSources[source] != 0 {
 		return nil, ErrWikiMCPUnverified
 	}
-	block, err := ReadWikiProcessingBlock(tx.Statement.Context, NewWikiPageRepository(tx), kb)
+	var blockRow types.TaskPendingOp
+	if err := tx.Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:state'", tenant, wikiStateScope, kb).Take(&blockRow).Error; err != nil {
+		return nil, err
+	}
+	epoch, err := singlePageRefreshEpoch(tx, tenant, kb, source)
 	if err != nil {
 		return nil, err
 	}
-	if block == nil || (block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") || block.DependencyFingerprint == "" {
-		return nil, errors.New("bounded source recovery requires an existing recovery-only fingerprinted block")
-	}
 	out := &WikiBoundedSourceAudit{Scope: "source-v1", TenantID: tenant, KBID: kb, SourceID: source,
-		SourceVersion: proof.Sources[source], SourceEpoch: proof.Epochs[source], Block: *block,
-		BlockDigest: wikiDigest(block), Pages: []WikiRecoveryPageAudit{}}
+		SourceVersion: proof.Sources[source], SourceEpoch: epoch, Block: *block,
+		BlockDigest: wikiDigest(block), BlockRowID: blockRow.ID, Pages: []WikiRecoveryPageAudit{}}
 	var pages []*types.WikiPage
 	if err := tx.Raw(`SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=?
  AND p.deleted_at IS NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(

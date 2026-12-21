@@ -42,9 +42,11 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			t.Setenv("KNOWHUB_WIKI_PAGE_RECOVERY", "1")
 			t.Setenv("KNOWHUB_WIKI_PHYSICAL_CALLS", "1")
 			f := prepareWikiSelectionFixture(t)
-			db := types.EnableLegacyReadGuards(f.DB)
+			db, guardErr := types.EnableAssetLifecycleGuards(types.EnableLegacyReadGuards(f.DB))
+			require.NoError(t, guardErr)
 			require.Equal(t, "postgres", db.Name())
 			kb, first, second, outside := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
+			prefix := kb[:8]
 			t.Setenv("KNOWHUB_WIKI_DOCUMENT_SELECTION_KBS", kb)
 			var anchor types.KnowledgeBase
 			require.NoError(t, db.Where("id='public-two'").Take(&anchor).Error)
@@ -64,20 +66,20 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
  content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
  SELECT ? || g,1,?,'concept/bulk-' || g,'Bulk ' || g,'concept','published',
  'UNREVIEWED_BULK_SECRET','old','[]'::json,'{}'::json,CAST(? AS json),1,'pipeline',?,?
- FROM generate_series(1,?) g`, kb, kb, fmt.Sprintf(`["%s"]`, outside), now, now, shape.active-2).Error)
+ FROM generate_series(1,?) g`, prefix, kb, fmt.Sprintf(`["%s"]`, outside), now, now, shape.active-2).Error)
 			for i, entry := range []struct{ id, slug, kind, source string }{{"collision", "concept/unsealed-collision", "concept", first}, {"index", "index", "index", second}} {
 				require.NoError(t, db.Exec(`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
  content,summary,aliases,page_metadata,source_refs,version,last_edit_source,created_at,updated_at)
  VALUES(?,1,?,?,?,?,'published','UNREVIEWED_OLD_SECRET','old','["OLD_ALIAS_SECRET"]'::json,
  '{"old":"OLD_METADATA_SECRET"}'::json,CAST(? AS json),1,'pipeline',?,?)`,
-					kb+entry.id, kb, entry.slug, fmt.Sprint("Old ", i), entry.kind, fmt.Sprintf(`["%s"]`, entry.source), now, now).Error)
+					prefix+entry.id, kb, entry.slug, fmt.Sprint("Old ", i), entry.kind, fmt.Sprintf(`["%s"]`, entry.source), now, now).Error)
 			}
 			if shape.deleted > 0 {
 				require.NoError(t, db.Exec(`INSERT INTO wiki_pages(id,tenant_id,knowledge_base_id,slug,title,page_type,status,
  content,summary,source_refs,version,last_edit_source,created_at,updated_at,deleted_at)
  SELECT ? || '-deleted-' || g,1,?,'isolated/deleted-' || g,'Deleted','concept','published',
  'SOFT_DELETED_SECRET','old','[]'::json,1,'pipeline',?,?,? FROM generate_series(1,?) g`,
-					kb, kb, now, now, now, shape.deleted).Error)
+					prefix, kb, now, now, now, shape.deleted).Error)
 			}
 			ctx := types.WithExecutionTenant(context.Background(), 1)
 			repo := repository.NewWikiPageRepository(db)
@@ -120,6 +122,38 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				Snapshot string                            `json:"snapshot"`
 				Plan     repository.WikiSourceRecoveryPlan `json:"plan"`
 			}
+			for _, extra := range [][]string{{"-tenant", "2"}, {"-kb", uuid.NewString()}, {"-attempt", "2"}} {
+				_, err = invoke(first, extra...)
+				require.Error(t, err)
+			}
+			readPreview := func() {
+				output, err = invoke(first)
+				require.NoError(t, err, string(output))
+				require.NoError(t, json.Unmarshal(output, &staged))
+			}
+			rejectChangedApply := func() {
+				output, err = invoke(first, "-apply", "-snapshot", staged.Snapshot, "-output-dir", filepath.Join(t.TempDir(), "rejected"))
+				require.Error(t, err, string(output))
+				var plans int64
+				require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("scope='wiki_source_recovery_plan' AND scope_id=?", kb).Count(&plans).Error)
+				require.Zero(t, plans, "stale apply must roll back all admission effects")
+			}
+			readPreview()
+			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", ops[first].ID).Update("claimed_at", time.Now().UTC()).Error)
+			rejectChangedApply()
+			require.NoError(t, db.Model(&types.TaskPendingOp{}).Where("id=?", ops[first].ID).Update("claimed_at", nil).Error)
+			readPreview()
+			require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", first).Update("enable_status", "disabled").Error)
+			rejectChangedApply()
+			require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", first).Update("enable_status", "enabled").Error)
+			readPreview()
+			require.NoError(t, db.Model(&types.Knowledge{}).Where("id=?", first).Update("updated_at", time.Now().Add(time.Second)).Error)
+			rejectChangedApply()
+			readPreview()
+			require.NoError(t, repository.WriteWikiProcessingBlock(ctx, repo, 1, kb, "verified_regeneration_required"))
+			rejectChangedApply()
+			block, err = repository.ReadWikiProcessingBlock(ctx, repo, kb)
+			require.NoError(t, err)
 			model := &onDemandTestChatModel{forbidden: []string{"UNREVIEWED_BULK_SECRET", "UNREVIEWED_OLD_SECRET", "OLD_ALIAS_SECRET", "OLD_METADATA_SECRET", "SOFT_DELETED_SECRET"}}
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				raw, readErr := io.ReadAll(r.Body)
@@ -166,12 +200,40 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				require.NoError(t, err, string(output))
 				output, err = invoke(id, args...)
 				require.NoError(t, err, string(output))
-				trigger, _ := json.Marshal(WikiIngestPayload{TenantID: 1, KnowledgeBaseID: kb, KnowledgeID: id, RecoveryPlanID: staged.Plan.PlanID, Language: "zh-CN"})
+				var receipt struct {
+					TaskID string `json:"task_id"`
+				}
+				require.NoError(t, json.Unmarshal(output, &receipt))
+				inspector := asynq.NewInspector(asynq.RedisClientOpt{Addr: os.Getenv("REDIS_ADDR"), DB: 14})
+				t.Cleanup(func() { _ = inspector.DeleteTask(types.QueueWiki, receipt.TaskID); _ = inspector.Close() })
+				queued, queueErr := inspector.GetTaskInfo(types.QueueWiki, receipt.TaskID)
+				require.NoError(t, queueErr)
+				require.Equal(t, types.TypeWikiIngest, queued.Type)
+				require.Zero(t, queued.MaxRetry)
+				trigger := queued.Payload
 				require.NoError(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(types.TypeWikiIngest, trigger)))
+				require.NoError(t, svc.ProcessWikiIngest(ctx, asynq.NewTask(types.TypeWikiIngest, trigger)), "duplicate delivery must consume no new work")
+				output, err = invoke(id, args...)
+				require.NoError(t, err, string(output))
+				require.Contains(t, string(output), `"already_completed":true`)
 				var doc types.Knowledge
 				require.NoError(t, db.Where("id=?", id).Take(&doc).Error)
 				require.Equal(t, types.ParseStatusCompleted, doc.ParseStatus)
 				require.Zero(t, doc.PendingSubtasksCount)
+				summaryPage, readErr := repo.GetBySlug(ctx, kb, "summary/"+id)
+				require.NoError(t, readErr)
+				require.Equal(t, types.WikiPageStatusPublished, summaryPage.Status)
+				require.Contains(t, []string(summaryPage.OutLinks), "concept/unsealed-collision")
+				var summarySeal repository.WikiMCPProvenance
+				require.NoError(t, db.Where("page_id=? AND tenant_id=1 AND knowledge_base_id=?", summaryPage.ID, kb).Take(&summarySeal).Error)
+				indexPage, readErr := repo.GetBySlug(ctx, kb, "index")
+				require.NoError(t, readErr)
+				require.Equal(t, types.WikiPageStatusPublished, indexPage.Status)
+				var indexSeal repository.WikiMCPProvenance
+				require.NoError(t, db.Where("page_id=? AND tenant_id=1 AND knowledge_base_id=?", indexPage.ID, kb).Take(&indexSeal).Error)
+				hits, searchErr := repo.Search(ctx, kb, "Unsealed Collision", 20)
+				require.NoError(t, searchErr)
+				require.NotEmpty(t, hits, "real scoped repository search must find the generated publication")
 				remaining, countErr := pending.PendingCount(ctx, wikiFinalizeTaskType, repository.WikiBoundedSourceFinalizeScope, staged.Plan.PlanID)
 				require.NoError(t, countErr)
 				require.Zero(t, remaining)
@@ -192,7 +254,22 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			require.GreaterOrEqual(t, active, int64(shape.active))
 			require.NoError(t, db.Table("wiki_pages").Where("knowledge_base_id=? AND deleted_at IS NOT NULL", kb).Count(&deleted).Error)
 			require.EqualValues(t, shape.deleted, deleted)
+			var revision types.WikiPageRevision
+			require.NoError(t, db.Where("page_id=? AND version=1", prefix+"collision").Take(&revision).Error)
+			require.Equal(t, "UNREVIEWED_OLD_SECRET", revision.Content)
+			require.Contains(t, []string(revision.Aliases), "OLD_ALIAS_SECRET")
 			require.Empty(t, model.forbiddenHits)
+			// A newly reviewed manifest cannot override a retained page/source hold.
+			raw, _ = json.Marshal(map[string]any{"tenant": 1, "kb": kb, "count": 1, "docs": []map[string]string{{"id": outside}}})
+			require.NoError(t, os.WriteFile(manifest, raw, 0600))
+			require.NoError(t, db.Exec(`INSERT INTO knowledge_asset_wiki_holds
+ (tenant_id,page_id,trash_record_id,knowledge_id,page_version,created_at) VALUES(1,?,?,?,?,?)`, prefix+"1", uuid.NewString(), outside, 1, time.Now().UTC()).Error)
+			output, err = invoke(outside)
+			require.Error(t, err, string(output))
+			// Security/table blocks remain categorically ineligible.
+			require.NoError(t, repository.WriteWikiProcessingBlock(ctx, repo, 1, kb, "strict_table_review_required"))
+			output, err = invoke(outside)
+			require.Error(t, err, string(output))
 		})
 	}
 }

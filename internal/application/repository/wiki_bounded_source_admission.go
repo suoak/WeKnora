@@ -33,6 +33,52 @@ func WikiBoundedSourceRecoveryActive(ctx context.Context) bool {
 	return ok
 }
 
+func WikiBoundedSourceRecoveryForKB(ctx context.Context, kb string) bool {
+	g, ok := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
+	return ok && g.KB == kb
+}
+
+// WikiBoundedSourceRecoveryCompleted recognizes only an observed natural
+// completion, allowing duplicate deliveries to stop without taking new rights.
+func WikiBoundedSourceRecoveryCompleted(ctx context.Context, repo interfaces.WikiPageRepository,
+	tenant uint64, kb, source, id string,
+) (bool, error) {
+	r, ok := repo.(*wikiPageRepository)
+	if !ok {
+		return false, ErrWikiCheckpointUnavailable
+	}
+	var row types.TaskPendingOp
+	err := r.db.WithContext(ctx).Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:source_recovery' AND dedup_key=? AND op='ingest_applied'",
+		tenant, wikiSourceRecoveryScope, kb, id).Take(&row).Error
+	if err == gorm.ErrRecordNotFound {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var plan WikiSourceRecoveryPlan
+	if json.Unmarshal(row.Payload, &plan) != nil || plan.PlanID != id || plan.BoundedSource == nil || plan.KnowledgeID != source ||
+		plan.BoundedSource.TenantID != tenant || plan.BoundedSource.KBID != kb || plan.BoundedSource.SourceID != source {
+		return false, ErrWikiCheckpointConflict
+	}
+	var done bool
+	err = r.db.WithContext(types.WithLegacyKBAdminMetadata(ctx, kb)).Raw(`SELECT
+ EXISTS(SELECT 1 FROM knowledges WHERE tenant_id=? AND knowledge_base_id=? AND id=? AND deleted_at IS NULL
+ AND parse_status='completed' AND enable_status='enabled' AND pending_subtasks_count=0)
+ AND NOT EXISTS(SELECT 1 FROM task_pending_ops WHERE id=?)
+ AND NOT EXISTS(SELECT 1 FROM task_pending_ops WHERE tenant_id=? AND scope=? AND scope_id=?)
+ AND EXISTS(SELECT 1 FROM task_pending_ops WHERE tenant_id=? AND scope='wiki_source_recovery_audit'
+ AND scope_id=? AND payload->>'plan_id'=? AND payload->>'status'='ingest_applied')`,
+		tenant, kb, source, plan.OperationID, tenant, WikiBoundedSourceFinalizeScope, id, tenant, kb, id).Scan(&done).Error
+	if err != nil {
+		return false, err
+	}
+	if !done {
+		return false, ErrWikiCheckpointConflict
+	}
+	return true, nil
+}
+
 // BindWikiBoundedSourceRecovery preflights a persisted plan before the block
 // guard. Legacy source plans return the original context and retain old rules.
 func BindWikiBoundedSourceRecovery(ctx context.Context, repo interfaces.WikiPageRepository,
@@ -62,6 +108,12 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 	if !ok {
 		return nil
 	}
+	if !types.AssetLifecycleGuardsEnabled(tx) {
+		return ErrWikiMCPUnverified
+	}
+	if err := rejectWikiBoundedSourceHolds(tx, g.Tenant, g.KB, g.Source); err != nil {
+		return err
+	}
 	plan, err := readWikiSourceRecoveryPlan(tx, g.Tenant, g.KB, g.Plan, false)
 	if err != nil {
 		return err
@@ -69,7 +121,7 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 	a := plan.BoundedSource
 	if a == nil || a.Scope != "source-v1" || a.TenantID != g.Tenant || a.KBID != g.KB ||
 		a.SourceID != g.Source || plan.KnowledgeID != g.Source || plan.SourceVersion != a.SourceVersion ||
-		plan.PageRefresh != nil || a.SourceEpoch == "" {
+		plan.PageRefresh != nil || a.SourceEpoch == "" || len(a.ManifestDigest) != 64 || len(plan.ReviewedSnapshot) != 64 || a.BlockRowID <= 0 {
 		return ErrWikiCheckpointConflict
 	}
 	var blockRow types.TaskPendingOp
@@ -78,7 +130,7 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 		return err
 	}
 	var block WikiProcessingBlock
-	if json.Unmarshal(blockRow.Payload, &block) != nil || (block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") ||
+	if blockRow.ID != a.BlockRowID || json.Unmarshal(blockRow.Payload, &block) != nil || (block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") ||
 		wikiDigest(&block) != a.BlockDigest {
 		return ErrWikiMCPInputsChanged
 	}
@@ -86,7 +138,11 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if proof.Tenant != g.Tenant || proof.Sources[g.Source] != a.SourceVersion || proof.Epochs[g.Source] != a.SourceEpoch {
+	epoch, err := singlePageRefreshEpoch(tx, g.Tenant, g.KB, g.Source)
+	if err != nil {
+		return err
+	}
+	if proof.Tenant != g.Tenant || proof.Sources[g.Source] != a.SourceVersion || epoch != a.SourceEpoch {
 		return ErrWikiMCPInputsChanged
 	}
 	var op types.TaskPendingOp
@@ -112,6 +168,21 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 			!owner.Claims[op.ID].Equal(*op.ClaimedAt) {
 			return ErrWikiCheckpointConflict
 		}
+	}
+	return nil
+}
+
+func rejectWikiBoundedSourceHolds(tx *gorm.DB, tenant uint64, kb, source string) error {
+	var held bool
+	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h
+ WHERE h.tenant_id=? AND (h.knowledge_id=? OR EXISTS(SELECT 1 FROM wiki_pages p
+ WHERE p.tenant_id=h.tenant_id AND p.knowledge_base_id=? AND p.id=h.page_id AND p.deleted_at IS NULL
+ AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.source_refs::jsonb)='array'
+ THEN p.source_refs::jsonb ELSE '[]'::jsonb END) ref WHERE split_part(ref,'|',1)=?))))`, tenant, source, kb, source).Scan(&held).Error; err != nil {
+		return err
+	}
+	if held {
+		return types.ErrAssetNotVisible
 	}
 	return nil
 }

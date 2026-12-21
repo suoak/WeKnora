@@ -17,7 +17,7 @@ var errWikiStrictTableConfiguration = errors.New(
 )
 
 func (s *wikiIngestService) wikiBlocked(ctx context.Context, kb string) error {
-	if repository.WikiBoundedSourceRecoveryActive(ctx) {
+	if repository.WikiBoundedSourceRecoveryForKB(ctx, kb) {
 		// The capability was loaded from SQL and independently re-proved at
 		// admission. Each model/write boundary rechecks it again.
 		return nil
@@ -106,7 +106,7 @@ func (s *wikiIngestService) recordWikiBlock(ctx context.Context, payload WikiIng
 }
 
 func (s *wikiIngestService) clearWikiBlock(ctx context.Context, payload WikiIngestPayload) error {
-	if repository.WikiBoundedSourceRecoveryActive(ctx) {
+	if repository.WikiBoundedSourceRecoveryForKB(ctx, payload.KnowledgeBaseID) {
 		return nil
 	}
 	pages, ok := s.wikiService.(*wikiPageService)

@@ -400,6 +400,13 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		if !ok {
 			return apprepo.ErrWikiCheckpointUnavailable
 		}
+		completed, completionErr := apprepo.WikiBoundedSourceRecoveryCompleted(ctx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.RecoveryPlanID)
+		if completionErr != nil {
+			return completionErr
+		}
+		if completed {
+			return nil
+		}
 		var err error
 		ctx, err = apprepo.BindWikiBoundedSourceRecovery(ctx, pages.repo, payload.TenantID,
 			payload.KnowledgeBaseID, payload.KnowledgeID, payload.RecoveryPlanID)

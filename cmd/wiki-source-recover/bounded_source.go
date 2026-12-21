@@ -1,14 +1,48 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
 )
+
+func completedSourceApply(ctx context.Context, db *gorm.DB, tenant uint64, kb, source string, attempt int, manifest, snapshot, dir string) (bool, error) {
+	var rows []types.TaskPendingOp
+	if err := db.WithContext(ctx).Where("tenant_id=? AND scope='wiki_source_recovery_plan' AND scope_id=? AND task_type='wiki:source_recovery' AND op='ingest_applied' AND payload->>'knowledge_id'=? AND payload->>'reviewed_snapshot'=?",
+		tenant, kb, source, snapshot).Limit(2).Find(&rows).Error; err != nil {
+		return false, err
+	}
+	if len(rows) == 0 {
+		return false, nil
+	}
+	if len(rows) != 1 {
+		return false, errors.New("completed source receipt is not unique")
+	}
+	var plan repository.WikiSourceRecoveryPlan
+	if json.Unmarshal(rows[0].Payload, &plan) != nil || plan.Attempt != attempt || plan.BoundedSource == nil || plan.BoundedSource.ManifestDigest != manifest {
+		return false, errors.New("completed source plan scope changed")
+	}
+	done, err := repository.WikiBoundedSourceRecoveryCompleted(ctx, repository.NewWikiPageRepository(db), tenant, kb, source, plan.PlanID)
+	if err != nil || !done {
+		return false, err
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, plan.PlanID+"-"+snapshot+"-receipt.json"))
+	if err != nil {
+		return false, err
+	}
+	var receipt map[string]any
+	if json.Unmarshal(raw, &receipt) != nil || receipt["snapshot"] != snapshot || receipt["task_id"] != sourceRecoveryTaskID(&sourcePreview{Plan: plan}) {
+		return false, errors.New("private completed receipt mismatch")
+	}
+	receipt["already_completed"] = true
+	return true, json.NewEncoder(os.Stdout).Encode(receipt)
+}
 
 // The manifest is an operator-reviewed fixed inventory, not an eligibility
 // proof. Every live source/dependency/claim/block check is repeated by SQL.

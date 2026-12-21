@@ -208,9 +208,8 @@ func previewSource(tx *gorm.DB, tenant uint64, kb, version string, readOnly bool
 		return nil, e
 	}
 	planID := digest([]string{out.SourceAttemptKey, stage})
-	if bounded != nil {
-		planID = digest([]any{planID, bounded.Snapshot})
-	}
+	// Review/block/epoch/manifest changes cannot mint another paid-call pool.
+	// The existing original-operation + real-page-progress key is retained.
 	out.Plan = repository.WikiSourceRecoveryPlan{
 		PlanID: planID, KnowledgeID: source, Attempt: attempt,
 		OperationID: out.Operation.ID, SourceVersion: version, MaxModelCalls: callBudget,
@@ -250,6 +249,7 @@ func previewSource(tx *gorm.DB, tenant uint64, kb, version string, readOnly bool
 		out.PriorPlan = nil
 		out.Snapshot = digest(out)
 		out.PriorPlan = prior
+		out.Plan.ReviewedSnapshot = out.Snapshot
 	} else {
 		out.Snapshot = digest(out)
 	}
@@ -484,6 +484,21 @@ func run() error {
 	}
 	defer func() { _ = pool.Close() }()
 	pool.SetMaxOpenConns(1)
+	if *scope == "source" {
+		db, err = types.EnableAssetLifecycleGuards(db)
+		if err != nil {
+			return err
+		}
+		if *apply {
+			completed, err := completedSourceApply(ctx, db, *tenant, *kb, *source, *attempt, manifestDigest, *expected, *dir)
+			if err != nil {
+				return err
+			}
+			if completed {
+				return nil
+			}
+		}
+	}
 	var result *sourcePreview
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var e error

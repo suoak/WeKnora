@@ -23,6 +23,7 @@ type WikiSourceRecoveryPlan struct {
 	Attempt             int                          `json:"attempt"`
 	OperationID         int64                        `json:"operation_id"`
 	OperationDigest     string                       `json:"original_operation_digest,omitempty"`
+	ReviewedSnapshot    string                       `json:"reviewed_snapshot,omitempty"`
 	SourceVersion       string                       `json:"source_version"`
 	MaxModelCalls       int                          `json:"max_model_calls"`
 	RebuildKnownResults []string                     `json:"rebuild_known_results,omitempty"`
@@ -129,6 +130,15 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 	}
 	if plan.KnowledgeID != m.RecoveryKnowledgeID || plan.SourceVersion != m.RecoverySourceVersion {
 		return errors.New("source recovery plan identity mismatch")
+	}
+	if plan.BoundedSource != nil {
+		grant, ok := tx.Statement.Context.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
+		if !ok || grant.Plan != plan.PlanID || grant.Tenant != m.TenantID || grant.KB != m.KnowledgeBaseID || grant.Source != plan.KnowledgeID {
+			return ErrWikiCheckpointConflict
+		}
+		if err := validateWikiBoundedSource(tx, tx.Statement.Context); err != nil {
+			return err
+		}
 	}
 	if target := plan.PageRefresh; target != nil && (m.WikiPageID != target.PageID ||
 		m.WikiPageSlug != target.Slug || len(m.DocumentIDs) != 1 || m.DocumentIDs[0] != plan.KnowledgeID) {
