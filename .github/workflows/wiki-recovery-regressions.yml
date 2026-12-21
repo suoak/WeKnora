@@ -106,6 +106,7 @@ jobs:
           REDIS_ADDR: 127.0.0.1:6379
         run: |
           go test -race -count=1 -timeout=3m ./cmd/wiki-source-recover -run '^TestWikiBoundedSource'
+          go test -race -count=1 -timeout=3m ./internal/application/service -run '^TestWikiSinglePageRefreshUnavailableRetainsAllWork$'
           go test -race -count=1 -timeout=12m ./internal/application/service -run '^TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres$'
       - name: Run Wiki recovery and provenance regressions with race detection
         run: >-

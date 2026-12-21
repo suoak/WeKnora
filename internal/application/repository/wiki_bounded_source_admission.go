@@ -10,13 +10,16 @@ import (
 	"gorm.io/gorm/clause"
 )
 
+// WikiBoundedSourceFinalizeScope isolates convergence from ordinary KB work.
 const WikiBoundedSourceFinalizeScope = "wiki_source_finalize"
 
-type wikiBoundedSourceKey struct{}
-type wikiBoundedSourceGrant struct {
-	Tenant           uint64
-	KB, Source, Plan string
-}
+type (
+	wikiBoundedSourceKey   struct{}
+	wikiBoundedSourceGrant struct {
+		Tenant           uint64
+		KB, Source, Plan string
+	}
+)
 
 // WikiSourceRecoveryOperationDigest excludes only the worker-owned lease.
 // Original attempt, payload, retry budget and enqueue identity stay immutable.
@@ -33,6 +36,7 @@ func WikiBoundedSourceRecoveryActive(ctx context.Context) bool {
 	return ok
 }
 
+// WikiBoundedSourceRecoveryForKB checks the server capability's exact KB.
 func WikiBoundedSourceRecoveryForKB(ctx context.Context, kb string) bool {
 	g, ok := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
 	return ok && g.KB == kb
@@ -48,8 +52,12 @@ func WikiBoundedSourceRecoveryCompleted(ctx context.Context, repo interfaces.Wik
 		return false, ErrWikiCheckpointUnavailable
 	}
 	var row types.TaskPendingOp
-	err := r.db.WithContext(ctx).Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:source_recovery' AND dedup_key=? AND op='ingest_applied'",
-		tenant, wikiSourceRecoveryScope, kb, id).Take(&row).Error
+	err := r.db.WithContext(ctx).
+		Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:source_recovery' "+
+			"AND dedup_key=? AND op='ingest_applied'",
+			tenant, wikiSourceRecoveryScope, kb, id).
+		Take(&row).
+		Error
 	if err == gorm.ErrRecordNotFound {
 		return false, nil
 	}
@@ -57,8 +65,11 @@ func WikiBoundedSourceRecoveryCompleted(ctx context.Context, repo interfaces.Wik
 		return false, err
 	}
 	var plan WikiSourceRecoveryPlan
-	if json.Unmarshal(row.Payload, &plan) != nil || plan.PlanID != id || plan.BoundedSource == nil || plan.KnowledgeID != source ||
-		plan.BoundedSource.TenantID != tenant || plan.BoundedSource.KBID != kb || plan.BoundedSource.SourceID != source {
+	if json.Unmarshal(row.Payload, &plan) != nil || plan.PlanID != id ||
+		plan.BoundedSource == nil || plan.KnowledgeID != source ||
+		plan.BoundedSource.TenantID != tenant ||
+		plan.BoundedSource.KBID != kb ||
+		plan.BoundedSource.SourceID != source {
 		return false, ErrWikiCheckpointConflict
 	}
 	var done bool
@@ -69,7 +80,8 @@ func WikiBoundedSourceRecoveryCompleted(ctx context.Context, repo interfaces.Wik
  AND NOT EXISTS(SELECT 1 FROM task_pending_ops WHERE tenant_id=? AND scope=? AND scope_id=?)
  AND EXISTS(SELECT 1 FROM task_pending_ops WHERE tenant_id=? AND scope='wiki_source_recovery_audit'
  AND scope_id=? AND payload->>'plan_id'=? AND payload->>'status'='ingest_applied')`,
-		tenant, kb, source, plan.OperationID, tenant, WikiBoundedSourceFinalizeScope, id, tenant, kb, id).Scan(&done).Error
+		tenant, kb, source, plan.OperationID, tenant, WikiBoundedSourceFinalizeScope, id, tenant, kb, id).
+		Scan(&done).Error
 	if err != nil {
 		return false, err
 	}
@@ -97,13 +109,13 @@ func BindWikiBoundedSourceRecovery(ctx context.Context, repo interfaces.WikiPage
 	}
 	grant := &wikiBoundedSourceGrant{Tenant: tenant, KB: kb, Source: source, Plan: id}
 	bound := context.WithValue(ctx, wikiBoundedSourceKey{}, grant)
-	if err := validateWikiBoundedSource(r.db.WithContext(bound), bound); err != nil {
+	if err := validateWikiBoundedSource(bound, r.db.WithContext(bound)); err != nil {
 		return ctx, err
 	}
 	return bound, nil
 }
 
-func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
+func validateWikiBoundedSource(ctx context.Context, tx *gorm.DB) error {
 	g, ok := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
 	if !ok {
 		return nil
@@ -121,33 +133,51 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 	a := plan.BoundedSource
 	if a == nil || a.Scope != "source-v1" || a.TenantID != g.Tenant || a.KBID != g.KB ||
 		a.SourceID != g.Source || plan.KnowledgeID != g.Source || plan.SourceVersion != a.SourceVersion ||
-		plan.PageRefresh != nil || a.SourceEpoch == "" || len(a.ManifestDigest) != 64 || len(plan.ReviewedSnapshot) != 64 || a.BlockRowID <= 0 {
+		plan.PageRefresh != nil || a.SourceEpoch == "" || len(a.ManifestDigest) != 64 ||
+		len(plan.ReviewedSnapshot) != 64 || a.BlockRowID <= 0 {
 		return ErrWikiCheckpointConflict
 	}
 	var blockRow types.TaskPendingOp
-	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:state'",
-		g.Tenant, wikiStateScope, g.KB).Take(&blockRow).Error; err != nil {
+	if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:state'",
+			g.Tenant, wikiStateScope, g.KB).
+		Take(&blockRow).
+		Error; err != nil {
 		return err
 	}
 	var block WikiProcessingBlock
-	if blockRow.ID != a.BlockRowID || json.Unmarshal(blockRow.Payload, &block) != nil || (block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") ||
+	if blockRow.ID != a.BlockRowID || json.Unmarshal(blockRow.Payload, &block) != nil ||
+		(block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") ||
 		wikiDigest(&block) != a.BlockDigest {
 		return ErrWikiMCPInputsChanged
 	}
-	_, proof, err := selectWikiInputsWithin(tx, g.KB, g.Tenant, true, map[string]bool{g.Source: true})
+	if len(a.SourceVersions) == 0 || len(a.SourceVersions) > 2048 || a.SourceVersions[g.Source] != a.SourceVersion ||
+		a.SourceEpochs[g.Source] != a.SourceEpoch {
+		return ErrWikiCheckpointConflict
+	}
+	ids := map[string]bool{}
+	for id := range a.SourceVersions {
+		ids[id] = true
+	}
+	_, proof, err := selectWikiInputsWithin(tx, g.KB, g.Tenant, true, ids)
 	if err != nil {
 		return err
 	}
-	epoch, err := singlePageRefreshEpoch(tx, g.Tenant, g.KB, g.Source)
-	if err != nil {
-		return err
-	}
-	if proof.Tenant != g.Tenant || proof.Sources[g.Source] != a.SourceVersion || epoch != a.SourceEpoch {
-		return ErrWikiMCPInputsChanged
+	for id, version := range a.SourceVersions {
+		epoch, err := singlePageRefreshEpoch(tx, g.Tenant, g.KB, id)
+		if err != nil {
+			return err
+		}
+		if proof.Tenant != g.Tenant || proof.Sources[id] != version || epoch != a.SourceEpochs[id] {
+			return ErrWikiMCPInputsChanged
+		}
 	}
 	var op types.TaskPendingOp
-	if err := tx.Where("id=? AND tenant_id=? AND scope='knowledge_base' AND scope_id=? AND task_type='wiki:ingest' AND op='ingest' AND dedup_key=?",
-		plan.OperationID, g.Tenant, g.KB, g.Source).Take(&op).Error; err != nil {
+	if err := tx.Where("id=? AND tenant_id=? AND scope='knowledge_base' AND scope_id=? "+
+		"AND task_type='wiki:ingest' AND op='ingest' AND dedup_key=?",
+		plan.OperationID, g.Tenant, g.KB, g.Source).
+		Take(&op).
+		Error; err != nil {
 		return err
 	}
 	var payload struct {
@@ -158,7 +188,9 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 	if plan.OperationDigest == "" || WikiSourceRecoveryOperationDigest(op) != plan.OperationDigest {
 		return ErrWikiCheckpointConflict
 	}
-	if json.Unmarshal(op.Payload, &payload) != nil || payload.KnowledgeID != g.Source || payload.Attempt != plan.Attempt || payload.Op != "ingest" {
+	if json.Unmarshal(op.Payload, &payload) != nil || payload.KnowledgeID != g.Source ||
+		payload.Attempt != plan.Attempt ||
+		payload.Op != "ingest" {
 		return ErrWikiCheckpointConflict
 	}
 	if op.ClaimedAt != nil {
@@ -172,13 +204,63 @@ func validateWikiBoundedSource(tx *gorm.DB, ctx context.Context) error {
 	return nil
 }
 
+// SettleWikiBoundedSourceFinalize consumes only this plan's unclaimed finalize
+// rows while rechecking the original ingest claim. It never relaxes the generic
+// ingest claim predicate or grants authority to other pending rows.
+func SettleWikiBoundedSourceFinalize(ctx context.Context, repo interfaces.WikiPageRepository, ids []int64) error {
+	r, ok := repo.(*wikiPageRepository)
+	g, bound := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
+	owner, owned := types.WikiClaimOwnerFromContext(ctx)
+	if !ok || !bound || !owned || owner.TenantID != g.Tenant || owner.KBID != g.KB ||
+		len(ids) == 0 || len(ids) > wikiSourceAuditPageLimit {
+		return ErrWikiCheckpointConflict
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var anchor struct{ ID string }
+		if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+			Where("tenant_id=? AND id=? AND deleted_at IS NULL", g.Tenant, g.KB).Take(&anchor).Error; err != nil {
+			return err
+		}
+		if err := validateWikiBoundedSource(ctx, tx); err != nil {
+			return err
+		}
+		plan, err := readWikiSourceRecoveryPlan(tx, g.Tenant, g.KB, g.Plan, false)
+		if err != nil {
+			return err
+		}
+		stamp, exists := owner.Claims[plan.OperationID]
+		if !exists {
+			return types.ErrWikiClaimChanged
+		}
+		var op types.TaskPendingOp
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id=? AND claimed_at=?", plan.OperationID, stamp).
+			Take(&op).
+			Error; err != nil {
+			return err
+		}
+		result := tx.Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:finalize' "+
+			"AND claimed_at IS NULL AND id IN ?",
+			g.Tenant, WikiBoundedSourceFinalizeScope, g.Plan, ids).
+			Delete(&types.TaskPendingOp{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != int64(len(ids)) {
+			return types.ErrWikiClaimChanged
+		}
+		return nil
+	})
+}
+
 func rejectWikiBoundedSourceHolds(tx *gorm.DB, tenant uint64, kb, source string) error {
 	var held bool
 	if err := tx.Raw(`SELECT EXISTS(SELECT 1 FROM knowledge_asset_wiki_holds h
  WHERE h.tenant_id=? AND (h.knowledge_id=? OR EXISTS(SELECT 1 FROM wiki_pages p
  WHERE p.tenant_id=h.tenant_id AND p.knowledge_base_id=? AND p.id=h.page_id AND p.deleted_at IS NULL
  AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.source_refs::jsonb)='array'
- THEN p.source_refs::jsonb ELSE '[]'::jsonb END) ref WHERE split_part(ref,'|',1)=?))))`, tenant, source, kb, source).Scan(&held).Error; err != nil {
+ THEN p.source_refs::jsonb ELSE '[]'::jsonb END) ref WHERE split_part(ref,'|',1)=?))))`,
+		tenant, source, kb, source).Scan(&held).Error; err != nil {
 		return err
 	}
 	if held {
@@ -190,7 +272,11 @@ func rejectWikiBoundedSourceHolds(tx *gorm.DB, tenant uint64, kb, source string)
 // EnqueueWikiBoundedSourceFinalize owns a separate durable lane. Ordinary
 // finalize cannot consume it, and an aborted ingest retries with its original
 // claim/attempt and cumulative model budget.
-func EnqueueWikiBoundedSourceFinalize(ctx context.Context, repo interfaces.WikiPageRepository, rows []*types.TaskPendingOp) error {
+func EnqueueWikiBoundedSourceFinalize(
+	ctx context.Context,
+	repo interfaces.WikiPageRepository,
+	rows []*types.TaskPendingOp,
+) error {
 	r, ok := repo.(*wikiPageRepository)
 	g, bound := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
 	if !ok || !bound || len(rows) > wikiSourceAuditPageLimit {
@@ -202,7 +288,7 @@ func EnqueueWikiBoundedSourceFinalize(ctx context.Context, repo interfaces.WikiP
 			Where("tenant_id=? AND id=? AND deleted_at IS NULL", g.Tenant, g.KB).Take(&anchor).Error; err != nil {
 			return err
 		}
-		if err := validateWikiBoundedSource(tx, ctx); err != nil {
+		if err := validateWikiBoundedSource(ctx, tx); err != nil {
 			return err
 		}
 		for _, row := range rows {
@@ -214,8 +300,11 @@ func EnqueueWikiBoundedSourceFinalize(ctx context.Context, repo interfaces.WikiP
 			// changes which use an empty ordinary dedup key.
 			row.DedupKey = wikiDigest([]any{row.Op, json.RawMessage(row.Payload)})
 			var count int64
-			if err := tx.Model(&types.TaskPendingOp{}).Where("tenant_id=? AND task_type=? AND scope=? AND scope_id=? AND dedup_key=?",
-				g.Tenant, row.TaskType, row.Scope, row.ScopeID, row.DedupKey).Count(&count).Error; err != nil {
+			if err := tx.Model(&types.TaskPendingOp{}).
+				Where("tenant_id=? AND task_type=? AND scope=? AND scope_id=? AND dedup_key=?",
+					g.Tenant, row.TaskType, row.Scope, row.ScopeID, row.DedupKey).
+				Count(&count).
+				Error; err != nil {
 				return err
 			}
 			if count == 0 {

@@ -26,7 +26,10 @@ func (s *wikiIngestService) withGenerationLease(
 		return fn(ctx, task)
 	}
 	run := func(locked context.Context) error {
-		if s.redisClient != nil && (task.Type() == wikiTaskType || task.Type() == "wiki:finalize") {
+		// Reviewed deliveries never own unrelated KB claims. Their exact SQL
+		// operation must remain unclaimed until the plan-specific admission.
+		if s.redisClient != nil && payload.RecoveryPlanID == "" &&
+			(task.Type() == wikiTaskType || task.Type() == "wiki:finalize") {
 			if recovery, ok := s.pendingRepo.(interface {
 				RecoverWikiClaimsForGeneration(context.Context, uint64, string) (int64, error)
 			}); ok {

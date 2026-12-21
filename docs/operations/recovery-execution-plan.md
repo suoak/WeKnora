@@ -20,6 +20,8 @@ b2a4044b12378b38f7547fd76c3e1df7b1f09a504529fe2630250ec159afec39  c3-72-inventor
 
 审批后将这两个原文件复制到执行主机的 `/opt/knowhub-recovery/manifests/`，核对以上哈希，不编辑清单。目录和输出工件采用 `0700/0600` 权限。`WIKI_REGEN_POSTGRES_DSN`、`REDIS_ADDR`、`REDIS_PASSWORD`、`REDIS_DB` 由既有安全运行环境注入，不写入工件或日志，不改变账号/模型/供应商配置。
 
+部署门禁通过后，先对两个 manifest 的固定 72/134 个 ID 分别执行本节单 source 只读 preview，保存逐 ID 初筛结果；不得替换为全库查询。关联页与固定 index 候选总计超过 2,000、来源/hold 未验证、共同来源未完成的文档单列阻塞，不能删页、扩大 ID 范围或抬高上限。初筛 snapshot 不作为后续批量 apply 工件：每篇实际启动前仍需重新 preview 与审批。
+
 ## 上线前门槛
 
 1. 记录合入镜像的 PR644/PR645 精确 SHA、镜像 revision/ID、CLI 二进制 SHA256 和专属 CI run；不能借用旧 HEAD 的结果。
@@ -47,6 +49,8 @@ mkdir -p "$RECOVERY_ROOT/$RECOVERY_SOURCE"
 
 审阅 `scope=source`、`source_audit.scope=source-v1`、tenant/KB/source、原 operation ID/digest/attempt、source version/epoch、manifest digest、原 block 行 ID/摘要/非空指纹、逐页证明结果、原调用与累计预算。`generation_proof_valid=false` 的历史页没有取得安全签发；该 source 审计不声称其他页面已验证。CLI 为所选 source 重新证明依赖，最多检查 2,000 个关联页；全库 20,000 常量不变。
 
+审计同时精确检查必写的 `index` 候选，并把候选的当前有效完整共同来源版本/epoch 绑定到 `candidate_source_versions` / `candidate_source_epochs`。共同来源必须已经 completed，只有目标原操作会被领取；运行时读取共享页使用这份完整闭包。计划外已签发页面不会被当作 stale 后单源覆盖，遇到未审来源碰撞必须停止重新评估。index 的变化不计入 source 模型预算的阶段标识，不能借其他文档更新目录重开预算。
+
 审批具体 preview 后，原样取其 snapshot 执行：
 
 ```sh
@@ -62,7 +66,39 @@ RECOVERY_SNAPSHOT=$(jq -er '.snapshot' "$RECOVERY_ROOT/$RECOVERY_SOURCE/preview.
 
 apply 会在事务内重新检查原未 claim 操作与当前 source/block/epoch，保留私有原文/页面/证明备份、持久计划、稳定 Redis task ID 和 receipt。队列只携带计划 ID；不能自行携带绕过权限。原 block、其他 pending、原操作 attempt/fail count 和已有模型预算保留。受控 worker 在原 ingest claim 内完成自己的持久 finalize 队列，再由正常子任务完成逻辑释放计数。
 
+finalize 的专属结算同时核验计划、原 ingest claim、tenant/scope/任务类型/精确行 ID 与删除行数；不会删除其他队列行，也不移除通用 ingest claim 围栏。Redis/lite finalize 锁冲突保留原操作和计数，返回可重试失败；审计完成也必须确认专属 lane 为零。
+
 对完全相同的工件和参数重复 apply 可返回原 receipt；若已自然完成，返回 `already_completed=true`。snapshot/CAS 不符、来源撤销、hold、claim 竞争、安全 block 或预算未决均停止，不能换参数绕过、换 source 扩范围、删除 claim、加大预算或直接改状态。Redis acknowledgement 不确定时，先按 `apply.json` 的稳定 task ID 查明现状，不生成替代任务 ID。
+
+## 同计划归档重投
+
+仅瞬时失败且原 task 确为 archived、原 op 未被 claim、来源/共同来源/epoch/block/manifest 未变、所有物理调用结果已确定时，使用原 source 参数、原预算与稳定 task ID 重新受审；不能用此入口解决安全失败或抬预算。下面继续使用公司级样本原变量：
+
+```sh
+RECOVERY_TASK=$(jq -er '.task_id' "$RECOVERY_ROOT/$RECOVERY_SOURCE/apply.json")
+"$RECOVERY_BIN" -scope source -tenant 10019 \
+  -kb c3dadce9-29ed-4dfa-b119-536b75f8bcbb \
+  -source "$RECOVERY_SOURCE" -attempt 1 \
+  -source-manifest /opt/knowhub-recovery/manifests/c3-72-inventory.json \
+  -max-model-calls 16 -rearm-archived-task "$RECOVERY_TASK" \
+  > "$RECOVERY_ROOT/$RECOVERY_SOURCE/rearm-preview.json"
+```
+
+审阅新的 snapshot、原 PlanID、原 cap、全部原物理调用证据与尚存 finalize 行；确认没有新 PlanID/预算池，再执行：
+
+```sh
+RECOVERY_REARM_SNAPSHOT=$(jq -er '.snapshot' "$RECOVERY_ROOT/$RECOVERY_SOURCE/rearm-preview.json")
+"$RECOVERY_BIN" -scope source -tenant 10019 \
+  -kb c3dadce9-29ed-4dfa-b119-536b75f8bcbb \
+  -source "$RECOVERY_SOURCE" -attempt 1 \
+  -source-manifest /opt/knowhub-recovery/manifests/c3-72-inventory.json \
+  -max-model-calls 16 -rearm-archived-task "$RECOVERY_TASK" \
+  -snapshot "$RECOVERY_REARM_SNAPSHOT" -apply \
+  -output-dir "$RECOVERY_ROOT/$RECOVERY_SOURCE/rearm-private" \
+  > "$RECOVERY_ROOT/$RECOVERY_SOURCE/rearm-apply.json"
+```
+
+重投只把同一归档 Redis task 交回 pending，不修改原计划、原预算或 claim，不创建新触发 ID。并发审批只有一个能成功；状态变化、未知结果或不确定 acknowledgement 均停止并检查同一 ID，不盲重试。EWEB 重投使用其同一 tenant/KB/manifest/source 和原 task ID，参数同上替换为该库的准确值。
 
 EWEB 的完整样本 preview 参数如下；apply 使用相同参数并追加上例的 `-snapshot`、`-apply`、`-output-dir`：
 

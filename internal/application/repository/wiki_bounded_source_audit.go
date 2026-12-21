@@ -23,6 +23,8 @@ type WikiBoundedSourceAudit struct {
 	SourceID       string                  `json:"source_id"`
 	SourceVersion  string                  `json:"source_version"`
 	SourceEpoch    string                  `json:"source_epoch"`
+	SourceVersions map[string]string       `json:"candidate_source_versions"`
+	SourceEpochs   map[string]string       `json:"candidate_source_epochs"`
 	ManifestDigest string                  `json:"reviewed_manifest_digest"`
 	Block          WikiProcessingBlock     `json:"expected_block"`
 	BlockDigest    string                  `json:"expected_block_digest"`
@@ -34,7 +36,12 @@ type WikiBoundedSourceAudit struct {
 // AuditWikiBoundedSourceRecovery never scans the complete page inventory or
 // emits a WikiRecoveryAudit. Every inspected page's complete producer closure
 // is independently proved; failed historical proofs stay explicitly invalid.
-func AuditWikiBoundedSourceRecovery(ctx context.Context, db *gorm.DB, tenant uint64, kb, source string) (*WikiBoundedSourceAudit, error) {
+func AuditWikiBoundedSourceRecovery(
+	ctx context.Context,
+	db *gorm.DB,
+	tenant uint64,
+	kb, source string,
+) (*WikiBoundedSourceAudit, error) {
 	if db.Name() != "postgres" || tenant == 0 || kb == "" || source == "" {
 		return nil, errors.New("bounded source audit requires exact PostgreSQL tenant/KB/source scope")
 	}
@@ -61,48 +68,72 @@ func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*Wik
 	if err != nil {
 		return nil, err
 	}
-	if block == nil || (block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") || block.DependencyFingerprint == "" {
+	if block == nil ||
+		(block.Reason != "verified_regeneration_required" && block.Reason != "source_verification_required") ||
+		block.DependencyFingerprint == "" {
 		return nil, errors.New("bounded source recovery requires an existing recovery-only fingerprinted block")
 	}
 	if err := rejectWikiBoundedSourceHolds(tx, tenant, kb, source); err != nil {
 		return nil, err
 	}
 	if err := rejectUnresolvedPageRefreshCalls(tx.Table("physical_model_calls").Where(
-		"tenant_id=? AND metadata->>'knowledge_base_id'=? AND (jsonb_exists(metadata->'document_ids',?) OR metadata->>'recovery_knowledge_id'=?)",
-		tenant, kb, source, source)); err != nil {
+		"tenant_id=? AND metadata->>'knowledge_base_id'=? AND "+
+			"(jsonb_exists(metadata->'document_ids',?) OR metadata->>'recovery_knowledge_id'=?)",
+		tenant, kb, source, source),
+	); err != nil {
 		return nil, err
 	}
 	selection, proof, err := selectWikiInputsWithin(tx, kb, tenant, true, map[string]bool{source: true})
 	if err != nil {
 		return nil, err
 	}
-	if proof.Tenant != tenant || !selection.Eligible[source] || len(proof.Sources[source]) != 64 || proof.EmptySources[source] || proof.NoWikiSources[source] != 0 {
+	if proof.Tenant != tenant || !selection.Eligible[source] || len(proof.Sources[source]) != 64 ||
+		proof.EmptySources[source] ||
+		proof.NoWikiSources[source] != 0 {
 		return nil, ErrWikiMCPUnverified
 	}
 	var blockRow types.TaskPendingOp
-	if err := tx.Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:state'", tenant, wikiStateScope, kb).Take(&blockRow).Error; err != nil {
+	if err := tx.Where("tenant_id=? AND scope=? AND scope_id=? AND task_type='wiki:state'", tenant, wikiStateScope, kb).
+		Take(&blockRow).
+		Error; err != nil {
 		return nil, err
 	}
 	epoch, err := singlePageRefreshEpoch(tx, tenant, kb, source)
 	if err != nil {
 		return nil, err
 	}
-	out := &WikiBoundedSourceAudit{Scope: "source-v1", TenantID: tenant, KBID: kb, SourceID: source,
-		SourceVersion: proof.Sources[source], SourceEpoch: epoch, Block: *block,
-		BlockDigest: wikiDigest(block), BlockRowID: blockRow.ID, Pages: []WikiRecoveryPageAudit{}}
+	out := &WikiBoundedSourceAudit{
+		Scope:         "source-v1",
+		TenantID:      tenant,
+		KBID:          kb,
+		SourceID:      source,
+		SourceVersion: proof.Sources[source],
+		SourceEpoch:   epoch,
+		Block:         *block,
+		BlockDigest:   wikiDigest(block),
+		BlockRowID:    blockRow.ID,
+		Pages:         []WikiRecoveryPageAudit{},
+		SourceVersions: map[string]string{
+			source: proof.Sources[source],
+		},
+		SourceEpochs: map[string]string{source: epoch},
+	}
 	var pages []*types.WikiPage
 	if err := tx.Raw(`SELECT p.* FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=?
- AND p.deleted_at IS NULL AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(
+ AND p.deleted_at IS NULL AND (p.slug='index' OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(
  CASE WHEN jsonb_typeof(p.source_refs::jsonb)='array' THEN p.source_refs::jsonb ELSE '[]'::jsonb END) ref
- WHERE split_part(ref,'|',1)=?) ORDER BY p.id LIMIT ?`, tenant, kb, source, wikiSourceAuditPageLimit+1).Scan(&pages).Error; err != nil {
+ WHERE split_part(ref,'|',1)=?)) ORDER BY p.id LIMIT ?`,
+		tenant, kb, source, wikiSourceAuditPageLimit+1).Scan(&pages).Error; err != nil {
 		return nil, err
 	}
 	if len(pages) > wikiSourceAuditPageLimit {
 		return nil, errors.New("bounded source audit page limit exceeded")
 	}
 	for _, page := range pages {
-		row := WikiRecoveryPageAudit{ID: page.ID, Slug: page.Slug, Type: page.PageType,
-			Status: page.Status, SourceIDs: page.SourceKnowledgeIDs(), CurrentETag: page.BodyDependencyETag()}
+		row := WikiRecoveryPageAudit{
+			ID: page.ID, Slug: page.Slug, Type: page.PageType,
+			Status: page.Status, SourceIDs: page.SourceKnowledgeIDs(), CurrentETag: page.BodyDependencyETag(),
+		}
 		var seal WikiMCPProvenance
 		err := tx.Where("tenant_id=? AND knowledge_base_id=? AND page_id=?", tenant, kb, page.ID).Take(&seal).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -133,6 +164,35 @@ func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*Wik
 				return nil, check
 			}
 			row.GenerationValid = check == nil && page.Status != types.WikiPageStatusArchived
+			if row.GenerationValid && page.Status == types.WikiPageStatusPublished {
+				for id, version := range current.Sources {
+					if id != source {
+						var completed int64
+						if err := tx.Table("knowledges").
+							Where("tenant_id=? AND knowledge_base_id=? AND id=? AND deleted_at IS NULL "+
+								"AND parse_status='completed' AND enable_status='enabled'",
+								tenant, kb, id).
+							Count(&completed).
+							Error; err != nil {
+							return nil, err
+						}
+						if completed != 1 {
+							return nil, ErrWikiMCPInputsChanged
+						}
+					}
+					if _, seen := out.SourceVersions[id]; seen {
+						continue
+					}
+					if len(out.SourceVersions) >= 2048 {
+						return nil, ErrWikiMCPUnverified
+					}
+					epoch, err := singlePageRefreshEpoch(tx, tenant, kb, id)
+					if err != nil {
+						return nil, err
+					}
+					out.SourceVersions[id], out.SourceEpochs[id] = version, epoch
+				}
+			}
 			if !row.GenerationValid {
 				row.Reason = "verification_required"
 			}

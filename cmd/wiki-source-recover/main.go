@@ -42,6 +42,8 @@ type sourcePreview struct {
 	KnownResultRebuilds     []repository.WikiKnownResultEvidence `json:"known_result_rebuilds,omitempty"`
 	Snapshot                string                               `json:"snapshot"`
 	BoundedAudit            *repository.WikiBoundedSourceAudit   `json:"source_audit,omitempty"`
+	FinalizeRows            []types.TaskPendingOp                `json:"finalize_backup,omitempty"`
+	PhysicalCallEvidence    []json.RawMessage                    `json:"physical_call_evidence,omitempty"`
 }
 
 type sourceTrigger struct {
@@ -147,9 +149,10 @@ func previewSource(tx *gorm.DB, tenant uint64, kb, version string, readOnly bool
 		return nil, errors.New("source processing attempt changed; investigate the original operation before recovery")
 	}
 	rows, err := tx.Raw(`SELECT to_jsonb(p) FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=?
- AND p.deleted_at IS NULL AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(
+ AND p.deleted_at IS NULL AND (EXISTS(SELECT 1 FROM jsonb_array_elements_text(
  CASE WHEN jsonb_typeof(p.source_refs::jsonb)='array' THEN p.source_refs::jsonb ELSE '[]'::jsonb END) ref
- WHERE split_part(ref,'|',1)=?) ORDER BY p.id LIMIT 2001`, tenant, kb, source).Rows()
+ WHERE split_part(ref,'|',1)=?) OR (? AND p.slug='index')) ORDER BY p.id LIMIT 2001`,
+		tenant, kb, source, bounded != nil).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +206,35 @@ func previewSource(tx *gorm.DB, tenant uint64, kb, version string, readOnly bool
 			return nil, e
 		}
 	}
-	stage, e := sourceStage(out.Pages, out.Proofs, version)
+	stagePages, stageProofs := out.Pages, out.Proofs
+	if bounded != nil {
+		// The directory is audited and backed up, but unrelated directory
+		// progress cannot mint another source model-call budget.
+		stagePages, stageProofs = nil, nil
+		ids := map[string]bool{}
+		for _, raw := range out.Pages {
+			var page types.WikiPage
+			if json.Unmarshal(raw, &page) != nil {
+				return nil, errors.New("invalid page backup")
+			}
+			if page.PageType != types.WikiPageTypeIndex {
+				stagePages = append(stagePages, raw)
+				ids[page.ID] = true
+			}
+		}
+		for _, raw := range out.Proofs {
+			var seal struct {
+				PageID string `json:"page_id"`
+			}
+			if json.Unmarshal(raw, &seal) != nil {
+				return nil, errors.New("invalid proof backup")
+			}
+			if ids[seal.PageID] {
+				stageProofs = append(stageProofs, raw)
+			}
+		}
+	}
+	stage, e := sourceStage(stagePages, stageProofs, version)
 	if e != nil {
 		return nil, e
 	}
@@ -389,7 +420,11 @@ func persistPlan(ctx context.Context, db *gorm.DB, audit *repository.WikiRecover
 
 func run() error {
 	scope := flag.String("scope", "kb", "audit scope: kb (existing full audit) or source (bounded live proof)")
-	manifestPath := flag.String("source-manifest", "", "absolute reviewed fixed inventory JSON; required with -scope source")
+	manifestPath := flag.String(
+		"source-manifest",
+		"",
+		"absolute reviewed fixed inventory JSON; required with -scope source",
+	)
 	tenant := flag.Uint64("tenant", 0, "exact owning tenant")
 	kb := flag.String("kb", "", "exact KB UUID")
 	source := flag.String("source", "", "exact source UUID")
@@ -400,7 +435,8 @@ func run() error {
 	apply := flag.Bool("apply", false, "persist the reviewed plan and enqueue one bounded source delivery")
 	dir := flag.String("output-dir", "", "absolute private backup directory")
 	rearm := flag.String("rearm-archived-task", "",
-		"exact archived trigger; zero-budget source plan or an unspent -refresh-page plan")
+		"exact archive; source-v1 retains its cap, legacy source requires zero budget, "+
+			"page refresh requires unspent cap")
 	rearmMissing := flag.Bool("rearm-missing-trigger", false,
 		"reconcile an unchanged existing plan with no trigger or physical calls; keeps its existing budget")
 	rebuildKnown := flag.String("rebuild-known-results", "",
@@ -412,8 +448,9 @@ func run() error {
 		return errors.New("unknown recovery scope")
 	}
 	if *scope == "source" && (*manifestPath == "" || *auditPath != "" || *pageRefresh != "" ||
-		*rearmMissing || *rearm != "" || *rebuildKnown != "") {
-		return errors.New("source scope requires its fixed manifest and excludes full audit/page refresh/rearm modes")
+		*rearmMissing || *rebuildKnown != "") {
+		return errors.New("source scope requires its manifest; " +
+			"full audit, page refresh and missing-trigger modes are excluded")
 	}
 	if *scope == "kb" && *manifestPath != "" {
 		return errors.New("source manifest requires explicit source scope")
@@ -433,7 +470,7 @@ func run() error {
 		(*scope == "kb" && *auditPath == "") ||
 		*rearmMissing && *rearm != "" ||
 		(*rearmMissing || *rearm != "") && *rebuildKnown != "" ||
-		*rearm != "" && (*callBudget != 0 || len(*rearm) > 512) ||
+		*rearm != "" && (*scope != "source" && *callBudget != 0 || len(*rearm) > 512) ||
 		*apply && (*expected == "" || *dir == "") {
 		return errors.New(
 			"exact source scope, attempt, audit and bounded cap required; apply also " +
@@ -490,7 +527,17 @@ func run() error {
 			return err
 		}
 		if *apply {
-			completed, err := completedSourceApply(ctx, db, *tenant, *kb, *source, *attempt, manifestDigest, *expected, *dir)
+			completed, err := completedSourceApply(
+				ctx,
+				db,
+				*tenant,
+				*kb,
+				*source,
+				*attempt,
+				manifestDigest,
+				*expected,
+				*dir,
+			)
 			if err != nil {
 				return err
 			}
@@ -503,7 +550,20 @@ func run() error {
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var e error
 		if *scope == "source" {
-			result, e = previewBoundedSource(tx, *tenant, *kb, *source, *attempt, *callBudget, manifestDigest)
+			if *rearm != "" {
+				result, e = previewBoundedSourceRearm(
+					tx,
+					*tenant,
+					*kb,
+					*source,
+					*attempt,
+					*callBudget,
+					manifestDigest,
+					*rearm,
+				)
+			} else {
+				result, e = previewBoundedSource(tx, *tenant, *kb, *source, *attempt, *callBudget, manifestDigest)
+			}
 		} else {
 			result, e = preview(tx, &audit, *source, *attempt, *callBudget, knownResults...)
 		}
@@ -597,10 +657,10 @@ func run() error {
 		return err
 	}
 	if _, err = inspector.GetTaskInfo(types.QueueWiki, sourceRecoveryTaskID(result)); err != nil &&
-		!errors.Is(err, asynq.ErrTaskNotFound) {
-		return errors.New("cannot inspect source trigger before persisting plan")
+		!sourceTriggerMissing(err) {
+		return fmt.Errorf("cannot inspect source trigger before persisting plan: %w", err)
 	}
-	if result.BoundedAudit != nil {
+	if result.BoundedAudit != nil && archived == nil {
 		err = writeSourceBackup(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+".json", result)
 	} else {
 		err = writePrivate(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+".json", backupValue)
@@ -646,7 +706,7 @@ func run() error {
 		}
 		summary["trigger_state"] = task.State.String()
 		summary["existing_trigger"] = true
-	} else if errors.Is(e, asynq.ErrTaskNotFound) {
+	} else if sourceTriggerMissing(e) {
 		if result.PriorPlan != nil {
 			var prior repository.WikiSourceRecoveryPlan
 			if json.Unmarshal(result.PriorPlan.Payload, &prior) != nil ||
@@ -675,7 +735,8 @@ func run() error {
 		receiptPath := filepath.Join(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+"-receipt.json")
 		if raw, readErr := os.ReadFile(receiptPath); readErr == nil {
 			var receipt map[string]any
-			if json.Unmarshal(raw, &receipt) != nil || receipt["task_id"] != id || receipt["snapshot"] != reviewedSnapshot {
+			if json.Unmarshal(raw, &receipt) != nil || receipt["task_id"] != id ||
+				receipt["snapshot"] != reviewedSnapshot {
 				return errors.New("existing receipt identity mismatch")
 			}
 			return json.NewEncoder(os.Stdout).Encode(summary)

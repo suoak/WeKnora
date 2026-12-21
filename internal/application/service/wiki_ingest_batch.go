@@ -395,12 +395,19 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 
 	// Inject context
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, payload.TenantID)
-	if payload.RecoveryPlanID != "" {
+	if payload.RecoveryPlanID != "" && !payload.PageRefreshOnly {
 		pages, ok := s.wikiService.(*wikiPageService)
 		if !ok {
 			return apprepo.ErrWikiCheckpointUnavailable
 		}
-		completed, completionErr := apprepo.WikiBoundedSourceRecoveryCompleted(ctx, pages.repo, payload.TenantID, payload.KnowledgeBaseID, payload.KnowledgeID, payload.RecoveryPlanID)
+		completed, completionErr := apprepo.WikiBoundedSourceRecoveryCompleted(
+			ctx,
+			pages.repo,
+			payload.TenantID,
+			payload.KnowledgeBaseID,
+			payload.KnowledgeID,
+			payload.RecoveryPlanID,
+		)
 		if completionErr != nil {
 			return completionErr
 		}
@@ -1701,6 +1708,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		ctx = context.WithValue(ctx, types.LanguageContextKey, payload.Language)
 	}
 	if s.pendingRepo == nil {
+		if bounded {
+			return apprepo.ErrWikiCheckpointUnavailable
+		}
 		return nil
 	}
 
@@ -1738,6 +1748,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 			)
 			return fmt.Errorf("wiki finalize: acquire lock: %w", err)
 		} else if !acquired {
+			if bounded {
+				return errWikiBoundedFinalizeBusy
+			}
 			// Another finalize is running; it will drain the lane and
 			// reschedule if rows remain. Safe to no-op.
 			return nil
@@ -1761,6 +1774,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		}()
 	} else {
 		if _, loaded := s.liteFinalizeLocks.LoadOrStore(payload.KnowledgeBaseID, struct{}{}); loaded {
+			if bounded {
+				return errWikiBoundedFinalizeBusy
+			}
 			return nil
 		}
 		defer s.liteFinalizeLocks.Delete(payload.KnowledgeBaseID)
@@ -2007,7 +2023,16 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		}
 	}
 	drainCtx, drainCancel := wikiIngestCleanupContext(ctx)
-	err = s.trimPendingList(drainCtx, idsToTrim)
+	if bounded {
+		pages, ok := s.wikiService.(*wikiPageService)
+		if !ok {
+			drainCancel()
+			return apprepo.ErrWikiCheckpointUnavailable
+		}
+		err = apprepo.SettleWikiBoundedSourceFinalize(drainCtx, pages.repo, idsToTrim)
+	} else {
+		err = s.trimPendingList(drainCtx, idsToTrim)
+	}
 	drainCancel()
 	if err != nil {
 		return fmt.Errorf("wiki finalize: trim pending rows: %w", err)

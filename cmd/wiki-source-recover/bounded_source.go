@@ -10,13 +10,33 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/hibiken/asynq"
 	"gorm.io/gorm"
 )
 
-func completedSourceApply(ctx context.Context, db *gorm.DB, tenant uint64, kb, source string, attempt int, manifest, snapshot, dir string) (bool, error) {
+// Both errors are successful Redis absence checks; connection/authentication
+// failures still deny SQL plan admission. Fresh Redis has no queue registry yet.
+func sourceTriggerMissing(err error) bool {
+	return errors.Is(err, asynq.ErrTaskNotFound) || errors.Is(err, asynq.ErrQueueNotFound)
+}
+
+func completedSourceApply(
+	ctx context.Context,
+	db *gorm.DB,
+	tenant uint64,
+	kb, source string,
+	attempt int,
+	manifest, snapshot, dir string,
+) (bool, error) {
 	var rows []types.TaskPendingOp
-	if err := db.WithContext(ctx).Where("tenant_id=? AND scope='wiki_source_recovery_plan' AND scope_id=? AND task_type='wiki:source_recovery' AND op='ingest_applied' AND payload->>'knowledge_id'=? AND payload->>'reviewed_snapshot'=?",
-		tenant, kb, source, snapshot).Limit(2).Find(&rows).Error; err != nil {
+	if err := db.WithContext(ctx).
+		Where("tenant_id=? AND scope='wiki_source_recovery_plan' AND scope_id=? AND "+
+			"task_type='wiki:source_recovery' AND op='ingest_applied' AND "+
+			"payload->>'knowledge_id'=? AND payload->>'reviewed_snapshot'=?",
+			tenant, kb, source, snapshot).
+		Limit(2).
+		Find(&rows).
+		Error; err != nil {
 		return false, err
 	}
 	if len(rows) == 0 {
@@ -26,10 +46,18 @@ func completedSourceApply(ctx context.Context, db *gorm.DB, tenant uint64, kb, s
 		return false, errors.New("completed source receipt is not unique")
 	}
 	var plan repository.WikiSourceRecoveryPlan
-	if json.Unmarshal(rows[0].Payload, &plan) != nil || plan.Attempt != attempt || plan.BoundedSource == nil || plan.BoundedSource.ManifestDigest != manifest {
+	if json.Unmarshal(rows[0].Payload, &plan) != nil || plan.Attempt != attempt || plan.BoundedSource == nil ||
+		plan.BoundedSource.ManifestDigest != manifest {
 		return false, errors.New("completed source plan scope changed")
 	}
-	done, err := repository.WikiBoundedSourceRecoveryCompleted(ctx, repository.NewWikiPageRepository(db), tenant, kb, source, plan.PlanID)
+	done, err := repository.WikiBoundedSourceRecoveryCompleted(
+		ctx,
+		repository.NewWikiPageRepository(db),
+		tenant,
+		kb,
+		source,
+		plan.PlanID,
+	)
 	if err != nil || !done {
 		return false, err
 	}
@@ -38,7 +66,8 @@ func completedSourceApply(ctx context.Context, db *gorm.DB, tenant uint64, kb, s
 		return false, err
 	}
 	var receipt map[string]any
-	if json.Unmarshal(raw, &receipt) != nil || receipt["snapshot"] != snapshot || receipt["task_id"] != sourceRecoveryTaskID(&sourcePreview{Plan: plan}) {
+	if json.Unmarshal(raw, &receipt) != nil || receipt["snapshot"] != snapshot ||
+		receipt["task_id"] != sourceRecoveryTaskID(&sourcePreview{Plan: plan}) {
 		return false, errors.New("private completed receipt mismatch")
 	}
 	receipt["already_completed"] = true
@@ -116,11 +145,12 @@ func writeSourceBackup(dir, name string, result *sourcePreview) error {
 				return statErr
 			}
 			if !directory.IsDir() || directory.Mode()&os.ModeSymlink != 0 || !file.Mode().IsRegular() ||
-				runtime.GOOS != "windows" && (directory.Mode().Perm()&0077 != 0 || file.Mode().Perm()&0077 != 0) {
+				runtime.GOOS != "windows" && (directory.Mode().Perm()&0o077 != 0 || file.Mode().Perm()&0o077 != 0) {
 				return errors.New("existing source backup must remain private and not a symlink")
 			}
 			var original sourcePreview
-			if json.Unmarshal(raw, &original) != nil || original.Snapshot != result.Snapshot || digest(original.Plan) != digest(result.Plan) {
+			if json.Unmarshal(raw, &original) != nil || original.Snapshot != result.Snapshot ||
+				digest(original.Plan) != digest(result.Plan) {
 				return errors.New("existing private source backup differs from reviewed plan")
 			}
 			return nil

@@ -133,10 +133,11 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 	}
 	if plan.BoundedSource != nil {
 		grant, ok := tx.Statement.Context.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
-		if !ok || grant.Plan != plan.PlanID || grant.Tenant != m.TenantID || grant.KB != m.KnowledgeBaseID || grant.Source != plan.KnowledgeID {
+		if !ok || grant.Plan != plan.PlanID || grant.Tenant != m.TenantID || grant.KB != m.KnowledgeBaseID ||
+			grant.Source != plan.KnowledgeID {
 			return ErrWikiCheckpointConflict
 		}
-		if err := validateWikiBoundedSource(tx, tx.Statement.Context); err != nil {
+		if err := validateWikiBoundedSource(tx.Statement.Context, tx); err != nil {
 			return err
 		}
 	}

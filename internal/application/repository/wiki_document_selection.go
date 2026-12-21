@@ -101,10 +101,18 @@ func beginWikiDocumentGeneration(
 			if !retain || bounded.KB != kb || bounded.Tenant != anchor.TenantID {
 				return ErrWikiMCPUnverified
 			}
-			if err := validateWikiBoundedSource(tx, ctx); err != nil {
+			if err := validateWikiBoundedSource(ctx, tx); err != nil {
 				return err
 			}
-			selection, proof, err = selectWikiInputsWithin(tx, kb, anchor.TenantID, true, map[string]bool{bounded.Source: true})
+			plan, readErr := readWikiSourceRecoveryPlan(tx, bounded.Tenant, kb, bounded.Plan, false)
+			if readErr != nil {
+				return readErr
+			}
+			inputs := map[string]bool{}
+			for id := range plan.BoundedSource.SourceVersions {
+				inputs[id] = true
+			}
+			selection, proof, err = selectWikiInputsWithin(tx, kb, anchor.TenantID, true, inputs)
 		} else {
 			selection, proof, err = selectWikiGenerationInputs(tx, kb, anchor.TenantID)
 		}

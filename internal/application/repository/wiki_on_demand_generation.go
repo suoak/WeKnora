@@ -256,6 +256,17 @@ func verifyOnDemandCandidate(
 	}
 	sourceIDs := state.eligible
 	if !isWikiManualSeal(&seal) {
+		if WikiBoundedSourceRecoveryActive(ctx) {
+			var versions map[string]string
+			if json.Unmarshal([]byte(seal.SourceVersions), &versions) != nil {
+				return false, ErrWikiMCPUnverified
+			}
+			for id := range versions {
+				if !state.eligible[id] {
+					return false, nil
+				}
+			}
+		}
 		if err := verifyWikiSeal(page, proof, &seal, state.eligible, true); err != nil {
 			if isOnDemandExclusionError(err) {
 				if recordStale {
@@ -347,6 +358,26 @@ func verifyOnDemandReplaceTarget(
 	}
 	if held && !state.hasAssetRepair(previous.ID) {
 		return ErrWikiPageConflict
+	}
+	if WikiBoundedSourceRecoveryActive(ctx) {
+		var seal WikiMCPProvenance
+		err := tx.Where("tenant_id=? AND knowledge_base_id=? AND page_id=?", proof.Tenant, proof.KB, previous.ID).
+			Take(&seal).
+			Error
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err == nil && !isWikiManualSeal(&seal) {
+			var versions map[string]string
+			if json.Unmarshal([]byte(seal.SourceVersions), &versions) != nil {
+				return ErrWikiMCPUnverified
+			}
+			for id := range versions {
+				if !state.eligible[id] {
+					return ErrWikiMCPUnverified
+				}
+			}
+		}
 	}
 	// Evaluate Reduce-level readability (not Map-only narrowing) so a valid
 	// shared page can never be misclassified as stale during Create.

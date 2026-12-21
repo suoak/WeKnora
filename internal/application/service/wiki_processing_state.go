@@ -16,6 +16,8 @@ var errWikiStrictTableConfiguration = errors.New(
 	"strict Wiki tables require durable physical-call and page recovery protection",
 )
 
+var errWikiBoundedFinalizeBusy = errors.New("bounded source finalize is busy; original work retained")
+
 func (s *wikiIngestService) wikiBlocked(ctx context.Context, kb string) error {
 	if repository.WikiBoundedSourceRecoveryForKB(ctx, kb) {
 		// The capability was loaded from SQL and independently re-proved at
@@ -60,7 +62,9 @@ func (s *wikiIngestService) wikiBlocked(ctx context.Context, kb string) error {
 }
 
 func (s *wikiIngestService) recordWikiBlock(ctx context.Context, payload WikiIngestPayload, result *error) {
-	if repository.WikiBoundedSourceRecoveryActive(ctx) {
+	if repository.WikiBoundedSourceRecoveryActive(ctx) &&
+		!errors.Is(*result, tableguard.ErrChanged) && !errors.Is(*result, tableguard.ErrUnsupported) &&
+		!errors.Is(*result, errWikiStrictTableConfiguration) {
 		return
 	}
 	if *result == nil || errors.Is(*result, asynq.SkipRetry) {
