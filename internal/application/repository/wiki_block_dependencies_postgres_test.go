@@ -147,10 +147,14 @@ func seedWikiBlockChunkScenario(t *testing.T, db *gorm.DB) {
 		seq                          int64
 	}{
 		{"doc-live-chunk-b", "doc-live", "kb-one", "second live chunk", nil, true, now, now.Add(time.Minute), 2},
-		{"doc-live-chunk-a", "doc-live", "kb-one", "first live chunk", nil, true, now,
-			now.Add(2 * time.Minute), 1},
-		{"doc-live-chunk-deleted", "doc-live", "kb-one", "soft deleted chunk",
-			ptrTime(now.Add(time.Hour)), false, now, now, 3},
+		{
+			"doc-live-chunk-a", "doc-live", "kb-one", "first live chunk", nil, true, now,
+			now.Add(2 * time.Minute), 1,
+		},
+		{
+			"doc-live-chunk-deleted", "doc-live", "kb-one", "soft deleted chunk",
+			ptrTime(now.Add(time.Hour)), false, now, now, 3,
+		},
 		{"doc-deleted-chunk-b", "doc-deleted", "kb-one", "deleted doc chunk", nil, true, now, now, 1},
 		{"doc-deleted-chunk-a", "doc-deleted", "kb-one", "deleted doc chunk two", nil, true, now, now, 2},
 		{"doc-other-kb-chunk", "doc-other-kb", "kb-two", "other kb", nil, true, now, now, 1},
