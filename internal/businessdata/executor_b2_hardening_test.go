@@ -3,6 +3,7 @@ package businessdata
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -535,17 +536,204 @@ func TestHardeningReleaseIsIdempotentAndCloseRetainsPermit(t *testing.T) {
 	if len(prov.permits) != 1 || st.open != 1 {
 		t.Fatalf("Close released capacity: permits=%d open=%d", len(prov.permits), st.open)
 	}
-	// First Release returns capacity; second is idempotent.
-	if err := sess.Release(); err != nil {
-		t.Fatalf("release: %v", err)
+	// Release on an already-fenced session is not a clean finish: it reports
+	// error and retains the permit/slot for the confirmed-termination path.
+	if err := sess.Release(); err == nil {
+		t.Fatalf("Release after Close must report unclean finish")
+	}
+	if len(prov.permits) != 1 || st.open != 1 {
+		t.Fatalf("unclean Release returned capacity: permits=%d open=%d", len(prov.permits), st.open)
+	}
+	// Confirmed release returns capacity; second is idempotent.
+	if err := sess.ReleaseConfirmed(); err != nil {
+		t.Fatalf("confirmed release: %v", err)
 	}
 	if len(prov.permits) != 0 || st.open != 0 {
-		t.Fatalf("Release did not return capacity: permits=%d open=%d", len(prov.permits), st.open)
+		t.Fatalf("ReleaseConfirmed did not return capacity: permits=%d open=%d", len(prov.permits), st.open)
 	}
-	if err := sess.Release(); err != nil {
-		t.Fatalf("second release: %v", err)
+	if err := sess.ReleaseConfirmed(); err != nil {
+		t.Fatalf("second confirmed release: %v", err)
 	}
 	if len(prov.permits) != 0 || st.open != 0 {
-		t.Fatalf("second Release double-freed: permits=%d open=%d", len(prov.permits), st.open)
+		t.Fatalf("second ReleaseConfirmed double-freed: permits=%d open=%d", len(prov.permits), st.open)
 	}
+	// A clean, un-fenced session releases via Release (idempotent).
+	prov.permits <- struct{}{}
+	if !prov.reserveExecSlotLocked(st) {
+		t.Fatalf("reserve clean slot")
+	}
+	clean := &mysqlExecSession{
+		provider: prov, endpoint: ep, permitHeld: true,
+		pooled: &mysqlPooledConn{generation: 3},
+	}
+	if err := clean.Release(); err != nil {
+		t.Fatalf("clean release: %v", err)
+	}
+	// Clean release returns the execution permit while the physical
+	// connection moves to the bounded idle pool (still counted in open).
+	if len(prov.permits) != 0 || len(st.idle) != 1 || st.open != 1 {
+		t.Fatalf("clean Release mismatch: permits=%d idle=%d open=%d", len(prov.permits), len(st.idle), st.open)
+	}
+	if err := clean.Release(); err != nil {
+		t.Fatalf("second clean release: %v", err)
+	}
+	if len(prov.permits) != 0 || len(st.idle) != 1 {
+		t.Fatalf("second clean Release altered pool")
+	}
+}
+
+func TestHardeningRound2ArmAndUnknownOpenMatrix(t *testing.T) {
+	// ArmTimeout/readback consumes 150ms remaining: no SELECT after arm.
+	exec, _, _, _, sess, obs, lease, _ := newHardenedExecutor()
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	exec.Now = func() time.Time { return now }
+	armCalls := 0
+	exec.Sessions = &armSessionSessions{inner: &fakeSessions{session: sess}, onArm: func() {
+		armCalls++
+		if armCalls == 1 {
+			now = now.Add(4850 * time.Millisecond)
+		}
+	}}
+	obs.active = true
+	res, err := exec.Execute(context.Background(), executorTestRequest(t))
+	if res != nil || CodeOf(err) != CodeTimedOut || sess.querySQL != "" {
+		t.Fatalf("150ms after arm must not SELECT: res=%v err=%v query=%q", res, err, sess.querySQL)
+	}
+	if len(lease.terminating) == 0 || len(lease.quarantined) == 0 {
+		t.Fatalf("arm-timeout must enter termination/quarantine: %+v", lease)
+	}
+
+	// Unknown untyped Open error with zero thread must still mark/quarantine.
+	exec2, _, _, _, _, obs2, lease2, _ := newHardenedExecutor()
+	exec2.Sessions = &openErrSessions{err: errors.New("synthetic untyped open failure")}
+	res2, err2 := exec2.Execute(context.Background(), executorTestRequest(t))
+	if res2 != nil || err2 == nil || len(lease2.terminating) != 1 || len(lease2.quarantined) != 1 {
+		t.Fatalf("unknown open failure must mark/quarantine: res=%v err=%v obs=%d lease=%+v",
+			res2, err2, obs2.calls, lease2)
+	}
+	if strings.Contains(err2.Error(), "synthetic") {
+		t.Fatalf("driver/untyped text leaked: %q", err2.Error())
+	}
+
+	// Typed Open error with Dispatched=true and no holder/thread is unknown: quarantine.
+	exec3, _, _, _, _, _, lease3, _ := newHardenedExecutor()
+	exec3.Sessions = &openErrSessions{err: &SessionOpenError{
+		Phase: "setup", Dispatched: true, Code: CodeSourceUnavailable,
+	}}
+	res3, err3 := exec3.Execute(context.Background(), executorTestRequest(t))
+	if res3 != nil || err3 == nil || len(lease3.terminating) != 1 || len(lease3.quarantined) != 1 {
+		t.Fatalf("dispatched setup without holder must quarantine: res=%v err=%v lease=%+v", res3, err3, lease3)
+	}
+
+	// Trusted not-dispatched Open error: no termination/quarantine.
+	exec4, _, _, _, _, obs4, lease4, _ := newHardenedExecutor()
+	exec4.Sessions = &openErrSessions{err: &SessionOpenError{
+		Phase: "dial", Dispatched: false, Code: CodeSourceUnavailable,
+	}}
+	res4, err4 := exec4.Execute(context.Background(), executorTestRequest(t))
+	if res4 != nil || CodeOf(err4) != CodeSourceUnavailable || obs4.calls != 0 ||
+		len(lease4.terminating) != 0 || len(lease4.quarantined) != 0 {
+		t.Fatalf("trusted not-dispatched must complete normally: res=%v err=%v obs=%d lease=%+v",
+			res4, err4, obs4.calls, lease4)
+	}
+}
+
+type armSessionSessions struct {
+	inner *fakeSessions
+	onArm func()
+}
+
+func (a *armSessionSessions) Open(
+	ctx context.Context,
+	ep SourceEndpoint,
+	s SecretMaterial,
+	ms int,
+) (ExecSession, error) {
+	sess, err := a.inner.Open(ctx, ep, s, ms)
+	if err != nil {
+		return nil, err
+	}
+	fs, ok := sess.(*fakeSession)
+	if !ok {
+		return sess, nil
+	}
+	return &armWrappedSession{fakeSession: fs, onArm: a.onArm}, nil
+}
+func (a *armSessionSessions) Close() error { return nil }
+
+type armWrappedSession struct {
+	*fakeSession
+	onArm func()
+}
+
+func (s *armWrappedSession) ArmTimeout(ctx context.Context, ms int) error {
+	if s.onArm != nil {
+		s.onArm()
+	}
+	return s.fakeSession.ArmTimeout(ctx, ms)
+}
+
+func TestHardeningRound2CleanupUncertaintyPaths(t *testing.T) {
+	// rows.Close fails: Release must return error, fence and retain permit,
+	// entering the observer/quarantine state machine.
+	prov := NewMySQLSessionProvider(nil)
+	defer func() { _ = prov.Close() }()
+	ep := SourceEndpoint{
+		SourceID: "source-synthetic-1", Generation: 3, Network: "tcp",
+		Address: "127.0.0.1:3306", Database: "synthetic_db",
+	}
+	if err := prov.installTestGeneration(ep); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	prov.permits <- struct{}{}
+	st := prov.sources[ep.SourceID]
+	if !prov.reserveExecSlotLocked(st) {
+		t.Fatalf("slot")
+	}
+	real := &mysqlExecSession{
+		provider: prov, endpoint: ep, permitHeld: true,
+		pooled: &mysqlPooledConn{generation: 3}, currentRows: nil, tx: nil,
+	}
+	// Inject a failing tx rollback.
+	real.tx = &round2FailTx{}
+	if err := real.Release(); err == nil {
+		t.Fatalf("Release with rollback failure must return error")
+	}
+	if len(prov.permits) != 1 || st.open != 1 {
+		t.Fatalf("unclean Release returned capacity: permits=%d open=%d", len(prov.permits), st.open)
+	}
+	// Duplicate Release stays unclean and retains capacity.
+	if err := real.Release(); err == nil || len(prov.permits) != 1 {
+		t.Fatalf("second unclean Release must still error and retain permit")
+	}
+	// After confirmed release, capacity is returned and idempotent.
+	if err := real.ReleaseConfirmed(); err != nil {
+		t.Fatalf("confirmed release: %v", err)
+	}
+	if len(prov.permits) != 0 || st.open != 0 {
+		t.Fatalf("confirmed release did not free capacity: permits=%d open=%d", len(prov.permits), st.open)
+	}
+	// Canceled lastCtx makes Release unclean even with rollback success.
+	prov.permits <- struct{}{}
+	if !prov.reserveExecSlotLocked(st) {
+		t.Fatalf("slot2")
+	}
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	cancelled := &mysqlExecSession{
+		provider: prov, endpoint: ep, permitHeld: true,
+		pooled: &mysqlPooledConn{generation: 3}, lastCtx: cctx,
+	}
+	if err := cancelled.Release(); err == nil || len(prov.permits) != 1 || st.open != 1 {
+		t.Fatalf("canceled cleanup must retain permit: permits=%d open=%d", len(prov.permits), st.open)
+	}
+	_ = cancelled.ReleaseConfirmed()
+}
+
+type round2FailTx struct{ calls int }
+
+func (t *round2FailTx) Commit() error { return errors.New("commit forbidden") }
+func (t *round2FailTx) Rollback() error {
+	t.calls++
+	return errors.New("synthetic rollback failure")
 }

@@ -229,6 +229,24 @@ func (e *SessionOpenError) Error() string {
 	return string(e.Code)
 }
 
+// TrustedNotDispatched reports whether the provider supplied explicit
+// evidence that no SQL was sent on the new connection. Only a structured
+// error with Dispatched=false, no holder/thread and a known pre-dispatch
+// phase qualifies; any zero/unknown shape is treated as unknown dispatch
+// state and must take the conservative termination/quarantine path.
+func (e *SessionOpenError) TrustedNotDispatched() bool {
+	if e == nil || e.Dispatched || e.Holder != nil ||
+		e.Thread.ConnectionID > 0 || e.Thread.SourceGeneration > 0 {
+		return false
+	}
+	switch e.Phase {
+	case "validate", "permit", "pool", "generation", "dial", "provider":
+		return true
+	default:
+		return false
+	}
+}
+
 // TerminationOutcome is the durable disposition returned by the executor's
 // termination handler. Nothing may release an execution permit unless
 // Confirmed is true (MarkTerminating, positive inactive evidence and
@@ -276,10 +294,17 @@ type ExecSession interface {
 }
 
 // permitReleaser is implemented by sessions that hold a local execution
-// permit/slot separately from the transport. Close must not release it; only
-// Release does, after clean completion or durably confirmed termination.
+// permit/slot separately from the transport. Close must not release it.
+// Release performs a clean finish and returns an error without releasing the
+// permit when cleanup is uncertain; ReleaseConfirmed releases capacity only
+// after durable termination confirmation.
 type permitReleaser interface {
 	Release() error
+}
+
+// confirmedReleaser releases capacity after a durably confirmed termination.
+type confirmedReleaser interface {
+	ReleaseConfirmed() error
 }
 
 // SessionProvider opens bounded sessions for an approved source. Implementations

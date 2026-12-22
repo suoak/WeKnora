@@ -67,6 +67,7 @@ type mysqlSourceState struct {
 type mysqlPooledConn struct {
 	conn       driver.Conn
 	raw        net.Conn
+	sourceID   string
 	generation int64
 	broken     bool
 }
@@ -363,7 +364,7 @@ func (p *MySQLSessionProvider) dial(
 		_ = conn.Close()
 		return nil, errors.New("no net conn")
 	}
-	return &mysqlPooledConn{conn: conn, raw: raw, generation: endpoint.Generation}, nil
+	return &mysqlPooledConn{conn: conn, raw: raw, sourceID: endpoint.SourceID, generation: endpoint.Generation}, nil
 }
 
 func deadlineFromContext(ctx context.Context, fallback time.Duration) time.Time {
@@ -737,11 +738,14 @@ func (s *mysqlExecSession) Close() error {
 	return nil
 }
 
-// Release performs a clean finish and returns the execution permit and the
-// source physical slot. On a clean, in-generation session the pooled
-// connection returns to the bounded idle pool; otherwise the physical
-// connection is closed. Release is idempotent and is only called by the
-// executor after clean completion or durably confirmed termination.
+// Release performs a clean finish: it closes the current row stream, rolls
+// back the read-only transaction and returns the connection to the bounded
+// idle pool only when every cleanup step succeeds. If rows close, rollback,
+// cancellation state or any cleanup step is uncertain, the transport is
+// fenced and the execution permit and physical source slot stay held: Release
+// returns a fixed error and does NOT clear permitHeld. The caller must run
+// the observer/durable-confirm/quarantine path and call ReleaseConfirmed only
+// after durable confirmation.
 func (s *mysqlExecSession) Release() error {
 	if s == nil {
 		return nil
@@ -751,48 +755,99 @@ func (s *mysqlExecSession) Release() error {
 		s.mu.Unlock()
 		return nil
 	}
-	if !s.closed {
-		// Clean completion: close rows and roll back the read-only
-		// transaction before returning the connection to the idle pool.
-		s.closed = true
-		if s.currentRows != nil {
-			if err := s.currentRows.Close(); err != nil {
-				s.broken = true
-			}
-			s.currentRows = nil
-		}
-		if s.lastCtx != nil && s.lastCtx.Err() != nil {
-			s.broken = true
-		}
-		if s.tx != nil {
-			if err := s.tx.Rollback(); err != nil {
-				s.broken = true
-			}
-			s.tx = nil
-		}
+	if s.closed {
+		s.mu.Unlock()
+		return codeError(CodeSourceUnavailable)
 	}
-	s.permitHeld = false
+	s.closed = true
+	var cleanupErr error
+	if s.currentRows != nil {
+		if err := s.currentRows.Close(); err != nil {
+			cleanupErr = err
+		}
+		s.currentRows = nil
+	}
+	if cleanupErr == nil && s.lastCtx != nil && s.lastCtx.Err() != nil {
+		cleanupErr = s.lastCtx.Err()
+	}
+	if cleanupErr == nil && s.tx != nil {
+		if err := s.tx.Rollback(); err != nil {
+			cleanupErr = err
+		}
+		s.tx = nil
+	}
+	s.tx = nil
+	if cleanupErr != nil {
+		s.broken = true
+		if s.pooled != nil {
+			closePooledConn(s.pooled)
+		}
+		s.mu.Unlock()
+		return codeError(CodeSourceUnavailable)
+	}
 	pooled := s.pooled
 	s.pooled = nil
 	broken := s.broken
-	s.mu.Unlock()
-
+	s.permitHeld = false
 	p := s.provider
-	if pooled == nil {
-		if p != nil {
-			releasePermit(p)
-		}
+	s.mu.Unlock()
+	p.releaseCapacity(s.endpoint.SourceID, pooled, broken)
+	return nil
+}
+
+// ReleaseConfirmed releases the execution permit and physical source slot
+// only after a durably confirmed termination (or a clean release). It fences
+// the transport and is idempotent.
+func (s *mysqlExecSession) ReleaseConfirmed() error {
+	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	if !s.permitHeld {
+		s.mu.Unlock()
+		return nil
+	}
+	s.permitHeld = false
+	s.broken = true
+	s.closed = true
+	if s.tx != nil {
+		_ = s.tx.Rollback()
+		s.tx = nil
+	}
+	if s.currentRows != nil {
+		_ = s.currentRows.Close()
+		s.currentRows = nil
+	}
+	pooled := s.pooled
+	s.pooled = nil
+	p := s.provider
+	s.mu.Unlock()
 	if p == nil {
 		closePooledConn(pooled)
 		return nil
+	}
+	p.releaseCapacity(s.endpoint.SourceID, pooled, true)
+	return nil
+}
+
+// releaseCapacity returns the permit and source slot after a clean release or
+// a durably confirmed termination. A broken/closed/foreign-generation
+// connection is physically closed; a clean in-generation one may be parked in
+// the bounded idle pool.
+func (p *MySQLSessionProvider) releaseCapacity(sourceID string, pooled *mysqlPooledConn, broken bool) {
+	if p == nil {
+		closePooledConn(pooled)
+		return
+	}
+	if pooled == nil {
+		releasePermit(p)
+		return
 	}
 	p.mu.Lock()
 	if p.closed {
 		pooled.broken = true
 	}
-	st := p.sources[s.endpoint.SourceID]
+	st := p.sources[sourceID]
 	if st == nil || broken || pooled.broken || pooled.generation != st.activeGen {
 		if st != nil && st.open > 0 {
 			st.open--
@@ -800,13 +855,13 @@ func (s *mysqlExecSession) Release() error {
 		p.mu.Unlock()
 		closePooledConn(pooled)
 		releasePermit(p)
-		return nil
+		return
 	}
 	if len(st.idle) < p.idleLimit {
 		st.idle = append(st.idle, pooled)
 		p.mu.Unlock()
 		releasePermit(p)
-		return nil
+		return
 	}
 	if st.open > 0 {
 		st.open--
@@ -814,7 +869,6 @@ func (s *mysqlExecSession) Release() error {
 	p.mu.Unlock()
 	closePooledConn(pooled)
 	releasePermit(p)
-	return nil
 }
 
 func closePooledConn(c *mysqlPooledConn) {

@@ -281,33 +281,39 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	openResult, err := x.Sessions.Open(attemptCtx, endpoint, secret, serverMS)
 	if err != nil {
 		var soe *SessionOpenError
-		if errors.As(err, &soe) {
-			if !soe.Dispatched {
-				// Provider proves no SQL was sent; capacity already released.
-				if soe.Code == CodeCanceled || soe.Code == CodeTimedOut {
-					return fail(soe.Code)
-				}
-				return fail(portErrorCode(soe, CodeSourceUnavailable))
+		if errors.As(err, &soe) && soe.TrustedNotDispatched() {
+			// Provider explicitly proves no SQL was sent; capacity already
+			// released by the provider. This is the only non-dispatched
+			// path that may complete without termination/quarantine.
+			if soe.Code == CodeCanceled || soe.Code == CodeTimedOut {
+				return fail(soe.Code)
 			}
-			// SQL may have been sent during setup. Fence and run the durable
-			// termination state machine; keep capacity unless confirmed.
-			holder := soe.Holder
-			if holder != nil {
-				_ = holder.Close()
-			}
-			code := soe.Code
-			if !code.Valid() {
-				code = classifyRuntimeError(attemptCtx, budget, x.now(), err)
-			}
-			outcome := x.handleTermination(endpoint, soe.Thread, req.QueryID, code)
-			if holder != nil && outcome.Confirmed {
-				x.releaseHolder(holder)
-			}
-			return fail(code)
+			return fail(portErrorCode(soe, CodeSourceUnavailable))
 		}
-		// Untyped provider error: treat as possibly dispatched only if the
-		// context/budget expired; else conservative source unavailable.
-		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		// Anything else (typed dispatched failure, zero/invalid thread,
+		// missing holder, untyped error or wrapped/foreign implementation)
+		// has unknown dispatch state: fence any holder, mark terminating and
+		// quarantine; retain capacity unless durably confirmed.
+		var holder ExecSession
+		var thread ThreadIdentity
+		code := CodeInvalidArguments
+		if errors.As(err, &soe) {
+			holder = soe.Holder
+			thread = soe.Thread
+			if soe.Code.Valid() {
+				code = soe.Code
+			}
+		}
+		if holder != nil {
+			_ = holder.Close()
+		}
+		if !code.Valid() || code == CodeInvalidArguments {
+			code = classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		}
+		outcome := x.handleTermination(endpoint, thread, req.QueryID, code)
+		if holder != nil && outcome.Confirmed {
+			x.releaseHolder(holder)
+		}
 		return fail(code)
 	}
 	sess := openResult
@@ -334,7 +340,7 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	if err := verifyReadOnlyExplainSQL(explainSQL); err != nil {
 		return fenceAndTerminate(CodePermissionDenied)
 	}
-	if err := x.preDispatch(attemptCtx, budget, ticket, x.now()); err != nil {
+	if err := x.preDispatch(attemptCtx, budget, ticket); err != nil {
 		// No SQL dispatched yet after Open: fence transport, release clean
 		// only if the provider can cleanly fence; a ticket revocation before
 		// any SQL does not need termination evidence if nothing was sent,
@@ -365,13 +371,42 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return fenceAndTerminate(CodeOf(err))
 	}
-	remainingMS, err := budget.ServerTimeoutMillis(x.now())
-	if err != nil || remainingMS < 1 {
-		return fenceAndTerminate(CodeTimedOut)
+	// Arm the positive server timeout and read it back, then re-read the
+	// real current clock: remaining must still be >=200ms and the armed
+	// millisecond value must not exceed the remaining budget. Slow
+	// ArmTimeout/readback paths trigger a bounded conservative re-arm; if
+	// the clock keeps moving ahead of the armed value we refuse rather than
+	// dispatch with a stale timeout.
+	armedMS := 0
+	for attempt := 0; attempt < 3; attempt++ {
+		remainingMS, err := budget.ServerTimeoutMillis(x.now())
+		if err != nil || remainingMS < 1 {
+			return fenceAndTerminate(CodeTimedOut)
+		}
+		if err := sess.ArmTimeout(attemptCtx, remainingMS); err != nil {
+			code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+			return fenceAndTerminate(code)
+		}
+		armedMS = remainingMS
+		// Ticket revalidation is a blocking trusted port; the budget and
+		// 200ms dispatch threshold are re-checked against the real clock
+		// after it returns, immediately before the actual SELECT dispatch.
+		if err := x.ticketActive(attemptCtx, ticket); err != nil {
+			return fenceAndTerminate(portErrorCode(err, CodePermissionDenied))
+		}
+		afterMS, err := budget.ServerTimeoutMillis(x.now())
+		if err != nil || afterMS < 1 {
+			return fenceAndTerminate(CodeTimedOut)
+		}
+		if afterMS >= armedMS {
+			break
+		}
+		if attempt == 2 {
+			return fenceAndTerminate(CodeTimedOut)
+		}
 	}
-	if err := sess.ArmTimeout(attemptCtx, remainingMS); err != nil {
-		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
-		return fenceAndTerminate(code)
+	if armedMS <= 0 {
+		return fenceAndTerminate(CodeTimedOut)
 	}
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return fenceAndTerminate(CodeOf(err))
@@ -402,14 +437,21 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		code := classifyRuntimeError(attemptCtx, budget, x.now(), errForClass)
 		return fenceAndTerminate(code)
 	}
-	// Clean scan completion: release MySQL rows/tx/connection capacity now
-	// (release path also fences cleanly).
+	// Clean scan completion: release MySQL rows/tx/connection capacity now.
+	// Release only returns nil after a truly clean finish; any cleanup
+	// uncertainty fences the transport, retains the permit and enters the
+	// durable termination/observer/quarantine path.
 	if err := x.finishClean(sess); err != nil {
-		outcome := x.handleTermination(endpoint, thread, req.QueryID, CodeSourceUnavailable)
+		_ = sess.Close()
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		if !code.Valid() || code == CodeInvalidArguments {
+			code = CodeSourceUnavailable
+		}
+		outcome := x.handleTermination(endpoint, thread, req.QueryID, code)
 		if outcome.Confirmed {
 			x.releaseHolder(sess)
 		}
-		return fail(CodeSourceUnavailable)
+		return fail(code)
 	}
 
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
@@ -492,14 +534,16 @@ func (x *Executor) ticketActive(ctx context.Context, ticket AdmissionTicket) err
 }
 
 // preDispatch rechecks budget and ticket immediately before sending SQL.
-func (x *Executor) preDispatch(ctx context.Context, budget AttemptBudget, ticket AdmissionTicket, now time.Time) error {
-	if err := budget.CheckContext(ctx, now); err != nil {
+// Every budget check reads the real current clock; a stale caller-supplied
+// timestamp is never reused across a blocking port call.
+func (x *Executor) preDispatch(ctx context.Context, budget AttemptBudget, ticket AdmissionTicket) error {
+	if err := budget.CheckContext(ctx, x.now()); err != nil {
 		return err
 	}
 	if err := x.ticketActive(ctx, ticket); err != nil {
 		return err
 	}
-	if err := budget.CheckContext(ctx, now); err != nil {
+	if err := budget.CheckContext(ctx, x.now()); err != nil {
 		return err
 	}
 	return nil
@@ -515,8 +559,14 @@ func (x *Executor) finishClean(sess ExecSession) error {
 }
 
 // releaseHolder releases session capacity after durable confirmed
-// termination or clean completion.
+// termination. Confirmed sessions release through ReleaseConfirmed; if a
+// session lacks that, Release/Close is attempted only because confirmation
+// already succeeded at the trusted lease port.
 func (x *Executor) releaseHolder(sess ExecSession) {
+	if rel, ok := sess.(confirmedReleaser); ok {
+		_ = rel.ReleaseConfirmed()
+		return
+	}
 	if rel, ok := sess.(permitReleaser); ok {
 		_ = rel.Release()
 		return
@@ -572,6 +622,14 @@ func (x *Executor) handleTermination(
 		return out
 	}
 	out.Marked = true
+	if thread.ConnectionID <= 0 || thread.SourceGeneration <= 0 {
+		// No observable server thread identity: cannot claim termination.
+		// Retain capacity through quarantine and alert.
+		out.Failed = true
+		x.alert(queryID, CodeSourceUnavailable)
+		x.quarantine(queryID, cause, &out)
+		return out
+	}
 	// 2. Observe from an independent bounded connection.
 	observed, obsErr := x.Termination.Observe(short, endpoint, thread)
 	if obsErr != nil {

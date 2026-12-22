@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -336,9 +337,27 @@ func newSyntheticExecutor(
 	observer TerminationObserver,
 ) *Executor {
 	t.Helper()
+	return newSyntheticExecutorWithProvider(t, gate, verifier, leases, observer, nil)
+}
+
+// newSyntheticExecutorWithProvider wires the executor and the termination
+// observer to the SAME provider instance when prov is non-nil, so physical
+// open/permit accounting is shared across execution and observation (the
+// production topology). A nil prov creates one fresh provider.
+func newSyntheticExecutorWithProvider(
+	t *testing.T,
+	gate AdmissionGate,
+	verifier PreReturnVerifier,
+	leases LeaseController,
+	observer TerminationObserver,
+	prov *MySQLSessionProvider,
+) *Executor {
+	t.Helper()
 	addr, _, roUser, roPass, _, _, _, _ := syntheticMySQLConfig(t)
-	prov := NewMySQLSessionProvider(time.Now)
-	t.Cleanup(func() { _ = prov.Close() })
+	if prov == nil {
+		prov = NewMySQLSessionProvider(time.Now)
+		t.Cleanup(func() { _ = prov.Close() })
+	}
 	if observer == nil {
 		observer = &MySQLTerminationObserver{
 			Provider: prov,
@@ -702,6 +721,116 @@ func TestSyntheticMySQLCancelAndThreadObservation(t *testing.T) {
 	_ = holder
 }
 
+// eventLog records ordered lifecycle events (mark/observe/confirm/quarantine/
+// close/release_confirmed) across the real provider, observer and lease
+// recorder for capacity-order assertions.
+type eventLog struct {
+	mu     sync.Mutex
+	events []string
+}
+
+func (e *eventLog) add(ev string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.events = append(e.events, ev)
+}
+
+func (e *eventLog) index(ev string) int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for i, x := range e.events {
+		if x == ev {
+			return i
+		}
+	}
+	return -1
+}
+
+func (e *eventLog) snapshot() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return append([]string(nil), e.events...)
+}
+
+type recordingLease struct {
+	inner *mysqlLeaseRecorder
+	log   *eventLog
+}
+
+func (r *recordingLease) MarkTerminating(ctx context.Context, id string) error {
+	r.log.add("mark")
+	return r.inner.MarkTerminating(ctx, id)
+}
+
+func (r *recordingLease) ConfirmTerminated(ctx context.Context, id string, ev TerminationEvidence) error {
+	r.log.add("confirm")
+	return r.inner.ConfirmTerminated(ctx, id, ev)
+}
+
+func (r *recordingLease) Quarantine(ctx context.Context, id, reason string) error {
+	r.log.add("quarantine")
+	return r.inner.Quarantine(ctx, id, reason)
+}
+
+type recordingObserver struct {
+	inner *MySQLTerminationObserver
+	log   *eventLog
+	// onObserve, when non-nil, runs before delegating (allows pause).
+	onObserve func()
+}
+
+func (o *recordingObserver) Observe(ctx context.Context, ep SourceEndpoint, id ThreadIdentity) (bool, error) {
+	o.log.add("observe")
+	if o.onObserve != nil {
+		o.onObserve()
+	}
+	return o.inner.Observe(ctx, ep, id)
+}
+
+// recordingSessions wraps the real provider so Close/Release/ReleaseConfirmed
+// are logged while delegating to the actual mysqlExecSession methods.
+type recordingSessions struct {
+	inner *MySQLSessionProvider
+	log   *eventLog
+}
+
+func (r *recordingSessions) Open(
+	ctx context.Context,
+	ep SourceEndpoint,
+	secret SecretMaterial,
+	ms int,
+) (ExecSession, error) {
+	sess, err := r.inner.Open(ctx, ep, secret, ms)
+	if err != nil {
+		return nil, err
+	}
+	return &recordingSession{ExecSession: sess, log: r.log}, nil
+}
+func (r *recordingSessions) Close() error { return r.inner.Close() }
+
+type recordingSession struct {
+	ExecSession
+	log *eventLog
+}
+
+func (s *recordingSession) Close() error {
+	s.log.add("close")
+	return s.ExecSession.Close()
+}
+
+func (s *recordingSession) Release() error {
+	s.log.add("release")
+	return s.ExecSession.(permitReleaser).Release()
+}
+
+func (s *recordingSession) ReleaseConfirmed() error {
+	s.log.add("release_confirmed")
+	if cr, ok := s.ExecSession.(confirmedReleaser); ok {
+		return cr.ReleaseConfirmed()
+	}
+	return s.ExecSession.(permitReleaser).Release()
+}
+
 // TestSyntheticMySQLInflightCancelThreadExitAndOrder drives a real in-flight
 // read-only SELECT on the synthetic MySQL, confirms via PROCESSLIST that the
 // target thread is executing (non-Sleep command), cancels the Go context
@@ -740,13 +869,24 @@ func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
 
 	prov := NewMySQLSessionProvider(time.Now)
 	defer func() { _ = prov.Close() }()
-	obs := &MySQLTerminationObserver{
+	events := &eventLog{}
+	obsInner := &MySQLTerminationObserver{
 		Provider: prov,
 		Secrets:  StaticSecretProvider{Secrets: map[string]SecretMaterial{"source-synthetic-1": secret}},
 	}
-	leases := &mysqlLeaseRecorder{}
+	var permitsDuringObserve atomic.Int32
+	obs := &recordingObserver{inner: obsInner, log: events, onObserve: func() {
+		permitsDuringObserve.Store(int32(len(prov.permits)))
+	}}
+	leaseInner := &mysqlLeaseRecorder{}
+	leases := &recordingLease{inner: leaseInner, log: events}
 	gate := &mysqlAllowAllGate{}
-	exec := newSyntheticExecutor(t, gate, mysqlAllowVerifier{}, leases, obs)
+	// The executor and observer MUST share one provider instance.
+	exec := newSyntheticExecutorWithProvider(t, gate, mysqlAllowVerifier{}, leases, obs, prov)
+	exec.Sessions = &recordingSessions{inner: prov, log: events}
+	if exec.Sessions.(*recordingSessions).inner != prov {
+		t.Fatalf("executor and observer must share the same provider instance")
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	resCh := make(chan error, 1)
@@ -776,6 +916,12 @@ func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
 		<-resCh
 		t.Fatalf("no in-flight metadata-lock waiter observed in PROCESSLIST (target query never became executing)")
 	}
+	// While the in-flight statement is still pending (before cancel), the
+	// executor holds one execution permit and one physical slot; no capacity
+	// may have been released yet.
+	if got := len(prov.permits); got != 1 {
+		t.Fatalf("expected 1 in-flight execution permit, got %d", got)
+	}
 	cancel()
 	unlock() // release the metadata lock so the fenced query can unblock/terminate
 	e := <-resCh
@@ -785,19 +931,24 @@ func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
 	if CodeOf(e) != CodeCanceled {
 		t.Fatalf("expected CANCELED, got %v", e)
 	}
-	// Observer was consulted and the lease recorded terminating/confirmed or
-	// quarantine according to real thread state; never released before
-	// evidence. Since we cancel while executing, the server-side KILL/abort
-	// may make the observer see inactive; either confirmed or quarantine is
-	// acceptable only via the observer, never a bare permit release.
-	calls, terminating, confirmed, quarantined := obs.observationCount(), len(leases.terminating),
-		len(leases.terminated), len(leases.quarantined)
-	_ = calls
-	if terminating == 0 {
-		t.Fatalf("termination not marked")
+	// Observer was consulted; terminate marked; outcome is confirmed or
+	// quarantined per the real observer result.
+	terminating, confirmed, quarantined := len(leaseInner.terminating),
+		len(leaseInner.terminated), len(leaseInner.quarantined)
+	if terminating != 1 {
+		t.Fatalf("expected terminating=1, got %d", terminating)
 	}
 	if confirmed == 0 && quarantined == 0 {
 		t.Fatalf("neither confirmed termination nor quarantine recorded")
+	}
+	if obsIndex := events.index("observe"); obsIndex < 0 {
+		t.Fatalf("observer was not consulted: %v", events.snapshot())
+	}
+	if got := permitsDuringObserve.Load(); got != 1 {
+		t.Fatalf("during observation the in-flight permit must still be held, got %d", got)
+	}
+	if relIdx := events.index("release"); relIdx >= 0 && relIdx < events.index("observe") {
+		t.Fatalf("permit released before observer: %v", events.snapshot())
 	}
 	// Thread must be gone (or become gone quickly) after termination.
 	waitDeadline := time.Now().Add(3 * time.Second)
@@ -807,28 +958,39 @@ func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
 	if admin.processThreadExists(t, targetID) {
 		t.Fatalf("server thread %d still exists after termination", targetID)
 	}
-	// Capacity may only be returned with durable confirmation: when the
-	// observer confirmed inactivity the lease row is terminal and the permit
-	// was released; otherwise quarantine retains capacity for recovery.
-	if confirmed == 0 && quarantined == 0 {
-		t.Fatalf("capacity outcome must be confirmed or quarantined")
-	}
-	if confirmed > 0 && len(leases.terminated) != 1 {
-		t.Fatalf("confirmed termination evidence not recorded: %d", len(leases.terminated))
+	// Real order and capacity assertions: observer observed, then confirm (if
+	// confirmed) before any release; confirmed releases capacity to zero
+	// permits, quarantine retains the permit for recovery.
+	if confirmed == 1 {
+		obsIdx, confIdx, relIdx := events.index("observe"), events.index("confirm"), events.index("release_confirmed")
+		if obsIdx < 0 || confIdx < 0 || relIdx < 0 || !(obsIdx < confIdx && confIdx < relIdx) {
+			t.Fatalf("confirmed order invalid: %v", events.snapshot())
+		}
+		if got := len(prov.permits); got != 0 {
+			t.Fatalf("confirmed termination must release permit, got %d", got)
+		}
+	} else if quarantined == 1 {
+		obsIdx, quarIdx := events.index("observe"), events.index("quarantine")
+		if obsIdx < 0 || quarIdx < 0 || !(obsIdx < quarIdx) {
+			t.Fatalf("quarantine order invalid: %v", events.snapshot())
+		}
+		if events.index("release_confirmed") >= 0 || events.index("release") >= 0 {
+			t.Fatalf("quarantined session must not release permit: %v", events.snapshot())
+		}
+		if got := len(prov.permits); got != 1 {
+			t.Fatalf("quarantined session must retain permit, got %d", got)
+		}
+		// Release the retained permit for test cleanup after asserting it.
+		<-prov.permits
 	}
 	openPeak, permitPeak := prov.providerPeaks(ep.SourceID)
-	if openPeak > DefaultMaxOpenConnections {
-		t.Fatalf("physical open peak %d exceeded %d", openPeak, DefaultMaxOpenConnections)
+	if openPeak <= 0 || openPeak > DefaultMaxOpenConnections {
+		t.Fatalf("physical open peak %d invalid (limit %d)", openPeak, DefaultMaxOpenConnections)
 	}
-	if permitPeak > DefaultMaxConcurrentQueries {
-		t.Fatalf("execution permit peak %d exceeded %d", permitPeak, DefaultMaxConcurrentQueries)
+	if permitPeak <= 0 || permitPeak > DefaultMaxConcurrentQueries {
+		t.Fatalf("execution permit peak %d invalid (cap %d)", permitPeak, DefaultMaxConcurrentQueries)
 	}
 }
-
-// observationCount is a lightweight counter on the real observer used by the
-// inflight test; it currently returns 0 (observation count is verified via
-// lease records). Kept for future diagnostics.
-func (o *MySQLTerminationObserver) observationCount() int { return 0 }
 
 // findExecutingReadOnlyThread returns a connection id running a non-Sleep
 // statement against db/table for the synthetic read-only account.
