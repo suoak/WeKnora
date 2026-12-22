@@ -16,7 +16,10 @@ func TestFinalArm199200(t *testing.T) {
 			start := time.Now()
 			now := start
 			x.Now = func() time.Time { return now }
-			x.Sessions = &armSessionSessions{inner: &fakeSessions{session: s}, onArm: func() { now = start.Add(5*time.Second - time.Duration(ms)*time.Millisecond) }}
+			x.Sessions = &armSessionSessions{
+				inner: &fakeSessions{session: s},
+				onArm: func() { now = start.Add(5*time.Second - time.Duration(ms)*time.Millisecond) },
+			}
 			got, e := x.Execute(context.Background(), executorTestRequest(t))
 			if ms == 199 {
 				if got != nil || s.querySQL != "" {
@@ -30,18 +33,26 @@ func TestFinalArm199200(t *testing.T) {
 		})
 	}
 }
+
 func TestFinalMissingHolderCannotConfirm(t *testing.T) {
 	x, _, _, _, _, obs, lease, _ := newTestExecutor()
 	obs.active = false
-	x.Sessions = &openErrSessions{err: &SessionOpenError{Phase: "setup", Dispatched: true, Thread: ThreadIdentity{ConnectionID: 77, SourceGeneration: 3}, Code: CodeSourceUnavailable}}
+	x.Sessions = &openErrSessions{err: &SessionOpenError{
+		Phase: "setup", Dispatched: true,
+		Thread: ThreadIdentity{ConnectionID: 77, SourceGeneration: 3}, Code: CodeSourceUnavailable,
+	}}
 	_, err := x.Execute(context.Background(), executorTestRequest(t))
 	if err == nil || len(lease.confirmed) > 0 || len(lease.quarantined) == 0 {
-		t.Fatalf("missing Holder: err=%v confirms=%d quarantines=%d observer=%d", err, len(lease.confirmed), len(lease.quarantined), obs.calls)
+		t.Fatalf("missing Holder: err=%v confirms=%d quarantines=%d observer=%d",
+			err, len(lease.confirmed), len(lease.quarantined), obs.calls)
 	}
 }
 
 func TestR3OpenBindingMatrix(t *testing.T) {
-	for _, shape := range []string{"missing", "zero-thread", "wrong-thread", "wrong-generation", "fence-error", "nil-error", "foreign", "not-dispatched", "bound"} {
+	for _, shape := range []string{
+		"missing", "zero-thread", "wrong-thread", "wrong-generation", "fence-error",
+		"nil-error", "foreign", "not-dispatched", "bound",
+	} {
 		for _, observer := range []string{"inactive", "active", "error"} {
 			for _, control := range []string{"ok", "mark-error", "quarantine-error", "confirm-error"} {
 				for _, wrapped := range []bool{false, true} {
@@ -49,7 +60,10 @@ func TestR3OpenBindingMatrix(t *testing.T) {
 						x, _, _, _, sess, obs, _, _ := newTestExecutor()
 						holder := &releaseRecordingSession{fakeSession: sess}
 						thread := ThreadIdentity{ConnectionID: sess.connID, SourceGeneration: 3}
-						soe := &SessionOpenError{Phase: "setup", Dispatched: true, Holder: holder, Thread: thread, Code: CodeSourceUnavailable}
+						soe := &SessionOpenError{
+							Phase: "setup", Dispatched: true, Holder: holder,
+							Thread: thread, Code: CodeSourceUnavailable,
+						}
 						var openErr error = soe
 						switch shape {
 						case "missing":
@@ -94,7 +108,8 @@ func TestR3OpenBindingMatrix(t *testing.T) {
 						if got != nil || err == nil || err.Error() != string(CodeSourceUnavailable) {
 							t.Fatalf("result=%v err=%v", got, err)
 						}
-						wantConfirm := shape == "bound" && observer == "inactive" && control != "mark-error" && control != "confirm-error"
+						wantConfirm := shape == "bound" && observer == "inactive" &&
+							control != "mark-error" && control != "confirm-error"
 						want := 0
 						if wantConfirm {
 							want = 1
