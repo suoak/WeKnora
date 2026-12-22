@@ -65,12 +65,12 @@ func exerciseLargeWebDocumentRank(t *testing.T, db *gorm.DB, ctx context.Context
 		tenant uint64
 	}{{"member", 2}, {"shared", 3}} {
 		t.Run("rank_large_"+owner.kb, func(t *testing.T) {
-			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,file_name,
-parse_status,enable_status,channel) SELECT ?||'-filler-'||n,?,?,'url','filler','filler.txt',
+			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+parse_status,enable_status,channel) SELECT ?||'-filler-'||n,?,?,'url','filler','synthetic','filler.txt',
 'completed','enabled','web' FROM generate_series(1,2050) n`, owner.kb, owner.tenant, owner.kb).Error)
 			tail := owner.kb + "-tail-after-2048"
-			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,file_name,
-parse_status,enable_status,channel,created_at) VALUES(?,?,?,'url','Old tail','irrelevant.txt',
+			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+parse_status,enable_status,channel,created_at) VALUES(?,?,?,'url','Old tail','synthetic','irrelevant.txt',
 'completed','enabled','web','2000-01-01')`, tail, owner.tenant, owner.kb).Error)
 			require.NoError(t, db.Exec(`INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,
 chunk_type,is_enabled,chunk_index,start_at,end_at)
@@ -89,8 +89,8 @@ knowledge_base_id,content,dimension,embedding,is_enabled)
 SELECT id,?,id,knowledge_id,knowledge_base_id,content,3,'[1,0,0]',true FROM chunks
 WHERE knowledge_id=? AND chunk_index>0`, types.ChunkSourceType, tail).Error)
 			second := owner.kb + "-second-after-2048"
-			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,file_name,
-parse_status,enable_status,channel,created_at) VALUES(?,?,?,'url','Second tail','second.txt',
+			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+parse_status,enable_status,channel,created_at) VALUES(?,?,?,'url','Second tail','synthetic','second.txt',
 'completed','enabled','web','2000-01-01')`, second, owner.tenant, owner.kb).Error)
 			require.NoError(t, db.Exec(`INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,
 chunk_type,is_enabled,chunk_index,start_at,end_at)
@@ -102,15 +102,15 @@ VALUES(?,?,?,?,?,'rarecobaltneedle second text',3,'[1,0,0]',true)`,
 				second+"-chunk", types.ChunkSourceType, second+"-chunk", second, owner.kb).Error)
 			// Strong filename candidates that lack subject approval must be
 			// excluded inside SQL, before the metadata candidate page limit.
-			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,file_name,
-parse_status,enable_status,channel) SELECT ?||'-denied-'||n,?,?,'url','rarecobaltneedle','rarecobaltneedle.txt',
+			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+parse_status,enable_status,channel) SELECT ?||'-denied-'||n,?,?,'url','rarecobaltneedle','synthetic','rarecobaltneedle.txt',
 'completed','enabled','web' FROM generate_series(1,130) n`, owner.kb, owner.tenant, owner.kb).Error)
 			require.NoError(t, db.Exec(`INSERT INTO knowledge_access_policies(knowledge_id,state,policy,content_class,
 source_acl_state,revision,resource_version,proposed_by,updated_by)
 SELECT id,'pending_review','inherit','ordinary','local',1,'unapproved','sharer','sharer' FROM knowledges
 WHERE knowledge_base_id=? AND id LIKE ?`, owner.kb, owner.kb+"-denied-%").Error)
-			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,file_name,
-parse_status,enable_status,channel) SELECT ?||'-stale-'||n,?,?,'url','rarecobaltneedle','rarecobaltneedle.txt',
+			require.NoError(t, db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+parse_status,enable_status,channel) SELECT ?||'-stale-'||n,?,?,'url','rarecobaltneedle','synthetic','rarecobaltneedle.txt',
 'completed','enabled','web' FROM generate_series(1,66) n`, owner.kb, owner.tenant, owner.kb).Error)
 			require.NoError(t, db.Exec(`INSERT INTO knowledge_access_policies(knowledge_id,state,policy,content_class,
 source_acl_state,revision,resource_version,proposed_by,reviewed_by,reviewed_at,updated_by)
