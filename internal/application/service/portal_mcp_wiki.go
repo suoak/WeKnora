@@ -10,6 +10,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/perftrace"
 	"github.com/Tencent/WeKnora/internal/types"
 	"golang.org/x/sync/errgroup"
@@ -127,6 +128,12 @@ func (s *PortalMCPKnowledge) personalWiki(ctx context.Context, operation, query,
 	defer cancel()
 	ctx = repository.WithWikiReadProofSession(ctx)
 	ctx, wikiDiagnostics := repository.WithWikiReadDiagnostics(ctx)
+	defer func() {
+		for _, failure := range wikiDiagnostics.InternalFailures() {
+			logger.Warnf(ctx, "[WikiProof] trace=%s stage=%s reason=%s",
+				perftrace.IDFromContext(ctx), failure.Stage, failure.Reason)
+		}
+	}()
 	ctx = access.WithPortalSnapshotReads(access.WithoutPortalSnapshotReads(ctx))
 	ctx, diagnostics := access.WithPortalDiagnostics(ctx)
 	if len(requested) > 128 || len(requested) > 0 && operation != "wiki_search" ||
@@ -140,6 +147,7 @@ func (s *PortalMCPKnowledge) personalWiki(ctx context.Context, operation, query,
 	}
 	targets, e := s.Resolve(ctx, requested)
 	if e != nil {
+		repository.RecordWikiReadFailure(ctx, "authority", "verification_required")
 		return nil, e
 	}
 	// Each target keeps its complete source proof. Bound parallel reads rather
@@ -375,6 +383,7 @@ func (s *PortalMCPKnowledge) personalWiki(ctx context.Context, operation, query,
 	// authorize a returned title or body after a concurrent policy change.
 	ctx = access.WithoutPortalSnapshotReads(ctx)
 	if e = validatePortalTargets(ctx, used); e != nil {
+		repository.RecordWikiReadFailure(ctx, "authority", "verification_required")
 		return nil, e
 	}
 	for _, set := range readSets {
@@ -384,6 +393,7 @@ func (s *PortalMCPKnowledge) personalWiki(ctx context.Context, operation, query,
 			return nil, err
 		}
 		if e = s.Wiki.RevalidatePages(pageCtx, d.TenantID, d.ID, set.target.DocumentIDs(), set.pages); e != nil {
+			repository.RecordWikiReadFailure(ctx, "output", "verification_required")
 			// Do not return any assembled title/body after a failed output guard.
 			repository.RecordWikiReadReason(ctx, "output_revalidation_failed")
 			return nil, e

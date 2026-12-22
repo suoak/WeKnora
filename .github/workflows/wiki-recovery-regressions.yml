@@ -263,6 +263,15 @@ jobs:
         run: >-
           go test -race -count=3 -timeout=8m ./internal/application/service
           -run '^TestWikiManualProvenancePostgres$'
+      - name: Verify private proof diagnostics and input receipts on PostgreSQL
+        env:
+          WIKI_SELECTION_NATIVE_TEST: "true"
+          FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+          REQUIRE_WIKI_PROOF_DIAGNOSTICS_POSTGRES: "1"
+        run: >-
+          go test -race -count=1 -timeout=5m
+          ./internal/application/repository ./internal/application/service ./internal/mcpserver
+          -run 'TestWikiProofInputDiagnosticsPostgres|TestWikiInputReceiptObservationMarkers|TestWikiReadInternalDiagnostics|TestPersonalWikiProofDiagnosticsOpaque'
       - name: Build operator regeneration command
         run: |
           mkdir -p operator-artifacts
