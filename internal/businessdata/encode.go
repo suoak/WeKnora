@@ -99,40 +99,43 @@ type QueryResult struct {
 	// ObservedRows is the number of rows actually consumed from the scan
 	// (at most limit+1). RowCount is the number actually returned after byte
 	// budget truncation.
+	ObservedRows int
+	// HasMore is true when the scan observed an extra row beyond its limit;
+	// byte-budget truncation independently sets truncated/has_more.
 	HasMore bool
 }
 
 // MetaPayload builds the successful/truncated query_business_data payload
 // (without result_bytes) in deterministic field order.
 type QuerySuccessPayload struct {
-	QueryID         string             `json:"query_id"`
-	Status          string             `json:"status"`
-	SchemaVersion   int64              `json:"schema_version"`
-	Columns         []ColumnMeta       `json:"columns"`
-	Rows            [][]json.RawMessage `json:"rows"`
-	RowCount        int                `json:"row_count"`
-	ObservedRows    int                `json:"observed_rows"`
-	HasMore         bool               `json:"has_more"`
-	Truncated       bool               `json:"truncated"`
-	TruncationReason string            `json:"truncation_reason"`
-	ResultBytes     int                `json:"result_bytes"`
+	QueryID          string              `json:"query_id"`
+	Status           string              `json:"status"`
+	SchemaVersion    int64               `json:"schema_version"`
+	Columns          []ColumnMeta        `json:"columns"`
+	Rows             [][]json.RawMessage `json:"rows"`
+	RowCount         int                 `json:"row_count"`
+	ObservedRows     int                 `json:"observed_rows"`
+	HasMore          bool                `json:"has_more"`
+	Truncated        bool                `json:"truncated"`
+	TruncationReason string              `json:"truncation_reason"`
+	ResultBytes      int                 `json:"result_bytes"`
 }
 
 // ColumnMeta is the output column metadata for query_business_data.
 type ColumnMeta struct {
-	FieldID  string   `json:"field_id"`
+	FieldID  string    `json:"field_id"`
 	Type     FieldType `json:"type"`
-	Encoding Encoding `json:"encoding"`
-	Nullable bool     `json:"nullable"`
+	Encoding Encoding  `json:"encoding"`
+	Nullable bool      `json:"nullable"`
 }
 
 // FailurePayload is the fixed failed-call payload. It never includes rows,
 // hidden counts or driver details.
 type FailurePayload struct {
-	QueryID    string        `json:"query_id"`
-	Status     FailureStatus `json:"status"`
-	SchemaVersion *int64     `json:"schema_version,omitempty"`
-	ErrorCode  Code          `json:"error_code"`
+	QueryID       string        `json:"query_id"`
+	Status        FailureStatus `json:"status"`
+	SchemaVersion *int64        `json:"schema_version,omitempty"`
+	ErrorCode     Code          `json:"error_code"`
 }
 
 // TableActionPayload is one visible table entry for list_data_tables.
@@ -152,11 +155,11 @@ type ListTablesPayload struct {
 
 // FieldMeta is one visible field for get_data_table_schema.
 type FieldMeta struct {
-	FieldID    string   `json:"field_id"`
+	FieldID    string    `json:"field_id"`
 	Type       FieldType `json:"type"`
-	Nullable   bool     `json:"nullable"`
-	Encoding   Encoding `json:"encoding"`
-	AllowedOps []string `json:"allowed_ops"`
+	Nullable   bool      `json:"nullable"`
+	Encoding   Encoding  `json:"encoding"`
+	AllowedOps []string  `json:"allowed_ops"`
 }
 
 // RelationMeta is one visible approved relation for get_data_table_schema.
@@ -206,12 +209,18 @@ func (e *Encoder) EncodeQueryResult(
 	schemaVersion int64,
 	columns []CompiledColumn,
 	result QueryResult,
-	hasMore bool,
 ) ([]byte, error) {
 	if e == nil {
 		e = NewEncoder(MaxRPCBytes)
 	}
 	if _, err := ParseRequestID([]byte(idJSON(id))); err != nil {
+		return nil, codeError(CodeInvalidArguments)
+	}
+	if !validQueryID(queryID) || schemaVersion < 1 {
+		return nil, codeError(CodeInvalidArguments)
+	}
+	maxColumns := DefaultQueryLimits().MaxSelect + DefaultQueryLimits().MaxAggregates
+	if len(result.Rows) > DefaultMaxRows || len(columns) > maxColumns {
 		return nil, codeError(CodeInvalidArguments)
 	}
 	cols := make([]ColumnMeta, 0, len(columns))
@@ -229,24 +238,35 @@ func (e *Encoder) EncodeQueryResult(
 		}
 		encodedRows = append(encodedRows, encoded)
 	}
-	observed := len(result.Rows)
+	observed := result.ObservedRows
+	if observed < len(result.Rows) {
+		observed = len(result.Rows)
+	}
 	maxRows := len(encodedRows)
 	for n := maxRows; n >= 0; n-- {
 		payload := QuerySuccessPayload{
-			QueryID:        queryID,
-			SchemaVersion:  schemaVersion,
-			Columns:        cols,
-			Rows:           encodedRows[:n],
-			RowCount:       n,
-			ObservedRows:   observed,
-			HasMore:        hasMore || n < maxRows,
-			Truncated:      n < maxRows,
+			QueryID:          queryID,
+			SchemaVersion:    schemaVersion,
+			Columns:          cols,
+			Rows:             encodedRows[:n],
+			RowCount:         n,
+			ObservedRows:     observed,
+			HasMore:          false,
+			Truncated:        false,
 			TruncationReason: "none",
 		}
-		if n < maxRows {
+		switch {
+		case n < maxRows:
 			payload.Status = "truncated"
+			payload.Truncated = true
 			payload.TruncationReason = "byte_limit"
-		} else {
+			payload.HasMore = true
+		case result.HasMore:
+			payload.Status = "truncated"
+			payload.Truncated = true
+			payload.TruncationReason = "row_limit"
+			payload.HasMore = true
+		default:
 			payload.Status = "succeeded"
 		}
 		raw, err := e.encodeSuccessCandidate(id, payload)
@@ -268,6 +288,9 @@ func (e *Encoder) EncodeQueryResult(
 func (e *Encoder) EncodeFailure(id RequestID, queryID string, code Code) ([]byte, error) {
 	if e == nil {
 		e = NewEncoder(MaxRPCBytes)
+	}
+	if !validQueryID(queryID) {
+		return nil, codeError(CodeInvalidArguments)
 	}
 	if !code.Valid() {
 		code = CodeInvalidArguments
@@ -291,6 +314,9 @@ func (e *Encoder) EncodeMeta(id RequestID, queryID string, payload any) ([]byte,
 	if e == nil {
 		e = NewEncoder(MaxRPCBytes)
 	}
+	if !validQueryID(queryID) {
+		return nil, codeError(CodeInvalidArguments)
+	}
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
 		return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
@@ -299,7 +325,7 @@ func (e *Encoder) EncodeMeta(id RequestID, queryID string, payload any) ([]byte,
 	if err != nil {
 		return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
 	}
-	if raw == nil {
+	if raw == nil || len(raw) > e.MaxBytes {
 		return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
 	}
 	return raw, nil
@@ -334,8 +360,8 @@ func (e *Encoder) encodeSuccessCandidate(id RequestID, payload QuerySuccessPaylo
 }
 
 // wrapTextRPC builds {"jsonrpc":"2.0","id":<id>,"result":{"content":[{"type":"text","text":<escaped payload>}]}}.
-// StructuredContent is nil and omitted. It returns (nil, nil) if the final
-// envelope would exceed MaxBytes when enforceBudget is true.
+// StructuredContent is nil and omitted. It validates JSON encoding and, when
+// enforceBudget is true, rejects a final envelope above MaxBytes.
 func (e *Encoder) wrapTextRPC(id RequestID, payload []byte, enforceBudget bool) ([]byte, error) {
 	if !utf8.Valid(payload) {
 		return nil, codeError(CodeOutputEncodingError)
@@ -356,6 +382,21 @@ func (e *Encoder) wrapTextRPC(id RequestID, payload []byte, enforceBudget bool) 
 		return nil, codeError(CodeOutputEncodingError)
 	}
 	return raw, nil
+}
+
+// validQueryID bounds the server-issued query identifier: non-empty valid
+// UTF-8, at most 64 bytes (UUID size), no control characters. It prevents
+// silent replacement-character corruption in encoded responses.
+func validQueryID(queryID string) bool {
+	if queryID == "" || len(queryID) > 64 || !utf8.ValidString(queryID) {
+		return false
+	}
+	for _, r := range queryID {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 func idJSON(id RequestID) string {
@@ -397,7 +438,7 @@ func encodeColumnValue(v any, col CompiledColumn) (json.RawMessage, error) {
 	}
 	switch col.Type {
 	case TypeBigInt, TypeBigIntUnsigned, TypeDecimal:
-		s, err := canonicalDecimalOutput(v, col.Type)
+		s, err := canonicalDecimalOutput(v, col.Type, col.Decimal)
 		if err != nil {
 			return nil, err
 		}
@@ -441,7 +482,7 @@ func encodeColumnValue(v any, col CompiledColumn) (json.RawMessage, error) {
 	}
 }
 
-func canonicalDecimalOutput(v any, t FieldType) (string, error) {
+func canonicalDecimalOutput(v any, t FieldType, dec *DecimalPrecision) (string, error) {
 	var s string
 	switch x := v.(type) {
 	case string:
@@ -462,13 +503,23 @@ func canonicalDecimalOutput(v any, t FieldType) (string, error) {
 	if !utf8.ValidString(s) {
 		return "", fmt.Errorf("invalid UTF-8")
 	}
-	field := Field{Type: t}
+	field := Field{Type: t, Decimal: dec}
 	if t == TypeDecimal {
-		// Scale/precision is enforced at scan/column build time; here require
-		// canonical decimal syntax only.
-		field.Type = TypeDecimal
-		if err := validateDecimalSyntax(s); err != nil {
+		// When catalog precision is available it must be present for the
+		// range check; without it (e.g. an aggregate result with computed
+		// scale) canonical decimal syntax and scale bounds are checked
+		// conservatively by validateDecimalSyntax.
+		if dec == nil {
+			if err := validateDecimalSyntax(s); err != nil {
+				return "", err
+			}
+			return s, nil
+		}
+		if err := validateDecimalString(s, field); err != nil {
 			return "", err
+		}
+		if !decimalFitsPrecision(s, dec.Precision, dec.Scale) {
+			return "", fmt.Errorf("decimal value exceeds column precision/scale")
 		}
 		return s, nil
 	}
@@ -476,6 +527,29 @@ func canonicalDecimalOutput(v any, t FieldType) (string, error) {
 		return "", err
 	}
 	return s, nil
+}
+
+// decimalFitsPrecision checks canonical decimal string magnitude against a
+// DECIMAL(precision, scale) column without float64.
+func decimalFitsPrecision(s string, precision, scale int) bool {
+	body := s
+	if strings.HasPrefix(body, "-") {
+		body = body[1:]
+	}
+	intPart := body
+	frac := ""
+	if dot := strings.IndexByte(body, '.'); dot >= 0 {
+		intPart = body[:dot]
+		frac = body[dot+1:]
+	}
+	if len(frac) > scale {
+		return false
+	}
+	intDigits := len(intPart)
+	if intPart == "0" {
+		intDigits = 0
+	}
+	return intDigits <= precision-scale
 }
 
 func validateDecimalSyntax(s string) error {

@@ -5,22 +5,22 @@ import "fmt"
 // Default values of the 13 business_data_policy items. They match the D0
 // contract exactly; this package never enables the feature by itself.
 const (
-	DefaultEnabled                    = false
-	DefaultGlobalQPS                  = 3
-	DefaultMaxConcurrentQueries       = 3
-	DefaultPerUserMaxConcurrent       = 1
-	DefaultMaxResultBytes             = 262144
-	DefaultMaxRows                    = 1000
-	DefaultQueryTimeoutSeconds        = 5
-	DefaultMaxOpenConnections         = 5
-	DefaultMaxIdleConnections         = 2
-	DefaultAuditRequired              = true
-	DefaultRetainDays                 = 90
-	DefaultAllowIsolatedAccess        = false
-	DefaultDSLMaxLeaves               = 64
-	DefaultDSLPredicateDepth          = 4
-	DefaultRequestMaxBytes            = 65536
-	DefaultDSLValueMaxBytes           = 4096
+	DefaultEnabled              = false
+	DefaultGlobalQPS            = 3
+	DefaultMaxConcurrentQueries = 3
+	DefaultPerUserMaxConcurrent = 1
+	DefaultMaxResultBytes       = 262144
+	DefaultMaxRows              = 1000
+	DefaultQueryTimeoutSeconds  = 5
+	DefaultMaxOpenConnections   = 5
+	DefaultMaxIdleConnections   = 2
+	DefaultAuditRequired        = true
+	DefaultRetainDays           = 90
+	DefaultAllowIsolatedAccess  = false
+	DefaultDSLMaxLeaves         = 64
+	DefaultDSLPredicateDepth    = 4
+	DefaultRequestMaxBytes      = 65536
+	DefaultDSLValueMaxBytes     = 4096
 )
 
 // Policy is the 13-item global business-data configuration. The struct is a
@@ -105,7 +105,8 @@ func ValidatePolicy(p Policy) error {
 	if p.GlobalQPS < MinPolicyGlobalQPS || p.GlobalQPS > MaxPolicyGlobalQPS {
 		return fmt.Errorf("policy: global_qps out of range")
 	}
-	if p.MaxConcurrentQueries < MinPolicyMaxConcurrentQueries || p.MaxConcurrentQueries > MaxPolicyMaxConcurrentQueries {
+	if p.MaxConcurrentQueries < MinPolicyMaxConcurrentQueries ||
+		p.MaxConcurrentQueries > MaxPolicyMaxConcurrentQueries {
 		return fmt.Errorf("policy: max_concurrent_queries out of range")
 	}
 	if p.PerUserMaxConcurrentQueries < MinPolicyPerUserMaxConcurrentQuery ||
@@ -154,7 +155,7 @@ func ValidatePolicyJSON(raw []byte) (Policy, error) {
 	}
 	for i := range root.obj {
 		if root.obj[i].Value.kind == kindNull {
-			return Policy{}, fmt.Errorf("policy: null value for %q is not allowed", root.obj[i].Key)
+			return Policy{}, fmt.Errorf("policy: null values are not allowed")
 		}
 	}
 	out := DefaultPolicy()

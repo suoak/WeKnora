@@ -16,9 +16,7 @@ func collectReferences(
 	if q == nil {
 		return nil, nil, Table{}, codeError(CodeInvalidArguments)
 	}
-	if limits.MaxLimit <= 0 {
-		limits = DefaultQueryLimits()
-	}
+	limits = normalizeQueryLimits(limits)
 	if err := validateQueryStructure(q, limits); err != nil {
 		return nil, nil, Table{}, err
 	}
@@ -57,8 +55,10 @@ func collectReferences(
 			}
 			refs = append(refs,
 				Reference{Use: UseJoin, TableID: table.TableID, FieldID: k.FromFieldID, Position: "join_on"},
-				Reference{Use: UseJoin, RelationID: rel.RelationID, TableID: target.TableID,
-					FieldID: k.ToFieldID, Position: "join_on"},
+				Reference{
+					Use: UseJoin, RelationID: rel.RelationID, TableID: target.TableID,
+					FieldID: k.ToFieldID, Position: "join_on",
+				},
 			)
 		}
 		relations[js.RelationID] = rel
@@ -68,8 +68,10 @@ func collectReferences(
 	refs = append(refs, Reference{Use: UseQuery, TableID: table.TableID, Position: "table"})
 	for _, js := range q.Joins {
 		rel := relations[js.RelationID]
-		refs = append(refs, Reference{Use: UseQuery, RelationID: rel.RelationID,
-			TableID: rel.TargetTableID, Position: "join_table"})
+		refs = append(refs, Reference{
+			Use: UseQuery, RelationID: rel.RelationID,
+			TableID: rel.TargetTableID, Position: "join_table",
+		})
 	}
 
 	resolve := func(ref FieldRef, use Use, position string, aggOp string) (Field, error) {
@@ -136,14 +138,16 @@ func collectReferences(
 	for _, agg := range q.Aggregates {
 		switch agg.Op {
 		case AggCountRows:
-			refs = append(refs, Reference{Use: UseAggregate, TableID: table.TableID,
-				Aggregate: AggCountRows, Position: "aggregate:" + agg.ID})
+			refs = append(refs, Reference{
+				Use: UseAggregate, TableID: table.TableID,
+				Aggregate: AggCountRows, Position: "aggregate:" + agg.ID,
+			})
 		case AggCount, AggCountDistinct, AggSum, AggAvg, AggMin, AggMax:
 			f, err := resolve(agg.Field, UseAggregate, "aggregate:"+agg.ID, agg.Op)
 			if err != nil {
 				return nil, nil, Table{}, err
 			}
-			if f.Type.IsTextType() && agg.Op != AggCount {
+			if f.Type.IsTextType() {
 				return nil, nil, Table{}, codeError(CodeQueryBudgetExceeded)
 			}
 			if (agg.Op == AggSum || agg.Op == AggAvg) && !f.Type.IsNumeric() {
@@ -167,8 +171,10 @@ func collectReferences(
 			return nil, nil, Table{}, codeError(CodeInvalidArguments)
 		}
 		if agg.Op == AggCountRows {
-			refs = append(refs, Reference{Use: UseAggregate, TableID: table.TableID,
-				Aggregate: AggCountRows, Position: "having"})
+			refs = append(refs, Reference{
+				Use: UseAggregate, TableID: table.TableID,
+				Aggregate: AggCountRows, Position: "having",
+			})
 		} else {
 			if _, err := resolve(agg.Field, UseAggregate, "having", agg.Op); err != nil {
 				return nil, nil, Table{}, err
@@ -189,8 +195,10 @@ func collectReferences(
 				return nil, nil, Table{}, codeError(CodeInvalidArguments)
 			}
 			if agg.Op == AggCountRows {
-				refs = append(refs, Reference{Use: UseAggregate, TableID: table.TableID,
-					Aggregate: AggCountRows, Position: "order_by_aggregate"})
+				refs = append(refs, Reference{
+					Use: UseAggregate, TableID: table.TableID,
+					Aggregate: AggCountRows, Position: "order_by_aggregate",
+				})
 			} else if _, err := resolve(agg.Field, UseAggregate, "order_by_aggregate", agg.Op); err != nil {
 				return nil, nil, Table{}, err
 			}
@@ -207,14 +215,17 @@ func collectReferences(
 
 	// Row queries append the stable sort key columns to ORDER BY. Every key
 	// column requires order permission, including internally appended ones.
-	if len(q.Aggregates) == 0 {
+	// Grouped queries have no implicit stable-key order.
+	if len(q.Aggregates) == 0 && len(q.GroupBy) == 0 {
 		key, ok := table.ResolvedStableSortKey()
 		if !ok {
 			return nil, nil, Table{}, codeError(CodePermissionDenied)
 		}
 		for _, f := range key {
-			refs = append(refs, Reference{Use: UseOrder, TableID: table.TableID,
-				FieldID: f.FieldID, Position: "auto_order"})
+			refs = append(refs, Reference{
+				Use: UseOrder, TableID: table.TableID,
+				FieldID: f.FieldID, Position: "auto_order",
+			})
 		}
 	}
 	return refs, relations, table, nil

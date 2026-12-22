@@ -122,6 +122,11 @@ type Table struct {
 	StableSortKey []string
 	Indexes       []Index
 	Fields        []Field
+	// GroupIndexVerified records that a reviewed catalog/index check has
+	// confirmed GROUP BY support for this table's grouped columns. It
+	// defaults false: P0 GROUP BY is rejected until verified, because no
+	// unverified index-prefix behavior may be assumed.
+	GroupIndexVerified bool
 }
 
 // EffectivePhysical returns the physical table name, defaulting to TableID.
@@ -165,6 +170,12 @@ type Relation struct {
 // is immutable after construction. Catalog outputs never expose physical
 // identifiers, table enums or unauthorized entries.
 type Catalog struct {
+	// SourceID binds the catalog to one configured business-data source.
+	// When both the catalog and grant carry a source ID they must match, so
+	// a snapshot from one tenant/source never authorizes a query against
+	// another. Empty means the source domain is supplied by the caller's
+	// trusted snapshot aggregation; grant and compile still require one.
+	SourceID  string
 	Version   int64
 	Tables    []Table
 	Relations []Relation
@@ -417,7 +428,7 @@ func init() {
 		"union", "unique", "unlock", "unsigned", "update", "usage", "use", "using",
 		"utc_date", "utc_time", "utc_timestamp", "values", "varbinary", "varchar",
 		"varcharacter", "varying", "virtual", "when", "where", "while", "window", "with",
-		"write", "xor", "year_month", "zerofill",
+		"write", "xor", "year_month", "zerofill", "sleep", "benchmark",
 	}
 	for _, w := range words {
 		sqlReservedWords[w] = true

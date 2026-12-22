@@ -12,6 +12,7 @@ import (
 // no API accepting free-form SQL from a caller.
 type CompiledQuery struct {
 	tableID         string
+	sourceID        string
 	template        string
 	explainTemplate string
 	columns         []CompiledColumn
@@ -35,6 +36,10 @@ type CompiledColumn struct {
 	Encoding Encoding
 	Nullable bool
 	Source   string // "field" or aggregate id
+	// Decimal is the trusted (precision, scale) metadata for DECIMAL output
+	// columns (including a decimal column's MIN/MAX), used to validate scanned
+	// values against the catalog type without float64.
+	Decimal *DecimalPrecision
 }
 
 // Compile turns a decoded query into a parameterized SELECT for the trusted
@@ -45,14 +50,13 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 	if q == nil {
 		return nil, codeError(CodeInvalidArguments)
 	}
-	if limits.MaxLimit <= 0 {
-		limits = DefaultQueryLimits()
-	}
+	limits = normalizeQueryLimits(limits)
 	refs, relations, table, err := collectReferences(q, catalog, limits)
 	if err != nil {
 		return nil, err
 	}
-	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version || q.SchemaVersion != catalog.Version {
+	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version ||
+		q.SchemaVersion != catalog.Version || !sameSource(catalog, grant) {
 		return nil, codeError(CodePermissionDenied)
 	}
 	// Every derived reference must be granted (including auto_order and
@@ -80,6 +84,7 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 	}
 	out := &CompiledQuery{
 		tableID:        q.TableID,
+		sourceID:       grant.SourceID,
 		catalogVersion: catalog.Version,
 		sourceVersion:  grant.SourceVersion,
 		grantVersion:   grant.GrantVersion,
@@ -104,6 +109,7 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 			FieldID: sel.FieldID, Relation: sel.RelationID, TableID: base.TableID,
 			Type: field.Type, Encoding: EncodingFor(field.Type),
 			Nullable: field.Nullable, Source: "field",
+			Decimal: field.Decimal,
 		}
 		out.columns = append(out.columns, col)
 		c.columnMeta[sel.Canonical()] = col
@@ -124,6 +130,14 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 			FieldID: agg.ID, Type: resultType, Encoding: EncodingFor(resultType),
 			Nullable: true, Source: agg.ID,
 		}
+		if resultType == TypeDecimal {
+			// AVG over DECIMAL can produce extra fractional digits; only copy
+			// catalog precision for MIN/MAX (exact original values). AVG
+			// retains scale-only validation through its result formatting.
+			if (agg.Op == AggMin || agg.Op == AggMax) && info.hasField {
+				col.Decimal = info.field.Decimal
+			}
+		}
 		switch agg.Op {
 		case AggCountRows:
 			col.Nullable = false
@@ -139,12 +153,20 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 	// a prefix of the key); aggregates order explicitly by aggregates or
 	// grouped fields.
 	var orderSQL []string
-	if len(q.Aggregates) > 0 {
+	switch {
+	case len(q.GroupBy) > 0:
+		// Grouped output never gets an implicit stable-key order; explicit
+		// order_by fields must be grouped columns and aggregates.
 		orderSQL, err = c.compileAggregateOrder(q)
 		if err != nil {
 			return nil, err
 		}
-	} else {
+	case len(q.Aggregates) > 0:
+		orderSQL, err = c.compileAggregateOrder(q)
+		if err != nil {
+			return nil, err
+		}
+	default:
 		orderSQL, out.stableSortKey, out.implicitOrder, err = c.compileRowOrder(q)
 		if err != nil {
 			return nil, err
@@ -228,6 +250,9 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 	havingSQL := ""
 	if q.Having != nil {
 		info := c.aggInfo[q.Having.AggregateID]
+		if !validBindValueKind(q.Having.Value.Kind) {
+			return nil, codeError(CodeInvalidArguments)
+		}
 		aggExpr, err := c.aggregateExpr(info)
 		if err != nil {
 			return nil, err
@@ -321,7 +346,7 @@ func (c *compiler) resolveAggregate(agg Aggregate) (aggInfo, error) {
 	if err != nil {
 		return aggInfo{}, err
 	}
-	if field.Type.IsTextType() && agg.Op != AggCount {
+	if field.Type.IsTextType() {
 		return aggInfo{}, codeError(CodeQueryBudgetExceeded)
 	}
 	if (agg.Op == AggSum || agg.Op == AggAvg) && !field.Type.IsNumeric() {
@@ -486,6 +511,9 @@ func (c *compiler) compilePredicate(p *Predicate, binds *[]any) (string, error) 
 		}
 		placeholders := make([]string, len(p.InValues))
 		for i, v := range p.InValues {
+			if !validBindValueKind(v.Kind) {
+				return "", codeError(CodeInvalidArguments)
+			}
 			placeholders[i] = "?"
 			*binds = append(*binds, v.CastValue())
 		}
@@ -495,6 +523,9 @@ func (c *compiler) compilePredicate(p *Predicate, binds *[]any) (string, error) 
 		if err != nil {
 			return "", err
 		}
+		if !validBindValueKind(p.Value.Kind) {
+			return "", codeError(CodeInvalidArguments)
+		}
 		op, err := sqlComparisonOp(p.Op)
 		if err != nil {
 			return "", err
@@ -503,6 +534,17 @@ func (c *compiler) compilePredicate(p *Predicate, binds *[]any) (string, error) 
 		return expr + " " + op + " ?", nil
 	default:
 		return "", codeError(CodeInvalidArguments)
+	}
+}
+
+// validBindValueKind rejects zero/invalid TypedValue kinds supplied on
+// hand-built predicates before any value is appended to the bind list.
+func validBindValueKind(k valueKind) bool {
+	switch k {
+	case valueString, valueInteger, valueFloat:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -598,15 +640,12 @@ func containsRef(refs []FieldRef, target FieldRef) bool {
 // and these bind parameters in a later trusted step under the same quota.
 func (c *compiler) checkBudget(q *Query) error {
 	// Non-indexed filters on large (>50000 estimated) or unknown-size tables
-	// are rejected.
+	// are rejected. Small tables with known estimates still require the
+	// EXPLAIN preflight performed by the trusted executor before dispatch.
 	filterFields := sortedFilterFields(q)
 	estimateKnown := c.table.EstimatedRows > 0
-	if len(filterFields) > 0 {
-		if !estimateKnown || c.table.EstimatedRows > 50000 {
-			if !c.table.HasIndexFor(filterFields) {
-				return codeError(CodeQueryBudgetExceeded)
-			}
-		} else if !c.table.HasIndexFor(filterFields) && c.table.EstimatedRows > 50000 {
+	if len(filterFields) > 0 && (!estimateKnown || c.table.EstimatedRows > 50000) {
+		if !c.table.HasIndexFor(filterFields) {
 			return codeError(CodeQueryBudgetExceeded)
 		}
 	}
@@ -616,6 +655,12 @@ func (c *compiler) checkBudget(q *Query) error {
 		if !estimateKnown || c.table.EstimatedRows > 20000 {
 			return codeError(CodeQueryBudgetExceeded)
 		}
+	}
+	// GROUP BY requires a verified index-prefix plan in P0; until the
+	// catalog records that verification, grouped queries are refused rather
+	// than assuming an unverified filesort/temporary table is acceptable.
+	if len(q.GroupBy) > 0 && !c.table.GroupIndexVerified {
+		return codeError(CodeQueryBudgetExceeded)
 	}
 	// A row scan on a large or unknown-size table requires the verified
 	// stable sort key (already enforced by compileRowOrder); nothing else is
@@ -630,9 +675,6 @@ func authorizeDerivedReference(q *Query, grant VerifiedGrant, ref Reference) err
 		return codeError(CodePermissionDenied)
 	}
 	if tg.RowPolicyID != "" && !tg.RowPolicySupported {
-		return codeError(CodePermissionDenied)
-	}
-	if tg.RowPolicyID == "" && tg.RowPolicySupported {
 		return codeError(CodePermissionDenied)
 	}
 	if !tg.Actions.Query {
@@ -734,6 +776,14 @@ func (c *CompiledQuery) Versions() (catalog, source, grant int64) {
 		return 0, 0, 0
 	}
 	return c.catalogVersion, c.sourceVersion, c.grantVersion
+}
+
+// SourceID returns the trusted source domain bound into the compilation.
+func (c *CompiledQuery) SourceID() string {
+	if c == nil {
+		return ""
+	}
+	return c.sourceID
 }
 
 // TableID returns the base logical table ID.

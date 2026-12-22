@@ -17,9 +17,7 @@ import (
 // RELATION_UNVERIFIED for joins referring to unverified relations, and
 // QUERY_BUDGET_EXCEEDED for conservative large-text operation restrictions.
 func DecodeQuery(raw []byte, catalog Catalog, limits QueryLimits) (*Query, error) {
-	if limits.MaxRequestBytes <= 0 {
-		limits = DefaultQueryLimits()
-	}
+	limits = normalizeQueryLimits(limits)
 	if len(raw) > limits.MaxRequestBytes {
 		return nil, codeError(CodeInvalidArguments)
 	}
@@ -63,12 +61,12 @@ func DecodeQuery(raw []byte, catalog Catalog, limits QueryLimits) (*Query, error
 	q.TableID = tableID
 
 	d := &queryDecoder{
-		catalog:  catalog,
-		table:    table,
-		limits:   limits,
-		limitsN:  limits,
+		catalog:   catalog,
+		table:     table,
+		limits:    limits,
+		limitsN:   limits,
 		relations: make(map[string]Relation),
-		q:        q,
+		q:         q,
 	}
 
 	// Resolve joins first: they determine which relation scopes may be
@@ -241,14 +239,18 @@ func (d *queryDecoder) addJoinReferences() {
 		for _, k := range rel.Keys {
 			d.q.References = append(d.q.References,
 				Reference{Use: UseJoin, TableID: base.TableID, FieldID: k.FromFieldID, Position: "join_on"},
-				Reference{Use: UseJoin, RelationID: rel.RelationID, TableID: target.TableID,
-					FieldID: k.ToFieldID, Position: "join_on"},
+				Reference{
+					Use: UseJoin, RelationID: rel.RelationID, TableID: target.TableID,
+					FieldID: k.ToFieldID, Position: "join_on",
+				},
 			)
 		}
 		d.q.References = append(d.q.References,
 			Reference{Use: UseQuery, TableID: base.TableID, FieldID: "", Position: "join_table"},
-			Reference{Use: UseQuery, RelationID: rel.RelationID, TableID: target.TableID,
-				FieldID: "", Position: "join_table"},
+			Reference{
+				Use: UseQuery, RelationID: rel.RelationID, TableID: target.TableID,
+				FieldID: "", Position: "join_table",
+			},
 		)
 	}
 }
@@ -371,8 +373,8 @@ func (d *queryDecoder) decodeAggregate(item *jsonNode) (aggInfo, error) {
 		if err != nil {
 			return aggInfo{}, err
 		}
-		if field.Type.IsTextType() && opNode.str != AggCount {
-			// count_distinct/min/max on TEXT/LONGTEXT are prohibited in P0.
+		if field.Type.IsTextType() {
+			// TEXT/LONGTEXT support only explicit project or null checks in P0.
 			return aggInfo{}, codeError(CodeQueryBudgetExceeded)
 		}
 		if (opNode.str == AggSum || opNode.str == AggAvg) && !field.Type.IsNumeric() {
@@ -545,6 +547,9 @@ func (d *queryDecoder) validateShape() error {
 		}
 	}
 	if q.Having != nil && len(d.aggs) == 0 {
+		return codeError(CodeInvalidArguments)
+	}
+	if len(q.Aggregates) > 0 && len(q.GroupBy) > 0 && len(q.OrderBy) == 0 {
 		return codeError(CodeInvalidArguments)
 	}
 	return nil

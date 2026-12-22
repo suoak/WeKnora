@@ -13,13 +13,14 @@ func syntheticCatalog() Catalog {
 		Version: 1,
 		Tables: []Table{
 			{
-				TableID:       "sample_table",
-				PhysicalName:  "sample_table",
-				Enabled:       true,
-				QueryEnabled:  true,
-				EstimatedRows: 1000,
-				StableSortKey: []string{"id"},
-				Indexes:       []Index{{Name: "PRIMARY", Unique: true, Columns: []string{"id"}}},
+				TableID:            "sample_table",
+				PhysicalName:       "sample_table",
+				Enabled:            true,
+				QueryEnabled:       true,
+				EstimatedRows:      1000,
+				StableSortKey:      []string{"id"},
+				GroupIndexVerified: true,
+				Indexes:            []Index{{Name: "PRIMARY", Unique: true, Columns: []string{"id"}}},
 				Fields: []Field{
 					{TableID: "sample_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
 					{TableID: "sample_table", FieldID: "counter", PhysicalName: "counter", Type: TypeBigIntUnsigned, Enabled: true, Nullable: false},
@@ -76,7 +77,10 @@ func syntheticCatalog() Catalog {
 				QueryEnabled:  true,
 				EstimatedRows: 60000,
 				StableSortKey: []string{"id"},
-				Indexes:       []Index{{Name: "idx_label", Columns: []string{"label"}}},
+				Indexes: []Index{
+					{Name: "PRIMARY", Unique: true, Columns: []string{"id"}},
+					{Name: "idx_label", Columns: []string{"label"}},
+				},
 				Fields: []Field{
 					{TableID: "large_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
 					{TableID: "large_table", FieldID: "label", PhysicalName: "label", Type: TypeVarchar, MaxChars: 200, Enabled: true, Nullable: false},
@@ -89,6 +93,7 @@ func syntheticCatalog() Catalog {
 				QueryEnabled:  true,
 				EstimatedRows: 0,
 				StableSortKey: []string{"id"},
+				Indexes:       []Index{{Name: "PRIMARY", Unique: true, Columns: []string{"id"}}, {Name: "idx_label", Columns: []string{"label"}}},
 				Fields: []Field{
 					{TableID: "unknown_size_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
 					{TableID: "unknown_size_table", FieldID: "label", PhysicalName: "label", Type: TypeVarchar, MaxChars: 200, Enabled: true, Nullable: false},
@@ -140,8 +145,8 @@ func syntheticGrant() VerifiedGrant {
 					"amount":       allFieldGrant("count", "min", "max"),
 					"quantity":     allFieldGrant("count", "min", "max"),
 					"label":        allFieldGrant("count", "min", "max"),
-					"hidden_value": allFieldGrant(), // no permissions at all
-					"notes":        allFieldGrant(), // select/is_null only for text
+					"hidden_value": {AggregateOp: map[string]bool{"min": true}}, // no project/filter/discover/schema; only min op
+					"notes":        allFieldGrant(),                             // select/is_null only for text
 					"ratio":        allFieldGrant(),
 					"created_at":   allFieldGrant(),
 				},
@@ -162,17 +167,17 @@ func syntheticGrant() VerifiedGrant {
 				},
 			},
 			"large_table": {
-				Actions: TableActions{Discover: true, Schema: true, Query: true},
+				Actions: TableActions{Discover: true, Schema: true, Query: true, CountRows: true},
 				Fields: map[string]FieldGrant{
-					"id":    allFieldGrant(),
-					"label": allFieldGrant(),
+					"id":    allFieldGrant("count", "min", "max"),
+					"label": allFieldGrant("count", "min", "max"),
 				},
 			},
 			"unknown_size_table": {
-				Actions: TableActions{Discover: true, Schema: true, Query: true},
+				Actions: TableActions{Discover: true, Schema: true, Query: true, CountRows: true},
 				Fields: map[string]FieldGrant{
-					"id":    allFieldGrant(),
-					"label": allFieldGrant(),
+					"id":    allFieldGrant("count", "min", "max"),
+					"label": allFieldGrant("count", "min", "max"),
 				},
 			},
 			"mid_table": {

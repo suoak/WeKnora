@@ -89,11 +89,10 @@ func AuthorizeQueryWithLimits(q *Query, catalog Catalog, grant VerifiedGrant, li
 	if q == nil {
 		return codeError(CodeInvalidArguments)
 	}
-	if limits.MaxLimit <= 0 {
-		limits = DefaultQueryLimits()
-	}
+	limits = normalizeQueryLimits(limits)
 	if !grant.SourceEnabled || catalog.Version < 1 ||
-		grant.CatalogVersion != catalog.Version || q.SchemaVersion != catalog.Version {
+		grant.CatalogVersion != catalog.Version || q.SchemaVersion != catalog.Version ||
+		!sameSource(catalog, grant) {
 		return codeError(CodePermissionDenied)
 	}
 	refs, _, _, err := collectReferences(q, catalog, limits)
@@ -112,6 +111,16 @@ func AuthorizeQueryWithLimits(q *Query, catalog Catalog, grant VerifiedGrant, li
 // callers building catalog listing responses.
 func AuthorizeFieldUse(grant VerifiedGrant, tableID, fieldID string, use Use) bool {
 	return isValidGrantFieldUse(grant, tableID, fieldID, use)
+}
+
+// sameSource enforces source/tenant resource domain isolation: when both
+// snapshots name a source they must be identical; a grant with an empty
+// source ID is never usable against a source-bound catalog.
+func sameSource(catalog Catalog, grant VerifiedGrant) bool {
+	if catalog.SourceID == "" {
+		return true
+	}
+	return grant.SourceID == catalog.SourceID
 }
 
 func isValidGrantFieldUse(grant VerifiedGrant, tableID, fieldID string, use Use) bool {
@@ -150,19 +159,19 @@ func isValidGrantFieldUse(grant VerifiedGrant, tableID, fieldID string, use Use)
 }
 
 func rowPolicyUsable(tg TableGrant) bool {
-	if tg.RowPolicyID == "" && !tg.RowPolicySupported {
+	if tg.RowPolicyID == "" {
 		return true
 	}
 	// A configured row policy is only usable when the trusted server-side
 	// implementation is present; unsupported policies fail closed.
-	return tg.RowPolicyID != "" && tg.RowPolicySupported
+	return tg.RowPolicySupported
 }
 
 // VisibleTables returns the catalog tables the grant may discover, sorted by
 // table_id, without physical identifiers. Only tables explicitly granted
 // discover and at least one discoverable field are included.
 func VisibleTables(catalog Catalog, grant VerifiedGrant) []Table {
-	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version {
+	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version || !sameSource(catalog, grant) {
 		return nil
 	}
 	out := make([]Table, 0, len(catalog.Tables))
@@ -189,7 +198,7 @@ func VisibleTables(catalog Catalog, grant VerifiedGrant) []Table {
 // field_id. Ungranted or disabled fields are omitted; hidden counts are never
 // exposed.
 func VisibleFields(catalog Catalog, grant VerifiedGrant, tableID string) []Field {
-	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version {
+	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version || !sameSource(catalog, grant) {
 		return nil
 	}
 	t, ok := catalog.Table(tableID)
@@ -217,7 +226,7 @@ func VisibleFields(catalog Catalog, grant VerifiedGrant, tableID string) []Field
 // join key fields are granted for join use on both sides. Hidden edges are
 // never exposed.
 func VisibleRelations(catalog Catalog, grant VerifiedGrant, tableID string) []Relation {
-	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version {
+	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version || !sameSource(catalog, grant) {
 		return nil
 	}
 	from, ok := catalog.Table(tableID)

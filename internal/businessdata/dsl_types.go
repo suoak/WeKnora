@@ -7,9 +7,9 @@ import (
 
 // Tool names accepted by the business-data surface.
 const (
-	ToolListTables  = "list_data_tables"
-	ToolGetSchema   = "get_data_table_schema"
-	ToolQuery       = "query_business_data"
+	ToolListTables = "list_data_tables"
+	ToolGetSchema  = "get_data_table_schema"
+	ToolQuery      = "query_business_data"
 )
 
 // Use identifies one authorization purpose for a field reference.
@@ -17,13 +17,13 @@ type Use string
 
 const (
 	UseDiscover  Use = "discover"
-	UseSchema   Use = "schema"
-	UseProject  Use = "project"
-	UseFilter   Use = "filter"
-	UseOrder    Use = "order"
-	UseGroup    Use = "group"
-	UseJoin     Use = "join"
-	UseQuery    Use = "query"
+	UseSchema    Use = "schema"
+	UseProject   Use = "project"
+	UseFilter    Use = "filter"
+	UseOrder     Use = "order"
+	UseGroup     Use = "group"
+	UseJoin      Use = "join"
+	UseQuery     Use = "query"
 	UseAggregate Use = "aggregate"
 )
 
@@ -40,16 +40,16 @@ const (
 
 // Predicate operators.
 const (
-	OpEq         = "eq"
-	OpNe         = "ne"
-	OpLt         = "lt"
-	OpLte        = "lte"
-	OpGt         = "gt"
-	OpGte        = "gte"
-	OpIn         = "in"
-	OpIsNull     = "is_null"
-	OpIsNotNull  = "is_not_null"
-	OpPrefix     = "prefix"
+	OpEq        = "eq"
+	OpNe        = "ne"
+	OpLt        = "lt"
+	OpLte       = "lte"
+	OpGt        = "gt"
+	OpGte       = "gte"
+	OpIn        = "in"
+	OpIsNull    = "is_null"
+	OpIsNotNull = "is_not_null"
+	OpPrefix    = "prefix"
 )
 
 // FieldRef is a client field reference: either a base-table field_id or a
@@ -98,12 +98,12 @@ func (r FieldRef) Canonical() string {
 // Predicate is a typed filter node. Exactly one of the variants is active,
 // selected by Kind.
 type Predicate struct {
-	Kind       PredicateKind
-	Children   []Predicate // for And/Or
-	Field      FieldRef    // for comparison / null / prefix
-	Op         string
-	Value      TypedValue  // scalar comparison / prefix
-	InValues   []TypedValue
+	Kind     PredicateKind
+	Children []Predicate // for And/Or
+	Field    FieldRef    // for comparison / null / prefix
+	Op       string
+	Value    TypedValue // scalar comparison / prefix
+	InValues []TypedValue
 }
 
 // PredicateKind distinguishes structural and leaf predicates.
@@ -128,6 +128,11 @@ type TypedValue struct {
 	Integer int64  // for int/tinyint
 	Float   float64
 	Bool    bool
+	// DigitCount and FractionDigits describe exact non-negative integer
+	// magnitudes measured from canonical decimal strings, used for bigint /
+	// decimal range validation without float64 or strconv on huge literals.
+	DigitCount     int
+	FractionDigits int
 }
 
 type valueKind uint8
@@ -203,18 +208,62 @@ func (r Reference) CanonicalKey() string {
 
 // QueryLimits bounds the DSL structure and request size.
 type QueryLimits struct {
-	MaxRequestBytes  int
-	MaxDepth         int
-	MaxLeaves        int
-	MaxValueBytes    int
-	MaxSelect        int
-	MaxJoins         int
-	MaxGroupBy       int
-	MaxAggregates    int
-	MaxOrderBy       int
-	MaxInValues      int
-	MaxLimit         int
-	MaxOffset        int
+	MaxRequestBytes int
+	MaxDepth        int
+	MaxLeaves       int
+	MaxValueBytes   int
+	MaxSelect       int
+	MaxJoins        int
+	MaxGroupBy      int
+	MaxAggregates   int
+	MaxOrderBy      int
+	MaxInValues     int
+	MaxLimit        int
+	MaxOffset       int
+}
+
+// normalizeQueryLimits fills zero/negative limit fields with contract
+// defaults so partial caller-supplied limit structs cannot accidentally set
+// unvalidated zero ceilings.
+func normalizeQueryLimits(l QueryLimits) QueryLimits {
+	d := DefaultQueryLimits()
+	if l.MaxRequestBytes <= 0 {
+		l.MaxRequestBytes = d.MaxRequestBytes
+	}
+	if l.MaxDepth <= 0 {
+		l.MaxDepth = d.MaxDepth
+	}
+	if l.MaxLeaves <= 0 {
+		l.MaxLeaves = d.MaxLeaves
+	}
+	if l.MaxValueBytes <= 0 {
+		l.MaxValueBytes = d.MaxValueBytes
+	}
+	if l.MaxSelect <= 0 {
+		l.MaxSelect = d.MaxSelect
+	}
+	if l.MaxJoins <= 0 {
+		l.MaxJoins = d.MaxJoins
+	}
+	if l.MaxGroupBy <= 0 {
+		l.MaxGroupBy = d.MaxGroupBy
+	}
+	if l.MaxAggregates <= 0 {
+		l.MaxAggregates = d.MaxAggregates
+	}
+	if l.MaxOrderBy <= 0 {
+		l.MaxOrderBy = d.MaxOrderBy
+	}
+	if l.MaxInValues <= 0 {
+		l.MaxInValues = d.MaxInValues
+	}
+	if l.MaxLimit <= 0 {
+		l.MaxLimit = d.MaxLimit
+	}
+	if l.MaxOffset <= 0 {
+		l.MaxOffset = d.MaxOffset
+	}
+	return l
 }
 
 // DefaultQueryLimits returns the contract structural limits.
