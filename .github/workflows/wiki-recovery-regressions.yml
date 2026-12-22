@@ -282,6 +282,42 @@ jobs:
           git rev-parse HEAD > operator-artifacts/source-sha.txt
           go version > operator-artifacts/go-version.txt
           sha256sum operator-artifacts/wiki-regenerate operator-artifacts/wiki-folder-quality operator-artifacts/wiki-recovery-audit operator-artifacts/wiki-source-recover > operator-artifacts/SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: wiki-operator-${{ github.sha }}
+          path: operator-artifacts/
+
+  traced-governance:
+    name: Wiki traced inputs and folder governance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-wiki-only
+          POSTGRES_DB: wiki_regression
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wiki_regression"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
       - name: Verify traced inputs and reversible directory governance on PostgreSQL
         env:
           WIKI_HISTORY_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable
@@ -290,7 +326,3 @@ jobs:
           go test -race -count=1 -timeout=5m
           ./internal/application/repository ./internal/application/service ./internal/application/access ./internal/mcpserver ./internal/models/physicalcall ./cmd/wiki-folder-quality ./cmd/wiki-source-recover
           -run 'TestMaterializeWikiFolderPostgres|TestWikiFolderQuality|TestWikiInputTracePostgres|TestWikiBrowserSnapshotPostgres|TestWikiSourceRecovery|TestPortalWikiCursorIdentity|TestPhysicalRecovery|TestWikiCursor|TestWikiVerificationReasons'
-      - uses: actions/upload-artifact@v6
-        with:
-          name: wiki-operator-${{ github.sha }}
-          path: operator-artifacts/

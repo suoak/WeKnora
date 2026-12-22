@@ -180,7 +180,7 @@ func TestPersonalKBModelBecomesUnusableAfterPreflightPostgres(t *testing.T) {
 			if err := db.WithContext(context.Background()).Exec(
 				"UPDATE models SET status=? WHERE id=?",
 				string(types.ModelStatusDownloadFailed), "model-race").Error; err != nil {
-				tx.AddError(err)
+				_ = tx.AddError(err)
 			}
 		}))
 	t.Cleanup(func() { _ = db.Callback().Query().Remove("test:personal_kb_pg_model_race") })
@@ -793,7 +793,7 @@ func TestPersonalKBAdminPublicationLockBlocksRevocationPostgres(t *testing.T) {
 			}
 			var pid int
 			if err := clean.Raw("SELECT pg_backend_pid()").Scan(&pid).Error; err != nil || pid == 0 {
-				tx.AddError(fmt.Errorf("phase C backend pid unavailable: %v", err))
+				_ = tx.AddError(fmt.Errorf("phase C backend pid unavailable: %v", err))
 				return
 			}
 			select {

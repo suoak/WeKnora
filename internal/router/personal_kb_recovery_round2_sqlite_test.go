@@ -107,7 +107,8 @@ func TestPersonalKBRejectsUnusableEmbeddingModelSQLite(t *testing.T) {
 				insertPersonalKBModel(t, db, "model-good", string(types.ModelStatusActive), false)
 				bindPersonalKBEmbeddingModel(t, db, doc.ID, "model-good")
 				second := personalKBSecondDoc(t, db)
-				require.NoError(t, db.Exec("UPDATE knowledges SET embedding_model_id='model-bad' WHERE id=?", second).Error)
+				require.NoError(t, db.Exec(
+					"UPDATE knowledges SET embedding_model_id='model-bad' WHERE id=?", second).Error)
 			} else {
 				bindPersonalKBEmbeddingModel(t, db, doc.ID, "model-bad")
 			}
@@ -146,7 +147,9 @@ func TestPersonalKBActiveEmbeddingModelRoundTripSQLite(t *testing.T) {
 		DeletedAt *time.Time
 		ModelID   string
 	}
-	require.NoError(t, db.Raw("SELECT deleted_at,embedding_model_id AS model_id FROM knowledges WHERE id=?", doc.ID).Scan(&row).Error)
+	require.NoError(t, db.Raw(
+		"SELECT deleted_at,embedding_model_id AS model_id FROM knowledges WHERE id=?", doc.ID).
+		Scan(&row).Error)
 	require.Nil(t, row.DeletedAt)
 	require.Equal(t, "model-ok", row.ModelID)
 	var model struct {
@@ -172,8 +175,9 @@ func TestPersonalKBModelBecomesUnusableAfterPreflightSQLite(t *testing.T) {
 				return
 			}
 			if err := tx.Session(&gorm.Session{NewDB: true, Context: context.Background()}).Exec(
-				"UPDATE models SET status=? WHERE id=?", string(types.ModelStatusDownloadFailed), "model-race").Error; err != nil {
-				tx.AddError(err)
+				"UPDATE models SET status=? WHERE id=?",
+				string(types.ModelStatusDownloadFailed), "model-race").Error; err != nil {
+				_ = tx.AddError(err)
 			}
 		}))
 	t.Cleanup(func() { _ = db.Callback().Query().Remove("test:personal_kb_model_race") })
@@ -182,7 +186,8 @@ func TestPersonalKBModelBecomesUnusableAfterPreflightSQLite(t *testing.T) {
 	})
 	require.ErrorIs(t, err,
 		assetlifecycle.RejectPersonalKB(assetlifecycle.KBReasonEmbeddingModelUnavailable))
-	require.GreaterOrEqual(t, atomic.LoadInt32(&captures), int32(2), "both preflight and locked model captures must run")
+	require.GreaterOrEqual(t, atomic.LoadInt32(&captures), int32(2),
+		"both preflight and locked model captures must run")
 	assertZeroPersonalKBTrashWrites(t, db)
 	var kb struct{ DeletedAt *time.Time }
 	require.NoError(t, db.Raw("SELECT deleted_at FROM knowledge_bases WHERE id='personal-kb'").Scan(&kb).Error)
