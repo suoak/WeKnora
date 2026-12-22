@@ -73,3 +73,84 @@ jobs:
         run: >-
           go test -race -count=1 -timeout=5m -v ./internal/application/repository/retriever/postgres
           -run '^TestPortalSQLDimensionAndCanonicalEquivalencePostgres$'
+
+  retrieval-budget-backend:
+    name: Retrieval budget Linux no-overlay agent tools service race vet build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+      FEISHU_SYNC_SAFETY_ENABLED: "false"
+      LOG_FORMAT: ""
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Download modules
+        run: go mod download
+      - name: Full agent packages without overlay
+        run: go test -count=1 -timeout=60m ./internal/agent/...
+      - name: Full agent tools package including DuckDB tests
+        run: go test -count=1 -timeout=30m ./internal/agent/tools
+      - name: Full application service package
+        run: go test -count=1 -timeout=60m ./internal/application/service
+      - name: Core race tests
+        run: go test -race -count=1 -timeout=30m ./internal/agent ./internal/mcpserver
+      - name: Core vet
+        run: go vet ./internal/agent ./internal/agent/tools ./internal/mcpserver ./internal/application/service
+      - name: Full application build
+        run: go build ./...
+      - name: Server build
+        run: go build ./cmd/server
+
+  retrieval-budget-mcp:
+    name: Retrieval budget real MCP auth 195 synthetic PostgreSQL regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-ci-only
+          POSTGRES_DB: feishu_atomic_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d feishu_atomic_test"
+          --health-interval 5s --health-timeout 5s --health-retries 24
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+      FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-ci-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+      REDIS_ADDR: 127.0.0.1:6379
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Download modules
+        run: go mod download
+      - name: Real MCP client auth 195 synthetic documents
+        run: go test -tags sqlite_fts5 -count=1 -timeout=30m -v ./internal/router -run '^TestRetrievalBudgetMCPCI195RealPostgres$'
+      - name: Real MCP client deadline cancellation and 429
+        run: go test -tags sqlite_fts5 -count=1 -timeout=20m -v ./internal/router -run '^TestRetrievalBudgetMCPCIDeadline429RealAuth$'
+      - name: Real MCP endpoint auth workspace ask both modes
+        run: go test -tags sqlite_fts5 -count=1 -timeout=20m -v ./internal/router -run '^TestRetrievalBudgetMCPCIWorkspaceAskRealAuth$'
