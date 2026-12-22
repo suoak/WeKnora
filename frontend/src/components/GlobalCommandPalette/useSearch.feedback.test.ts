@@ -28,6 +28,7 @@ async function setup(t: TestContext, options: { noKbs?: boolean; discoveryFails?
   const kbStatus = vue.reactive({ generation: 0, valid: false, error: null })
   const mod = f.evaluate(source, {
     vue,
+    '@/api/web-document-search': { searchWebDocuments: async () => ({ success: true, data: { documents: [], meta: {} } }) },
     '@/api/knowledge-base': { searchKnowledge: async () => { if (options.fileReply instanceof Error) throw options.fileReply; return options.fileReply ?? { success: true, data: [] } }, knowledgeSemanticSearch(params: { query: string }) {
       const request = { ...deferred<Reply>(), query: params.query }
       knowledge.push(request)

@@ -1,5 +1,6 @@
 import { ref, watch, onMounted, onBeforeUnmount, computed } from 'vue'
 import { knowledgeSemanticSearch, searchKnowledge } from '@/api/knowledge-base'
+import { searchWebDocuments, type WebDocument } from '@/api/web-document-search'
 import { searchMessages, type MessageSearchGroupItem } from '@/api/chat-history'
 import { useOrganizationStore } from '@/stores/organization'
 import { useChatResourcesStore } from '@/stores/chatResources'
@@ -47,6 +48,8 @@ export interface CmdkFileGroup {
   kbName: string
   folderPath?: string
   updatedAt?: string
+  workspace?: string
+  webDocument?: boolean
   chunks: CmdkChunk[]
 }
 
@@ -71,6 +74,8 @@ export interface CmdkMsgGroup {
  * is skipped. Changes to the getter's return value re-trigger the search.
  */
 export function useCmdkSearch(options: {
+  /** First-party server-authorized combined document channel. */
+  unifiedDocuments?: boolean
   /** When set, scopes knowledge search to these KBs. Re-evaluated on each search. */
   lockedKbIds?: () => string[]
   /** Whether the palette may search; closing it invalidates pending work. */
@@ -91,6 +96,7 @@ export function useCmdkSearch(options: {
   const searchFailures = ref<Array<'knowledge' | 'messages' | 'files'>>([])
   const partial = ref(false)
   const hasMoreFiles = ref(false)
+  const coverageReasons = ref<string[]>([])
 
   // All KBs the current user can see (own + shared). Scoped per (user, tenant)
   // context generation and synced with authoritative store updates.
@@ -259,11 +265,12 @@ export function useCmdkSearch(options: {
           fmap.set(file.id, {
             knowledgeId: file.id, kbId: file.knowledge_base_id,
             title: file.title || file.file_name || file.id,
-            kbName: getKbName(file.knowledge_base_id),
+            kbName: file.knowledge_base_name || getKbName(file.knowledge_base_id),
+            workspace: file.workspace, webDocument: file.web_document === true,
             folderPath: file.folder_path, updatedAt: file.content_updated_at,
-            chunks: [{ id: '', chunk_index: 0, knowledge_id: file.id, knowledge_base_id: file.knowledge_base_id,
+            chunks: [{ id: file.chunk_id || '', chunk_index: 0, knowledge_id: file.id, knowledge_base_id: file.knowledge_base_id,
               knowledge_title: file.title || file.file_name, kb_name: getKbName(file.knowledge_base_id),
-              content: '', match_type: 'filename', score: 0 }],
+              content: file.snippet || '', match_type: file.match_type || 'filename', score: 0 }],
           })
         }
       }
@@ -357,6 +364,7 @@ export function useCmdkSearch(options: {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
   const clearResults = () => {
+    coverageReasons.value = []
     partial.value = false
     hasMoreFiles.value = false
     searchFailures.value = []
@@ -380,6 +388,7 @@ export function useCmdkSearch(options: {
   }
 
   const revokeKnowledgeResults = (accessChanged: boolean, failed = false) => {
+    if (options.unifiedDocuments && !accessChanged) return
     semanticSeq++
     semanticResults.value = []
     totalChunks.value = 0
@@ -407,6 +416,59 @@ export function useCmdkSearch(options: {
     // narrows the scope and also disables message search (out of scope).
     const locked = (options.lockedKbIds?.() || []).slice()
     const scoped = locked.length > 0
+    if (options.unifiedDocuments) {
+      coverageReasons.value = []
+      const documents = (async () => {
+        if (locked.length > 1) throw new Error('An exact current knowledge base is required')
+        const result: any = await searchWebDocuments(q, scoped ? locked[0] : undefined)
+        if (!result?.success || !Array.isArray(result.data?.documents) || !result.data?.meta) {
+          throw new Error('Invalid document search response')
+        }
+        return result.data
+      })()
+      const messages = scoped ? Promise.resolve({ items: [], total: 0 }) : searchMessages({ query: q, mode: 'hybrid', limit: 30 })
+        .then((result: any) => {
+          if (!result?.success || !result.data || !Array.isArray(result.data.items ?? [])) throw new Error('Invalid message search response')
+          return { ...result.data, items: result.data.items ?? [] }
+        })
+      await Promise.all([
+        documents.then(result => {
+          if (!isCurrent(seq, gen)) return
+          semanticResults.value = []
+          filenameResults.value = result.documents.filter((row: WebDocument) => !scoped || row.knowledge_base_id === locked[0])
+            .map((row: WebDocument) => ({ ...row, id: row.knowledge_id, web_document: true }))
+          totalChunks.value = result.documents.length
+          partial.value = result.meta.partial === true || result.meta.truncated === true
+          hasMoreFiles.value = result.meta.has_more === true
+          coverageReasons.value = Array.isArray(result.meta.reasons) ? result.meta.reasons : []
+        }, () => {
+          if (!isCurrent(seq, gen)) return
+          semanticResults.value = []
+          filenameResults.value = []
+          partial.value = false
+          hasMoreFiles.value = false
+          totalChunks.value = 0
+          searchFailures.value.push('knowledge')
+        }),
+        messages.then(result => {
+          if (!isCurrent(seq, gen)) return
+          const groups = new Map<string, CmdkMsgGroup>()
+          for (const item of result.items as MessageSearchGroupItem[]) {
+            if (!groups.has(item.session_id)) groups.set(item.session_id, { sessionId: item.session_id, sessionTitle: item.session_title || '', items: [] })
+            groups.get(item.session_id)!.items.push(item)
+          }
+          messageGroups.value = [...groups.values()]
+          totalMessages.value = result.total || result.items.length
+        }, () => {
+          if (!isCurrent(seq, gen)) return
+          messageGroups.value = []
+          totalMessages.value = 0
+          searchFailures.value.push('messages')
+        }),
+      ])
+      if (isCurrent(seq, gen)) loading.value = false
+      return
+    }
     const semanticGeneration = semanticSeq
     const knowledgePromise = (async () => {
       let kbIds = locked
@@ -666,6 +728,7 @@ export function useCmdkSearch(options: {
   })
 
   return {
+    coverageReasons,
     query,
     loading,
     hasSearched,
