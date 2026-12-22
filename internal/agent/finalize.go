@@ -97,7 +97,9 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			MaxCompletionTokens: budget,
 			PromptCacheKey:      sessionID,
 			ToolChoice:          "none",
-		}, // Thinking disabled for final answer synthesis
+			Thinking:            e.config.Thinking,
+			ReasoningEffort:     chat.SanitizeReasoningEffort(ctx, e.config.ReasoningEffort, "agent config"),
+		}, // Inherit this turn's effective thinking preference, as in normal rounds.
 		func(chunk *types.StreamResponse, _ string) {
 			// Defensive filter: only emit answer content, skip thinking chunks
 			if chunk.ResponseType == types.ResponseTypeThinking {
