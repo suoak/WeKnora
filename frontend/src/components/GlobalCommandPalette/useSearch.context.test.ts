@@ -498,6 +498,42 @@ test('background discovery failure drops semantic-only content but preserves ind
   assert.deepEqual(Array.from(f.vm.searchFailures), ['knowledge'])
 })
 
+for (const resource of ['ownKbs', 'sharedKbs'] as const) {
+  for (const phase of ['initial', 'background'] as const) {
+    test(`locked component search survives ${phase} ${resource} discovery failure`, async t => {
+      const f = await setup(t, { componentLinkage: true, manual: phase === 'initial' })
+      f.manual.delete('chunks')
+      f.manual.delete('files')
+      f.replies.chunks = {
+        success: true, meta: { partial: true },
+        data: [{ id: 'locked-chunk', knowledge_id: 'locked-doc', knowledge_base_id: 'carried-kb', content: 'scoped body' }],
+      }
+      f.vm.activeKbScope = { id: 'carried-kb', name: 'Agent carried KB' }
+      f.vm.query = 'query'
+      await f.advance()
+      assert.equal(f.vm.fileGroups[0].knowledgeId, 'locked-doc')
+      const calls = f.requests.chunks.length
+      if (phase === 'initial') {
+        f.requests[resource][0].reject(new Error('Catalog unavailable'))
+        await flush()
+      } else {
+        f.replies[resource] = new Error('Catalog unavailable')
+        await assert.rejects(f.chat.ensureKnowledgeBases(true, true))
+        await flush()
+      }
+      assert.equal(f.vm.activeKbScope.id, 'carried-kb')
+      assert.equal(f.vm.fileGroups[0]?.knowledgeId, 'locked-doc')
+      assert.equal(f.vm.fileGroups[0].chunks[0].content, 'scoped body')
+      assert.equal(f.vm.totalChunks, 1)
+      assert.equal(f.vm.partial, true)
+      assert.deepEqual(Array.from(f.vm.searchFailures), [])
+      assert.equal(f.requests.messages.length, 0)
+      await f.advance(1000)
+      assert.equal(f.requests.chunks.length, calls)
+    })
+  }
+}
+
 test('agent invalidation clears in-flight locale and only a current-locale queued read can publish', async t => {
   const f = await setup(t)
   f.manual.add('ownAgents')

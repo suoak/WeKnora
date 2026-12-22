@@ -610,7 +610,9 @@ export function useCmdkSearch(options: {
   watch(kbSignature, (signature, previous) => {
     if (!signature) {
       knowledgeBases.value = []
-      revokeKnowledgeResults(false)
+      // Explicit KB queries are authorized by their search endpoints, not by
+      // this optional discovery catalog (which may omit agent-carried KBs).
+      if (!options.lockedKbIds?.().length) revokeKnowledgeResults(false)
       return
     }
     syncKnowledgeBasesFromStores()
@@ -628,7 +630,7 @@ export function useCmdkSearch(options: {
   watch([() => chatResources.knowledgeBasesStatus.error, () => orgStore.sharedKnowledgeBasesStatus.error], ([ownError, sharedError]) => {
     if (!(ownError || sharedError) || !isAuthenticated()) return
     knowledgeBases.value = []
-    revokeKnowledgeResults(false, true)
+    if (!options.lockedKbIds?.().length) revokeKnowledgeResults(false, true)
   }, { flush: 'sync' })
   watch([agentsReady, () => chatResources.agents, () => orgStore.sharedAgents], () => {
     if (agentsReady.value) syncAgentsFromStores()
