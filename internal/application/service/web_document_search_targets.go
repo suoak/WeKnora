@@ -24,11 +24,15 @@ func NewWebDocumentSearchService(db *gorm.DB, ws *access.WebWorkspaceAccessResol
 	ownership retriever.TenantStoreOwnership,
 ) *WebDocumentSearchService {
 	store := repository.NewEnterpriseAccessRepository(db)
-	a := &webDocumentAdapters{workspaces: ws, store: store, kbs: kbs, knowledge: knowledge, rows: rows, chunks: chunks,
-		shares: shares, tenants: tenants, models: models, registry: registry, ownership: ownership}
-	a.public = &access.WebPortalPublicResolver{Enabled: true, Directory: store, Store: store, Users: users,
-		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: db}}
-	return &WebDocumentSearchService{resolve: a.resolve, preview: a.previewDocument}
+	a := &webDocumentAdapters{
+		workspaces: ws, store: store, kbs: kbs, knowledge: knowledge, rows: rows, chunks: chunks,
+		shares: shares, tenants: tenants, models: models, registry: registry, ownership: ownership,
+	}
+	a.public = &access.WebPortalPublicResolver{
+		Enabled: true, Directory: store, Store: store, Users: users,
+		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: db},
+	}
+	return &WebDocumentSearchService{resolve: a.resolve, preview: a.previewDocument, project: a.projectContentTimes}
 }
 
 func (a *webDocumentAdapters) resolve(
@@ -47,10 +51,12 @@ func (a *webDocumentAdapters) resolve(
 		id := target.Descriptor().ID
 		key := id + ":" + origin
 		if !seen[key] && (r.Scope == "all" || r.KBID == id) {
-			targets = append(targets, webDocumentTarget{id: key, grant: target,
+			targets = append(targets, webDocumentTarget{
+				id: key, grant: target,
 				search: func(branch context.Context, query string) ([]WebDocumentHit, []string, error) {
 					return a.searchTarget(branch, target, query)
-				}})
+				},
+			})
 			seen[key] = true
 			seenKB[id] = true
 		}
@@ -283,8 +289,10 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 			notes = append(notes, "body_unavailable")
 		}
 		for _, mode := range modes {
-			params := types.RetrieveParams{Query: query, KnowledgeBaseIDs: []string{d.ID}, KnowledgeIDs: []string{id},
-				TopK: 4, RetrieverType: mode, Embedding: embedding, ExcludeGeneratedQuestionKBIDs: []string{d.ID}}
+			params := types.RetrieveParams{
+				Query: query, KnowledgeBaseIDs: []string{d.ID}, KnowledgeIDs: []string{id},
+				TopK: 4, RetrieverType: mode, Embedding: embedding, ExcludeGeneratedQuestionKBIDs: []string{d.ID},
+			}
 			params, e = access.GuardDocumentRetrieval(read, engine.EngineType(), params)
 			if e != nil {
 				notes = append(notes, "body_unavailable")
@@ -472,6 +480,19 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 		if err = hit.validate(bounded); err != nil {
 			return nil, err
 		}
+	}
+	selected := append([]WebDocumentHit{preview.Document}, preview.Chunks...)
+	projected, notes := a.projectContentTimes(bounded, selected)
+	// A preview is a single exact document; any failed fresh proof invalidates
+	// the entire preview, including its optional metadata.
+	if len(projected) != len(selected) {
+		return nil, access.ErrForbidden
+	}
+	preview.Document = projected[0]
+	preview.Chunks = projected[1:]
+	if len(notes) > 0 {
+		preview.Meta.Partial = true
+		preview.Meta.Reasons = append(preview.Meta.Reasons, notes...)
 	}
 	return preview, nil
 }

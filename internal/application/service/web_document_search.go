@@ -13,8 +13,10 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-const webDocumentTargetCap = 128
-const webDocumentResultCap = 1000
+const (
+	webDocumentTargetCap = 128
+	webDocumentResultCap = 1000
+)
 
 // WebDocumentSearchRequest always states its scope. No caller-supplied tenant
 // or document allow-set participates in authorization.
@@ -61,6 +63,7 @@ type WebDocumentHit struct {
 	Match                  string               `json:"match_type"`
 	score                  float64
 	validate               func(context.Context) error
+	clockKey               types.DocumentContentClockKey
 }
 
 type WebDocumentSearchMeta struct {
@@ -87,6 +90,7 @@ type webDocumentTarget struct {
 type WebDocumentSearchService struct {
 	resolve func(context.Context, WebDocumentSearchRequest) ([]webDocumentTarget, []string, error)
 	preview func(context.Context, string, string) (*WebDocumentPreview, error)
+	project func(context.Context, []WebDocumentHit) ([]WebDocumentHit, []string)
 }
 
 type WebDocumentPreview struct {
@@ -226,6 +230,13 @@ func (s *WebDocumentSearchService) Search(
 	start := min(r.Offset, len(result.Documents))
 	end := min(start+r.Limit, len(result.Documents))
 	result.Documents = append([]WebDocumentHit{}, result.Documents[start:end]...)
+	if s.project != nil {
+		var notes []string
+		result.Documents, notes = s.project(finalCtx, result.Documents)
+		for _, note := range notes {
+			mark(note)
+		}
+	}
 	sort.Strings(result.Meta.Reasons)
 	return result, nil
 }

@@ -42,9 +42,11 @@ func (a *webDocumentAdapters) engine(ctx context.Context, target *access.WebText
 		if !reflect.DeepEqual(config, initial) || config.ID != d.ID || config.TenantID != d.TenantID {
 			return nil, access.ErrForbidden
 		}
-		return &types.KnowledgeBase{ID: config.ID, TenantID: config.TenantID, Type: config.Type,
+		return &types.KnowledgeBase{
+			ID: config.ID, TenantID: config.TenantID, Type: config.Type,
 			EmbeddingModelID: config.EmbeddingModelID, IndexingStrategy: config.IndexingStrategy,
-			VectorStoreID: config.VectorStoreID}, nil
+			VectorStoreID: config.VectorStoreID,
+		}, nil
 	}
 	bindPortalRetrievalAdapters(adapters, a.tenants, a.models, a.registry, a.ownership, load)
 	return adapters, nil
@@ -105,20 +107,6 @@ func webDocumentProjection(d access.PortalKBDescriptor, row *types.Knowledge) (W
 			return WebDocumentHit{}, err
 		}
 	}
-	// Consume the optional authoritative content clock contract. Parser/status
-	// updated_at is intentionally never substituted for a content timestamp.
-	data, err := json.Marshal(row)
-	if err != nil {
-		return WebDocumentHit{}, err
-	}
-	var clock struct {
-		At     string `json:"content_updated_at"`
-		Source string `json:"content_updated_at_source"`
-	}
-	if json.Unmarshal(data, &clock) == nil && (clock.Source == "content_change" || clock.Source == "document_added") {
-		hit.ContentUpdatedAt = clock.At
-		hit.ContentUpdatedAtSource = clock.Source
-	}
 	return hit, nil
 }
 
@@ -174,6 +162,9 @@ func (a *webDocumentAdapters) hit(ctx context.Context, target *access.WebTextTar
 		hit.score = 1
 	}
 	id := row.ID
+	hit.clockKey = types.DocumentContentClockKey{
+		KnowledgeID: row.ID, KnowledgeBaseID: row.KnowledgeBaseID, TenantID: row.TenantID,
+	}
 	hit.validate = func(current context.Context) error {
 		fresh, read, err := a.document(current, target, id)
 		if err != nil {

@@ -34,10 +34,21 @@ test('real parsed preview rejects old-user output, passes the hit locator and cl
   assert.equal(view.vm.document.title, 'Current')
   assert.equal(view.vm.chunks[0].snippet, original)
   assert.equal(view.vm.partial, true)
+  auth.effectiveTenantId = 3
+  requests.at(-1)!.resolve({ success: true, data: {
+    document: { knowledge_id: 'document', title: 'Current' },
+    chunks: [{ chunk_id: 'exact-hit', snippet: original }],
+    meta: { partial: true, reasons: ['content_time_unavailable'] },
+  } })
+  await flush()
+  assert.equal(view.vm.partial, false, 'optional clock failure does not claim the original body is incomplete')
+  assert.equal(view.vm.clockUnavailable, true)
+  assert.equal(view.vm.chunks[0].snippet, original)
   auth.isLoggedIn = false
   assert.equal(view.vm.document, null)
   assert.equal(view.vm.chunks.length, 0)
   assert.equal(view.vm.loading, false)
+  assert.equal(view.vm.clockUnavailable, false)
   const source = readFileSync(new URL('./WebDocumentTextPreview.vue', import.meta.url), 'utf8')
   assert.ok(source.includes('v-text="chunk.snippet"'))
   assert.ok(!source.includes('v-html'))

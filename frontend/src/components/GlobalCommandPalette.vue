@@ -215,6 +215,7 @@ const WebDocumentTextPreview = defineAsyncComponent(() => import('./GlobalComman
 const webDocumentId = ref('')
 const webDocumentHitId = ref('')
 const coverageLabel = (reason: string) => {
+  if (reason === 'content_time_unavailable') return '部分文档时间信息暂不可用'
   if (reason === 'timeout') return '部分知识库超时'
   if (reason.endsWith('_cap')) return '已达到检索上限'
   if (['index_not_ready', 'embedding_unavailable', 'body_unavailable', 'body_type_unavailable'].includes(reason)) return '部分正文索引不可用'
