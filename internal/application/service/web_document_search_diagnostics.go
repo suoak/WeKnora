@@ -41,7 +41,18 @@ func observeWebSearchFailure(ctx context.Context, stage string, err error) {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		class = "not_found"
 	case errors.As(err, &state):
-		class = "sqlstate_" + state.SQLState()
+		code := state.SQLState()
+		valid := len(code) == 5
+		for _, character := range code {
+			if character < '0' || character > '9' {
+				if character < 'A' || character > 'Z' {
+					valid = false
+				}
+			}
+		}
+		if valid {
+			class = "sqlstate_" + code
+		}
 	}
 	observe(stage, class)
 }
