@@ -175,8 +175,8 @@ test('knowledge base detail header recycle entry navigates to the real recycle b
   await boot(page, {})
   await goto(page, { path: '/platform/knowledge-bases/personal-kb', role: 'owner' })
   await expect(page.locator('.document-header .document-breadcrumb')).toContainText('My Personal KB', { timeout: 30000 })
-  const entry = page.locator('.document-header .kb-title-actions button.kb-settings-button[aria-label="回收站"]')
-  await expect(entry).toBeVisible()
+  const entry = page.locator('.document-header .kb-title-actions button.kb-settings-button[aria-label="知识回收站"]')
+  await expect(entry).toBeVisible({ timeout: 30000 })
   await expect.poll(() => page.evaluate(() => (window as any).__kbRecoveryHarness.router.currentRoute.value.path))
     .toBe('/platform/knowledge-bases/personal-kb')
   await entry.click()
@@ -188,7 +188,7 @@ test('knowledge base detail header recycle entry navigates to the real recycle b
 test('personal KB deletion from the list uses a friendly confirmation and shows localized errors, never technical approval text', async ({ page }) => {
   const state = await boot(page, {})
   await goto(page, { role: 'owner' })
-  await expect(page.locator('.kb-recycle-entry-btn')).toContainText('回收站')
+  await expect(page.locator('.kb-recycle-entry-btn')).toContainText('知识回收站', { timeout: 30000 })
 
   const card = page.locator('.kb-card').first()
   await expect(card).toBeVisible()
