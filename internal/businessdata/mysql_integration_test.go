@@ -794,3 +794,21 @@ var (
 	_ = errors.Is
 	_ = randomSuffix
 )
+
+func TestSyntheticMySQLDebugOpen(t *testing.T) {
+	addr, _, _, _, _, _ := syntheticMySQLConfig(t)
+	ep := mysqlEndpoint(addr)
+	prov := NewMySQLSessionProvider(time.Now)
+	defer prov.Close()
+	sess, err := prov.Open(context.Background(), ep, mysqlSecret(), 1000)
+	if err != nil {
+		var me *mysql.MySQLError
+		if errors.As(err, &me) {
+			t.Logf("debug open mysql error number %d", me.Number)
+		} else {
+			t.Logf("debug open fixed code: %v", CodeOf(err))
+		}
+		t.Fatalf("debug open failed")
+	}
+	_ = sess.Close()
+}
