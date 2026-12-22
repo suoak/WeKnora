@@ -378,8 +378,8 @@ func TestExecutorSuccessPathAndOrder(t *testing.T) {
 	if strings.Contains(sess.querySQL, "alpha") || !strings.HasPrefix(sess.querySQL, "SELECT ") {
 		t.Fatalf("query SQL invalid or leaked value: %s", sess.querySQL)
 	}
-	if len(sess.queryArgs) != 2 || sess.queryArgs[0] != 100 || sess.queryArgs[1] != 0 {
-		t.Fatalf("unexpected bind args: %#v", sess.queryArgs)
+	if len(sess.queryArgs) != 2 || sess.queryArgs[0] != 101 || sess.queryArgs[1] != 0 {
+		t.Fatalf("expected read-ahead limit+1 bind args [101,0], got %#v", sess.queryArgs)
 	}
 	if len(sess.explainArgSeen) != 2 {
 		t.Fatalf("explain did not bind args: %#v", sess.explainArgSeen)

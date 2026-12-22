@@ -325,7 +325,13 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		return fail(portErrorCode(err, CodePermissionDenied))
 	}
 
-	rowSource, err := sess.Query(ctx, compiled.SQLTemplate(), compiled.BindArgs())
+	execArgs := compiled.BindArgs()
+	if len(execArgs) >= 2 {
+		// Read at most limit+1 rows from MySQL so has_more reflects actual
+		// extra rows while ScanRows returns at most q.Limit rows.
+		execArgs[len(execArgs)-2] = q.Limit + 1
+	}
+	rowSource, err := sess.Query(ctx, compiled.SQLTemplate(), execArgs)
 	if err != nil {
 		closeSession()
 		code := classifyRuntimeError(ctx, budget, x.now(), err)

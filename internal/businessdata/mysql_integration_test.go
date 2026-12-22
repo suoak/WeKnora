@@ -661,22 +661,24 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 	secret := mysqlSecret()
 	prov := NewMySQLSessionProvider(time.Now)
 	defer prov.Close()
-	sess, err := prov.Open(context.Background(), ep, secret, 200)
+	sess, err := prov.Open(context.Background(), ep, secret, 100)
 	if err != nil {
 		t.Fatalf("open timeout test session: %v", err)
 	}
 	raw := sess.(*mysqlExecSession)
 	start := time.Now()
+	// Recursive CTE counting to a large bound is a read-only deterministic
+	// heavy statement terminated by MAX_EXECUTION_TIME on the server.
 	rows, err := queryWithDriver(context.Background(), raw.pooled.conn,
-		"SELECT COUNT(*) FROM synth_items a JOIN synth_items b JOIN synth_items c", nil)
+		"WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000000) "+
+			"SELECT COUNT(*) FROM seq", nil)
 	if err == nil {
 		dest := make([]driver.Value, 1)
 		if nerr := rows.Next(dest); nerr == nil {
 			_ = dest
 		}
 		_ = rows.Close()
-		// If it completed quickly due to optimizer, skip.
-		if time.Since(start) < 150*time.Millisecond {
+		if time.Since(start) < 50*time.Millisecond {
 			_ = sess.Close()
 			t.Skip("synthetic heavy query completed before server timeout; not counted as pass")
 		}
