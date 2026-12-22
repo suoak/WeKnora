@@ -42,7 +42,7 @@ jobs:
         with:
           go-version: '1.26.8'
           cache: true
-      - run: go test -tags sqlite_fts5 -p 2 -count=1 -timeout=10m ./internal/datasource ./internal/application/repository ./internal/handler ./internal/application/service/chat_pipeline ./internal/handler/session -run 'TestDefaultSync|TestNewDataSourceDefaults|TestScopedFileSearch|TestScheduler|TestValidateSyncSchedule|Test.*KnowledgeBase|Test.*KnowledgeSearch|Test.*SearchKnowledge|TestSearch|Test.*Private|Test.*ContentClock|TestRequireTenantAPIKey|TestFilterKnowledge|TestTenantAPIKeySearch|TestIntersectKB'
+      - run: go test -tags sqlite_fts5 -p 2 -count=1 -timeout=10m ./internal/datasource ./internal/application/repository ./internal/handler ./internal/application/service/chat_pipeline ./internal/handler/session -run 'TestDefaultSync|TestNewDataSourceDefaults|TestScopedFileSearch|TestScheduler|TestValidateSyncSchedule|Test.*KnowledgeBase|Test.*KnowledgeSearch|Test.*SearchKnowledge|TestSearch|Test.*Private|Test.*ContentClock|TestSharedKBListings|TestRequireTenantAPIKey|TestFilterKnowledge|TestTenantAPIKeySearch|TestIntersectKB'
       - run: go test -tags sqlite_fts5 -p 2 -count=1 -timeout=5m ./internal/application/service -run 'TestSearchKnowledge|TestSearchHydrates|TestSearchRejectsChunk'
   content-clock-postgres:
     runs-on: ubuntu-24.04
