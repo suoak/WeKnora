@@ -168,8 +168,10 @@ func TestHistoricalUnrecoverableCreationTimesConveyNoClockAcrossFilenameAndSeman
 	ctx := types.WithExecutionTenant(context.Background(), 1)
 	ctx = types.WithCaller(ctx, types.Caller{TenantID: 1, UserID: "viewer", Role: types.TenantRoleViewer})
 	candidates := make([]*types.IndexWithScore, 0, len(rows))
-	for i, id := range []string{"ordinary-known", "ordinary-null", "ordinary-zero", "personal-null",
-		"personal-zero"} {
+	for i, id := range []string{
+		"ordinary-known", "ordinary-null", "ordinary-zero", "personal-null",
+		"personal-zero",
+	} {
 		candidates = append(candidates, semanticClockCandidate(id+"-chunk", id, "kb", 0.9-float64(i)*0.1))
 	}
 	semanticRows, err := search.processSearchResults(ctx, candidates, len(candidates), true)
@@ -291,13 +293,17 @@ func TestFilenameAndSemanticSearchExposeAgreeingDocumentClocks(t *testing.T) {
  (entry_id,knowledge_base_id,digest,removed,changed_at) VALUES
  ('knowledge:event-doc','kb','x',false,?),('knowledge:historical-doc','kb','x',false,NULL)`, event).Error)
 	knowledge := &knowledgeService{repo: repository.NewKnowledgeRepository(db)}
-	rows := []*types.Knowledge{{ID: "event-doc", KnowledgeBaseID: "kb", TenantID: 1},
-		{ID: "historical-doc", KnowledgeBaseID: "kb", TenantID: 1}}
+	rows := []*types.Knowledge{
+		{ID: "event-doc", KnowledgeBaseID: "kb", TenantID: 1},
+		{ID: "historical-doc", KnowledgeBaseID: "kb", TenantID: 1},
+	}
 	filenameRows, err := knowledge.ProjectKnowledgeSearchContentTimes(context.Background(), rows)
 	require.NoError(t, err)
-	search := &knowledgeBaseService{kgRepo: repository.NewKnowledgeRepository(db),
+	search := &knowledgeBaseService{
+		kgRepo:         repository.NewKnowledgeRepository(db),
 		chunkRepo:      repository.NewChunkRepository(db),
-		kbShareService: &fakeKBShareService{allowedKBs: map[string]bool{"kb": true}}}
+		kbShareService: &fakeKBShareService{allowedKBs: map[string]bool{"kb": true}},
+	}
 	ctx := types.WithExecutionTenant(context.Background(), 1)
 	ctx = types.WithCaller(ctx, types.Caller{TenantID: 1, UserID: "viewer", Role: types.TenantRoleViewer})
 	semanticRows, err := search.processSearchResults(ctx, []*types.IndexWithScore{

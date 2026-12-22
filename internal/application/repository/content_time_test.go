@@ -147,32 +147,44 @@ func TestContentTimesForDocumentsBatchesAuthorizedOwnerBindings(t *testing.T) {
 
 	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "deleted-doc", KnowledgeBaseID: "kb", TenantID: 1}]
 	require.False(t, ok, "soft-deleted documents are excluded")
-	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "foreign-doc", KnowledgeBaseID: "foreign-kb",
-		TenantID: 2}]
+	_, ok = clocks[types.DocumentContentClockKey{
+		KnowledgeID: "foreign-doc", KnowledgeBaseID: "foreign-kb",
+		TenantID: 2,
+	}]
 	require.True(t, ok, "authorized foreign shared document is supported")
 	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "wrong-bind", KnowledgeBaseID: "kb", TenantID: 1}]
 	require.False(t, ok, "owner binding must match the live KB row")
-	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "kb-deleted-doc", KnowledgeBaseID: "deleted-kb",
-		TenantID: 1}]
+	_, ok = clocks[types.DocumentContentClockKey{
+		KnowledgeID: "kb-deleted-doc", KnowledgeBaseID: "deleted-kb",
+		TenantID: 1,
+	}]
 	require.False(t, ok, "deleted KB is excluded")
-	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "personal-staged", KnowledgeBaseID: "personal-kb",
-		TenantID: 1}]
+	_, ok = clocks[types.DocumentContentClockKey{
+		KnowledgeID: "personal-staged", KnowledgeBaseID: "personal-kb",
+		TenantID: 1,
+	}]
 	require.False(t, ok, "staging receipt conveys no publication clock")
 
-	personalEvent := clocks[types.DocumentContentClockKey{KnowledgeID: "personal-event",
-		KnowledgeBaseID: "personal-kb", TenantID: 1}]
+	personalEvent := clocks[types.DocumentContentClockKey{
+		KnowledgeID:     "personal-event",
+		KnowledgeBaseID: "personal-kb", TenantID: 1,
+	}]
 	require.NotNil(t, personalEvent.ContentUpdatedAt)
 	require.True(t, event.Equal(*personalEvent.ContentUpdatedAt))
 	require.Equal(t, types.ContentUpdatedAtSourceContentChange, personalEvent.ContentUpdatedAtSource)
 
-	personalFallback := clocks[types.DocumentContentClockKey{KnowledgeID: "personal-fallback",
-		KnowledgeBaseID: "personal-kb", TenantID: 1}]
+	personalFallback := clocks[types.DocumentContentClockKey{
+		KnowledgeID:     "personal-fallback",
+		KnowledgeBaseID: "personal-kb", TenantID: 1,
+	}]
 	require.NotNil(t, personalFallback.ContentUpdatedAt)
 	require.True(t, created.Equal(*personalFallback.ContentUpdatedAt))
 	require.Equal(t, types.ContentUpdatedAtSourceDocumentAdded, personalFallback.ContentUpdatedAtSource)
 
-	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "personal-removed", KnowledgeBaseID: "personal-kb",
-		TenantID: 1}]
+	_, ok = clocks[types.DocumentContentClockKey{
+		KnowledgeID: "personal-removed", KnowledgeBaseID: "personal-kb",
+		TenantID: 1,
+	}]
 	require.False(t, ok, "removed personal publication conveys no clock")
 
 	metadata, err := reader.ContentTimesForDocuments(types.WithLegacyKBAdminMetadata(ctx, "kb"),
@@ -270,9 +282,11 @@ func TestContentTimesForDocumentsHistoricalTimestampsAndPersonalMoves(t *testing
 	clocks, err := reader.ContentTimesForDocuments(ctx, keys)
 	require.NoError(t, err)
 
-	for _, id := range []string{"ordinary-null", "ordinary-zero", "personal-null", "personal-zero",
+	for _, id := range []string{
+		"ordinary-null", "ordinary-zero", "personal-null", "personal-zero",
 		"personal-staged-event", "personal-removed-publication", "personal-unpublished",
-		"personal-no-publication"} {
+		"personal-no-publication",
+	} {
 		clock, exists := clocks[key(id)]
 		require.False(t, exists, id+" must not receive a zero or gated clock")
 		require.Nil(t, clock.ContentUpdatedAt, id)
@@ -399,7 +413,9 @@ func TestContentTimesForDocumentsMetadataAndMissingTables(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, clocks, "catalog-only metadata context discloses no content clock")
 
-	_, err = reader.ContentTimesForDocuments(ctx, []types.DocumentContentClockKey{{KnowledgeID: "doc",
-		KnowledgeBaseID: "", TenantID: 1}})
+	_, err = reader.ContentTimesForDocuments(ctx, []types.DocumentContentClockKey{{
+		KnowledgeID:     "doc",
+		KnowledgeBaseID: "", TenantID: 1,
+	}})
 	require.Error(t, err)
 }
