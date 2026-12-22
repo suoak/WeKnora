@@ -676,10 +676,14 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 			"JOIN synth_items d ON c.quantity + d.quantity >= 0", nil)
 	if err == nil {
 		dest := make([]driver.Value, 1)
-		if nerr := rows.Next(dest); nerr == nil {
-			_ = dest
+		if nerr := rows.Next(dest); nerr != nil {
+			err = nerr
 		}
-		_ = rows.Close()
+		if cerr := rows.Close(); err == nil && cerr != nil {
+			err = cerr
+		}
+	}
+	if err == nil {
 		_ = sess.Close()
 		t.Fatalf("heavy query completed in %v without server timeout", time.Since(start))
 	}
