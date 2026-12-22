@@ -297,20 +297,17 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		var holder ExecSession
 		var thread ThreadIdentity
 		code := CodeInvalidArguments
-		if errors.As(err, &soe) {
+		if errors.As(err, &soe) && soe != nil {
 			holder = soe.Holder
 			thread = soe.Thread
 			if soe.Code.Valid() {
 				code = soe.Code
 			}
 		}
-		if holder != nil {
-			_ = holder.Close()
-		}
 		if !code.Valid() || code == CodeInvalidArguments {
 			code = classifyRuntimeError(attemptCtx, budget, x.now(), err)
 		}
-		outcome := x.handleTermination(endpoint, thread, req.QueryID, code)
+		outcome := x.handleTermination(endpoint, holder, thread, req.QueryID, code)
 		if holder != nil && outcome.Confirmed {
 			x.releaseHolder(holder)
 		}
@@ -327,8 +324,7 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	// termination state machine; capacity is released only on durable
 	// confirmation. A clean completion uses releaseClean below.
 	fenceAndTerminate := func(code Code) (*ExecutionResult, error) {
-		_ = sess.Close()
-		outcome := x.handleTermination(endpoint, thread, req.QueryID, code)
+		outcome := x.handleTermination(endpoint, sess, thread, req.QueryID, code)
 		if outcome.Confirmed {
 			x.releaseHolder(sess)
 		}
@@ -442,12 +438,11 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	// uncertainty fences the transport, retains the permit and enters the
 	// durable termination/observer/quarantine path.
 	if err := x.finishClean(sess); err != nil {
-		_ = sess.Close()
 		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
 		if !code.Valid() || code == CodeInvalidArguments {
 			code = CodeSourceUnavailable
 		}
-		outcome := x.handleTermination(endpoint, thread, req.QueryID, code)
+		outcome := x.handleTermination(endpoint, sess, thread, req.QueryID, code)
 		if outcome.Confirmed {
 			x.releaseHolder(sess)
 		}
@@ -607,11 +602,22 @@ func classifyRuntimeError(ctx context.Context, budget AttemptBudget, now time.Ti
 // extends the query budget.
 func (x *Executor) handleTermination(
 	endpoint SourceEndpoint,
+	holder ExecSession,
 	thread ThreadIdentity,
 	queryID string,
 	cause Code,
 ) TerminationOutcome {
 	out := TerminationOutcome{Cause: cause}
+	// Bind observer evidence to the actual execution holder before fencing.
+	// An inactive thread alone cannot prove an unknown holder terminated.
+	bound := holder != nil && thread.ConnectionID > 0 &&
+		thread.SourceGeneration > 0 && thread.SourceGeneration == endpoint.Generation
+	if holder != nil {
+		bound = bound && holder.ConnectionID() == thread.ConnectionID
+		if err := holder.Close(); err != nil {
+			bound = false
+		}
+	}
 	short, cancel := shortContext()
 	defer cancel()
 	// 1. MarkTerminating.
@@ -622,8 +628,9 @@ func (x *Executor) handleTermination(
 		return out
 	}
 	out.Marked = true
-	if thread.ConnectionID <= 0 || thread.SourceGeneration <= 0 {
-		// No observable server thread identity: cannot claim termination.
+	if !bound {
+		// No successfully fenced holder bound to this thread/generation:
+		// independent inactivity cannot establish termination of this lease.
 		// Retain capacity through quarantine and alert.
 		out.Failed = true
 		x.alert(queryID, CodeSourceUnavailable)
