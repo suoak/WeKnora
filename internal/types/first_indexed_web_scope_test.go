@@ -48,6 +48,16 @@ func TestFirstIndexedWebScopeIsDistinctKeylessLiveAndReadOnly(t *testing.T) {
 	require.Equal(t, uint64(2), tenant)
 	require.Equal(t, "doc", document)
 	require.Equal(t, "kb", kb)
+	var retained context.Context
+	err = ReadExactPublishedPage(read, "doc", func(page context.Context) error {
+		retained = page
+		_, err := CheckExactPublishedDocumentRead(page)
+		require.NoError(t, err)
+		return nil
+	})
+	require.NoError(t, err)
+	_, err = CheckExactPublishedDocumentRead(retained)
+	require.ErrorIs(t, err, ErrExactDocumentScope, "temporary row proof expires with the bounded page")
 	bound := read.Value(exactDocumentScopeKey{}).(ExactDocumentScope)
 	require.ErrorIs(t, bound.Commit(nil), ErrExactDocumentScope)
 	for _, bad := range []context.Context{

@@ -74,7 +74,10 @@ func (r *chunkRepository) listReadableTextPage(
 		return query.Order("chunk_index ASC, id ASC").Offset(offset).Limit(limit).Find(&rows).Error
 	}
 	var err error
-	if _, boundTenant, boundKnowledge, boundKB, exact := types.ExactPublishedDocumentIdentity(ctx); exact {
+	if boundTenant, boundKnowledge, boundKB, exact, proofErr := types.ParsedPublicationReadTarget(ctx); exact {
+		if proofErr != nil {
+			return nil, 0, proofErr
+		}
 		if tenant != boundTenant || knowledge != boundKnowledge || kb != boundKB {
 			return nil, 0, types.ErrExactDocumentScope
 		}

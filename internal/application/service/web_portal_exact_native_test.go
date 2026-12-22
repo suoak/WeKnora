@@ -4,12 +4,14 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"unicode"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	pgretriever "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
+	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -75,20 +77,31 @@ SELECT ?,'published','Native proof','A','A' WHERE NOT EXISTS(SELECT 1 FROM tenan
 			)
 			words := strings.FieldsFunc(chunks[0].Content, func(r rune) bool { return !unicode.IsLetter(r) })
 			require.NotEmpty(t, words)
-			groups, err := pgretriever.NewPostgresRetrieveEngineRepository(f.db).Retrieve(read, types.RetrieveParams{
-				Query: words[0], KnowledgeBaseIDs: []string{proof.kb}, KnowledgeIDs: []string{proof.knowledge},
-				TopK: 4, RetrieverType: types.KeywordsRetrieverType,
-			})
-			require.NoError(t, err)
-			hits := 0
-			for _, group := range groups {
-				require.NoError(t, group.Error)
-				for _, hit := range group.Results {
-					require.Equal(t, proof.knowledge, hit.KnowledgeID)
-					hits++
+			var encodedVector string
+			require.NoError(t, f.db.Table("embeddings").Select("embedding::text").
+				Where("knowledge_id=? AND embedding IS NOT NULL", proof.knowledge).Limit(1).Scan(&encodedVector).Error)
+			var vector []float32
+			require.NoError(t, json.Unmarshal([]byte(encodedVector), &vector))
+			require.NotEmpty(t, vector)
+			engine := retriever.NewKVHybridRetrieveEngine(pgretriever.NewPostgresRetrieveEngineRepository(f.db),
+				types.PostgresRetrieverEngineType)
+			for _, mode := range []types.RetrieverType{types.KeywordsRetrieverType, types.VectorRetrieverType} {
+				groups, err := engine.Retrieve(read, types.RetrieveParams{
+					Query: words[0], Embedding: vector, KnowledgeBaseIDs: []string{proof.kb}, KnowledgeIDs: []string{proof.knowledge},
+					TopK: 4, RetrieverType: mode,
+				})
+				require.NoError(t, err)
+				hits := 0
+				for _, group := range groups {
+					require.NoError(t, group.Error)
+					for _, hit := range group.Results {
+						require.Equal(t, proof.knowledge, hit.KnowledgeID)
+						hits++
+					}
 				}
+				require.Positive(t, hits, "strict native exact publication must return canonical text through hybrid")
 			}
-			require.Positive(t, hits, "actual strict PG exact publication body search must return canonical text")
+
 			file, _, err := f.ks.GetKnowledgeFile(read, proof.knowledge)
 			require.ErrorIs(t, err, types.ErrExactDocumentScope)
 			require.Nil(t, file)

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	pgretriever "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
+	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 
@@ -77,10 +78,14 @@ knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'
 	viewer = types.WithCaller(viewer, types.Caller{UserID: "B", TenantID: 2, Role: types.TenantRoleViewer})
 	viewer = types.WithExecutionTenant(viewer, 2)
 	var sourceMemberships int64
-	require.NoError(t, f.db.Table("tenant_members").Where("user_id='B' AND tenant_id=1").Count(&sourceMemberships).Error)
+	require.NoError(
+		t,
+		f.db.Table("tenant_members").Where("user_id='B' AND tenant_id=1").Count(&sourceMemberships).Error,
+	)
 	require.Zero(t, sourceMemberships, "public-only reader has no target membership")
 	require.False(t, types.LocalSourceContentRead(viewer))
-	driver := pgretriever.NewPostgresRetrieveEngineRepository(f.db)
+	driver := retriever.NewKVHybridRetrieveEngine(pgretriever.NewPostgresRetrieveEngineRepository(f.db),
+		types.PostgresRetrieverEngineType)
 	ordinary, err := driver.Retrieve(viewer, types.RetrieveParams{
 		Query: "needle",
 		KnowledgeBaseIDs: []string{

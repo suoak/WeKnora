@@ -52,11 +52,34 @@ func ReadExactPublishedPage(ctx context.Context, knowledge string, read func(con
 		return current.Err()
 	}
 	page := context.WithValue(ctx, exactDocumentScopeKey{}, scope)
+	if first, ok := ctx.Value(firstIndexedWebScopeKey{}).(firstIndexedWebScope); ok {
+		first.scope = scope
+		first.parsed = scope.Read
+		page = context.WithValue(page, firstIndexedWebScopeKey{}, first)
+	} else {
+		page = context.WithValue(page, exactPublishedScopeKey{}, exactPublishedScope{proof.receipt, scope})
+	}
 	if err := read(page); err != nil {
 		return err
 	}
 	_, err := CheckExactPublishedDocumentRead(ctx)
 	return err
+}
+
+// ParsedPublicationReadTarget recognizes the two distinct read-only publication
+// kinds for bounded repository paging. It never issues either publication kind
+// and cannot select a receipt's SQL policy; the native driver retains that job.
+func ParsedPublicationReadTarget(ctx context.Context) (uint64, string, string, bool, error) {
+	if FirstIndexedWebReadPresent(ctx) {
+		_, tenant, document, kb, _, err := FirstIndexedWebDocumentIdentity(ctx)
+		return tenant, document, kb, true, err
+	}
+	_, tenant, document, kb, exact := ExactPublishedDocumentIdentity(ctx)
+	if !exact {
+		return 0, "", "", false, nil
+	}
+	_, err := CheckExactPublishedDocumentRead(ctx)
+	return tenant, document, kb, true, err
 }
 
 type exactPublishedScopeKey struct{}
