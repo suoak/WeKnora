@@ -1,10 +1,13 @@
 package businessdata
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -103,10 +106,16 @@ type QueryResult struct {
 	// HasMore is true when the scan observed an extra row beyond its limit;
 	// byte-budget truncation independently sets truncated/has_more.
 	HasMore bool
+	// Truncated and TruncationReason may be set by ScanRows when a row could
+	// not be buffered within the scan byte bound. The encoder preserves the
+	// reason even if all buffered rows fit the RPC budget.
+	Truncated        bool
+	TruncationReason string
 }
 
-// MetaPayload builds the successful/truncated query_business_data payload
-// (without result_bytes) in deterministic field order.
+// QuerySuccessPayload documents the successful/truncated query_business_data
+// payload field order emitted inside the single TextContent. The encoder
+// writes this shape incrementally; the struct is kept for contract clarity.
 type QuerySuccessPayload struct {
 	QueryID          string              `json:"query_id"`
 	Status           string              `json:"status"`
@@ -118,6 +127,7 @@ type QuerySuccessPayload struct {
 	HasMore          bool                `json:"has_more"`
 	Truncated        bool                `json:"truncated"`
 	TruncationReason string              `json:"truncation_reason"`
+	Keyset           [][]any             `json:"keyset,omitempty"`
 	ResultBytes      int                 `json:"result_bytes"`
 }
 
@@ -180,12 +190,16 @@ type TableSchemaPayload struct {
 }
 
 // Encoder produces complete JSON-RPC response bytes for business tools.
+// MaxBytes may be set lower to tighten the budget; values above the hard
+// MaxRPCBytes cap (including via struct literal or post-construction
+// mutation) are clamped by effectiveMaxBytes on every call, so a caller can
+// only tighten, never raise, the hard limit.
 type Encoder struct {
-	// MaxBytes is the final UTF-8 JSON-RPC envelope budget (<=262144).
 	MaxBytes int
 }
 
-// NewEncoder returns an encoder with the contract byte budget.
+// NewEncoder returns an encoder with the requested budget (clamped to the
+// contract hard cap).
 func NewEncoder(maxBytes int) *Encoder {
 	if maxBytes <= 0 || maxBytes > MaxRPCBytes {
 		maxBytes = MaxRPCBytes
@@ -193,17 +207,48 @@ func NewEncoder(maxBytes int) *Encoder {
 	return &Encoder{MaxBytes: maxBytes}
 }
 
+// effectiveMaxBytes returns the enforced budget: at most MaxRPCBytes and,
+// when MaxBytes is a positive lower value, that tightened value.
+func (e *Encoder) effectiveMaxBytes() int {
+	limit := MaxRPCBytes
+	if e != nil && e.MaxBytes > 0 && e.MaxBytes < limit {
+		limit = e.MaxBytes
+	}
+	return limit
+}
+
+// errRowTooLarge marks a valid row whose serialized value cannot fit the RPC
+// budget; the row is dropped whole by the byte-limit rule, never truncated.
+var errRowTooLarge = errors.New("row exceeds rpc byte budget")
+
 // EncodeQueryResult encodes query_business_data output into a complete
 // JSON-RPC 2.0 response with a single TextContent whose text is the JSON
-// payload, StructuredContent nil. It enforces the final UTF-8 byte budget
-// iteratively: whole rows are removed (never truncated) until the complete
-// envelope including escaped TextContent, request id and the self-referential
-// result_bytes fits.
-//
-// status is "succeeded" or "truncated"; hasMore reflects the bounded scan.
-// If even the empty result metadata cannot fit, a fixed small failure RPC is
-// returned instead (OUTPUT_ENCODING_ERROR) within budget where possible.
+// payload, StructuredContent nil. Rows are validated and encoded once; the
+// largest whole-row prefix that fits the final UTF-8 byte budget is emitted
+// (never truncating a field). It is the context-free compatibility wrapper
+// around EncodeQueryResultContext.
 func (e *Encoder) EncodeQueryResult(
+	id RequestID,
+	queryID string,
+	schemaVersion int64,
+	columns []CompiledColumn,
+	result QueryResult,
+) ([]byte, error) {
+	start := time.Now()
+	budget := NewAttemptBudget(start, DefaultQueryTimeoutSeconds)
+	return e.EncodeQueryResultContext(context.Background(), budget, time.Now,
+		id, queryID, schemaVersion, columns, result)
+}
+
+// EncodeQueryResultContext is EncodeQueryResult cooperating with the shared
+// attempt budget and request context. Cancellation or deadline expiry during
+// row encoding checkpoints aborts encoding immediately with CANCELED or
+// TIMED_OUT and returns no partial bytes. A zero AttemptBudget is replaced
+// with the hard default 5-second attempt, so encoding is always time-bounded.
+func (e *Encoder) EncodeQueryResultContext(
+	ctx context.Context,
+	budget AttemptBudget,
+	now NowFunc,
 	id RequestID,
 	queryID string,
 	schemaVersion int64,
@@ -212,6 +257,9 @@ func (e *Encoder) EncodeQueryResult(
 ) ([]byte, error) {
 	if e == nil {
 		e = NewEncoder(MaxRPCBytes)
+	}
+	if now == nil {
+		now = time.Now
 	}
 	if _, err := ParseRequestID([]byte(idJSON(id))); err != nil {
 		return nil, codeError(CodeInvalidArguments)
@@ -223,6 +271,15 @@ func (e *Encoder) EncodeQueryResult(
 	if len(result.Rows) > DefaultMaxRows || len(columns) > maxColumns {
 		return nil, codeError(CodeInvalidArguments)
 	}
+	if budget.StartedAt.IsZero() && budget.Total == 0 {
+		// No caller-supplied shared budget: still bound encoding by the
+		// hard default attempt so no path is unbounded.
+		budget = NewAttemptBudget(now(), DefaultQueryTimeoutSeconds)
+	}
+	if err := checkEncodeAttempt(ctx, budget, now()); err != nil {
+		return nil, err
+	}
+	maxBytes := e.effectiveMaxBytes()
 	cols := make([]ColumnMeta, 0, len(columns))
 	for _, col := range columns {
 		cols = append(cols, ColumnMeta{
@@ -230,61 +287,299 @@ func (e *Encoder) EncodeQueryResult(
 			Encoding: col.Encoding, Nullable: col.Nullable,
 		})
 	}
-	encodedRows := make([][]json.RawMessage, 0, len(result.Rows))
-	for _, row := range result.Rows {
+	colsJSON, err := json.Marshal(cols)
+	if err != nil {
+		return nil, codeError(CodeOutputEncodingError)
+	}
+
+	// Encode each row once into its JSON fragment. A row that exceeds the
+	// hard budget or its per-value byte bound stops the row prefix; later
+	// rows are never encoded. Invalid values fail closed with a small error.
+	rowFragments := make([]string, 0, len(result.Rows))
+	rowTooLarge := false
+	bufferedRows := 0
+	for i, row := range result.Rows {
+		if i%32 == 0 {
+			if err := checkEncodeAttempt(ctx, budget, now()); err != nil {
+				return nil, err
+			}
+		}
 		encoded, err := encodeRow(row, columns)
 		if err != nil {
+			if errors.Is(err, errRowTooLarge) {
+				rowTooLarge = true
+				break
+			}
 			return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
 		}
-		encodedRows = append(encodedRows, encoded)
+		fragment := "[" + joinRawJSON(encoded) + "]"
+		if len(fragment) > maxBytes {
+			rowTooLarge = true
+			break
+		}
+		// Once the whole-row prefix already exceeds the hard/working budget,
+		// later rows cannot be part of the largest fitting prefix: stop
+		// encoding them so a hostile row list cannot force unbounded work.
+		if bufferedRows+escapedJSONStringSize(fragment)+1 > maxBytes {
+			rowTooLarge = true
+			break
+		}
+		bufferedRows += escapedJSONStringSize(fragment) + 1
+		rowFragments = append(rowFragments, fragment)
 	}
 	observed := result.ObservedRows
 	if observed < len(result.Rows) {
 		observed = len(result.Rows)
 	}
-	maxRows := len(encodedRows)
-	for n := maxRows; n >= 0; n-- {
-		payload := QuerySuccessPayload{
-			QueryID:          queryID,
-			SchemaVersion:    schemaVersion,
-			Columns:          cols,
-			Rows:             encodedRows[:n],
-			RowCount:         n,
-			ObservedRows:     observed,
-			HasMore:          false,
-			Truncated:        false,
-			TruncationReason: "none",
-		}
-		switch {
-		case n < maxRows:
-			payload.Status = "truncated"
-			payload.Truncated = true
-			payload.TruncationReason = "byte_limit"
-			payload.HasMore = true
-		case result.HasMore:
-			payload.Status = "truncated"
-			payload.Truncated = true
-			payload.TruncationReason = "row_limit"
-			payload.HasMore = true
-		default:
-			payload.Status = "succeeded"
-		}
-		raw, err := e.encodeSuccessCandidate(id, payload)
-		if err != nil {
+
+	b := rpcBuilder{
+		id:            id,
+		queryID:       queryID,
+		schemaVersion: schemaVersion,
+		colsJSON:      string(colsJSON),
+		maxBytes:      maxBytes,
+	}
+	fullRows := len(result.Rows)
+	// Candidate row counts from fullRows down to 0; the fit function is O(1)
+	// per candidate using prefix sums, so no repeated full re-rendering.
+	k, raw, err := b.largestFittingPrefix(
+		ctx, budget, now, rowFragments, fullRows, observed,
+		rowTooLarge, result.Truncated, result.TruncationReason, result.HasMore,
+	)
+	if err != nil {
+		if CodeOf(err) == CodeCanceled || CodeOf(err) == CodeTimedOut {
 			return nil, err
 		}
-		if raw != nil {
-			return raw, nil
+		// Even zero rows cannot fit the metadata budget: fixed small error.
+		return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
+	}
+	_ = k
+	return raw, nil
+}
+
+func checkEncodeAttempt(ctx context.Context, budget AttemptBudget, now time.Time) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return codeError(CodeTimedOut)
+		}
+		return codeError(CodeCanceled)
+	}
+	return budget.CheckContext(ctx, now)
+}
+
+func joinRawJSON(parts []json.RawMessage) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	size := len(parts) - 1
+	for _, p := range parts {
+		size += len(p)
+	}
+	b.Grow(size)
+	for i, p := range parts {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.Write(p)
+	}
+	return b.String()
+}
+
+// rpcBuilder assembles the success/truncated query payload incrementally.
+// Row JSON fragments are escaped once; envelope byte lengths for every
+// candidate row count are derived from prefix sums in O(1), so the encoder
+// never re-marshals or re-escapes the whole payload per dropped row. Only
+// the final chosen row prefix is rendered once.
+type rpcBuilder struct {
+	id            RequestID
+	queryID       string
+	schemaVersion int64
+	colsJSON      string
+	maxBytes      int
+}
+
+// candidateMeta describes truncation flags for a candidate row count k.
+type candidateMeta struct {
+	status     string
+	truncated  bool
+	hasMore    bool
+	reason     string
+	rowCount   int
+	observed   int
+	resultSize int
+}
+
+// largestFittingPrefix returns the final full RPC bytes for the largest
+// whole-row prefix k that fits maxBytes. It computes lengths from prefix
+// sums in O(1) per candidate (binary search over k) and renders the payload
+// exactly once. If even k==0 does not fit, it returns
+// CodeOutputEncodingError so the caller can emit a small failure envelope.
+func (b *rpcBuilder) largestFittingPrefix(
+	ctx context.Context,
+	budget AttemptBudget,
+	now NowFunc,
+	rowFragments []string,
+	fullRows int,
+	observed int,
+	rowTooLarge bool,
+	scanTruncated bool,
+	scanReason string,
+	scanHasMore bool,
+) (int, []byte, error) {
+	// Precompute per-fragment escaped sizes and prefix sums once: O(total
+	// row bytes). No candidate loop touches row content again.
+	escapedPrefix := make([]int, len(rowFragments)+1)
+	for i, frag := range rowFragments {
+		if i%32 == 0 {
+			if err := checkEncodeAttempt(ctx, budget, now()); err != nil {
+				return 0, nil, err
+			}
+		}
+		escapedPrefix[i+1] = escapedPrefix[i] + escapedJSONStringSize(frag)
+	}
+	maxK := len(rowFragments)
+	idBytes := string(b.id.EncodeJSON())
+	envelopeHead := `{"jsonrpc":"2.0","id":` + idBytes +
+		`,"result":{"content":[{"type":"text","text":`
+	envelopeTail := `}]}}`
+
+	metaFor := func(k int) candidateMeta {
+		m := candidateMeta{rowCount: k, observed: observed, reason: "none"}
+		switch {
+		case k < fullRows || rowTooLarge:
+			m.status = "truncated"
+			m.truncated = true
+			m.reason = "byte_limit"
+			m.hasMore = true
+		case scanTruncated:
+			m.status = "truncated"
+			m.truncated = true
+			m.reason = scanReason
+			if m.reason == "" {
+				m.reason = "byte_limit"
+			}
+			m.hasMore = true
+		case scanHasMore:
+			m.status = "truncated"
+			m.truncated = true
+			m.reason = "row_limit"
+			m.hasMore = true
+		default:
+			m.status = "succeeded"
+		}
+		return m
+	}
+	payloadHead := func(m candidateMeta) string {
+		return `{"query_id":` + string(encodeJSONString(b.queryID)) +
+			`,"status":"` + m.status + `","schema_version":` + strconv.FormatInt(b.schemaVersion, 10) +
+			`,"columns":` + b.colsJSON + `,"rows":[`
+	}
+	payloadTail := func(m candidateMeta) string {
+		return `],"row_count":` + strconv.Itoa(m.rowCount) +
+			`,"observed_rows":` + strconv.Itoa(m.observed) +
+			`,"has_more":` + strconv.FormatBool(m.hasMore) +
+			`,"truncated":` + strconv.FormatBool(m.truncated) +
+			`,"truncation_reason":"` + m.reason +
+			`","result_bytes":`
+	}
+	// fixedSize returns the final RPC byte length for candidate k, converged
+	// on the self-referential result_bytes digit count.
+	fixedSize := func(k int) (int, candidateMeta) {
+		m := metaFor(k)
+		head := payloadHead(m)
+		tail := payloadTail(m)
+		result := 0
+		for attempt := 0; attempt < 8; attempt++ {
+			payloadTailAndBytes := tail + strconv.Itoa(result) + "}"
+			total := len(envelopeHead) + len(envelopeTail) + 2 +
+				escapedJSONStringSize(head) + escapedJSONStringSize(payloadTailAndBytes) +
+				escapedPrefix[k]
+			if k > 1 {
+				total += k - 1
+			}
+			if total == result {
+				break
+			}
+			result = total
+		}
+		m.resultSize = result
+		return result, m
+	}
+	render := func(k int, m candidateMeta) ([]byte, error) {
+		if k < 0 || k > maxK {
+			return nil, codeError(CodeInvalidArguments)
+		}
+		if err := checkEncodeAttempt(ctx, budget, now()); err != nil {
+			return nil, err
+		}
+		var payload strings.Builder
+		head := payloadHead(m)
+		tail := payloadTail(m)
+		resDigits := strconv.Itoa(m.resultSize)
+		payload.Grow(len(head) + escapedPrefix[k] + k + len(tail) + len(resDigits) + 1)
+		payload.WriteString(head)
+		for i := 0; i < k; i++ {
+			if i > 0 {
+				payload.WriteByte(',')
+			}
+			payload.WriteString(rowFragments[i])
+		}
+		payload.WriteString(tail)
+		payload.WriteString(resDigits)
+		payload.WriteByte('}')
+		raw := envelopeHead + string(encodeJSONString(payload.String())) + envelopeTail
+		if len(raw) != m.resultSize {
+			return nil, codeError(CodeOutputEncodingError)
+		}
+		if len(raw) > b.maxBytes || !json.Valid([]byte(raw)) {
+			return nil, codeError(CodeOutputEncodingError)
+		}
+		return []byte(raw), nil
+	}
+	// Try the full row set first (common path).
+	if size, m := fixedSize(maxK); size <= b.maxBytes {
+		raw, err := render(maxK, m)
+		if err != nil {
+			return 0, nil, err
+		}
+		return maxK, raw, nil
+	}
+	// Binary search the largest fitting whole-row prefix.
+	lo, hi := 0, maxK-1
+	best := -1
+	var bestMeta candidateMeta
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		if err := checkEncodeAttempt(ctx, budget, now()); err != nil {
+			return 0, nil, err
+		}
+		if size, m := fixedSize(mid); size <= b.maxBytes {
+			best = mid
+			bestMeta = m
+			lo = mid + 1
+		} else {
+			hi = mid - 1
 		}
 	}
-	// Even zero rows did not fit: fall back to a fixed small failure envelope.
-	return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
+	if best < 0 {
+		// Even zero rows do not fit the metadata budget.
+		return 0, nil, codeError(CodeOutputEncodingError)
+	}
+	raw, err := render(best, bestMeta)
+	if err != nil {
+		return 0, nil, err
+	}
+	return best, raw, nil
 }
 
 // EncodeFailure encodes a failed query_business_data call as a complete
-// JSON-RPC response with fixed failure payload. If even the failure envelope
-// cannot fit within MaxBytes (for example an extreme id with a tiny test
-// budget), it returns an error without emitting a partial or invalid RPC.
+// JSON-RPC response with fixed failure payload and MCP result isError=true.
+// If even the failure envelope cannot fit within the effective budget, it
+// returns an error without emitting a partial or invalid RPC.
 func (e *Encoder) EncodeFailure(id RequestID, queryID string, code Code) ([]byte, error) {
 	if e == nil {
 		e = NewEncoder(MaxRPCBytes)
@@ -304,12 +599,12 @@ func (e *Encoder) EncodeFailure(id RequestID, queryID string, code Code) ([]byte
 	if err != nil {
 		return nil, codeError(CodeOutputEncodingError)
 	}
-	return e.wrapTextRPC(id, payloadBytes, true)
+	return e.wrapTextRPC(id, payloadBytes, true, true)
 }
 
 // EncodeMeta encodes list_data_tables or get_data_table_schema payloads.
 // payload is marshalled deterministically; if the complete RPC would exceed
-// MaxBytes a fixed small failure envelope is returned instead.
+// the effective byte bound a fixed small failure envelope is returned.
 func (e *Encoder) EncodeMeta(id RequestID, queryID string, payload any) ([]byte, error) {
 	if e == nil {
 		e = NewEncoder(MaxRPCBytes)
@@ -321,64 +616,42 @@ func (e *Encoder) EncodeMeta(id RequestID, queryID string, payload any) ([]byte,
 	if err != nil {
 		return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
 	}
-	raw, err := e.wrapTextRPC(id, payloadBytes, false)
+	raw, err := e.wrapTextRPC(id, payloadBytes, false, false)
 	if err != nil {
 		return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
 	}
-	if raw == nil || len(raw) > e.MaxBytes {
+	if raw == nil || len(raw) > e.effectiveMaxBytes() {
 		return e.EncodeFailure(id, queryID, CodeOutputEncodingError)
 	}
 	return raw, nil
 }
 
-// encodeSuccessCandidate renders the success payload with a converged
-// result_bytes value. It returns nil without error when the final envelope
-// exceeds MaxBytes so the caller can drop one more row.
-func (e *Encoder) encodeSuccessCandidate(id RequestID, payload QuerySuccessPayload) ([]byte, error) {
-	resultBytes := 0
-	for attempt := 0; attempt < 8; attempt++ {
-		payload.ResultBytes = resultBytes
-		payloadBytes, err := json.Marshal(payload)
-		if err != nil {
-			return nil, nil
-		}
-		raw, err := e.wrapTextRPC(id, payloadBytes, false)
-		if err != nil {
-			return nil, err
-		}
-		if len(raw) > e.MaxBytes {
-			return nil, nil
-		}
-		// Converge on the self-referential result_bytes: it must equal the
-		// actual final full RPC byte length. Re-render until stable.
-		if len(raw) == resultBytes {
-			return raw, nil
-		}
-		resultBytes = len(raw)
-	}
-	return nil, nil
-}
-
-// wrapTextRPC builds {"jsonrpc":"2.0","id":<id>,"result":{"content":[{"type":"text","text":<escaped payload>}]}}.
-// StructuredContent is nil and omitted. It validates JSON encoding and, when
-// enforceBudget is true, rejects a final envelope above MaxBytes.
-func (e *Encoder) wrapTextRPC(id RequestID, payload []byte, enforceBudget bool) ([]byte, error) {
+// wrapTextRPC builds the single-TextContent result envelope. When isError is
+// true the MCP result carries "isError":true; StructuredContent stays nil.
+// When enforceBudget is true, a final envelope above the effective limit is
+// rejected with OUTPUT_ENCODING_ERROR.
+func (e *Encoder) wrapTextRPC(id RequestID, payload []byte, enforceBudget, isError bool) ([]byte, error) {
 	if !utf8.Valid(payload) {
 		return nil, codeError(CodeOutputEncodingError)
 	}
 	textJSON := encodeJSONString(string(payload))
 	var b strings.Builder
-	b.Grow(len(textJSON) + 128)
+	b.Grow(len(textJSON) + 160)
 	b.WriteString(`{"jsonrpc":"2.0","id":`)
 	b.Write(id.EncodeJSON())
 	b.WriteString(`,"result":{"content":[{"type":"text","text":`)
 	b.Write(textJSON)
-	b.WriteString(`}]}}`)
+	b.WriteByte('}') // close text content object
+	b.WriteString(`]`)
+	if isError {
+		b.WriteString(`,"isError":true`)
+	}
+	b.WriteString(`}}`)
 	raw := []byte(b.String())
 	if !json.Valid(raw) {
 		return nil, codeError(CodeOutputEncodingError)
 	}
-	if enforceBudget && len(raw) > e.MaxBytes {
+	if enforceBudget && len(raw) > e.effectiveMaxBytes() {
 		return nil, codeError(CodeOutputEncodingError)
 	}
 	return raw, nil
@@ -406,6 +679,28 @@ func idJSON(id RequestID) string {
 	return strconv.FormatInt(id.Int, 10)
 }
 
+// escapedJSONStringSize returns the exact UTF-8 byte length of
+// encodeJSONStringContent(s) (the JSON string literal without the enclosing
+// quotes) for a valid JSON fragment/string.
+func escapedJSONStringSize(s string) int {
+	n := 0
+	for _, r := range s {
+		switch r {
+		case '"', '\\', '\b', '\f', '\n', '\r', '\t':
+			n += 2
+		default:
+			if r < 0x20 {
+				n += 6
+			} else if r < utf8.RuneSelf {
+				n++
+			} else {
+				n += utf8.RuneLen(r)
+			}
+		}
+	}
+	return n
+}
+
 // encodeRow validates and converts one scanned row into canonical JSON
 // column values according to the compiled column metadata. Rules:
 //   - NULL stays JSON null (never an empty string default)
@@ -417,6 +712,10 @@ func idJSON(id RequestID) string {
 //   - datetime keeps the original no-timezone string; zero/invalid dates are
 //     rejected (OUTPUT_ENCODING_ERROR)
 //   - []byte/string text must be valid UTF-8
+//
+// A valid value larger than the hard per-value byte bound returns
+// errRowTooLarge so the caller can drop the whole row with byte_limit
+// truncation instead of failing the whole response.
 func encodeRow(row Row, columns []CompiledColumn) ([]json.RawMessage, error) {
 	if len(row) != len(columns) {
 		return nil, fmt.Errorf("row width mismatch")
@@ -441,6 +740,9 @@ func encodeColumnValue(v any, col CompiledColumn) (json.RawMessage, error) {
 		s, err := canonicalDecimalOutput(v, col.Type, col.Decimal)
 		if err != nil {
 			return nil, err
+		}
+		if len(s) > MaxRPCBytes {
+			return nil, errRowTooLarge
 		}
 		return json.RawMessage(encodeJSONString(s)), nil
 	case TypeInt, TypeTinyInt:
@@ -467,6 +769,9 @@ func encodeColumnValue(v any, col CompiledColumn) (json.RawMessage, error) {
 		if err != nil {
 			return nil, err
 		}
+		if len(s) > MaxRPCBytes {
+			return nil, errRowTooLarge
+		}
 		if err := validateDateTimeOutput(s); err != nil {
 			return nil, err
 		}
@@ -475,6 +780,9 @@ func encodeColumnValue(v any, col CompiledColumn) (json.RawMessage, error) {
 		s, err := textOutput(v)
 		if err != nil {
 			return nil, err
+		}
+		if len(s) > MaxRPCBytes {
+			return nil, errRowTooLarge
 		}
 		return json.RawMessage(encodeJSONString(s)), nil
 	default:
@@ -505,10 +813,6 @@ func canonicalDecimalOutput(v any, t FieldType, dec *DecimalPrecision) (string, 
 	}
 	field := Field{Type: t, Decimal: dec}
 	if t == TypeDecimal {
-		// When catalog precision is available it must be present for the
-		// range check; without it (e.g. an aggregate result with computed
-		// scale) canonical decimal syntax and scale bounds are checked
-		// conservatively by validateDecimalSyntax.
 		if dec == nil {
 			if err := validateDecimalSyntax(s); err != nil {
 				return "", err
@@ -532,10 +836,7 @@ func canonicalDecimalOutput(v any, t FieldType, dec *DecimalPrecision) (string, 
 // decimalFitsPrecision checks canonical decimal string magnitude against a
 // DECIMAL(precision, scale) column without float64.
 func decimalFitsPrecision(s string, precision, scale int) bool {
-	body := s
-	if strings.HasPrefix(body, "-") {
-		body = body[1:]
-	}
+	body := strings.TrimPrefix(s, "-")
 	intPart := body
 	frac := ""
 	if dot := strings.IndexByte(body, '.'); dot >= 0 {
@@ -559,7 +860,7 @@ func validateDecimalSyntax(s string) error {
 	body := s
 	if s[0] == '-' {
 		body = s[1:]
-		if body == "" || body == "0" {
+		if body == "" || isZeroDecimalLiteral(body) {
 			return fmt.Errorf("negative zero not canonical")
 		}
 	}
@@ -682,7 +983,6 @@ func validateDateTimeOutput(s string) error {
 		return fmt.Errorf("invalid datetime separator")
 	}
 	rest := s[11:]
-	// Allow optional fractional seconds.
 	timePart := rest
 	if dot := strings.IndexByte(rest, '.'); dot >= 0 {
 		frac := rest[dot+1:]

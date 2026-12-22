@@ -16,9 +16,6 @@ func TestVisibleCatalogFilteringAndSourceDomain(t *testing.T) {
 		if tbl.TableID == "disabled_table" {
 			t.Fatalf("disabled table must never be discoverable")
 		}
-		if tbl.PhysicalName != "" && false {
-			_ = tbl
-		}
 		if tbl.TableID == "sample_table" {
 			found = true
 		}
@@ -133,11 +130,13 @@ func TestRowPolicyFailClosed(t *testing.T) {
 	if _, err := Compile(q, cat, g, DefaultQueryLimits()); CodeOf(err) != CodePermissionDenied {
 		t.Fatalf("unsupported row policy compile must deny, got %v", err)
 	}
-	// Configured row policy WITH trusted implementation works.
+	// Configured row policy must stay fail-closed even if a caller sets the
+	// legacy supported boolean: the compiler has no policy AST to bind, so
+	// no unfiltered SQL may be produced.
 	tg.RowPolicySupported = true
 	g.Tables["sample_table"] = tg
-	if _, err := Compile(q, cat, g, DefaultQueryLimits()); err != nil {
-		t.Fatalf("supported row policy should compile: %v", err)
+	if _, err := Compile(q, cat, g, DefaultQueryLimits()); CodeOf(err) != CodePermissionDenied {
+		t.Fatalf("row policy with supported flag must still deny, got %v", err)
 	}
 	// Empty policy id with unsupported flag is not a false rejection.
 	tg2 := syntheticGrant().Tables["sample_table"]

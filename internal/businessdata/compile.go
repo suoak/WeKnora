@@ -2,7 +2,6 @@ package businessdata
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -12,6 +11,7 @@ import (
 // no API accepting free-form SQL from a caller.
 type CompiledQuery struct {
 	tableID         string
+	userID          string
 	sourceID        string
 	template        string
 	explainTemplate string
@@ -55,8 +55,7 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 	if err != nil {
 		return nil, err
 	}
-	if !grant.SourceEnabled || grant.CatalogVersion != catalog.Version ||
-		q.SchemaVersion != catalog.Version || !sameSource(catalog, grant) {
+	if !validAuthoritySnapshot(catalog, grant) || q.SchemaVersion != catalog.Version {
 		return nil, codeError(CodePermissionDenied)
 	}
 	// Every derived reference must be granted (including auto_order and
@@ -84,6 +83,7 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 	}
 	out := &CompiledQuery{
 		tableID:        q.TableID,
+		userID:         grant.UserID,
 		sourceID:       grant.SourceID,
 		catalogVersion: catalog.Version,
 		sourceVersion:  grant.SourceVersion,
@@ -251,6 +251,13 @@ func Compile(q *Query, catalog Catalog, grant VerifiedGrant, limits QueryLimits)
 	if q.Having != nil {
 		info := c.aggInfo[q.Having.AggregateID]
 		if !validBindValueKind(q.Having.Value.Kind) {
+			return nil, codeError(CodeInvalidArguments)
+		}
+		if info.agg.Op == AggCountRows || info.agg.Op == AggCount || info.agg.Op == AggCountDistinct {
+			if err := validateCountTypedValue(q.Having.Value); err != nil {
+				return nil, codeError(CodeInvalidArguments)
+			}
+		} else if err := validateTypedValue(q.Having.Value, info.field, c.limits); err != nil {
 			return nil, codeError(CodeInvalidArguments)
 		}
 		aggExpr, err := c.aggregateExpr(info)
@@ -498,6 +505,11 @@ func (c *compiler) compilePredicate(p *Predicate, binds *[]any) (string, error) 
 		if p.Value.Kind != valueString {
 			return "", codeError(CodeInvalidArguments)
 		}
+		if f, _, ferr := c.resolveField(p.Field); ferr != nil {
+			return "", ferr
+		} else if err := validateTypedValue(p.Value, f, c.limits); err != nil || p.Value.Str == "" {
+			return "", codeError(CodeInvalidArguments)
+		}
 		pattern := escapeLikePrefix(p.Value.Str)
 		*binds = append(*binds, pattern)
 		return expr + " LIKE ? ESCAPE '\\\\'", nil
@@ -506,14 +518,15 @@ func (c *compiler) compilePredicate(p *Predicate, binds *[]any) (string, error) 
 		if err != nil {
 			return "", err
 		}
-		if len(p.InValues) == 0 {
+		f, _, ferr := c.resolveField(p.Field)
+		if ferr != nil {
+			return "", ferr
+		}
+		if err := validateInValues(p.InValues, f, c.limits); err != nil {
 			return "", codeError(CodeInvalidArguments)
 		}
 		placeholders := make([]string, len(p.InValues))
 		for i, v := range p.InValues {
-			if !validBindValueKind(v.Kind) {
-				return "", codeError(CodeInvalidArguments)
-			}
 			placeholders[i] = "?"
 			*binds = append(*binds, v.CastValue())
 		}
@@ -523,7 +536,11 @@ func (c *compiler) compilePredicate(p *Predicate, binds *[]any) (string, error) 
 		if err != nil {
 			return "", err
 		}
-		if !validBindValueKind(p.Value.Kind) {
+		f, _, ferr := c.resolveField(p.Field)
+		if ferr != nil {
+			return "", ferr
+		}
+		if err := validateTypedValue(p.Value, f, c.limits); err != nil {
 			return "", codeError(CodeInvalidArguments)
 		}
 		op, err := sqlComparisonOp(p.Op)
@@ -642,11 +659,13 @@ func (c *compiler) checkBudget(q *Query) error {
 	// Non-indexed filters on large (>50000 estimated) or unknown-size tables
 	// are rejected. Small tables with known estimates still require the
 	// EXPLAIN preflight performed by the trusted executor before dispatch.
-	filterFields := sortedFilterFields(q)
+	// Each OR branch must be independently served by a leftmost index prefix,
+	// and columns within one branch must form an ordered index prefix; the
+	// union of columns across branches is never treated as one index.
 	estimateKnown := c.table.EstimatedRows > 0
-	if len(filterFields) > 0 && (!estimateKnown || c.table.EstimatedRows > 50000) {
-		if !c.table.HasIndexFor(filterFields) {
-			return codeError(CodeQueryBudgetExceeded)
+	if q.Where != nil && (!estimateKnown || c.table.EstimatedRows > 50000) {
+		if err := c.checkFilterIndexes(q.Where); err != nil {
+			return err
 		}
 	}
 	// Aggregate/group operations: only allowed when the trusted metadata
@@ -662,19 +681,111 @@ func (c *compiler) checkBudget(q *Query) error {
 	if len(q.GroupBy) > 0 && !c.table.GroupIndexVerified {
 		return codeError(CodeQueryBudgetExceeded)
 	}
-	// A row scan on a large or unknown-size table requires the verified
-	// stable sort key (already enforced by compileRowOrder); nothing else is
-	// implied to be cheap.
 	return nil
 }
 
+// checkFilterIndexes enforces that every filter branch is backed by a
+// leftmost index prefix. OR branches are checked independently because each
+// branch may use a different index; helper predicates (IS NULL / prefix) are
+// not assumed indexable. Joined-relation filters are checked against the
+// and-branch root only through the base-table fields they reference; any
+// qualified filter with no base-table index support exceeds the budget.
+func (c *compiler) checkFilterIndexes(p *Predicate) error {
+	if p == nil {
+		return codeError(CodeInvalidArguments)
+	}
+	switch p.Kind {
+	case PredicateOr:
+		// Every OR branch must be separately supported; one unsupported
+		// branch makes the whole disjunction over budget.
+		for i := range p.Children {
+			if err := c.checkFilterIndexes(&p.Children[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	case PredicateAnd:
+		// AND terms must be supported together: collect the ordered equality
+		// columns at this level and require either one leftmost index prefix
+		// covering all of them or each leaf individually backed by a leftmost
+		// prefix (never treat a union of columns as one index).
+		ordered := make([]string, 0, len(p.Children))
+		leafErrs := make([]error, len(p.Children))
+		relationQualified := false
+		for i := range p.Children {
+			child := &p.Children[i]
+			switch child.Kind {
+			case PredicateComparison, PredicateIn, PredicatePrefix:
+				if child.Field.RelationID != "" {
+					leafErrs[i] = codeError(CodeQueryBudgetExceeded)
+					relationQualified = true
+					continue
+				}
+				ordered = append(ordered, child.Field.FieldID)
+				if !c.table.HasIndexPrefix([]string{child.Field.FieldID}) {
+					leafErrs[i] = codeError(CodeQueryBudgetExceeded)
+				}
+			case PredicateNullCheck:
+				leafErrs[i] = c.checkFilterIndexes(child)
+			default:
+				leafErrs[i] = c.checkFilterIndexes(child)
+			}
+		}
+		if relationQualified {
+			return codeError(CodeQueryBudgetExceeded)
+		}
+		// A multi-column prefix (a,b) supports the whole AND even if b alone
+		// would not lead an index.
+		if len(ordered) > 0 && c.table.HasIndexPrefix(ordered) {
+			// Check non-leaf children and relation-qualified leaves still.
+			for i, child := range p.Children {
+				if child.Kind == PredicateAnd || child.Kind == PredicateOr {
+					if err := leafErrs[i]; err != nil {
+						return err
+					}
+				}
+				if leafErrs[i] != nil && child.Kind != PredicateComparison &&
+					child.Kind != PredicateIn && child.Kind != PredicatePrefix {
+					return leafErrs[i]
+				}
+			}
+			return nil
+		}
+		for _, err := range leafErrs {
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	case PredicateComparison, PredicateIn, PredicatePrefix:
+		if p.Field.RelationID != "" {
+			return codeError(CodeQueryBudgetExceeded)
+		}
+		if !c.table.HasIndexPrefix([]string{p.Field.FieldID}) {
+			return codeError(CodeQueryBudgetExceeded)
+		}
+		return nil
+	case PredicateNullCheck:
+		// IS NULL / IS NOT NULL is only index-supported as the leftmost key.
+		if p.Field.RelationID != "" {
+			return codeError(CodeQueryBudgetExceeded)
+		}
+		if !c.table.HasIndexPrefix([]string{p.Field.FieldID}) {
+			return codeError(CodeQueryBudgetExceeded)
+		}
+		return nil
+	default:
+		return codeError(CodeInvalidArguments)
+	}
+}
+
 // authorizeDerivedReference checks one reference derived from the AST.
-func authorizeDerivedReference(q *Query, grant VerifiedGrant, ref Reference) error {
+func authorizeDerivedReference(_ *Query, grant VerifiedGrant, ref Reference) error {
 	tg, ok := grant.Tables[ref.TableID]
 	if !ok {
 		return codeError(CodePermissionDenied)
 	}
-	if tg.RowPolicyID != "" && !tg.RowPolicySupported {
+	if !rowPolicyUsable(tg) {
 		return codeError(CodePermissionDenied)
 	}
 	if !tg.Actions.Query {
@@ -778,6 +889,41 @@ func (c *CompiledQuery) Versions() (catalog, source, grant int64) {
 	return c.catalogVersion, c.sourceVersion, c.grantVersion
 }
 
+// UserID returns the trusted owner user identity bound into the compilation.
+func (c *CompiledQuery) UserID() string {
+	if c == nil {
+		return ""
+	}
+	return c.userID
+}
+
+// Snapshot returns the authority snapshot association retained for later
+// finalization: owner user, source domain and positive catalog/source/grant
+// versions.
+func (c *CompiledQuery) Snapshot() AuthoritySnapshot {
+	if c == nil {
+		return AuthoritySnapshot{}
+	}
+	return AuthoritySnapshot{
+		UserID:         c.userID,
+		SourceID:       c.sourceID,
+		CatalogVersion: c.catalogVersion,
+		SourceVersion:  c.sourceVersion,
+		GrantVersion:   c.grantVersion,
+	}
+}
+
+// AuthoritySnapshot is the immutable authority association of a compiled
+// query, retained for finalizer verification. It contains no SQL or client
+// values.
+type AuthoritySnapshot struct {
+	UserID         string
+	SourceID       string
+	CatalogVersion int64
+	SourceVersion  int64
+	GrantVersion   int64
+}
+
 // SourceID returns the trusted source domain bound into the compilation.
 func (c *CompiledQuery) SourceID() string {
 	if c == nil {
@@ -852,36 +998,4 @@ func validateCompiledTemplate(template string, bindCount int) error {
 		return fmt.Errorf("placeholder/bind mismatch")
 	}
 	return nil
-}
-
-// sortedFilterFields returns the base-table filter field IDs in a query in
-// deterministic order.
-func sortedFilterFields(q *Query) []string {
-	if q == nil || q.Where == nil {
-		return nil
-	}
-	seen := map[string]struct{}{}
-	var walk func(*Predicate)
-	walk = func(p *Predicate) {
-		if p == nil {
-			return
-		}
-		switch p.Kind {
-		case PredicateAnd, PredicateOr:
-			for i := range p.Children {
-				walk(&p.Children[i])
-			}
-		default:
-			if p.Field.RelationID == "" {
-				seen[p.Field.FieldID] = struct{}{}
-			}
-		}
-	}
-	walk(q.Where)
-	out := make([]string, 0, len(seen))
-	for f := range seen {
-		out = append(out, f)
-	}
-	sort.Strings(out)
-	return out
 }

@@ -1,5 +1,7 @@
 package businessdata
 
+import "fmt"
+
 // collectReferences derives the complete set of authorization references
 // directly from a query AST and the trusted catalog. It never trusts a
 // caller-supplied References slice: both authorization and compilation use
@@ -175,14 +177,25 @@ func collectReferences(
 				Use: UseAggregate, TableID: table.TableID,
 				Aggregate: AggCountRows, Position: "having",
 			})
+			if err := validateCountTypedValue(q.Having.Value); err != nil {
+				return nil, nil, Table{}, codeError(CodeInvalidArguments)
+			}
 		} else {
-			if _, err := resolve(agg.Field, UseAggregate, "having", agg.Op); err != nil {
+			f, err := resolve(agg.Field, UseAggregate, "having", agg.Op)
+			if err != nil {
 				return nil, nil, Table{}, err
 			}
 			if agg.Op == AggMin || agg.Op == AggMax {
 				if _, err := resolve(agg.Field, UseProject, "having_project", ""); err != nil {
 					return nil, nil, Table{}, err
 				}
+			}
+			if agg.Op == AggCount || agg.Op == AggCountDistinct {
+				if err := validateCountTypedValue(q.Having.Value); err != nil {
+					return nil, nil, Table{}, codeError(CodeInvalidArguments)
+				}
+			} else if err := validateTypedValue(q.Having.Value, f, limits); err != nil {
+				return nil, nil, Table{}, codeError(CodeInvalidArguments)
 			}
 		}
 	}
@@ -229,6 +242,15 @@ func collectReferences(
 		}
 	}
 	return refs, relations, table, nil
+}
+
+// validateCountTypedValue checks HAVING values compared against a count
+// aggregate: a non-negative safe integer carried as TypeBigInt/integer.
+func validateCountTypedValue(v TypedValue) error {
+	if v.Type != TypeBigInt || v.Kind != valueInteger || v.Integer < 0 || v.Integer > maxInt53 {
+		return fmt.Errorf("invalid count having value")
+	}
+	return nil
 }
 
 func findAggregate(aggs []Aggregate, id string) (Aggregate, bool) {
@@ -280,16 +302,28 @@ func collectPredicateReferences(
 			if !isComparisonOp(p.Op) {
 				return codeError(CodeInvalidArguments)
 			}
+			if err := validateTypedValue(p.Value, f, limits); err != nil {
+				return codeError(CodeInvalidArguments)
+			}
 		case PredicateNullCheck:
 			if p.Op != OpIsNull && p.Op != OpIsNotNull {
 				return codeError(CodeInvalidArguments)
 			}
 		case PredicateIn:
-			if p.Op != OpIn || len(p.InValues) == 0 || len(p.InValues) > limits.MaxInValues {
+			if p.Op != OpIn {
+				return codeError(CodeInvalidArguments)
+			}
+			if err := validateInValues(p.InValues, f, limits); err != nil {
 				return codeError(CodeInvalidArguments)
 			}
 		case PredicatePrefix:
 			if p.Op != OpPrefix {
+				return codeError(CodeInvalidArguments)
+			}
+			if f.Type != TypeVarchar {
+				return codeError(CodeInvalidArguments)
+			}
+			if err := validateTypedValue(p.Value, f, limits); err != nil || p.Value.Str == "" {
 				return codeError(CodeInvalidArguments)
 			}
 		}

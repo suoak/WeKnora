@@ -6,6 +6,7 @@ import (
 )
 
 // Tool names accepted by the business-data surface.
+// Tool names accepted by the business-data surface.
 const (
 	ToolListTables = "list_data_tables"
 	ToolGetSchema  = "get_data_table_schema"
@@ -15,6 +16,7 @@ const (
 // Use identifies one authorization purpose for a field reference.
 type Use string
 
+// Use purpose identifiers for field authorization.
 const (
 	UseDiscover  Use = "discover"
 	UseSchema    Use = "schema"
@@ -28,6 +30,7 @@ const (
 )
 
 // Aggregate operation names from the 07 schema.
+// Aggregate operation identifiers.
 const (
 	AggCountRows     = "count_rows"
 	AggCount         = "count"
@@ -39,6 +42,7 @@ const (
 )
 
 // Predicate operators.
+// OpEq compares a field for equality.
 const (
 	OpEq        = "eq"
 	OpNe        = "ne"
@@ -109,6 +113,7 @@ type Predicate struct {
 // PredicateKind distinguishes structural and leaf predicates.
 type PredicateKind uint8
 
+// Predicate structural and leaf kinds.
 const (
 	PredicateAnd PredicateKind = iota + 1
 	PredicateOr
@@ -222,47 +227,30 @@ type QueryLimits struct {
 	MaxOffset       int
 }
 
-// normalizeQueryLimits fills zero/negative limit fields with contract
-// defaults so partial caller-supplied limit structs cannot accidentally set
-// unvalidated zero ceilings.
+// normalizeQueryLimits clamps caller-supplied limits to the hard contract
+// ceilings. Non-positive or missing values fall back to the default; values
+// above the contract ceiling are clamped down. Callers may only tighten
+// limits, never expand them by constructing a QueryLimits literal.
 func normalizeQueryLimits(l QueryLimits) QueryLimits {
 	d := DefaultQueryLimits()
-	if l.MaxRequestBytes <= 0 {
-		l.MaxRequestBytes = d.MaxRequestBytes
+	clamp := func(v, max int) int {
+		if v <= 0 || v > max {
+			return max
+		}
+		return v
 	}
-	if l.MaxDepth <= 0 {
-		l.MaxDepth = d.MaxDepth
-	}
-	if l.MaxLeaves <= 0 {
-		l.MaxLeaves = d.MaxLeaves
-	}
-	if l.MaxValueBytes <= 0 {
-		l.MaxValueBytes = d.MaxValueBytes
-	}
-	if l.MaxSelect <= 0 {
-		l.MaxSelect = d.MaxSelect
-	}
-	if l.MaxJoins <= 0 {
-		l.MaxJoins = d.MaxJoins
-	}
-	if l.MaxGroupBy <= 0 {
-		l.MaxGroupBy = d.MaxGroupBy
-	}
-	if l.MaxAggregates <= 0 {
-		l.MaxAggregates = d.MaxAggregates
-	}
-	if l.MaxOrderBy <= 0 {
-		l.MaxOrderBy = d.MaxOrderBy
-	}
-	if l.MaxInValues <= 0 {
-		l.MaxInValues = d.MaxInValues
-	}
-	if l.MaxLimit <= 0 {
-		l.MaxLimit = d.MaxLimit
-	}
-	if l.MaxOffset <= 0 {
-		l.MaxOffset = d.MaxOffset
-	}
+	l.MaxRequestBytes = clamp(l.MaxRequestBytes, d.MaxRequestBytes)
+	l.MaxDepth = clamp(l.MaxDepth, d.MaxDepth)
+	l.MaxLeaves = clamp(l.MaxLeaves, d.MaxLeaves)
+	l.MaxValueBytes = clamp(l.MaxValueBytes, d.MaxValueBytes)
+	l.MaxSelect = clamp(l.MaxSelect, d.MaxSelect)
+	l.MaxJoins = clamp(l.MaxJoins, d.MaxJoins)
+	l.MaxGroupBy = clamp(l.MaxGroupBy, d.MaxGroupBy)
+	l.MaxAggregates = clamp(l.MaxAggregates, d.MaxAggregates)
+	l.MaxOrderBy = clamp(l.MaxOrderBy, d.MaxOrderBy)
+	l.MaxInValues = clamp(l.MaxInValues, d.MaxInValues)
+	l.MaxLimit = clamp(l.MaxLimit, d.MaxLimit)
+	l.MaxOffset = clamp(l.MaxOffset, d.MaxOffset)
 	return l
 }
 

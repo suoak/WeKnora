@@ -102,6 +102,78 @@ func parseTypedValue(node *jsonNode, field Field, limits QueryLimits) (TypedValu
 	}
 }
 
+// validateTypedValue revalidates an existing TypedValue against the catalog
+// field it will be bound to. DecodeQuery already enforces these rules, but
+// TypedValue fields are exported and a caller could mutate the AST between
+// decode and Compile; compilation must never bind an out-of-range integer,
+// invalid UTF-8, mismatched type/kind or oversized string.
+func validateTypedValue(v TypedValue, field Field, limits QueryLimits) error {
+	maxBytes := limits.MaxValueBytes
+	if maxBytes <= 0 || maxBytes > DefaultDSLValueMaxBytes {
+		maxBytes = DefaultDSLValueMaxBytes
+	}
+	if v.Type != field.Type {
+		return fmt.Errorf("typed value type mismatch")
+	}
+	switch field.Type {
+	case TypeBigInt, TypeBigIntUnsigned, TypeDecimal:
+		if v.Kind != valueString {
+			return fmt.Errorf("decimal value kind mismatch")
+		}
+		if !utf8.ValidString(v.Str) || len(v.Str) > maxBytes {
+			return fmt.Errorf("decimal value size invalid")
+		}
+		return validateDecimalString(v.Str, field)
+	case TypeInt, TypeTinyInt:
+		if v.Kind != valueInteger {
+			return fmt.Errorf("integer value kind mismatch")
+		}
+		lo, hi := integerBounds(field.Type)
+		if v.Integer < lo || v.Integer > hi {
+			return fmt.Errorf("integer value out of range")
+		}
+		return nil
+	case TypeFloat, TypeDouble:
+		if v.Kind != valueFloat {
+			return fmt.Errorf("float value kind mismatch")
+		}
+		if math.IsNaN(v.Float) || math.IsInf(v.Float, 0) {
+			return fmt.Errorf("float value must be finite")
+		}
+		return nil
+	case TypeVarchar, TypeText, TypeLongText, TypeDateTime:
+		if v.Kind != valueString {
+			return fmt.Errorf("string value kind mismatch")
+		}
+		if !utf8.ValidString(v.Str) || len(v.Str) > maxBytes {
+			return fmt.Errorf("string value invalid")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported field type")
+	}
+}
+
+// validateInValues revalidates every IN list value and rejects duplicates
+// and mixed types after a possible AST mutation.
+func validateInValues(values []TypedValue, field Field, limits QueryLimits) error {
+	if len(values) == 0 || len(values) > limits.MaxInValues {
+		return fmt.Errorf("invalid in value count")
+	}
+	seen := make(map[string]struct{}, len(values))
+	for _, v := range values {
+		if err := validateTypedValue(v, field, limits); err != nil {
+			return err
+		}
+		key := typedValueKey(v)
+		if _, dup := seen[key]; dup {
+			return fmt.Errorf("duplicate in value")
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
 func integerBounds(t FieldType) (int64, int64) {
 	switch t {
 	case TypeTinyInt:

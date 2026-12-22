@@ -16,7 +16,8 @@ func synField(tableID, fieldID string, typ FieldType, nullable bool) Field {
 
 func syntheticCatalog() Catalog {
 	return Catalog{
-		Version: 1,
+		SourceID: "source-synthetic-1",
+		Version:  1,
 		Tables: []Table{
 			{
 				TableID:            "sample_table",
@@ -60,6 +61,7 @@ func syntheticCatalog() Catalog {
 				QueryEnabled:  true,
 				EstimatedRows: 500,
 				StableSortKey: []string{"pair_a", "pair_b"},
+				PrimaryKey:    []string{"pair_a", "pair_b"},
 				Indexes:       []Index{{Name: "uniq_pair", Unique: true, Columns: []string{"pair_a", "pair_b"}}},
 				Fields: []Field{
 					synField("child_table", "pair_a", TypeBigInt, false),
@@ -276,16 +278,6 @@ func mustCompile(t *testing.T, raw []byte) *CompiledQuery {
 		t.Fatalf("Compile: %v", err)
 	}
 	return cq
-}
-
-func wantCode(t *testing.T, err error, want Code, context string) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("%s: expected error %s, got nil", context, want)
-	}
-	if got := CodeOf(err); got != want {
-		t.Fatalf("%s: expected code %s, got %s (%v)", context, want, got, err)
-	}
 }
 
 func sampleQuery(extra map[string]any) map[string]any {

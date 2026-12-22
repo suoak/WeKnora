@@ -24,6 +24,7 @@ import "fmt"
 // No free-form text, driver message or internal identifier may replace it.
 type Code string
 
+// Fixed contract error codes returned as code plus optional query_id.
 const (
 	CodeUnauthenticated         Code = "UNAUTHENTICATED"
 	CodeBusinessDataDisabled    Code = "BUSINESS_DATA_DISABLED"
@@ -81,6 +82,7 @@ func (c Code) Valid() bool {
 // "error".
 type FailureStatus string
 
+// Failure status values used by the fixed failure payload.
 const (
 	FailureStatusDenied FailureStatus = "denied"
 	FailureStatusError  FailureStatus = "error"

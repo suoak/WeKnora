@@ -10,6 +10,7 @@ import (
 // never supply them.
 type FieldType string
 
+// Catalog field type identifiers.
 const (
 	TypeBigInt         FieldType = "bigint"
 	TypeBigIntUnsigned FieldType = "bigint_unsigned"
@@ -27,6 +28,7 @@ const (
 // Encoding is the JSON representation rule for a catalog field value.
 type Encoding string
 
+// Catalog output encoding identifiers.
 const (
 	EncodingString   Encoding = "string"
 	EncodingNumber   Encoding = "number"
@@ -120,8 +122,12 @@ type Table struct {
 	QueryEnabled  bool
 	EstimatedRows int64
 	StableSortKey []string
-	Indexes       []Index
-	Fields        []Field
+	// PrimaryKey is the trusted leading index key for keyset paging. When
+	// non-empty it must equal StableSortKey in order; a mismatch is treated
+	// as an unverified key and keyset paging is rejected.
+	PrimaryKey []string
+	Indexes    []Index
+	Fields     []Field
 	// GroupIndexVerified records that a reviewed catalog/index check has
 	// confirmed GROUP BY support for this table's grouped columns. It
 	// defaults false: P0 GROUP BY is rejected until verified, because no
@@ -184,6 +190,9 @@ type Catalog struct {
 // Validate checks catalog integrity: positive version, well-formed IDs,
 // unique identifiers, consistent decimal metadata and valid relation edges.
 func (c Catalog) Validate() error {
+	if c.SourceID == "" || len(c.SourceID) > 128 {
+		return fmt.Errorf("catalog: source_id is required and bounded")
+	}
 	if c.Version < 1 {
 		return fmt.Errorf("catalog: schema_version must be positive")
 	}
@@ -223,10 +232,21 @@ func (c Catalog) Validate() error {
 				return fmt.Errorf("catalog: invalid max chars")
 			}
 		}
-		// Stable sort key columns must exist in the table.
+		// Stable sort key columns must exist in the table and, when a primary
+		// key is declared, match its exact order so keyset paging stays valid.
 		for _, key := range t.StableSortKey {
 			if _, ok := t.Field(key); !ok {
 				return fmt.Errorf("catalog: stable_sort_key references unknown field")
+			}
+		}
+		if len(t.PrimaryKey) > 0 {
+			if len(t.PrimaryKey) != len(t.StableSortKey) {
+				return fmt.Errorf("catalog: primary_key must match stable_sort_key")
+			}
+			for i := range t.PrimaryKey {
+				if t.PrimaryKey[i] != t.StableSortKey[i] {
+					return fmt.Errorf("catalog: primary_key order must match stable_sort_key")
+				}
 			}
 		}
 	}
@@ -300,29 +320,39 @@ func (t Table) ResolvedStableSortKey() ([]Field, bool) {
 	return out, true
 }
 
-// HasIndexFor reports whether some catalog index has every supplied logical
-// column as part of its prefix-ordered column list. Callers pass the filter
-// columns; the check is conservative: all requested columns must be present
-// in one index.
-func (t Table) HasIndexFor(fields []string) bool {
-	if len(fields) == 0 {
-		return true
+// KeysetKey returns the verified leading key columns usable for keyset
+// paging. The primary key must be declared, non-empty, and exactly equal in
+// order to the verified stable sort key; otherwise keyset paging is refused.
+func (t Table) KeysetKey() ([]Field, bool) {
+	if len(t.PrimaryKey) == 0 || len(t.PrimaryKey) != len(t.StableSortKey) {
+		return nil, false
 	}
-	want := make(map[string]struct{}, len(fields))
-	for _, f := range fields {
-		want[f] = struct{}{}
+	for i := range t.PrimaryKey {
+		if t.PrimaryKey[i] != t.StableSortKey[i] {
+			return nil, false
+		}
+	}
+	return t.ResolvedStableSortKey()
+}
+
+// HasIndexPrefix reports whether some catalog index supports the supplied
+// filter columns as a leftmost prefix. columns is in filter-equality order:
+// for a single index to serve the whole filter, every supplied column must
+// appear at the same leading position of that index. Callers that combine
+// multiple independent equality/range terms must check each one separately
+// and never treat a set of columns as supported merely because an index
+// mentions them somewhere.
+func (t Table) HasIndexPrefix(columns []string) bool {
+	if len(columns) == 0 {
+		return false
 	}
 	for _, idx := range t.Indexes {
-		if len(idx.Columns) < len(want) {
+		if len(idx.Columns) < len(columns) {
 			continue
 		}
-		have := make(map[string]struct{}, len(idx.Columns))
-		for _, col := range idx.Columns {
-			have[col] = struct{}{}
-		}
 		ok := true
-		for f := range want {
-			if _, found := have[f]; !found {
+		for i, col := range columns {
+			if idx.Columns[i] != col {
 				ok = false
 				break
 			}
@@ -332,6 +362,26 @@ func (t Table) HasIndexFor(fields []string) bool {
 		}
 	}
 	return false
+}
+
+// HasIndexFor reports whether the supplied filter columns, in order, form a
+// leftmost prefix of one catalog index. A set of columns is never treated as
+// indexed merely because an index contains them somewhere; callers checking
+// several independent filter terms must check each term separately.
+func (t Table) HasIndexFor(fields []string) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	ordered := make([]string, 0, len(fields))
+	seen := make(map[string]struct{}, len(fields))
+	for _, f := range fields {
+		if _, dup := seen[f]; dup {
+			continue
+		}
+		seen[f] = struct{}{}
+		ordered = append(ordered, f)
+	}
+	return t.HasIndexPrefix(ordered)
 }
 
 // IsValidIdentifier accepts the controlled client identifier pattern

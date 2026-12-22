@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"time"
+	"unicode/utf8"
 )
 
 // Total attempt deadline rules from 10-G: the deadline starts at the business
@@ -15,14 +16,19 @@ const (
 	MinRemainingToStart = 200 * time.Millisecond
 	MaxServerTimeoutMS  = 5000
 	MaxWriteDeadline    = time.Second
+	// MaxAttemptTotal is the hard ceiling on one attempt's total budget,
+	// regardless of how AttemptBudget was constructed or mutated.
+	MaxAttemptTotal = 5 * time.Second
 )
 
 // NowFunc returns the current time. Production callers use time.Now; tests
 // may inject a deterministic clock.
 type NowFunc func() time.Time
 
-// AttemptBudget is the shared total deadline of one business attempt. It is
-// a value type; helpers never reset or extend it.
+// AttemptBudget is the shared total deadline of one business attempt. Its
+// fields are exported for value construction/compatibility, but every method
+// enforces the hard 5-second ceiling: a struct literal or post-construction
+// mutation can only tighten, never expand, the budget.
 type AttemptBudget struct {
 	StartedAt time.Time
 	Total     time.Duration
@@ -47,22 +53,36 @@ func NewAttemptBudget(now time.Time, timeoutSeconds int) AttemptBudget {
 	}
 }
 
-// Deadline returns the absolute end of the attempt. A zero Total yields a
-// zero deadline, which Remaining treats as already expired.
+// effectiveTotal clamps the configured total to (0, MaxAttemptTotal].
+func (b AttemptBudget) effectiveTotal() time.Duration {
+	total := b.Total
+	if total > MaxAttemptTotal {
+		total = MaxAttemptTotal
+	}
+	if total <= 0 {
+		return 0
+	}
+	return total
+}
+
+// Deadline returns the absolute end of the attempt. A zero effective total
+// or zero StartAt yields a zero deadline, which Remaining treats as expired.
 func (b AttemptBudget) Deadline() time.Time {
-	if b.Total <= 0 || b.StartedAt.IsZero() {
+	total := b.effectiveTotal()
+	if total <= 0 || b.StartedAt.IsZero() {
 		return time.Time{}
 	}
-	return b.StartedAt.Add(b.Total)
+	return b.StartedAt.Add(total)
 }
 
 // Remaining returns the time left before the total deadline at now. A
 // non-positive result means the attempt is expired.
 func (b AttemptBudget) Remaining(now time.Time) time.Duration {
-	if b.Total <= 0 || b.StartedAt.IsZero() {
+	deadline := b.Deadline()
+	if deadline.IsZero() {
 		return 0
 	}
-	return b.Deadline().Sub(now)
+	return deadline.Sub(now)
 }
 
 // CheckContext reports CANCELED when ctx is canceled, TIMED_OUT when the
@@ -105,7 +125,7 @@ func (b AttemptBudget) ServerTimeoutMillis(now time.Time) (int, error) {
 
 // WriteDeadline returns min(total attempt deadline, now+1s, key/grant expiry)
 // for the final single write of frozen RPC bytes. Expiry values that are zero
-// are ignored.
+// are ignored. The total deadline is clamped to the hard attempt ceiling.
 func (b AttemptBudget) WriteDeadline(now, keyExpiry, grantExpiry time.Time) time.Time {
 	deadline := now.Add(MaxWriteDeadline)
 	total := b.Deadline()
@@ -132,17 +152,72 @@ type RowSource interface {
 	Close() error
 }
 
+// Scan buffer limits. A row value and the cumulative bound rows are capped
+// so scanning can never accumulate more text/encoded bytes than the final
+// RPC budget could carry. Envelope metadata is reserved conservatively.
+const (
+	MaxScanValueBytes   = MaxRPCBytes
+	scanEnvelopeReserve = 4096
+	ScanBufferLimit     = MaxRPCBytes - scanEnvelopeReserve
+)
+
+// detachRow validates and deep-copies one source row so later Next/Close
+// calls (or cursor buffer reuse) cannot mutate buffered data. Only the
+// scalar types the encoder accepts are allowed; []byte values are copied
+// before the next Next call. It returns the detached row and its encoded
+// JSON size estimate.
+func detachRow(row Row, columns []CompiledColumn) (Row, int, error) {
+	if len(row) != len(columns) {
+		return nil, 0, codeError(CodeOutputEncodingError)
+	}
+	out := make(Row, len(row))
+	encodedSize := 2 // []
+	for i, v := range row {
+		switch x := v.(type) {
+		case nil:
+			out[i] = nil
+			encodedSize += 4
+		case string:
+			if len(x) > MaxScanValueBytes {
+				return nil, 0, codeError(CodeQueryBudgetExceeded)
+			}
+			out[i] = string([]byte(x))
+			encodedSize += exactOrWorstJSONStringSize(x) + 1
+		case []byte:
+			if len(x) > MaxScanValueBytes {
+				return nil, 0, codeError(CodeQueryBudgetExceeded)
+			}
+			copied := make([]byte, len(x))
+			copy(copied, x)
+			out[i] = copied
+			encodedSize += exactOrWorstJSONStringSize(string(copied)) + 1
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64,
+			float32, float64, bool:
+			out[i] = x
+			encodedSize += 24
+		default:
+			return nil, 0, codeError(CodeOutputEncodingError)
+		}
+	}
+	return out, encodedSize, nil
+}
+
 // ScanRows consumes at most limit+1 rows from src into memory under the
-// shared deadline and context. It returns:
-//   - up to limit rows in QueryResult.Rows (detached copies)
-//   - QueryResult.ObservedRows = actual rows consumed, including the extra
+// shared deadline and context and a cumulative byte bound (ScanBufferLimit).
+// It returns:
+//   - up to limit rows in QueryResult.Rows (deep-detached copies; []byte
+//     values are copied before the next source pull)
+//   - QueryResult.ObservedRows = actual rows consumed, including an extra
 //     row read only to determine has_more
-//   - QueryResult.HasMore = true when an extra row was observed
+//   - QueryResult.HasMore = true when an extra row was observed or the byte
+//     bound stopped buffering
+//   - QueryResult.Truncated / TruncationReason when a row could not be
+//     buffered within the byte bound
 //
-// On any context cancellation, shared-deadline expiry, row width mismatch or
-// source error, all buffered rows are discarded and a fixed code is returned
-// (CANCELED, TIMED_OUT, OUTPUT_ENCODING_ERROR, SOURCE_UNAVAILABLE). No row
-// buffer is logged, stored or returned partially in those cases.
+// On any context cancellation, shared-deadline expiry, row width mismatch,
+// invalid value type or source error, all buffered rows are discarded and a
+// fixed code is returned. No row buffer is logged, stored or returned
+// partially in those cases.
 func ScanRows(
 	ctx context.Context,
 	budget AttemptBudget,
@@ -161,12 +236,14 @@ func ScanRows(
 	if maxRows > DefaultMaxRows {
 		maxRows = DefaultMaxRows
 	}
-	if limit < 1 || limit > maxRows {
-		if limit > maxRows {
-			limit = maxRows
-		} else {
-			return QueryResult{}, codeError(CodeInvalidArguments)
-		}
+	if limit < 1 {
+		return QueryResult{}, codeError(CodeInvalidArguments)
+	}
+	if limit > maxRows {
+		limit = maxRows
+	}
+	if len(columns) > DefaultQueryLimits().MaxSelect+DefaultQueryLimits().MaxAggregates {
+		return QueryResult{}, codeError(CodeInvalidArguments)
 	}
 	if src == nil {
 		return QueryResult{}, codeError(CodeSourceUnavailable)
@@ -180,10 +257,13 @@ func ScanRows(
 		Rows:    make([]Row, 0, limit),
 	}
 	observed := 0
+	bufferedBytes := 0
 	discard := func(err error) (QueryResult, error) {
 		result.Rows = nil
 		result.ObservedRows = 0
 		result.HasMore = false
+		result.Truncated = false
+		result.TruncationReason = ""
 		_ = src.Close()
 		return QueryResult{}, err
 	}
@@ -198,16 +278,46 @@ func ScanRows(
 		}
 		observed++
 		row := src.Row()
-		if len(row) != len(columns) {
-			return discard(codeError(CodeOutputEncodingError))
+		detached, size, err := detachRow(row, columns)
+		if err != nil {
+			if CodeOf(err) == CodeQueryBudgetExceeded {
+				// This row cannot fit the scan buffer: discard it, stop
+				// reading, and report truncation without buffering it.
+				result.Truncated = true
+				result.TruncationReason = "byte_limit"
+				result.HasMore = true
+				break
+			}
+			return discard(err)
 		}
-		if observed <= limit {
-			copied := make(Row, len(row))
-			copy(copied, row)
-			result.Rows = append(result.Rows, copied)
-		} else {
+		if observed > limit {
+			// Extra row only determines has_more; it is not buffered.
 			result.HasMore = true
+			continue
 		}
+		if bufferedBytes+size > ScanBufferLimit {
+			result.Truncated = true
+			result.TruncationReason = "byte_limit"
+			result.HasMore = true
+			break
+		}
+		bufferedBytes += size
+		result.Rows = append(result.Rows, detached)
+	}
+	if result.Truncated {
+		// Do not trust src.Err after a deliberate byte-bound stop unless a
+		// source error is reported; still close the source.
+		if err := src.Err(); err != nil {
+			return discard(codeError(CodeSourceUnavailable))
+		}
+		if err := budget.CheckContext(ctx, now()); err != nil {
+			return discard(err)
+		}
+		if err := src.Close(); err != nil {
+			return discard(codeError(CodeSourceUnavailable))
+		}
+		result.ObservedRows = observed
+		return result, nil
 	}
 	if err := src.Err(); err != nil {
 		return discard(codeError(CodeSourceUnavailable))
@@ -221,4 +331,47 @@ func ScanRows(
 	}
 	result.ObservedRows = observed
 	return result, nil
+}
+
+// KeysetCursor returns the stable-key values of the last buffered row in
+// stable-sort-key column order, for a trusted caller building the next
+// controlled page request. It returns nil when the table has no verified
+// keyset key, no rows were buffered, or the last row lacks the key columns.
+// Values are copies; the raw RPC payload is never changed by this helper.
+func KeysetCursor(table Table, columns []CompiledColumn, result QueryResult) []any {
+	key, ok := table.KeysetKey()
+	if !ok || len(result.Rows) == 0 {
+		return nil
+	}
+	columnIndex := make(map[string]int, len(columns))
+	for i, col := range columns {
+		columnIndex[col.FieldID] = i
+	}
+	last := result.Rows[len(result.Rows)-1]
+	cursor := make([]any, 0, len(key))
+	for _, f := range key {
+		idx, ok := columnIndex[f.FieldID]
+		if !ok || idx >= len(last) {
+			return nil
+		}
+		cursor = append(cursor, last[idx])
+	}
+	return cursor
+}
+
+// encodedJSONStringSize returns a conservative upper bound on the UTF-8
+// byte length of the JSON string literal for n raw bytes (every byte may
+// escape to at most 6 bytes, enclosing quotes add 2).
+func encodedJSONStringSize(n int) int {
+	return n*6 + 2
+}
+
+// exactOrWorstJSONStringSize returns the exact escaped JSON string size for
+// valid UTF-8, or the worst-case n*6+2 bound for invalid UTF-8 (the encoder
+// rejects invalid UTF-8 later). It never under-counts the final payload.
+func exactOrWorstJSONStringSize(s string) int {
+	if !utf8.ValidString(s) {
+		return encodedJSONStringSize(len(s))
+	}
+	return escapedJSONStringSize(s) + 2
 }
