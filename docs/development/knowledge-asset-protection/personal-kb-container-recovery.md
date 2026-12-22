@@ -1,9 +1,10 @@
 # Personal-space knowledge base recoverable container deletion
 
 Status: implementation complete on `fix/personal-kb-recyclable-delete`, ready for
-coordinator-arranged independent review. Local SQLite/unit validation passed; real
-PostgreSQL migration/trigger execution and the full service package require the Linux
-CI workflow `.github/workflows/personal-kb-container-recovery.yml` (not yet observed).
+coordinator-arranged independent review. Local SQLite/unit validation passed and the
+Linux CI workflows (including real PostgreSQL 17 migrations/triggers for
+`TestPersonalKB.*Postgres` and `Wiki recovery regressions`) passed on the head commit.
+Browser acceptance has not been run.
 Initial baseline: `origin/main` `d23660f42003842a3d9b86cc9f320ea4bf4eb736` (PR #646 merged).
 Current branch base after fast-forward integration: `a42f185ae51f85b1cb4c323407c3f0ca50f7b8e9` (PR #645 merged).
 Migration numbers re-checked on current `origin/main`: PostgreSQL latest remains 3073 and
@@ -12,21 +13,25 @@ conflict. The unpublished D1 managed-Feishu draft was not touched.
 This document is the qualification matrix required before implementation. It is
 not a claim of independent review, production migration, deployment or merge.
 
-## Validation evidence (local, 2026-12-22)
+## Validation evidence (2026-12-22)
 
-- `internal/router` `TestPersonalKB.*SQLite` (real migrated SQLite schema, per-document
-  withdraw rollback, restore retry, protection matrix, 200 limit, prior trashed exclusion,
-  empty container, concurrent trash): pass.
-- `internal/database` migration governance/numbering/SQLite schema tests: pass.
-- `internal/handler` `TestPersonalKB|TestGovernedKBDelete`: pass.
-- `internal/types` audit action wire values: pass.
-- `internal/assetlifecycle/recycle` selected invariant tests: pass.
-- Frontend `knowledgeAssetErrors.test.ts` (reason extraction/localization/no approval text): pass.
-- Real PostgreSQL 17 migration/trigger suite (`internal/router` `TestPersonalKB.*Postgres`,
-  `REQUIRE_PERSONAL_KB_POSTGRES=1`) has not run locally; it is executed by the new
-  workflow on a disposable synthetic service. Full `internal/application/service` test
-  binary cannot link on the Windows host (DuckDB/MinGW) and must run in Linux CI.
-  Browser acceptance was not run locally; it is a remaining acceptance item.
+- Local `internal/router` `TestPersonalKB.*SQLite` (real migrated SQLite schema,
+  Nth-document trash rollback, restore retry, protection matrix, 200 limit, prior trashed
+  exclusion, empty container, restore window expiry, revocation): pass.
+- Local `internal/database` migration governance/numbering/SQLite schema tests: pass.
+- Local `internal/handler` `TestPersonalKB|TestGovernedKBDelete`: pass.
+- Local `internal/types` audit action wire values: pass.
+- Local `internal/assetlifecycle/recycle` selected invariant tests: pass.
+- Local frontend `knowledgeAssetErrors.test.ts` (reason extraction/localization/no
+  approval text): pass.
+- GitHub Actions `.github/workflows/personal-kb-container-recovery.yml` on the head
+  commit (`c75afe73a`): pass — runs migration governance, asset lifecycle package tests,
+  `go test ./internal/router -run '^TestPersonalKB'` against a disposable PostgreSQL 17
+  service with `REQUIRE_PERSONAL_KB_POSTGRES=1` (real PG migrations/triggers and SQLite),
+  and handler tests. All 35 branch workflows passed on the same commit, including
+  `Go Lint` and `Wiki recovery regressions` (which needs PG migration version updated
+  from 3073 to 3074).
+- Browser acceptance was not run locally or in CI; it is a remaining acceptance item.
 
 ## 1. Problem and root cause
 
