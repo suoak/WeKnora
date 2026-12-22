@@ -48,8 +48,10 @@ func insertClockKB(t *testing.T, db *gorm.DB, id string, tenant uint64, deleted 
 	require.NoError(t, db.Exec(q, id, tenant, del).Error)
 }
 
-func insertClockKnowledge(t *testing.T, db *gorm.DB, id, kb string, tenant uint64, channel string,
-	created any, deleted bool) {
+func insertClockKnowledge(
+	t *testing.T, db *gorm.DB, id, kb string, tenant uint64, channel string,
+	created any, deleted bool,
+) {
 	t.Helper()
 	var del any
 	if deleted {

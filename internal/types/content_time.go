@@ -49,7 +49,10 @@ func IsContentTimeMetadataOnlyContext(ctx context.Context) bool {
 	if KnowledgeBaseCatalogTenant(ctx) != 0 {
 		return true
 	}
-	for _, key := range []any{kbDeletionMetadataKey{}, knowledgeDeletionMetadataKey{}, knowledgeProcessingMetadataKey{}} {
+	metadataKeys := []any{
+		kbDeletionMetadataKey{}, knowledgeDeletionMetadataKey{}, knowledgeProcessingMetadataKey{},
+	}
+	for _, key := range metadataKeys {
 		if value, ok := ctx.Value(key).(string); ok && value != "" {
 			return true
 		}

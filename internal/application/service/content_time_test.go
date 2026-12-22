@@ -39,8 +39,10 @@ func insertContentClockKB(t *testing.T, db *gorm.DB, id string, tenant uint64) {
 		id, id, tenant).Error)
 }
 
-func seedContentClockDocument(t *testing.T, db *gorm.DB, id, kb string,
-	tenant uint64, channel string, created time.Time) {
+func seedContentClockDocument(
+	t *testing.T, db *gorm.DB, id, kb string,
+	tenant uint64, channel string, created time.Time,
+) {
 	t.Helper()
 	require.NoError(t, db.Create(&types.Knowledge{
 		ID: id, TenantID: tenant, KnowledgeBaseID: kb, Type: "file", Channel: channel,
