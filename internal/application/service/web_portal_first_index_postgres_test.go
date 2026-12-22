@@ -1,0 +1,135 @@
+package service
+
+import (
+	"encoding/json"
+	"testing"
+
+	pgretriever "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+)
+
+// The existing source fixture provides actual persisted local bytes, manifest
+// and a unique resource binding. These tests add real PG vector/BM25 rows, never
+// disable source guards, and use a strict context with no HTTP local-source flag.
+func TestWebPortalFirstIndexStrictPostgresBodyRetrieval(t *testing.T) {
+	f, attempt := exactSourceFixture(t, false)
+	id := attempt.LogicalKnowledgeID
+	pool, err := f.db.DB()
+	require.NoError(t, err)
+	pool.SetMaxOpenConns(1)
+	require.NoError(t, f.db.Exec("SELECT set_config('search_path',current_schema()||',public',false)").Error)
+	for _, ddl := range []string{
+		`CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public`,
+		`CREATE EXTENSION IF NOT EXISTS pg_search WITH SCHEMA public`,
+		`ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS type text DEFAULT 'document'`,
+		`ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS is_temporary bool DEFAULT false`,
+		`ALTER TABLE embeddings ADD COLUMN id bigserial PRIMARY KEY,
+ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN updated_at timestamptz DEFAULT now(),
+ADD COLUMN source_id text NOT NULL, ADD COLUMN source_type int NOT NULL, ADD COLUMN chunk_id text,
+ADD COLUMN knowledge_base_id text, ADD COLUMN tag_id text, ADD COLUMN content text,
+ADD COLUMN dimension int NOT NULL, ADD COLUMN embedding public.halfvec, ADD COLUMN is_enabled bool,
+ADD CONSTRAINT first_index_source_unique UNIQUE(source_id,source_type)`,
+		`CREATE INDEX first_index_web_bm25 ON embeddings USING bm25(id,knowledge_base_id,content,knowledge_id,chunk_id)
+WITH(key_field='id')`,
+		`CREATE TABLE knowledge_access_policies(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
+		`CREATE TABLE kb_publication_policies(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
+		`CREATE TABLE enterprise_space_policies(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
+		`CREATE TABLE tenant_portal_configs(tenant_id bigint,status text)`,
+		`INSERT INTO tenant_portal_configs VALUES(1,'published')`,
+		`UPDATE tenant_members SET role='viewer' WHERE user_id='B'`,
+	} {
+		require.NoError(t, f.db.Exec(ddl).Error)
+	}
+	require.NoError(
+		t,
+		f.db.Exec("UPDATE knowledges SET parse_status='completed',enable_status='enabled' WHERE id=?", id).Error,
+	)
+	chunk := &types.Chunk{
+		ID: "first-index-text", TenantID: 1, KnowledgeID: id, KnowledgeBaseID: "kb",
+		Content: "needle first index canonical original", ChunkType: types.ChunkTypeText, IsEnabled: true,
+	}
+	require.NoError(t, f.db.Create(chunk).Error)
+	var row types.Knowledge
+	require.NoError(t, f.db.Where("id=?", id).Take(&row).Error)
+	require.NoError(t, f.db.Exec(`INSERT INTO embeddings(source_id,source_type,chunk_id,knowledge_id,
+knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
+		chunk.ID, types.ChunkSourceType, chunk.ID, id, "kb", buildKnowledgeIndexContent(&row, chunk.Content)).Error)
+	payload, err := json.Marshal(map[string]any{
+		"payload_version": 1, "knowledge_id": id, "attempt_id": attempt.ID,
+		"manifest_sha256": attempt.ManifestHash, "file_hash": row.FileHash, "text_chunks": 1,
+		"pg_vector_rows_verified": true, "bm25_document_readback": true,
+	})
+	require.NoError(t, err)
+	require.NoError(t, f.db.Create(&types.TaskPendingOp{
+		TenantID: 1, TaskType: "knowledge:index_receipt",
+		Scope: personalIndexReceiptScope, ScopeID: id, DedupKey: "index-" + attempt.ID, Op: "verified", Payload: payload,
+	}).Error)
+	viewer := types.WithPrincipal(f.userContext("B"), types.Principal{Type: types.PrincipalWebUser, ID: "B"})
+	viewer = types.WithCaller(viewer, types.Caller{UserID: "B", TenantID: 1, Role: types.TenantRoleViewer})
+	require.False(t, types.LocalSourceContentRead(viewer))
+	driver := pgretriever.NewPostgresRetrieveEngineRepository(f.db)
+	ordinary, err := driver.Retrieve(viewer, types.RetrieveParams{
+		Query: "needle",
+		KnowledgeBaseIDs: []string{
+			"kb",
+		}, KnowledgeIDs: []string{id}, TopK: 4, RetrieverType: types.KeywordsRetrieverType,
+	})
+	require.NoError(t, err)
+	for _, group := range ordinary {
+		require.NoError(t, group.Error)
+		require.Empty(t, group.Results)
+	}
+	parsed, _ := webPortalExactTestBinding(t, viewer, 1, "kb", id)
+	read, handled, err := f.p.indexedLocalReadContext(parsed, id)
+	require.True(t, handled)
+	require.NoError(t, err)
+	_, _, _, _, exact := types.ExactPublishedDocumentIdentity(read)
+	require.False(t, exact)
+	for _, mode := range []types.RetrieverType{types.KeywordsRetrieverType, types.VectorRetrieverType} {
+		groups, err := driver.Retrieve(read, types.RetrieveParams{
+			Query: "needle", Embedding: []float32{1, 0, 0},
+			KnowledgeBaseIDs: []string{"kb"}, KnowledgeIDs: []string{id}, TopK: 4, RetrieverType: mode,
+		})
+		require.NoError(t, err)
+		count := 0
+		for _, group := range groups {
+			require.NoError(t, group.Error)
+			for _, hit := range group.Results {
+				count++
+				require.Equal(t, chunk.Content, hit.Content)
+			}
+		}
+		require.Equal(t, 1, count, "strict native first-index path must retrieve the original body")
+	}
+	file, _, err := f.ks.GetKnowledgeFile(read, id)
+	require.ErrorIs(t, err, types.ErrExactDocumentScope)
+	require.Nil(t, file)
+	for _, mutate := range []string{
+		"UPDATE task_pending_ops SET op='staging' WHERE scope='personal_index_receipt'",
+		"UPDATE chunks SET content='changed' WHERE id='first-index-text'",
+		"UPDATE embeddings SET embedding='[0,1,0]'",
+		"UPDATE resources SET content_hash='tampered'",
+		"UPDATE tenant_members SET status='inactive' WHERE user_id='B'",
+	} {
+		t.Run(mutate, func(t *testing.T) {
+			tx := f.db.Begin()
+			defer tx.Rollback()
+			require.NoError(t, tx.Exec(mutate).Error)
+			// Revalidate the already-issued publication fingerprint, not a newly
+			// captured snapshot after mutation. The verifier reads this owned tx.
+			originalDB := f.s.db
+			f.s.db = tx
+			defer func() { f.s.db = originalDB }()
+			_, err := types.CheckExactPublishedDocumentRead(read)
+			require.Error(t, err)
+		})
+	}
+	_, _, err = f.p.indexedLocalReadContext(types.WithTenantAPIKeyScope(parsed,
+		types.TenantAPIKeyScope{KeyID: 1}), id)
+	require.Error(t, err, "keyed callers cannot borrow the Web adapter")
+	_, err = access.CheckWebPortalParsedDocument(types.WithExecutionTenant(read, 2), 1, "kb", id)
+	require.Error(t, err)
+}

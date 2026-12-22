@@ -48,7 +48,7 @@ func WebPortalParsedReadPresent(ctx context.Context) bool {
 // decision. Every new text-only context, including a malformed marker, denies
 // raw files regardless of feature flags or inherited file snapshots.
 func WebTextReadPresent(ctx context.Context) bool {
-	return ctx != nil && (WebPortalParsedReadPresent(ctx) ||
+	return ctx != nil && (WebPortalParsedReadPresent(ctx) || types.FirstIndexedWebReadPresent(ctx) ||
 		ctx.Value(webTextTargetKey{}) != nil || ctx.Value(webPortalRetrievalKey{}) != nil)
 }
 

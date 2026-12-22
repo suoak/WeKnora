@@ -15,7 +15,8 @@ func ReadExactWorkerPage(
 	ctx context.Context, tenant uint64, knowledge, kb string, read func(context.Context) error,
 ) error {
 	scope, ok := ctx.Value(exactDocumentScopeKey{}).(ExactDocumentScope)
-	if _, _, _, _, published := ExactPublishedDocumentIdentity(ctx); published || !ok {
+	if _, _, _, _, published := ExactPublishedDocumentIdentity(ctx); published || !ok ||
+		ctx.Value(firstIndexedWebScopeKey{}) != nil {
 		return ErrExactDocumentScope
 	}
 	boundTenant, valid := TenantIDFromContext(ctx)

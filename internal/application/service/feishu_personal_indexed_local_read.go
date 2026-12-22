@@ -23,6 +23,7 @@ type indexedLocalPublication struct {
 	KnowledgeHash, ChunkHash, IndexHash                                      string
 	TextChunks, IndexRows                                                    int64
 	Payload                                                                  json.RawMessage
+	ResourceID, BindingID                                                    string
 }
 
 // Historical first-create index receipts predate exact serving receipts.
@@ -57,7 +58,11 @@ func (p *PersonalRecovery) indexedLocalReadContext(
 		principal.ID != caller.UserID {
 		return ctx, true, access.ErrUnauthorized
 	}
-	view := types.PersonalExactReceipt{TenantID: header.TenantID, KnowledgeBaseID: header.KnowledgeBaseID, KnowledgeID: id}
+	view := types.PersonalExactReceipt{
+		TenantID:        header.TenantID,
+		KnowledgeBaseID: header.KnowledgeBaseID,
+		KnowledgeID:     id,
+	}
 	kb, err := p.checkExactPublishedViewer(ctx, view)
 	if err != nil {
 		return ctx, true, err
@@ -106,9 +111,25 @@ func (p *PersonalRecovery) indexedLocalReadContext(
 		}
 		return nil
 	}
-	guarded, err := types.WithExactPublishedDocumentRead(ctx, int64(initial.ID), types.ExactDocumentScope{
+	scope := types.ExactDocumentScope{
 		TenantID: view.TenantID, KnowledgeID: id, KBID: kb.ID, Read: live,
-	})
+	}
+	var guarded context.Context
+	if parsedOnly {
+		guarded, err = types.WithFirstIndexedWebDocumentRead(ctx, types.FirstIndexedWebPublicationEvidence{
+			ReceiptID: int64(initial.ID), ResourceID: initial.ResourceID, BindingID: initial.BindingID,
+			AttemptID: initial.AttemptID, ManifestHash: initial.ManifestHash, KnowledgeHash: initial.KnowledgeHash,
+			ChunkHash: initial.ChunkHash, IndexHash: initial.IndexHash,
+		}, scope, func(current context.Context) error {
+			present, err := access.CheckWebPortalParsedDocument(current, view.TenantID, view.KnowledgeBaseID, id)
+			if !present {
+				return access.ErrForbidden
+			}
+			return err
+		})
+	} else {
+		guarded, err = types.WithExactPublishedDocumentRead(ctx, int64(initial.ID), scope)
+	}
 	if err != nil {
 		return ctx, true, err
 	}
@@ -189,6 +210,7 @@ LIMIT 2`, personalIndexReceiptScope, id, view.TenantID, view.KnowledgeBaseID, ty
 		return row, nil, errPersonalExactDocument
 	}
 	stored := files[0]
+	row.ResourceID = stored.ID
 	row.PhysicalPath, row.LocationHash = stored.PhysicalPath, stored.LocationHash
 	row.Registry, err = json.Marshal(stored)
 	if err != nil {
@@ -210,7 +232,16 @@ LIMIT 2`, personalIndexReceiptScope, id, view.TenantID, view.KnowledgeBaseID, ty
 		ResourceRelationSourceFile {
 		return row, nil, errPersonalExactDocument
 	}
+	var bindingCount int64
+	if err = p.service.db.WithContext(ctx).Model(&types.ResourceBinding{}).
+		Where("resource_id=?", stored.ID).Count(&bindingCount).Error; err != nil {
+		return row, nil, err
+	}
+	if bindingCount != 1 {
+		return row, nil, errPersonalExactDocument
+	}
 	ks, ok := p.service.knowledge.(*knowledgeService)
+	row.BindingID = bindings[0].ID
 	row.Binding, err = json.Marshal(bindings[0])
 	if err != nil {
 		return row, nil, err

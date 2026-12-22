@@ -162,7 +162,8 @@ jobs:
         env:
           FEISHU_SYNC_SAFETY_ENABLED: "false"
         run: |
-          go test -p 2 -json -tags anydoc,sqlite_fts5,personal_exact_live ./internal/application/service -run '^TestPersonalExactNativeSourceHandoff|^TestWebPortalParsedPersonalPublicationNative$' -count=1 -timeout=10m | tee evidence/native-exact-source-handoff.jsonl
+          go test -p 2 -json -tags anydoc,sqlite_fts5,personal_exact_live ./internal/application/service -run '^TestPersonalExactNativeSourceHandoff|^TestWebPortalParsedPersonalPublicationNative$|^TestWebPortalFirstIndexStrictPostgresBodyRetrieval$' -count=1 -timeout=10m | tee evidence/native-exact-source-handoff.jsonl
+          python3 -c 'import json; e=[json.loads(l) for l in open("evidence/native-exact-source-handoff.jsonl") if l.startswith("{")]; assert any(x.get("Action")=="pass" and x.get("Test")=="TestWebPortalFirstIndexStrictPostgresBodyRetrieval" for x in e)'
           python3 -c 'import json; e=[json.loads(l) for l in open("evidence/native-exact-source-handoff.jsonl") if l.startswith("{")]; assert any(x.get("Action")=="pass" and x.get("Test")=="TestWebPortalParsedPersonalPublicationNative" for x in e)'
           python3 -c 'import json; e=[json.loads(l) for l in open("evidence/native-exact-source-handoff.jsonl") if l.startswith("{")]; assert any(x.get("Action")=="pass" and x.get("Test")=="TestPersonalExactNativeSourceHandoffPreservesOldPublicationOnRollback" for x in e); assert not any(x.get("Action")=="fail" for x in e)'
       - name: Legacy identity rotation and first-create Asynq recovery

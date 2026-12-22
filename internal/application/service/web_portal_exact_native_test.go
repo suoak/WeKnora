@@ -4,9 +4,12 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	pgretriever "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -44,6 +47,44 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.NotEmpty(t, chunks)
+			// The source fixture deliberately has no enterprise publication tables.
+			// Add their actual candidate-policy columns, without changing any
+			// existing source/receipt/manifest guard or the parsed file itself.
+			for _, ddl := range []string{
+				`CREATE TABLE IF NOT EXISTS knowledge_access_policies(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
+				`CREATE TABLE IF NOT EXISTS kb_publication_policies(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
+				`CREATE TABLE IF NOT EXISTS enterprise_space_policies(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
+				`CREATE TABLE IF NOT EXISTS tenant_portal_configs(tenant_id bigint,status text,display_name text,created_by text,updated_by text)`,
+			} {
+				require.NoError(t, f.db.Exec(ddl).Error)
+			}
+			require.NoError(
+				t,
+				f.db.Exec(`INSERT INTO tenant_portal_configs(tenant_id,status,display_name,created_by,updated_by)
+SELECT ?,'published','Native proof','A','A' WHERE NOT EXISTS(SELECT 1 FROM tenant_portal_configs WHERE tenant_id=?)`,
+					proof.tenant, proof.tenant).Error,
+			)
+			require.False(
+				t,
+				types.LocalSourceContentRead(read),
+				"strict native evidence does not use HTTP local-source admission",
+			)
+			words := strings.FieldsFunc(chunks[0].Content, func(r rune) bool { return !unicode.IsLetter(r) })
+			require.NotEmpty(t, words)
+			groups, err := pgretriever.NewPostgresRetrieveEngineRepository(f.db).Retrieve(read, types.RetrieveParams{
+				Query: words[0], KnowledgeBaseIDs: []string{proof.kb}, KnowledgeIDs: []string{proof.knowledge},
+				TopK: 4, RetrieverType: types.KeywordsRetrieverType,
+			})
+			require.NoError(t, err)
+			hits := 0
+			for _, group := range groups {
+				require.NoError(t, group.Error)
+				for _, hit := range group.Results {
+					require.Equal(t, proof.knowledge, hit.KnowledgeID)
+					hits++
+				}
+			}
+			require.Positive(t, hits, "actual strict PG exact publication body search must return canonical text")
 			file, _, err := f.ks.GetKnowledgeFile(read, proof.knowledge)
 			require.ErrorIs(t, err, types.ErrExactDocumentScope)
 			require.Nil(t, file)
@@ -56,6 +97,14 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 				nil,
 			)
 			require.Error(t, err, "parsed authority never becomes a KB grant")
+			err = types.ReadExactPublishedPage(read, proof.knowledge, func(context.Context) error {
+				return f.db.Exec("UPDATE tenant_members SET status='inactive' WHERE user_id='B' AND tenant_id=2").Error
+			})
+			require.Error(t, err, "caller membership revocation during parsed read cancels output")
+			require.NoError(
+				t,
+				f.db.Exec("UPDATE tenant_members SET status='active' WHERE user_id='B' AND tenant_id=2").Error,
+			)
 			err = types.ReadExactPublishedPage(read, proof.knowledge, func(context.Context) error {
 				policy.active = false
 				return nil

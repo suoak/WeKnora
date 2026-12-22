@@ -13,6 +13,17 @@ import (
 // The temporary capability expires when read returns and never grants writes.
 func ReadExactPublishedPage(ctx context.Context, knowledge string, read func(context.Context) error) error {
 	proof, exact := ctx.Value(exactPublishedScopeKey{}).(exactPublishedScope)
+	if ctx.Value(firstIndexedWebScopeKey{}) != nil {
+		if _, err := checkFirstIndexedWebDocumentRead(ctx); err != nil {
+			return err
+		}
+	}
+	if first, ok := ctx.Value(firstIndexedWebScopeKey{}).(firstIndexedWebScope); ok {
+		if exact {
+			return ErrExactDocumentScope
+		}
+		proof, exact = exactPublishedScope{receipt: first.evidence.ReceiptID, scope: first.scope}, true
+	}
 	if !exact {
 		return read(ctx)
 	}
@@ -80,6 +91,9 @@ func ExactPublishedDocumentIdentity(ctx context.Context) (int64, uint64, string,
 
 // CheckExactPublishedDocumentRead revalidates the current read-only capability.
 func CheckExactPublishedDocumentRead(ctx context.Context) (bool, error) {
+	if ctx.Value(firstIndexedWebScopeKey{}) != nil {
+		return checkFirstIndexedWebDocumentRead(ctx)
+	}
 	proof, ok := ctx.Value(exactPublishedScopeKey{}).(exactPublishedScope)
 	if !ok {
 		return false, nil
