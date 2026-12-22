@@ -73,6 +73,14 @@ func RecordWikiSourceRecoveryAttempt(ctx context.Context, repo interfaces.WikiPa
 		done := err == nil && cause == nil && operations == 0 && source.ParseStatus == "completed" &&
 			source.EnableStatus == "enabled" && source.DeletedAt == nil &&
 			source.PendingSubtasksCount == 0 && physical.Unresolved == 0
+		if plan.BoundedSource != nil {
+			var pending int64
+			if err := tx.Model(&types.TaskPendingOp{}).Where("tenant_id=? AND scope=? AND scope_id=?",
+				p.Tenant, WikiBoundedSourceFinalizeScope, planID).Count(&pending).Error; err != nil {
+				return err
+			}
+			done = done && pending == 0
+		}
 		status := "unfinished"
 		switch {
 		case done:

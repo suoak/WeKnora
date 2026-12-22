@@ -10,16 +10,36 @@ import (
 	"gorm.io/gorm"
 )
 
-type wikiInputTraceKey struct{}
+type (
+	wikiInputTraceKey   struct{}
+	wikiMapInputOnlyKey struct{}
+)
+
+func wikiMapInputOnly(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	narrow, _ := ctx.Value(wikiMapInputOnlyKey{}).(bool)
+	return narrow
+}
 
 // WikiMapInputContext excludes broad shared-page metadata from document-wide
 // extraction. Reduce still reads the original shared page with its full proof.
 func WikiMapInputContext(ctx context.Context) context.Context {
 	p, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
-	if p == nil || p.Replacement == nil || p.Replacement.mapInputs == nil {
+	if p == nil || p.Replacement == nil {
 		return ctx
 	}
 	state := p.Replacement
+	if state.onDemand {
+		if state.modelInputs == nil {
+			return ctx
+		}
+		return context.WithValue(ctx, wikiMapInputOnlyKey{}, true)
+	}
+	if state.mapInputs == nil {
+		return ctx
+	}
 	state.mu.Lock()
 	ids := make([]string, 0, len(state.mapInputs))
 	for id := range state.mapInputs {
@@ -38,6 +58,9 @@ type WikiInputTrace struct {
 	proof *wikiGenerationProof
 	ids   map[string]bool
 	broad bool
+	// receiptMode preserves uncertainty across durable/cache reuse without
+	// changing the already observed source closure or its authority fence.
+	receiptMode string
 }
 
 // StartWikiInputTrace starts an operation-local closure from verified source IDs.
@@ -73,7 +96,7 @@ func SnapshotWikiInputTrace(ctx context.Context) *WikiInputTrace {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	captured := &WikiInputTrace{proof: t.proof, ids: map[string]bool{}, broad: t.broad}
+	captured := &WikiInputTrace{proof: t.proof, ids: map[string]bool{}, broad: t.broad, receiptMode: t.receiptMode}
 	for id := range t.ids {
 		captured.ids[id] = true
 	}
@@ -96,10 +119,12 @@ func IncludeWikiInputTrace(ctx context.Context, input *WikiInputTrace) {
 		ids = append(ids, id)
 	}
 	broad := input.broad
+	mode := input.receiptMode
 	input.mu.Unlock()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.broad = t.broad || broad
+	t.receiptMode = mergeWikiReceiptMode(t.receiptMode, mode)
 	for _, id := range ids {
 		t.ids[id] = true
 	}
@@ -130,6 +155,7 @@ func MergeWikiInputTraces(ctx context.Context, inputs ...*WikiInputTrace) contex
 		}
 		input.mu.Lock()
 		t.broad = t.broad || input.broad
+		t.receiptMode = mergeWikiReceiptMode(t.receiptMode, input.receiptMode)
 		for id := range input.ids {
 			t.ids[id] = true
 		}

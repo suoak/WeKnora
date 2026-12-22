@@ -153,7 +153,9 @@ func (t Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		Metadata:       s.metadata,
 		StartedAt:      time.Now().UTC(),
 	}
-	if err := s.recorder.Start(req.Context(), started); err != nil {
+	if err := admitSourceRecoveryCall(req.Context(), func() error {
+		return s.recorder.Start(req.Context(), started)
+	}); err != nil {
 		if errors.Is(err, ErrRecoveryBudgetExhausted) {
 			markRecoveryBudgetDenied(req.Context())
 			observeAdmission(req.Context(), ErrRecoveryBudgetExhausted)

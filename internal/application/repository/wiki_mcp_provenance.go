@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	"github.com/Tencent/WeKnora/internal/perftrace"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -121,6 +122,12 @@ func withWikiMCPProofWrite(ctx context.Context, write func() error) error {
 }
 
 func beforeWikiMCPMutation(db *gorm.DB, ctx context.Context) error {
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		return err
+	}
+	if err := validateWikiBoundedSource(ctx, db); err != nil {
+		return err
+	}
 	if p, ok := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof); ok {
 		if err := checkWikiMCPEpochCoverage(db); err != nil {
 			return err
@@ -1066,7 +1073,11 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 			Find(&pages).Error
 		queryDone()
 		if e != nil {
+			RecordWikiReadFailure(ctx, "candidate", wikiInternalReadFailureReason(e))
 			return e
+		}
+		if len(pages) == 0 {
+			RecordWikiReadFailure(ctx, "candidate", "candidate_unavailable")
 		}
 		if !paged && total > int64(len(pages)) {
 			partial = true
@@ -1129,12 +1140,14 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 		for _, page := range pages {
 			seal := sealed[page.ID]
 			if seal == nil {
+				RecordWikiReadFailure(ctx, "seal", "missing_provenance")
 				RecordWikiReadReason(ctx, "missing_provenance")
 				partial = true
 				continue
 			}
 			if err := verifyWikiSeal(page, &wikiGenerationProof{KB: kb, Tenant: tenant},
 				seal, allowed, false); err != nil {
+				RecordWikiReadFailure(ctx, "seal", wikiReadFailureReason(err))
 				RecordWikiReadReason(ctx, wikiReadFailureReason(err))
 				partial = true
 				continue
@@ -1156,6 +1169,7 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 				e = nil
 			}
 			if e != nil {
+				RecordWikiReadFailure(ctx, "source", wikiInternalReadFailureReason(e))
 				if errors.Is(e, ErrWikiMCPUnverified) || errors.Is(e, ErrWikiMCPInputsChanged) ||
 					errors.Is(e, types.ErrLegacySourceRestricted) ||
 					errors.Is(e, gorm.ErrRecordNotFound) {
@@ -1166,6 +1180,7 @@ func (s *PersonalWikiStore) verifiedPagesMatching(
 				return e
 			}
 			if e = verifyWikiProof(tx, page, p, true, allowed); e != nil {
+				RecordWikiReadFailure(ctx, "source", wikiInternalReadFailureReason(e))
 				if errors.Is(e, ErrWikiMCPUnverified) {
 					partial = true
 					RecordWikiReadReason(ctx, wikiReadFailureReason(e))

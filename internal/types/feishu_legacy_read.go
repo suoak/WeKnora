@@ -92,6 +92,45 @@ func (p *legacyReadGuardPlugin) Initialize(db *gorm.DB) error {
 							},
 						},
 					)
+				} else if base == "wiki_pages" && scope.CandidateVerified {
+					prefix := assetPredicatePrefix(table)
+					idCol := clause.Column{Table: table, Name: "id"}
+					tenantCol := clause.Column{Table: table, Name: "tenant_id"}
+					kbCol := clause.Column{Table: table, Name: "knowledge_base_id"}
+					deletedCol := clause.Column{Table: table, Name: "deleted_at"}
+					tx.Statement.AddClause(
+						clause.Where{
+							Exprs: []clause.Expression{
+								clause.Expr{SQL: "? IS NULL", Vars: []any{deletedCol}},
+								clause.Expr{
+									SQL: fmt.Sprintf(
+										`EXISTS (SELECT 1 FROM wiki_mcp_provenance %[1]sp `+
+											`WHERE %[1]sp.page_id=? AND %[1]sp.tenant_id=? `+
+											`AND %[1]sp.knowledge_base_id=?)`,
+										prefix,
+									),
+									Vars: []any{idCol, tenantCol, kbCol},
+								},
+							},
+						},
+					)
+					if AssetLifecycleGuardsEnabled(tx) {
+						tx.Statement.AddClause(
+							clause.Where{
+								Exprs: []clause.Expression{
+									clause.Expr{
+										SQL: fmt.Sprintf(
+											`NOT EXISTS (SELECT 1 FROM knowledge_asset_wiki_holds %[1]sh `+
+												`WHERE %[1]sh.tenant_id=? AND %[1]sh.page_id=? `+
+												`AND %[1]sh.resolved_at IS NULL)`,
+											prefix,
+										),
+										Vars: []any{tenantCol, idCol},
+									},
+								},
+							},
+						)
+					}
 				}
 				return
 			}
