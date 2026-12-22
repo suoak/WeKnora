@@ -46,7 +46,7 @@ func fixturePath(t *testing.T, f *Fixture) string {
 
 func TestMigratedTemplateFormalParityAndIsolation(t *testing.T) {
 	// Both sides run the actual migrator, native SQLite and unchanged Seed.
-	direct := New(t)
+	direct := NewFresh(t)
 	first := NewFromMigratedTemplate(t)
 	second := NewFromMigratedTemplate(t)
 	value, err := processMigratedTemplate.get()
@@ -226,4 +226,19 @@ func TestMigratedTemplateUnsetGOTMPDIRUsesFreshDefault(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, cwd, after)
 	require.Equal(t, value.sum, templateDigest(t, value.path))
+}
+
+func TestMigratedTemplateNewIsolationAndNoSeed(t *testing.T) {
+	first := New(t)
+	second := New(t)
+	require.NoError(t, first.DB.Exec("UPDATE knowledges SET title='isolated-a' WHERE id='public-doc'").Error)
+	var title string
+	require.NoError(t, second.DB.Raw("SELECT title FROM knowledges WHERE id='public-doc'").Scan(&title).Error)
+	require.Equal(t, PublicText, title, "parallel fixtures must not share mutable rows")
+	a, err := first.DB.DB()
+	require.NoError(t, err)
+	b, err := second.DB.DB()
+	require.NoError(t, err)
+	require.NotSame(t, a, b, "fixtures must never share a connection pool")
+	require.NotEqual(t, fixturePath(t, first), fixturePath(t, second))
 }

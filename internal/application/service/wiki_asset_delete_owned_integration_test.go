@@ -271,7 +271,7 @@ func assertWikiAssetDeleteNativeSchema(t *testing.T, db *gorm.DB, phase string) 
 	var version int
 	var dirty bool
 	require.NoError(t, db.Raw("SELECT version,dirty FROM schema_migrations").Row().Scan(&version, &dirty))
-	require.Equal(t, 3072, version)
+	require.Equal(t, 3073, version)
 	require.False(t, dirty)
 	var tables []struct{ Name, SQL string }
 	require.NoError(t, db.Raw("SELECT name,sql FROM sqlite_master WHERE type='table' AND name IN ('wiki_pages','wiki_page_revisions','knowledge_asset_wiki_holds') AND length(sql)<=65536 ORDER BY name LIMIT 4").Scan(&tables).Error)

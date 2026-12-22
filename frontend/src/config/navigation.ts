@@ -32,6 +32,9 @@ export interface NavigationContext {
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   { id: 'portal', labelKey: 'navigation.portalHome', icon: 'home', route: '/portal', group: 'global', order: 10 },
   { id: 'knowledge-bases', labelKey: 'navigation.knowledgeBases', icon: 'knowledge-base', route: '/platform/knowledge-bases', group: 'workspace', order: 20 },
+  // Recycle bin is one click from every workspace page. Backend authorization
+  // stays authoritative for whose deleted assets and restore actions are shown.
+  { id: 'knowledge-recycle-bin', labelKey: 'navigation.recycleBin', icon: 'delete', route: '/platform/knowledge-assets', group: 'workspace', order: 25 },
   { id: 'agents', labelKey: 'navigation.agents', icon: 'robot', route: '/platform/agents', group: 'workspace', requiredCapabilities: ['agents'], order: 30 },
   // User-scoped multi-space credentials: visibility and data scope must never
   // depend on the currently selected workspace.
