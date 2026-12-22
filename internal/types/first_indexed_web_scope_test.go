@@ -53,6 +53,14 @@ func TestFirstIndexedWebScopeIsDistinctKeylessLiveAndReadOnly(t *testing.T) {
 		retained = page
 		_, err := CheckExactPublishedDocumentRead(page)
 		require.NoError(t, err)
+		for _, changed := range []context.Context{
+			context.WithValue(page, TenantAPIKeyScopeContextKey, "malformed-key"),
+			context.WithValue(page, AuditAPIKeyContextKey, "inherited-key"),
+			context.WithValue(page, UserContextKey, &User{ID: "foreign"}),
+		} {
+			_, err := CheckExactPublishedDocumentRead(changed)
+			require.Error(t, err, "page reuse cannot alter the captured authenticated identity")
+		}
 		return nil
 	})
 	require.NoError(t, err)

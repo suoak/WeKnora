@@ -1,7 +1,9 @@
 package types
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"sync/atomic"
 
 	"gorm.io/gorm"
@@ -38,15 +40,38 @@ func ReadExactPublishedPage(ctx context.Context, knowledge string, read func(con
 	defer active.Store(false)
 	caller := CallerFromContext(ctx)
 	principal, principalOK := ctx.Value(PrincipalContextKey).(Principal)
+	credentialIdentity := func(current context.Context) ([]byte, error) {
+		return json.Marshal([]any{current.Value(TenantAPIKeyScopeContextKey), current.Value(AuditAPIKeyContextKey)})
+	}
+	credentials, err := credentialIdentity(ctx)
+	if err != nil {
+		return ErrExactDocumentScope
+	}
+	userID, hasUserID := UserIDFromContext(ctx)
+	user, hasUser := ctx.Value(UserContextKey).(*User)
+	contextUser := ""
+	if hasUser && user != nil {
+		contextUser = user.ID
+	}
 	scope := proof.scope
 	scope.Commit = func(*gorm.DB) error { return ErrExactDocumentScope }
 	scope.Read = func(current context.Context) error {
 		tenant, ok := TenantIDFromContext(current)
 		currentPrincipal, currentPrincipalOK := current.Value(PrincipalContextKey).(Principal)
+		currentCredentials, credentialErr := credentialIdentity(current)
+		currentUserID, currentHasUserID := UserIDFromContext(current)
+		currentUser, currentHasUser := current.Value(UserContextKey).(*User)
+		currentContextUser := ""
+		if currentHasUser && currentUser != nil {
+			currentContextUser = currentUser.ID
+		}
 		if !active.Load() || !ok || tenant != scope.TenantID ||
 			CallerFromContext(
 				current,
-			) != caller || !principalOK || !currentPrincipalOK || currentPrincipal != principal {
+			) != caller || !principalOK || !currentPrincipalOK || currentPrincipal != principal ||
+			credentialErr != nil || !bytes.Equal(currentCredentials, credentials) ||
+			currentHasUserID != hasUserID || currentUserID != userID ||
+			currentHasUser != hasUser || currentContextUser != contextUser {
 			return ErrExactDocumentScope
 		}
 		return current.Err()
@@ -62,7 +87,7 @@ func ReadExactPublishedPage(ctx context.Context, knowledge string, read func(con
 	if err := read(page); err != nil {
 		return err
 	}
-	_, err := CheckExactPublishedDocumentRead(ctx)
+	_, err = CheckExactPublishedDocumentRead(ctx)
 	return err
 }
 
