@@ -23,6 +23,25 @@ import (
 	"gorm.io/gorm"
 )
 
+// Raw *sql.DB (pgx stdlib) does not rewrite '?' placeholders like GORM.
+// The upgrade test executes its own fixture SQL directly, so use $N there.
+const round2InsertKnowledgePG = "INSERT INTO knowledges " +
+	"(id,tenant_id,knowledge_base_id,type,title,source,file_name,parse_status," +
+	"enable_status,channel,metadata,created_at,updated_at) VALUES " +
+	"($1,$2,$3,'file',$4,'manual',$5,'completed','enabled','web','{}'," +
+	"CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
+
+const round2InsertGrantPG = "INSERT INTO knowledge_base_personal_recovery_grants " +
+	"(id,tenant_id,knowledge_base_id,owner_id,kb_updated_at,qualification_digest," +
+	"manifest_digest,document_count,issued_at) " +
+	"VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)"
+
+const round2InsertTrashRecordPG = "INSERT INTO knowledge_base_trash_records " +
+	"(id,tenant_id,knowledge_base_id,actor_id,operation_id,request_hash,reason,status," +
+	"grant_id,kb_updated_at,trashed_at,document_count,manifest,manifest_digest," +
+	"snapshot,created_at) " +
+	"VALUES ($1,$2,$3,$4,$5,$6,$7,'trashed',$8,$9,$10,$11,$12,$13,$14,$15)"
+
 func insertPersonalKBDocPG(t *testing.T, db *gorm.DB, id, kbID string) {
 	t.Helper()
 	require.NoError(t, db.Exec(round2InsertKnowledge, id, 1, kbID, "Doc", id+".txt").Error)
@@ -388,7 +407,7 @@ func TestPersonalKBPostgres3073To3074Upgrade(t *testing.T) {
 		"(id,name,tenant_id,creator_id,embedding_model_id,summary_model_id,type) VALUES " +
 		"('personal-kb','My KB',1,'owner-u','','','document')")
 	require.NoError(t, err)
-	_, err = sqlDB.Exec(round2InsertKnowledge,
+	_, err = sqlDB.Exec(round2InsertKnowledgePG,
 		"upgrade-doc", 1, "personal-kb", "Doc", "doc.txt")
 	require.NoError(t, err)
 	require.NoError(t, m.Up())
@@ -406,19 +425,19 @@ func TestPersonalKBPostgres3073To3074Upgrade(t *testing.T) {
 	} {
 		var exists int
 		require.NoError(t, sqlDB.QueryRow(
-			"SELECT count(*) FROM information_schema.tables WHERE table_name=?",
+			"SELECT count(*) FROM information_schema.tables WHERE table_name=$1",
 			table).Scan(&exists))
 		require.Equal(t, 1, exists, table)
 	}
 	now := time.Now().UTC()
-	_, err = sqlDB.Exec(round2InsertGrant, "g-up", 1, "personal-kb", "owner-u", now,
+	_, err = sqlDB.Exec(round2InsertGrantPG, "g-up", 1, "personal-kb", "owner-u", now,
 		strings.Repeat("a", 64), strings.Repeat("b", 64), 0, now)
 	require.NoError(t, err)
-	_, err = sqlDB.Exec(round2InsertTrashRecord,
+	_, err = sqlDB.Exec(round2InsertTrashRecordPG,
 		"r-up", 1, "personal-kb", "owner-u", "op-up", "hash", "",
 		"g-up", now, now, 0, "[]", "digest", "{}", now)
 	require.NoError(t, err)
-	_, err = sqlDB.Exec(round2InsertKnowledge, "late-doc", 1, "personal-kb", "Late", "late.txt")
+	_, err = sqlDB.Exec(round2InsertKnowledgePG, "late-doc", 1, "personal-kb", "Late", "late.txt")
 	require.Error(t, err, "upgraded PG guard must reject new active rows in a retained container")
 }
 

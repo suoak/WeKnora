@@ -14,6 +14,7 @@ on:
       - internal/handler/knowledgebase.go
       - internal/handler/personal_kb_recovery_test.go
       - internal/router/personal_kb*.go
+      - internal/testutil/documentaccess/**
       - internal/router/routes_knowledge.go
       - internal/router/router_api_key_capabilities_test.go
       - internal/types/knowledgebase.go
@@ -30,6 +31,10 @@ on:
       - frontend/src/api/knowledge-assets.ts
       - frontend/src/api/knowledge-base/index.ts
       - frontend/src/utils/request.ts
+      - frontend/src/utils/knowledgeAssetErrors*
+      - frontend/src/config/navigation*.ts
+      - frontend/src/views/knowledge/KnowledgeBase.vue
+      - frontend/tests/personal-kb-recovery/**
       - .github/workflows/personal-kb-container-recovery.yml
   workflow_dispatch:
 
@@ -91,3 +96,41 @@ jobs:
         with:
           name: personal-kb-container-recovery
           path: personal-kb-*.jsonl
+
+  browser:
+    name: Personal KB recycle-bin browser acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium for Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Frontend localization and navigation tests
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npx tsx --test src/config/navigation.test.ts src/utils/knowledgeAssetErrors.test.ts | tee ../personal-kb-browser-unit.jsonl
+      - name: Personal KB recovery browser acceptance
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npx playwright test --config tests/personal-kb-recovery/playwright.config.ts | tee ../personal-kb-browser.jsonl
+      - name: Frontend production build
+        working-directory: frontend
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: personal-kb-browser-evidence
+          path: |
+            personal-kb-browser*.jsonl
+            frontend/test-results/personal-kb-recovery/

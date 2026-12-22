@@ -65,7 +65,18 @@ func Key(user string, tenant, key uint64, enterprise bool) context.Context {
 	return types.WithTenantAPIKeyScope(Web(user, tenant), types.TenantAPIKeyScope{KeyID: key, ScopeType: types.APIKeyScopeUserMCP, Capabilities: caps})
 }
 
+// New supplies an isolated fixture from the process's one formal migrated
+// SQLite template. The template is produced by running the real migration
+// chain once per process, then copied into each fixture's own file; connection,
+// PRAGMA state and Seed rows are never shared between fixtures.
 func New(t *testing.T) *Fixture {
+	t.Helper()
+	return NewFromMigratedTemplate(t)
+}
+
+// NewFresh runs the real migration chain for this fixture's own file. It is
+// retained for migration-parity and schema-isolation tests.
+func NewFresh(t *testing.T) *Fixture {
 	t.Helper()
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
