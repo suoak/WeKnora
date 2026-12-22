@@ -48,16 +48,21 @@ func (a *webDocumentAdapters) resolve(
 	var targets []webDocumentTarget
 	seen := map[string]bool{}
 	seenKB := map[string]bool{}
+	groups := map[string]int{}
 	add := func(target *access.WebTextTarget, origin string) {
-		id := target.Descriptor().ID
-		key := id + ":" + origin
+		descriptor := target.Descriptor()
+		id := descriptor.ID
+		owner := strconv.FormatUint(descriptor.TenantID, 10) + ":" + id
+		key := owner + ":" + origin
 		if !seen[key] && (r.Scope == "all" || r.KBID == id) {
-			targets = append(targets, webDocumentTarget{
-				id: key, grant: target,
-				search: func(branch context.Context, query string) ([]WebDocumentHit, []string, error) {
-					return a.searchTarget(branch, target, query)
-				},
-			})
+			if index, exists := groups[owner]; exists {
+				targets[index].alternatives = append(targets[index].alternatives, target)
+			} else {
+				groups[owner] = len(targets)
+				targets = append(targets, webDocumentTarget{
+					id: owner, grant: target, alternatives: []*access.WebTextTarget{target},
+				})
+			}
 			seen[key] = true
 			seenKB[id] = true
 		}
@@ -102,16 +107,22 @@ func (a *webDocumentAdapters) resolve(
 				}
 			}
 		}
-		shared, e := a.shares.ListSharedKnowledgeBases(ctx, tenant, workspace.Role())
+		requested := ""
+		if r.Scope == "current_kb" {
+			requested = r.KBID
+		}
+		shared, capped, e := a.store.ListWebSharedCandidates(ctx, ws, tenant, requested, webDocumentTargetCap)
+		if capped {
+			reasons = append(reasons, "target_cap")
+		}
 		if e != nil {
 			reasons = append(reasons, "share_catalog_unavailable")
 			continue
 		}
-		for _, info := range shared {
-			if info == nil || info.KnowledgeBase == nil {
+		for _, kb := range shared {
+			if kb == nil {
 				continue
 			}
-			kb := info.KnowledgeBase
 			if kb.Type != "document" || r.Scope == "current_kb" && kb.ID != r.KBID {
 				continue
 			}
@@ -150,7 +161,64 @@ func (a *webDocumentAdapters) resolve(
 	if r.Scope == "current_kb" && !seenKB[r.KBID] {
 		return nil, nil, access.ErrForbidden
 	}
+	for i := range targets {
+		alternatives := slices.Clone(targets[i].alternatives)
+		targets[i].search = func(branch context.Context, query string) ([]WebDocumentHit, []string, error) {
+			return a.searchAlternatives(branch, alternatives, query)
+		}
+	}
 	return targets, reasons, nil
+}
+
+// Alternatives never create a broader grant context. Select one independently
+// live concrete provenance per document and retain it through output validation.
+func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternatives []*access.WebTextTarget,
+	query string,
+) ([]WebDocumentHit, []string, error) {
+	assigned := make([][]string, len(alternatives))
+	seen := map[string]bool{}
+	var notes []string
+	valid := false
+	for index, target := range alternatives {
+		ids, capped, err := a.targetDocuments(ctx, target)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, []string{"timeout"}, ctx.Err()
+			}
+			continue
+		}
+		valid = true
+		if capped {
+			notes = append(notes, "candidate_cap")
+		}
+		for _, id := range ids {
+			if seen[id] {
+				continue
+			}
+			if _, _, err := a.document(ctx, target, id); err != nil {
+				continue
+			}
+			seen[id] = true
+			assigned[index] = append(assigned[index], id)
+		}
+	}
+	if !valid {
+		return nil, notes, access.ErrForbidden
+	}
+	var hits []WebDocumentHit
+	for index, ids := range assigned {
+		if len(ids) == 0 {
+			continue
+		}
+		rows, reasons, err := a.searchDocuments(ctx, alternatives[index], query, ids)
+		notes = append(notes, reasons...)
+		if err != nil {
+			notes = append(notes, "document_unavailable")
+			continue
+		}
+		hits = append(hits, rows...)
+	}
+	return hits, notes, nil
 }
 
 func (a *webDocumentAdapters) targetDocuments(
@@ -187,10 +255,6 @@ func (a *webDocumentAdapters) targetDocuments(
 func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.WebTextTarget,
 	query string,
 ) ([]WebDocumentHit, []string, error) {
-	config, err := a.store.LoadWebRetrievalConfig(ctx, target)
-	if err != nil {
-		return nil, nil, err
-	}
 	ids, truncated, err := a.targetDocuments(ctx, target)
 	if err != nil {
 		return nil, nil, err
@@ -199,9 +263,21 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 	if truncated {
 		notes = append(notes, "candidate_cap")
 	}
+	hits, reasons, err := a.searchDocuments(ctx, target, query, ids)
+	return hits, append(notes, reasons...), err
+}
+
+func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *access.WebTextTarget,
+	query string, ids []string,
+) ([]WebDocumentHit, []string, error) {
 	if len(ids) == 0 {
-		return []WebDocumentHit{}, notes, nil
+		return []WebDocumentHit{}, nil, nil
 	}
+	config, err := a.store.LoadWebRetrievalConfig(ctx, target)
+	if err != nil {
+		return nil, nil, err
+	}
+	var notes []string
 	adapters, err := a.engine(ctx, target, config)
 	if err != nil {
 		return nil, nil, err
@@ -399,14 +475,22 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	var config *repository.WebRetrievalConfig
 	var row *types.Knowledge
 	var read context.Context
+	var candidates []*access.WebTextTarget
 	for _, target := range targets {
-		row, read, err = a.document(bounded, target.grant, id)
+		if len(target.alternatives) == 0 {
+			candidates = append(candidates, target.grant)
+		} else {
+			candidates = append(candidates, target.alternatives...)
+		}
+	}
+	for _, target := range candidates {
+		row, read, err = a.document(bounded, target, id)
 		if err != nil {
 			continue
 		}
-		config, err = a.store.LoadWebRetrievalConfig(bounded, target.grant)
+		config, err = a.store.LoadWebRetrievalConfig(bounded, target)
 		if err == nil {
-			admitted = target.grant
+			admitted = target
 			break
 		}
 	}

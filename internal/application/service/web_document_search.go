@@ -84,9 +84,10 @@ type WebDocumentSearchResult struct {
 }
 
 type webDocumentTarget struct {
-	id     string
-	grant  *access.WebTextTarget
-	search func(context.Context, string) ([]WebDocumentHit, []string, error)
+	id           string
+	grant        *access.WebTextTarget
+	alternatives []*access.WebTextTarget
+	search       func(context.Context, string) ([]WebDocumentHit, []string, error)
 }
 
 // WebDocumentSearchService coordinates retrieval only. Target adapters carry

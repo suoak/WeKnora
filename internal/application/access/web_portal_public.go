@@ -239,7 +239,18 @@ func (r *WebPortalPublicResolver) resolve(
 		}
 	}
 
-	candidates, err := r.Directory.ListPortalMCPCandidates(ctx)
+	var candidates []PortalKBDescriptor
+	if directory, ok := r.Directory.(interface {
+		ListWebPortalCandidates(context.Context, []string, int) ([]PortalKBDescriptor, bool, error)
+	}); ok {
+		var truncated bool
+		candidates, truncated, err = directory.ListWebPortalCandidates(ctx, requestedKBIDs, 128)
+		if truncated {
+			recordPortalRestriction(ctx, "web_candidate_cap")
+		}
+	} else {
+		candidates, err = r.Directory.ListPortalMCPCandidates(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}

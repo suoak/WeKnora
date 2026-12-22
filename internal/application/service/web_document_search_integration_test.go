@@ -115,6 +115,19 @@ func TestWebDocumentProductionAdaptersUnionDedupePreviewAndLiveRevocation(t *tes
 	require.True(t, seen["public-doc"])
 	require.NoError(t, f.DB.Exec(
 		"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'viewer','active')").Error)
+	targets, _, err := a.resolve(ctx, request)
+	require.NoError(t, err)
+	owners := map[string]bool{}
+	overlap := false
+	for _, target := range targets {
+		require.False(t, owners[target.id], "one scheduled target per actual owner/KB")
+		owners[target.id] = true
+		if target.grant.Descriptor().ID == "public-kb" {
+			require.GreaterOrEqual(t, len(target.alternatives), 2)
+			overlap = true
+		}
+	}
+	require.True(t, overlap)
 	result, err = s.Search(ctx, request)
 	require.NoError(t, err)
 	count := 0
