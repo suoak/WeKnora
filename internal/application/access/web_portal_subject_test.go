@@ -25,7 +25,9 @@ func (s *webSubjectStore) LoadDocumentSubjectGrant(_ context.Context, document, 
 }
 
 func TestWebSharedRestrictedDocumentRequiresBothLiveVersionedSubjectGrants(t *testing.T) {
-	for _, change := range []string{"allowed", "missing_read", "missing_search", "revoked", "version", "foreign_user", "explicit_deny"} {
+	for _, change := range []string{
+		"allowed", "missing_read", "missing_search", "revoked", "version", "foreign_user", "explicit_deny",
+	} {
 		t.Run(change, func(t *testing.T) {
 			r, _, members, _ := newWebWorkspaceFixture()
 			members.members["user-a"] = members.members["user-a"][:2]
