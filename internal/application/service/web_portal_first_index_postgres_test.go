@@ -42,7 +42,9 @@ WITH(key_field='id')`,
 (tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
 		`CREATE TABLE tenant_portal_configs(tenant_id bigint,status text)`,
 		`INSERT INTO tenant_portal_configs VALUES(1,'published')`,
-		`UPDATE tenant_members SET role='viewer' WHERE user_id='B'`,
+		`INSERT INTO tenants(id,status) VALUES(2,'active')`,
+		`DELETE FROM tenant_members WHERE user_id='B'`,
+		`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',2,'viewer','active')`,
 	} {
 		require.NoError(t, f.db.Exec(ddl).Error)
 	}
@@ -72,7 +74,11 @@ knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'
 		DedupKey: "index-" + attempt.ID, Op: "verified", Payload: payload,
 	}).Error)
 	viewer := types.WithPrincipal(f.userContext("B"), types.Principal{Type: types.PrincipalWebUser, ID: "B"})
-	viewer = types.WithCaller(viewer, types.Caller{UserID: "B", TenantID: 1, Role: types.TenantRoleViewer})
+	viewer = types.WithCaller(viewer, types.Caller{UserID: "B", TenantID: 2, Role: types.TenantRoleViewer})
+	viewer = types.WithExecutionTenant(viewer, 2)
+	var sourceMemberships int64
+	require.NoError(t, f.db.Table("tenant_members").Where("user_id='B' AND tenant_id=1").Count(&sourceMemberships).Error)
+	require.Zero(t, sourceMemberships, "public-only reader has no target membership")
 	require.False(t, types.LocalSourceContentRead(viewer))
 	driver := pgretriever.NewPostgresRetrieveEngineRepository(f.db)
 	ordinary, err := driver.Retrieve(viewer, types.RetrieveParams{
