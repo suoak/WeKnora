@@ -26,8 +26,10 @@ func TestWebDocumentHTTPAdmissionNeverAcceptsKeyOrUntrustedAuthority(t *testing.
 	}{
 		{"anonymous", context.Background(), `{"query":"q","scope":"all","limit":10}`, http.StatusForbidden},
 		{"keyed", types.WithTenantAPIKeyScope(web, types.TenantAPIKeyScope{KeyID: 1}), `{}`, http.StatusForbidden},
-		{"foreign_user", types.WithPrincipal(web, types.Principal{Type: types.PrincipalWebUser, ID: "other"}),
-			`{}`, http.StatusForbidden},
+		{
+			"foreign_user", types.WithPrincipal(web, types.Principal{Type: types.PrincipalWebUser, ID: "other"}),
+			`{}`, http.StatusForbidden,
+		},
 		{"tenant_claim", web, `{"query":"q","scope":"all","limit":10,"tenant_id":99}`, http.StatusBadRequest},
 		{"selected_empty", web, `{"query":"q","scope":"selected","limit":10}`, http.StatusForbidden},
 		{"current_empty", web, `{"query":"q","scope":"current_kb","limit":10}`, http.StatusForbidden},

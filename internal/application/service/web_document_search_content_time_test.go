@@ -351,7 +351,7 @@ func TestWebDocumentClockDeadlineIsNotReportedAsRevocation(t *testing.T) {
 func TestWebDocumentPreviewDocumentProofsAreStageBounded(t *testing.T) {
 	f, a, _ := newWebClockFixture(t)
 	counter := &webSubjectQueryCounter{Interface: logger.Default.LogMode(logger.Silent)}
-	f.DB.Config.Logger = counter
+	f.DB.Logger = counter
 	ctx := fixture.Web("A", 1)
 	s := webClockService(a)
 	preview, err := s.Preview(ctx, "public-doc")

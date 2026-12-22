@@ -62,5 +62,6 @@ func (d *PortalDiagnostics) Partial() bool {
 	return len(d.restricted) > 0
 }
 
+// PortalPartialWarning describes incomplete authorized source coverage.
 const PortalPartialWarning = "Partial knowledge scope: one or more sources require verification " +
 	"or have been revoked and were excluded. Results do not cover all knowledge."
