@@ -472,20 +472,27 @@ export const useOrganizationStore = defineStore('organization', () => {
     },
   )
 
-  async function fetchSharedKnowledgeBases(options?: { force?: boolean }) {
-    if (!authStore.isLoggedIn) throw new Error('Authentication required')
-    const generation = sharedKnowledgeBasesStatus.value.generation
-    if (!options?.force && kbPending?.generation === generation) {
-      await kbPending.promise
-    } else {
-      const promise = sharedKnowledgeBasesRequest.fetch(!!options?.force || kbNeedsFresh)
-      kbNeedsFresh = false
-      const pending = { generation, promise }
-      kbPending = pending
-      try { await promise } finally { if (kbPending === pending) kbPending = null }
+  async function fetchSharedKnowledgeBases(options?: { force?: boolean; strict?: boolean }) {
+    // The coordinator rejects internally; each caller chooses whether shared
+    // discovery is required or an optional best-effort companion to its own list.
+    try {
+      if (!authStore.isLoggedIn) throw new Error('Authentication required')
+      const generation = sharedKnowledgeBasesStatus.value.generation
+      if (!options?.force && kbPending?.generation === generation) {
+        await kbPending.promise
+      } else {
+        const promise = sharedKnowledgeBasesRequest.fetch(!!options?.force || kbNeedsFresh)
+        kbNeedsFresh = false
+        const pending = { generation, promise }
+        kbPending = pending
+        try { await promise } finally { if (kbPending === pending) kbPending = null }
+      }
+      if (generation !== sharedKnowledgeBasesStatus.value.generation || !sharedKnowledgeBasesStatus.value.valid) throw new Error('Shared knowledge base snapshot invalidated')
+      return sharedKnowledgeBases.value
+    } catch (error) {
+      if (options?.strict) throw error
+      return sharedKnowledgeBases.value
     }
-    if (generation !== sharedKnowledgeBasesStatus.value.generation || !sharedKnowledgeBasesStatus.value.valid) throw new Error('Shared knowledge base snapshot invalidated')
-    return sharedKnowledgeBases.value
   }
 
   const sharedAgentsRequest = createVersionedRequestCoordinator(
@@ -518,21 +525,28 @@ export const useOrganizationStore = defineStore('organization', () => {
     { flush: 'sync' },
   )
 
-  async function fetchSharedAgents(options?: { force?: boolean }) {
-    if (!authStore.isLoggedIn) throw new Error('Authentication required')
-    const generation = sharedAgentsStatus.value.generation
-    const mustForce = !!options?.force || agentNeedsFresh
-    if (!options?.force && agentPending?.generation === generation) {
-      await agentPending.promise
-    } else {
-      const promise = sharedAgentsRequest.fetch(mustForce)
-      agentNeedsFresh = false
-      const pending = { generation, promise }
-      agentPending = pending
-      try { await promise } finally { if (agentPending === pending) agentPending = null }
+  async function fetchSharedAgents(options?: { force?: boolean; strict?: boolean }) {
+    // The coordinator rejects internally; each caller chooses whether shared
+    // discovery is required or an optional best-effort companion to its own list.
+    try {
+      if (!authStore.isLoggedIn) throw new Error('Authentication required')
+      const generation = sharedAgentsStatus.value.generation
+      const mustForce = !!options?.force || agentNeedsFresh
+      if (!options?.force && agentPending?.generation === generation) {
+        await agentPending.promise
+      } else {
+        const promise = sharedAgentsRequest.fetch(mustForce)
+        agentNeedsFresh = false
+        const pending = { generation, promise }
+        agentPending = pending
+        try { await promise } finally { if (agentPending === pending) agentPending = null }
+      }
+      if (generation !== sharedAgentsStatus.value.generation || !sharedAgentsStatus.value.valid) throw new Error('Shared agent snapshot invalidated')
+      return sharedAgents.value
+    } catch (error) {
+      if (options?.strict) throw error
+      return sharedAgents.value
     }
-    if (generation !== sharedAgentsStatus.value.generation || !sharedAgentsStatus.value.valid) throw new Error('Shared agent snapshot invalidated')
-    return sharedAgents.value
   }
 
   interface InvalidateOrganizationDataOptions {

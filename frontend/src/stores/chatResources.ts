@@ -230,7 +230,7 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
   async function ensureKnowledgeBases(force = false, requireShared = false): Promise<void> {
     if (!authStore.isLoggedIn) throw new Error('Authentication required')
     const orgStore = useOrganizationStore()
-    const shared = orgStore.fetchSharedKnowledgeBases({ force })
+    const shared = orgStore.fetchSharedKnowledgeBases({ force, strict: requireShared })
     await Promise.all([
       ensureOwnKnowledgeBases(force),
       requireShared ? shared : swallow(shared),
@@ -265,7 +265,7 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
   async function ensureAgents(force = false, requireShared = false): Promise<void> {
     const orgStore = useOrganizationStore()
     if (!authStore.isLoggedIn) throw new Error('Authentication required')
-    const shared = orgStore.fetchSharedAgents({ force })
+    const shared = orgStore.fetchSharedAgents({ force, strict: requireShared })
     await Promise.all([
       ensureOwnAgents(force),
       requireShared ? shared : swallow(shared),
@@ -350,6 +350,7 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
     }
     if (keys.includes('agents')) {
       agentsLoadedLocale = ''
+      agentsInflightLocale = ''
     }
   }
 

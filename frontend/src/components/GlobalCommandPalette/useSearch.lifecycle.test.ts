@@ -240,7 +240,7 @@ test('closing cancels an unsent debounce and immediately clears completed result
 })
 
 for (const action of ['close', 'unmount'] as const) {
-  test(`KB preload completion cannot dispatch after ${action}`, async t => {
+  test(`KB preload completion cannot dispatch semantic search or republish independent channels after ${action}`, async t => {
     const f = await setup(t, { pendingKbs: true })
     await f.start()
     assert.equal(f.vm.loading, true)
@@ -248,9 +248,10 @@ for (const action of ['close', 'unmount'] as const) {
     else f.close()
     f.assertCleared()
     f.kbs.resolve()
+    f.messageRequests[0].resolve({ success: true, data: { items: [message('late')], total: 1 } })
     await flush()
     assert.equal(f.knowledgeRequests.length, 0)
-    assert.equal(f.messageRequests.length, 0)
+    assert.equal(f.messageRequests.length, 1)
     f.assertCleared()
   })
 }
@@ -291,10 +292,11 @@ test('KB and agent preload rejections after unmount do not report obsolete error
   f.close()
   f.kbs.reject(new Error('late KB failure'))
   f.agentList.reject(new Error('late agent failure'))
+  f.messageRequests[0].resolve({ success: true, data: { items: [message('late')], total: 1 } })
   await flush()
   assert.equal(f.errors.mock.callCount(), 0)
   assert.equal(f.knowledgeRequests.length, 0)
-  assert.equal(f.messageRequests.length, 0)
+  assert.equal(f.messageRequests.length, 1)
   assert.equal(f.vm.knowledgeBases.length, 0)
   assert.equal(f.vm.agents.length, 0)
   f.assertCleared()
