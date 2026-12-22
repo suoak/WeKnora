@@ -134,3 +134,57 @@ func TestWebDocumentProductionAdaptersUnionDedupePreviewAndLiveRevocation(t *tes
 	_, err = s.Preview(ctx, "public-doc")
 	require.Error(t, err)
 }
+
+func TestWebDocumentMemberAndSharedParsedContextsDenyInheritedRawFile(t *testing.T) {
+	f := fixture.New(t)
+	rows := repository.NewKnowledgeRepository(f.DB)
+	require.NoError(t, f.DB.Exec(
+		"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'viewer','active')").Error)
+	require.NoError(t, f.DB.Exec("UPDATE tenant_members SET role='admin' WHERE user_id='B'").Error)
+	require.NoError(t, f.DB.Create(&types.Organization{
+		ID: "web-text-org", Name: "Synthetic", OwnerID: "B", OwnerTenantID: 99,
+	}).Error)
+	for _, row := range []types.OrganizationTenantMember{
+		{ID: "source", OrganizationID: "web-text-org", TenantID: 99, Role: types.OrgRoleAdmin},
+		{ID: "recipient", OrganizationID: "web-text-org", TenantID: 1, Role: types.OrgRoleViewer},
+	} {
+		require.NoError(t, f.DB.Create(&row).Error)
+	}
+	require.NoError(t, f.DB.Create(&types.KnowledgeBaseShare{
+		ID: "web-text-share", KnowledgeBaseID: "public-kb", OrganizationID: "web-text-org",
+		SharedByUserID: "B", SourceTenantID: 99, Permission: types.OrgRoleViewer,
+	}).Error)
+	ctx := fixture.Web("A", 1)
+	resolver := access.NewWebWorkspaceAccessResolver(webDocIntegrationUsers{f.DB},
+		webDocIntegrationMembers{f.DB}, webDocIntegrationTenants{f.DB})
+	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	require.NoError(t, err)
+	lookup := f.Store.WebMemberPolicyLookup(ws, 99)
+	kb, err := lookup.GetKnowledgeBaseByIDOnly(ctx, "public-kb")
+	require.NoError(t, err)
+	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, lookup, nil, rows)
+	require.NoError(t, err)
+	member, err := access.NewWebMemberTextTarget(ctx, scope, kb, f.Store)
+	require.NoError(t, err)
+	shares := NewKBShareService(repository.NewKBShareRepository(f.DB), repository.NewOrganizationRepository(f.DB),
+		repository.NewKnowledgeBaseRepository(f.DB), rows, repository.NewChunkRepository(f.DB), nil)
+	grant, err := access.ResolveWebSharedRead(ctx, ws, 1, kb, f.Store.WebSharedPolicyLookup(), shares, nil)
+	require.NoError(t, err)
+	shared, err := grant.TextTarget(ctx, f.Store)
+	require.NoError(t, err)
+	for _, target := range []*access.WebTextTarget{member, shared} {
+		read, err := target.ParsedDocumentContext(ctx, "public-doc")
+		require.NoError(t, err)
+		row, err := rows.GetKnowledgeByIDOnly(read, "public-doc")
+		require.NoError(t, err)
+		require.Equal(t, "public-doc", row.ID)
+		require.Equal(t, types.CallerFromContext(ctx), types.CallerFromContext(read))
+		require.Nil(t, read.Value(types.KBGrantsContextKey))
+		read = context.WithValue(read, exactPublishedFileKey{}, &exactPublishedFileSnapshot{
+			knowledge: "public-doc", filename: "secret.docx", data: []byte("raw secret"),
+		})
+		file, _, err := (&knowledgeService{}).GetKnowledgeFile(read, "public-doc")
+		require.ErrorIs(t, err, types.ErrExactDocumentScope)
+		require.Nil(t, file)
+	}
+}

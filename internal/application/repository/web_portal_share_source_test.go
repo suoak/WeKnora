@@ -22,7 +22,8 @@ func TestWebSharedSourceFactsIntersectTheSameLiveOrganizationAndAuthor(t *testin
 				`CREATE TABLE kb_shares(id text,knowledge_base_id text,organization_id text,source_tenant_id bigint,
 shared_by_user_id text,permission text,deleted_at datetime)`,
 				`INSERT INTO organizations VALUES('org',NULL),('unrelated',NULL)`,
-				`INSERT INTO organization_tenant_members VALUES('org',99,'admin'),('org',1,'viewer'),('unrelated',99,'admin')`,
+				`INSERT INTO organization_tenant_members
+VALUES('org',99,'admin'),('org',1,'viewer'),('unrelated',99,'admin')`,
 				`INSERT INTO tenant_members(tenant_id,user_id,status,role) VALUES(99,'A','active','admin')`,
 				`INSERT INTO kb_shares VALUES('share','public-kb','org',99,'A','viewer',NULL)`,
 			} {
