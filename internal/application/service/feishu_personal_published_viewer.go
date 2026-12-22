@@ -29,6 +29,33 @@ func (p *PersonalRecovery) checkExactPublishedViewer(
 	receipt types.PersonalExactReceipt,
 ) (*types.KnowledgeBase, error) {
 	caller := types.CallerFromContext(ctx)
+	if parsed, err := access.CheckWebPortalParsedDocument(ctx, receipt.TenantID, receipt.KnowledgeBaseID, receipt.KnowledgeID); parsed {
+		if err != nil {
+			return nil, err
+		}
+		// Public text admission does not create a generic member/KB grant.
+		// Private ownership and the authoritative KB binding remain checked.
+		kb, err := p.loadAuthorizationKB(ctx, receipt.KnowledgeBaseID)
+		if err != nil {
+			return nil, err
+		}
+		if kb.TenantID != receipt.TenantID || kb.IsTemporary || kb.DeletedAt.Valid ||
+			kb.PrivateOwnerID != "" && kb.PrivateOwnerID != caller.UserID {
+			return nil, access.ErrForbidden
+		}
+		var active bool
+		err = p.service.db.WithContext(ctx).Raw(`SELECT
+EXISTS(SELECT 1 FROM tenants WHERE id=? AND status='active' AND deleted_at IS NULL) AND
+EXISTS(SELECT 1 FROM tenants WHERE id=? AND status='active' AND deleted_at IS NULL)`,
+			caller.TenantID, receipt.TenantID).Scan(&active).Error
+		if err != nil {
+			return nil, err
+		}
+		if !active {
+			return nil, access.ErrForbidden
+		}
+		return kb, nil
+	}
 	// Match authentication's existing cross-workspace administrator role.
 	// It is a live account property and never creates a membership or widens
 	// an API key. A private KB and the canonical KB grant are still checked.

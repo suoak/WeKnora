@@ -48,7 +48,11 @@ func (p *PersonalRecovery) exactPublishedReadContext(ctx context.Context, knowle
 	}
 	keyScope, keyed := types.TenantAPIKeyScopeFromContext(ctx)
 	receiptID := rows[0].ID
-	file := &exactPublishedFileSnapshot{knowledge: knowledgeID}
+	parsedOnly := access.WebPortalParsedReadPresent(ctx)
+	var file *exactPublishedFileSnapshot
+	if !parsedOnly {
+		file = &exactPublishedFileSnapshot{knowledge: knowledgeID}
+	}
 	live := func(current context.Context) error {
 		localStarted := time.Now()
 		if tenant, ok := types.TenantIDFromContext(current); !ok || tenant != receipt.TenantID {
@@ -93,9 +97,11 @@ func (p *PersonalRecovery) exactPublishedReadContext(ctx context.Context, knowle
 		if receiptErr != nil {
 			return receiptErr
 		}
-		file.mu.Lock()
-		file.filename, file.data = source.filename, source.file
-		file.mu.Unlock()
+		if file != nil {
+			file.mu.Lock()
+			file.filename, file.data = source.filename, source.file
+			file.mu.Unlock()
+		}
 		return nil
 	}
 	// Issue the ordinary canonical KB grant for downstream repository checks;
@@ -104,11 +110,17 @@ func (p *PersonalRecovery) exactPublishedReadContext(ctx context.Context, knowle
 	if err != nil {
 		return ctx, err
 	}
-	grant, err := access.ResolveKB(ctx, access.KBRequest{Caller: caller}, kb, types.OrgRoleViewer, p.shares, nil)
-	if err != nil {
-		return ctx, err
+	if parsedOnly {
+		if _, err := access.CheckWebPortalParsedDocument(ctx, receipt.TenantID, kb.ID, knowledgeID); err != nil {
+			return ctx, err
+		}
+	} else {
+		grant, err := access.ResolveKB(ctx, access.KBRequest{Caller: caller}, kb, types.OrgRoleViewer, p.shares, nil)
+		if err != nil {
+			return ctx, err
+		}
+		ctx = types.WithExecutionTenant(grant.Context(ctx), receipt.TenantID)
 	}
-	ctx = types.WithExecutionTenant(grant.Context(ctx), receipt.TenantID)
 	guarded, err := types.WithExactPublishedDocumentRead(ctx, receiptID, types.ExactDocumentScope{
 		TenantID: receipt.TenantID, KnowledgeID: knowledgeID, KBID: kb.ID, Read: live,
 	})
@@ -117,6 +129,9 @@ func (p *PersonalRecovery) exactPublishedReadContext(ctx context.Context, knowle
 	}
 	if err = access.RetainExactPublishedReadOutput(guarded); err != nil {
 		return ctx, err
+	}
+	if parsedOnly {
+		return context.WithValue(guarded, exactPublishedFileKey{}, (*exactPublishedFileSnapshot)(nil)), nil
 	}
 	return context.WithValue(guarded, exactPublishedFileKey{}, file), nil
 }

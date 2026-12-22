@@ -17,6 +17,9 @@ func (s *knowledgeService) exactPublicKnowledgeFile(
 	ctx context.Context,
 	id string,
 ) (io.ReadCloser, string, bool, error) {
+	if access.WebPortalParsedReadPresent(ctx) {
+		return nil, "", true, types.ErrExactDocumentScope
+	}
 	read := ctx
 	_, _, knowledge, _, exact := types.ExactPublishedDocumentIdentity(ctx)
 	if exact && knowledge != id {

@@ -57,28 +57,27 @@ func (p *PersonalRecovery) indexedLocalReadContext(
 		principal.ID != caller.UserID {
 		return ctx, true, access.ErrUnauthorized
 	}
-	view := types.PersonalExactReceipt{TenantID: header.TenantID, KnowledgeBaseID: header.KnowledgeBaseID}
+	view := types.PersonalExactReceipt{TenantID: header.TenantID, KnowledgeBaseID: header.KnowledgeBaseID, KnowledgeID: id}
 	kb, err := p.checkExactPublishedViewer(ctx, view)
 	if err != nil {
 		return ctx, true, err
 	}
-	grant, err := access.ResolveKB(
-		ctx,
-		access.KBRequest{Caller: caller},
-		kb,
-		types.OrgRoleViewer,
-		p.shares,
-		nil,
-	)
-	if err != nil {
-		return ctx, true, err
+	parsedOnly := access.WebPortalParsedReadPresent(ctx)
+	if !parsedOnly {
+		grant, err := access.ResolveKB(ctx, access.KBRequest{Caller: caller}, kb, types.OrgRoleViewer, p.shares, nil)
+		if err != nil {
+			return ctx, true, err
+		}
+		ctx = types.WithExecutionTenant(grant.Context(ctx), header.TenantID)
 	}
-	ctx = types.WithExecutionTenant(grant.Context(ctx), header.TenantID)
 	initial, data, err := p.loadIndexedLocalPublication(ctx, id, view)
 	if err != nil {
 		return ctx, true, err
 	}
-	file := &exactPublishedFileSnapshot{knowledge: id, filename: initial.FileName, data: data}
+	var file *exactPublishedFileSnapshot
+	if !parsedOnly {
+		file = &exactPublishedFileSnapshot{knowledge: id, filename: initial.FileName, data: data}
+	}
 	key, keyed := types.TenantAPIKeyScopeFromContext(ctx)
 	live := func(current context.Context) error {
 		active, valid := types.TenantIDFromContext(current)
@@ -100,9 +99,11 @@ func (p *PersonalRecovery) indexedLocalReadContext(
 		if !reflect.DeepEqual(initial, actual) {
 			return errPersonalExactDocument
 		}
-		file.mu.Lock()
-		file.data = bytes
-		file.mu.Unlock()
+		if file != nil {
+			file.mu.Lock()
+			file.data = bytes
+			file.mu.Unlock()
+		}
 		return nil
 	}
 	guarded, err := types.WithExactPublishedDocumentRead(ctx, int64(initial.ID), types.ExactDocumentScope{
@@ -113,6 +114,9 @@ func (p *PersonalRecovery) indexedLocalReadContext(
 	}
 	if err = access.RetainExactPublishedReadOutput(guarded); err != nil {
 		return ctx, true, err
+	}
+	if parsedOnly {
+		return context.WithValue(guarded, exactPublishedFileKey{}, (*exactPublishedFileSnapshot)(nil)), true, nil
 	}
 	return context.WithValue(guarded, exactPublishedFileKey{}, file), true, nil
 }
