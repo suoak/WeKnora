@@ -315,9 +315,39 @@ func execNamed(args []any) []driver.NamedValue {
 	}
 	named := make([]driver.NamedValue, len(args))
 	for i, a := range args {
-		named[i] = driver.NamedValue{Ordinal: i + 1, Value: a}
+		named[i] = driver.NamedValue{Ordinal: i + 1, Value: normalizeDriverArg(a)}
 	}
 	return named
+}
+
+// normalizeDriverArg converts our compiled bind values (int, int64, float64,
+// string, bool) into driver.Value types accepted by go-sql-driver, without
+// any float conversion for integers.
+func normalizeDriverArg(v any) driver.Value {
+	switch x := v.(type) {
+	case nil, int64, float64, bool, []byte, string, time.Time:
+		return x
+	case int:
+		return int64(x)
+	case int32:
+		return int64(x)
+	case int16:
+		return int64(x)
+	case int8:
+		return int64(x)
+	case uint:
+		return uint64(x)
+	case uint32:
+		return uint64(x)
+	case uint16:
+		return uint64(x)
+	case uint8:
+		return int64(x)
+	case float32:
+		return float64(x)
+	default:
+		return x
+	}
 }
 
 type mysqlExecSession struct {
