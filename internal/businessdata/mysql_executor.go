@@ -1003,21 +1003,35 @@ func (p *MySQLSessionProvider) observeWithReservation(
 	if secret.Username == "" || secret.Generation != endpoint.Generation {
 		return true, codeError(CodeSourceUnavailable)
 	}
-	p.mu.Lock()
-	if p.closed {
+	// Acquire the single controlled observer slot, waiting a bounded time
+	// (never unbounded; the observer context carries its own <=750ms
+	// deadline). The slot is reserved outside execution capacity so waiting
+	// here cannot deadlock against an execution permit holder.
+	for {
+		p.mu.Lock()
+		if p.closed {
+			p.mu.Unlock()
+			return true, codeError(CodeSourceUnavailable)
+		}
+		st, ok := p.sources[endpoint.SourceID]
+		if !ok {
+			st = &mysqlSourceState{}
+			p.sources[endpoint.SourceID] = st
+		}
+		if p.reserveControlLocked(st) {
+			p.mu.Unlock()
+			break
+		}
 		p.mu.Unlock()
-		return true, codeError(CodeSourceUnavailable)
+		if ctx.Err() != nil {
+			return true, codeError(CodeSourceUnavailable)
+		}
+		select {
+		case <-ctx.Done():
+			return true, codeError(CodeSourceUnavailable)
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
-	st, ok := p.sources[endpoint.SourceID]
-	if !ok {
-		st = &mysqlSourceState{}
-		p.sources[endpoint.SourceID] = st
-	}
-	if !p.reserveControlLocked(st) {
-		p.mu.Unlock()
-		return true, codeError(CodeSourceUnavailable)
-	}
-	p.mu.Unlock()
 	defer p.releaseControlSlot(endpoint.SourceID)
 
 	conn, err := p.dial(ctx, endpoint, secret)
