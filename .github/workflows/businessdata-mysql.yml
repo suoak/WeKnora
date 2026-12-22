@@ -69,7 +69,7 @@ jobs:
           CREATE USER IF NOT EXISTS 'synth_readonly'@'%' IDENTIFIED WITH mysql_native_password BY 'synthetic-readonly-password';
           CREATE USER IF NOT EXISTS 'synth_observer'@'%' IDENTIFIED WITH mysql_native_password BY 'synthetic-observer-password';
           GRANT SELECT ON synth_business_data.* TO 'synth_readonly'@'%';
-          GRANT SELECT ON synth_business_data.* TO 'synth_observer'@'%';
+          GRANT ALL PRIVILEGES ON synth_business_data.* TO 'synth_observer'@'%';
           GRANT PROCESS ON *.* TO 'synth_observer'@'%';
           FLUSH PRIVILEGES;
           SQL
