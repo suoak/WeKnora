@@ -2921,7 +2921,7 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"success":  true,
-			"data":     knowledges,
+			"data":     projectKnowledgeSearchContentTimes(ctx, h.kgService, knowledges),
 			"has_more": hasMore,
 			"total":    total,
 		})
@@ -2946,7 +2946,7 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"success":  true,
-			"data":     knowledges,
+			"data":     projectKnowledgeSearchContentTimes(ctx, h.kgService, knowledges),
 			"has_more": hasMore,
 			"total":    total,
 		})
@@ -2973,7 +2973,10 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 			_ = c.Error(errors.NewInternalServerError("Failed to search knowledge"))
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": rows, "has_more": more, "total": total})
+		c.JSON(http.StatusOK, gin.H{
+			"success": true, "data": projectKnowledgeSearchContentTimes(ctx, h.kgService, rows),
+			"has_more": more, "total": total,
+		})
 		return
 	}
 
@@ -2987,10 +2990,31 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":  true,
-		"data":     knowledges,
+		"data":     projectKnowledgeSearchContentTimes(ctx, h.kgService, knowledges),
 		"has_more": hasMore,
 		"total":    total,
 	})
+}
+
+type knowledgeSearchContentTimeProjector interface {
+	ProjectKnowledgeSearchContentTimes(context.Context, []*types.Knowledge) ([]*types.KnowledgeSearchResult, error)
+}
+
+// projectKnowledgeSearchContentTimes wraps final authorized filename rows in
+// a presentation DTO only when the concrete service exposes the optional
+// narrow reader. Existing stubs without it keep their exact prior response.
+func projectKnowledgeSearchContentTimes(
+	ctx context.Context, svc interfaces.KnowledgeService, rows []*types.Knowledge,
+) interface{} {
+	projector, ok := svc.(knowledgeSearchContentTimeProjector)
+	if !ok || projector == nil || len(rows) == 0 {
+		return rows
+	}
+	projected, err := projector.ProjectKnowledgeSearchContentTimes(ctx, rows)
+	if err != nil || projected == nil {
+		return rows
+	}
+	return projected
 }
 
 // MoveKnowledgeRequest defines the request for moving knowledge items
