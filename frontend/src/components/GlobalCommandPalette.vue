@@ -227,7 +227,7 @@ const scopeDismissed = ref(false) // user clicked ✕, remember for this session
 const {
   query, loading, hasSearched, searchFailures, retrySearch, partial, hasMoreFiles,
   fileGroups, messageGroups, kbMatches,
-  knowledgeBases,
+  knowledgeBases, knowledgeScopeReady,
   agentMatches, sessionMatches,
   totalChunks, totalMessages,
   clearResults,
@@ -680,9 +680,13 @@ const onDialogOpened = () => {
 }
 
 // Keep the scope chip name synced as KB metadata loads or renames.
-watch(knowledgeBases, (list) => {
+watch([knowledgeBases, knowledgeScopeReady, () => activeKbScope.value?.id], ([list, ready]) => {
   if (!activeKbScope.value) return
   const match = list.find((k) => k.id === activeKbScope.value!.id)
+  if (ready && !match) {
+    activeKbScope.value = null
+    return
+  }
   if (match && match.name !== activeKbScope.value.name) {
     activeKbScope.value = { id: match.id, name: match.name }
   }
@@ -690,10 +694,12 @@ watch(knowledgeBases, (list) => {
 
 // Switching identity or workspace invalidates any active KB scope chip and selection.
 watch(
-  () => [authStore.user?.id, authStore.effectiveTenantId] as const,
+  [() => authStore.user?.id, () => authStore.effectiveTenantId, () => authStore.isLoggedIn],
   () => {
     activeKbScope.value = null
     selectedKey.value = null
+    sourceTarget.value = null
+    settingsVisible.value = false
   },
   { flush: 'sync' },
 )

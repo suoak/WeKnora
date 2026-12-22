@@ -43,12 +43,14 @@ async function setup(t: TestContext, options: {
   const knowledgeRequests: Request[] = []
   const messageRequests: Request[] = []
   const errors = t.mock.method(console, 'error', () => {})
-  const resources = {
-    ensureKnowledgeBases: t.mock.fn(() => kbs.promise),
+  const resources = vue.reactive({
+    knowledgeBasesStatus: { generation: 0, valid: false, error: null },
+    agentsStatus: { generation: 0, valid: false, error: null },
+    ensureKnowledgeBases: t.mock.fn(async () => { await kbs.promise; resources.knowledgeBasesStatus.valid = true }),
     rawKnowledgeBases: [{ id: 'kb-a', name: 'Library A' }, { id: 'kb-b', name: 'Library B' }],
-    ensureAgents: t.mock.fn(() => agentList.promise),
+    ensureAgents: t.mock.fn(async () => { await agentList.promise; resources.agentsStatus.valid = true }),
     agents: [{ id: 'agent-a', name: 'Assistant', is_builtin: false }],
-  }
+  })
   const mod = f.evaluate(source, {
     vue,
     '@/api/knowledge-base': {
@@ -66,8 +68,8 @@ async function setup(t: TestContext, options: {
         return request.promise
       },
     },
-    '@/stores/auth': { useAuthStore: () => ({ user: { id: 'user-a' }, effectiveTenantId: 'tenant-a' }) },
-    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [], fetchSharedKnowledgeBases: async () => [], fetchSharedAgents: async () => [] }) },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 'user-a' }, effectiveTenantId: 'tenant-a', isLoggedIn: true }) },
+    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [], sharedKnowledgeBasesStatus: { generation: 0, valid: true, error: null }, sharedAgentsStatus: { generation: 0, valid: true, error: null }, fetchSharedKnowledgeBases: async () => [], fetchSharedAgents: async () => [] }) },
     '@/stores/chatResources': { useChatResourcesStore: () => resources },
     '@/stores/menu': { useMenuStore: () => ({ menuArr: [] }) },
   })

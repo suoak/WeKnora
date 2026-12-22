@@ -25,6 +25,7 @@ async function setup(t: TestContext, options: { noKbs?: boolean; discoveryFails?
   const knowledge: Array<ReturnType<typeof deferred<Reply>> & { query: string }> = []
   const messages: Array<ReturnType<typeof deferred<Reply>> & { query: string }> = []
   t.mock.method(console, 'error', () => {})
+  const kbStatus = vue.reactive({ generation: 0, valid: false, error: null })
   const mod = f.evaluate(source, {
     vue,
     '@/api/knowledge-base': { searchKnowledge: async () => { if (options.fileReply instanceof Error) throw options.fileReply; return options.fileReply ?? { success: true, data: [] } }, knowledgeSemanticSearch(params: { query: string }) {
@@ -38,11 +39,12 @@ async function setup(t: TestContext, options: { noKbs?: boolean; discoveryFails?
       return request.promise
     } },
     '@/stores/chatResources': { useChatResourcesStore: () => ({
-      async ensureKnowledgeBases() { discoveries++; if (discoveryFails) throw new Error('Unavailable') },
+      knowledgeBasesStatus: kbStatus, agentsStatus: { generation: 0, valid: false, error: null },
+      async ensureKnowledgeBases() { discoveries++; if (discoveryFails) throw new Error('Unavailable'); kbStatus.valid = true },
       rawKnowledgeBases: options.noKbs ? [] : [{ id: 'kb', name: 'Library' }],
     }) },
-    '@/stores/auth': { useAuthStore: () => ({ user: { id: 'user-a' }, effectiveTenantId: 'tenant-a' }) },
-    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [], fetchSharedKnowledgeBases: async () => [], fetchSharedAgents: async () => [] }) },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 'user-a' }, effectiveTenantId: 'tenant-a', isLoggedIn: true }) },
+    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [], sharedKnowledgeBasesStatus: { generation: 0, valid: true, error: null }, sharedAgentsStatus: { generation: 0, valid: true, error: null }, fetchSharedKnowledgeBases: async () => [], fetchSharedAgents: async () => [] }) },
     '@/stores/menu': { useMenuStore: () => ({ menuArr: [] }) },
   })
   const mounted = f.mount({ setup: () => mod.useCmdkSearch({ agentsEnabled: () => false, lockedKbIds: () => scope.value }) })
