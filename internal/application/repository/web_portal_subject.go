@@ -17,6 +17,18 @@ import (
 func (r *EnterpriseAccessRepository) LoadWebDocumentReadSnapshot(
 	ctx context.Context, target *access.WebTextTarget, document string,
 ) (*types.EnterpriseReadSnapshot, error) {
+	facts, err := r.LoadWebDocumentReadFacts(ctx, target, document)
+	if err != nil {
+		return nil, err
+	}
+	return facts.Snapshot, nil
+}
+
+// LoadWebDocumentReadFacts keeps explicit subject grants in the same owned
+// transaction as their canonical document/policy/version facts.
+func (r *EnterpriseAccessRepository) LoadWebDocumentReadFacts(
+	ctx context.Context, target *access.WebTextTarget, document string,
+) (*access.WebDocumentReadFacts, error) {
 	if document == "" || target == nil {
 		return nil, access.ErrForbidden
 	}
@@ -27,6 +39,10 @@ func (r *EnterpriseAccessRepository) LoadWebDocumentReadSnapshot(
 	d := target.Descriptor()
 	user := types.CallerFromContext(ctx).UserID
 	snapshot := &types.EnterpriseReadSnapshot{UserID: user, TenantID: d.TenantID, KBID: d.ID}
+	facts := &access.WebDocumentReadFacts{
+		Snapshot: snapshot,
+		Subjects: map[types.DocumentOperation]*types.DocumentSubjectGrant{},
+	}
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := types.CheckPrivateKBRead(tx, "", d.ID); err != nil {
 			return err
@@ -86,7 +102,28 @@ func (r *EnterpriseAccessRepository) LoadWebDocumentReadSnapshot(
 			return err
 		}
 		if !reflect.DeepEqual(snapshot.Documents[0].EnterprisePolicy, types.EnterprisePolicy{}) {
-			return populateDocumentSnapshotVersions(tx, snapshot.Documents, nil, true, 512, false)
+			if err = populateDocumentSnapshotVersions(tx, snapshot.Documents, nil, true, 512, false); err != nil {
+				return err
+			}
+			for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
+				var rows []*types.DocumentSubjectGrant
+				q, material, err := prepareNativeEnabledMaterial(tx.Table("document_subject_grants").
+					Select("knowledge_id,user_id,operation,state,revision,resource_version").
+					Where("knowledge_id=? AND user_id=? AND operation=?", document, user, operation).
+					Limit(2), types.NativeEnabledSubjectGrant)
+				if err != nil {
+					return err
+				}
+				if err = material.finish(q.Find(&rows)); err != nil {
+					return err
+				}
+				if len(rows) > 1 {
+					return access.ErrForbidden
+				}
+				if len(rows) == 1 {
+					facts.Subjects[operation] = rows[0]
+				}
+			}
 		}
 		return nil
 	}, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -96,5 +133,5 @@ func (r *EnterpriseAccessRepository) LoadWebDocumentReadSnapshot(
 	if err = target.CheckStore(ctx, r); err != nil {
 		return nil, err
 	}
-	return snapshot, nil
+	return facts, nil
 }

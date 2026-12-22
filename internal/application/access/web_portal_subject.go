@@ -19,6 +19,24 @@ type webTextRestrictedBase struct {
 type webExactSubjectStore struct {
 	DocumentPolicyStore
 	snapshot *types.EnterpriseReadSnapshot
+	subjects map[types.DocumentOperation]*types.DocumentSubjectGrant
+}
+
+// WebDocumentReadFacts holds one transaction's exact document/policy/version
+// and read/search subject facts. It is not a complete aggregate or a grant.
+type WebDocumentReadFacts struct {
+	Snapshot *types.EnterpriseReadSnapshot
+	Subjects map[types.DocumentOperation]*types.DocumentSubjectGrant
+}
+
+func (s webExactSubjectStore) LoadDocumentSubjectGrant(_ context.Context, document, user string,
+	operation types.DocumentOperation,
+) (*types.DocumentSubjectGrant, error) {
+	if s.snapshot == nil || user != s.snapshot.UserID || len(s.snapshot.Documents) != 1 ||
+		s.snapshot.Documents[0].ID != document {
+		return nil, ErrForbidden
+	}
+	return s.subjects[operation], nil
 }
 
 func (s webExactSubjectStore) LoadDocumentReadSnapshot(_ context.Context, user string, key uint64,
@@ -55,18 +73,22 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 	ctx = WithoutPortalSnapshotReads(ctx)
 	user := types.CallerFromContext(ctx).UserID
 	loader, ok := t.store.(interface {
-		LoadWebDocumentReadSnapshot(context.Context, *WebTextTarget, string) (*types.EnterpriseReadSnapshot, error)
+		LoadWebDocumentReadFacts(context.Context, *WebTextTarget, string) (*WebDocumentReadFacts, error)
 	})
 	if !ok {
 		return ErrForbidden
 	}
-	snapshot, err := loader.LoadWebDocumentReadSnapshot(ctx, t, document)
+	facts, err := loader.LoadWebDocumentReadFacts(ctx, t, document)
 	if err != nil {
 		return err
 	}
+	if facts == nil {
+		return ErrForbidden
+	}
+	snapshot := facts.Snapshot
 	if snapshot == nil || !snapshot.UserActive || snapshot.UserID != user || !snapshot.TenantActive ||
 		snapshot.TenantID != t.descriptor.TenantID || snapshot.KBID != t.descriptor.ID || snapshot.KBTemporary ||
-		snapshot.KBType != "document" {
+		snapshot.KBType != "document" || len(snapshot.Documents) != 1 {
 		return ErrForbidden
 	}
 	for _, state := range snapshot.Documents {
@@ -80,7 +102,7 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 			return ErrForbidden
 		}
 		if !reflect.DeepEqual(state.EnterprisePolicy, types.EnterprisePolicy{}) {
-			store := webExactSubjectStore{DocumentPolicyStore: t.store, snapshot: snapshot}
+			store := webExactSubjectStore{DocumentPolicyStore: t.store, snapshot: snapshot, subjects: facts.Subjects}
 			reader := NewDocumentReader(true, store, &webTextRestrictedBase{target: t, document: document}, nil)
 			for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
 				if _, err := reader.Authorize(ctx, t.descriptor.ID, document, operation); err != nil {

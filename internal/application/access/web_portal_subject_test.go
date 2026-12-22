@@ -14,12 +14,32 @@ type webSubjectStore struct {
 	grants map[types.DocumentOperation]*types.DocumentSubjectGrant
 }
 
-func (s *webSubjectStore) LoadDocumentSubjectGrant(_ context.Context, document, user string,
+func (s *webSubjectStore) LoadWebDocumentReadFacts(ctx context.Context, target *WebTextTarget,
+	document string,
+) (*WebDocumentReadFacts, error) {
+	snapshot, err := s.LoadWebDocumentReadSnapshot(ctx, target, document)
+	if err != nil {
+		return nil, err
+	}
+	facts := &WebDocumentReadFacts{
+		Snapshot: snapshot,
+		Subjects: map[types.DocumentOperation]*types.DocumentSubjectGrant{},
+	}
+	for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
+		facts.Subjects[operation], err = s.LoadDocumentSubjectGrant(ctx, document, snapshot.UserID, operation)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return facts, nil
+}
+
+func (s *webSubjectStore) LoadDocumentSubjectGrant(_ context.Context, _, _ string,
 	operation types.DocumentOperation,
 ) (*types.DocumentSubjectGrant, error) {
 	if grant := s.grants[operation]; grant != nil {
-		copy := *grant
-		return &copy, nil
+		cloned := *grant
+		return &cloned, nil
 	}
 	return &types.DocumentSubjectGrant{}, nil
 }

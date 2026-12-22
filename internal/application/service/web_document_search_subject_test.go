@@ -104,3 +104,44 @@ func TestWebDocumentExactSubjectProjectionExceedsAggregateCapWithConstantQueries
 	require.NoError(t, db.Exec("UPDATE knowledges SET knowledge_base_id='unknown-kb' WHERE id='large-2049'").Error)
 	require.Error(t, target.CheckDocumentID(ctx, "large-2049"), "fresh exact owner binding rejects moves")
 }
+
+func TestWebDocumentSubjectFactsUseBothOperationsAndRevokeDuringClockIO(t *testing.T) {
+	f, a, counted := newWebClockFixture(t)
+	ctx := fixture.Web("A", 1)
+	require.NoError(
+		t,
+		f.DB.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'viewer','active')").Error,
+	)
+	targets, _, err := a.resolve(ctx, WebDocumentSearchRequest{Scope: "current_kb", KBID: "private-kb"})
+	require.NoError(t, err)
+	require.Len(t, targets, 1)
+	target := targets[0].grant
+	require.Error(t, target.CheckDocumentID(ctx, "sensitive"))
+	facts, err := f.Store.LoadWebDocumentReadFacts(ctx, target, "sensitive")
+	require.NoError(t, err)
+	version := facts.Snapshot.Documents[0].CurrentVersion
+	for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
+		_, err := f.Store.ChangeDocumentSubjectGrant(ctx, types.DocumentGrantChange{
+			DocumentSubjectGrant: types.DocumentSubjectGrant{
+				KnowledgeID: "sensitive", UserID: "A", Operation: operation,
+				State: "approved", Revision: 0, ResourceVersion: version,
+			},
+			ActorID: "reviewer", Reason: "synthetic exact operation grant",
+		})
+		require.NoError(t, err)
+	}
+	require.NoError(t, target.CheckDocumentID(ctx, "sensitive"))
+	row, _, err := a.document(ctx, target, "sensitive")
+	require.NoError(t, err)
+	config, err := f.Store.LoadWebRetrievalConfig(ctx, target)
+	require.NoError(t, err)
+	hit, err := a.hit(ctx, target, config, row, nil, "")
+	require.NoError(t, err)
+	counted.after = func() {
+		require.NoError(t, f.DB.Exec(`UPDATE document_subject_grants SET state='revoked'
+WHERE knowledge_id='sensitive' AND user_id='A' AND operation='search'`).Error)
+	}
+	out, reasons := a.projectContentTimes(ctx, []WebDocumentHit{hit})
+	require.Empty(t, out, "a revoked search grant discards both the document and its clock")
+	require.Contains(t, reasons, "revoked_or_changed")
+}

@@ -40,6 +40,13 @@ type fakeWebPortalStore struct {
 
 func (s *fakeWebPortalStore) WebTextReadNamespace() any { return s }
 
+func (s *fakeWebPortalStore) LoadWebDocumentReadFacts(ctx context.Context, target *WebTextTarget,
+	document string,
+) (*WebDocumentReadFacts, error) {
+	snapshot, err := s.LoadWebDocumentReadSnapshot(ctx, target, document)
+	return &WebDocumentReadFacts{Snapshot: snapshot}, err
+}
+
 func (s *fakeWebPortalStore) LoadWebDocumentReadSnapshot(_ context.Context, target *WebTextTarget,
 	document string,
 ) (*types.EnterpriseReadSnapshot, error) {
