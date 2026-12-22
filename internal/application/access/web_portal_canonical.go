@@ -9,6 +9,12 @@ import (
 
 type webTextCanonicalKey struct{}
 
+// WebTextCanonicalBindingRequired is a restriction on member/shared text
+// contexts. It never issues a profile or authenticates a retrieval engine.
+func WebTextCanonicalBindingRequired(ctx context.Context) bool {
+	return ctx != nil && ctx.Value(webTextTargetKey{}) != nil
+}
+
 // WebTextCanonicalProfile is issued only at a native driver boundary for a
 // live member/shared target and that driver's exact policy-store namespace.
 // Its zero value grants nothing. Public and MCP grants cannot mint this type.

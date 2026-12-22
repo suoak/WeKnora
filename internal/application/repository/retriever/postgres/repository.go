@@ -335,11 +335,11 @@ func (g *pgRepository) keywordsRetrieve(
 	ctx context.Context, params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
 	var guardErr error
-	ctx, guardErr = access.BindWebTextCanonicalProfile(ctx, g.db.Config)
-	if guardErr != nil {
-		return nil, guardErr
+	if access.WebTextCanonicalBindingRequired(ctx) {
+		ctx, params, guardErr = g.PrepareWebTextRetrieval(ctx, params)
+	} else {
+		params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
 	}
-	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
 	if guardErr != nil {
 		return nil, guardErr
 	}
@@ -418,7 +418,17 @@ func (g *pgRepository) keywordsRetrieve(
 		contentProjection = portalCanonicalTextProjection() + " AS content"
 	}
 	query := g.db.WithContext(ctx)
-	columns := []string{"paradedb.score(id) as score", "id", contentProjection, "source_id", "source_type", "chunk_id", "knowledge_id", "knowledge_base_id", "tag_id"}
+	columns := []string{
+		"paradedb.score(id) as score",
+		"id",
+		contentProjection,
+		"source_id",
+		"source_type",
+		"chunk_id",
+		"knowledge_id",
+		"knowledge_base_id",
+		"tag_id",
+	}
 	var err error
 	bm25Done := perftrace.Measure(ctx, perftrace.BM25SQL)
 	if portalProtected && bulkPortalVector(ctx) {
@@ -510,15 +520,16 @@ func (g *pgRepository) vectorRetrieve(
 	ctx context.Context, params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
 	var guardErr error
-	ctx, guardErr = access.BindWebTextCanonicalProfile(ctx, g.db.Config)
+	if access.WebTextCanonicalBindingRequired(ctx) {
+		ctx, params, guardErr = g.PrepareWebTextRetrieval(ctx, params)
+	} else {
+		params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
+	}
 	if guardErr != nil {
 		return nil, guardErr
 	}
-	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
-	if guardErr != nil {
-		return nil, guardErr
-	}
-	if _, protected := access.PortalRetrievalTenant(ctx); protected && (len(params.Embedding) == 0 || len(params.Embedding) > 4096) {
+	if _, protected := access.PortalRetrievalTenant(ctx); protected &&
+		(len(params.Embedding) == 0 || len(params.Embedding) > 4096) {
 		return nil, access.ErrDocumentFilterDenied
 	}
 	logger.GetLogger(ctx).Infof("[Postgres] Vector retrieval: dim=%d, topK=%d, threshold=%.4f",

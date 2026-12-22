@@ -11,6 +11,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	pgdriver "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -378,15 +379,14 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 				Query: query, KnowledgeBaseIDs: []string{d.ID}, KnowledgeIDs: []string{id},
 				TopK: 4, RetrieverType: mode, Embedding: embedding, ExcludeGeneratedQuestionKBIDs: []string{d.ID},
 			}
-			read, e = access.BindWebTextCanonicalProfile(read, a.store.WebTextReadNamespace())
-			if e != nil {
-				notes = append(notes, "body_unavailable")
-				continue
-			}
-			params, e = access.GuardDocumentRetrieval(read, engine.EngineType(), params)
-			if e != nil {
-				notes = append(notes, "body_unavailable")
-				continue
+			if access.WebTextCanonicalBindingRequired(read) {
+				native, ok := engine.(interface {
+					WebCanonicalDriver() pgdriver.WebCanonicalRepository
+				})
+				if !ok || native.WebCanonicalDriver() == nil {
+					notes = append(notes, "body_unavailable")
+					continue
+				}
 			}
 			groups, e := engine.Retrieve(read, params)
 			if e != nil {
@@ -596,7 +596,7 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	if freshTotal != total || !reflect.DeepEqual(fresh, chunks) {
 		return nil, access.ErrForbidden
 	}
-	if err = meta.validate(bounded); err != nil {
+	if err = meta.validate(access.WithoutPortalSnapshotReads(bounded)); err != nil {
 		return nil, err
 	}
 	preview.Document = projected[0]

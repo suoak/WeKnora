@@ -11,6 +11,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	pgdriver "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	projectdb "github.com/Tencent/WeKnora/internal/database"
 	"github.com/Tencent/WeKnora/internal/testutil/feishulegacy"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -175,7 +176,8 @@ content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
 	require.NoError(t, err)
 	shared, err := sharedGrant.TextTarget(ctx, store)
 	require.NoError(t, err)
-	driver := pgdriver.NewPostgresRetrieveEngineRepository(db)
+	driver := retriever.NewKVHybridRetrieveEngine(pgdriver.NewPostgresRetrieveEngineRepository(db),
+		types.PostgresRetrieverEngineType)
 	for _, target := range []*access.WebTextTarget{member, shared} {
 		for _, kind := range []string{"url", "file_url"} {
 			id := target.Descriptor().ID + "-" + kind
@@ -206,7 +208,10 @@ content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
 				require.Equal(t, 1, count, "real native SQL must admit the canonical URL body before TopK")
 			}
 			// Reusing the target on a distinct Config cannot run a source query.
-			foreign := pgdriver.NewPostgresRetrieveEngineRepository(db.Session(&gorm.Session{}))
+			foreign := retriever.NewKVHybridRetrieveEngine(
+				pgdriver.NewPostgresRetrieveEngineRepository(db.Session(&gorm.Session{})),
+				types.PostgresRetrieverEngineType,
+			)
 			_, err = foreign.Retrieve(
 				read,
 				types.RetrieveParams{
