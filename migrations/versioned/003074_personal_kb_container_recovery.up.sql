@@ -258,7 +258,7 @@ CREATE TRIGGER kb_personal_guard_embed_channels BEFORE INSERT OR UPDATE ON embed
 -- container record. A retained or restoring personal container never admits a
 -- new active child row, and a concurrent create either commits before the
 -- trash qualification (so trash must fail closed) or waits and is rejected.
-CREATE FUNCTION protect_personal_kb_document_insert() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION protect_personal_kb_document_insert() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE locked_id TEXT; locked_deleted TIMESTAMPTZ;
 BEGIN
  -- FOR SHARE waits for any in-flight container trash/restore transaction that
@@ -279,7 +279,7 @@ BEGIN
   RAISE EXCEPTION 'personal KB container is retained or restoring' USING ERRCODE='23514';
  END IF;
  RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER kb_personal_guard_document_insert BEFORE INSERT ON knowledges
  FOR EACH ROW EXECUTE FUNCTION protect_personal_kb_document_insert();
 CREATE FUNCTION protect_personal_kb_document_parent_move() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -322,6 +322,6 @@ BEGIN
   RAISE EXCEPTION 'personal KB container is retained or restoring' USING ERRCODE='23514';
  END IF;
  RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER kb_personal_guard_document_parent_move BEFORE UPDATE OF tenant_id,knowledge_base_id ON knowledges
  FOR EACH ROW EXECUTE FUNCTION protect_personal_kb_document_parent_move();
