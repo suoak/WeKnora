@@ -12,6 +12,11 @@ export interface KnowledgeBaseExperienceItem {
   processing_count?: number
   embedding_model_id?: string
   summary_model_id?: string
+  indexing_strategy?: {
+    vector_enabled?: boolean
+    keyword_enabled?: boolean
+    wiki_enabled?: boolean
+  }
   type?: string
   editable?: boolean
   sharedWithMe?: boolean
@@ -25,13 +30,22 @@ export function isKnowledgeBaseEditable(item: KnowledgeBaseExperienceItem): bool
   return EDITABLE_PERMISSIONS.has(item.permission || '')
 }
 
+export function isKnowledgeBaseInitialized(item: KnowledgeBaseExperienceItem): boolean {
+  if (item.type === 'faq') return true
+  if (!item.summary_model_id) return false
+  const strategy = item.indexing_strategy
+  const needsEmbedding = !strategy || strategy.vector_enabled || strategy.keyword_enabled
+  if (needsEmbedding && !item.embedding_model_id) return false
+  return true
+}
+
 export function getKnowledgeBaseExperienceStatus(
   item: KnowledgeBaseExperienceItem,
 ): Exclude<KnowledgeBaseStatusFilter, 'all'> {
   if (item.is_processing || item.isProcessing || Number(item.processing_count || 0) > 0) {
     return 'processing'
   }
-  if (item.type !== 'faq' && (!item.embedding_model_id || !item.summary_model_id)) {
+  if (!isKnowledgeBaseInitialized(item)) {
     return 'setup'
   }
   return 'ready'

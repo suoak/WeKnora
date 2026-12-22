@@ -4,6 +4,7 @@ import { searchMessages, type MessageSearchGroupItem } from '@/api/chat-history'
 import { useOrganizationStore } from '@/stores/organization'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { useMenuStore } from '@/stores/menu'
+import { useAuthStore } from '@/stores/auth'
 
 export interface CmdkKb {
   id: string
@@ -91,10 +92,12 @@ export function useCmdkSearch(options: {
   const partial = ref(false)
   const hasMoreFiles = ref(false)
 
-  // All KBs the current user can see (own + shared). Loaded lazily & cached.
+  // All KBs the current user can see (own + shared). Scoped per (user, tenant)
+  // context generation and synced with authoritative store updates.
   const knowledgeBases = ref<CmdkKb[]>([])
   const kbsLoaded = ref(false)
   let kbsLoadingPromise: Promise<boolean> | null = null
+  let kbsLoadingGeneration = -1
 
   const fileGroups = ref<CmdkFileGroup[]>([])
   const messageGroups = ref<CmdkMsgGroup[]>([])
@@ -105,44 +108,107 @@ export function useCmdkSearch(options: {
   const agents = ref<CmdkAgent[]>([])
   const agentsLoaded = ref(false)
   let agentsLoadingPromise: Promise<void> | null = null
+  let agentsLoadingGeneration = -1
 
+  const authStore = useAuthStore()
+  const chatResources = useChatResourcesStore()
   const orgStore = useOrganizationStore()
   const menuStore = useMenuStore()
 
+  // Monotonic identity/tenant generation; every preload and search captures
+  // this value so late responses from an old workspace can never overwrite state.
+  let contextGeneration = 0
+  let forceContextRefresh = false
+  const contextKey = () =>
+    JSON.stringify([authStore.user?.id ?? '', authStore.effectiveTenantId ?? ''])
+
+  const isStoreResourceInvalidated = (key: 'knowledgeBases' | 'agents'): boolean =>
+    typeof chatResources.isLoaded === 'function' && !chatResources.isLoaded(key)
+
+  const syncKnowledgeBasesFromStores = () => {
+    const own: CmdkKb[] = (chatResources.rawKnowledgeBases || []).map((kb: any) => ({
+      id: String(kb.id),
+      name: kb.name || '',
+      type: kb.type,
+    }))
+    const ownIds = new Set(own.map(k => k.id))
+    const sharedList: CmdkKb[] = (orgStore.sharedKnowledgeBases || [])
+      .filter((s: any) => s?.knowledge_base != null)
+      .map((s: any) => ({
+        id: String(s.knowledge_base.id),
+        name: s.knowledge_base.name || '',
+        type: s.knowledge_base.type,
+      }))
+      .filter((k: CmdkKb) => {
+        if (ownIds.has(k.id)) return false
+        ownIds.add(k.id)
+        return true
+      })
+    knowledgeBases.value = [...own, ...sharedList]
+  }
+
+  const syncAgentsFromStores = () => {
+    const own: CmdkAgent[] = (chatResources.agents || []).map((a: any) => ({
+      id: String(a.id),
+      name: a.name || '',
+      description: a.description,
+      avatar: a.avatar,
+      isBuiltin: !!a.is_builtin,
+      source: 'own',
+    }))
+    const ownIds = new Set(own.map(a => a.id))
+    const sharedList: CmdkAgent[] = (orgStore.sharedAgents || [])
+      .filter((s: any) => s?.agent != null)
+      .map((s: any) => ({
+        id: String(s.agent.id),
+        name: s.agent.name || '',
+        description: s.agent.description,
+        avatar: s.agent.avatar,
+        isBuiltin: !!s.agent.is_builtin,
+        source: 'shared' as const,
+        orgName: s.org_name,
+      }))
+      .filter((a: CmdkAgent) => {
+        if (ownIds.has(a.id)) return false
+        ownIds.add(a.id)
+        return true
+      })
+    agents.value = [...own, ...sharedList]
+  }
+
   const ensureKbs = async (): Promise<boolean> => {
     if (disposed) return false
-    if (kbsLoaded.value) return true
-    if (kbsLoadingPromise) return kbsLoadingPromise
-    kbsLoadingPromise = (async () => {
+    const gen = contextGeneration
+    if (kbsLoaded.value && !isStoreResourceInvalidated('knowledgeBases')) {
+      syncKnowledgeBasesFromStores()
+      return true
+    }
+    if (kbsLoadingPromise && kbsLoadingGeneration === gen) return kbsLoadingPromise
+    let promise!: Promise<boolean>
+    promise = (async () => {
       try {
-        const chatResources = useChatResourcesStore()
-        await chatResources.ensureKnowledgeBases()
-        if (disposed) return false
-        const own: CmdkKb[] = chatResources.rawKnowledgeBases.map((kb: any) => ({
-          id: String(kb.id),
-          name: kb.name || '',
-          type: kb.type,
-        }))
-        const ownIds = new Set(own.map(k => k.id))
-        const sharedList: CmdkKb[] = (orgStore.sharedKnowledgeBases || [])
-          .filter((s: any) => s?.knowledge_base != null)
-          .map((s: any) => ({
-            id: String(s.knowledge_base.id),
-            name: s.knowledge_base.name || '',
-            type: s.knowledge_base.type,
-          }))
-          .filter((k: CmdkKb) => !ownIds.has(k.id))
-        knowledgeBases.value = [...own, ...sharedList]
+        await Promise.all([
+          chatResources.ensureKnowledgeBases(forceContextRefresh),
+          // The shared store loader must reject here: chatResources deliberately
+          // swallows shared failures for other consumers that can use old snapshots.
+          orgStore.fetchSharedKnowledgeBases({ force: forceContextRefresh }),
+        ])
+        if (disposed || gen !== contextGeneration) return false
+        syncKnowledgeBasesFromStores()
         kbsLoaded.value = true
         return true
       } catch (e) {
-        if (!disposed) console.error('[cmdk] failed to load knowledge bases', e)
+        if (!disposed && gen === contextGeneration) {
+          console.error('[cmdk] failed to load knowledge bases', e)
+        }
         return false
       } finally {
-        kbsLoadingPromise = null
+        if (kbsLoadingPromise === promise) kbsLoadingPromise = null
       }
     })()
-    return kbsLoadingPromise
+    kbsLoadingPromise = promise
+    kbsLoadingGeneration = gen
+    return promise
   }
 
   // Derived: KB name lookup
@@ -161,47 +227,37 @@ export function useCmdkSearch(options: {
       .slice(0, 4)
   })
 
-  // Agents (own + shared). Lazily loaded & cached; no backend search endpoint
-  // exists so we always filter client-side.
+  // Agents (own + shared). Lazily loaded & cached per context generation; no
+  // backend search endpoint exists so we always filter client-side.
   const ensureAgents = async (): Promise<void> => {
     if (disposed || options.agentsEnabled?.() === false) return
-    if (agentsLoaded.value) return
-    if (agentsLoadingPromise) return agentsLoadingPromise
-    agentsLoadingPromise = (async () => {
+    const gen = contextGeneration
+    if (agentsLoaded.value && !isStoreResourceInvalidated('agents')) {
+      syncAgentsFromStores()
+      return
+    }
+    if (agentsLoadingPromise && agentsLoadingGeneration === gen) return agentsLoadingPromise
+    let promise!: Promise<void>
+    promise = (async () => {
       try {
-        const chatResources = useChatResourcesStore()
-        await chatResources.ensureAgents()
-        if (disposed) return
-        const own: CmdkAgent[] = chatResources.agents.map((a: any) => ({
-          id: String(a.id),
-          name: a.name || '',
-          description: a.description,
-          avatar: a.avatar,
-          isBuiltin: !!a.is_builtin,
-          source: 'own',
-        }))
-        const ownIds = new Set(own.map(a => a.id))
-        const sharedList: CmdkAgent[] = (orgStore.sharedAgents || [])
-          .filter((s: any) => s?.agent != null)
-          .map((s: any) => ({
-            id: String(s.agent.id),
-            name: s.agent.name || '',
-            description: s.agent.description,
-            avatar: s.agent.avatar,
-            isBuiltin: !!s.agent.is_builtin,
-            source: 'shared' as const,
-            orgName: s.org_name,
-          }))
-          .filter((a: CmdkAgent) => !ownIds.has(a.id))
-        agents.value = [...own, ...sharedList]
+        await Promise.all([
+          chatResources.ensureAgents(forceContextRefresh),
+          orgStore.fetchSharedAgents({ force: forceContextRefresh }),
+        ])
+        if (disposed || gen !== contextGeneration) return
+        syncAgentsFromStores()
         agentsLoaded.value = true
       } catch (e) {
-        if (!disposed) console.error('[cmdk] failed to load agents', e)
+        if (!disposed && gen === contextGeneration) {
+          console.error('[cmdk] failed to load agents', e)
+        }
       } finally {
-        agentsLoadingPromise = null
+        if (agentsLoadingPromise === promise) agentsLoadingPromise = null
       }
     })()
-    return agentsLoadingPromise
+    agentsLoadingPromise = promise
+    agentsLoadingGeneration = gen
+    return promise
   }
 
   const agentMatches = computed<CmdkAgent[]>(() => {
@@ -220,7 +276,14 @@ export function useCmdkSearch(options: {
   // Sessions: no dedicated list API; we re-use whatever menuStore already has
   // cached (the sidebar already paginates them). Good enough for "jump to a
   // session I've seen recently" — not a substitute for message-content search.
+  // Sidebar snapshots may outlive the auth change by a render or a fetch.
+  // Do not expose their old session titles until the menu publishes new data.
+  const sessionContextKey = ref(contextKey())
+  watch(() => menuStore.menuArr, () => {
+    sessionContextKey.value = contextKey()
+  }, { deep: true, flush: 'sync' })
   const sessionList = computed<CmdkSessionItem[]>(() => {
+    if (sessionContextKey.value !== contextKey()) return []
     const chatMenu = (menuStore.menuArr as any[]).find((m: any) => m.path === 'creatChat')
     const children = (chatMenu?.children as any[]) || []
     return children.map((c: any) => ({
@@ -268,10 +331,11 @@ export function useCmdkSearch(options: {
     return requestSeq
   }
 
-  const isCurrent = (seq: number) => !disposed && isEnabled() && seq === requestSeq
+  const isCurrent = (seq: number, gen: number) =>
+    !disposed && isEnabled() && seq === requestSeq && gen === contextGeneration
 
-  const runSearch = async (q: string, seq: number) => {
-    if (!isCurrent(seq)) return
+  const runSearch = async (q: string, seq: number, gen: number) => {
+    if (!isCurrent(seq, gen)) return
     loading.value = true
     hasSearched.value = true
     searchFailures.value = []
@@ -288,7 +352,7 @@ export function useCmdkSearch(options: {
       knowledgeAvailable = await ensureKbs()
       kbIds = knowledgeBases.value.map(k => k.id)
     }
-    if (!isCurrent(seq)) return
+    if (!isCurrent(seq, gen)) return
 
     const knowledgePromise = !knowledgeAvailable
       ? Promise.reject(new Error('Knowledge base discovery failed'))
@@ -322,7 +386,7 @@ export function useCmdkSearch(options: {
     const [knowledgeResult, messageResult, filesResult] = await Promise.allSettled([knowledgePromise, messagesPromise, filesPromise])
 
     // Stale response guard.
-    if (!isCurrent(seq)) return
+    if (!isCurrent(seq, gen)) return
 
     if (knowledgeResult.status === 'rejected') {
       searchFailures.value.push('knowledge')
@@ -349,6 +413,7 @@ export function useCmdkSearch(options: {
           title: item.knowledge_title || item.knowledge_filename || kid,
           kbName: getKbName(item.knowledge_base_id),
           folderPath: item.knowledge_folder_path,
+          updatedAt: item.content_updated_at,
           chunks: [],
         })
       }
@@ -371,7 +436,7 @@ export function useCmdkSearch(options: {
         const existing = fmap.get(file.id)
         if (existing) {
           existing.folderPath = file.folder_path
-          existing.updatedAt = file.content_updated_at
+          existing.updatedAt = file.content_updated_at || existing.updatedAt
         } else {
           fmap.set(file.id, {
             knowledgeId: file.id, kbId: file.knowledge_base_id,
@@ -419,21 +484,105 @@ export function useCmdkSearch(options: {
     if (disposed || !isEnabled() || !trimmed || loading.value) return
     if (debounceTimer) clearTimeout(debounceTimer)
     debounceTimer = null
-    void runSearch(trimmed, ++requestSeq)
+    void runSearch(trimmed, ++requestSeq, contextGeneration)
   }
 
-  watch([query, lockedSignature, isEnabled], ([val]) => {
+  const resetContext = () => {
+    contextGeneration++
+    forceContextRefresh = true
+    kbsLoaded.value = false
+    kbsLoadingPromise = null
+    kbsLoadingGeneration = -1
+    agentsLoaded.value = false
+    agentsLoadingPromise = null
+    agentsLoadingGeneration = -1
+    knowledgeBases.value = []
+    agents.value = []
+    invalidateSearch()
+  }
+  watch(contextKey, () => {
+    resetContext()
+    queueResourceRefresh()
+  }, { flush: 'sync' })
+
+  watch(
+    [() => chatResources.rawKnowledgeBases, () => orgStore.sharedKnowledgeBases],
+    () => {
+      if (!disposed && kbsLoaded.value) {
+        syncKnowledgeBasesFromStores()
+        invalidateSearch()
+        retrySearch()
+      }
+    },
+    { deep: true },
+  )
+
+  watch(
+    [() => chatResources.agents, () => orgStore.sharedAgents],
+    () => {
+      if (!disposed && agentsLoaded.value) syncAgentsFromStores()
+    },
+    { deep: true },
+  )
+
+  let refreshQueued = false
+  const queueResourceRefresh = () => {
+    if (refreshQueued || disposed) return
+    refreshQueued = true
+    void Promise.resolve().then(() => {
+      refreshQueued = false
+      if (disposed || !isEnabled()) return
+      void ensureKbs()
+      void ensureAgents()
+      retrySearch()
+    })
+  }
+  const stopResources = chatResources.$onAction?.(({ name, args, after }) => {
+    if (name !== 'invalidate') return
+    after(() => {
+      if (args.length && !args.includes('knowledgeBases') && !args.includes('agents')) return
+      resetContext()
+      queueResourceRefresh()
+    })
+  })
+  const stopOrganizations = orgStore.$onAction?.(({ name, args, after }) => {
+    if (name !== 'invalidateOrganizationData' && name !== 'clearState') return
+    after(() => {
+      if (name !== 'clearState' && !args[0]?.sharedKnowledgeBases && !args[0]?.sharedAgents) return
+      resetContext()
+      queueResourceRefresh()
+    })
+  })
+
+  watch(isEnabled, (nowEnabled, wasEnabled) => {
+    if (!nowEnabled || wasEnabled || disposed) return
+    if (!kbsLoaded.value || isStoreResourceInvalidated('knowledgeBases')) {
+      void ensureKbs()
+    }
+    if (
+      options.agentsEnabled?.() !== false &&
+      (!agentsLoaded.value || isStoreResourceInvalidated('agents'))
+    ) {
+      void ensureAgents()
+    }
+  })
+
+  watch([query, lockedSignature, isEnabled, contextKey], ([val]) => {
     const seq = invalidateSearch()
+    const gen = contextGeneration
     const trimmed = (val as string).trim()
-    if (!trimmed || !isCurrent(seq)) return
+    if (!trimmed || !isCurrent(seq, gen)) return
     debounceTimer = setTimeout(() => {
       debounceTimer = null
-      void runSearch(trimmed, seq)
+      void runSearch(trimmed, seq, gen)
     }, debounceMs)
   }, { flush: 'sync' })
 
   onBeforeUnmount(() => {
     disposed = true
+    stopResources?.()
+    stopOrganizations?.()
+    contextGeneration++
     invalidateSearch()
   })
 

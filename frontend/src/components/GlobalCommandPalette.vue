@@ -80,7 +80,7 @@
                   <span class="cmdk-chunk-title">{{ item.file.title }}</span>
                   <span v-if="item.file.kbName" class="cmdk-chunk-kb">{{ item.file.kbName }}</span>
                   <span v-if="item.file.folderPath" class="cmdk-chunk-kb">{{ item.file.folderPath }}</span>
-                  <t-tooltip :content="item.file.updatedAt || '内容更新时间未知'">
+                  <t-tooltip :content="formatSearchResultTime(item.file.updatedAt)">
                     <t-icon name="time" class="cmdk-time-info" />
                   </t-tooltip>
                 </template>
@@ -194,6 +194,7 @@ import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import { useCmdkSearch, type CmdkFileGroup, type CmdkChunk, type CmdkMsgGroup } from './GlobalCommandPalette/useSearch'
 import { searchSnippet } from './GlobalCommandPalette/searchSnippet'
 import { commandModifierLabel } from '@/utils/keyboardModifier'
+import { formatKnowledgeTime } from '@/utils/knowledgeContentTime'
 import { highlightText } from './GlobalCommandPalette/useHighlight'
 import { useStartChat } from './GlobalCommandPalette/useStartChat'
 import { buildCommands, filterCommands } from './GlobalCommandPalette/commands'
@@ -508,6 +509,11 @@ const askAi = () => {
 
 const highlight = (text: string) => highlightText(text, query.value)
 
+const formatSearchResultTime = (value?: string | null): string => {
+  const formatted = formatKnowledgeTime(value)
+  return formatted ? `更新于 ${formatted}（北京时间）` : '内容更新时间未知'
+}
+
 // ─── Keyboard navigation ───
 
 const scrollSelectedIntoView = () => {
@@ -673,13 +679,24 @@ const onDialogOpened = () => {
   focusInputWithRetry()
 }
 
-// Once KB list loads, backfill the scope name if we only had an id at open time.
+// Keep the scope chip name synced as KB metadata loads or renames.
 watch(knowledgeBases, (list) => {
-  if (activeKbScope.value && activeKbScope.value.name === activeKbScope.value.id) {
-    const match = list.find((k) => k.id === activeKbScope.value!.id)
-    if (match) activeKbScope.value = { id: match.id, name: match.name }
+  if (!activeKbScope.value) return
+  const match = list.find((k) => k.id === activeKbScope.value!.id)
+  if (match && match.name !== activeKbScope.value.name) {
+    activeKbScope.value = { id: match.id, name: match.name }
   }
 })
+
+// Switching identity or workspace invalidates any active KB scope chip and selection.
+watch(
+  () => [authStore.user?.id, authStore.effectiveTenantId] as const,
+  () => {
+    activeKbScope.value = null
+    selectedKey.value = null
+  },
+  { flush: 'sync' },
+)
 
 const clearKbScope = () => {
   activeKbScope.value = null

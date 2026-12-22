@@ -66,7 +66,8 @@ async function setup(t: TestContext, options: {
         return request.promise
       },
     },
-    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [] }) },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 'user-a' }, effectiveTenantId: 'tenant-a' }) },
+    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [], fetchSharedKnowledgeBases: async () => [], fetchSharedAgents: async () => [] }) },
     '@/stores/chatResources': { useChatResourcesStore: () => resources },
     '@/stores/menu': { useMenuStore: () => ({ menuArr: [] }) },
   })
