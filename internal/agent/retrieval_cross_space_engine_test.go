@@ -173,7 +173,7 @@ type scopedEngineResult struct {
 func runScopedEngine(t *testing.T, user *types.User, members map[uint64]*types.TenantMember,
 	kbs []*types.KnowledgeBase, docs []*types.Knowledge, svc *crossSpaceKBService,
 	targets types.SearchTargets, policy scopePolicy, mode types.KnowledgeScopeMode,
-	model *mockChat, start time.Time,
+	model *mockChat, start time.Time, configure ...func(*AgentEngine),
 ) scopedEngineResult {
 	t.Helper()
 	ctx := types.WithCaller(context.Background(), types.Caller{
@@ -226,6 +226,9 @@ func runScopedEngine(t *testing.T, user *types.User, members map[uint64]*types.T
 	engine.now = clock.Now
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 180 * time.Second, synthesis: 60 * time.Second, overall: 240 * time.Second,
+	}
+	for _, config := range configure {
+		config(engine)
 	}
 	out := scopedEngineResult{evidence: map[string]string{}}
 	engine.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
@@ -312,7 +315,7 @@ func scopedDoc(id string, tenant uint64, kbID, title string) *types.Knowledge {
 
 func TestWebScopedSingleAndCrossWorkspaceEnterAgentEngineBudget(t *testing.T) {
 	user := scopedUser()
-	start := time.Now().Truncate(time.Second)
+	start := time.Now()
 	docs := []*types.Knowledge{
 		scopedDoc("doc-1", 1, "kb-a", "Title doc-1"),
 		scopedDoc("doc-2", 2, "kb-b", "Title doc-2"),
@@ -338,7 +341,7 @@ func TestWebScopedSingleAndCrossWorkspaceEnterAgentEngineBudget(t *testing.T) {
 		singleSvc,
 		types.SearchTargets{{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1}},
 		scopePolicy{}, types.KnowledgeScopeModeAllAccessibleWorkspaces,
-		&mockChat{responses: scopedBudgetResponses()}, start)
+		&mockChat{responses: scopedBudgetResponses()}, start, func(e *AgentEngine) { e.retrievalBudgets.retrieve = 5 * time.Second })
 	require.NoError(t, single.err)
 	require.True(t, single.state.IsComplete)
 	require.Contains(t, single.answerText, "procedure answer")
@@ -363,7 +366,7 @@ func TestWebScopedSingleAndCrossWorkspaceEnterAgentEngineBudget(t *testing.T) {
 			{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
 		},
 		scopePolicy{}, types.KnowledgeScopeModeAllAccessibleWorkspaces,
-		&mockChat{responses: scopedBudgetResponses()}, start)
+		&mockChat{responses: scopedBudgetResponses()}, start, func(e *AgentEngine) { e.retrievalBudgets.retrieve = 5 * time.Second })
 	require.NoError(t, cross.err)
 	require.True(t, cross.state.IsComplete)
 	require.Contains(t, cross.answerText, "procedure answer")
@@ -400,15 +403,15 @@ func TestWebScopedSingleAndCrossWorkspaceEnterAgentEngineBudget(t *testing.T) {
 	require.Len(t, cross.modelGroups, 1)
 	require.Len(t, single.deadlines, 6)
 	require.Len(t, cross.deadlines, 6)
-	// The engine creates the retrieval deadline from wall-clock time.Now when
-	// it starts the round, so assert the injected retrieval budget bound
-	// rather than exact equality with the virtual clock anchor.
-	for _, deadline := range single.deadlines {
-		require.False(t, deadline.IsZero())
+	// Five seconds is below the per-tool timeout, so the observations must
+	// reflect the engine window, not the generic 60s tool ceiling.
+	wantDeadline := start.Add(5 * time.Second)
+	for _, result := range []scopedEngineResult{single, cross} {
+		for _, deadline := range result.deadlines {
+			require.WithinDuration(t, wantDeadline, deadline, time.Millisecond)
+		}
 	}
-	for _, deadline := range cross.deadlines {
-		require.False(t, deadline.IsZero())
-	}
+	require.Equal(t, single.deadlines, cross.deadlines, "one shared window regardless of workspace count")
 }
 
 func TestWebScopedRangeAmplificationKeepsAuthorizationAndBudget(t *testing.T) {
@@ -462,10 +465,21 @@ func TestWebScopedRangeAmplificationKeepsAuthorizationAndBudget(t *testing.T) {
 		"kb-c": {Mode: access.WebDocumentsSelected, IDs: []string{"doc-c"}},
 	}
 	targets := types.SearchTargets{
-		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-a", TenantID: 1},
-		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
-		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-c", TenantID: 3},
+		{Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: "kb-a", TenantID: 1, KnowledgeIDs: []string{"doc-a"}},
+		{Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: "kb-b", TenantID: 2, KnowledgeIDs: []string{"doc-b"}},
+		{Type: types.SearchTargetTypeKnowledge, KnowledgeBaseID: "kb-c", TenantID: 3, KnowledgeIDs: []string{"doc-c"}},
 	}
+	baselineSvc := &crossSpaceKBService{KBs: svc.KBs, Results: map[string][]*types.SearchResult{}, modelID: svc.modelID}
+	for _, kbID := range []string{"kb-a", "kb-b"} {
+		baselineSvc.Results[kbID] = svc.Results[kbID]
+	}
+	baseline := runScopedEngine(t, user, members, kbs[:2], docs[:2], baselineSvc, targets[:2], policy,
+		types.KnowledgeScopeModeAllAccessibleWorkspaces, &mockChat{responses: []mockResponse{
+			retrievalToolResponse("baseline", "search_knowledge", `{"query":"procedure","limit":10}`),
+			plainAnswerResponse("baseline answer"),
+		}}, start)
+	require.NoError(t, baseline.err)
+	require.NotEmpty(t, baseline.evidence)
 	result := runScopedEngine(t, user, members, kbs, docs, svc, targets, policy,
 		types.KnowledgeScopeModeAllAccessibleWorkspaces,
 		&mockChat{responses: []mockResponse{
@@ -476,9 +490,19 @@ func TestWebScopedRangeAmplificationKeepsAuthorizationAndBudget(t *testing.T) {
 	require.True(t, result.state.IsComplete)
 	require.Equal(t, "amplified answer", result.answerText)
 	require.Empty(t, result.toolFailures)
+	for source, body := range baseline.evidence {
+		require.Equal(t, body, result.evidence[source], "range amplification must preserve each baseline source/body")
+	}
+	expectedEvidence := map[string]string{}
+	for source, body := range baseline.evidence {
+		expectedEvidence[source] = body
+	}
+	expectedEvidence["doc-c/c-c"] = "Title doc-c\nProcedure C"
+	require.Equal(t, expectedEvidence, result.evidence, "only authorized new evidence may extend the baseline")
+
 	// Instrument only actual calls into the fake HybridSearch service.
-	require.Equal(t, 2, result.hybridCalls)
-	require.Len(t, result.deadlines, 2)
+	require.Equal(t, 3, result.hybridCalls)
+	require.Len(t, result.deadlines, 3)
 	baseDeadline := start.Add(retrievalTurnBudget)
 	for _, deadline := range result.deadlines {
 		require.False(t, deadline.IsZero())

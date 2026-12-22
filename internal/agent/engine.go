@@ -554,7 +554,16 @@ func (e *AgentEngine) finishStalledTurn(
 	sessionID string,
 	response *types.ChatResponse,
 	truncated bool,
-) {
+) error {
+	parentErr := func() error {
+		if turn := executionFromContext(ctx); turn != nil {
+			return turn.parentErr()
+		}
+		return ctx.Err()
+	}
+	if err := parentErr(); err != nil {
+		return err
+	}
 	// Text that arrived alongside tool calls is a preamble — "let me look that
 	// up" — from a round that meant to keep working. Presenting it as the final
 	// answer would show an opening line and call the turn finished, so the
@@ -590,9 +599,15 @@ func (e *AgentEngine) finishStalledTurn(
 			},
 		})
 	}
-	e.closeAnswerStream(ctx, sessionID, answerID, truncated)
+	// A provisional-text subscriber may cancel the original request. Check
+	// again before committing; a Done subscriber cancels after this point.
+	if err := parentErr(); err != nil {
+		return err
+	}
 	state.FinalAnswer = answer
 	state.IsComplete = true
+	e.closeAnswerStream(ctx, sessionID, answerID, truncated)
+	return nil
 }
 
 func (e *AgentEngine) maxIterationsDisplay() string {
@@ -1090,73 +1105,6 @@ func (e *AgentEngine) runReActIteration(
 			response.Usage.PromptCacheHitRate(), response.Usage.CacheStatus)
 	}
 
-	// Every round in a row that the provider cut off at the completion cap.
-	// A truncated *answer* already ends the turn in analyzeResponse, so a run
-	// of these means the truncation keeps landing inside tool-call arguments:
-	// act.go refuses the calls, the model is told to re-issue them, writes an
-	// even longer call, and hits the cap again. Give up rather than spend the
-	// whole round budget on it (#3446).
-	if isLengthFinishReason(response.FinishReason) {
-		guards.consecutiveLength++
-		if guards.consecutiveLength >= maxConsecutiveLengthRounds {
-			logger.Warnf(ctx, "[Agent][Round-%d] %d consecutive rounds cut off at the completion cap "+
-				"(finish=%s, completion=%d of %d); stopping",
-				round, guards.consecutiveLength, response.FinishReason,
-				response.Usage.CompletionTokens, e.getCompletionTokenBudget())
-			common.PipelineWarn(ctx, "Agent", "consecutive_length_stop", map[string]interface{}{
-				"iteration":          state.CurrentRound,
-				"round":              round,
-				"consecutive_length": guards.consecutiveLength,
-			})
-			// Record the round the way every other round is recorded. The
-			// refused tool calls are also what tells the UI that this round's
-			// plain text was a preamble: without them the "let me look that
-			// up" line stays sitting in the answer area, exactly as if it were
-			// the answer.
-			step := types.AgentStep{
-				Iteration:        state.CurrentRound,
-				Thought:          response.Content,
-				ReasoningContent: response.ReasoningContent,
-				ToolCalls:        make([]types.ToolCall, 0),
-				Timestamp:        time.Now(),
-				Truncated:        true,
-			}
-			if len(response.ToolCalls) > 0 {
-				e.failTruncatedToolCalls(ctx, response, &step, state.CurrentRound, sessionID)
-			}
-			state.RoundSteps = append(state.RoundSteps, step)
-			e.finishStalledTurn(ctx, state, sessionID, response, true)
-			return iterOutcomeBreak, nil
-		}
-	} else {
-		guards.consecutiveLength = 0
-	}
-
-	// Detect stuck loops: a round with no tool calls that repeats the previous
-	// such round is not making progress. An identical *lack* of content counts
-	// — a model burning its whole budget on reasoning returns empty every
-	// round, which used to land in the else branch and reset the counter, so
-	// the guard could never fire on the one shape that needs it most (#3446).
-	if len(response.ToolCalls) == 0 {
-		if guards.sawPlainRound && response.Content == guards.lastResponseContent {
-			guards.consecutiveSameContent++
-		} else {
-			guards.consecutiveSameContent = 0
-		}
-		guards.sawPlainRound = true
-		guards.lastResponseContent = response.Content
-		if guards.consecutiveSameContent >= maxRepeatedResponseRounds {
-			logger.Warnf(ctx, "[Agent][Round-%d] Detected stuck loop: same content repeated %d times (finish=%s), stopping",
-				round, guards.consecutiveSameContent+1, response.FinishReason)
-			e.finishStalledTurn(ctx, state, sessionID, response, false)
-			return iterOutcomeBreak, nil
-		}
-	} else {
-		guards.consecutiveSameContent = 0
-		guards.sawPlainRound = false
-		guards.lastResponseContent = ""
-	}
-
 	// Create agent step
 	step := types.AgentStep{
 		UserMessagesBefore: state.PendingSteerMessages,
@@ -1180,14 +1128,76 @@ func (e *AgentEngine) runReActIteration(
 	// out of the loop without marking state.IsComplete. executeLoop's
 	// deferred emitCompletionEvent will persist the step onto
 	// Message.AgentSteps so it still appears in the tree on refresh.
-	if parentCtx.Err() != nil {
+	if err := parentCtx.Err(); err != nil {
 		logger.Warnf(ctx, "[Agent][Round-%d] Parent context cancelled during LLM call; preserving partial step",
 			round)
-		if step.Thought != "" || len(step.ToolCalls) > 0 || len(step.UserMessagesBefore) > 0 {
-			state.RoundSteps = append(state.RoundSteps, step)
+		for _, tc := range response.ToolCalls {
+			step.ToolCalls = append(step.ToolCalls, types.ToolCall{ID: tc.ID, Name: tc.Function.Name,
+				Result: &types.ToolResult{Success: false, Error: err.Error()}})
 		}
-		return iterOutcomeBreak, nil
+		state.RoundSteps = append(state.RoundSteps, step)
+		return iterOutcomeBreak, err
 	}
+
+	// Every round in a row that the provider cut off at the completion cap.
+	// A truncated *answer* already ends the turn in analyzeResponse, so a run
+	// of these means the truncation keeps landing inside tool-call arguments:
+	// act.go refuses the calls, the model is told to re-issue them, writes an
+	// even longer call, and hits the cap again. Give up rather than spend the
+	// whole round budget on it (#3446).
+	if isLengthFinishReason(response.FinishReason) {
+		guards.consecutiveLength++
+		if guards.consecutiveLength >= maxConsecutiveLengthRounds {
+			logger.Warnf(ctx, "[Agent][Round-%d] %d consecutive rounds cut off at the completion cap "+
+				"(finish=%s, completion=%d of %d); stopping",
+				round, guards.consecutiveLength, response.FinishReason,
+				response.Usage.CompletionTokens, e.getCompletionTokenBudget())
+			common.PipelineWarn(ctx, "Agent", "consecutive_length_stop", map[string]interface{}{
+				"iteration":          state.CurrentRound,
+				"round":              round,
+				"consecutive_length": guards.consecutiveLength,
+			})
+			// Record the round the way every other round is recorded. The
+			// refused tool calls are also what tells the UI that this round's
+			// plain text was a preamble: without them the "let me look that
+			// up" line stays sitting in the answer area, exactly as if it were
+			// the answer.
+			step.Truncated = true
+			if len(response.ToolCalls) > 0 {
+				e.failTruncatedToolCalls(ctx, response, &step, state.CurrentRound, sessionID)
+			}
+			state.RoundSteps = append(state.RoundSteps, step)
+			return iterOutcomeBreak, e.finishStalledTurn(ctx, state, sessionID, response, true)
+		}
+	} else {
+		guards.consecutiveLength = 0
+	}
+
+	// Detect stuck loops: a round with no tool calls that repeats the previous
+	// such round is not making progress. An identical *lack* of content counts
+	// — a model burning its whole budget on reasoning returns empty every
+	// round, which used to land in the else branch and reset the counter, so
+	// the guard could never fire on the one shape that needs it most (#3446).
+	if len(response.ToolCalls) == 0 {
+		if guards.sawPlainRound && response.Content == guards.lastResponseContent {
+			guards.consecutiveSameContent++
+		} else {
+			guards.consecutiveSameContent = 0
+		}
+		guards.sawPlainRound = true
+		guards.lastResponseContent = response.Content
+		if guards.consecutiveSameContent >= maxRepeatedResponseRounds {
+			logger.Warnf(ctx, "[Agent][Round-%d] Detected stuck loop: same content repeated %d times (finish=%s), stopping",
+				round, guards.consecutiveSameContent+1, response.FinishReason)
+			state.RoundSteps = append(state.RoundSteps, step)
+			return iterOutcomeBreak, e.finishStalledTurn(ctx, state, sessionID, response, false)
+		}
+	} else {
+		guards.consecutiveSameContent = 0
+		guards.sawPlainRound = false
+		guards.lastResponseContent = ""
+	}
+
 	if ctx.Err() != nil {
 		// Only the retrieval stage deadline expired. A legitimate completed
 		// natural/length answer that arrived before the deadline keeps its
@@ -1229,34 +1239,8 @@ func (e *AgentEngine) runReActIteration(
 			// sole terminal answer event (#2906).
 			logger.Warnf(ctx, "[Agent][Round-%d] Empty content after %d retries - using fallback",
 				round, maxEmptyResponseRetries)
-			fallback := stalledAnswerFallback
-			answerID := generateEventID("answer")
-			_ = e.eventBus.Emit(ctx, event.Event{
-				ID:        answerID,
-				Type:      event.EventAgentFinalAnswer,
-				SessionID: sessionID,
-				Data: event.AgentFinalAnswerData{
-					Content: fallback,
-					Done:    false,
-				},
-			})
-			if err := parentCtx.Err(); err != nil {
-				return iterOutcomeBreak, err
-			}
-			state.FinalAnswer = fallback
-			state.IsComplete = true
-			_ = e.eventBus.Emit(ctx, event.Event{
-				ID:        answerID,
-				Type:      event.EventAgentFinalAnswer,
-				SessionID: sessionID,
-				Data: event.AgentFinalAnswerData{
-					Content: "",
-					Done:    true,
-				},
-			})
 			state.RoundSteps = append(state.RoundSteps, verdict.step)
-			e.closeAnswerStream(ctx, sessionID, verdict.answerID, verdict.truncated)
-			return iterOutcomeBreak, nil
+			return iterOutcomeBreak, e.finishStalledTurn(ctx, state, sessionID, response, false)
 		}
 		// Loop-end inject: a user message queued while this finishing round
 		// ran should keep the agent going instead of emitting a final answer.
