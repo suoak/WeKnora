@@ -19,7 +19,6 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 		return nil
 	} // Published-default public policy already excludes every explicit block.
 	ctx = WithoutPortalSnapshotReads(ctx)
-	user := types.CallerFromContext(ctx).UserID
 	loader, ok := t.store.(interface {
 		LoadWebDocumentReadFacts(context.Context, *WebTextTarget, string) (*WebDocumentReadFacts, error)
 	})
@@ -30,6 +29,11 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 	if err != nil {
 		return err
 	}
+	return t.checkSubjectFacts(ctx, document, facts)
+}
+
+func (t *WebTextTarget) checkSubjectFacts(ctx context.Context, document string, facts *WebDocumentReadFacts) error {
+	user := types.CallerFromContext(ctx).UserID
 	if facts == nil {
 		return ErrForbidden
 	}

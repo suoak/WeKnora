@@ -155,3 +155,55 @@ WHERE knowledge_id='sensitive' AND user_id='A' AND operation='search'`).Error)
 	require.Empty(t, out, "a revoked search grant discards both the document and its clock")
 	require.Contains(t, reasons, "revoked_or_changed")
 }
+
+func TestWebDocumentRankFactBatchIsBoundedAndNeverBecomesBodyAuthority(t *testing.T) {
+	f, a, _ := newWebClockFixture(t)
+	require.NoError(t, f.DB.Exec(
+		"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'viewer','active')").Error)
+	ctx := fixture.Web("A", 1)
+	targets, _, err := a.resolve(ctx, WebDocumentSearchRequest{Scope: "current_kb", KBID: "public-kb"})
+	require.NoError(t, err)
+	target := targets[0].grant
+	var ids []string
+	for i := range 64 {
+		id := fmt.Sprintf("batch-hint-%02d", i)
+		ids = append(ids, id)
+		require.NoError(t, f.DB.Create(&types.Knowledge{
+			ID: id, TenantID: 99,
+			KnowledgeBaseID: "public-kb", Type: "file", ParseStatus: types.ParseStatusCompleted,
+			EnableStatus: "enabled", Channel: "web",
+		}).Error)
+	}
+	queries := 0
+	require.NoError(t, f.DB.Callback().Query().After("gorm:query").Register("web_rank_fact_count", func(*gorm.DB) {
+		queries++
+	}))
+	t.Cleanup(func() { _ = f.DB.Callback().Query().Remove("web_rank_fact_count") })
+	queries = 0
+	_, err = f.Store.LoadWebDocumentReadFactsBatch(ctx, target, ids[:1])
+	require.NoError(t, err)
+	one := queries
+	queries = 0
+	facts, err := f.Store.LoadWebDocumentReadFactsBatch(ctx, target, ids)
+	require.NoError(t, err)
+	require.Len(t, facts, 64)
+	require.Equal(t, one, queries, "one and64 exact facts use the same number of metadata queries")
+	t.Logf("real repository exact rank facts query count: one=%d sixty_four=%d", one, queries)
+	allowed, err := target.FilterDocumentRankHints(ctx, ids, facts)
+	require.NoError(t, err)
+	require.Len(t, allowed, 64)
+	_, err = f.Store.LoadWebDocumentReadFactsBatch(ctx, target, append(ids, "extra"))
+	require.Error(t, err)
+	_, err = f.Store.LoadWebDocumentReadFactsBatch(ctx, target, []string{ids[0], ids[0]})
+	require.Error(t, err)
+	require.NoError(t, f.DB.Exec("UPDATE knowledges SET knowledge_base_id='public-two' WHERE id=?", ids[0]).Error)
+	_, _, err = a.document(ctx, target, ids[0])
+	require.Error(t, err, "a rank hint cannot authorize a moved document body")
+	fresh, err := f.Store.LoadWebDocumentReadFactsBatch(ctx, target, ids)
+	require.NoError(t, err)
+	require.Len(t, fresh, 63, "one moved/deleted candidate cannot erase healthy facts")
+	require.NotContains(t, fresh, ids[0])
+	require.NoError(t, f.DB.Exec("UPDATE users SET is_active=false WHERE id='A'").Error)
+	_, err = target.FilterDocumentRankHints(ctx, ids, facts)
+	require.Error(t, err, "live parent account revocation defeats captured metadata facts")
+}
