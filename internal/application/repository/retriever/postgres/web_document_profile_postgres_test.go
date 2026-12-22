@@ -234,6 +234,7 @@ VALUES(2,'published','Public','sharer','sharer')`)
 	require.Empty(t, publicGrant.DocumentIDs())
 	_, err = publicGrant.ParsedDocumentContext(ctx, "member-url")
 	require.ErrorIs(t, err, access.ErrForbidden)
+	exerciseLargeWebDocumentRank(t, db, ctx, resolver, shares)
 
 	for _, change := range []struct{ name, mutate, restore string }{
 		{

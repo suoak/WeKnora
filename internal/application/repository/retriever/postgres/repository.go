@@ -318,6 +318,9 @@ func (g *pgRepository) Retrieve(ctx context.Context, params types.RetrieveParams
 func (g *pgRepository) KeywordsRetrieve(ctx context.Context,
 	params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
+	if results, handled, err := g.readWebParsedPublication(ctx, params, g.keywordsRetrieve); handled {
+		return results, err
+	}
 	if _, err := types.CheckExactPublishedDocumentRead(ctx); err != nil {
 		return nil, err
 	}
@@ -503,6 +506,9 @@ func (g *pgRepository) keywordsRetrieve(
 func (g *pgRepository) VectorRetrieve(ctx context.Context,
 	params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
+	if results, handled, err := g.readWebParsedPublication(ctx, params, g.vectorRetrieve); handled {
+		return results, err
+	}
 	if _, err := types.CheckExactPublishedDocumentRead(ctx); err != nil {
 		return nil, err
 	}

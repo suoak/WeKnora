@@ -11,7 +11,6 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
-	pgdriver "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
 	"github.com/Tencent/WeKnora/internal/application/service/retriever"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -149,6 +148,9 @@ func (a *webDocumentAdapters) resolve(
 	}
 	publicCtx, publicDiagnostics := access.WithPortalDiagnostics(ctx)
 	public, e := a.public.Resolve(publicCtx, requested)
+	if publicDiagnostics.Truncated() {
+		reasons = append(reasons, "target_cap")
+	}
 	if publicDiagnostics.Partial() {
 		reasons = append(reasons, "public_target_unavailable")
 	}
@@ -176,35 +178,59 @@ func (a *webDocumentAdapters) resolve(
 func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternatives []*access.WebTextTarget,
 	query string,
 ) ([]WebDocumentHit, []string, error) {
-	assigned := make([][]string, len(alternatives))
-	seen := map[string]bool{}
-	var notes []string
-	valid := false
-	for index, target := range alternatives {
-		ids, capped, err := a.targetDocuments(ctx, target)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, []string{"timeout"}, ctx.Err()
-			}
-			continue
-		}
-		valid = true
-		if capped {
-			notes = append(notes, "candidate_cap")
-		}
-		for _, id := range ids {
-			if seen[id] {
-				continue
-			}
-			if _, _, err := a.document(ctx, target, id); err != nil {
-				continue
-			}
-			seen[id] = true
-			assigned[index] = append(assigned[index], id)
-		}
+	union, err := access.NewWebTextTargetUnion(alternatives...)
+	if err != nil {
+		return nil, nil, err
 	}
-	if !valid {
-		return nil, notes, access.ErrForbidden
+	assignment, notes, ranked, err := a.rankedDocuments(ctx, union, query)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, append(notes, "timeout"), ctx.Err()
+		}
+		notes = append(notes, "body_unavailable")
+		ranked = false
+	}
+	var assigned [][]string
+	if ranked {
+		assigned = assignment.IDs
+	}
+	if !ranked {
+		assigned = make([][]string, len(alternatives))
+		seen := map[string]bool{}
+		valid := false
+		for index, target := range alternatives {
+			ids, capped, err := a.targetDocuments(ctx, target)
+			if err != nil {
+				if ctx.Err() != nil {
+					return nil, []string{"timeout"}, ctx.Err()
+				}
+				continue
+			}
+			valid = true
+			matching, nameCapped, nameErr := a.matchingFileNames(ctx, target, query)
+			if nameErr != nil {
+				notes = append(notes, "filename_catalog_unavailable")
+			} else {
+				ids = append(matching, ids...)
+			}
+			capped = capped || nameCapped
+			if capped {
+				notes = append(notes, "candidate_cap")
+			}
+			for _, id := range ids {
+				if seen[id] {
+					continue
+				}
+				if _, _, err := a.document(ctx, target, id); err != nil {
+					continue
+				}
+				seen[id] = true
+				assigned[index] = append(assigned[index], id)
+			}
+		}
+		if !valid {
+			return nil, notes, access.ErrForbidden
+		}
 	}
 	var hits []WebDocumentHit
 	for index, ids := range assigned {
@@ -216,6 +242,11 @@ func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternativ
 		if err != nil {
 			notes = append(notes, "document_unavailable")
 			continue
+		}
+		if ranked {
+			for i := range rows {
+				rows[i].score += assignment.Scores[rows[i].DocumentID]
+			}
 		}
 		hits = append(hits, rows...)
 	}
@@ -256,16 +287,7 @@ func (a *webDocumentAdapters) targetDocuments(
 func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.WebTextTarget,
 	query string,
 ) ([]WebDocumentHit, []string, error) {
-	ids, truncated, err := a.targetDocuments(ctx, target)
-	if err != nil {
-		return nil, nil, err
-	}
-	notes := []string{}
-	if truncated {
-		notes = append(notes, "candidate_cap")
-	}
-	hits, reasons, err := a.searchDocuments(ctx, target, query, ids)
-	return hits, append(notes, reasons...), err
+	return a.searchAlternatives(ctx, []*access.WebTextTarget{target}, query)
 }
 
 func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *access.WebTextTarget,
@@ -380,10 +402,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 				TopK: 4, RetrieverType: mode, Embedding: embedding, ExcludeGeneratedQuestionKBIDs: []string{d.ID},
 			}
 			if access.WebTextCanonicalBindingRequired(read) {
-				native, ok := engine.(interface {
-					WebCanonicalDriver() pgdriver.WebCanonicalRepository
-				})
-				if !ok || native.WebCanonicalDriver() == nil {
+				if retriever.NativeWebCanonicalEngine(engine) == nil {
 					notes = append(notes, "body_unavailable")
 					continue
 				}

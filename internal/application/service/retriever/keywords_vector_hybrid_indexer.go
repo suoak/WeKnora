@@ -66,8 +66,29 @@ func (v *KeywordsVectorHybridRetrieveEngineService) EngineType() types.Retriever
 // WebCanonicalDriver exposes only the actual sealed native repository, never a
 // capability inferred from an engine enum or from the caller's expected store.
 func (v *KeywordsVectorHybridRetrieveEngineService) WebCanonicalDriver() pgdriver.WebCanonicalRepository {
-	driver, _ := v.indexRepository.(pgdriver.WebCanonicalRepository)
-	return driver
+	return pgdriver.NativeWebCanonicalRepository(v.indexRepository)
+}
+
+// NativeWebCanonicalEngine accepts the actual hybrid engine and native driver.
+// An interface-embedding wrapper cannot replace either body's Retrieve method.
+func NativeWebCanonicalEngine(engine access.DocumentRetriever) *KeywordsVectorHybridRetrieveEngineService {
+	native, ok := engine.(*KeywordsVectorHybridRetrieveEngineService)
+	if !ok || native == nil || native.engineType != types.PostgresRetrieverEngineType ||
+		native.WebCanonicalDriver() == nil {
+		return nil
+	}
+	return native
+}
+
+// RankWebDocuments forwards metadata selection only to the sealed native driver.
+func (v *KeywordsVectorHybridRetrieveEngineService) RankWebDocuments(ctx context.Context,
+	target *access.WebTextTargetUnion, params access.WebDocumentRankParams,
+) ([]access.WebDocumentRankCandidate, bool, error) {
+	driver := v.WebCanonicalDriver()
+	if driver == nil || v.engineType != types.PostgresRetrieverEngineType {
+		return nil, false, access.ErrDocumentFilterDenied
+	}
+	return driver.RankWebDocuments(ctx, target, params)
 }
 
 // Retrieve performs retrieval based on the provided parameters

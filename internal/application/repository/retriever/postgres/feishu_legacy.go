@@ -130,6 +130,10 @@ func ordinaryLegacySourceCandidatePredicate(ctx context.Context) string {
 		// Uploaded content follows platform KB permissions for Web and MCP.
 		return "TRUE"
 	}
+	return ordinaryNativeSourceCandidatePredicate(ctx)
+}
+
+func ordinaryNativeSourceCandidatePredicate(ctx context.Context) string {
 	// Staged/recovered output requires an exact serving receipt, independent
 	// of the older workspace exception for a held datasource. Apply this at
 	// candidate selection, before returning content, snippets or scores.
