@@ -667,12 +667,13 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 	}
 	raw := sess.(*mysqlExecSession)
 	start := time.Now()
-	// A read-only non-equality three-way join over the synthetic table
-	// cannot use a keyed lookup and must evaluate ~1005^3 rows; MAX_EXECUTION_TIME
-	// is expected to terminate it on the server without any SLEEP/benchmark.
+	// A read-only 4-way non-equality join over the synthetic table cannot
+	// use keyed lookups and must evaluate ~1005^4 rows; MAX_EXECUTION_TIME
+	// is expected to terminate it on the server without SLEEP/benchmark.
 	rows, err := queryWithDriver(context.Background(), raw.pooled.conn,
 		"SELECT COUNT(*) FROM synth_items a JOIN synth_items b ON a.quantity + b.quantity >= 0 "+
-			"JOIN synth_items c ON b.quantity + c.quantity >= 0", nil)
+			"JOIN synth_items c ON b.quantity + c.quantity >= 0 "+
+			"JOIN synth_items d ON c.quantity + d.quantity >= 0", nil)
 	if err == nil {
 		dest := make([]driver.Value, 1)
 		if nerr := rows.Next(dest); nerr == nil {
