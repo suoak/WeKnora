@@ -54,3 +54,20 @@ func TestWebDocumentHybridRequiresActualNativeDriverSeal(t *testing.T) {
 	_, err = access.WebTextCanonicalProfileFromContext(read)
 	require.ErrorIs(t, err, access.ErrDocumentFilterDenied, "higher service did not mint a profile")
 }
+
+func TestWebDocumentFilenameFallbackDoesNotReadBodiesAfterRankFailure(t *testing.T) {
+	_, a, _ := newWebClockFixture(t)
+	ctx := fixture.Web("A", 1)
+	targets, _, err := a.resolve(ctx, WebDocumentSearchRequest{Scope: "current_kb", KBID: "public-kb"})
+	require.NoError(t, err)
+	require.NotEmpty(t, targets)
+	// A failed metadata/index channel must not switch to arbitrary per-file
+	// body queries. There is deliberately no body repository or engine here.
+	a.chunks, a.registry = nil, nil
+	hits, _, err := a.searchDocuments(ctx, targets[0].grant, fixture.PublicText, []string{"public-doc"}, true)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	require.Equal(t, "filename", hits[0].Match)
+	require.Empty(t, hits[0].Snippet)
+	require.NoError(t, hits[0].validate(ctx))
+}

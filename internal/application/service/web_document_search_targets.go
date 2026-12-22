@@ -183,12 +183,14 @@ func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternativ
 		return nil, nil, err
 	}
 	assignment, notes, ranked, err := a.rankedDocuments(ctx, union, query)
+	filenameOnly := false
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, append(notes, "timeout"), ctx.Err()
 		}
 		notes = append(notes, "body_unavailable")
 		ranked = false
+		filenameOnly = true
 	}
 	var assigned [][]string
 	if ranked {
@@ -199,7 +201,14 @@ func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternativ
 		seen := map[string]bool{}
 		valid := false
 		for index, target := range alternatives {
-			ids, capped, err := a.targetDocuments(ctx, target)
+			var ids []string
+			var capped bool
+			var err error
+			if filenameOnly {
+				ids, capped, err = a.matchingFileNames(ctx, target, query)
+			} else {
+				ids, capped, err = a.targetDocuments(ctx, target)
+			}
 			if err != nil {
 				if ctx.Err() != nil {
 					return nil, []string{"timeout"}, ctx.Err()
@@ -207,13 +216,15 @@ func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternativ
 				continue
 			}
 			valid = true
-			matching, nameCapped, nameErr := a.matchingFileNames(ctx, target, query)
-			if nameErr != nil {
-				notes = append(notes, "filename_catalog_unavailable")
-			} else {
-				ids = append(matching, ids...)
+			if !filenameOnly {
+				matching, nameCapped, nameErr := a.matchingFileNames(ctx, target, query)
+				if nameErr != nil {
+					notes = append(notes, "filename_catalog_unavailable")
+				} else {
+					ids = append(matching, ids...)
+				}
+				capped = capped || nameCapped
 			}
-			capped = capped || nameCapped
 			if capped {
 				notes = append(notes, "candidate_cap")
 			}
@@ -237,7 +248,7 @@ func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternativ
 		if len(ids) == 0 {
 			continue
 		}
-		rows, reasons, err := a.searchDocuments(ctx, alternatives[index], query, ids)
+		rows, reasons, err := a.searchDocuments(ctx, alternatives[index], query, ids, filenameOnly)
 		notes = append(notes, reasons...)
 		if err != nil {
 			notes = append(notes, "document_unavailable")
@@ -291,7 +302,7 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 }
 
 func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *access.WebTextTarget,
-	query string, ids []string,
+	query string, ids []string, filenameOnly bool,
 ) ([]WebDocumentHit, []string, error) {
 	if len(ids) == 0 {
 		return []WebDocumentHit{}, nil, nil
@@ -347,6 +358,9 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 				hit.score = 2
 				hits = append(hits, hit)
 			}
+		}
+		if filenameOnly {
+			continue
 		}
 		if row.ParseStatus != types.ParseStatusCompleted {
 			notes = append(notes, "index_not_ready")
