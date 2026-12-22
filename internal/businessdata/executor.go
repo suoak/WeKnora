@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -220,6 +221,15 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	fail := func(code Code) (*ExecutionResult, error) {
 		return nil, finishFailure(ticket, code)
 	}
+	// A terminal audit must not finalize an unknown lease before durable
+	// isolation exists. Quarantine retains capacity; only confirmation can
+	// authorize release. Failed isolation writes leave the ticket unfinished.
+	failAfterTermination := func(code Code, out TerminationOutcome) (*ExecutionResult, error) {
+		if !out.Confirmed && !out.Quarantined {
+			return nil, codeError(code)
+		}
+		return fail(code)
+	}
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return fail(CodeOf(err))
 	}
@@ -311,13 +321,16 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		if holder != nil && outcome.Confirmed {
 			x.releaseHolder(holder)
 		}
-		return fail(code)
+		return failAfterTermination(code, outcome)
 	}
 	sess := openResult
-	thread := ThreadIdentity{ConnectionID: sess.ConnectionID(), SourceGeneration: endpoint.Generation}
+	thread := ThreadIdentity{SourceGeneration: endpoint.Generation}
+	if usableSession(sess) {
+		thread.ConnectionID = sess.ConnectionID()
+	}
 	if thread.ConnectionID <= 0 {
-		_ = sess.Close()
-		return fail(CodeSourceUnavailable)
+		outcome := x.handleTermination(endpoint, sess, thread, req.QueryID, CodeSourceUnavailable)
+		return failAfterTermination(CodeSourceUnavailable, outcome)
 	}
 
 	// Any failure after this point fences the transport and runs the
@@ -328,7 +341,7 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		if outcome.Confirmed {
 			x.releaseHolder(sess)
 		}
-		return fail(code)
+		return failAfterTermination(code, outcome)
 	}
 
 	// EXPLAIN preflight: fixed template with bound args, never ANALYZE.
@@ -446,7 +459,7 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		if outcome.Confirmed {
 			x.releaseHolder(sess)
 		}
-		return fail(code)
+		return failAfterTermination(code, outcome)
 	}
 
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
@@ -593,6 +606,20 @@ func classifyRuntimeError(ctx context.Context, budget AttemptBudget, now time.Ti
 	return CodeSourceUnavailable
 }
 
+// usableSession rejects typed nils before any method call on a trusted port.
+func usableSession(sess ExecSession) bool {
+	if sess == nil {
+		return false
+	}
+	v := reflect.ValueOf(sess)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return !v.IsNil()
+	default:
+		return true
+	}
+}
+
 // handleTermination runs the durable termination state machine: mark
 // terminating, observe the owned server thread from outside, confirm only on
 // positive inactive evidence, and finalize. Every control-plane error is
@@ -608,6 +635,9 @@ func (x *Executor) handleTermination(
 	cause Code,
 ) TerminationOutcome {
 	out := TerminationOutcome{Cause: cause}
+	if !usableSession(holder) {
+		holder = nil
+	}
 	// Bind observer evidence to the actual execution holder before fencing.
 	// An inactive thread alone cannot prove an unknown holder terminated.
 	bound := holder != nil && thread.ConnectionID > 0 &&
