@@ -16,6 +16,7 @@ const REASON_KEYS: Record<string, string> = {
   deleting_in_progress: 'personalReasonDeletingInProgress',
   lifecycle_conflict: 'personalReasonLifecycleConflict',
   document_not_recoverable: 'personalReasonDocumentNotRecoverable',
+  embedding_model_unavailable: 'personalReasonEmbeddingModelUnavailable',
   restore_window_denied: 'personalReasonRestoreWindowDenied',
   restoring_incomplete: 'personalReasonRestoringIncomplete',
   incomplete_manifest: 'personalReasonIncompleteManifest',
@@ -64,6 +65,7 @@ export function knowledgeAssetErrorMessage(
     case 'deleting_in_progress': return t('assets.personalReasonDeletingInProgress', params)
     case 'lifecycle_conflict': return t('assets.personalReasonLifecycleConflict', params)
     case 'document_not_recoverable': return t('assets.personalReasonDocumentNotRecoverable', params)
+    case 'embedding_model_unavailable': return t('assets.personalReasonEmbeddingModelUnavailable', params)
     case 'restore_window_denied': return t('assets.personalReasonRestoreWindowDenied', params)
     case 'restoring_incomplete': return t('assets.personalReasonRestoringIncomplete', params)
     case 'incomplete_manifest': return t('assets.personalReasonIncompleteManifest', params)

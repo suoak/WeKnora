@@ -31,6 +31,10 @@ const (
 	// KBReasonDocumentNotRecoverable rejects documents whose parse status or
 	// pending subtasks cannot satisfy the immutable recovery snapshot contract.
 	KBReasonDocumentNotRecoverable PersonalKBReason = "document_not_recoverable"
+	// KBReasonEmbeddingModelUnavailable rejects a container when any document's
+	// non-empty embedding model row is non-active or soft-deleted, because the
+	// immutable recovery snapshot could not later restore that model state.
+	KBReasonEmbeddingModelUnavailable PersonalKBReason = "embedding_model_unavailable"
 )
 
 // ErrPersonalKBQualification carries the exact server-derived rejection reason.

@@ -573,6 +573,9 @@ WHERE b.tenant_id=? AND b.owner_type='knowledge' AND b.owner_id=? ORDER BY r.id`
 		if err != nil {
 			return nil, err
 		}
+		if !recovery.ModelUsable {
+			return nil, personalKBErr(assetlifecycle.KBReasonEmbeddingModelUnavailable)
+		}
 		recoveryRaw, err := json.Marshal(recovery)
 		if err != nil {
 			return nil, err
@@ -684,6 +687,8 @@ func PersonalKBReasonMessage(reason assetlifecycle.PersonalKBReason) string {
 		return "知识库中的部分文档生命周期正在变化，请刷新后重试"
 	case assetlifecycle.KBReasonDocumentNotRecoverable:
 		return "该知识库包含尚未解析完成、解析失败或仍有待处理任务的文档，无法保证整库可恢复，请先完成这些文档的解析后重试"
+	case assetlifecycle.KBReasonEmbeddingModelUnavailable:
+		return "该知识库使用的嵌入模型当前不可用（未就绪或已删除），无法保证整库可恢复，请先恢复或更换可用模型后重试"
 	default:
 		return "该知识库未满足个人知识库回收条件，已保护知识资产"
 	}
@@ -788,7 +793,7 @@ func (s *AssetLifecycleService) PersonalKBRecycleHint(
 				assetlifecycle.KBReasonPublishedOrPolicyBound, assetlifecycle.KBReasonManagedOrProtectedSource,
 				assetlifecycle.KBReasonCoreProtectedOrOtherOwner, assetlifecycle.KBReasonDocumentLimitExceeded,
 				assetlifecycle.KBReasonDeletingInProgress, assetlifecycle.KBReasonLifecycleConflict,
-				assetlifecycle.KBReasonDocumentNotRecoverable:
+				assetlifecycle.KBReasonDocumentNotRecoverable, assetlifecycle.KBReasonEmbeddingModelUnavailable:
 				return false, 0, nil
 			}
 		}

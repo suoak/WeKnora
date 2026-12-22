@@ -198,6 +198,9 @@ WHERE b.tenant_id=? AND b.owner_type='knowledge' AND b.owner_id=? ORDER BY r.id`
 		if err != nil {
 			return nil, err
 		}
+		if !recovery.ModelUsable {
+			return nil, personalKBErr(assetlifecycle.KBReasonEmbeddingModelUnavailable)
+		}
 		recoveryRaw, err := json.Marshal(recovery)
 		if err != nil {
 			return nil, err

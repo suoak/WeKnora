@@ -63,9 +63,16 @@ func TestPersonalKBErrorEnvelopeIsConflictWithoutTechnicalWrapper(t *testing.T) 
 	reasonErr := assetlifecycle.RejectPersonalKB(assetlifecycle.KBReasonOrganizationWorkspace)
 	// Mapping helper is shared by the handlers; direct call keeps this test
 	// independent from full route fixture wiring.
-	msg := personalKBReasonText(assetlifecycle.KBReasonOrganizationWorkspace)
-	require.NotEmpty(t, msg)
-	require.NotContains(t, msg, "error code")
+	for _, reason := range []assetlifecycle.PersonalKBReason{
+		assetlifecycle.KBReasonOrganizationWorkspace,
+		assetlifecycle.KBReasonDocumentNotRecoverable,
+		assetlifecycle.KBReasonEmbeddingModelUnavailable,
+	} {
+		msg := personalKBReasonText(reason)
+		require.NotEmpty(t, msg)
+		require.NotContains(t, msg, "error code")
+		require.NotContains(t, msg, "审批")
+	}
 	require.ErrorIs(t, reasonErr, assetlifecycle.RejectPersonalKB(assetlifecycle.KBReasonOrganizationWorkspace))
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

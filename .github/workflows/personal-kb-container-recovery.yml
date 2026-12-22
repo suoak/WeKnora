@@ -82,6 +82,10 @@ jobs:
         run: |
           set -o pipefail
           go test -count=1 -timeout=5m ./internal/assetlifecycle/... | tee personal-kb-assetlifecycle.jsonl
+      - name: Document access migrated template parity and isolation
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=8m ./internal/testutil/documentaccess -run '^TestMigratedTemplate' | tee personal-kb-documentaccess.jsonl
       - name: Personal KB real migration SQLite and PostgreSQL suite
         run: |
           set -o pipefail

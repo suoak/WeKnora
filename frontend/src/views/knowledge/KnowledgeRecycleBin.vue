@@ -5,7 +5,7 @@
         <h1>{{ t(scope === 'enterprise' ? 'assets.enterpriseAssets' : 'assets.recycle') }}</h1>
         <p>{{ t('assets.help') }}</p>
       </div>
-      <t-button variant="outline" :loading="loading" @click="load">{{ t('assets.refresh') }}</t-button>
+      <t-button variant="outline" :loading="loading" @click="refreshAll">{{ t('assets.refresh') }}</t-button>
     </header>
 
     <t-card :bordered="false" class="recycle-card">
@@ -173,6 +173,7 @@ const personalPending = ref<PersonalKBRecoveryEntry | null>(null)
 let personalOperationID = ''
 let generation = 0
 let personalGeneration = 0
+let personalRestoreGeneration = 0
 
 async function loadPersonalRecovery() {
   const current = ++personalGeneration
@@ -199,17 +200,22 @@ function confirmPersonalRestore(entry: PersonalKBRecoveryEntry) {
 }
 async function restorePersonal() {
   if (personalRestoring.value || !personalPending.value) return
+  const current = personalRestoreGeneration
+  const target = personalPending.value
   personalRestoring.value = true
   try {
-    const response = await restorePersonalKB(personalPending.value.id, personalOperationID)
+    const response = await restorePersonalKB(target.id, personalOperationID)
+    if (current !== personalRestoreGeneration) return
     if (!response.success) throw new Error(response.message || t('assets.failed'))
     personalRestoreDialog.value = false
+    personalPending.value = null
     MessagePlugin.success(t('assets.personalContainerRestored'))
     await Promise.all([load(), loadPersonalRecovery()])
   } catch (e: any) {
+    if (current !== personalRestoreGeneration) return
     MessagePlugin.error(knowledgeAssetErrorMessage(e, t('assets.failed'), t))
   } finally {
-    personalRestoring.value = false
+    if (current === personalRestoreGeneration) personalRestoring.value = false
   }
 }
 
@@ -234,6 +240,7 @@ async function load() {
   }
 }
 
+function refreshAll() { void Promise.all([load(), loadPersonalRecovery()]) }
 function searchNow() { page.value = 1; void load() }
 function formatDate(value: string) { return new Date(value).toLocaleString() }
 function select(id: string, checked: boolean) {
@@ -271,6 +278,9 @@ watch([scope, () => auth.effectiveTenantId, () => auth.currentTenantRole, () => 
   total.value = 0
   pending.value = []
   restoreDialog.value = false
+  personalGeneration++
+  personalRestoreGeneration++
+  personalRestoring.value = false
   personalPage.value = 1
   personalItems.value = []
   personalTotal.value = 0
@@ -280,7 +290,7 @@ watch([scope, () => auth.effectiveTenantId, () => auth.currentTenantRole, () => 
   void load()
   void loadPersonalRecovery()
 }, { immediate: true })
-onBeforeUnmount(() => { generation++ })
+onBeforeUnmount(() => { generation++; personalGeneration++; personalRestoreGeneration++ })
 </script>
 
 <style scoped>

@@ -7,66 +7,113 @@ function kb(overrides: KB = {}): KB {
     id: 'personal-kb', name: 'My Personal KB', tenant_id: 1, creator_id: 'owner-u',
     type: 'document', embedding_model_id: 'emb', summary_model_id: 'sum', knowledge_count: 3,
     is_personal: true, personal_kb_recycle_hint: true, updated_at: '2026-12-22T00:00:00Z',
+    chunking_config: {}, storage_backend_id: 'personal-backend', storage_provider_config: { provider: 'local' },
     ...overrides,
   }
 }
 
-async function boot(page: Page, query: Record<string, string>) {
+async function boot(page: Page, _query: Record<string, string>) {
   const state = {
     kbs: [kb()] as KB[],
     personal: [] as any[],
+    personalByTenant: {} as Record<string, any[]>,
     deleted: [] as string[],
     restored: [] as string[],
+    restoreBodies: [] as string[],
+    deleteHeaders: [] as Record<string, string>,
+    restoreHeaders: [] as Record<string, string>,
     failDelete: null as null | { status: number; error: any },
     failPersonalList: null as null | { status: number; error: any },
+    failRestore: null as null | { status: number; error: any },
     holdPersonalList: null as null | Promise<void>,
+    holdOldTenantList: false,
+    oldPending: 0,
+    releaseOld: null as null | (() => void),
     deleteBody: '',
     personalQueries: [] as string[],
+    personalTenants: [] as string[],
   }
   await page.addInitScript(() => {
     localStorage.setItem('weknora_token', 'synthetic-only')
     localStorage.setItem('weknora_user', JSON.stringify({ id: 'owner-u', username: 'owner', tenant_id: 1 }))
     localStorage.setItem('weknora_tenant', JSON.stringify({ id: 1, name: 'Personal Home', status: 'active' }))
-    localStorage.setItem('weknora_memberships', JSON.stringify([{ tenant_id: 1, tenant_name: 'Personal Home', role: 'owner' }]))
+    localStorage.setItem('weknora_memberships', JSON.stringify([
+      { tenant_id: 1, tenant_name: 'Personal Home', role: 'owner' },
+      { tenant_id: 2, tenant_name: 'Second Space', role: 'viewer' },
+    ]))
     localStorage.setItem('locale', 'zh-CN')
   })
   await page.route('**/api/v1/**', async route => {
-    const url = new URL(route.request().url())
+    const request = route.request()
+    const url = new URL(request.url())
     const path = url.pathname
+    const method = request.method()
+    const tenant = request.headers()['x-tenant-id'] || '1'
     if (path === '/api/v1/system/capabilities') {
       return route.fulfill({ json: { success: true, data: { edition: 'standard', capabilities: {} } } })
     }
-    if (path === '/api/v1/knowledge-bases' && route.request().method() === 'GET') {
+    if (path === '/api/v1/system/parser-engines') {
+      return route.fulfill({ json: { success: true, data: [] } })
+    }
+    if (path === '/api/v1/knowledge-bases' && method === 'GET') {
       return route.fulfill({ json: { success: true, data: state.kbs } })
     }
-    if (path.startsWith('/api/v1/knowledge-bases/') && path.endsWith('/knowledge') && route.request().method() === 'GET') {
+    if (/^\/api\/v1\/knowledge-bases\/[^/]+\/knowledge\/folders$/.test(path) && method === 'GET') {
+      return route.fulfill({ json: { success: true, data: { folders: [], total_document_count: 0 } } })
+    }
+    if (/^\/api\/v1\/knowledge-bases\/[^/]+\/tags$/.test(path) && method === 'GET') {
+      return route.fulfill({ json: { success: true, data: { data: [], total: 0 } } })
+    }
+    if (/^\/api\/v1\/knowledge-bases\/[^/]+\/knowledge\/content-write-access$/.test(path) && method === 'POST') {
+      return route.fulfill({ json: { success: true, data: { content_write: true } } })
+    }
+    if (path.startsWith('/api/v1/knowledge-bases/') && path.endsWith('/knowledge') && method === 'GET') {
       return route.fulfill({ json: { success: true, data: [], total: 0 } })
     }
-    if (/^\/api\/v1\/knowledge-bases\/[^/]+$/.test(path) && route.request().method() === 'DELETE') {
-      state.deleteBody = route.request().postData() || ''
+    if (/^\/api\/v1\/knowledge-bases\/[^/]+$/.test(path) && method === 'DELETE') {
+      state.deleteBody = request.postData() || ''
+      state.deleteHeaders.push(request.headers())
       if (state.failDelete) {
         return route.fulfill({ status: state.failDelete.status, json: state.failDelete.error })
       }
-      state.deleted.push(path.split('/').pop() || '')
-      state.kbs = state.kbs.filter(k => !state.deleted.includes(k.id))
+      const id = path.split('/').pop() || ''
+      state.deleted.push(id)
+      state.kbs = state.kbs.filter(k => k.id !== id)
       return route.fulfill({ json: { success: true, data: { record_id: 'rec-1', status: 'trashed' } } })
     }
-    if (path === '/api/v1/knowledge-bases/recovery-bin' && route.request().method() === 'GET') {
+    if (path === '/api/v1/knowledge-bases/recovery-bin' && method === 'GET') {
       state.personalQueries.push(url.search)
+      state.personalTenants.push(tenant)
+      if (state.holdOldTenantList && tenant === '1' && !state.releaseOld) {
+        state.oldPending++
+        await new Promise<void>(resolve => { state.releaseOld = resolve })
+        state.oldPending = 0
+      }
       if (state.holdPersonalList) await state.holdPersonalList
       if (state.failPersonalList) {
         return route.fulfill({ status: state.failPersonalList.status, json: state.failPersonalList.error })
       }
+      const rows = state.personalByTenant[tenant] ?? (tenant === '1' ? state.personal : [])
       const pageNum = Number(url.searchParams.get('page') || '1')
       const pageSize = Number(url.searchParams.get('page_size') || '20')
       const start = (pageNum - 1) * pageSize
       return route.fulfill({ json: { success: true, data: {
-        items: state.personal.slice(start, start + pageSize), total: state.personal.length,
+        items: rows.slice(start, start + pageSize), total: rows.length,
         page: pageNum, page_size: pageSize,
       } } })
     }
-    if (/^\/api\/v1\/knowledge-bases\/recovery-bin\/[^/]+\/restore$/.test(path)) {
+    if (/^\/api\/v1\/knowledge-bases\/[^/]+$/.test(path) && method === 'GET') {
+      const id = path.split('/').pop()
+      const found = state.kbs.find(k => k.id === id) || kb({ id: id || 'personal-kb' })
+      return route.fulfill({ json: { success: true, data: found } })
+    }
+    if (/^\/api\/v1\/knowledge-bases\/recovery-bin\/[^/]+\/restore$/.test(path) && method === 'POST') {
       const id = path.split('/').slice(-2)[0]
+      state.restoreHeaders.push(request.headers())
+      state.restoreBodies.push(request.postData() || '')
+      if (state.failRestore) {
+        return route.fulfill({ status: state.failRestore.status, json: state.failRestore.error })
+      }
       state.restored.push(id)
       return route.fulfill({ json: { success: true, data: { status: 'restored', record_id: id } } })
     }
@@ -110,8 +157,9 @@ test('recycle bin has a visible sidebar entry for every role and opens the real 
   }]
   for (const role of ['viewer', 'contributor', 'admin', 'owner']) {
     await goto(page, { role })
+    await page.waitForSelector('.sidebar-navigation', { timeout: 30000 })
     const entry = page.locator('[data-guide="nav-knowledge-recycle-bin"]')
-    await expect(entry).toBeVisible()
+    await expect(entry).toBeVisible({ timeout: 15000 })
     await expect(entry).toContainText('回收站')
   }
   await goto(page, { role: 'owner' })
@@ -119,17 +167,29 @@ test('recycle bin has a visible sidebar entry for every role and opens the real 
   await expect.poll(() => page.evaluate(() => (window as any).__kbRecoveryHarness.router.currentRoute.value.path))
     .toBe('/platform/knowledge-assets')
   await expect(page.locator('.personal-container-card')).toBeVisible()
-  await expect(page.locator('.personal-container-card')).toContainText('My Personal KB')
+  await expect(page.locator('.personal-container-card')).toContainText('My Personal KB', { timeout: 15000 })
   await page.screenshot({ path: 'test-results/personal-kb-recovery/sidebar-entry-and-recycle-bin.png', fullPage: true })
+})
+
+test('knowledge base detail header recycle entry navigates to the real recycle bin', async ({ page }) => {
+  await boot(page, {})
+  await goto(page, { path: '/platform/knowledge-bases/personal-kb', role: 'owner' })
+  await expect(page.locator('.document-header .document-breadcrumb')).toContainText('My Personal KB', { timeout: 30000 })
+  const entry = page.locator('.document-header .kb-title-actions button.kb-settings-button[aria-label="回收站"]')
+  await expect(entry).toBeVisible()
+  await expect.poll(() => page.evaluate(() => (window as any).__kbRecoveryHarness.router.currentRoute.value.path))
+    .toBe('/platform/knowledge-bases/personal-kb')
+  await entry.click()
+  await expect.poll(() => page.evaluate(() => (window as any).__kbRecoveryHarness.router.currentRoute.value.path))
+    .toBe('/platform/knowledge-assets')
+  await expect(page.locator('.personal-container-card')).toBeVisible()
 })
 
 test('personal KB deletion from the list uses a friendly confirmation and shows localized errors, never technical approval text', async ({ page }) => {
   const state = await boot(page, {})
   await goto(page, { role: 'owner' })
-  // Labeled recycle button is present on the list header too.
   await expect(page.locator('.kb-recycle-entry-btn')).toContainText('回收站')
 
-  // Open the card's delete action via the accessible menu.
   const card = page.locator('.kb-card').first()
   await expect(card).toBeVisible()
   const openDeleteMenu = async () => {
@@ -144,19 +204,19 @@ test('personal KB deletion from the list uses a friendly confirmation and shows 
   await expect(dialog).not.toContainText('审批')
   await page.screenshot({ path: 'test-results/personal-kb-recovery/delete-confirm.png', fullPage: true })
 
-  // Protected reason error envelope renders friendly localized text.
   state.failDelete = { status: 409, error: { success: false, error: { code: 1005, message: '该知识库已发布或受组织策略约束，仍受保护', details: { reason: 'published_or_policy_bound' } } } }
   await dialog.getByRole('button', { name: '删除', exact: true }).click()
   const toast = page.locator('.t-message').last()
   await expect(toast).toContainText('已发布')
   await expect(toast).not.toContainText('审批')
   await expect(toast).not.toContainText('error code')
+  await expect.poll(() => state.deleteHeaders.at(-1)?.['idempotency-key'] || '').not.toBe('')
 
-  // Successful deletion sends an Idempotency-Key and refreshes the list.
   state.failDelete = null
   await openDeleteMenu()
   await dialog.getByRole('button', { name: '删除', exact: true }).click()
   await expect.poll(() => state.deleted).toEqual(['personal-kb'])
+  await expect.poll(() => state.deleteHeaders.at(-1)?.['idempotency-key'] || '').not.toBe('')
 })
 
 test('empty personal KB deletion confirmation states recovery without a document count', async ({ page }) => {
@@ -171,21 +231,21 @@ test('empty personal KB deletion confirmation states recovery without a document
   await expect(dialog).toContainText('Empty KB')
 })
 
-test('personal container restore flow, pagination beyond 100, and tenant switch clearing', async ({ page }) => {
+test('personal container restore flow, pagination beyond 100, real restore error and tenant-switch pending response', async ({ page }) => {
   const state = await boot(page, {})
-  state.personal = Array.from({ length: 101 }, (_, i) => ({
+  const oldRows = Array.from({ length: 101 }, (_, i) => ({
     id: `rec-${i + 1}`, knowledge_base_id: `kb-${i + 1}`, tenant_id: 1,
     name: `Personal KB ${i + 1}`, reason: '', trashed_at: '2026-12-22T02:00:00Z',
     document_count: i === 0 ? 5 : 1, status: i === 1 ? 'restoring' : 'trashed', can_restore: true,
   }))
+  state.personal = oldRows
+  state.personalByTenant['1'] = oldRows
+  state.personalByTenant['2'] = [{
+    id: 'new-rec', knowledge_base_id: 'new-kb', tenant_id: 2, name: 'Second Space KB',
+    reason: '', trashed_at: '2026-12-22T03:00:00Z', document_count: 2, status: 'trashed', can_restore: true,
+  }]
   await goto(page, { path: '/platform/knowledge-assets', role: 'owner' })
-  await expect(page.locator('.personal-container-card')).toContainText('Personal KB 1')
-  // 20 per page; paginate to reach item beyond the old hard 100 cap.
-  await page.locator('.personal-container-card .t-pagination').getByText('6', { exact: true }).click().catch(async () => {
-    // fall back to next-page control
-    await page.locator('.personal-container-card .t-pagination .t-pagination__btn-next').click()
-  })
-  // Navigate deterministically through pagination API.
+  await expect(page.locator('.personal-container-card')).toContainText('Personal KB 1', { timeout: 15000 })
   for (let i = 0; i < 5; i++) {
     const next = page.locator('.personal-container-card .t-pagination .t-pagination__btn-next')
     if (await next.isEnabled()) await next.click()
@@ -193,7 +253,6 @@ test('personal container restore flow, pagination beyond 100, and tenant switch 
   await expect(page.locator('.personal-container-card')).toContainText('Personal KB 101', { timeout: 15000 })
   await page.screenshot({ path: 'test-results/personal-kb-recovery/personal-pagination.png', fullPage: true })
 
-  // Back to first page and restore item 1 with confirmation dialog.
   const first = page.locator('.personal-container-card .t-pagination').getByText('1', { exact: true }).first()
   await first.click()
   await page.getByRole('button', { name: '恢复知识库' }).first().click()
@@ -201,25 +260,73 @@ test('personal container restore flow, pagination beyond 100, and tenant switch 
   await expect(dialog).toContainText('Personal KB 1')
   await expect(dialog).toContainText('5')
   await page.screenshot({ path: 'test-results/personal-kb-recovery/restore-confirm.png', fullPage: true })
+  state.failRestore = { status: 409, error: { success: false, error: { code: 1005, message: 'embedding model unavailable', details: { reason: 'embedding_model_unavailable' } } } }
+  await dialog.getByRole('button', { name: '恢复知识库' }).click()
+  const restoreError = page.locator('.t-message').last()
+  await expect(restoreError).toContainText('嵌入模型')
+  await expect(restoreError).not.toContainText('error code')
+  await expect(restoreError).not.toContainText('审批')
+  await expect.poll(() => state.restoreHeaders.at(-1)?.['idempotency-key'] || '').not.toBe('')
+  await expect(dialog).toBeVisible()
+  state.failRestore = null
   await dialog.getByRole('button', { name: '恢复知识库' }).click()
   await expect.poll(() => state.restored).toEqual(['rec-1'])
+  await expect(dialog).not.toBeVisible()
 
-  // Tenant switch resets personal list/dialog and ignores a late old response.
-  let release!: () => void
-  state.holdPersonalList = new Promise<void>(resolve => { release = resolve })
+  // Open a pending restore dialog on the old tenant, hold an old-tenant list
+  // response, then switch to a different tenant fixture while it is pending.
+  await page.getByRole('button', { name: '恢复知识库' }).first().click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('Personal KB 1')
+  state.holdOldTenantList = true
+  await page.locator('.recycle-heading').getByRole('button', { name: '刷新' }).evaluate((el: HTMLButtonElement) => el.click())
+  await expect.poll(() => state.oldPending).toBe(1)
   await page.evaluate(() => {
     const h = (window as any).__kbRecoveryHarness
-    h.auth.setTenant({ id: 2, name: 'Second Space', status: 'active' })
+    h.auth.setSelectedTenant(2, 'Second Space')
   })
-  release()
-  await page.waitForTimeout(150)
+  await expect(page.locator('.personal-container-card')).toContainText('Second Space KB', { timeout: 15000 })
+  await expect(page.locator('.personal-container-card')).not.toContainText('Personal KB 1')
+  await expect(dialog).not.toBeVisible()
+  // A new row opens a fresh dialog, proving the old pending target was cleared.
+  await page.locator('.personal-container-card').getByRole('button', { name: '恢复知识库' }).first().click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('Second Space KB')
+  await expect(dialog).not.toContainText('Personal KB 1')
+  await dialog.getByRole('button', { name: '取消' }).click().catch(async () => {
+    await page.keyboard.press('Escape')
+  })
+  // Release the late old-tenant response; it must not refill the new tenant view.
+  const releaseOld = state.releaseOld
+  expect(releaseOld).toBeTruthy()
+  releaseOld!()
+  await expect.poll(() => state.personalTenants.includes('2')).toBe(true)
+  await page.waitForTimeout(250)
+  await expect(page.locator('.personal-container-card')).toContainText('Second Space KB')
+  await expect(page.locator('.personal-container-card')).not.toContainText('Personal KB 1')
 })
 
-test('personal recycle list error and restore error use friendly localized messages', async ({ page }) => {
+test('personal recycle list and restore errors use friendly localized messages', async ({ page }) => {
   const state = await boot(page, {})
   state.failPersonalList = { status: 409, error: { success: false, error: { code: 1005, message: 'technical', details: { reason: 'organization_workspace' } } } }
   await goto(page, { path: '/platform/knowledge-assets', role: 'owner' })
-  await expect(page.locator('.personal-container-card .t-alert')).toContainText('组织')
-  await expect(page.locator('.personal-container-card .t-alert')).not.toContainText('error code')
-  await expect(page.locator('.personal-container-card .t-alert')).not.toContainText('审批')
+  const alert = page.locator('.personal-container-card .recycle-error')
+  await expect(alert).toContainText('组织', { timeout: 15000 })
+  await expect(alert).not.toContainText('error code')
+  await expect(alert).not.toContainText('审批')
+  state.failPersonalList = null
+  state.personal = [{
+    id: 'rec-err', knowledge_base_id: 'personal-kb', tenant_id: 1, name: 'Restore Error KB',
+    reason: '', trashed_at: '2026-12-22T02:00:00Z', document_count: 1, status: 'trashed', can_restore: true,
+  }]
+  await page.locator('.recycle-heading').getByRole('button', { name: '刷新' }).click()
+  await expect(page.locator('.personal-container-card')).toContainText('Restore Error KB', { timeout: 15000 })
+  await page.locator('.personal-container-card').getByRole('button', { name: '恢复知识库' }).first().click()
+  state.failRestore = { status: 409, error: { success: false, error: { code: 1005, message: 'technical', details: { reason: 'document_not_recoverable' } } } }
+  const dialog = page.locator('.t-dialog:visible')
+  await dialog.getByRole('button', { name: '恢复知识库' }).click()
+  const toast = page.locator('.t-message').last()
+  await expect(toast).toContainText('解析')
+  await expect(toast).not.toContainText('error code')
+  await expect(toast).not.toContainText('审批')
 })

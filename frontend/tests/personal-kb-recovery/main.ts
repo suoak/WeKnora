@@ -7,6 +7,7 @@ import { installTDesignIconOfflineGuard } from '../../src/utils/tdesign-icon-off
 import SidebarNavigation from '../../src/components/SidebarNavigation.vue'
 import KnowledgeBaseList from '../../src/views/knowledge/KnowledgeBaseList.vue'
 import KnowledgeRecycleBin from '../../src/views/knowledge/KnowledgeRecycleBin.vue'
+import KnowledgeBase from '../../src/views/knowledge/KnowledgeBase.vue'
 import { useAuthStore } from '../../src/stores/auth'
 import { useUIStore } from '../../src/stores/ui'
 import 'tdesign-vue-next/dist/tdesign.css'
@@ -21,7 +22,7 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: '/platform/knowledge-bases' },
     { path: '/platform/knowledge-bases', component: KnowledgeBaseList },
-    { path: '/platform/knowledge-bases/:kbId', component: { render: () => h('div', { class: 'kb-detail-stub' }, 'detail') } },
+    { path: '/platform/knowledge-bases/:kbId', component: KnowledgeBase },
     { path: '/platform/knowledge-assets', component: KnowledgeRecycleBin },
     { path: '/platform/agents', component: { render: () => h('div', 'agents') } },
     { path: '/platform/mcp-access', component: { render: () => h('div', 'mcp') } },
