@@ -2,7 +2,6 @@ package businessdata
 
 import (
 	"context"
-	"net/url"
 	"strconv"
 	"strings"
 )
@@ -245,13 +244,4 @@ func validateTLSModeForLoopback(endpoint SourceEndpoint) bool {
 		return host == "127.0.0.1" || host == "localhost" || host == "::1"
 	}
 	return true
-}
-
-// sanitizeEndpointHost strips userinfo/query defensive leftovers for any
-// error context; never used to build a DSN from client input.
-func sanitizeEndpointHost(address string) string {
-	if u, err := url.Parse("tcp://" + address); err == nil && u.Host != "" {
-		return u.Host
-	}
-	return address
 }

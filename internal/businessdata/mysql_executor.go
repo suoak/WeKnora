@@ -43,7 +43,6 @@ type MySQLSessionProvider struct {
 	mu         sync.Mutex
 	closed     bool
 	sources    map[string]*mysqlSourceState
-	observer   NowFunc
 	permitCap  int
 	openLimit  int
 	idleLimit  int
@@ -80,13 +79,6 @@ func NewMySQLSessionProvider(now NowFunc) *MySQLSessionProvider {
 		idleLimit:  DefaultMaxIdleConnections,
 		dialTimout: 2 * time.Second,
 	}
-}
-
-func (p *MySQLSessionProvider) effNow() time.Time {
-	if p != nil && p.now != nil {
-		return p.now()
-	}
-	return time.Now()
 }
 
 // Open acquires one shared local permit, reuses an idle generation-matching
@@ -547,7 +539,7 @@ func (s *mysqlExecSession) Explain(ctx context.Context, explainSQL string, args 
 	copy(out, plan)
 	// Drain any remaining (should be none for EXPLAIN FORMAT=JSON).
 	for {
-		var extra []driver.Value = make([]driver.Value, len(cols))
+		extra := make([]driver.Value, len(cols))
 		err := rows.Next(extra)
 		if errors.Is(err, io.EOF) {
 			break
@@ -819,17 +811,6 @@ func (p *MySQLSessionProvider) RotateGeneration(
 	return nil
 }
 
-// poolStats is a test-only snapshot of physical pool accounting.
-func (p *MySQLSessionProvider) poolStats(sourceID string) (open, idle, activePermits int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if st, ok := p.sources[sourceID]; ok {
-		open = st.open
-		idle = len(st.idle)
-	}
-	return open, idle, len(p.permits)
-}
-
 // Close closes the provider and idle connections. Active sessions close
 // themselves; future Open calls fail closed.
 func (p *MySQLSessionProvider) Close() error {
@@ -840,9 +821,7 @@ func (p *MySQLSessionProvider) Close() error {
 	p.closed = true
 	var conns []*mysqlPooledConn
 	for _, st := range p.sources {
-		for _, c := range st.idle {
-			conns = append(conns, c)
-		}
+		conns = append(conns, st.idle...)
 		st.idle = nil
 	}
 	p.mu.Unlock()
@@ -996,14 +975,14 @@ func (o *MySQLTerminationObserver) Observe(
 	defer cancel()
 
 	prov := NewMySQLSessionProvider(o.Now)
-	defer prov.Close()
+	defer func() { _ = prov.Close() }()
 	// Use a dedicated observer pool with its own single connection; it does
 	// not share the execution permit pool or the executing connection.
 	sess, err := prov.Open(observerCtx, endpoint, secret, 1000)
 	if err != nil {
 		return true, codeError(CodeSourceUnavailable)
 	}
-	defer sess.Close()
+	defer func() { _ = sess.Close() }()
 	queryer, ok := sess.(*mysqlExecSession)
 	if !ok {
 		return true, codeError(CodeSourceUnavailable)
@@ -1037,7 +1016,7 @@ func observerThreadExists(ctx context.Context, sess *mysqlExecSession, connID in
 	if err != nil {
 		return true, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
 	err = rows.Next(dest)
 	if errors.Is(err, io.EOF) {

@@ -2,11 +2,8 @@ package businessdata
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql/driver"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"os"
 	"strconv"
 	"strings"
@@ -131,7 +128,7 @@ func (a *synthAdmin) processThreadExists(t *testing.T, connID int64) bool {
 	if err != nil {
 		t.Fatalf("PROCESSLIST exists query: %s", errCodeOnly(err))
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
 	if err := rows.Next(dest); err != nil {
 		t.Fatalf("PROCESSLIST exists read: %s", errCodeOnly(err))
@@ -156,7 +153,7 @@ func (a *synthAdmin) processThreadActive(t *testing.T, connID int64) bool {
 	if err != nil {
 		t.Fatalf("synthetic admin PROCESSLIST query failed: %s", errCodeOnly(err))
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
 	if err := rows.Next(dest); err != nil {
 		t.Fatalf("synthetic admin PROCESSLIST read failed: %s", errCodeOnly(err))
@@ -538,7 +535,7 @@ func TestSyntheticMySQLReadOnlyEnforced(t *testing.T) {
 	ep := mysqlEndpoint(addr)
 	secret := mysqlSecret()
 	prov := NewMySQLSessionProvider(time.Now)
-	defer prov.Close()
+	defer func() { _ = prov.Close() }()
 	sess, err := prov.Open(context.Background(), ep, secret, 1000)
 	if err != nil {
 		t.Fatalf("open read-only session: %v", err)
@@ -590,7 +587,7 @@ func TestSyntheticMySQLCancelAndThreadObservation(t *testing.T) {
 	ep := mysqlEndpoint(addr)
 	secret := mysqlSecret()
 	roProv := NewMySQLSessionProvider(time.Now)
-	defer roProv.Close()
+	defer func() { _ = roProv.Close() }()
 	// Create a lock holder transaction on synth_items row 1.
 	holder, err := dialSyntheticDirect(addr, db, adminUser, adminPass)
 	if err != nil {
@@ -660,7 +657,7 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 	ep := mysqlEndpoint(addr)
 	secret := mysqlSecret()
 	prov := NewMySQLSessionProvider(time.Now)
-	defer prov.Close()
+	defer func() { _ = prov.Close() }()
 	sess, err := prov.Open(context.Background(), ep, secret, 100)
 	if err != nil {
 		t.Fatalf("open timeout test session: %v", err)
@@ -725,7 +722,7 @@ func TestSyntheticMySQLObserverAndGenerationRotate(t *testing.T) {
 	}
 	// Live execution connection must be observed active.
 	prov := NewMySQLSessionProvider(time.Now)
-	defer prov.Close()
+	defer func() { _ = prov.Close() }()
 	sess, err := prov.Open(context.Background(), ep, mysqlSecret(), 1000)
 	if err != nil {
 		t.Fatalf("open for observer: %v", err)
@@ -774,33 +771,3 @@ func TestSyntheticMySQLObserverAndGenerationRotate(t *testing.T) {
 	}
 	_ = sess3.Close()
 }
-
-type mysqlSlowRowSource struct {
-	started chan struct{}
-	release chan struct{}
-	once    sync.Once
-	n       int
-}
-
-func (s *mysqlSlowRowSource) Next() bool {
-	if s.n == 0 {
-		s.once.Do(func() { close(s.started) })
-		<-s.release
-	}
-	s.n++
-	return s.n <= 2
-}
-func (s *mysqlSlowRowSource) Row() Row     { return Row{int64(s.n)} }
-func (s *mysqlSlowRowSource) Err() error   { return nil }
-func (s *mysqlSlowRowSource) Close() error { return nil }
-
-func randomSuffix() string {
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-var (
-	_ = errors.Is
-	_ = randomSuffix
-)

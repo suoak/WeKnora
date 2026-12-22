@@ -235,7 +235,7 @@ func planJSON(tables, rows int, extra string) string {
 	return `{"query_block":{"select_id":1,` + extra + `"nested_loop":[` + strings.Join(blocks, ",") + `]}}`
 }
 
-func planOrderJSON(filesort, temporary bool) string {
+func planOrderJSON(filesort, _ bool) string {
 	if filesort {
 		return `{"query_block":{"ordering_operation":{"using_filesort":true,` +
 			`"table":{"table_name":"t","rows_examined_per_scan":10}}}}`
