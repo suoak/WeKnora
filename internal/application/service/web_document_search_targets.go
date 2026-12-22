@@ -388,6 +388,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			&enabled,
 		)
 		if readErr != nil {
+			observeWebSearchFailure(ctx, "chunk_page", readErr)
 			notes = append(notes, "body_unavailable")
 			continue
 		}
@@ -397,6 +398,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 		}
 		initializeBody()
 		if engineErr != nil {
+			observeWebSearchFailure(ctx, "engine", engineErr)
 			notes = append(notes, "body_unavailable")
 			continue
 		}
@@ -408,6 +410,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			modes = append(modes, types.VectorRetrieverType)
 		}
 		if len(modes) == 0 {
+			observeWebSearchFailure(ctx, "retrieval_modes", nil)
 			notes = append(notes, "body_unavailable")
 		}
 		for _, mode := range modes {
@@ -417,17 +420,24 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			}
 			if access.WebTextCanonicalBindingRequired(read) {
 				if retriever.NativeWebCanonicalEngine(engine) == nil {
+					observeWebSearchFailure(ctx, "native_engine", nil)
 					notes = append(notes, "body_unavailable")
 					continue
 				}
 			}
 			groups, e := engine.Retrieve(read, params)
 			if e != nil {
+				observeWebSearchFailure(ctx, "retrieve", e)
 				notes = append(notes, "body_unavailable")
 				continue
 			}
 			for _, group := range groups {
 				if group == nil || group.Error != nil {
+					var failure error
+					if group != nil {
+						failure = group.Error
+					}
+					observeWebSearchFailure(ctx, "retrieval_group", failure)
 					notes = append(notes, "body_unavailable")
 					continue
 				}
@@ -438,6 +448,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 					}
 					chunk, e := a.chunks.GetChunkByID(read, d.TenantID, candidate.ChunkID)
 					if e != nil || chunk == nil || chunk.Content != candidate.Content {
+						observeWebSearchFailure(ctx, "canonical_chunk", e)
 						notes = append(notes, "body_unavailable")
 						continue
 					}
@@ -450,6 +461,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 						hit.score += 1 / float64(61+rank)
 						hits = append(hits, hit)
 					} else {
+						observeWebSearchFailure(ctx, "hit", e)
 						notes = append(notes, "body_unavailable")
 					}
 				}
