@@ -25,7 +25,8 @@ func (v *KnowHubWebUserEmployeeVerifier) IsEnterpriseEmployee(ctx context.Contex
 		types.IsSyntheticUserID(p.ID) || types.CallerFromContext(ctx).UserID != user {
 		return false, access.ErrForbidden
 	}
-	if _, keyed := types.TenantAPIKeyScopeFromContext(ctx); keyed || ctx.Value(types.TenantAPIKeyScopeContextKey) != nil {
+	if _, keyed := types.TenantAPIKeyScopeFromContext(ctx); keyed ||
+		ctx.Value(types.TenantAPIKeyScopeContextKey) != nil {
 		return false, access.ErrForbidden
 	}
 	if _, audited := types.AuditAPIKeyFromContext(ctx); audited {

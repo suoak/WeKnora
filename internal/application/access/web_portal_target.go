@@ -28,20 +28,27 @@ func (g *WebPortalReadGrant) TextTarget() *WebTextTarget {
 func NewWebMemberTextTarget(ctx context.Context, scope *WebKnowledgeReadScope,
 	kb *types.KnowledgeBase, store DocumentPolicyStore,
 ) (*WebTextTarget, error) {
-	if scope == nil || kb == nil || store == nil {
+	if scope == nil || kb == nil || !webTextStoreMatches(scope.lookup, store) {
 		return nil, ErrForbidden
 	}
 	if err := scope.CheckKnowledgeBase(ctx, kb.ID, kb.TenantID); err != nil {
 		return nil, err
 	}
 	strategy := kb.IndexingStrategy
+	space, err := webTargetSpace(ctx, scope.workspaces, kb.TenantID)
+	if err != nil {
+		return nil, err
+	}
 	return &WebTextTarget{member: scope, store: store, descriptor: PortalKBDescriptor{
-		ID: kb.ID, TenantID: kb.TenantID, Name: kb.Name, Type: kb.Type,
+		ID: kb.ID, TenantID: kb.TenantID, Name: kb.Name, Type: kb.Type, SpaceName: space,
 		EmbeddingModelID: kb.EmbeddingModelID, IndexingStrategy: &strategy,
 	}}, nil
 }
 
 func (g *WebSharedReadGrant) TextTarget(ctx context.Context, store DocumentPolicyStore) (*WebTextTarget, error) {
+	if g == nil || !webTextStoreMatches(g.lookup, store) {
+		return nil, ErrForbidden
+	}
 	if _, err := g.live(ctx); err != nil {
 		return nil, err
 	}
@@ -50,10 +57,29 @@ func (g *WebSharedReadGrant) TextTarget(ctx context.Context, store DocumentPolic
 		return nil, err
 	}
 	strategy := kb.IndexingStrategy
+	space, err := webTargetSpace(ctx, g.workspaces, kb.TenantID)
+	if err != nil {
+		return nil, err
+	}
 	return &WebTextTarget{shared: g, store: store, descriptor: PortalKBDescriptor{
-		ID: g.kb, TenantID: g.tenant, Name: kb.Name, Type: kb.Type,
+		ID: g.kb, TenantID: g.tenant, Name: kb.Name, Type: kb.Type, SpaceName: space,
 		EmbeddingModelID: kb.EmbeddingModelID, IndexingStrategy: &strategy,
 	}}, nil
+}
+
+func webTargetSpace(ctx context.Context, ws *WebWorkspaceAccess, tenant uint64) (string, error) {
+	if ws == nil || ws.resolver == nil || ws.resolver.Tenants == nil {
+		return "", ErrForbidden
+	}
+	rows, err := ws.resolver.Tenants.GetTenantsByIDs(ctx, []uint64{tenant})
+	if err != nil {
+		return "", err
+	}
+	row := rows[tenant]
+	if !isActiveWebTenant(row, tenant) {
+		return "", ErrForbidden
+	}
+	return SanitizePortalOutputText(row.Name)
 }
 
 func (t *WebTextTarget) Descriptor() PortalKBDescriptor {
@@ -71,7 +97,7 @@ func (t *WebTextTarget) CheckStore(ctx context.Context, store DocumentPolicyStor
 }
 
 func (t *WebTextTarget) Revalidate(ctx context.Context) error {
-	if t == nil {
+	if t == nil || t.store == nil {
 		return ErrForbidden
 	}
 	if _, _, err := authenticateWebPrincipal(ctx); err != nil {
@@ -88,6 +114,15 @@ func (t *WebTextTarget) Revalidate(ctx context.Context) error {
 		return t.member.CheckKnowledgeBase(ctx, t.descriptor.ID, t.descriptor.TenantID)
 	}
 	return ErrForbidden
+}
+
+func webTextStoreMatches(lookup any, store DocumentPolicyStore) bool {
+	source, ok := lookup.(interface{ WebPolicyStore() DocumentPolicyStore })
+	if !ok || store == nil {
+		return false
+	}
+	policy := source.WebPolicyStore()
+	return policy != nil && reflect.TypeOf(policy).Comparable() && policy == store
 }
 
 func (t *WebTextTarget) Documents(ctx context.Context) (WebDocumentSelection, error) {
@@ -112,12 +147,13 @@ func (t *WebTextTarget) CheckDocumentID(ctx context.Context, id string) error {
 		selection.Mode == WebDocumentsSelected && !slices.Contains(selection.IDs, id) {
 		return ErrForbidden
 	}
-	return nil
+	return t.checkSubject(ctx, id)
 }
 
 func (t *WebTextTarget) CheckDocument(ctx context.Context, row *types.Knowledge) error {
 	if t == nil || row == nil || row.DeletedAt.Valid || row.TenantID != t.descriptor.TenantID ||
-		row.KnowledgeBaseID != t.descriptor.ID || row.EnableStatus == "disabled" || row.ParseStatus == types.ParseStatusDeleting {
+		row.KnowledgeBaseID != t.descriptor.ID || row.EnableStatus == "disabled" ||
+		row.ParseStatus == types.ParseStatusDeleting {
 		return ErrForbidden
 	}
 	if err := t.CheckDocumentID(ctx, row.ID); err != nil {

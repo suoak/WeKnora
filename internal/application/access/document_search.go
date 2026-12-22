@@ -32,8 +32,15 @@ func WithDocumentSearch(ctx context.Context, grants ...*DocumentReadGrant) conte
 func GuardDocumentRetrieval(ctx context.Context, engine types.RetrieverEngineType, params types.RetrieveParams) (types.RetrieveParams, error) {
 	if value := ctx.Value(webTextTargetKey{}); value != nil {
 		t, ok := value.(*WebTextTarget)
-		if !ok || t == nil || len(params.KnowledgeBaseIDs) != 1 || params.TopK < 1 || params.TopK > 100 {
+		if !ok || t == nil || len(params.KnowledgeBaseIDs) != 1 || params.TopK < 1 || params.TopK > 100 ||
+			len(params.KnowledgeIDs) == 0 || len(params.KnowledgeIDs) > MaxDocumentAllowSet ||
+			params.AdditionalParams != nil || len(params.TagIDs) > 0 || len(params.Query) > 4096 {
 			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		for _, id := range params.KnowledgeIDs {
+			if err := t.CheckDocumentID(ctx, id); err != nil {
+				return types.RetrieveParams{}, ErrDocumentFilterDenied
+			}
 		}
 		d := t.Descriptor()
 		selection, _, err := guardWebTextTarget(ctx, d.TenantID, params.KnowledgeBaseIDs[0])

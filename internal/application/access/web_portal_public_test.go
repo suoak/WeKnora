@@ -38,7 +38,12 @@ type fakeWebPortalStore struct {
 	publishedCall int
 }
 
-func (s *fakeWebPortalStore) LoadDocumentReadSnapshot(_ context.Context, _ string, keyID uint64, kbID string) (*types.EnterpriseReadSnapshot, error) {
+func (s *fakeWebPortalStore) LoadDocumentReadSnapshot(
+	_ context.Context,
+	_ string,
+	keyID uint64,
+	kbID string,
+) (*types.EnterpriseReadSnapshot, error) {
 	s.seenKeyIDs = append(s.seenKeyIDs, keyID)
 	if err := s.errs[kbID]; err != nil {
 		return nil, err
@@ -46,7 +51,12 @@ func (s *fakeWebPortalStore) LoadDocumentReadSnapshot(_ context.Context, _ strin
 	return clonePortalSnapshot(s.snapshots[kbID]), nil
 }
 
-func (s *fakeWebPortalStore) LoadPublishedDocumentReadSnapshot(_ context.Context, _ string, keyID uint64, kbID string) (*types.EnterpriseReadSnapshot, error) {
+func (s *fakeWebPortalStore) LoadPublishedDocumentReadSnapshot(
+	_ context.Context,
+	_ string,
+	keyID uint64,
+	kbID string,
+) (*types.EnterpriseReadSnapshot, error) {
 	s.publishedCall++
 	s.seenKeyIDs = append(s.seenKeyIDs, keyID)
 	if err := s.errs[kbID]; err != nil {
@@ -55,11 +65,19 @@ func (s *fakeWebPortalStore) LoadPublishedDocumentReadSnapshot(_ context.Context
 	return clonePortalSnapshot(s.snapshots[kbID]), nil
 }
 
-func (s *fakeWebPortalStore) LoadDocumentSubjectGrant(context.Context, string, string, types.DocumentOperation) (*types.DocumentSubjectGrant, error) {
+func (s *fakeWebPortalStore) LoadDocumentSubjectGrant(
+	context.Context,
+	string,
+	string,
+	types.DocumentOperation,
+) (*types.DocumentSubjectGrant, error) {
 	return nil, ErrForbidden
 }
 
-func (s *fakeWebPortalStore) ChangeDocumentSubjectGrant(context.Context, types.DocumentGrantChange) (*types.DocumentSubjectGrant, error) {
+func (s *fakeWebPortalStore) ChangeDocumentSubjectGrant(
+	context.Context,
+	types.DocumentGrantChange,
+) (*types.DocumentSubjectGrant, error) {
 	return nil, ErrForbidden
 }
 
@@ -72,7 +90,12 @@ type fakeWebPortalUsers struct {
 // cannot accidentally make an output-revalidation test stronger than production.
 type cachedWebPortalStore struct{ *fakeWebPortalStore }
 
-func (s *cachedWebPortalStore) LoadPublishedDocumentReadSnapshot(ctx context.Context, user string, key uint64, kb string) (*types.EnterpriseReadSnapshot, error) {
+func (s *cachedWebPortalStore) LoadPublishedDocumentReadSnapshot(
+	ctx context.Context,
+	user string,
+	key uint64,
+	kb string,
+) (*types.EnterpriseReadSnapshot, error) {
 	return ReadPortalSnapshot(ctx, s, user, key, kb, false, true, func() (*types.EnterpriseReadSnapshot, error) {
 		return s.fakeWebPortalStore.LoadPublishedDocumentReadSnapshot(ctx, user, key, kb)
 	})
@@ -118,7 +141,12 @@ func makeKeylessWebContext(userID string, tenantID uint64, role types.TenantRole
 	return ctx
 }
 
-func makePublishedSnapshot(userID string, tenantID uint64, kbID string, docIDs ...string) *types.EnterpriseReadSnapshot {
+func makePublishedSnapshot(
+	userID string,
+	tenantID uint64,
+	kbID string,
+	docIDs ...string,
+) *types.EnterpriseReadSnapshot {
 	docs := make([]types.EnterpriseDocumentState, 0, len(docIDs))
 	for _, id := range docIDs {
 		docs = append(docs, types.EnterpriseDocumentState{
@@ -144,7 +172,10 @@ func makePublishedSnapshot(userID string, tenantID uint64, kbID string, docIDs .
 	}
 }
 
-func newWebPortalFixture() (*WebPortalPublicResolver, *fakeWebPortalDirectory, *fakeWebPortalStore, *fakeWebPortalUsers, *fakeWebPortalEmployees) {
+func newWebPortalFixture() (
+	*WebPortalPublicResolver, *fakeWebPortalDirectory, *fakeWebPortalStore,
+	*fakeWebPortalUsers, *fakeWebPortalEmployees,
+) {
 	dir := &fakeWebPortalDirectory{
 		candidates: []PortalKBDescriptor{
 			{TenantID: 20, ID: "kb-pub", Name: "Public Handbook", SpaceName: "Engineering", Type: "document"},
@@ -266,9 +297,12 @@ func TestWebPortalPublicResolver_RejectsAllAPIKeysAndNonWebPrincipals(t *testing
 		{
 			name: "user_mcp API key with enterprise_retrieve",
 			ctx: types.WithTenantAPIKeyScope(base, types.TenantAPIKeyScope{
-				KeyID:        7,
-				ScopeType:    types.APIKeyScopeUserMCP,
-				Capabilities: types.StringArray{string(types.APIKeyCapabilityRetrieve), string(types.APIKeyCapabilityEnterpriseRetrieve)},
+				KeyID:     7,
+				ScopeType: types.APIKeyScopeUserMCP,
+				Capabilities: types.StringArray{
+					string(types.APIKeyCapabilityRetrieve),
+					string(types.APIKeyCapabilityEnterpriseRetrieve),
+				},
 			}),
 		},
 		{
@@ -410,4 +444,18 @@ func TestWebPortalPublicResolver_LegacyRestrictionRecordsPartialDiagnostic(t *te
 	require.Len(t, grants, 1)
 	require.Equal(t, "kb-pub", grants[0].KBID())
 	require.True(t, diag.Partial())
+}
+
+func TestWebPortalBrokenKnowledgeBaseDoesNotEraseHealthyTargets(t *testing.T) {
+	r, directory, store, _, _ := newWebPortalFixture()
+	directory.candidates = append(directory.candidates, PortalKBDescriptor{
+		ID: "broken", TenantID: 99, Type: "document", Name: "Broken",
+	})
+	store.errs["broken"] = errors.New("driver unavailable")
+	ctx, diagnostics := WithPortalDiagnostics(makeKeylessWebContext("alice", 10, types.TenantRoleViewer))
+	grants, err := r.Resolve(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	require.Equal(t, "kb-pub", grants[0].KBID())
+	require.True(t, diagnostics.Partial())
 }

@@ -20,7 +20,9 @@ func (webConfigUsers) GetUserByID(_ context.Context, id string) (*types.User, er
 }
 
 func TestWebRetrievalConfigUsesExactPolicyStoreAndAllowlistedProjection(t *testing.T) {
-	for _, change := range []string{"valid", "keyed", "foreign_store", "empty_grant", "model_during_read", "store_during_read"} {
+	for _, change := range []string{
+		"valid", "keyed", "foreign_store", "empty_grant", "model_during_read", "store_during_read",
+	} {
 		t.Run(change, func(t *testing.T) {
 			f := newEnterpriseFixture(t)
 			for _, ddl := range []string{
@@ -49,24 +51,38 @@ func TestWebRetrievalConfigUsesExactPolicyStoreAndAllowlistedProjection(t *testi
 				target = &access.WebTextTarget{}
 			}
 			seen := false
-			require.NoError(t, f.db.Callback().Query().After("gorm:query").Register("web_config_projection", func(tx *gorm.DB) {
-				if tx.Statement.Schema == nil || tx.Statement.Schema.ModelType != reflect.TypeFor[WebRetrievalConfig]() {
-					return
-				}
-				sql := strings.ToLower(tx.Statement.SQL.String())
-				require.NotContains(t, sql, "generated_profile")
-				require.NotContains(t, sql, "description")
-				if seen {
-					return
-				}
-				seen = true
-				if change == "model_during_read" {
-					require.NoError(t, f.db.Exec("UPDATE knowledge_bases SET embedding_model_id='changed' WHERE id='public-kb'").Error)
-				}
-				if change == "store_during_read" {
-					require.NoError(t, f.db.Exec("UPDATE knowledge_bases SET vector_store_id='changed' WHERE id='public-kb'").Error)
-				}
-			}))
+			require.NoError(
+				t,
+				f.db.Callback().Query().After("gorm:query").Register("web_config_projection", func(tx *gorm.DB) {
+					if tx.Statement.Schema == nil ||
+						tx.Statement.Schema.ModelType != reflect.TypeFor[WebRetrievalConfig]() {
+						return
+					}
+					sql := strings.ToLower(tx.Statement.SQL.String())
+					require.NotContains(t, sql, "generated_profile")
+					require.NotContains(t, sql, "description")
+					if seen {
+						return
+					}
+					seen = true
+					if change == "model_during_read" {
+						require.NoError(
+							t,
+							f.db.Exec(
+								"UPDATE knowledge_bases SET embedding_model_id='changed' WHERE id='public-kb'",
+							).Error,
+						)
+					}
+					if change == "store_during_read" {
+						require.NoError(
+							t,
+							f.db.Exec(
+								"UPDATE knowledge_bases SET vector_store_id='changed' WHERE id='public-kb'",
+							).Error,
+						)
+					}
+				}),
+			)
 			row, err := store.LoadWebRetrievalConfig(ctx, target)
 			if change != "valid" {
 				require.Error(t, err)

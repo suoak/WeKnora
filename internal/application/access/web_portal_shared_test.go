@@ -8,6 +8,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type boundWebSharedLookup struct {
+	webKBLookup
+	store DocumentPolicyStore
+}
+
+func (b boundWebSharedLookup) WebPolicyStore() DocumentPolicyStore { return b.store }
+
 func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
 	for _, change := range []string{"valid", "recipient_removed", "recipient_role", "share_revoked",
 		"private_owner", "document_denied", "keyed", "foreign_execution"} {
@@ -18,25 +25,37 @@ func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
 			ws, err := r.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
 			require.NoError(t, err)
 			kb := &types.KnowledgeBase{ID: "shared-c", TenantID: 3, Type: "document"}
-			lookup := webKBLookup{kb.ID: kb}
+			store := &fakeWebPortalStore{snapshots: map[string]*types.EnterpriseReadSnapshot{
+				kb.ID: makePublishedSnapshot("user-a", 3, kb.ID, "allowed"),
+			}}
+			lookup := boundWebSharedLookup{webKBLookup{kb.ID: kb}, store}
 			shared := true
 			shares := permissionLookupFunc(func(current context.Context, id string, tenant uint64,
 				role types.TenantRole) (types.OrgMemberRole, bool, error) {
 				require.Equal(t, types.CallerFromContext(ctx), types.CallerFromContext(current))
-				return types.OrgRoleViewer, shared && id == kb.ID && tenant == 2 && role == types.TenantRoleContributor, nil
+				return types.OrgRoleViewer, shared && id == kb.ID && tenant == 2 &&
+					role == types.TenantRoleContributor, nil
 			})
-			policy := &webTestPolicy{selection: WebDocumentSelection{Mode: WebDocumentsSelected, IDs: []string{"allowed"}}}
+			policy := &webTestPolicy{
+				selection: WebDocumentSelection{Mode: WebDocumentsSelected, IDs: []string{"allowed"}},
+			}
 			grant, err := ResolveWebSharedRead(ctx, ws, 2, kb, lookup, shares, policy)
 			require.NoError(t, err)
 			_, err = ResolveWebSharedRead(ctx, ws, 4, kb, lookup, shares, policy)
 			require.ErrorIs(t, err, ErrForbidden)
-			store := &fakeWebPortalStore{}
 			target, err := grant.TextTarget(ctx, store)
 			require.NoError(t, err)
+			_, err = grant.TextTarget(ctx, &fakeWebPortalStore{})
+			require.ErrorIs(t, err, ErrForbidden, "a copied identity cannot select a different policy namespace")
 			read, err := target.Context(ctx)
 			require.NoError(t, err)
 			require.Equal(t, types.CallerFromContext(ctx), types.CallerFromContext(read))
 			require.Nil(t, read.Value(types.KBGrantsContextKey))
+			owner, canonical := PortalRetrievalTenant(read)
+			require.True(t, canonical)
+			require.Equal(t, uint64(3), owner)
+			require.False(t, PortalRetrievalPublic(read))
+			require.False(t, PortalRetrievalPublishedDefaults(read))
 			require.False(t, ws.AllowsTenant(3))
 			_, _, err = GuardDocumentReadQuery(read, 3, "unrelated-c")
 			require.ErrorIs(t, err, ErrForbidden)
@@ -69,7 +88,7 @@ func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
 			require.True(t, strict)
 			require.Equal(t, []string{"allowed"}, ids)
 			params, err := GuardDocumentRetrieval(read, types.PostgresRetrieverEngineType, types.RetrieveParams{
-				KnowledgeBaseIDs: []string{kb.ID}, TopK: 10,
+				KnowledgeBaseIDs: []string{kb.ID}, KnowledgeIDs: []string{"allowed"}, TopK: 10,
 			})
 			require.NoError(t, err)
 			require.Equal(t, []string{"allowed"}, params.KnowledgeIDs)

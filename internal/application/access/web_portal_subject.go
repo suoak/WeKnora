@@ -1,0 +1,71 @@
+package access
+
+import (
+	"context"
+	"slices"
+
+	"github.com/Tencent/WeKnora/internal/types"
+)
+
+// Credential admission is already proved by the sealed member/share target.
+// Restricted documents still consume the original reviewed subject/version
+// evaluator. This base grants no membership, public access, file or write right.
+type webTextRestrictedBase struct {
+	target   *WebTextTarget
+	document string
+}
+
+func (b *webTextRestrictedBase) CheckDocumentReadBase(ctx context.Context, tenant uint64, kb string,
+	operation types.DocumentOperation, public bool,
+) error {
+	if b == nil || b.target == nil || public || operation != types.DocumentRead && operation != types.DocumentSearch ||
+		b.target.public != nil || b.target.descriptor.TenantID != tenant || b.target.descriptor.ID != kb {
+		return ErrForbidden
+	}
+	selection, err := b.target.Documents(ctx)
+	if err != nil {
+		return err
+	}
+	if selection.Mode == WebDocumentsNone ||
+		selection.Mode == WebDocumentsSelected && !slices.Contains(selection.IDs, b.document) {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error {
+	if t.public != nil {
+		return nil
+	} // Published-default public policy already excludes every explicit block.
+	ctx = WithoutPortalSnapshotReads(ctx)
+	user := types.CallerFromContext(ctx).UserID
+	snapshot, err := loadPortalDocumentSnapshot(ctx, t.store, true, user, 0, t.descriptor.ID)
+	if err != nil {
+		return err
+	}
+	if snapshot == nil || !snapshot.UserActive || snapshot.UserID != user || !snapshot.TenantActive ||
+		snapshot.TenantID != t.descriptor.TenantID || snapshot.KBID != t.descriptor.ID || snapshot.KBTemporary {
+		return ErrForbidden
+	}
+	for _, state := range snapshot.Documents {
+		if state.ID != document {
+			continue
+		}
+		if state.TenantID != t.descriptor.TenantID || state.KnowledgeBaseID != t.descriptor.ID ||
+			state.Policy == types.EnterprisePolicyDeny || state.Policy == types.EnterprisePolicyPending ||
+			state.State == "revoked" || state.SourceACLState == "revoked" {
+			return ErrForbidden
+		}
+		if state.Policy == types.EnterprisePolicyRestricted || state.Policy == types.EnterprisePolicyMCPBlocked ||
+			state.ContentClass == "mixed" {
+			reader := NewDocumentReader(true, t.store, &webTextRestrictedBase{target: t, document: document}, nil)
+			for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
+				if _, err := reader.Authorize(ctx, t.descriptor.ID, document, operation); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	return ErrForbidden
+}

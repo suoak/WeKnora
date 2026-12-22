@@ -19,7 +19,13 @@ type webPortalExactPolicyFixture struct {
 func (f *webPortalExactPolicyFixture) ListPortalMCPCandidates(context.Context) ([]access.PortalKBDescriptor, error) {
 	return []access.PortalKBDescriptor{{TenantID: f.snapshot.TenantID, ID: f.snapshot.KBID, Type: "document"}}, nil
 }
-func (f *webPortalExactPolicyFixture) LoadPublishedDocumentReadSnapshot(context.Context, string, uint64, string) (*types.EnterpriseReadSnapshot, error) {
+
+func (f *webPortalExactPolicyFixture) LoadPublishedDocumentReadSnapshot(
+	context.Context,
+	string,
+	uint64,
+	string,
+) (*types.EnterpriseReadSnapshot, error) {
 	data, err := json.Marshal(f.snapshot)
 	if err != nil {
 		return nil, err
@@ -34,12 +40,19 @@ func (f *webPortalExactPolicyFixture) IsEnterpriseEmployee(context.Context, stri
 func (f *webPortalExactPolicyFixture) GetUserByID(_ context.Context, id string) (*types.User, error) {
 	return &types.User{ID: id, IsActive: f.active}, nil
 }
-func webPortalExactTestBinding(t *testing.T, ctx context.Context, tenant uint64, kb, doc string) (context.Context, *webPortalExactPolicyFixture) {
+
+func webPortalExactTestBinding(
+	t *testing.T,
+	ctx context.Context,
+	tenant uint64,
+	kb, doc string,
+) (context.Context, *webPortalExactPolicyFixture) {
 	t.Helper()
 	f := &webPortalExactPolicyFixture{active: true, snapshot: &types.EnterpriseReadSnapshot{
 		UserID: types.CallerFromContext(ctx).UserID, UserActive: true, TenantID: tenant, TenantActive: true,
 		PortalPublished: true, KBID: kb, KBType: "document", Documents: []types.EnterpriseDocumentState{{
-			ID: doc, TenantID: tenant, KnowledgeBaseID: kb, Type: "file", ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled", CurrentVersion: "fixture-current",
+			ID: doc, TenantID: tenant, KnowledgeBaseID: kb, Type: "file",
+			ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled", CurrentVersion: "fixture-current",
 		}},
 	}}
 	r := &access.WebPortalPublicResolver{Enabled: true, Directory: f, Store: f, Users: f, Employees: f}
@@ -56,7 +69,11 @@ func TestWebPortalParsedIdentityNeverExposesRawFileCapability(t *testing.T) {
 	ctx = types.WithExecutionTenant(ctx, 2)
 	read, _ := webPortalExactTestBinding(t, ctx, 1, "kb", "doc")
 	// Even an inherited raw capability must not be consumed by a parsed reader.
-	read = context.WithValue(read, exactPublishedFileKey{}, &exactPublishedFileSnapshot{knowledge: "doc", filename: "secret.docx", data: []byte("secret bytes")})
+	read = context.WithValue(
+		read,
+		exactPublishedFileKey{},
+		&exactPublishedFileSnapshot{knowledge: "doc", filename: "secret.docx", data: []byte("secret bytes")},
+	)
 	read, err := types.WithExactPublishedDocumentRead(read, 1, types.ExactDocumentScope{
 		TenantID: 1, KnowledgeID: "doc", KBID: "kb", Read: func(current context.Context) error {
 			_, err := access.CheckWebPortalParsedDocument(current, 1, "kb", "doc")

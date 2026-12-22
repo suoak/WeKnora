@@ -259,11 +259,13 @@ func (r *WebPortalPublicResolver) resolve(
 
 		kb.Name, err = SanitizePortalText(kb.Name)
 		if err != nil {
-			return nil, err
+			recordPortalRestriction(ctx, kb.ID)
+			continue
 		}
 		kb.SpaceName, err = SanitizePortalText(kb.SpaceName)
 		if err != nil {
-			return nil, err
+			recordPortalRestriction(ctx, kb.ID)
+			continue
 		}
 
 		// keyID=0 represents a real keyless first-party Web principal, never a
@@ -277,7 +279,8 @@ func (r *WebPortalPublicResolver) resolve(
 			if errors.Is(err, types.ErrPrivateKnowledgeBase) || errors.Is(err, ErrNotFound) {
 				continue
 			}
-			return nil, err
+			recordPortalRestriction(ctx, kb.ID)
+			continue
 		}
 		if snapshot == nil {
 			continue
@@ -316,7 +319,8 @@ func (r *WebPortalPublicResolver) resolve(
 			if errors.Is(err, types.ErrPrivateKnowledgeBase) || errors.Is(err, ErrForbidden) {
 				continue
 			}
-			return nil, err
+			recordPortalRestriction(ctx, kb.ID)
+			continue
 		}
 		out = append(out, grant)
 	}
@@ -460,6 +464,9 @@ func GuardWebPortalRetrieval(
 func webPortalRetrievalTenant(ctx context.Context) (uint64, bool) {
 	s, ok := ctx.Value(webPortalRetrievalKey{}).(webPortalRetrievalScope)
 	if !ok || s.grant == nil {
+		if target, ok := ctx.Value(webTextTargetKey{}).(*WebTextTarget); ok && target != nil {
+			return target.descriptor.TenantID, true
+		}
 		return 0, false
 	}
 	return s.grant.descriptor.TenantID, true
@@ -472,11 +479,19 @@ func webPortalRetrievalPublic(ctx context.Context) bool {
 
 func webPortalRetrievalHasDocuments(ctx context.Context) bool {
 	s, ok := ctx.Value(webPortalRetrievalKey{}).(webPortalRetrievalScope)
+	if !ok || s.grant == nil {
+		target, ok := ctx.Value(webTextTargetKey{}).(*WebTextTarget)
+		return ok && target != nil
+	}
 	return ok && s.grant != nil && len(s.grant.documents) > 0
 }
 
 func webPortalRetrievalKBHasDocuments(ctx context.Context, kb string) bool {
 	s, ok := ctx.Value(webPortalRetrievalKey{}).(webPortalRetrievalScope)
+	if !ok || s.grant == nil {
+		target, ok := ctx.Value(webTextTargetKey{}).(*WebTextTarget)
+		return ok && target != nil && target.descriptor.ID == kb
+	}
 	return ok && s.grant != nil && s.grant.descriptor.ID == kb && len(s.grant.documents) > 0
 }
 

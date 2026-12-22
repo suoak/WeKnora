@@ -57,7 +57,12 @@ func TestWebPortalParsedBindingExactIdentityAndLiveAuthority(t *testing.T) {
 	present, err = CheckWebPortalParsedDocument(ctx, 20, "kb-pub", "doc-pub-1")
 	require.False(t, present)
 	require.NoError(t, err)
-	present, err = CheckWebPortalParsedDocument(context.WithValue(ctx, webPortalParsedKey{}, true), 20, "kb-pub", "doc-pub-1")
+	present, err = CheckWebPortalParsedDocument(
+		context.WithValue(ctx, webPortalParsedKey{}, true),
+		20,
+		"kb-pub",
+		"doc-pub-1",
+	)
 	require.True(t, present)
 	require.ErrorIs(t, err, ErrForbidden)
 }
