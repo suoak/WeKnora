@@ -85,9 +85,11 @@ func TestSemanticSearchHydratesAuthorizedDocumentContentClocks(t *testing.T) {
  (2,'personal_exact_receipt_v1','personal-published','published',1,'{"knowledge_base_id":"personal-kb"}')`).Error)
 
 	search := &knowledgeBaseService{
-		kgRepo:         repository.NewKnowledgeRepository(db),
-		chunkRepo:      repository.NewChunkRepository(db),
-		kbShareService: &fakeKBShareService{allowedKBs: map[string]bool{"foreign-kb": true, "kb": true, "personal-kb": true}},
+		kgRepo:    repository.NewKnowledgeRepository(db),
+		chunkRepo: repository.NewChunkRepository(db),
+		kbShareService: &fakeKBShareService{allowedKBs: map[string]bool{
+			"foreign-kb": true, "kb": true, "personal-kb": true,
+		}},
 	}
 	ctx := context.Background()
 	ctx = types.WithExecutionTenant(ctx, 1)
@@ -116,6 +118,164 @@ func TestSemanticSearchHydratesAuthorizedDocumentContentClocks(t *testing.T) {
 	require.Nil(t, byID["personal-staged"].ContentUpdatedAt, "unpublished personal row never gets a clock")
 	require.NotNil(t, byID["personal-published"].ContentUpdatedAt)
 	require.True(t, event.Equal(*byID["personal-published"].ContentUpdatedAt))
+}
+
+func TestHistoricalUnrecoverableCreationTimesConveyNoClockAcrossFilenameAndSemantic(t *testing.T) {
+	db := setupContentTimeServiceDB(t)
+	created := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	insertContentClockKB(t, db, "kb", 1)
+	seedContentClockDocument(t, db, "ordinary-known", "kb", 1, "web", created)
+	seedContentClockDocument(t, db, "ordinary-null", "kb", 1, "web", created)
+	seedContentClockDocument(t, db, "ordinary-zero", "kb", 1, "web", created)
+	seedContentClockDocument(t, db, "personal-null", "kb", 1, "feishu_personal", created)
+	seedContentClockDocument(t, db, "personal-zero", "kb", 1, "feishu_personal", created)
+	require.NoError(t, db.Exec(`UPDATE knowledges SET created_at=NULL
+ WHERE id IN ('ordinary-null','personal-null')`).Error)
+	require.NoError(t, db.Exec(`UPDATE knowledges SET created_at='0001-01-01 00:00:00+00:00'
+ WHERE id IN ('ordinary-zero','personal-zero')`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO task_pending_ops
+ (id,scope,scope_id,op,tenant_id,payload) VALUES
+ (41,'personal_exact_receipt_v1','personal-null','published',1,'{"knowledge_base_id":"kb"}'),
+ (42,'personal_exact_receipt_v1','personal-zero','published',1,'{"knowledge_base_id":"kb"}')`).Error)
+
+	rows := []*types.Knowledge{
+		{ID: "ordinary-known", KnowledgeBaseID: "kb", TenantID: 1},
+		{ID: "ordinary-null", KnowledgeBaseID: "kb", TenantID: 1},
+		{ID: "ordinary-zero", KnowledgeBaseID: "kb", TenantID: 1},
+		{ID: "personal-null", KnowledgeBaseID: "kb", TenantID: 1},
+		{ID: "personal-zero", KnowledgeBaseID: "kb", TenantID: 1},
+	}
+	knowledge := &knowledgeService{repo: repository.NewKnowledgeRepository(db)}
+	filenameRows, err := knowledge.ProjectKnowledgeSearchContentTimes(context.Background(), rows)
+	require.NoError(t, err)
+	require.Len(t, filenameRows, len(rows))
+	filenameByDoc := map[string]*types.KnowledgeSearchResult{}
+	for _, row := range filenameRows {
+		filenameByDoc[row.ID] = row
+	}
+	known := filenameByDoc["ordinary-known"]
+	require.NotNil(t, known.ContentUpdatedAt)
+	require.True(t, created.Equal(*known.ContentUpdatedAt))
+	require.Equal(t, types.ContentUpdatedAtSourceDocumentAdded, known.ContentUpdatedAtSource)
+
+	search := &knowledgeBaseService{
+		kgRepo:         repository.NewKnowledgeRepository(db),
+		chunkRepo:      repository.NewChunkRepository(db),
+		kbShareService: &fakeKBShareService{allowedKBs: map[string]bool{"kb": true}},
+	}
+	ctx := types.WithExecutionTenant(context.Background(), 1)
+	ctx = types.WithCaller(ctx, types.Caller{TenantID: 1, UserID: "viewer", Role: types.TenantRoleViewer})
+	candidates := make([]*types.IndexWithScore, 0, len(rows))
+	for i, id := range []string{"ordinary-known", "ordinary-null", "ordinary-zero", "personal-null",
+		"personal-zero"} {
+		candidates = append(candidates, semanticClockCandidate(id+"-chunk", id, "kb", 0.9-float64(i)*0.1))
+	}
+	semanticRows, err := search.processSearchResults(ctx, candidates, len(candidates), true)
+	require.NoError(t, err)
+	require.Len(t, semanticRows, len(rows))
+	semanticByDoc := map[string]*types.SearchResult{}
+	for _, row := range semanticRows {
+		semanticByDoc[row.KnowledgeID] = row
+	}
+	for _, id := range []string{"ordinary-null", "ordinary-zero", "personal-null", "personal-zero"} {
+		filename := filenameByDoc[id]
+		require.NotNil(t, filename)
+		require.Nil(t, filename.ContentUpdatedAt, id+" filename clock absent")
+		require.Empty(t, filename.ContentUpdatedAtSource, id+" filename source absent")
+		semantic := semanticByDoc[id]
+		require.NotNil(t, semantic, id)
+		require.Nil(t, semantic.ContentUpdatedAt, id+" semantic clock absent")
+		require.Empty(t, semantic.ContentUpdatedAtSource, id+" semantic source absent")
+		require.Equal(t, filename.ContentUpdatedAt, semantic.ContentUpdatedAt, id)
+		require.Equal(t, filename.ContentUpdatedAtSource, semantic.ContentUpdatedAtSource, id)
+	}
+	knownSemantic := semanticByDoc["ordinary-known"]
+	require.NotNil(t, knownSemantic)
+	require.NotNil(t, knownSemantic.ContentUpdatedAt)
+	require.True(t, created.Equal(*knownSemantic.ContentUpdatedAt))
+	require.Equal(t, known.ContentUpdatedAtSource, knownSemantic.ContentUpdatedAtSource)
+}
+
+func TestPublishedPersonalMoveEventAgreesAcrossFilenameAndSemantic(t *testing.T) {
+	db := setupContentTimeServiceDB(t)
+	created := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	oldPublication := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
+	moveEvent := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	insertContentClockKB(t, db, "kb", 1)
+	insertContentClockKB(t, db, "other-kb", 2)
+	for _, id := range []string{"personal-moved", "personal-wrong-kb-event", "personal-staged-event"} {
+		seedContentClockDocument(t, db, id, "kb", 1, "feishu_personal", created)
+	}
+	require.NoError(t, db.Exec(`INSERT INTO knowledge_content_clocks
+ (entry_id,knowledge_base_id,digest,removed,changed_at) VALUES
+ ('personal:personal-moved','kb','x',false,?),
+ ('knowledge:personal-moved','kb','x',false,?),
+ ('personal:personal-wrong-kb-event','kb','x',false,?),
+ ('knowledge:personal-wrong-kb-event','other-kb','x',false,?),
+ ('personal:personal-staged-event','kb','x',false,?),
+ ('knowledge:personal-staged-event','kb','x',false,?)`,
+		oldPublication, moveEvent, oldPublication, moveEvent, moveEvent, moveEvent).Error)
+	require.NoError(t, db.Exec(`INSERT INTO task_pending_ops
+ (id,scope,scope_id,op,tenant_id,payload) VALUES
+ (51,'personal_exact_receipt_v1','personal-moved','published',1,'{"knowledge_base_id":"kb"}'),
+ (52,'personal_exact_receipt_v1','personal-wrong-kb-event','published',1,'{"knowledge_base_id":"kb"}'),
+ (53,'personal_exact_receipt_v1','personal-staged-event','staging',1,'{"knowledge_base_id":"kb"}')`).Error)
+
+	ids := []string{"personal-moved", "personal-wrong-kb-event", "personal-staged-event"}
+	rows := make([]*types.Knowledge, 0, len(ids))
+	for _, id := range ids {
+		rows = append(rows, &types.Knowledge{ID: id, KnowledgeBaseID: "kb", TenantID: 1})
+	}
+	knowledge := &knowledgeService{repo: repository.NewKnowledgeRepository(db)}
+	filenameRows, err := knowledge.ProjectKnowledgeSearchContentTimes(context.Background(), rows)
+	require.NoError(t, err)
+	filenameByDoc := map[string]*types.KnowledgeSearchResult{}
+	for _, row := range filenameRows {
+		filenameByDoc[row.ID] = row
+	}
+	search := &knowledgeBaseService{
+		kgRepo:         repository.NewKnowledgeRepository(db),
+		chunkRepo:      repository.NewChunkRepository(db),
+		kbShareService: &fakeKBShareService{allowedKBs: map[string]bool{"kb": true}},
+	}
+	ctx := types.WithExecutionTenant(context.Background(), 1)
+	ctx = types.WithCaller(ctx, types.Caller{TenantID: 1, UserID: "viewer", Role: types.TenantRoleViewer})
+	candidates := make([]*types.IndexWithScore, 0, len(ids))
+	for i, id := range ids {
+		candidates = append(candidates, semanticClockCandidate(id+"-chunk", id, "kb", 0.9-float64(i)*0.1))
+	}
+	semanticRows, err := search.processSearchResults(ctx, candidates, len(candidates), true)
+	require.NoError(t, err)
+	require.Len(t, semanticRows, len(ids))
+	semanticByDoc := map[string]*types.SearchResult{}
+	for _, row := range semanticRows {
+		semanticByDoc[row.KnowledgeID] = row
+	}
+
+	moved := filenameByDoc["personal-moved"]
+	require.NotNil(t, moved.ContentUpdatedAt)
+	require.True(t, moveEvent.Equal(*moved.ContentUpdatedAt), "later in-KB move event wins over old publication")
+	require.Equal(t, types.ContentUpdatedAtSourceContentChange, moved.ContentUpdatedAtSource)
+	movedSemantic := semanticByDoc["personal-moved"]
+	require.NotNil(t, movedSemantic)
+	require.Equal(t, moved.ContentUpdatedAt, movedSemantic.ContentUpdatedAt)
+	require.Equal(t, moved.ContentUpdatedAtSource, movedSemantic.ContentUpdatedAtSource)
+
+	wrongKB := filenameByDoc["personal-wrong-kb-event"]
+	require.NotNil(t, wrongKB.ContentUpdatedAt)
+	require.True(t, oldPublication.Equal(*wrongKB.ContentUpdatedAt), "wrong-KB event excluded")
+	wrongSemantic := semanticByDoc["personal-wrong-kb-event"]
+	require.NotNil(t, wrongSemantic)
+	require.Equal(t, wrongKB.ContentUpdatedAt, wrongSemantic.ContentUpdatedAt)
+
+	staged := filenameByDoc["personal-staged-event"]
+	require.NotNil(t, staged)
+	require.Nil(t, staged.ContentUpdatedAt, "staging receipt gates even knowledge move events")
+	require.Empty(t, staged.ContentUpdatedAtSource)
+	stagedSemantic := semanticByDoc["personal-staged-event"]
+	require.NotNil(t, stagedSemantic)
+	require.Nil(t, stagedSemantic.ContentUpdatedAt)
+	require.Empty(t, stagedSemantic.ContentUpdatedAtSource)
 }
 
 func TestFilenameAndSemanticSearchExposeAgreeingDocumentClocks(t *testing.T) {

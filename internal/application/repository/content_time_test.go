@@ -49,7 +49,7 @@ func insertClockKB(t *testing.T, db *gorm.DB, id string, tenant uint64, deleted 
 }
 
 func insertClockKnowledge(t *testing.T, db *gorm.DB, id, kb string, tenant uint64, channel string,
-	created time.Time, deleted bool) {
+	created any, deleted bool) {
 	t.Helper()
 	var del any
 	if deleted {
@@ -145,7 +145,8 @@ func TestContentTimesForDocumentsBatchesAuthorizedOwnerBindings(t *testing.T) {
 
 	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "deleted-doc", KnowledgeBaseID: "kb", TenantID: 1}]
 	require.False(t, ok, "soft-deleted documents are excluded")
-	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "foreign-doc", KnowledgeBaseID: "foreign-kb", TenantID: 2}]
+	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "foreign-doc", KnowledgeBaseID: "foreign-kb",
+		TenantID: 2}]
 	require.True(t, ok, "authorized foreign shared document is supported")
 	_, ok = clocks[types.DocumentContentClockKey{KnowledgeID: "wrong-bind", KnowledgeBaseID: "kb", TenantID: 1}]
 	require.False(t, ok, "owner binding must match the live KB row")
@@ -176,6 +177,174 @@ func TestContentTimesForDocumentsBatchesAuthorizedOwnerBindings(t *testing.T) {
 		[]types.DocumentContentClockKey{{KnowledgeID: "event", KnowledgeBaseID: "kb", TenantID: 1}})
 	require.NoError(t, err)
 	require.Empty(t, metadata, "metadata-only admin context discloses no document clock")
+}
+
+func TestContentTimesForDocumentsHistoricalTimestampsAndPersonalMoves(t *testing.T) {
+	db := setupDocumentClockDB(t, true)
+	ctx := context.Background()
+	created := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	oldPublication := time.Date(2026, 10, 2, 9, 0, 0, 0, time.UTC)
+	moveEvent := time.Date(2026, 11, 5, 10, 0, 0, 0, time.UTC)
+	newerPublication := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	zeroText := "0001-01-01 00:00:00+00:00"
+	insertClockKB(t, db, "kb", 1, false)
+	insertClockKB(t, db, "other-kb", 2, false)
+
+	// Historical rows with unrecoverable creation times must not produce a
+	// fake zero-year document_added clock.
+	insertClockKnowledge(t, db, "ordinary-null", "kb", 1, "web", nil, false)
+	insertClockKnowledge(t, db, "ordinary-zero", "kb", 1, "web", zeroText, false)
+	insertClockKnowledge(t, db, "personal-null", "kb", 1, "feishu_personal", nil, false)
+	insertClockKnowledge(t, db, "personal-zero", "kb", 1, "feishu_personal", zeroText, false)
+	insertClockKnowledge(t, db, "personal-zero-event", "kb", 1, "feishu_personal", nil, false)
+	// Published personal rows retain live event times after moves or renames.
+	insertClockKnowledge(t, db, "personal-moved", "kb", 1, "feishu_personal", created, false)
+	insertClockKnowledge(t, db, "personal-personal-newer", "kb", 1, "feishu_personal", created, false)
+	insertClockKnowledge(t, db, "personal-wrong-kb-event", "kb", 1, "feishu_personal", oldPublication, false)
+	insertClockKnowledge(t, db, "personal-removed-event", "kb", 1, "feishu_personal", oldPublication, false)
+	// A knowledge clock alone must never qualify gated personal content.
+	insertClockKnowledge(t, db, "personal-staged-event", "kb", 1, "feishu_personal", created, false)
+	insertClockKnowledge(t, db, "personal-removed-publication", "kb", 1, "feishu_personal", created, false)
+	insertClockKnowledge(t, db, "personal-unpublished", "kb", 1, "feishu_personal", created, false)
+	insertClockKnowledge(t, db, "personal-no-publication", "kb", 1, "feishu_personal", created, false)
+
+	require.NoError(t, db.Exec(`INSERT INTO knowledge_content_clocks
+ (entry_id,knowledge_base_id,digest,removed,changed_at) VALUES
+ ('personal:personal-null','kb','x',false,NULL),
+ ('personal:personal-zero','kb','x',false,?),
+ ('personal:personal-zero-event','kb','x',false,?),
+ ('knowledge:personal-zero-event','kb','x',false,?),
+ ('personal:personal-moved','kb','x',false,?),
+ ('knowledge:personal-moved','kb','x',false,?),
+ ('personal:personal-personal-newer','kb','x',false,?),
+ ('knowledge:personal-personal-newer','kb','x',false,?),
+ ('personal:personal-wrong-kb-event','kb','x',false,?),
+ ('knowledge:personal-wrong-kb-event','other-kb','x',false,?),
+ ('personal:personal-removed-event','kb','x',false,?),
+ ('knowledge:personal-removed-event','kb','x',true,?),
+ ('personal:personal-staged-event','kb','x',false,?),
+ ('knowledge:personal-staged-event','kb','x',false,?),
+ ('personal:personal-removed-publication','kb','x',true,?),
+ ('knowledge:personal-removed-publication','kb','x',false,?),
+ ('personal:personal-unpublished','kb','x',false,?),
+ ('knowledge:personal-unpublished','kb','x',false,?),
+ ('knowledge:personal-no-publication','kb','x',false,?)`,
+		zeroText, zeroText, created,
+		oldPublication, moveEvent,
+		newerPublication, moveEvent,
+		oldPublication, moveEvent,
+		oldPublication, moveEvent,
+		oldPublication, moveEvent,
+		oldPublication, moveEvent,
+		oldPublication, moveEvent,
+		moveEvent).Error)
+	require.NoError(t, db.Exec(`INSERT INTO task_pending_ops
+ (id,scope,scope_id,op,tenant_id,payload) VALUES
+ (11,'personal_exact_receipt_v1','personal-null','published',1,'{"knowledge_base_id":"kb"}'),
+ (12,'personal_exact_receipt_v1','personal-zero','published',1,'{"knowledge_base_id":"kb"}'),
+ (13,'personal_exact_receipt_v1','personal-zero-event','published',1,'{"knowledge_base_id":"kb"}'),
+ (14,'personal_exact_receipt_v1','personal-moved','published',1,'{"knowledge_base_id":"kb"}'),
+ (15,'personal_exact_receipt_v1','personal-personal-newer','published',1,'{"knowledge_base_id":"kb"}'),
+ (16,'personal_exact_receipt_v1','personal-wrong-kb-event','published',1,'{"knowledge_base_id":"kb"}'),
+ (17,'personal_exact_receipt_v1','personal-removed-event','published',1,'{"knowledge_base_id":"kb"}'),
+ (18,'personal_exact_receipt_v1','personal-staged-event','staging',1,'{"knowledge_base_id":"kb"}'),
+ (19,'personal_exact_receipt_v1','personal-removed-publication','published',1,'{"knowledge_base_id":"kb"}'),
+ (20,'personal_exact_receipt_v1','personal-unpublished','staging',1,'{"knowledge_base_id":"kb"}'),
+ (21,'personal_exact_receipt_v1','personal-no-publication','published',1,'{"knowledge_base_id":"kb"}')`).Error)
+
+	reader := NewKnowledgeRepository(db).(ContentTimeRepository)
+	key := func(id string) types.DocumentContentClockKey {
+		return types.DocumentContentClockKey{KnowledgeID: id, KnowledgeBaseID: "kb", TenantID: 1}
+	}
+	ids := []string{
+		"ordinary-null", "ordinary-zero", "personal-null", "personal-zero", "personal-zero-event",
+		"personal-moved", "personal-personal-newer", "personal-wrong-kb-event", "personal-removed-event",
+		"personal-staged-event", "personal-removed-publication", "personal-unpublished", "personal-no-publication",
+	}
+	keys := make([]types.DocumentContentClockKey, 0, len(ids))
+	for _, id := range ids {
+		keys = append(keys, key(id))
+	}
+	clocks, err := reader.ContentTimesForDocuments(ctx, keys)
+	require.NoError(t, err)
+
+	for _, id := range []string{"ordinary-null", "ordinary-zero", "personal-null", "personal-zero",
+		"personal-staged-event", "personal-removed-publication", "personal-unpublished",
+		"personal-no-publication"} {
+		clock, exists := clocks[key(id)]
+		require.False(t, exists, id+" must not receive a zero or gated clock")
+		require.Nil(t, clock.ContentUpdatedAt, id)
+		require.Empty(t, clock.ContentUpdatedAtSource, id)
+	}
+	zeroEvent := clocks[key("personal-zero-event")]
+	require.NotNil(t, zeroEvent.ContentUpdatedAt)
+	require.True(t, created.Equal(*zeroEvent.ContentUpdatedAt), "live event survives unrecoverable created_at")
+	require.Equal(t, types.ContentUpdatedAtSourceContentChange, zeroEvent.ContentUpdatedAtSource)
+
+	moved := clocks[key("personal-moved")]
+	require.NotNil(t, moved.ContentUpdatedAt)
+	require.True(t, moveEvent.Equal(*moved.ContentUpdatedAt), "later in-KB move event wins over publication")
+	require.Equal(t, types.ContentUpdatedAtSourceContentChange, moved.ContentUpdatedAtSource)
+
+	newest := clocks[key("personal-personal-newer")]
+	require.NotNil(t, newest.ContentUpdatedAt)
+	require.True(t, newerPublication.Equal(*newest.ContentUpdatedAt), "latest live event wins")
+	require.Equal(t, types.ContentUpdatedAtSourceContentChange, newest.ContentUpdatedAtSource)
+
+	wrongKB := clocks[key("personal-wrong-kb-event")]
+	require.NotNil(t, wrongKB.ContentUpdatedAt)
+	require.True(t, oldPublication.Equal(*wrongKB.ContentUpdatedAt), "wrong-KB event is excluded")
+	require.Equal(t, types.ContentUpdatedAtSourceContentChange, wrongKB.ContentUpdatedAtSource)
+
+	removedEvent := clocks[key("personal-removed-event")]
+	require.NotNil(t, removedEvent.ContentUpdatedAt)
+	require.True(t, oldPublication.Equal(*removedEvent.ContentUpdatedAt), "removed event is excluded")
+	require.Equal(t, types.ContentUpdatedAtSourceContentChange, removedEvent.ContentUpdatedAtSource)
+}
+
+func TestContentTimesForDocumentsNeverEmitZeroObservedTimes(t *testing.T) {
+	db := setupDocumentClockDB(t, true)
+	ctx := context.Background()
+	created := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	zeroText := "0001-01-01 00:00:00+00:00"
+	insertClockKB(t, db, "kb", 1, false)
+	insertClockKnowledge(t, db, "ordinary-zero-clock-null-created", "kb", 1, "web", nil, false)
+	insertClockKnowledge(t, db, "ordinary-zero-clock-fallback", "kb", 1, "web", created, false)
+	insertClockKnowledge(t, db, "personal-zero-clock-null-created", "kb", 1, "feishu_personal", nil, false)
+	insertClockKnowledge(t, db, "personal-zero-clock-fallback", "kb", 1, "feishu_personal", created, false)
+	require.NoError(t, db.Exec(`INSERT INTO knowledge_content_clocks
+ (entry_id,knowledge_base_id,digest,removed,changed_at) VALUES
+ ('knowledge:ordinary-zero-clock-null-created','kb','x',false,?),
+ ('knowledge:ordinary-zero-clock-fallback','kb','x',false,?),
+ ('personal:personal-zero-clock-null-created','kb','x',false,?),
+ ('personal:personal-zero-clock-fallback','kb','x',false,?)`, zeroText, zeroText, zeroText, zeroText).Error)
+	require.NoError(t, db.Exec(`INSERT INTO task_pending_ops
+ (id,scope,scope_id,op,tenant_id,payload) VALUES
+ (31,'personal_exact_receipt_v1','personal-zero-clock-null-created','published',1,'{"knowledge_base_id":"kb"}'),
+ (32,'personal_exact_receipt_v1','personal-zero-clock-fallback','published',1,'{"knowledge_base_id":"kb"}')`).Error)
+
+	reader := NewKnowledgeRepository(db).(ContentTimeRepository)
+	key := func(id string) types.DocumentContentClockKey {
+		return types.DocumentContentClockKey{KnowledgeID: id, KnowledgeBaseID: "kb", TenantID: 1}
+	}
+	clocks, err := reader.ContentTimesForDocuments(ctx, []types.DocumentContentClockKey{
+		key("ordinary-zero-clock-null-created"), key("ordinary-zero-clock-fallback"),
+		key("personal-zero-clock-null-created"), key("personal-zero-clock-fallback"),
+	})
+	require.NoError(t, err)
+	for _, id := range []string{"ordinary-zero-clock-null-created", "personal-zero-clock-null-created"} {
+		clock, exists := clocks[key(id)]
+		require.False(t, exists, id+" must not emit a zero observed or created time")
+		require.Nil(t, clock.ContentUpdatedAt)
+		require.Empty(t, clock.ContentUpdatedAtSource)
+	}
+	for _, id := range []string{"ordinary-zero-clock-fallback", "personal-zero-clock-fallback"} {
+		clock, exists := clocks[key(id)]
+		require.True(t, exists, id+" retains its genuine created_at fallback")
+		require.NotNil(t, clock.ContentUpdatedAt)
+		require.True(t, created.Equal(*clock.ContentUpdatedAt))
+		require.Equal(t, types.ContentUpdatedAtSourceDocumentAdded, clock.ContentUpdatedAtSource)
+	}
 }
 
 func TestContentTimesForDocumentsBoundedAcrossLargeBatch(t *testing.T) {
