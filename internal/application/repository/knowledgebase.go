@@ -23,14 +23,12 @@ type knowledgeBaseRepository struct {
 
 // NewKnowledgeBaseRepository creates a new knowledge base repository
 func NewKnowledgeBaseRepository(db *gorm.DB) interfaces.KnowledgeBaseRepository {
+	clocks, documents, entries := detectContentClockFlags(db)
 	return &knowledgeBaseRepository{
-		db:             db,
-		contentClocks:  db.Migrator().HasTable("knowledge_base_content_clocks"),
-		contentEntries: db.Migrator().HasTable("knowledge_content_clocks"),
-		contentDocuments: db.Migrator().HasColumn("knowledges", "created_at") &&
-			db.Migrator().HasColumn("knowledges", "tenant_id") &&
-			db.Migrator().HasColumn("knowledges", "channel") &&
-			db.Migrator().HasColumn("knowledges", "deleted_at"),
+		db:               db,
+		contentClocks:    clocks,
+		contentDocuments: documents,
+		contentEntries:   entries,
 	}
 }
 
