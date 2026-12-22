@@ -372,20 +372,17 @@ func (p *retrievalProgress) observe(calls []types.ToolCall, now time.Time) {
 	// part, so non-evidence tools reproduce upstream's identical/cyclic
 	// off-by-one boundaries.
 	if progress {
+		// The first batch of a new-evidence streak counts as occurrence one,
+		// matching upstream's identical boundary that includes the first
+		// observation. Only the repetition/cyclic streaks reset.
+		p.identical = 1
+		p.cyclic = 0
 		p.noEvidence = 0
+		p.repeatNotified = false
 	} else if evidenceTracked || allRepeated {
 		p.noEvidence++
 	} else {
 		p.noEvidence = 0
-	}
-
-	// New evidence must clear every repetition streak; otherwise an authorized
-	// namespace or changed visible evidence that repeats the same batch
-	// signature or ordered calls is still misclassified as a loop.
-	if progress {
-		p.identical = 0
-		p.cyclic = 0
-		p.repeatNotified = false
 	}
 	if !p.repeatNotified &&
 		(p.identical >= repeatedRetrievalRoundNoticeAt ||
@@ -523,6 +520,14 @@ func retrievalEvidenceEntries(call types.ToolCall) (entries []retrievalEvidenceE
 				return
 			}
 			key = "document\x00" + kbID + "\x00" + knowledgeID
+		case "document_header":
+			// The visible read_document document header is a distinct identity
+			// from the list_documents row entry: the two render different fields
+			// and must not overwrite each other's digest when alternating.
+			if knowledgeID == "" {
+				return
+			}
+			key = "document_header\x00" + kbID + "\x00" + knowledgeID
 		case "chunk":
 			if chunkID == "" {
 				return
@@ -570,6 +575,17 @@ func retrievalEvidenceEntries(call types.ToolCall) (entries []retrievalEvidenceE
 		}
 	case "knowledge_chunks_list":
 		trackable = true
+		if len(docInfo) > 0 {
+			// The production renderer shows the document header even when no
+			// chunk is returned (empty document or zero-match query), so a
+			// distinct visible document header is evidence. Its identity never
+			// reads request parameters such as query/offset.
+			docKnowledgeID := firstNonEmptyString(retrievalString(docInfo, "knowledge_id"),
+				retrievalString(data, "knowledge_id"))
+			docKBID := firstNonEmptyString(retrievalString(docInfo, "knowledge_base_id"),
+				retrievalString(docInfo, "knowledge_base"), kbByKnowledge[docKnowledgeID], defaultKB)
+			add("document_header", docKBID, docKnowledgeID, "", nil, docInfo)
+		}
 		for _, row := range retrievalRows(data["chunks"]) {
 			kbID := firstNonEmptyString(retrievalString(row, "knowledge_base_id"),
 				retrievalString(row, "knowledge_base"))
@@ -634,9 +650,22 @@ func renderRetrievalRow(
 			retrievalString(row, "knowledge_id"), retrievalString(data, "knowledge_id"))
 		single["knowledge_title"] = firstNonEmptyString(
 			retrievalString(row, "knowledge_title"), retrievalString(data, "knowledge_title"))
-		single["chunks"] = []map[string]any{row}
-		if len(docInfo) > 0 {
-			single["document"] = docInfo
+		if row == nil {
+			// Document-header-only projection: never pass query/offset/page
+			// parameters, which the renderer would emit as request echoes.
+			single["chunks"] = []map[string]any{}
+			if len(docInfo) > 0 {
+				single["document"] = docInfo
+				single["knowledge_id"] = firstNonEmptyString(
+					retrievalString(docInfo, "knowledge_id"), retrievalString(data, "knowledge_id"))
+				single["knowledge_title"] = firstNonEmptyString(
+					retrievalString(docInfo, "title"), retrievalString(data, "knowledge_title"))
+			}
+		} else {
+			single["chunks"] = []map[string]any{row}
+			if len(docInfo) > 0 {
+				single["document"] = docInfo
+			}
 		}
 	case "search_results":
 		// The renderer labels the retrieval mode, so switching between

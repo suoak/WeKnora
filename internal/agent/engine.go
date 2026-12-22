@@ -683,7 +683,7 @@ loop:
 		if guards.retrieval.active() {
 			roundCtx, cancelRound = context.WithDeadline(ctx, guards.retrieval.retrievalDeadline())
 		}
-		outcome, iterErr := e.runReActIteration(roundCtx, state, &messages, tools,
+		outcome, iterErr := e.runReActIteration(ctx, roundCtx, state, &messages, tools,
 			sessionID, messageID, query, guards)
 		budgetExpired := roundCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil
 		cancelRound()
@@ -869,7 +869,7 @@ const (
 // The mutable loop state (messages and the no-progress guards) is shared
 // across iterations so each round can see what the previous ones did.
 func (e *AgentEngine) runReActIteration(
-	parentCtx context.Context,
+	parentCtx, roundCtx context.Context,
 	state *types.AgentState,
 	messagesPtr *[]chat.Message,
 	tools []chat.Tool,
@@ -882,7 +882,10 @@ func (e *AgentEngine) runReActIteration(
 	// Open the round-level Langfuse span. Any chat/tool calls made inside
 	// this iteration will attach under it via ctx, giving the UI a clean
 	// trace → agent.execute → agent.round.N → (chat + tools) structure.
-	ctx, roundSpan := langfuse.GetManager().StartSpan(parentCtx, langfuse.SpanOptions{
+	// roundCtx carries the retrieval stage deadline; parentCtx carries user
+	// cancellation and any caller deadline and is what decides partial-step
+	// cancellation below.
+	ctx, roundSpan := langfuse.GetManager().StartSpan(roundCtx, langfuse.SpanOptions{
 		Name: fmt.Sprintf("agent.round.%d", round),
 		Input: map[string]interface{}{
 			"round":          round,
@@ -1094,13 +1097,29 @@ func (e *AgentEngine) runReActIteration(
 	// out of the loop without marking state.IsComplete. executeLoop's
 	// deferred emitCompletionEvent will persist the step onto
 	// Message.AgentSteps so it still appears in the tree on refresh.
-	if ctx.Err() != nil {
-		logger.Warnf(ctx, "[Agent][Round-%d] Context cancelled during LLM call; preserving partial step",
+	if parentCtx.Err() != nil {
+		logger.Warnf(ctx, "[Agent][Round-%d] Parent context cancelled during LLM call; preserving partial step",
 			round)
 		if step.Thought != "" || len(step.ToolCalls) > 0 || len(step.UserMessagesBefore) > 0 {
 			state.RoundSteps = append(state.RoundSteps, step)
 		}
 		return iterOutcomeBreak, nil
+	}
+	if ctx.Err() != nil {
+		// Only the retrieval stage deadline expired. A legitimate completed
+		// natural/length answer that arrived before the deadline keeps its
+		// answer through analyzeResponse; anything else is partial and the
+		// caller's bounded synthesis owns the ending.
+		completedAnswer := len(response.ToolCalls) == 0 && strings.TrimSpace(response.Content) != "" &&
+			(isNaturalStopFinishReason(response.FinishReason) || isLengthFinishReason(response.FinishReason))
+		if !completedAnswer {
+			logger.Warnf(ctx, "[Agent][Round-%d] Retrieval stage deadline during LLM call; preserving partial step",
+				round)
+			if step.Thought != "" || len(step.ToolCalls) > 0 || len(step.UserMessagesBefore) > 0 {
+				state.RoundSteps = append(state.RoundSteps, step)
+			}
+			return iterOutcomeBreak, nil
+		}
 	}
 
 	// 2. Analyze: Check for stop conditions (natural stop with no tool calls)

@@ -30,11 +30,67 @@ type streamLLMResult struct {
 	Usage              *types.TokenUsage
 	FinishReason       string // actual finish_reason from LLM (captured from last stream chunk)
 	StreamError        string // error message from stream (e.g., timeout), kept separate from Content
-	// TerminalObserved records that the provider itself delivered a terminal
-	// chunk (Done=true or a non-empty finish reason) before the stream closed.
-	// A channel closed by ctx cancellation without this marker only carried
-	// partial text, so callers must not treat it as a completed answer.
-	TerminalObserved bool
+}
+
+// streamTerminalState tracks the answer-level terminal state of one provider
+// stream. A single boolean cannot express the protocol: thinking-phase
+// completion (ThinkingEmitter.Finish / StreamAssembler.Finish) is not an
+// answer terminal, trailing usage chunks may follow a terminal answer, a new
+// payload after a claimed terminal invalidates it, and a stream whose channel
+// closes silently (guard adapters, cancelled contexts) never completed.
+type streamTerminalState uint8
+
+const (
+	// streamStateOpen means no valid whole-response terminal has arrived yet,
+	// or a previously observed terminal was invalidated by a later payload.
+	streamStateOpen streamTerminalState = iota
+	// streamStateCompleted means the provider delivered a legitimate
+	// whole-response terminal; only payload-free trailing metadata/phase-close
+	// frames keep this state.
+	streamStateCompleted
+	// streamStateIncomplete means the provider marked the response incomplete
+	// (FinishReasonIncomplete); it can never transition back to Completed.
+	streamStateIncomplete
+	// streamStateError means an error chunk or stall was observed; absorbing.
+	streamStateError
+)
+
+// advanceStreamTerminal applies one non-error chunk to the terminal state
+// machine. The table mirrors the production emitters:
+//   - Thinking frames are phase markers; an empty Done thinking frame after a
+//     completed tool-call answer (StreamAssembler.Finish on the thinking+tool
+//     path) keeps Completed, while new thinking content invalidates it.
+//   - Tool-call notification frames are never terminals and invalidate any
+//     earlier Completed state.
+//   - Answer frames (including the historical empty ResponseType) complete on
+//     Done=true unless they carry FinishReasonIncomplete; Done=false frames
+//     keep Completed only when they carry no new answer content or tool calls.
+func advanceStreamTerminal(state streamTerminalState, chunk *types.StreamResponse) streamTerminalState {
+	if state == streamStateError || state == streamStateIncomplete {
+		return state
+	}
+	switch chunk.ResponseType {
+	case types.ResponseTypeThinking:
+		if state == streamStateCompleted && !(chunk.Content == "" && chunk.Done) {
+			return streamStateOpen
+		}
+		return state
+	case types.ResponseTypeToolCall:
+		return streamStateOpen
+	case types.ResponseTypeAnswer, "":
+		if chunk.FinishReason == types.FinishReasonIncomplete {
+			return streamStateIncomplete
+		}
+		if chunk.Done {
+			return streamStateCompleted
+		}
+		if state == streamStateCompleted && (chunk.Content != "" || len(chunk.ToolCalls) > 0) {
+			return streamStateOpen
+		}
+		return state
+	default:
+		return state
+	}
 }
 
 // streamLLMToEventBus streams LLM response through EventBus (generic method)
@@ -73,6 +129,7 @@ func (e *AgentEngine) streamLLMToEventBus(
 	}
 
 	result := &streamLLMResult{}
+	terminal := streamStateOpen
 	chunkCount := 0
 	responseTypeCounts := make(map[string]int)
 	firstChunkTime := time.Time{}
@@ -98,12 +155,21 @@ func (e *AgentEngine) streamLLMToEventBus(
 		// assembled when the stream broke; keeping them lets the caller log and
 		// reason about a partial call instead of seeing a clean empty response.
 		if chunk.ResponseType == types.ResponseTypeError {
+			terminal = streamStateError
 			result.StreamError = chunk.Content
+			if result.StreamError == "" {
+				result.StreamError = "LLM stream error"
+			}
 			if len(chunk.ToolCalls) > 0 {
 				result.ToolCalls = chunk.ToolCalls
 			}
 			if chunk.FinishReason != "" {
 				result.FinishReason = chunk.FinishReason
+			}
+			// A provider error frame may carry usage already billed; keep it
+			// even though the response is not a usable answer.
+			if chunk.Usage != nil {
+				result.Usage = chunk.Usage
 			}
 			continue
 		}
@@ -135,9 +201,7 @@ func (e *AgentEngine) streamLLMToEventBus(
 			result.ToolCalls = chunk.ToolCalls
 		}
 
-		if chunk.Done || chunk.FinishReason != "" {
-			result.TerminalObserved = true
-		}
+		terminal = advanceStreamTerminal(terminal, &chunk)
 
 		if chunk.Usage != nil {
 			result.Usage = chunk.Usage
@@ -187,26 +251,6 @@ func (e *AgentEngine) streamLLMToEventBus(
 			len(orphans), orphans)
 	}
 
-	// The watchdog cancels the provider context, so the stream surfaces a
-	// generic cancellation. Restate it as a stall so the retry path and the
-	// logs name the actual condition.
-	if stalled.Load() {
-		result.StreamError = fmt.Sprintf("LLM stream stalled: no output for %s", stallTimeout)
-	}
-	// The provider layer closes a body that ran out without a finish reason
-	// as an incomplete answer rather than an error chunk; for a round that is
-	// the same broken stream and goes down the same retry path.
-	if result.StreamError == "" && result.FinishReason == types.FinishReasonIncomplete {
-		result.StreamError = types.StreamEndedEarlyError
-	}
-	// A stream whose channel was closed by ctx cancellation or a stage deadline
-	// without a provider terminal chunk (Done or a finish reason) is partial,
-	// not a completed response. Guarded chat adapters close their channel on
-	// ctx.Done() and do not synthesize an error chunk.
-	if result.StreamError == "" && !result.TerminalObserved && ctx.Err() != nil {
-		result.StreamError = ctx.Err().Error()
-	}
-
 	// Stream diagnostic summary: helps identify non-streaming patterns
 	streamDuration := time.Duration(0)
 	if !firstChunkTime.IsZero() {
@@ -217,20 +261,36 @@ func (e *AgentEngine) streamLLMToEventBus(
 		chunkCount, len(result.Content), len(result.ToolCalls),
 		streamDuration.Milliseconds(), responseTypeCounts)
 
-	// A stream that ended on an error never delivered a finish reason, so
-	// everything collected is a partial response — a cut-off preamble, a
-	// half-serialized tool call. Always surface it as a Go error so the caller
-	// retries or degrades. Returning it as success once let a 238-character
-	// preamble stand in as the final answer while a 30 KB write_sandbox_file
-	// call was silently dropped.
-	if result.StreamError != "" {
-		if ctxErr := ctx.Err(); ctxErr != nil && !result.TerminalObserved &&
-			result.StreamError == ctxErr.Error() {
-			return result, fmt.Errorf("LLM stream error: %w", ctxErr)
+	// Resolve the stream's final disposition after the channel closes:
+	//  1. watchdog stall is always an error;
+	//  2. explicit error / incomplete frames stay errors;
+	//  3. a stream that closes without any provider response terminal is
+	//     partial: a cancelled context is reported as the wrapped context error
+	//     (so errors.Is keeps DeadlineExceeded/Canceled and Canceled is not
+	//     retried), while a silent close with a live context is an early end;
+	//  4. a legitimately completed response is returned as success even if the
+	//     context deadline fires right after the terminal arrived.
+	if stalled.Load() {
+		terminal = streamStateError
+		result.StreamError = fmt.Sprintf("LLM stream stalled: no output for %s", stallTimeout)
+	}
+	switch terminal {
+	case streamStateError:
+		if result.StreamError == "" {
+			result.StreamError = "LLM stream error"
 		}
 		return result, fmt.Errorf("LLM stream error: %s", result.StreamError)
+	case streamStateIncomplete:
+		result.StreamError = types.StreamEndedEarlyError
+		return result, fmt.Errorf("LLM stream error: %s", result.StreamError)
+	case streamStateOpen:
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			result.StreamError = ctxErr.Error()
+			return result, fmt.Errorf("LLM stream error: %w", ctxErr)
+		}
+		result.StreamError = types.StreamEndedEarlyError
+		return result, fmt.Errorf("LLM stream error: %s", result.StreamError)
 	}
-
 	return result, nil
 }
 

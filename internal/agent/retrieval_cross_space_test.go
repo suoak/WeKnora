@@ -26,6 +26,13 @@ type crossSpaceKBService struct {
 	mu      sync.Mutex
 	calls   map[string]int
 	modelID map[string]string
+	// Instrumentation for the engine/scoped comparison tests.
+	physicalCalls int
+	rawRows       int
+	failByKB      map[string]error
+	onSearch      func(ctx context.Context, id string, params types.SearchParams)
+	deadlines     []time.Time
+	modelGroups   map[string]int
 }
 
 func (s *crossSpaceKBService) GetKnowledgeBasesByIDsOnly(_ context.Context, ids []string) ([]*types.KnowledgeBase, error) {
@@ -56,6 +63,12 @@ func (s *crossSpaceKBService) ResolveEmbeddingModelKeys(_ context.Context, kbs [
 			key = "shared-embedding"
 		}
 		out[kb.ID] = key
+		s.mu.Lock()
+		if s.modelGroups == nil {
+			s.modelGroups = map[string]int{}
+		}
+		s.modelGroups[key]++
+		s.mu.Unlock()
 	}
 	return out
 }
@@ -64,19 +77,76 @@ func (s *crossSpaceKBService) GetQueryEmbedding(context.Context, string, string)
 	return []float32{0.1, 0.2}, nil
 }
 
-func (s *crossSpaceKBService) HybridSearch(_ context.Context, id string, params types.SearchParams) ([]*types.SearchResult, error) {
+func (s *crossSpaceKBService) HybridSearch(ctx context.Context, id string, params types.SearchParams) ([]*types.SearchResult, error) {
 	s.mu.Lock()
+	if s.calls == nil {
+		s.calls = map[string]int{}
+	}
 	s.calls[id]++
+	// The real HybridSearch fans out to vector and keyword retrieval engines
+	// (one retrieve call each). Count each physical fan-out so the comparison
+	// measures retrieval work rather than just tool invocations.
+	s.physicalCalls += 2
+	if deadline, ok := ctx.Deadline(); ok {
+		s.deadlines = append(s.deadlines, deadline, deadline)
+	}
+	onSearch := s.onSearch
 	s.mu.Unlock()
+	if onSearch != nil {
+		onSearch(ctx, id, params)
+	}
 	ids := params.KnowledgeBaseIDs
 	if len(ids) == 0 {
 		ids = []string{id}
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, kbID := range ids {
+		if err := s.failByKB[kbID]; err != nil {
+			return nil, err
+		}
+	}
+	wantedDocs := map[string]bool{}
+	for _, docID := range params.KnowledgeIDs {
+		wantedDocs[docID] = true
+	}
 	var rows []*types.SearchResult
 	for _, kbID := range ids {
-		rows = append(rows, s.Results[kbID]...)
+		for _, row := range s.Results[kbID] {
+			if len(wantedDocs) > 0 && !wantedDocs[row.KnowledgeID] {
+				continue
+			}
+			rows = append(rows, row)
+		}
 	}
+	s.rawRows += len(rows)
 	return rows, nil
+}
+
+func (s *crossSpaceKBService) snapshotCounters() (physical, raw int, deadlines []time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.physicalCalls, s.rawRows, append([]time.Time(nil), s.deadlines...)
+}
+
+func (s *crossSpaceKBService) resetCounters() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls = map[string]int{}
+	s.physicalCalls = 0
+	s.rawRows = 0
+	s.deadlines = nil
+	s.modelGroups = map[string]int{}
+}
+
+func (s *crossSpaceKBService) groupSnapshot() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]int, len(s.modelGroups))
+	for k, v := range s.modelGroups {
+		out[k] = v
+	}
+	return out
 }
 
 func newCrossSpaceKB(id string, tenant uint64) *types.KnowledgeBase {

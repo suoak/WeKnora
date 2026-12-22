@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/agent/approval"
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/event"
@@ -822,23 +823,42 @@ func TestRetrievalParallelBatchAcrossCallLimitKeepsPairing(t *testing.T) {
 	require.Equal(t, "bounded synthesis answer", state.FinalAnswer)
 	require.Equal(t, len(batchSizes)+1, model.callCount, "one synthesis call after the final retrieval batch")
 
-	// The synthesis request must see one tool result message per issued call.
+	// The synthesis request must carry the exact 1:1 multiset of assistant
+	// tool_calls and tool results: every issued ID paired once, no extras,
+	// no duplicates and no missing half of a pair.
 	synthesisRequest := model.calls[len(model.calls)-1]
-	toolByID := map[string]bool{}
+	wantMultiset := map[string]int{}
+	for _, id := range expectedIDs {
+		wantMultiset[id]++
+	}
+	require.Len(t, wantMultiset, 25)
+	assistantCalls := map[string]int{}
+	toolResults := map[string]int{}
 	for _, msg := range synthesisRequest {
-		if msg.Role == "tool" && msg.ToolCallID != "" {
-			toolByID[msg.ToolCallID] = true
+		switch msg.Role {
+		case "assistant":
+			for _, call := range msg.ToolCalls {
+				assistantCalls[call.ID]++
+			}
+		case "tool":
+			toolResults[msg.ToolCallID]++
 		}
 	}
-	for _, id := range expectedIDs {
-		require.True(t, toolByID[id], "tool result pairing missing for %s", id)
+	require.Equal(t, wantMultiset, assistantCalls,
+		"the synthesis transcript preserves every issued assistant tool_call exactly once")
+	require.Equal(t, wantMultiset, toolResults,
+		"every assistant tool_call has exactly one matching tool result and no orphan results")
+	for id, count := range assistantCalls {
+		require.Equal(t, 1, count, "duplicate assistant tool_call id %s", id)
+		require.Equal(t, assistantCalls[id], toolResults[id], "tool call/result count mismatch for %s", id)
 	}
-	require.Len(t, toolByID, 25)
 }
 
 // 195 synthetic documents listed through the real ListDocumentsTool across
 // the real AgentEngine budget state machine: every document identity must be
 // returned before the engine synthesizes, and no call/data is fabricated.
+// This is a memory-fake KnowledgeService synthesis contract test; it is not
+// production 195-document retrieval.
 func TestListDocuments195DocumentsThroughAgentEngine(t *testing.T) {
 	updated := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	docs := make([]*types.Knowledge, 0, 195)
@@ -858,8 +878,12 @@ func TestListDocuments195DocumentsThroughAgentEngine(t *testing.T) {
 		Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 7,
 	}})
 
-	const pageSize = 20
+	// page_size=15 needs 13 pages, crossing the 12-call convergence notice
+	// threshold without being stopped early; all 195 identities are covered.
+	const pageSize = 15
 	pages := (len(docs) + pageSize - 1) / pageSize
+	require.Greater(t, pages, retrievalSynthesisCalls,
+		"the directory test must cross the 12-call notice threshold")
 	model := &mockChat{}
 	for page := 1; page <= pages; page++ {
 		model.responses = append(model.responses,
@@ -887,6 +911,18 @@ func TestListDocuments195DocumentsThroughAgentEngine(t *testing.T) {
 	require.True(t, state.IsComplete)
 	require.Equal(t, "195 documents enumerated", state.FinalAnswer)
 	require.Equal(t, pages, len(toolOutputs), "every directory page must execute through the engine")
+	require.Equal(t, 13, pages)
+	noticeRounds := 0
+	for i, sent := range model.calls {
+		if i == 0 {
+			continue
+		}
+		if strings.Contains(sent[len(sent)-1].Content, "12 retrieval tool calls") {
+			noticeRounds++
+		}
+	}
+	require.Equal(t, 1, noticeRounds,
+		"crossing 12 list_documents calls appends the convergence notice once without stopping the remaining pages")
 
 	seen := map[string]bool{}
 	for _, output := range toolOutputs {
@@ -906,6 +942,69 @@ func TestListDocuments195DocumentsThroughAgentEngine(t *testing.T) {
 	require.Len(t, seen, 195)
 }
 
+// startedMCPHandler wraps a blocking MCP tool handler with barriers: started is
+// closed when the handler actually runs, serverCtxErr receives the server-side
+// request context error after cancellation, and done closes when the handler
+// returns.
+type startedMCPHandler struct {
+	started      chan struct{}
+	serverCtxErr chan error
+	done         chan struct{}
+	deadline     chan time.Time
+	once         sync.Once
+}
+
+func newStartedMCPHandler() *startedMCPHandler {
+	return &startedMCPHandler{
+		started:      make(chan struct{}),
+		serverCtxErr: make(chan error, 4),
+		done:         make(chan struct{}),
+		deadline:     make(chan time.Time, 1),
+	}
+}
+
+func (h *startedMCPHandler) wrap(
+	attempts *atomic.Int32, failSecond bool,
+) func(context.Context, sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+	return func(ctx context.Context, _ sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		n := attempts.Add(1)
+		h.once.Do(func() { close(h.started) })
+		if d, ok := ctx.Deadline(); ok {
+			select {
+			case h.deadline <- d:
+			default:
+			}
+		}
+		if n > 1 && failSecond {
+			return sdkmcp.NewToolResultText("unexpected retry"), nil
+		}
+		<-ctx.Done()
+		h.serverCtxErr <- ctx.Err()
+		return nil, ctx.Err()
+	}
+}
+
+func requireStartedBarrier(t *testing.T, h *startedMCPHandler) {
+	t.Helper()
+	select {
+	case <-h.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("started barrier not reached: the MCP server handler never ran")
+	}
+}
+
+func requireServerCtxCanceled(t *testing.T, h *startedMCPHandler) error {
+	t.Helper()
+	select {
+	case err := <-h.serverCtxErr:
+		require.Error(t, err, "server-side MCP request context must be canceled")
+		return err
+	case <-time.After(3 * time.Second):
+		t.Fatal("server-side MCP request context was not canceled")
+		return nil
+	}
+}
+
 // The real MCPTool transport must respect the caller/round parent deadline,
 // not just its own default 60s window. A configured longer service timeout
 // must not outlive a shorter parent deadline either.
@@ -913,13 +1012,10 @@ func TestRealMCPToolRespectsShorterParentDeadline(t *testing.T) {
 	utils.SetSSRFWhitelistFromRaw("127.0.0.1")
 	t.Cleanup(utils.ResetSSRFWhitelistForTest)
 	var attempts atomic.Int32
+	handler := newStartedMCPHandler()
 	server := sdkserver.NewMCPServer("slow-mcp", "1", sdkserver.WithToolCapabilities(false))
 	server.AddTool(sdkmcp.NewTool("slow_tool", sdkmcp.WithString("id", sdkmcp.Required())),
-		func(ctx context.Context, _ sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-			attempts.Add(1)
-			<-ctx.Done()
-			return nil, ctx.Err()
-		})
+		handler.wrap(&attempts, false))
 	httpServer := httptest.NewServer(sdkserver.NewStreamableHTTPServer(server, sdkserver.WithStateLess(true)))
 	defer httpServer.Close()
 	manager := internalmcp.NewMCPManager(nil)
@@ -957,9 +1053,14 @@ func TestRealMCPToolRespectsShorterParentDeadline(t *testing.T) {
 	elapsed := time.Since(start)
 	require.NotNil(t, result.Result)
 	require.False(t, result.Result.Success, "a timed-out MCP call must fail")
-	require.Less(t, elapsed, 5*time.Second,
+	requireStartedBarrier(t, handler)
+	require.EqualValues(t, 1, attempts.Load(),
+		"the MCP handler must have been dispatched exactly once")
+	requireServerCtxCanceled(t, handler)
+	require.GreaterOrEqual(t, elapsed, 200*time.Millisecond,
+		"the call waited for the parent deadline before failing")
+	require.Less(t, elapsed, 3*time.Second,
 		"a 300ms parent deadline must not wait for the 300s service timeout or 60s default")
-	require.GreaterOrEqual(t, attempts.Load(), int32(0))
 }
 
 // Cancellation after dispatch must not retry an unknown MCP tool outcome.
@@ -967,15 +1068,10 @@ func TestRealMCPToolCancelAfterDispatchDoesNotRetry(t *testing.T) {
 	utils.SetSSRFWhitelistFromRaw("127.0.0.1")
 	t.Cleanup(utils.ResetSSRFWhitelistForTest)
 	var attempts atomic.Int32
+	handler := newStartedMCPHandler()
 	server := sdkserver.NewMCPServer("cancel-mcp", "1", sdkserver.WithToolCapabilities(false))
 	server.AddTool(sdkmcp.NewTool("cancel_tool", sdkmcp.WithString("id", sdkmcp.Required())),
-		func(ctx context.Context, _ sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
-			if attempts.Add(1) == 1 {
-				<-ctx.Done()
-				return nil, ctx.Err()
-			}
-			return sdkmcp.NewToolResultText("unexpected retry"), nil
-		})
+		handler.wrap(&attempts, true))
 	httpServer := httptest.NewServer(sdkserver.NewStreamableHTTPServer(server, sdkserver.WithStateLess(true)))
 	defer httpServer.Close()
 	manager := internalmcp.NewMCPManager(nil)
@@ -1002,16 +1098,199 @@ func TestRealMCPToolCancelAfterDispatchDoesNotRetry(t *testing.T) {
 	callArgs, _ := json.Marshal(map[string]any{"tool_ref": described.ToolRef, "arguments": map[string]any{"id": "y"}})
 
 	parent, cancel := context.WithCancel(ctx)
+	defer cancel()
+	start := time.Now()
+	resultCh := make(chan types.ToolCall, 1)
 	go func() {
-		time.Sleep(150 * time.Millisecond)
-		cancel()
+		resultCh <- engine.runToolCall(parent,
+			types.LLMToolCall{ID: "call-cancel", Function: types.FunctionCall{
+				Name: agenttools.ToolCallMCPTool, Arguments: string(callArgs),
+			}}, 0, 1, 1, "session", "message")
 	}()
-	result := engine.runToolCall(parent,
-		types.LLMToolCall{ID: "call-cancel", Function: types.FunctionCall{
-			Name: agenttools.ToolCallMCPTool, Arguments: string(callArgs),
-		}}, 0, 1, 1, "session", "message")
+	requireStartedBarrier(t, handler)
+	cancel()
+	var result types.ToolCall
+	select {
+	case result = <-resultCh:
+	case <-time.After(3 * time.Second):
+		t.Fatal("runToolCall did not return after cancel")
+	}
 	require.NotNil(t, result.Result)
 	require.False(t, result.Result.Success)
-	time.Sleep(200 * time.Millisecond)
+	requireServerCtxCanceled(t, handler)
+	require.Less(t, time.Since(start), 3*time.Second,
+		"cancellation must end the call promptly, not wait for the 60s default")
+	// The call has fully returned and the server handler has observed
+	// cancellation. Reconfirm after a short settle window that no retry was
+	// dispatched for the unknown outcome.
+	time.Sleep(100 * time.Millisecond)
 	require.EqualValues(t, 1, attempts.Load(), "a cancelled MCP call must not retry an unknown outcome")
+}
+
+// First real MCPTool call issued after retrieval has already started must
+// inherit the current retrieval round deadline, not the 60s tool default or
+// the 300s service timeout.
+func TestRealMCPToolAfterRetrievalInheritsRoundDeadline(t *testing.T) {
+	utils.SetSSRFWhitelistFromRaw("127.0.0.1")
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
+	var attempts atomic.Int32
+	handler := newStartedMCPHandler()
+	server := sdkserver.NewMCPServer("round-mcp", "1", sdkserver.WithToolCapabilities(false))
+	server.AddTool(sdkmcp.NewTool("round_tool", sdkmcp.WithString("id", sdkmcp.Required())),
+		handler.wrap(&attempts, false))
+	httpServer := httptest.NewServer(sdkserver.NewStreamableHTTPServer(server, sdkserver.WithStateLess(true)))
+	defer httpServer.Close()
+	manager := internalmcp.NewMCPManager(nil)
+	defer manager.Shutdown()
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
+	service := &types.MCPService{
+		ID: "round-mcp", TenantID: 7, Name: "RoundMCP", Enabled: true,
+		URL: &httpServer.URL, TransportType: types.MCPTransportHTTPStreamable,
+		AdvancedConfig: &types.MCPAdvancedConfig{Timeout: 300},
+	}
+	registry := agenttools.NewToolRegistry()
+	_, err := agenttools.RegisterMCPTools(ctx, registry, []*types.MCPService{service}, manager, nil, 0, nil, nil)
+	require.NoError(t, err)
+	raw, _ := json.Marshal(map[string]any{"mode": "describe", "server_id": "round-mcp", "tool_name": "round_tool"})
+	describeResult, err := registry.ExecuteTool(ctx, agenttools.ToolDiscoverMCPTools, raw)
+	require.NoError(t, err)
+	require.True(t, describeResult.Success, describeResult.Error)
+	var described struct {
+		ToolRef string `json:"tool_ref"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(describeResult.Output), &described))
+	callArgs, _ := json.Marshal(map[string]any{"tool_ref": described.ToolRef, "arguments": map[string]any{"id": "z"}})
+
+	// Round 1 starts retrieval. Round 2 is the first real MCPTool and must be
+	// bounded by the retrieval deadline created at the top of that round.
+	clock := newVirtualClock()
+	model := &mockChat{responses: []mockResponse{
+		retrievalToolResponse("call-search", "search_knowledge", `{"query":"q"}`),
+		retrievalToolResponse("call-mcp", "call_mcp_tool", string(callArgs)),
+		plainAnswerResponse("bounded answer after mcp deadline"),
+	}}
+	engine := newTestEngine(t, model, withMaxIterations(60))
+	engine.toolRegistry = registry
+	engine.now = clock.Now
+	engine.retrievalBudgets = retrievalBudgets{
+		retrieve: 700 * time.Millisecond, synthesis: 2 * time.Second, overall: 10 * time.Second,
+	}
+	search := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+		return map[string]any{"results": []map[string]any{{
+			"chunk_id": "c-1", "knowledge_id": "d1", "content": "body",
+		}}}
+	})
+	engine.toolRegistry.RegisterTool(search)
+
+	startedAt := time.Now()
+	state, runErr := engine.executeLoop(ctx, &types.AgentState{}, "q", emptyMessages(), nil, "sess", "msg")
+	elapsed := time.Since(startedAt)
+	require.NoError(t, runErr)
+	require.True(t, state.IsComplete)
+	require.Equal(t, "bounded answer after mcp deadline", state.FinalAnswer)
+	requireStartedBarrier(t, handler)
+	require.EqualValues(t, 1, attempts.Load())
+	requireServerCtxCanceled(t, handler)
+	require.GreaterOrEqual(t, elapsed, 500*time.Millisecond,
+		"the MCP call must be canceled by the retrieval deadline")
+	require.Less(t, elapsed, 3*time.Second,
+		"the MCP call must not outlive the retrieval deadline for the 60s default or 300s service timeout")
+	// A client deadline is not transmitted as an HTTP header, so the
+	// server-side proof is cancellation of its request context together with
+	// elapsed time bounded by the retrieval window (not the 60s/300s tool
+	// defaults). The handler deadline channel may be empty for that reason.
+	select {
+	case deadline := <-handler.deadline:
+		require.False(t, deadline.IsZero())
+	default:
+	}
+}
+
+// racingApprovalGate approves a tool call only after its wait context is
+// canceled, modeling an approval racing with the parent/retrieval deadline.
+type racingApprovalGate struct {
+	waitedCtxErr chan error
+	requested    chan struct{}
+}
+
+func (g *racingApprovalGate) NeedsApproval(context.Context, uint64, string, string) bool { return true }
+func (g *racingApprovalGate) IsEnabled(context.Context, uint64, string, string) (bool, error) {
+	return true, nil
+}
+func (g *racingApprovalGate) RequestAndWait(ctx context.Context, _ approval.PendingRequest) (approval.Decision, error) {
+	select {
+	case <-g.requested:
+	default:
+		close(g.requested)
+	}
+	<-ctx.Done()
+	g.waitedCtxErr <- ctx.Err()
+	// Simulate an approval response arriving at the same moment as the
+	// deadline. The post-approval path must not escape the parent deadline.
+	return approval.Decision{Approved: true}, nil
+}
+
+// Approval restoration after a wait must not escape the parent/round deadline.
+func TestRealMCPToolApprovalRestoreDoesNotEscapeParentDeadline(t *testing.T) {
+	utils.SetSSRFWhitelistFromRaw("127.0.0.1")
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
+	var attempts atomic.Int32
+	handler := newStartedMCPHandler()
+	server := sdkserver.NewMCPServer("approval-mcp", "1", sdkserver.WithToolCapabilities(false))
+	server.AddTool(sdkmcp.NewTool("approval_tool", sdkmcp.WithString("id", sdkmcp.Required())),
+		handler.wrap(&attempts, false))
+	httpServer := httptest.NewServer(sdkserver.NewStreamableHTTPServer(server, sdkserver.WithStateLess(true)))
+	defer httpServer.Close()
+	manager := internalmcp.NewMCPManager(nil)
+	defer manager.Shutdown()
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
+	gate := &racingApprovalGate{
+		waitedCtxErr: make(chan error, 1),
+		requested:    make(chan struct{}),
+	}
+	service := &types.MCPService{
+		ID: "approval-mcp", TenantID: 7, Name: "ApprovalMCP", Enabled: true,
+		URL: &httpServer.URL, TransportType: types.MCPTransportHTTPStreamable,
+		AdvancedConfig: &types.MCPAdvancedConfig{Timeout: 300},
+	}
+	registry := agenttools.NewToolRegistry()
+	_, err := agenttools.RegisterMCPTools(ctx, registry, []*types.MCPService{service}, manager, gate, 0, nil, nil)
+	require.NoError(t, err)
+	raw, _ := json.Marshal(map[string]any{"mode": "describe", "server_id": "approval-mcp", "tool_name": "approval_tool"})
+	describeResult, err := registry.ExecuteTool(ctx, agenttools.ToolDiscoverMCPTools, raw)
+	require.NoError(t, err)
+	require.True(t, describeResult.Success, describeResult.Error)
+	var described struct {
+		ToolRef string `json:"tool_ref"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(describeResult.Output), &described))
+	callArgs, _ := json.Marshal(map[string]any{"tool_ref": described.ToolRef, "arguments": map[string]any{"id": "a"}})
+
+	engine := newTestEngine(t, &mockChat{})
+	engine.toolRegistry = registry
+	parent, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	result := engine.runToolCall(parent,
+		types.LLMToolCall{ID: "call-approval", Function: types.FunctionCall{
+			Name: agenttools.ToolCallMCPTool, Arguments: string(callArgs),
+		}}, 0, 1, 1, "session", "message")
+	elapsed := time.Since(start)
+	select {
+	case <-gate.requested:
+	case <-time.After(2 * time.Second):
+		t.Fatal("approval gate was never asked")
+	}
+	select {
+	case err := <-gate.waitedCtxErr:
+		require.Error(t, err, "approval wait context must be canceled by the parent deadline")
+	case <-time.After(2 * time.Second):
+		t.Fatal("approval wait context was not canceled")
+	}
+	require.NotNil(t, result.Result)
+	require.False(t, result.Result.Success,
+		"approval racing the parent deadline must not execute the MCP tool")
+	require.Zero(t, attempts.Load(), "the MCP server handler must not run past the parent deadline")
+	require.Less(t, elapsed, 2*time.Second,
+		"approval restore must not escape the parent deadline into the 60s/300s window")
 }
