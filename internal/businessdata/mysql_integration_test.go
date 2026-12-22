@@ -666,20 +666,13 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 		t.Fatalf("open timeout test session: %v", err)
 	}
 	raw := sess.(*mysqlExecSession)
-	// Raise recursion depth inside the synthetic session only so the
-	// read-only recursive CTE actually runs long enough to hit the 100ms
-	// MAX_EXECUTION_TIME; no writes to data occur.
-	if err := execWithDriver(context.Background(), raw.pooled.conn,
-		"SET SESSION cte_max_recursion_depth = 1200000000"); err != nil {
-		_ = sess.Close()
-		t.Fatalf("set cte depth failed: %s", errCodeOnly(err))
-	}
 	start := time.Now()
-	// Recursive CTE counting to a large bound is a read-only deterministic
-	// heavy statement terminated by MAX_EXECUTION_TIME on the server.
+	// A read-only non-equality three-way join over the synthetic table
+	// cannot use a keyed lookup and must evaluate ~1005^3 rows; MAX_EXECUTION_TIME
+	// is expected to terminate it on the server without any SLEEP/benchmark.
 	rows, err := queryWithDriver(context.Background(), raw.pooled.conn,
-		"WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1000000000) "+
-			"SELECT COUNT(*) FROM seq", nil)
+		"SELECT COUNT(*) FROM synth_items a JOIN synth_items b ON a.quantity + b.quantity >= 0 "+
+			"JOIN synth_items c ON b.quantity + c.quantity >= 0", nil)
 	if err == nil {
 		dest := make([]driver.Value, 1)
 		if nerr := rows.Next(dest); nerr == nil {
