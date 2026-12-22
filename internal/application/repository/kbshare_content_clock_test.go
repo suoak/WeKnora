@@ -89,7 +89,9 @@ func seedShareClockDocuments(t *testing.T, db *gorm.DB, old, latest, future time
 	}
 }
 
-func assertShareClockMatchesOrdinary(t *testing.T, ordinary *types.KnowledgeBase, share *types.KnowledgeBaseShare, id string) {
+func assertShareClockMatchesOrdinary(
+	t *testing.T, ordinary *types.KnowledgeBase, share *types.KnowledgeBaseShare, id string,
+) {
 	t.Helper()
 	require.NotNil(t, share.KnowledgeBase, "preloaded KB missing for %s", id)
 	require.Equal(t, ordinary.ContentUpdatedAt, share.KnowledgeBase.ContentUpdatedAt)
@@ -145,11 +147,11 @@ func TestSharedKBListingsProjectAuthorizedContentClocks(t *testing.T) {
 				require.True(t, latest.Equal(*byID["historical"].KnowledgeBase.ContentUpdatedAt))
 				require.Equal(t, "document_added", byID["historical"].KnowledgeBase.ContentUpdatedAtSource)
 				if includeStaged {
-					if includeStaged {
-						require.Nil(t, byID["staged"].KnowledgeBase.ContentUpdatedAt, "unpublished personal staging is excluded")
-					}
+					require.Nil(t, byID["staged"].KnowledgeBase.ContentUpdatedAt,
+						"unpublished personal staging is excluded")
 				}
-				require.Nil(t, byID["removed"].KnowledgeBase.ContentUpdatedAt, "removed personal publication is excluded")
+				require.Nil(t, byID["removed"].KnowledgeBase.ContentUpdatedAt,
+					"removed personal publication is excluded")
 				require.Nil(t, byID["empty"].KnowledgeBase.ContentUpdatedAt)
 				require.Empty(t, byID["empty"].KnowledgeBase.ContentUpdatedAtSource)
 			}
@@ -184,10 +186,8 @@ func TestSharedKBListingsStayBoundedAcrossManyShares(t *testing.T) {
 	db := setupShareClockSchema(t, "shared-bound", true)
 	ctx := context.Background()
 	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	ids := make([]string, 0, 40)
 	for i := 0; i < 40; i++ {
 		id := "kb-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
-		ids = append(ids, id)
 		insertShareFixture(t, db, id, 2, base.Add(time.Duration(i)*time.Minute))
 		require.NoError(t, db.Exec(`INSERT INTO knowledges VALUES(?,?,2,'web',?,NULL)`,
 			"doc-"+id, id, base.Add(time.Duration(i)*time.Hour)).Error)
