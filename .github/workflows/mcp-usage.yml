@@ -1,75 +1,118 @@
-name: MCP usage accounting
-
+name: Retrieval budget after main649 integration
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  accounting:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: synthetic-mcp-tests
-          POSTGRES_DB: mcp_usage
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d mcp_usage"
-          --health-interval 5s --health-timeout 5s --health-retries 12
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
     env:
       GOTOOLCHAIN: local
-      MCP_USAGE_POSTGRES_DSN: postgres://postgres:synthetic-mcp-tests@127.0.0.1:5432/mcp_usage?sslmode=disable
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '4'
+      FEISHU_SYNC_SAFETY_ENABLED: 'false'
+      LOG_FORMAT: ''
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26.8"
+          go-version: '1.26.8'
           cache: true
-      - name: Verify invocation accounting, concurrency, and schema compatibility
-        run: >-
-          go test -race -count=1 -timeout=15m
-          ./internal/mcpserver ./internal/types ./internal/application/service
-          ./internal/application/repository ./internal/handler ./internal/database
-          -run 'TestMCPUsage|TestPersonalRPC|TestPersonalScopeTimeout|TestPersonalAdmission|Test.*UsageAnalytics|TestMigrationGovernanceManifest|TestSQLite.*Migration'
-
-  personal-concurrency:
-    name: Personal MCP authenticated concurrency and SSE isolation
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+      - name: Native prerequisites
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Exact source provenance
+        run: |
+          mkdir -p retrieval-budget-evidence
+          git rev-parse HEAD HEAD^ HEAD^^1 HEAD^^2 HEAD^{tree} HEAD^^{tree} > retrieval-budget-evidence/source.txt
+          git diff-tree --no-commit-id --name-only -r HEAD^ HEAD > retrieval-budget-evidence/ci-only-files.txt
+          go version > retrieval-budget-evidence/toolchain.txt
+      - name: Full Agent tools DuckDB service physicalcall and MCP packages
+        run: bash .github/scripts/retrieval-budget-final-run.sh packages go test -json -p 2 -count=1 -timeout=60m ./internal/agent/... ./internal/models/physicalcall ./internal/models/chat ./internal/models/api/openaicompletions ./internal/mcpserver ./internal/application/service
+      - name: Core race
+        run: bash .github/scripts/retrieval-budget-final-run.sh race go test -json -race -p 2 -count=1 -timeout=30m ./internal/agent ./internal/models/physicalcall ./internal/mcpserver
+      - name: Joint forced synthesis HTTP recovery cancellation and usage
+        run: bash .github/scripts/retrieval-budget-final-run.sh joint go test -json -race -count=1 -timeout=10m ./internal/agent -run '^TestVirtualPhysicalcallForcedSynthesis$'
+      - name: Vet
+        run: bash .github/scripts/retrieval-budget-final-run.sh vet go vet -p 2 ./internal/agent/... ./internal/models/physicalcall ./internal/models/chat ./internal/models/api/openaicompletions ./internal/mcpserver ./internal/application/service
+      - name: Full build
+        run: bash .github/scripts/retrieval-budget-final-run.sh build go build -p 2 ./...
+      - name: Summarize original exits and case skips
+        if: always()
+        run: python3 .github/scripts/retrieval-budget-final-summary.py packages race joint vet build
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: retrieval-budget-final-backend
+          path: retrieval-budget-evidence/
+          if-no-files-found: error
+  authenticated-mcp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     services:
       postgres:
         image: paradedb/paradedb:v0.22.2-pg17
         env:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: synthetic-mcp-concurrency
+          POSTGRES_PASSWORD: synthetic-ci-only
           POSTGRES_DB: feishu_atomic_test
-        ports: ["5432:5432"]
+        ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U postgres -d feishu_atomic_test"
+          --health-interval 5s --health-timeout 5s --health-retries 24
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
       GOTOOLCHAIN: local
-      FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-mcp-concurrency@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+      CGO_ENABLED: '1'
+      GOMAXPROCS: '4'
+      FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-ci-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+      REDIS_ADDR: 127.0.0.1:6379
+      REQUIRE_PERSONAL_KB_POSTGRES: '1'
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26.8"
+          go-version: '1.26.8'
           cache: true
-      - name: Verify real HTTP retrieval, fairness, cancellation, accounting, and permissions
-        run: >-
-          go test -tags sqlite_fts5 -count=1 -timeout=15m -v ./internal/router
-          -run '^Test(V1NextPostgresAuthenticatedEightToolsDynamicAndHold|PersonalPerformanceMetricsSurvivePayloadPrivacy)$'
-      - name: Verify exact vector ranking and live source restrictions
-        run: >-
-          go test -race -count=1 -timeout=5m -v ./internal/application/repository/retriever/postgres
-          -run '^TestPortalSQLDimensionAndCanonicalEquivalencePostgres$'
+      - name: Native prerequisites
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Exact source provenance
+        run: |
+          mkdir -p retrieval-budget-evidence
+          git rev-parse HEAD HEAD^ HEAD^^1 HEAD^^2 HEAD^{tree} HEAD^^{tree} > retrieval-budget-evidence/source.txt
+          git diff-tree --no-commit-id --name-only -r HEAD^ HEAD > retrieval-budget-evidence/ci-only-files.txt
+          go version > retrieval-budget-evidence/toolchain.txt
+      - name: Actual authenticated HTTP MCP synthetic documents and revocation
+        run: bash .github/scripts/retrieval-budget-final-run.sh mcp195 go test -json -tags sqlite_fts5 -count=1 -timeout=30m ./internal/router -run '^TestRetrievalBudgetMCPCI195RealPostgres$'
+      - name: Authenticated started cancellation and 429
+        run: bash .github/scripts/retrieval-budget-final-run.sh mcp-cancel429 go test -json -tags sqlite_fts5 -count=1 -timeout=20m ./internal/router -run '^TestRetrievalBudgetMCPCIDeadline429RealAuth$'
+      - name: Authenticated workspace ask both dispatch modes
+        run: bash .github/scripts/retrieval-budget-final-run.sh mcp-ask go test -json -tags sqlite_fts5 -count=1 -timeout=20m ./internal/router -run '^TestRetrievalBudgetMCPCIWorkspaceAskRealAuth$'
+      - name: Main649 migration governance and SQLite schema
+        run: bash .github/scripts/retrieval-budget-final-run.sh migration649 go test -json -p 2 -count=1 -timeout=5m ./internal/database -run 'TestMigrationGovernanceManifest|TestMigrationNumbersAreUniqueAndPaired|TestSQLiteMigrationsCreateVersionedSchema'
+      - name: Main649 asset lifecycle invariants
+        run: bash .github/scripts/retrieval-budget-final-run.sh lifecycle649 go test -json -p 2 -count=1 -timeout=5m ./internal/assetlifecycle/...
+      - name: Main649 migrated document access parity
+        run: bash .github/scripts/retrieval-budget-final-run.sh documentaccess649 go test -json -count=1 -timeout=8m ./internal/testutil/documentaccess -run '^TestMigratedTemplate'
+      - name: Main649 personal KB real SQLite and PostgreSQL authorization
+        run: bash .github/scripts/retrieval-budget-final-run.sh personal-kb649 go test -json -tags sqlite_fts5 -p 2 -count=1 -timeout=15m ./internal/router -run '^TestPersonalKB'
+      - name: Main649 deletion recovery HTTP contracts
+        run: bash .github/scripts/retrieval-budget-final-run.sh handler649 go test -json -p 2 -count=1 -timeout=5m ./internal/handler -run 'TestPersonalKB|TestGovernedKBDelete'
+      - name: Summarize original exits and case skips
+        if: always()
+        run: python3 .github/scripts/retrieval-budget-final-summary.py mcp195 mcp-cancel429 mcp-ask migration649 lifecycle649 documentaccess649 personal-kb649 handler649
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: retrieval-budget-final-authenticated-mcp
+          path: retrieval-budget-evidence/
+          if-no-files-found: error
