@@ -1,0 +1,75 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	fixture "github.com/Tencent/WeKnora/internal/testutil/documentaccess"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+type webSubjectQueryCounter struct {
+	logger.Interface
+	selects int
+}
+
+func (c *webSubjectQueryCounter) Trace(ctx context.Context, begin time.Time, sql func() (string, int64), err error) {
+	query, _ := sql()
+	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(query)), "SELECT") {
+		c.selects++
+	}
+}
+
+func TestWebDocumentExactSubjectProjectionExceedsAggregateCapWithConstantQueries(t *testing.T) {
+	f := fixture.New(t)
+	require.NoError(
+		t,
+		f.DB.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'viewer','active')").Error,
+	)
+	var rows []*types.Knowledge
+	for i := 0; i < 2050; i++ {
+		rows = append(rows, &types.Knowledge{
+			ID: fmt.Sprintf("large-%04d", i), TenantID: 99,
+			KnowledgeBaseID: "public-kb", Type: "file", Title: "Large", Channel: "web",
+			ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled",
+		})
+	}
+	require.NoError(t, f.DB.Create(rows[0]).Error)
+	counter := &webSubjectQueryCounter{Interface: logger.Default.LogMode(logger.Silent)}
+	db := f.DB.Session(&gorm.Session{Logger: counter})
+	store := repository.NewEnterpriseAccessRepository(db)
+	ctx := fixture.Web("A", 1)
+	resolver := access.NewWebWorkspaceAccessResolver(webDocIntegrationUsers{db},
+		webDocIntegrationMembers{db}, webDocIntegrationTenants{db})
+	ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	require.NoError(t, err)
+	lookup := store.WebMemberPolicyLookup(ws, 99)
+	kb, err := lookup.GetKnowledgeBaseByIDOnly(ctx, "public-kb")
+	require.NoError(t, err)
+	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, lookup, nil)
+	require.NoError(t, err)
+	target, err := access.NewWebMemberTextTarget(ctx, scope, kb, store)
+	require.NoError(t, err)
+	counter.selects = 0
+	require.NoError(t, target.CheckDocumentID(ctx, "large-0000"))
+	small := counter.selects
+	require.NoError(t, f.DB.CreateInBatches(rows[1:], 100).Error)
+	counter.selects = 0
+	require.NoError(t, target.CheckDocumentID(ctx, "large-2049"))
+	first := counter.selects
+	require.Equal(t, small, first, "growing beyond2048 does not change the exact projection query count")
+	require.Less(t, first, 80, "bounded live namespace checks plus exact document projection")
+	counter.selects = 0
+	require.NoError(t, target.CheckDocumentID(ctx, "large-0000"))
+	require.Equal(t, first, counter.selects, "query count is independent of document position/KB size")
+	require.NoError(t, db.Exec("UPDATE knowledges SET knowledge_base_id='unknown-kb' WHERE id='large-2049'").Error)
+	require.Error(t, target.CheckDocumentID(ctx, "large-2049"), "fresh exact owner binding rejects moves")
+}

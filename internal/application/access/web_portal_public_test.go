@@ -38,6 +38,25 @@ type fakeWebPortalStore struct {
 	publishedCall int
 }
 
+func (s *fakeWebPortalStore) LoadWebDocumentReadSnapshot(_ context.Context, target *WebTextTarget,
+	document string,
+) (*types.EnterpriseReadSnapshot, error) {
+	if target == nil {
+		return nil, ErrForbidden
+	}
+	snapshot := clonePortalSnapshot(s.snapshots[target.Descriptor().ID])
+	if snapshot == nil {
+		return nil, ErrForbidden
+	}
+	for _, row := range snapshot.Documents {
+		if row.ID == document {
+			snapshot.Documents = []types.EnterpriseDocumentState{row}
+			return snapshot, nil
+		}
+	}
+	return nil, ErrForbidden
+}
+
 func (s *fakeWebPortalStore) LoadDocumentReadSnapshot(
 	_ context.Context,
 	_ string,

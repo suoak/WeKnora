@@ -16,6 +16,20 @@ type webTextRestrictedBase struct {
 	document string
 }
 
+type webExactSubjectStore struct {
+	DocumentPolicyStore
+	snapshot *types.EnterpriseReadSnapshot
+}
+
+func (s webExactSubjectStore) LoadDocumentReadSnapshot(_ context.Context, user string, key uint64,
+	kb string,
+) (*types.EnterpriseReadSnapshot, error) {
+	if s.snapshot == nil || key != 0 || user != s.snapshot.UserID || kb != s.snapshot.KBID {
+		return nil, ErrForbidden
+	}
+	return s.snapshot, nil
+}
+
 func (b *webTextRestrictedBase) CheckDocumentReadBase(ctx context.Context, tenant uint64, kb string,
 	operation types.DocumentOperation, public bool,
 ) error {
@@ -40,7 +54,13 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 	} // Published-default public policy already excludes every explicit block.
 	ctx = WithoutPortalSnapshotReads(ctx)
 	user := types.CallerFromContext(ctx).UserID
-	snapshot, err := loadPortalDocumentSnapshot(ctx, t.store, true, user, 0, t.descriptor.ID)
+	loader, ok := t.store.(interface {
+		LoadWebDocumentReadSnapshot(context.Context, *WebTextTarget, string) (*types.EnterpriseReadSnapshot, error)
+	})
+	if !ok {
+		return ErrForbidden
+	}
+	snapshot, err := loader.LoadWebDocumentReadSnapshot(ctx, t, document)
 	if err != nil {
 		return err
 	}
@@ -60,7 +80,8 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 			return ErrForbidden
 		}
 		if !reflect.DeepEqual(state.EnterprisePolicy, types.EnterprisePolicy{}) {
-			reader := NewDocumentReader(true, t.store, &webTextRestrictedBase{target: t, document: document}, nil)
+			store := webExactSubjectStore{DocumentPolicyStore: t.store, snapshot: snapshot}
+			reader := NewDocumentReader(true, store, &webTextRestrictedBase{target: t, document: document}, nil)
 			for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
 				if _, err := reader.Authorize(ctx, t.descriptor.ID, document, operation); err != nil {
 					return err
