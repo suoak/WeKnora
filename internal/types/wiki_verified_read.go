@@ -14,12 +14,13 @@ import (
 type (
 	wikiVerifiedReadKey struct{}
 	wikiVerifiedRead    struct {
-		KB              string
-		Guard           WikiVerifiedReadGuard
-		PageIDs         []string
-		PageRestricted  bool
-		GenerationPages func() []string
-		nativeOwner     NativeBrowserPageProofOwner
+		KB                string
+		Guard             WikiVerifiedReadGuard
+		PageIDs           []string
+		PageRestricted    bool
+		CandidateVerified bool
+		GenerationPages   func() []string
+		nativeOwner       NativeBrowserPageProofOwner
 	}
 )
 
@@ -458,6 +459,19 @@ func WithWikiGenerationPageReadGuard(
 	})
 }
 
+// WithWikiGenerationCandidateReadGuard enforces server-owned per-candidate
+// verification for over-cap generation reads without constructing an unbounded
+// page-ID IN list. SQL predicates restrict rows to active, sealed, non-held
+// pages in this KB, and every loaded WikiPage still passes CheckWikiVerifiedPageRead.
+func WithWikiGenerationCandidateReadGuard(
+	ctx context.Context, kb string, guard WikiVerifiedReadGuard,
+) context.Context {
+	ctx = clearSealedBrowserProof(ctx)
+	return context.WithValue(ctx, wikiVerifiedReadKey{}, wikiVerifiedRead{
+		KB: kb, Guard: guard, CandidateVerified: true,
+	})
+}
+
 // WithWikiVerifiedPageSubset narrows a server-issued page scope without
 // replacing its proof guard or granting any additional page authority.
 func WithWikiVerifiedPageSubset(ctx context.Context, kb string, ids []string) context.Context {
@@ -513,7 +527,7 @@ func WithWikiVerifiedPageReadGuard(
 // CheckWikiVerifiedPageRead checks the current page-specific verified-read guard.
 func CheckWikiVerifiedPageRead(db *gorm.DB, page *WikiPage) error {
 	scope, ok := db.Statement.Context.Value(wikiVerifiedReadKey{}).(wikiVerifiedRead)
-	if !ok || !scope.PageRestricted {
+	if !ok || (!scope.PageRestricted && !scope.CandidateVerified) {
 		return nil
 	}
 	if scope.Guard == nil {

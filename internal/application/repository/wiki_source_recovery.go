@@ -22,10 +22,13 @@ type WikiSourceRecoveryPlan struct {
 	KnowledgeID         string                       `json:"knowledge_id"`
 	Attempt             int                          `json:"attempt"`
 	OperationID         int64                        `json:"operation_id"`
+	OperationDigest     string                       `json:"original_operation_digest,omitempty"`
+	ReviewedSnapshot    string                       `json:"reviewed_snapshot,omitempty"`
 	SourceVersion       string                       `json:"source_version"`
 	MaxModelCalls       int                          `json:"max_model_calls"`
 	RebuildKnownResults []string                     `json:"rebuild_known_results,omitempty"`
 	PageRefresh         *WikiSinglePageRefreshTarget `json:"page_refresh,omitempty"`
+	BoundedSource       *WikiBoundedSourceAudit      `json:"bounded_source_v1,omitempty"`
 }
 
 func readWikiSourceRecoveryPlan(tx *gorm.DB, tenant uint64, kb, id string, lock bool) (*WikiSourceRecoveryPlan, error) {
@@ -128,6 +131,19 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 	if plan.KnowledgeID != m.RecoveryKnowledgeID || plan.SourceVersion != m.RecoverySourceVersion {
 		return errors.New("source recovery plan identity mismatch")
 	}
+	if plan.BoundedSource != nil {
+		grant, ok := tx.Statement.Context.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
+		if !ok || grant.Plan != plan.PlanID || grant.Tenant != m.TenantID || grant.KB != m.KnowledgeBaseID ||
+			grant.Source != plan.KnowledgeID {
+			return ErrWikiCheckpointConflict
+		}
+		if err := validateWikiBoundedSource(tx.Statement.Context, tx); err != nil {
+			return err
+		}
+		if err := rejectUnresolvedBoundedSourceCalls(tx, plan, call); err != nil {
+			return err
+		}
+	}
 	if target := plan.PageRefresh; target != nil && (m.WikiPageID != target.PageID ||
 		m.WikiPageSlug != target.Slug || len(m.DocumentIDs) != 1 || m.DocumentIDs[0] != plan.KnowledgeID) {
 		return errors.New("single-page budget cannot admit another page or model stage")
@@ -147,4 +163,42 @@ func admitWikiRecoveryBudget(tx *gorm.DB, call physicalcall.Started) error {
 			m.KnowledgeBaseID, plan.KnowledgeID, target.PageID, target.Slug))
 	}
 	return nil
+}
+
+func rejectUnresolvedBoundedSourceCalls(tx *gorm.DB, plan *WikiSourceRecoveryPlan, call physicalcall.Started) error {
+	// A current claim may own multiple already admitted requests. Unfinished
+	// calls from another claim are crash evidence, not current in-flight work.
+	// Use the server-owned lease identity rather than comparing host clocks.
+	claim := wikiBoundedSourcePhysicalClaim(tx.Statement.Context)
+	if claim == "" {
+		return types.ErrWikiClaimChanged
+	}
+	var prior []struct {
+		PhysicalCallID, ProviderRequestID, Outcome string
+	}
+	err := tx.Raw(`SELECT physical_call_id,COALESCE(provider_request_id,'') provider_request_id,outcome
+ FROM physical_model_calls WHERE tenant_id=? AND metadata->>'recovery_plan_id'=?
+ AND NOT (`+physicalRetrySafeSQL+`) AND
+ ((response_received_at IS NOT NULL AND (outcome<>'http_success' OR body_complete IS NOT TRUE))
+ OR (response_received_at IS NULL AND COALESCE(metadata->>'bounded_source_claim_sha256','')<>?))
+ ORDER BY request_started_at LIMIT 1`, call.Metadata.TenantID, plan.PlanID, claim).Scan(&prior).Error
+	if err != nil {
+		return err
+	}
+	if len(prior) != 0 {
+		return &physicalcall.ReplayBlockedError{
+			PhysicalCallID: prior[0].PhysicalCallID, ProviderRequestID: prior[0].ProviderRequestID,
+			Outcome: prior[0].Outcome,
+		}
+	}
+	return nil
+}
+
+func wikiBoundedSourcePhysicalClaim(ctx context.Context) string {
+	grant, bound := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
+	owner, owned := types.WikiClaimOwnerFromContext(ctx)
+	if !bound || !owned || grant.Tenant != owner.TenantID || grant.KB != owner.KBID || len(owner.Claims) == 0 {
+		return ""
+	}
+	return wikiDigest([]any{"wiki-bounded-physical-claim/v1", owner.TenantID, owner.KBID, owner.Claims})
 }

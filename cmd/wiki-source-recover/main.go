@@ -41,6 +41,9 @@ type sourcePreview struct {
 	PriorPlan               *types.TaskPendingOp                 `json:"prior_plan_backup,omitempty"`
 	KnownResultRebuilds     []repository.WikiKnownResultEvidence `json:"known_result_rebuilds,omitempty"`
 	Snapshot                string                               `json:"snapshot"`
+	BoundedAudit            *repository.WikiBoundedSourceAudit   `json:"source_audit,omitempty"`
+	FinalizeRows            []types.TaskPendingOp                `json:"finalize_backup,omitempty"`
+	PhysicalCallEvidence    []json.RawMessage                    `json:"physical_call_evidence,omitempty"`
 }
 
 type sourceTrigger struct {
@@ -94,27 +97,34 @@ func preview(
 	attempt, callBudget int,
 	knownResults ...string,
 ) (*sourcePreview, error) {
+	return previewSource(tx, audit.TenantID, audit.KBID, audit.SourceVersion[source], audit.ReadOnly,
+		source, attempt, callBudget, nil, knownResults...)
+}
+
+func previewSource(tx *gorm.DB, tenant uint64, kb, version string, readOnly bool,
+	source string, attempt, callBudget int, bounded *repository.WikiBoundedSourceAudit,
+	knownResults ...string,
+) (*sourcePreview, error) {
 	knownResults, normalizeErr := repository.CanonicalWikiKnownResultCalls(knownResults)
 	if normalizeErr != nil {
 		return nil, normalizeErr
 	}
-	version := audit.SourceVersion[source]
-	if !audit.ReadOnly || len(version) != 64 {
+	if !readOnly || len(version) != 64 {
 		return nil, errors.New("source has no canonical eligible input proof")
 	}
-	out := &sourcePreview{Pages: []json.RawMessage{}, Proofs: []json.RawMessage{}}
+	out := &sourcePreview{Pages: []json.RawMessage{}, Proofs: []json.RawMessage{}, BoundedAudit: bounded}
 	q := `SELECT to_jsonb(k) FROM knowledges k JOIN knowledge_bases kb ON kb.id=k.knowledge_base_id
  JOIN tenants t ON t.id=kb.tenant_id WHERE k.id=? AND k.tenant_id=? AND k.knowledge_base_id=?
  AND kb.tenant_id=k.tenant_id AND k.deleted_at IS NULL AND kb.deleted_at IS NULL
  AND t.deleted_at IS NULL AND t.status='active' AND k.enable_status='enabled'
  AND k.parse_status IN ('completed','finalizing')`
-	if err := tx.Raw(q, source, audit.TenantID, audit.KBID).Row().Scan(&out.Source); err != nil {
+	if err := tx.Raw(q, source, tenant, kb).Row().Scan(&out.Source); err != nil {
 		return nil, err
 	}
 	var operations []types.TaskPendingOp
 	if err := tx.Where("tenant_id=? AND scope='knowledge_base' AND scope_id=? AND "+
 		"task_type='wiki:ingest' AND op='ingest' AND dedup_key=?",
-		audit.TenantID, audit.KBID, source).Order("id").Limit(3).Find(&operations).Error; err != nil {
+		tenant, kb, source).Order("id").Limit(3).Find(&operations).Error; err != nil {
 		return nil, err
 	}
 	if len(operations) != 1 || operations[0].ClaimedAt != nil {
@@ -139,9 +149,10 @@ func preview(
 		return nil, errors.New("source processing attempt changed; investigate the original operation before recovery")
 	}
 	rows, err := tx.Raw(`SELECT to_jsonb(p) FROM wiki_pages p WHERE p.tenant_id=? AND p.knowledge_base_id=?
- AND p.deleted_at IS NULL AND EXISTS(SELECT 1 FROM jsonb_array_elements_text(
+ AND p.deleted_at IS NULL AND (EXISTS(SELECT 1 FROM jsonb_array_elements_text(
  CASE WHEN jsonb_typeof(p.source_refs::jsonb)='array' THEN p.source_refs::jsonb ELSE '[]'::jsonb END) ref
- WHERE split_part(ref,'|',1)=?) ORDER BY p.id LIMIT 2001`, audit.TenantID, audit.KBID, source).Rows()
+ WHERE split_part(ref,'|',1)=?) OR (? AND p.slug='index')) ORDER BY p.id LIMIT 2001`,
+		tenant, kb, source, bounded != nil).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +173,7 @@ func preview(
 		return nil, errors.New("source page bound exceeded")
 	}
 	out.SourceAttemptKey = digest(
-		[]any{"wiki-source-attempt-v1", audit.TenantID, audit.KBID, source, attempt, out.Operation.ID},
+		[]any{"wiki-source-attempt-v1", tenant, kb, source, attempt, out.Operation.ID},
 	)
 	// A continuation acquires a different stage only after real page progress;
 	// changing the requested budget alone cannot create another paid-call pool.
@@ -176,7 +187,7 @@ func preview(
 	}
 	if len(pageIDs) > 0 {
 		proofRows, e := tx.Raw("SELECT to_jsonb(v) FROM wiki_mcp_provenance v WHERE tenant_id=? AND "+
-			"knowledge_base_id=? AND page_id IN ? ORDER BY page_id", audit.TenantID, audit.KBID, pageIDs).
+			"knowledge_base_id=? AND page_id IN ? ORDER BY page_id", tenant, kb, pageIDs).
 			Rows()
 		if e != nil {
 			return nil, e
@@ -195,20 +206,54 @@ func preview(
 			return nil, e
 		}
 	}
-	stage, e := sourceStage(out.Pages, out.Proofs, version)
+	stagePages, stageProofs := out.Pages, out.Proofs
+	if bounded != nil {
+		// The directory is audited and backed up, but unrelated directory
+		// progress cannot mint another source model-call budget.
+		stagePages, stageProofs = nil, nil
+		ids := map[string]bool{}
+		for _, raw := range out.Pages {
+			var page types.WikiPage
+			if json.Unmarshal(raw, &page) != nil {
+				return nil, errors.New("invalid page backup")
+			}
+			if page.PageType != types.WikiPageTypeIndex {
+				stagePages = append(stagePages, raw)
+				ids[page.ID] = true
+			}
+		}
+		for _, raw := range out.Proofs {
+			var seal struct {
+				PageID string `json:"page_id"`
+			}
+			if json.Unmarshal(raw, &seal) != nil {
+				return nil, errors.New("invalid proof backup")
+			}
+			if ids[seal.PageID] {
+				stageProofs = append(stageProofs, raw)
+			}
+		}
+	}
+	stage, e := sourceStage(stagePages, stageProofs, version)
 	if e != nil {
 		return nil, e
 	}
 	planID := digest([]string{out.SourceAttemptKey, stage})
+	// Review/block/epoch/manifest changes cannot mint another paid-call pool.
+	// The existing original-operation + real-page-progress key is retained.
 	out.Plan = repository.WikiSourceRecoveryPlan{
 		PlanID: planID, KnowledgeID: source, Attempt: attempt,
 		OperationID: out.Operation.ID, SourceVersion: version, MaxModelCalls: callBudget,
 		RebuildKnownResults: knownResults,
+		BoundedSource:       bounded,
+	}
+	if bounded != nil {
+		out.Plan.OperationDigest = repository.WikiSourceRecoveryOperationDigest(out.Operation)
 	}
 	var prior types.TaskPendingOp
 	err = tx.Where("tenant_id=? AND scope='wiki_source_recovery_plan' AND scope_id=? AND "+
 		"task_type='wiki:source_recovery' AND dedup_key=?",
-		audit.TenantID, audit.KBID, planID).
+		tenant, kb, planID).
 		Take(&prior).
 		Error
 	if err == nil {
@@ -226,11 +271,19 @@ func preview(
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	out.KnownResultRebuilds, err = repository.ReviewWikiKnownResultRebuild(tx, audit.TenantID, audit.KBID, out.Plan)
+	out.KnownResultRebuilds, err = repository.ReviewWikiKnownResultRebuild(tx, tenant, kb, out.Plan)
 	if err != nil {
 		return nil, err
 	}
-	out.Snapshot = digest(out)
+	if bounded != nil {
+		prior := out.PriorPlan
+		out.PriorPlan = nil
+		out.Snapshot = digest(out)
+		out.PriorPlan = prior
+		out.Plan.ReviewedSnapshot = out.Snapshot
+	} else {
+		out.Snapshot = digest(out)
+	}
 	return out, nil
 }
 
@@ -281,7 +334,18 @@ func writePrivate(dir, name string, value any) error {
 }
 
 func persistPlan(ctx context.Context, db *gorm.DB, audit *repository.WikiRecoveryAudit, result *sourcePreview) error {
+	tenant, kb := audit.TenantID, audit.KBID
+	if result.BoundedAudit != nil {
+		tenant, kb = result.BoundedAudit.TenantID, result.BoundedAudit.KBID
+	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if result.BoundedAudit != nil {
+			var anchor struct{ ID string }
+			if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+				Where("id=? AND tenant_id=? AND deleted_at IS NULL", kb, tenant).Take(&anchor).Error; err != nil {
+				return err
+			}
+		}
 		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",
 			"wiki-source-plan:"+result.Plan.PlanID).Error; err != nil {
 			return err
@@ -292,8 +356,15 @@ func persistPlan(ctx context.Context, db *gorm.DB, audit *repository.WikiRecover
 			Where("id=?", result.Operation.ID).Take(&op).Error; err != nil {
 			return err
 		}
-		current, e := preview(tx, audit, result.Plan.KnowledgeID, result.Plan.Attempt,
-			result.Plan.MaxModelCalls, result.Plan.RebuildKnownResults...)
+		var current *sourcePreview
+		var e error
+		if result.BoundedAudit != nil {
+			current, e = previewBoundedSource(tx, tenant, kb, result.Plan.KnowledgeID,
+				result.Plan.Attempt, result.Plan.MaxModelCalls, result.BoundedAudit.ManifestDigest)
+		} else {
+			current, e = preview(tx, audit, result.Plan.KnowledgeID, result.Plan.Attempt,
+				result.Plan.MaxModelCalls, result.Plan.RebuildKnownResults...)
+		}
 		if e != nil {
 			return e
 		}
@@ -340,7 +411,7 @@ func persistPlan(ctx context.Context, db *gorm.DB, audit *repository.WikiRecover
 			return nil
 		}
 		return tx.Create(&types.TaskPendingOp{
-			TenantID: audit.TenantID, Scope: "wiki_source_recovery_plan", ScopeID: audit.KBID,
+			TenantID: tenant, Scope: "wiki_source_recovery_plan", ScopeID: kb,
 			TaskType: "wiki:source_recovery", Op: "planned", DedupKey: result.Plan.PlanID,
 			Payload: encoded, EnqueuedAt: time.Now().UTC(),
 		}).Error
@@ -348,6 +419,12 @@ func persistPlan(ctx context.Context, db *gorm.DB, audit *repository.WikiRecover
 }
 
 func run() error {
+	scope := flag.String("scope", "kb", "audit scope: kb (existing full audit) or source (bounded live proof)")
+	manifestPath := flag.String(
+		"source-manifest",
+		"",
+		"absolute reviewed fixed inventory JSON; required with -scope source",
+	)
 	tenant := flag.Uint64("tenant", 0, "exact owning tenant")
 	kb := flag.String("kb", "", "exact KB UUID")
 	source := flag.String("source", "", "exact source UUID")
@@ -358,7 +435,8 @@ func run() error {
 	apply := flag.Bool("apply", false, "persist the reviewed plan and enqueue one bounded source delivery")
 	dir := flag.String("output-dir", "", "absolute private backup directory")
 	rearm := flag.String("rearm-archived-task", "",
-		"exact archived trigger; zero-budget source plan or an unspent -refresh-page plan")
+		"exact archive; source-v1 retains its cap, legacy source requires zero budget, "+
+			"page refresh requires unspent cap")
 	rearmMissing := flag.Bool("rearm-missing-trigger", false,
 		"reconcile an unchanged existing plan with no trigger or physical calls; keeps its existing budget")
 	rebuildKnown := flag.String("rebuild-known-results", "",
@@ -366,6 +444,17 @@ func run() error {
 	pageRefresh := flag.String("refresh-page", "",
 		"exact missing-provenance single-source page UUID; supplemental refresh, never source restart")
 	flag.Parse()
+	if *scope != "kb" && *scope != "source" {
+		return errors.New("unknown recovery scope")
+	}
+	if *scope == "source" && (*manifestPath == "" || *auditPath != "" || *pageRefresh != "" ||
+		*rearmMissing || *rebuildKnown != "") {
+		return errors.New("source scope requires its manifest; " +
+			"full audit, page refresh and missing-trigger modes are excluded")
+	}
+	if *scope == "kb" && *manifestPath != "" {
+		return errors.New("source manifest requires explicit source scope")
+	}
 	if *pageRefresh != "" {
 		if *tenant == 0 || uuid.Validate(*kb) != nil || uuid.Validate(*source) != nil ||
 			uuid.Validate(*pageRefresh) != nil || *callBudget < 0 || *callBudget > 1 ||
@@ -378,10 +467,10 @@ func run() error {
 	}
 	if *tenant == 0 || uuid.Validate(*kb) != nil || uuid.Validate(*source) != nil || *attempt < 0 || *callBudget < 0 ||
 		*callBudget > 16 ||
-		*auditPath == "" ||
+		(*scope == "kb" && *auditPath == "") ||
 		*rearmMissing && *rearm != "" ||
 		(*rearmMissing || *rearm != "") && *rebuildKnown != "" ||
-		*rearm != "" && (*callBudget != 0 || len(*rearm) > 512) ||
+		*rearm != "" && (*scope != "source" && *callBudget != 0 || len(*rearm) > 512) ||
 		*apply && (*expected == "" || *dir == "") {
 		return errors.New(
 			"exact source scope, attempt, audit and bounded cap required; apply also " +
@@ -396,20 +485,29 @@ func run() error {
 		}
 		knownResults = ids
 	}
-	info, err := os.Stat(*auditPath)
-	if err != nil {
-		return err
-	}
-	if info.Size() > 64<<20 {
-		return errors.New("audit bound exceeded")
-	}
-	raw, err := os.ReadFile(*auditPath)
-	if err != nil {
-		return err
-	}
 	var audit repository.WikiRecoveryAudit
-	if json.Unmarshal(raw, &audit) != nil || audit.TenantID != *tenant || audit.KBID != *kb || !audit.ReadOnly {
-		return errors.New("audit scope mismatch")
+	var manifestDigest string
+	var err error
+	if *scope == "source" {
+		manifestDigest, err = reviewSourceManifest(*manifestPath, *tenant, *kb, *source)
+		if err != nil {
+			return err
+		}
+	} else {
+		info, err := os.Stat(*auditPath)
+		if err != nil {
+			return err
+		}
+		if info.Size() > 64<<20 {
+			return errors.New("audit bound exceeded")
+		}
+		raw, err := os.ReadFile(*auditPath)
+		if err != nil {
+			return err
+		}
+		if json.Unmarshal(raw, &audit) != nil || audit.TenantID != *tenant || audit.KBID != *kb || !audit.ReadOnly {
+			return errors.New("audit scope mismatch")
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -423,10 +521,52 @@ func run() error {
 	}
 	defer func() { _ = pool.Close() }()
 	pool.SetMaxOpenConns(1)
+	if *scope == "source" {
+		db, err = types.EnableAssetLifecycleGuards(db)
+		if err != nil {
+			return err
+		}
+		if *apply {
+			completed, err := completedSourceApply(
+				ctx,
+				db,
+				*tenant,
+				*kb,
+				*source,
+				*attempt,
+				manifestDigest,
+				*expected,
+				*dir,
+			)
+			if err != nil {
+				return err
+			}
+			if completed {
+				return nil
+			}
+		}
+	}
 	var result *sourcePreview
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var e error
-		result, e = preview(tx, &audit, *source, *attempt, *callBudget, knownResults...)
+		if *scope == "source" {
+			if *rearm != "" {
+				result, e = previewBoundedSourceRearm(
+					tx,
+					*tenant,
+					*kb,
+					*source,
+					*attempt,
+					*callBudget,
+					manifestDigest,
+					*rearm,
+				)
+			} else {
+				result, e = previewBoundedSource(tx, *tenant, *kb, *source, *attempt, *callBudget, manifestDigest)
+			}
+		} else {
+			result, e = preview(tx, &audit, *source, *attempt, *callBudget, knownResults...)
+		}
 		return e
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
@@ -480,6 +620,8 @@ func run() error {
 		}
 	}
 	summary := map[string]any{
+		"scope":                 *scope,
+		"source_audit":          result.BoundedAudit,
 		"source_attempt_key":    result.SourceAttemptKey,
 		"plan":                  result.Plan,
 		"snapshot":              reviewedSnapshot,
@@ -515,10 +657,15 @@ func run() error {
 		return err
 	}
 	if _, err = inspector.GetTaskInfo(types.QueueWiki, sourceRecoveryTaskID(result)); err != nil &&
-		!errors.Is(err, asynq.ErrTaskNotFound) {
-		return errors.New("cannot inspect source trigger before persisting plan")
+		!sourceTriggerMissing(err) {
+		return fmt.Errorf("cannot inspect source trigger before persisting plan: %w", err)
 	}
-	if err = writePrivate(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+".json", backupValue); err != nil {
+	if result.BoundedAudit != nil && archived == nil {
+		err = writeSourceBackup(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+".json", result)
+	} else {
+		err = writePrivate(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+".json", backupValue)
+	}
+	if err != nil {
 		return err
 	}
 	backupPath := filepath.Join(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+".json")
@@ -559,7 +706,7 @@ func run() error {
 		}
 		summary["trigger_state"] = task.State.String()
 		summary["existing_trigger"] = true
-	} else if errors.Is(e, asynq.ErrTaskNotFound) {
+	} else if sourceTriggerMissing(e) {
 		if result.PriorPlan != nil {
 			var prior repository.WikiSourceRecoveryPlan
 			if json.Unmarshal(result.PriorPlan.Payload, &prior) != nil ||
@@ -584,6 +731,19 @@ func run() error {
 		return errors.New("cannot inspect existing trigger")
 	}
 	summary["apply"], summary["task_id"], summary["source_completed_by_cli"] = true, id, false
+	if result.BoundedAudit != nil {
+		receiptPath := filepath.Join(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+"-receipt.json")
+		if raw, readErr := os.ReadFile(receiptPath); readErr == nil {
+			var receipt map[string]any
+			if json.Unmarshal(raw, &receipt) != nil || receipt["task_id"] != id ||
+				receipt["snapshot"] != reviewedSnapshot {
+				return errors.New("existing receipt identity mismatch")
+			}
+			return json.NewEncoder(os.Stdout).Encode(summary)
+		} else if !errors.Is(readErr, os.ErrNotExist) {
+			return readErr
+		}
+	}
 	if err = writePrivate(*dir, result.Plan.PlanID+"-"+reviewedSnapshot+"-receipt.json", summary); err != nil {
 		return err
 	}

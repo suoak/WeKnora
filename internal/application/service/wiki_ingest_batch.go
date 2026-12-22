@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -395,6 +396,32 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 
 	// Inject context
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, payload.TenantID)
+	if payload.RecoveryPlanID != "" && !payload.PageRefreshOnly {
+		pages, ok := s.wikiService.(*wikiPageService)
+		if !ok {
+			return apprepo.ErrWikiCheckpointUnavailable
+		}
+		completed, completionErr := apprepo.WikiBoundedSourceRecoveryCompleted(
+			ctx,
+			pages.repo,
+			payload.TenantID,
+			payload.KnowledgeBaseID,
+			payload.KnowledgeID,
+			payload.RecoveryPlanID,
+		)
+		if completionErr != nil {
+			return completionErr
+		}
+		if completed {
+			return nil
+		}
+		var err error
+		ctx, err = apprepo.BindWikiBoundedSourceRecovery(ctx, pages.repo, payload.TenantID,
+			payload.KnowledgeBaseID, payload.KnowledgeID, payload.RecoveryPlanID)
+		if err != nil {
+			return err
+		}
+	}
 	defer s.recordWikiBlock(ctx, payload, &retErr)
 	if payload.Language != "" {
 		ctx = context.WithValue(ctx, types.LanguageContextKey, payload.Language)
@@ -1070,6 +1097,10 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// that reuses existing folders. Reduce then only applies the plan to pages
 	// that don't already have a category (user-curated pages are never churned).
 	batchCtx.PlannedFolderPath = s.planBatchTaxonomy(ctx, chatModel, kb, slugUpdates, lang)
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		s.failWikiSourceRecoveryDocs(ctx, docResults, "RECOVERY_TAXONOMY_UNFINISHED", err)
+		return err
+	}
 
 	advanceStage("reduce")
 	// 2. REDUCE PHASE (Parallel upserting grouped by Slug)
@@ -1135,6 +1166,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		slug := slug
 		updates := updates
 		egReduce.Go(func() error {
+			if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+				return err
+			}
 			var (
 				changed        bool
 				affectedType   string
@@ -1144,6 +1178,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			// Serialize same-slug read-modify-write across concurrent batches
 			// (standard mode). runs fn directly in Lite mode.
 			acquired, lockErr := s.withSlugLock(reduceCtx, payload.KnowledgeBaseID, slug, func() error {
+				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+					return err
+				}
 				// errgroup does not recover panics; see mapOneDocumentRecovered.
 				defer func() {
 					if r := recover(); r != nil {
@@ -1168,6 +1205,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 			})
 			if lockErr != nil {
 				collectUnapplied(updates, nil)
+				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+					return err
+				}
 				// ctx cancelled (batch timeout / shutdown) — stop quietly.
 				return nil
 			}
@@ -1197,6 +1237,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 				// batch retries instead of silently dropping the row at trim time.
 				logger.Warnf(reduceCtx, "wiki ingest: reduce failed for slug %s: %v", slug, reduceErr)
 				collectUnapplied(updates, reduceErr)
+				if err := physicalcall.SourceRecoveryDispatchError(reduceCtx); err != nil {
+					return err
+				}
 				if isLikelyRateLimitError(reduceErr) {
 					reduceMu.Lock()
 					rateLimited = true
@@ -1265,6 +1308,12 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		return strictTableErr // Retain operations and original claims; abnormal-exit cleanup only releases ownership.
 	}
 
+	// These sources already retain their operations and finalizing slots after
+	// Reduce. A later post-processing failure cannot make them consumable, so
+	// do not perform another ownership read just to retain them again. Snapshot
+	// now: publication failures below must not exempt otherwise successful
+	// sources from the existing fail-closed ownership check.
+	retainedAfterReduce := maps.Clone(unappliedSlugKIDs)
 	advanceStage("postprocess")
 
 	tailCtx, tailCancel := wikiIngestPostProcessContext(ctx, len(allPagesAffected))
@@ -1389,6 +1438,18 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		}
 	}
 
+	if apprepo.WikiBoundedSourceRecoveryActive(ctx) {
+		// Finish the plan's own durable lane before releasing the original
+		// source slot or claim. Failure retains both for the same bounded retry.
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return err
+		}
+		if err := s.processWikiFinalize(ctx, asynq.NewTask(types.TypeWikiFinalize, b)); err != nil {
+			return err
+		}
+	}
+
 	// Close postprocess.wiki spans for every successfully-mapped doc.
 	// Span duration now spans map + reduce + index rebuild + cleanup +
 	// cross-link injection + publish, matching the wall-clock window
@@ -1400,6 +1461,9 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	failedAdditionSlugCount := len(failedAdditionSlugs)
 	if firstAddPostErrors.hasFailure() {
 		for _, op := range pendingOps {
+			if _, retained := retainedAfterReduce[op.KnowledgeID]; retained {
+				continue
+			}
 			first, lookupErr := s.firstAddOwnership(tailCtx, payload.KnowledgeBaseID, op)
 			if lookupErr != nil {
 				return lookupErr
@@ -1647,11 +1711,32 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		return fmt.Errorf("wiki finalize: unmarshal payload: %w", err)
 	}
 	ctx = context.WithValue(ctx, types.TenantIDContextKey, payload.TenantID)
+	bounded := apprepo.WikiBoundedSourceRecoveryActive(ctx)
+	if payload.RecoveryPlanID != "" {
+		// Bounded finalization runs inside its owning ingest delivery. A
+		// separately forged queue payload has no server claim capability.
+		if !bounded {
+			return apprepo.ErrWikiCheckpointConflict
+		}
+		pages, ok := s.wikiService.(*wikiPageService)
+		if !ok {
+			return apprepo.ErrWikiCheckpointUnavailable
+		}
+		var err error
+		ctx, err = apprepo.BindWikiBoundedSourceRecovery(ctx, pages.repo, payload.TenantID,
+			payload.KnowledgeBaseID, payload.KnowledgeID, payload.RecoveryPlanID)
+		if err != nil {
+			return err
+		}
+	}
 	defer s.recordWikiBlock(ctx, payload, &retErr)
 	if payload.Language != "" {
 		ctx = context.WithValue(ctx, types.LanguageContextKey, payload.Language)
 	}
 	if s.pendingRepo == nil {
+		if bounded {
+			return apprepo.ErrWikiCheckpointUnavailable
+		}
 		return nil
 	}
 
@@ -1659,6 +1744,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	// synthesis model to rebuild the index page, and a deleted tenant must
 	// never accrue new model requests (#3593). Drop the KB's queue.
 	if s.tenantIsDeleted(ctx, payload.TenantID) {
+		if bounded {
+			return apprepo.ErrWikiMCPInputsChanged
+		}
 		if err := s.clearDeletedKnowledgeBasePendingOps(ctx, payload.KnowledgeBaseID); err != nil {
 			return fmt.Errorf("wiki finalize: clear deleted tenant queue: %w", err)
 		}
@@ -1686,6 +1774,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 			)
 			return fmt.Errorf("wiki finalize: acquire lock: %w", err)
 		} else if !acquired {
+			if bounded {
+				return errWikiBoundedFinalizeBusy
+			}
 			// Another finalize is running; it will drain the lane and
 			// reschedule if rows remain. Safe to no-op.
 			return nil
@@ -1709,16 +1800,23 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		}()
 	} else {
 		if _, loaded := s.liteFinalizeLocks.LoadOrStore(payload.KnowledgeBaseID, struct{}{}); loaded {
+			if bounded {
+				return errWikiBoundedFinalizeBusy
+			}
 			return nil
 		}
 		defer s.liteFinalizeLocks.Delete(payload.KnowledgeBaseID)
 	}
 
+	finalizeScope, finalizeScopeID := wikiTaskScope, payload.KnowledgeBaseID
+	if bounded {
+		finalizeScope, finalizeScopeID = apprepo.WikiBoundedSourceFinalizeScope, payload.RecoveryPlanID
+	}
 	rows, err := s.pendingRepo.PeekBatch(
 		ctx,
 		wikiFinalizeTaskType,
-		wikiTaskScope,
-		payload.KnowledgeBaseID,
+		finalizeScope,
+		finalizeScopeID,
 		wikiFinalizeMaxRows,
 	)
 	if err != nil {
@@ -1735,6 +1833,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		types.WithLegacyKBAdminMetadata(ctx, payload.KnowledgeBaseID), payload.KnowledgeBaseID,
 	)
 	if errors.Is(err, apprepo.ErrKnowledgeBaseNotFound) || (err == nil && kb == nil) {
+		if bounded {
+			return apprepo.ErrWikiMCPInputsChanged
+		}
 		if cleanupErr := s.clearDeletedKnowledgeBasePendingOps(ctx, payload.KnowledgeBaseID); cleanupErr != nil {
 			return fmt.Errorf("wiki finalize: clear deleted KB queue: %w", cleanupErr)
 		}
@@ -1800,6 +1901,9 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	// KB flipped away from wiki (deleted / type change) — drain the lane so the
 	// rows don't accumulate, then stop.
 	if !kb.IsWikiEnabled() {
+		if bounded {
+			return apprepo.ErrWikiMCPInputsChanged
+		}
 		drainCtx, drainCancel := wikiIngestCleanupContext(ctx)
 		err := s.trimPendingList(drainCtx, ids)
 		drainCancel()
@@ -1896,8 +2000,21 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 	}
 
 	if len(affectedSlugs) > 0 {
+		ctx = apprepo.WithWikiBacklinkRetirements(ctx, payload.KnowledgeBaseID)
+		// Classify missing sources/targets before cleanup can remove an edge
+		// to an active-but-hidden target. Tombstones grant no content access.
+		if pages, ok := s.wikiService.(*wikiPageService); ok {
+			if err := pages.reconcileAffectedBacklinks(ctx, payload.KnowledgeBaseID, affectedSlugs); err != nil {
+				return fmt.Errorf("wiki finalize: preflight backlinks: %w", err)
+			}
+		}
 		s.cleanDeadLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, batchCtx)
 		s.injectCrossLinks(ctx, payload.KnowledgeBaseID, affectedSlugs, freshRefs, batchCtx)
+		if pages, ok := s.wikiService.(*wikiPageService); ok {
+			if err := pages.reconcileAffectedBacklinks(ctx, payload.KnowledgeBaseID, affectedSlugs); err != nil {
+				return fmt.Errorf("wiki finalize: reconcile backlinks: %w", err)
+			}
+		}
 	}
 	if finalizePostErrors.hasFailure() {
 		return errors.New("wiki link finalization pending")
@@ -1945,10 +2062,35 @@ func (s *wikiIngestService) processWikiFinalize(ctx context.Context, t *asynq.Ta
 		}
 	}
 	drainCtx, drainCancel := wikiIngestCleanupContext(ctx)
-	err = s.trimPendingList(drainCtx, idsToTrim)
+	if bounded {
+		pages, ok := s.wikiService.(*wikiPageService)
+		if !ok {
+			drainCancel()
+			return apprepo.ErrWikiCheckpointUnavailable
+		}
+		err = apprepo.SettleWikiBoundedSourceFinalize(drainCtx, pages.repo, idsToTrim)
+	} else {
+		handled := false
+		if pages, ok := s.wikiService.(*wikiPageService); ok {
+			handled, err = apprepo.SettleWikiRetiredFinalize(drainCtx, pages.repo, payload.KnowledgeBaseID, idsToTrim)
+		}
+		if !handled && err == nil {
+			err = s.trimPendingList(drainCtx, idsToTrim)
+		}
+	}
 	drainCancel()
 	if err != nil {
 		return fmt.Errorf("wiki finalize: trim pending rows: %w", err)
+	}
+	if bounded {
+		n, err := s.pendingRepo.PendingCount(ctx, wikiFinalizeTaskType, finalizeScope, finalizeScopeID)
+		if err != nil {
+			return err
+		}
+		if n != 0 {
+			return errors.New("bounded source finalize lane remains pending")
+		}
+		return nil
 	}
 
 	// If more finalize rows landed while we were working, reschedule so they

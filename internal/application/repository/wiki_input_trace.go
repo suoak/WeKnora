@@ -10,16 +10,36 @@ import (
 	"gorm.io/gorm"
 )
 
-type wikiInputTraceKey struct{}
+type (
+	wikiInputTraceKey   struct{}
+	wikiMapInputOnlyKey struct{}
+)
+
+func wikiMapInputOnly(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	narrow, _ := ctx.Value(wikiMapInputOnlyKey{}).(bool)
+	return narrow
+}
 
 // WikiMapInputContext excludes broad shared-page metadata from document-wide
 // extraction. Reduce still reads the original shared page with its full proof.
 func WikiMapInputContext(ctx context.Context) context.Context {
 	p, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
-	if p == nil || p.Replacement == nil || p.Replacement.mapInputs == nil {
+	if p == nil || p.Replacement == nil {
 		return ctx
 	}
 	state := p.Replacement
+	if state.onDemand {
+		if state.modelInputs == nil {
+			return ctx
+		}
+		return context.WithValue(ctx, wikiMapInputOnlyKey{}, true)
+	}
+	if state.mapInputs == nil {
+		return ctx
+	}
 	state.mu.Lock()
 	ids := make([]string, 0, len(state.mapInputs))
 	for id := range state.mapInputs {

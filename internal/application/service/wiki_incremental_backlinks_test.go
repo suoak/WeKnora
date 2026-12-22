@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/models/physicalcall"
 	fixture "github.com/Tencent/WeKnora/internal/testutil/documentaccess"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
@@ -94,6 +95,19 @@ func testWikiIncrementalBacklinks(t *testing.T, newFixture func(*testing.T) *fix
 			require.NoError(t, store.UpdateBacklink(ctx, "public-two", "concept/kept", "concept/source", false))
 			write("[[concept/added]] [[concept/kept]]")
 			assertTarget("kept", 2, []string{"concept/other", "concept/source"})
+			// Finalize must heal retained edges even when neither pure-text
+			// decorator changes the already-linked source body.
+			require.NoError(t, store.UpdateBacklink(ctx, "public-two", "concept/kept", "concept/source", false))
+			require.NoError(t, svc.reconcileAffectedBacklinks(ctx, "public-two", []string{"concept/source"}))
+			assertTarget("kept", 4, []string{"concept/other", "concept/source"})
+			stopped := physicalcall.WithSourceRecovery(ctx, "plan", "source", "version")
+			physicalcall.NoteSourceRecoveryUnresolved(stopped)
+			require.ErrorIs(t, svc.reconcileAffectedBacklinks(stopped, "public-two", []string{"concept/source"}),
+				physicalcall.ErrOutcomeUnknown)
+			assertTarget("kept", 4, []string{"concept/other", "concept/source"})
+			assertTarget("added", 1, []string{"concept/other", "concept/source"})
+			require.NoError(t, svc.reconcileAffectedBacklinks(ctx, "public-two", []string{"concept/source"}))
+			assertTarget("kept", 4, []string{"concept/other", "concept/source"})
 		})
 	}
 }

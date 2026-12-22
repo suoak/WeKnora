@@ -96,7 +96,26 @@ func beginWikiDocumentGeneration(
 			return err
 		}
 		var err error
-		selection, proof, err = selectWikiGenerationInputs(tx, kb, anchor.TenantID)
+		bounded, scoped := ctx.Value(wikiBoundedSourceKey{}).(*wikiBoundedSourceGrant)
+		if scoped {
+			if !retain || bounded.KB != kb || bounded.Tenant != anchor.TenantID {
+				return ErrWikiMCPUnverified
+			}
+			if err := validateWikiBoundedSource(ctx, tx); err != nil {
+				return err
+			}
+			plan, readErr := readWikiSourceRecoveryPlan(tx, bounded.Tenant, kb, bounded.Plan, false)
+			if readErr != nil {
+				return readErr
+			}
+			inputs := map[string]bool{}
+			for id := range plan.BoundedSource.SourceVersions {
+				inputs[id] = true
+			}
+			selection, proof, err = selectWikiInputsWithin(tx, kb, anchor.TenantID, true, inputs)
+		} else {
+			selection, proof, err = selectWikiGenerationInputs(tx, kb, anchor.TenantID)
+		}
 		if err != nil {
 			return err
 		}
@@ -122,9 +141,13 @@ func beginWikiDocumentGeneration(
 			// complete authority/write fence, but do not inherit a broad old
 			// page that depends on other batches' unpublished sources.
 			var completed []string
-			if err := tx.Table("knowledges").Where(
+			completedQuery := tx.Table("knowledges").Where(
 				"knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL AND parse_status=?",
-				kb, anchor.TenantID, types.ParseStatusCompleted).Pluck("id", &completed).Error; err != nil {
+				kb, anchor.TenantID, types.ParseStatusCompleted)
+			if scoped {
+				completedQuery = completedQuery.Where("id IN ?", wikiSelectionIDs(selection.Eligible))
+			}
+			if err := completedQuery.Pluck("id", &completed).Error; err != nil {
 				return err
 			}
 			modelInputs = map[string]bool{}
@@ -135,20 +158,76 @@ func beginWikiDocumentGeneration(
 				}
 			}
 		}
-		var pages []*types.WikiPage
-		// Internal inspection only: no historical body is returned to the
-		// caller. Each page is proved below or moved out of the live namespace.
-		if err := tx.Raw(`SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND tenant_id=? ORDER BY id LIMIT ?`,
-			kb, anchor.TenantID, wikiMCPMaxPages+1).Scan(&pages).Error; err != nil {
+		eagerLimit := wikiGenerationEagerLimit()
+		var activePageCount int64
+		if err := tx.Raw(
+			`SELECT COUNT(*) FROM (SELECT 1 FROM wiki_pages `+
+				`WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL LIMIT ?) AS active_page_probe`,
+			kb, anchor.TenantID, eagerLimit+1,
+		).Scan(&activePageCount).Error; err != nil {
 			return err
-		}
-		if len(pages) > wikiMCPMaxPages {
-			return ErrWikiMCPUnverified
 		}
 		now := time.Now().UTC()
 		inputs := map[string]bool{}
 		for _, id := range activeInputs {
 			inputs[id] = true
+		}
+		if activePageCount > int64(eagerLimit) || scoped {
+			if !retain {
+				return ErrWikiMCPUnverified
+			}
+			state.onDemand = true
+			state.tenant = anchor.TenantID
+			state.kb = kb
+			state.eligible = make(map[string]bool, len(selection.Eligible))
+			for id, ok := range selection.Eligible {
+				if ok {
+					state.eligible[id] = true
+				}
+			}
+			state.modelInputs = modelInputs
+			state.activeInputs = inputs
+			if types.AssetLifecycleGuardsEnabled(tx) && !scoped {
+				var heldPages []*types.WikiPage
+				if err := tx.Raw(
+					`SELECT p.* FROM wiki_pages p WHERE p.knowledge_base_id=? AND p.tenant_id=? AND p.deleted_at IS NULL
+AND EXISTS (SELECT 1 FROM knowledge_asset_wiki_holds h WHERE h.tenant_id=p.tenant_id AND h.page_id=p.id)
+ORDER BY p.id LIMIT ?`,
+					kb, anchor.TenantID, wikiMCPMaxPages+1,
+				).Scan(&heldPages).Error; err != nil {
+					return err
+				}
+				if len(heldPages) > wikiMCPMaxPages {
+					return ErrWikiMCPUnverified
+				}
+				for _, page := range heldPages {
+					if _, err := captureAssetWikiRepair(tx, page, proof, inputs, state, capture); err != nil {
+						return err
+					}
+				}
+			}
+			if err := capture.finish(); err != nil {
+				return err
+			}
+			epoch, err := readWikiMCPEpoch(tx, kb)
+			if err != nil {
+				return err
+			}
+			proof.WikiGeneration, proof.WikiIncarnation = epoch.Generation, epoch.Incarnation
+			return nil
+		}
+		var pages []*types.WikiPage
+		// Internal inspection only: no historical body is returned to the
+		// caller. Each page is proved below or moved out of the live namespace.
+		if err := tx.Raw(
+			`SELECT * FROM wiki_pages WHERE knowledge_base_id=? AND tenant_id=? AND deleted_at IS NULL `+
+				`ORDER BY id LIMIT ?`,
+			kb, anchor.TenantID, eagerLimit+1,
+		).Scan(&pages).Error; err != nil {
+			return err
+		}
+		if len(pages) > eagerLimit {
+			return ErrWikiMCPUnverified
 		}
 		for _, page := range pages {
 			if page.DeletedAt.Valid {
@@ -337,7 +416,17 @@ func beginWikiDocumentGeneration(
 			}
 		}
 		if page != nil {
-			if err := verifyWikiProof(db, page, fresh, false, wikiPromptPageSources(page, modelInputs)); err != nil {
+			allowed := wikiPromptPageSources(page, modelInputs)
+			if state.onDemand && modelInputs != nil && wikiMapInputOnly(db.Statement.Context) {
+				allowed = modelInputs
+			}
+			if err := verifyWikiProof(db, page, fresh, false, allowed); err != nil {
+				if state.onDemand && (errors.Is(err, types.ErrAssetNotVisible) ||
+					errors.Is(err, types.ErrLegacySourceRestricted)) {
+					if capErr := verifyOnDemandSettledAssetPage(db, page, proof, allowed); capErr == nil {
+						return traceWikiRead(db, knowledge, page, proof)
+					}
+				}
 				return err
 			}
 		}
@@ -345,7 +434,11 @@ func beginWikiDocumentGeneration(
 	}
 	if retain {
 		proof.Replacement = state
-		ctx = types.WithWikiGenerationPageReadGuard(ctx, kb, state.pages, guard)
+		if state.onDemand {
+			ctx = types.WithWikiGenerationCandidateReadGuard(ctx, kb, guard)
+		} else {
+			ctx = types.WithWikiGenerationPageReadGuard(ctx, kb, state.pages, guard)
+		}
 	} else {
 		ctx = types.WithWikiVerifiedReadGuard(ctx, kb, guard)
 	}
