@@ -245,6 +245,9 @@ func (s *knowledgeBaseService) processSearchResultsSelected(ctx context.Context,
 	// chunks above were already permission checked, so look up their image
 	// children without the caller-tenant filter (#3342).
 	searchutil.EnrichSearchResultsImageInfoOnly(ctx, s.chunkRepo, searchResults)
+	// Attach optional document content time only after the final result set is
+	// selected, using the already-authorized document map (never raw candidates).
+	s.attachSemanticContentTimes(ctx, searchResults, selectedKnowledge)
 
 	logger.Infof(ctx, "Search results processed, total: %d", len(searchResults))
 	return searchResults, nil
