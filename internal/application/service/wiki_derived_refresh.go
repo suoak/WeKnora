@@ -225,7 +225,7 @@ func (s *wikiIngestService) refreshDerivedWikiPage(
 			return false, "", false, repository.ErrWikiMCPUnverified
 		}
 		chunks, err := s.chunkRepo.ListChunksByKnowledgeIDAndTypes(ctx, tenant, id,
-			[]types.ChunkType{types.ChunkTypeText, types.ChunkTypeImageOCR})
+			repository.WikiCitationChunkTypes())
 		if err != nil {
 			return false, "", false, err
 		}

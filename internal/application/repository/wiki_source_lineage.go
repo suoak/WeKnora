@@ -90,8 +90,8 @@ func (s *PersonalWikiStore) VerifiedPageLineage(
 		var references []struct{ ID, KnowledgeID string }
 		if err := db.Session(&gorm.Session{SkipHooks: true}).Table("chunks AS lineage_chunks").
 			Select("id,knowledge_id").Where("id IN ? AND tenant_id=? AND knowledge_base_id=? AND "+
-			"deleted_at IS NULL AND is_enabled=true AND chunk_type=?",
-			chunks[start:min(start+200, len(chunks))], tenant, kb, types.ChunkTypeText).
+			"deleted_at IS NULL AND is_enabled=true AND chunk_type IN ?",
+			chunks[start:min(start+200, len(chunks))], tenant, kb, WikiCitationChunkTypes()).
 			Order("id").Find(&references).Error; err != nil {
 			return nil, err
 		}

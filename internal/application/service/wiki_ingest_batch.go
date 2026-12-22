@@ -2285,9 +2285,8 @@ func (s *wikiIngestService) mapOneDocument(
 		return nil, nil, nil
 	}
 
-	chunks, err := s.chunkRepo.ListChunksByKnowledgeIDAndTypes(ctx, payload.TenantID, knowledgeID, []types.ChunkType{
-		types.ChunkTypeText, types.ChunkTypeImageOCR,
-	})
+	chunks, err := s.chunkRepo.ListChunksByKnowledgeIDAndTypes(
+		ctx, payload.TenantID, knowledgeID, apprepo.WikiCitationChunkTypes())
 	if err != nil {
 		if errors.Is(err, apprepo.ErrWikiMCPInputsChanged) {
 			s.tracker().CancelSpan(ctx, wikiSpan, "INPUT_SNAPSHOT_CHANGED",

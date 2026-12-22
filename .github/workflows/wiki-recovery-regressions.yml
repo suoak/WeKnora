@@ -141,6 +141,37 @@ jobs:
           test "$result" -ne 0
           grep -F 'expired publication must settle the original retained source' "$log"
           grep -F 'wiki first-add post-processing ownership read failed [deadline_exceeded]' "$log"
+      - name: Reproduce OCR lineage and private diagnostics gaps on c21c8e5
+        env:
+          REQUIRE_WIKI_OCR_LINEAGE_POSTGRES: "1"
+        run: |
+          lineage=internal/application/repository/wiki_source_lineage.go
+          personal=internal/application/service/portal_mcp_wiki.go
+          saved_lineage=$(mktemp)
+          saved_personal=$(mktemp)
+          log=$(mktemp)
+          cp "$lineage" "$saved_lineage"
+          cp "$personal" "$saved_personal"
+          trap 'cp "$saved_lineage" "$lineage"; cp "$saved_personal" "$personal"; rm -f "$saved_lineage" "$saved_personal" "$log"' EXIT
+          git fetch --no-tags --depth=1 origin c21c8e553202367d2f7942c18342a9925a356af2
+          git show c21c8e553202367d2f7942c18342a9925a356af2:"$lineage" > "$lineage"
+          git show c21c8e553202367d2f7942c18342a9925a356af2:"$personal" > "$personal"
+          set +e
+          go test -race -v -count=1 -timeout=5m ./internal/application/service \
+            -run '^TestWikiOCRLineagePostgres/valid_ocr$' > "$log" 2>&1
+          result=$?
+          set -e
+          cat "$log"
+          test "$result" -ne 0
+          grep -F 'current OCR citations must be complete' "$log"
+          set +e
+          go test -race -v -count=1 -timeout=5m ./internal/application/service \
+            -run '^TestWikiPrivateProofDiagnosticsPostgres$' > "$log" 2>&1
+          result=$?
+          set -e
+          cat "$log"
+          test "$result" -ne 0
+          grep -F 'private proof reasons must remain observable' "$log"
   wiki:
     name: Wiki recovery and provenance regression
     runs-on: ubuntu-24.04
@@ -268,10 +299,11 @@ jobs:
           WIKI_SELECTION_NATIVE_TEST: "true"
           FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
           REQUIRE_WIKI_PROOF_DIAGNOSTICS_POSTGRES: "1"
+          REQUIRE_WIKI_OCR_LINEAGE_POSTGRES: "1"
         run: >-
           go test -race -count=1 -timeout=5m
           ./internal/application/repository ./internal/application/service ./internal/mcpserver
-          -run 'TestWikiProofInputDiagnosticsPostgres|TestWikiInputReceiptObservationMarkers|TestWikiReadInternalDiagnostics|TestPersonalWikiProofDiagnosticsOpaque'
+          -run 'TestWikiProofInputDiagnosticsPostgres|TestWikiOCRLineagePostgres|TestWikiPrivateProofDiagnosticsPostgres|TestWikiCitationKindsPreserveOrphanOCR|TestWikiCitationChunkTypesAreExplicitAndImmutable|TestWikiInputReceiptObservationMarkers|TestWikiReadInternalDiagnostics|TestPersonalWikiProofDiagnosticsOpaque'
       - name: Build operator regeneration command
         run: |
           mkdir -p operator-artifacts

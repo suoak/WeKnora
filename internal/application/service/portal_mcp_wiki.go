@@ -130,7 +130,10 @@ func (s *PortalMCPKnowledge) personalWiki(ctx context.Context, operation, query,
 	ctx, wikiDiagnostics := repository.WithWikiReadDiagnostics(ctx)
 	defer func() {
 		for _, failure := range wikiDiagnostics.InternalFailures() {
-			logger.Warnf(ctx, "[WikiProof] trace=%s stage=%s reason=%s",
+			// As with PersonalMCPPerf, emit only the allowlisted, content-free
+			// projection outside payload-private logging. Never forward request
+			// context fields, errors, resource IDs, counts, titles or bodies.
+			logger.Warnf(context.Background(), "[WikiProof] trace=%s stage=%s reason=%s",
 				perftrace.IDFromContext(ctx), failure.Stage, failure.Reason)
 		}
 	}()
