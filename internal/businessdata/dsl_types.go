@@ -233,9 +233,9 @@ type QueryLimits struct {
 // limits, never expand them by constructing a QueryLimits literal.
 func normalizeQueryLimits(l QueryLimits) QueryLimits {
 	d := DefaultQueryLimits()
-	clamp := func(v, max int) int {
-		if v <= 0 || v > max {
-			return max
+	clamp := func(v, ceiling int) int {
+		if v <= 0 || v > ceiling {
+			return ceiling
 		}
 		return v
 	}

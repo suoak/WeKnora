@@ -60,16 +60,16 @@ func TestHardeningSnapshotBinding(t *testing.T) {
 		name   string
 		mutate func(*Catalog, *VerifiedGrant)
 	}{
-		{"empty user", func(c *Catalog, g *VerifiedGrant) { g.UserID = "" }},
-		{"empty grant source", func(c *Catalog, g *VerifiedGrant) { g.SourceID = "" }},
-		{"empty catalog source", func(c *Catalog, g *VerifiedGrant) { c.SourceID = "" }},
-		{"mismatched source", func(c *Catalog, g *VerifiedGrant) { g.SourceID = "other-source" }},
-		{"catalog version zero", func(c *Catalog, g *VerifiedGrant) { c.Version = 0 }},
-		{"catalog version mismatch", func(c *Catalog, g *VerifiedGrant) { g.CatalogVersion = 2 }},
-		{"grant version zero", func(c *Catalog, g *VerifiedGrant) { g.GrantVersion = 0 }},
-		{"source version zero", func(c *Catalog, g *VerifiedGrant) { g.SourceVersion = 0 }},
-		{"source disabled", func(c *Catalog, g *VerifiedGrant) { g.SourceEnabled = false }},
-		{"empty table grants", func(c *Catalog, g *VerifiedGrant) { g.Tables = nil }},
+		{"empty user", func(_ *Catalog, g *VerifiedGrant) { g.UserID = "" }},
+		{"empty grant source", func(_ *Catalog, g *VerifiedGrant) { g.SourceID = "" }},
+		{"empty catalog source", func(c *Catalog, _ *VerifiedGrant) { c.SourceID = "" }},
+		{"mismatched source", func(_ *Catalog, g *VerifiedGrant) { g.SourceID = "other-source" }},
+		{"catalog version zero", func(c *Catalog, _ *VerifiedGrant) { c.Version = 0 }},
+		{"catalog version mismatch", func(_ *Catalog, g *VerifiedGrant) { g.CatalogVersion = 2 }},
+		{"grant version zero", func(_ *Catalog, g *VerifiedGrant) { g.GrantVersion = 0 }},
+		{"source version zero", func(_ *Catalog, g *VerifiedGrant) { g.SourceVersion = 0 }},
+		{"source disabled", func(_ *Catalog, g *VerifiedGrant) { g.SourceEnabled = false }},
+		{"empty table grants", func(_ *Catalog, g *VerifiedGrant) { g.Tables = nil }},
 	}
 	for _, tc := range mutations {
 		c := syntheticCatalog()
