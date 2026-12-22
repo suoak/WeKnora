@@ -26,6 +26,9 @@ type usageRecordingChat struct {
 func (c *usageRecordingChat) Chat(
 	ctx context.Context, messages []chat.Message, opts *chat.ChatOptions,
 ) (*types.ChatResponse, error) {
+	if err := physicalcall.SourceRecoveryDispatchError(ctx); err != nil {
+		return nil, err
+	}
 	var observation *physicalcall.Observation
 	if metadata, ok := physicalcall.MetadataFromContext(ctx); ok && wikiPhysicalCallsEnabled() {
 		if c.physicalRecorder == nil {

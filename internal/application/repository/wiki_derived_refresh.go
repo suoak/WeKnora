@@ -23,6 +23,13 @@ type WikiDerivedRefreshTarget struct {
 	AssetReconstruction           bool   // server-only held reconstruction, with independently admitted routing
 	VerifiedSubject               string // admitted current-source phrase, never the retained display title
 	AlreadyProduced               bool
+
+	// Server-only capture attestation for controlled derived-refresh retention.
+	// Never exported or JSON-serialized; populated only by verified server capture.
+	derivedRefreshVerified bool
+	capturedPageDigest     string
+	capturedSealSHA256     string
+	capturedDependencyHash string
 }
 
 func wikiDerivedRefreshTarget(
@@ -33,14 +40,23 @@ func wikiDerivedRefreshTarget(
 		Take(&seal).Error; err != nil {
 		return WikiDerivedRefreshTarget{}, err
 	}
-	var versions map[string]string
-	if err := json.Unmarshal([]byte(seal.SourceVersions), &versions); err != nil {
+	if isWikiManualSeal(&seal) {
+		return WikiDerivedRefreshTarget{}, ErrWikiMCPUnverified
+	}
+	if err := verifyWikiSeal(page, proof, &seal, nil, false); err != nil {
 		return WikiDerivedRefreshTarget{}, err
+	}
+	var versions map[string]string
+	if err := json.Unmarshal([]byte(seal.SourceVersions), &versions); err != nil || len(versions) == 0 {
+		return WikiDerivedRefreshTarget{}, ErrWikiMCPUnverified
 	}
 	t := WikiDerivedRefreshTarget{
 		PageID: page.ID, Slug: page.Slug, Title: page.Title, PageType: page.PageType,
 		SourceRefs: append(types.StringArray(nil), page.SourceRefs...), Version: page.Version,
 		BodyETag: page.BodyDependencyETag(), EditSource: page.LastEditSource,
+		capturedPageDigest:     wikiDigest(page),
+		capturedSealSHA256:     seal.PageSHA256,
+		capturedDependencyHash: seal.DependencySHA256,
 	}
 	for id, version := range versions {
 		t.Sources = append(t.Sources, id)
@@ -60,6 +76,9 @@ func captureWikiHistoricalRefresh(
 	tx *gorm.DB, page *types.WikiPage, proof *wikiGenerationProof,
 	published map[string]bool, state *wikiPreservingGeneration,
 ) error {
+	if page.PageType == types.WikiPageTypeIndex {
+		return ErrWikiMCPUnverified
+	}
 	target, err := wikiDerivedRefreshTarget(tx, page, proof)
 	if err != nil {
 		return err
@@ -75,6 +94,7 @@ func captureWikiHistoricalRefresh(
 	if state.stale[page.Slug] != "" {
 		return ErrWikiPageConflict
 	}
+	target.derivedRefreshVerified = true
 	state.stale[page.Slug] = wikiDigest(page)
 	state.refresh[page.Slug] = target
 	return nil

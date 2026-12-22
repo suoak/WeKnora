@@ -16,7 +16,8 @@ func validateZeroBudgetArchive(info *asynq.TaskInfo, taskID string, result *sour
 	tenant uint64, kb string,
 ) error {
 	if info == nil || info.ID != taskID || len(taskID) > 512 || info.State != asynq.TaskStateArchived ||
-		info.Type != types.TypeWikiIngest || info.MaxRetry != 0 || result.Plan.MaxModelCalls != 0 ||
+		info.Type != types.TypeWikiIngest || info.MaxRetry != 0 ||
+		(result.Plan.MaxModelCalls != 0 && result.BoundedAudit == nil) ||
 		result.PriorPlan == nil || result.PriorPlan.ClaimedAt != nil || result.PriorPlan.Op != "planned" ||
 		result.PriorPlan.TenantID != tenant ||
 		result.PriorPlan.ScopeID != kb || result.PriorPlan.Scope != "wiki_source_recovery_plan" {
@@ -49,7 +50,11 @@ func inspectZeroBudgetArchive(ctx context.Context, db *gorm.DB, inspector *asynq
 		Count(&calls).Error; err != nil {
 		return nil, err
 	}
-	if calls != 0 {
+	if result.BoundedAudit != nil {
+		if calls != int64(len(result.PhysicalCallEvidence)) {
+			return nil, errors.New("source model calls changed before rearm")
+		}
+	} else if calls != 0 {
 		return nil, errors.New("zero-budget archive has physical-call records; reconcile before rearming")
 	}
 	return info, nil
@@ -62,20 +67,38 @@ func rearmZeroBudgetArchive(ctx context.Context, db *gorm.DB, audit *repository.
 		return errors.New("missing reviewed zero-budget source archive")
 	}
 	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		tenant, kb := audit.TenantID, audit.KBID
+		if reviewed.BoundedAudit != nil {
+			tenant, kb = reviewed.BoundedAudit.TenantID, reviewed.BoundedAudit.KBID
+		}
+		if reviewed.BoundedAudit != nil {
+			var anchor struct{ ID string }
+			if err := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").
+				Where("tenant_id=? AND id=? AND deleted_at IS NULL", tenant, kb).Take(&anchor).Error; err != nil {
+				return err
+			}
+		}
 		// Fence concurrent plan budget edits without locking the source claim:
 		// the ordinary worker must remain able to claim after Redis admission.
 		var plan types.TaskPendingOp
-		if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("id=? AND tenant_id=? AND scope='wiki_source_recovery_plan' AND op='planned'",
-				reviewed.PriorPlan.ID, audit.TenantID).Take(&plan).Error; err != nil {
+				reviewed.PriorPlan.ID, tenant).Take(&plan).Error; err != nil {
 			return err
 		}
-		current, err := preview(tx, audit, reviewed.Plan.KnowledgeID, reviewed.Plan.Attempt, 0)
+		var current *sourcePreview
+		var err error
+		if reviewed.BoundedAudit != nil {
+			current, err = previewBoundedSourceRearm(tx, tenant, kb, reviewed.Plan.KnowledgeID,
+				reviewed.Plan.Attempt, reviewed.Plan.MaxModelCalls, reviewed.BoundedAudit.ManifestDigest, archived.ID)
+		} else {
+			current, err = preview(tx, audit, reviewed.Plan.KnowledgeID, reviewed.Plan.Attempt, 0)
+		}
 		if err != nil || current.Snapshot != reviewed.Snapshot {
 			return errors.New("source stage changed before archived rearm")
 		}
 		info, err := inspectZeroBudgetArchive(
-			ctx, tx, inspector, queue, archived.ID, current, audit.TenantID, audit.KBID)
+			ctx, tx, inspector, queue, archived.ID, current, tenant, kb)
 		if err != nil || digest(info) != digest(archived) {
 			return errors.New("archived trigger changed before rearm")
 		}
