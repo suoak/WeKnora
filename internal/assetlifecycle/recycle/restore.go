@@ -28,6 +28,10 @@ type RestoreCommand struct {
 	ExpectedVersion                int64
 	SpaceAdministrator             bool
 	EnterpriseRestoreAdministrator bool
+	// ContainerRecordID is the exact server-persisted personal knowledge-base
+	// trash record. Ordinary single-document restore leaves this empty and
+	// still requires a live parent knowledge base.
+	ContainerRecordID string
 	// ManifestDigest binds an exact successful storage/hash verification.
 	ManifestDigest  string
 	IndexesVerified bool
@@ -43,6 +47,9 @@ func (s *Store) BeginRestore(ctx context.Context, c RestoreCommand) (*journal.Ev
 			return err
 		}
 		if err := authorizeRestore(tx, c, record); err != nil {
+			return err
+		}
+		if err := validateContainerRestoreBinding(tx, c, record); err != nil {
 			return err
 		}
 		transition := restoreTransition(c, record, assetlifecycle.Trashed, assetlifecycle.Restoring)
@@ -78,10 +85,20 @@ func (s *Store) FinishRestore(ctx context.Context, c RestoreCommand) (*journal.E
 		if original.ID != record.KnowledgeID || original.KnowledgeBaseID != c.KBID || original.TenantID != c.TenantID {
 			return journal.ErrConflict
 		}
+		if err := validateContainerRestoreBinding(tx, c, record); err != nil {
+			return err
+		}
 		// No fallback to another KB, source identity, folder or uploader.
+		// The deleted-parent exception is only for an exact bound container
+		// record in the durable restoring state; ordinary document restore
+		// continues to require a visible parent knowledge base.
 		var current struct{ ID string }
-		if err = tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).
-			Where("tenant_id=? AND id=? AND deleted_at IS NULL", c.TenantID, c.KBID).Take(&current).Error; err != nil {
+		kbQuery := tx.Table("knowledge_bases").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id=? AND id=?", c.TenantID, c.KBID)
+		if c.ContainerRecordID == "" {
+			kbQuery = kbQuery.Where("deleted_at IS NULL")
+		}
+		if err = kbQuery.Take(&current).Error; err != nil {
 			return err
 		}
 		// The lifecycle becomes active before updating its row, inside the same
@@ -117,6 +134,42 @@ func (s *Store) FinishRestore(ctx context.Context, c RestoreCommand) (*journal.E
 			Update("restored_at", time.Now().UTC()).Error
 	})
 	return event, err
+}
+
+func validateContainerRestoreBinding(tx *gorm.DB, c RestoreCommand, record *TrashRecord) error {
+	if c.ContainerRecordID == "" {
+		return nil
+	}
+	var container struct {
+		Status          string
+		RestoredAt      *time.Time
+		KnowledgeBaseID string
+		TenantID        uint64
+	}
+	err := tx.Table("knowledge_base_trash_records").Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("status,restored_at,knowledge_base_id,tenant_id").
+		Where("tenant_id=? AND id=? AND knowledge_base_id=? AND restored_at IS NULL",
+			c.TenantID, c.ContainerRecordID, c.KBID).Take(&container).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return journal.ErrConflict
+		}
+		return err
+	}
+	if container.Status != "restoring" || container.RestoredAt != nil ||
+		container.KnowledgeBaseID != c.KBID || container.TenantID != c.TenantID {
+		return journal.ErrConflict
+	}
+	var linked int64
+	if err := tx.Table("knowledge_base_trash_documents").
+		Where("tenant_id=? AND base_trash_record_id=? AND knowledge_id=? AND knowledge_trash_record_id=?",
+			c.TenantID, c.ContainerRecordID, record.KnowledgeID, record.ID).Count(&linked).Error; err != nil {
+		return err
+	}
+	if linked != 1 {
+		return journal.ErrConflict
+	}
+	return nil
 }
 
 func loadRestoreRecord(tx *gorm.DB, c RestoreCommand) (*TrashRecord, error) {

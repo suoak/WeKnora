@@ -5,7 +5,7 @@
         <h1>{{ t(scope === 'enterprise' ? 'assets.enterpriseAssets' : 'assets.recycle') }}</h1>
         <p>{{ t('assets.help') }}</p>
       </div>
-      <t-button variant="outline" :loading="loading" @click="load">{{ t('assets.refresh') }}</t-button>
+      <t-button variant="outline" :loading="loading" @click="refreshAll">{{ t('assets.refresh') }}</t-button>
     </header>
 
     <t-card :bordered="false" class="recycle-card">
@@ -74,6 +74,51 @@
       <p>{{ t('assets.restoreConfirm', { count: pending.length }) }}</p>
       <p class="muted">{{ t('assets.restoreHelp') }}</p>
     </t-dialog>
+
+    <t-card :bordered="false" class="recycle-card personal-container-card">
+      <div class="personal-container-heading">
+        <h2>{{ t('assets.personalRecycle') }}</h2>
+      </div>
+      <t-alert v-if="personalError" theme="error" :message="personalError" class="recycle-error" />
+      <t-loading :loading="personalLoading" show-overlay>
+        <div class="recycle-table-container">
+          <table class="recycle-table">
+            <thead>
+              <tr>
+                <th>{{ t('assets.name') }}</th><th>{{ t('assets.deletedAt') }}</th>
+                <th>{{ t('assets.reason') }}</th><th>{{ t('assets.state') }}</th>
+                <th>{{ t('assets.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="entry in personalItems" :key="entry.id">
+                <td class="document-name">{{ entry.name }}</td>
+                <td>{{ formatDate(entry.trashed_at) }}</td>
+                <td>{{ entry.reason || t('assets.noReason') }}</td>
+                <td><t-tag :theme="entry.status === 'restoring' ? 'warning' : 'default'" variant="light">
+                  {{ t(entry.status === 'restoring' ? 'assets.personalContainerRestoring' : 'assets.personalContainerStatusTrashed') }}
+                </t-tag></td>
+                <td><t-button variant="text" theme="primary" :disabled="!entry.can_restore || personalRestoring"
+                  :title="entry.can_restore ? '' : t('assets.restoreRestricted')"
+                  @click="confirmPersonalRestore(entry)">{{ t('assets.personalContainerRestore') }}</t-button></td>
+              </tr>
+              <tr v-if="!personalItems.length && !personalLoading"><td colspan="5" class="empty">{{ t('assets.personalRecycleEmpty') }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </t-loading>
+      <t-pagination v-model="personalPage" v-model:page-size="personalPageSize" :total="personalTotal"
+        :page-size-options="[20, 50, 100]" :disabled="personalRestoring" @change="loadPersonalRecovery" />
+      <p class="muted">{{ t('assets.personalContainerRestoreHelp') }}</p>
+    </t-card>
+
+    <t-dialog v-model:visible="personalRestoreDialog" :header="t('assets.personalContainerRestore')"
+      :confirm-btn="{ content: t('assets.personalContainerRestore'), loading: personalRestoring }"
+      :close-on-overlay-click="!personalRestoring" :close-btn="!personalRestoring"
+      :cancel-btn="personalRestoring ? null : undefined" @confirm="restorePersonal">
+      <p>{{ t('assets.personalContainerRestoreConfirm', { name: personalPending?.name || '', count: personalPending?.document_count || 0 }) }}</p>
+      <p class="muted">{{ t('assets.personalContainerRestoreHelp') }}</p>
+    </t-dialog>
   </main>
 </template>
 
@@ -82,10 +127,11 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { listRecycledKnowledge, restoreRecycledKnowledge, type RecycleEntry } from '@/api/knowledge-assets'
+import { listRecycledKnowledge, restoreRecycledKnowledge, listPersonalKBRecovery, restorePersonalKB, type RecycleEntry, type PersonalKBRecoveryEntry } from '@/api/knowledge-assets'
 import { useAuthStore } from '@/stores/auth'
 import { invalidatePortalAssets } from '@/stores/portalEvents'
 import { makeSteerClientId as newOperationID } from '@/utils/steerId'
+import { knowledgeAssetErrorMessage } from '@/utils/knowledgeAssetErrors'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -115,7 +161,63 @@ const operationID = ref('')
 const restorable = computed(() => items.value.filter(entry => entry.can_restore))
 const selectedEntries = computed(() => items.value.filter(entry => entry.can_restore && selected.value.has(entry.id)))
 const allSelected = computed(() => restorable.value.length > 0 && restorable.value.every(entry => selected.value.has(entry.id)))
+const personalItems = ref<PersonalKBRecoveryEntry[]>([])
+const personalPage = ref(1)
+const personalPageSize = ref(20)
+const personalTotal = ref(0)
+const personalLoading = ref(false)
+const personalRestoring = ref(false)
+const personalError = ref('')
+const personalRestoreDialog = ref(false)
+const personalPending = ref<PersonalKBRecoveryEntry | null>(null)
+let personalOperationID = ''
 let generation = 0
+let personalGeneration = 0
+let personalRestoreGeneration = 0
+
+async function loadPersonalRecovery() {
+  const current = ++personalGeneration
+  personalLoading.value = true
+  personalError.value = ''
+  try {
+    const response = await listPersonalKBRecovery({ page: personalPage.value, page_size: personalPageSize.value })
+    if (current !== personalGeneration) return
+    personalItems.value = response.data?.items || []
+    personalTotal.value = response.data?.total || 0
+  } catch (e: any) {
+    if (current !== personalGeneration) return
+    personalItems.value = []
+    personalTotal.value = 0
+    personalError.value = knowledgeAssetErrorMessage(e, t('assets.failed'), t)
+  } finally {
+    if (current === personalGeneration) personalLoading.value = false
+  }
+}
+function confirmPersonalRestore(entry: PersonalKBRecoveryEntry) {
+  personalPending.value = entry
+  personalOperationID = newOperationID()
+  personalRestoreDialog.value = true
+}
+async function restorePersonal() {
+  if (personalRestoring.value || !personalPending.value) return
+  const current = personalRestoreGeneration
+  const target = personalPending.value
+  personalRestoring.value = true
+  try {
+    const response = await restorePersonalKB(target.id, personalOperationID)
+    if (current !== personalRestoreGeneration) return
+    if (!response.success) throw new Error(response.message || t('assets.failed'))
+    personalRestoreDialog.value = false
+    personalPending.value = null
+    MessagePlugin.success(t('assets.personalContainerRestored'))
+    await Promise.all([load(), loadPersonalRecovery()])
+  } catch (e: any) {
+    if (current !== personalRestoreGeneration) return
+    MessagePlugin.error(knowledgeAssetErrorMessage(e, t('assets.failed'), t))
+  } finally {
+    if (current === personalRestoreGeneration) personalRestoring.value = false
+  }
+}
 
 async function load() {
   const current = ++generation
@@ -138,6 +240,7 @@ async function load() {
   }
 }
 
+function refreshAll() { void Promise.all([load(), loadPersonalRecovery()]) }
 function searchNow() { page.value = 1; void load() }
 function formatDate(value: string) { return new Date(value).toLocaleString() }
 function select(id: string, checked: boolean) {
@@ -175,12 +278,24 @@ watch([scope, () => auth.effectiveTenantId, () => auth.currentTenantRole, () => 
   total.value = 0
   pending.value = []
   restoreDialog.value = false
+  personalGeneration++
+  personalRestoreGeneration++
+  personalRestoring.value = false
+  personalPage.value = 1
+  personalItems.value = []
+  personalTotal.value = 0
+  personalPending.value = null
+  personalRestoreDialog.value = false
+  personalError.value = ''
   void load()
+  void loadPersonalRecovery()
 }, { immediate: true })
-onBeforeUnmount(() => { generation++ })
+onBeforeUnmount(() => { generation++; personalGeneration++; personalRestoreGeneration++ })
 </script>
 
 <style scoped>
+.personal-container-card { margin-top: var(--app-space-6, 24px); }
+.personal-container-heading h2 { margin: 0 0 var(--app-space-3, 12px); font-size: var(--app-text-lg, 18px); }
 .knowledge-recycle-bin { width: 100%; max-width: 1500px; margin: 0 auto; padding: var(--app-space-8, 32px); box-sizing: border-box; flex: 1; min-height: 0; overflow-y: auto; }
 .recycle-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--app-space-5, 20px); margin-bottom: var(--app-space-5, 20px); }
 h1 { margin: 0 0 var(--app-space-2, 8px); font-size: var(--app-text-2xl, 24px); color: var(--td-text-color-primary); }

@@ -40,3 +40,36 @@ export function restoreRecycledKnowledge(entries: RecycleEntry[], operationID: s
 export function trashKnowledge(ids: string[], reason = '', operationID = newOperationID()) {
   return post('/api/v1/knowledge-assets/trash', { ids, reason, operation_id: operationID })
 }
+
+export interface PersonalKBRecoveryEntry {
+  id: string
+  knowledge_base_id: string
+  tenant_id: number
+  name: string
+  reason: string
+  trashed_at: string
+  restored_at?: string | null
+  document_count: number
+  status: string
+  can_restore: boolean
+}
+
+export interface PersonalKBRecoveryPage {
+  items: PersonalKBRecoveryEntry[]
+  total: number
+  page: number
+  page_size: number
+}
+
+export function listPersonalKBRecovery(query: { page: number; page_size: number }) {
+  return get<{ success: boolean; data: PersonalKBRecoveryPage }>(
+    '/api/v1/knowledge-bases/recovery-bin', { params: query },
+  )
+}
+
+export function restorePersonalKB(id: string, operationID: string) {
+  return post<{ success: boolean; message?: string }>(
+    '/api/v1/knowledge-bases/recovery-bin/' + encodeURIComponent(id) + '/restore',
+    { record_id: id }, { headers: { 'Idempotency-Key': operationID } },
+  )
+}

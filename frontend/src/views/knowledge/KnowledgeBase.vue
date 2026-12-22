@@ -2540,6 +2540,12 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
             </h2>
             <!-- 标题行右侧的动作锚点：聚拢"信息"和"设置"两个圆形按钮。 -->
             <div class="kb-title-actions">
+              <t-tooltip v-if="!authStore.isLiteMode" :content="$t('assets.recycle')" placement="top">
+                <button type="button" class="kb-settings-button" :aria-label="$t('assets.recycle')"
+                  @click="router.push('/platform/knowledge-assets')">
+                  <t-icon name="delete" size="16px" />
+                </button>
+              </t-tooltip>
               <KBInfoPopover v-if="kbInfo && !authStore.isLiteMode" :kb-info="kbInfo"
                 :supported-file-types="[...supportedFileTypes]" />
               <t-tooltip v-if="canConfigureKB" :content="$t('knowledgeBase.settings')" placement="top">

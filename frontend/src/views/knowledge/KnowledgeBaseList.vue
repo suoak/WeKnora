@@ -17,6 +17,10 @@
         <KnowledgeFilterBar v-model:query="keyword" v-model:access="kbAccessFilter" v-model:status="kbStatusFilter"
           v-model:sort="kbSort" :access-options="kbAccessOptions" :status-options="kbStatusOptions" />
         <div class="kb-list-create-actions">
+        <t-button variant="outline" class="kb-recycle-entry-btn" style="--wails-draggable: no-drag"
+          @click="router.push('/platform/knowledge-assets')">
+          <template #icon><t-icon name="delete" /></template>{{ $t('assets.recycle') }}
+        </t-button>
         <t-button v-if="authStore.hasRole('contributor')" variant="outline" style="--wails-draggable: no-drag" @click="feishuImportVisible = true">导入飞书文档</t-button>
         <t-button v-if="authStore.hasRole('contributor')" theme="primary" class="kb-create-btn header-create-btn"
           data-guide="kb-list-create" style="--wails-draggable: no-drag" @click="handleCreateKnowledgeBase">
@@ -722,6 +726,8 @@ import { takeFeishuDraft } from '@/utils/feishuOAuthFlow'
 import ResourceIcon from '@/components/icons/ResourceIcon.vue'
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete'
 import { deleteKnowledgeBase, duplicateKnowledgeBase, togglePinKnowledgeBase } from '@/api/knowledge-base'
+import { makeSteerClientId } from '@/utils/steerId'
+import { knowledgeAssetErrorMessage } from '@/utils/knowledgeAssetErrors'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { formatStringDate } from '@/utils/index'
 import { useUIStore } from '@/stores/ui'
@@ -752,6 +758,7 @@ import {
 } from './kbExperience'
 
 const router = useRouter()
+const newOperationID = () => makeSteerClientId()
 const feishuImportVisible = ref(false), feishuDraft = ref('')
 onMounted(() => {
   try {
@@ -882,6 +889,7 @@ interface KB {
   question_generation_config?: { enabled?: boolean; question_count?: number };
   knowledge_count?: number;
   chunk_count?: number;
+  personal_kb_recycle_hint?: boolean;
   isProcessing?: boolean;
   processing_count?: number;
   share_count?: number;
@@ -1516,20 +1524,27 @@ const handleDelete = (kb: KB) => {
 }
 
 const requestDelete = (kb: KB) => {
+  const personal = kb.personal_kb_recycle_hint === true
+  const count = kb.knowledge_count || 0
+  const body = personal
+    ? (count > 0
+      ? t('assets.personalContainerDeleteConfirm', { name: kb.name, count })
+      : t('assets.personalContainerDeleteZero', { name: kb.name }))
+    : t('knowledgeList.delete.confirmMessage', { name: kb.name })
   confirmDelete({
-    title: t('knowledgeList.delete.confirmTitle'),
-    body: t('knowledgeList.delete.confirmMessage', { name: kb.name }),
+    title: t(personal ? 'assets.personalContainerDeleteTitle' : 'knowledgeList.delete.confirmTitle'),
+    body,
     onConfirm: async () => {
       try {
-        const res: any = await deleteKnowledgeBase(kb.id)
+        const res: any = await deleteKnowledgeBase(kb.id, newOperationID())
         if (res.success) {
-          MessagePlugin.success(t('knowledgeList.messages.deleted'))
+          MessagePlugin.success(t(personal ? 'assets.personalContainerTrashed' : 'knowledgeList.messages.deleted'))
           fetchList(true)
         } else {
           MessagePlugin.error(res.message || t('knowledgeList.messages.deleteFailed'))
         }
       } catch (e: any) {
-        MessagePlugin.error(e?.message || t('knowledgeList.messages.deleteFailed'))
+        MessagePlugin.error(knowledgeAssetErrorMessage(e, t('knowledgeList.messages.deleteFailed'), t))
       }
     },
   })
