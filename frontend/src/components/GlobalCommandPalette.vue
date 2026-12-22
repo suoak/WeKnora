@@ -79,6 +79,7 @@
                 <template #title>
                   <span class="cmdk-chunk-title">{{ item.file.title }}</span>
                   <span v-if="item.file.kbName" class="cmdk-chunk-kb">{{ item.file.kbName }}</span>
+                  <span v-if="item.file.workspace" class="cmdk-chunk-kb">{{ item.file.workspace }}</span>
                   <span v-if="item.file.folderPath" class="cmdk-chunk-kb">{{ item.file.folderPath }}</span>
                   <t-tooltip :content="formatSearchResultTime(item.file.updatedAt)">
                     <t-icon name="time" class="cmdk-time-info" />
@@ -142,6 +143,8 @@
               @hover="selectItemAt($event)" />
           </ResultGroup>
 
+          <p v-if="!loading && coverageReasons.length && !partial && !searchFailures.length"
+            class="cmdk__result-note" role="status" v-text="coverageReasons.map(coverageLabel).filter(Boolean).join(' · ')" />
           <div v-if="!loading && (searchFailures.length || partial)" class="cmdk__empty" role="alert">
             <p v-if="coverageReasons.length" v-text="coverageReasons.map(coverageLabel).filter(Boolean).join(' · ')" />
             <p>部分搜索失败，当前结果不完整，请重试。</p>
@@ -183,7 +186,7 @@
     <ChatReferenceSourceView :target="sourceTarget" :active="true" @unavailable="openSourceDocument" />
   </t-drawer>
   <t-drawer v-if="webDocumentId" :visible="true" :header="t('chat.referenceSourceView')" :footer="false"
-    size="min(960px, 100vw)" @close="webDocumentId = ''">
+    size="min(960px, 100vw)" @close="closeWebDocumentPreview">
     <WebDocumentTextPreview :document-id="webDocumentId" :hit-id="webDocumentHitId" />
   </t-drawer>
 </template>
@@ -214,6 +217,10 @@ const sourceTarget = ref<ReferenceSourceTarget | null>(null)
 const WebDocumentTextPreview = defineAsyncComponent(() => import('./GlobalCommandPalette/WebDocumentTextPreview.vue'))
 const webDocumentId = ref('')
 const webDocumentHitId = ref('')
+const closeWebDocumentPreview = () => {
+  webDocumentId.value = ''
+  webDocumentHitId.value = ''
+}
 const coverageLabel = (reason: string) => {
   if (reason === 'content_time_unavailable') return '部分文档时间信息暂不可用'
   if (reason === 'timeout') return '部分知识库超时'

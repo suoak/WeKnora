@@ -42,7 +42,7 @@ func (r WebDocumentSearchRequest) validate() error {
 	return access.ErrForbidden
 }
 
-// These are allowlisted parsed-text DTOs. No canonical Knowledge, file path,
+// WebDocumentHit is an allowlisted parsed-text DTO. No canonical Knowledge, file path,
 // storage handle, signed URL, summary or attachment is serialized here.
 type WebDocumentHit struct {
 	DocumentID             string               `json:"knowledge_id"`
@@ -66,6 +66,7 @@ type WebDocumentHit struct {
 	clockKey               types.DocumentContentClockKey
 }
 
+// WebDocumentSearchMeta reports bounded retrieval coverage and partial diagnostics.
 type WebDocumentSearchMeta struct {
 	Partial   bool     `json:"partial"`
 	Truncated bool     `json:"truncated"`
@@ -73,7 +74,10 @@ type WebDocumentSearchMeta struct {
 	Searched  int      `json:"searched_kbs"`
 	Failed    int      `json:"failed_kbs"`
 	Reasons   []string `json:"reasons"`
+	Warnings  []string `json:"warnings,omitempty"`
 }
+
+// WebDocumentSearchResult contains only authorized document presentation rows.
 type WebDocumentSearchResult struct {
 	Documents []WebDocumentHit      `json:"documents"`
 	Meta      WebDocumentSearchMeta `json:"meta"`
@@ -93,12 +97,14 @@ type WebDocumentSearchService struct {
 	project func(context.Context, []WebDocumentHit) ([]WebDocumentHit, []string)
 }
 
+// WebDocumentPreview contains bounded original parsed text with its document metadata.
 type WebDocumentPreview struct {
 	Document WebDocumentHit        `json:"document"`
 	Chunks   []WebDocumentHit      `json:"chunks"`
 	Meta     WebDocumentSearchMeta `json:"meta"`
 }
 
+// Search retrieves and freshly revalidates the explicitly requested Web document scope.
 func (s *WebDocumentSearchService) Search(
 	ctx context.Context,
 	r WebDocumentSearchRequest,
@@ -118,6 +124,15 @@ func (s *WebDocumentSearchService) Search(
 	}
 	result := &WebDocumentSearchResult{Documents: []WebDocumentHit{}, Meta: WebDocumentSearchMeta{Reasons: []string{}}}
 	mark := func(reason string) {
+		if reason == "index_not_ready" || reason == "body_type_unavailable" {
+			for _, existing := range result.Meta.Warnings {
+				if existing == reason {
+					return
+				}
+			}
+			result.Meta.Warnings = append(result.Meta.Warnings, reason)
+			return
+		}
 		result.Meta.Partial = true
 		if reason == "target_cap" || reason == "result_cap" || reason == "candidate_cap" {
 			result.Meta.Truncated = true
@@ -231,20 +246,25 @@ func (s *WebDocumentSearchService) Search(
 	end := min(start+r.Limit, len(result.Documents))
 	result.Documents = append([]WebDocumentHit{}, result.Documents[start:end]...)
 	if s.project != nil {
+		metadataCtx, metadataCancel := context.WithTimeout(ctx, 5*time.Second)
+		defer metadataCancel()
 		var notes []string
-		result.Documents, notes = s.project(finalCtx, result.Documents)
+		result.Documents, notes = s.project(metadataCtx, result.Documents)
 		for _, note := range notes {
 			mark(note)
 		}
 	}
 	sort.Strings(result.Meta.Reasons)
+	sort.Strings(result.Meta.Warnings)
 	return result, nil
 }
 
+// Preview reads bounded parsed text for an independently authorized document.
 func (s *WebDocumentSearchService) Preview(ctx context.Context, id string) (*WebDocumentPreview, error) {
 	return s.PreviewAt(ctx, id, "")
 }
 
+// PreviewAt additionally validates an optional original hit locator.
 func (s *WebDocumentSearchService) PreviewAt(ctx context.Context, id, chunk string) (*WebDocumentPreview, error) {
 	if s == nil || s.preview == nil || id == "" || len(id) > 128 {
 		return nil, access.ErrForbidden

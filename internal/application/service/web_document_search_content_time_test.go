@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm/logger"
 )
 
 type webClockRows struct {
@@ -21,6 +23,15 @@ type webClockRows struct {
 	batches [][]types.DocumentContentClockKey
 	after   func()
 	fail    bool
+}
+
+func (r *webClockRows) ListKnowledgePageIdentities(ctx context.Context, tenant uint64, kb string,
+	page *types.Pagination, filter types.KnowledgeListFilter,
+) ([]string, int64, error) {
+	return r.KnowledgeRepository.(interface {
+		ListKnowledgePageIdentities(context.Context, uint64, string, *types.Pagination,
+			types.KnowledgeListFilter) ([]string, int64, error)
+	}).ListKnowledgePageIdentities(ctx, tenant, kb, page, filter)
 }
 
 func (r *webClockRows) ContentTimesForDocuments(ctx context.Context, keys []types.DocumentContentClockKey,
@@ -235,14 +246,15 @@ func TestWebDocumentContentTimesPageFailureAndFreshRevocation(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, counted.batches, 1)
 			require.Len(t, counted.batches[0], 1, "unselected documents never enrich the selected page")
-			if change == "failure" {
+			switch change {
+			case "failure":
 				require.Len(t, result.Documents, 1)
 				require.Empty(t, result.Documents[0].ContentUpdatedAt)
 				require.Contains(t, result.Meta.Reasons, "content_time_unavailable")
-			} else if change == "revoked" || change == "private" || change == "moved" {
+			case "revoked", "private", "moved":
 				require.Empty(t, result.Documents, "metadata lookup cannot publish a revoked result or its clock")
 				require.Contains(t, result.Meta.Reasons, "revoked_or_changed")
-			} else {
+			default:
 				require.Len(t, result.Documents, 1)
 			}
 		})
@@ -321,6 +333,80 @@ VALUES('personal_exact_receipt_v1','public-doc',?,99,?,'synthetic')`, op, `{"kno
 				require.Empty(t, out[0].ContentUpdatedAt)
 				require.Empty(t, out[0].ContentUpdatedAtSource)
 			}
+		})
+	}
+}
+
+func TestWebDocumentClockDeadlineIsNotReportedAsRevocation(t *testing.T) {
+	hit := testWebDocumentHit("doc", 1)
+	hit.TenantID, hit.KBID = 1, "kb"
+	hit.clockKey = types.DocumentContentClockKey{KnowledgeID: "doc", KnowledgeBaseID: "kb", TenantID: 1}
+	hit.validate = func(context.Context) error { return context.DeadlineExceeded }
+	out, reasons := projectWebDocumentContentTimes(context.Background(), []WebDocumentHit{hit}, nil)
+	require.Empty(t, out)
+	require.Contains(t, reasons, "timeout")
+	require.NotContains(t, reasons, "revoked_or_changed")
+}
+
+func TestWebDocumentPreviewDocumentProofsAreStageBounded(t *testing.T) {
+	f, a, _ := newWebClockFixture(t)
+	counter := &webSubjectQueryCounter{Interface: logger.Default.LogMode(logger.Silent)}
+	f.DB.Config.Logger = counter
+	ctx := fixture.Web("A", 1)
+	s := webClockService(a)
+	preview, err := s.Preview(ctx, "public-doc")
+	require.NoError(t, err)
+	require.Len(t, preview.Chunks, 1)
+	small := counter.selects
+	smallProofs := counter.documentProofs
+	require.Positive(t, smallProofs, "counter must observe actual document proof projections")
+	for i := 1; i < 100; i++ {
+		require.NoError(t, f.DB.Create(&types.Chunk{
+			ID: fmt.Sprintf("preview-%03d", i), TenantID: 99,
+			KnowledgeBaseID: "public-kb", KnowledgeID: "public-doc", ChunkIndex: i,
+			ChunkType: types.ChunkTypeText, Content: "original bounded text", IsEnabled: true,
+		}).Error)
+	}
+	counter.selects = 0
+	counter.documentProofs = 0
+	preview, err = s.Preview(ctx, "public-doc")
+	require.NoError(t, err)
+	require.Len(t, preview.Chunks, 100)
+	require.Equal(t, smallProofs, counter.documentProofs,
+		"full document proofs are per I/O stage, not303 chunk validations")
+	// Existing private/source row hooks still execute; this test does not
+	// suppress them to claim constant total SQL or reuse stale authority.
+	require.LessOrEqual(t, counter.selects, small+4*99+10,
+		"extra SQL is bounded by the existing per-row source/private hook checks")
+	t.Logf("preview1: document proofs=%d SELECTs=%d; preview100: document proofs=%d SELECTs=%d",
+		smallProofs, small, counter.documentProofs, counter.selects)
+}
+
+func TestWebDocumentPendingOrEmptyIndexIsCoverageStatus(t *testing.T) {
+	for _, state := range []string{"pending", "empty"} {
+		t.Run(state, func(t *testing.T) {
+			f, a, _ := newWebClockFixture(t)
+			require.NoError(
+				t,
+				f.DB.Exec("DELETE FROM knowledge_access_policies WHERE knowledge_id='public-two-doc'").Error,
+			)
+			if state == "pending" {
+				require.NoError(
+					t,
+					f.DB.Exec("UPDATE knowledges SET parse_status='pending' WHERE id='public-two-doc'").Error,
+				)
+			} else {
+				require.NoError(t, f.DB.Exec("DELETE FROM chunks WHERE knowledge_id='public-two-doc'").Error)
+			}
+			result, err := webClockService(a).Search(fixture.Web("A", 1), WebDocumentSearchRequest{
+				Query: fixture.PublicText, Scope: "current_kb", KBID: "public-two", Limit: 10,
+			})
+			require.NoError(t, err)
+			t.Logf("index state=%s meta=%+v", state, result.Meta)
+			require.Len(t, result.Documents, 1)
+			require.False(t, result.Meta.Partial, "pending/empty index is not a broken search channel")
+			require.Empty(t, result.Meta.Reasons)
+			require.Contains(t, result.Meta.Warnings, "index_not_ready")
 		})
 	}
 }

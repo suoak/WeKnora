@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import * as vue from 'vue'
+import { parse } from '@vue/compiler-sfc'
+import { renderToString } from '@vue/server-renderer'
+import * as contentTime from '../../utils/knowledgeContentTime'
 import { fixture, flush } from '../../test-utils/vueFixture'
 
 function deferred() {
@@ -16,6 +19,7 @@ test('real parsed preview rejects old-user output, passes the hit locator and cl
   const requests: Array<ReturnType<typeof deferred> & { args: unknown[] }> = []
   const view = f.component(new URL('./WebDocumentTextPreview.vue', import.meta.url), {
     '@/stores/auth': { useAuthStore: () => auth },
+    '@/utils/knowledgeContentTime': contentTime,
     '@/api/web-document-search': { previewWebDocument(...args: unknown[]) {
       const request = { ...deferred(), args }; requests.push(request); return request.promise
     } },
@@ -27,13 +31,14 @@ test('real parsed preview rejects old-user output, passes the hit locator and cl
   assert.equal(view.vm.document, null)
   const original = '<img src=x onerror=alert(1)> original text'
   requests.at(-1)!.resolve({ success: true, data: {
-    document: { knowledge_id: 'document', title: 'Current' },
+    document: { knowledge_id: 'document', title: 'Current', content_updated_at: '2026-11-03T04:05:06Z', content_updated_at_source: 'document_added' },
     chunks: [{ chunk_id: 'exact-hit', snippet: original }], meta: { partial: true },
   } })
   await flush()
   assert.equal(view.vm.document.title, 'Current')
   assert.equal(view.vm.chunks[0].snippet, original)
   assert.equal(view.vm.partial, true)
+  assert.match(view.vm.contentTime, /文档添加时间.*2026-11-03 12:05/)
   auth.effectiveTenantId = 3
   requests.at(-1)!.resolve({ success: true, data: {
     document: { knowledge_id: 'document', title: 'Current' },
@@ -52,4 +57,23 @@ test('real parsed preview rejects old-user output, passes the hit locator and cl
   const source = readFileSync(new URL('./WebDocumentTextPreview.vue', import.meta.url), 'utf8')
   assert.ok(source.includes('v-text="chunk.snippet"'))
   assert.ok(!source.includes('v-html'))
+})
+
+test('actual parsed preview template renders known time, workspace and original body as text', async () => {
+  const { descriptor } = parse(readFileSync(new URL('./WebDocumentTextPreview.vue', import.meta.url), 'utf8'))
+  const app = vue.createSSRApp({
+    template: descriptor.template!.content,
+    data: () => ({ loading: false, failed: false, clockUnavailable: false, partial: false,
+      document: { title: 'Document', workspace: '<img src=x>Workspace', knowledge_base_name: 'KB' },
+      contentTime: '文档添加时间：2026-11-03 12:05（北京时间）', hitId: 'hit',
+      chunks: [{ chunk_id: 'hit', snippet: '<script>original body</script>' }],
+    }),
+  })
+  app.component('TLoading', { template: '<span />' })
+  const html = await renderToString(app)
+  assert.ok(html.includes('文档添加时间：2026-11-03 12:05'))
+  assert.ok(html.includes('&lt;img src=x&gt;Workspace'))
+  assert.ok(html.includes('&lt;script&gt;original body&lt;/script&gt;'))
+  assert.ok(!html.includes('<img'))
+  assert.ok(!html.includes('<script>'))
 })

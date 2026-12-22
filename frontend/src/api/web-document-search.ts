@@ -21,6 +21,7 @@ export interface WebDocumentMeta {
   truncated: boolean
   has_more: boolean
   reasons: string[]
+  warnings?: string[]
 }
 export function searchWebDocuments(query: string, kbId?: string) {
   return post('/api/v1/knowledge/document-search', {

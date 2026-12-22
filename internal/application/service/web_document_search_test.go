@@ -6,12 +6,46 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWebDocumentMetadataUsesIndependentFinalBudget(t *testing.T) {
+	hit := testWebDocumentHit("doc", 1)
+	var validationDeadline time.Time
+	var validationContext context.Context
+	hit.validate = func(ctx context.Context) error {
+		validationDeadline, _ = ctx.Deadline()
+		validationContext = ctx
+		return nil
+	}
+	s := &WebDocumentSearchService{
+		resolve: func(context.Context, WebDocumentSearchRequest) ([]webDocumentTarget, []string, error) {
+			return []webDocumentTarget{
+				{id: "kb", search: func(context.Context, string) ([]WebDocumentHit, []string, error) {
+					return []WebDocumentHit{hit}, nil, nil
+				}},
+			}, nil, nil
+		},
+		project: func(ctx context.Context, selected []WebDocumentHit) ([]WebDocumentHit, []string) {
+			deadline, ok := ctx.Deadline()
+			require.True(t, ok)
+			require.False(t, ctx == validationContext, "metadata uses a separate bounded phase")
+			require.False(
+				t,
+				deadline.Before(validationDeadline),
+				"metadata does not inherit an exhausted validation deadline",
+			)
+			return selected, nil
+		},
+	}
+	_, err := s.Search(context.Background(), WebDocumentSearchRequest{Query: "doc", Scope: "all", Limit: 1})
+	require.NoError(t, err)
+}
 
 func TestWebDocumentSnippetExpandingLowercaseRetainsOriginalRuneWindow(t *testing.T) {
 	original := strings.Repeat("Ⱥ", 700) + "near-end NEEDLE original"
@@ -97,9 +131,10 @@ func TestWebDocumentDedupePaginationPartialAndFinalRevocation(t *testing.T) {
 	require.Equal(t, 1, first.Meta.Failed)
 	require.ElementsMatch(
 		t,
-		[]string{"knowledge_unavailable", "index_not_ready", "revoked_or_changed"},
+		[]string{"knowledge_unavailable", "revoked_or_changed"},
 		first.Meta.Reasons,
 	)
+	require.Equal(t, []string{"index_not_ready"}, first.Meta.Warnings)
 	r.Offset = 1
 	second, err := s.Search(context.Background(), r)
 	require.NoError(t, err)

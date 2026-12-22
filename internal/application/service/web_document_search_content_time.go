@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -36,13 +37,31 @@ func projectWebDocumentContentTimes(
 	seen := make(map[types.DocumentContentClockKey]bool)
 	valid := make([]WebDocumentHit, 0, len(selected))
 	revoked := false
+	timedOut := false
+	check := func(hit WebDocumentHit) bool {
+		if hit.validate == nil {
+			revoked = true
+			return false
+		}
+		if err := hit.validate(ctx); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				timedOut = true
+			} else {
+				revoked = true
+			}
+			return false
+		}
+		return true
+	}
 	for _, hit := range selected {
 		hit.ContentUpdatedAt, hit.ContentUpdatedAtSource = "", ""
 		key := hit.clockKey
 		if key.TenantID == 0 || key.KnowledgeID == "" || key.KnowledgeBaseID == "" ||
-			key.TenantID != hit.TenantID || key.KnowledgeID != hit.DocumentID || key.KnowledgeBaseID != hit.KBID ||
-			hit.validate == nil || hit.validate(ctx) != nil {
+			key.TenantID != hit.TenantID || key.KnowledgeID != hit.DocumentID || key.KnowledgeBaseID != hit.KBID {
 			revoked = true
+			continue
+		}
+		if !check(hit) {
 			continue
 		}
 		valid = append(valid, hit)
@@ -59,14 +78,16 @@ func projectWebDocumentContentTimes(
 		unavailable = err != nil
 		if err != nil {
 			clocks = nil
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				timedOut = true
+			}
 		}
 	}
 	out := make([]WebDocumentHit, 0, len(valid))
 	for _, hit := range valid {
 		// Optional metadata I/O is itself a revocation window. No stale body,
 		// filename or clock can escape after a move, deletion or grant change.
-		if hit.validate(ctx) != nil {
-			revoked = true
+		if !check(hit) {
 			continue
 		}
 		clock := clocks[hit.clockKey]
@@ -84,6 +105,9 @@ func projectWebDocumentContentTimes(
 	}
 	if revoked {
 		notes = append(notes, "revoked_or_changed")
+	}
+	if timedOut {
+		notes = append(notes, "timeout")
 	}
 	return out, notes
 }

@@ -440,7 +440,10 @@ export function useCmdkSearch(options: {
           totalChunks.value = result.documents.length
           partial.value = result.meta.partial === true || result.meta.truncated === true
           hasMoreFiles.value = result.meta.has_more === true
-          coverageReasons.value = Array.isArray(result.meta.reasons) ? result.meta.reasons : []
+          coverageReasons.value = [
+            ...(Array.isArray(result.meta.reasons) ? result.meta.reasons : []),
+            ...(Array.isArray(result.meta.warnings) ? result.meta.warnings : []),
+          ]
         }, () => {
           if (!isCurrent(seq, gen)) return
           semanticResults.value = []

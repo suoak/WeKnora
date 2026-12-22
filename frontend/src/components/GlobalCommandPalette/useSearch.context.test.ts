@@ -94,10 +94,10 @@ async function setup(t: TestContext, options: { debounceMs?: number; manual?: bo
     const { descriptor } = parse(readFileSync(new URL('../GlobalCommandPalette.vue', import.meta.url), 'utf8'))
     const ast = ts.createSourceFile('palette.ts', descriptor.scriptSetup!.content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
     const statements = ast.statements.filter(node => {
-      if (ts.isVariableStatement(node)) return node.declarationList.declarations.some(decl => ['activeKbScope', 'scopeDismissed', 'clearKbScope'].includes(decl.name.getText(ast)) || (decl.initializer && ts.isCallExpression(decl.initializer) && decl.initializer.expression.getText(ast) === 'useCmdkSearch'))
+      if (ts.isVariableStatement(node)) return node.declarationList.declarations.some(decl => ['activeKbScope', 'scopeDismissed', 'clearKbScope', 'webDocumentId', 'webDocumentHitId', 'closeWebDocumentPreview'].includes(decl.name.getText(ast)) || (decl.initializer && ts.isCallExpression(decl.initializer) && decl.initializer.expression.getText(ast) === 'useCmdkSearch'))
       return ts.isExpressionStatement(node) && node.getText(ast).startsWith('watch(') && node.getText(ast).includes('list.find((k) => k.id === activeKbScope')
     }).map(node => node.getText(ast)).join('\n')
-    const linked = f.evaluate(`import { ref, watch, nextTick } from 'vue'; const inputRef = ref(null); import { useCmdkSearch, open, deploymentCapabilities } from 'link'; ${statements}; export const state = { query, loading, hasSearched, searchFailures, retrySearch, partial, hasMoreFiles, fileGroups, messageGroups, knowledgeBases, agentMatches, sessionMatches, totalChunks, totalMessages, clearResults, activeKbScope, clearKbScope };`, { vue, link: { useCmdkSearch: (input: any) => module.useCmdkSearch({ ...input, unifiedDocuments: options.unifiedDocuments ?? false }), open: enabled, deploymentCapabilities: { isSupported: () => agentsEnabled.value } } })
+    const linked = f.evaluate(`import { ref, watch, nextTick } from 'vue'; const inputRef = ref(null); import { useCmdkSearch, open, deploymentCapabilities } from 'link'; ${statements}; export const state = { query, loading, hasSearched, searchFailures, retrySearch, partial, hasMoreFiles, fileGroups, messageGroups, knowledgeBases, agentMatches, sessionMatches, totalChunks, totalMessages, clearResults, activeKbScope, clearKbScope, webDocumentId, webDocumentHitId, closeWebDocumentPreview };`, { vue, link: { useCmdkSearch: (input: any) => module.useCmdkSearch({ ...input, unifiedDocuments: options.unifiedDocuments ?? false }), open: enabled, deploymentCapabilities: { isSupported: () => agentsEnabled.value } } })
     return linked.state
   } })
   await flush()
@@ -691,4 +691,23 @@ test('unified actual component current KB stays locked through 403 and missing c
   assert.equal(f.requests.messages.length, 0)
   f.vm.clearKbScope(); await f.advance()
   assert.deepEqual(f.requests.documents.at(-1).args, ['query', undefined])
+})
+
+test('unified index coverage stays a status without a failure banner', async t => {
+  const f = await setup(t, { unifiedDocuments: true })
+  const reply = documentReply('permitted')
+  f.replies.documents = { ...reply, data: { ...reply.data, meta: { ...reply.data.meta, warnings: ['index_not_ready'] } } }
+  f.vm.query = 'query'; await f.advance()
+  assert.equal(f.vm.partial, false)
+  assert.deepEqual(Array.from(f.vm.searchFailures), [])
+  assert.deepEqual(Array.from(f.vm.coverageReasons), ['index_not_ready'])
+})
+
+test('actual palette close action clears the preview hit locator', async t => {
+  const linked = await setup(t, { componentLinkage: true, unifiedDocuments: true })
+  linked.vm.webDocumentId = 'document'
+  linked.vm.webDocumentHitId = 'old-hit'
+  linked.vm.closeWebDocumentPreview()
+  assert.equal(linked.vm.webDocumentId, '')
+  assert.equal(linked.vm.webDocumentHitId, '')
 })

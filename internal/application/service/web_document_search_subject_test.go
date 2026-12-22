@@ -18,13 +18,17 @@ import (
 
 type webSubjectQueryCounter struct {
 	logger.Interface
-	selects int
+	selects        int
+	documentProofs int
 }
 
-func (c *webSubjectQueryCounter) Trace(ctx context.Context, begin time.Time, sql func() (string, int64), err error) {
+func (c *webSubjectQueryCounter) Trace(_ context.Context, _ time.Time, sql func() (string, int64), _ error) {
 	query, _ := sql()
 	if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(query)), "SELECT") {
 		c.selects++
+	}
+	if strings.Contains(strings.ReplaceAll(query, " ", ""), "parse_status,enable_status,channel") {
+		c.documentProofs++
 	}
 }
 

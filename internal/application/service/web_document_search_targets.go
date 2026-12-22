@@ -207,22 +207,28 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 		return nil, nil, err
 	}
 	d := target.Descriptor()
-	engine, engineErr := adapters.Engine(ctx, d)
+	var engine access.DocumentRetriever
+	var engineErr error
 	var embedding []float32
 	var modelProof func(context.Context) error
-	if config.IndexingStrategy.VectorEnabled && config.EmbeddingModelID != "" {
-		modelProof, err = a.modelReadProof(ctx, d)
-		if err == nil {
-			embedding, err = adapters.Embed(ctx, d, query)
+	bodyInitialized := false
+	initializeBody := func() {
+		if bodyInitialized {
+			return
 		}
-		if err != nil {
+		bodyInitialized = true
+		engine, engineErr = adapters.Engine(ctx, d)
+		if config.IndexingStrategy.VectorEnabled && config.EmbeddingModelID != "" {
+			modelProof, err = a.modelReadProof(ctx, d)
+			if err == nil {
+				embedding, err = adapters.Embed(ctx, d, query)
+			}
+			if err != nil {
+				notes = append(notes, "embedding_unavailable")
+			}
+		} else if config.IndexingStrategy.VectorEnabled {
 			notes = append(notes, "embedding_unavailable")
 		}
-	} else if config.IndexingStrategy.VectorEnabled {
-		notes = append(notes, "embedding_unavailable")
-	}
-	if engineErr != nil {
-		notes = append(notes, "body_unavailable")
 	}
 	var hits []WebDocumentHit
 	for _, id := range ids {
@@ -251,9 +257,6 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 			notes = append(notes, "body_type_unavailable")
 			continue
 		}
-		if engineErr != nil {
-			continue
-		}
 		enabled := true
 		_, textChunks, readErr := a.chunks.ListPagedChunksByKnowledgeID(
 			read,
@@ -277,6 +280,11 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 		}
 		if textChunks == 0 {
 			notes = append(notes, "index_not_ready")
+			continue
+		}
+		initializeBody()
+		if engineErr != nil {
+			notes = append(notes, "body_unavailable")
 			continue
 		}
 		modes := []types.RetrieverType{}
@@ -313,9 +321,6 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 				if group == nil || group.Error != nil {
 					notes = append(notes, "body_unavailable")
 					continue
-				}
-				if len(group.Results) >= params.TopK {
-					notes = append(notes, "candidate_cap")
 				}
 				for rank, candidate := range group.Results {
 					if candidate == nil || candidate.KnowledgeID != id || candidate.KnowledgeBaseID != d.ID ||
@@ -412,40 +417,43 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	if err != nil {
 		return nil, err
 	}
-	enabled := true
-	chunks, total, err := a.chunks.ListPagedChunksByKnowledgeID(
-		read,
-		row.TenantID,
-		id,
-		&types.Pagination{
-			Page:     1,
-			PageSize: 100,
-		},
-		[]types.ChunkType{types.ChunkTypeText},
-		nil,
-		"",
-		"",
-		"asc",
-		row.Type,
-		&enabled,
-	)
+	loadChunks := func() ([]*types.Chunk, int64, error) {
+		var chunks []*types.Chunk
+		var total int64
+		err := types.ReadExactPublishedPage(read, id, func(page context.Context) error {
+			enabled := true
+			var err error
+			chunks, total, err = a.chunks.ListPagedChunksByKnowledgeID(page, row.TenantID, id,
+				&types.Pagination{Page: 1, PageSize: 100}, []types.ChunkType{types.ChunkTypeText},
+				nil, "", "", "asc", row.Type, &enabled)
+			if err != nil {
+				return err
+			}
+			if hitID != "" &&
+				!slices.ContainsFunc(chunks, func(c *types.Chunk) bool { return c != nil && c.ID == hitID }) {
+				matches, err := a.store.WebDocumentChunkMatches(page, admitted, id, hitID)
+				if err != nil {
+					return err
+				}
+				if !matches {
+					return access.ErrForbidden
+				}
+				chunk, err := a.chunks.GetChunkByID(page, row.TenantID, hitID)
+				if err != nil {
+					return err
+				}
+				if len(chunks) >= 100 {
+					chunks = chunks[:99]
+				}
+				chunks = append(chunks, chunk)
+			}
+			return nil
+		})
+		return chunks, total, err
+	}
+	chunks, total, err := loadChunks()
 	if err != nil {
 		return nil, err
-	}
-	if hitID != "" &&
-		!slices.ContainsFunc(chunks, func(chunk *types.Chunk) bool { return chunk != nil && chunk.ID == hitID }) {
-		matches, err := a.store.WebDocumentChunkMatches(read, admitted, id, hitID)
-		if err != nil || !matches {
-			return nil, access.ErrForbidden
-		}
-		chunk, err := a.chunks.GetChunkByID(read, row.TenantID, hitID)
-		if err != nil {
-			return nil, err
-		}
-		if len(chunks) >= 100 {
-			chunks = chunks[:99]
-		}
-		chunks = append(chunks, chunk)
 	}
 	preview := &WebDocumentPreview{
 		Document: meta,
@@ -454,6 +462,9 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	}
 	previewBytes := 0
 	for _, chunk := range chunks {
+		if chunk == nil {
+			return nil, access.ErrForbidden
+		}
 		hit, err := a.hit(bounded, admitted, config, row, chunk, "")
 		if err != nil {
 			return nil, err
@@ -479,23 +490,36 @@ func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID str
 	if preview.Meta.Truncated {
 		preview.Meta.Reasons = append(preview.Meta.Reasons, "preview_cap")
 	}
+	// The metadata belongs to one document, regardless of chunk count. Keep
+	// document/file proofs per I/O stage and compare one fresh bounded page,
+	// rather than rehashing the same publication once for every chunk DTO.
+	projected, notes := a.projectContentTimes(bounded, []WebDocumentHit{meta})
+	// A preview is a single exact document; any failed fresh proof invalidates
+	// the entire preview, including its optional metadata.
+	if len(projected) != 1 {
+		if bounded.Err() != nil {
+			return nil, bounded.Err()
+		}
+		if slices.Contains(notes, "timeout") {
+			return nil, context.DeadlineExceeded
+		}
+		return nil, access.ErrForbidden
+	}
+	fresh, freshTotal, err := loadChunks()
+	if err != nil {
+		return nil, err
+	}
+	if freshTotal != total || !reflect.DeepEqual(fresh, chunks) {
+		return nil, access.ErrForbidden
+	}
 	if err = meta.validate(bounded); err != nil {
 		return nil, err
 	}
-	for _, hit := range preview.Chunks {
-		if err = hit.validate(bounded); err != nil {
-			return nil, err
-		}
-	}
-	selected := append([]WebDocumentHit{preview.Document}, preview.Chunks...)
-	projected, notes := a.projectContentTimes(bounded, selected)
-	// A preview is a single exact document; any failed fresh proof invalidates
-	// the entire preview, including its optional metadata.
-	if len(projected) != len(selected) {
-		return nil, access.ErrForbidden
-	}
 	preview.Document = projected[0]
-	preview.Chunks = projected[1:]
+	for i := range preview.Chunks {
+		preview.Chunks[i].ContentUpdatedAt = projected[0].ContentUpdatedAt
+		preview.Chunks[i].ContentUpdatedAtSource = projected[0].ContentUpdatedAtSource
+	}
 	if len(notes) > 0 {
 		preview.Meta.Partial = true
 		preview.Meta.Reasons = append(preview.Meta.Reasons, notes...)
