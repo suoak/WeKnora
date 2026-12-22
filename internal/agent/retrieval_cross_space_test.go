@@ -27,12 +27,12 @@ type crossSpaceKBService struct {
 	calls   map[string]int
 	modelID map[string]string
 	// Instrumentation for the engine/scoped comparison tests.
-	physicalCalls int
-	rawRows       int
-	failByKB      map[string]error
-	onSearch      func(ctx context.Context, id string, params types.SearchParams)
-	deadlines     []time.Time
-	modelGroups   map[string]int
+	hybridCalls int
+	rawRows     int
+	failByKB    map[string]error
+	onSearch    func(ctx context.Context, id string, params types.SearchParams)
+	deadlines   []time.Time
+	modelGroups map[string]int
 }
 
 func (s *crossSpaceKBService) GetKnowledgeBasesByIDsOnly(_ context.Context, ids []string) ([]*types.KnowledgeBase, error) {
@@ -83,12 +83,11 @@ func (s *crossSpaceKBService) HybridSearch(ctx context.Context, id string, param
 		s.calls = map[string]int{}
 	}
 	s.calls[id]++
-	// The real HybridSearch fans out to vector and keyword retrieval engines
-	// (one retrieve call each). Count each physical fan-out so the comparison
-	// measures retrieval work rather than just tool invocations.
-	s.physicalCalls += 2
+	// Count actual invocations of this fake service, not hypothetical backend
+	// vector/keyword fan-outs. No production retrieval backend runs here.
+	s.hybridCalls++
 	if deadline, ok := ctx.Deadline(); ok {
-		s.deadlines = append(s.deadlines, deadline, deadline)
+		s.deadlines = append(s.deadlines, deadline)
 	}
 	onSearch := s.onSearch
 	s.mu.Unlock()
@@ -123,17 +122,17 @@ func (s *crossSpaceKBService) HybridSearch(ctx context.Context, id string, param
 	return rows, nil
 }
 
-func (s *crossSpaceKBService) snapshotCounters() (physical, raw int, deadlines []time.Time) {
+func (s *crossSpaceKBService) snapshotCounters() (hybrid, raw int, deadlines []time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.physicalCalls, s.rawRows, append([]time.Time(nil), s.deadlines...)
+	return s.hybridCalls, s.rawRows, append([]time.Time(nil), s.deadlines...)
 }
 
 func (s *crossSpaceKBService) resetCounters() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = map[string]int{}
-	s.physicalCalls = 0
+	s.hybridCalls = 0
 	s.rawRows = 0
 	s.deadlines = nil
 	s.modelGroups = map[string]int{}

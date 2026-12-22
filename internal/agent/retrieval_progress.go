@@ -126,9 +126,8 @@ type retrievalProgress struct {
 	convergenceNotified bool
 	pendingNotice       string
 
-	stopReason         retrievalStopReason
-	synthesisAttempted bool
-	accessDenied       error
+	stopReason   retrievalStopReason
+	accessDenied error
 }
 
 func isRetrievalToolName(name string) bool {
@@ -168,8 +167,7 @@ func (p *retrievalProgress) beginRound(calls []types.LLMToolCall, now time.Time,
 	}
 }
 
-func (p *retrievalProgress) markSynthesisAttempted() {
-	p.synthesisAttempted = true
+func (p *retrievalProgress) markSynthesisStarted() {
 	p.phase = retrievalPhaseSynthesize
 }
 

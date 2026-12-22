@@ -291,9 +291,12 @@ func TestStreamCompletedAfterDeadlineIsStillValidAnswer(t *testing.T) {
 		}
 		return nil
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	parent, stopParent := context.WithCancel(context.Background())
+	defer stopParent()
+	ctx, cancel := context.WithTimeout(parent, 40*time.Millisecond)
 	defer cancel()
 	state := &types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 0}}
+	ctx = context.WithValue(ctx, turnExecutionKey{}, &turnExecution{parent: parent, state: state})
 	err := engine.streamFinalAnswerWithPrompt(ctx, "q", state, "s", emptyMessages(), "final")
 	require.NoError(t, err, "a validated whole-response terminal survives a later deadline")
 	require.Equal(t, "complete natural answer", state.FinalAnswer)

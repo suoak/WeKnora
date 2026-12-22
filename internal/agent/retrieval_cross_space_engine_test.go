@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,19 +22,21 @@ import (
 // tests. It is not a production index or database.
 type scopedKnowledgeService struct {
 	interfaces.KnowledgeService
-	mu      sync.Mutex
-	docs    map[string]*types.Knowledge
-	byKB    map[string][]*types.Knowledge
-	chunks  map[string][]*types.Chunk
-	repo    *scopedChunkRepository
-	listOps int
+	mu         sync.Mutex
+	docs       map[string]*types.Knowledge
+	byKB       map[string][]*types.Knowledge
+	chunks     map[string][]*types.Chunk
+	repo       *scopedChunkRepository
+	listOps    int
+	readOwners map[string]uint64
 }
 
 func newScopedKnowledgeService(docs []*types.Knowledge, chunks map[string][]*types.Chunk) *scopedKnowledgeService {
 	s := &scopedKnowledgeService{
-		docs:   map[string]*types.Knowledge{},
-		byKB:   map[string][]*types.Knowledge{},
-		chunks: chunks,
+		docs:       map[string]*types.Knowledge{},
+		byKB:       map[string][]*types.Knowledge{},
+		chunks:     chunks,
+		readOwners: map[string]uint64{},
 	}
 	for _, d := range docs {
 		clone := *d
@@ -101,9 +105,20 @@ type scopedChunkRepository struct {
 }
 
 func (r *scopedChunkRepository) ListPagedChunksByKnowledgeID(
-	_ context.Context, _ uint64, knowledgeID string, page *types.Pagination,
+	ctx context.Context, tenant uint64, knowledgeID string, page *types.Pagination,
 	_ []types.ChunkType, _ []string, _ string, _ string, _ string, _ string, _ *bool,
 ) ([]*types.Chunk, int64, error) {
+	r.service.mu.Lock()
+	defer r.service.mu.Unlock()
+	doc := r.service.docs[knowledgeID]
+	actualTenant, ok := types.TenantIDFromContext(ctx)
+	// The argument is the document owner selected by the real tool; this fake
+	// has no ExactPublishedReadContext receipt adapter. The context retains
+	// the caller execution tenant, rather than pretending to be a real service.
+	if doc == nil || tenant != doc.TenantID || !ok || actualTenant != 1 {
+		return nil, 0, fmt.Errorf("document %s chunk read owner mismatch: arg=%d context=%d", knowledgeID, tenant, actualTenant)
+	}
+	r.service.readOwners[knowledgeID] = tenant
 	all := r.service.chunks[knowledgeID]
 	start, end := pageBounds(len(all), page)
 	return all[start:end], int64(len(all)), nil
@@ -142,7 +157,9 @@ type scopedEngineResult struct {
 	answerText     string
 	toolRows       int
 	rawRows        int
-	physical       int
+	hybridCalls    int
+	evidence       map[string]string
+	readOwners     map[string]uint64
 	deadlines      []time.Time
 	searchCalls    int
 	listCalls      int
@@ -179,6 +196,11 @@ func runScopedEngine(t *testing.T, user *types.User, members map[uint64]*types.T
 	for _, kb := range kbs {
 		kbByID[kb.ID] = kb
 	}
+	for _, d := range docs {
+		kb := kbByID[d.KnowledgeBaseID]
+		require.NotNil(t, kb, "document %s must belong to a fixture KB", d.ID)
+		require.Equal(t, kb.TenantID, d.TenantID, "document %s owner must match KB", d.ID)
+	}
 	lookup := &scopeDocLookup{byID: byID, kbByID: kbByID}
 	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, kbs, lookup, policy, lookup)
 	require.NoError(t, err)
@@ -205,7 +227,7 @@ func runScopedEngine(t *testing.T, user *types.User, members map[uint64]*types.T
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 180 * time.Second, synthesis: 60 * time.Second, overall: 240 * time.Second,
 	}
-	out := scopedEngineResult{}
+	out := scopedEngineResult{evidence: map[string]string{}}
 	engine.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
 		data := evt.Data.(event.AgentFinalAnswerData)
 		if data.Done {
@@ -225,6 +247,15 @@ func runScopedEngine(t *testing.T, user *types.User, members map[uint64]*types.T
 		switch rows := data.Data["results"].(type) {
 		case []map[string]any:
 			out.toolRows += len(rows)
+			for _, row := range rows {
+				doc := byID[fmt.Sprint(row["knowledge_id"])]
+				require.NotNil(t, doc, "returned evidence must resolve through scope document lookup")
+				require.Equal(t, doc.KnowledgeBaseID, row["knowledge_base_id"])
+				require.Equal(t, kbByID[doc.KnowledgeBaseID].TenantID, doc.TenantID)
+				// Logical source/chunk identity and visible body are topology-independent.
+				out.evidence[doc.ID+"/"+fmt.Sprint(row["chunk_id"])] = fmt.Sprint(row["knowledge_title"]) + "\n" + fmt.Sprint(row["content"])
+			}
+
 		case []interface{}:
 			out.toolRows += len(rows)
 		}
@@ -238,16 +269,21 @@ func runScopedEngine(t *testing.T, user *types.User, members map[uint64]*types.T
 	})
 	state, runErr := engine.executeLoop(ctx, &types.AgentState{}, "Explain the procedure",
 		emptyMessages(), nil, "sess", "msg")
+	if len(model.responses) == 8 {
+		require.Len(t, model.calls, 8)
+		require.Equal(t, "none", model.opts[7].ToolChoice, "eighth physical LLM call must be the one tool-free synthesis")
+	}
 	out.state = state
 	out.err = runErr
 	if state != nil {
 		out.answerText = state.FinalAnswer
 	}
-	out.rawRows, out.physical, out.deadlines = svc.snapshotCounters()
+	out.hybridCalls, out.rawRows, out.deadlines = svc.snapshotCounters()
 	out.modelGroups = svc.groupSnapshot()
 	out.searchCalls = svc.calls["kb-a"] + svc.calls["kb-b"] + svc.calls["kb-c"] + svc.calls["kb-1"]
 	knowSvc.mu.Lock()
 	out.listCalls = knowSvc.listOps
+	out.readOwners = knowSvc.readOwners
 	knowSvc.mu.Unlock()
 	return out
 }
@@ -278,8 +314,8 @@ func TestWebScopedSingleAndCrossWorkspaceEnterAgentEngineBudget(t *testing.T) {
 	user := scopedUser()
 	start := time.Now().Truncate(time.Second)
 	docs := []*types.Knowledge{
-		scopedDoc("doc-1", 1, "kb-a", "Doc 1"),
-		scopedDoc("doc-2", 2, "kb-b", "Doc 2"),
+		scopedDoc("doc-1", 1, "kb-a", "Title doc-1"),
+		scopedDoc("doc-2", 2, "kb-b", "Title doc-2"),
 	}
 	require.Equal(t, uint64(1), docs[0].TenantID)
 	require.Equal(t, uint64(2), docs[1].TenantID)
@@ -298,18 +334,15 @@ func TestWebScopedSingleAndCrossWorkspaceEnterAgentEngineBudget(t *testing.T) {
 	single := runScopedEngine(t, user,
 		map[uint64]*types.TenantMember{1: scopedMember(user.ID, 1)},
 		[]*types.KnowledgeBase{newCrossSpaceKB("kb-1", 1)},
-		docs,
+		[]*types.Knowledge{scopedDoc("doc-1", 1, "kb-1", "Title doc-1"), scopedDoc("doc-2", 1, "kb-1", "Title doc-2")},
 		singleSvc,
 		types.SearchTargets{{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1}},
 		scopePolicy{}, types.KnowledgeScopeModeAllAccessibleWorkspaces,
-		&mockChat{responses: []mockResponse{
-			retrievalToolResponse("call-s", "search_knowledge", `{"query":"procedure","limit":10}`),
-			plainAnswerResponse("procedure answer"),
-		}}, start)
+		&mockChat{responses: scopedBudgetResponses()}, start)
 	require.NoError(t, single.err)
 	require.True(t, single.state.IsComplete)
-	require.Equal(t, "procedure answer", single.answerText)
-	require.Equal(t, 2, single.toolRows, "single-space search returns both evidence chunks")
+	require.Contains(t, single.answerText, "procedure answer")
+	require.Equal(t, 12, single.toolRows, "single-space search returns both evidence chunks")
 
 	crossSvc := &crossSpaceKBService{
 		KBs: map[string]*types.KnowledgeBase{"kb-a": newCrossSpaceKB("kb-a", 1), "kb-b": newCrossSpaceKB("kb-b", 2)},
@@ -330,30 +363,43 @@ func TestWebScopedSingleAndCrossWorkspaceEnterAgentEngineBudget(t *testing.T) {
 			{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
 		},
 		scopePolicy{}, types.KnowledgeScopeModeAllAccessibleWorkspaces,
-		&mockChat{responses: []mockResponse{
-			retrievalToolResponse("call-s", "search_knowledge", `{"query":"procedure","limit":10}`),
-			plainAnswerResponse("procedure answer"),
-		}}, start)
+		&mockChat{responses: scopedBudgetResponses()}, start)
 	require.NoError(t, cross.err)
 	require.True(t, cross.state.IsComplete)
-	require.Equal(t, "procedure answer", cross.answerText)
-	require.Equal(t, 2, cross.toolRows, "cross-space search returns the same two evidence chunks")
+	require.Contains(t, cross.answerText, "procedure answer")
+	require.Equal(t, 12, cross.toolRows, "cross-space search returns the same two evidence chunks")
 	require.Equal(t, single.doneCount, cross.doneCount)
-	require.Equal(t, 2, single.physical,
-		"one hybrid search call counts as its two physical vector+keyword fan-outs")
-	require.Equal(t, 2, cross.physical,
-		"two same-model spaces are combined into the same one hybrid search call")
+	require.Equal(t, 6, single.hybridCalls)
+	require.Equal(t, 6, cross.hybridCalls)
+	require.Equal(t, single.evidence, cross.evidence)
+	require.Equal(t, map[string]uint64{"doc-1": 1, "doc-2": 1}, single.readOwners)
+	require.Equal(t, map[string]uint64{"doc-1": 1, "doc-2": 2}, cross.readOwners)
+	require.Equal(t, map[string]string{"doc-1/c-1": "Title doc-1\nProcedure part one", "doc-2/c-2": "Title doc-2\nProcedure part two"}, single.evidence)
+	for _, result := range []scopedEngineResult{single, cross} {
+		require.Contains(t, result.answerText, `chunk_id="c-1"`)
+		require.Contains(t, result.answerText, `chunk_id="c-2"`)
+		require.NotContains(t, result.answerText, "<ref", "citations pass through production modelcontext decoding")
+		require.Equal(t, 1, result.doneCount)
+		require.Equal(t, 8, result.evidenceRounds, "two real document reads followed by six repeated search batches")
+	}
+	normalize := func(answer string) string {
+		for _, id := range []string{"kb-1", "kb-a", "kb-b"} {
+			answer = strings.ReplaceAll(answer, id, "logical-kb")
+		}
+		return answer
+	}
+	require.Equal(t, normalize(single.answerText), normalize(cross.answerText))
 	require.Equal(t, single.rawRows, cross.rawRows)
-	require.Equal(t, 1, single.searchCalls)
-	require.Equal(t, 1, cross.searchCalls)
+	require.Equal(t, 6, single.searchCalls)
+	require.Equal(t, 6, cross.searchCalls)
 	require.Equal(t, single.evidenceRounds, cross.evidenceRounds)
-	require.Equal(t, 1, single.modelGroups["embed-shared"])
-	require.Equal(t, 2, cross.modelGroups["embed-shared"],
+	require.Equal(t, 6, single.modelGroups["embed-shared"])
+	require.Equal(t, 12, cross.modelGroups["embed-shared"],
 		"cross-space comparison resolves both spaces into the same embedding model group")
 	require.Len(t, single.modelGroups, 1)
 	require.Len(t, cross.modelGroups, 1)
-	require.Len(t, single.deadlines, 2)
-	require.Len(t, cross.deadlines, 2)
+	require.Len(t, single.deadlines, 6)
+	require.Len(t, cross.deadlines, 6)
 	// The engine creates the retrieval deadline from wall-clock time.Now when
 	// it starts the round, so assert the injected retrieval budget bound
 	// rather than exact equality with the virtual clock anchor.
@@ -430,14 +476,9 @@ func TestWebScopedRangeAmplificationKeepsAuthorizationAndBudget(t *testing.T) {
 	require.True(t, result.state.IsComplete)
 	require.Equal(t, "amplified answer", result.answerText)
 	require.Empty(t, result.toolFailures)
-	// kb-a and kb-b share an embedding group (combined into one search); kb-c
-	// is a second group with a different modelID. The fake HybridSearch records
-	// two deadline observations per call; the exact physical count varies with
-	// concurrent group completion in the tool's fan-out, so assert at least one
-	// fan-out per group and the same injected retrieval-budget bound.
-	require.GreaterOrEqual(t, result.physical, 4,
-		"two embedding groups perform at least two hybrid calls (four physical fan-outs)")
-	require.GreaterOrEqual(t, len(result.deadlines), 4)
+	// Instrument only actual calls into the fake HybridSearch service.
+	require.Equal(t, 2, result.hybridCalls)
+	require.Len(t, result.deadlines, 2)
 	baseDeadline := start.Add(retrievalTurnBudget)
 	for _, deadline := range result.deadlines {
 		require.False(t, deadline.IsZero())
@@ -613,3 +654,14 @@ type stringsBuilder struct{ b []byte }
 
 func (s *stringsBuilder) WriteString(v string) { s.b = append(s.b, v...) }
 func (s *stringsBuilder) String() string       { return string(s.b) }
+
+func scopedBudgetResponses() []mockResponse {
+	read := retrievalToolResponse("read-1", "read_document", `{"id":"doc-1"}`)
+	second := retrievalToolResponse("read-2", "read_document", `{"id":"doc-2"}`)
+	read.chunks[0].ToolCalls = append(read.chunks[0].ToolCalls, second.chunks[0].ToolCalls...)
+	out := []mockResponse{read}
+	for i := 0; i < 6; i++ {
+		out = append(out, retrievalToolResponse(fmt.Sprintf("call-%d", i), "search_knowledge", `{"query":"procedure","limit":10}`))
+	}
+	return append(out, plainAnswerResponse(`procedure answer <ref id="c1"/><ref id="c2"/>`))
+}

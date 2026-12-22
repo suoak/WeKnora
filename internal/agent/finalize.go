@@ -41,11 +41,23 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	sessionID string,
 	conversation []chat.Message,
 	userPrompt string,
-) error {
-	totalToolCalls := countTotalToolCalls(state.RoundSteps)
-	if err := ctx.Err(); err != nil {
+) (retErr error) {
+	turn := executionFromContext(ctx)
+	if turn == nil {
+		// Without an explicit turn, the supplied context is the authorization
+		// root. A phase context must carry its original turn to distinguish a
+		// stage deadline from cancellation of the request itself.
+		turn = &turnExecution{parent: ctx, state: state}
+		ctx = context.WithValue(ctx, turnExecutionKey{}, turn)
+	}
+	work, cancel, err := turn.admitSynthesis(ctx, e.currentTime())
+	if err != nil {
 		return err
 	}
+	defer cancel()
+	defer func() { turn.finishSynthesis(retErr) }()
+	ctx = work
+	totalToolCalls := countTotalToolCalls(state.RoundSteps)
 	logger.Infof(ctx, "[Agent][FinalAnswer] Synthesizing from %d steps, %d tool calls",
 		len(state.RoundSteps), totalToolCalls)
 	common.PipelineInfo(ctx, "Agent", "final_answer_start", map[string]interface{}{
@@ -103,10 +115,11 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 			}
 		},
 	)
-	// Reported usage belongs to this physical call even if its stream later fails.
-	// Validation never retries a possibly billed synthesis request.
-	if llmResult != nil && llmResult.Usage != nil {
-		state.TurnUsage.Accumulate(*llmResult.Usage)
+	// Parent authorization wins over both a provider result and a provider
+	// error. Only expiration of the bounded child phase can preserve a valid
+	// completed answer.
+	if parentErr := turn.parentErr(); parentErr != nil {
+		return parentErr
 	}
 	if err != nil {
 		logger.Errorf(ctx, "[Agent][FinalAnswer] Final answer generation failed: %v", err)
@@ -127,6 +140,9 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 	}
 	_, tail := splitter.Flush()
 	truncated := isLengthFinishReason(llmResult.FinishReason)
+	if err := turn.parentErr(); err != nil {
+		return err
+	}
 	if truncated {
 		state.RoundSteps = append(state.RoundSteps, types.AgentStep{
 			Iteration: state.CurrentRound, Thought: fullAnswer, Timestamp: time.Now(), Truncated: true,
@@ -134,6 +150,10 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		})
 		state.PendingSteerMessages = nil
 	}
+	// Commit the authorized result before notifying subscribers. A subscriber
+	// may cancel on Done to stop transport; that is after this success point.
+	state.FinalAnswer = fullAnswer
+	state.IsComplete = true
 	// Only a validated, nonempty result may emit the single successful terminal.
 	_ = e.eventBus.Emit(ctx, event.Event{
 		ID: answerID, Type: event.EventAgentFinalAnswer, SessionID: sessionID,
@@ -144,7 +164,6 @@ func (e *AgentEngine) streamFinalAnswerWithPrompt(
 		"session_id": sessionID,
 		"answer_len": len(fullAnswer),
 	})
-	state.FinalAnswer = fullAnswer
 	return nil
 }
 
@@ -167,7 +186,6 @@ func (e *AgentEngine) handleMaxIterations(
 		})
 		return fmt.Errorf("final answer synthesis failed: %w", err)
 	}
-	state.IsComplete = true
 	return nil
 }
 

@@ -606,8 +606,89 @@ func (e *AgentEngine) maxIterationsDisplay() string {
 	return fmt.Sprintf("%d", n)
 }
 
-// executeLoop executes the main ReAct loop
-// All events are emitted through EventBus with the given sessionID
+// turnExecution owns request authorization, forced-synthesis admission and
+// physical-call usage for one executeLoop invocation. It is carried only by
+// descendant contexts, never on the reusable engine or across requests.
+type forcedSynthesisPhase uint8
+
+const (
+	synthesisIdle forcedSynthesisPhase = iota
+	synthesisRunning
+	synthesisFinished
+)
+
+type turnExecution struct {
+	parent       context.Context
+	state        *types.AgentState
+	retrieval    *retrievalProgress
+	synthesis    forcedSynthesisPhase
+	synthesisErr error
+}
+
+type turnExecutionKey struct{}
+
+func executionFromContext(ctx context.Context) *turnExecution {
+	turn, _ := ctx.Value(turnExecutionKey{}).(*turnExecution)
+	return turn
+}
+
+func (t *turnExecution) parentErr() error {
+	if t.parent != nil {
+		return t.parent.Err()
+	}
+	return nil
+}
+
+var errSynthesisAlreadyAttempted = errors.New("forced synthesis was already attempted in this turn")
+
+// admitSynthesis is the sole admission point for error recovery, retrieval
+// boundaries and max_iterations. An attempt is consumed even when its stream
+// fails: retrying a possibly billed synthesis is not a new budget phase.
+func (t *turnExecution) admitSynthesis(ctx context.Context, now time.Time) (context.Context, context.CancelFunc, error) {
+	if err := t.parentErr(); err != nil {
+		return nil, nil, err
+	}
+	if t.synthesis != synthesisIdle {
+		if t.synthesisErr != nil {
+			return nil, nil, t.synthesisErr
+		}
+		return nil, nil, errSynthesisAlreadyAttempted
+	}
+	if t.retrieval != nil && t.retrieval.accessDenied != nil {
+		return nil, nil, t.retrieval.accessDenied
+	}
+	t.synthesis = synthesisRunning
+	if t.retrieval != nil && t.retrieval.active() {
+		// Recover from the retrieval child, while retaining the original request's
+		// cancellation and authorization. The one synthesis gets its own bounded
+		// window, capped by the overall retrieval turn and original parent.
+		root := context.WithValue(t.parent, turnExecutionKey{}, t)
+		work, cancel, ok := t.retrieval.synthesisContext(root, now)
+		if !ok {
+			t.finishSynthesis(context.DeadlineExceeded)
+			return nil, nil, context.DeadlineExceeded
+		}
+		t.retrieval.markSynthesisStarted()
+		return work, cancel, nil
+	}
+	// Mixed/non-retrieval flows keep their existing caller/round deadline.
+	if err := ctx.Err(); err != nil {
+		t.finishSynthesis(err)
+		return nil, nil, err
+	}
+	work, cancel := context.WithCancel(ctx)
+	return work, cancel, nil
+}
+
+func (t *turnExecution) finishSynthesis(err error) {
+	t.synthesis = synthesisFinished
+	t.synthesisErr = err
+	if t.retrieval != nil {
+		t.retrieval.markFinished()
+	}
+}
+
+// executeLoop runs one turn. All events use the given sessionID.
 func (e *AgentEngine) executeLoop(
 	ctx context.Context,
 	state *types.AgentState,
@@ -640,6 +721,8 @@ func (e *AgentEngine) executeLoop(
 	defer emitCompletion()
 
 	guards := &loopGuards{retrieval: retrievalProgress{budgets: e.retrievalBudgets}}
+	turn := &turnExecution{parent: ctx, state: state, retrieval: &guards.retrieval}
+	ctx = context.WithValue(ctx, turnExecutionKey{}, turn)
 	if deadline, ok := ctx.Deadline(); ok {
 		guards.retrieval.parentDeadline = deadline
 	}
@@ -690,6 +773,14 @@ loop:
 		if state.IsComplete {
 			break loop
 		}
+		if iterErr != nil && turn.synthesis != synthesisIdle {
+			// An error-recovery synthesis already spent this turn's sole attempt.
+			// Its failure must not be reinterpreted as permission for another one.
+			if err := ctx.Err(); err != nil {
+				return state, err
+			}
+			return state, iterErr
+		}
 		if budgetExpired && guards.retrieval.active() {
 			guards.retrieval.markStop(e.currentTime(), retrievalStopNone)
 			retrievalSynthesis = true
@@ -732,7 +823,7 @@ loop:
 	// state.FinalAnswer to the generic "Sorry, I was unable to generate a
 	// complete answer." message, which then leaks to the UI as the final
 	// answer for a conversation the user deliberately stopped.
-	if !state.IsComplete && ctx.Err() == nil && !guards.retrieval.synthesisAttempted {
+	if !state.IsComplete && ctx.Err() == nil {
 		if guards.retrieval.active() {
 			reason := guards.retrieval.stopReason
 			if reason == retrievalStopNone {
@@ -767,8 +858,11 @@ func (e *AgentEngine) synthesizeRetrievalAnswer(
 	guards *loopGuards,
 	reason retrievalStopReason,
 ) error {
-	if state.IsComplete || guards.retrieval.synthesisAttempted {
+	if state.IsComplete {
 		return nil
+	}
+	if executionFromContext(ctx) == nil {
+		ctx = context.WithValue(ctx, turnExecutionKey{}, &turnExecution{parent: ctx, state: state, retrieval: &guards.retrieval})
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -778,17 +872,8 @@ func (e *AgentEngine) synthesizeRetrievalAnswer(
 		// let a budget fallback synthesize over cached text.
 		return err
 	}
-	guards.retrieval.markSynthesisAttempted()
 	now := e.currentTime()
 	guards.retrieval.markStop(now, reason)
-	synthCtx, cancel, ok := guards.retrieval.synthesisContext(ctx, now)
-	if !ok {
-		if guards.retrieval.exhausted(now) && guards.retrieval.parentExpiredAt(now) {
-			return ctx.Err()
-		}
-		return context.DeadlineExceeded
-	}
-	defer cancel()
 
 	notice := retrievalSynthesisPrompt(reason)
 	common.PipelineWarn(ctx, "Agent", "retrieval_synthesis_start", map[string]interface{}{
@@ -799,7 +884,7 @@ func (e *AgentEngine) synthesizeRetrievalAnswer(
 		"seen":       guards.retrieval.seenCount,
 		"elapsed_ms": guards.retrieval.elapsed(now).Milliseconds(),
 	})
-	if err := e.streamFinalAnswerWithPrompt(synthCtx, query, state, sessionID, messages, notice); err != nil {
+	if err := e.streamFinalAnswerWithPrompt(ctx, query, state, sessionID, messages, notice); err != nil {
 		if errors.Is(err, errRetrievalSynthesisRequestedTools) || errors.Is(err, errRetrievalSynthesisEmpty) {
 			logger.Warnf(ctx, "[Agent][FinalAnswer] Bounded synthesis did not produce an answer: %v", err)
 			return err
@@ -809,7 +894,6 @@ func (e *AgentEngine) synthesizeRetrievalAnswer(
 		}
 		return err
 	}
-	state.IsComplete = true
 	guards.retrieval.markFinished()
 	common.PipelineInfo(ctx, "Agent", "retrieval_synthesis_done", map[string]interface{}{
 		"session_id":    sessionID,
@@ -998,7 +1082,6 @@ func (e *AgentEngine) runReActIteration(
 	e.calibrateEstimator(ctx, round, *messagesPtr, tools, response.Usage, state)
 	if response.Usage.TotalTokens > 0 {
 		e.lastUsage = response.Usage
-		state.TurnUsage.Accumulate(response.Usage)
 		logger.Infof(ctx, "[Agent][Round-%d] Usage: prompt=%d, completion=%d, total=%d, "+
 			"cache_read=%d, cache_write=%d, cache_hit_rate=%.1f%%, cache_status=%s",
 			round, response.Usage.PromptTokens,
@@ -1157,6 +1240,11 @@ func (e *AgentEngine) runReActIteration(
 					Done:    false,
 				},
 			})
+			if err := parentCtx.Err(); err != nil {
+				return iterOutcomeBreak, err
+			}
+			state.FinalAnswer = fallback
+			state.IsComplete = true
 			_ = e.eventBus.Emit(ctx, event.Event{
 				ID:        answerID,
 				Type:      event.EventAgentFinalAnswer,
@@ -1166,8 +1254,6 @@ func (e *AgentEngine) runReActIteration(
 					Done:    true,
 				},
 			})
-			state.FinalAnswer = fallback
-			state.IsComplete = true
 			state.RoundSteps = append(state.RoundSteps, verdict.step)
 			e.closeAnswerStream(ctx, sessionID, verdict.answerID, verdict.truncated)
 			return iterOutcomeBreak, nil
@@ -1199,6 +1285,9 @@ func (e *AgentEngine) runReActIteration(
 					return iterOutcomeNext, nil
 				}
 			}
+		}
+		if err := parentCtx.Err(); err != nil {
+			return iterOutcomeBreak, err
 		}
 		state.FinalAnswer = verdict.finalAnswer
 		state.IsComplete = true

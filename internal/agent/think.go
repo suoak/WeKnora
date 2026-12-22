@@ -129,6 +129,16 @@ func (e *AgentEngine) streamLLMToEventBus(
 	}
 
 	result := &streamLLMResult{}
+	// Settle exactly once per physical stream, before any retry/fallback or
+	// terminal validation can discard the response. Provider usage snapshots
+	// are cumulative within a stream; only the final reported snapshot counts.
+	if turn := executionFromContext(ctx); turn != nil {
+		defer func() {
+			if result.Usage != nil {
+				turn.state.TurnUsage.Accumulate(*result.Usage)
+			}
+		}()
+	}
 	terminal := streamStateOpen
 	chunkCount := 0
 	responseTypeCounts := make(map[string]int)
@@ -689,9 +699,8 @@ func (e *AgentEngine) callLLMWithRetry(
 			})
 			if synthErr := e.streamFinalAnswerToEventBus(ctx, query, state, sessionID, messages); synthErr != nil {
 				logger.Errorf(ctx, "[Agent] Final answer synthesis also failed: %v", synthErr)
-				return nil, fmt.Errorf("LLM call failed: %w (synthesis also failed: %v)", err, synthErr)
+				return nil, fmt.Errorf("final synthesis failed after LLM error (%v): %w", err, synthErr)
 			}
-			state.IsComplete = true
 			return nil, nil // graceful degradation succeeded
 		}
 
