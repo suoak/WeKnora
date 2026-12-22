@@ -18,6 +18,8 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 		Format: "docx", ReturnAfterPublication: true,
 		AssertPublished: func(f *personalRecoveryFixture, proof *personalExactDocument, receipt types.PersonalExactReceipt) {
 			require.NoError(t, f.db.Exec("INSERT INTO tenants(id,status) VALUES(2,'active')").Error)
+			require.NoError(t, f.db.Exec("DELETE FROM tenant_members WHERE user_id='B'").Error)
+			require.NoError(t, f.db.Exec("INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',2,'viewer','active')").Error)
 			viewer := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "B"})
 			viewer = types.WithCaller(viewer, types.Caller{UserID: "B", TenantID: 2, Role: types.TenantRoleViewer})
 			viewer = types.WithExecutionTenant(viewer, 2)
