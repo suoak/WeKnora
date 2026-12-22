@@ -153,6 +153,10 @@ func NewResourceAuthorizer(loader ResourceAccessLoader) *ResourceAuthorizer {
 // ResourceAuthorizationAudit is historical evidence, never a reusable grant.
 // It deliberately omits names, titles, groups, source locators and document text.
 type ResourceAuthorizationAudit struct {
+	// CredentialKeyID and CredentialScopeType pin the server-authenticated
+	// credential that authorized this operation. They are audit evidence only.
+	CredentialKeyID     uint64 `json:"credential_key_id,omitempty"`
+	CredentialScopeType string `json:"credential_scope_type,omitempty"`
 	ResourceRef
 	Operation types.ResourceOperation
 	Actor     types.Principal
@@ -235,9 +239,19 @@ func (a *ResourceAuthorizer) AuthorizeBatch(
 	sum := sha256.Sum256(encoded)
 	digest := hex.EncodeToString(sum[:])
 	grant := &ResourceGrant{authorizer: a, operation: op, refs: selected, digest: digest}
+	credentialKeyID := uint64(0)
+	credentialScopeType := ""
+	if keyed {
+		normalized := key.Normalize()
+		if normalized.ScopeType == types.APIKeyScopeUserMCP && normalized.KeyID != 0 {
+			credentialKeyID = normalized.KeyID
+			credentialScopeType = string(normalized.ScopeType)
+		}
+	}
 	for _, fact := range facts {
 		grant.audit = append(grant.audit, ResourceAuthorizationAudit{
 			ResourceRef: fact.ResourceRef, Operation: op, Actor: principal, Versions: fact.Versions, Digest: digest,
+			CredentialKeyID: credentialKeyID, CredentialScopeType: credentialScopeType,
 		})
 	}
 	return grant, nil

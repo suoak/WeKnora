@@ -65,6 +65,13 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 	}
 	capabilities := types.NormalizeAPIKeyCapabilities(types.StringArray(req.Capabilities))
 	var err error
+	if scopeType != types.APIKeyScopeUserMCP {
+		for _, capability := range capabilities {
+			if types.APIKeyCapability(capability) == types.APIKeyCapabilityDeleteContent {
+				return nil, errors.New("delete_content requires a personal user_mcp key")
+			}
+		}
+	}
 	if scopeType == types.APIKeyScopeUserMCP {
 		// Personal capabilities are fixed below HTTP so every client gets the
 		// same bounded tools. Actual content writes still require live KB grants.
@@ -287,6 +294,11 @@ func (s *tenantAPIKeyService) UpdateAPIKey(
 		return nil, errors.New("name is required")
 	}
 	capabilities := types.NormalizeAPIKeyCapabilities(types.StringArray(req.Capabilities))
+	for _, capability := range capabilities {
+		if types.APIKeyCapability(capability) == types.APIKeyCapabilityDeleteContent {
+			return nil, errors.New("delete_content requires a personal user_mcp key")
+		}
+	}
 	if !req.FullAccess && len(capabilities) == 0 {
 		return nil, errors.New("capabilities are required for scoped API keys")
 	}
@@ -392,7 +404,8 @@ func normalizeUserMCPCapabilities(in []string, useDefault bool) (types.StringArr
 	for _, capability := range normalized {
 		switch types.APIKeyCapability(capability) {
 		case types.APIKeyCapabilityRetrieve, types.APIKeyCapabilityChat, types.APIKeyCapabilityReadAgents,
-			types.APIKeyCapabilityEnterpriseRetrieve, types.APIKeyCapabilityAddContent:
+			types.APIKeyCapabilityEnterpriseRetrieve, types.APIKeyCapabilityAddContent,
+			types.APIKeyCapabilityDeleteContent:
 		default:
 			return nil, errors.New("unsupported user_mcp capability")
 		}

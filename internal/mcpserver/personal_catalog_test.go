@@ -17,7 +17,7 @@ func TestPersonalUsageCatalogMatchesExternalRegistry(t *testing.T) {
 		NewPersonalServer(true, &service.PortalMCPKnowledge{}), &service.PersonalContent{},
 	)
 	ctx := types.WithTenantAPIKeyScope(context.Background(), types.TenantAPIKeyScope{
-		Capabilities: types.StringArray{"add_content"},
+		Capabilities: types.StringArray{"add_content", "delete_content"},
 	})
 	r := httptest.NewRequest("POST", personalPath,
 		bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)).WithContext(ctx)

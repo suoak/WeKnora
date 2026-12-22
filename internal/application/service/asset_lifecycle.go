@@ -119,12 +119,45 @@ func assetResourceRefs(rows []types.Knowledge) []access.ResourceRef {
 	return refs
 }
 
+// assetTrashRecordCredential reads the server-produced authorization evidence
+// persisted inside a trash record snapshot. It reports the credential that
+// actually authorized the original commit; absent evidence means unkeyed.
+func assetTrashRecordCredential(snapshot string) (uint64, string) {
+	if snapshot == "" {
+		return 0, ""
+	}
+	var stored struct {
+		PermissionSnapshot struct {
+			CredentialKeyID     uint64 `json:"credential_key_id"`
+			CredentialScopeType string `json:"credential_scope_type"`
+		} `json:"permission_snapshot"`
+	}
+	if err := json.Unmarshal([]byte(snapshot), &stored); err != nil {
+		return 0, ""
+	}
+	return stored.PermissionSnapshot.CredentialKeyID, stored.PermissionSnapshot.CredentialScopeType
+}
+
 // Trash commits resource protection, recovery metadata, suppression and audit
 // before any cancellation/derived-work side effects. No physical delete runs.
 func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashRequest) ([]AssetOperationResult, error) {
 	ids, err := writeResourceIDs(request.IDs)
 	if err != nil || len(ids) == 0 || len(ids) > access.MaxResourceAuthorizationBatch || len(request.Reason) > 2048 {
 		return nil, ErrInvalidAssetRequest
+	}
+	keyScope, keyed := types.TenantAPIKeyScopeFromContext(ctx)
+	keyedPersonal := keyed && keyScope.ScopeType == types.APIKeyScopeUserMCP
+	if keyedPersonal {
+		// API-key document deletion is an explicit personal delete_content
+		// grant: only one document per operation, a real user_mcp credential,
+		// and an explicit client operation identifier bound to the payload.
+		if keyScope.KeyID == 0 || keyScope.FullAccess ||
+			!keyScope.HasCapability(types.APIKeyCapabilityDeleteContent) {
+			return nil, access.ErrForbidden
+		}
+		if len(ids) != 1 || strings.TrimSpace(request.OperationID) == "" {
+			return nil, ErrInvalidAssetRequest
+		}
 	}
 	operation, err := assetOperationID(request.OperationID)
 	if err != nil {
@@ -166,6 +199,17 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 				if !wanted[record.KnowledgeID] || record.Reason != strings.TrimSpace(request.Reason) {
 					return journal.ErrReplayMismatch
 				}
+				// An operation id is bound to the server-authenticated actor and
+				// credential: another key (or an unkeyed web call) must conflict
+				// instead of receiving this record's previous result.
+				recordKeyID, recordScopeType := assetTrashRecordCredential(record.Snapshot)
+				wantKeyID, wantScopeType := uint64(0), ""
+				if keyedPersonal {
+					wantKeyID, wantScopeType = keyScope.KeyID, string(keyScope.ScopeType)
+				}
+				if recordKeyID != wantKeyID || recordScopeType != wantScopeType {
+					return journal.ErrReplayMismatch
+				}
 				var life journal.Record
 				if err := tx.Table("knowledge_asset_lifecycles").Select("state,version").
 					Where("tenant_id=? AND knowledge_id=?", record.TenantID, record.KnowledgeID).
@@ -197,6 +241,11 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 		if err := lockAssetOperation(ctx, tx, refs); err != nil {
 			return err
 		}
+		if keyedPersonal {
+			if err := lockAssetCredential(ctx, tx, keyScope, refs); err != nil {
+				return err
+			}
+		}
 		if managed {
 			if err := repository.LockManagedFeishuTrashLocalStorage(tx, ids); err != nil {
 				return err
@@ -210,6 +259,10 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 		command := recycle.TrashCommand{
 			TenantID: rows[0].TenantID, KBID: rows[0].KnowledgeBaseID,
 			ActorID: types.CallerFromContext(ctx).UserID, OperationID: operation, Reason: request.Reason,
+		}
+		if keyedPersonal {
+			command.CredentialKeyID = keyScope.KeyID
+			command.CredentialScopeType = string(keyScope.ScopeType)
 		}
 		for i, row := range rows {
 			if row.TenantID != command.TenantID || row.KnowledgeBaseID != command.KBID {
@@ -352,6 +405,44 @@ func lockAssetOperation(ctx context.Context, tx *gorm.DB, refs []access.Resource
 	var kbs []struct{ ID string }
 	return tx.Table("knowledge_bases").Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("id IN ? AND deleted_at IS NULL", kbIDs).Order("id").Find(&kbs).Error
+}
+
+// lockAssetCredential serializes a keyed personal deletion with concurrent key
+// revocation/rotation and organization-share removal. The credential and share
+// rows are locked before final re-authorization so a concurrently committed
+// revocation cannot slip between the check and this transaction's commit.
+func lockAssetCredential(ctx context.Context, tx *gorm.DB, scope types.TenantAPIKeyScope, refs []access.ResourceRef) error {
+	if scope.KeyID == 0 || scope.ScopeType != types.APIKeyScopeUserMCP {
+		return access.ErrForbidden
+	}
+	var key struct {
+		ID        uint64
+		RevokedAt *time.Time
+		ExpiresAt *time.Time
+	}
+	if err := tx.Table("tenant_api_keys").
+		Select("id,revoked_at,expires_at").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("id=? AND scope_type=? AND owner_user_id=? AND full_access=false",
+			scope.KeyID, types.APIKeyScopeUserMCP, types.CallerFromContext(ctx).UserID).
+		Take(&key).Error; err != nil {
+		return access.ErrUnauthorized
+	}
+	if key.RevokedAt != nil || (key.ExpiresAt != nil && !time.Now().Before(*key.ExpiresAt)) {
+		return access.ErrUnauthorized
+	}
+	kbIDs := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		kbIDs = append(kbIDs, ref.KBID)
+	}
+	sort.Strings(kbIDs)
+	var shares []struct{ ID string }
+	if err := tx.Table("kb_shares").Select("id").
+		Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("knowledge_base_id IN ?", kbIDs).Order("id").Find(&shares).Error; err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *AssetLifecycleService) protectAssetManifest(ctx context.Context, tx *gorm.DB, grant *access.ResourceGrant,
@@ -653,7 +744,19 @@ func writeAssetLifecycleAudit(ctx context.Context, tx *gorm.DB, tenant uint64, k
 		caller.UserID, caller.TenantID).Scan(&member).Error; err != nil {
 		return err
 	}
-	details, err := json.Marshal(result)
+	detailsRecord := map[string]any{
+		"knowledge_id": result.KnowledgeID,
+		"record_id":    result.RecordID,
+		"state":        result.State,
+		"version":      result.Version,
+	}
+	if scope, keyed := types.TenantAPIKeyScopeFromContext(ctx); keyed && scope.KeyID != 0 {
+		// Audit binds the real Key owner (ActorUserID) to the calling key id.
+		// Details never contain tokens, names, titles or document text.
+		detailsRecord["credential_key_id"] = scope.KeyID
+		detailsRecord["credential_scope_type"] = string(scope.ScopeType)
+	}
+	details, err := json.Marshal(detailsRecord)
 	if err != nil {
 		return err
 	}

@@ -39,7 +39,7 @@ export interface MCPAccessKey {
 
 export type MCPClientType = 'workbuddy' | 'workmate' | 'cursor' | 'codebuddy' | 'generic'
 export type MCPAccessStatus = 'active' | 'expired' | 'revoked'
-export type MCPCapability = 'retrieve' | 'chat' | 'read_agents' | 'enterprise_retrieve' | 'add_content'
+export type MCPCapability = 'retrieve' | 'chat' | 'read_agents' | 'enterprise_retrieve' | 'add_content' | 'delete_content'
 export type MCPOptionalCapability = Exclude<MCPCapability, 'retrieve' | 'add_content'>
 
 export { withPersonalMCPBuiltinCapabilities } from './personalMcpCapabilities'

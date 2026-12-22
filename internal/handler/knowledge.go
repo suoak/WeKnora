@@ -1757,7 +1757,8 @@ func (h *KnowledgeHandler) requireKnowledgeInKB(
 func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {
 	if h.assets != nil {
 		var request struct {
-			Reason string `json:"reason"`
+			Reason      string `json:"reason"`
+			OperationID string `json:"operation_id"`
 		}
 		if c.Request.ContentLength > 0 {
 			if err := c.ShouldBindJSON(&request); err != nil {
@@ -1765,7 +1766,33 @@ func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {
 				return
 			}
 		}
-		h.trashKnownKnowledge(c, []string{c.Param("id")}, request.Reason, "")
+		operationID := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+		bodyOperationID := strings.TrimSpace(request.OperationID)
+		if operationID != "" && bodyOperationID != "" && operationID != bodyOperationID {
+			_ = c.Error(errors.NewBadRequestError("Idempotency-Key and operation_id must match when both are provided"))
+			return
+		}
+		if operationID == "" {
+			operationID = bodyOperationID
+		}
+		if scope, keyed := types.TenantAPIKeyScopeFromContext(c.Request.Context()); keyed &&
+			scope.ScopeType == types.APIKeyScopeUserMCP {
+			// Personal user_mcp deletion requires the trusted key path and an
+			// explicit operation identifier; conflicting REST identifiers are
+			// refused above instead of silently choosing one.
+			if operationID == "" {
+				_ = c.Error(errors.NewBadRequestError("operation_id or Idempotency-Key is required"))
+				return
+			}
+		}
+		h.trashKnownKnowledgeWithOperation(c, []string{c.Param("id")}, request.Reason, "", operationID)
+		return
+	}
+	if scope, keyed := types.TenantAPIKeyScopeFromContext(c.Request.Context()); keyed &&
+		scope.ScopeType == types.APIKeyScopeUserMCP {
+		// A personal delete_content key never falls back to the legacy physical
+		// delete pipeline when the asset lifecycle service is not configured.
+		_ = c.Error(errors.NewServiceUnavailableError("知识资产服务不可用，未执行删除"))
 		return
 	}
 	ctx := c.Request.Context()
