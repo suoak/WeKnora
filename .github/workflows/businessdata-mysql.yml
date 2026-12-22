@@ -1,0 +1,87 @@
+name: Business data executor synthetic MySQL
+
+# Dedicated Linux verification for the P0-B2 controlled MySQL executor
+# slice against an isolated synthetic MySQL 8.0.42 service. The service
+# contains only synthetic fixture tables created by the tests; no business
+# data, production host, credentials or deployment is involved. It does not
+# touch shared CI guards, other modules, dependencies or account config.
+
+on:
+  pull_request:
+    paths:
+      - internal/businessdata/**
+      - .github/workflows/businessdata-mysql.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.26"
+  SYNTH_DB: synth_business_data
+  SYNTH_RO_USER: synth_readonly
+  SYNTH_RO_PASS: synthetic-readonly-password
+  SYNTH_ADMIN_USER: synth_observer
+  SYNTH_ADMIN_PASS: synthetic-observer-password
+
+jobs:
+  businessdata-mysql:
+    name: businessdata synthetic MySQL 8.0.42
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mysql:
+        image: mysql:8.0.42
+        env:
+          MYSQL_ROOT_PASSWORD: synthetic-root-password
+          MYSQL_DATABASE: synth_business_data
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psynthetic-root-password"
+          --health-interval=3s
+          --health-timeout=5s
+          --health-retries=30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Wait for synthetic MySQL and create temporary roles
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if mysqladmin ping -h 127.0.0.1 -P 3306 -uroot -psynthetic-root-password --silent; then
+              break
+            fi
+            sleep 2
+          done
+          mysql -h 127.0.0.1 -P 3306 -uroot -psynthetic-root-password <<'SQL'
+          CREATE DATABASE IF NOT EXISTS synth_business_data CHARACTER SET utf8mb4;
+          CREATE USER IF NOT EXISTS 'synth_readonly'@'%' IDENTIFIED WITH mysql_native_password BY 'synthetic-readonly-password';
+          CREATE USER IF NOT EXISTS 'synth_observer'@'%' IDENTIFIED WITH mysql_native_password BY 'synthetic-observer-password';
+          GRANT SELECT ON synth_business_data.* TO 'synth_readonly'@'%';
+          GRANT SELECT ON synth_business_data.* TO 'synth_observer'@'%';
+          GRANT PROCESS ON *.* TO 'synth_observer'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+          mysql -h 127.0.0.1 -P 3306 -uroot -psynthetic-root-password -e "SELECT VERSION();"
+
+      - name: Run businessdata package with synthetic MySQL
+        env:
+          BUSINESSDATA_SYNTHETIC_MYSQL_ADDR: 127.0.0.1:3306
+          BUSINESSDATA_SYNTHETIC_MYSQL_DB: ${{ env.SYNTH_DB }}
+          BUSINESSDATA_SYNTHETIC_MYSQL_RO_USER: ${{ env.SYNTH_RO_USER }}
+          BUSINESSDATA_SYNTHETIC_MYSQL_RO_PASS: ${{ env.SYNTH_RO_PASS }}
+          BUSINESSDATA_SYNTHETIC_MYSQL_ADMIN_USER: ${{ env.SYNTH_ADMIN_USER }}
+          BUSINESSDATA_SYNTHETIC_MYSQL_ADMIN_PASS: ${{ env.SYNTH_ADMIN_PASS }}
+        run: |
+          go test -count=1 -v -timeout=10m ./internal/businessdata/
