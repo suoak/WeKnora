@@ -104,7 +104,6 @@ func TestHardeningAttemptDeadlineDerivedAndCapped(t *testing.T) {
 	exec.Admission = rec2
 	longCtx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
-	before = time.Now()
 	if _, err := exec.Execute(longCtx, executorTestRequest(t)); err != nil {
 		t.Fatalf("execute with long parent: %v", err)
 	}
@@ -252,7 +251,7 @@ func (l *failingLease) MarkTerminating(_ context.Context, queryID string) error 
 	return nil
 }
 
-func (l *failingLease) ConfirmTerminated(_ context.Context, q string, ev TerminationEvidence) error {
+func (l *failingLease) ConfirmTerminated(_ context.Context, _ string, ev TerminationEvidence) error {
 	if l.confirmErr != nil {
 		return l.confirmErr
 	}
@@ -270,10 +269,9 @@ func (l *failingLease) Quarantine(_ context.Context, queryID string, reason stri
 }
 
 type alertRecorder struct {
-	mu     sync.Mutex
-	codes  []Code
-	query  []string
-	closed bool
+	mu    sync.Mutex
+	codes []Code
+	query []string
 }
 
 func (a *alertRecorder) Alert(_ context.Context, queryID string, code Code) {
@@ -465,7 +463,7 @@ func TestHardeningSourceWidePhysicalBudgetAndGenerationCAS(t *testing.T) {
 	if err := prov.publishGeneration(stale); err == nil {
 		t.Fatalf("stale generation publish must fail")
 	}
-	if st, _ := prov.sources[ep.SourceID]; st == nil || st.activeGen != 3 {
+	if st := prov.sources[ep.SourceID]; st == nil || st.activeGen != 3 {
 		t.Fatalf("stale publish overwrote active generation")
 	}
 	// Concurrent probe slots are bounded and count against openLimit.

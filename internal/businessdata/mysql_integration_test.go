@@ -702,18 +702,6 @@ func TestSyntheticMySQLCancelAndThreadObservation(t *testing.T) {
 	_ = holder
 }
 
-// inFlightCancelGate admits and reveals a gate hook; used to cancel only
-// after the fixture confirms the MySQL thread is executing.
-type inFlightCancelGate struct {
-	ticket AdmissionTicket
-}
-
-func (g *inFlightCancelGate) Admit(_ context.Context, req AdmissionRequest) (AdmissionTicket, error) {
-	t := &fakeTicket{id: req.QueryID}
-	g.ticket = t
-	return t, nil
-}
-
 // TestSyntheticMySQLInflightCancelThreadExitAndOrder drives a real in-flight
 // read-only SELECT on the synthetic MySQL, confirms via PROCESSLIST that the
 // target thread is executing (non-Sleep command), cancels the Go context
@@ -819,13 +807,21 @@ func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
 	if admin.processThreadExists(t, targetID) {
 		t.Fatalf("server thread %d still exists after termination", targetID)
 	}
-	// Capacity must not have been returned without confirmed termination.
-	if confirmed == 0 {
-		openPeak, permitPeak := prov.providerPeaks(ep.SourceID)
-		_ = openPeak
-		if permitPeak <= 0 {
-			// peak includes this call's permit; ensure no leak beyond 0.
-		}
+	// Capacity may only be returned with durable confirmation: when the
+	// observer confirmed inactivity the lease row is terminal and the permit
+	// was released; otherwise quarantine retains capacity for recovery.
+	if confirmed == 0 && quarantined == 0 {
+		t.Fatalf("capacity outcome must be confirmed or quarantined")
+	}
+	if confirmed > 0 && len(leases.terminated) != 1 {
+		t.Fatalf("confirmed termination evidence not recorded: %d", len(leases.terminated))
+	}
+	openPeak, permitPeak := prov.providerPeaks(ep.SourceID)
+	if openPeak > DefaultMaxOpenConnections {
+		t.Fatalf("physical open peak %d exceeded %d", openPeak, DefaultMaxOpenConnections)
+	}
+	if permitPeak > DefaultMaxConcurrentQueries {
+		t.Fatalf("execution permit peak %d exceeded %d", permitPeak, DefaultMaxConcurrentQueries)
 	}
 }
 

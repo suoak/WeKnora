@@ -96,11 +96,11 @@ func (p *MySQLSessionProvider) recordOpenLocked(st *mysqlSourceState) {
 }
 
 func (p *MySQLSessionProvider) execOpenCap() int {
-	cap := p.openLimit - p.controlReserve
-	if cap < 1 {
-		cap = 1
+	limit := p.openLimit - p.controlReserve
+	if limit < 1 {
+		limit = 1
 	}
-	return cap
+	return limit
 }
 
 // Open acquires one shared local execution permit, reuses an idle

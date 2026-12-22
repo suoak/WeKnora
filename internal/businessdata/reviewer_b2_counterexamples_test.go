@@ -111,7 +111,7 @@ type independentB2ClosingSession struct {
 }
 
 func (s *independentB2ClosingSession) Close() error {
-	s.fakeSession.closed = true
+	s.closed = true
 	return s.production.Close()
 }
 

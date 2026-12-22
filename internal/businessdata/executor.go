@@ -568,7 +568,7 @@ func (x *Executor) handleTermination(
 	if err := x.Leases.MarkTerminating(short, queryID); err != nil {
 		out.Failed = true
 		x.alert(queryID, CodeAuditUnavailable)
-		x.quarantine(queryID, cause, &out, "mark")
+		x.quarantine(queryID, cause, &out)
 		return out
 	}
 	out.Marked = true
@@ -577,14 +577,14 @@ func (x *Executor) handleTermination(
 	if obsErr != nil {
 		out.Failed = true
 		x.alert(queryID, CodeSourceUnavailable)
-		x.quarantine(queryID, cause, &out, "observe")
+		x.quarantine(queryID, cause, &out)
 		return out
 	}
 	out.Observed = true
 	out.Inactive = !observed
 	if observed {
 		// Still active: not terminated; retain capacity and quarantine.
-		x.quarantine(queryID, cause, &out, "active")
+		x.quarantine(queryID, cause, &out)
 		return out
 	}
 	// 3. Confirm via CAS with positive inactivity evidence.
@@ -597,7 +597,7 @@ func (x *Executor) handleTermination(
 	if err := x.Leases.ConfirmTerminated(short, queryID, evidence); err != nil {
 		out.Failed = true
 		x.alert(queryID, CodeAuditUnavailable)
-		x.quarantine(queryID, cause, &out, "confirm")
+		x.quarantine(queryID, cause, &out)
 		return out
 	}
 	out.Confirmed = true
@@ -606,7 +606,7 @@ func (x *Executor) handleTermination(
 
 // quarantine attempts a bounded quarantine write and records its outcome.
 // Failure to quarantine still retains capacity and emits a fixed-code alert.
-func (x *Executor) quarantine(queryID string, cause Code, out *TerminationOutcome, phase string) {
+func (x *Executor) quarantine(queryID string, cause Code, out *TerminationOutcome) {
 	short, cancel := shortContext()
 	defer cancel()
 	if err := x.Leases.Quarantine(short, queryID, string(cause)); err != nil {
