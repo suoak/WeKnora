@@ -682,6 +682,8 @@ func PersonalKBReasonMessage(reason assetlifecycle.PersonalKBReason) string {
 		return "知识库中存在正在删除的文档，请稍后重试"
 	case assetlifecycle.KBReasonLifecycleConflict:
 		return "知识库中的部分文档生命周期正在变化，请刷新后重试"
+	case assetlifecycle.KBReasonDocumentNotRecoverable:
+		return "该知识库包含尚未解析完成、解析失败或仍有待处理任务的文档，无法保证整库可恢复，请先完成这些文档的解析后重试"
 	default:
 		return "该知识库未满足个人知识库回收条件，已保护知识资产"
 	}
@@ -785,7 +787,8 @@ func (s *AssetLifecycleService) PersonalKBRecycleHint(
 				assetlifecycle.KBReasonOrganizationWorkspace, assetlifecycle.KBReasonSharedKBOrAgent,
 				assetlifecycle.KBReasonPublishedOrPolicyBound, assetlifecycle.KBReasonManagedOrProtectedSource,
 				assetlifecycle.KBReasonCoreProtectedOrOtherOwner, assetlifecycle.KBReasonDocumentLimitExceeded,
-				assetlifecycle.KBReasonDeletingInProgress, assetlifecycle.KBReasonLifecycleConflict:
+				assetlifecycle.KBReasonDeletingInProgress, assetlifecycle.KBReasonLifecycleConflict,
+				assetlifecycle.KBReasonDocumentNotRecoverable:
 				return false, 0, nil
 			}
 		}
@@ -889,7 +892,7 @@ func (s *AssetLifecycleService) PersonalKBRestore(
 	restoreActor := principal.ID
 	restoreAdmin := false
 	if adminID, ok, adminErr := livePersonalKBRestoreAdmin(
-		ctx, s.db.WithContext(ctx)); adminErr == nil && ok && adminID == principal.ID {
+		ctx, s.db.WithContext(ctx), false); adminErr == nil && ok && adminID == principal.ID {
 		restoreAdmin = true
 	}
 	alreadyRestored := false
@@ -1470,7 +1473,7 @@ func (s *AssetLifecycleService) writePersonalKBAudit(
 	recordID string, count int, operation string,
 ) error {
 	actorRole := string(types.TenantRoleOwner)
-	if adminID, ok, _ := livePersonalKBRestoreAdmin(ctx, tx); ok && adminID == actor {
+	if adminID, ok, _ := livePersonalKBRestoreAdmin(ctx, tx, false); ok && adminID == actor {
 		actorRole = "system_admin"
 	}
 	details, _ := json.Marshal(map[string]any{

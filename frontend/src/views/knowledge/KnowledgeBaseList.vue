@@ -17,6 +17,10 @@
         <KnowledgeFilterBar v-model:query="keyword" v-model:access="kbAccessFilter" v-model:status="kbStatusFilter"
           v-model:sort="kbSort" :access-options="kbAccessOptions" :status-options="kbStatusOptions" />
         <div class="kb-list-create-actions">
+        <t-button variant="outline" class="kb-recycle-entry-btn" style="--wails-draggable: no-drag"
+          @click="router.push('/platform/knowledge-assets')">
+          <template #icon><t-icon name="delete" /></template>{{ $t('assets.recycle') }}
+        </t-button>
         <t-button v-if="authStore.hasRole('contributor')" variant="outline" style="--wails-draggable: no-drag" @click="feishuImportVisible = true">导入飞书文档</t-button>
         <t-button v-if="authStore.hasRole('contributor')" theme="primary" class="kb-create-btn header-create-btn"
           data-guide="kb-list-create" style="--wails-draggable: no-drag" @click="handleCreateKnowledgeBase">

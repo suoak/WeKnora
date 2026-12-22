@@ -18,7 +18,7 @@ test('maps every fixed backend reason to localized friendly text without technic
     'not_personal_home', 'not_sole_personal_owner', 'ambiguous_home_ownership', 'not_kb_creator',
     'other_private_owner', 'unsupported_kb_type', 'organization_workspace', 'shared_kb_or_agent',
     'published_or_policy_bound', 'managed_or_protected_source', 'core_protected_or_other_owner',
-    'document_limit_exceeded', 'deleting_in_progress', 'lifecycle_conflict', 'restore_window_denied',
+    'document_limit_exceeded', 'deleting_in_progress', 'lifecycle_conflict', 'document_not_recoverable', 'restore_window_denied',
     'restoring_incomplete', 'incomplete_manifest', 'rebuild_required', 'conflict', 'protected_container',
     'document_batch_restricted', 'clear_contents_unavailable',
   ]

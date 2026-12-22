@@ -446,6 +446,7 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 		FilePath     string
 		FileHash     string
 		ParseStatus  string
+		PendingTasks int
 		EnableStatus string
 		Metadata     types.JSON
 		Channel      string
@@ -453,7 +454,8 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 	// Raw SQL deliberately bypasses the read-visibility GORM plugin: this is an
 	// administrative qualification read over retained rows, and every lifecycle
 	// or parse status must be observed rather than filtered out as invisible.
-	docSQL := "SELECT id,updated_at,file_path,file_hash,parse_status,enable_status,metadata,channel " +
+	docSQL := "SELECT id,updated_at,file_path,file_hash,parse_status,pending_subtasks_count AS pending_tasks," +
+		"enable_status,metadata,channel " +
 		"FROM knowledges WHERE tenant_id=? AND knowledge_base_id=? AND deleted_at IS NULL ORDER BY id"
 	if lock && tx.Name() == "postgres" {
 		docSQL += " FOR UPDATE"
@@ -504,6 +506,12 @@ func (s *AssetLifecycleService) qualifyPersonalKBOwner(
 		}
 		if row.ParseStatus == types.ParseStatusDeleting {
 			return nil, personalKBErr(assetlifecycle.KBReasonDeletingInProgress)
+		}
+		// The immutable container recovery snapshot restores only documents that
+		// completed parsing with no pending subtasks. Reject non-restorable rows
+		// before any deletion commits so a retained container can always restore.
+		if row.ParseStatus != types.ParseStatusCompleted || row.PendingTasks != 0 {
+			return nil, personalKBErr(assetlifecycle.KBReasonDocumentNotRecoverable)
 		}
 		life, exists := lifecycleState[row.ID]
 		if exists && (life.State == "" || life.State != string(assetlifecycle.Active)) {
@@ -613,7 +621,7 @@ func (s *AssetLifecycleService) qualifyPersonalKB(
 
 // liveSystemAdmin verifies a real active system administrator, never an API
 // key synthetic principal, for the enterprise restore window.
-func livePersonalKBRestoreAdmin(ctx context.Context, tx *gorm.DB) (string, bool, error) {
+func livePersonalKBRestoreAdmin(ctx context.Context, tx *gorm.DB, lock bool) (string, bool, error) {
 	principal, ok := types.PrincipalFromContext(ctx)
 	caller := types.CallerFromContext(ctx)
 	if !ok || principal.Type != types.PrincipalWebUser || principal.ID == "" ||
@@ -628,8 +636,12 @@ func livePersonalKBRestoreAdmin(ctx context.Context, tx *gorm.DB) (string, bool,
 		IsActive      bool
 		IsSystemAdmin bool
 	}
-	if err := tx.Table("users").Select("id,is_active,is_system_admin").
-		Where("id=? AND deleted_at IS NULL", principal.ID).Take(&user).Error; err != nil {
+	userQuery := tx.Table("users").Select("id,is_active,is_system_admin").
+		Where("id=? AND deleted_at IS NULL", principal.ID)
+	if lock && tx.Name() == "postgres" {
+		userQuery = userQuery.Clauses(clause.Locking{Strength: "SHARE"})
+	}
+	if err := userQuery.Take(&user).Error; err != nil {
 		return "", false, access.ErrForbidden
 	}
 	return user.ID, user.IsActive && user.IsSystemAdmin, nil

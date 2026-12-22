@@ -6,6 +6,8 @@ INSERT INTO kb_personal_recovery_rollback_guard(safe)
 DROP TRIGGER kb_personal_guard_tenant_members_insert;
 DROP TRIGGER kb_personal_guard_tenant_invitations_insert;
 DROP TRIGGER kb_personal_guard_api_key_kb_scopes_insert;
+DROP TRIGGER kb_personal_guard_document_parent_move;
+DROP TRIGGER kb_personal_guard_document_insert;
 DROP TRIGGER kb_personal_guard_custom_agents_insert;
 DROP TRIGGER kb_personal_guard_custom_agents_update;
 DROP TRIGGER kb_personal_guard_mcp_endpoints_insert;

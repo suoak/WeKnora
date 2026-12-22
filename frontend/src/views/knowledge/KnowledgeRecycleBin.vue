@@ -107,6 +107,8 @@
           </table>
         </div>
       </t-loading>
+      <t-pagination v-model="personalPage" v-model:page-size="personalPageSize" :total="personalTotal"
+        :page-size-options="[20, 50, 100]" :disabled="personalRestoring" @change="loadPersonalRecovery" />
       <p class="muted">{{ t('assets.personalContainerRestoreHelp') }}</p>
     </t-card>
 
@@ -160,6 +162,9 @@ const restorable = computed(() => items.value.filter(entry => entry.can_restore)
 const selectedEntries = computed(() => items.value.filter(entry => entry.can_restore && selected.value.has(entry.id)))
 const allSelected = computed(() => restorable.value.length > 0 && restorable.value.every(entry => selected.value.has(entry.id)))
 const personalItems = ref<PersonalKBRecoveryEntry[]>([])
+const personalPage = ref(1)
+const personalPageSize = ref(20)
+const personalTotal = ref(0)
 const personalLoading = ref(false)
 const personalRestoring = ref(false)
 const personalError = ref('')
@@ -167,18 +172,24 @@ const personalRestoreDialog = ref(false)
 const personalPending = ref<PersonalKBRecoveryEntry | null>(null)
 let personalOperationID = ''
 let generation = 0
+let personalGeneration = 0
 
 async function loadPersonalRecovery() {
+  const current = ++personalGeneration
   personalLoading.value = true
   personalError.value = ''
   try {
-    const response = await listPersonalKBRecovery({ page: 1, page_size: 100 })
+    const response = await listPersonalKBRecovery({ page: personalPage.value, page_size: personalPageSize.value })
+    if (current !== personalGeneration) return
     personalItems.value = response.data?.items || []
+    personalTotal.value = response.data?.total || 0
   } catch (e: any) {
+    if (current !== personalGeneration) return
     personalItems.value = []
+    personalTotal.value = 0
     personalError.value = knowledgeAssetErrorMessage(e, t('assets.failed'), t)
   } finally {
-    personalLoading.value = false
+    if (current === personalGeneration) personalLoading.value = false
   }
 }
 function confirmPersonalRestore(entry: PersonalKBRecoveryEntry) {
@@ -260,6 +271,12 @@ watch([scope, () => auth.effectiveTenantId, () => auth.currentTenantRole, () => 
   total.value = 0
   pending.value = []
   restoreDialog.value = false
+  personalPage.value = 1
+  personalItems.value = []
+  personalTotal.value = 0
+  personalPending.value = null
+  personalRestoreDialog.value = false
+  personalError.value = ''
   void load()
   void loadPersonalRecovery()
 }, { immediate: true })

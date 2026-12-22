@@ -15,6 +15,7 @@ const REASON_KEYS: Record<string, string> = {
   document_limit_exceeded: 'personalReasonDocumentLimitExceeded',
   deleting_in_progress: 'personalReasonDeletingInProgress',
   lifecycle_conflict: 'personalReasonLifecycleConflict',
+  document_not_recoverable: 'personalReasonDocumentNotRecoverable',
   restore_window_denied: 'personalReasonRestoreWindowDenied',
   restoring_incomplete: 'personalReasonRestoringIncomplete',
   incomplete_manifest: 'personalReasonIncompleteManifest',
@@ -62,6 +63,7 @@ export function knowledgeAssetErrorMessage(
     case 'document_limit_exceeded': return t('assets.personalReasonDocumentLimitExceeded', params)
     case 'deleting_in_progress': return t('assets.personalReasonDeletingInProgress', params)
     case 'lifecycle_conflict': return t('assets.personalReasonLifecycleConflict', params)
+    case 'document_not_recoverable': return t('assets.personalReasonDocumentNotRecoverable', params)
     case 'restore_window_denied': return t('assets.personalReasonRestoreWindowDenied', params)
     case 'restoring_incomplete': return t('assets.personalReasonRestoringIncomplete', params)
     case 'incomplete_manifest': return t('assets.personalReasonIncompleteManifest', params)

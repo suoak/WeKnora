@@ -363,7 +363,11 @@ func personalKBRestoreAuthority(
 		}
 		return nil
 	case assetlifecycle.AdminWindow:
-		adminID, ok, err := livePersonalKBRestoreAdmin(ctx, tx)
+		// Lock the acting system administrator's live authority row for the
+		// whole transaction; a concurrent revocation must serialize with, and
+		// win over, publication. The original owner is locked below in the same
+		// owner-before-admin order used by every restore phase.
+		adminID, ok, err := livePersonalKBRestoreAdmin(ctx, tx, true)
 		if err != nil {
 			return err
 		}

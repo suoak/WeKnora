@@ -295,3 +295,14 @@ CREATE TRIGGER kb_personal_guard_embed_channels_update BEFORE UPDATE ON embed_ch
  WHEN EXISTS(SELECT 1 FROM knowledge_base_trash_records r WHERE r.restored_at IS NULL
   AND r.tenant_id IN (OLD.tenant_id,NEW.tenant_id))
  BEGIN SELECT RAISE(ABORT,'personal KB recovery relation guard'); END;
+CREATE TRIGGER kb_personal_guard_document_insert BEFORE INSERT ON knowledges
+ WHEN EXISTS(SELECT 1 FROM knowledge_base_trash_records r WHERE r.restored_at IS NULL
+  AND r.tenant_id=NEW.tenant_id AND r.knowledge_base_id=NEW.knowledge_base_id)
+ BEGIN SELECT RAISE(ABORT,'personal KB container is retained or restoring'); END;
+CREATE TRIGGER kb_personal_guard_document_parent_move BEFORE UPDATE OF tenant_id,knowledge_base_id ON knowledges
+ WHEN (NEW.knowledge_base_id IS NOT OLD.knowledge_base_id OR NEW.tenant_id IS NOT OLD.tenant_id)
+  AND (EXISTS(SELECT 1 FROM knowledge_base_trash_records r WHERE r.restored_at IS NULL
+    AND r.tenant_id=NEW.tenant_id AND r.knowledge_base_id=NEW.knowledge_base_id)
+   OR EXISTS(SELECT 1 FROM knowledge_base_trash_records r WHERE r.restored_at IS NULL
+    AND r.tenant_id=OLD.tenant_id AND r.knowledge_base_id=OLD.knowledge_base_id))
+ BEGIN SELECT RAISE(ABORT,'personal KB container is retained or restoring'); END;

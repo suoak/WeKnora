@@ -28,6 +28,9 @@ const (
 	KBReasonDocumentLimitExceeded     PersonalKBReason = "document_limit_exceeded"
 	KBReasonDeletingInProgress        PersonalKBReason = "deleting_in_progress"
 	KBReasonLifecycleConflict         PersonalKBReason = "lifecycle_conflict"
+	// KBReasonDocumentNotRecoverable rejects documents whose parse status or
+	// pending subtasks cannot satisfy the immutable recovery snapshot contract.
+	KBReasonDocumentNotRecoverable PersonalKBReason = "document_not_recoverable"
 )
 
 // ErrPersonalKBQualification carries the exact server-derived rejection reason.

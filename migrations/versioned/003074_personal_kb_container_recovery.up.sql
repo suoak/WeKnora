@@ -125,6 +125,12 @@ CREATE TABLE knowledge_base_recovery_attempts (
 );
 CREATE INDEX idx_kb_recovery_attempts_record
  ON knowledge_base_recovery_attempts(tenant_id,base_trash_record_id,created_at);
+CREATE FUNCTION protect_personal_kb_recovery_attempt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ RAISE EXCEPTION 'personal KB recovery attempt evidence is immutable';
+END $$;
+CREATE TRIGGER knowledge_base_recovery_attempt_guard BEFORE UPDATE OR DELETE ON knowledge_base_recovery_attempts
+ FOR EACH ROW EXECUTE FUNCTION protect_personal_kb_recovery_attempt();
 
 CREATE FUNCTION protect_personal_kb_relation() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
@@ -243,3 +249,79 @@ CREATE TRIGGER kb_personal_guard_mcp_endpoints BEFORE INSERT OR UPDATE ON mcp_en
  FOR EACH ROW EXECUTE FUNCTION protect_personal_kb_relation();
 CREATE TRIGGER kb_personal_guard_embed_channels BEFORE INSERT OR UPDATE ON embed_channels
  FOR EACH ROW EXECUTE FUNCTION protect_personal_kb_relation();
+
+-- Ordinary document creation and cross-KB moves must participate in the same
+-- parent lock as whole-container trash/restore: the trash transaction holds a
+-- FOR UPDATE row lock on knowledge_bases while it fixes the manifest and
+-- soft-deletes the container. This trigger takes the matching FOR SHARE lock
+-- on the parent row(s), ordered by id for moves, then rechecks the retained
+-- container record. A retained or restoring personal container never admits a
+-- new active child row, and a concurrent create either commits before the
+-- trash qualification (so trash must fail closed) or waits and is rejected.
+CREATE FUNCTION protect_personal_kb_document_insert() RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE locked_id TEXT; locked_deleted TIMESTAMPTZ;
+BEGIN
+ -- FOR SHARE waits for any in-flight container trash/restore transaction that
+ -- holds the parent row FOR UPDATE, and EvalPlanQual returns the committed row
+ -- version after the wait. A container that committed while we waited has
+ -- deleted_at set, so the stale statement snapshot cannot admit a late insert.
+ SELECT id,deleted_at INTO locked_id,locked_deleted FROM knowledge_bases
+  WHERE id=NEW.knowledge_base_id AND tenant_id=NEW.tenant_id FOR SHARE;
+ IF locked_id IS NULL THEN
+  RETURN NEW;
+ END IF;
+ IF locked_deleted IS NOT NULL THEN
+  RAISE EXCEPTION 'personal KB container is retained or restoring' USING ERRCODE='23514';
+ END IF;
+ IF EXISTS(SELECT 1 FROM knowledge_base_trash_records tr
+  WHERE tr.tenant_id=NEW.tenant_id AND tr.knowledge_base_id=NEW.knowledge_base_id
+   AND tr.restored_at IS NULL) THEN
+  RAISE EXCEPTION 'personal KB container is retained or restoring' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $;
+CREATE TRIGGER kb_personal_guard_document_insert BEFORE INSERT ON knowledges
+ FOR EACH ROW EXECUTE FUNCTION protect_personal_kb_document_insert();
+CREATE FUNCTION protect_personal_kb_document_parent_move() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE first_id TEXT; second_id TEXT; locked_id TEXT; locked_deleted TIMESTAMPTZ;
+BEGIN
+ IF NEW.knowledge_base_id IS NOT DISTINCT FROM OLD.knowledge_base_id AND
+  NEW.tenant_id IS NOT DISTINCT FROM OLD.tenant_id THEN
+  RETURN NEW;
+ END IF;
+ -- Lock both parent rows in deterministic id order to avoid deadlocks between
+ -- concurrent moves and container trash/restore. Source and destination both
+ -- must remain live; EvalPlanQual yields committed versions after any wait.
+ IF OLD.knowledge_base_id < NEW.knowledge_base_id THEN
+  first_id:=OLD.knowledge_base_id; second_id:=NEW.knowledge_base_id;
+ ELSE
+  first_id:=NEW.knowledge_base_id; second_id:=OLD.knowledge_base_id;
+ END IF;
+ SELECT id,deleted_at INTO locked_id,locked_deleted FROM knowledge_bases
+  WHERE id=first_id AND tenant_id=OLD.tenant_id FOR SHARE;
+ IF NOT FOUND THEN
+  SELECT id,deleted_at INTO locked_id,locked_deleted FROM knowledge_bases
+   WHERE id=first_id AND tenant_id=NEW.tenant_id FOR SHARE;
+ END IF;
+ IF locked_deleted IS NOT NULL THEN
+  RAISE EXCEPTION 'personal KB container is retained or restoring' USING ERRCODE='23514';
+ END IF;
+ SELECT id,deleted_at INTO locked_id,locked_deleted FROM knowledge_bases
+  WHERE id=second_id AND tenant_id=OLD.tenant_id FOR SHARE;
+ IF NOT FOUND THEN
+  SELECT id,deleted_at INTO locked_id,locked_deleted FROM knowledge_bases
+   WHERE id=second_id AND tenant_id=NEW.tenant_id FOR SHARE;
+ END IF;
+ IF locked_deleted IS NOT NULL THEN
+  RAISE EXCEPTION 'personal KB container is retained or restoring' USING ERRCODE='23514';
+ END IF;
+ IF EXISTS(SELECT 1 FROM knowledge_base_trash_records tr
+  WHERE tr.restored_at IS NULL AND
+   ((tr.tenant_id=OLD.tenant_id AND tr.knowledge_base_id=OLD.knowledge_base_id) OR
+    (tr.tenant_id=NEW.tenant_id AND tr.knowledge_base_id=NEW.knowledge_base_id))) THEN
+  RAISE EXCEPTION 'personal KB container is retained or restoring' USING ERRCODE='23514';
+ END IF;
+ RETURN NEW;
+END $;
+CREATE TRIGGER kb_personal_guard_document_parent_move BEFORE UPDATE OF tenant_id,knowledge_base_id ON knowledges
+ FOR EACH ROW EXECUTE FUNCTION protect_personal_kb_document_parent_move();
