@@ -670,7 +670,7 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 	// read-only recursive CTE actually runs long enough to hit the 100ms
 	// MAX_EXECUTION_TIME; no writes to data occur.
 	if err := execWithDriver(context.Background(), raw.pooled.conn,
-		"SET SESSION cte_max_recursion_depth = 100000000"); err != nil {
+		"SET SESSION cte_max_recursion_depth = 1200000000"); err != nil {
 		_ = sess.Close()
 		t.Fatalf("set cte depth failed: %s", errCodeOnly(err))
 	}
@@ -678,7 +678,7 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 	// Recursive CTE counting to a large bound is a read-only deterministic
 	// heavy statement terminated by MAX_EXECUTION_TIME on the server.
 	rows, err := queryWithDriver(context.Background(), raw.pooled.conn,
-		"WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000000) "+
+		"WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1000000000) "+
 			"SELECT COUNT(*) FROM seq", nil)
 	if err == nil {
 		dest := make([]driver.Value, 1)
