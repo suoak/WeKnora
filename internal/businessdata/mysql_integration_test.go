@@ -549,9 +549,12 @@ func TestSyntheticMySQLReadOnlyEnforced(t *testing.T) {
 	}
 	dest := make([]driver.Value, 1)
 	if err := rows.Next(dest); err != nil {
+		_ = rows.Close()
 		t.Fatalf("read-only readback failed: %v", err)
 	}
-	rows.Close()
+	if err := rows.Close(); err != nil {
+		t.Fatalf("read-only readback close failed: %v", errCodeOnly(err))
+	}
 	if v, ok := dest[0].(int64); !ok || v != 1 {
 		t.Fatalf("read_only not 1: %#v", dest[0])
 	}

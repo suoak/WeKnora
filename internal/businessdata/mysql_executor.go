@@ -51,7 +51,6 @@ type MySQLSessionProvider struct {
 
 type mysqlSourceState struct {
 	endpoint  SourceEndpoint
-	secret    SecretMaterial // never logged or returned
 	activeGen int64
 	idle      []*mysqlPooledConn
 	open      int
