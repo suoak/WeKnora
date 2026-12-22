@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 // disable source guards, and use a strict context with no HTTP local-source flag.
 func TestWebPortalFirstIndexStrictPostgresBodyRetrieval(t *testing.T) {
 	f, attempt := exactSourceFixture(t, false)
+	prepareWebPersonalSearchCatalog(t, f)
 	id := attempt.LogicalKnowledgeID
 	pool, err := f.db.DB()
 	require.NoError(t, err)
@@ -35,15 +37,8 @@ ADD COLUMN dimension int NOT NULL, ADD COLUMN embedding public.halfvec, ADD COLU
 ADD CONSTRAINT first_index_source_unique UNIQUE(source_id,source_type)`,
 		`CREATE INDEX first_index_web_bm25 ON embeddings USING bm25(id,knowledge_base_id,content,knowledge_id,chunk_id)
 WITH(key_field='id')`,
-		`CREATE TABLE knowledge_access_policies
-(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
-		`CREATE TABLE kb_publication_policies
-(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
-		`CREATE TABLE enterprise_space_policies
-(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
-		`CREATE TABLE tenant_portal_configs(tenant_id bigint,status text)`,
-		`INSERT INTO tenant_portal_configs VALUES(1,'published')`,
 		`INSERT INTO tenants(id,status) VALUES(2,'active')`,
+		`UPDATE users SET tenant_id=2 WHERE id='B'`,
 		`DELETE FROM tenant_members WHERE user_id='B'`,
 		`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',2,'viewer','active')`,
 	} {
@@ -74,9 +69,10 @@ knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'
 		Scope: personalIndexReceiptScope, ScopeID: id,
 		DedupKey: "index-" + attempt.ID, Op: "verified", Payload: payload,
 	}).Error)
-	viewer := types.WithPrincipal(f.userContext("B"), types.Principal{Type: types.PrincipalWebUser, ID: "B"})
+	viewer := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "B"})
 	viewer = types.WithCaller(viewer, types.Caller{UserID: "B", TenantID: 2, Role: types.TenantRoleViewer})
 	viewer = types.WithExecutionTenant(viewer, 2)
+	require.Nil(t, viewer.Value(types.KBGrantsContextKey), "no inherited membership or KB capability")
 	var sourceMemberships int64
 	require.NoError(
 		t,
@@ -119,6 +115,24 @@ knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'
 		}
 		require.Equal(t, 1, count, "strict native first-index path must retrieve the original body")
 	}
+	model := &types.Model{
+		ID: "web-fixture-embedding", TenantID: 1,
+		Type: types.ModelTypeEmbedding, Status: types.ModelStatusActive,
+	}
+	model.Parameters.EmbeddingParameters.Dimension = 3
+	combined := actualWebPersonalSearchService(t, f, webPersonalQueryModels{
+		model: model, query: webPersonalQueryVector{vector: []float32{1, 0, 0}},
+	})
+	combinedResult, err := combined.Search(viewer, WebDocumentSearchRequest{
+		Query: "needle", Scope: "current_kb", KBID: "kb", Limit: 10,
+	})
+	require.NoError(t, err)
+	require.Len(t, combinedResult.Documents, 1)
+	require.Equal(t, id, combinedResult.Documents[0].DocumentID)
+	require.Contains(t, combinedResult.Documents[0].Snippet, "needle")
+	preview, err := combined.PreviewAt(viewer, id, chunk.ID)
+	require.NoError(t, err)
+	require.NotEmpty(t, preview.Chunks)
 	file, _, err := f.ks.GetKnowledgeFile(read, id)
 	require.ErrorIs(t, err, types.ErrExactDocumentScope)
 	require.Nil(t, file)

@@ -21,10 +21,12 @@ import (
 func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 	exerciseNativeResumeWithFormat(t, false, false, nil, nativeResumeFormatOptions{
 		Format: "docx", ReturnAfterPublication: true,
+		ConfigureFixture: func(f *personalRecoveryFixture) { prepareWebPersonalSearchCatalog(t, f) },
 		AssertPublished: func(f *personalRecoveryFixture, proof *personalExactDocument,
 			receipt types.PersonalExactReceipt,
 		) {
 			require.NoError(t, f.db.Exec("INSERT INTO tenants(id,status) VALUES(2,'active')").Error)
+			require.NoError(t, f.db.Exec("UPDATE users SET tenant_id=2 WHERE id='B'").Error)
 			require.NoError(t, f.db.Exec("DELETE FROM tenant_members WHERE user_id='B'").Error)
 			require.NoError(
 				t,
@@ -49,27 +51,6 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.NotEmpty(t, chunks)
-			// The source fixture deliberately has no enterprise publication tables.
-			// Add their actual candidate-policy columns, without changing any
-			// existing source/receipt/manifest guard or the parsed file itself.
-			for _, ddl := range []string{
-				`CREATE TABLE IF NOT EXISTS knowledge_access_policies
-(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
-				`CREATE TABLE IF NOT EXISTS kb_publication_policies
-(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
-				`CREATE TABLE IF NOT EXISTS enterprise_space_policies
-(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
-				`CREATE TABLE IF NOT EXISTS tenant_portal_configs
-(tenant_id bigint,status text,display_name text,created_by text,updated_by text)`,
-			} {
-				require.NoError(t, f.db.Exec(ddl).Error)
-			}
-			require.NoError(
-				t,
-				f.db.Exec(`INSERT INTO tenant_portal_configs(tenant_id,status,display_name,created_by,updated_by)
-SELECT ?,'published','Native proof','A','A' WHERE NOT EXISTS(SELECT 1 FROM tenant_portal_configs WHERE tenant_id=?)`,
-					proof.tenant, proof.tenant).Error,
-			)
 			require.False(
 				t,
 				types.LocalSourceContentRead(read),
@@ -87,7 +68,8 @@ SELECT ?,'published','Native proof','A','A' WHERE NOT EXISTS(SELECT 1 FROM tenan
 				types.PostgresRetrieverEngineType)
 			for _, mode := range []types.RetrieverType{types.KeywordsRetrieverType, types.VectorRetrieverType} {
 				groups, err := engine.Retrieve(read, types.RetrieveParams{
-					Query: words[0], Embedding: vector, KnowledgeBaseIDs: []string{proof.kb}, KnowledgeIDs: []string{proof.knowledge},
+					Query: words[0], Embedding: vector,
+					KnowledgeBaseIDs: []string{proof.kb}, KnowledgeIDs: []string{proof.knowledge},
 					TopK: 4, RetrieverType: mode,
 				})
 				require.NoError(t, err)
@@ -102,6 +84,18 @@ SELECT ?,'published','Native proof','A','A' WHERE NOT EXISTS(SELECT 1 FROM tenan
 				require.Positive(t, hits, "strict native exact publication must return canonical text through hybrid")
 			}
 
+			combined := actualWebPersonalSearchService(t, f, f.ks.modelService)
+			combinedResult, err := combined.Search(
+				viewer,
+				WebDocumentSearchRequest{Query: words[0], Scope: "current_kb", KBID: proof.kb, Limit: 10},
+			)
+			require.NoError(t, err)
+			require.NotEmpty(t, combinedResult.Documents)
+			require.Equal(t, proof.knowledge, combinedResult.Documents[0].DocumentID)
+			require.NotEmpty(t, combinedResult.Documents[0].Snippet)
+			preview, err := combined.PreviewAt(viewer, proof.knowledge, chunks[0].ID)
+			require.NoError(t, err)
+			require.NotEmpty(t, preview.Chunks)
 			file, _, err := f.ks.GetKnowledgeFile(read, proof.knowledge)
 			require.ErrorIs(t, err, types.ErrExactDocumentScope)
 			require.Nil(t, file)
