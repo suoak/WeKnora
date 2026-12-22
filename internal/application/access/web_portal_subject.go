@@ -3,67 +3,15 @@ package access
 import (
 	"context"
 	"reflect"
-	"slices"
 
 	"github.com/Tencent/WeKnora/internal/types"
 )
-
-// Credential admission is already proved by the sealed member/share target.
-// Restricted documents still consume the original reviewed subject/version
-// evaluator. This base grants no membership, public access, file or write right.
-type webTextRestrictedBase struct {
-	target   *WebTextTarget
-	document string
-}
-
-type webExactSubjectStore struct {
-	DocumentPolicyStore
-	snapshot *types.EnterpriseReadSnapshot
-	subjects map[types.DocumentOperation]*types.DocumentSubjectGrant
-}
 
 // WebDocumentReadFacts holds one transaction's exact document/policy/version
 // and read/search subject facts. It is not a complete aggregate or a grant.
 type WebDocumentReadFacts struct {
 	Snapshot *types.EnterpriseReadSnapshot
 	Subjects map[types.DocumentOperation]*types.DocumentSubjectGrant
-}
-
-func (s webExactSubjectStore) LoadDocumentSubjectGrant(_ context.Context, document, user string,
-	operation types.DocumentOperation,
-) (*types.DocumentSubjectGrant, error) {
-	if s.snapshot == nil || user != s.snapshot.UserID || len(s.snapshot.Documents) != 1 ||
-		s.snapshot.Documents[0].ID != document {
-		return nil, ErrForbidden
-	}
-	return s.subjects[operation], nil
-}
-
-func (s webExactSubjectStore) LoadDocumentReadSnapshot(_ context.Context, user string, key uint64,
-	kb string,
-) (*types.EnterpriseReadSnapshot, error) {
-	if s.snapshot == nil || key != 0 || user != s.snapshot.UserID || kb != s.snapshot.KBID {
-		return nil, ErrForbidden
-	}
-	return s.snapshot, nil
-}
-
-func (b *webTextRestrictedBase) CheckDocumentReadBase(ctx context.Context, tenant uint64, kb string,
-	operation types.DocumentOperation, public bool,
-) error {
-	if b == nil || b.target == nil || public || operation != types.DocumentRead && operation != types.DocumentSearch ||
-		b.target.public != nil || b.target.descriptor.TenantID != tenant || b.target.descriptor.ID != kb {
-		return ErrForbidden
-	}
-	selection, err := b.target.Documents(ctx)
-	if err != nil {
-		return err
-	}
-	if selection.Mode == WebDocumentsNone ||
-		selection.Mode == WebDocumentsSelected && !slices.Contains(selection.IDs, b.document) {
-		return ErrForbidden
-	}
-	return nil
 }
 
 func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error {
@@ -102,12 +50,8 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 			return ErrForbidden
 		}
 		if !reflect.DeepEqual(state.EnterprisePolicy, types.EnterprisePolicy{}) {
-			store := webExactSubjectStore{DocumentPolicyStore: t.store, snapshot: snapshot, subjects: facts.Subjects}
-			reader := NewDocumentReader(true, store, &webTextRestrictedBase{target: t, document: document}, nil)
-			for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
-				if _, err := reader.Authorize(ctx, t.descriptor.ID, document, operation); err != nil {
-					return err
-				}
+			if err := webReviewedTextDocument(state, user, facts.Subjects); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -134,4 +78,35 @@ func webSubjectPolicySupported(policy types.EnterprisePolicy) bool {
 	default:
 		return false
 	}
+}
+
+// This Web-only evaluator preserves reviewed version and subject semantics
+// while allowing persisted canonical URL and parsed personal source types.
+// It issues no source identity: the separate parsed source verifier is still
+// required before repository body reads and again at output.
+func webReviewedTextDocument(d types.EnterpriseDocumentState, user string,
+	subjects map[types.DocumentOperation]*types.DocumentSubjectGrant,
+) error {
+	if !webSubjectPolicySupported(d.EnterprisePolicy) || d.CurrentVersion == "" ||
+		d.CurrentVersion != d.ResourceVersion || d.Revision <= 0 || d.ReviewedBy == nil ||
+		*d.ReviewedBy == d.ProposedBy || d.ReviewedAt == nil || d.ProposedBy == "" ||
+		d.ParseStatus != types.ParseStatusCompleted || d.EnableStatus != "enabled" {
+		return ErrForbidden
+	}
+	if d.Type != "file" && d.Type != types.KnowledgeTypeManual && d.Type != "url" && d.Type != "file_url" {
+		return ErrForbidden
+	}
+	if d.Channel != "web" && d.Channel != "api" && d.Channel != "feishu_personal" {
+		return ErrForbidden
+	}
+	if d.Policy == types.EnterprisePolicyRestricted || d.Policy == types.EnterprisePolicyMCPBlocked {
+		for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
+			grant := subjects[operation]
+			if grant == nil || grant.KnowledgeID != d.ID || grant.UserID != user || grant.Operation != operation ||
+				grant.State != "approved" || grant.Revision <= 0 || grant.ResourceVersion != d.CurrentVersion {
+				return ErrForbidden
+			}
+		}
+	}
+	return nil
 }
