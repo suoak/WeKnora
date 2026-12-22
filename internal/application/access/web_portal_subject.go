@@ -44,16 +44,18 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 		return err
 	}
 	if snapshot == nil || !snapshot.UserActive || snapshot.UserID != user || !snapshot.TenantActive ||
-		snapshot.TenantID != t.descriptor.TenantID || snapshot.KBID != t.descriptor.ID || snapshot.KBTemporary {
+		snapshot.TenantID != t.descriptor.TenantID || snapshot.KBID != t.descriptor.ID || snapshot.KBTemporary ||
+		snapshot.KBType != "document" {
 		return ErrForbidden
 	}
 	for _, state := range snapshot.Documents {
 		if state.ID != document {
 			continue
 		}
-		if state.TenantID != t.descriptor.TenantID || state.KnowledgeBaseID != t.descriptor.ID ||
+		if state.CurrentVersion == "" || state.TenantID != t.descriptor.TenantID || state.KnowledgeBaseID != t.descriptor.ID ||
 			state.Policy == types.EnterprisePolicyDeny || state.Policy == types.EnterprisePolicyPending ||
-			state.State == "revoked" || state.SourceACLState == "revoked" {
+			state.State == "revoked" ||
+			state.SourceACLState == "revoked" {
 			return ErrForbidden
 		}
 		if state.Policy == types.EnterprisePolicyRestricted || state.Policy == types.EnterprisePolicyMCPBlocked ||

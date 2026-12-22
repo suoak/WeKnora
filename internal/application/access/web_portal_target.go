@@ -86,7 +86,15 @@ func (t *WebTextTarget) Descriptor() PortalKBDescriptor {
 	if t == nil {
 		return PortalKBDescriptor{}
 	}
-	return t.descriptor
+	return cloneWebTextDescriptor(t.descriptor)
+}
+
+func cloneWebTextDescriptor(d PortalKBDescriptor) PortalKBDescriptor {
+	if d.IndexingStrategy != nil {
+		strategy := *d.IndexingStrategy
+		d.IndexingStrategy = &strategy
+	}
+	return d
 }
 
 func (t *WebTextTarget) CheckStore(ctx context.Context, store DocumentPolicyStore) error {

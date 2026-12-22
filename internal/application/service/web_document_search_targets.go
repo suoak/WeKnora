@@ -1,0 +1,479 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/application/service/retriever"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"gorm.io/gorm"
+)
+
+func NewWebDocumentSearchService(db *gorm.DB, ws *access.WebWorkspaceAccessResolver,
+	users interfaces.UserService, kbs interfaces.KnowledgeBaseService, knowledge interfaces.KnowledgeService,
+	rows interfaces.KnowledgeRepository, chunks interfaces.ChunkRepository, shares interfaces.KBShareService,
+	tenants interfaces.TenantRepository, models interfaces.ModelService, registry interfaces.RetrieveEngineRegistry,
+	ownership retriever.TenantStoreOwnership,
+) *WebDocumentSearchService {
+	store := repository.NewEnterpriseAccessRepository(db)
+	a := &webDocumentAdapters{workspaces: ws, store: store, kbs: kbs, knowledge: knowledge, rows: rows, chunks: chunks,
+		shares: shares, tenants: tenants, models: models, registry: registry, ownership: ownership}
+	a.public = &access.WebPortalPublicResolver{Enabled: true, Directory: store, Store: store, Users: users,
+		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: db}}
+	return &WebDocumentSearchService{resolve: a.resolve, preview: a.previewDocument}
+}
+
+func (a *webDocumentAdapters) resolve(
+	ctx context.Context,
+	r WebDocumentSearchRequest,
+) ([]webDocumentTarget, []string, error) {
+	ws, err := a.workspaces.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	if err != nil {
+		return nil, nil, err
+	}
+	var reasons []string
+	var targets []webDocumentTarget
+	seen := map[string]bool{}
+	seenKB := map[string]bool{}
+	add := func(target *access.WebTextTarget, origin string) {
+		id := target.Descriptor().ID
+		key := id + ":" + origin
+		if !seen[key] && (r.Scope == "all" || r.KBID == id) {
+			targets = append(targets, webDocumentTarget{id: key, grant: target,
+				search: func(branch context.Context, query string) ([]WebDocumentHit, []string, error) {
+					return a.searchTarget(branch, target, query)
+				}})
+			seen[key] = true
+			seenKB[id] = true
+		}
+	}
+	for _, workspace := range ws.Workspaces() {
+		if err := ws.Revalidate(ctx); err != nil {
+			return nil, nil, err
+		}
+		tenant := workspace.TenantID()
+		catalog := types.WithKnowledgeBaseCatalog(types.WithExecutionTenant(ctx, tenant), tenant)
+		kbs, e := a.kbs.GetRepository().ListKnowledgeBasesByTenantID(catalog, tenant)
+		if e != nil {
+			reasons = append(reasons, "membership_catalog_unavailable")
+		} else {
+			lookup := a.store.WebMemberPolicyLookup(ws, tenant)
+			for _, kb := range kbs {
+				if kb == nil || kb.Type != "document" || kb.TenantID != tenant ||
+					r.Scope == "current_kb" && kb.ID != r.KBID {
+					continue
+				}
+				// Reload the allowlisted policy/config header, never the generated profile.
+				kb, e = lookup.GetKnowledgeBaseByIDOnly(ctx, kb.ID)
+				if e != nil {
+					if !errors.Is(e, types.ErrPrivateKnowledgeBase) {
+						reasons = append(reasons, "member_target_unavailable")
+					}
+					continue
+				}
+				scope, e := access.NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, lookup,
+					a.workspaces.KnowledgePolicy(), a.knowledge)
+				if e != nil {
+					if !errors.Is(e, access.ErrForbidden) {
+						reasons = append(reasons, "member_target_unavailable")
+					}
+					continue
+				}
+				target, e := access.NewWebMemberTextTarget(ctx, scope, kb, a.store)
+				if e == nil {
+					add(target, "member")
+				} else {
+					reasons = append(reasons, "member_target_unavailable")
+				}
+			}
+		}
+		shared, e := a.shares.ListSharedKnowledgeBases(ctx, tenant, workspace.Role())
+		if e != nil {
+			reasons = append(reasons, "share_catalog_unavailable")
+			continue
+		}
+		for _, info := range shared {
+			if info == nil || info.KnowledgeBase == nil {
+				continue
+			}
+			kb := info.KnowledgeBase
+			if kb.Type != "document" || r.Scope == "current_kb" && kb.ID != r.KBID {
+				continue
+			}
+			grant, e := access.ResolveWebSharedRead(ctx, ws, tenant, kb, a.store.WebSharedPolicyLookup(),
+				a.shares, a.workspaces.KnowledgePolicy())
+			if e != nil {
+				if !errors.Is(e, access.ErrForbidden) {
+					reasons = append(reasons, "shared_target_unavailable")
+				}
+				continue
+			}
+			target, e := grant.TextTarget(ctx, a.store)
+			if e == nil {
+				add(target, "share:"+strconv.FormatUint(tenant, 10))
+			} else {
+				reasons = append(reasons, "shared_target_unavailable")
+			}
+		}
+	}
+	var requested []string
+	if r.Scope == "current_kb" {
+		requested = []string{r.KBID}
+	}
+	publicCtx, publicDiagnostics := access.WithPortalDiagnostics(ctx)
+	public, e := a.public.Resolve(publicCtx, requested)
+	if publicDiagnostics.Partial() {
+		reasons = append(reasons, "public_target_unavailable")
+	}
+	if e != nil {
+		reasons = append(reasons, "public_catalog_unavailable")
+	} else {
+		for _, grant := range public {
+			add(grant.TextTarget(), "public")
+		}
+	}
+	if r.Scope == "current_kb" && !seenKB[r.KBID] {
+		return nil, nil, access.ErrForbidden
+	}
+	return targets, reasons, nil
+}
+
+func (a *webDocumentAdapters) targetDocuments(
+	ctx context.Context,
+	target *access.WebTextTarget,
+) ([]string, bool, error) {
+	selection, err := target.Documents(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if selection.Mode == access.WebDocumentsNone {
+		return []string{}, false, nil
+	}
+	if selection.Mode == access.WebDocumentsSelected {
+		return slices.Clone(selection.IDs[:min(256, len(selection.IDs))]), len(selection.IDs) > 256, nil
+	}
+	catalog, ok := a.rows.(interface {
+		ListKnowledgePageIdentities(context.Context, uint64, string, *types.Pagination,
+			types.KnowledgeListFilter) ([]string, int64, error)
+	})
+	if !ok {
+		return nil, false, access.ErrForbidden
+	}
+	read, err := target.Context(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	d := target.Descriptor()
+	ids, total, err := catalog.ListKnowledgePageIdentities(read, d.TenantID, d.ID,
+		&types.Pagination{Page: 1, PageSize: 256}, types.KnowledgeListFilter{})
+	return ids, total > int64(len(ids)), err
+}
+
+func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.WebTextTarget,
+	query string,
+) ([]WebDocumentHit, []string, error) {
+	config, err := a.store.LoadWebRetrievalConfig(ctx, target)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids, truncated, err := a.targetDocuments(ctx, target)
+	if err != nil {
+		return nil, nil, err
+	}
+	notes := []string{}
+	if truncated {
+		notes = append(notes, "candidate_cap")
+	}
+	if len(ids) == 0 {
+		return []WebDocumentHit{}, notes, nil
+	}
+	adapters, err := a.engine(ctx, target, config)
+	if err != nil {
+		return nil, nil, err
+	}
+	d := target.Descriptor()
+	engine, engineErr := adapters.Engine(ctx, d)
+	var embedding []float32
+	var modelProof func(context.Context) error
+	if config.IndexingStrategy.VectorEnabled && config.EmbeddingModelID != "" {
+		modelProof, err = a.modelReadProof(ctx, d)
+		if err == nil {
+			embedding, err = adapters.Embed(ctx, d, query)
+		}
+		if err != nil {
+			notes = append(notes, "embedding_unavailable")
+		}
+	} else if config.IndexingStrategy.VectorEnabled {
+		notes = append(notes, "embedding_unavailable")
+	}
+	if engineErr != nil {
+		notes = append(notes, "body_unavailable")
+	}
+	var hits []WebDocumentHit
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			notes = append(notes, "timeout")
+			break
+		}
+		row, read, e := a.document(ctx, target, id)
+		if e != nil {
+			notes = append(notes, "document_unavailable")
+			continue
+		}
+		if strings.Contains(strings.ToLower(row.Title), strings.ToLower(query)) ||
+			strings.Contains(strings.ToLower(row.FileName), strings.ToLower(query)) {
+			hit, e := a.hit(ctx, target, config, row, nil, query)
+			if e == nil {
+				hit.score = 2
+				hits = append(hits, hit)
+			}
+		}
+		if row.ParseStatus != types.ParseStatusCompleted {
+			notes = append(notes, "index_not_ready")
+			continue
+		}
+		if row.Type != "file" && row.Type != types.KnowledgeTypeManual {
+			// The existing native canonical relation admits only these source
+			// classes. A separate Web-only profile is needed before URL bodies.
+			notes = append(notes, "body_type_unavailable")
+			continue
+		}
+		if engineErr != nil {
+			continue
+		}
+		enabled := true
+		_, textChunks, readErr := a.chunks.ListPagedChunksByKnowledgeID(
+			read,
+			row.TenantID,
+			id,
+			&types.Pagination{
+				Page:     1,
+				PageSize: 1,
+			},
+			[]types.ChunkType{types.ChunkTypeText},
+			nil,
+			"",
+			"",
+			"asc",
+			row.Type,
+			&enabled,
+		)
+		if readErr != nil {
+			notes = append(notes, "body_unavailable")
+			continue
+		}
+		if textChunks == 0 {
+			notes = append(notes, "index_not_ready")
+			continue
+		}
+		modes := []types.RetrieverType{}
+		if config.IndexingStrategy.KeywordEnabled {
+			modes = append(modes, types.KeywordsRetrieverType)
+		}
+		if len(embedding) > 0 {
+			modes = append(modes, types.VectorRetrieverType)
+		}
+		if len(modes) == 0 {
+			notes = append(notes, "body_unavailable")
+		}
+		for _, mode := range modes {
+			params := types.RetrieveParams{Query: query, KnowledgeBaseIDs: []string{d.ID}, KnowledgeIDs: []string{id},
+				TopK: 4, RetrieverType: mode, Embedding: embedding, ExcludeGeneratedQuestionKBIDs: []string{d.ID}}
+			params, e = access.GuardDocumentRetrieval(read, engine.EngineType(), params)
+			if e != nil {
+				notes = append(notes, "body_unavailable")
+				continue
+			}
+			groups, e := engine.Retrieve(read, params)
+			if e != nil {
+				notes = append(notes, "body_unavailable")
+				continue
+			}
+			for _, group := range groups {
+				if group == nil || group.Error != nil {
+					notes = append(notes, "body_unavailable")
+					continue
+				}
+				if len(group.Results) >= params.TopK {
+					notes = append(notes, "candidate_cap")
+				}
+				for rank, candidate := range group.Results {
+					if candidate == nil || candidate.KnowledgeID != id || candidate.KnowledgeBaseID != d.ID ||
+						candidate.SourceType != types.ChunkSourceType {
+						return nil, nil, access.ErrForbidden
+					}
+					chunk, e := a.chunks.GetChunkByID(read, d.TenantID, candidate.ChunkID)
+					if e != nil || chunk == nil || chunk.Content != candidate.Content {
+						notes = append(notes, "body_unavailable")
+						continue
+					}
+					engineProof := func(current context.Context) error {
+						_, err := adapters.Engine(current, d)
+						return err
+					}
+					hit, e := a.hit(ctx, target, config, row, chunk, query, modelProof, engineProof)
+					if e == nil {
+						hit.score += 1 / float64(61+rank)
+						hits = append(hits, hit)
+					} else {
+						notes = append(notes, "body_unavailable")
+					}
+				}
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		notes = append(notes, "timeout")
+	} else {
+		actual, err := a.store.LoadWebRetrievalConfig(access.WithoutPortalSnapshotReads(ctx), target)
+		if err != nil || !reflect.DeepEqual(actual, config) {
+			return nil, nil, access.ErrForbidden
+		}
+	}
+	best := map[string]WebDocumentHit{}
+	for _, hit := range hits {
+		prior, exists := best[hit.DocumentID]
+		if !exists {
+			best[hit.DocumentID] = hit
+			continue
+		}
+		if hit.Snippet != "" && prior.Snippet == "" {
+			hit.score = max(hit.score, prior.score) + 0.1
+			best[hit.DocumentID] = hit
+		} else if prior.Snippet != "" && hit.Snippet == "" {
+			prior.score = max(hit.score, prior.score) + 0.1
+			best[hit.DocumentID] = prior
+		} else if hit.score > prior.score {
+			best[hit.DocumentID] = hit
+		}
+	}
+	hits = hits[:0]
+	for _, hit := range best {
+		hits = append(hits, hit)
+	}
+	return hits, notes, nil
+}
+
+func (a *webDocumentAdapters) previewDocument(ctx context.Context, id, hitID string) (*WebDocumentPreview, error) {
+	bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	// Authenticate before probing document-to-KB identity metadata.
+	if _, err := a.workspaces.Resolve(bounded, nil); err != nil {
+		return nil, err
+	}
+	kb, err := a.store.LookupPortalDocumentKB(bounded, id)
+	if err != nil {
+		return nil, err
+	}
+	// Reuse the exact target admission path; no client claim chooses its owner.
+	targets, _, err := a.resolve(bounded, WebDocumentSearchRequest{Scope: "current_kb", KBID: kb})
+	if err != nil {
+		return nil, err
+	}
+	var admitted *access.WebTextTarget
+	var config *repository.WebRetrievalConfig
+	var row *types.Knowledge
+	var read context.Context
+	for _, target := range targets {
+		row, read, err = a.document(bounded, target.grant, id)
+		if err != nil {
+			continue
+		}
+		config, err = a.store.LoadWebRetrievalConfig(bounded, target.grant)
+		if err == nil {
+			admitted = target.grant
+			break
+		}
+	}
+	if admitted == nil {
+		return nil, access.ErrForbidden
+	}
+	meta, err := a.hit(bounded, admitted, config, row, nil, "")
+	if err != nil {
+		return nil, err
+	}
+	enabled := true
+	chunks, total, err := a.chunks.ListPagedChunksByKnowledgeID(
+		read,
+		row.TenantID,
+		id,
+		&types.Pagination{
+			Page:     1,
+			PageSize: 100,
+		},
+		[]types.ChunkType{types.ChunkTypeText},
+		nil,
+		"",
+		"",
+		"asc",
+		row.Type,
+		&enabled,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if hitID != "" &&
+		!slices.ContainsFunc(chunks, func(chunk *types.Chunk) bool { return chunk != nil && chunk.ID == hitID }) {
+		matches, err := a.store.WebDocumentChunkMatches(read, admitted, id, hitID)
+		if err != nil || !matches {
+			return nil, access.ErrForbidden
+		}
+		chunk, err := a.chunks.GetChunkByID(read, row.TenantID, hitID)
+		if err != nil {
+			return nil, err
+		}
+		if len(chunks) >= 100 {
+			chunks = chunks[:99]
+		}
+		chunks = append(chunks, chunk)
+	}
+	preview := &WebDocumentPreview{
+		Document: meta,
+		Chunks:   []WebDocumentHit{},
+		Meta:     WebDocumentSearchMeta{Reasons: []string{}},
+	}
+	previewBytes := 0
+	for _, chunk := range chunks {
+		hit, err := a.hit(bounded, admitted, config, row, chunk, "")
+		if err != nil {
+			return nil, err
+		}
+		// Preview supplies bounded original chunk text, not search-window text.
+		if len(chunk.Content) > 64*1024 || previewBytes+len(chunk.Content) > 1024*1024 {
+			preview.Meta.Partial = true
+			preview.Meta.Truncated = true
+			continue
+		}
+		previewBytes += len(chunk.Content)
+		hit.Snippet, err = access.SanitizePortalOutputText(chunk.Content)
+		if err != nil {
+			return nil, err
+		}
+		hit.Redacted = hit.Snippet != chunk.Content
+		preview.Chunks = append(preview.Chunks, hit)
+	}
+	if total > int64(len(chunks)) {
+		preview.Meta.Partial = true
+		preview.Meta.Truncated = true
+	}
+	if preview.Meta.Truncated {
+		preview.Meta.Reasons = append(preview.Meta.Reasons, "preview_cap")
+	}
+	if err = meta.validate(bounded); err != nil {
+		return nil, err
+	}
+	for _, hit := range preview.Chunks {
+		if err = hit.validate(bounded); err != nil {
+			return nil, err
+		}
+	}
+	return preview, nil
+}

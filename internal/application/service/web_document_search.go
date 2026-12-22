@@ -78,6 +78,7 @@ type WebDocumentSearchResult struct {
 
 type webDocumentTarget struct {
 	id     string
+	grant  *access.WebTextTarget
 	search func(context.Context, string) ([]WebDocumentHit, []string, error)
 }
 
@@ -85,7 +86,7 @@ type webDocumentTarget struct {
 // live server proofs; no LLM, Wiki, rerank or generated-summary consumer exists.
 type WebDocumentSearchService struct {
 	resolve func(context.Context, WebDocumentSearchRequest) ([]webDocumentTarget, []string, error)
-	preview func(context.Context, string) (*WebDocumentPreview, error)
+	preview func(context.Context, string, string) (*WebDocumentPreview, error)
 }
 
 type WebDocumentPreview struct {
@@ -94,7 +95,10 @@ type WebDocumentPreview struct {
 	Meta     WebDocumentSearchMeta `json:"meta"`
 }
 
-func (s *WebDocumentSearchService) Search(ctx context.Context, r WebDocumentSearchRequest) (*WebDocumentSearchResult, error) {
+func (s *WebDocumentSearchService) Search(
+	ctx context.Context,
+	r WebDocumentSearchRequest,
+) (*WebDocumentSearchResult, error) {
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
@@ -103,6 +107,7 @@ func (s *WebDocumentSearchService) Search(ctx context.Context, r WebDocumentSear
 	}
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	bounded = withPortalQueryEmbeddings(bounded)
 	targets, reasons, err := s.resolve(bounded, r)
 	if err != nil {
 		return nil, err
@@ -176,12 +181,22 @@ func (s *WebDocumentSearchService) Search(ctx context.Context, r WebDocumentSear
 		}(target)
 	}
 	pending.Wait()
+	finalCtx, finalCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer finalCancel()
 	// Authorization is checked again AFTER every branch completed, using the
 	// original request deadline rather than an expired retrieval budget.
 	valid := result.Documents[:0]
 	for _, hit := range result.Documents {
-		if hit.validate == nil || hit.validate(access.WithoutPortalSnapshotReads(ctx)) != nil {
-			mark("revoked_or_changed")
+		validationErr := access.ErrForbidden
+		if hit.validate != nil {
+			validationErr = hit.validate(access.WithoutPortalSnapshotReads(finalCtx))
+		}
+		if validationErr != nil {
+			if errors.Is(validationErr, context.DeadlineExceeded) || errors.Is(validationErr, context.Canceled) {
+				mark("timeout")
+			} else {
+				mark("revoked_or_changed")
+			}
 			continue
 		}
 		valid = append(valid, hit)
@@ -216,8 +231,15 @@ func (s *WebDocumentSearchService) Search(ctx context.Context, r WebDocumentSear
 }
 
 func (s *WebDocumentSearchService) Preview(ctx context.Context, id string) (*WebDocumentPreview, error) {
+	return s.PreviewAt(ctx, id, "")
+}
+
+func (s *WebDocumentSearchService) PreviewAt(ctx context.Context, id, chunk string) (*WebDocumentPreview, error) {
 	if s == nil || s.preview == nil || id == "" || len(id) > 128 {
 		return nil, access.ErrForbidden
 	}
-	return s.preview(ctx, id)
+	if len(chunk) > 128 {
+		return nil, access.ErrForbidden
+	}
+	return s.preview(ctx, id, chunk)
 }

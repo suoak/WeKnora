@@ -44,7 +44,7 @@ func (g *WebPortalReadGrant) Descriptor() PortalKBDescriptor {
 	if g == nil {
 		return PortalKBDescriptor{}
 	}
-	return g.descriptor
+	return cloneWebTextDescriptor(g.descriptor)
 }
 
 // TenantID returns the authoritative owner tenant ID of the Portal-public KB.

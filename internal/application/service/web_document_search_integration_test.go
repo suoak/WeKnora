@@ -1,0 +1,136 @@
+package service
+
+import (
+	"context"
+	"testing"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	fixture "github.com/Tencent/WeKnora/internal/testutil/documentaccess"
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+type webDocIntegrationMembers struct{ db *gorm.DB }
+
+func (m webDocIntegrationMembers) GetMembership(
+	ctx context.Context,
+	user string,
+	tenant uint64,
+) (*types.TenantMember, error) {
+	var row types.TenantMember
+	err := m.db.WithContext(ctx).
+		Where("user_id=? AND tenant_id=? AND deleted_at IS NULL", user, tenant).
+		Take(&row).
+		Error
+	return &row, err
+}
+func (m webDocIntegrationMembers) ListByUser(ctx context.Context, user string) ([]*types.TenantMember, error) {
+	var rows []*types.TenantMember
+	err := m.db.WithContext(ctx).Where("user_id=? AND deleted_at IS NULL", user).Find(&rows).Error
+	return rows, err
+}
+
+type webDocIntegrationTenants struct{ db *gorm.DB }
+type webDocIntegrationUsers struct{ db *gorm.DB }
+
+func (m webDocIntegrationUsers) GetUserByID(ctx context.Context, id string) (*types.User, error) {
+	var row types.User
+	err := m.db.WithContext(ctx).Where("id=?", id).Take(&row).Error
+	return &row, err
+}
+func (m webDocIntegrationTenants) GetTenantsByIDs(ctx context.Context, ids []uint64) (map[uint64]*types.Tenant, error) {
+	var rows []*types.Tenant
+	err := m.db.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error
+	result := map[uint64]*types.Tenant{}
+	for _, row := range rows {
+		result[row.ID] = row
+	}
+	return result, err
+}
+
+type webDocIntegrationKBs struct {
+	interfaces.KnowledgeBaseService
+	repo interfaces.KnowledgeBaseRepository
+}
+
+func (s webDocIntegrationKBs) GetRepository() interfaces.KnowledgeBaseRepository { return s.repo }
+
+type webDocIntegrationKnowledge struct {
+	interfaces.KnowledgeService
+	rows interfaces.KnowledgeRepository
+}
+
+func (s webDocIntegrationKnowledge) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
+	return s.rows.GetKnowledgeByIDOnly(ctx, id)
+}
+
+type webDocIntegrationShares struct{ interfaces.KBShareService }
+
+func (webDocIntegrationShares) ListSharedKnowledgeBases(
+	context.Context,
+	uint64,
+	types.TenantRole,
+) ([]*types.SharedKnowledgeBaseInfo, error) {
+	return nil, nil
+}
+
+func TestWebDocumentProductionAdaptersUnionDedupePreviewAndLiveRevocation(t *testing.T) {
+	f := fixture.New(t)
+	f.Portal(t)
+	rows := repository.NewKnowledgeRepository(f.DB)
+	users := webDocIntegrationUsers{f.DB}
+	ws := access.NewWebWorkspaceAccessResolver(users, webDocIntegrationMembers{f.DB}, webDocIntegrationTenants{f.DB})
+	a := &webDocumentAdapters{workspaces: ws, store: f.Store,
+		kbs:       webDocIntegrationKBs{repo: repository.NewKnowledgeBaseRepository(f.DB)},
+		knowledge: webDocIntegrationKnowledge{rows: rows}, rows: rows, chunks: repository.NewChunkRepository(f.DB),
+		shares: webDocIntegrationShares{},
+	}
+	a.public = &access.WebPortalPublicResolver{Enabled: true, Directory: f.Store, Store: f.Store, Users: users,
+		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: f.DB}}
+	s := &WebDocumentSearchService{resolve: a.resolve, preview: a.previewDocument}
+	ctx := fixture.Web("A", 1)
+	// No target membership is required for Portal; add another real member
+	// workspace afterwards and prove overlapping grants do not duplicate docs.
+	request := WebDocumentSearchRequest{Query: fixture.PublicText, Scope: "all", Limit: 50}
+	result, err := s.Search(ctx, request)
+	require.NoError(t, err)
+	require.NotEmpty(t, result.Documents)
+	require.Contains(t, result.Meta.Reasons, "body_unavailable", "no registry/index cannot masquerade as complete")
+	seen := map[string]bool{}
+	for _, hit := range result.Documents {
+		require.False(t, seen[hit.DocumentID])
+		seen[hit.DocumentID] = true
+		require.NotContains(t, hit.Title, fixture.Canary)
+	}
+	require.True(t, seen["public-doc"])
+	require.NoError(t, f.DB.Exec(
+		"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'viewer','active')").Error)
+	result, err = s.Search(ctx, request)
+	require.NoError(t, err)
+	count := 0
+	for _, hit := range result.Documents {
+		if hit.DocumentID == "public-doc" {
+			count++
+		}
+	}
+	require.Equal(t, 1, count)
+	preview, err := s.Preview(ctx, "public-doc")
+	require.NoError(t, err)
+	require.NotEmpty(t, preview.Chunks)
+	_, err = s.PreviewAt(ctx, "public-doc", "public-two-chunk")
+	require.ErrorIs(t, err, access.ErrForbidden, "an unrelated document locator is never body authority")
+	for _, hit := range preview.Chunks {
+		require.NotContains(t, hit.Snippet, fixture.Canary)
+	}
+	_, err = s.Search(
+		ctx,
+		WebDocumentSearchRequest{Query: fixture.PublicText, Scope: "current_kb", KBID: "denied", Limit: 10},
+	)
+	require.ErrorIs(t, err, access.ErrForbidden)
+	require.NoError(t, f.DB.Exec("UPDATE users SET is_active=false WHERE id='A'").Error)
+	_, err = s.Preview(ctx, "public-doc")
+	require.Error(t, err)
+}
