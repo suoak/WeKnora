@@ -117,6 +117,16 @@ func TestWebDocumentSubjectFactsUseBothOperationsAndRevokeDuringClockIO(t *testi
 	require.Len(t, targets, 1)
 	target := targets[0].grant
 	require.Error(t, target.CheckDocumentID(ctx, "sensitive"))
+	var extraChunks []*types.Chunk
+	for i := 1; i <= 520; i++ {
+		extraChunks = append(extraChunks, &types.Chunk{
+			ID: fmt.Sprintf("subject-chunk-%03d", i), TenantID: 99,
+			KnowledgeBaseID: "private-kb", KnowledgeID: "sensitive", ChunkIndex: i,
+			ChunkType: types.ChunkTypeText, Content: "persisted subject text", IsEnabled: true,
+		})
+	}
+	require.NoError(t, f.DB.CreateInBatches(extraChunks, 100).Error)
+	f.Approve(t, "knowledge", "sensitive", "restricted", "mixed")
 	facts, err := f.Store.LoadWebDocumentReadFacts(ctx, target, "sensitive")
 	require.NoError(t, err)
 	version := facts.Snapshot.Documents[0].CurrentVersion
