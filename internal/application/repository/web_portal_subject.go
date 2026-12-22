@@ -102,7 +102,7 @@ func (r *EnterpriseAccessRepository) LoadWebDocumentReadFacts(
 			return err
 		}
 		if !reflect.DeepEqual(snapshot.Documents[0].EnterprisePolicy, types.EnterprisePolicy{}) {
-			if err = populateDocumentSnapshotVersions(tx, snapshot.Documents, nil, true, 512, false); err != nil {
+			if err = populateDocumentSnapshotVersions(tx, snapshot.Documents, nil, true, 0, false); err != nil {
 				return err
 			}
 			for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
