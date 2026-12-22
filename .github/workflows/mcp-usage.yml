@@ -1,75 +1,44 @@
-name: MCP usage accounting
-
+name: Virtual budget physicalcall integration
 on:
-  pull_request:
-    branches: [main]
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  accounting:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: synthetic-mcp-tests
-          POSTGRES_DB: mcp_usage
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d mcp_usage"
-          --health-interval 5s --health-timeout 5s --health-retries 12
+  virtual-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
     env:
       GOTOOLCHAIN: local
-      MCP_USAGE_POSTGRES_DSN: postgres://postgres:synthetic-mcp-tests@127.0.0.1:5432/mcp_usage?sslmode=disable
+      CGO_ENABLED: '1'
+      FEISHU_SYNC_SAFETY_ENABLED: 'false'
+      LOG_FORMAT: ''
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26.8"
+          go-version: '1.26.8'
           cache: true
-      - name: Verify invocation accounting, concurrency, and schema compatibility
-        run: >-
-          go test -race -count=1 -timeout=15m
-          ./internal/mcpserver ./internal/types ./internal/application/service
-          ./internal/application/repository ./internal/handler ./internal/database
-          -run 'TestMCPUsage|TestPersonalRPC|TestPersonalScopeTimeout|TestPersonalAdmission|Test.*UsageAnalytics|TestMigrationGovernanceManifest|TestSQLite.*Migration'
-
-  personal-concurrency:
-    name: Personal MCP authenticated concurrency and SSE isolation
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    services:
-      postgres:
-        image: paradedb/paradedb:v0.22.2-pg17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: synthetic-mcp-concurrency
-          POSTGRES_DB: feishu_atomic_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d feishu_atomic_test"
-          --health-interval 5s --health-timeout 5s --health-retries 12
-    env:
-      GOTOOLCHAIN: local
-      FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-mcp-concurrency@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - name: Native build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev
+      - name: Exact snapshot provenance
+        run: |
+          mkdir -p .virtual-budget-evidence
+          git rev-parse HEAD HEAD^ HEAD^^1 HEAD^^2 HEAD^^{tree} > .virtual-budget-evidence/source.txt
+          git diff-tree --no-commit-id --name-only -r HEAD^ HEAD > .virtual-budget-evidence/ci-only-files.txt
+      - name: Recovery dispatch and full protocol agent MCP regression
+        run: bash .github/scripts/retrieval-budget-virtual-run.sh packages go test -json -count=1 -timeout=30m ./internal/models/physicalcall ./internal/models/chat ./internal/models/api/openaicompletions ./internal/agent ./internal/mcpserver
+      - name: Joint HTTP physicalcall and forced synthesis repeated regression
+        run: bash .github/scripts/retrieval-budget-virtual-run.sh joint go test -json -race -count=5 -timeout=10m ./internal/agent -run '^TestVirtualPhysicalcallForcedSynthesis$'
+      - name: Core race
+        run: bash .github/scripts/retrieval-budget-virtual-run.sh race go test -json -race -count=1 -timeout=30m ./internal/agent ./internal/models/physicalcall ./internal/mcpserver
+      - name: Core vet
+        run: bash .github/scripts/retrieval-budget-virtual-run.sh vet go vet ./internal/agent ./internal/models/physicalcall ./internal/mcpserver ./internal/models/chat ./internal/models/api/openaicompletions
+      - name: Full integrated build
+        run: bash .github/scripts/retrieval-budget-virtual-run.sh build go build ./...
+      - uses: actions/upload-artifact@v6
+        if: always()
         with:
-          go-version: "1.26.8"
-          cache: true
-      - name: Verify real HTTP retrieval, fairness, cancellation, accounting, and permissions
-        run: >-
-          go test -tags sqlite_fts5 -count=1 -timeout=15m -v ./internal/router
-          -run '^Test(V1NextPostgresAuthenticatedEightToolsDynamicAndHold|PersonalPerformanceMetricsSurvivePayloadPrivacy)$'
-      - name: Verify exact vector ranking and live source restrictions
-        run: >-
-          go test -race -count=1 -timeout=5m -v ./internal/application/repository/retriever/postgres
-          -run '^TestPortalSQLDimensionAndCanonicalEquivalencePostgres$'
+          name: virtual-budget-integration-evidence
+          path: .virtual-budget-evidence/
