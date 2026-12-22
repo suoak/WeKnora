@@ -458,6 +458,28 @@ func TestWebPortalReadGrant_RevocationAndRetrievalGuardAndNonReusability(t *test
 	require.ErrorIs(t, grant.Revalidate(ctx), ErrForbidden)
 }
 
+func TestWebPortalFilenameCatalogUsesSealedSelection(t *testing.T) {
+	resolver, _, store, _, _ := newWebPortalFixture()
+	ctx := makeKeylessWebContext("alice", 10, types.TenantRoleViewer)
+	grant, err := resolver.ResolveKnowledgeBase(ctx, "kb-pub")
+	require.NoError(t, err)
+	read, err := grant.SearchContext(ctx)
+	require.NoError(t, err)
+	ids, selected, err := GuardDocumentReadQuery(read, 20, "kb-pub")
+	require.NoError(t, err)
+	require.True(t, selected, "repository must filter before filename LIMIT")
+	require.ElementsMatch(t, []string{"doc-pub-1", "doc-pub-2"}, ids)
+	_, _, err = GuardDocumentReadQuery(read, 21, "kb-pub")
+	require.ErrorIs(t, err, ErrForbidden)
+	_, _, err = GuardDocumentReadQuery(read, 20, "foreign-kb")
+	require.ErrorIs(t, err, ErrForbidden)
+	store.snapshots["kb-pub"].PortalPublished = false
+	ids, selected, err = GuardDocumentReadQuery(read, 20, "kb-pub")
+	require.Error(t, err)
+	require.Empty(t, ids)
+	require.True(t, selected, "revocation cannot fall back to the legacy unrestricted catalog")
+}
+
 func TestWebPortalPublicResolver_LegacyRestrictionRecordsPartialDiagnostic(t *testing.T) {
 	resolver, _, store, _, _ := newWebPortalFixture()
 	store.errs["kb-restricted"] = types.ErrLegacySourceRestricted
