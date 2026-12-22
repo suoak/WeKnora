@@ -38,6 +38,8 @@ type fakeWebPortalStore struct {
 	publishedCall int
 }
 
+func (s *fakeWebPortalStore) WebTextReadNamespace() any { return s }
+
 func (s *fakeWebPortalStore) LoadWebDocumentReadSnapshot(_ context.Context, target *WebTextTarget,
 	document string,
 ) (*types.EnterpriseReadSnapshot, error) {

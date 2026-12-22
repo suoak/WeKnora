@@ -38,10 +38,8 @@ func GuardDocumentRetrieval(ctx context.Context, engine types.RetrieverEngineTyp
 			params.AdditionalParams != nil || len(params.TagIDs) > 0 || len(params.Query) > 4096 {
 			return types.RetrieveParams{}, ErrDocumentFilterDenied
 		}
-		if ctx.Value(webTextCanonicalKey{}) != nil {
-			if _, err := WebTextCanonicalProfileFromContext(ctx); err != nil {
-				return types.RetrieveParams{}, ErrDocumentFilterDenied
-			}
+		if profile, err := WebTextCanonicalProfileFromContext(ctx); err != nil || profile == nil {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
 		}
 		for _, id := range params.KnowledgeIDs {
 			if err := t.CheckDocumentID(ctx, id); err != nil {

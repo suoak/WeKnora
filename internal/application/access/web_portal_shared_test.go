@@ -54,6 +54,8 @@ func TestWebMemberTextTargetRejectsForgedMetadataAndNonNativeInheritEngine(t *te
 		_, err := GuardDocumentRetrieval(read, engine, params)
 		require.ErrorIs(t, err, ErrDocumentFilterDenied, "inherit mode is not a non-native fallback")
 	}
+	_, err = GuardDocumentRetrieval(read, types.PostgresRetrieverEngineType, params)
+	require.ErrorIs(t, err, ErrDocumentFilterDenied, "a PG engine name alone is not a native binding")
 	forgedProfile := context.WithValue(read, webTextCanonicalKey{}, &WebTextCanonicalProfile{})
 	_, err = GuardDocumentRetrieval(forgedProfile, types.PostgresRetrieverEngineType, params)
 	require.ErrorIs(t, err, ErrDocumentFilterDenied)
@@ -134,6 +136,8 @@ func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, strict)
 			require.Equal(t, []string{"allowed"}, ids)
+			read, err = BindWebTextCanonicalProfile(read, store.WebTextReadNamespace())
+			require.NoError(t, err)
 			params, err := GuardDocumentRetrieval(read, types.PostgresRetrieverEngineType, types.RetrieveParams{
 				KnowledgeBaseIDs: []string{kb.ID}, KnowledgeIDs: []string{"allowed"}, TopK: 10,
 			})

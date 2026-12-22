@@ -70,6 +70,33 @@ func TestWebDocumentExactSubjectProjectionExceedsAggregateCapWithConstantQueries
 	counter.selects = 0
 	require.NoError(t, target.CheckDocumentID(ctx, "large-0000"))
 	require.Equal(t, first, counter.selects, "query count is independent of document position/KB size")
+	// The exact projection is also used through an independently issued org
+	// share, with the original recipient role and immutable Caller retained.
+	require.NoError(t, db.Exec("UPDATE tenant_members SET role='owner' WHERE user_id='B' AND tenant_id=99").Error)
+	require.NoError(
+		t,
+		db.Create(&types.Organization{ID: "large-org", Name: "Large", OwnerID: "B", OwnerTenantID: 99}).Error,
+	)
+	for _, member := range []types.OrganizationTenantMember{
+		{ID: "large-source", OrganizationID: "large-org", TenantID: 99, Role: types.OrgRoleAdmin},
+		{ID: "large-recipient", OrganizationID: "large-org", TenantID: 1, Role: types.OrgRoleViewer},
+	} {
+		require.NoError(t, db.Create(&member).Error)
+	}
+	require.NoError(t, db.Create(&types.KnowledgeBaseShare{
+		ID: "large-share", KnowledgeBaseID: kb.ID,
+		OrganizationID: "large-org", SharedByUserID: "B", SourceTenantID: 99, Permission: types.OrgRoleViewer,
+	}).Error)
+	knowledgeRows := repository.NewKnowledgeRepository(db)
+	shares := NewKBShareService(repository.NewKBShareRepository(db), repository.NewOrganizationRepository(db),
+		repository.NewKnowledgeBaseRepository(db), knowledgeRows, repository.NewChunkRepository(db), nil)
+	sharedGrant, err := access.ResolveWebSharedRead(ctx, ws, 1, kb, store.WebSharedPolicyLookup(), shares, nil)
+	require.NoError(t, err)
+	sharedTarget, err := sharedGrant.TextTarget(ctx, store)
+	require.NoError(t, err)
+	require.NoError(t, sharedTarget.CheckDocumentID(ctx, "large-2049"))
+	require.NoError(t, db.Exec("UPDATE users SET is_active=false WHERE id='B'").Error)
+	require.Error(t, sharedTarget.CheckDocumentID(ctx, "large-2049"), "source owner account revocation remains live")
 	require.NoError(t, db.Exec("UPDATE knowledges SET knowledge_base_id='unknown-kb' WHERE id='large-2049'").Error)
 	require.Error(t, target.CheckDocumentID(ctx, "large-2049"), "fresh exact owner binding rejects moves")
 }

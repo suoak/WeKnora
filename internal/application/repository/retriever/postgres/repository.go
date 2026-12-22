@@ -335,11 +335,11 @@ func (g *pgRepository) keywordsRetrieve(
 	ctx context.Context, params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
 	var guardErr error
-	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
+	ctx, guardErr = access.BindWebTextCanonicalProfile(ctx, g.db.Config)
 	if guardErr != nil {
 		return nil, guardErr
 	}
-	ctx, guardErr = access.BindWebTextCanonicalProfile(ctx, g.db.Config)
+	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
 	if guardErr != nil {
 		return nil, guardErr
 	}
@@ -510,11 +510,11 @@ func (g *pgRepository) vectorRetrieve(
 	ctx context.Context, params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
 	var guardErr error
-	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
+	ctx, guardErr = access.BindWebTextCanonicalProfile(ctx, g.db.Config)
 	if guardErr != nil {
 		return nil, guardErr
 	}
-	ctx, guardErr = access.BindWebTextCanonicalProfile(ctx, g.db.Config)
+	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
 	if guardErr != nil {
 		return nil, guardErr
 	}
@@ -758,7 +758,8 @@ func (g *pgRepository) vectorRetrieve(
 			if access.PortalRetrievalGrouped(ctx) {
 				qualified += " AND embeddings.knowledge_base_id=scopes.kb"
 			}
-			querySQL = portalReadVectorSQL(ctx, dimension, portalTenantPlaceholder, strings.Join(portalChunkScopes, " AND "),
+			querySQL = portalReadVectorSQL(ctx, dimension, portalTenantPlaceholder,
+				strings.Join(portalChunkScopes, " AND "),
 				qualified, access.PortalRetrievalPublic(ctx), access.PortalRetrievalPublishedDefaults(ctx),
 				subqueryLimitParam, thresholdParam, finalLimitParam)
 		} else {

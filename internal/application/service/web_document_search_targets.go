@@ -17,6 +17,7 @@ import (
 	"gorm.io/gorm"
 )
 
+// NewWebDocumentSearchService wires first-party server policy and retrieval-only adapters.
 func NewWebDocumentSearchService(db *gorm.DB, ws *access.WebWorkspaceAccessResolver,
 	users interfaces.UserService, kbs interfaces.KnowledgeBaseService, knowledge interfaces.KnowledgeService,
 	rows interfaces.KnowledgeRepository, chunks interfaces.ChunkRepository, shares interfaces.KBShareService,
@@ -292,6 +293,11 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 			params := types.RetrieveParams{
 				Query: query, KnowledgeBaseIDs: []string{d.ID}, KnowledgeIDs: []string{id},
 				TopK: 4, RetrieverType: mode, Embedding: embedding, ExcludeGeneratedQuestionKBIDs: []string{d.ID},
+			}
+			read, e = access.BindWebTextCanonicalProfile(read, a.store.WebTextReadNamespace())
+			if e != nil {
+				notes = append(notes, "body_unavailable")
+				continue
 			}
 			params, e = access.GuardDocumentRetrieval(read, engine.EngineType(), params)
 			if e != nil {
