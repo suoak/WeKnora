@@ -246,7 +246,7 @@ func (r *WebPortalPublicResolver) resolve(
 		var truncated bool
 		candidates, truncated, err = directory.ListWebPortalCandidates(ctx, requestedKBIDs, 128)
 		if truncated {
-			recordPortalRestriction(ctx, "web_candidate_cap")
+			recordWebPortalCandidateCap(ctx)
 		}
 	} else {
 		candidates, err = r.Directory.ListPortalMCPCandidates(ctx)

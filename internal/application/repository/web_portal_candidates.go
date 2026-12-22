@@ -72,16 +72,24 @@ func (r *EnterpriseAccessRepository) ListWebSharedCandidates(ctx context.Context
 	if requested != "" {
 		q = q.Where("b.id=?", requested)
 	}
-	var rows []*types.KnowledgeBase
-	if err := q.Order("b.tenant_id,b.id").Limit(limit + 1).Find(&rows).Error; err != nil {
+	var candidates []struct {
+		ID       string
+		TenantID uint64
+		Type     string
+	}
+	if err := q.Order("b.tenant_id,b.id").Limit(limit + 1).Find(&candidates).Error; err != nil {
 		return nil, false, err
 	}
 	if err := ws.Revalidate(ctx); err != nil {
 		return nil, false, err
 	}
-	truncated := len(rows) > limit
+	truncated := len(candidates) > limit
 	if truncated {
-		rows = rows[:limit]
+		candidates = candidates[:limit]
+	}
+	rows := make([]*types.KnowledgeBase, 0, len(candidates))
+	for _, candidate := range candidates {
+		rows = append(rows, &types.KnowledgeBase{ID: candidate.ID, TenantID: candidate.TenantID, Type: candidate.Type})
 	}
 	return rows, truncated, nil
 }
