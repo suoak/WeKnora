@@ -61,6 +61,11 @@ func GuardDocumentRetrieval(ctx context.Context, engine types.RetrieverEngineTyp
 	if portalErr != nil {
 		return types.RetrieveParams{}, portalErr
 	}
+	var webPortalErr error
+	params, webPortalErr = GuardWebPortalRetrieval(ctx, engine, params)
+	if webPortalErr != nil {
+		return types.RetrieveParams{}, webPortalErr
+	}
 	s, present := ctx.Value(documentSearchContextKey{}).(documentSearchScope)
 	if !present {
 		return params, nil
