@@ -15,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/models/api/openaicompletions"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/Tencent/WeKnora/internal/utils"
 	"github.com/stretchr/testify/require"
 )
 
@@ -55,9 +56,33 @@ func (m *synthesisWireObserver) ChatStream(ctx context.Context, msgs []chat.Mess
 	return output, nil
 }
 
+// Keep this serial: ResetSSRFWhitelistForTest resets a process-wide sync.Once.
+// A cached deny must not prevent the wire fixture, and its loopback allowance
+// must not escape the completed subtest back into the prior ENV policy.
+func TestFinalSynthesisThinkingWireSSRFIsolation(t *testing.T) {
+	// Register reset before Setenv so LIFO cleanup restores ENV before resetting
+	// its lazy cache, including when an assertion fails.
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
+	t.Setenv("SSRF_WHITELIST", "10.11.12.13")
+	t.Setenv("SSRF_WHITELIST_EXTRA", "10.21.22.23")
+	t.Setenv("SSRF_DNS_WHITELIST_ONLY", "false")
+	utils.ResetSSRFWhitelistForTest()
+	assertPriorPolicy := func() {
+		t.Helper()
+		require.Error(t, utils.ValidateURLForSSRF("http://127.0.0.1/v1/chat/completions"), "loopback must stay denied outside its fixture")
+		require.NoError(t, utils.ValidateURLForSSRF("http://10.11.12.13"), "restore the prior ENV policy")
+		require.NoError(t, utils.ValidateURLForSSRF("http://10.21.22.23"), "preserve the prior EXTRA policy")
+	}
+	assertPriorPolicy() // Warm sync.Once with a policy that denies loopback.
+	t.Run("wire_after_cached_deny", TestFinalSynthesisThinkingWireContract)
+	assertPriorPolicy() // Subtest cleanup must have discarded allow/cache state.
+}
+
 func TestFinalSynthesisThinkingWireContract(t *testing.T) {
-	// Match protocol loopback tests; restored automatically, never persistent.
-	t.Setenv("SSRF_WHITELIST", "127.0.0.1")
+	// Match Agent loopback tests: discard the runtime override and cached URLs.
+	// Serial fixture; subtests close their HTTP streams before this cleanup runs.
+	utils.SetSSRFWhitelistFromRaw("127.0.0.1")
+	t.Cleanup(utils.ResetSSRFWhitelistForTest)
 	boolPtr := func(v bool) *bool { return &v }
 	for _, tc := range []struct {
 		name        string
