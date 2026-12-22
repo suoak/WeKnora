@@ -116,10 +116,26 @@ func cloneWebTextDescriptor(d PortalKBDescriptor) PortalKBDescriptor {
 
 // CheckStore verifies exact policy-store identity and refreshes the read grant.
 func (t *WebTextTarget) CheckStore(ctx context.Context, store DocumentPolicyStore) error {
+	if err := t.checkStoreBinding(store); err != nil {
+		return err
+	}
+	return t.Revalidate(ctx)
+}
+
+func (t *WebTextTarget) checkStoreBinding(store DocumentPolicyStore) error {
 	if t == nil || t.store == nil || store == nil || !reflect.TypeOf(t.store).Comparable() || t.store != store {
 		return ErrForbidden
 	}
-	return t.Revalidate(ctx)
+	return nil
+}
+
+// DocumentsInStore checks exact store identity and the live document selection
+// in one pre-read stage, avoiding a duplicate parent-only revalidation.
+func (t *WebTextTarget) DocumentsInStore(ctx context.Context, store DocumentPolicyStore) (WebDocumentSelection, error) {
+	if err := t.checkStoreBinding(store); err != nil {
+		return WebDocumentSelection{}, err
+	}
+	return t.Documents(ctx)
 }
 
 // Revalidate refreshes the credential-specific read provenance without widening it.

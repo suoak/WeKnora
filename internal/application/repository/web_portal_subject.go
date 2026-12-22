@@ -57,10 +57,7 @@ func (r *EnterpriseAccessRepository) LoadWebDocumentReadFactsBatch(
 		wanted[id] = true
 	}
 	ctx = access.WithoutPortalSnapshotReads(ctx)
-	if err := target.CheckStore(ctx, r); err != nil {
-		return nil, err
-	}
-	selection, err := target.Documents(ctx)
+	selection, err := target.DocumentsInStore(ctx, r)
 	if err != nil {
 		return nil, err
 	}

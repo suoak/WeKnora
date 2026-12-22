@@ -103,8 +103,9 @@ func ParsedPublicationReadTarget(ctx context.Context) (uint64, string, string, b
 	if !exact {
 		return 0, "", "", false, nil
 	}
-	_, err := CheckExactPublishedDocumentRead(ctx)
-	return tenant, document, kb, true, err
+	// Identity extraction conveys no authority. Existing exact/MCP readers
+	// retain their original pre/post checks in ReadExactPublishedPage.
+	return tenant, document, kb, true, nil
 }
 
 type exactPublishedScopeKey struct{}

@@ -26,6 +26,7 @@ func TestWebRetrievalConfigUsesExactPolicyStoreAndAllowlistedProjection(t *testi
 		t.Run(change, func(t *testing.T) {
 			f := newEnterpriseFixture(t)
 			for _, ddl := range []string{
+				"CREATE TABLE feishu_private_kbs(kb_id text PRIMARY KEY,owner_id text NOT NULL)",
 				"ALTER TABLE knowledge_bases ADD COLUMN name text NOT NULL DEFAULT 'safe-name'",
 				"ALTER TABLE knowledge_bases ADD COLUMN embedding_model_id text NOT NULL DEFAULT 'model'",
 				"ALTER TABLE knowledge_bases ADD COLUMN indexing_strategy text",
@@ -35,8 +36,10 @@ func TestWebRetrievalConfigUsesExactPolicyStoreAndAllowlistedProjection(t *testi
 			} {
 				require.NoError(t, f.db.Exec(ddl).Error)
 			}
-			resolver := &access.WebPortalPublicResolver{Enabled: true, Directory: f.repo, Store: f.repo,
-				Users: webConfigUsers{}, Employees: f.employees}
+			resolver := &access.WebPortalPublicResolver{
+				Enabled: true, Directory: f.repo, Store: f.repo,
+				Users: webConfigUsers{}, Employees: f.employees,
+			}
 			ctx := types.WithExecutionTenant(enterpriseWebContext("A"), 1)
 			grant, err := resolver.ResolveKnowledgeBase(ctx, "public-kb")
 			require.NoError(t, err)

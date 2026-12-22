@@ -86,6 +86,14 @@ func (r *EnterpriseAccessRepository) LoadWebRetrievalConfig(ctx context.Context,
 		d.IndexingStrategy != nil && !reflect.DeepEqual(*d.IndexingStrategy, row.IndexingStrategy) {
 		return nil, access.ErrForbidden
 	}
+	if row.Name != d.Name {
+		// Public descriptors have already passed the stricter text sanitizer.
+		// A display-name change cannot publish an older admitted descriptor.
+		name, err := access.SanitizePortalText(row.Name)
+		if err != nil || name != d.Name {
+			return nil, access.ErrForbidden
+		}
+	}
 	if err = target.CheckStore(access.WithoutPortalSnapshotReads(ctx), r); err != nil {
 		return nil, err
 	}
