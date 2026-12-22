@@ -963,7 +963,9 @@ func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
 	// permits, quarantine retains the permit for recovery.
 	if confirmed == 1 {
 		obsIdx, confIdx, relIdx := events.index("observe"), events.index("confirm"), events.index("release_confirmed")
-		if obsIdx < 0 || confIdx < 0 || relIdx < 0 || !(obsIdx < confIdx && confIdx < relIdx) {
+		orderInvalid := obsIdx < 0 || confIdx < 0 || relIdx < 0 ||
+			obsIdx >= confIdx || confIdx >= relIdx
+		if orderInvalid {
 			t.Fatalf("confirmed order invalid: %v", events.snapshot())
 		}
 		if got := len(prov.permits); got != 0 {
@@ -971,7 +973,8 @@ func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
 		}
 	} else if quarantined == 1 {
 		obsIdx, quarIdx := events.index("observe"), events.index("quarantine")
-		if obsIdx < 0 || quarIdx < 0 || !(obsIdx < quarIdx) {
+		orderInvalid := obsIdx < 0 || quarIdx < 0 || obsIdx >= quarIdx
+		if orderInvalid {
 			t.Fatalf("quarantine order invalid: %v", events.snapshot())
 		}
 		if events.index("release_confirmed") >= 0 || events.index("release") >= 0 {

@@ -690,24 +690,24 @@ func TestHardeningRound2CleanupUncertaintyPaths(t *testing.T) {
 	if !prov.reserveExecSlotLocked(st) {
 		t.Fatalf("slot")
 	}
-	real := &mysqlExecSession{
+	productionSess := &mysqlExecSession{
 		provider: prov, endpoint: ep, permitHeld: true,
 		pooled: &mysqlPooledConn{generation: 3}, currentRows: nil, tx: nil,
 	}
 	// Inject a failing tx rollback.
-	real.tx = &round2FailTx{}
-	if err := real.Release(); err == nil {
+	productionSess.tx = &round2FailTx{}
+	if err := productionSess.Release(); err == nil {
 		t.Fatalf("Release with rollback failure must return error")
 	}
 	if len(prov.permits) != 1 || st.open != 1 {
 		t.Fatalf("unclean Release returned capacity: permits=%d open=%d", len(prov.permits), st.open)
 	}
 	// Duplicate Release stays unclean and retains capacity.
-	if err := real.Release(); err == nil || len(prov.permits) != 1 {
+	if err := productionSess.Release(); err == nil || len(prov.permits) != 1 {
 		t.Fatalf("second unclean Release must still error and retain permit")
 	}
 	// After confirmed release, capacity is returned and idempotent.
-	if err := real.ReleaseConfirmed(); err != nil {
+	if err := productionSess.ReleaseConfirmed(); err != nil {
 		t.Fatalf("confirmed release: %v", err)
 	}
 	if len(prov.permits) != 0 || st.open != 0 {

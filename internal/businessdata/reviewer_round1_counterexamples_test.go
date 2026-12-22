@@ -69,13 +69,13 @@ func TestReviewRound1CleanupFailureRetainsPermit(t *testing.T) {
 	p.permits <- struct{}{}
 	p.sources["source-synthetic-1"] = &mysqlSourceState{activeGen: 3, open: 1}
 	tx := &round1FailTx{}
-	real := &mysqlExecSession{
+	productionSess := &mysqlExecSession{
 		provider:   p,
 		endpoint:   SourceEndpoint{SourceID: "source-synthetic-1", Generation: 3},
 		pooled:     &mysqlPooledConn{generation: 3},
 		permitHeld: true, tx: tx, lastCtx: context.Background(),
 	}
-	x.Sessions = &staticSessions{sess: &round1ReleaseSession{fakeSession: s, production: real}}
+	x.Sessions = &staticSessions{sess: &round1ReleaseSession{fakeSession: s, production: productionSess}}
 	o.active = true
 	result, e := x.Execute(context.Background(), executorTestRequest(t))
 	if result != nil || e == nil || len(p.permits) == 0 || o.calls == 0 || len(l.quarantined) == 0 {
