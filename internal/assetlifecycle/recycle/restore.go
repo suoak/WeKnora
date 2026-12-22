@@ -156,7 +156,8 @@ func validateContainerRestoreBinding(tx *gorm.DB, c RestoreCommand, record *Tras
 		}
 		return err
 	}
-	if container.Status != "restoring" || container.RestoredAt != nil || container.KnowledgeBaseID != c.KBID || container.TenantID != c.TenantID {
+	if container.Status != "restoring" || container.RestoredAt != nil ||
+		container.KnowledgeBaseID != c.KBID || container.TenantID != c.TenantID {
 		return journal.ErrConflict
 	}
 	var linked int64

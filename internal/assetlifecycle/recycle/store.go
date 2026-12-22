@@ -176,7 +176,9 @@ func (s *Store) TrashManagedFeishuLocal(ctx context.Context, c TrashCommand) ([]
 	return s.trash(ctx, c, true, false)
 }
 
-func (s *Store) trash(ctx context.Context, c TrashCommand, managedLocal, personalContainer bool) ([]TrashRecord, error) {
+func (s *Store) trash(
+	ctx context.Context, c TrashCommand, managedLocal, personalContainer bool,
+) ([]TrashRecord, error) {
 	if c.Cause == "" {
 		c.Cause = assetlifecycle.UserTrash
 	}
@@ -323,7 +325,8 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 					Where("id=? AND tenant_id=?", kb.ID, kb.TenantID).Take(&kbVersion).Error; err != nil {
 					return err
 				}
-				if err := verifyPersonalContainerGrant(tx, c, kb.ID, kb.TenantID, kbVersion.UpdatedAt, items); err != nil {
+				if err := verifyPersonalContainerGrant(tx, c, kb.ID, kb.TenantID,
+					kbVersion.UpdatedAt, items); err != nil {
 					return err
 				}
 			} else if err := verifyPersonalContainerGrantSQLite(tx, c, kb.ID, kb.TenantID, items); err != nil {
@@ -858,7 +861,10 @@ WHERE p.tenant_id=? ORDER BY p.id`
 	return out, nil
 }
 
-func verifyPersonalContainerGrant(tx *gorm.DB, c TrashCommand, kbID string, tenantID uint64, kbUpdatedAt time.Time, items []Selection) error {
+func verifyPersonalContainerGrant(
+	tx *gorm.DB, c TrashCommand, kbID string, tenantID uint64,
+	kbUpdatedAt time.Time, items []Selection,
+) error {
 	var container struct {
 		ID              string
 		TenantID        uint64
@@ -874,7 +880,8 @@ func verifyPersonalContainerGrant(tx *gorm.DB, c TrashCommand, kbID string, tena
 		ManifestDigest  string
 	}
 	if err := tx.Table("knowledge_base_trash_records").Clauses(clause.Locking{Strength: "UPDATE"}).
-		Select("id,tenant_id,knowledge_base_id,actor_id,operation_id,status,grant_id,kb_updated_at,trashed_at,restored_at,document_count,manifest_digest").
+		Select("id,tenant_id,knowledge_base_id,actor_id,operation_id,status,grant_id,"+
+			"kb_updated_at,trashed_at,restored_at,document_count,manifest_digest").
 		Where("tenant_id=? AND knowledge_base_id=? AND actor_id=? AND operation_id=?",
 			tenantID, kbID, c.ActorID, c.OperationID).Take(&container).Error; err != nil {
 		return ErrPersonalContainerGrantInvalid
@@ -894,7 +901,8 @@ func verifyPersonalContainerGrant(tx *gorm.DB, c TrashCommand, kbID string, tena
 		DocumentCount       int
 	}
 	if err := tx.Table("knowledge_base_personal_recovery_grants").Clauses(clause.Locking{Strength: "SHARE"}).
-		Select("id,tenant_id,knowledge_base_id,owner_id,kb_updated_at,manifest_digest,qualification_digest,document_count").
+		Select("id,tenant_id,knowledge_base_id,owner_id,kb_updated_at,manifest_digest,"+
+			"qualification_digest,document_count").
 		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND owner_id=?",
 			container.GrantID, tenantID, kbID, c.ActorID).Take(&grant).Error; err != nil {
 		return ErrPersonalContainerGrantInvalid
@@ -913,7 +921,9 @@ func verifyPersonalContainerGrant(tx *gorm.DB, c TrashCommand, kbID string, tena
 	return nil
 }
 
-func verifyPersonalContainerGrantSQLite(tx *gorm.DB, c TrashCommand, kbID string, tenantID uint64, items []Selection) error {
+func verifyPersonalContainerGrantSQLite(
+	tx *gorm.DB, c TrashCommand, kbID string, tenantID uint64, items []Selection,
+) error {
 	var container struct {
 		ID             string
 		Status         string

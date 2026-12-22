@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	apperrors "github.com/Tencent/WeKnora/internal/errors"
-
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
@@ -1935,8 +1933,8 @@ func (h *KnowledgeHandler) BatchDeleteKnowledge(c *gin.Context) {
 // @Router       /knowledge-bases/{id}/knowledge [delete]
 func (h *KnowledgeHandler) ClearKnowledgeBaseContents(c *gin.Context) {
 	if h.assets != nil {
-		_ = c.Error(&apperrors.AppError{
-			Code: apperrors.ErrConflict, HTTPCode: http.StatusConflict,
+		_ = c.Error(&errors.AppError{
+			Code: errors.ErrConflict, HTTPCode: http.StatusConflict,
 			Message: "清空知识库内容暂不可用，已保留全部文档；可将单份文档移入回收站",
 			Details: map[string]any{"reason": "clear_contents_unavailable"},
 		})

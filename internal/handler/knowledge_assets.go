@@ -32,7 +32,11 @@ func knowledgeAssetError(err error) error {
 		errors.Is(err, gorm.ErrRecordNotFound):
 		return apperrors.NewForbiddenError("当前无权操作所选知识资产")
 	case errors.Is(err, assetlifecycle.ErrApprovalRequired):
-		return &apperrors.AppError{Code: apperrors.ErrConflict, HTTPCode: http.StatusConflict, Message: "该操作超出普通文档回收范围，尚未删除任何文档；请分批移入回收站", Details: map[string]any{"reason": "document_batch_restricted"}}
+		return &apperrors.AppError{
+			Code: apperrors.ErrConflict, HTTPCode: http.StatusConflict,
+			Message: "该操作超出普通文档回收范围，尚未删除任何文档；请分批移入回收站",
+			Details: map[string]any{"reason": "document_batch_restricted"},
+		}
 	case errors.Is(err, journal.ErrConflict), errors.Is(err, journal.ErrReplayMismatch),
 		errors.Is(err, access.ErrResourceAuthorizationChanged):
 		return apperrors.NewConflictError("知识资产或当前权限已变化，请刷新后重试")
@@ -138,7 +142,9 @@ func personalKBReasonText(reason assetlifecycle.PersonalKBReason) string {
 
 // ConfigureKnowledgeBaseAssetHandler installs the lifecycle service onto the
 // knowledge-base handler for the dedicated personal container recovery path.
-func ConfigureKnowledgeBaseAssetHandler(h *KnowledgeBaseHandler, assets *service.AssetLifecycleService) *KnowledgeBaseHandler {
+func ConfigureKnowledgeBaseAssetHandler(
+	h *KnowledgeBaseHandler, assets *service.AssetLifecycleService,
+) *KnowledgeBaseHandler {
 	h.assets = assets
 	return h
 }
