@@ -14,10 +14,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// WebDocumentSearchHandler exposes authenticated first-party document text search.
 type WebDocumentSearchHandler struct {
 	service *service.WebDocumentSearchService
 }
 
+// NewWebDocumentSearchHandler binds the retrieval-only document service.
 func NewWebDocumentSearchHandler(search *service.WebDocumentSearchService) *WebDocumentSearchHandler {
 	return &WebDocumentSearchHandler{search}
 }
@@ -36,6 +38,7 @@ func webDocumentPrincipal(c *gin.Context) bool {
 	return !keyed
 }
 
+// Search validates an explicit keyless Web request before document retrieval.
 func (h *WebDocumentSearchHandler) Search(c *gin.Context) {
 	if !webDocumentPrincipal(c) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false})
@@ -62,6 +65,7 @@ func (h *WebDocumentSearchHandler) Search(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }
 
+// Preview returns only live-authorized bounded parsed original text.
 func (h *WebDocumentSearchHandler) Preview(c *gin.Context) {
 	if !webDocumentPrincipal(c) {
 		c.JSON(http.StatusForbidden, gin.H{"success": false})

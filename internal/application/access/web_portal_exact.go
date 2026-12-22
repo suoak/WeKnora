@@ -24,6 +24,7 @@ func (g *WebPortalReadGrant) ParsedDocumentContext(ctx context.Context, document
 	return g.TextTarget().ParsedDocumentContext(ctx, document)
 }
 
+// ParsedDocumentContext issues only a single-document parsed-text operation.
 func (t *WebTextTarget) ParsedDocumentContext(ctx context.Context, document string) (context.Context, error) {
 	if t == nil || WebPortalParsedReadPresent(ctx) {
 		return nil, ErrForbidden

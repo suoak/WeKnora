@@ -17,6 +17,7 @@ type WebTextCanonicalProfile struct {
 	namespace any
 }
 
+// BindWebTextCanonicalProfile binds a live sealed target to the native driver namespace.
 func BindWebTextCanonicalProfile(ctx context.Context, namespace any) (context.Context, error) {
 	value := ctx.Value(webTextTargetKey{})
 	if value == nil {

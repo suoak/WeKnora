@@ -34,9 +34,12 @@ ADD COLUMN dimension int NOT NULL, ADD COLUMN embedding public.halfvec, ADD COLU
 ADD CONSTRAINT first_index_source_unique UNIQUE(source_id,source_type)`,
 		`CREATE INDEX first_index_web_bm25 ON embeddings USING bm25(id,knowledge_base_id,content,knowledge_id,chunk_id)
 WITH(key_field='id')`,
-		`CREATE TABLE knowledge_access_policies(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
-		`CREATE TABLE kb_publication_policies(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
-		`CREATE TABLE enterprise_space_policies(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
+		`CREATE TABLE knowledge_access_policies
+(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
+		`CREATE TABLE kb_publication_policies
+(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
+		`CREATE TABLE enterprise_space_policies
+(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
 		`CREATE TABLE tenant_portal_configs(tenant_id bigint,status text)`,
 		`INSERT INTO tenant_portal_configs VALUES(1,'published')`,
 		`UPDATE tenant_members SET role='viewer' WHERE user_id='B'`,
@@ -65,7 +68,8 @@ knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'
 	require.NoError(t, err)
 	require.NoError(t, f.db.Create(&types.TaskPendingOp{
 		TenantID: 1, TaskType: "knowledge:index_receipt",
-		Scope: personalIndexReceiptScope, ScopeID: id, DedupKey: "index-" + attempt.ID, Op: "verified", Payload: payload,
+		Scope: personalIndexReceiptScope, ScopeID: id,
+		DedupKey: "index-" + attempt.ID, Op: "verified", Payload: payload,
 	}).Error)
 	viewer := types.WithPrincipal(f.userContext("B"), types.Principal{Type: types.PrincipalWebUser, ID: "B"})
 	viewer = types.WithCaller(viewer, types.Caller{UserID: "B", TenantID: 1, Role: types.TenantRoleViewer})
@@ -82,7 +86,7 @@ knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'
 		require.NoError(t, group.Error)
 		require.Empty(t, group.Results)
 	}
-	parsed, _ := webPortalExactTestBinding(t, viewer, 1, "kb", id)
+	parsed, _ := webPortalExactTestBinding(viewer, t, 1, "kb", id)
 	read, handled, err := f.p.indexedLocalReadContext(parsed, id)
 	require.True(t, handled)
 	require.NoError(t, err)

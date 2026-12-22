@@ -16,6 +16,7 @@ type KnowHubWebUserEmployeeVerifier struct {
 	DB *gorm.DB
 }
 
+// IsEnterpriseEmployee checks the current active account and employee membership.
 func (v *KnowHubWebUserEmployeeVerifier) IsEnterpriseEmployee(ctx context.Context, user string) (bool, error) {
 	if v == nil || v.DB == nil || user == "" {
 		return false, access.ErrForbidden

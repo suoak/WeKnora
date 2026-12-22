@@ -18,6 +18,7 @@ type WebTextTarget struct {
 	store      DocumentPolicyStore
 }
 
+// TextTarget retains the independently issued public read provenance.
 func (g *WebPortalReadGrant) TextTarget() *WebTextTarget {
 	if g == nil || g.resolver == nil {
 		return nil
@@ -25,6 +26,7 @@ func (g *WebPortalReadGrant) TextTarget() *WebTextTarget {
 	return &WebTextTarget{public: g, descriptor: g.Descriptor(), store: g.resolver.Store}
 }
 
+// NewWebMemberTextTarget binds fresh canonical metadata to an admitted member scope.
 func NewWebMemberTextTarget(ctx context.Context, scope *WebKnowledgeReadScope,
 	kb *types.KnowledgeBase, store DocumentPolicyStore,
 ) (*WebTextTarget, error) {
@@ -39,7 +41,8 @@ func NewWebMemberTextTarget(ctx context.Context, scope *WebKnowledgeReadScope,
 		return nil, ErrForbidden
 	}
 	if fresh.ID != kb.ID || fresh.TenantID != kb.TenantID || fresh.Name != kb.Name || fresh.Type != kb.Type ||
-		fresh.EmbeddingModelID != kb.EmbeddingModelID || !reflect.DeepEqual(fresh.IndexingStrategy, kb.IndexingStrategy) {
+		fresh.EmbeddingModelID != kb.EmbeddingModelID ||
+		!reflect.DeepEqual(fresh.IndexingStrategy, kb.IndexingStrategy) {
 		return nil, ErrForbidden
 	}
 	kb = fresh
@@ -54,6 +57,7 @@ func NewWebMemberTextTarget(ctx context.Context, scope *WebKnowledgeReadScope,
 	}}, nil
 }
 
+// TextTarget retains the exact recipient-share provenance and live owner metadata.
 func (g *WebSharedReadGrant) TextTarget(ctx context.Context, store DocumentPolicyStore) (*WebTextTarget, error) {
 	if g == nil || !webTextStoreMatches(g.lookup, store) {
 		return nil, ErrForbidden
@@ -94,6 +98,7 @@ func webTargetSpace(ctx context.Context, ws *WebWorkspaceAccess, tenant uint64) 
 	return SanitizePortalOutputText(row.Name)
 }
 
+// Descriptor returns an owned copy of the admitted target metadata.
 func (t *WebTextTarget) Descriptor() PortalKBDescriptor {
 	if t == nil {
 		return PortalKBDescriptor{}
@@ -109,6 +114,7 @@ func cloneWebTextDescriptor(d PortalKBDescriptor) PortalKBDescriptor {
 	return d
 }
 
+// CheckStore verifies exact policy-store identity and refreshes the read grant.
 func (t *WebTextTarget) CheckStore(ctx context.Context, store DocumentPolicyStore) error {
 	if t == nil || t.store == nil || store == nil || !reflect.TypeOf(t.store).Comparable() || t.store != store {
 		return ErrForbidden
@@ -116,6 +122,7 @@ func (t *WebTextTarget) CheckStore(ctx context.Context, store DocumentPolicyStor
 	return t.Revalidate(ctx)
 }
 
+// Revalidate refreshes the credential-specific read provenance without widening it.
 func (t *WebTextTarget) Revalidate(ctx context.Context) error {
 	if t == nil || t.store == nil {
 		return ErrForbidden
@@ -145,6 +152,7 @@ func webTextStoreMatches(lookup any, store DocumentPolicyStore) bool {
 	return policy != nil && reflect.TypeOf(policy).Comparable() && policy == store
 }
 
+// Documents returns the current bounded document selection for this target.
 func (t *WebTextTarget) Documents(ctx context.Context) (WebDocumentSelection, error) {
 	if err := t.Revalidate(ctx); err != nil {
 		return WebDocumentSelection{}, err
@@ -158,6 +166,7 @@ func (t *WebTextTarget) Documents(ctx context.Context) (WebDocumentSelection, er
 	return t.member.Documents(ctx, t.descriptor.ID, t.descriptor.TenantID)
 }
 
+// CheckDocumentID checks selection, live owner/version and both subject operations.
 func (t *WebTextTarget) CheckDocumentID(ctx context.Context, id string) error {
 	selection, err := t.Documents(ctx)
 	if err != nil {
@@ -170,6 +179,7 @@ func (t *WebTextTarget) CheckDocumentID(ctx context.Context, id string) error {
 	return t.checkSubject(ctx, id)
 }
 
+// CheckDocument verifies a canonical row against the live exact target.
 func (t *WebTextTarget) CheckDocument(ctx context.Context, row *types.Knowledge) error {
 	if t == nil || row == nil || row.DeletedAt.Valid || row.TenantID != t.descriptor.TenantID ||
 		row.KnowledgeBaseID != t.descriptor.ID || row.EnableStatus == "disabled" ||
@@ -187,6 +197,7 @@ func (t *WebTextTarget) CheckDocument(ctx context.Context, row *types.Knowledge)
 
 type webTextTargetKey struct{}
 
+// Context installs only text retrieval provenance, never general file or write rights.
 func (t *WebTextTarget) Context(ctx context.Context) (context.Context, error) {
 	if err := t.Revalidate(ctx); err != nil {
 		return nil, err

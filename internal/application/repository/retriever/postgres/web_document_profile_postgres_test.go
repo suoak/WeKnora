@@ -232,7 +232,8 @@ VALUES(2,'published','Public','sharer','sharer')`)
 
 	for _, change := range []struct{ name, mutate, restore string }{
 		{
-			"recipient_membership", `UPDATE tenant_members SET status='disabled' WHERE user_id='reader' AND tenant_id=2`,
+			"recipient_membership", `UPDATE tenant_members SET status='disabled'
+WHERE user_id='reader' AND tenant_id=2`,
 			`UPDATE tenant_members SET status='active' WHERE user_id='reader' AND tenant_id=2`,
 		},
 		{

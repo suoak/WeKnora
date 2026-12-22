@@ -23,7 +23,7 @@ type WebRetrievalConfig struct {
 	PrivateOwnerID   string `gorm:"-"`
 }
 
-// The Config identity pins native canonical SQL to the same authoritative
+// WebTextReadNamespace pins native canonical SQL to the same authoritative
 // namespace as the policy store; a separate connection/config fails closed.
 func (r *EnterpriseAccessRepository) WebTextReadNamespace() any {
 	if r == nil || r.db == nil {
@@ -67,6 +67,7 @@ func (r *EnterpriseAccessRepository) webRetrievalConfig(ctx context.Context,
 	return &row, nil
 }
 
+// LoadWebRetrievalConfig projects allowlisted engine facts under fresh exact target checks.
 func (r *EnterpriseAccessRepository) LoadWebRetrievalConfig(ctx context.Context,
 	target *access.WebTextTarget,
 ) (*WebRetrievalConfig, error) {
@@ -99,7 +100,7 @@ func (r *EnterpriseAccessRepository) LoadWebRetrievalConfig(ctx context.Context,
 	return row, nil
 }
 
-// The grant has checked recipient membership/share before this metadata-only
+// LoadWebSharedPolicyKB checks recipient membership/share before this metadata-only
 // read; repeat it afterwards. No source body or tenant/KB role is issued.
 func (r *EnterpriseAccessRepository) LoadWebSharedPolicyKB(ctx context.Context,
 	grant *access.WebSharedReadGrant,
@@ -173,7 +174,7 @@ func (r *webSharedPolicyLookup) WebPolicyStore() access.DocumentPolicyStore {
 	return r.EnterpriseAccessRepository
 }
 
-// Only identity metadata is probed before a client-supplied hit locator can
+// WebDocumentChunkMatches probes only identity metadata before a client-supplied hit locator can
 // reach a body reader. A different document's chunk conveys no authority.
 func (r *EnterpriseAccessRepository) WebDocumentChunkMatches(ctx context.Context,
 	target *access.WebTextTarget, document, chunk string,
@@ -201,6 +202,7 @@ func (r *EnterpriseAccessRepository) WebDocumentChunkMatches(ctx context.Context
 	return count == 1, nil
 }
 
+// WebSharedPolicyLookup provides the exact checked shared metadata boundary.
 func (r *EnterpriseAccessRepository) WebSharedPolicyLookup() access.WebKnowledgeLookup {
 	return &webSharedPolicyLookup{r}
 }
@@ -213,6 +215,7 @@ type webMemberPolicyLookup struct {
 
 func (r *webMemberPolicyLookup) WebPolicyStore() access.DocumentPolicyStore { return r.store }
 
+// WebMemberPolicyLookup binds canonical metadata to an admitted workspace.
 func (r *EnterpriseAccessRepository) WebMemberPolicyLookup(ws *access.WebWorkspaceAccess,
 	tenant uint64,
 ) access.WebKnowledgeLookup {

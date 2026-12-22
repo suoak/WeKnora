@@ -30,7 +30,7 @@ type webDocumentAdapters struct {
 	ownership  retriever.TenantStoreOwnership
 }
 
-func (a *webDocumentAdapters) engine(ctx context.Context, target *access.WebTextTarget,
+func (a *webDocumentAdapters) engine(_ context.Context, target *access.WebTextTarget,
 	initial *repository.WebRetrievalConfig,
 ) (*PortalMCPKnowledge, error) {
 	adapters := &PortalMCPKnowledge{}
@@ -138,7 +138,7 @@ func webDocumentSnippet(text, query string) (string, bool, error) {
 	return string(runes[start:end]), safe != text, nil
 }
 
-func (a *webDocumentAdapters) hit(ctx context.Context, target *access.WebTextTarget,
+func (a *webDocumentAdapters) hit(_ context.Context, target *access.WebTextTarget,
 	config *repository.WebRetrievalConfig, row *types.Knowledge, chunk *types.Chunk, query string,
 	proofs ...func(context.Context) error,
 ) (WebDocumentHit, error) {

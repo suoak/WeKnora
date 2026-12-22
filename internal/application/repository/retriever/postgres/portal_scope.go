@@ -41,7 +41,9 @@ func portalCanonicalRelationWithSourceTypes(tenantPlaceholder string, public boo
 	policy := ""
 	defaults := len(publishedDefaults) == 1 && publishedDefaults[0]
 	block := func(p string) string {
-		return "(" + p + ".state='revoked' OR " + p + ".policy IN ('restricted','mcp_blocked','deny') OR " + p + ".content_class='mixed' OR " + p + ".source_acl_state='revoked')"
+		return "(" + p + ".state='revoked' OR " +
+			p + ".policy IN ('restricted','mcp_blocked','deny') OR " +
+			p + ".content_class='mixed' OR " + p + ".source_acl_state='revoked')"
 	}
 	if defaults {
 		// Preserve explicit document restrictions as a whole-KB hold, including

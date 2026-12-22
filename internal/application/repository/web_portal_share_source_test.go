@@ -10,7 +10,8 @@ import (
 
 func TestWebSharedSourceFactsIntersectTheSameLiveOrganizationAndAuthor(t *testing.T) {
 	for _, change := range []string{
-		"valid", "owner_administered", "owner_created", "author_disabled", "author_removed", "author_role", "org_deleted",
+		"valid", "owner_administered", "owner_created", "author_disabled", "author_removed",
+		"author_role", "org_deleted",
 		"recipient_removed", "source_org_removed", "share_deleted", "foreign_owner", "unrelated_live_share",
 	} {
 		t.Run(change, func(t *testing.T) {

@@ -21,14 +21,17 @@ type WebSharedReadGrant struct {
 	selection  WebDocumentSelection
 }
 
+// ResolveWebSharedRead admits an exact share through an actually granted recipient workspace.
 func ResolveWebSharedRead(ctx context.Context, ws *WebWorkspaceAccess, recipient uint64,
 	kb *types.KnowledgeBase, lookup WebKnowledgeLookup, shares KBShareLookup, policy WebKnowledgePolicy,
 ) (*WebSharedReadGrant, error) {
 	if ws == nil || kb == nil || lookup == nil || shares == nil || !ws.AllowsKnowledgeBaseFilter(kb.ID) {
 		return nil, ErrForbidden
 	}
-	g := &WebSharedReadGrant{workspaces: ws, recipient: recipient, kb: kb.ID, tenant: kb.TenantID,
-		lookup: lookup, shares: shares, policy: policy}
+	g := &WebSharedReadGrant{
+		workspaces: ws, recipient: recipient, kb: kb.ID, tenant: kb.TenantID,
+		lookup: lookup, shares: shares, policy: policy,
+	}
 	selection, err := g.live(ctx)
 	if err != nil {
 		return nil, err

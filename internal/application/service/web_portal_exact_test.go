@@ -30,20 +30,22 @@ func (f *webPortalExactPolicyFixture) LoadPublishedDocumentReadSnapshot(
 	if err != nil {
 		return nil, err
 	}
-	var copy types.EnterpriseReadSnapshot
-	err = json.Unmarshal(data, &copy)
-	return &copy, err
+	var cloned types.EnterpriseReadSnapshot
+	err = json.Unmarshal(data, &cloned)
+	return &cloned, err
 }
+
 func (f *webPortalExactPolicyFixture) IsEnterpriseEmployee(context.Context, string) (bool, error) {
 	return f.active, nil
 }
+
 func (f *webPortalExactPolicyFixture) GetUserByID(_ context.Context, id string) (*types.User, error) {
 	return &types.User{ID: id, IsActive: f.active}, nil
 }
 
 func webPortalExactTestBinding(
-	t *testing.T,
 	ctx context.Context,
+	t *testing.T,
 	tenant uint64,
 	kb, doc string,
 ) (context.Context, *webPortalExactPolicyFixture) {
@@ -67,7 +69,7 @@ func TestWebPortalParsedIdentityNeverExposesRawFileCapability(t *testing.T) {
 	ctx := types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "reader"})
 	ctx = types.WithCaller(ctx, types.Caller{UserID: "reader", TenantID: 2, Role: types.TenantRoleViewer})
 	ctx = types.WithExecutionTenant(ctx, 2)
-	read, _ := webPortalExactTestBinding(t, ctx, 1, "kb", "doc")
+	read, _ := webPortalExactTestBinding(ctx, t, 1, "kb", "doc")
 	// Even an inherited raw capability must not be consumed by a parsed reader.
 	read = context.WithValue(
 		read,

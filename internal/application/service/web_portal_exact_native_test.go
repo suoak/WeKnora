@@ -35,7 +35,7 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 			viewer = types.WithExecutionTenant(viewer, 2)
 			_, err := f.p.exactPublishedReadContext(viewer, proof.knowledge)
 			require.Error(t, err, "ordinary admission cannot mint Portal-only authority")
-			read, policy := webPortalExactTestBinding(t, viewer, proof.tenant, proof.kb, proof.knowledge)
+			read, policy := webPortalExactTestBinding(viewer, t, proof.tenant, proof.kb, proof.knowledge)
 			read, err = f.p.exactPublishedReadContext(read, proof.knowledge)
 			require.NoError(t, err)
 			require.Nil(t, read.Value(exactPublishedFileKey{}))
@@ -51,10 +51,14 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 			// Add their actual candidate-policy columns, without changing any
 			// existing source/receipt/manifest guard or the parsed file itself.
 			for _, ddl := range []string{
-				`CREATE TABLE IF NOT EXISTS knowledge_access_policies(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
-				`CREATE TABLE IF NOT EXISTS kb_publication_policies(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
-				`CREATE TABLE IF NOT EXISTS enterprise_space_policies(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
-				`CREATE TABLE IF NOT EXISTS tenant_portal_configs(tenant_id bigint,status text,display_name text,created_by text,updated_by text)`,
+				`CREATE TABLE IF NOT EXISTS knowledge_access_policies
+(knowledge_id text,state text,policy text,content_class text,source_acl_state text)`,
+				`CREATE TABLE IF NOT EXISTS kb_publication_policies
+(knowledge_base_id text,state text,policy text,content_class text,source_acl_state text)`,
+				`CREATE TABLE IF NOT EXISTS enterprise_space_policies
+(tenant_id bigint,state text,policy text,content_class text,source_acl_state text)`,
+				`CREATE TABLE IF NOT EXISTS tenant_portal_configs
+(tenant_id bigint,status text,display_name text,created_by text,updated_by text)`,
 			} {
 				require.NoError(t, f.db.Exec(ddl).Error)
 			}
