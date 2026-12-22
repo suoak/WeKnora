@@ -3,6 +3,7 @@ package types
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"time"
 )
 
 // SearchTargetType represents the type of search target
@@ -192,6 +193,14 @@ type SearchResult struct {
 	// Used for file type knowledge, contains the original file name
 	KnowledgeFilename   string `json:"knowledge_filename"`
 	KnowledgeFolderPath string `json:"knowledge_folder_path,omitempty"`
+
+	// ContentUpdatedAt is the optional presentation-only document content time
+	// projected for an already-authorized result document. Never persisted as a
+	// canonical Knowledge column and never derived from knowledges.updated_at.
+	ContentUpdatedAt *time.Time `json:"content_updated_at,omitempty" gorm:"-"`
+	// ContentUpdatedAtSource is content_change or document_added and is absent
+	// when no defensible clock is available.
+	ContentUpdatedAtSource string `json:"content_updated_at_source,omitempty" gorm:"-"`
 
 	// Knowledge source
 	// Used to indicate the source of the knowledge, such as "url"
