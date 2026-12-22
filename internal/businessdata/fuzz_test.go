@@ -11,18 +11,21 @@ import (
 // synthetic grant only when every reference is allowed, and compiled SQL
 // never contains client-supplied values or forbidden keywords.
 func FuzzDecodeQuery(f *testing.F) {
+	head := `"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],`
 	seeds := []string{
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}]}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"label","op":"prefix","value":"x"}}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"id","op":"eq","value":"1' OR '1'='1"}}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"notes","op":"eq","value":"x"}}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"joins":[{"relation_id":"verified_child","kind":"left"}]}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[],"aggregates":[{"id":"a1","op":"sum","field":"amount"}]}`,
-		`{"schema_version":1,"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}]}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"limit":1001}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"id","op":"eq","value":1.0}}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"id","op":"eq","value":"9223372036854775807"}}`,
-		`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"and":[]}}`,
+		`{` + head + `"limit":100}`,
+		`{` + head + `"where":{"field":"label","op":"prefix","value":"x"}}`,
+		`{` + head + `"where":{"field":"id","op":"eq","value":"1' OR '1'='1"}}`,
+		`{` + head + `"where":{"field":"notes","op":"eq","value":"x"}}`,
+		`{` + head + `"joins":[{"relation_id":"verified_child","kind":"left"}]}`,
+		`{"schema_version":1,"table_id":"sample_table","select":[],` +
+			`"aggregates":[{"id":"a1","op":"sum","field":"amount"}]}`,
+		`{"schema_version":1,"schema_version":1,"table_id":"sample_table",` +
+			`"select":[{"field":"id"}]}`,
+		`{` + head + `"limit":1001}`,
+		`{` + head + `"where":{"field":"id","op":"eq","value":1.0}}`,
+		`{` + head + `"where":{"field":"id","op":"eq","value":"9223372036854775807"}}`,
+		`{` + head + `"where":{"and":[]}}`,
 		`not json`,
 		`null`,
 		`[]`,
@@ -170,7 +173,9 @@ func FuzzEncodeQueryResult(f *testing.F) {
 		if err := json.Unmarshal([]byte(envelope.Result.Content[0].Text), &payload); err != nil {
 			t.Fatalf("payload not JSON: %v", err)
 		}
-		if payload.Status != "succeeded" && payload.Status != "truncated" && payload.Status != "error" && payload.Status != "denied" {
+		okStatus := payload.Status == "succeeded" || payload.Status == "truncated" ||
+			payload.Status == "error" || payload.Status == "denied"
+		if !okStatus {
 			t.Fatalf("unexpected status %q", payload.Status)
 		}
 		if payload.Status == "succeeded" || payload.Status == "truncated" {

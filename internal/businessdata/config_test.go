@@ -88,7 +88,11 @@ func TestValidatePolicyAllowsReviewedTightening(t *testing.T) {
 }
 
 func TestValidatePolicyJSONStrict(t *testing.T) {
-	good := []byte(`{"enabled":false,"allowed_origins":["https://a.example"],"global_qps":2,"max_concurrent_queries":2,"per_user_max_concurrent_queries":1,"max_result_bytes":131072,"max_rows":500,"query_timeout_seconds":3,"max_open_connections":4,"max_idle_connections":1,"audit_required":true,"retain_days":30,"allow_isolated_access":false}`)
+	good := []byte(`{"enabled":false,"allowed_origins":["https://a.example"],` +
+		`"global_qps":2,"max_concurrent_queries":2,"per_user_max_concurrent_queries":1,` +
+		`"max_result_bytes":131072,"max_rows":500,"query_timeout_seconds":3,` +
+		`"max_open_connections":4,"max_idle_connections":1,"audit_required":true,` +
+		`"retain_days":30,"allow_isolated_access":false}`)
 	p, err := ValidatePolicyJSON(good)
 	if err != nil {
 		t.Fatalf("valid policy JSON rejected: %v", err)

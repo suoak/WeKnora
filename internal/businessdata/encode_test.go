@@ -140,7 +140,8 @@ func TestEncodeQuerySingleRowTooLargeReturnsZeroTruncated(t *testing.T) {
 	}
 	_, payload := decodeEnvelope(t, raw)
 	if payload["status"] != "truncated" || payload["truncated"] != true {
-		t.Fatalf("oversized row must yield truncated status: status=%v truncated=%v", payload["status"], payload["truncated"])
+		t.Fatalf("oversized row must be truncated: status=%v truncated=%v",
+			payload["status"], payload["truncated"])
 	}
 	if payload["truncation_reason"] != "byte_limit" {
 		t.Fatalf("expected byte_limit, got %v", payload["truncation_reason"])
@@ -183,9 +184,11 @@ func TestEncodeQueryKeepsMaximumRowsUnderByteBudget(t *testing.T) {
 	}
 	_, payload := decodeEnvelope(t, raw)
 	if payload["status"] != "truncated" || payload["truncation_reason"] != "row_limit" {
-		t.Fatalf("1001-row scan should be row_limit truncated: status=%v reason=%v", payload["status"], payload["truncation_reason"])
+		t.Fatalf("1001-row scan should be row_limit truncated: status=%v reason=%v",
+			payload["status"], payload["truncation_reason"])
 	}
-	if payload["row_count"].(json.Number).String() != "1000" || payload["observed_rows"].(json.Number).String() != "1001" {
+	if payload["row_count"].(json.Number).String() != "1000" ||
+		payload["observed_rows"].(json.Number).String() != "1001" {
 		t.Fatalf("unexpected counts: %v / %v", payload["row_count"], payload["observed_rows"])
 	}
 	if payload["has_more"] != true || payload["truncated"] != true {
@@ -222,7 +225,8 @@ func TestEncodeQueryKeepsMaximumRowsUnderByteBudget(t *testing.T) {
 	if rc >= 1000 || rc <= 0 {
 		t.Fatalf("expected partial row set after byte truncation, got %d", rc)
 	}
-	if payload3["status"] != "truncated" || payload3["truncation_reason"] != "byte_limit" || payload3["has_more"] != true {
+	if payload3["status"] != "truncated" || payload3["truncation_reason"] != "byte_limit" ||
+		payload3["has_more"] != true {
 		t.Fatalf("unexpected truncation fields: %v", payload3)
 	}
 	outRows := payload3["rows"].([]any)
@@ -293,7 +297,8 @@ func TestEncodeLargeIDAndEscapingBudget(t *testing.T) {
 
 	// An id exceeding 128 bytes must be rejected before any RPC output.
 	bad := RequestID{IsString: true, Str: strings.Repeat("a", 129)}
-	if _, err := NewEncoder(MaxRPCBytes).EncodeQueryResult(bad, "qid", 1, cols, res); CodeOf(err) != CodeInvalidArguments {
+	_, err = NewEncoder(MaxRPCBytes).EncodeQueryResult(bad, "qid", 1, cols, res)
+	if CodeOf(err) != CodeInvalidArguments {
 		t.Fatalf("oversized id must be invalid arguments, got %v", err)
 	}
 
@@ -321,7 +326,9 @@ func TestEncodeMetadataTooLargeReturnsSmallError(t *testing.T) {
 		Tables: make([]TableActionPayload, 4000),
 	}
 	for i := range huge.Tables {
-		huge.Tables[i] = TableActionPayload{TableID: "t", DisplayName: strings.Repeat("d", 100), Actions: []string{"discover"}}
+		huge.Tables[i] = TableActionPayload{
+			TableID: "t", DisplayName: strings.Repeat("d", 100), Actions: []string{"discover"},
+		}
 	}
 	raw, err := enc.EncodeMeta(RequestID{Int: 1}, "qid", huge)
 	if err != nil {
@@ -386,7 +393,10 @@ func TestEncoderRowValidation(t *testing.T) {
 		{FieldID: "t", Type: TypeText, Encoding: EncodingString},
 	}
 	// Valid row including NULLs, canonical strings, unicode text, datetime.
-	good := Row{"9223372036854775807", "18446744073709551615", "123.40", int64(-5), 1.5, "2026-12-22 23:59:59", "line1\nline2\t中文😀"}
+	good := Row{
+		"9223372036854775807", "18446744073709551615", "123.40", int64(-5), 1.5,
+		"2026-12-22 23:59:59", "line1\nline2\t中文😀",
+	}
 	res := QueryResult{Columns: cols, Rows: []Row{good}, ObservedRows: 1}
 	raw, err := enc.EncodeQueryResult(RequestID{Int: 1}, "qid", 1, cols, res)
 	if err != nil {
@@ -496,7 +506,8 @@ func TestEncodeFullBudgetAtMaximumRows(t *testing.T) {
 		rows[i] = Row{int64(i + 1), strings.Repeat("y", 300)}
 	}
 	res := QueryResult{Columns: cols, Rows: rows, ObservedRows: 1000}
-	raw, err := enc.EncodeQueryResult(RequestID{Int: 9007199254740991}, "11111111-2222-3333-4444-555555555555", 1, cols, res)
+	raw, err := enc.EncodeQueryResult(
+		RequestID{Int: 9007199254740991}, "11111111-2222-3333-4444-555555555555", 1, cols, res)
 	if err != nil {
 		t.Fatalf("encode: %v", err)
 	}

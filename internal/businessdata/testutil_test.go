@@ -2,12 +2,18 @@ package businessdata
 
 import (
 	"encoding/json"
-	"fmt"
 	"testing"
 )
 
 // syntheticTable builds the in-memory catalog used by unit tests. All names
 // and data are synthetic; no database or real business row is used.
+func synField(tableID, fieldID string, typ FieldType, nullable bool) Field {
+	return Field{
+		TableID: tableID, FieldID: fieldID, PhysicalName: fieldID,
+		Type: typ, Enabled: true, Nullable: nullable,
+	}
+}
+
 func syntheticCatalog() Catalog {
 	return Catalog{
 		Version: 1,
@@ -20,17 +26,31 @@ func syntheticCatalog() Catalog {
 				EstimatedRows:      1000,
 				StableSortKey:      []string{"id"},
 				GroupIndexVerified: true,
-				Indexes:            []Index{{Name: "PRIMARY", Unique: true, Columns: []string{"id"}}},
+				Indexes: []Index{
+					{Name: "PRIMARY", Unique: true, Columns: []string{"id"}},
+				},
 				Fields: []Field{
-					{TableID: "sample_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
-					{TableID: "sample_table", FieldID: "counter", PhysicalName: "counter", Type: TypeBigIntUnsigned, Enabled: true, Nullable: false},
-					{TableID: "sample_table", FieldID: "amount", PhysicalName: "amount", Type: TypeDecimal, Decimal: &DecimalPrecision{Precision: 8, Scale: 2}, Enabled: true, Nullable: false},
-					{TableID: "sample_table", FieldID: "quantity", PhysicalName: "quantity", Type: TypeInt, Enabled: true, Nullable: false},
-					{TableID: "sample_table", FieldID: "label", PhysicalName: "label", Type: TypeVarchar, MaxChars: 200, Enabled: true, Nullable: false},
-					{TableID: "sample_table", FieldID: "hidden_value", PhysicalName: "hidden_value", Type: TypeVarchar, MaxChars: 100, Enabled: true, Nullable: false},
-					{TableID: "sample_table", FieldID: "notes", PhysicalName: "notes", Type: TypeText, Enabled: true, Nullable: true},
-					{TableID: "sample_table", FieldID: "ratio", PhysicalName: "ratio", Type: TypeDouble, Enabled: true, Nullable: false},
-					{TableID: "sample_table", FieldID: "created_at", PhysicalName: "created_at", Type: TypeDateTime, Enabled: true, Nullable: true},
+					synField("sample_table", "id", TypeBigInt, false),
+					synField("sample_table", "counter", TypeBigIntUnsigned, false),
+					func() Field {
+						f := synField("sample_table", "amount", TypeDecimal, false)
+						f.Decimal = &DecimalPrecision{Precision: 8, Scale: 2}
+						return f
+					}(),
+					synField("sample_table", "quantity", TypeInt, false),
+					func() Field {
+						f := synField("sample_table", "label", TypeVarchar, false)
+						f.MaxChars = 200
+						return f
+					}(),
+					func() Field {
+						f := synField("sample_table", "hidden_value", TypeVarchar, false)
+						f.MaxChars = 100
+						return f
+					}(),
+					synField("sample_table", "notes", TypeText, true),
+					synField("sample_table", "ratio", TypeDouble, false),
+					synField("sample_table", "created_at", TypeDateTime, true),
 				},
 			},
 			{
@@ -42,10 +62,14 @@ func syntheticCatalog() Catalog {
 				StableSortKey: []string{"pair_a", "pair_b"},
 				Indexes:       []Index{{Name: "uniq_pair", Unique: true, Columns: []string{"pair_a", "pair_b"}}},
 				Fields: []Field{
-					{TableID: "child_table", FieldID: "pair_a", PhysicalName: "pair_a", Type: TypeBigInt, Enabled: true, Nullable: false},
-					{TableID: "child_table", FieldID: "pair_b", PhysicalName: "pair_b", Type: TypeBigInt, Enabled: true, Nullable: false},
-					{TableID: "child_table", FieldID: "parent_id", PhysicalName: "parent_id", Type: TypeBigInt, Enabled: true, Nullable: false},
-					{TableID: "child_table", FieldID: "note", PhysicalName: "note", Type: TypeVarchar, MaxChars: 64, Enabled: true, Nullable: true},
+					synField("child_table", "pair_a", TypeBigInt, false),
+					synField("child_table", "pair_b", TypeBigInt, false),
+					synField("child_table", "parent_id", TypeBigInt, false),
+					func() Field {
+						f := synField("child_table", "note", TypeVarchar, true)
+						f.MaxChars = 64
+						return f
+					}(),
 				},
 			},
 			{
@@ -56,7 +80,7 @@ func syntheticCatalog() Catalog {
 				EstimatedRows: 10,
 				StableSortKey: []string{"id"},
 				Fields: []Field{
-					{TableID: "disabled_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
+					synField("disabled_table", "id", TypeBigInt, false),
 				},
 			},
 			{
@@ -67,7 +91,7 @@ func syntheticCatalog() Catalog {
 				EstimatedRows: 100,
 				StableSortKey: []string{"id"},
 				Fields: []Field{
-					{TableID: "nullable_key_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: true},
+					synField("nullable_key_table", "id", TypeBigInt, true),
 				},
 			},
 			{
@@ -82,8 +106,12 @@ func syntheticCatalog() Catalog {
 					{Name: "idx_label", Columns: []string{"label"}},
 				},
 				Fields: []Field{
-					{TableID: "large_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
-					{TableID: "large_table", FieldID: "label", PhysicalName: "label", Type: TypeVarchar, MaxChars: 200, Enabled: true, Nullable: false},
+					synField("large_table", "id", TypeBigInt, false),
+					func() Field {
+						f := synField("large_table", "label", TypeVarchar, false)
+						f.MaxChars = 200
+						return f
+					}(),
 				},
 			},
 			{
@@ -93,10 +121,17 @@ func syntheticCatalog() Catalog {
 				QueryEnabled:  true,
 				EstimatedRows: 0,
 				StableSortKey: []string{"id"},
-				Indexes:       []Index{{Name: "PRIMARY", Unique: true, Columns: []string{"id"}}, {Name: "idx_label", Columns: []string{"label"}}},
+				Indexes: []Index{
+					{Name: "PRIMARY", Unique: true, Columns: []string{"id"}},
+					{Name: "idx_label", Columns: []string{"label"}},
+				},
 				Fields: []Field{
-					{TableID: "unknown_size_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
-					{TableID: "unknown_size_table", FieldID: "label", PhysicalName: "label", Type: TypeVarchar, MaxChars: 200, Enabled: true, Nullable: false},
+					synField("unknown_size_table", "id", TypeBigInt, false),
+					func() Field {
+						f := synField("unknown_size_table", "label", TypeVarchar, false)
+						f.MaxChars = 200
+						return f
+					}(),
 				},
 			},
 			{
@@ -108,8 +143,12 @@ func syntheticCatalog() Catalog {
 				StableSortKey: []string{"id"},
 				Indexes:       []Index{{Name: "PRIMARY", Unique: true, Columns: []string{"id"}}},
 				Fields: []Field{
-					{TableID: "mid_table", FieldID: "id", PhysicalName: "id", Type: TypeBigInt, Enabled: true, Nullable: false},
-					{TableID: "mid_table", FieldID: "label", PhysicalName: "label", Type: TypeVarchar, MaxChars: 200, Enabled: true, Nullable: false},
+					synField("mid_table", "id", TypeBigInt, false),
+					func() Field {
+						f := synField("mid_table", "label", TypeVarchar, false)
+						f.MaxChars = 200
+						return f
+					}(),
 				},
 			},
 		},
@@ -140,13 +179,16 @@ func syntheticGrant() VerifiedGrant {
 			"sample_table": {
 				Actions: TableActions{Discover: true, Schema: true, Query: true, CountRows: true},
 				Fields: map[string]FieldGrant{
-					"id":           allFieldGrant("count", "min", "max"),
-					"counter":      allFieldGrant("count", "min", "max"),
-					"amount":       allFieldGrant("count", "min", "max"),
-					"quantity":     allFieldGrant("count", "min", "max"),
-					"label":        allFieldGrant("count", "min", "max"),
-					"hidden_value": {AggregateOp: map[string]bool{"min": true}}, // no project/filter/discover/schema; only min op
-					"notes":        allFieldGrant(),                             // select/is_null only for text
+					"id":       allFieldGrant("count", "min", "max"),
+					"counter":  allFieldGrant("count", "min", "max"),
+					"amount":   allFieldGrant("count", "min", "max"),
+					"quantity": allFieldGrant("count", "min", "max"),
+					"label":    allFieldGrant("count", "min", "max"),
+					// hidden_value has no project/filter/discover/schema;
+					// only the min aggregate op is present to exercise
+					// the min/max-without-project denial.
+					"hidden_value": {AggregateOp: map[string]bool{"min": true}},
+					"notes":        allFieldGrant(), // project/is_null only for text
 					"ratio":        allFieldGrant(),
 					"created_at":   allFieldGrant(),
 				},
@@ -257,5 +299,3 @@ func sampleQuery(extra map[string]any) map[string]any {
 	}
 	return base
 }
-
-var _ = fmt.Sprintf

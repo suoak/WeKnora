@@ -17,11 +17,15 @@ func TestCatalogValidate(t *testing.T) {
 		{"invalid table id", func(c *Catalog) { c.Tables[0].TableID = "Bad-Table" }},
 		{"duplicate table", func(c *Catalog) { c.Tables = append(c.Tables, c.Tables[0]) }},
 		{"invalid field id", func(c *Catalog) { c.Tables[0].Fields[0].FieldID = "1bad" }},
-		{"duplicate field", func(c *Catalog) { c.Tables[0].Fields = append(c.Tables[0].Fields, c.Tables[0].Fields[0]) }},
+		{"duplicate field", func(c *Catalog) {
+			c.Tables[0].Fields = append(c.Tables[0].Fields, c.Tables[0].Fields[0])
+		}},
 		{"unsafe physical field", func(c *Catalog) { c.Tables[0].Fields[0].PhysicalName = "id; DROP TABLE x" }},
 		{"reserved physical field", func(c *Catalog) { c.Tables[0].Fields[0].PhysicalName = "select" }},
 		{"decimal without precision", func(c *Catalog) { c.Tables[0].Fields[2].Decimal = nil }},
-		{"decimal bad scale", func(c *Catalog) { c.Tables[0].Fields[2].Decimal = &DecimalPrecision{Precision: 2, Scale: 5} }},
+		{"decimal bad scale", func(c *Catalog) {
+			c.Tables[0].Fields[2].Decimal = &DecimalPrecision{Precision: 2, Scale: 5}
+		}},
 		{"stable key unknown", func(c *Catalog) { c.Tables[0].StableSortKey = []string{"missing"} }},
 		{"relation unknown target", func(c *Catalog) { c.Relations[0].TargetTableID = "missing" }},
 		{"relation no keys", func(c *Catalog) { c.Relations[0].Keys = nil }},
@@ -85,7 +89,10 @@ func TestCompileRejectsUnsafeCatalogPhysicalName(t *testing.T) {
 func TestEncodeDecimalPrecisionAndUnsignedBoundaries(t *testing.T) {
 	enc := NewEncoder(MaxRPCBytes)
 	cols := []CompiledColumn{
-		{FieldID: "amount", Type: TypeDecimal, Encoding: EncodingString, Decimal: &DecimalPrecision{Precision: 8, Scale: 2}},
+		{
+			FieldID: "amount", Type: TypeDecimal, Encoding: EncodingString,
+			Decimal: &DecimalPrecision{Precision: 8, Scale: 2},
+		},
 		{FieldID: "counter", Type: TypeBigIntUnsigned, Encoding: EncodingString},
 		{FieldID: "id", Type: TypeBigInt, Encoding: EncodingString},
 	}
@@ -148,7 +155,8 @@ func TestEncoderRejectsInvalidQueryIDAndSchemaVersion(t *testing.T) {
 	if _, err := enc.EncodeQueryResult(RequestID{Int: 1}, "qid", 0, cols, res); CodeOf(err) != CodeInvalidArguments {
 		t.Errorf("schema_version 0 should be invalid")
 	}
-	if _, err := enc.EncodeFailure(RequestID{Int: 1}, "bad\xffid", CodePermissionDenied); CodeOf(err) != CodeInvalidArguments {
+	_, err := enc.EncodeFailure(RequestID{Int: 1}, "bad\xffid", CodePermissionDenied)
+	if CodeOf(err) != CodeInvalidArguments {
 		t.Errorf("failure with invalid query_id should be rejected")
 	}
 	if _, err := enc.EncodeMeta(RequestID{Int: 1}, "", ListTablesPayload{}); CodeOf(err) != CodeInvalidArguments {

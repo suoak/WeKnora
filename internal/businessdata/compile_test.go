@@ -25,7 +25,9 @@ func TestCompileBasicSelectTemplateAndBinds(t *testing.T) {
 	if ph != 2 || nb != 2 {
 		t.Fatalf("placeholder/bind mismatch: %d/%d", ph, nb)
 	}
-	if cols := cq.Columns(); len(cols) != 1 || cols[0].FieldID != "id" || cols[0].Type != TypeBigInt || cols[0].Encoding != EncodingString {
+	cols := cq.Columns()
+	if len(cols) != 1 || cols[0].FieldID != "id" ||
+		cols[0].Type != TypeBigInt || cols[0].Encoding != EncodingString {
 		t.Fatalf("unexpected columns: %+v", cols)
 	}
 	cat, src, grant := cq.Versions()
@@ -59,12 +61,18 @@ func TestCompileWhereBindingOrderAndInjectionSafety(t *testing.T) {
 	tmpl := cq.SQLTemplate()
 	// Values must never appear in the template; identifiers are quoted from
 	// the trusted catalog only.
-	for _, forbidden := range []string{"9007199254740993", "123.40", "50%_off", "<script>", "script", "--", "18446744073709551615"} {
+	forbiddenTokens := []string{
+		"9007199254740993", "123.40", "50%_off", "<script>", "script", "--", "18446744073709551615",
+	}
+	for _, forbidden := range forbiddenTokens {
 		if strings.Contains(tmpl, forbidden) {
 			t.Fatalf("template leaked value %q: %s", forbidden, tmpl)
 		}
 	}
-	wantCols := []string{"t0.`id`", "t0.`counter`", "t0.`amount`", "t0.`quantity`", "t0.`label`", "t0.`ratio`", "t0.`created_at`"}
+	wantCols := []string{
+		"t0.`id`", "t0.`counter`", "t0.`amount`", "t0.`quantity`",
+		"t0.`label`", "t0.`ratio`", "t0.`created_at`",
+	}
 	for _, col := range wantCols {
 		if !strings.Contains(tmpl, col) {
 			t.Errorf("template missing quoted column %s: %s", col, tmpl)
@@ -220,7 +228,11 @@ func TestCompileAggregatesAndVerifiedLimits(t *testing.T) {
 		t.Fatalf("compile aggregate query: %v", err)
 	}
 	tmpl := cq.SQLTemplate()
-	for _, want := range []string{"t0.`label`", "COUNT(*)", "COUNT(t0.`id`)", "MIN(t0.`id`)", "MAX(t0.`amount`)", "GROUP BY t0.`label`", "HAVING COUNT(*) >= ?", "ORDER BY COUNT(*) DESC", "LIMIT ? OFFSET ?"} {
+	wants := []string{
+		"t0.`label`", "COUNT(*)", "COUNT(t0.`id`)", "MIN(t0.`id`)", "MAX(t0.`amount`)",
+		"GROUP BY t0.`label`", "HAVING COUNT(*) >= ?", "ORDER BY COUNT(*) DESC", "LIMIT ? OFFSET ?",
+	}
+	for _, want := range wants {
 		if !strings.Contains(tmpl, want) {
 			t.Errorf("aggregate template missing %q: %s", want, tmpl)
 		}
@@ -326,7 +338,8 @@ func TestCompileJoinRelations(t *testing.T) {
 	if !strings.Contains(tmpl, want) {
 		t.Fatalf("join clause missing: %s", tmpl)
 	}
-	if !strings.Contains(tmpl, "r_verified_child.`pair_a`") || !strings.Contains(tmpl, "r_verified_child.`parent_id` = ?") {
+	if !strings.Contains(tmpl, "r_verified_child.`pair_a`") ||
+		!strings.Contains(tmpl, "r_verified_child.`parent_id` = ?") {
 		t.Fatalf("join columns missing: %s", tmpl)
 	}
 	if strings.Contains(tmpl, "42") || strings.Contains(tmpl, "parent_id` = 42") {
@@ -607,12 +620,17 @@ func TestCompileBudgetConservativeThresholds(t *testing.T) {
 	}
 	// TEXT/LONGTEXT operations are restricted to explicit project or null
 	// checks; order, group, filter, aggregates are all rejected.
+	idSelect := []any{map[string]any{"field": "id"}}
 	textOps := []map[string]any{
-		{"select": []any{map[string]any{"field": "id"}}, "where": map[string]any{"field": "notes", "op": "prefix", "value": "a"}},
-		{"select": []any{map[string]any{"field": "id"}}, "where": map[string]any{"field": "notes", "op": "in", "value": []any{"a"}}},
-		{"select": []any{map[string]any{"field": "id"}}, "order_by": []any{map[string]any{"field": "notes", "direction": "asc"}}},
+		{"select": idSelect, "where": map[string]any{"field": "notes", "op": "prefix", "value": "a"}},
+		{"select": idSelect, "where": map[string]any{"field": "notes", "op": "in", "value": []any{"a"}}},
+		{"select": idSelect, "order_by": []any{map[string]any{"field": "notes", "direction": "asc"}}},
 		{"select": []any{map[string]any{"field": "notes"}}, "group_by": []any{"notes"}},
-		{"select": []any{}, "aggregates": []any{map[string]any{"id": "a1", "op": "count", "field": "notes"}}, "order_by": []any{map[string]any{"aggregate_id": "a1", "direction": "asc"}}},
+		{
+			"select":     []any{},
+			"aggregates": []any{map[string]any{"id": "a1", "op": "count", "field": "notes"}},
+			"order_by":   []any{map[string]any{"aggregate_id": "a1", "direction": "asc"}},
+		},
 	}
 	for i, body := range textOps {
 		if err := compileFor("sample_table", body, grant); CodeOf(err) != CodeQueryBudgetExceeded {

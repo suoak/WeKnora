@@ -160,7 +160,8 @@ func TestScanRowsLimitAndExtraObservation(t *testing.T) {
 		{1000, 1000, 1000, false, 1000},
 	} {
 		src := &fakeSource{rows: makeRows(tc.rows)}
-		res, err := ScanRows(context.Background(), NewAttemptBudget(testNow, 5), fixedNow, src, testColumns(), tc.limit, 1000)
+		budget := NewAttemptBudget(testNow, 5)
+		res, err := ScanRows(context.Background(), budget, fixedNow, src, testColumns(), tc.limit, 1000)
 		if err != nil {
 			t.Fatalf("rows=%d limit=%d: %v", tc.rows, tc.limit, err)
 		}
@@ -183,7 +184,9 @@ func TestScanRowsLimitAndExtraObservation(t *testing.T) {
 	}
 	// Invalid non-positive limit rejected.
 	src2 := &fakeSource{rows: makeRows(1)}
-	if _, err := ScanRows(context.Background(), NewAttemptBudget(testNow, 5), fixedNow, src2, testColumns(), 0, 1000); CodeOf(err) != CodeInvalidArguments {
+	budget := NewAttemptBudget(testNow, 5)
+	_, scanErr := ScanRows(context.Background(), budget, fixedNow, src2, testColumns(), 0, 1000)
+	if CodeOf(scanErr) != CodeInvalidArguments {
 		t.Fatalf("zero limit should be invalid, got %v", err)
 	}
 }
@@ -244,8 +247,10 @@ func TestScanRowsCancellationAndErrorsDiscardBuffer(t *testing.T) {
 	// Already-expired budget: zero rows consumed, source closed.
 	src5 := &fakeSource{rows: makeRows(10)}
 	bExpired := NewAttemptBudget(testNow, 1)
-	if _, err := ScanRows(context.Background(), bExpired, func() time.Time { return testNow.Add(2 * time.Second) }, src5, testColumns(), 10, 1000); CodeOf(err) != CodeTimedOut {
-		t.Fatalf("expired budget must return TIMED_OUT, got %v", err)
+	expiredClock := func() time.Time { return testNow.Add(2 * time.Second) }
+	_, expiredErr := ScanRows(context.Background(), bExpired, expiredClock, src5, testColumns(), 10, 1000)
+	if CodeOf(expiredErr) != CodeTimedOut {
+		t.Fatalf("expired budget must return TIMED_OUT, got %v", expiredErr)
 	}
 	if src5.nextCalled != 0 {
 		t.Fatalf("expired budget consumed rows: %d", src5.nextCalled)
@@ -254,15 +259,18 @@ func TestScanRowsCancellationAndErrorsDiscardBuffer(t *testing.T) {
 		t.Fatalf("expired budget did not close source")
 	}
 	// Nil source fails closed.
-	if _, err := ScanRows(context.Background(), NewAttemptBudget(testNow, 5), fixedNow, nil, testColumns(), 10, 1000); CodeOf(err) != CodeSourceUnavailable {
-		t.Fatalf("nil source must fail SOURCE_UNAVAILABLE, got %v", err)
+	budget := NewAttemptBudget(testNow, 5)
+	_, nilErr := ScanRows(context.Background(), budget, fixedNow, nil, testColumns(), 10, 1000)
+	if CodeOf(nilErr) != CodeSourceUnavailable {
+		t.Fatalf("nil source must fail SOURCE_UNAVAILABLE, got %v", nilErr)
 	}
 	// Rows are detached copies: mutating the returned rows must not alias
 	// the source's backing slice.
 	backing := [][]any{{int64(1), "a"}, {int64(2), "b"}}
 	srcRows := []Row{backing[0], backing[1]}
 	src6 := &fakeSource{rows: srcRows}
-	res6, err := ScanRows(context.Background(), NewAttemptBudget(testNow, 5), fixedNow, src6, testColumns(), 10, 1000)
+	budget = NewAttemptBudget(testNow, 5)
+	res6, err := ScanRows(context.Background(), budget, fixedNow, src6, testColumns(), 10, 1000)
 	if err != nil {
 		t.Fatalf("scan: %v", err)
 	}

@@ -26,7 +26,11 @@ func TestNumericBoundaries(t *testing.T) {
 			t.Errorf("bigint %q should decode: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"", "-0", "00", "01", "+1", "-9223372036854775809", "9223372036854775808", "1.0", "1e3", " 1", "1 ", "0x10", "NaN", "Inf"} {
+	badBigints := []string{
+		"", "-0", "00", "01", "+1", "-9223372036854775809", "9223372036854775808",
+		"1.0", "1e3", " 1", "1 ", "0x10", "NaN", "Inf",
+	}
+	for _, bad := range badBigints {
 		if err := val("id", bad); err == nil {
 			t.Errorf("bigint %q should be rejected", bad)
 		}
@@ -35,11 +39,13 @@ func TestNumericBoundaries(t *testing.T) {
 	if err := val("id", json.Number("1")); err == nil {
 		t.Log("note: json.Number marshals as number; raw test below")
 	}
-	rawNumber := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"id","op":"eq","value":1}}`)
+	rawNumber := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],` +
+		`"where":{"field":"id","op":"eq","value":1}}`)
 	if _, err := DecodeQuery(rawNumber, catalog, limits); CodeOf(err) != CodeInvalidArguments {
 		t.Errorf("bigint JSON number should be rejected, got %v", err)
 	}
-	rawBigNumber := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"id","op":"eq","value":9007199254740993}}`)
+	rawBigNumber := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],` +
+		`"where":{"field":"id","op":"eq","value":9007199254740993}}`)
 	if _, err := DecodeQuery(rawBigNumber, catalog, limits); CodeOf(err) != CodeInvalidArguments {
 		t.Errorf("bigint >2^53 JSON number should be rejected, got %v", err)
 	}
@@ -62,7 +68,11 @@ func TestNumericBoundaries(t *testing.T) {
 			t.Errorf("decimal %q should decode: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{"00", "-0", "-0.00", "1234.567", "1000000", "0.001", "1.", ".5", "1e3", "1,000", "+1.00", "999999.999"} {
+	badDecimals := []string{
+		"00", "-0", "-0.00", "1234.567", "1000000", "0.001", "1.", ".5",
+		"1e3", "1,000", "+1.00", "999999.999",
+	}
+	for _, bad := range badDecimals {
 		if err := val("amount", bad); err == nil {
 			t.Errorf("decimal %q should be rejected", bad)
 		}
@@ -78,7 +88,8 @@ func TestNumericBoundaries(t *testing.T) {
 	for _, raw := range []string{
 		`2147483648`, `-2147483649`, `1.0`, `1.5`, `1e2`, `9007199254740992`, `"1"`, `true`,
 	} {
-		rawReq := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"quantity","op":"eq","value":` + raw + `}}`)
+		rawReq := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],` +
+			`"where":{"field":"quantity","op":"eq","value":` + raw + `}}`)
 		if _, err := DecodeQuery(rawReq, catalog, limits); CodeOf(err) != CodeInvalidArguments {
 			t.Errorf("quantity value %s should be rejected, got %v", raw, err)
 		}
@@ -89,13 +100,15 @@ func TestNumericBoundaries(t *testing.T) {
 		t.Errorf("ratio finite number should decode: %v", err)
 	}
 	for _, raw := range []string{`"1.25"`, `1e999`, `true`, `null`} {
-		rawReq := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"ratio","op":"eq","value":` + raw + `}}`)
+		rawReq := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],` +
+			`"where":{"field":"ratio","op":"eq","value":` + raw + `}}`)
 		if err := val("ratio", json.RawMessage(raw)); err == nil {
 			_ = rawReq
 		}
 	}
 	for _, raw := range []string{`"1.25"`, `1e999`, `true`, `null`, `[1]`, `{}`} {
-		rawReq := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],"where":{"field":"ratio","op":"eq","value":` + raw + `}}`)
+		rawReq := []byte(`{"schema_version":1,"table_id":"sample_table","select":[{"field":"id"}],` +
+			`"where":{"field":"ratio","op":"eq","value":` + raw + `}}`)
 		if _, err := DecodeQuery(rawReq, catalog, limits); err == nil {
 			t.Errorf("ratio value %s should be rejected", raw)
 		}
