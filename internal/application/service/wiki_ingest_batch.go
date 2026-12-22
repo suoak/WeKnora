@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"runtime/debug"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/agent"
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/common/wikilock"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/models/physicalcall"
@@ -1307,6 +1309,12 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 		return strictTableErr // Retain operations and original claims; abnormal-exit cleanup only releases ownership.
 	}
 
+	// These sources already retain their operations and finalizing slots after
+	// Reduce. A later post-processing failure cannot make them consumable, so
+	// do not perform another ownership read just to retain them again. Snapshot
+	// now: publication failures below must not exempt otherwise successful
+	// sources from the existing fail-closed ownership check.
+	retainedAfterReduce := maps.Clone(unappliedSlugKIDs)
 	advanceStage("postprocess")
 
 	tailCtx, tailCancel := wikiIngestPostProcessContext(ctx, len(allPagesAffected))
@@ -1453,10 +1461,29 @@ func (s *wikiIngestService) processWikiIngest(ctx context.Context, t *asynq.Task
 	// failed).
 	failedAdditionSlugCount := len(failedAdditionSlugs)
 	if firstAddPostErrors.hasFailure() {
+		// Publication may have exhausted its bounded tail. Classification is
+		// required before settlement, but is not another publication attempt.
+		// Re-read current ownership/proof with the existing independent cleanup
+		// budget; Detached still observes loss of the generation lease.
+		ownershipCtx, ownershipCancel := wikiIngestCleanupContext(tailCtx)
+		defer ownershipCancel()
 		for _, op := range pendingOps {
-			first, lookupErr := s.firstAddOwnership(tailCtx, payload.KnowledgeBaseID, op)
+			if _, retained := retainedAfterReduce[op.KnowledgeID]; retained {
+				continue
+			}
+			if proofRequired && s.redisClient != nil {
+				if err := wikilock.RequireOwned(ownershipCtx, payload.KnowledgeBaseID); err != nil {
+					return wikiOwnershipFailure(ownershipCtx, payload.KnowledgeBaseID, op, err)
+				}
+			}
+			first, lookupErr := s.firstAddOwnership(ownershipCtx, payload.KnowledgeBaseID, op)
 			if lookupErr != nil {
 				return lookupErr
+			}
+			if proofRequired && s.redisClient != nil {
+				if err := wikilock.RequireOwned(ownershipCtx, payload.KnowledgeBaseID); err != nil {
+					return wikiOwnershipFailure(ownershipCtx, payload.KnowledgeBaseID, op, err)
+				}
 			}
 			if first {
 				unappliedSlugKIDs[op.KnowledgeID] = struct{}{}
