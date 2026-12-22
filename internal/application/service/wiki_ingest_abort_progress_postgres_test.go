@@ -67,9 +67,13 @@ func abortProgressResponse(phase, page, prompt string) (string, error) {
 	if strings.Contains(prompt, "HEALTHY_PROGRESS_INPUT") || strings.Contains(prompt, "concept/healthy-progress") {
 		slug, title = "concept/healthy-progress", "Healthy Progress"
 	}
+	if strings.Contains(prompt, "HEALTHY_LATER_INPUT") || strings.Contains(prompt, "concept/healthy-later") {
+		slug, title = "concept/healthy-later", "Healthy Later"
+	}
 	switch phase {
 	case "wiki_candidate_slug", "wiki_knowledge_extract":
-		if !strings.Contains(prompt, "ABORT_PAID_INPUT") && !strings.Contains(prompt, "HEALTHY_PROGRESS_INPUT") {
+		if !strings.Contains(prompt, "ABORT_PAID_INPUT") && !strings.Contains(prompt, "HEALTHY_PROGRESS_INPUT") &&
+			!strings.Contains(prompt, "HEALTHY_LATER_INPUT") {
 			return "", errors.New("synthetic extraction must contain its actual source marker")
 		}
 		return fmt.Sprintf(`{"entities":[],"concepts":[{"name":%q,"slug":%q,`+
@@ -83,10 +87,10 @@ func abortProgressResponse(phase, page, prompt string) (string, error) {
 	case "wiki_taxonomy_plan":
 		return fmt.Sprintf(`{"assignments":[{"slug":%q,"path":["Policy"]}]}`, slug), nil
 	case "wiki_page_modify":
-		if page != abortPaidSlug && page != "concept/healthy-progress" {
+		if page != abortPaidSlug && page != "concept/healthy-progress" && page != "concept/healthy-later" {
 			return "", fmt.Errorf("unexpected synthetic page %q", page)
 		}
-		return "# Healthy Progress\n\nVerified operational policy and current procedures.", nil
+		return fmt.Sprintf("# %s\n\nVerified operational policy and current procedures for %s.", title, slug), nil
 	case "wiki_index_intro":
 		return "# Wiki Index\n\nVerified operational policies.", nil
 	default:
@@ -95,13 +99,14 @@ func abortProgressResponse(phase, page, prompt string) (string, error) {
 }
 
 type abortProgressFixture struct {
-	t            *testing.T
-	db           *gorm.DB
-	svc          *wikiIngestService
-	ctx          context.Context
-	payload      []byte
-	logs         abortProgressLog
-	paidRequests atomic.Int64
+	t               *testing.T
+	db              *gorm.DB
+	svc             *wikiIngestService
+	ctx             context.Context
+	payload         []byte
+	logs            abortProgressLog
+	paidRequests    atomic.Int64
+	healthyRequests atomic.Int64
 }
 
 func newAbortProgressFixture(t *testing.T) *abortProgressFixture {
@@ -124,7 +129,9 @@ func newAbortProgressFixture(t *testing.T) *abortProgressFixture {
 		logrus.NewEntry(log)), 1)
 	for id, body := range map[string]string{
 		"abort-paid": "ABORT_PAID_INPUT Historical policy with retained paid generation and operational procedures.",
-		"abort-next": "HEALTHY_PROGRESS_INPUT Independent healthy policy with current procedures and responsibilities.",
+		"abort-next": "HEALTHY_PROGRESS_INPUT Independent healthy policy " +
+			"with current procedures and responsibilities.",
+		"abort-later": "HEALTHY_LATER_INPUT Separate later source with different procedures and ownership.",
 	} {
 		addWikiSelectionDocument(t, f.db, id, "web", "finalizing", "enabled")
 		require.NoError(t, f.db.Model(&types.Knowledge{}).Where("id=?", id).Updates(map[string]any{
@@ -148,6 +155,9 @@ func newAbortProgressFixture(t *testing.T) *abortProgressFixture {
 			prompt.WriteByte('\n')
 		}
 		phase, page := r.Header.Get("X-Synthetic-Phase"), r.Header.Get("X-Synthetic-Page")
+		if phase == "wiki_page_modify" && page == "concept/healthy-progress" {
+			f.healthyRequests.Add(1)
+		}
 		t.Logf("synthetic request phase=%s page=%s hash=%s", phase, page, r.Header.Get("X-Synthetic-Request-Hash"))
 		content, err := abortProgressResponse(phase, page, prompt.String())
 		if err != nil {
@@ -408,19 +418,17 @@ func TestWikiIngestAbortOwnershipPostgres(t *testing.T) {
 		t.Run(wikiOwnershipErrorClass(cause), func(t *testing.T) {
 			f := newAbortProgressFixture(t)
 			op := f.enqueue("abort-next")
-			_, _ = f.publicationFault(
-				errors.New("synthetic publication unavailable"), cause == context.DeadlineExceeded,
-			)
+			_, _ = f.publicationFault(errors.New("synthetic publication unavailable"), false)
 			const name = "test:abort_healthy_ownership"
-			if cause != context.DeadlineExceeded {
-				require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
-					state, post := tx.Statement.Context.Value(wikiPostErrorsKey{}).(*wikiPostErrors)
-					if post && state.hasFailure() && tx.Statement.Table == "knowledges" {
-						require.ErrorIs(t, tx.AddError(cause), cause)
-					}
-				}))
-				t.Cleanup(func() { require.NoError(t, f.db.Callback().Query().Remove(name)) })
-			}
+			// Fail the necessary ownership query itself, independently of the
+			// exhausted publication tail covered by the dedicated regression.
+			require.NoError(t, f.db.Callback().Query().Before("gorm:query").Register(name, func(tx *gorm.DB) {
+				state, post := tx.Statement.Context.Value(wikiPostErrorsKey{}).(*wikiPostErrors)
+				if post && state.hasFailure() && tx.Statement.Table == "knowledges" {
+					require.ErrorIs(t, tx.AddError(cause), cause)
+				}
+			}))
+			t.Cleanup(func() { require.NoError(t, f.db.Callback().Query().Remove(name)) })
 			var ownership *wikiOwnershipReadError
 			require.ErrorAs(t, f.run(), &ownership)
 			require.ErrorIs(t, ownership.Cause(), cause)
