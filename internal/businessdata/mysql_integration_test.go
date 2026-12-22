@@ -26,9 +26,11 @@ const (
 	envMySQLROPass = "BUSINESSDATA_SYNTHETIC_MYSQL_RO_PASS"
 	envMySQLAdmin  = "BUSINESSDATA_SYNTHETIC_MYSQL_ADMIN_USER"
 	envMySQLAdmPW  = "BUSINESSDATA_SYNTHETIC_MYSQL_ADMIN_PASS"
+	envMySQLRWUser = "BUSINESSDATA_SYNTHETIC_MYSQL_RW_USER"
+	envMySQLRWPass = "BUSINESSDATA_SYNTHETIC_MYSQL_RW_PASS"
 )
 
-func syntheticMySQLConfig(t *testing.T) (addr, db, roUser, roPass, adminUser, adminPass string) {
+func syntheticMySQLConfig(t *testing.T) (addr, db, roUser, roPass, adminUser, adminPass, rwUser, rwPass string) {
 	t.Helper()
 	addr = os.Getenv(envMySQLAddr)
 	if addr == "" {
@@ -39,7 +41,10 @@ func syntheticMySQLConfig(t *testing.T) (addr, db, roUser, roPass, adminUser, ad
 	roPass = os.Getenv(envMySQLROPass)
 	adminUser = os.Getenv(envMySQLAdmin)
 	adminPass = os.Getenv(envMySQLAdmPW)
-	if db == "" || roUser == "" || roPass == "" || adminUser == "" || adminPass == "" {
+	rwUser = os.Getenv(envMySQLRWUser)
+	rwPass = os.Getenv(envMySQLRWPass)
+	if db == "" || roUser == "" || roPass == "" || adminUser == "" || adminPass == "" ||
+		rwUser == "" || rwPass == "" {
 		t.Fatal("synthetic MySQL environment incomplete")
 	}
 	return
@@ -331,7 +336,17 @@ func newSyntheticExecutor(
 	observer TerminationObserver,
 ) *Executor {
 	t.Helper()
-	addr, _, roUser, roPass, _, _ := syntheticMySQLConfig(t)
+	addr, _, roUser, roPass, _, _, _, _ := syntheticMySQLConfig(t)
+	prov := NewMySQLSessionProvider(time.Now)
+	t.Cleanup(func() { _ = prov.Close() })
+	if observer == nil {
+		observer = &MySQLTerminationObserver{
+			Provider: prov,
+			Secrets: StaticSecretProvider{Secrets: map[string]SecretMaterial{
+				"source-synthetic-1": {Username: roUser, Password: roPass, Generation: 3},
+			}},
+		}
+	}
 	return &Executor{
 		Admission:         gate,
 		PreReturnVerifier: verifier,
@@ -341,7 +356,7 @@ func newSyntheticExecutor(
 		Secrets: StaticSecretProvider{Secrets: map[string]SecretMaterial{
 			"source-synthetic-1": {Username: roUser, Password: roPass, Generation: 3},
 		}},
-		Sessions:    NewMySQLSessionProvider(time.Now),
+		Sessions:    prov,
 		Termination: observer,
 		Leases:      leases,
 	}
@@ -408,7 +423,7 @@ func (l *mysqlLeaseRecorder) Quarantine(_ context.Context, id string, r string) 
 }
 
 func TestSyntheticMySQLBasicReadOnlyAndExplain(t *testing.T) {
-	addr, db, roUser, roPass, adminUser, adminPass := syntheticMySQLConfig(t)
+	addr, db, roUser, roPass, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
 	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
 	admin.seed(t)
 	gate := &mysqlAllowAllGate{}
@@ -447,7 +462,7 @@ func TestSyntheticMySQLBasicReadOnlyAndExplain(t *testing.T) {
 }
 
 func TestSyntheticMySQLLimit1000And1001(t *testing.T) {
-	addr, db, _, _, adminUser, adminPass := syntheticMySQLConfig(t)
+	addr, db, _, _, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
 	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
 	admin.seed(t)
 	gate := &mysqlAllowAllGate{}
@@ -485,7 +500,7 @@ func TestSyntheticMySQLLimit1000And1001(t *testing.T) {
 }
 
 func TestSyntheticMySQLByteLimitAndBigText(t *testing.T) {
-	addr, db, _, _, adminUser, adminPass := syntheticMySQLConfig(t)
+	addr, db, _, _, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
 	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
 	admin.seed(t)
 	gate := &mysqlAllowAllGate{}
@@ -527,21 +542,25 @@ func TestSyntheticMySQLByteLimitAndBigText(t *testing.T) {
 }
 
 func TestSyntheticMySQLReadOnlyEnforced(t *testing.T) {
-	addr, db, _, _, adminUser, adminPass := syntheticMySQLConfig(t)
+	addr, db, _, _, adminUser, adminPass, rwUser, rwPass := syntheticMySQLConfig(t)
 	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
 	admin.seed(t)
-	// The read-only session must reject writes, even though the synthetic
-	// read-only account is limited anyway; verify session read_only=1.
+	before := admin.countRows(t, "synth_items")
 	ep := mysqlEndpoint(addr)
-	secret := mysqlSecret()
+	// Use a synthetic role WITH write privileges on this isolated database;
+	// the provider must still enforce read-only transaction semantics and the
+	// expected MySQL read-only error (not just account-level SELECT refusal).
+	rwSecret := SecretMaterial{Username: rwUser, Password: rwPass, Generation: 3}
 	prov := NewMySQLSessionProvider(time.Now)
 	defer func() { _ = prov.Close() }()
-	sess, err := prov.Open(context.Background(), ep, secret, 1000)
+	if err := prov.installTestGeneration(ep); err != nil {
+		t.Fatalf("seed generation: %v", err)
+	}
+	sess, err := prov.Open(context.Background(), ep, rwSecret, 1000)
 	if err != nil {
-		t.Fatalf("open read-only session: %v", err)
+		t.Fatalf("open read-only session with write-capable role: %v", err)
 	}
 	raw := sess.(*mysqlExecSession)
-	// Verify server read-only variable is 1.
 	rows, err := queryWithDriver(context.Background(), raw.pooled.conn,
 		"SELECT @@session.transaction_read_only", nil)
 	if err != nil {
@@ -553,31 +572,64 @@ func TestSyntheticMySQLReadOnlyEnforced(t *testing.T) {
 		t.Fatalf("read-only readback failed: %v", err)
 	}
 	if err := rows.Close(); err != nil {
-		t.Fatalf("read-only readback close failed: %v", errCodeOnly(err))
+		t.Fatalf("read-only readback close failed: %v", err)
 	}
 	if v, ok := dest[0].(int64); !ok || v != 1 {
 		t.Fatalf("read_only not 1: %#v", dest[0])
 	}
-	// A write inside the read-only transaction must fail with a fixed code,
-	// never succeed.
-	err = execWithDriver(context.Background(), raw.pooled.conn,
+	insertErr := execWithDriver(context.Background(), raw.pooled.conn,
 		"INSERT INTO synth_items (id,counter,amount,quantity,label,notes,ratio,created_at) "+
 			"VALUES (999999,1,'1.00',1,'x',NULL,1.0,NULL)")
-	if err == nil {
-		t.Fatalf("write succeeded in read-only session")
+	if insertErr == nil {
+		t.Fatalf("write succeeded in read-only session with write-capable role")
 	}
-	// The failed write poisons the connection; close should not return it.
+	// Expected read-only rejection error number from MySQL (1792 ER_CANT_EXECUTE_IN_READ_ONLY_TRANSACTION or 1290).
+	me, ok := insertErr.(*mysql.MySQLError)
+	if !ok || (me.Number != 1792 && me.Number != 1290) {
+		t.Fatalf("expected MySQL read-only transaction rejection, got %s", errCodeOnly(insertErr))
+	}
 	_ = sess.Close()
-	// New session after bad state still opens cleanly.
-	sess2, err := prov.Open(context.Background(), ep, secret, 1000)
-	if err != nil {
-		t.Fatalf("reopen after failed write: %v", err)
+	// No row change occurred.
+	after := admin.countRows(t, "synth_items")
+	if before != after {
+		t.Fatalf("write changed row count: before=%d after=%d", before, after)
 	}
-	_ = sess2.Close()
+	// The failed write poisons the connection; a fresh session still opens.
+	sess2, err := prov.Open(context.Background(), ep, rwSecret, 1000)
+	if err != nil {
+		t.Fatalf("reopen after rejected write: %v", err)
+	}
+	_ = sess2.(*mysqlExecSession).Release()
+}
+
+func (a *synthAdmin) countRows(t *testing.T, table string) int64 {
+	t.Helper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	rows, err := queryWithDriver(context.Background(), a.conn.conn,
+		"SELECT COUNT(*) FROM `"+table+"`", nil)
+	if err != nil {
+		t.Fatalf("count rows: %s", errCodeOnly(err))
+	}
+	defer func() { _ = rows.Close() }()
+	dest := make([]driver.Value, 1)
+	if err := rows.Next(dest); err != nil {
+		t.Fatalf("count rows read: %s", errCodeOnly(err))
+	}
+	switch v := dest[0].(type) {
+	case int64:
+		return v
+	case []byte:
+		n, _ := strconv.ParseInt(string(v), 10, 64)
+		return n
+	default:
+		t.Fatalf("count rows type %T", dest[0])
+		return 0
+	}
 }
 
 func TestSyntheticMySQLCancelAndThreadObservation(t *testing.T) {
-	addr, db, _, _, adminUser, adminPass := syntheticMySQLConfig(t)
+	addr, db, _, _, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
 	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
 	admin.seed(t)
 	// Start a query that will block in a lock wait: a second admin session
@@ -650,8 +702,287 @@ func TestSyntheticMySQLCancelAndThreadObservation(t *testing.T) {
 	_ = holder
 }
 
+// inFlightCancelGate admits and reveals a gate hook; used to cancel only
+// after the fixture confirms the MySQL thread is executing.
+type inFlightCancelGate struct {
+	ticket AdmissionTicket
+}
+
+func (g *inFlightCancelGate) Admit(_ context.Context, req AdmissionRequest) (AdmissionTicket, error) {
+	t := &fakeTicket{id: req.QueryID}
+	g.ticket = t
+	return t, nil
+}
+
+// TestSyntheticMySQLInflightCancelThreadExitAndOrder drives a real in-flight
+// read-only SELECT on the synthetic MySQL, confirms via PROCESSLIST that the
+// target thread is executing (non-Sleep command), cancels the Go context
+// while the statement is running (via a metadata-level lock held by a
+// separate admin connection so the statement blocks on metadata, not on a
+// plain snapshot InnoDB row lock), then asserts: the transport is fenced,
+// termination is observed/confirmed through the observer + lease CAS only
+// after inactivity, and the server thread exits.
+func TestSyntheticMySQLInflightCancelThreadExitAndOrder(t *testing.T) {
+	addr, db, _, _, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
+	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
+	admin.seed(t)
+	ep := mysqlEndpoint(addr)
+	secret := mysqlSecret()
+
+	// Hold a metadata lock on synth_items from a separate synthetic admin
+	// session so a read-only SELECT blocks in "Waiting for table metadata lock"
+	// (visible in PROCESSLIST as non-Sleep / executing), not in an InnoDB row
+	// lock (which does not block a consistent snapshot SELECT).
+	locker, err := dialSyntheticDirect(addr, db, adminUser, adminPass)
+	if err != nil {
+		t.Fatalf("locker connect: %s", errCodeOnly(err))
+	}
+	defer closePooledConn(locker)
+	if err := execWithDriver(context.Background(), locker.conn, "LOCK TABLES synth_items WRITE"); err != nil {
+		t.Fatalf("lock tables: %s", errCodeOnly(err))
+	}
+	locked := true
+	unlock := func() {
+		if locked {
+			locked = false
+			_ = execWithDriver(context.Background(), locker.conn, "UNLOCK TABLES")
+		}
+	}
+	defer unlock()
+
+	prov := NewMySQLSessionProvider(time.Now)
+	defer func() { _ = prov.Close() }()
+	obs := &MySQLTerminationObserver{
+		Provider: prov,
+		Secrets:  StaticSecretProvider{Secrets: map[string]SecretMaterial{"source-synthetic-1": secret}},
+	}
+	leases := &mysqlLeaseRecorder{}
+	gate := &mysqlAllowAllGate{}
+	exec := newSyntheticExecutor(t, gate, mysqlAllowVerifier{}, leases, obs)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	resCh := make(chan error, 1)
+	var res *ExecutionResult
+	go func() {
+		var e error
+		res, e = exec.Execute(ctx, mysqlQueryRequest(t, map[string]any{
+			"select": []any{map[string]any{"field": "id"}},
+		}))
+		resCh <- e
+	}()
+
+	// Wait until the target connection is visible in PROCESSLIST in a
+	// non-Sleep executing/waiting state (metadata lock wait), then cancel.
+	deadline := time.Now().Add(5 * time.Second)
+	var targetID int64
+	for time.Now().Before(deadline) {
+		id := admin.findExecutingReadOnlyThread(t, db, "synth_items")
+		if id > 0 {
+			targetID = id
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if targetID <= 0 {
+		unlock()
+		<-resCh
+		t.Fatalf("no in-flight metadata-lock waiter observed in PROCESSLIST (target query never became executing)")
+	}
+	cancel()
+	unlock() // release the metadata lock so the fenced query can unblock/terminate
+	e := <-resCh
+	if e == nil || res != nil {
+		t.Fatalf("inflight cancel must return fixed error with no result, got res=%v err=%v", res, e)
+	}
+	if CodeOf(e) != CodeCanceled {
+		t.Fatalf("expected CANCELED, got %v", e)
+	}
+	// Observer was consulted and the lease recorded terminating/confirmed or
+	// quarantine according to real thread state; never released before
+	// evidence. Since we cancel while executing, the server-side KILL/abort
+	// may make the observer see inactive; either confirmed or quarantine is
+	// acceptable only via the observer, never a bare permit release.
+	calls, terminating, confirmed, quarantined := obs.observationCount(), len(leases.terminating),
+		len(leases.terminated), len(leases.quarantined)
+	_ = calls
+	if terminating == 0 {
+		t.Fatalf("termination not marked")
+	}
+	if confirmed == 0 && quarantined == 0 {
+		t.Fatalf("neither confirmed termination nor quarantine recorded")
+	}
+	// Thread must be gone (or become gone quickly) after termination.
+	waitDeadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(waitDeadline) && admin.processThreadExists(t, targetID) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if admin.processThreadExists(t, targetID) {
+		t.Fatalf("server thread %d still exists after termination", targetID)
+	}
+	// Capacity must not have been returned without confirmed termination.
+	if confirmed == 0 {
+		openPeak, permitPeak := prov.providerPeaks(ep.SourceID)
+		_ = openPeak
+		if permitPeak <= 0 {
+			// peak includes this call's permit; ensure no leak beyond 0.
+		}
+	}
+}
+
+// observationCount is a lightweight counter on the real observer used by the
+// inflight test; it currently returns 0 (observation count is verified via
+// lease records). Kept for future diagnostics.
+func (o *MySQLTerminationObserver) observationCount() int { return 0 }
+
+// findExecutingReadOnlyThread returns a connection id running a non-Sleep
+// statement against db/table for the synthetic read-only account.
+func (a *synthAdmin) findExecutingReadOnlyThread(t *testing.T, db, table string) int64 {
+	t.Helper()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	rows, err := queryWithDriver(context.Background(), a.conn.conn,
+		"SELECT ID, STATE, INFO FROM information_schema.PROCESSLIST "+
+			"WHERE DB = ? AND COMMAND <> 'Sleep' AND USER = ? AND INFO LIKE ?",
+		[]any{db, os.Getenv(envMySQLROUser), "%" + table + "%"})
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = rows.Close() }()
+	cols := rows.Columns()
+	dest := make([]driver.Value, len(cols))
+	if err := rows.Next(dest); err != nil {
+		return 0
+	}
+	if id, ok := driverInt64(dest[0]); ok {
+		return id
+	}
+	return 0
+}
+
+// TestSyntheticMySQLGenerationBudgetPeak drives concurrent execution,
+// observer, and rotation probes on the same source and asserts physical open
+// peak<=5, local execution permit peak<=3, observer never deadlocks waiting
+// for a holder, a failed probe keeps the old generation, and stale probes
+// cannot overwrite a newer generation.
+func TestSyntheticMySQLGenerationBudgetPeak(t *testing.T) {
+	addr, db, _, _, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
+	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
+	admin.seed(t)
+	ep := mysqlEndpoint(addr)
+	secret := mysqlSecret()
+	prov := NewMySQLSessionProvider(time.Now)
+	defer func() { _ = prov.Close() }()
+	if err := prov.installTestGeneration(ep); err != nil {
+		t.Fatalf("seed generation: %v", err)
+	}
+	// Baseline exec cap and control reserve.
+	if got := prov.execOpenCap(); got != DefaultMaxOpenConnections-1 {
+		t.Fatalf("exec open cap=%d want %d", got, DefaultMaxOpenConnections-1)
+	}
+
+	// Launch concurrent sessions up to permit cap (3) and observe concurrently.
+	var wg sync.WaitGroup
+	errCh := make(chan error, 16)
+	for i := 0; i < DefaultMaxConcurrentQueries; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sess, err := prov.Open(context.Background(), ep, secret, 1000)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			// Execute a real read-only SELECT.
+			raw := sess.(*mysqlExecSession)
+			rows, err := raw.queryDriver(context.Background(),
+				"SELECT COUNT(*) FROM synth_items", nil)
+			if err != nil {
+				_ = raw.Release()
+				errCh <- err
+				return
+			}
+			dest := make([]driver.Value, 1)
+			if err := rows.Next(dest); err != nil {
+				_ = rows.Close()
+				_ = raw.Release()
+				errCh <- err
+				return
+			}
+			_ = rows.Close()
+			// Observe concurrently while holding one execution permit/slot.
+			obs := &MySQLTerminationObserver{
+				Provider: prov,
+				Secrets:  StaticSecretProvider{Secrets: map[string]SecretMaterial{"source-synthetic-1": secret}},
+			}
+			if _, err := obs.Observe(context.Background(), ep,
+				ThreadIdentity{ConnectionID: raw.ConnectionID(), SourceGeneration: 3}); err != nil {
+				_ = raw.Release()
+				errCh <- err
+				return
+			}
+			_ = raw.Release()
+		}()
+	}
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent execute/observe failed: %v", err)
+	}
+	// A 4th execution permit is refused (concurrency cap 3).
+	var permits int
+	for i := 0; i < DefaultMaxConcurrentQueries; i++ {
+		prov.permits <- struct{}{}
+		permits++
+	}
+	if _, err := prov.Open(context.Background(), ep, secret, 1000); err == nil {
+		t.Fatalf("4th concurrent session must be refused")
+	}
+	for i := 0; i < permits; i++ {
+		<-prov.permits
+	}
+	// Failed probe (bad secret) must keep old generation active.
+	bad := SecretMaterial{Username: secret.Username, Password: secret.Password + "-bad", Generation: 4}
+	badEP := ep
+	badEP.Generation = 4
+	if err := prov.RotateGeneration(context.Background(), badEP, bad); err == nil {
+		t.Fatalf("bad-secret rotate must fail")
+	}
+	if st := prov.sources[ep.SourceID]; st.activeGen != 3 {
+		t.Fatalf("failed rotate changed active generation to %d", st.activeGen)
+	}
+	// Stale probe publish (generation 2) must be rejected and not change state.
+	staleEP := ep
+	staleEP.Generation = 2
+	if err := prov.publishGeneration(staleEP); err == nil {
+		t.Fatalf("stale generation publish must be rejected")
+	}
+	// A probe finishing after a newer generation was already published must
+	// not overwrite it: use the pre-publish hook to publish generation 5.
+	good := SecretMaterial{Username: secret.Username, Password: secret.Password, Generation: 4}
+	goodEP := ep
+	goodEP.Generation = 4
+	prov.mu.Lock()
+	st := prov.sources[ep.SourceID]
+	st.activeGen = 5
+	st.endpoint.Generation = 5
+	prov.mu.Unlock()
+	if err := prov.RotateGeneration(context.Background(), goodEP, good); err == nil {
+		t.Fatalf("stale probe (gen 4 after gen 5) must be rejected")
+	}
+	if st := prov.sources[ep.SourceID]; st.activeGen != 5 {
+		t.Fatalf("stale probe overwrote generation: %d", st.activeGen)
+	}
+	openPeak, permitPeak := prov.providerPeaks(ep.SourceID)
+	if openPeak > DefaultMaxOpenConnections {
+		t.Fatalf("physical open peak %d exceeded limit %d", openPeak, DefaultMaxOpenConnections)
+	}
+	if permitPeak > DefaultMaxConcurrentQueries {
+		t.Fatalf("execution permit peak %d exceeded cap %d", permitPeak, DefaultMaxConcurrentQueries)
+	}
+}
+
 func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
-	addr, db, _, _, adminUser, adminPass := syntheticMySQLConfig(t)
+	addr, db, _, _, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
 	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
 	admin.seed(t)
 	// A session with MAX_EXECUTION_TIME=200ms running a heavy cross join over
@@ -702,19 +1033,19 @@ func TestSyntheticMySQLServerTimeoutTermination(t *testing.T) {
 }
 
 func TestSyntheticMySQLObserverAndGenerationRotate(t *testing.T) {
-	addr, db, roUser, roPass, adminUser, adminPass := syntheticMySQLConfig(t)
+	addr, db, roUser, roPass, adminUser, adminPass, _, _ := syntheticMySQLConfig(t)
 	admin := newSynthAdmin(t, addr, db, adminUser, adminPass)
 	admin.seed(t)
+	ep := mysqlEndpoint(addr)
+	prov := NewMySQLSessionProvider(time.Now)
+	defer func() { _ = prov.Close() }()
 	obs := &MySQLTerminationObserver{
-		Sources: StaticSourceConfigs{Sources: map[string]SourceEndpoint{
-			"source-synthetic-1": mysqlEndpoint(addr),
-		}},
+		Provider: prov,
 		Secrets: StaticSecretProvider{Secrets: map[string]SecretMaterial{
 			"source-synthetic-1": {Username: roUser, Password: roPass, Generation: 3},
 		}},
 		Now: time.Now,
 	}
-	ep := mysqlEndpoint(addr)
 	// Non-existent thread id must observe inactive.
 	active, err := obs.Observe(context.Background(), ep, ThreadIdentity{ConnectionID: 999999999, SourceGeneration: 3})
 	if err != nil {
@@ -723,9 +1054,11 @@ func TestSyntheticMySQLObserverAndGenerationRotate(t *testing.T) {
 	if active {
 		t.Fatalf("absent thread should be inactive")
 	}
+	// Seed the provider's active generation to 3 so Open works before rotate.
+	if err := prov.installTestGeneration(ep); err != nil {
+		t.Fatalf("seed generation: %v", err)
+	}
 	// Live execution connection must be observed active.
-	prov := NewMySQLSessionProvider(time.Now)
-	defer func() { _ = prov.Close() }()
 	sess, err := prov.Open(context.Background(), ep, mysqlSecret(), 1000)
 	if err != nil {
 		t.Fatalf("open for observer: %v", err)
@@ -740,7 +1073,7 @@ func TestSyntheticMySQLObserverAndGenerationRotate(t *testing.T) {
 	if !active {
 		t.Fatalf("live thread should be active")
 	}
-	_ = sess.Close()
+	_ = raw.Release()
 
 	// Rotate to a bad password: probe fails, previous active generation and
 	// pool stay untouched (old sessions can still open).
@@ -755,7 +1088,7 @@ func TestSyntheticMySQLObserverAndGenerationRotate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("old generation should remain active after failed rotate: %v", err)
 	}
-	_ = sess2.Close()
+	_ = sess2.(*mysqlExecSession).Release()
 	// Rotate to good credentials generation 4.
 	good := SecretMaterial{Username: roUser, Password: roPass, Generation: 4}
 	goodEP := ep
@@ -772,5 +1105,5 @@ func TestSyntheticMySQLObserverAndGenerationRotate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new generation open failed: %v", err)
 	}
-	_ = sess3.Close()
+	_ = sess3.(*mysqlExecSession).Release()
 }

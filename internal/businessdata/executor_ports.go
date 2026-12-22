@@ -191,7 +191,9 @@ type TerminationEvidence struct {
 }
 
 // TerminationObserver checks whether the identified server thread is still
-// active. It must use a separate connection and never the executing one.
+// active. It must use a separate connection and never the executing one. It
+// must not create an unlimited independent pool: the provider owns a bounded
+// observer reservation inside the same source physical budget.
 type TerminationObserver interface {
 	Observe(ctx context.Context, endpoint SourceEndpoint, id ThreadIdentity) (active bool, err error)
 }
@@ -205,9 +207,59 @@ type LeaseController interface {
 	Quarantine(ctx context.Context, queryID string, reason string) error
 }
 
+// SessionOpenError reports a structured failure from SessionProvider.Open.
+// Dispatched is false only when the provider can prove no SQL was sent on the
+// new connection (validation, permit/slot refusal, dial). When true the
+// caller must fence the transport and run the termination state machine;
+// capacity stays reserved until termination is durably confirmed.
+type SessionOpenError struct {
+	Phase      string
+	Thread     ThreadIdentity
+	Dispatched bool
+	// Holder is the session whose setup failed after SQL may have been sent.
+	// The caller owns it until it runs the termination state machine.
+	Holder ExecSession
+	Code   Code
+}
+
+func (e *SessionOpenError) Error() string {
+	if e == nil || !e.Code.Valid() {
+		return string(CodeSourceUnavailable)
+	}
+	return string(e.Code)
+}
+
+// TerminationOutcome is the durable disposition returned by the executor's
+// termination handler. Nothing may release an execution permit unless
+// Confirmed is true (MarkTerminating, positive inactive evidence and
+// ConfirmTerminated all succeeded). Any uncertainty attempts quarantine and
+// retains capacity.
+type TerminationOutcome struct {
+	Marked      bool
+	Observed    bool
+	Inactive    bool
+	Confirmed   bool
+	Quarantined bool
+	Failed      bool
+	Cause       Code
+}
+
+// AlertSink receives fixed-code, content-free operational alerts when a
+// termination control-plane step fails. It never receives SQL, arguments,
+// results, credentials or driver text.
+type AlertSink interface {
+	Alert(ctx context.Context, queryID string, code Code)
+}
+
 // ExecSession is one bounded, read-only MySQL session prepared by the trusted
 // opener (read-only session/transaction constraints plus positive server
 // timeout). It is created and consumed only by the executor.
+//
+// Close only fences/closes the transport; it must never return the execution
+// permit/lease. A session that supports explicit capacity return implements
+// Release() error, called by the executor only after a clean completion or a
+// durably confirmed termination. Sessions that cannot terminate in-flight SQL
+// (synthetic fakes) simply omit Release.
 type ExecSession interface {
 	// Explain runs the fixed read-only EXPLAIN template with bound args and
 	// returns the JSON plan bytes.
@@ -219,8 +271,15 @@ type ExecSession interface {
 	Query(ctx context.Context, sql string, args []any) (RowSource, error)
 	// ConnectionID returns the server thread id captured at open.
 	ConnectionID() int64
-	// Close releases rows, transaction and connection.
+	// Close fences/closes the transport without releasing the permit.
 	Close() error
+}
+
+// permitReleaser is implemented by sessions that hold a local execution
+// permit/slot separately from the transport. Close must not release it; only
+// Release does, after clean completion or durably confirmed termination.
+type permitReleaser interface {
+	Release() error
 }
 
 // SessionProvider opens bounded sessions for an approved source. Implementations

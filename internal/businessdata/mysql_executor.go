@@ -38,22 +38,30 @@ func IsQueryTimeoutError(err error) bool {
 // idle<=2) and a shared local execution permit (cap 3) across sources and
 // generations. Global quota/audit remains the trusted AdmissionGate's job.
 type MySQLSessionProvider struct {
-	now        NowFunc
-	permits    chan struct{}
-	mu         sync.Mutex
-	closed     bool
-	sources    map[string]*mysqlSourceState
-	permitCap  int
-	openLimit  int
-	idleLimit  int
-	dialTimout time.Duration
+	now            NowFunc
+	permits        chan struct{}
+	mu             sync.Mutex
+	closed         bool
+	sources        map[string]*mysqlSourceState
+	openLimit      int
+	idleLimit      int
+	controlReserve int
+	probeLimit     int
+	peakPermits    int
+	dialTimout     time.Duration
+	// probePrePublish is a test-only hook invoked after a successful probe and
+	// before the generation CAS publish. Production leaves it nil.
+	probePrePublish func(endpoint SourceEndpoint)
 }
 
 type mysqlSourceState struct {
-	endpoint  SourceEndpoint
-	activeGen int64
-	idle      []*mysqlPooledConn
-	open      int
+	endpoint      SourceEndpoint
+	activeGen     int64
+	idle          []*mysqlPooledConn
+	open          int
+	probes        int
+	controlActive bool
+	maxOpen       int
 }
 
 type mysqlPooledConn struct {
@@ -70,20 +78,41 @@ func NewMySQLSessionProvider(now NowFunc) *MySQLSessionProvider {
 		now = time.Now
 	}
 	return &MySQLSessionProvider{
-		now:        now,
-		permits:    make(chan struct{}, DefaultMaxConcurrentQueries),
-		sources:    make(map[string]*mysqlSourceState),
-		permitCap:  DefaultMaxConcurrentQueries,
-		openLimit:  DefaultMaxOpenConnections,
-		idleLimit:  DefaultMaxIdleConnections,
-		dialTimout: 2 * time.Second,
+		now:            now,
+		permits:        make(chan struct{}, DefaultMaxConcurrentQueries),
+		sources:        make(map[string]*mysqlSourceState),
+		openLimit:      DefaultMaxOpenConnections,
+		idleLimit:      DefaultMaxIdleConnections,
+		controlReserve: 1,
+		probeLimit:     2,
+		dialTimout:     2 * time.Second,
 	}
 }
 
-// Open acquires one shared local permit, reuses an idle generation-matching
-// connection or dials a new bounded connection, configures the read-only
+func (p *MySQLSessionProvider) recordOpenLocked(st *mysqlSourceState) {
+	if st.open > st.maxOpen {
+		st.maxOpen = st.open
+	}
+}
+
+func (p *MySQLSessionProvider) execOpenCap() int {
+	cap := p.openLimit - p.controlReserve
+	if cap < 1 {
+		cap = 1
+	}
+	return cap
+}
+
+// Open acquires one shared local execution permit, reuses an idle
+// generation-matching connection or reserves a physical slot inside the
+// source-wide open budget (execution+probes may use openLimit-controlReserve;
+// one slot is reserved for the termination observer), configures the read-only
 // session and positive server timeout, verifies the readback and starts a
-// read-only transaction. Any failure releases the permit and connection.
+// read-only transaction. Failures before any SQL (validation, permit/slot
+// refusal, dial) return a structured SessionOpenError with Dispatched=false and
+// release both permit and slot. Failures after setup SQL may have been sent
+// keep the permit/slot and return Dispatched=true with the holder session so
+// the caller must fence and run the termination state machine.
 func (p *MySQLSessionProvider) Open(
 	ctx context.Context,
 	endpoint SourceEndpoint,
@@ -91,28 +120,29 @@ func (p *MySQLSessionProvider) Open(
 	serverTimeoutMS int,
 ) (ExecSession, error) {
 	if p == nil {
-		return nil, codeError(CodeSourceUnavailable)
+		return nil, &SessionOpenError{Phase: "provider", Dispatched: false, Code: CodeSourceUnavailable}
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := endpoint.Validate(); err != nil {
-		return nil, err
+		return nil, &SessionOpenError{Phase: "validate", Dispatched: false, Code: CodeSourceUnavailable}
 	}
 	if !validateTLSModeForLoopback(endpoint) {
-		return nil, codeError(CodeSourceUnavailable)
+		return nil, &SessionOpenError{Phase: "validate", Dispatched: false, Code: CodeSourceUnavailable}
 	}
 	if secret.Username == "" || secret.Generation != endpoint.Generation {
-		return nil, codeError(CodeSourceUnavailable)
+		return nil, &SessionOpenError{Phase: "validate", Dispatched: false, Code: CodeSourceUnavailable}
 	}
 	if serverTimeoutMS < 1 || serverTimeoutMS > MaxServerTimeoutMS {
-		return nil, codeError(CodeTimedOut)
+		return nil, &SessionOpenError{Phase: "validate", Dispatched: false, Code: CodeTimedOut}
 	}
 	if err := ctx.Err(); err != nil {
+		code := CodeCanceled
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, codeError(CodeTimedOut)
+			code = CodeTimedOut
 		}
-		return nil, codeError(CodeCanceled)
+		return nil, &SessionOpenError{Phase: "validate", Dispatched: false, Code: code}
 	}
 
 	// Shared execution permit across all sources and generations. No local
@@ -120,7 +150,11 @@ func (p *MySQLSessionProvider) Open(
 	select {
 	case p.permits <- struct{}{}:
 	default:
-		return nil, codeError(CodeConcurrencyLimited)
+		return nil, &SessionOpenError{Phase: "permit", Dispatched: false, Code: CodeConcurrencyLimited}
+	}
+	p.mu.Lock()
+	if len(p.permits) > p.peakPermits {
+		p.peakPermits = len(p.permits)
 	}
 	releasePermit := func() {
 		select {
@@ -129,11 +163,10 @@ func (p *MySQLSessionProvider) Open(
 		}
 	}
 
-	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
 		releasePermit()
-		return nil, codeError(CodeSourceUnavailable)
+		return nil, &SessionOpenError{Phase: "provider", Dispatched: false, Code: CodeSourceUnavailable}
 	}
 	st, ok := p.sources[endpoint.SourceID]
 	if !ok {
@@ -145,15 +178,14 @@ func (p *MySQLSessionProvider) Open(
 	if endpoint.Generation != st.activeGen {
 		p.mu.Unlock()
 		releasePermit()
-		return nil, codeError(CodeSourceUnavailable)
+		return nil, &SessionOpenError{Phase: "generation", Dispatched: false, Code: CodeSourceUnavailable}
 	}
 	pooled := p.takeIdleLocked(st, endpoint.Generation)
 	if pooled == nil {
-		st = p.ensureOpenSlotLocked(st, endpoint)
-		if st == nil {
+		if !p.reserveExecSlotLocked(st) {
 			p.mu.Unlock()
 			releasePermit()
-			return nil, codeError(CodeConcurrencyLimited)
+			return nil, &SessionOpenError{Phase: "pool", Dispatched: false, Code: CodeConcurrencyLimited}
 		}
 	}
 	p.mu.Unlock()
@@ -161,9 +193,9 @@ func (p *MySQLSessionProvider) Open(
 	if pooled == nil {
 		newPooled, err := p.dial(ctx, endpoint, secret)
 		if err != nil {
-			p.decrementOpen(endpoint.SourceID)
+			p.releaseOpenSlot(endpoint.SourceID)
 			releasePermit()
-			return nil, codeError(CodeSourceUnavailable)
+			return nil, &SessionOpenError{Phase: "dial", Dispatched: false, Code: CodeSourceUnavailable}
 		}
 		pooled = newPooled
 	}
@@ -174,19 +206,85 @@ func (p *MySQLSessionProvider) Open(
 		endpoint:        endpoint,
 		serverTimeoutMS: serverTimeoutMS,
 		lastCtx:         ctx,
+		permitHeld:      true,
 	}
 	if err := sess.setup(ctx); err != nil {
-		sess.forceClose()
-		return nil, err
+		// Setup SQL (SET / readback / BEGIN) may already have reached the
+		// server. Fence the transport but keep the permit and physical slot
+		// reserved; the caller must run the termination state machine and
+		// release only on durably confirmed termination.
+		code := CodeSourceUnavailable
+		if ce := CodeOf(err); ce.Valid() {
+			code = ce
+		}
+		_ = sess.Close()
+		return nil, &SessionOpenError{
+			Phase:      "setup",
+			Thread:     ThreadIdentity{ConnectionID: sess.connID, SourceGeneration: endpoint.Generation},
+			Dispatched: true,
+			Holder:     sess,
+			Code:       code,
+		}
 	}
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		sess.forceClose()
-		return nil, codeError(CodeSourceUnavailable)
+		_ = sess.Close()
+		return nil, &SessionOpenError{
+			Phase:      "provider",
+			Thread:     ThreadIdentity{ConnectionID: sess.connID, SourceGeneration: endpoint.Generation},
+			Dispatched: true,
+			Holder:     sess,
+			Code:       CodeSourceUnavailable,
+		}
 	}
 	p.mu.Unlock()
 	return sess, nil
+}
+
+// reserveExecSlotLocked reserves one physical connection slot for execution
+// or probe within the exec/probe budget (openLimit minus the controlled
+// observer reservation). Caller holds p.mu.
+func (p *MySQLSessionProvider) reserveExecSlotLocked(st *mysqlSourceState) bool {
+	if st.open >= p.execOpenCap() {
+		return false
+	}
+	st.open++
+	p.recordOpenLocked(st)
+	return true
+}
+
+// reserveControlLocked reserves the single controlled observer slot inside
+// the same physical source budget. Caller holds p.mu.
+func (p *MySQLSessionProvider) reserveControlLocked(st *mysqlSourceState) bool {
+	if st.controlActive || st.open >= p.openLimit {
+		return false
+	}
+	st.controlActive = true
+	st.open++
+	p.recordOpenLocked(st)
+	return true
+}
+
+func (p *MySQLSessionProvider) releaseControlSlot(sourceID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if st, ok := p.sources[sourceID]; ok {
+		if st.controlActive {
+			st.controlActive = false
+			if st.open > 0 {
+				st.open--
+			}
+		}
+	}
+}
+
+func (p *MySQLSessionProvider) releaseOpenSlot(sourceID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if st, ok := p.sources[sourceID]; ok && st.open > 0 {
+		st.open--
+	}
 }
 
 // takeIdleLocked pops one idle connection matching the generation and closes
@@ -214,29 +312,6 @@ func (p *MySQLSessionProvider) takeIdleLocked(st *mysqlSourceState, generation i
 		closePooledConn(c)
 	}
 	return match
-}
-
-// ensureOpenSlotLocked enforces the physical open limit. It refuses when the
-// source is already at the open cap; callers close idle connections first
-// through takeIdleLocked/LRU style only from non-active generations. It
-// requires p.mu held.
-func (p *MySQLSessionProvider) ensureOpenSlotLocked(st *mysqlSourceState, endpoint SourceEndpoint) *mysqlSourceState {
-	if st.open >= p.openLimit {
-		return nil
-	}
-	if endpoint.SourceID == "" {
-		return nil
-	}
-	st.open++
-	return st
-}
-
-func (p *MySQLSessionProvider) decrementOpen(sourceID string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if st, ok := p.sources[sourceID]; ok && st.open > 0 {
-		st.open--
-	}
 }
 
 func (p *MySQLSessionProvider) dial(
@@ -352,6 +427,7 @@ type mysqlExecSession struct {
 	lastCtx         context.Context
 	broken          bool
 	closed          bool
+	permitHeld      bool
 	mu              sync.Mutex
 }
 
@@ -634,10 +710,11 @@ func (s *mysqlExecSession) Query(ctx context.Context, sqlText string, args []any
 
 func (s *mysqlExecSession) ConnectionID() int64 { return s.connID }
 
-// Close releases the current row stream, rolls back the read-only
-// transaction and returns the connection to the bounded idle pool only on a
-// clean, non-canceled close within the same generation; otherwise it closes
-// the physical connection and releases the shared permit.
+// Close fences the transport: it closes the current row stream, marks the
+// session broken and closes the underlying network connection immediately so
+// an in-flight statement can be interrupted. It never releases the local
+// execution permit or the physical source slot; only Release (after clean
+// completion or durably confirmed termination) may do that.
 func (s *mysqlExecSession) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -645,68 +722,91 @@ func (s *mysqlExecSession) Close() error {
 		return nil
 	}
 	s.closed = true
+	s.broken = true
 	if s.currentRows != nil {
-		if err := s.currentRows.Close(); err != nil {
-			s.broken = true
-		}
+		_ = s.currentRows.Close()
 		s.currentRows = nil
 	}
-	if s.lastCtx != nil && s.lastCtx.Err() != nil {
-		s.broken = true
-	}
-	if s.tx != nil {
-		if err := s.tx.Rollback(); err != nil {
-			s.broken = true
-		}
-		s.tx = nil
-	}
-	s.provider.releaseSession(s)
-	return nil
-}
-
-// forceClose closes a session that failed during Open without returning the
-// physical connection to the idle pool.
-func (s *mysqlExecSession) forceClose() {
-	s.mu.Lock()
-	if s.closed {
-		s.mu.Unlock()
-		return
-	}
-	s.closed = true
-	s.broken = true
 	if s.tx != nil {
 		_ = s.tx.Rollback()
 		s.tx = nil
 	}
-	s.mu.Unlock()
-	s.provider.releaseSession(s)
+	if s.pooled != nil {
+		closePooledConn(s.pooled)
+	}
+	return nil
 }
 
-func (p *MySQLSessionProvider) releaseSession(s *mysqlExecSession) {
-	pooled := s.pooled
-	if pooled == nil {
-		return
+// Release performs a clean finish and returns the execution permit and the
+// source physical slot. On a clean, in-generation session the pooled
+// connection returns to the bounded idle pool; otherwise the physical
+// connection is closed. Release is idempotent and is only called by the
+// executor after clean completion or durably confirmed termination.
+func (s *mysqlExecSession) Release() error {
+	if s == nil {
+		return nil
 	}
+	s.mu.Lock()
+	if !s.permitHeld {
+		s.mu.Unlock()
+		return nil
+	}
+	if !s.closed {
+		// Clean completion: close rows and roll back the read-only
+		// transaction before returning the connection to the idle pool.
+		s.closed = true
+		if s.currentRows != nil {
+			if err := s.currentRows.Close(); err != nil {
+				s.broken = true
+			}
+			s.currentRows = nil
+		}
+		if s.lastCtx != nil && s.lastCtx.Err() != nil {
+			s.broken = true
+		}
+		if s.tx != nil {
+			if err := s.tx.Rollback(); err != nil {
+				s.broken = true
+			}
+			s.tx = nil
+		}
+	}
+	s.permitHeld = false
+	pooled := s.pooled
 	s.pooled = nil
+	broken := s.broken
+	s.mu.Unlock()
+
+	p := s.provider
+	if pooled == nil {
+		if p != nil {
+			releasePermit(p)
+		}
+		return nil
+	}
+	if p == nil {
+		closePooledConn(pooled)
+		return nil
+	}
 	p.mu.Lock()
 	if p.closed {
 		pooled.broken = true
 	}
 	st := p.sources[s.endpoint.SourceID]
-	if st == nil || pooled.broken || s.broken || pooled.generation != st.activeGen {
+	if st == nil || broken || pooled.broken || pooled.generation != st.activeGen {
 		if st != nil && st.open > 0 {
 			st.open--
 		}
 		p.mu.Unlock()
 		closePooledConn(pooled)
 		releasePermit(p)
-		return
+		return nil
 	}
 	if len(st.idle) < p.idleLimit {
 		st.idle = append(st.idle, pooled)
 		p.mu.Unlock()
 		releasePermit(p)
-		return
+		return nil
 	}
 	if st.open > 0 {
 		st.open--
@@ -714,6 +814,7 @@ func (p *MySQLSessionProvider) releaseSession(s *mysqlExecSession) {
 	p.mu.Unlock()
 	closePooledConn(pooled)
 	releasePermit(p)
+	return nil
 }
 
 func closePooledConn(c *mysqlPooledConn) {
@@ -735,11 +836,19 @@ func releasePermit(p *MySQLSessionProvider) {
 	}
 }
 
-// RotateGeneration probes a new credential/generation on a fresh bounded
-// connection and switches the active configuration only when the probe
-// succeeds. A failed probe leaves the existing endpoint/secret/idle pool
-// untouched. Old idle connections are closed on success; in-flight sessions
-// finish and release their permits.
+// errStaleGeneration is returned when a probe finished after a newer active
+// generation was already published; the stale probe must not overwrite it.
+var errStaleGeneration = &Error{Code: CodeSourceUnavailable}
+
+// RotateGeneration probes a new credential/generation on one bounded probe
+// connection reserved inside the shared source physical budget (concurrent
+// probes are capped and counted against openLimit). The active generation is
+// published only by a successful probe whose expected generation still
+// matches the current active generation (CAS); a failed probe, a stale probe
+// finishing after a newer publish, or a probe racing concurrently never
+// overwrites newer configuration or closes old-generation in-flight sessions.
+// Old idle connections are closed on success; in-flight old-generation
+// sessions drain and still count toward openLimit until they release.
 func (p *MySQLSessionProvider) RotateGeneration(
 	ctx context.Context,
 	endpoint SourceEndpoint,
@@ -760,7 +869,19 @@ func (p *MySQLSessionProvider) RotateGeneration(
 	if secret.Username == "" || secret.Generation != endpoint.Generation {
 		return codeError(CodeSourceUnavailable)
 	}
-	// Probe on a fresh connection with the new secret; never touches old pool.
+	// Reserve one bounded probe slot in the shared source budget.
+	if !p.reserveProbeSlot(endpoint.SourceID) {
+		return codeError(CodeConcurrencyLimited)
+	}
+	probeReleased := false
+	releaseProbe := func() {
+		if !probeReleased {
+			probeReleased = true
+			p.releaseProbeSlot(endpoint.SourceID)
+		}
+	}
+	defer releaseProbe()
+
 	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	probe, err := p.dial(probeCtx, endpoint, secret)
@@ -776,28 +897,41 @@ func (p *MySQLSessionProvider) RotateGeneration(
 		lastCtx:         probeCtx,
 	}
 	if err := probeSess.setup(probeCtx); err != nil {
-		if probeSess.tx != nil {
-			_ = probeSess.tx.Rollback()
-		}
+		_ = probeSess.Close()
 		closePooledConn(probe)
 		return codeError(CodeSourceUnavailable)
 	}
-	if probeSess.tx != nil {
-		_ = probeSess.tx.Rollback()
-	}
+	_ = probeSess.Close()
 	closePooledConn(probe)
 
+	if p.probePrePublish != nil {
+		p.probePrePublish(endpoint)
+	}
+
+	return p.publishGeneration(endpoint)
+}
+
+// publishGeneration publishes a successfully probed generation with an
+// expected-generation CAS: it only succeeds when endpoint.Generation is
+// strictly newer than the source's current active generation. A stale or
+// concurrent older probe is rejected without closing old in-flight sessions
+// or changing the active endpoint. Idle connections from the previous
+// generation are closed on success; in-flight old-generation sessions remain
+// counted against openLimit until they release.
+func (p *MySQLSessionProvider) publishGeneration(endpoint SourceEndpoint) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
 		return codeError(CodeSourceUnavailable)
 	}
 	st, ok := p.sources[endpoint.SourceID]
+	if ok && st.activeGen >= endpoint.Generation {
+		return errStaleGeneration
+	}
 	if !ok {
 		st = &mysqlSourceState{}
 		p.sources[endpoint.SourceID] = st
 	}
-	// Close idle connections from the previous generation.
 	for _, c := range st.idle {
 		closePooledConn(c)
 		if st.open > 0 {
@@ -808,6 +942,145 @@ func (p *MySQLSessionProvider) RotateGeneration(
 	st.endpoint = endpoint
 	st.activeGen = endpoint.Generation
 	return nil
+}
+
+// reserveProbeSlot reserves one bounded probe/control connection inside the
+// shared physical source budget; at most probeLimit concurrent reserved
+// control connections and openLimit total physical connections are allowed.
+func (p *MySQLSessionProvider) reserveProbeSlot(sourceID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	st, ok := p.sources[sourceID]
+	if !ok {
+		st = &mysqlSourceState{}
+		p.sources[sourceID] = st
+	}
+	if p.probeLimit <= 0 {
+		p.probeLimit = 1
+	}
+	if st.probes >= p.probeLimit || st.open >= p.execOpenCap() {
+		return false
+	}
+	st.probes++
+	st.open++
+	p.recordOpenLocked(st)
+	return true
+}
+
+func (p *MySQLSessionProvider) releaseProbeSlot(sourceID string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if st, ok := p.sources[sourceID]; ok {
+		if st.probes > 0 {
+			st.probes--
+		}
+		if st.open > 0 {
+			st.open--
+		}
+	}
+}
+
+// observeWithReservation checks whether target thread exists using one
+// controlled observer connection reserved inside the source physical budget
+// (one reserved slot is kept outside exec/probe capacity so observation
+// cannot deadlock waiting for a holder to release). It never takes an
+// execution permit and never returns a connection to the execution pool.
+func (p *MySQLSessionProvider) observeWithReservation(
+	ctx context.Context,
+	endpoint SourceEndpoint,
+	secret SecretMaterial,
+	target ThreadIdentity,
+) (bool, error) {
+	if p == nil {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	if err := endpoint.Validate(); err != nil {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	if secret.Username == "" || secret.Generation != endpoint.Generation {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return true, codeError(CodeSourceUnavailable)
+	}
+	st, ok := p.sources[endpoint.SourceID]
+	if !ok {
+		st = &mysqlSourceState{}
+		p.sources[endpoint.SourceID] = st
+	}
+	if !p.reserveControlLocked(st) {
+		p.mu.Unlock()
+		return true, codeError(CodeSourceUnavailable)
+	}
+	p.mu.Unlock()
+	defer p.releaseControlSlot(endpoint.SourceID)
+
+	conn, err := p.dial(ctx, endpoint, secret)
+	if err != nil {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	defer closePooledConn(conn)
+	if conn.raw != nil {
+		_ = conn.raw.SetDeadline(deadlineFromContext(ctx, MaxAttemptTotal))
+	}
+	if err := execWithDriver(ctx, conn.conn, "SET SESSION max_execution_time = 1000"); err != nil {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	rows, err := queryWithDriver(ctx, conn.conn,
+		"SELECT ID FROM information_schema.PROCESSLIST WHERE ID = ?", []any{target.ConnectionID})
+	if err != nil {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	defer func() { _ = rows.Close() }()
+	dest := make([]driver.Value, 1)
+	nextErr := rows.Next(dest)
+	if errors.Is(nextErr, io.EOF) {
+		return false, nil
+	}
+	if nextErr != nil {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	return true, nil
+}
+
+// installTestGeneration seeds the provider's active generation for an endpoint
+// without opening a connection (test helper for fresh-provider fixtures).
+func (p *MySQLSessionProvider) installTestGeneration(endpoint SourceEndpoint) error {
+	if p == nil {
+		return codeError(CodeSourceUnavailable)
+	}
+	if err := endpoint.Validate(); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st, ok := p.sources[endpoint.SourceID]
+	if !ok {
+		st = &mysqlSourceState{}
+		p.sources[endpoint.SourceID] = st
+	}
+	st.endpoint = endpoint
+	st.activeGen = endpoint.Generation
+	return nil
+}
+
+// providerPeaks returns the observed physical open peak and local execution
+// permit peak (test helper; no credentials/results).
+func (p *MySQLSessionProvider) providerPeaks(sourceID string) (openPeak, permitPeak int) {
+	if p == nil {
+		return 0, 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if st, ok := p.sources[sourceID]; ok {
+		openPeak = st.maxOpen
+	}
+	return openPeak, p.peakPermits
 }
 
 // Close closes the provider and idle connections. Active sessions close
@@ -945,18 +1218,23 @@ func verifyReadOnlySelectSQL(sqlText string) error {
 // information_schema.PROCESSLIST). It polls briefly so a closing connection
 // that has just been canceled is observed as gone.
 type MySQLTerminationObserver struct {
-	Sources SourceConfigProvider
-	Secrets SecretProvider
-	Now     NowFunc
+	// Provider is the shared bounded session provider whose physical open
+	// budget holds the single reserved observer connection. A nil provider
+	// denies observation (fail closed: callers quarantine).
+	Provider *MySQLSessionProvider
+	Secrets  SecretProvider
+	Now      NowFunc
 }
 
 // Observe returns true when the identified thread still exists on the server.
+// It uses the provider's controlled reservation; observation failure returns
+// an error and the caller must treat termination as unverified/quarantine.
 func (o *MySQLTerminationObserver) Observe(
 	ctx context.Context,
 	endpoint SourceEndpoint,
 	id ThreadIdentity,
 ) (bool, error) {
-	if o == nil || o.Sources == nil || o.Secrets == nil {
+	if o == nil || o.Provider == nil || o.Secrets == nil {
 		return true, codeError(CodeSourceUnavailable)
 	}
 	if id.ConnectionID <= 0 || id.SourceGeneration != endpoint.Generation {
@@ -972,28 +1250,10 @@ func (o *MySQLTerminationObserver) Observe(
 	}
 	observerCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-
-	prov := NewMySQLSessionProvider(o.Now)
-	defer func() { _ = prov.Close() }()
-	// Use a dedicated observer pool with its own single connection; it does
-	// not share the execution permit pool or the executing connection.
-	sess, err := prov.Open(observerCtx, endpoint, secret, 1000)
-	if err != nil {
-		return true, codeError(CodeSourceUnavailable)
-	}
-	defer func() { _ = sess.Close() }()
-	queryer, ok := sess.(*mysqlExecSession)
-	if !ok {
-		return true, codeError(CodeSourceUnavailable)
-	}
-	// The observer connection itself is not the target thread.
-	if queryer.ConnectionID() == id.ConnectionID {
-		return true, codeError(CodeSourceUnavailable)
-	}
 	for {
-		active, err := observerThreadExists(observerCtx, queryer, id.ConnectionID)
+		active, err := o.Provider.observeWithReservation(observerCtx, endpoint, secret, id)
 		if err != nil {
-			return true, codeError(CodeSourceUnavailable)
+			return true, err
 		}
 		if !active {
 			return false, nil
@@ -1007,24 +1267,6 @@ func (o *MySQLTerminationObserver) Observe(
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-}
-
-func observerThreadExists(ctx context.Context, sess *mysqlExecSession, connID int64) (bool, error) {
-	rows, err := sess.queryDriver(ctx,
-		"SELECT ID FROM information_schema.PROCESSLIST WHERE ID = ?", []any{connID})
-	if err != nil {
-		return true, err
-	}
-	defer func() { _ = rows.Close() }()
-	dest := make([]driver.Value, 1)
-	err = rows.Next(dest)
-	if errors.Is(err, io.EOF) {
-		return false, nil
-	}
-	if err != nil {
-		return true, err
-	}
-	return true, nil
 }
 
 // String redacts credentials so accidental formatting never leaks secrets.

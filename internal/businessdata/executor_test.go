@@ -593,19 +593,20 @@ func TestExecutorBadASTAndUnverifiedRelationsRejectedBeforeSQL(t *testing.T) {
 }
 
 func TestExecutorActiveRevocationBeforeQueryBlocksSQL(t *testing.T) {
-	exec, gate, _, _, sess, _, _, _ := newTestExecutor()
+	exec, gate, _, sessions, sess, _, _, _ := newTestExecutor()
 	sess.plan = executorTestPlan(1, 10)
 	gate.ticket = &fakeTicket{id: "11111111-2222-3333-4444-555555555555", activeErr: NewError(CodeRevokedBeforeReturn)}
-	// The first Active is after EXPLAIN; ensure query is not sent once revoked.
+	// Ticket validity is now checked before the first SQL/Open, so an inactive
+	// ticket must dispatch zero MySQL calls.
 	res, err := exec.Execute(context.Background(), executorTestRequest(t))
 	if res != nil || CodeOf(err) != CodeRevokedBeforeReturn {
 		t.Fatalf("revocation before query must deny, got %v/%v", res, err)
 	}
-	if sess.querySQL != "" {
-		t.Fatalf("SQL sent after revocation")
+	if sessions.calls != 0 || sess.querySQL != "" {
+		t.Fatalf("SQL/Open sent after revocation: opens=%d query=%q", sessions.calls, sess.querySQL)
 	}
-	if !sess.closed {
-		t.Fatalf("session not closed on revocation")
+	if got := gate.ticket.completed; len(got) == 0 || got[len(got)-1] != TerminalDenied {
+		t.Fatalf("revocation terminal status = %v", got)
 	}
 }
 

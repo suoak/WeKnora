@@ -27,10 +27,12 @@ type Executor struct {
 	Sessions          SessionProvider
 	Termination       TerminationObserver
 	Leases            LeaseController
-	Encoder           *Encoder
-	Limits            QueryLimits
-	Now               NowFunc
-	TimeoutSeconds    int
+	// Alerts is an optional content-free fixed-code alert sink.
+	Alerts         AlertSink
+	Encoder        *Encoder
+	Limits         QueryLimits
+	Now            NowFunc
+	TimeoutSeconds int
 }
 
 // ExecuteRequest is the trusted facade input for one business query attempt.
@@ -141,10 +143,10 @@ func finishFailure(ticket AdmissionTicket, code Code) error {
 // validateExecutorPorts checks that all trusted ports needed before opening
 // MySQL are present; nil ports deny with fixed codes.
 func (x *Executor) validateExecutorPorts() Code {
-	if x.Admission == nil {
+	if x.Admission == nil || x.Leases == nil {
 		return CodeAuditUnavailable
 	}
-	if x.PreReturnVerifier == nil {
+	if x.PreReturnVerifier == nil || x.Termination == nil {
 		return CodePermissionDenied
 	}
 	if x.Sources == nil || x.Secrets == nil || x.Sessions == nil {
@@ -155,8 +157,11 @@ func (x *Executor) validateExecutorPorts() Code {
 
 // Execute runs one controlled business query. It returns frozen RPC bytes
 // only on success; any error discards all buffered rows and returns a fixed
-// code. Server termination is never inferred from ctx alone: a canceled or
-// timed-out execution consults the termination observer and lease controller.
+// code. All blocking ports and the session receive a single derived
+// attemptCtx bounded by min(parent deadline, attempt deadline). Any failure
+// after SQL may have been dispatched fences the transport and runs the
+// durable termination state machine; capacity is released only after a
+// durably confirmed termination.
 func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionResult, error) {
 	if x == nil {
 		return nil, codeError(CodeInvalidArguments)
@@ -178,26 +183,50 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	if err := budget.CheckContext(ctx, start); err != nil {
 		return nil, err
 	}
+	// Derive one absolute attempt context: min(parent absolute deadline,
+	// attempt remaining deadline as observed by the shared clock). Every
+	// blocking port and the session use it; a long/no parent deadline is
+	// capped at the attempt total (max 5s) and a shorter parent deadline wins
+	// because context.WithDeadline keeps the earlier deadline.
+	remaining := budget.Remaining(x.now())
+	if remaining <= 0 {
+		return nil, codeError(CodeTimedOut)
+	}
+	if remaining > MaxAttemptTotal {
+		remaining = MaxAttemptTotal
+	}
+	attemptDeadline := time.Now().Add(remaining)
+	attemptCtx, cancelAttempt := context.WithDeadline(ctx, attemptDeadline)
+	defer cancelAttempt()
+	_ = start
 
 	// Admission is the trusted entry into the shared audit/quota domain.
 	// Admission failure means zero MySQL SQL.
-	ticket, err := x.Admission.Admit(ctx, AdmissionRequest{
+	ticket, err := x.Admission.Admit(attemptCtx, AdmissionRequest{
 		UserID:   req.Grant.UserID,
 		SourceID: req.Grant.SourceID,
 		QueryID:  req.QueryID,
 	})
 	if err != nil {
 		code := portErrorCode(err, CodeAuditUnavailable)
-		if code == CodeCanceled || code == CodeTimedOut {
-			return nil, codeError(code)
-		}
 		return nil, codeError(code)
 	}
 	if ticket == nil {
 		return nil, codeError(CodeAuditUnavailable)
 	}
+	if ticket.QueryID() != req.QueryID {
+		return nil, codeError(CodeAuditUnavailable)
+	}
 	fail := func(code Code) (*ExecutionResult, error) {
 		return nil, finishFailure(ticket, code)
+	}
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
+		return fail(CodeOf(err))
+	}
+	// Ticket must be active before any MySQL SQL (and before opening any
+	// connection); a revoked/expired/unknown ticket dispatches zero SQL.
+	if err := x.ticketActive(attemptCtx, ticket); err != nil {
+		return fail(portErrorCode(err, CodePermissionDenied))
 	}
 
 	// Pure in-memory decode, authorization and compilation; no SQL yet.
@@ -216,7 +245,7 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	snapshot := compiled.Snapshot()
 
 	// Resolve server-approved endpoint for the grant's source domain.
-	endpoint, err := x.Sources.ApprovedSource(ctx, snapshot.SourceID)
+	endpoint, err := x.Sources.ApprovedSource(attemptCtx, snapshot.SourceID)
 	if err != nil {
 		return fail(portErrorCode(err, CodeSourceUnavailable))
 	}
@@ -229,17 +258,16 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	if !validateTLSModeForLoopback(endpoint) {
 		return fail(CodeSourceUnavailable)
 	}
-	secret, err := x.Secrets.Resolve(ctx, snapshot.SourceID, endpoint.Generation)
+	secret, err := x.Secrets.Resolve(attemptCtx, snapshot.SourceID, endpoint.Generation)
 	if err != nil {
 		return fail(portErrorCode(err, CodeSourceUnavailable))
 	}
 	if secret.Username == "" || secret.Generation != endpoint.Generation {
 		return fail(CodeSourceUnavailable)
 	}
-	if err := budget.CheckContext(ctx, x.now()); err != nil {
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return fail(CodeOf(err))
 	}
-
 	// Compute positive server timeout before opening any MySQL connection.
 	// remaining < 200ms means zero SQL is dispatched.
 	serverMS, err := budget.ServerTimeoutMillis(x.now())
@@ -250,79 +278,103 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		return fail(CodeTimedOut)
 	}
 
-	sess, err := x.Sessions.Open(ctx, endpoint, secret, serverMS)
+	openResult, err := x.Sessions.Open(attemptCtx, endpoint, secret, serverMS)
 	if err != nil {
-		// A pre-context-canceled open never dispatched SQL; deterministic
-		// local errors map directly. A failed open after dispatch (dial or
-		// setup error) never records a thread identity, so the executor marks
-		// terminating and quarantines via the trusted lease port rather than
-		// claiming server termination from ctx.Done.
-		if ctx.Err() != nil {
-			return fail(classifyRuntimeError(ctx, budget, x.now(), err))
+		var soe *SessionOpenError
+		if errors.As(err, &soe) {
+			if !soe.Dispatched {
+				// Provider proves no SQL was sent; capacity already released.
+				if soe.Code == CodeCanceled || soe.Code == CodeTimedOut {
+					return fail(soe.Code)
+				}
+				return fail(portErrorCode(soe, CodeSourceUnavailable))
+			}
+			// SQL may have been sent during setup. Fence and run the durable
+			// termination state machine; keep capacity unless confirmed.
+			holder := soe.Holder
+			if holder != nil {
+				_ = holder.Close()
+			}
+			code := soe.Code
+			if !code.Valid() {
+				code = classifyRuntimeError(attemptCtx, budget, x.now(), err)
+			}
+			outcome := x.handleTermination(endpoint, soe.Thread, req.QueryID, code)
+			if holder != nil && outcome.Confirmed {
+				x.releaseHolder(holder)
+			}
+			return fail(code)
 		}
-		return fail(portErrorCode(err, CodeSourceUnavailable))
+		// Untyped provider error: treat as possibly dispatched only if the
+		// context/budget expired; else conservative source unavailable.
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		return fail(code)
 	}
+	sess := openResult
 	thread := ThreadIdentity{ConnectionID: sess.ConnectionID(), SourceGeneration: endpoint.Generation}
-	closed := false
-	closeSession := func() {
-		if closed {
-			return
-		}
-		closed = true
-		_ = sess.Close()
-	}
-	defer closeSession()
 	if thread.ConnectionID <= 0 {
-		closeSession()
+		_ = sess.Close()
 		return fail(CodeSourceUnavailable)
+	}
+
+	// Any failure after this point fences the transport and runs the
+	// termination state machine; capacity is released only on durable
+	// confirmation. A clean completion uses releaseClean below.
+	fenceAndTerminate := func(code Code) (*ExecutionResult, error) {
+		_ = sess.Close()
+		outcome := x.handleTermination(endpoint, thread, req.QueryID, code)
+		if outcome.Confirmed {
+			x.releaseHolder(sess)
+		}
+		return fail(code)
 	}
 
 	// EXPLAIN preflight: fixed template with bound args, never ANALYZE.
 	explainSQL := compiled.ExplainTemplate()
 	if err := verifyReadOnlyExplainSQL(explainSQL); err != nil {
-		closeSession()
-		return fail(CodePermissionDenied)
+		return fenceAndTerminate(CodePermissionDenied)
 	}
-	plan, err := sess.Explain(ctx, explainSQL, compiled.BindArgs())
+	if err := x.preDispatch(attemptCtx, budget, ticket, x.now()); err != nil {
+		// No SQL dispatched yet after Open: fence transport, release clean
+		// only if the provider can cleanly fence; a ticket revocation before
+		// any SQL does not need termination evidence if nothing was sent,
+		// but Open setup SQL was sent, so fence+terminate conservatively.
+		return fenceAndTerminate(CodeOf(err))
+	}
+	plan, err := sess.Explain(attemptCtx, explainSQL, compiled.BindArgs())
 	if err != nil {
-		closeSession()
-		code := classifyRuntimeError(ctx, budget, x.now(), err)
-		if code == CodeTimedOut || code == CodeCanceled {
-			x.handleTermination(endpoint, thread, req.QueryID, code)
-		}
-		return fail(code)
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		return fenceAndTerminate(code)
 	}
-	estimatedRows, err := ValidateExplainPlan(plan, 1+len(q.Joins), len(q.Aggregates) > 0)
-	if err != nil {
-		closeSession()
-		return fail(CodeQueryBudgetExceeded)
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
+		return fenceAndTerminate(CodeOf(err))
 	}
-	_ = estimatedRows
+	if _, err := ValidateExplainPlan(plan, 1+len(q.Joins), len(q.Aggregates) > 0); err != nil {
+		return fenceAndTerminate(CodeQueryBudgetExceeded)
+	}
 
-	// Recompute the remaining budget before business SQL; below 200ms no
-	// business SELECT is sent. Update the session timeout to a positive ms.
-	if err := budget.CheckContext(ctx, x.now()); err != nil {
-		closeSession()
-		return fail(CodeOf(err))
+	// Recompute remaining budget and positive server timeout before the
+	// business SELECT; <200ms remaining sends zero new SELECT. Re-check
+	// ticket activity and re-arm/read back the timeout.
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
+		return fenceAndTerminate(CodeOf(err))
+	}
+	if err := x.ticketActive(attemptCtx, ticket); err != nil {
+		return fenceAndTerminate(portErrorCode(err, CodePermissionDenied))
+	}
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
+		return fenceAndTerminate(CodeOf(err))
 	}
 	remainingMS, err := budget.ServerTimeoutMillis(x.now())
-	if err != nil {
-		closeSession()
-		return fail(CodeOf(err))
+	if err != nil || remainingMS < 1 {
+		return fenceAndTerminate(CodeTimedOut)
 	}
-	if remainingMS < serverMS {
-		if err := sess.ArmTimeout(ctx, remainingMS); err != nil {
-			closeSession()
-			code := classifyRuntimeError(ctx, budget, x.now(), err)
-			if code == CodeTimedOut || code == CodeCanceled {
-				x.handleTermination(endpoint, thread, req.QueryID, code)
-			}
-			return fail(code)
-		}
+	if err := sess.ArmTimeout(attemptCtx, remainingMS); err != nil {
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		return fenceAndTerminate(code)
 	}
-	if err := ticket.Active(ctx); err != nil {
-		closeSession()
-		return fail(portErrorCode(err, CodePermissionDenied))
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
+		return fenceAndTerminate(CodeOf(err))
 	}
 
 	execArgs := compiled.BindArgs()
@@ -331,32 +383,39 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		// extra rows while ScanRows returns at most q.Limit rows.
 		execArgs[len(execArgs)-2] = q.Limit + 1
 	}
-	rowSource, err := sess.Query(ctx, compiled.SQLTemplate(), execArgs)
+	rowSource, err := sess.Query(attemptCtx, compiled.SQLTemplate(), execArgs)
 	if err != nil {
-		closeSession()
-		code := classifyRuntimeError(ctx, budget, x.now(), err)
-		if code == CodeTimedOut || code == CodeCanceled {
-			x.handleTermination(endpoint, thread, req.QueryID, code)
-		}
-		return fail(code)
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		return fenceAndTerminate(code)
 	}
-	result, scanErr := ScanRows(ctx, budget, x.Now, rowSource, compiled.Columns(), q.Limit, x.limits().MaxLimit)
+	result, scanErr := ScanRows(attemptCtx, budget, x.Now, rowSource, compiled.Columns(), q.Limit, x.limits().MaxLimit)
 	if scanErr != nil {
-		closeSession()
-		code := classifyRuntimeError(ctx, budget, x.now(), scanErr)
-		if code == CodeTimedOut || code == CodeCanceled {
-			x.handleTermination(endpoint, thread, req.QueryID, code)
+		// B2 retains the underlying rows-driver error classification so a
+		// Rows.Next timeout or I/O failure still enters the termination
+		// state machine instead of being hidden as SOURCE_UNAVAILABLE.
+		errForClass := scanErr
+		if rowSource != nil {
+			if rerr := rowSource.Err(); rerr != nil {
+				errForClass = rerr
+			}
 		}
-		return fail(code)
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), errForClass)
+		return fenceAndTerminate(code)
 	}
-	// Release MySQL row/tx/connection resources before encoding and trusted
-	// pre-return verification.
-	closeSession()
+	// Clean scan completion: release MySQL rows/tx/connection capacity now
+	// (release path also fences cleanly).
+	if err := x.finishClean(sess); err != nil {
+		outcome := x.handleTermination(endpoint, thread, req.QueryID, CodeSourceUnavailable)
+		if outcome.Confirmed {
+			x.releaseHolder(sess)
+		}
+		return fail(CodeSourceUnavailable)
+	}
 
-	if err := budget.CheckContext(ctx, x.now()); err != nil {
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return fail(CodeOf(err))
 	}
-	if err := ticket.Active(ctx); err != nil {
+	if err := x.ticketActive(attemptCtx, ticket); err != nil {
 		return fail(portErrorCode(err, CodePermissionDenied))
 	}
 	verifyReq := VerificationRequest{
@@ -367,17 +426,18 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		Snapshot:   snapshot,
 		References: compiled.References(),
 	}
-	if err := x.PreReturnVerifier.VerifyBeforeReturn(ctx, verifyReq); err != nil {
-		if ctx.Err() != nil || budget.Remaining(x.now()) <= 0 {
-			return fail(classifyRuntimeError(ctx, budget, x.now(), err))
+	if err := x.PreReturnVerifier.VerifyBeforeReturn(attemptCtx, verifyReq); err != nil {
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		if code == CodeSourceUnavailable {
+			code = portErrorCode(err, CodePermissionDenied)
 		}
-		return fail(portErrorCode(err, CodePermissionDenied))
+		return fail(code)
 	}
 
 	encoded, err := x.encoder().EncodeQueryResultContext(
-		ctx, budget, x.Now, req.RequestID, req.QueryID, req.Catalog.Version, compiled.Columns(), result)
+		attemptCtx, budget, x.Now, req.RequestID, req.QueryID, req.Catalog.Version, compiled.Columns(), result)
 	if err != nil {
-		code := classifyRuntimeError(ctx, budget, x.now(), err)
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
 		return fail(code)
 	}
 	status, ok := rpcPayloadStatus(encoded)
@@ -386,24 +446,28 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	}
 	// Last trusted revocation/permission check before the finalizer commit;
 	// failure here discards the encoded buffer entirely.
-	if err := x.PreReturnVerifier.VerifyBeforeReturn(ctx, verifyReq); err != nil {
-		if ctx.Err() != nil || budget.Remaining(x.now()) <= 0 {
-			return fail(classifyRuntimeError(ctx, budget, x.now(), err))
-		}
-		return fail(portErrorCode(err, CodePermissionDenied))
-	}
-	if err := budget.CheckContext(ctx, x.now()); err != nil {
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return fail(CodeOf(err))
 	}
-	if err := ticket.Active(ctx); err != nil {
+	if err := x.ticketActive(attemptCtx, ticket); err != nil {
 		return fail(portErrorCode(err, CodePermissionDenied))
+	}
+	if err := x.PreReturnVerifier.VerifyBeforeReturn(attemptCtx, verifyReq); err != nil {
+		code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
+		if code == CodeSourceUnavailable {
+			code = portErrorCode(err, CodePermissionDenied)
+		}
+		return fail(code)
+	}
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
+		return fail(CodeOf(err))
 	}
 	if err := completeTicket(ticket, status); err != nil {
 		return nil, err
 	}
 	// Post-commit last-moment deadline/context check before release; bytes
 	// are dropped if the shared deadline or context expired in the meantime.
-	if err := budget.CheckContext(ctx, x.now()); err != nil {
+	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return nil, codeError(CodeOf(err))
 	}
 	return &ExecutionResult{
@@ -411,6 +475,53 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		Status:   status,
 		RPCBytes: encoded,
 	}, nil
+}
+
+// ticketActive re-validates the admission ticket; any error denies.
+func (x *Executor) ticketActive(ctx context.Context, ticket AdmissionTicket) error {
+	if err := ticket.Active(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return codeError(CodeTimedOut)
+		}
+		return codeError(CodeCanceled)
+	}
+	return nil
+}
+
+// preDispatch rechecks budget and ticket immediately before sending SQL.
+func (x *Executor) preDispatch(ctx context.Context, budget AttemptBudget, ticket AdmissionTicket, now time.Time) error {
+	if err := budget.CheckContext(ctx, now); err != nil {
+		return err
+	}
+	if err := x.ticketActive(ctx, ticket); err != nil {
+		return err
+	}
+	if err := budget.CheckContext(ctx, now); err != nil {
+		return err
+	}
+	return nil
+}
+
+// finishClean releases a cleanly completed session; if the session supports
+// permit release it uses Release (clean idle return/close), otherwise Close.
+func (x *Executor) finishClean(sess ExecSession) error {
+	if rel, ok := sess.(permitReleaser); ok {
+		return rel.Release()
+	}
+	return sess.Close()
+}
+
+// releaseHolder releases session capacity after durable confirmed
+// termination or clean completion.
+func (x *Executor) releaseHolder(sess ExecSession) {
+	if rel, ok := sess.(permitReleaser); ok {
+		_ = rel.Release()
+		return
+	}
+	_ = sess.Close()
 }
 
 // classifyRuntimeError converts a MySQL/session/context error into a fixed
@@ -437,34 +548,82 @@ func classifyRuntimeError(ctx context.Context, budget AttemptBudget, now time.Ti
 	return CodeSourceUnavailable
 }
 
-// handleTermination closes the loop on cancellation/timeout without ever
-// claiming server termination from ctx.Done alone. It marks terminating,
-// consults the trusted observer on a separate connection, confirms only on
-// positive inactivity evidence, and otherwise quarantines.
-func (x *Executor) handleTermination(endpoint SourceEndpoint, thread ThreadIdentity, queryID string, cause Code) {
+// handleTermination runs the durable termination state machine: mark
+// terminating, observe the owned server thread from outside, confirm only on
+// positive inactive evidence, and finalize. Every control-plane error is
+// retained (never swallowed): any uncertainty attempts a bounded quarantine
+// and leaves capacity held; nothing may release capacity unless Confirmed is
+// true. Each phase uses an independent short (<=1s) context that never
+// extends the query budget.
+func (x *Executor) handleTermination(
+	endpoint SourceEndpoint,
+	thread ThreadIdentity,
+	queryID string,
+	cause Code,
+) TerminationOutcome {
+	out := TerminationOutcome{Cause: cause}
 	short, cancel := shortContext()
 	defer cancel()
-	if x.Leases != nil {
-		_ = x.Leases.MarkTerminating(short, queryID)
+	// 1. MarkTerminating.
+	if err := x.Leases.MarkTerminating(short, queryID); err != nil {
+		out.Failed = true
+		x.alert(queryID, CodeAuditUnavailable)
+		x.quarantine(queryID, cause, &out, "mark")
+		return out
 	}
-	verified := false
-	if x.Termination != nil {
-		active, err := x.Termination.Observe(short, endpoint, thread)
-		if err == nil && !active {
-			verified = true
-			if x.Leases != nil {
-				_ = x.Leases.ConfirmTerminated(short, queryID, TerminationEvidence{
-					QueryID:          queryID,
-					ConnectionID:     thread.ConnectionID,
-					SourceGeneration: thread.SourceGeneration,
-					ObservedInactive: true,
-				})
-			}
-		}
+	out.Marked = true
+	// 2. Observe from an independent bounded connection.
+	observed, obsErr := x.Termination.Observe(short, endpoint, thread)
+	if obsErr != nil {
+		out.Failed = true
+		x.alert(queryID, CodeSourceUnavailable)
+		x.quarantine(queryID, cause, &out, "observe")
+		return out
 	}
-	if !verified && x.Leases != nil {
-		_ = x.Leases.Quarantine(short, queryID, string(cause))
+	out.Observed = true
+	out.Inactive = !observed
+	if observed {
+		// Still active: not terminated; retain capacity and quarantine.
+		x.quarantine(queryID, cause, &out, "active")
+		return out
 	}
+	// 3. Confirm via CAS with positive inactivity evidence.
+	evidence := TerminationEvidence{
+		QueryID:          queryID,
+		ConnectionID:     thread.ConnectionID,
+		SourceGeneration: thread.SourceGeneration,
+		ObservedInactive: true,
+	}
+	if err := x.Leases.ConfirmTerminated(short, queryID, evidence); err != nil {
+		out.Failed = true
+		x.alert(queryID, CodeAuditUnavailable)
+		x.quarantine(queryID, cause, &out, "confirm")
+		return out
+	}
+	out.Confirmed = true
+	return out
+}
+
+// quarantine attempts a bounded quarantine write and records its outcome.
+// Failure to quarantine still retains capacity and emits a fixed-code alert.
+func (x *Executor) quarantine(queryID string, cause Code, out *TerminationOutcome, phase string) {
+	short, cancel := shortContext()
+	defer cancel()
+	if err := x.Leases.Quarantine(short, queryID, string(cause)); err != nil {
+		out.Failed = true
+		x.alert(queryID, CodeAuditUnavailable)
+		return
+	}
+	out.Quarantined = true
+}
+
+func (x *Executor) alert(queryID string, code Code) {
+	if x.Alerts == nil {
+		return
+	}
+	short, cancel := shortContext()
+	defer cancel()
+	x.Alerts.Alert(short, queryID, code)
 }
 
 // verifyReadOnlyExplainSQL enforces that only the fixed read-only EXPLAIN

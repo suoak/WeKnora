@@ -27,6 +27,8 @@ env:
   SYNTH_RO_PASS: synthetic-readonly-password
   SYNTH_ADMIN_USER: synth_observer
   SYNTH_ADMIN_PASS: synthetic-observer-password
+  SYNTH_RW_USER: synth_write_capable
+  SYNTH_RW_PASS: synthetic-write-capable-password
 
 jobs:
   businessdata-mysql:
@@ -68,9 +70,11 @@ jobs:
           CREATE DATABASE IF NOT EXISTS synth_business_data CHARACTER SET utf8mb4;
           CREATE USER IF NOT EXISTS 'synth_readonly'@'%' IDENTIFIED WITH mysql_native_password BY 'synthetic-readonly-password';
           CREATE USER IF NOT EXISTS 'synth_observer'@'%' IDENTIFIED WITH mysql_native_password BY 'synthetic-observer-password';
+          CREATE USER IF NOT EXISTS 'synth_write_capable'@'%' IDENTIFIED WITH mysql_native_password BY 'synthetic-write-capable-password';
           GRANT SELECT ON synth_business_data.* TO 'synth_readonly'@'%';
           GRANT ALL PRIVILEGES ON synth_business_data.* TO 'synth_observer'@'%';
           GRANT PROCESS ON *.* TO 'synth_observer'@'%';
+          GRANT SELECT, INSERT, UPDATE ON synth_business_data.* TO 'synth_write_capable'@'%';
           FLUSH PRIVILEGES;
           SQL
           mysql -h 127.0.0.1 -P 3306 -uroot -psynthetic-root-password -e "SELECT VERSION();"
@@ -83,5 +87,7 @@ jobs:
           BUSINESSDATA_SYNTHETIC_MYSQL_RO_PASS: ${{ env.SYNTH_RO_PASS }}
           BUSINESSDATA_SYNTHETIC_MYSQL_ADMIN_USER: ${{ env.SYNTH_ADMIN_USER }}
           BUSINESSDATA_SYNTHETIC_MYSQL_ADMIN_PASS: ${{ env.SYNTH_ADMIN_PASS }}
+          BUSINESSDATA_SYNTHETIC_MYSQL_RW_USER: ${{ env.SYNTH_RW_USER }}
+          BUSINESSDATA_SYNTHETIC_MYSQL_RW_PASS: ${{ env.SYNTH_RW_PASS }}
         run: |
           go test -count=1 -v -timeout=10m ./internal/businessdata/
