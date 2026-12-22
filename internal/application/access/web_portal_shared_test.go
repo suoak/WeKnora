@@ -14,6 +14,9 @@ type boundWebSharedLookup struct {
 }
 
 func (b boundWebSharedLookup) WebPolicyStore() DocumentPolicyStore { return b.store }
+func (b boundWebSharedLookup) CheckWebShareSource(context.Context, uint64, string, uint64) error {
+	return nil
+}
 
 func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
 	for _, change := range []string{"valid", "recipient_removed", "recipient_role", "share_revoked",

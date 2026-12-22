@@ -109,6 +109,15 @@ func (g *WebSharedReadGrant) PolicyBinding(ctx context.Context) (uint64, string,
 	if !allowed {
 		return 0, "", "", ErrForbidden
 	}
+	source, ok := g.lookup.(interface {
+		CheckWebShareSource(context.Context, uint64, string, uint64) error
+	})
+	if !ok {
+		return 0, "", "", ErrForbidden
+	}
+	if err := source.CheckWebShareSource(ctx, g.tenant, g.kb, g.recipient); err != nil {
+		return 0, "", "", err
+	}
 	return g.tenant, g.kb, g.workspaces.Caller().UserID, nil
 }
 

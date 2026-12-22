@@ -50,6 +50,33 @@ func portalOrdinarySourcePredicate() string {
 func portalVectorSQL(dimension int, tenantPlaceholder, chunkScope, whereClause string,
 	public, defaults bool, poolParam, thresholdParam, limitParam int,
 ) string {
+	return portalVectorSQLWithRelation(dimension, tenantPlaceholder, chunkScope, whereClause,
+		portalCanonicalChunkRelation(tenantPlaceholder, public, defaults), poolParam, thresholdParam, limitParam)
+}
+
+func portalReadVectorSQL(ctx context.Context, dimension int, tenantPlaceholder, chunkScope, whereClause string,
+	public, defaults bool, poolParam, thresholdParam, limitParam int,
+) string {
+	return portalVectorSQLWithRelation(
+		dimension,
+		tenantPlaceholder,
+		chunkScope,
+		whereClause,
+		portalReadCanonicalChunkRelation(
+			ctx,
+			tenantPlaceholder,
+			public,
+			defaults,
+		),
+		poolParam,
+		thresholdParam,
+		limitParam,
+	)
+}
+
+func portalVectorSQLWithRelation(dimension int, tenantPlaceholder, chunkScope, whereClause, relation string,
+	poolParam, thresholdParam, limitParam int,
+) string {
 	// Compute exact distances for every scoped row, without a candidate LIMIT.
 	// The materialized set contains only IDs/distances. Every candidate passes
 	// the original canonical/policy relation before the single final LIMIT, so
@@ -92,6 +119,6 @@ func portalVectorSQL(dimension int, tenantPlaceholder, chunkScope, whereClause s
  ) canonical ON true WHERE embeddings.id=ranked.id OFFSET 0
  ) proof ON true ORDER BY ranked.distance,ranked.id LIMIT $%d`,
 		dimension, dimension, dimension, whereClause, sourcePlaceholder, dimension, dimension, poolParam,
-		thresholdParam, portalCanonicalChunkRelation(tenantPlaceholder, public, defaults), chunkScope,
+		thresholdParam, relation, chunkScope,
 		portalCanonicalIndexText(), sourcePlaceholder, limitParam)
 }

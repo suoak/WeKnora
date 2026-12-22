@@ -23,6 +23,15 @@ type WebRetrievalConfig struct {
 	PrivateOwnerID   string `gorm:"-"`
 }
 
+// The Config identity pins native canonical SQL to the same authoritative
+// namespace as the policy store; a separate connection/config fails closed.
+func (r *EnterpriseAccessRepository) WebTextReadNamespace() any {
+	if r == nil || r.db == nil {
+		return nil
+	}
+	return r.db.Config
+}
+
 func (r *EnterpriseAccessRepository) webRetrievalConfig(ctx context.Context,
 	tenant uint64, kb, user string,
 ) (*WebRetrievalConfig, error) {
@@ -124,6 +133,39 @@ func (r *webSharedPolicyLookup) GetKnowledgeBaseByIDOnly(context.Context, string
 }
 
 type webSharedPolicyLookup struct{ *EnterpriseAccessRepository }
+
+func (r *webSharedPolicyLookup) CheckWebShareSource(
+	ctx context.Context,
+	owner uint64,
+	kb string,
+	recipient uint64,
+) error {
+	// Intersect the established share evaluator with the live source author's
+	// account/membership and the SAME organization/recipient/KB relation. An
+	// unrelated live share cannot rescue a revoked share's author or recipient.
+	var count int64
+	err := r.db.WithContext(ctx).Table("kb_shares s").
+		Joins("JOIN knowledge_bases b ON b.id=s.knowledge_base_id AND b.tenant_id=s.source_tenant_id").
+		Joins("JOIN tenants owner ON owner.id=b.tenant_id AND owner.status='active' AND owner.deleted_at IS NULL").
+		Joins("JOIN organizations org ON org.id=s.organization_id AND org.deleted_at IS NULL").
+		Joins("JOIN organization_tenant_members src ON src.organization_id=org.id AND src.tenant_id=b.tenant_id").
+		Joins("JOIN organization_tenant_members dst ON dst.organization_id=org.id AND dst.tenant_id=?", recipient).
+		Joins("JOIN tenant_members author ON author.user_id=s.shared_by_user_id AND author.tenant_id=b.tenant_id").
+		Joins("JOIN users u ON u.id=author.user_id AND u.is_active=true AND u.deleted_at IS NULL").
+		Where("b.id=? AND b.tenant_id=? AND b.deleted_at IS NULL "+
+			"AND b.is_temporary=false AND s.deleted_at IS NULL", kb, owner).
+		Where("author.status='active' AND author.deleted_at IS NULL").
+		Where("(author.role='admin' OR (author.role='contributor' AND b.creator_id=author.user_id))").
+		Where("s.permission IN ('viewer','editor','admin') AND dst.role IN ('viewer','editor','admin')").
+		Count(&count).Error
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return access.ErrForbidden
+	}
+	return nil
+}
 
 func (r *webSharedPolicyLookup) WebPolicyStore() access.DocumentPolicyStore {
 	return r.EnterpriseAccessRepository

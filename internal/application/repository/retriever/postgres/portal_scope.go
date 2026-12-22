@@ -1,20 +1,28 @@
 package postgres
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/Tencent/WeKnora/internal/application/access"
 )
 
 // Runs inside the candidate SQL WHERE, before BM25/vector LIMIT. The canonical
 // Current canonical forms reject stale index bodies and synthetic question rows.
 func portalCanonicalPredicate(tenantPlaceholder string, public bool, publishedDefaults ...bool) string {
+	return portalPredicateWithCanonicalRelation(tenantPlaceholder,
+		portalCanonicalChunkRelation(tenantPlaceholder, public, publishedDefaults...))
+}
+
+func portalPredicateWithCanonicalRelation(tenantPlaceholder, relation string) string {
 	sourcePlaceholder := "?"
 	if strings.HasPrefix(tenantPlaceholder, "$") {
 		n, _ := strconv.Atoi(tenantPlaceholder[1:])
 		sourcePlaceholder = fmt.Sprintf("$%d", n+1)
 	}
-	return `EXISTS (SELECT 1 ` + portalCanonicalChunkRelation(tenantPlaceholder, public, publishedDefaults...) +
+	return `EXISTS (SELECT 1 ` + relation +
 		` AND acl_c.id=embeddings.chunk_id AND acl_c.knowledge_id=embeddings.knowledge_id
  AND acl_k.knowledge_base_id=embeddings.knowledge_base_id
  AND embeddings.source_id=acl_c.id AND ` + portalCanonicalIndexText() +
@@ -24,6 +32,12 @@ func portalCanonicalPredicate(tenantPlaceholder string, public bool, publishedDe
 // This is the same canonical relation for correlated probes and bulk vector
 // candidates. Keep authorization and current content predicates before ranking.
 func portalCanonicalChunkRelation(tenantPlaceholder string, public bool, publishedDefaults ...bool) string {
+	return portalCanonicalRelationWithSourceTypes(tenantPlaceholder, public, "('file','manual')", publishedDefaults...)
+}
+
+func portalCanonicalRelationWithSourceTypes(tenantPlaceholder string, public bool, sourceTypes string,
+	publishedDefaults ...bool,
+) string {
 	policy := ""
 	defaults := len(publishedDefaults) == 1 && publishedDefaults[0]
 	block := func(p string) string {
@@ -38,8 +52,12 @@ func portalCanonicalChunkRelation(tenantPlaceholder string, public bool, publish
  WHERE acl_dk.knowledge_base_id=acl_k.knowledge_base_id AND acl_dk.tenant_id=acl_k.tenant_id
  AND acl_dk.deleted_at IS NULL AND ` + block("acl_dp") + `)`
 		if public {
-			policy += ` AND NOT EXISTS (SELECT 1 FROM kb_publication_policies acl_bp WHERE acl_bp.knowledge_base_id=acl_b.id AND ` + block("acl_bp") + `)
- AND NOT EXISTS (SELECT 1 FROM enterprise_space_policies acl_sp WHERE acl_sp.tenant_id=acl_k.tenant_id AND ` + block("acl_sp") + `)
+			policy += ` AND NOT EXISTS (SELECT 1 FROM kb_publication_policies acl_bp WHERE acl_bp.knowledge_base_id=acl_b.id AND ` + block(
+				"acl_bp",
+			) + `)
+ AND NOT EXISTS (SELECT 1 FROM enterprise_space_policies acl_sp WHERE acl_sp.tenant_id=acl_k.tenant_id AND ` + block(
+				"acl_sp",
+			) + `)
  AND EXISTS (SELECT 1 FROM tenant_portal_configs acl_pc WHERE acl_pc.tenant_id=acl_k.tenant_id AND acl_pc.status='published')`
 		}
 	} else if public {
@@ -56,9 +74,35 @@ func portalCanonicalChunkRelation(tenantPlaceholder string, public bool, publish
  AND acl_k.tenant_id=` + tenantPlaceholder + ` AND acl_c.tenant_id=acl_k.tenant_id
  AND acl_k.deleted_at IS NULL AND acl_c.deleted_at IS NULL AND acl_k.enable_status='enabled'
 	AND acl_b.deleted_at IS NULL AND acl_b.is_temporary=false AND acl_owner.deleted_at IS NULL AND acl_owner.status='active'
-	AND acl_k.type IN ('file','manual')
+	AND acl_k.type IN ` + sourceTypes + `
  AND acl_k.parse_status='completed' AND acl_c.is_enabled=true AND acl_c.chunk_type='text'
  ` + policy
+}
+
+func portalReadCanonicalChunkRelation(ctx context.Context, tenant string, public bool, defaults ...bool) string {
+	profile, err := access.WebTextCanonicalProfileFromContext(ctx)
+	if err != nil {
+		return portalCanonicalChunkRelation(tenant, public, defaults...) + " AND FALSE"
+	}
+	if profile == nil {
+		return portalCanonicalChunkRelation(tenant, public, defaults...)
+	}
+	if public {
+		return portalCanonicalChunkRelation(tenant, public, defaults...) + " AND FALSE"
+	}
+	return portalCanonicalRelationWithSourceTypes(tenant, false, "('file','manual','url','file_url')", defaults...)
+}
+
+func portalReadCanonicalPredicate(ctx context.Context, tenant string, public bool, defaults ...bool) string {
+	return portalPredicateWithCanonicalRelation(
+		tenant,
+		portalReadCanonicalChunkRelation(ctx, tenant, public, defaults...),
+	)
+}
+
+func portalReadDimensionCanonicalPredicate(ctx context.Context, tenant string, public bool, defaults ...bool) string {
+	predicate := portalReadCanonicalPredicate(ctx, tenant, public, defaults...)
+	return strings.TrimSuffix(predicate, ")") + " OFFSET 0)"
 }
 
 // Match the existing writers, without trusting index-only text. Go's

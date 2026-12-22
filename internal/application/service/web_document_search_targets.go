@@ -240,9 +240,7 @@ func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.W
 			notes = append(notes, "index_not_ready")
 			continue
 		}
-		if row.Type != "file" && row.Type != types.KnowledgeTypeManual {
-			// The existing native canonical relation admits only these source
-			// classes. A separate Web-only profile is needed before URL bodies.
+		if row.Type != "file" && row.Type != types.KnowledgeTypeManual && row.Type != "url" && row.Type != "file_url" {
 			notes = append(notes, "body_type_unavailable")
 			continue
 		}

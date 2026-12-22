@@ -54,6 +54,7 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 		}
 		if state.CurrentVersion == "" || state.TenantID != t.descriptor.TenantID ||
 			state.KnowledgeBaseID != t.descriptor.ID ||
+			state.EnableStatus == "disabled" || state.ParseStatus == types.ParseStatusDeleting ||
 			state.Policy == types.EnterprisePolicyDeny || state.Policy == types.EnterprisePolicyPending ||
 			state.State == "revoked" ||
 			state.SourceACLState == "revoked" {
