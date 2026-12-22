@@ -34,6 +34,15 @@ func NewWebMemberTextTarget(ctx context.Context, scope *WebKnowledgeReadScope,
 	if err := scope.CheckKnowledgeBase(ctx, kb.ID, kb.TenantID); err != nil {
 		return nil, err
 	}
+	fresh, err := scope.readKBForNamespace(ctx, kb.ID)
+	if err != nil || fresh == nil {
+		return nil, ErrForbidden
+	}
+	if fresh.ID != kb.ID || fresh.TenantID != kb.TenantID || fresh.Name != kb.Name || fresh.Type != kb.Type ||
+		fresh.EmbeddingModelID != kb.EmbeddingModelID || !reflect.DeepEqual(fresh.IndexingStrategy, kb.IndexingStrategy) {
+		return nil, ErrForbidden
+	}
+	kb = fresh
 	strategy := kb.IndexingStrategy
 	space, err := webTargetSpace(ctx, scope.workspaces, kb.TenantID)
 	if err != nil {
@@ -55,6 +64,9 @@ func (g *WebSharedReadGrant) TextTarget(ctx context.Context, store DocumentPolic
 	kb, err := g.loadKB(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if kb == nil {
+		return nil, ErrForbidden
 	}
 	strategy := kb.IndexingStrategy
 	space, err := webTargetSpace(ctx, g.workspaces, kb.TenantID)

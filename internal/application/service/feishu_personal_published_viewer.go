@@ -49,8 +49,11 @@ func (p *PersonalRecovery) checkExactPublishedViewer(
 		var active bool
 		err = p.service.db.WithContext(ctx).Raw(`SELECT
 EXISTS(SELECT 1 FROM tenants WHERE id=? AND status='active' AND deleted_at IS NULL) AND
-EXISTS(SELECT 1 FROM tenants WHERE id=? AND status='active' AND deleted_at IS NULL)`,
-			caller.TenantID, receipt.TenantID).Scan(&active).Error
+EXISTS(SELECT 1 FROM tenants WHERE id=? AND status='active' AND deleted_at IS NULL) AND
+EXISTS(SELECT 1 FROM tenant_members m JOIN users u ON u.id=m.user_id
+ WHERE m.user_id=? AND m.tenant_id=? AND m.role=? AND m.status='active' AND m.deleted_at IS NULL
+ AND u.is_active AND u.deleted_at IS NULL)`,
+			caller.TenantID, receipt.TenantID, caller.UserID, caller.TenantID, caller.Role).Scan(&active).Error
 		if err != nil {
 			return nil, err
 		}

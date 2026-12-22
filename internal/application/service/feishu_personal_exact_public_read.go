@@ -17,7 +17,7 @@ func (s *knowledgeService) exactPublicKnowledgeFile(
 	ctx context.Context,
 	id string,
 ) (io.ReadCloser, string, bool, error) {
-	if access.WebPortalParsedReadPresent(ctx) {
+	if access.WebTextReadPresent(ctx) {
 		return nil, "", true, types.ErrExactDocumentScope
 	}
 	read := ctx

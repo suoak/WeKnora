@@ -27,6 +27,7 @@ func (s *webSubjectStore) LoadDocumentSubjectGrant(_ context.Context, document, 
 func TestWebSharedRestrictedDocumentRequiresBothLiveVersionedSubjectGrants(t *testing.T) {
 	for _, change := range []string{
 		"allowed", "missing_read", "missing_search", "revoked", "version", "foreign_user", "explicit_deny",
+		"pending_inherit", "unknown_policy", "unknown_acl", "unknown_state",
 	} {
 		t.Run(change, func(t *testing.T) {
 			r, _, members, _ := newWebWorkspaceFixture()
@@ -47,8 +48,10 @@ func TestWebSharedRestrictedDocumentRequiresBothLiveVersionedSubjectGrants(t *te
 				snapshots: map[string]*types.EnterpriseReadSnapshot{kb.ID: snapshot},
 			}, grants: map[types.DocumentOperation]*types.DocumentSubjectGrant{}}
 			for _, op := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
-				store.grants[op] = &types.DocumentSubjectGrant{KnowledgeID: "doc", UserID: "user-a", Operation: op,
-					State: "approved", Revision: 1, ResourceVersion: "v1"}
+				store.grants[op] = &types.DocumentSubjectGrant{
+					KnowledgeID: "doc", UserID: "user-a", Operation: op,
+					State: "approved", Revision: 1, ResourceVersion: "v1",
+				}
 			}
 			lookup := boundWebSharedLookup{webKBLookup{kb.ID: kb}, store}
 			shares := permissionLookupFunc(
@@ -74,6 +77,17 @@ func TestWebSharedRestrictedDocumentRequiresBothLiveVersionedSubjectGrants(t *te
 				store.grants[types.DocumentRead].UserID = "other"
 			case "explicit_deny":
 				snapshot.Documents[0].Policy = types.EnterprisePolicyDeny
+			case "pending_inherit":
+				snapshot.Documents[0].Policy = types.EnterprisePolicyInherit
+				snapshot.Documents[0].State = types.EnterprisePolicyPending
+			case "unknown_policy":
+				snapshot.Documents[0].Policy = "future_policy"
+			case "unknown_acl":
+				snapshot.Documents[0].Policy = types.EnterprisePolicyInherit
+				snapshot.Documents[0].SourceACLState = "future_acl"
+			case "unknown_state":
+				snapshot.Documents[0].Policy = types.EnterprisePolicyInherit
+				snapshot.Documents[0].State = "future_state"
 			}
 			err = target.CheckDocumentID(ctx, "doc")
 			if change == "allowed" {

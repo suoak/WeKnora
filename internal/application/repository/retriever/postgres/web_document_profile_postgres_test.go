@@ -38,6 +38,7 @@ func (r webPGMembers) GetMembership(ctx context.Context, user string, tenant uin
 		Error
 	return &row, err
 }
+
 func (r webPGMembers) ListByUser(ctx context.Context, user string) ([]*types.TenantMember, error) {
 	var rows []*types.TenantMember
 	err := r.db.WithContext(ctx).Where("user_id=? AND deleted_at IS NULL", user).Find(&rows).Error
@@ -104,8 +105,10 @@ VALUES(?,?,?,'source-owner','synthetic','synthetic','document')`, kb.id, kb.id, 
 	}
 	require.NoError(
 		t,
-		db.Create(&types.KnowledgeBaseShare{ID: "share", KnowledgeBaseID: "shared", OrganizationID: "org",
-			SharedByUserID: "sharer", SourceTenantID: 3, Permission: types.OrgRoleViewer}).Error,
+		db.Create(&types.KnowledgeBaseShare{
+			ID: "share", KnowledgeBaseID: "shared", OrganizationID: "org",
+			SharedByUserID: "sharer", SourceTenantID: 3, Permission: types.OrgRoleViewer,
+		}).Error,
 	)
 	for _, kb := range []struct {
 		id     string
@@ -118,19 +121,21 @@ VALUES(?,?,?,'source-owner','synthetic','synthetic','document')`, kb.id, kb.id, 
 parse_status,enable_status,channel) VALUES(?,?,?,?,'Original title','synthetic',?,'completed','enabled','web')`,
 				id, kb.tenant, kb.id, kind, id+".txt")
 			exec(`INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,context_header,
-chunk_type,content_revision,is_enabled,chunk_index) VALUES(?,?,?,?,?,'','text',1,true,0)`,
+chunk_type,content_revision,is_enabled,chunk_index,start_at,end_at) VALUES(?,?,?,?,?,'','text',1,true,0,0,0)`,
 				id+"-chunk", kb.tenant, kb.id, id, body)
 			// A valid writer title-prefix is reconstructed from the current row.
 			// Stale and arbitrary enriched bodies have more lexical occurrences,
 			// but must never consume the only authorized TopK slot.
-			for index, text := range []string{"needle needle needle stale canary", "needle needle arbitrary enrichment",
-				"Original title\n" + body} {
+			for index, text := range []string{
+				"needle needle needle stale canary", "needle needle arbitrary enrichment",
+				"Original title\n" + body,
+			} {
 				chunk := id + "-chunk"
 				if index < 2 {
 					chunk = id + "-bad-" + strconv.Itoa(index)
 					exec(`INSERT INTO chunks(id,tenant_id,knowledge_base_id,knowledge_id,content,context_header,
-chunk_type,content_revision,is_enabled,chunk_index)
-VALUES(?,?,?,?,'different current canonical text','','text',1,true,?)`,
+chunk_type,content_revision,is_enabled,chunk_index,start_at,end_at)
+VALUES(?,?,?,?,'different current canonical text','','text',1,true,?,0,0)`,
 						chunk, kb.tenant, kb.id, id, index+1)
 				}
 				exec(`INSERT INTO embeddings(source_id,source_type,chunk_id,knowledge_id,knowledge_base_id,
@@ -181,10 +186,12 @@ content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
 			for _, mode := range []types.RetrieverType{types.KeywordsRetrieverType, types.VectorRetrieverType} {
 				groups, err := driver.Retrieve(
 					read,
-					types.RetrieveParams{Query: "needle", Embedding: []float32{1, 0, 0},
+					types.RetrieveParams{
+						Query: "needle", Embedding: []float32{1, 0, 0},
 						KnowledgeBaseIDs: []string{
 							target.Descriptor().ID,
-						}, KnowledgeIDs: []string{id}, TopK: 1, RetrieverType: mode},
+						}, KnowledgeIDs: []string{id}, TopK: 1, RetrieverType: mode,
+					},
 				)
 				require.NoError(t, err)
 				count := 0
@@ -202,8 +209,10 @@ content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
 			foreign := pgdriver.NewPostgresRetrieveEngineRepository(db.Session(&gorm.Session{}))
 			_, err = foreign.Retrieve(
 				read,
-				types.RetrieveParams{Query: "needle", KnowledgeBaseIDs: []string{target.Descriptor().ID},
-					KnowledgeIDs: []string{id}, TopK: 1, RetrieverType: types.KeywordsRetrieverType},
+				types.RetrieveParams{
+					Query: "needle", KnowledgeBaseIDs: []string{target.Descriptor().ID},
+					KnowledgeIDs: []string{id}, TopK: 1, RetrieverType: types.KeywordsRetrieverType,
+				},
 			)
 			require.ErrorIs(t, err, access.ErrDocumentFilterDenied)
 		}
@@ -211,8 +220,10 @@ content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
 	// Public publication grants retain their original file/manual whitelist.
 	exec(`INSERT INTO tenant_portal_configs(tenant_id,status,display_name,created_by,updated_by)
 VALUES(2,'published','Public','sharer','sharer')`)
-	public := &access.WebPortalPublicResolver{Enabled: true, Directory: store, Store: store, Users: users,
-		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: db}}
+	public := &access.WebPortalPublicResolver{
+		Enabled: true, Directory: store, Store: store, Users: users,
+		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: db},
+	}
 	publicGrant, err := public.ResolveKnowledgeBase(ctx, "member")
 	require.NoError(t, err)
 	require.Empty(t, publicGrant.DocumentIDs())
@@ -220,20 +231,34 @@ VALUES(2,'published','Public','sharer','sharer')`)
 	require.ErrorIs(t, err, access.ErrForbidden)
 
 	for _, change := range []struct{ name, mutate, restore string }{
-		{"recipient_membership", `UPDATE tenant_members SET status='disabled' WHERE user_id='reader' AND tenant_id=2`,
-			`UPDATE tenant_members SET status='active' WHERE user_id='reader' AND tenant_id=2`},
-		{"share", `UPDATE kb_shares SET deleted_at=now() WHERE id='share'`,
-			`UPDATE kb_shares SET deleted_at=NULL WHERE id='share'`},
-		{"source_sharer", `UPDATE tenant_members SET status='disabled' WHERE user_id='sharer' AND tenant_id=3`,
-			`UPDATE tenant_members SET status='active' WHERE user_id='sharer' AND tenant_id=3`},
-		{"organization", `UPDATE organizations SET deleted_at=now() WHERE id='org'`,
-			`UPDATE organizations SET deleted_at=NULL WHERE id='org'`},
-		{"private_owner", `INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES('shared','source-owner')`,
-			`DELETE FROM feishu_private_kbs WHERE kb_id='shared'`},
-		{"document_move", `UPDATE knowledges SET knowledge_base_id='unrelated' WHERE id='shared-url'`,
-			`UPDATE knowledges SET knowledge_base_id='shared' WHERE id='shared-url'`},
-		{"document_delete", `UPDATE knowledges SET deleted_at=now() WHERE id='shared-url'`,
-			`UPDATE knowledges SET deleted_at=NULL WHERE id='shared-url'`},
+		{
+			"recipient_membership", `UPDATE tenant_members SET status='disabled' WHERE user_id='reader' AND tenant_id=2`,
+			`UPDATE tenant_members SET status='active' WHERE user_id='reader' AND tenant_id=2`,
+		},
+		{
+			"share", `UPDATE kb_shares SET deleted_at=now() WHERE id='share'`,
+			`UPDATE kb_shares SET deleted_at=NULL WHERE id='share'`,
+		},
+		{
+			"source_sharer", `UPDATE tenant_members SET status='disabled' WHERE user_id='sharer' AND tenant_id=3`,
+			`UPDATE tenant_members SET status='active' WHERE user_id='sharer' AND tenant_id=3`,
+		},
+		{
+			"organization", `UPDATE organizations SET deleted_at=now() WHERE id='org'`,
+			`UPDATE organizations SET deleted_at=NULL WHERE id='org'`,
+		},
+		{
+			"private_owner", `INSERT INTO feishu_private_kbs(kb_id,owner_id) VALUES('shared','source-owner')`,
+			`DELETE FROM feishu_private_kbs WHERE kb_id='shared'`,
+		},
+		{
+			"document_move", `UPDATE knowledges SET knowledge_base_id='unrelated' WHERE id='shared-url'`,
+			`UPDATE knowledges SET knowledge_base_id='shared' WHERE id='shared-url'`,
+		},
+		{
+			"document_delete", `UPDATE knowledges SET deleted_at=now() WHERE id='shared-url'`,
+			`UPDATE knowledges SET deleted_at=NULL WHERE id='shared-url'`,
+		},
 	} {
 		t.Run(change.name, func(t *testing.T) {
 			require.NoError(t, shared.CheckDocumentID(ctx, "shared-url"))

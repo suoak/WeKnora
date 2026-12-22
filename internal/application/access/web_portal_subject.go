@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -55,13 +56,10 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 		if state.CurrentVersion == "" || state.TenantID != t.descriptor.TenantID ||
 			state.KnowledgeBaseID != t.descriptor.ID ||
 			state.EnableStatus == "disabled" || state.ParseStatus == types.ParseStatusDeleting ||
-			state.Policy == types.EnterprisePolicyDeny || state.Policy == types.EnterprisePolicyPending ||
-			state.State == "revoked" ||
-			state.SourceACLState == "revoked" {
+			!webSubjectPolicySupported(state.EnterprisePolicy) {
 			return ErrForbidden
 		}
-		if state.Policy == types.EnterprisePolicyRestricted || state.Policy == types.EnterprisePolicyMCPBlocked ||
-			state.ContentClass == "mixed" {
+		if !reflect.DeepEqual(state.EnterprisePolicy, types.EnterprisePolicy{}) {
 			reader := NewDocumentReader(true, t.store, &webTextRestrictedBase{target: t, document: document}, nil)
 			for _, operation := range []types.DocumentOperation{types.DocumentRead, types.DocumentSearch} {
 				if _, err := reader.Authorize(ctx, t.descriptor.ID, document, operation); err != nil {
@@ -72,4 +70,25 @@ func (t *WebTextTarget) checkSubject(ctx context.Context, document string) error
 		return nil
 	}
 	return ErrForbidden
+}
+
+// An absent policy preserves ordinary member/share read authority. Any actual
+// policy record must satisfy the existing reviewed DocumentReader semantics;
+// an unknown policy/state/ACL is not equivalent to an absent restriction.
+func webSubjectPolicySupported(policy types.EnterprisePolicy) bool {
+	if reflect.DeepEqual(policy, types.EnterprisePolicy{}) {
+		return true
+	}
+	if policy.State != types.EnterprisePolicyApproved || policy.SourceACLState != "local" ||
+		policy.ContentClass != "ordinary" && policy.ContentClass != "mixed" {
+		return false
+	}
+	switch policy.Policy {
+	case types.EnterprisePolicyInherit:
+		return policy.ContentClass == "ordinary"
+	case types.EnterprisePolicyRestricted, types.EnterprisePolicyMCPBlocked:
+		return true
+	default:
+		return false
+	}
 }

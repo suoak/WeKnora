@@ -18,9 +18,52 @@ func (b boundWebSharedLookup) CheckWebShareSource(context.Context, uint64, strin
 	return nil
 }
 
+func TestWebMemberTextTargetRejectsForgedMetadataAndNonNativeInheritEngine(t *testing.T) {
+	r, _, _, _ := newWebWorkspaceFixture()
+	ctx := webUserContext("user-a", 1, types.TenantRoleAdmin)
+	ws, err := r.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	require.NoError(t, err)
+	kb := &types.KnowledgeBase{ID: "member", TenantID: 2, Name: "Canonical", Type: "document"}
+	store := &fakeWebPortalStore{snapshots: map[string]*types.EnterpriseReadSnapshot{
+		kb.ID: makePublishedSnapshot("user-a", 2, kb.ID, "doc"),
+	}}
+	lookup := boundWebSharedLookup{webKBLookup{kb.ID: kb}, store}
+	scope, err := NewWebKnowledgeReadScope(ctx, ws, []*types.KnowledgeBase{kb}, lookup, nil)
+	require.NoError(t, err)
+	for _, field := range []string{"name", "type", "model", "strategy"} {
+		forged := *kb
+		switch field {
+		case "name":
+			forged.Name = "forged"
+		case "type":
+			forged.Type = "faq"
+		case "model":
+			forged.EmbeddingModelID = "foreign-model"
+		case "strategy":
+			forged.IndexingStrategy = types.DefaultIndexingStrategy()
+		}
+		_, err := NewWebMemberTextTarget(ctx, scope, &forged, store)
+		require.ErrorIs(t, err, ErrForbidden, field)
+	}
+	target, err := NewWebMemberTextTarget(ctx, scope, kb, store)
+	require.NoError(t, err)
+	read, err := target.Context(ctx)
+	require.NoError(t, err)
+	params := types.RetrieveParams{KnowledgeBaseIDs: []string{kb.ID}, KnowledgeIDs: []string{"doc"}, TopK: 4}
+	for _, engine := range []types.RetrieverEngineType{types.SQLiteRetrieverEngineType, "unsupported"} {
+		_, err := GuardDocumentRetrieval(read, engine, params)
+		require.ErrorIs(t, err, ErrDocumentFilterDenied, "inherit mode is not a non-native fallback")
+	}
+	forgedProfile := context.WithValue(read, webTextCanonicalKey{}, &WebTextCanonicalProfile{})
+	_, err = GuardDocumentRetrieval(forgedProfile, types.PostgresRetrieverEngineType, params)
+	require.ErrorIs(t, err, ErrDocumentFilterDenied)
+}
+
 func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
-	for _, change := range []string{"valid", "recipient_removed", "recipient_role", "share_revoked",
-		"private_owner", "document_denied", "keyed", "foreign_execution"} {
+	for _, change := range []string{
+		"valid", "recipient_removed", "recipient_role", "share_revoked",
+		"private_owner", "document_denied", "keyed", "foreign_execution",
+	} {
 		t.Run(change, func(t *testing.T) {
 			r, _, members, _ := newWebWorkspaceFixture()
 			members.members["user-a"] = members.members["user-a"][:2]
@@ -34,7 +77,8 @@ func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
 			lookup := boundWebSharedLookup{webKBLookup{kb.ID: kb}, store}
 			shared := true
 			shares := permissionLookupFunc(func(current context.Context, id string, tenant uint64,
-				role types.TenantRole) (types.OrgMemberRole, bool, error) {
+				role types.TenantRole,
+			) (types.OrgMemberRole, bool, error) {
 				require.Equal(t, types.CallerFromContext(ctx), types.CallerFromContext(current))
 				return types.OrgRoleViewer, shared && id == kb.ID && tenant == 2 &&
 					role == types.TenantRoleContributor, nil

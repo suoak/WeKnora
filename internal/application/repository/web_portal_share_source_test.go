@@ -9,8 +9,10 @@ import (
 )
 
 func TestWebSharedSourceFactsIntersectTheSameLiveOrganizationAndAuthor(t *testing.T) {
-	for _, change := range []string{"valid", "author_disabled", "author_removed", "author_role", "org_deleted",
-		"recipient_removed", "source_org_removed", "share_deleted", "foreign_owner", "unrelated_live_share"} {
+	for _, change := range []string{
+		"valid", "owner_administered", "owner_created", "author_disabled", "author_removed", "author_role", "org_deleted",
+		"recipient_removed", "source_org_removed", "share_deleted", "foreign_owner", "unrelated_live_share",
+	} {
 		t.Run(change, func(t *testing.T) {
 			f := newEnterpriseFixture(t)
 			exec := func(sql string, args ...any) { require.NoError(t, f.db.Exec(sql, args...).Error) }
@@ -33,6 +35,11 @@ VALUES('org',99,'admin'),('org',1,'viewer'),('unrelated',99,'admin')`,
 			require.NoError(t, lookup.CheckWebShareSource(context.Background(), 99, "public-kb", 1))
 			owner := uint64(99)
 			switch change {
+			case "owner_administered", "owner_created":
+				exec("UPDATE tenant_members SET role='owner' WHERE user_id='A'")
+				if change == "owner_created" {
+					exec("UPDATE knowledge_bases SET creator_id='A'")
+				}
 			case "author_disabled":
 				exec("UPDATE users SET is_active=false WHERE id='A'")
 			case "author_removed":
@@ -55,7 +62,7 @@ VALUES('org',99,'admin'),('org',1,'viewer'),('unrelated',99,'admin')`,
 				exec("INSERT INTO kb_shares VALUES('other','public-kb','unrelated',99,'B','viewer',NULL)")
 			}
 			err := lookup.CheckWebShareSource(context.Background(), owner, "public-kb", 1)
-			if change == "valid" {
+			if change == "valid" || change == "owner_administered" || change == "owner_created" {
 				require.NoError(t, err)
 			} else {
 				require.ErrorIs(t, err, access.ErrForbidden)

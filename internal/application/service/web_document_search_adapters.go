@@ -125,8 +125,14 @@ func webDocumentSnippet(text, query string) (string, bool, error) {
 	// Offsets describe the original chunk, never invented line positions.
 	// Keep exact bytes in the selected contiguous Unicode text span.
 	start := 0
-	if index := strings.Index(strings.ToLower(safe), strings.ToLower(query)); index >= 0 {
-		start = max(0, utf8.RuneCountInString(safe[:index])-120)
+	// Compare lowercased runes, retaining indices into the original rune slice.
+	// Unicode case mapping may change UTF8 byte width, so byte indices from a
+	// lowercased string cannot index the original text.
+	folded := strings.ToLower(safe)
+	if query != "" {
+		if index := strings.Index(folded, strings.ToLower(query)); index >= 0 {
+			start = max(0, utf8.RuneCountInString(folded[:index])-120)
+		}
 	}
 	end := min(start+600, len(runes))
 	return string(runes[start:end]), safe != text, nil

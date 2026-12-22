@@ -27,20 +27,24 @@ func (m webDocIntegrationMembers) GetMembership(
 		Error
 	return &row, err
 }
+
 func (m webDocIntegrationMembers) ListByUser(ctx context.Context, user string) ([]*types.TenantMember, error) {
 	var rows []*types.TenantMember
 	err := m.db.WithContext(ctx).Where("user_id=? AND deleted_at IS NULL", user).Find(&rows).Error
 	return rows, err
 }
 
-type webDocIntegrationTenants struct{ db *gorm.DB }
-type webDocIntegrationUsers struct{ db *gorm.DB }
+type (
+	webDocIntegrationTenants struct{ db *gorm.DB }
+	webDocIntegrationUsers   struct{ db *gorm.DB }
+)
 
 func (m webDocIntegrationUsers) GetUserByID(ctx context.Context, id string) (*types.User, error) {
 	var row types.User
 	err := m.db.WithContext(ctx).Where("id=?", id).Take(&row).Error
 	return &row, err
 }
+
 func (m webDocIntegrationTenants) GetTenantsByIDs(ctx context.Context, ids []uint64) (map[uint64]*types.Tenant, error) {
 	var rows []*types.Tenant
 	err := m.db.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error
@@ -83,13 +87,16 @@ func TestWebDocumentProductionAdaptersUnionDedupePreviewAndLiveRevocation(t *tes
 	rows := repository.NewKnowledgeRepository(f.DB)
 	users := webDocIntegrationUsers{f.DB}
 	ws := access.NewWebWorkspaceAccessResolver(users, webDocIntegrationMembers{f.DB}, webDocIntegrationTenants{f.DB})
-	a := &webDocumentAdapters{workspaces: ws, store: f.Store,
+	a := &webDocumentAdapters{
+		workspaces: ws, store: f.Store,
 		kbs:       webDocIntegrationKBs{repo: repository.NewKnowledgeBaseRepository(f.DB)},
 		knowledge: webDocIntegrationKnowledge{rows: rows}, rows: rows, chunks: repository.NewChunkRepository(f.DB),
 		shares: webDocIntegrationShares{},
 	}
-	a.public = &access.WebPortalPublicResolver{Enabled: true, Directory: f.Store, Store: f.Store, Users: users,
-		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: f.DB}}
+	a.public = &access.WebPortalPublicResolver{
+		Enabled: true, Directory: f.Store, Store: f.Store, Users: users,
+		Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: f.DB},
+	}
 	s := &WebDocumentSearchService{resolve: a.resolve, preview: a.previewDocument}
 	ctx := fixture.Web("A", 1)
 	// No target membership is required for Portal; add another real member
@@ -137,6 +144,7 @@ func TestWebDocumentProductionAdaptersUnionDedupePreviewAndLiveRevocation(t *tes
 
 func TestWebDocumentMemberAndSharedParsedContextsDenyInheritedRawFile(t *testing.T) {
 	f := fixture.New(t)
+	f.Portal(t)
 	rows := repository.NewKnowledgeRepository(f.DB)
 	require.NoError(t, f.DB.Exec(
 		"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('A',99,'viewer','active')").Error)
@@ -172,7 +180,13 @@ func TestWebDocumentMemberAndSharedParsedContextsDenyInheritedRawFile(t *testing
 	require.NoError(t, err)
 	shared, err := grant.TextTarget(ctx, f.Store)
 	require.NoError(t, err)
-	for _, target := range []*access.WebTextTarget{member, shared} {
+	publicResolver := &access.WebPortalPublicResolver{
+		Enabled: true, Directory: f.Store, Store: f.Store,
+		Users: webDocIntegrationUsers{f.DB}, Employees: &repository.KnowHubWebUserEmployeeVerifier{DB: f.DB},
+	}
+	publicGrant, err := publicResolver.ResolveKnowledgeBase(ctx, "public-kb")
+	require.NoError(t, err)
+	for _, target := range []*access.WebTextTarget{member, shared, publicGrant.TextTarget()} {
 		read, err := target.ParsedDocumentContext(ctx, "public-doc")
 		require.NoError(t, err)
 		row, err := rows.GetKnowledgeByIDOnly(read, "public-doc")
@@ -180,11 +194,20 @@ func TestWebDocumentMemberAndSharedParsedContextsDenyInheritedRawFile(t *testing
 		require.Equal(t, "public-doc", row.ID)
 		require.Equal(t, types.CallerFromContext(ctx), types.CallerFromContext(read))
 		require.Nil(t, read.Value(types.KBGrantsContextKey))
-		read = context.WithValue(read, exactPublishedFileKey{}, &exactPublishedFileSnapshot{
-			knowledge: "public-doc", filename: "secret.docx", data: []byte("raw secret"),
-		})
-		file, _, err := (&knowledgeService{}).GetKnowledgeFile(read, "public-doc")
-		require.ErrorIs(t, err, types.ErrExactDocumentScope)
-		require.Nil(t, file)
+		search, err := target.Context(ctx)
+		require.NoError(t, err)
+		for _, textContext := range []context.Context{read, search} {
+			for _, enabled := range []bool{false, true} {
+				service := &knowledgeService{documentACL: NewDocumentReadPolicy(enabled, nil)}
+				for _, id := range []string{"public-doc", "denied-doc", "unpublished-sibling"} {
+					inherited := context.WithValue(textContext, exactPublishedFileKey{}, &exactPublishedFileSnapshot{
+						knowledge: id, filename: "secret.docx", data: []byte("raw secret"),
+					})
+					file, _, err := service.GetKnowledgeFile(inherited, id)
+					require.ErrorIs(t, err, types.ErrExactDocumentScope)
+					require.Nil(t, file)
+				}
+			}
+		}
 	}
 }

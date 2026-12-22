@@ -6,11 +6,13 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
-type webPortalParsedKey struct{}
-type webPortalParsedBinding struct {
-	target   *WebTextTarget
-	document string
-}
+type (
+	webPortalParsedKey     struct{}
+	webPortalParsedBinding struct {
+		target   *WebTextTarget
+		document string
+	}
+)
 
 // ParsedDocumentContext binds a server-issued public grant to one parsed text
 // read. It creates neither a KBAccess nor a source-file capability. Source
@@ -40,6 +42,14 @@ func (t *WebTextTarget) ParsedDocumentContext(ctx context.Context, document stri
 // from legacy member/MCP reads. It is not an authorization decision.
 func WebPortalParsedReadPresent(ctx context.Context) bool {
 	return ctx != nil && ctx.Value(webPortalParsedKey{}) != nil
+}
+
+// WebTextReadPresent is an operation restriction, never an authorization
+// decision. Every new text-only context, including a malformed marker, denies
+// raw files regardless of feature flags or inherited file snapshots.
+func WebTextReadPresent(ctx context.Context) bool {
+	return ctx != nil && (WebPortalParsedReadPresent(ctx) ||
+		ctx.Value(webTextTargetKey{}) != nil || ctx.Value(webPortalRetrievalKey{}) != nil)
 }
 
 // CheckWebPortalParsedDocument checks the opaque binding and fresh public

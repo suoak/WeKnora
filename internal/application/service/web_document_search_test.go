@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -11,6 +12,19 @@ import (
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
 )
+
+func TestWebDocumentSnippetExpandingLowercaseRetainsOriginalRuneWindow(t *testing.T) {
+	original := strings.Repeat("Ⱥ", 700) + "near-end NEEDLE original"
+	var snippet string
+	require.NotPanics(t, func() {
+		var err error
+		snippet, _, err = webDocumentSnippet(original, "needle")
+		require.NoError(t, err)
+	})
+	require.Contains(t, snippet, "NEEDLE original")
+	require.True(t, strings.Contains(original, snippet), "window must remain exact contiguous original text")
+	require.LessOrEqual(t, len([]rune(snippet)), 600)
+}
 
 func TestWebDocumentRequestScopeNeverBroadens(t *testing.T) {
 	for _, r := range []WebDocumentSearchRequest{
@@ -47,6 +61,7 @@ func TestWebDocumentRequestScopeNeverBroadens(t *testing.T) {
 func testWebDocumentHit(id string, score float64) WebDocumentHit {
 	return WebDocumentHit{DocumentID: id, Title: id, score: score, validate: func(context.Context) error { return nil }}
 }
+
 func TestWebDocumentDedupePaginationPartialAndFinalRevocation(t *testing.T) {
 	high := testWebDocumentHit("same", 3)
 	low := testWebDocumentHit("same", 1)

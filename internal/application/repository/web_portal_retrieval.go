@@ -122,9 +122,11 @@ func (r *EnterpriseAccessRepository) LoadWebSharedPolicyKB(ctx context.Context,
 	if !reflect.DeepEqual(row, fresh) {
 		return nil, access.ErrForbidden
 	}
-	return &types.KnowledgeBase{ID: row.ID, TenantID: row.TenantID, Type: row.Type, Name: row.Name,
+	return &types.KnowledgeBase{
+		ID: row.ID, TenantID: row.TenantID, Type: row.Type, Name: row.Name,
 		PrivateOwnerID: row.PrivateOwnerID, EmbeddingModelID: row.EmbeddingModelID,
-		IndexingStrategy: row.IndexingStrategy, VectorStoreID: row.VectorStoreID}, nil
+		IndexingStrategy: row.IndexingStrategy, VectorStoreID: row.VectorStoreID,
+	}, nil
 }
 
 // General lookups remain unavailable on the narrow share-policy adapter.
@@ -155,7 +157,7 @@ func (r *webSharedPolicyLookup) CheckWebShareSource(
 		Where("b.id=? AND b.tenant_id=? AND b.deleted_at IS NULL "+
 			"AND b.is_temporary=false AND s.deleted_at IS NULL", kb, owner).
 		Where("author.status='active' AND author.deleted_at IS NULL").
-		Where("(author.role='admin' OR (author.role='contributor' AND b.creator_id=author.user_id))").
+		Where("(author.role IN ('owner','admin') OR (author.role='contributor' AND b.creator_id=author.user_id))").
 		Where("s.permission IN ('viewer','editor','admin') AND dst.role IN ('viewer','editor','admin')").
 		Count(&count).Error
 	if err != nil {
@@ -240,7 +242,9 @@ func (r *webMemberPolicyLookup) GetKnowledgeBaseByIDOnly(ctx context.Context, id
 	if !reflect.DeepEqual(row, fresh) {
 		return nil, access.ErrForbidden
 	}
-	return &types.KnowledgeBase{ID: row.ID, TenantID: row.TenantID, Type: row.Type, Name: row.Name,
+	return &types.KnowledgeBase{
+		ID: row.ID, TenantID: row.TenantID, Type: row.Type, Name: row.Name,
 		PrivateOwnerID: row.PrivateOwnerID, EmbeddingModelID: row.EmbeddingModelID,
-		IndexingStrategy: row.IndexingStrategy, VectorStoreID: row.VectorStoreID}, nil
+		IndexingStrategy: row.IndexingStrategy, VectorStoreID: row.VectorStoreID,
+	}, nil
 }
