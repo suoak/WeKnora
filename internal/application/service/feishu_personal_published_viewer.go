@@ -29,7 +29,10 @@ func (p *PersonalRecovery) checkExactPublishedViewer(
 	receipt types.PersonalExactReceipt,
 ) (*types.KnowledgeBase, error) {
 	caller := types.CallerFromContext(ctx)
-	if parsed, err := access.CheckWebPortalParsedDocument(ctx, receipt.TenantID, receipt.KnowledgeBaseID, receipt.KnowledgeID); parsed {
+	parsed, parsedErr := access.CheckWebPortalParsedDocument(ctx,
+		receipt.TenantID, receipt.KnowledgeBaseID, receipt.KnowledgeID)
+	if parsed {
+		err := parsedErr
 		if err != nil {
 			return nil, err
 		}

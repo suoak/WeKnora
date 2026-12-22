@@ -120,6 +120,14 @@ func (s *DocumentReadScope) Validate(ctx context.Context) error {
 }
 
 func GuardDocumentReadQuery(ctx context.Context, tenant uint64, kb string) ([]string, bool, error) {
+	if selection, present, err := guardWebTextTarget(ctx, tenant, kb); present {
+		if err != nil {
+			return nil, true, err
+		}
+		if selection.Mode != WebDocumentsInherit {
+			return append([]string{}, selection.IDs...), true, nil
+		}
+	}
 	if web, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
 		if err != nil {
 			return nil, true, err

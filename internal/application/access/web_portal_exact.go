@@ -8,7 +8,7 @@ import (
 
 type webPortalParsedKey struct{}
 type webPortalParsedBinding struct {
-	grant    *WebPortalReadGrant
+	target   *WebTextTarget
 	document string
 }
 
@@ -16,14 +16,24 @@ type webPortalParsedBinding struct {
 // read. It creates neither a KBAccess nor a source-file capability. Source
 // integrity is independently proved by the existing exact publication issuer.
 func (g *WebPortalReadGrant) ParsedDocumentContext(ctx context.Context, document string) (context.Context, error) {
-	if !g.ContainsDocument(document) || WebPortalParsedReadPresent(ctx) {
+	if !g.ContainsDocument(document) {
 		return nil, ErrForbidden
 	}
-	read, err := g.SearchContext(ctx)
+	return g.TextTarget().ParsedDocumentContext(ctx, document)
+}
+
+func (t *WebTextTarget) ParsedDocumentContext(ctx context.Context, document string) (context.Context, error) {
+	if t == nil || WebPortalParsedReadPresent(ctx) {
+		return nil, ErrForbidden
+	}
+	if err := t.CheckDocumentID(ctx, document); err != nil {
+		return nil, err
+	}
+	read, err := t.Context(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return context.WithValue(read, webPortalParsedKey{}, webPortalParsedBinding{g, document}), nil
+	return context.WithValue(read, webPortalParsedKey{}, webPortalParsedBinding{t, document}), nil
 }
 
 // WebPortalParsedReadPresent distinguishes this deliberately text-only branch
@@ -39,12 +49,12 @@ func CheckWebPortalParsedDocument(ctx context.Context, tenant uint64, kb, docume
 		return false, nil
 	}
 	b, ok := ctx.Value(webPortalParsedKey{}).(webPortalParsedBinding)
-	if !ok || b.grant == nil || document == "" || b.document != document ||
-		b.grant.TenantID() != tenant || b.grant.KBID() != kb || !b.grant.ContainsDocument(document) {
+	if !ok || b.target == nil || document == "" || b.document != document ||
+		b.target.descriptor.TenantID != tenant || b.target.descriptor.ID != kb {
 		return true, ErrForbidden
 	}
 	if active, valid := types.TenantIDFromContext(ctx); !valid || active != tenant {
 		return true, ErrForbidden
 	}
-	return true, b.grant.Revalidate(ctx)
+	return true, b.target.CheckDocumentID(ctx, document)
 }

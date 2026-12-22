@@ -30,6 +30,28 @@ func WithDocumentSearch(ctx context.Context, grants ...*DocumentReadGrant) conte
 }
 
 func GuardDocumentRetrieval(ctx context.Context, engine types.RetrieverEngineType, params types.RetrieveParams) (types.RetrieveParams, error) {
+	if value := ctx.Value(webTextTargetKey{}); value != nil {
+		t, ok := value.(*WebTextTarget)
+		if !ok || t == nil || len(params.KnowledgeBaseIDs) != 1 || params.TopK < 1 || params.TopK > 100 {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		d := t.Descriptor()
+		selection, _, err := guardWebTextTarget(ctx, d.TenantID, params.KnowledgeBaseIDs[0])
+		if err != nil {
+			return types.RetrieveParams{}, err
+		}
+		if selection.Mode == WebDocumentsNone {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		if selection.Mode == WebDocumentsSelected {
+			set := AuthorizedDocumentSet{tenantID: d.TenantID, kbID: d.ID, ids: selection.IDs}
+			params, err = set.Constrain(d.TenantID, d.ID, params,
+				engine == types.PostgresRetrieverEngineType || engine == types.SQLiteRetrieverEngineType)
+			if err != nil {
+				return types.RetrieveParams{}, err
+			}
+		}
+	}
 	if web, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
 		if err != nil {
 			return types.RetrieveParams{}, err

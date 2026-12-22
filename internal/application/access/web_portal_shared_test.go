@@ -1,0 +1,80 @@
+package access
+
+import (
+	"context"
+	"testing"
+
+	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWebSharedGrantUsesActualRecipientWithoutChangingCaller(t *testing.T) {
+	for _, change := range []string{"valid", "recipient_removed", "recipient_role", "share_revoked",
+		"private_owner", "document_denied", "keyed", "foreign_execution"} {
+		t.Run(change, func(t *testing.T) {
+			r, _, members, _ := newWebWorkspaceFixture()
+			members.members["user-a"] = members.members["user-a"][:2]
+			ctx := webUserContext("user-a", 1, types.TenantRoleAdmin)
+			ws, err := r.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+			require.NoError(t, err)
+			kb := &types.KnowledgeBase{ID: "shared-c", TenantID: 3, Type: "document"}
+			lookup := webKBLookup{kb.ID: kb}
+			shared := true
+			shares := permissionLookupFunc(func(current context.Context, id string, tenant uint64,
+				role types.TenantRole) (types.OrgMemberRole, bool, error) {
+				require.Equal(t, types.CallerFromContext(ctx), types.CallerFromContext(current))
+				return types.OrgRoleViewer, shared && id == kb.ID && tenant == 2 && role == types.TenantRoleContributor, nil
+			})
+			policy := &webTestPolicy{selection: WebDocumentSelection{Mode: WebDocumentsSelected, IDs: []string{"allowed"}}}
+			grant, err := ResolveWebSharedRead(ctx, ws, 2, kb, lookup, shares, policy)
+			require.NoError(t, err)
+			_, err = ResolveWebSharedRead(ctx, ws, 4, kb, lookup, shares, policy)
+			require.ErrorIs(t, err, ErrForbidden)
+			store := &fakeWebPortalStore{}
+			target, err := grant.TextTarget(ctx, store)
+			require.NoError(t, err)
+			read, err := target.Context(ctx)
+			require.NoError(t, err)
+			require.Equal(t, types.CallerFromContext(ctx), types.CallerFromContext(read))
+			require.Nil(t, read.Value(types.KBGrantsContextKey))
+			require.False(t, ws.AllowsTenant(3))
+			_, _, err = GuardDocumentReadQuery(read, 3, "unrelated-c")
+			require.ErrorIs(t, err, ErrForbidden)
+			_, err = GuardDocumentRetrieval(read, types.PostgresRetrieverEngineType, types.RetrieveParams{
+				KnowledgeBaseIDs: []string{kb.ID}, KnowledgeIDs: []string{"foreign"}, TopK: 10,
+			})
+			require.ErrorIs(t, err, ErrDocumentFilterDenied)
+			switch change {
+			case "recipient_removed":
+				members.members["user-a"][1].Status = "disabled"
+			case "recipient_role":
+				members.members["user-a"][1].Role = types.TenantRoleViewer
+			case "share_revoked":
+				shared = false
+			case "private_owner":
+				kb.PrivateOwnerID = "foreign"
+			case "document_denied":
+				policy.selection = WebDocumentSelection{Mode: WebDocumentsNone}
+			case "keyed":
+				read = types.WithTenantAPIKeyScope(read, types.TenantAPIKeyScope{KeyID: 1})
+			case "foreign_execution":
+				read = types.WithExecutionTenant(read, 4)
+			}
+			ids, strict, err := GuardDocumentReadQuery(read, 3, kb.ID)
+			if change != "valid" {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.True(t, strict)
+			require.Equal(t, []string{"allowed"}, ids)
+			params, err := GuardDocumentRetrieval(read, types.PostgresRetrieverEngineType, types.RetrieveParams{
+				KnowledgeBaseIDs: []string{kb.ID}, TopK: 10,
+			})
+			require.NoError(t, err)
+			require.Equal(t, []string{"allowed"}, params.KnowledgeIDs)
+			_, err = target.ParsedDocumentContext(ctx, "foreign")
+			require.ErrorIs(t, err, ErrForbidden)
+		})
+	}
+}
