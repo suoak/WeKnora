@@ -20,6 +20,7 @@ import (
 
 type pgTestSession struct {
 	connID      int64
+	serverUUID  string
 	plan        []byte
 	rows        *pgTestRowSource
 	querySQL    string
@@ -101,6 +102,8 @@ func (s *pgTestSession) Query(_ context.Context, sqlText string, _ []any) (RowSo
 }
 
 func (s *pgTestSession) ConnectionID() int64 { return s.connID }
+
+func (s *pgTestSession) ExecutionServerUUID() string { return s.serverUUID }
 
 func (s *pgTestSession) Close() error {
 	s.closed = true
@@ -205,7 +208,7 @@ func newPGExecutorFixture(t *testing.T) (*pgFixture, *PGExecutor, *pgTestSession
 	t.Helper()
 	f := newPGFixture(t)
 	sessProv := &pgTestSessionProvider{
-		session: pgTestSession{connID: 77, emitReceipt: true},
+		session: pgTestSession{connID: 77, emitReceipt: true, serverUUID: f.sourceUUID},
 	}
 	obs := &pgTestObserver{fixture: f}
 	exec := &PGExecutor{

@@ -264,3 +264,54 @@ WHERE q.query_id=$1`, req.Inv.QueryID()).Scan(&audit, &outbox); err != nil {
 		}
 	}
 }
+
+// TestPG8ExecutorExecutionServerUUIDMismatchQuarantines is the synthetic
+// split-backend counterexample: the opened execution session reports a
+// different (or missing) server UUID than the approved PG source catalog.
+// Before any business SQL or dispatch intent the executor must quarantine
+// the lease and retain PG quota.
+func TestPG8ExecutorExecutionServerUUIDMismatchQuarantines(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		uuid string
+	}{
+		{"different execution server", "uuid-synthetic-other-server"},
+		{"missing execution server uuid", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, exec, provider, observer := newPGExecutorFixture(t)
+			provider.session.serverUUID = tc.uuid
+			observer.active = true
+			req := pgExecRequest(t, f, "eeeeeeee-1111-1111-1111-111111111118", "evt-exec-uuid-mismatch")
+			res, err := exec.Execute(context.Background(), req)
+			if res != nil || err == nil || CodeOf(err) != CodeSourceUnavailable {
+				t.Fatalf("execution server UUID mismatch must fail SOURCE_UNAVAILABLE, got %v/%v", res, err)
+			}
+			if provider.session.querySQL != "" || provider.session.armed || provider.openCalls != 1 {
+				t.Fatalf("mismatch dispatched SQL: query=%q armed=%v opens=%d",
+					provider.session.querySQL, provider.session.armed, provider.openCalls)
+			}
+			var phase, evidence, boundUUID string
+			var terminal, intent, started sql.NullTime
+			if qerr := f.admin.QueryRow(`SELECT phase, terminal_at, evidence_id,
+       dispatch_intent_at, sql_started_at, server_uuid
+FROM business_data_query_leases WHERE query_id=$1`, req.Inv.QueryID()).
+				Scan(&phase, &terminal, &evidence, &intent, &started, &boundUUID); qerr != nil {
+				t.Fatal(qerr)
+			}
+			if phase != "quarantined" || terminal.Valid || evidence != "" ||
+				intent.Valid || started.Valid || boundUUID != "" {
+				t.Fatalf("mismatch lease not quarantined: phase=%s terminal=%v evidence=%q intent=%v started=%v bound=%q",
+					phase, terminal.Valid, evidence, intent.Valid, started.Valid, boundUUID)
+			}
+			if status := pgAuditStatus(t, f, req.Inv.QueryID()); status != "source_error" {
+				t.Fatalf("mismatch audit status=%q want source_error", status)
+			}
+			second := pgExecRequest(t, f, "eeeeeeee-1111-1111-1111-111111111119", "evt-exec-uuid-mismatch-quota")
+			res, err = exec.Execute(context.Background(), second)
+			if res != nil || err == nil || CodeOf(err) != CodeConcurrencyLimited || provider.openCalls != 1 {
+				t.Fatalf("mismatch must retain quota: result=%v err=%v opens=%d", res, err, provider.openCalls)
+			}
+		})
+	}
+}
