@@ -107,3 +107,48 @@ func TestPersonalOutputTechnicalTextSurvivesFinalSerialization(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(result.Content[0].(mcp.TextContent).Text), &first))
 	require.Equal(t, first, again)
 }
+
+func TestPersonalOutputOfficialURLWhitelist(t *testing.T) {
+	value := map[string]any{
+		"official_url": "https://www.rfc-editor.org/rfc/rfc9110.html",
+		"content":      "See https://www.rfc-editor.org/rfc/rfc9110.html and https://files.invalid/?sig=SECRET",
+		"results": []any{
+			map[string]any{
+				"custom_metadata": map[string]any{
+					"rfc_id":       "rfc:9110",
+					"official_url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1",
+					"other_url":    "https://datatracker.ietf.org/doc/rfc9110",
+				},
+			},
+			map[string]any{
+				"custom_metadata": map[string]any{
+					"official_url": "https://www.rfc-editor.org/rfc/rfc9110.html?token=SECRET",
+				},
+			},
+		},
+	}
+	raw, err := json.Marshal(value)
+	require.NoError(t, err)
+	clean, err := redactPersonalOutput(raw)
+	require.NoError(t, err)
+	var got struct {
+		OfficialURL string `json:"official_url"`
+		Content     string `json:"content"`
+		Results     []struct {
+			CustomMetadata map[string]string `json:"custom_metadata"`
+		} `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal(clean, &got))
+	// Only custom_metadata.official_url bypasses URL redaction.
+	require.Equal(t, "[link omitted]", got.OfficialURL)
+	require.Equal(t, "See [link omitted] and [link omitted]", got.Content)
+	require.Equal(t, "rfc:9110", got.Results[0].CustomMetadata["rfc_id"])
+	require.Equal(
+		t,
+		"https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1",
+		got.Results[0].CustomMetadata["official_url"],
+	)
+	require.Equal(t, "[link omitted]", got.Results[0].CustomMetadata["other_url"])
+	require.Equal(t, "[link omitted]", got.Results[1].CustomMetadata["official_url"])
+	require.NotContains(t, string(clean), "SECRET")
+}

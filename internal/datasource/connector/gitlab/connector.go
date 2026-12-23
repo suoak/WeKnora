@@ -13,8 +13,20 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/datasource"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 )
+
+var errCompareIncomplete = errors.New("gitlab compare incomplete")
+
+// allowCompareFullScan reports whether an incomplete compare response may fall
+// back to a full repository file scan. Only an explicit SyncDeletions=false
+// (e.g. append-only RFC mirrors) permits the fallback: a file scan cannot prove
+// deletion of absent files, so sources with deletion reconciliation enabled
+// (the default, including nil for direct callers) keep the conservative error.
+func (c *Connector) allowCompareFullScan(ds *types.DataSourceConfig) bool {
+	return ds != nil && ds.SyncDeletions != nil && !*ds.SyncDeletions
+}
 
 var _ datasource.StreamingConnector = (*Connector)(nil)
 
@@ -190,25 +202,41 @@ func (c *Connector) FetchIncremental(ctx context.Context, ds *types.DataSourceCo
 			}
 		} else if previous != head {
 			diff, err := c.compareChanges(ctx, s.ProjectID, previous, head)
-			if err != nil {
-				return nil, nil, err
-			}
-			for _, d := range diff.Diffs {
-				if d.DeletedFile {
-					if c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
-						out = append(out, c.deleted(p, ref, d.OldPath))
-					}
-					continue
+			if errors.Is(err, errCompareIncomplete) && c.allowCompareFullScan(ds) {
+				logger.Warnf(ctx,
+					"[GitLab] compare incomplete project=%s from=%s to=%s; falling back to full file scan",
+					s.ProjectID, previous, head)
+				files, err := c.files(ctx, s.ProjectID, head, s.Paths)
+				if err != nil {
+					return nil, nil, err
 				}
-				if d.RenamedFile && c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
-					out = append(out, c.deleted(p, ref, d.OldPath))
-				}
-				if c.inScope(d.NewPath, s.Paths) && isSupportedFile(d.NewPath) {
-					item, err := c.item(ctx, p, ref, d.NewPath, head)
+				for _, f := range files {
+					item, err := c.item(ctx, p, ref, f, head)
 					if err != nil {
 						return nil, nil, err
 					}
 					out = append(out, item)
+				}
+			} else if err != nil {
+				return nil, nil, err
+			} else {
+				for _, d := range diff.Diffs {
+					if d.DeletedFile {
+						if c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
+							out = append(out, c.deleted(p, ref, d.OldPath))
+						}
+						continue
+					}
+					if d.RenamedFile && c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
+						out = append(out, c.deleted(p, ref, d.OldPath))
+					}
+					if c.inScope(d.NewPath, s.Paths) && isSupportedFile(d.NewPath) {
+						item, err := c.item(ctx, p, ref, d.NewPath, head)
+						if err != nil {
+							return nil, nil, err
+						}
+						out = append(out, item)
+					}
 				}
 			}
 		}
@@ -267,6 +295,12 @@ func (c *Connector) FetchStream(
 			err = c.streamFiles(ctx, project, ref, selection.Paths, h, head)
 		case previous != head:
 			err = c.streamChanges(ctx, project, ref, previous, head, selection.Paths, h)
+			if errors.Is(err, errCompareIncomplete) && c.allowCompareFullScan(ds) {
+				logger.Warnf(ctx,
+					"[GitLab] compare incomplete project=%s from=%s to=%s; falling back to full file scan",
+					selection.ProjectID, previous, head)
+				err = c.streamFiles(ctx, project, ref, selection.Paths, h, head)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -366,8 +400,15 @@ func (c *Connector) compareChanges(ctx context.Context, projectID, from, to stri
 	if err != nil {
 		return nil, fmt.Errorf("gitlab compare project %s: %w", projectID, err)
 	}
-	if diff.CompareTimeout {
-		return nil, fmt.Errorf("gitlab compare project %s timed out", projectID)
+	// Standard GitLab reports diff truncation through compare_timeout (the
+	// serializer exposes diffs.overflow?); some instances/forks additionally
+	// expose compare_overflow. Treat both as an incomplete comparison so callers
+	// can decide whether a deletion-free full scan is safe.
+	if diff.CompareTimeout || diff.CompareOverflow {
+		logger.Warnf(ctx,
+			"[GitLab] compare incomplete project=%s timeout=%t overflow=%t",
+			projectID, diff.CompareTimeout, diff.CompareOverflow)
+		return nil, fmt.Errorf("gitlab compare project %s: %w", projectID, errCompareIncomplete)
 	}
 	return diff, nil
 }

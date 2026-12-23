@@ -52,6 +52,8 @@ type PortalMCPHit struct {
 	SourceLocators  types.SourceLocators `json:"source_locators,omitempty"`
 	StartAt         int                  `json:"start_at,omitempty"`
 	EndAt           int                  `json:"end_at,omitempty"`
+	ContextHeader   string               `json:"context_header,omitempty"`
+	CustomMetadata  map[string]string    `json:"custom_metadata,omitempty"`
 	// These describe the supplied document record, not an inferred remote
 	// revision or a guarantee that the indexed text matches the original file.
 	DocumentUpdatedAt string `json:"document_updated_at,omitempty"`
@@ -175,7 +177,11 @@ func (s *PortalMCPKnowledge) ListDocuments(ctx context.Context, kb string) ([]Po
 				}
 				return nil, e
 			}
-			out = append(out, portalHit(t, row, nil))
+			hit, e := portalHitChecked(t, row, nil)
+			if e != nil {
+				return nil, e
+			}
+			out = append(out, hit)
 		}
 	}
 	if err = validatePortalTargets(ctx, targets); err != nil {
@@ -187,7 +193,17 @@ func (s *PortalMCPKnowledge) ListDocuments(ctx context.Context, kb string) ([]Po
 	return out, nil
 }
 
+// portalHit builds a portal hit without surfacing sanitization errors.
+// Production callers use portalHitChecked so a rejected ContextHeader fails
+// the hit closed instead of silently dropping the header.
 func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) PortalMCPHit {
+	hit, _ := portalHitChecked(t, row, c)
+	return hit
+}
+
+func portalHitChecked(
+	t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk,
+) (PortalMCPHit, error) {
 	d := t.Descriptor()
 	h := PortalMCPHit{
 		TenantID:   d.TenantID,
@@ -202,6 +218,11 @@ func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) P
 		h.DocumentUpdatedAt = row.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
 	h.DocumentFileHash = row.FileHash
+	if len(row.CustomMetadata) > 0 {
+		if raw, err := row.CustomMetadata.Map(); err == nil && len(raw) > 0 {
+			h.CustomMetadata = access.SanitizePortalCustomMetadata(raw)
+		}
+	}
 	if c != nil {
 		h.ChunkID = c.ID
 		h.Text = c.Content
@@ -209,8 +230,15 @@ func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) P
 		h.ParentChunkID = c.ParentChunkID
 		h.SourceLocators = portalSourceLocators(c.SourceLocators)
 		h.StartAt, h.EndAt = c.StartAt, c.EndAt
+		if c.ContextHeader != "" {
+			clean, err := access.SanitizePortalText(c.ContextHeader)
+			if err != nil {
+				return PortalMCPHit{}, err
+			}
+			h.ContextHeader = clean
+		}
 	}
-	return h
+	return h, nil
 }
 
 func (s *PortalMCPKnowledge) ReadDocument(ctx context.Context, id string) ([]PortalMCPHit, error) {
@@ -259,7 +287,11 @@ func (s *PortalMCPKnowledge) ReadDocument(ctx context.Context, id string) ([]Por
 			}
 			copy := *c
 			copy.Content = text
-			out = append(out, portalHit(t, row, &copy))
+			hit, err := portalHitChecked(t, row, &copy)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, hit)
 		}
 		if err = t.Revalidate(ctx); err != nil {
 			return nil, err
@@ -435,8 +467,11 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 					// Rank the complete authorized index candidate set first.
 					// Only final hits need canonical body/title reads; source and
 					// credential revalidation still precede every output boundary.
-					hit := portalHit(t, &types.Knowledge{ID: candidate.KnowledgeID},
+					hit, err := portalHitChecked(t, &types.Knowledge{ID: candidate.KnowledgeID},
 						&types.Chunk{ID: candidate.ChunkID, Content: candidate.Content})
+					if err != nil {
+						return outcome, err
+					}
 					hit.canonicalDigest = candidate.PortalCandidateDigest
 					key := hit.Reference + ":" + candidate.ChunkID
 					if modeHits[key] == nil {
@@ -486,7 +521,10 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 				}
 				canonical := *chunk
 				canonical.Content = text
-				hit := portalHit(t, row, &canonical)
+				hit, e := portalHitChecked(t, row, &canonical)
+				if e != nil {
+					return outcome, e
+				}
 				key := hit.Reference + ":" + chunk.ID
 				if modeHits[key] == nil {
 					modeHits[key] = &hit
