@@ -256,3 +256,82 @@ jobs:
           test "$migration_state" = "${EXPECTED_VERSIONED_LATEST}|false"
           echo "APP_MIGRATION_ASSERTION_GATE=PASS source=image=runtime=$current_version dirty=false"
           curl --fail --silent http://127.0.0.1:8080/health | grep -q '"status":"ok"'
+
+
+  failure-terminal-postgres:
+    name: W1 failure terminal real PostgreSQL gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: w1-failure-fixture
+          POSTGRES_DB: w1_failure_terminal_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d w1_failure_terminal_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      CGO_ENABLED: "1"
+      GOTOOLCHAIN: local
+      WEKNORA_REPOSITORY_TEST_POSTGRES_DSN: postgres://postgres:w1-failure-fixture@127.0.0.1:5432/w1_failure_terminal_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
+      - name: Install native SQLite headers
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libsqlite3-dev
+      - name: Run W1 failure terminal PostgreSQL repository concurrency and ownership tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/source-commit.txt
+          go test -json -race -count=1 -timeout=20m \
+            ./internal/application/repository \
+            -run '^(TestScopedStreamFailureTerminalAfterErrorSeal|TestWebScopedStreamFailureTerminalConcurrentFinalizeAndSeal|TestWebPendingStreamEvidenceAtomicBoundary)$' \
+            | tee evidence/repository.jsonl
+      - name: Run W1 failure terminal service ownership and analytics contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -json -race -count=1 -timeout=15m \
+            ./internal/application/service \
+            -run '^(TestWebFinalizeMessageFailureRejectsWrongOwnerSessionAndRequest|TestFailureTurnAnalyticsRecordIsIdempotentAndSkipsUnknownUsage)$' \
+            | tee evidence/service.jsonl
+      - name: Run W1 handler defer, duplicate and unknown usage contracts on PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -json -race -count=1 -timeout=20m \
+            ./internal/handler/session \
+            -run '^(TestWebHandlerFailureTerminalPostgres|TestWebScopedStreamErrorSealDeferPersistsFailureAndLateSuccessCannotOverride|TestWebScopedStreamRevocationFinalizesAccessDeniedOnDefer|TestWebScopedStreamParentCancelStopFinalizesCancelledTerminal|TestWebPersistFailureTerminal.*|TestCompleteAssistantMessagePersistsUsageThenRecordsFrozenSessionTenant)$' \
+            | tee evidence/handler.jsonl
+      - name: Require real PostgreSQL execution and no skipped W1 tests
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          files = ['repository', 'service', 'handler']
+          for name in files:
+              rows = [json.loads(s) for s in Path(f'evidence/{name}.jsonl').read_text().splitlines() if s.startswith('{')]
+              assert not any(r.get('Action') in ('fail', 'skip', 'build-fail') for r in rows), name
+              passed = [r.get('Test') for r in rows if r.get('Action') == 'pass' and r.get('Test')]
+              assert passed, f'no passing tests recorded for {name}'
+          repo = [json.loads(s) for s in Path('evidence/repository.jsonl').read_text().splitlines() if s.startswith('{')]
+          assert any(r.get('Action') == 'pass' and r.get('Test') == 'TestWebScopedStreamFailureTerminalConcurrentFinalizeAndSeal/postgres' for r in repo)
+          handler = [json.loads(s) for s in Path('evidence/handler.jsonl').read_text().splitlines() if s.startswith('{')]
+          assert any(r.get('Action') == 'pass' and r.get('Test') == 'TestWebHandlerFailureTerminalPostgres' for r in handler), 'handler PostgreSQL test skipped or missing'
+          PY
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: w1-failure-terminal-postgres-${{ github.sha }}
+          path: evidence/
