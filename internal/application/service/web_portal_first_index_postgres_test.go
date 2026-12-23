@@ -53,14 +53,18 @@ WITH(key_field='id')`,
 		Content: "needle first index canonical original", ChunkType: types.ChunkTypeText, IsEnabled: true,
 	}
 	require.NoError(t, f.db.Create(chunk).Error)
-	var row types.Knowledge
-	require.NoError(t, f.db.Where("id=?", id).Take(&row).Error)
+	// Receipt construction needs only fixture metadata. A canonical body read
+	// must remain denied until the verified publication has been installed.
+	var indexInput struct{ Title, FileHash string }
+	require.NoError(t, f.db.Table("knowledges").Select("title,file_hash").Where("id=?", id).
+		Take(&indexInput).Error)
+	row := types.Knowledge{Title: indexInput.Title}
 	require.NoError(t, f.db.Exec(`INSERT INTO embeddings(source_id,source_type,chunk_id,knowledge_id,
 knowledge_base_id,content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
 		chunk.ID, types.ChunkSourceType, chunk.ID, id, "kb", buildKnowledgeIndexContent(&row, chunk.Content)).Error)
 	payload, err := json.Marshal(map[string]any{
 		"payload_version": 1, "knowledge_id": id, "attempt_id": attempt.ID,
-		"manifest_sha256": attempt.ManifestHash, "file_hash": row.FileHash, "text_chunks": 1,
+		"manifest_sha256": attempt.ManifestHash, "file_hash": indexInput.FileHash, "text_chunks": 1,
 		"pg_vector_rows_verified": true, "bm25_document_readback": true,
 	})
 	require.NoError(t, err)

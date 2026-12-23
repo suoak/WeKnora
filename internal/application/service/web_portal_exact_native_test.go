@@ -84,7 +84,21 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 				require.Positive(t, hits, "strict native exact publication must return canonical text through hybrid")
 			}
 
-			combined := actualWebPersonalSearchService(t, f, f.ks.modelService)
+			// The older publishing fixture has no model-catalog implementation.
+			// Supply the complete query-only adapter with the actual indexed model
+			// identity and vector, while retaining the real parser and publication.
+			var modelID string
+			require.NoError(t, f.db.Table("knowledge_bases").Select("embedding_model_id").
+				Where("id=? AND tenant_id=?", proof.kb, proof.tenant).Scan(&modelID).Error)
+			require.NotEmpty(t, modelID)
+			model := &types.Model{
+				ID: modelID, TenantID: proof.tenant,
+				Type: types.ModelTypeEmbedding, Status: types.ModelStatusActive,
+			}
+			model.Parameters.EmbeddingParameters.Dimension = len(vector)
+			combined := actualWebPersonalSearchService(t, f, webPersonalQueryModels{
+				model: model, query: webPersonalQueryVector{vector: vector},
+			})
 			combinedResult, err := combined.Search(
 				viewer,
 				WebDocumentSearchRequest{Query: words[0], Scope: "current_kb", KBID: proof.kb, Limit: 10},
