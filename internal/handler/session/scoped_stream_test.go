@@ -463,7 +463,8 @@ func TestWebScopedStreamErrorSealDeferPersistsFailureAndLateSuccessCannotOverrid
 	require.Equal(t, proofUpdatesBeforeCompletion, messages.updates,
 		"failure persistence never runs the ordinary success update")
 	require.Zero(t, messages.messageUpdates, "failure persistence never writes through ordinary message update")
-	require.Equal(t, eventsBeforeCompletion, len(base.events), "sealed completion does not publish a success completion")
+	require.Equal(t, eventsBeforeCompletion, len(base.events),
+		"sealed completion does not publish a success completion")
 }
 
 func TestWebScopedStreamSealedDeferWithoutTerminalPersistsExecutionError(t *testing.T) {

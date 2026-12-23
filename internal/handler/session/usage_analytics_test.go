@@ -120,7 +120,9 @@ func TestWebPersistFailureTerminalUnknownUsageDoesNotFabricateAnalytics(t *testi
 	recorder := &failureUsageRecorder{messageService: messages}
 	h := &Handler{messageService: messages, usageAnalytics: recorder}
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(42))
-	message := &types.Message{ID: "assistant-unknown", SessionID: "session-1", RequestID: "request-1", Role: "assistant"}
+	message := &types.Message{
+		ID: "assistant-unknown", SessionID: "session-1", RequestID: "request-1", Role: "assistant",
+	}
 	stream := &sseStreamContext{assistantMessage: message}
 	stream.setFailureTerminal(&types.MessageExecutionTerminal{
 		State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",

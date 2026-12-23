@@ -194,7 +194,8 @@ func TestWebScopedStreamFailureTerminalConcurrentFinalizeAndSeal(t *testing.T) {
 				require.NoError(t, err)
 			}
 		} else {
-			require.NoError(t, repo.FinalizeMessageFailure(ctx, message.SessionID, message.ID, message.RequestID, payload))
+			require.NoError(t, repo.FinalizeMessageFailure(
+				ctx, message.SessionID, message.ID, message.RequestID, payload))
 		}
 		projection, err := repo.GetMessageStreamAuth(ctx, message.SessionID, message.ID)
 		require.NoError(t, err)

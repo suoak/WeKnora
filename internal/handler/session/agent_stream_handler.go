@@ -767,12 +767,14 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		h.assistantMessage.AgentDurationMs = data.TotalDurationMs
 		failed := data.Failure != nil
 		if failed {
-			h.assistantMessage.ExecutionContext.ExecutionTerminal = types.CloneMessageExecutionTerminal(data.Failure)
+			terminal := types.CloneMessageExecutionTerminal(data.Failure)
+			h.assistantMessage.ExecutionContext.ExecutionTerminal = terminal
 		} else if h.failureTerminal != nil && !h.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified {
 			// The engine already emitted the failure; retain the safe terminal
 			// instead of showing a successful completion for a failed turn.
 			failed = true
-			h.assistantMessage.ExecutionContext.ExecutionTerminal = types.CloneMessageExecutionTerminal(h.failureTerminal)
+			terminal := types.CloneMessageExecutionTerminal(h.failureTerminal)
+			h.assistantMessage.ExecutionContext.ExecutionTerminal = terminal
 		}
 		if h.failureTerminal == nil && h.assistantMessage.ExecutionContext.ExecutionTerminal != nil {
 			h.failureTerminal = types.CloneMessageExecutionTerminal(
