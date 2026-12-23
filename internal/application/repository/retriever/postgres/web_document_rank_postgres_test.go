@@ -156,14 +156,22 @@ FROM knowledges WHERE knowledge_base_id=? AND id LIKE ?`, owner.kb, owner.kb+"-s
 				_ = db.Callback().Row().Remove(callback)
 			})
 			started := time.Now()
+			var indexFailure atomic.Bool
 			traced := service.WithWebDocumentSearchDiagnostics(
 				ctx,
-				func(stage, class string) { t.Logf("synthetic Web search failure stage=%s class=%s", stage, class) },
+				func(stage, class string) {
+					if stage == "rank_index" {
+						indexFailure.Store(true)
+					}
+					t.Logf("synthetic Web search failure stage=%s class=%s", stage, class)
+				},
 			)
 			result, err := search.Search(traced, service.WebDocumentSearchRequest{
 				Query: "rarecobaltneedle", Scope: "current_kb", KBID: owner.kb, Limit: 50,
 			})
 			require.NoError(t, err)
+			require.False(t, indexFailure.Load(), "metadata rank must execute its indexed channel")
+			require.NotContains(t, result.Meta.Reasons, "body_unavailable")
 			t.Logf("real PostgreSQL %s >2048 ranked service duration=%s rank_queries=%d meta=%+v", owner.kb,
 				time.Since(started), rankQueries.Load(), result.Meta)
 			require.GreaterOrEqual(

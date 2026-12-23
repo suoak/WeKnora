@@ -37,6 +37,9 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		return nil, false, err
 	}
 	d := bindings[0].Descriptor
+	if d.TenantID > math.MaxInt64 {
+		return nil, false, access.ErrDocumentFilterDenied
+	}
 	read := ctx
 	branches := g.db.Where("1=0")
 	for _, binding := range bindings {
@@ -157,8 +160,10 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 	}
 	collect := func(q *gorm.DB, keyword bool) error {
 		var rows []access.WebDocumentRankCandidate
-		q = q.Select("? AS tenant_id,knowledge_base_id AS kb_id,"+
-			"knowledge_id AS document_id,MAX(rank_score) AS score", d.TenantID).
+		// An untyped SELECT parameter is described as text by PostgreSQL, which
+		// pgx cannot encode from an integer. Keep the owner projection numeric.
+		q = q.Select("CAST(? AS bigint) AS tenant_id,knowledge_base_id AS kb_id,"+
+			"knowledge_id AS document_id,MAX(rank_score) AS score", int64(d.TenantID)).
 			Group("knowledge_base_id,knowledge_id").
 			Order("score DESC,knowledge_id ASC").
 			Limit(p.Limit + 1)
