@@ -72,12 +72,16 @@ jobs:
             TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
             TestPG7ConfirmEvidenceKeepsQuotaUntilFinalize TestPG7ConfirmObservedAtWindow TestPG9AuditUnavailableNeverPersists \
             TestPG6PoolSaturationAcquireBound TestPG6CleanupRetentionBoundary \
+            TestPG6LocalSlotsAndMaintenanceAcquireBound \
             TestPG8ExecutorEndToEndSuccess TestPG8ExecutorDisabledPolicyDeniesWithoutSQL \
             TestPG8ExecutorIsolatedPolicyGate TestPG8ExecutorRevokedGrantDenied \
             TestPG8ExecutorTypedNilSessionNoPanicQuarantines TestPG8ExecutorTrustedNotDispatchedOpenError \
             TestPG8ExecutorUnknownOpenQuarantines TestPG8ExecutorQueryErrorObserverPaths \
             TestPG8ExecutorReceiptRequirement TestPG8ExecutorCommitUncertainDiscardsBytes \
             TestPG8ExecutorFinalizePolicyFlip TestPG8ExecutorAdmissionLimitsThroughExecute \
+            TestPG8ExecutorUnsupportedReceiptRefusesBeforeSQL TestPG8ExecutorBeginBeforeParameterValidation \
+            TestPG8ExecutorObserverIdentityMismatchKeepsQuota TestPG8ExecutorFinalizeIsolatedPolicyFlip \
+            TestPG8ExecutorAuthoritativePolicyVersion \
             TestPGExecutorNoLocksHeldOutsideTx \
             TestPGTwoProcessAdmissionAndCrashLease TestLitePathHasNoPGAdapters; do
             grep -q -- "--- PASS: $name " pg-test.log
@@ -87,8 +91,17 @@ jobs:
             fi
           done
 
-      - name: Run pure businessdata package under race detector
+      - name: Run PostgreSQL paths under race detector
         shell: bash
         run: |
           set -euo pipefail
-          go test -race -count=1 -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestLitePath'
+          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath' 2>&1 | tee pg-race-test.log
+
+      - name: Preserve synthetic PostgreSQL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: businessdata-pg-${{ github.sha }}
+          path: |
+            pg-test.log
+            pg-race-test.log

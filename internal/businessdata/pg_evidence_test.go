@@ -3,6 +3,7 @@ package businessdata
 import (
 	"context"
 	"database/sql"
+	"sync"
 	"testing"
 	"time"
 )
@@ -15,6 +16,8 @@ func TestPGExecutorNoLocksHeldOutsideTx(t *testing.T) {
 	ctx := context.Background()
 	queryEntered := make(chan struct{})
 	releaseQuery := make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseQuery) })
+	defer release()
 	sessProv.session.onQuery = func() {
 		close(queryEntered)
 		<-releaseQuery
@@ -41,15 +44,28 @@ WHERE l.pid <> pg_backend_pid()
   AND l.locktype = 'relation'
   AND c.relname IN ('business_data_query_leases', 'business_data_query_logs',
                     'business_data_usage_outbox', 'business_data_query_starts',
-                    'business_data_quota_state')
-  AND l.mode IN ('RowShareLock', 'RowExclusiveLock', 'ShareLock', 'UpdateLock', 'ExclusiveLock')`,
+                    'business_data_quota_state', 'users', 'tenant_api_keys',
+                    'business_data_sources', 'business_data_tables',
+                    'business_data_grants', 'business_data_field_grants', 'business_data_policy')`,
 	).Scan(&locks); err != nil {
 		t.Fatalf("pg_locks query failed: %v", err)
 	}
 	if locks != 0 {
 		t.Fatalf("PG control-table locks held outside tx during MySQL I/O: %d", locks)
 	}
-	close(releaseQuery)
+	if f.pools.business.Stats().InUse != 0 || f.pools.maintenance.Stats().InUse != 0 {
+		t.Fatal("PG connection retained across external query I/O")
+	}
+	// Cleanup executes on the independent maintenance pool while the SQL
+	// adapter remains blocked; its active audit/lease must remain untouched.
+	cleaned, err := f.control.CleanupQueryLogs(ctx, "cleanup-during-sql", 90, 500)
+	if err != nil || cleaned.Deleted != 0 {
+		t.Fatalf("cleanup during external I/O: result=%+v err=%v", cleaned, err)
+	}
+	if status := pgAuditStatus(t, f, req.Inv.QueryID()); status != "executing" {
+		t.Fatalf("cleanup altered active audit: %s", status)
+	}
+	release()
 	if err := <-done; err != nil {
 		t.Fatalf("Execute failed: %v", err)
 	}
@@ -98,6 +114,46 @@ func TestPG6PoolSaturationAcquireBound(t *testing.T) {
 			return tx.QueryRowContext(ctx, `SELECT 1`).Scan(&one)
 		}); err != nil {
 		t.Fatalf("business pool failed after release: %v", err)
+	}
+}
+
+// Exercise both independent protections: local in-flight refusal is immediate,
+// whereas a saturated maintenance connection pool must respect acquire <=100ms.
+func TestPG6LocalSlotsAndMaintenanceAcquireBound(t *testing.T) {
+	f := newPGFixture(t)
+	ctx := context.Background()
+	for i := 0; i < PGBusinessPoolMaxOpen; i++ {
+		f.pools.bizSlots <- struct{}{}
+	}
+	called := false
+	start := time.Now()
+	err := f.pools.withBusinessTx(ctx, time.Now().Add(time.Second), "",
+		func(context.Context, *sql.Tx, pgTxTiming) error { called = true; return nil })
+	for i := 0; i < PGBusinessPoolMaxOpen; i++ {
+		<-f.pools.bizSlots
+	}
+	if CodeOf(err) != CodeCoordinatorUnavailable || called || time.Since(start) > PGConnAcquireTimeout {
+		t.Fatalf("local slots did not refuse immediately: err=%v callback=%v elapsed=%v", err, called, time.Since(start))
+	}
+	conn, err := f.pools.maintenance.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	start = time.Now()
+	err = f.pools.withMaintenanceTx(ctx, time.Now().Add(time.Second), "",
+		func(context.Context, *sql.Tx, pgTxTiming) error { called = true; return nil })
+	elapsed := time.Since(start)
+	if CodeOf(err) != CodeCoordinatorUnavailable || called || elapsed > PGConnAcquireTimeout+75*time.Millisecond {
+		t.Fatalf("maintenance acquire bound: err=%v callback=%v elapsed=%v", err, called, elapsed)
+	}
+	// Independent business connection remains usable during maintenance saturation.
+	if err := f.pools.withBusinessTx(ctx, time.Now().Add(time.Second), "",
+		func(ctx context.Context, tx *sql.Tx, _ pgTxTiming) error {
+			var one int
+			return tx.QueryRowContext(ctx, `SELECT 1`).Scan(&one)
+		}); err != nil {
+		t.Fatalf("maintenance saturation blocked business pool: %v", err)
 	}
 }
 

@@ -120,14 +120,20 @@ func (s *pgTestSession) ReleaseConfirmed() error {
 type typedNilPGTestSession struct{}
 
 func (s *typedNilPGTestSession) Explain(context.Context, string, []any) ([]byte, error) {
-	return nil, nil
+	panic("typed-nil session method called")
 }
-func (s *typedNilPGTestSession) ArmTimeout(context.Context, int) error { return nil }
+func (s *typedNilPGTestSession) ArmTimeout(context.Context, int) error {
+	panic("typed-nil session method called")
+}
 func (s *typedNilPGTestSession) Query(context.Context, string, []any) (RowSource, error) {
-	return nil, nil
+	panic("typed-nil session method called")
 }
-func (s *typedNilPGTestSession) ConnectionID() int64 { return 0 }
-func (s *typedNilPGTestSession) Close() error        { return nil }
+func (s *typedNilPGTestSession) ConnectionID() int64 {
+	panic("typed-nil session method called")
+}
+func (s *typedNilPGTestSession) Close() error {
+	panic("typed-nil session method called")
+}
 
 type pgTestSessionProvider struct {
 	session     pgTestSession
@@ -136,6 +142,7 @@ type pgTestSessionProvider struct {
 	openCalls   int
 	lastEP      SourceEndpoint
 	lastTimeout int
+	override    ExecSession
 }
 
 func (p *pgTestSessionProvider) Open(_ context.Context, ep SourceEndpoint, _ SecretMaterial,
@@ -144,6 +151,9 @@ func (p *pgTestSessionProvider) Open(_ context.Context, ep SourceEndpoint, _ Sec
 	p.openCalls++
 	p.lastEP = ep
 	p.lastTimeout = ms
+	if p.override != nil {
+		return p.override, nil
+	}
 	if p.typedNil {
 		var nilSess *typedNilPGTestSession
 		return nilSess, nil
@@ -162,6 +172,7 @@ type pgTestObserver struct {
 	calls   int
 	last    ThreadIdentity
 	lastEP  SourceEndpoint
+	mutate  func(*ThreadObservation)
 }
 
 func (o *pgTestObserver) ObserveThread(_ context.Context, endpoint SourceEndpoint,
@@ -173,11 +184,15 @@ func (o *pgTestObserver) ObserveThread(_ context.Context, endpoint SourceEndpoin
 	if o.err != nil {
 		return ThreadObservation{}, o.err
 	}
-	return ThreadObservation{
+	observation := ThreadObservation{
 		SourceID: endpoint.SourceID, SourceGeneration: endpoint.Generation,
 		ServerUUID: o.fixture.sourceUUID, ThreadID: id.ConnectionID,
 		Active: o.active, Method: ObserverProcesslist, ObservedAt: time.Now(),
-	}, nil
+	}
+	if o.mutate != nil {
+		o.mutate(&observation)
+	}
+	return observation, nil
 }
 
 // newPGExecutorFixture builds a real PG fixture plus PGExecutor with fake

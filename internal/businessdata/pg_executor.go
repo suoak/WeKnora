@@ -330,6 +330,14 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			endpoint, sess, &thread, portErrorCode(berr, CodePermissionDenied))
 	}
 	*lease = bound
+	// A session without send evidence cannot execute business SELECT. Check
+	// capability before preflight/intent so refusal cannot dispatch SQL.
+	arming, ok := sess.(SQLDispatchArming)
+	if !ok {
+		return x.fenceAndFail(
+			attemptCtx, attemptHandle, lease, &cand,
+			endpoint, sess, thread, CodeSourceUnavailable)
+	}
 
 	// 4. EXPLAIN preflight.
 	explainSQL := compiled.ExplainTemplate()
@@ -436,11 +444,9 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			endpoint, sess, thread, portErrorCode(berr, CodePermissionDenied))
 	}
 	var adapterReceipt SQLDispatchReceipt
-	if arming, ok := sess.(SQLDispatchArming); ok {
-		arming.ArmBusinessSQLDispatch(binding, func(r SQLDispatchReceipt) {
-			adapterReceipt = r
-		})
-	}
+	arming.ArmBusinessSQLDispatch(binding, func(r SQLDispatchReceipt) {
+		adapterReceipt = r
+	})
 	rowSource, err := sess.Query(attemptCtx, compiled.SQLTemplate(), execArgs)
 	if err != nil {
 		return x.fenceAndFail(
