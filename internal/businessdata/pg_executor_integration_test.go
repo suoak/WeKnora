@@ -37,12 +37,18 @@ type pgTestSession struct {
 }
 
 type pgTestRowSource struct {
-	rows []Row
-	idx  int
-	err  error
+	rows   []Row
+	idx    int
+	err    error
+	onNext func()
 }
 
 func (s *pgTestRowSource) Next() bool {
+	if s.onNext != nil {
+		cb := s.onNext
+		s.onNext = nil
+		cb()
+	}
 	if s.idx >= len(s.rows) {
 		return false
 	}
@@ -550,10 +556,14 @@ func TestPG8ExecutorReceiptRequirement(t *testing.T) {
 func TestPG8ExecutorCommitUncertainDiscardsBytes(t *testing.T) {
 	f, exec, sessProv, _ := newPGExecutorFixture(t)
 	ctx := context.Background()
-	// Arm the lost-ack fault only after admission/query, immediately before
-	// the terminal Finalize transaction.
-	sessProv.session.onQuery = func() {
-		f.pools.testAfterCommitBeforeAck = func() error { return os.ErrDeadlineExceeded }
+	// Arm the lost-ack fault only after admission, query, receipt recording
+	// and lease updates, immediately before the terminal Finalize transaction:
+	// ScanRows' first Next happens after RecordBusinessSQLStarted returned.
+	sessProv.session.rows = &pgTestRowSource{
+		rows: []Row{{int64(1)}},
+		onNext: func() {
+			f.pools.testAfterCommitBeforeAck = func() error { return os.ErrDeadlineExceeded }
+		},
 	}
 	req := pgExecRequest(t, f, "aaaaaaaa-1111-1111-1111-111111111121", "evt-exec-uncertain")
 	res, err := exec.Execute(ctx, req)

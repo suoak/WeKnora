@@ -148,16 +148,17 @@ WHERE operation_id = $1`, operationID)
 		// Delete only rows that still satisfy every eligibility predicate in
 		// this same transaction/snapshot.
 		res, derr := tx.ExecContext(txCtx, `
-DELETE FROM business_data_query_logs q
-WHERE q.query_id::text IN (`+placeholders+`)
-  AND q.ended_at IS NOT NULL AND q.ended_at < $1
-  AND q.status NOT IN ('started', 'executing')
+DELETE FROM business_data_query_logs
+WHERE query_id::text IN (`+placeholders+`)
+  AND ended_at IS NOT NULL AND ended_at < $1
+  AND status NOT IN ('started', 'executing')
   AND NOT EXISTS (
     SELECT 1 FROM business_data_query_leases l
-    WHERE l.query_id = q.query_id AND l.terminal_at IS NULL)
+    WHERE l.query_id = business_data_query_logs.query_id AND l.terminal_at IS NULL)
   AND NOT EXISTS (
     SELECT 1 FROM business_data_usage_outbox o
-    WHERE o.query_id = q.query_id AND o.state IN ('pending', 'conflicting'))`, args...)
+    WHERE o.query_id = business_data_query_logs.query_id
+      AND o.state IN ('pending', 'conflicting'))`, args...)
 		if derr != nil {
 			return classifyPGError(derr)
 		}
