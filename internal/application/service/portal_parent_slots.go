@@ -77,7 +77,7 @@ func (s *PortalMCPKnowledge) canonicalPortalHit(
 	}
 	canonical := *chunk
 	canonical.Content = text
-	hit, err := portalHit(target, row, &canonical)
+	hit, err := portalHitChecked(target, row, &canonical)
 	if err != nil {
 		return PortalMCPHit{}, err
 	}

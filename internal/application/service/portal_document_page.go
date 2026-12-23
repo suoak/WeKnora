@@ -134,7 +134,7 @@ func (s *PortalMCPKnowledge) readDocumentPage(
 		}
 		selected := *chunk
 		selected.Content = text
-		hit, err := portalHit(target, knowledge, &selected)
+		hit, err := portalHitChecked(target, knowledge, &selected)
 		if err != nil {
 			return nil, 0, err
 		}

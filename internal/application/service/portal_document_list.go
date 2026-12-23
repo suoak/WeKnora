@@ -137,7 +137,7 @@ func (s *PortalMCPKnowledge) ListDocumentsPage(
 		}
 		projected := *row
 		projected.Title = title
-		hit, err := portalHit(target, &projected, nil)
+		hit, err := portalHitChecked(target, &projected, nil)
 		if err != nil {
 			return nil, err
 		}
