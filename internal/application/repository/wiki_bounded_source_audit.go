@@ -5,7 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/Tencent/WeKnora/internal/types"
 	"gorm.io/gorm"
@@ -52,6 +55,138 @@ func AuditWikiBoundedSourceRecovery(
 		return err
 	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	return out, err
+}
+
+type wikiReadinessChunk struct {
+	ChunkType       string
+	IsEnabled       bool
+	IndexStatus     string
+	ContentRevision int
+	Content         string
+	DeletedAt       *time.Time
+	ParentChunkID   string
+}
+
+func wikiBoundedSourceReadinessError(reason string) error {
+	return fmt.Errorf("bounded source co-contributor readiness unavailable: %s", reason)
+}
+
+// validateWikiBoundedReadinessChunks accepts only complete current evidence for
+// a finalizing co-contributor: no live non-ready/disabled/deleted/empty chunk,
+// at least one enabled ready text/OCR chunk, and no caption without its paired
+// ready OCR evidence. It is pure metadata logic; no status is written.
+func validateWikiBoundedReadinessChunks(chunks []wikiReadinessChunk) error {
+	if len(chunks) == 0 || len(chunks) > wikiSourceInputRows {
+		return wikiBoundedSourceReadinessError("chunk_bound")
+	}
+	evidence := false
+	captions := map[string]bool{}
+	ocrs := map[string]bool{}
+	for _, c := range chunks {
+		if c.DeletedAt != nil {
+			return wikiBoundedSourceReadinessError("chunk_deleted")
+		}
+		if !c.IsEnabled || c.IndexStatus != "ready" || c.ContentRevision != 0 || strings.TrimSpace(c.Content) == "" {
+			return wikiBoundedSourceReadinessError("chunk_not_current_ready")
+		}
+		switch c.ChunkType {
+		case "text", "image_ocr":
+			evidence = true
+			if c.ChunkType == "image_ocr" {
+				ocrs[c.ParentChunkID] = true
+			}
+		case "image_caption":
+			captions[c.ParentChunkID] = true
+		}
+	}
+	if !evidence {
+		return wikiBoundedSourceReadinessError("no_text_or_ocr_evidence")
+	}
+	for parent := range captions {
+		if !ocrs[parent] {
+			return wikiBoundedSourceReadinessError("caption_without_ocr")
+		}
+	}
+	return nil
+}
+
+// wikiBoundedSourceProvenance proves one already-signed finalizing co-contributor
+// for a bounded source audit. The document remains finalizing; this function
+// issues no rank, claim, write, or broad completion authority.
+func wikiBoundedSourceProvenance(
+	tx *gorm.DB, tenant uint64, kb, id string,
+) error {
+	var doc struct {
+		ID                   string
+		ParseStatus          string
+		EnableStatus         string
+		SummaryStatus        string
+		PendingSubtasksCount int
+		DeletedAt            *time.Time
+	}
+	if err := tx.Table("knowledges").
+		Select("id, parse_status, enable_status, COALESCE(summary_status,'') AS summary_status, "+
+			"pending_subtasks_count, deleted_at").
+		Where("tenant_id=? AND knowledge_base_id=? AND id=?", tenant, kb, id).
+		Take(&doc).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return wikiBoundedSourceReadinessError("document_not_current_ready")
+		}
+		return wikiBoundedSourceReadinessError("document lookup")
+	}
+	// A canonical proven co-contributor was already accepted by the generation
+	// proof. These checks narrow acceptance for the finalizing state only and
+	// never reclassify or write the document state. A completed contributor keeps
+	// the existing completed-only rule below, not this finalizing allowance.
+	if doc.ParseStatus != "finalizing" {
+		if doc.DeletedAt != nil || doc.EnableStatus != "enabled" || doc.ParseStatus != "completed" {
+			return wikiBoundedSourceReadinessError("document_not_current_ready")
+		}
+		// Completed source rows remain subject to the pre-existing status check;
+		// no broader authority is granted to them.
+		return nil
+	}
+	if doc.DeletedAt != nil || doc.EnableStatus != "enabled" ||
+		doc.PendingSubtasksCount != 1 || doc.SummaryStatus != types.SummaryStatusCompleted {
+		return wikiBoundedSourceReadinessError("document_not_proven_finalizing")
+	}
+	withdrawn, err := assetWikiSourceWithdrawn(tx, tenant, kb, id)
+	if err != nil {
+		return wikiBoundedSourceReadinessError("document_visibility")
+	}
+	if withdrawn {
+		return wikiBoundedSourceReadinessError("document_withdrawn")
+	}
+	if err := rejectWikiBoundedSourceHolds(tx, tenant, kb, id); err != nil {
+		if errors.Is(err, types.ErrAssetNotVisible) {
+			return wikiBoundedSourceReadinessError("document_held")
+		}
+		return wikiBoundedSourceReadinessError("hold_lookup")
+	}
+	var chunks []wikiReadinessChunk
+	if err := tx.Table("chunks").
+		Select("chunk_type, is_enabled, index_status, content_revision, content, deleted_at, parent_chunk_id").
+		Where("tenant_id=? AND knowledge_base_id=? AND knowledge_id=? AND chunk_type IN ?",
+			tenant, kb, id, []string{"", "text", "parent_text", "image_ocr", "image_caption"}).
+		Find(&chunks).Error; err != nil {
+		return wikiBoundedSourceReadinessError("chunk_lookup")
+	}
+	if err := validateWikiBoundedReadinessChunks(chunks); err != nil {
+		return err
+	}
+	var badMM int64
+	if err := tx.Table("knowledge_processing_spans").
+		Where("knowledge_id=?", id).
+		Where("(name LIKE 'multimodal.image[%]' OR name LIKE 'multimodal.image[%].ocr')").
+		Where("(status<>'done' OR COALESCE(output->>'outcome','') IN ('partial_failure','failed') " +
+			"OR COALESCE(output->>'ocr_status','')='failed')").
+		Count(&badMM).Error; err != nil {
+		return wikiBoundedSourceReadinessError("multimodal_lookup")
+	}
+	if badMM != 0 {
+		return wikiBoundedSourceReadinessError("multimodal_partial_or_failed")
+	}
+	return nil
 }
 
 func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*WikiBoundedSourceAudit, error) {
@@ -166,7 +301,7 @@ func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*Wik
 			row.GenerationValid = check == nil && page.Status != types.WikiPageStatusArchived
 			if row.GenerationValid && page.Status == types.WikiPageStatusPublished {
 				for id, version := range current.Sources {
-					if id != source {
+					if id != source && page.Slug != "index" {
 						var completed int64
 						if err := tx.Table("knowledges").
 							Where("tenant_id=? AND knowledge_base_id=? AND id=? AND deleted_at IS NULL "+
@@ -178,6 +313,16 @@ func auditWikiBoundedSource(tx *gorm.DB, tenant uint64, kb, source string) (*Wik
 						}
 						if completed != 1 {
 							return nil, ErrWikiMCPInputsChanged
+						}
+					}
+					if id != source && page.Slug == "index" {
+						// A shared index seal binds every contributor to the current
+						// complete proof above. Keep the read-only boundary narrow: a
+						// finalizing co-contributor is proven only from complete current
+						// ready text/OCR evidence, an intact epoch, and existing authority,
+						// never from status alone.
+						if err := wikiBoundedSourceProvenance(tx, tenant, kb, id); err != nil {
+							return nil, err
 						}
 					}
 					if _, seen := out.SourceVersions[id]; seen {
