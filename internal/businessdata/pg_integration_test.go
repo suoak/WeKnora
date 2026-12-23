@@ -738,9 +738,19 @@ func TestPG6IdempotentOutboxAndAuthenticatedDenial(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Pre-insert matching projection built the same way as Finalize will.
+	// Fix the clocks so latency_ms is deterministic (started_at 100ms before
+	// the fixed terminal clock).
+	fixed := time.Now().UTC().Truncate(time.Second)
+	f.pools.now = func() time.Time { return fixed }
+	f.control.now = func() time.Time { return fixed }
+	if _, err := f.admin.ExecContext(ctx,
+		`UPDATE business_data_query_logs SET started_at = $2 WHERE query_id = $1`,
+		inv2.QueryID(), fixed.Add(-100*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
 	proj := buildUsageProjection(inv2, "invalid", CodeInvalidArguments, FinalizationCandidate{
 		RequestID: RequestID{Int: 6}, ResultMeta: ResultMeta{},
-	}, time.Now(), time.Now())
+	}, fixed.Add(-100*time.Millisecond), fixed)
 	raw, _ := json.Marshal(proj)
 	if _, err := f.admin.ExecContext(ctx, `INSERT INTO business_data_usage_outbox
 (event_key, query_id, namespace, projection, state) VALUES ($1,$2,'business_data',$3::jsonb,'pending')`,
