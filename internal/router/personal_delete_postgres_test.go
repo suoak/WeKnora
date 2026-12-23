@@ -193,14 +193,17 @@ VALUES(?,1,'Personal delete kb','document','','','A')`, kbID).Error)
 	require.NotNil(t, personal)
 	engine := gin.New()
 	engine.Use(middleware.ErrorHandler())
+	// Personal MCP authenticates its own opaque Bearer credentials before the
+	// global Auth middleware is attached, matching RegisterPersonalMCPRoutes
+	// ordering in the production router.
+	RegisterPersonalMCPRoutes(engine, personal, documentTestTenants{repo: repository.NewTenantRepository(db)},
+		personalDeleteTestUsers{documentTestUsers{repo: repository.NewUserRepository(db)}},
+		documentTestMembers{repo: repository.NewTenantMemberRepository(db)}, keys, cfg)
 	engine.Use(middleware.Auth(documentTestTenants{repo: repository.NewTenantRepository(db)},
 		personalDeleteTestUsers{documentTestUsers{repo: repository.NewUserRepository(db)}},
 		documentTestMembers{repo: repository.NewTenantMemberRepository(db)}, keys, cfg))
 	engine.Use(guards.apiKeyAuthorizer.Middleware())
 	RegisterKnowledgeRoutes(engine.Group("/api/v1"), kh, guards)
-	RegisterPersonalMCPRoutes(engine, personal, documentTestTenants{repo: repository.NewTenantRepository(db)},
-		personalDeleteTestUsers{documentTestUsers{repo: repository.NewUserRepository(db)}},
-		documentTestMembers{repo: repository.NewTenantMemberRepository(db)}, keys, cfg)
 	return &personalDeletePostgresFixture{
 		t: t, db: db, engine: engine, assets: assets, keys: keys,
 		keyID: created.APIKey.ID, docID: docID, kbID: kbID, owner: "A", deleteToken: created.Token, storageBase: base,
