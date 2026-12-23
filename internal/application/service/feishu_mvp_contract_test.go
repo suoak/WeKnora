@@ -98,6 +98,7 @@ func mvpFirstAddDatabase(t *testing.T) *gorm.DB {
 			&types.Knowledge{},
 			&types.Chunk{},
 			&types.TaskPendingOp{},
+			&repository.WikiMCPProvenance{},
 		),
 	)
 	return db
@@ -118,6 +119,7 @@ func TestMVPFirstAddMustPreserveConcurrentManualEdit(t *testing.T) {
 				TenantID:        1,
 				KnowledgeBaseID: "kb",
 				Channel:         "feishu_personal",
+				Metadata:        types.JSON(`{"feishu_mvp_attempt":"mvp-attempt-1"}`),
 				ParseStatus:     types.ParseStatusProcessing,
 			},
 		),
@@ -191,6 +193,8 @@ func TestMVPFirstAddMustPreserveConcurrentManualEdit(t *testing.T) {
 	require.Contains(t, actual.SourceRefs, "Kother|Other")
 	require.NoError(t, reduceErr, "retry the conflict in this batch using the fresh dependency snapshot")
 	require.Contains(t, actual.Content, model.response[strings.Index(model.response, "\n")+1:])
+	require.Equal(t, 3, actual.Version, "manual edit and first-add merge must both advance the versioned page")
+	require.JSONEq(t, `{"feishu_first_add":{"Knew":true}}`, string(actual.PageMetadata))
 	var n int64
 	require.NoError(t, db.Model(&types.Knowledge{}).Where("id = ?", "Knew").Count(&n).Error)
 	require.EqualValues(t, 1, n)
@@ -209,6 +213,7 @@ func TestMVPFirstAddModelEditErrorReturnsWithoutHang(t *testing.T) {
 				TenantID:        1,
 				KnowledgeBaseID: "kb",
 				Channel:         "feishu_personal",
+				Metadata:        types.JSON(`{"feishu_mvp_attempt":"mvp-attempt-1"}`),
 				ParseStatus:     types.ParseStatusProcessing,
 			},
 		),

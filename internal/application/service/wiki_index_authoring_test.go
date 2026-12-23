@@ -6,7 +6,6 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/models/chat"
-	"github.com/Tencent/WeKnora/internal/testutil/syncdb"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
@@ -14,7 +13,7 @@ import (
 type approvedIndexModel struct {
 	mvpChatAPI
 	calls  int
-	during func()
+	during func() error
 }
 
 func (*approvedIndexModel) GetModelID() string   { return "isolated-index-authoring" }
@@ -27,7 +26,9 @@ func (m *approvedIndexModel) Chat(
 ) (*types.ChatResponse, error) {
 	m.calls++
 	if m.during != nil {
-		m.during()
+		if err := m.during(); err != nil {
+			return nil, err
+		}
 	}
 	return &types.ChatResponse{Content: "A new automatically generated introduction."}, nil
 }
@@ -45,14 +46,14 @@ func TestMVPWikiIndexAuthoringProtectionPostgres(t *testing.T) {
 			name = "unknown_legacy"
 		}
 		t.Run(name, func(t *testing.T) {
-			db := syncdb.Open(t, "postgres")
-			require.NoError(t, db.AutoMigrate(&types.WikiPage{}, &types.WikiPageRevision{}))
+			db := mvpWikiDatabase(t)
 			ctx := context.WithValue(context.Background(), wikiFirstAddFinalizeKey{}, true)
 			repo := repository.NewWikiPageRepository(db)
 			pages := NewWikiPageService(repo, nil, nil, nil, nil, nil)
 			original := "Keep this existing introduction intact."
 			page := &types.WikiPage{
 				ID:              "index",
+				TenantID:        1,
 				KnowledgeBaseID: "kb",
 				Slug:            "index",
 				PageType:        types.WikiPageTypeIndex,
@@ -101,13 +102,13 @@ func TestMVPWikiIndexAuthoringProtectionPostgres(t *testing.T) {
 }
 
 func TestMVPWikiIndexHumanEditDuringGenerationPostgres(t *testing.T) {
-	db := syncdb.Open(t, "postgres")
-	require.NoError(t, db.AutoMigrate(&types.WikiPage{}, &types.WikiPageRevision{}))
+	db := mvpWikiDatabase(t)
 	ctx := context.WithValue(context.Background(), wikiFirstAddFinalizeKey{}, true)
 	repo := repository.NewWikiPageRepository(db)
 	pages := NewWikiPageService(repo, nil, nil, nil, nil, nil)
 	page := &types.WikiPage{
 		ID:              "index",
+		TenantID:        1,
 		KnowledgeBaseID: "kb",
 		Slug:            "index",
 		PageType:        types.WikiPageTypeIndex,
@@ -116,12 +117,14 @@ func TestMVPWikiIndexHumanEditDuringGenerationPostgres(t *testing.T) {
 		LastEditSource:  types.WikiEditSourcePipeline,
 	}
 	require.NoError(t, db.Create(page).Error)
-	model := &approvedIndexModel{during: func() {
+	model := &approvedIndexModel{during: func() error {
 		fresh, err := pages.GetPageBySlug(ctx, "kb", "index")
-		require.NoError(t, err)
+		if err != nil {
+			return err
+		}
 		fresh.Content = "HUMAN introduction committed during generation"
 		_, err = pages.UpdatePage(types.WithWikiEditSource(ctx, types.WikiEditSourceUser), fresh)
-		require.NoError(t, err)
+		return err
 	}}
 	svc := &wikiIngestService{wikiService: pages}
 	require.ErrorIs(
