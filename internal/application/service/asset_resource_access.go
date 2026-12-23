@@ -50,9 +50,29 @@ type assetAccessDocument struct {
 
 type assetAccessKB struct {
 	ID, PrivateOwnerID, EmbeddingModelID string
+	CreatorID                            string
+	Type                                 string
 	TenantID                             uint64
 	IsTemporary                          bool
 	UpdatedAt                            time.Time
+	DeletedAt                            *time.Time
+}
+
+// personalKBContainerRestoreKey carries the server-created proof for the
+// dedicated personal knowledge-base restore operation. It is never decoded
+// from HTTP input and only permits the exact retained KB/tenant/owner.
+type personalKBContainerRestoreKey struct{}
+
+type personalKBContainerRestoreProof struct {
+	TenantID uint64
+	KBID     string
+	OwnerID  string
+	RecordID string
+}
+
+func (p *personalKBContainerRestoreProof) matches(tenant uint64, kb string) bool {
+	return p != nil && p.TenantID != 0 && p.TenantID == tenant &&
+		p.KBID != "" && p.KBID == kb && p.OwnerID != "" && p.RecordID != ""
 }
 
 type assetAccessIdentity struct {
@@ -151,12 +171,17 @@ WHERE k.id IN ?`, ids).Scan(&documents).Error; err != nil {
 	if len(documents) != len(refs) {
 		return nil, access.ErrForbidden
 	}
+	restoreProof, _ := fresh.Value(personalKBContainerRestoreKey{}).(*personalKBContainerRestoreProof)
 	var kbRows []assetAccessKB
-	if err := db.Raw(`SELECT kb.id,kb.tenant_id,kb.embedding_model_id,kb.is_temporary,kb.updated_at,
+	kbQuery := `SELECT kb.id,kb.tenant_id,kb.embedding_model_id,kb.type,kb.is_temporary,kb.updated_at,kb.deleted_at,
+COALESCE(kb.creator_id,'') AS creator_id,
 COALESCE(p.owner_id,'') AS private_owner_id FROM knowledge_bases kb
 JOIN tenants t ON t.id=kb.tenant_id AND t.status='active' AND t.deleted_at IS NULL
-LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_at IS NULL`, kbIDs).
-		Scan(&kbRows).Error; err != nil {
+LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ?`
+	if op != types.ResourceRestore || restoreProof == nil {
+		kbQuery += ` AND kb.deleted_at IS NULL`
+	}
+	if err := db.Raw(kbQuery, kbIDs).Scan(&kbRows).Error; err != nil {
 		return nil, err
 	}
 	kbs := make(map[string]assetAccessKB, len(kbRows))
@@ -218,6 +243,11 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 			kb.TenantID != ref.TenantID || kb.IsTemporary || (doc.DeletedAt != nil && doc.AssetVersion == 0) {
 			return nil, access.ErrForbidden
 		}
+		if kb.DeletedAt != nil {
+			if op != types.ResourceRestore || !restoreProof.matches(kb.TenantID, kb.ID) {
+				return nil, access.ErrForbidden
+			}
+		}
 		if ref.OrganizationID != "" {
 			var count int64
 			if err := db.Table("organization_tenant_members").Where("organization_id=? AND tenant_id=?",
@@ -225,7 +255,10 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 				return nil, access.ErrForbidden
 			}
 		}
-		parent := &types.KnowledgeBase{ID: kb.ID, TenantID: kb.TenantID, PrivateOwnerID: kb.PrivateOwnerID}
+		parent := &types.KnowledgeBase{
+			ID: kb.ID, Type: kb.Type, TenantID: kb.TenantID,
+			CreatorID: kb.CreatorID, PrivateOwnerID: kb.PrivateOwnerID,
+		}
 		required := types.OrgRoleEditor
 		// Match the existing original-file route: download requires Editor,
 		// whereas parsed-content reading permits Viewer.
@@ -240,14 +273,34 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ? AND kb.deleted_
 			baseAllowed = baseAllowed && member.Role.HasPermission(types.TenantRoleContributor)
 		}
 		if resolved != nil && !assetReadOperation(op) {
-			baseAllowed = baseAllowed && access.RequireKBWrite(resolved.Context(fresh), parent) == nil
+			writeCtx := resolved.Context(fresh)
+			keyScope, keyed := types.TenantAPIKeyScopeFromContext(fresh)
+			switch {
+			case (op == types.ResourceTrash || op == types.ResourceInspectAsset) &&
+				keyed && keyScope.ScopeType == types.APIKeyScopeUserMCP:
+				// A personal delete_content grant replaces the content-write
+				// ingest capability check; deletion never derives from
+				// ingest/add_content/full_access and cannot edit content.
+				// Live key scope, membership, share, owner and same-workspace
+				// checks still apply; cross-tenant shares never authorize delete.
+				baseAllowed = baseAllowed && kb.TenantID == liveCaller.TenantID &&
+					access.CheckKBContentCreate(writeCtx, parent, l.shares) == nil &&
+					access.RequireKBDeleteContentWrite(writeCtx, parent) == nil
+			default:
+				baseAllowed = baseAllowed && access.RequireKBWrite(writeCtx, parent) == nil
+			}
 		}
 		if op == types.ResourceInspectAsset || op == types.ResourceRestore {
 			// Governance can restore the same retained asset in place without
 			// obtaining a read/download grant. Source and document policies
-			// below still apply; no historical audience is restored.
-			baseAllowed = identity.IsSystemAdmin || (memberActive && liveCaller.TenantID == ref.TenantID &&
-				member.Role.HasPermission(types.TenantRoleAdmin)) || baseAllowed
+			// below still apply; no historical audience is restored. A keyed
+			// credential never elevates through the actor's web role: its live
+			// capability, KB scope and owner grant remain binding.
+			_, keyed := types.TenantAPIKeyScopeFromContext(fresh)
+			if !keyed {
+				baseAllowed = identity.IsSystemAdmin || (memberActive && liveCaller.TenantID == ref.TenantID &&
+					member.Role.HasPermission(types.TenantRoleAdmin)) || baseAllowed
+			}
 		}
 		baseAllowed = baseAllowed || (assetReadOperation(op) && portalDocuments[doc.ID])
 		sourceAllowed := true
@@ -362,7 +415,10 @@ func (l *AssetResourceAccessLoader) liveCredentialFor(ctx context.Context,
 		return 0, ctx, err
 	}
 	capability := types.APIKeyCapabilityIngest
-	if assetReadOperation(op) {
+	switch op {
+	case types.ResourceTrash, types.ResourceInspectAsset:
+		capability = types.APIKeyCapabilityDeleteContent
+	case types.ResourceRead, types.ResourceRetrieve, types.ResourceDownload:
 		capability = types.APIKeyCapabilityRetrieve
 	}
 	if !live.HasCapability(capability) || !scope.HasCapability(capability) {

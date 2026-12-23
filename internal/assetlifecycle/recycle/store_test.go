@@ -786,3 +786,68 @@ func TestRestoreRemainsHiddenUntilAtomicPublication(t *testing.T) {
 		})
 	}
 }
+
+func TestTrashKeyReplayRequiresSameCredentialAndLegacyUnkeyedFingerprintStable(t *testing.T) {
+	for _, backend := range []string{"sqlite", "postgres"} {
+		t.Run(backend, func(t *testing.T) {
+			db, c, _ := fixture(t, backend)
+			rows, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			if len(rows) != 1 {
+				t.Fatal(rows)
+			}
+			// A keyed replay with the same operation id, actor and payload must
+			// not match the unkeyed record's checkpoint or return its result.
+			other := c
+			other.CredentialKeyID = 41
+			other.CredentialScopeType = "user_mcp"
+			if _, err := New(db).Trash(context.Background(), other); !errors.Is(err, journal.ErrReplayMismatch) {
+				t.Fatalf("keyed replay of an unkeyed record must conflict, got %v", err)
+			}
+			// Replay of the exact unkeyed request still returns the same result,
+			// proving legacy web fingerprints remain byte-identical.
+			again, err := New(db).Trash(context.Background(), c)
+			must(t, err)
+			if again[0].ID != rows[0].ID {
+				t.Fatal("legacy replay created a new record")
+			}
+
+			// Keyed original on the second active document: the same key replays
+			// identically; another key or an unkeyed caller conflicts on the same
+			// operation id.
+			keyed := c
+			keyed.OperationID = "keyed-request"
+			keyed.CredentialKeyID = 7
+			keyed.CredentialScopeType = "user_mcp"
+			keyed.Items = []Selection{{
+				ID: "doc2", UpdatedAt: c.Items[0].UpdatedAt,
+				Resources: []ResourceReceipt{{
+					ID: "doc2", SHA256: c.Items[0].Resources[0].SHA256, Size: c.Items[0].Resources[0].Size,
+				}},
+			}}
+			keyedRows, err := New(db).Trash(context.Background(), keyed)
+			must(t, err)
+			keyedReplay, err := New(db).Trash(context.Background(), keyed)
+			must(t, err)
+			if keyedReplay[0].ID != keyedRows[0].ID || keyedReplay[0].RequestHash != keyedRows[0].RequestHash {
+				t.Fatal("identical keyed retry did not replay")
+			}
+			otherKey := keyed
+			otherKey.CredentialKeyID = 8
+			if _, err := New(db).Trash(context.Background(), otherKey); !errors.Is(err, journal.ErrReplayMismatch) {
+				t.Fatalf("another key's replay must conflict, got %v", err)
+			}
+			unkeyed := keyed
+			unkeyed.CredentialKeyID, unkeyed.CredentialScopeType = 0, ""
+			if _, err := New(db).Trash(context.Background(), unkeyed); !errors.Is(err, journal.ErrReplayMismatch) {
+				t.Fatalf("unkeyed playback of a keyed record must conflict, got %v", err)
+			}
+			var count int64
+			must(t, db.Table("knowledge_trash_records").
+				Where("operation_id IN ?", []string{"keyed-request"}).Count(&count).Error)
+			if count != 1 {
+				t.Fatal("cross-key conflict created or duplicated a record", count)
+			}
+		})
+	}
+}

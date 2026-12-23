@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import type { MCPAccessKey } from '../../api/mcpAccessKeys.ts'
+import { createPayloadCapabilities } from '../../api/personalMcpCapabilities.ts'
 import {
   credentialLifecycleActions,
   credentialMatchesStatusFilter,
@@ -67,6 +68,7 @@ test('reconnect copies exact non-sensitive scope without credential identity or 
     name: 'Jerry - WorkBuddy',
     client_type: 'workbuddy',
     capabilities: ['retrieve', 'chat'],
+    preserve_capabilities: true,
     tenant_scopes: original.tenant_scopes,
     expires_at_unix: Date.parse('2026-10-01T00:00:00Z') / 1000,
   })
@@ -89,6 +91,7 @@ test('reconnect expiry follows create API semantics for never, future, expired a
     name: never.name,
     client_type: never.client_type,
     capabilities: never.capabilities,
+    preserve_capabilities: true,
     tenant_scopes: never.tenant_scopes,
     never_expires: true,
   })
@@ -97,6 +100,18 @@ test('reconnect expiry follows create API semantics for never, future, expired a
   assert.equal('never_expires' in credentialToReconnectPayload(expired, NOW), false)
   assert.equal('expires_at_unix' in credentialToReconnectPayload(malformed, NOW), false)
   assert.equal('never_expires' in credentialToReconnectPayload(nullable, NOW), false)
+})
+
+test('revoked retrieve-only reconnect never regains add_content through create wrapper', () => {
+  const payload = credentialToReconnectPayload(credential({
+    capabilities: ['retrieve'],
+    personal_scope_mode: 'fixed',
+  }), NOW)
+  assert.equal(payload.preserve_capabilities, true)
+  const sent = createPayloadCapabilities(payload)
+  assert.deepEqual(sent, ['retrieve'])
+  assert.equal(sent.includes('add_content'), false)
+  assert.equal(payload.preserve_capabilities, true)
 })
 
 test('nullable scopes stay invalid instead of being silently reduced to currently visible grants', () => {

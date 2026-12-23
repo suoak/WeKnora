@@ -13,7 +13,6 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
-	"github.com/Tencent/WeKnora/internal/assetlifecycle"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/filetransport"
@@ -1757,7 +1756,8 @@ func (h *KnowledgeHandler) requireKnowledgeInKB(
 func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {
 	if h.assets != nil {
 		var request struct {
-			Reason string `json:"reason"`
+			Reason      string `json:"reason"`
+			OperationID string `json:"operation_id"`
 		}
 		if c.Request.ContentLength > 0 {
 			if err := c.ShouldBindJSON(&request); err != nil {
@@ -1765,7 +1765,33 @@ func (h *KnowledgeHandler) DeleteKnowledge(c *gin.Context) {
 				return
 			}
 		}
-		h.trashKnownKnowledge(c, []string{c.Param("id")}, request.Reason, "")
+		operationID := strings.TrimSpace(c.GetHeader("Idempotency-Key"))
+		bodyOperationID := strings.TrimSpace(request.OperationID)
+		if operationID != "" && bodyOperationID != "" && operationID != bodyOperationID {
+			_ = c.Error(errors.NewBadRequestError("Idempotency-Key and operation_id must match when both are provided"))
+			return
+		}
+		if operationID == "" {
+			operationID = bodyOperationID
+		}
+		if scope, keyed := types.TenantAPIKeyScopeFromContext(c.Request.Context()); keyed &&
+			scope.ScopeType == types.APIKeyScopeUserMCP {
+			// Personal user_mcp deletion requires the trusted key path and an
+			// explicit operation identifier; conflicting REST identifiers are
+			// refused above instead of silently choosing one.
+			if operationID == "" {
+				_ = c.Error(errors.NewBadRequestError("operation_id or Idempotency-Key is required"))
+				return
+			}
+		}
+		h.trashKnownKnowledgeWithOperation(c, []string{c.Param("id")}, request.Reason, "", operationID)
+		return
+	}
+	if scope, keyed := types.TenantAPIKeyScopeFromContext(c.Request.Context()); keyed &&
+		scope.ScopeType == types.APIKeyScopeUserMCP {
+		// A personal delete_content key never falls back to the legacy physical
+		// delete pipeline when the asset lifecycle service is not configured.
+		_ = c.Error(errors.NewServiceUnavailableError("知识资产服务不可用，未执行删除"))
 		return
 	}
 	ctx := c.Request.Context()
@@ -1934,7 +1960,11 @@ func (h *KnowledgeHandler) BatchDeleteKnowledge(c *gin.Context) {
 // @Router       /knowledge-bases/{id}/knowledge [delete]
 func (h *KnowledgeHandler) ClearKnowledgeBaseContents(c *gin.Context) {
 	if h.assets != nil {
-		_ = c.Error(knowledgeAssetError(assetlifecycle.ErrApprovalRequired))
+		_ = c.Error(&errors.AppError{
+			Code: errors.ErrConflict, HTTPCode: http.StatusConflict,
+			Message: "清空知识库内容暂不可用，已保留全部文档；可将单份文档移入回收站",
+			Details: map[string]any{"reason": "clear_contents_unavailable"},
+		})
 		return
 	}
 	ctx := c.Request.Context()
@@ -2918,7 +2948,7 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"success":  true,
-			"data":     knowledges,
+			"data":     projectKnowledgeSearchContentTimes(ctx, h.kgService, knowledges),
 			"has_more": hasMore,
 			"total":    total,
 		})
@@ -2943,7 +2973,7 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"success":  true,
-			"data":     knowledges,
+			"data":     projectKnowledgeSearchContentTimes(ctx, h.kgService, knowledges),
 			"has_more": hasMore,
 			"total":    total,
 		})
@@ -2970,7 +3000,10 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 			_ = c.Error(errors.NewInternalServerError("Failed to search knowledge"))
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{"success": true, "data": rows, "has_more": more, "total": total})
+		c.JSON(http.StatusOK, gin.H{
+			"success": true, "data": projectKnowledgeSearchContentTimes(ctx, h.kgService, rows),
+			"has_more": more, "total": total,
+		})
 		return
 	}
 
@@ -2984,10 +3017,31 @@ func (h *KnowledgeHandler) SearchKnowledge(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success":  true,
-		"data":     knowledges,
+		"data":     projectKnowledgeSearchContentTimes(ctx, h.kgService, knowledges),
 		"has_more": hasMore,
 		"total":    total,
 	})
+}
+
+type knowledgeSearchContentTimeProjector interface {
+	ProjectKnowledgeSearchContentTimes(context.Context, []*types.Knowledge) ([]*types.KnowledgeSearchResult, error)
+}
+
+// projectKnowledgeSearchContentTimes wraps final authorized filename rows in
+// a presentation DTO only when the concrete service exposes the optional
+// narrow reader. Existing stubs without it keep their exact prior response.
+func projectKnowledgeSearchContentTimes(
+	ctx context.Context, svc interfaces.KnowledgeService, rows []*types.Knowledge,
+) interface{} {
+	projector, ok := svc.(knowledgeSearchContentTimeProjector)
+	if !ok || projector == nil || len(rows) == 0 {
+		return rows
+	}
+	projected, err := projector.ProjectKnowledgeSearchContentTimes(ctx, rows)
+	if err != nil || projected == nil {
+		return rows
+	}
+	return projected
 }
 
 // MoveKnowledgeRequest defines the request for moving knowledge items

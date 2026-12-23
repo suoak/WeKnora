@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -24,6 +25,7 @@ type personalContentService interface {
 	Add(context.Context, service.PersonalContentRequest) (*types.Knowledge, error)
 	Upload(context.Context, service.PersonalUploadRequest) (*types.Knowledge, error)
 	Status(context.Context, string) (*types.Knowledge, error)
+	Delete(context.Context, service.PersonalDeleteRequest) (*service.PersonalDeleteResult, error)
 }
 
 // ConfigurePersonalContentServer creates a separate external registry. The
@@ -42,10 +44,10 @@ func ConfigurePersonalContentServer(s *PersonalServer, writer *service.PersonalC
 		server.WithRecovery(),
 		server.WithToolFilter(func(ctx context.Context, all []mcp.Tool) []mcp.Tool {
 			scope, _ := types.TenantAPIKeyScopeFromContext(ctx)
+			isolated := logger.IsolatedPersonalPayload(ctx)
 			out := []mcp.Tool{}
 			for _, t := range all {
-				if (!personalContentTool(t.Name)) ||
-					!logger.IsolatedPersonalPayload(ctx) && scope.HasCapability(types.APIKeyCapabilityAddContent) {
+				if personalContentToolVisible(t.Name, isolated, scope) {
 					out = append(out, t)
 				}
 			}
@@ -113,6 +115,27 @@ func ConfigurePersonalContentServer(s *PersonalServer, writer *service.PersonalC
 		),
 		s.observeContent(),
 	)
+	m.AddTool(
+		mcp.NewTool(
+			"delete_document",
+			mcp.WithDescription(
+				"Move one document into the recoverable recycle bin. Requires the explicit "+
+					"delete_content capability, the owner's current workspace permission and an "+
+					"operation_id unbound to another target or payload. Reuse operation_id only "+
+					"for the identical retry. Permanent deletion, restore and batch deletion are "+
+					"not available.",
+			),
+			mcp.WithString("knowledge_id", mcp.Required()),
+			mcp.WithString("operation_id",
+				mcp.Required(),
+				mcp.Description("Client operation identifier, 1-64 characters; reused only for an identical retry"),
+			),
+			mcp.WithString("reason", mcp.Description("Optional bounded reason; never returned in logs")),
+			mcp.WithDestructiveHintAnnotation(true),
+			mcp.WithReadOnlyHintAnnotation(false),
+		),
+		s.observeContent(),
+	)
 	s.externalHandler = server.NewStreamableHTTPServer(m, server.WithStateLess(true))
 	return s
 }
@@ -130,10 +153,55 @@ func (s *PersonalServer) callContent(ctx context.Context, r mcp.CallToolRequest)
 		return contentFailure(ctx, access.ErrForbidden, "tool not allowed"), nil
 	}
 	scope, ok := types.TenantAPIKeyScopeFromContext(ctx)
-	if !ok || !scope.HasCapability(types.APIKeyCapabilityAddContent) {
+	if !ok {
+		return contentFailure(ctx, access.ErrForbidden, "content capability required"), nil
+	}
+	if r.Params.Name == "delete_document" {
+		// Direct calls enforce the explicit delete grant on every invocation,
+		// independent of tools/list filtering and any add_content capability.
+		if !scope.HasCapability(types.APIKeyCapabilityDeleteContent) {
+			return contentFailure(ctx, access.ErrForbidden, "delete_content capability required"), nil
+		}
+	} else if !scope.HasCapability(types.APIKeyCapabilityAddContent) {
 		return contentFailure(ctx, access.ErrForbidden, "add_content capability required"), nil
 	}
 	switch r.Params.Name {
+	case "delete_document":
+		args := r.GetArguments()
+		if !onlyPersonalFields(args, "knowledge_id operation_id reason") {
+			return contentFailure(ctx, service.ErrPersonalContentArguments, "unexpected delete arguments"), nil
+		}
+		knowledgeID, ok := args["knowledge_id"].(string)
+		if !ok {
+			return contentFailure(ctx, service.ErrPersonalContentArguments,
+				"missing string argument: knowledge_id"), nil
+		}
+		operationID, ok := args["operation_id"].(string)
+		if !ok {
+			return contentFailure(ctx, service.ErrPersonalContentArguments,
+				"missing string argument: operation_id"), nil
+		}
+		reason := ""
+		if value, present := args["reason"]; present {
+			text, ok := value.(string)
+			if !ok || len(text) > 2048 {
+				return contentFailure(ctx, service.ErrPersonalContentArguments, "invalid reason argument"), nil
+			}
+			reason = text
+		}
+		result, err := s.content.Delete(ctx, service.PersonalDeleteRequest{
+			KnowledgeID: knowledgeID, OperationID: operationID, Reason: reason,
+		})
+		if err != nil {
+			return contentFailure(ctx, err, deleteFailureMessage(err)), nil
+		}
+		return personalJSON(ctx, map[string]any{
+			"knowledge_id": result.KnowledgeID,
+			"record_id":    result.RecordID,
+			"state":        result.State,
+			"version":      result.Version,
+			"recycled":     true,
+		})
 	case "upload_document":
 		args := r.GetArguments()
 		if !onlyPersonalFields(args, "knowledge_base_id filename content_base64 idempotency_key") {
@@ -273,10 +341,40 @@ func (s *PersonalServer) routeContent(w http.ResponseWriter, r *http.Request) bo
 
 func personalContentTool(name string) bool {
 	switch name {
-	case writableKBTool, "add_document", "upload_document", "get_document_processing_status":
+	case writableKBTool, "add_document", "upload_document", "get_document_processing_status", "delete_document":
 		return true
 	}
 	return false
+}
+
+// personalContentToolVisible applies capability filtering to the external
+// registry. Read tools are always visible; content tools require add_content,
+// delete_document requires delete_content independently, and the isolated
+// read-only marker hides every content or delete tool.
+func personalContentToolVisible(name string, isolated bool, scope types.TenantAPIKeyScope) bool {
+	if !personalContentTool(name) {
+		return true
+	}
+	if isolated {
+		return false
+	}
+	if name == "delete_document" {
+		return scope.HasCapability(types.APIKeyCapabilityDeleteContent)
+	}
+	return scope.HasCapability(types.APIKeyCapabilityAddContent)
+}
+
+func deleteFailureMessage(err error) string {
+	switch {
+	case errors.Is(err, service.ErrPersonalDeleteConflict):
+		return "operation_id already used for a different delete request"
+	case errors.Is(err, service.ErrPersonalContentArguments):
+		return "invalid delete arguments"
+	case errors.Is(err, service.ErrPersonalDeleteUnavailable):
+		return "delete lifecycle service unavailable; nothing was deleted"
+	default:
+		return "delete denied or failed; nothing was permanently removed"
+	}
 }
 
 func personalProcessingResult(ctx context.Context, row *types.Knowledge) (*mcp.CallToolResult, error) {

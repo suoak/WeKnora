@@ -13,8 +13,8 @@
             <t-icon name="close" size="12px" />
           </button>
         </span>
-        <t-tooltip v-if="!activeKbScope" content="检索本空间及共享知识库的文件名、已索引正文；暂不包含 Portal 公共及其他空间。">
-          <span class="cmdk__scope-chip"><t-icon name="layers" size="12px" />本空间及共享</span>
+        <t-tooltip v-if="!activeKbScope" content="检索所有可访问工作区、组织共享及 Portal 已发布文档的文件名与正文。">
+          <span class="cmdk__scope-chip"><t-icon name="layers" size="12px" />全部可访问文档</span>
         </t-tooltip>
         <input ref="inputRef" v-model="query" type="text" class="cmdk__input"
           :placeholder="activeKbScope ? t('commandPalette.scope.placeholder') : t('commandPalette.placeholder')"
@@ -79,8 +79,9 @@
                 <template #title>
                   <span class="cmdk-chunk-title">{{ item.file.title }}</span>
                   <span v-if="item.file.kbName" class="cmdk-chunk-kb">{{ item.file.kbName }}</span>
+                  <span v-if="item.file.workspace" class="cmdk-chunk-kb">{{ item.file.workspace }}</span>
                   <span v-if="item.file.folderPath" class="cmdk-chunk-kb">{{ item.file.folderPath }}</span>
-                  <t-tooltip :content="item.file.updatedAt || '内容更新时间未知'">
+                  <t-tooltip :content="formatSearchResultTime(item.file.updatedAt)">
                     <t-icon name="time" class="cmdk-time-info" />
                   </t-tooltip>
                 </template>
@@ -142,7 +143,10 @@
               @hover="selectItemAt($event)" />
           </ResultGroup>
 
+          <p v-if="!loading && coverageReasons.length && !partial && !searchFailures.length"
+            class="cmdk__result-note" role="status" v-text="coverageReasons.map(coverageLabel).filter(Boolean).join(' · ')" />
           <div v-if="!loading && (searchFailures.length || partial)" class="cmdk__empty" role="alert">
+            <p v-if="coverageReasons.length" v-text="coverageReasons.map(coverageLabel).filter(Boolean).join(' · ')" />
             <p>部分搜索失败，当前结果不完整，请重试。</p>
             <t-button variant="outline" size="small" @click="retrySearch">{{ t('common.retry') }}</t-button>
           </div>
@@ -181,6 +185,10 @@
     size="min(960px, 100vw)" @close="sourceTarget = null">
     <ChatReferenceSourceView :target="sourceTarget" :active="true" @unavailable="openSourceDocument" />
   </t-drawer>
+  <t-drawer v-if="webDocumentId" :visible="true" :header="t('chat.referenceSourceView')" :footer="false"
+    size="min(960px, 100vw)" @close="closeWebDocumentPreview">
+    <WebDocumentTextPreview :document-id="webDocumentId" :hit-id="webDocumentHitId" />
+  </t-drawer>
 </template>
 
 <script setup lang="ts">
@@ -194,6 +202,7 @@ import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import { useCmdkSearch, type CmdkFileGroup, type CmdkChunk, type CmdkMsgGroup } from './GlobalCommandPalette/useSearch'
 import { searchSnippet } from './GlobalCommandPalette/searchSnippet'
 import { commandModifierLabel } from '@/utils/keyboardModifier'
+import { formatKnowledgeTime } from '@/utils/knowledgeContentTime'
 import { highlightText } from './GlobalCommandPalette/useHighlight'
 import { useStartChat } from './GlobalCommandPalette/useStartChat'
 import { buildCommands, filterCommands } from './GlobalCommandPalette/commands'
@@ -205,6 +214,21 @@ import type { MessageSearchGroupItem } from '@/api/chat-history'
 import type { ReferenceSourceTarget } from '@/utils/referenceSources'
 const ChatReferenceSourceView = defineAsyncComponent(() => import('./ChatReferenceSourceView.vue'))
 const sourceTarget = ref<ReferenceSourceTarget | null>(null)
+const WebDocumentTextPreview = defineAsyncComponent(() => import('./GlobalCommandPalette/WebDocumentTextPreview.vue'))
+const webDocumentId = ref('')
+const webDocumentHitId = ref('')
+const closeWebDocumentPreview = () => {
+  webDocumentId.value = ''
+  webDocumentHitId.value = ''
+}
+const coverageLabel = (reason: string) => {
+  if (reason === 'content_time_unavailable') return '部分文档时间信息暂不可用'
+  if (reason === 'timeout') return '部分知识库超时'
+  if (reason.endsWith('_cap')) return '已达到检索上限'
+  if (['index_not_ready', 'embedding_unavailable', 'body_unavailable', 'body_type_unavailable'].includes(reason)) return '部分正文索引不可用'
+  if (['revoked_or_changed', 'document_unavailable'].includes(reason)) return '部分文档权限或内容已变更'
+  return '部分授权范围暂不可用'
+}
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
@@ -224,13 +248,14 @@ const activeKbScope = ref<{ id: string; name: string } | null>(null)
 const scopeDismissed = ref(false) // user clicked ✕, remember for this session
 
 const {
-  query, loading, hasSearched, searchFailures, retrySearch, partial, hasMoreFiles,
+  query, loading, hasSearched, searchFailures, retrySearch, partial, hasMoreFiles, coverageReasons,
   fileGroups, messageGroups, kbMatches,
   knowledgeBases,
   agentMatches, sessionMatches,
   totalChunks, totalMessages,
   clearResults,
 } = useCmdkSearch({
+  unifiedDocuments: true,
   enabled: () => open.value,
   lockedKbIds: () => (activeKbScope.value ? [activeKbScope.value.id] : []),
   agentsEnabled: () => deploymentCapabilities.isSupported('agents'),
@@ -430,6 +455,11 @@ const primaryActionForSelected = (ev?: { cmd: boolean }) => {
 const openChunk = (item: FlatChunkItem) => {
   commandPaletteStore.pushRecent(query.value)
   commandPaletteStore.closePalette()
+  if (item.file.webDocument) {
+    webDocumentId.value = item.file.knowledgeId
+    webDocumentHitId.value = item.chunk.id
+    return
+  }
   if (!item.file.kbId) return
   sourceTarget.value = {
     chunkId: item.chunk.id, knowledgeId: item.file.knowledgeId,
@@ -463,11 +493,17 @@ const openSourceDocument = () => {
 }
 
 const cmdEnterChunk = (item: FlatChunkItem) => {
+  if (item.file.webDocument) { openChunk(item); return }
   commandPaletteStore.pushRecent(query.value)
   commandPaletteStore.closePalette()
   const kbIds = item.file.kbId ? [item.file.kbId] : []
   startChat(query.value, kbIds, [item.file.knowledgeId])
 }
+
+watch([() => authStore.user?.id, () => authStore.effectiveTenantId, () => authStore.isLoggedIn], () => {
+  webDocumentId.value = ''
+  webDocumentHitId.value = ''
+}, { flush: 'sync' })
 
 const openMessage = (item: FlatMsgItem) => {
   commandPaletteStore.pushRecent(query.value)
@@ -507,6 +543,11 @@ const askAi = () => {
 }
 
 const highlight = (text: string) => highlightText(text, query.value)
+
+const formatSearchResultTime = (value?: string | null): string => {
+  const formatted = formatKnowledgeTime(value)
+  return formatted ? `更新于 ${formatted}（北京时间）` : '内容更新时间未知'
+}
 
 // ─── Keyboard navigation ───
 
@@ -673,13 +714,26 @@ const onDialogOpened = () => {
   focusInputWithRetry()
 }
 
-// Once KB list loads, backfill the scope name if we only had an id at open time.
-watch(knowledgeBases, (list) => {
-  if (activeKbScope.value && activeKbScope.value.name === activeKbScope.value.id) {
-    const match = list.find((k) => k.id === activeKbScope.value!.id)
-    if (match) activeKbScope.value = { id: match.id, name: match.name }
+// Keep the scope chip name synced as KB metadata loads or renames.
+watch([knowledgeBases, () => activeKbScope.value?.id], ([list]) => {
+  if (!activeKbScope.value) return
+  const match = list.find((k) => k.id === activeKbScope.value!.id)
+  if (match && match.name !== activeKbScope.value.name) {
+    activeKbScope.value = { id: match.id, name: match.name }
   }
 })
+
+// Switching identity or workspace invalidates any active KB scope chip and selection.
+watch(
+  [() => authStore.user?.id, () => authStore.effectiveTenantId, () => authStore.isLoggedIn],
+  () => {
+    activeKbScope.value = null
+    selectedKey.value = null
+    sourceTarget.value = null
+    settingsVisible.value = false
+  },
+  { flush: 'sync' },
+)
 
 const clearKbScope = () => {
   activeKbScope.value = null

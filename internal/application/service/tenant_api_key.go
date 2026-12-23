@@ -65,12 +65,24 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 	}
 	capabilities := types.NormalizeAPIKeyCapabilities(types.StringArray(req.Capabilities))
 	var err error
+	if scopeType != types.APIKeyScopeUserMCP {
+		for _, capability := range capabilities {
+			if types.APIKeyCapability(capability) == types.APIKeyCapabilityDeleteContent {
+				return nil, errors.New("delete_content requires a personal user_mcp key")
+			}
+		}
+	}
 	if scopeType == types.APIKeyScopeUserMCP {
 		// Personal capabilities are fixed below HTTP so every client gets the
 		// same bounded tools. Actual content writes still require live KB grants.
 		req.FullAccess = false
 		req.KnowledgeBaseIDs = nil
-		capabilities, err = normalizeUserMCPCapabilities(req.Capabilities, true)
+		// Reconnect creates a new credential from an existing revoked grant:
+		// preserve its exact capability set instead of re-adding builtin
+		// defaults. Omitted (nil) capabilities keep historical creation
+		// defaults; an explicit empty set fails validation.
+		preserveExact := req.PreserveCapabilities && req.Capabilities != nil
+		capabilities, err = normalizeUserMCPCapabilities(req.Capabilities, !preserveExact)
 		if err != nil {
 			return nil, err
 		}
@@ -105,19 +117,20 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 		ownerUserID = &v
 	}
 	key := &types.TenantAPIKey{
-		PersonalScopeMode: mode,
-		TenantID:          tenantID,
-		ScopeType:         scopeType,
-		Name:              name,
-		ClientType:        clientType,
-		KeyHash:           hashTenantAPIKey(token),
-		APIKey:            token,
-		FullAccess:        req.FullAccess,
-		KnowledgeBaseIDs:  normalizeAPIKeyIDs(req.KnowledgeBaseIDs),
-		Capabilities:      capabilities,
-		ExpiresAt:         expiresAt,
-		OwnerUserID:       ownerUserID,
-		TenantScopes:      req.TenantScopes,
+		PersonalScopeMode:    mode,
+		TenantID:             tenantID,
+		ScopeType:            scopeType,
+		Name:                 name,
+		ClientType:           clientType,
+		KeyHash:              hashTenantAPIKey(token),
+		APIKey:               token,
+		FullAccess:           req.FullAccess,
+		KnowledgeBaseIDs:     normalizeAPIKeyIDs(req.KnowledgeBaseIDs),
+		Capabilities:         capabilities,
+		PreserveCapabilities: req.PreserveCapabilities,
+		ExpiresAt:            expiresAt,
+		OwnerUserID:          ownerUserID,
+		TenantScopes:         req.TenantScopes,
 	}
 	if scopeType == types.APIKeyScopeUserMCP {
 		key.APIKey, err = recoverableUserMCPSecret(token)
@@ -287,6 +300,11 @@ func (s *tenantAPIKeyService) UpdateAPIKey(
 		return nil, errors.New("name is required")
 	}
 	capabilities := types.NormalizeAPIKeyCapabilities(types.StringArray(req.Capabilities))
+	for _, capability := range capabilities {
+		if types.APIKeyCapability(capability) == types.APIKeyCapabilityDeleteContent {
+			return nil, errors.New("delete_content requires a personal user_mcp key")
+		}
+	}
 	if !req.FullAccess && len(capabilities) == 0 {
 		return nil, errors.New("capabilities are required for scoped API keys")
 	}
@@ -392,12 +410,20 @@ func normalizeUserMCPCapabilities(in []string, useDefault bool) (types.StringArr
 	for _, capability := range normalized {
 		switch types.APIKeyCapability(capability) {
 		case types.APIKeyCapabilityRetrieve, types.APIKeyCapabilityChat, types.APIKeyCapabilityReadAgents,
-			types.APIKeyCapabilityEnterpriseRetrieve, types.APIKeyCapabilityAddContent:
+			types.APIKeyCapabilityEnterpriseRetrieve, types.APIKeyCapabilityAddContent,
+			types.APIKeyCapabilityDeleteContent:
 		default:
 			return nil, errors.New("unsupported user_mcp capability")
 		}
 	}
-	return types.WithPersonalMCPBuiltinCapabilities(normalized), nil
+	if useDefault {
+		return types.WithPersonalMCPBuiltinCapabilities(normalized), nil
+	}
+	if len(normalized) == 0 {
+		return nil, errors.New("at least one user_mcp capability is required")
+	}
+	// Updates and secret rotation must never restore a revoked capability.
+	return normalized, nil
 }
 
 func uniqueNonEmptyUserMCPCapabilities(in []string) map[string]struct{} {

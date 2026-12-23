@@ -28,19 +28,32 @@ export async function keyFixture(page: Page, noURL = false) {
       if (id === pendingID) await new Promise<void>(resolve => { release = resolve })
       data = { token: `synthetic-key-${id}` }
     } else if (path.endsWith('/scope-options')) data = options
+    else if (path.endsWith('/rotate')) {
+      const id = Number(path.split('/').at(-2))
+      mutations.push({ path, body: request.postDataJSON() })
+      const row = rows.find((item: any) => item.id === id)
+      if (row) data = { ...row, token: `synthetic-key-${id}` }
+    }
+    else if (request.method() === 'GET' && /\/mcp-api-keys\/\d+$/.test(path)) {
+      const id = Number(path.split('/').at(-1))
+      const row = rows.find(item => item.id === id)
+      data = row ? (({ token, ...rest }) => rest)(row) : undefined
+    }
     else if (request.method() === 'GET') data = rows.map(({ token, ...row }) => row)
     else {
       const body = request.postDataJSON()
       mutations.push({ path, body })
       // Build the created row from the request so tests that start with no
-      // existing rows still receive a complete personal Key response.
+      // existing rows still receive a complete personal Key response. Each
+      // successful create receives a fresh synthetic id.
+      const id = 100 + mutations.length - 1
       data = {
-        id: 100, name: body.name, client_type: body.client_type || 'generic', scope_type: 'user_mcp',
-        status: 'active', secret_available: true, token_hint: 'synthetic…100',
+        id, name: body.name, client_type: body.client_type || 'generic', scope_type: 'user_mcp',
+        status: 'active', secret_available: true, token_hint: `synthetic…${id}`,
         personal_scope_mode: body.personal_scope_mode || 'dynamic_all',
         capabilities: body.capabilities || ['retrieve', 'enterprise_retrieve', 'add_content'],
         tenant_scopes: body.tenant_scopes || [], created_at: '2026-10-01T00:00:00Z', updated_at: '',
-        token: 'synthetic-key-100',
+        token: `synthetic-key-${id}`,
       }
       rows.push(data)
     }

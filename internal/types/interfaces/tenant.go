@@ -73,9 +73,12 @@ type TenantAPIKeyCreateRequest struct {
 	FullAccess        bool
 	KnowledgeBaseIDs  []string
 	Capabilities      []string
-	ExpiresAt         *time.Time
-	OwnerUserID       string
-	TenantScopes      []types.APIKeyTenantScope
+	// PreserveCapabilities asks user_mcp creation to persist the exact set
+	// (for reconnect) instead of applying historical builtin defaults.
+	PreserveCapabilities bool
+	ExpiresAt            *time.Time
+	OwnerUserID          string
+	TenantScopes         []types.APIKeyTenantScope
 }
 
 type TenantAPIKeyCreateResult struct {

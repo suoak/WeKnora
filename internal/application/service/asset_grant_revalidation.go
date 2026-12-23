@@ -472,8 +472,11 @@ func (l *AssetResourceAccessLoader) liveIssuedCredential(
 	// that operation needs. liveCredentialFor then re-reads the row and checks
 	// its own capabilities, so a key that lost retrieve stops resolving.
 	capability := types.APIKeyCapabilityIngest
-	if assetReadOperation(op) {
+	switch {
+	case assetReadOperation(op):
 		capability = types.APIKeyCapabilityRetrieve
+	case op == types.ResourceTrash || op == types.ResourceInspectAsset:
+		capability = types.APIKeyCapabilityDeleteContent
 	}
 	return l.liveCredentialFor(ctx, op,
 		types.TenantAPIKeyScope{

@@ -5,9 +5,10 @@ import { listAgents, type CustomAgent } from '@/api/agent'
 import { listModels, type ModelConfig } from '@/api/model'
 import { listWebSearchProviders, type WebSearchProviderEntity } from '@/api/web-search-provider'
 import { isNamedSandboxBackend, listSandboxConfigs, type SandboxConfigRecord } from '@/api/system'
+import { useAuthStore } from '@/stores/auth'
 import { useOrganizationStore } from '@/stores/organization'
 import { getCurrentLanguage } from '@/utils/request'
-import { isLocalizedSnapshotUsable, shouldForceLocalizedRefetch } from './localizedResourceCache'
+import { isLocalizedSnapshotUsable } from './localizedResourceCache'
 import { createCachedResource, createKeyedSnapshotCache } from './resourceCache'
 
 type ResourceKey = 'knowledgeBases' | 'agents' | 'models' | 'webSearchProviders' | 'sandboxConfigs'
@@ -30,6 +31,12 @@ function isKbModelReady(kb: any): boolean {
  * 页面直接读这里的 ref 渲染，旧快照在新数据到达前先撑着。
  */
 export const useChatResourcesStore = defineStore('chatResources', () => {
+  const authStore = useAuthStore()
+  // Search consumers require valid, current-context snapshots; other pages may
+  // still render retained rows during background refreshes.
+  const knowledgeBasesStatus = ref({ generation: 0, valid: false, error: null as unknown })
+  const agentsStatus = ref({ generation: 0, valid: false, error: null as unknown })
+  const contextKey = () => JSON.stringify([authStore.user?.id, authStore.effectiveTenantId, authStore.isLoggedIn])
   const rawKnowledgeBases = ref<any[]>([])
   const agents = ref<CustomAgent[]>([])
   const disabledOwnAgentIds = ref<string[]>([])
@@ -43,11 +50,20 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
 
   const knowledgeBasesResource = createCachedResource(
     async () => {
-      const res: any = await listKnowledgeBases()
-      return res?.data && Array.isArray(res.data) ? (res.data as any[]) : []
+      const generation = knowledgeBasesStatus.value.generation
+      try {
+        if (!authStore.isLoggedIn) throw new Error('Authentication required')
+        const res: any = await listKnowledgeBases()
+        if (res?.success === false || !Array.isArray(res?.data)) throw new Error('Invalid knowledge base response')
+        return res.data as any[]
+      } catch (error) {
+        if (generation === knowledgeBasesStatus.value.generation) knowledgeBasesStatus.value = { generation, valid: false, error }
+        throw error
+      }
     },
     (data) => {
       rawKnowledgeBases.value = data
+      knowledgeBasesStatus.value = { ...knowledgeBasesStatus.value, valid: true, error: null }
     },
   )
 
@@ -59,24 +75,34 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
     async () => {
       const locale = getCurrentLanguage()
       agentsInflightLocale = locale
-      const res = (await listAgents()) as { data?: CustomAgent[]; disabled_own_agent_ids?: string[] }
-      return { data: res.data || [], disabled: res.disabled_own_agent_ids || [], locale }
+      const generation = agentsStatus.value.generation
+      try {
+        if (!authStore.isLoggedIn) throw new Error('Authentication required')
+        const res = (await listAgents()) as { success?: boolean; data?: CustomAgent[]; disabled_own_agent_ids?: string[] }
+        if (res?.success === false || !Array.isArray(res?.data)) throw new Error('Invalid agent response')
+        return { data: res.data, disabled: res.disabled_own_agent_ids || [], locale }
+      } catch (error) {
+        if (generation === agentsStatus.value.generation) agentsStatus.value = { generation, valid: false, error }
+        throw error
+      }
     },
     ({ data, disabled, locale }) => {
       agents.value = data
       disabledOwnAgentIds.value = disabled
       agentsLoadedLocale = locale
+      agentsStatus.value = { ...agentsStatus.value, valid: true, error: null }
     },
   )
 
   watch(
     () => getCurrentLanguage(),
     (locale) => {
-      if (agentsLoadedLocale && agentsLoadedLocale !== locale) {
-        agentsResource.invalidate()
+      if ((agentsLoadedLocale && agentsLoadedLocale !== locale) || (agentsInflightLocale && agentsInflightLocale !== locale)) {
+        invalidate('agents')
         agentsLoadedLocale = ''
       }
     },
+    { flush: 'sync' },
   )
 
   const modelsResource = createCachedResource(
@@ -148,6 +174,27 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
     }
   })
 
+  let kbPending: { generation: number; promise: Promise<void> } | null = null
+  let agentPending: { generation: number; promise: Promise<void> } | null = null
+  function ensureOwnKnowledgeBases(force: boolean) {
+    const generation = knowledgeBasesStatus.value.generation
+    if (!force && kbPending?.generation === generation) return kbPending.promise
+    const promise = knowledgeBasesResource.ensure(force)
+    const pending = { generation, promise }
+    kbPending = pending
+    void promise.finally(() => { if (kbPending === pending) kbPending = null }).catch(() => {})
+    return promise
+  }
+  function ensureOwnAgents(force: boolean) {
+    const generation = agentsStatus.value.generation
+    if (!force && agentPending?.generation === generation) return agentPending.promise
+    const promise = agentsResource.ensure(force)
+    const pending = { generation, promise }
+    agentPending = pending
+    void promise.finally(() => { if (agentPending === pending) agentPending = null }).catch(() => {})
+    return promise
+  }
+
   /** 是否已有快照（区别于「是否新鲜」：本 store 不再有新鲜度窗口）。 */
   function isLoaded(key: ResourceKey): boolean {
     if (key === 'agents') {
@@ -180,11 +227,13 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
   // 共享列表失败时保留上一次快照，由页面自己决定要不要单独强刷。
   const swallow = (p: Promise<unknown>) => p.catch(() => undefined)
 
-  async function ensureKnowledgeBases(force = false): Promise<void> {
+  async function ensureKnowledgeBases(force = false, requireShared = false): Promise<void> {
+    if (!authStore.isLoggedIn) throw new Error('Authentication required')
     const orgStore = useOrganizationStore()
+    const shared = orgStore.fetchSharedKnowledgeBases({ force, strict: requireShared })
     await Promise.all([
-      knowledgeBasesResource.ensure(force),
-      swallow(orgStore.fetchSharedKnowledgeBases({ force })),
+      ensureOwnKnowledgeBases(force),
+      requireShared ? shared : swallow(shared),
     ])
   }
 
@@ -213,16 +262,13 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
     return { data: agents.value, disabled_own_agent_ids: disabledOwnAgentIds.value }
   }
 
-  async function ensureAgents(force = false): Promise<void> {
+  async function ensureAgents(force = false, requireShared = false): Promise<void> {
     const orgStore = useOrganizationStore()
-    const locale = getCurrentLanguage()
-    // 飞行中的请求是用另一种语言发起的：不能复用它，排在它后面再发一次。
-    const mustForce =
-      force ||
-      shouldForceLocalizedRefetch(agentsResource.hasInFlightRequest(), agentsInflightLocale, locale)
+    if (!authStore.isLoggedIn) throw new Error('Authentication required')
+    const shared = orgStore.fetchSharedAgents({ force, strict: requireShared })
     await Promise.all([
-      agentsResource.ensure(mustForce),
-      swallow(orgStore.fetchSharedAgents({ force })),
+      ensureOwnAgents(force),
+      requireShared ? shared : swallow(shared),
     ])
   }
 
@@ -280,6 +326,8 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
   }
 
   function invalidate(...keys: ResourceKey[]) {
+    if (!keys.length || keys.includes('knowledgeBases')) knowledgeBasesStatus.value = { generation: knowledgeBasesStatus.value.generation + 1, valid: false, error: null }
+    if (!keys.length || keys.includes('agents')) agentsStatus.value = { generation: agentsStatus.value.generation + 1, valid: false, error: null }
     if (keys.length === 0) {
       ;(Object.keys(resources) as ResourceKey[]).forEach((k) => resources[k].invalidate())
       rawKnowledgeBases.value = []
@@ -302,11 +350,21 @@ export const useChatResourcesStore = defineStore('chatResources', () => {
     }
     if (keys.includes('agents')) {
       agentsLoadedLocale = ''
+      agentsInflightLocale = ''
     }
   }
 
+  watch(contextKey, () => {
+    invalidate('knowledgeBases', 'agents')
+    rawKnowledgeBases.value = []
+    agents.value = []
+    disabledOwnAgentIds.value = []
+  }, { flush: 'sync' })
+
   return {
     sandboxConfigsError,
+    knowledgeBasesStatus,
+    agentsStatus,
     rawKnowledgeBases,
     validKnowledgeBases,
     agents,

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { apiErrorMessage, isTenantRequiredError, isUnifiedPersonalKey, personalCreateEligibility, personalKnowledgeRangePayload, personalPrivateScopeUpdate, personalScopeLoadMessage, PERSONAL_NO_WORKSPACE_MESSAGE } from './personalMcpPresentation.ts'
+import { apiErrorMessage, isTenantRequiredError, isUnifiedPersonalKey, personalCreateEligibility, personalEditedCapabilities, personalHasDeleteContent, personalKnowledgeRangePayload, personalPrivateScopeUpdate, personalScopeLoadMessage, PERSONAL_NO_WORKSPACE_MESSAGE } from './personalMcpPresentation.ts'
 import type { MCPScopeOption, MCPTenantScope } from '../../api/mcpAccessKeys'
 
 test('client name never upgrades a legacy or machine credential', () => {
@@ -140,4 +140,34 @@ test('personal creation uses live loaded scopes rather than cached user home ten
 test('request error typing supports raw nested backend error without changing UI primitives', () => {
   const view = readFileSync(new URL('./MCPAccessKeys.vue', import.meta.url), 'utf8')
   assert.doesNotMatch(view, /instanceof Error \? error\.message/)
+})
+
+test('delete_content is an explicit opt-in checkbox that never backfills legacy or add-only keys', () => {
+  const view = readFileSync(new URL('./MCPAccessKeys.vue', import.meta.url), 'utf8')
+  const presentation = readFileSync(new URL('./personalMcpPresentation.ts', import.meta.url), 'utf8')
+  // Legacy and add-only capabilities keep their exact sets without delete_content.
+  assert.deepEqual(personalEditedCapabilities(['retrieve', 'add_content'], false), ['retrieve', 'add_content'])
+  assert.deepEqual(personalEditedCapabilities(['retrieve', 'enterprise_retrieve'], false), ['retrieve', 'enterprise_retrieve'])
+  assert.equal(personalHasDeleteContent(['retrieve', 'add_content']), false)
+  assert.equal(personalHasDeleteContent(['retrieve', 'delete_content']), true)
+  // The explicit delete checkbox round-trips without adding add_content when absent.
+  assert.deepEqual(personalEditedCapabilities(['retrieve', 'add_content'], true), ['retrieve', 'add_content', 'delete_content'])
+  assert.deepEqual(personalEditedCapabilities(['retrieve', 'delete_content'], true), ['retrieve', 'delete_content'])
+  // Removing the checkbox returns to the original add-only set.
+  assert.deepEqual(personalEditedCapabilities(['retrieve', 'add_content', 'delete_content'], false), ['retrieve', 'add_content'])
+  assert.deepEqual(personalEditedCapabilities(['retrieve', 'delete_content'], false), ['retrieve'])
+  assert.deepEqual(personalEditedCapabilities(['delete_content'], false), [])
+  assert.deepEqual(personalEditedCapabilities(['retrieve', 'enterprise_retrieve', 'chat', 'read_agents', 'delete_content'], false), ['retrieve', 'enterprise_retrieve', 'chat', 'read_agents'])
+  assert.deepEqual(personalEditedCapabilities(undefined, false), [])
+  // An explicit empty edit is rejected with the existing UI validation, not defaulted.
+  assert.match(view, /const error = validation\(0\) \|\| validation\(3\) \|\| validation\(4\)/)
+  // Fresh creation defaults to unchecked; the capability label is distinct.
+  assert.match(view, /capabilities = ref<MCPCapability\[\]>\(\['retrieve', 'chat', 'add_content'\]\)/)
+  assert.match(view, /capabilities\.value = \['retrieve', 'enterprise_retrieve', 'add_content'\]/)
+  assert.doesNotMatch(view, /capabilities\.value = \[[^\]]*delete_content/)
+  assert.match(view, /PERSONAL_DELETE_CAPABILITY_LABEL/)
+  assert.match(presentation, /PERSONAL_DELETE_CAPABILITY_LABEL = '删除文档（移入回收站）'/)
+  // Client labels/hints are not server authorization: rotation never adds the scope.
+  const lifecycle = readFileSync(new URL('./mcpAccessLifecycle.ts', import.meta.url), 'utf8')
+  assert.match(lifecycle, /capabilities: Array\.isArray\(credential\.capabilities\) \? \[\.\.\.credential\.capabilities\] : \[\]/)
 })

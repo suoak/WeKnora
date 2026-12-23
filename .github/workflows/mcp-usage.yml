@@ -72,4 +72,12 @@ jobs:
       - name: Verify exact vector ranking and live source restrictions
         run: >-
           go test -race -count=1 -timeout=5m -v ./internal/application/repository/retriever/postgres
-          -run '^TestPortalSQLDimensionAndCanonicalEquivalencePostgres$'
+          -run '^TestPortalSQLDimensionAndCanonicalEquivalencePostgres$|^TestWebText'
+      - name: Verify Wiki first-add and recovery fixtures against PostgreSQL
+        env:
+          FEISHU_SYNC_SAFETY_ENABLED: "false"
+          SYNC_EXECUTION_POSTGRES_DSN: postgres://postgres:synthetic-mcp-concurrency@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+          REQUIRE_SYNC_EXECUTION_POSTGRES: "1"
+        run: |
+          go test -race -tags sqlite_fts5 -json -count=1 -timeout=3m ./internal/application/service -run '^(TestMVPFirstAddMustPreserveConcurrentManualEdit|TestMVPFirstAddModelEditErrorReturnsWithoutHang|TestFeishuPersonalRecoveryCommitAuthorizationPostgres|TestMVPWikiIndexAuthoringProtectionPostgres|TestMVPWikiIndexHumanEditDuringGenerationPostgres|TestMVPWikiMetaLinkDependenciesPostgres|TestMVPWikiFirstAddFreshRegenerationAndIdempotentContributionPostgres)$' | tee "$RUNNER_TEMP/knowhub-wiki-fixtures.jsonl"
+          python3 -c 'import json, os; e=[json.loads(l) for l in open(os.environ["RUNNER_TEMP"]+"/knowhub-wiki-fixtures.jsonl") if l.startswith("{")]; p={x.get("Test") for x in e if x.get("Action")=="pass"}; required={"TestMVPFirstAddMustPreserveConcurrentManualEdit","TestMVPFirstAddModelEditErrorReturnsWithoutHang","TestFeishuPersonalRecoveryCommitAuthorizationPostgres/app_changed","TestMVPWikiIndexAuthoringProtectionPostgres/pipeline","TestMVPWikiIndexHumanEditDuringGenerationPostgres","TestMVPWikiMetaLinkDependenciesPostgres/meta_source_refs","TestMVPWikiMetaLinkDependenciesPostgres/automatic_link_body","TestMVPWikiMetaLinkDependenciesPostgres/manual_body","TestMVPWikiFirstAddFreshRegenerationAndIdempotentContributionPostgres"}; assert required <= p, sorted(required-p); assert not any(x.get("Action")=="fail" for x in e)'

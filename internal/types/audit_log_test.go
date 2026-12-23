@@ -237,3 +237,19 @@ func TestAuditAction_Phase3WireValues(t *testing.T) {
 		assert.Equal(t, c.wire, string(c.constant))
 	}
 }
+
+func TestAuditActionPersonalKBRecoveryWireValues(t *testing.T) {
+	cases := []struct {
+		constant AuditAction
+		wire     string
+	}{
+		{AuditActionKBTrashed, "kb.trashed"},
+		{AuditActionKBRestoring, "kb.restoring"},
+		{AuditActionKBRestored, "kb.restored"},
+	}
+	for _, c := range cases {
+		area, event, ok := strings.Cut(string(c.constant), ".")
+		assert.True(t, ok && area != "" && event != "")
+		assert.Equal(t, c.wire, string(c.constant))
+	}
+}

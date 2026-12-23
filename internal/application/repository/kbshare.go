@@ -16,12 +16,32 @@ var (
 
 // kbShareRepository implements KBShareRepository interface
 type kbShareRepository struct {
-	db *gorm.DB
+	db               *gorm.DB
+	contentClocks    bool
+	contentDocuments bool
+	contentEntries   bool
 }
 
 // NewKBShareRepository creates a new knowledge base share repository
 func NewKBShareRepository(db *gorm.DB) interfaces.KBShareRepository {
-	return &kbShareRepository{db: db}
+	clocks, documents, entries := detectContentClockFlags(db)
+	return &kbShareRepository{
+		db:               db,
+		contentClocks:    clocks,
+		contentDocuments: documents,
+		contentEntries:   entries,
+	}
+}
+
+// knowledgeBasePreload projects the same authorized content clock metadata as
+// ordinary KB reads while the preload query still runs on the one batch of
+// shared KB IDs. KnowledgeBase.AfterFind retains private/source and
+// metadata-only suppression.
+func (r *kbShareRepository) knowledgeBasePreload(db *gorm.DB) *gorm.DB {
+	if projection, ok := contentClockProjection(r.contentClocks, r.contentDocuments, r.contentEntries); ok {
+		return db.Select(projection)
+	}
+	return db
 }
 
 // Create creates a new share record
@@ -132,7 +152,7 @@ func (r *kbShareRepository) ListByOrganization(ctx context.Context, orgID string
 	err := r.db.WithContext(ctx).
 		Joins("JOIN knowledge_bases ON knowledge_bases.id = kb_shares.knowledge_base_id AND knowledge_bases.deleted_at IS NULL").
 		Joins(kbShareSourceMemberJoin).
-		Preload("KnowledgeBase").
+		Preload("KnowledgeBase", r.knowledgeBasePreload).
 		Preload("Organization").
 		Where("kb_shares.organization_id = ? AND kb_shares.deleted_at IS NULL", orgID).
 		Order("kb_shares.created_at DESC").
@@ -153,7 +173,7 @@ func (r *kbShareRepository) ListByOrganizations(ctx context.Context, orgIDs []st
 	err := r.db.WithContext(ctx).
 		Joins("JOIN knowledge_bases ON knowledge_bases.id = kb_shares.knowledge_base_id AND knowledge_bases.deleted_at IS NULL").
 		Joins(kbShareSourceMemberJoin).
-		Preload("KnowledgeBase").
+		Preload("KnowledgeBase", r.knowledgeBasePreload).
 		Preload("Organization").
 		Where("kb_shares.organization_id IN ? AND kb_shares.deleted_at IS NULL", orgIDs).
 		Order("kb_shares.created_at DESC").
@@ -173,7 +193,7 @@ func (r *kbShareRepository) ListSharedKBsForTenant(ctx context.Context, tenantID
 	err := r.db.WithContext(ctx).
 		Joins("JOIN knowledge_bases ON knowledge_bases.id = kb_shares.knowledge_base_id AND knowledge_bases.deleted_at IS NULL").
 		Joins(kbShareSourceMemberJoin).
-		Preload("KnowledgeBase").
+		Preload("KnowledgeBase", r.knowledgeBasePreload).
 		Preload("Organization").
 		Joins("JOIN organization_tenant_members otm ON otm.organization_id = kb_shares.organization_id").
 		Joins("JOIN organizations ON organizations.id = kb_shares.organization_id AND organizations.deleted_at IS NULL").
