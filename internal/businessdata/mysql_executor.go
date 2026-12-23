@@ -220,8 +220,11 @@ func (p *MySQLSessionProvider) Open(
 		}
 		_ = sess.Close()
 		return nil, &SessionOpenError{
-			Phase:      "setup",
-			Thread:     ThreadIdentity{ConnectionID: sess.connID, SourceGeneration: endpoint.Generation},
+			Phase: "setup",
+			Thread: ThreadIdentity{
+				ConnectionID: sess.connID, SourceGeneration: endpoint.Generation,
+				ServerUUID: sess.serverUUID,
+			},
 			Dispatched: true,
 			Holder:     sess,
 			Code:       code,
@@ -232,8 +235,11 @@ func (p *MySQLSessionProvider) Open(
 		p.mu.Unlock()
 		_ = sess.Close()
 		return nil, &SessionOpenError{
-			Phase:      "provider",
-			Thread:     ThreadIdentity{ConnectionID: sess.connID, SourceGeneration: endpoint.Generation},
+			Phase: "provider",
+			Thread: ThreadIdentity{
+				ConnectionID: sess.connID, SourceGeneration: endpoint.Generation,
+				ServerUUID: sess.serverUUID,
+			},
 			Dispatched: true,
 			Holder:     sess,
 			Code:       CodeSourceUnavailable,
@@ -423,6 +429,7 @@ type mysqlExecSession struct {
 	endpoint        SourceEndpoint
 	serverTimeoutMS int
 	connID          int64
+	serverUUID      string
 	tx              driver.Tx
 	currentRows     *driverRowsSource
 	lastCtx         context.Context
@@ -496,11 +503,11 @@ func (s *mysqlExecSession) setup(ctx context.Context) error {
 		}
 	}
 	rows, err := queryer.QueryContext(ctx,
-		"SELECT @@session.transaction_read_only, @@session.max_execution_time, CONNECTION_ID()", nil)
+		"SELECT @@session.transaction_read_only, @@session.max_execution_time, CONNECTION_ID(), @@server_uuid", nil)
 	if err != nil {
 		return classifySetupError(ctx, err)
 	}
-	dest := make([]driver.Value, 3)
+	dest := make([]driver.Value, 4)
 	nextErr := rows.Next(dest)
 	_ = rows.Close()
 	if nextErr != nil {
@@ -509,10 +516,13 @@ func (s *mysqlExecSession) setup(ctx context.Context) error {
 	readOnly, ok1 := driverInt64(dest[0])
 	maxExec, ok2 := driverInt64(dest[1])
 	connID, ok3 := driverInt64(dest[2])
-	if !ok1 || !ok2 || !ok3 || readOnly != 1 || maxExec != int64(s.serverTimeoutMS) || connID <= 0 {
+	uuid, ok4 := driverStringValue(dest[3])
+	if !ok1 || !ok2 || !ok3 || !ok4 || readOnly != 1 ||
+		maxExec != int64(s.serverTimeoutMS) || connID <= 0 || uuid == "" || len(uuid) > 128 {
 		return codeError(CodeSourceUnavailable)
 	}
 	s.connID = connID
+	s.serverUUID = uuid
 	beginner, ok := s.pooled.conn.(driver.ConnBeginTx)
 	if !ok {
 		return codeError(CodeSourceUnavailable)
@@ -771,6 +781,11 @@ func (s *mysqlExecSession) Query(ctx context.Context, sqlText string, args []any
 }
 
 func (s *mysqlExecSession) ConnectionID() int64 { return s.connID }
+
+// ExecutionServerUUID returns the server UUID read on this execution
+// connection during setup. It is the actual server that ran the connection's
+// statements, not a catalog guess.
+func (s *mysqlExecSession) ExecutionServerUUID() string { return s.serverUUID }
 
 // Close fences the transport: it closes the current row stream, marks the
 // session broken and closes the underlying network connection immediately so

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"io"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -107,6 +108,15 @@ func (s *combinedHookSession) Query(ctx context.Context, sqlText string, args []
 	return s.ExecSession.Query(ctx, sqlText, args)
 }
 
+// ExecutionServerUUID forwards the real execution connection's server UUID so
+// the PGExecutor compares the actual execution identity, not a catalog guess.
+func (s *combinedHookSession) ExecutionServerUUID() string {
+	if ident, ok := s.ExecSession.(ExecutionServerIdentity); ok {
+		return ident.ExecutionServerUUID()
+	}
+	return ""
+}
+
 func (s *combinedHookSession) Release() error {
 	if rel, ok := s.ExecSession.(permitReleaser); ok {
 		return rel.Release()
@@ -185,24 +195,36 @@ func combinedThreadExists(admin *synthAdmin, connID int64) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
-	if err := rows.Next(dest); err != nil {
-		return false, nil
+	nextErr := rows.Next(dest)
+	closeErr := rows.Close()
+	if nextErr != nil {
+		if errors.Is(nextErr, io.EOF) {
+			return false, closeErr
+		}
+		return false, nextErr
 	}
-	return true, nil
+	return true, closeErr
 }
 
-func combinedWaitThreadGone(admin *synthAdmin, connID int64) bool {
+func combinedWaitThreadGone(t *testing.T, admin *synthAdmin, connID int64) {
+	t.Helper()
 	deadline := time.Now().Add(2 * time.Second)
+	var lastErr error
 	for time.Now().Before(deadline) {
 		exists, err := combinedThreadExists(admin, connID)
-		if err == nil && !exists {
-			return true
+		if err != nil {
+			lastErr = err
+		} else if !exists {
+			return
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	return false
+	if lastErr != nil {
+		t.Fatalf("killed synthetic MySQL thread %d disappearance query failed: %s",
+			connID, errCodeOnly(lastErr))
+	}
+	t.Fatalf("killed synthetic MySQL thread %d still present in PROCESSLIST", connID)
 }
 
 func combinedSeedPGFieldGrants(t *testing.T, f *pgFixture) {
@@ -696,9 +718,7 @@ func combinedPausedKill(t *testing.T, fx *combinedExecFixture, req PGExecuteRequ
 		t.Fatalf("synthetic read-only KILL failed: %s", errCodeOnly(kerr))
 	}
 	closePooledConn(killer)
-	if !combinedWaitThreadGone(fx.admin, connID) {
-		t.Fatalf("killed synthetic MySQL thread %d did not disappear", connID)
-	}
+	combinedWaitThreadGone(t, fx.admin, connID)
 	gate.releaseNow()
 	<-done
 	if res != nil {

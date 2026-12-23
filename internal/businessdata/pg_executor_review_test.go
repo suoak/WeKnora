@@ -9,6 +9,15 @@ import (
 // Embedding only ExecSession deliberately hides the receipt capability.
 type pgSessionWithoutReceipt struct{ ExecSession }
 
+// ExecutionServerUUID keeps the wrapped session's real execution identity
+// visible so this test still reaches the receipt-capability refusal.
+func (s *pgSessionWithoutReceipt) ExecutionServerUUID() string {
+	if ident, ok := s.ExecSession.(ExecutionServerIdentity); ok {
+		return ident.ExecutionServerUUID()
+	}
+	return ""
+}
+
 func TestPG8ExecutorUnsupportedReceiptRefusesBeforeSQL(t *testing.T) {
 	f, exec, provider, observer := newPGExecutorFixture(t)
 	provider.override = &pgSessionWithoutReceipt{ExecSession: &provider.session}
@@ -301,7 +310,8 @@ FROM business_data_query_leases WHERE query_id=$1`, req.Inv.QueryID()).
 			}
 			if phase != "quarantined" || terminal.Valid || evidence != "" ||
 				intent.Valid || started.Valid || boundUUID != "" {
-				t.Fatalf("mismatch lease not quarantined: phase=%s terminal=%v evidence=%q intent=%v started=%v bound=%q",
+				t.Fatalf("mismatch lease not quarantined: phase=%s terminal=%v evidence=%q "+
+					"intent=%v started=%v bound=%q",
 					phase, terminal.Valid, evidence, intent.Valid, started.Valid, boundUUID)
 			}
 			if status := pgAuditStatus(t, f, req.Inv.QueryID()); status != "source_error" {

@@ -223,6 +223,10 @@ WHERE query_id = $1 AND holder_instance = $2 AND holder_boot = $3
   AND attempt_token = $4 AND revision = $5
   AND source_id = $9 AND phase = 'executing' AND terminal_at IS NULL
   AND dispatch_intent_at IS NULL
+  AND EXISTS (
+    SELECT 1 FROM business_data_sources s
+    WHERE s.source_id = $9 AND s.server_uuid = $7
+  )
 RETURNING revision`,
 				lease.queryID, lease.instance, lease.boot, lease.token, lease.revision,
 				generation, serverUUID, threadID, sourceID).Scan(&newRevision)

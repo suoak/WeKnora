@@ -137,6 +137,18 @@ jobs:
         run: |
           set -euo pipefail
           go test -race -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGMySQLCombined' 2>&1 | tee combined-race-test.log
+          for name in TestPGMySQLCombinedExecutorDefaultOffWiringFailsClosed \
+            TestPGMySQLCombinedExecutorSuccessAndQuota \
+            TestPGMySQLCombinedExecutorFinalizeRevocation \
+            TestPGMySQLCombinedExecutorQuotaConcurrency \
+            TestPGMySQLCombinedExecutorConfirmedTermination \
+            TestPGMySQLCombinedExecutorUnknownQuarantine; do
+            grep -q -- "--- PASS: $name " combined-race-test.log
+            if grep -q -- "--- SKIP: $name " combined-race-test.log; then
+              echo "required race test skipped: $name"
+              exit 1
+            fi
+          done
 
       - name: Preserve combined E2E evidence
         if: always()

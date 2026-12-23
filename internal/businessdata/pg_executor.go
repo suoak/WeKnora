@@ -307,6 +307,9 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	thread := ThreadIdentity{SourceGeneration: endpoint.Generation}
 	if usableSession(sess) {
 		thread.ConnectionID = sess.ConnectionID()
+		if ident, ok := sess.(ExecutionServerIdentity); ok {
+			thread.ServerUUID = ident.ExecutionServerUUID()
+		}
 	}
 	if thread.ConnectionID <= 0 {
 		return x.terminateAndFail(
@@ -314,16 +317,19 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			endpoint, sess, &thread, CodeSourceUnavailable)
 	}
 
-	// Bind the opened session's server identity to the lease before any
-	// dispatch. Failure queued here quarantines conservatively.
+	// Require the execution connection's actual server UUID to match the
+	// authoritative PG source row before any dispatch. Missing identity or a
+	// split-backend mismatch quarantines conservatively and retains quota.
 	serverUUID := x.serverUUIDFor(attemptCtx, snapshot.SourceID)
-	if serverUUID == "" {
+	if serverUUID == "" || thread.ServerUUID == "" || thread.ServerUUID != serverUUID {
 		return x.terminateAndFail(
 			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, &thread, CodeSourceUnavailable)
 	}
+	// Bind the actual execution (server UUID, thread ID) pair into the lease
+	// before any dispatch; the observer's later observation must match it.
 	bound, berr := x.Control.BindThreadIdentity(attemptCtx, *lease, snapshot.SourceID,
-		endpoint.Generation, serverUUID, thread.ConnectionID)
+		endpoint.Generation, thread.ServerUUID, thread.ConnectionID)
 	if berr != nil {
 		return x.terminateAndFail(
 			attemptCtx, attemptHandle, lease, &cand,
@@ -741,11 +747,14 @@ func (x *PGExecutor) driveTermination(
 		x.quarantine(ctx, lease, cand, CodeSourceUnavailable)
 		return false
 	}
-	// Build bound evidence. The server_uuid must match the source record.
+	// Build bound evidence. The observer must have observed the exact
+	// execution (server UUID, thread ID) pair bound into the lease, and that
+	// server must still match the authoritative source record.
 	serverUUID := x.serverUUIDFor(ctx, endpoint.SourceID)
-	if serverUUID == "" || obs.ServerUUID == "" || obs.SourceID != endpoint.SourceID ||
+	if serverUUID == "" || thread.ServerUUID == "" || thread.ServerUUID != serverUUID ||
+		obs.ServerUUID == "" || obs.SourceID != endpoint.SourceID ||
 		obs.SourceGeneration != endpoint.Generation || obs.ThreadID != thread.ConnectionID ||
-		obs.ServerUUID != serverUUID || obs.Method != ObserverProcesslist {
+		obs.ServerUUID != thread.ServerUUID || obs.Method != ObserverProcesslist {
 		x.quarantine(ctx, lease, cand, CodeSourceUnavailable)
 		return false
 	}
