@@ -237,6 +237,14 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 			}
 			return replayed, true, nil
 		}
+		if len(previous) > 0 {
+			replayed, _, err := replay(previous)
+			if err != nil {
+				return err
+			}
+			results = replayed
+			return nil
+		}
 		managed, err := repository.ManagedFeishuTrashSelection(tx, ids)
 		if err != nil {
 			return err
@@ -259,23 +267,23 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 			if err := lockAssetCredential(ctx, tx, keyScope, refs); err != nil {
 				return err
 			}
-			// Two concurrent keyed requests with one operation_id can both
-			// observe an empty pre-lock lookup; the second acquires the KB and
-			// credential row locks above only after the first commits. Re-read
-			// the operation under those locks and replay it before authorizing
-			// a fresh trash on the now-trashed document.
-			if err := tx.Where("operation_id=? AND actor_id=?", operation,
-				types.CallerFromContext(ctx).UserID).Order("knowledge_id").Find(&previous).Error; err != nil {
-				return err
+		}
+		// Two concurrent requests with one operation_id can both observe an
+		// empty pre-lock lookup; the second acquires the KB and credential row
+		// locks above only after the first commits. Re-read the operation under
+		// those locks and replay it before authorizing a fresh trash on the
+		// now-trashed document.
+		if err := tx.Where("operation_id=? AND actor_id=?", operation,
+			types.CallerFromContext(ctx).UserID).Order("knowledge_id").Find(&previous).Error; err != nil {
+			return err
+		}
+		if len(previous) > 0 {
+			replayed, _, replayErr := replay(previous)
+			if replayErr != nil {
+				return replayErr
 			}
-			if len(previous) > 0 {
-				replayed, _, replayErr := replay(previous)
-				if replayErr != nil {
-					return replayErr
-				}
-				results = replayed
-				return nil
-			}
+			results = replayed
+			return nil
 		}
 		if managed {
 			if err := repository.LockManagedFeishuTrashLocalStorage(tx, ids); err != nil {
