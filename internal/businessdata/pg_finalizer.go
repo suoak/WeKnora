@@ -20,11 +20,16 @@ var errOutboxConflict = errors.New("outbox projection conflict")
 type AttemptStage string
 
 const (
-	StageStarted    AttemptStage = "started"
-	StageCompile    AttemptStage = "compile"
-	StageAdmitted   AttemptStage = "admitted"
+	// StageStarted is the stage before decode/validation.
+	StageStarted AttemptStage = "started"
+	// StageCompile is the pure decode/authorize/compile stage.
+	StageCompile AttemptStage = "compile"
+	// StageAdmitted is after AdmitExecution committed a lease.
+	StageAdmitted AttemptStage = "admitted"
+	// StageDispatched is after MarkDispatchIntent committed.
 	StageDispatched AttemptStage = "dispatched"
-	StageEncoded    AttemptStage = "encoded"
+	// StageEncoded is after candidate RPC encoding.
+	StageEncoded AttemptStage = "encoded"
 )
 
 // ResultMeta carries the bounded numeric result metadata persisted for a
@@ -41,7 +46,10 @@ type ResultMeta struct {
 type LeaseDisposition string
 
 const (
-	LeaseDispositionTerminal    LeaseDisposition = "terminal"
+	// LeaseDispositionTerminal requests terminal lease disposition when safe.
+	LeaseDispositionTerminal LeaseDisposition = "terminal"
+	// LeaseDispositionQuarantined requests quarantined disposition retaining
+	// capacity.
 	LeaseDispositionQuarantined LeaseDisposition = "quarantined"
 )
 
@@ -363,7 +371,7 @@ func (a *PGBeginAdmission) finalizeDecision(
 	ctx context.Context,
 	tx *sql.Tx,
 	inv *VerifiedInvocation,
-	lease *LeaseHandle,
+	_ *LeaseHandle,
 	cand FinalizationCandidate,
 ) (Code, string, []byte, error) {
 	// 1. owner user FOR SHARE.
@@ -532,7 +540,7 @@ WHERE source_id = $1 AND user_id = $2 AND table_id = $3 FOR SHARE`,
 	refs := append([]Reference(nil), cand.References...)
 	sort.Slice(refs, func(i, j int) bool { return refs[i].CanonicalKey() < refs[j].CanonicalKey() })
 	for _, ref := range refs {
-		if err := validateReferenceGrant(ctx, tx, grantID, src.SourceID, cand.TableID, ref); err != nil {
+		if err := validateReferenceGrant(ctx, tx, grantID, cand.TableID, ref); err != nil {
 			if CodeOf(err) == CodePermissionDenied {
 				return true, nil
 			}

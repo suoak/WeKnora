@@ -46,7 +46,7 @@ func pgResetSchema(t *testing.T, dsn string) {
 	if err != nil {
 		t.Fatalf("open admin: %v", err)
 	}
-	defer admin.Close()
+	t.Cleanup(func() { _ = admin.Close() })
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// Drop everything in public schema for a clean slate.

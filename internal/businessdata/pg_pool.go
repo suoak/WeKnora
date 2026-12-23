@@ -235,7 +235,7 @@ func (p *PGPools) runBoundedTx(
 	queryID string,
 	fn pgTxFunc,
 ) error {
-	txDeadline, remaining, ok := p.txPlan(deadline)
+	txDeadline, _, ok := p.txPlan(deadline)
 	if !ok {
 		return codeError(CodeCoordinatorUnavailable)
 	}
@@ -247,7 +247,7 @@ func (p *PGPools) runBoundedTx(
 	}
 	// Recompute remaining after BEGIN; both values are positive bounded
 	// integers in milliseconds (never 0, never interpolated from text).
-	remaining = deadline.Sub(p.now())
+	remaining := deadline.Sub(p.now())
 	if remaining < time.Millisecond {
 		_ = tx.Rollback()
 		return codeError(CodeCoordinatorUnavailable)
@@ -331,19 +331,4 @@ func classifyPGError(err error) error {
 		return codeError(CodeCanceled)
 	}
 	return codeError(CodeCoordinatorUnavailable)
-}
-
-// sqlPlaceholders builds "$start,$start+1,..." for n arguments.
-func sqlPlaceholders(start, n int) string {
-	if n <= 0 {
-		return ""
-	}
-	var b strings.Builder
-	for i := 0; i < n; i++ {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(strconv.Itoa(start + i))
-	}
-	return b.String()
 }

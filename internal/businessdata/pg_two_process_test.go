@@ -58,7 +58,7 @@ func TestPGHelperProcess(t *testing.T) {
 		fmt.Println("RESULT:POOL_ERROR")
 		return
 	}
-	defer pools.Close()
+	defer func() { _ = pools.Close() }()
 	control, err := NewPGBeginAdmission(pools, "instance-helper", nil, nil)
 	if err != nil {
 		fmt.Println("RESULT:CONTROL_ERROR")

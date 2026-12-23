@@ -27,7 +27,10 @@ type AdmissionInput struct {
 type DispatchState string
 
 const (
-	DispatchNotSent      DispatchState = "not_sent"
+	// DispatchNotSent means no dispatch intent has been recorded for the lease.
+	DispatchNotSent DispatchState = "not_sent"
+	// DispatchPossiblySent means MarkDispatchIntent committed and the holder may
+	// already have sent SQL.
 	DispatchPossiblySent DispatchState = "possibly_sent"
 )
 
@@ -45,32 +48,6 @@ type BusinessSQLSendProof struct {
 // proof is bound to the lease's query identifier.
 func IssueBusinessSQLSendProof(lease LeaseHandle) BusinessSQLSendProof {
 	return BusinessSQLSendProof{issued: lease.valid(), queryID: lease.queryID}
-}
-
-type leaseRow struct {
-	queryID          string
-	namespace        string
-	userID           string
-	sourceID         string
-	sourceGeneration int64
-	serverUUID       string
-	threadID         sql.NullInt64
-	holderInstance   string
-	holderBoot       string
-	attemptToken     string
-	revision         int64
-	phase            string
-	dispatchState    string
-	dispatchIntentAt sql.NullTime
-	sqlStartedAt     sql.NullTime
-	deadline         time.Time
-	expiresAt        time.Time
-	terminalAt       sql.NullTime
-	confirmedAt      sql.NullTime
-	evidenceID       string
-	evidence         sql.NullString
-	quarantinedAt    sql.NullTime
-	quarantineReason string
 }
 
 // AdmitExecution performs the one bounded READ COMMITTED admission
@@ -205,7 +182,7 @@ WHERE source_id = $1 AND user_id = $2 AND table_id = $3 FOR SHARE`,
 				return codeError(CodePermissionDenied)
 			}
 			for _, ref := range refs {
-				if err := validateReferenceGrant(txCtx, tx, grantID, in.SourceID, in.TableID, ref); err != nil {
+				if err := validateReferenceGrant(txCtx, tx, grantID, in.TableID, ref); err != nil {
 					return err
 				}
 			}
@@ -360,7 +337,7 @@ func jsonbBoolTrue(raw string, key string) bool {
 func validateReferenceGrant(
 	ctx context.Context,
 	tx *sql.Tx,
-	grantID, sourceID, tableID string,
+	grantID, tableID string,
 	ref Reference,
 ) error {
 	if ref.RelationID != "" || (ref.TableID != "" && ref.TableID != tableID) {

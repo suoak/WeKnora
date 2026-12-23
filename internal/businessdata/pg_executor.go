@@ -279,14 +279,14 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			attemptCtx, req.Attempt, lease, &cand,
 			endpoint, sess, &thread, CodeSourceUnavailable)
 	}
-	if bound, berr := x.Control.BindThreadIdentity(attemptCtx, *lease, snapshot.SourceID,
-		endpoint.Generation, serverUUID, thread.ConnectionID); berr != nil {
+	bound, berr := x.Control.BindThreadIdentity(attemptCtx, *lease, snapshot.SourceID,
+		endpoint.Generation, serverUUID, thread.ConnectionID)
+	if berr != nil {
 		return x.terminateAndFail(
 			attemptCtx, req.Attempt, lease, &cand,
 			endpoint, sess, &thread, portErrorCode(berr, CodePermissionDenied))
-	} else {
-		*lease = bound
 	}
+	*lease = bound
 
 	// 4. EXPLAIN preflight.
 	explainSQL := compiled.ExplainTemplate()

@@ -14,7 +14,9 @@ import (
 type EntryPoint string
 
 const (
+	// EntryPointExternal is the direct external HTTP/MCP business entry point.
 	EntryPointExternal EntryPoint = "external"
+	// EntryPointIsolated is the isolated/private business entry point.
 	EntryPointIsolated EntryPoint = "isolated"
 )
 
@@ -22,8 +24,11 @@ const (
 type ToolName string
 
 const (
-	ToolListDataTables    ToolName = "list_data_tables"
-	ToolGetTableSchema    ToolName = "get_data_table_schema"
+	// ToolListDataTables is the list_data_tables business tool.
+	ToolListDataTables ToolName = "list_data_tables"
+	// ToolGetTableSchema is the get_data_table_schema business tool.
+	ToolGetTableSchema ToolName = "get_data_table_schema"
+	// ToolQueryBusinessData is the query_business_data business tool.
 	ToolQueryBusinessData ToolName = "query_business_data"
 )
 
@@ -66,6 +71,7 @@ type VerifiedInvocation struct {
 	clientSource     string
 }
 
+// QueryID returns the server-issued query identifier.
 func (v *VerifiedInvocation) QueryID() string {
 	if v == nil {
 		return ""
@@ -73,6 +79,7 @@ func (v *VerifiedInvocation) QueryID() string {
 	return v.queryID
 }
 
+// UserID returns the verified owner user identifier.
 func (v *VerifiedInvocation) UserID() string {
 	if v == nil {
 		return ""
@@ -80,6 +87,7 @@ func (v *VerifiedInvocation) UserID() string {
 	return v.userID
 }
 
+// KeyID returns the verified API key identifier.
 func (v *VerifiedInvocation) KeyID() int64 {
 	if v == nil {
 		return 0
@@ -87,6 +95,7 @@ func (v *VerifiedInvocation) KeyID() int64 {
 	return v.keyID
 }
 
+// CallerTenantID returns a copy of the optional caller tenant identifier.
 func (v *VerifiedInvocation) CallerTenantID() *int64 {
 	if v == nil || v.callerTenantID == nil {
 		return nil
@@ -95,6 +104,7 @@ func (v *VerifiedInvocation) CallerTenantID() *int64 {
 	return &copied
 }
 
+// EntryPoint returns the fixed entry point.
 func (v *VerifiedInvocation) EntryPoint() EntryPoint {
 	if v == nil {
 		return ""
@@ -102,6 +112,7 @@ func (v *VerifiedInvocation) EntryPoint() EntryPoint {
 	return v.entryPoint
 }
 
+// ToolName returns the fixed tool name.
 func (v *VerifiedInvocation) ToolName() ToolName {
 	if v == nil {
 		return ""
@@ -109,6 +120,7 @@ func (v *VerifiedInvocation) ToolName() ToolName {
 	return v.toolName
 }
 
+// EventKey returns the server-issued usage event key.
 func (v *VerifiedInvocation) EventKey() string {
 	if v == nil {
 		return ""
@@ -116,6 +128,7 @@ func (v *VerifiedInvocation) EventKey() string {
 	return v.eventKey
 }
 
+// TraceID returns the trace identifier.
 func (v *VerifiedInvocation) TraceID() string {
 	if v == nil {
 		return ""
@@ -123,6 +136,7 @@ func (v *VerifiedInvocation) TraceID() string {
 	return v.traceID
 }
 
+// AbsoluteDeadline returns the absolute attempt deadline.
 func (v *VerifiedInvocation) AbsoluteDeadline() time.Time {
 	if v == nil {
 		return time.Time{}

@@ -11,17 +11,19 @@ import (
 	"github.com/google/uuid"
 )
 
-// Opaque per-attempt and per-lease handles. Both have unexported fields and
-// can be obtained only from the trusted control-plane ports. LeaseHandle
-// carries query_id, instance_id, boot_id, per-attempt admission token and the
-// CAS revision; it is never logged, serialized, returned to clients or placed
-// in usage/audit rows.
+// AttemptHandle is an opaque per-attempt handle returned by BeginAttempt. It
+// has unexported fields and can be obtained only from the trusted control
+// plane; it carries the sealed invocation and process instance/boot identity.
 type AttemptHandle struct {
 	inv      *VerifiedInvocation
 	instance string
 	boot     string
 }
 
+// LeaseHandle is an opaque per-attempt lease handle returned only by
+// AdmitExecution. It carries query_id, instance_id, boot_id, per-attempt
+// admission token and the CAS revision; it is never logged, serialized,
+// returned to clients or placed in usage/audit rows.
 type LeaseHandle struct {
 	queryID   string
 	instance  string
@@ -31,6 +33,7 @@ type LeaseHandle struct {
 	generated bool
 }
 
+// QueryID returns the server-issued query identifier of the attempt.
 func (h AttemptHandle) QueryID() string {
 	if h.inv == nil {
 		return ""
@@ -38,6 +41,7 @@ func (h AttemptHandle) QueryID() string {
 	return h.inv.QueryID()
 }
 
+// QueryID returns the server-issued query identifier bound to the lease.
 func (h LeaseHandle) QueryID() string {
 	return h.queryID
 }
@@ -57,9 +61,8 @@ type PGBeginAdmission struct {
 	boot     string
 	secrets  SecretProvider
 	observer TerminationObserver
-	// Test-only hooks; never populated by production construction.
-	beforeFinalizeWrite func(stage string) error
-	now                 NowFunc
+	// Test-only clock; never set by production construction.
+	now NowFunc
 }
 
 // NewPGBeginAdmission constructs the trusted PG control plane for this
@@ -121,7 +124,7 @@ func (a *PGBeginAdmission) BeginAttempt(
 	namespace := PGNamespaceDefault
 	now := a.now()
 	err := a.pools.withBusinessTx(ctx, inv.AbsoluteDeadline(), inv.QueryID(),
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var tenant sql.NullInt64
 			if t := inv.CallerTenantID(); t != nil {
 				tenant = sql.NullInt64{Int64: *t, Valid: true}
@@ -156,11 +159,11 @@ func isCommitUncertain(err error) bool {
 	return errors.As(err, &u)
 }
 
-func truncateText(s string, max int) string {
-	if len(s) <= max {
+func truncateText(s string, limit int) string {
+	if len(s) <= limit {
 		return s
 	}
-	return s[:max]
+	return s[:limit]
 }
 
 // The remaining Admission, Finalize and lease/termination methods live in

@@ -35,13 +35,15 @@ type ThreadObservation struct {
 type ObserverMethod string
 
 const (
+	// ObserverProcesslist observes the thread through information_schema.PROCESSLIST
+	// from an independent bounded connection.
 	ObserverProcesslist ObserverMethod = "processlist"
 )
 
-// TerminationEvidence binds termination proof to the exact persisted holder,
-// lease revision, source generation, MySQL server identity and thread, with
-// a real physical send-capability fence. A recorded evidence ID is required
-// before any PG quota is released.
+// PGTerminationEvidence binds termination proof to the exact persisted
+// holder, lease revision, source generation, MySQL server identity and thread,
+// with a real physical send-capability fence. A recorded evidence ID is
+// required before any PG quota is released.
 type PGTerminationEvidence struct {
 	QueryID          string
 	InstanceID       string
@@ -99,11 +101,19 @@ type PGLeaseController interface {
 // PGLeaseController methods on PGBeginAdmission. Every mutation CASes on the
 // full handle/revision and returns the next handle.
 
-func (a *PGBeginAdmission) MarkTerminating(ctx context.Context, lease LeaseHandle, cause Code) (LeaseHandle, error) {
+// MarkTerminating CASes the lease from executing to terminating and returns
+// the next handle.
+func (a *PGBeginAdmission) MarkTerminating(
+	ctx context.Context, lease LeaseHandle, cause Code,
+) (LeaseHandle, error) {
 	return a.mutateLeasePhase(ctx, lease, "terminating", cause)
 }
 
-func (a *PGBeginAdmission) Quarantine(ctx context.Context, lease LeaseHandle, cause Code) (LeaseHandle, error) {
+// Quarantine CASes the lease to quarantined and returns the next handle.
+// Capacity remains retained until audited recovery.
+func (a *PGBeginAdmission) Quarantine(
+	ctx context.Context, lease LeaseHandle, cause Code,
+) (LeaseHandle, error) {
 	return a.mutateLeasePhase(ctx, lease, "quarantined", cause)
 }
 
@@ -118,7 +128,7 @@ func (a *PGBeginAdmission) mutateLeasePhase(
 	}
 	var next LeaseHandle
 	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			var err error
 			if toPhase == "quarantined" {
@@ -183,7 +193,7 @@ func (a *PGBeginAdmission) BindThreadIdentity(
 	}
 	var next LeaseHandle
 	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `
 UPDATE business_data_query_leases SET
@@ -242,7 +252,7 @@ func (a *PGBeginAdmission) ConfirmTerminated(
 	}
 	var next LeaseHandle
 	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `
 UPDATE business_data_query_leases SET
