@@ -44,7 +44,7 @@ func (s webRankKnowledge) GetKnowledgeByIDOnly(ctx context.Context, id string) (
 }
 
 // Called by the disposable migrated PostgreSQL fixture, never by a mock ranker.
-func exerciseLargeWebDocumentRank(t *testing.T, db *gorm.DB, ctx context.Context,
+func exerciseLargeWebDocumentRank(ctx context.Context, t *testing.T, db *gorm.DB,
 	resolver *access.WebWorkspaceAccessResolver, shares interfaces.KBShareService,
 ) {
 	t.Helper()
@@ -67,14 +67,16 @@ func exerciseLargeWebDocumentRank(t *testing.T, db *gorm.DB, ctx context.Context
 		t.Run("rank_large_"+owner.kb, func(t *testing.T) {
 			require.NoError(
 				t,
-				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,
+file_name,
 parse_status,enable_status,channel) SELECT ?||'-filler-'||n,?,?,'url','filler','synthetic','filler.txt',
 'completed','enabled','web' FROM generate_series(1,2050) n`, owner.kb, owner.tenant, owner.kb).Error,
 			)
 			tail := owner.kb + "-tail-after-2048"
 			require.NoError(
 				t,
-				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,
+file_name,
 parse_status,enable_status,channel,created_at) VALUES(?,?,?,'url','Old tail','synthetic','irrelevant.txt',
 'completed','enabled','web','2000-01-01')`, tail, owner.tenant, owner.kb).Error,
 			)
@@ -97,7 +99,8 @@ WHERE knowledge_id=? AND chunk_index>0`, types.ChunkSourceType, tail).Error)
 			second := owner.kb + "-second-after-2048"
 			require.NoError(
 				t,
-				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
+				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,
+file_name,
 parse_status,enable_status,channel,created_at) VALUES(?,?,?,'url','Second tail','synthetic','second.txt',
 'completed','enabled','web','2000-01-01')`, second, owner.tenant, owner.kb).Error,
 			)
@@ -113,8 +116,10 @@ VALUES(?,?,?,?,?,'rarecobaltneedle second text',3,'[1,0,0]',true)`,
 			// excluded inside SQL, before the metadata candidate page limit.
 			require.NoError(
 				t,
-				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
-parse_status,enable_status,channel) SELECT ?||'-denied-'||n,?,?,'url','rarecobaltneedle','synthetic','rarecobaltneedle.txt',
+				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,
+file_name,
+parse_status,enable_status,channel)
+SELECT ?||'-denied-'||n,?,?,'url','rarecobaltneedle','synthetic','rarecobaltneedle.txt',
 'completed','enabled','web' FROM generate_series(1,130) n`, owner.kb, owner.tenant, owner.kb).Error,
 			)
 			require.NoError(t, db.Exec(`INSERT INTO knowledge_access_policies(knowledge_id,state,policy,content_class,
@@ -123,8 +128,10 @@ SELECT id,'pending_review','inherit','ordinary','local',1,'unapproved','sharer',
 WHERE knowledge_base_id=? AND id LIKE ?`, owner.kb, owner.kb+"-denied-%").Error)
 			require.NoError(
 				t,
-				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
-parse_status,enable_status,channel) SELECT ?||'-stale-'||n,?,?,'url','rarecobaltneedle','synthetic','rarecobaltneedle.txt',
+				db.Exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,
+file_name,
+parse_status,enable_status,channel)
+SELECT ?||'-stale-'||n,?,?,'url','rarecobaltneedle','synthetic','rarecobaltneedle.txt',
 'completed','enabled','web' FROM generate_series(1,66) n`, owner.kb, owner.tenant, owner.kb).Error,
 			)
 			require.NoError(t, db.Exec(`INSERT INTO knowledge_access_policies(knowledge_id,state,policy,content_class,
@@ -132,7 +139,9 @@ source_acl_state,revision,resource_version,proposed_by,reviewed_by,reviewed_at,u
 SELECT id,'approved','inherit','ordinary','local',1,repeat('0',64),'sharer','reader',now(),'reader'
 FROM knowledges WHERE knowledge_base_id=? AND id LIKE ?`, owner.kb, owner.kb+"-stale-%").Error)
 			var rankQueries atomic.Int64
+			var allQueries atomic.Int64
 			count := func(tx *gorm.DB) {
+				allQueries.Add(1)
 				sql := tx.Statement.SQL.String()
 				if strings.Contains(sql, "web_lexical") || strings.Contains(sql, "MAX(rank_score)") ||
 					strings.Contains(sql, "k.id AS document_id") {
@@ -175,9 +184,15 @@ FROM knowledges WHERE knowledge_base_id=? AND id LIKE ?`, owner.kb, owner.kb+"-s
 				require.Equal(t, owner.kb, hit.KBID)
 			}
 			require.ElementsMatch(t, []string{tail, second}, ids)
-			preview, err := search.PreviewAt(ctx, tail, tail+"-chunk")
-			require.NoError(t, err)
-			require.Equal(t, tail, preview.Document.DocumentID)
+			for _, id := range []string{second, tail} {
+				before := allQueries.Load()
+				started := time.Now()
+				preview, err := search.PreviewAt(ctx, id, id+"-chunk")
+				t.Logf("real PG preview document=%s duration=%s queries=%d", id,
+					time.Since(started), allQueries.Load()-before)
+				require.NoError(t, err)
+				require.Equal(t, id, preview.Document.DocumentID)
+			}
 		})
 	}
 }
