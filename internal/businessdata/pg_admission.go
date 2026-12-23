@@ -373,7 +373,7 @@ func validateReferenceGrant(
 	var discover, schema, project, filter, order, group, join bool
 	var aggOps string
 	if err := tx.QueryRowContext(ctx, `
-SELECT discover, schema, project, filter, "order", "group", join, aggregate_ops::text
+SELECT discover, schema, project, filter, "order", "group", "join", aggregate_ops::text
 FROM business_data_field_grants
 WHERE grant_id = $1::uuid AND field_id = $2 AND table_id = $3 FOR SHARE`,
 		grantID, ref.FieldID, tableID).Scan(&discover, &schema, &project, &filter,

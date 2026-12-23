@@ -120,7 +120,7 @@ VALUES ('business_data', true, 3, 3, 1, true, 1)`)
 VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',$1,$2,'sample_table','{"discover":true,"schema":true,
 		"query":true,"count_rows":true}'::jsonb,7)`, sourceID, userID)
 	execAll(`INSERT INTO business_data_field_grants (grant_id, source_id, table_id, field_id,
-		discover, schema, project, filter, "order", "group", join, aggregate_ops)
+		discover, schema, project, filter, "order", "group", "join", aggregate_ops)
 VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',$1,'sample_table','id',true,true,true,true,true,true,
 		true,'["count","min","max"]'::jsonb)`, sourceID)
 

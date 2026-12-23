@@ -135,7 +135,7 @@ CREATE TABLE IF NOT EXISTS business_data_field_grants (
     filter BOOLEAN NOT NULL DEFAULT false,
     "order" BOOLEAN NOT NULL DEFAULT false,
     "group" BOOLEAN NOT NULL DEFAULT false,
-    join BOOLEAN NOT NULL DEFAULT false,
+    "join" BOOLEAN NOT NULL DEFAULT false,
     aggregate_ops JSONB NOT NULL DEFAULT '[]'::jsonb,
     PRIMARY KEY (grant_id, field_id),
     FOREIGN KEY (grant_id, source_id, table_id) REFERENCES business_data_grants(grant_id, source_id, table_id) ON DELETE RESTRICT,

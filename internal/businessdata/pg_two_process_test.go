@@ -181,7 +181,7 @@ ON CONFLICT (source_id, user_id, table_id) DO NOTHING`, f.sourceID); err != nil 
 		t.Fatal(err)
 	}
 	if _, err := f.admin.ExecContext(ctx, `INSERT INTO business_data_field_grants (grant_id,
-		source_id, table_id, field_id, discover, schema, project, filter, "order", "group", join, aggregate_ops)
+		source_id, table_id, field_id, discover, schema, project, filter, "order", "group", "join", aggregate_ops)
 VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd',$1,'sample_table','id',true,true,true,true,true,true,
 		true,'["count","min","max"]'::jsonb)`, f.sourceID); err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'user-synthetic-3','sample_tab
 		t.Fatal(err)
 	}
 	if _, err := f.admin.ExecContext(ctx, `INSERT INTO business_data_field_grants (grant_id,
-		source_id, table_id, field_id, discover, schema, project, filter, "order", "group", join, aggregate_ops)
+		source_id, table_id, field_id, discover, schema, project, filter, "order", "group", "join", aggregate_ops)
 VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'sample_table','id',true,true,true,true,true,true,
 		true,'["count","min","max"]'::jsonb)`, f.sourceID); err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ VALUES ('abababab-abab-abab-abab-abababababab',$1,'user-synthetic-4','sample_tab
 		t.Fatal(err)
 	}
 	if _, err := f.admin.ExecContext(ctx, `INSERT INTO business_data_field_grants (grant_id,
-		source_id, table_id, field_id, discover, schema, project, filter, "order", "group", join, aggregate_ops)
+		source_id, table_id, field_id, discover, schema, project, filter, "order", "group", "join", aggregate_ops)
 VALUES ('abababab-abab-abab-abab-abababababab',$1,'sample_table','id',true,true,true,true,true,true,
 		true,'["count","min","max"]'::jsonb)`, f.sourceID); err != nil {
 		t.Fatal(err)

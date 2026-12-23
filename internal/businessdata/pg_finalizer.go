@@ -188,28 +188,33 @@ func (a *PGBeginAdmission) Finalize(
 			if err != nil {
 				return err
 			}
-			var startedAt time.Time
+			// Policy version/audit-required revalidation (FOR SHARE) happens
+			// before the audit row lock per the Finalizer lock order.
+			var policyVersion int64
+			var auditRequired bool
 			if err := tx.QueryRowContext(txCtx, `
-SELECT started_at FROM business_data_query_logs WHERE query_id = $1`,
-				inv.QueryID()).Scan(&startedAt); err != nil {
-				return classifyPGError(err)
-			}
-			// Revalidate the policy version too when we have a compiled
-			// source snapshot.
-			if cand.Snapshot.SourceID != "" {
-				var policyVersion int64
-				var auditRequired bool
-				if err := tx.QueryRowContext(txCtx, `
 SELECT version, audit_required FROM business_data_policy
 WHERE namespace = $1 FOR SHARE`, PGNamespaceDefault).Scan(&policyVersion, &auditRequired); err != nil {
-					return classifyPGError(err)
-				}
-				if !auditRequired {
-					return codeError(CodeCoordinatorUnavailable)
-				}
+				return classifyPGError(err)
 			}
-
-			// Decide final lease disposition before any write.
+			if !auditRequired {
+				return codeError(CodeCoordinatorUnavailable)
+			}
+			// Lock own audit row FOR UPDATE (audit before lease) and confirm
+			// it is still non-terminal for this exact event key.
+			var startedAt time.Time
+			var priorStatus string
+			var priorEnded sql.NullTime
+			if err := tx.QueryRowContext(txCtx, `
+SELECT status, ended_at, started_at FROM business_data_query_logs
+WHERE query_id = $1 AND event_key = $2 FOR UPDATE`,
+				inv.QueryID(), inv.EventKey()).Scan(&priorStatus, &priorEnded, &startedAt); err != nil {
+				return classifyPGError(err)
+			}
+			if priorEnded.Valid || (priorStatus != "started" && priorStatus != "executing") {
+				return codeError(CodeCoordinatorUnavailable)
+			}
+			// Decide final lease disposition (locks lease row after audit).
 			_, leasePhase, leaseTerminal, evidenceID, evidenceJSON, err :=
 				a.finalizeLeaseDisposition(txCtx, tx, lease, cand, finalStatus)
 			if err != nil {
@@ -538,9 +543,10 @@ WHERE source_id = $1 AND user_id = $2 AND table_id = $3 FOR SHARE`,
 }
 
 // finalizeLeaseDisposition computes the terminal/quarantine disposition for
-// the lease inside the Finalize tx. Only a not-dispatched attempt, a clean
-// MySQL finish, or persisted bound termination evidence for the exact holder/
-// source/thread/server permits terminalizing and releasing PG quota; every
+// the lease inside the Finalize tx (lease row locked after the audit row).
+// Only an explicitly requested terminal outcome that is actually safe (never
+// dispatched, a confirmed clean finish, or persisted bound termination
+// evidence for this exact handle) terminalizes and releases PG quota; every
 // other case quarantines and retains capacity.
 func (a *PGBeginAdmission) finalizeLeaseDisposition(
 	ctx context.Context,
@@ -559,49 +565,43 @@ func (a *PGBeginAdmission) finalizeLeaseDisposition(
 	var evidenceID string
 	var evidence sql.NullString
 	var dispatchIntentAt sql.NullTime
-	var sourceID, serverUUID string
-	var sourceGeneration int64
-	var threadID sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `
 SELECT phase, revision, terminal_at, termination_confirmed_at, evidence_id,
-       evidence::text, dispatch_intent_at, source_id, source_generation, server_uuid, thread_id
+       evidence::text, dispatch_intent_at
 FROM business_data_query_leases WHERE query_id = $1 FOR UPDATE`, lease.queryID).
-		Scan(&phase, &revision, &terminalAt, &confirmedAt, &evidenceID, &evidence, &dispatchIntentAt,
-			&sourceID, &sourceGeneration, &serverUUID, &threadID); err != nil {
+		Scan(&phase, &revision, &terminalAt, &confirmedAt, &evidenceID, &evidence, &dispatchIntentAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return LeaseDispositionTerminal, "", false, "", "", codeError(CodeCoordinatorUnavailable)
+			return LeaseDispositionQuarantined, "", false, "", "", codeError(CodeCoordinatorUnavailable)
 		}
-		return LeaseDispositionTerminal, "", false, "", "", classifyPGError(err)
-	}
-	if terminalAt.Valid {
-		return LeaseDispositionTerminal, "terminal", true, evidenceID, evidence.String, nil
-	}
-	if revision < lease.revision {
-		return LeaseDispositionQuarantined, "quarantined", false, evidenceID, evidence.String, nil
-	}
-	// Not dispatched and never marked intent: terminal not_dispatched.
-	if !cand.Dispatched && !dispatchIntentAt.Valid {
-		return LeaseDispositionTerminal, "terminal", true, evidenceID, evidence.String, nil
-	}
-	// Clean MySQL finish was actually completed and confirmed by finishClean.
-	if cand.CleanFinish && cand.Disposition == LeaseDispositionTerminal && cand.Dispatched {
-		return LeaseDispositionTerminal, "terminal", true, evidenceID, evidence.String, nil
-	}
-	// Bound termination evidence persisted via ConfirmTerminated, matching
-	// the source/gen/server/thread recorded on the lease.
-	if confirmedAt.Valid && evidenceID != "" && evidenceID == cand.EvidenceID &&
-		revision == lease.revision && cand.Disposition == LeaseDispositionTerminal {
-		return LeaseDispositionTerminal, "terminal", true, evidenceID, evidence.String, nil
-	}
-	if cand.CleanFinish && revision != lease.revision {
-		return LeaseDispositionQuarantined, "quarantined", false, evidenceID, evidence.String, nil
+		return LeaseDispositionQuarantined, "", false, "", "", classifyPGError(err)
 	}
 	_ = phase
 	_ = finalStatus
-	_ = sourceID
-	_ = sourceGeneration
-	_ = serverUUID
-	_ = threadID
+	if terminalAt.Valid {
+		// Already terminal (idempotent re-entry); no further lease write.
+		return LeaseDispositionTerminal, "terminal", true, evidenceID, evidence.String, nil
+	}
+	if revision != lease.revision {
+		// Stale handle: never terminalize on a stale revision.
+		return LeaseDispositionQuarantined, "quarantined", false, evidenceID, evidence.String, nil
+	}
+	confirmed := confirmedAt.Valid && evidenceID != "" && evidenceID == cand.EvidenceID
+	cleanFinish := cand.CleanFinish && cand.Dispatched
+	notDispatched := !cand.Dispatched && !dispatchIntentAt.Valid
+	safeTerminal := false
+	if cand.Disposition == LeaseDispositionTerminal {
+		switch {
+		case notDispatched:
+			safeTerminal = true
+		case cleanFinish:
+			safeTerminal = true
+		case confirmed:
+			safeTerminal = true
+		}
+	}
+	if safeTerminal {
+		return LeaseDispositionTerminal, "terminal", true, evidenceID, evidence.String, nil
+	}
 	return LeaseDispositionQuarantined, "quarantined", false, evidenceID, evidence.String, nil
 }
 
@@ -617,9 +617,6 @@ func (a *PGBeginAdmission) applyLeaseDisposition(
 		return nil
 	}
 	if terminal {
-		// CAS on the handle revision; allow terminal when the persisted
-		// revision is at least the handle's expected revision and executor
-		// state has already advanced it. Use handle revision strict CAS.
 		var newRevision int64
 		err := tx.QueryRowContext(ctx, `
 UPDATE business_data_query_leases SET
@@ -638,10 +635,17 @@ RETURNING revision`,
 			lease.queryID, lease.instance, lease.boot, lease.token, lease.revision,
 			evidenceID, evidenceJSON, sqlStartedText).Scan(&newRevision)
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
+			if !errors.Is(err, sql.ErrNoRows) {
+				return classifyPGError(err)
+			}
+			// Idempotent re-entry: verify it is already terminal.
+			var already sql.NullTime
+			if qerr := tx.QueryRowContext(ctx, `
+SELECT terminal_at FROM business_data_query_leases WHERE query_id = $1`,
+				lease.queryID).Scan(&already); qerr != nil || !already.Valid {
 				return codeError(CodeCoordinatorUnavailable)
 			}
-			return classifyPGError(err)
+			return nil
 		}
 		return nil
 	}
@@ -660,12 +664,11 @@ WHERE query_id = $1 AND holder_instance = $2 AND holder_boot = $3
   AND terminal_at IS NULL
 RETURNING revision`,
 			lease.queryID, lease.instance, lease.boot, lease.token, lease.revision,
-			evidenceID, evidenceJSON, sqlStartedText).Scan(&newRevision)
+			evidenceID, evidenceJSON).Scan(&newRevision)
 		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return codeError(CodeCoordinatorUnavailable)
+			if !errors.Is(err, sql.ErrNoRows) {
+				return classifyPGError(err)
 			}
-			return classifyPGError(err)
 		}
 		return nil
 	}

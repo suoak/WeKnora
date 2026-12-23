@@ -134,7 +134,6 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 		cand.CandidateRPC = rpcBytes
 		cand.ResultMeta = meta
 		cand.Stage = StageEncoded
-		cand.CleanFinish = true
 		cand.Disposition = LeaseDispositionTerminal
 		res, ferr := x.Control.Finalize(ctx, req.Attempt, lease, cand)
 		if ferr != nil {
