@@ -296,7 +296,16 @@ func TestApplicationGrantRevocationAndConfigChangePreserveKnowledge(t *testing.T
 			case "source_acl":
 				revoked.Store(true)
 			case "config":
-				require.NoError(t, f.s.SaveApp(f.ctx, applicationTestConfig(t, "application_grant", "")))
+				cfg, err := f.s.app(f.ctx)
+				require.NoError(t, err)
+				// Saving the same configuration is deliberately idempotent.
+				// Rotate the synthetic secret to exercise authorization invalidation.
+				before := cfg.identityVersion(types.FeishuApplicationGrant)
+				cfg.Secret = "synthetic-rotated-app-secret"
+				require.NoError(t, f.s.SaveApp(f.ctx, cfg))
+				saved, err := f.s.app(f.ctx)
+				require.NoError(t, err)
+				require.NotEqual(t, before, saved.identityVersion(types.FeishuApplicationGrant))
 			case "system_admin":
 				require.NoError(t, f.db.Exec("UPDATE users SET is_system_admin=false WHERE id='A'").Error)
 			case "kb_allowlist":
