@@ -1,0 +1,5 @@
+go test fuzz v1
+string("qid")
+int64(-9007199254740991)
+int64(98)
+string("\xe4")
