@@ -107,6 +107,7 @@ func TestPG6PoolSaturationAcquireBound(t *testing.T) {
 // operation_id retry is idempotent and does not double-delete.
 func TestPG6CleanupRetentionBoundary(t *testing.T) {
 	f := newPGFixture(t)
+	f.control.testErrSink = func(err error) { t.Logf("cleanup inner error: %v", err) }
 	ctx := context.Background()
 	seedLog := func(id, status string, ended time.Time, leaseTerminal bool, outboxState string) {
 		t.Helper()
