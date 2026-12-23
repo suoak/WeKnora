@@ -102,7 +102,7 @@ func (s *streamProofMessages) FinalizeMessageFailure(
 	return nil
 }
 
-func (s *streamProofMessages) UpdateMessage(ctx context.Context, message *types.Message) error {
+func (s *streamProofMessages) UpdateMessage(_ context.Context, message *types.Message) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.messageUpdates++

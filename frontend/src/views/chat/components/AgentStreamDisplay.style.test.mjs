@@ -158,7 +158,7 @@ test('failure terminal state suppresses the successful done row and marks unknow
   )
   const props = reactive({ session: { execution_terminal: { state: 'failed', usage_complete: false } } })
   const state = vm.runInNewContext(
-    `${failureBlock}\n({ failureTerminal, failureUsageUnknown })`,
+    `${failureBlock};\n({ failureTerminal, failureUsageUnknown })`,
     { props, computed, eventStream: computed(() => props.session?.agentEventStream || []) },
   )
   assert.equal(state.failureTerminal.value.state, 'failed')
