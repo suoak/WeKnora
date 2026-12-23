@@ -172,8 +172,7 @@ func TestMVPWikiRetryExhaustionRemainsVisibleAfterServiceRestartPostgres(t *test
 func TestMVPWikiMetaLinkDependenciesPostgres(t *testing.T) {
 	for _, writer := range []string{"meta_source_refs", "automatic_link_body", "direct_sql_body", "manual_body"} {
 		t.Run(writer, func(t *testing.T) {
-			db := syncdb.Open(t, "postgres")
-			require.NoError(t, db.AutoMigrate(&types.WikiPage{}, &types.WikiPageRevision{}))
+			db := mvpWikiDatabase(t)
 			ctx := context.Background()
 			repo := repository.NewWikiPageRepository(db)
 			svc := NewWikiPageService(repo, nil, nil, nil, nil, nil)
