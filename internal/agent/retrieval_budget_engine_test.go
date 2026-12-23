@@ -255,7 +255,7 @@ func TestRetrievalValidAnswerPreservedAtBoundary(t *testing.T) {
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 5 * time.Second, synthesis: 5 * time.Second, overall: 10 * time.Second,
 	}
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "evidence",
 		}}}
@@ -323,7 +323,7 @@ func TestRetrievalCancelledParentSkipsSynthesis(t *testing.T) {
 	}}
 	clock := newVirtualClock()
 	engine := newRetrievalTestEngine(t, model, clock)
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "body",
 		}}}
@@ -460,7 +460,7 @@ func TestRetrievalSynthesisTruncatedMarkedNotComplete(t *testing.T) {
 	}}
 	clock := newVirtualClock()
 	engine := newRetrievalTestEngine(t, model, clock)
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "body",
 		}}}
@@ -494,7 +494,7 @@ func TestRetrievalMaxIterationsSynthesizesOnce(t *testing.T) {
 	clock := newVirtualClock()
 	engine := newRetrievalTestEngine(t, model, clock)
 	engine.config.MaxIterations = 1
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "body",
 		}}}
@@ -546,7 +546,7 @@ func TestRetrievalNaturalAnswerOnBoundaryRoundIsNotOverwritten(t *testing.T) {
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 5 * time.Second, synthesis: 5 * time.Second, overall: 10 * time.Second,
 	}
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "evidence",
 		}}}
@@ -657,7 +657,7 @@ func TestRetrievalExternalToolAfterRetrievalStillBounded(t *testing.T) {
 	}}
 	clock := newVirtualClock()
 	engine := newRetrievalTestEngine(t, model, clock)
-	search := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	search := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "body",
 		}}}
@@ -703,7 +703,7 @@ func TestRetrievalSynthesisStreamErrorAfterPartialDoesNotEmitDone(t *testing.T) 
 	}}
 	clock := newVirtualClock()
 	engine := newRetrievalTestEngine(t, model, clock)
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "body",
 		}}}
@@ -766,7 +766,7 @@ func TestNaturalAnswerCompletedAtBoundaryIsPreservedWithoutForcedSynthesis(t *te
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 5 * time.Second, synthesis: 5 * time.Second, overall: 10 * time.Second,
 	}
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "evidence",
 		}}}
@@ -1195,7 +1195,7 @@ func TestRealMCPToolAfterRetrievalInheritsRoundDeadline(t *testing.T) {
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 700 * time.Millisecond, synthesis: 2 * time.Second, overall: 10 * time.Second,
 	}
-	search := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	search := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "body",
 		}}}

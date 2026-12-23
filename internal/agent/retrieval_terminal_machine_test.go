@@ -412,7 +412,7 @@ func TestStreamAssemblerReasoningPartialAnswerCancelLeavesNoComplete(t *testing.
 		return nil
 	})
 	var completions int
-	engine.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
+	engine.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error {
 		completions++
 		return nil
 	})
@@ -696,7 +696,7 @@ func TestParentCancelDuringCompletedResponseNeverCompletes(t *testing.T) {
 		return nil
 	})
 	var completions int
-	engine.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
+	engine.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error {
 		completions++
 		return nil
 	})

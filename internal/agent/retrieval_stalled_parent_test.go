@@ -91,7 +91,7 @@ func TestAdversarialParentCancelDuringRepeatedContentFallbackMustNotComplete(t *
 		}
 		return nil
 	})
-	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
+	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error {
 		complete++
 		return nil
 	})
@@ -132,7 +132,7 @@ func TestAdversarialParentCancelDuringEmptyFallbackMustNotComplete(t *testing.T)
 		}
 		return nil
 	})
-	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
+	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error {
 		complete++
 		return nil
 	})
@@ -162,7 +162,7 @@ func TestAdversarialParentCancelDuringContentFilterMustNotComplete(t *testing.T)
 		}
 		return nil
 	})
-	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
+	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error {
 		complete++
 		return nil
 	})
