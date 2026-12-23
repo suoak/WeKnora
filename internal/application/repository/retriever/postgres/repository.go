@@ -543,6 +543,11 @@ func (g *pgRepository) vectorRetrieve(
 
 	dimension := len(params.Embedding)
 	queryVector := pgvector.NewHalfVector(params.Embedding)
+	bulkPortal := bulkPortalVector(ctx)
+	// The ordered-ID plan is independent of source policy. Web workspace and
+	// parsed reads retain their own source predicates, including receipt checks;
+	// only the canonical proof moves to the existing per-row lateral relation.
+	orderedPortalVector := bulkPortal || access.WebTextReadPresent(ctx)
 	if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
 		// Do not silently report a successful empty/partial vector search when
 		// the certified KB contains only a historical, incompatible dimension.
@@ -591,7 +596,6 @@ func (g *pgRepository) vectorRetrieve(
 
 	// Build WHERE conditions for filtering
 	whereParts := make([]string, 0)
-	bulkPortal := bulkPortalVector(ctx)
 	var portalTenantPlaceholder string
 	var portalChunkScopes []string
 	allVars := make([]interface{}, 0)
@@ -604,7 +608,7 @@ func (g *pgRepository) vectorRetrieve(
 	allVars = append(allVars, dimension)
 	if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
 		portalTenantPlaceholder = fmt.Sprintf("$%d", len(allVars)+1)
-		if !bulkPortal {
+		if !orderedPortalVector {
 			whereParts = append(whereParts, portalReadCanonicalPredicate(ctx, portalTenantPlaceholder,
 				access.PortalRetrievalPublic(ctx), access.PortalRetrievalPublishedDefaults(ctx)))
 		}
@@ -765,7 +769,7 @@ func (g *pgRepository) vectorRetrieve(
 	`, dimension, whereClause, subqueryLimitParam, thresholdParam, finalLimitParam)
 
 	if _, protected := access.PortalRetrievalTenant(ctx); protected {
-		if bulkPortal {
+		if orderedPortalVector {
 			// Qualify scalar scope columns because the canonical chunk relation
 			// carries the same names. Predicates already qualify other columns.
 			qualified := strings.ReplaceAll(whereClause, "WHERE dimension =", "WHERE embeddings.dimension =")
@@ -795,7 +799,7 @@ func (g *pgRepository) vectorRetrieve(
 	allVars = append(allVars, expandedTopK)       // LIMIT in subquery
 	allVars = append(allVars, 1-params.Threshold) // Distance threshold
 	allVars = append(allVars, params.TopK)        // Final LIMIT
-	groupedPortal := bulkPortal && access.PortalRetrievalGrouped(ctx)
+	groupedPortal := orderedPortalVector && access.PortalRetrievalGrouped(ctx)
 	if groupedPortal {
 		querySQL, allVars = portalGroupedVectorSQL(querySQL, params.KnowledgeBaseIDs, allVars)
 	}

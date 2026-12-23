@@ -412,9 +412,33 @@ type webWirePlanSummary struct {
 // This marker is test-only and conveys no authority. It recognizes only the
 // already-admitted main non-bulk vector query, never a preflight or denied query.
 func webWireMainVector(query string) bool {
-	return strings.HasPrefix(strings.TrimSpace(query), "WITH authorized AS MATERIALIZED (") &&
-		strings.Contains(query, "FROM authorized WHERE") && strings.Contains(query, "embedding::halfvec(") &&
-		strings.Contains(query, "<=>")
+	query = strings.TrimSpace(query)
+	if !strings.Contains(query, "<=>") {
+		return false
+	}
+	return strings.HasPrefix(query, "WITH authorized AS MATERIALIZED (") &&
+		strings.Contains(query, "FROM authorized WHERE") && strings.Contains(query, "embedding::halfvec(") ||
+		strings.HasPrefix(query, "WITH portal_vector_candidates AS MATERIALIZED (") &&
+			strings.Contains(query, "FROM portal_vector_candidates") &&
+			strings.Contains(query, "SELECT proof.id,proof.content")
+}
+
+func TestWebWirePlanRecognizesNativeVectorShapesOnly(t *testing.T) {
+	for _, query := range []string{
+		"WITH authorized AS MATERIALIZED (SELECT embedding::halfvec(3) FROM embeddings) " +
+			"SELECT * FROM authorized WHERE embedding::halfvec(3) <=> $1::halfvec(3) <= $2",
+		"WITH portal_vector_candidates AS MATERIALIZED (SELECT embedding <=> $1 AS distance FROM embeddings) " +
+			"SELECT proof.id,proof.content FROM portal_vector_candidates JOIN LATERAL (SELECT 1) proof ON true",
+	} {
+		require.True(t, webWireMainVector(query))
+	}
+	for _, query := range []string{
+		"SELECT EXISTS (SELECT 1 FROM embeddings)",
+		"SELECT 1 FROM portal_vector_candidates",
+		"WITH authorized AS MATERIALIZED (SELECT 1) SELECT * FROM authorized WHERE true",
+	} {
+		require.False(t, webWireMainVector(query))
+	}
 }
 
 func (p *webWireConn) captureWebPlan(ctx context.Context, plan *webWirePlan, query string, args ...any) error {
