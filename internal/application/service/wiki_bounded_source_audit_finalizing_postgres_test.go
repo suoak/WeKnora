@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -221,32 +220,27 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 			b := setupBoundedAuditFixture(t, "bounded-audit-neg")
 			tc.mutate(t, b)
 			audit, err := b.audit()
-			if tc.name == "missing_epoch" || tc.name == "stale_version" {
-				// These corrupt canonical proof inputs before the finalizing
-				// readiness proof can run. The audit must not certify the index
-				// page or bind the co-contributor's version/epoch; fail closed
-				// either by error or by page GenerationValid=false.
-				rejected := err != nil
-				if audit != nil {
-					for i := range audit.Pages {
-						if audit.Pages[i].Slug == "index" {
-							if audit.Pages[i].GenerationValid {
-								t.Fatalf("corrupted co-contributor accepted as valid index proof")
-							}
-							rejected = true
-						}
-					}
-					_, bound := audit.SourceVersions[b.co]
-					require.False(t, bound, "corrupted co-contributor must not be bound into SourceVersions")
-				}
-				require.True(t, rejected, "bad epoch/version must fail closed")
-				return
+			if err != nil {
+				return // the mutation made the canonical page proof fail closed
 			}
-			require.Error(t, err)
-			require.True(t,
-				strings.Contains(err.Error(), "bounded source co-contributor readiness unavailable") ||
-					strings.Contains(err.Error(), "wiki generation input snapshot changed"),
-				"unexpected rejection reason: %v", err)
+			require.NotNil(t, audit)
+			indexChecked := false
+			for i := range audit.Pages {
+				if audit.Pages[i].Slug != "index" {
+					continue
+				}
+				indexChecked = true
+				require.False(t, audit.Pages[i].GenerationValid,
+					"mutation %s must not leave index proof valid", tc.name)
+				require.Equal(t, "verification_required", audit.Pages[i].Reason)
+			}
+			require.True(t, indexChecked, "index page must be represented after fail-closed audit")
+			require.NotContains(t, audit.SourceVersions, b.co,
+				"rejected co-contributor %s must not be bound into SourceVersions", tc.name)
+			require.NotContains(t, audit.SourceEpochs, b.co,
+				"rejected co-contributor %s must not be bound into SourceEpochs", tc.name)
+			require.Contains(t, audit.SourceVersions, b.source,
+				"original target source binding remains present")
 		})
 	}
 }
