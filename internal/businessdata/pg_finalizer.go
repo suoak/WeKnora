@@ -418,6 +418,10 @@ func (a *PGBeginAdmission) finalizeDecision(
 	_ *LeaseHandle,
 	cand FinalizationCandidate,
 ) (Code, string, []byte, error) {
+	denial := func(denied Code) (Code, string, []byte, error) {
+		code := codeForStage(cand, denied)
+		return code, fixedCodeToAuditStatus(code), failureRPC(inv, cand, code), nil
+	}
 	// 1. owner user FOR SHARE.
 	var userActive bool
 	var userDeleted sql.NullTime
@@ -425,12 +429,12 @@ func (a *PGBeginAdmission) finalizeDecision(
 SELECT is_active, deleted_at FROM users WHERE id = $1 FOR SHARE`,
 		inv.UserID()).Scan(&userActive, &userDeleted); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return codeForStage(cand, CodePermissionDenied), "", failureRPC(inv, cand, CodePermissionDenied), nil
+			return denial(CodePermissionDenied)
 		}
 		return "", "", nil, classifyPGError(err)
 	}
 	if !userActive || userDeleted.Valid {
-		return codeForStage(cand, CodePermissionDenied), "", failureRPC(inv, cand, CodePermissionDenied), nil
+		return denial(CodePermissionDenied)
 	}
 
 	// 2. key FOR SHARE: owner, revoked, expiry, hash.
@@ -443,14 +447,14 @@ SELECT owner_user_id, key_hash, revoked_at, expires_at, clock_timestamp()
 FROM tenant_api_keys WHERE id = $1 FOR SHARE`, inv.KeyID()).
 		Scan(&ownerUser, &keyHash, &revoked, &expires, &dbNow); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return codeForStage(cand, CodePermissionDenied), "", failureRPC(inv, cand, CodePermissionDenied), nil
+			return denial(CodePermissionDenied)
 		}
 		return "", "", nil, classifyPGError(err)
 	}
 	if !ownerUser.Valid || ownerUser.String != inv.UserID() || revoked.Valid ||
 		(expires.Valid && !dbNow.Before(expires.Time)) ||
 		!keyHashMatches(keyHash, inv.expectedKeyHashCopy()) {
-		return codeForStage(cand, CodePermissionDenied), "", failureRPC(inv, cand, CodePermissionDenied), nil
+		return denial(CodePermissionDenied)
 	}
 
 	// 3. If compiled, revalidate source/table/grant/field grants in the
@@ -477,8 +481,7 @@ FROM tenant_api_keys WHERE id = $1 FOR SHARE`, inv.KeyID()).
 	// The requested outcome is accepted only when revalidation passed.
 	if cand.Code == "" {
 		if len(cand.CandidateRPC) == 0 {
-			return codeForStage(cand, CodeOutputEncodingError), "",
-				failureRPC(inv, cand, CodeOutputEncodingError), nil
+			return denial(CodeOutputEncodingError)
 		}
 		status := "succeeded"
 		if cand.ResultMeta.Truncated {
@@ -532,17 +535,17 @@ func revalidateCompiledAuthority(
 	src := cand.Snapshot
 	// source FOR SHARE.
 	var enabled bool
-	var catalogVersion int64
+	var catalogVersion, configVersion int64
 	var tombstone sql.NullTime
 	if err := tx.QueryRowContext(ctx, `
-SELECT enabled, catalog_version, tombstone_at FROM business_data_sources
-WHERE source_id = $1 FOR SHARE`, src.SourceID).Scan(&enabled, &catalogVersion, &tombstone); err != nil {
+SELECT enabled, catalog_version, config_version, tombstone_at FROM business_data_sources
+WHERE source_id = $1 FOR SHARE`, src.SourceID).Scan(&enabled, &catalogVersion, &configVersion, &tombstone); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return true, nil
 		}
 		return false, classifyPGError(err)
 	}
-	if !enabled || tombstone.Valid || catalogVersion != src.CatalogVersion {
+	if !enabled || tombstone.Valid || catalogVersion != src.CatalogVersion || configVersion != src.SourceVersion {
 		return true, nil
 	}
 	var queryEnabled bool
@@ -580,6 +583,7 @@ WHERE source_id = $1 AND user_id = $2 AND table_id = $3 FOR SHARE`,
 		return false, classifyPGError(err)
 	}
 	if grantRevoked.Valid || rowPolicy.Valid || grantVersion != src.GrantVersion ||
+		!jsonbBoolTrue(actions, "query") || !jsonbBoolTrue(actions, "discover") || !jsonbBoolTrue(actions, "schema") ||
 		(notBefore.Valid && dbNow.Before(notBefore.Time)) ||
 		(grantExpires.Valid && !dbNow.Before(grantExpires.Time)) {
 		return true, nil

@@ -82,6 +82,7 @@ jobs:
             TestPG8ExecutorUnsupportedReceiptRefusesBeforeSQL TestPG8ExecutorBeginBeforeParameterValidation \
             TestPG8ExecutorObserverIdentityMismatchKeepsQuota TestPG8ExecutorFinalizeIsolatedPolicyFlip \
             TestPG8ExecutorAuthoritativePolicyVersion \
+            TestPG8ExecutorAuthorityGates \
             TestPGExecutorNoLocksHeldOutsideTx \
             TestPGTwoProcessAdmissionAndCrashLease TestLitePathHasNoPGAdapters; do
             grep -q -- "--- PASS: $name " pg-test.log

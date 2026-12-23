@@ -184,3 +184,75 @@ func TestPG8ExecutorAuthoritativePolicyVersion(t *testing.T) {
 		})
 	}
 }
+
+// Mutate authoritative rows rather than the compiled request. Both admission
+// and Finalize must see the current PG authority, including changes made while
+// the business adapter is executing outside a PG transaction.
+func TestPG8ExecutorAuthorityGates(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sql  string
+		post Code
+	}{
+		{"inactive user", `UPDATE users SET is_active=false`, CodePermissionDenied},
+		{"revoked key", `UPDATE tenant_api_keys SET revoked_at=clock_timestamp()`, CodePermissionDenied},
+		{"expired key", `UPDATE tenant_api_keys SET expires_at=clock_timestamp()`, CodePermissionDenied},
+		{"rotated key hash", `UPDATE tenant_api_keys SET key_hash=repeat('b',64)`, CodePermissionDenied},
+		{"disabled source", `UPDATE business_data_sources SET enabled=false`, CodeRevokedBeforeReturn},
+		{"source catalog", `UPDATE business_data_sources SET catalog_version=2`, CodeRevokedBeforeReturn},
+		{"source generation", `UPDATE business_data_sources SET config_version=4`, CodeRevokedBeforeReturn},
+		{"disabled table", `UPDATE business_data_tables SET query_enabled=false`, CodeRevokedBeforeReturn},
+		{"revoked grant", `UPDATE business_data_grants SET revoked_at=clock_timestamp()`, CodeRevokedBeforeReturn},
+		{"grant version", `UPDATE business_data_grants SET version=8`, CodeRevokedBeforeReturn},
+		{"grant query action", `UPDATE business_data_grants SET actions=actions-'query'`, CodeRevokedBeforeReturn},
+		{"grant discover action", `UPDATE business_data_grants SET actions=actions-'discover'`, CodeRevokedBeforeReturn},
+		{"grant schema action", `UPDATE business_data_grants SET actions=actions-'schema'`, CodeRevokedBeforeReturn},
+		{"expired grant", `UPDATE business_data_grants SET expires_at=clock_timestamp()`, CodeRevokedBeforeReturn},
+		{"future grant", `UPDATE business_data_grants SET not_before=clock_timestamp()+interval '1 hour'`, CodeRevokedBeforeReturn},
+		{"field project", `UPDATE business_data_field_grants SET project=false`, CodeRevokedBeforeReturn},
+	} {
+		for _, afterQuery := range []bool{false, true} {
+			stage := "admission"
+			if afterQuery {
+				stage = "finalize"
+			}
+			t.Run(tc.name+"/"+stage, func(t *testing.T) {
+				f, exec, provider, _ := newPGExecutorFixture(t)
+				ctx := context.Background()
+				mutate := func() {
+					if _, err := f.admin.ExecContext(ctx, tc.sql); err != nil {
+						t.Fatal(err)
+					}
+				}
+				wantCode := CodePermissionDenied
+				if afterQuery {
+					provider.session.onQuery = mutate
+					wantCode = tc.post
+				} else {
+					mutate()
+				}
+				req := pgExecRequest(t, f, "eeeeeeee-1111-1111-1111-111111111117", "evt-authority-gate")
+				res, err := exec.Execute(ctx, req)
+				if res != nil || CodeOf(err) != wantCode {
+					t.Fatalf("authority change result=%v err=%v want=%s", res, err, wantCode)
+				}
+				wantOpens := 0
+				if afterQuery {
+					wantOpens = 1
+				}
+				if provider.openCalls != wantOpens {
+					t.Fatalf("session opens=%d want %d", provider.openCalls, wantOpens)
+				}
+				var audit, outbox string
+				if err := f.admin.QueryRow(`SELECT q.status, o.projection->>'status'
+FROM business_data_query_logs q JOIN business_data_usage_outbox o USING(query_id)
+WHERE q.query_id=$1`, req.Inv.QueryID()).Scan(&audit, &outbox); err != nil {
+					t.Fatal(err)
+				}
+				if audit != fixedCodeToAuditStatus(wantCode) || audit != outbox {
+					t.Fatalf("authority denial not atomic: audit=%s outbox=%s", audit, outbox)
+				}
+			})
+		}
+	}
+}
