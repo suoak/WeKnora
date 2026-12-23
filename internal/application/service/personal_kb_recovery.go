@@ -595,6 +595,30 @@ WHERE b.tenant_id=? AND b.owner_type='knowledge' AND b.owner_id=? ORDER BY r.id`
 	return evidence, nil
 }
 
+// personalKBRecoveryForbidden preserves the access.ErrForbidden identity while
+// carrying why the personal-container recovery list is not applicable to the
+// current workspace. HTTP status (403), error code (1002) and message stay
+// unchanged; only details.reason is added for stable client handling.
+type personalKBRecoveryForbidden struct {
+	reason assetlifecycle.PersonalKBReason
+}
+
+func (e *personalKBRecoveryForbidden) Error() string { return access.ErrForbidden.Error() }
+
+func (e *personalKBRecoveryForbidden) Unwrap() error { return access.ErrForbidden }
+
+func personalKBRecycleForbidden(reason assetlifecycle.PersonalKBReason) error {
+	return &personalKBRecoveryForbidden{reason: reason}
+}
+
+func personalKBRecoveryForbiddenReason(err error) (assetlifecycle.PersonalKBReason, bool) {
+	var forbidden *personalKBRecoveryForbidden
+	if errors.As(err, &forbidden) && forbidden != nil && forbidden.reason != "" {
+		return forbidden.reason, true
+	}
+	return "", false
+}
+
 // PersonalKBRecoveryHTTPError maps typed personal KB errors to a stable HTTP
 // envelope preserving 409 conflict and machine reason without technical text.
 func PersonalKBRecoveryHTTPError(err error) error {
@@ -622,7 +646,11 @@ func PersonalKBRecoveryHTTPError(err error) error {
 	case errors.Is(err, access.ErrUnauthorized):
 		return apperrors.NewUnauthorizedError("登录或凭据已失效")
 	case errors.Is(err, access.ErrForbidden):
-		return apperrors.NewForbiddenError("当前无权操作此个人知识库")
+		forbidden := apperrors.NewForbiddenError("当前无权操作此个人知识库")
+		if reason, ok := personalKBRecoveryForbiddenReason(err); ok {
+			forbidden.Details = map[string]any{"reason": string(reason)}
+		}
+		return forbidden
 	case errors.Is(err, assetlifecycle.ErrPersonalKBRestoreWindow):
 		return &apperrors.AppError{
 			Code: apperrors.ErrConflict, HTTPCode: http.StatusConflict,
@@ -723,7 +751,7 @@ func (s *AssetLifecycleService) PersonalKBRecycleList(
 		return nil, access.ErrUnauthorized
 	}
 	if user.TenantID == nil || *user.TenantID == 0 || *user.TenantID != caller.TenantID {
-		return nil, access.ErrForbidden
+		return nil, personalKBRecycleForbidden(assetlifecycle.KBReasonNotPersonalHome)
 	}
 	var memberCount int64
 	if err := s.db.WithContext(ctx).Unscoped().Table("tenant_members").Where("tenant_id=?", caller.TenantID).
@@ -731,13 +759,16 @@ func (s *AssetLifecycleService) PersonalKBRecycleList(
 		return nil, err
 	}
 	if memberCount != 1 {
-		return nil, access.ErrForbidden
+		return nil, personalKBRecycleForbidden(assetlifecycle.KBReasonNotSolePersonalOwner)
 	}
 	var activeOwner int64
 	if err := s.db.WithContext(ctx).Table("tenant_members").
 		Where("user_id=? AND tenant_id=? AND role='owner' AND status='active' AND deleted_at IS NULL",
-			principal.ID, caller.TenantID).Count(&activeOwner).Error; err != nil || activeOwner != 1 {
+			principal.ID, caller.TenantID).Count(&activeOwner).Error; err != nil {
 		return nil, access.ErrForbidden
+	}
+	if activeOwner != 1 {
+		return nil, personalKBRecycleForbidden(assetlifecycle.KBReasonNotSolePersonalOwner)
 	}
 	base := s.db.WithContext(ctx).Table("knowledge_base_trash_records r").
 		Joins("JOIN knowledge_bases kb ON kb.id=r.knowledge_base_id AND kb.tenant_id=r.tenant_id").

@@ -81,3 +81,28 @@ export function knowledgeAssetErrorMessage(
 export function isKnownKnowledgeAssetReason(reason: string): boolean {
   return Object.prototype.hasOwnProperty.call(REASON_KEYS, reason)
 }
+
+const PERSONAL_RECOVERY_NOT_APPLICABLE_REASONS = new Set([
+  'not_personal_home',
+  'not_sole_personal_owner',
+])
+
+/**
+ * Recognize the backend's "personal container recovery does not apply to this
+ * workspace" 403 from `GET /api/v1/knowledge-bases/recovery-bin`.
+ *
+ * Only the stable applicability reasons are accepted, plus the legacy
+ * response emitted before those reasons were attached (`code: 1002` with the
+ * exact fixed message and no details). Every other 403 (workspace membership,
+ * role or API key denial), 401, 500 and transport error stays a real error so
+ * the UI never silently swallows a genuine failure.
+ */
+export function isPersonalKBRecoveryNotApplicable(error: any): boolean {
+  const status = error?.status ?? error?.response?.status
+  if (status !== 403) return false
+  const reason = knowledgeAssetErrorReason(error)
+  if (reason) return PERSONAL_RECOVERY_NOT_APPLICABLE_REASONS.has(reason)
+  const code = error?.error?.code ?? error?.response?.data?.error?.code
+  const message = error?.error?.message ?? error?.message ?? error?.response?.data?.error?.message
+  return code === 1002 && message === '当前无权操作此个人知识库'
+}
