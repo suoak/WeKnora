@@ -46,7 +46,9 @@ func previewBoundedSourceRearm(tx *gorm.DB, tenant uint64, kb, source string,
 			old.SourceVersions,
 		) != digest(
 			now.SourceVersions,
-		) || digest(old.SourceEpochs) != digest(now.SourceEpochs) {
+		) || digest(old.SourceEpochs) != digest(now.SourceEpochs) ||
+		digest(old.SourceAttempts) != digest(now.SourceAttempts) ||
+		digest(old.SourceSpanFence) != digest(now.SourceSpanFence) {
 		return nil, errors.New("original source authority changed before archive rearm")
 	}
 	current.Plan, current.PriorPlan = plan, &row

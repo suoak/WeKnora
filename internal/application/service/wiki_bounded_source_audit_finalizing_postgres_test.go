@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,8 @@ func setupBoundedAuditFixture(t *testing.T, kbPrefix string) *boundedAuditFixtur
 	}
 	bf.addDoc(source, types.ParseStatusFinalizing)
 	bf.addDoc(co, types.ParseStatusFinalizing)
+	seedBoundedPipelineSpans(t, db, source, 1)
+	seedBoundedPipelineSpans(t, db, co, 1)
 	genCtx, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, kb)
 	require.NoError(t, err)
 	genCtx, _ = repository.StartWikiInputTrace(genCtx, source, co)
@@ -109,6 +112,32 @@ func (b *boundedAuditFixture) addDoc(id, parseStatus string) {
  (tenant_id, task_type, scope, scope_id, op, dedup_key, payload, fail_count, enqueued_at)
  VALUES (1,'wiki:ingest','knowledge_base',?,?,?,?::jsonb,0,?)`,
 		b.kb, id, id, `{"op":"ingest","attempt":1,"language":"zh-CN","knowledge_id":"`+id+`"}`, b.now).Error)
+}
+
+// seedBoundedPipelineSpans writes a complete settled processing span tree for
+// one document attempt. It mirrors the producer's root/stage/image shape so
+// the bounded audit's current-attempt fence can bind real parse evidence.
+func seedBoundedPipelineSpans(t *testing.T, db *gorm.DB, id string, attempt int) {
+	t.Helper()
+	now := time.Now().UTC()
+	rows := []struct{ spanID, parent, name, kind, status, output string }{
+		{"root", "", "knowledge_processing", types.SpanKindRoot, types.SpanStatusDone, `{}`},
+		{"docreader", "root", types.StageDocReader, types.SpanKindStage, types.SpanStatusDone, `{}`},
+		{"chunking", "root", types.StageChunking, types.SpanKindStage, types.SpanStatusDone, `{}`},
+		{"embedding", "root", types.StageEmbedding, types.SpanKindStage, types.SpanStatusDone, `{}`},
+		{"multimodal", "root", types.StageMultimodal, types.SpanKindStage, types.SpanStatusDone, `{}`},
+		{"postprocess", "root", types.StagePostProcess, types.SpanKindStage, types.SpanStatusDone, `{}`},
+		{"image0", "multimodal", "multimodal.image[0]", types.SpanKindGeneration, types.SpanStatusDone,
+			`{"outcome":"done","ocr_status":"ok"}`},
+	}
+	for _, row := range rows {
+		require.NoError(t, db.Exec(`INSERT INTO knowledge_processing_spans
+ (knowledge_id,attempt,span_id,parent_span_id,name,kind,status,input,output,metadata,
+  started_at,finished_at,created_at,updated_at)
+ VALUES (?,?,?,?,?,?,?,'{}',?::jsonb,'{}',?,?,?,?)`,
+			id, attempt, row.spanID, row.parent, row.name, row.kind, row.status, row.output,
+			now, now, now, now).Error)
+	}
 }
 
 func (b *boundedAuditFixture) makeBlocked() {
@@ -158,6 +187,56 @@ func TestWikiBoundedSourceFinalizingIndexCoContributorPostgres(t *testing.T) {
 	require.NotNil(b.t, indexRow)
 	require.True(b.t, indexRow.GenerationValid)
 	require.Equal(b.t, 2, indexRow.ProofSourceSize)
+	require.Equal(b.t, 1, audit.SourceAttempts[b.source])
+	require.Equal(b.t, 1, audit.SourceAttempts[b.co])
+	require.NotEmpty(b.t, audit.SourceSpanFence[b.source])
+	require.NotEmpty(b.t, audit.SourceSpanFence[b.co])
+}
+
+// TestWikiBoundedSourceAttemptFenceIgnoresHistoricalFailurePostgres proves a
+// superseded attempt's failure never blocks a current successful attempt, and
+// a span-only change to the bound attempt invalidates later admission.
+func TestWikiBoundedSourceAttemptFenceIgnoresHistoricalFailurePostgres(t *testing.T) {
+	b := setupBoundedAuditFixture(t, "bounded-attempt-pos")
+	audit, err := b.audit()
+	require.NoError(b.t, err)
+	fence, ok := audit.SourceSpanFence[b.co]
+	require.True(b.t, ok)
+	require.NotEmpty(b.t, fence)
+	// Prior attempt 1 failed permanently; attempt 2 is the current source proof.
+	require.NoError(b.t, b.db.Model(&types.KnowledgeProcessingSpan{}).
+		Where("knowledge_id=? AND attempt=1", b.co).
+		Updates(map[string]any{"status": types.SpanStatusFailed, "output": `{"outcome":"partial_failure"}`}).Error)
+	seedBoundedPipelineSpans(t, b.db, b.co, 2)
+	require.NoError(b.t, b.db.Exec(`UPDATE task_pending_ops SET payload=CAST(? AS jsonb)
+ WHERE scope='knowledge_base' AND scope_id=? AND dedup_key=?`,
+		`{"op":"ingest","attempt":2,"language":"zh-CN","knowledge_id":"`+b.co+`"}`, b.kb, b.co).Error)
+	// Attempt 1 failure stays historical; audit binds current attempt 2.
+	first, err := b.audit()
+	require.NoError(b.t, err)
+	second, err := b.audit()
+	require.NoError(b.t, err)
+	require.Equal(b.t, 2, first.SourceAttempts[b.co])
+	require.Equal(b.t, first.SourceSpanFence[b.co], second.SourceSpanFence[b.co])
+	require.NotEqual(b.t, fence, first.SourceSpanFence[b.co], "bound attempt changed the fence")
+	// A span-only update on the bound attempt changes the fence without any
+	// knowledge/chunk epoch or version change.
+	require.NoError(b.t, b.db.Model(&types.KnowledgeProcessingSpan{}).
+		Where("knowledge_id=? AND attempt=2 AND span_id='postprocess'", b.co).
+		Update("updated_at", time.Now().UTC().Add(time.Second)).Error)
+	thirds, err := b.audit()
+	require.NoError(b.t, err, "span-only change is visible through the audit fence")
+	require.NotEqual(b.t, first.SourceSpanFence[b.co], thirds.SourceSpanFence[b.co])
+	// Re-running audit records the new fence; admission must then compare it
+	// against the persisted reviewed fence and reject the drift.
+	require.NotEqual(b.t, first.Snapshot, thirds.Snapshot)
+	// A failed/partial multimodal result in the bound attempt fails closed.
+	require.NoError(b.t, b.db.Model(&types.KnowledgeProcessingSpan{}).
+		Where("knowledge_id=? AND attempt=2 AND span_id='image0'", b.co).
+		Updates(map[string]any{"status": types.SpanStatusFailed, "output": `{"outcome":"failed"}`}).Error)
+	_, err = b.audit()
+	require.Error(b.t, err)
+	require.Contains(b.t, err.Error(), "bounded source co-contributor readiness unavailable")
 }
 
 // TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres
@@ -218,18 +297,68 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 				Update("content", "Changed after publication seal").Error)
 		}},
 		{"partial_multimodal", func(t *testing.T, b *boundedAuditFixture) {
+			require.NoError(t, b.db.Model(&types.KnowledgeProcessingSpan{}).
+				Where("knowledge_id=? AND name='multimodal.image[0]'", b.co).
+				Update("output", gorm.Expr(`CAST(? AS jsonb)`, `{"outcome":"partial_failure","ocr_status":"failed"}`)).Error)
+		}},
+		{"current_attempt_failed", func(t *testing.T, b *boundedAuditFixture) {
+			require.NoError(t, b.db.Model(&types.KnowledgeProcessingSpan{}).
+				Where("knowledge_id=? AND span_id='image0'", b.co).
+				Updates(map[string]any{"status": types.SpanStatusFailed, "output": `{"outcome":"failed"}`}).Error)
+		}},
+		{"stale_bound_attempt", func(t *testing.T, b *boundedAuditFixture) {
 			require.NoError(t, b.db.Exec(`INSERT INTO knowledge_processing_spans
  (knowledge_id,attempt,span_id,parent_span_id,name,kind,status,input,output,metadata,
   started_at,finished_at,created_at,updated_at)
- VALUES (?,1,'s1','','multimodal.image[0]','generation','done','{}',
- '{"outcome":"partial_failure","ocr_status":"failed"}','{}',?,?,?,?)`,
-				b.co, b.now, b.now, b.now, b.now).Error)
+ VALUES (?,2,'root2','','knowledge_processing','root','running','{}','{}','{}',?,NULL,?,?)`,
+				b.co, b.now, b.now, b.now).Error)
+		}},
+		{"bad_image_identity", func(t *testing.T, b *boundedAuditFixture) {
+			require.NoError(t, b.db.Create(&types.Chunk{
+				ID: b.co + "-caption", TenantID: 1, KnowledgeBaseID: b.kb, KnowledgeID: b.co,
+				Content: "Caption without verifiable image identity", ChunkType: "image_caption",
+				ParentChunkID: b.co + "-chunk", IsEnabled: true, IndexStatus: "ready",
+				ImageInfo: `[{"url":"image-a"}]`,
+			}).Error)
 		}},
 		{"caption_without_ocr", func(t *testing.T, b *boundedAuditFixture) {
+			imageInfo := `[{"sha256":"` + strings.Repeat("a", 64) +
+				`","url":"image-a","original_url":"image-a"}]`
 			require.NoError(t, b.db.Create(&types.Chunk{
 				ID: b.co + "-caption", TenantID: 1, KnowledgeBaseID: b.kb, KnowledgeID: b.co,
 				Content: "Caption without paired OCR", ChunkType: "image_caption",
 				ParentChunkID: b.co + "-chunk", IsEnabled: true, IndexStatus: "ready",
+				ImageInfo: imageInfo,
+			}).Error)
+		}},
+		{"different_image_same_parent", func(t *testing.T, b *boundedAuditFixture) {
+			captionInfo := `[{"sha256":"` + strings.Repeat("b", 64) +
+				`","url":"image-b","original_url":"image-b"}]`
+			ocrInfo := `[{"sha256":"` + strings.Repeat("a", 64) +
+				`","url":"image-a","original_url":"image-a"}]`
+			require.NoError(t, b.db.Create(&types.Chunk{
+				ID: b.co + "-caption", TenantID: 1, KnowledgeBaseID: b.kb, KnowledgeID: b.co,
+				Content: "Caption image B", ChunkType: "image_caption",
+				ParentChunkID: b.co + "-chunk", IsEnabled: true, IndexStatus: "ready", ImageInfo: captionInfo,
+			}).Error)
+			require.NoError(t, b.db.Create(&types.Chunk{
+				ID: b.co + "-ocr", TenantID: 1, KnowledgeBaseID: b.kb, KnowledgeID: b.co,
+				Content: "OCR image A", ChunkType: "image_ocr",
+				ParentChunkID: b.co + "-chunk", IsEnabled: true, IndexStatus: "ready", ImageInfo: ocrInfo,
+			}).Error)
+		}},
+		{"empty_parent_image_pair", func(t *testing.T, b *boundedAuditFixture) {
+			imageInfo := `[{"sha256":"` + strings.Repeat("a", 64) +
+				`","url":"image-a","original_url":"image-a"}]`
+			require.NoError(t, b.db.Create(&types.Chunk{
+				ID: b.co + "-caption", TenantID: 1, KnowledgeBaseID: b.kb, KnowledgeID: b.co,
+				Content: "Caption image A", ChunkType: "image_caption",
+				ParentChunkID: "", IsEnabled: true, IndexStatus: "ready", ImageInfo: imageInfo,
+			}).Error)
+			require.NoError(t, b.db.Create(&types.Chunk{
+				ID: b.co + "-ocr", TenantID: 1, KnowledgeBaseID: b.kb, KnowledgeID: b.co,
+				Content: "OCR image A", ChunkType: "image_ocr",
+				ParentChunkID: "", IsEnabled: true, IndexStatus: "ready", ImageInfo: imageInfo,
 			}).Error)
 		}},
 	} {
@@ -337,12 +466,15 @@ func TestWikiBoundedSourceFinalizingIndex610ShapePostgres(t *testing.T) {
 			doc.ParseStatus, doc.PendingSubtasksCount = types.ParseStatusFinalizing, 1
 		}
 		require.NoError(t, db.Create(&doc).Error)
+		if finalizing {
+			seedBoundedPipelineSpans(t, db, id, 1)
+		}
 		require.NoError(t, db.Create(&types.Chunk{
 			ID: id + "-c", TenantID: 1, KnowledgeBaseID: kb, KnowledgeID: id,
 			Content:   "Verified current operational source content for the 610-source index audit shape.",
 			ChunkType: "text", IsEnabled: true, IndexStatus: "ready",
 		}).Error)
-		if id == "bounded-610-source" {
+		if finalizing {
 			require.NoError(t, db.Exec(`INSERT INTO task_pending_ops
  (tenant_id, task_type, scope, scope_id, op, dedup_key, payload, fail_count, enqueued_at)
  VALUES (1,'wiki:ingest','knowledge_base',?,?,?,?::jsonb,0,?)`,
