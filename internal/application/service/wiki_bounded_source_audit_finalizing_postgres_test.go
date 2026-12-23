@@ -110,8 +110,8 @@ func (b *boundedAuditFixture) addDoc(id, parseStatus string) {
 	}).Error)
 	require.NoError(b.t, b.db.Exec(`INSERT INTO task_pending_ops
  (tenant_id, task_type, scope, scope_id, op, dedup_key, payload, fail_count, enqueued_at)
- VALUES (1,'wiki:ingest','knowledge_base',?,?,?,?::jsonb,0,?)`,
-		b.kb, id, id, `{"op":"ingest","attempt":1,"language":"zh-CN","knowledge_id":"`+id+`"}`, b.now).Error)
+ VALUES (1,'wiki:ingest','knowledge_base',?,'ingest',?,?::jsonb,0,?)`,
+		b.kb, id, `{"op":"ingest","attempt":1,"language":"zh-CN","knowledge_id":"`+id+`"}`, b.now).Error)
 }
 
 // seedBoundedPipelineSpans writes a complete settled processing span tree for
@@ -477,8 +477,8 @@ func TestWikiBoundedSourceFinalizingIndex610ShapePostgres(t *testing.T) {
 		if finalizing {
 			require.NoError(t, db.Exec(`INSERT INTO task_pending_ops
  (tenant_id, task_type, scope, scope_id, op, dedup_key, payload, fail_count, enqueued_at)
- VALUES (1,'wiki:ingest','knowledge_base',?,?,?,?::jsonb,0,?)`,
-				kb, id, id, `{"op":"ingest","attempt":1,"language":"zh-CN","knowledge_id":"`+id+`"}`, now).Error)
+ VALUES (1,'wiki:ingest','knowledge_base',?,'ingest',?,?::jsonb,0,?)`,
+				kb, id, `{"op":"ingest","attempt":1,"language":"zh-CN","knowledge_id":"`+id+`"}`, now).Error)
 		}
 		ids = append(ids, id)
 		if finalizing {
