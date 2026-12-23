@@ -172,23 +172,31 @@ VALUES(?,1,'Personal delete kb','document','','','A')`, kbID).Error)
 	keys := service.NewTenantAPIKeyService(keyRepo)
 	require.NoError(t, db.Exec("SELECT setval(pg_get_serial_sequence('tenant_api_keys','id'),"+
 		"(SELECT max(id) FROM tenant_api_keys))").Error)
+	createCaps := caps
+	// Legacy user_mcp rows could persist capability names that the create
+	// API no longer accepts (for example ingest). Create with a valid baseline
+	// and persist the historical row directly so the live authorization path,
+	// not key creation, is exercised.
+	legacyIngest := false
+	for _, capability := range caps {
+		if capability == "ingest" {
+			legacyIngest = true
+		}
+	}
+	if legacyIngest {
+		createCaps = []string{"retrieve"}
+	}
 	created, err := keys.CreateAPIKey(context.Background(), interfaces.TenantAPIKeyCreateRequest{
 		ScopeType: types.APIKeyScopeUserMCP, OwnerUserID: "A", Name: "synthetic delete", PersonalScopeMode: mode,
-		Capabilities: caps,
+		Capabilities: createCaps,
 		TenantScopes: []types.APIKeyTenantScope{{TenantID: 1, KBScopeMode: types.APIKeyKBScopeAll}},
 	})
 	require.NoError(t, err)
-	// Legacy user_mcp rows could persist capability names that the create
-	// API no longer accepts (for example ingest). Persist that historical row
-	// directly so the live authorization path, not key creation, is exercised.
-	for _, capability := range caps {
-		if capability == "ingest" {
-			encodedCaps, marshalErr := json.Marshal(caps)
-			require.NoError(t, marshalErr)
-			require.NoError(t, db.Exec("UPDATE tenant_api_keys SET capabilities=? WHERE id=?",
-				string(encodedCaps), created.APIKey.ID).Error)
-			break
-		}
+	if legacyIngest {
+		encodedCaps, marshalErr := json.Marshal(caps)
+		require.NoError(t, marshalErr)
+		require.NoError(t, db.Exec("UPDATE tenant_api_keys SET capabilities=? WHERE id=?",
+			string(encodedCaps), created.APIKey.ID).Error)
 	}
 
 	on := true
