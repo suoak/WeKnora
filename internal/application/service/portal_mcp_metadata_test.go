@@ -76,7 +76,7 @@ func TestPortalHitCarriesContextHeaderAndCustomMetadata(t *testing.T) {
 		ChunkType:     types.ChunkTypeText,
 		ContextHeader: "# RFC 9110\n## 9.3.1. GET",
 	}
-	hit, err := portalHit(targets[0], row, chunk)
+	hit, err := portalHitChecked(targets[0], row, chunk)
 	require.NoError(t, err)
 	require.Equal(t, "# RFC 9110\n## 9.3.1. GET", hit.ContextHeader)
 	require.Equal(t, "rfc:9110", hit.CustomMetadata["rfc_id"])
@@ -88,13 +88,12 @@ func TestPortalHitCarriesContextHeaderAndCustomMetadata(t *testing.T) {
 	require.Equal(t, "rfc:9110", hit.CustomMetadata["rfc_id"], "clonePortalHits must isolate CustomMetadata map")
 
 	// Empty metadata and header remain nil/empty (omitempty compatibility).
-	plain, err := portalHit(targets[0], &types.Knowledge{ID: "plain"}, nil)
-	require.NoError(t, err)
+	plain := portalHit(targets[0], &types.Knowledge{ID: "plain"}, nil)
 	require.Empty(t, plain.ContextHeader)
 	require.Nil(t, plain.CustomMetadata)
 
 	// A ContextHeader rejected by the output policy fails the whole hit closed.
-	unsafe, err := portalHit(targets[0], row, &types.Chunk{
+	unsafe, err := portalHitChecked(targets[0], row, &types.Chunk{
 		ID:            "c-unsafe",
 		Content:       "GET semantics",
 		ChunkType:     types.ChunkTypeText,

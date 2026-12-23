@@ -90,16 +90,18 @@ func boolPtr(v bool) *bool { return &v }
 // mirrors). Sources that reconcile deletions must keep the conservative error
 // so removed files are never silently left behind.
 func TestConnectorIncompleteCompareFallsBackOnlyWithoutDeletionSync(t *testing.T) {
+	timeoutBody := `{"diffs":[],"compare_timeout":true,"compare_overflow":false}`
+	overflowBody := `{"diffs":[],"compare_timeout":false,"compare_overflow":true}`
 	cases := []struct {
 		name        string
 		compareBody string
 		syncDelete  *bool
 		wantScan    bool
 	}{
-		{"timeout without deletions", `{"diffs":[],"compare_timeout":true,"compare_overflow":false}`, boolPtr(false), true},
-		{"overflow without deletions", `{"diffs":[],"compare_timeout":false,"compare_overflow":true}`, boolPtr(false), true},
-		{"timeout with deletions", `{"diffs":[],"compare_timeout":true,"compare_overflow":false}`, boolPtr(true), false},
-		{"overflow with deletions", `{"diffs":[],"compare_timeout":false,"compare_overflow":true}`, boolPtr(true), false},
+		{"timeout without deletions", timeoutBody, boolPtr(false), true},
+		{"overflow without deletions", overflowBody, boolPtr(false), true},
+		{"timeout with deletions", timeoutBody, boolPtr(true), false},
+		{"overflow with deletions", overflowBody, boolPtr(true), false},
 		{"timeout with unset deletion flag", `{"diffs":[],"compare_timeout":true}`, nil, false},
 	}
 	for _, tc := range cases {

@@ -177,7 +177,7 @@ func (s *PortalMCPKnowledge) ListDocuments(ctx context.Context, kb string) ([]Po
 				}
 				return nil, e
 			}
-			hit, e := portalHit(t, row, nil)
+			hit, e := portalHitChecked(t, row, nil)
 			if e != nil {
 				return nil, e
 			}
@@ -193,7 +193,17 @@ func (s *PortalMCPKnowledge) ListDocuments(ctx context.Context, kb string) ([]Po
 	return out, nil
 }
 
-func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) (PortalMCPHit, error) {
+// portalHit builds a portal hit without surfacing sanitization errors.
+// Production callers use portalHitChecked so a rejected ContextHeader fails
+// the hit closed instead of silently dropping the header.
+func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) PortalMCPHit {
+	hit, _ := portalHitChecked(t, row, c)
+	return hit
+}
+
+func portalHitChecked(
+	t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk,
+) (PortalMCPHit, error) {
 	d := t.Descriptor()
 	h := PortalMCPHit{
 		TenantID:   d.TenantID,
@@ -277,7 +287,7 @@ func (s *PortalMCPKnowledge) ReadDocument(ctx context.Context, id string) ([]Por
 			}
 			copy := *c
 			copy.Content = text
-			hit, err := portalHit(t, row, &copy)
+			hit, err := portalHitChecked(t, row, &copy)
 			if err != nil {
 				return nil, err
 			}
@@ -457,7 +467,7 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 					// Rank the complete authorized index candidate set first.
 					// Only final hits need canonical body/title reads; source and
 					// credential revalidation still precede every output boundary.
-					hit, err := portalHit(t, &types.Knowledge{ID: candidate.KnowledgeID},
+					hit, err := portalHitChecked(t, &types.Knowledge{ID: candidate.KnowledgeID},
 						&types.Chunk{ID: candidate.ChunkID, Content: candidate.Content})
 					if err != nil {
 						return outcome, err
@@ -511,7 +521,7 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 				}
 				canonical := *chunk
 				canonical.Content = text
-				hit, e := portalHit(t, row, &canonical)
+				hit, e := portalHitChecked(t, row, &canonical)
 				if e != nil {
 					return outcome, e
 				}
