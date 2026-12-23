@@ -254,7 +254,8 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 // TestWikiBoundedSourceNonIndexKeepsCompletedOnlyRulePostgres proves the
 // finalizing allowance is scoped to the shared index page: a non-index page
 // whose seal includes a finalizing co-contributor keeps the pre-existing
-// completed-only rule and is rejected by the bounded audit.
+// completed-only rule, so that page's generation proof is invalid and its
+// co-contributor is never bound into candidate versions/epochs.
 func TestWikiBoundedSourceNonIndexKeepsCompletedOnlyRulePostgres(t *testing.T) {
 	b := setupBoundedAuditFixture(t, "bounded-audit-nonidx-")
 	genCtx, _, err := repository.BeginWikiDocumentRefreshGeneration(b.ctx, b.repo, b.kb)
