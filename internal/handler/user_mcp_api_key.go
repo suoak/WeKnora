@@ -432,7 +432,7 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 		if strings.TrimSpace(string(clientType)) == "" {
 			clientType = oldKey.ClientType
 		}
-		if len(capabilities) == 0 {
+		if capabilities == nil {
 			capabilities = append([]string(nil), oldKey.Capabilities...)
 		}
 	}
