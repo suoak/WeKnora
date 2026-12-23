@@ -103,6 +103,10 @@ func OpenPGPools(ctx context.Context, dsn string, now NowFunc) (*PGPools, error)
 		_ = p.Close()
 		return nil, codeError(CodeCoordinatorUnavailable)
 	}
+	if err := maintenance.PingContext(checkCtx); err != nil {
+		_ = p.Close()
+		return nil, codeError(CodeCoordinatorUnavailable)
+	}
 	return p, nil
 }
 
