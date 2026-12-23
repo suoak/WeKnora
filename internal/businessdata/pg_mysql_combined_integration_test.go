@@ -111,14 +111,14 @@ func (s *combinedHookSession) Release() error {
 	if rel, ok := s.ExecSession.(permitReleaser); ok {
 		return rel.Release()
 	}
-	return s.ExecSession.Close()
+	return s.Close()
 }
 
 func (s *combinedHookSession) ReleaseConfirmed() error {
 	if rel, ok := s.ExecSession.(confirmedReleaser); ok {
 		return rel.ReleaseConfirmed()
 	}
-	return s.ExecSession.Close()
+	return s.Close()
 }
 
 type combinedQueryGate struct {
