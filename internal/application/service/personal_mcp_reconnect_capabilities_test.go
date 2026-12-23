@@ -28,7 +28,8 @@ func TestPersonalMCPReconnectCreatePreservesExactRevokedCapabilities(t *testing.
 	})
 	require.NoError(t, err)
 	require.Equal(t, types.StringArray{"retrieve"}, revoked.Capabilities)
-	rotated, err := userSvc.RotateUserMCPAPIKey(ctx, "owner", created.APIKey.ID, interfaces.UserMCPAPIKeyRotateRequest{})
+	rotated, err := userSvc.RotateUserMCPAPIKey(ctx, "owner", created.APIKey.ID,
+		interfaces.UserMCPAPIKeyRotateRequest{})
 	require.NoError(t, err)
 	require.Equal(t, types.StringArray{"retrieve"}, rotated.APIKey.Capabilities)
 

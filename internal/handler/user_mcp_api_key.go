@@ -466,9 +466,9 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 	})
 	if e != nil {
 		if oldKey == nil || stderrors.Is(e, apprepo.ErrTenantAPIKeyNotFound) {
-			c.Error(errors.NewNotFoundError("MCP API key not found"))
+			_ = c.Error(errors.NewNotFoundError("MCP API key not found"))
 		} else {
-			c.Error(errors.NewValidationError(e.Error()))
+			_ = c.Error(errors.NewValidationError(e.Error()))
 		}
 		return
 	}
