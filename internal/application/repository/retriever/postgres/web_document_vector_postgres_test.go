@@ -124,6 +124,18 @@ WHERE knowledge_id LIKE 'vector-irrelevant-%'`, types.ChunkSourceType).Error)
 			} {
 				t.Run(queryCase.name, func(t *testing.T) {
 					query := queryCase.query
+					if profile.name == "keyword" {
+						var literal, scoped int64
+						require.NoError(t, db.Raw(
+							"SELECT count(*) FROM embeddings WHERE content ||| ?", query,
+						).Scan(&literal).Error)
+						require.NoError(t, db.Raw(
+							"SELECT count(*) FROM embeddings WHERE knowledge_base_id=? AND content ||| ?",
+							"member", query,
+						).Scan(&scoped).Error)
+						t.Logf("synthetic lexical case=%s literal_count=%d scoped_count=%d",
+							queryCase.name, literal, scoped)
+					}
 					calls := &webVectorCalls{expected: query}
 					search := service.NewWebDocumentSearchService(
 						db,

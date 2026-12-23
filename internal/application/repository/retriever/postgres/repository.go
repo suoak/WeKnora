@@ -434,7 +434,7 @@ func (g *pgRepository) keywordsRetrieve(
 	}
 	var err error
 	bm25Done := perftrace.Measure(ctx, perftrace.BM25SQL)
-	if portalProtected && bulkPortalVector(ctx) {
+	if portalProtected && (bulkPortalVector(ctx) || access.WebTextReadPresent(ctx)) {
 		sql, vars, buildErr := g.portalOrderedKeywordSQL(ctx, params, conds, columns)
 		if buildErr != nil {
 			bm25Done()

@@ -26,9 +26,12 @@ func (g *pgRepository) portalOrderedKeywordSQL(
 	vars := append([]any(nil), proof.Vars...)
 	vars = append(vars, params.Query)
 	where := fmt.Sprintf("content ||| $%d", len(vars))
-	where, vars, err := g.lexicalSearchScope(ctx, where, vars, params)
-	if err != nil {
-		return "", nil, err
+	if !access.WebTextReadPresent(ctx) {
+		var err error
+		where, vars, err = g.lexicalSearchScope(ctx, where, vars, params)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 	cte := "WITH lexical AS MATERIALIZED (SELECT id,knowledge_base_id,paradedb.score(id) AS score " +
 		"FROM embeddings WHERE " + where + " ORDER BY score DESC,id) "

@@ -101,7 +101,8 @@ func (v *KeywordsVectorHybridRetrieveEngineService) Retrieve(ctx context.Context
 		if driver == nil || v.engineType != types.PostgresRetrieverEngineType {
 			return nil, access.ErrDocumentFilterDenied
 		}
-		ctx, params, err = driver.PrepareWebTextRetrieval(ctx, params)
+		// Each sealed native body entrypoint binds its own database namespace
+		// and checks the scope before SQL. Do not repeat that preparation here.
 	} else {
 		params, err = access.GuardDocumentRetrieval(ctx, v.engineType, params)
 	}
