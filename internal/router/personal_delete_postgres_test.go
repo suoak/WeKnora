@@ -263,9 +263,11 @@ func TestPersonalDeletePostgresHTTPAndMCPAuthorizationMatrix(t *testing.T) {
 	f.engine.ServeHTTP(conflict, req)
 	require.Equal(t, http.StatusBadRequest, conflict.Code, conflict.Body.String())
 
-	call := f.mcpCall(f.deleteToken, "tools/call", map[string]any{"name": "delete_document", "arguments": map[string]any{
-		"knowledge_id": f.docID, "operation_id": "mcp-delete-op-1", "reason": "synthetic cleanup",
-	}})
+	call := f.mcpCall(f.deleteToken, "tools/call", map[string]any{
+		"name": "delete_document", "arguments": map[string]any{
+			"knowledge_id": f.docID, "operation_id": "mcp-delete-op-1", "reason": "synthetic cleanup",
+		},
+	})
 	require.Equal(t, 200, call.Code, call.Body.String())
 	require.NotContains(t, call.Body.String(), "isError")
 	require.Contains(t, call.Body.String(), `"state"`)
@@ -292,9 +294,11 @@ func TestPersonalDeletePostgresHTTPAndMCPAuthorizationMatrix(t *testing.T) {
 	require.Contains(t, audit.Details, `"credential_scope_type": "user_mcp"`)
 	require.NotContains(t, audit.Details, f.deleteToken)
 
-	replay := f.mcpCall(f.deleteToken, "tools/call", map[string]any{"name": "delete_document", "arguments": map[string]any{
-		"knowledge_id": f.docID, "operation_id": "mcp-delete-op-1", "reason": "synthetic cleanup",
-	}})
+	replay := f.mcpCall(f.deleteToken, "tools/call", map[string]any{
+		"name": "delete_document", "arguments": map[string]any{
+			"knowledge_id": f.docID, "operation_id": "mcp-delete-op-1", "reason": "synthetic cleanup",
+		},
+	})
 	require.Equal(t, 200, replay.Code, replay.Body.String())
 	require.NotContains(t, replay.Body.String(), "isError")
 	conflictOp := f.mcpCall(f.deleteToken, "tools/call", map[string]any{
@@ -350,9 +354,11 @@ func TestPersonalDeletePostgresCapabilitySeparationAndCrossIdentity(t *testing.T
 			require.Equal(t, http.StatusForbidden, rest.Code, rest.Body.String())
 			isTrashed, _ := f.trashed(f.docID)
 			require.False(t, isTrashed, "denied request must not mutate the document")
-			call := f.mcpCall(f.deleteToken, "tools/call", map[string]any{"name": "delete_document", "arguments": map[string]any{
-				"knowledge_id": f.docID, "operation_id": "mcp-op-1",
-			}})
+			call := f.mcpCall(f.deleteToken, "tools/call", map[string]any{
+				"name": "delete_document", "arguments": map[string]any{
+					"knowledge_id": f.docID, "operation_id": "mcp-op-1",
+				},
+			})
 			require.Contains(t, call.Body.String(), "isError")
 			require.Contains(t, call.Body.String(), "delete_content capability required")
 		})
@@ -454,7 +460,8 @@ func TestPersonalDeletePostgresConcurrentRevocationAndAuditRollback(t *testing.T
 	_, records = okFixture.trashed(okFixture.docID)
 	require.EqualValues(t, 1, records, "concurrent identical retries must not duplicate trash records")
 	var auditCount int64
-	require.NoError(t, okFixture.db.Raw(`SELECT count(*) FROM audit_logs WHERE tenant_id=1 AND action=? AND target_id=?`,
+	require.NoError(t, okFixture.db.Raw(
+		`SELECT count(*) FROM audit_logs WHERE tenant_id=1 AND action=? AND target_id=?`,
 		types.AuditActionKnowledgeTrashed, okFixture.docID).Scan(&auditCount).Error)
 	require.EqualValues(t, 1, auditCount)
 
