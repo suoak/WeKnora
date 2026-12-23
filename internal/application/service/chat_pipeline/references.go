@@ -48,7 +48,7 @@ func prepareMessagesWithModelContext(
 			continue
 		}
 		knowledgeResults = append(knowledgeResults, result)
-		knowledgeRows = append(knowledgeRows, map[string]interface{}{
+		row := map[string]interface{}{
 			"chunk_id":          result.ID,
 			"knowledge_id":      result.KnowledgeID,
 			"knowledge_base_id": result.KnowledgeBaseID,
@@ -56,7 +56,15 @@ func prepareMessagesWithModelContext(
 			"chunk_index":       result.ChunkIndex,
 			"chunk_type":        result.ChunkType,
 			"content":           getEnrichedPassageForChat(ctx, result),
-		})
+		}
+		if result.ContextHeader != "" {
+			row["context_header"] = result.ContextHeader
+		}
+		if result.KnowledgeCustomMetadata != "" {
+			row["custom_metadata"] = result.KnowledgeCustomMetadata
+			row["knowledge_metadata"] = result.KnowledgeCustomMetadata
+		}
+		knowledgeRows = append(knowledgeRows, row)
 	}
 	registry.RegisterSearchResults(knowledgeResults)
 	var contextParts []string

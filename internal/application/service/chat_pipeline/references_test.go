@@ -137,3 +137,28 @@ func TestPrepareMessagesWithModelContextSuppressesCitationsWhenDisabled(t *testi
 	require.NotContains(t, messages[1].Content, "chunk-1")
 	require.Equal(t, "answer ", refs.DecodeOutputText(`answer <ref id="c1"/>`))
 }
+
+func TestPrepareMessagesWithModelContextIncludesHeaderAndCustomMetadata(t *testing.T) {
+	manage := &types.ChatManage{
+		PipelineRequest: types.PipelineRequest{Query: "question", SummaryConfig: types.SummaryConfig{Prompt: "system"}},
+		PipelineState: types.PipelineState{
+			UserContent: "question",
+			MergeResult: []*types.SearchResult{{
+				ID:                      "chunk-1",
+				KnowledgeID:             "doc-1",
+				KnowledgeBaseID:         "kb-1",
+				KnowledgeTitle:          "RFC 9110",
+				ChunkIndex:              1,
+				Content:                 "GET requests retrieve a representation.",
+				ContextHeader:           "# RFC 9110\n## 9.3.1. GET <safe>",
+				KnowledgeCustomMetadata: "official_url: https://www.rfc-editor.org/rfc/rfc9110.html\nrfc_id: rfc:9110",
+			}},
+		},
+	}
+
+	messages, _ := prepareMessagesWithModelContext(context.Background(), manage)
+	require.Len(t, messages, 2)
+	require.Contains(t, messages[1].Content, `<metadata>official_url: https://www.rfc-editor.org/rfc/rfc9110.html`)
+	require.Contains(t, messages[1].Content, `<context_header># RFC 9110`)
+	require.Contains(t, messages[1].Content, `&lt;safe&gt;</context_header>`)
+}

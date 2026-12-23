@@ -124,3 +124,61 @@ func TestPortalTechnicalTextRedactsOnlyDestinationSpans(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "&lt;get&gt; and `<get-config>`", text)
 }
+
+func TestIsAllowedRFCOfficialURL(t *testing.T) {
+	allowed := []string{
+		"https://www.rfc-editor.org/rfc/rfc9110.html",
+		"https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1",
+		"https://www.rfc-editor.org/rfc/rfc9110.html#appendix-A.1",
+		"https://datatracker.ietf.org/doc/rfc9110",
+		"https://datatracker.ietf.org/doc/rfc9110#section-4.1",
+	}
+	for _, u := range allowed {
+		require.True(t, IsAllowedRFCOfficialURL(u), "expected allowed: %s", u)
+	}
+	rejected := []string{
+		"",
+		"http://www.rfc-editor.org/rfc/rfc9110.html",
+		"https://www.rfc-editor.org/rfc/rfc9110.html?token=SECRET",
+		"https://www.rfc-editor.org/rfc/rfc9110.html?",
+		"https://user:pass@www.rfc-editor.org/rfc/rfc9110.html",
+		"https://www.rfc-editor.org:8443/rfc/rfc9110.html",
+		"https://evil.example/rfc/rfc9110.html",
+		"https://www.rfc-editor.org/info/rfc9110",
+		"https://www.rfc-editor.org/rfc/../files/secret",
+		"https://www.rfc-editor.org/rfc/rfc9110.html%3Ftoken=SECRET",
+		"https://www.rfc-editor.org/rfc/rfc9110.html#",
+		"https://www.rfc-editor.org/rfc/rfc9110.html#arbitrary",
+		"https://www.rfc-editor.org/rfc/nested/rfc9110.html",
+		"https://www.rfc-editor.org\\rfc\\rfc9110.html",
+	}
+	for _, u := range rejected {
+		require.False(t, IsAllowedRFCOfficialURL(u), "expected rejected: %s", u)
+	}
+}
+
+func TestSanitizePortalCustomMetadata(t *testing.T) {
+	raw := map[string]any{
+		"rfc_id":       "rfc:9110",
+		"official_url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1",
+		"evil_url":     "https://files.invalid/secret?token=SECRET",
+		"status":       "INTERNET STANDARD",
+		"empty":        "",
+		"null":         nil,
+	}
+	got := SanitizePortalCustomMetadata(raw)
+	require.Equal(t, "rfc:9110", got["rfc_id"])
+	require.Equal(t, "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1", got["official_url"])
+	require.Equal(t, "[link omitted]", got["evil_url"])
+	require.Equal(t, "INTERNET STANDARD", got["status"])
+	require.NotContains(t, got, "empty")
+	require.NotContains(t, got, "null")
+	require.NotContains(t, got["evil_url"], "SECRET")
+
+	badOfficial := SanitizePortalCustomMetadata(map[string]any{
+		"official_url": "https://www.rfc-editor.org/rfc/rfc9110.html?sig=SECRET",
+	})
+	require.Equal(t, "[link omitted]", badOfficial["official_url"])
+	require.NotContains(t, badOfficial["official_url"], "SECRET")
+	require.Nil(t, SanitizePortalCustomMetadata(nil))
+}

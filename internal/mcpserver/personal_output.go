@@ -49,17 +49,20 @@ func redactPersonalOutputWithRoutes(raw []byte, technicalRoutes bool) ([]byte, e
 	if err := d.Decode(&value); err != nil {
 		return nil, err
 	}
-	var walk func(any) (any, error)
-	walk = func(value any) (any, error) {
+	var walk func(any, bool) (any, error)
+	walk = func(value any, allowOfficialURL bool) (any, error) {
 		switch v := value.(type) {
 		case string:
+			if allowOfficialURL && access.IsAllowedRFCOfficialURL(v) {
+				return v, nil
+			}
 			if technicalRoutes {
 				return access.SanitizePortalTechnicalOutputText(v)
 			}
 			return access.SanitizePortalOutputText(v)
 		case []any:
 			for i := range v {
-				next, err := walk(v[i])
+				next, err := walk(v[i], false)
 				if err != nil {
 					return nil, err
 				}
@@ -67,7 +70,20 @@ func redactPersonalOutputWithRoutes(raw []byte, technicalRoutes bool) ([]byte, e
 			}
 		case map[string]any:
 			for key, old := range v {
-				next, err := walk(old)
+				if key == "custom_metadata" {
+					if meta, ok := old.(map[string]any); ok {
+						for mk, mv := range meta {
+							clean, mErr := walk(mv, mk == "official_url")
+							if mErr != nil {
+								return nil, mErr
+							}
+							meta[mk] = clean
+						}
+						v[key] = meta
+						continue
+					}
+				}
+				next, err := walk(old, false)
 				if err != nil {
 					return nil, err
 				}
@@ -76,7 +92,7 @@ func redactPersonalOutputWithRoutes(raw []byte, technicalRoutes bool) ([]byte, e
 		}
 		return value, nil
 	}
-	value, err := walk(value)
+	value, err := walk(value, false)
 	if err != nil {
 		return nil, err
 	}

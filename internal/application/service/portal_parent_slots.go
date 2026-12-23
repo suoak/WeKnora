@@ -112,6 +112,13 @@ func clonePortalHits(source []PortalMCPHit) []PortalMCPHit {
 	for i := range out {
 		out[i].SourceLocators = portalSourceLocators(source[i].SourceLocators)
 		out[i].SubChunkIDs = append([]string(nil), source[i].SubChunkIDs...)
+		if source[i].CustomMetadata != nil {
+			cloned := make(map[string]string, len(source[i].CustomMetadata))
+			for k, v := range source[i].CustomMetadata {
+				cloned[k] = v
+			}
+			out[i].CustomMetadata = cloned
+		}
 	}
 	return out
 }

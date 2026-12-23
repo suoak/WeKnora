@@ -52,6 +52,8 @@ type PortalMCPHit struct {
 	SourceLocators  types.SourceLocators `json:"source_locators,omitempty"`
 	StartAt         int                  `json:"start_at,omitempty"`
 	EndAt           int                  `json:"end_at,omitempty"`
+	ContextHeader   string               `json:"context_header,omitempty"`
+	CustomMetadata  map[string]string    `json:"custom_metadata,omitempty"`
 	// These describe the supplied document record, not an inferred remote
 	// revision or a guarantee that the indexed text matches the original file.
 	DocumentUpdatedAt string `json:"document_updated_at,omitempty"`
@@ -202,6 +204,11 @@ func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) P
 		h.DocumentUpdatedAt = row.UpdatedAt.UTC().Format(time.RFC3339Nano)
 	}
 	h.DocumentFileHash = row.FileHash
+	if len(row.CustomMetadata) > 0 {
+		if raw, err := row.CustomMetadata.Map(); err == nil && len(raw) > 0 {
+			h.CustomMetadata = access.SanitizePortalCustomMetadata(raw)
+		}
+	}
 	if c != nil {
 		h.ChunkID = c.ID
 		h.Text = c.Content
@@ -209,6 +216,11 @@ func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) P
 		h.ParentChunkID = c.ParentChunkID
 		h.SourceLocators = portalSourceLocators(c.SourceLocators)
 		h.StartAt, h.EndAt = c.StartAt, c.EndAt
+		if c.ContextHeader != "" {
+			if clean, err := access.SanitizePortalText(c.ContextHeader); err == nil {
+				h.ContextHeader = clean
+			}
+		}
 	}
 	return h
 }

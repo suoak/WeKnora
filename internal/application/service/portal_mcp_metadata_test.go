@@ -8,6 +8,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/repository"
 	fixture "github.com/Tencent/WeKnora/internal/testutil/documentaccess"
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
 )
 
@@ -55,4 +56,36 @@ func TestPortalMetadataUsesAuthoritativeRowsAndReadableCounts(t *testing.T) {
 	rows, err = f.Store.LoadPortalMCPMetadata(ctx, targets)
 	require.NoError(t, err)
 	require.Empty(t, rows["public-kb"].CreatorName)
+}
+
+func TestPortalHitCarriesContextHeaderAndCustomMetadata(t *testing.T) {
+	f := fixture.New(t)
+	ctx := fixture.Key("A", 1, 1, true)
+	targets, err := f.Portal(t).Resolve(ctx, []string{"public-kb"})
+	require.NoError(t, err)
+	row := &types.Knowledge{
+		ID:             "rfc-doc",
+		Title:          "RFC 9110",
+		CustomMetadata: types.JSON(`{"rfc_id":"rfc:9110","official_url":"https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1","evil":"https://files.invalid/?token=SECRET"}`),
+	}
+	chunk := &types.Chunk{
+		ID:            "c-1",
+		Content:       "GET semantics",
+		ChunkType:     types.ChunkTypeText,
+		ContextHeader: "# RFC 9110\n## 9.3.1. GET",
+	}
+	hit := portalHit(targets[0], row, chunk)
+	require.Equal(t, "# RFC 9110\n## 9.3.1. GET", hit.ContextHeader)
+	require.Equal(t, "rfc:9110", hit.CustomMetadata["rfc_id"])
+	require.Equal(t, "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1", hit.CustomMetadata["official_url"])
+	require.Equal(t, "[link omitted]", hit.CustomMetadata["evil"])
+
+	cloned := clonePortalHits([]PortalMCPHit{hit})
+	cloned[0].CustomMetadata["rfc_id"] = "mutated"
+	require.Equal(t, "rfc:9110", hit.CustomMetadata["rfc_id"], "clonePortalHits must isolate CustomMetadata map")
+
+	// Empty metadata and header remain nil/empty (omitempty compatibility).
+	plain := portalHit(targets[0], &types.Knowledge{ID: "plain"}, nil)
+	require.Empty(t, plain.ContextHeader)
+	require.Nil(t, plain.CustomMetadata)
 }
