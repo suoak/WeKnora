@@ -57,6 +57,9 @@ func (a *PGBeginAdmission) CleanupQueryLogs(
 		if err := tx.QueryRowContext(txCtx, `
 SELECT date_trunc('second', clock_timestamp()) - ($1::int * INTERVAL '1 day')`,
 			retainDays).Scan(&cutoff); err != nil {
+			if a.testDBG != nil {
+				a.testDBG("cutoff: " + err.Error())
+			}
 			return classifyPGError(err)
 		}
 		// Record the run first (idempotent by operation_id). If it already
@@ -97,6 +100,9 @@ FROM business_data_cleanup_runs WHERE operation_id = $1 FOR UPDATE`, operationID
 			return codeError(CodeCoordinatorUnavailable)
 		}
 		if err != nil {
+			if a.testDBG != nil {
+				a.testDBG("run insert: " + err.Error())
+			}
 			return classifyPGError(err)
 		}
 		// Select bounded eligible IDs in deterministic order.
@@ -165,6 +171,9 @@ WHERE query_id::text IN (`+placeholders+`)
     WHERE o.query_id = business_data_query_logs.query_id
       AND o.state IN ('pending', 'conflicting'))`, args...)
 		if derr != nil {
+			if a.testDBG != nil {
+				a.testDBG("delete: " + derr.Error())
+			}
 			return classifyPGError(derr)
 		}
 		affected, aerr := res.RowsAffected()
@@ -178,6 +187,9 @@ WHERE query_id::text IN (`+placeholders+`)
 UPDATE business_data_cleanup_runs SET state = 'done', ended_at = clock_timestamp(),
   deleted_logs = $2, cursor_time = $3, cursor_id = $4
 WHERE operation_id = $1`, operationID, affected, cursorTime, cursorID); uerr != nil {
+			if a.testDBG != nil {
+				a.testDBG("update run: " + uerr.Error())
+			}
 			return classifyPGError(uerr)
 		}
 		out = CleanupResult{

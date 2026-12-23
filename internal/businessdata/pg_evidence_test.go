@@ -108,6 +108,7 @@ func TestPG6PoolSaturationAcquireBound(t *testing.T) {
 func TestPG6CleanupRetentionBoundary(t *testing.T) {
 	f := newPGFixture(t)
 	f.control.testErrSink = func(err error) { t.Logf("cleanup inner error: %v", err) }
+	f.control.testDBG = func(s string) { t.Logf("cleanup dbg: %s", s) }
 	ctx := context.Background()
 	seedLog := func(id, status string, ended time.Time, leaseTerminal bool, outboxState string) {
 		t.Helper()

@@ -66,8 +66,9 @@ type PGBeginAdmission struct {
 	// alert emission without affecting fail-closed behavior.
 	Alerts AlertSink
 	// Test-only clock; never set by production construction.
-	now           NowFunc
-	testErrSink   func(error)
+	now         NowFunc
+	testErrSink func(error)
+	testDBG     func(string)
 }
 
 // NewPGBeginAdmission constructs the trusted PG control plane for this
