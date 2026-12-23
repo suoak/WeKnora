@@ -17,14 +17,54 @@ type ValidationResult struct {
 // document of totalChars characters with a target chunkSize. Returns OK=true
 // when no broken-output indicator triggers.
 func ValidateChunks(chunks []Chunk, totalChars, chunkSize int) ValidationResult {
+	return validateChunks(chunks, totalChars, chunkSize, false)
+}
+
+// validateChunksForTier validates adaptive-tier output. For heading/heuristic
+// tiers, chunks that exceed 2*chunkSize solely because they hold an atomic
+// protected fenced code block (within the 7500-rune safety ceiling) are
+// exempted so RFC packet diagrams, ABNF, YANG, and XML blocks do not force a
+// fallback to legacy that strips section ContextHeader breadcrumbs.
+func validateChunksForTier(tier StrategyTier, chunks []Chunk, totalChars, chunkSize int) ValidationResult {
+	exemptFenced := tier == TierHeading || tier == TierHeuristic
+	return validateChunks(chunks, totalChars, chunkSize, exemptFenced)
+}
+
+const validatorAbsoluteMaxRunes = 7500
+
+func chunkExceedsOnlyDueToFencedCode(content string, chunkSize int) bool {
+	totalRunes := len([]rune(content))
+	if totalRunes > validatorAbsoluteMaxRunes {
+		return false
+	}
+	fences := findFencedCodeSpans(content)
+	if len(fences) == 0 {
+		return false
+	}
+	fenceRunes := 0
+	hasLargeFence := false
+	for _, f := range fences {
+		fl := len([]rune(content[f.start:f.end]))
+		fenceRunes += fl
+		if fl > chunkSize {
+			hasLargeFence = true
+		}
+	}
+	return hasLargeFence && totalRunes-fenceRunes <= 2*chunkSize
+}
+
+func validateChunks(chunks []Chunk, totalChars, chunkSize int, exemptFenced bool) ValidationResult {
 	if len(chunks) == 0 {
 		return ValidationResult{Reason: "no chunks produced"}
 	}
 
 	// A single chunk for a document much larger than chunkSize means the
-	// strategy did not actually split — fail so the next tier runs.
+	// strategy did not actually split — fail so the next tier runs, unless
+	// that single chunk is justified by a protected fenced code block.
 	if len(chunks) == 1 && totalChars > 2*chunkSize {
-		return ValidationResult{Reason: "single chunk for large document"}
+		if !exemptFenced || !chunkExceedsOnlyDueToFencedCode(chunks[0].Content, chunkSize) {
+			return ValidationResult{Reason: "single chunk for large document"}
+		}
 	}
 
 	// Compute size statistics.
@@ -65,9 +105,17 @@ func ValidateChunks(chunks []Chunk, totalChars, chunkSize int) ValidationResult 
 	}
 
 	// Sanity check on absolute upper bound. Anything past 2x chunkSize is a
-	// red flag — the splitter ignored its size budget.
+	// red flag — the splitter ignored its size budget, unless every oversized
+	// chunk is bounded by validatorAbsoluteMaxRunes and justified by an atomic
+	// fenced code block.
 	if maxLen > 2*chunkSize && chunkSize > 0 {
-		return ValidationResult{Reason: "chunk exceeds 2x target size"}
+		for _, c := range chunks {
+			if len([]rune(c.Content)) > 2*chunkSize {
+				if !exemptFenced || !chunkExceedsOnlyDueToFencedCode(c.Content, chunkSize) {
+					return ValidationResult{Reason: "chunk exceeds 2x target size"}
+				}
+			}
+		}
 	}
 
 	_ = avg

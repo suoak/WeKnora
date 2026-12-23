@@ -45,7 +45,7 @@ func Split(text string, cfg SplitterConfig) []Chunk {
 		if cfg.TokenLimit > 0 && budgetSourceValid(text, out) {
 			return enforceEmbeddingBudget(text, out, cfg)
 		}
-		if v := ValidateChunks(out, totalChars, cfg.ChunkSize); v.OK {
+		if v := validateChunksForTier(tier, out, totalChars, cfg.ChunkSize); v.OK {
 			return enforceEmbeddingBudget(text, out, cfg)
 		} else {
 			logger.Debugf(context.Background(), "chunker: tier %s rejected: %s", tier, v.Reason)
@@ -109,7 +109,7 @@ func SplitWithDiagnostics(text string, cfg SplitterConfig) ([]Chunk, *Diagnostic
 			diag.SelectedTier = tier
 			return enforceEmbeddingBudget(text, out, cfg), diag
 		}
-		v := ValidateChunks(out, totalChars, cfg.ChunkSize)
+		v := validateChunksForTier(tier, out, totalChars, cfg.ChunkSize)
 		if v.OK {
 			diag.SelectedTier = tier
 			return enforceEmbeddingBudget(text, out, cfg), diag

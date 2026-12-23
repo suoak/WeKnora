@@ -135,12 +135,16 @@ var protectedPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\[[^\]\n]{1,200}\]\([^)\n]{1,500}\)`),
 	regexp.MustCompile("(?m)[ ]*(?:\\|[^|\\n]*)+\\|[\\r\\n]+\\s*(?:\\|\\s*:?-{3,}:?\\s*)+\\|[\\r\\n]+"), // Table header+separator
 	regexp.MustCompile("(?m)[ ]*(?:\\|[^|\\n]*)+\\|[\\r\\n]+"),                                          // Table rows
-	regexp.MustCompile("(?s)```(?:\\w+)?[\\r\\n].*?```"),                                                // Fenced code blocks
 	regexp.MustCompile("`[^`\\r\\n]+`"),                                                                 // Markdown inline code
 }
 
 type span struct {
 	start, end int
+}
+
+type protectedRegion struct {
+	start, end int
+	fence      *fencedCodeSpan
 }
 
 // protectedSpansRune converts byte-offset protected spans to rune offsets
@@ -174,15 +178,58 @@ func protectedSpansRune(text string, byteSpans []span) []span {
 
 // protectedSpans finds all non-overlapping protected regions in text.
 func protectedSpans(text string) []span {
-	type match struct {
-		start, end int
+	regions := protectedSpansWithFences(text)
+	if len(regions) == 0 {
+		return nil
 	}
-	var all []match
+	result := make([]span, len(regions))
+	for i, r := range regions {
+		result[i] = span{r.start, r.end}
+	}
+	return result
+}
+
+// protectedSpansWithFences finds all non-overlapping protected regions in text,
+// giving top-level markdownFence spans priority over regex patterns so pipe
+// characters in ASCII packet diagrams or inline markers inside fenced code can
+// never be misclassified as table rows, links, or inline code.
+func protectedSpansWithFences(text string) []protectedRegion {
+	fences := findFencedCodeSpans(text)
+	var all []protectedRegion
+	for i := range fences {
+		if fences[i].end > fences[i].start {
+			fc := fences[i]
+			all = append(all, protectedRegion{start: fc.start, end: fc.end, fence: &fc})
+		}
+	}
+
+	overlapsFence := func(s, e int) bool {
+		if len(fences) == 0 {
+			return false
+		}
+		// Fences are sorted and non-overlapping.
+		idx, _ := slices.BinarySearchFunc(fences, s, func(fc fencedCodeSpan, target int) int {
+			if fc.end <= target {
+				return -1
+			}
+			if fc.start > target {
+				return 1
+			}
+			return 0
+		})
+		for i := idx; i < len(fences) && fences[i].start < e; i++ {
+			if s < fences[i].end && e > fences[i].start {
+				return true
+			}
+		}
+		return false
+	}
+
 	for _, pat := range protectedPatterns {
 		locs := pat.FindAllStringIndex(text, -1)
 		for _, loc := range locs {
-			if loc[1]-loc[0] > 0 {
-				all = append(all, match{loc[0], loc[1]})
+			if loc[1]-loc[0] > 0 && !overlapsFence(loc[0], loc[1]) {
+				all = append(all, protectedRegion{start: loc[0], end: loc[1]})
 			}
 		}
 	}
@@ -192,19 +239,28 @@ func protectedSpans(text string) []span {
 
 	// Pattern matches arrive in groups. Sort by position and descending span
 	// length without quadratic work on documents mixing many protected blocks.
-	slices.SortFunc(all, func(a, b match) int {
+	slices.SortFunc(all, func(a, b protectedRegion) int {
 		if a.start != b.start {
 			return cmp.Compare(a.start, b.start)
 		}
-		return cmp.Compare(b.end, a.end)
+		if a.end != b.end {
+			return cmp.Compare(b.end, a.end)
+		}
+		if a.fence != nil && b.fence == nil {
+			return -1
+		}
+		if a.fence == nil && b.fence != nil {
+			return 1
+		}
+		return 0
 	})
 
 	// Remove overlaps
-	var result []span
+	var result []protectedRegion
 	lastEnd := 0
 	for _, m := range all {
 		if m.start >= lastEnd {
-			result = append(result, span{m.start, m.end})
+			result = append(result, m)
 			lastEnd = m.end
 		}
 	}
@@ -215,6 +271,7 @@ func protectedSpans(text string) []span {
 type splitUnit struct {
 	text       string
 	start, end int
+	isFence    bool
 }
 
 // splitBySeparators splits text by separators in priority order, recursively
@@ -296,28 +353,43 @@ func SplitText(text string, cfg SplitterConfig) []Chunk {
 		chunkOverlap = 0
 	}
 
-	// Step 1: Find protected spans
-	protected := protectedSpans(text)
+	// Step 1: Find protected spans (reusing markdownFence for fenced code blocks)
+	protected := protectedSpansWithFences(text)
 
 	// Step 2: Split non-protected regions by separators, keep protected as atomic units.
 	// chunkSize is forwarded so splitBySeparators can recursively apply lower-priority
 	// separators to oversize pieces (Python-parity recursive split).
-	units := buildUnitsWithProtection(text, protected, separators, chunkSize, cfg.TokenLimit > 0)
+	units := buildUnitsWithProtectedRegions(text, protected, separators, chunkSize, cfg.TokenLimit > 0)
 
 	// Step 3: Merge units into chunks with overlap
 	return enforceEmbeddingBudget(text, mergeUnits(units, chunkSize, chunkOverlap, cfg.TokenLimit > 0), cfg)
 }
 
-// buildUnitsWithProtection splits text into units, preserving protected spans as atomic.
+// buildUnitsWithProtection preserves the span-only helper signature.
+func buildUnitsWithProtection(
+	text string,
+	protected []span,
+	separators []string,
+	chunkSize int,
+	preserve ...bool,
+) []splitUnit {
+	regions := make([]protectedRegion, len(protected))
+	for i, s := range protected {
+		regions[i] = protectedRegion{start: s.start, end: s.end}
+	}
+	return buildUnitsWithProtectedRegions(text, regions, separators, chunkSize, preserve...)
+}
+
+// buildUnitsWithProtectedRegions splits text into units, preserving protected spans as atomic.
 // Start/End positions in the returned units are rune offsets (not byte offsets),
 // because downstream merge logic indexes content via []rune slicing.
 // If a protected span exceeds maxProtectedSize, it will be forcibly split to prevent
 // creating chunks that are too large for downstream processing (e.g., embedding APIs).
-// chunkSize is forwarded to splitBySeparators so recursive splitting can keep pieces
-// under the budget when one separator alone leaves a piece oversize.
-func buildUnitsWithProtection(
+// Oversized fenced code blocks are split on line boundaries with synthetic closing
+// and reopening fences so every emitted piece remains valid Markdown.
+func buildUnitsWithProtectedRegions(
 	text string,
-	protected []span,
+	protected []protectedRegion,
 	separators []string,
 	chunkSize int,
 	preserve ...bool,
@@ -353,38 +425,46 @@ func buildUnitsWithProtection(
 
 		// If protected content is too large, forcibly split it
 		if protRuneLen > maxProtectedSize {
-			// Split into smaller chunks at line breaks or spaces
-			runes := []rune(protText)
-			offset := 0
-			for offset < len(runes) {
-				chunkEnd := offset + maxProtectedSize
-				if chunkEnd > len(runes) {
-					chunkEnd = len(runes)
-				} else {
-					// Try to break at a newline or space
-					for i := chunkEnd - 1; i > offset && i > chunkEnd-200; i-- {
-						if runes[i] == '\n' || runes[i] == ' ' {
-							chunkEnd = i + 1
-							break
+			if p.fence != nil {
+				for _, fu := range splitOversizedFencedCode(protText, *p.fence, runePos, maxProtectedSize) {
+					fu.isFence = true
+					units = append(units, fu)
+				}
+			} else {
+				// Split into smaller chunks at line breaks or spaces
+				runes := []rune(protText)
+				offset := 0
+				for offset < len(runes) {
+					chunkEnd := offset + maxProtectedSize
+					if chunkEnd > len(runes) {
+						chunkEnd = len(runes)
+					} else {
+						// Try to break at a newline or space
+						for i := chunkEnd - 1; i > offset && i > chunkEnd-200; i-- {
+							if runes[i] == '\n' || runes[i] == ' ' {
+								chunkEnd = i + 1
+								break
+							}
 						}
 					}
-				}
 
-				chunkText := string(runes[offset:chunkEnd])
-				chunkLen := chunkEnd - offset
-				units = append(units, splitUnit{
-					text:  chunkText,
-					start: runePos + offset,
-					end:   runePos + offset + chunkLen,
-				})
-				offset = chunkEnd
+					chunkText := string(runes[offset:chunkEnd])
+					chunkLen := chunkEnd - offset
+					units = append(units, splitUnit{
+						text:  chunkText,
+						start: runePos + offset,
+						end:   runePos + offset + chunkLen,
+					})
+					offset = chunkEnd
+				}
 			}
 		} else {
 			// Normal case: keep protected content as a single unit
 			units = append(units, splitUnit{
-				text:  protText,
-				start: runePos,
-				end:   runePos + protRuneLen,
+				text:    protText,
+				start:   runePos,
+				end:     runePos + protRuneLen,
+				isFence: p.fence != nil,
 			})
 		}
 		runePos += protRuneLen
@@ -472,8 +552,15 @@ func mergeUnits(units []splitUnit, chunkSize, chunkOverlap int, preserve ...bool
 			continue
 		}
 
-		// Update header tracking
-		ht.update(u.text)
+		// Update header tracking; fenced code blocks must never start or corrupt
+		// table headers even when they contain pipe-delimited ASCII diagrams.
+		if u.isFence {
+			ht.headerEndedThisUnit = false
+			ht.pendingTableBreak = false
+			ht.clearTableHeader()
+		} else {
+			ht.update(u.text)
+		}
 		// Flush at table boundary so the next table is not merged into a chunk
 		// that still carries the previous table's prepended header context.
 		if ht.headerEndedThisUnit && len(current) > 0 {

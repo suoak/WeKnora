@@ -81,3 +81,62 @@ func rollbackGitLabServer(t *testing.T) *httptest.Server {
 	t.Cleanup(server.Close)
 	return server
 }
+
+func TestConnectorCompareOverflowFallsBackToFullScan(t *testing.T) {
+	for _, mode := range []string{"incremental", "stream"} {
+		t.Run(mode, func(t *testing.T) {
+			allowLocalGitLabServer(t)
+			treeCalled := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.EscapedPath() {
+				case "/api/v4/projects/1":
+					_, _ = fmt.Fprint(w, `{"id":1,"name":"rfc-mirror","path_with_namespace":"ietf/rfc-mirror","default_branch":"main","web_url":"https://gitlab.example/ietf/rfc-mirror"}`)
+				case "/api/v4/projects/1/repository/commits/main":
+					_, _ = fmt.Fprint(w, `{"id":"new-head"}`)
+				case "/api/v4/projects/1/repository/compare":
+					// GitLab truncates diffs silently unless compare_overflow is handled.
+					_, _ = fmt.Fprint(w, `{"diffs":[{"old_path":"rfc-md/rfc9110.md","new_path":"rfc-md/rfc9110.md"}],"compare_timeout":false,"compare_overflow":true}`)
+				case "/api/v4/projects/1/repository/tree":
+					treeCalled = true
+					_, _ = fmt.Fprint(w, `[
+						{"id":"b1","name":"rfc9110.md","type":"blob","path":"rfc-md/rfc9110.md"},
+						{"id":"b2","name":"rfc9111.md","type":"blob","path":"rfc-md/rfc9111.md"}
+					]`)
+				case "/api/v4/projects/1/repository/files/rfc-md%2Frfc9110%2Emd/raw":
+					_, _ = fmt.Fprint(w, "# RFC 9110")
+				case "/api/v4/projects/1/repository/files/rfc-md%2Frfc9111%2Emd/raw":
+					_, _ = fmt.Fprint(w, "# RFC 9111")
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			cfg := &types.DataSourceConfig{
+				Credentials: map[string]interface{}{"base_url": server.URL, "access_token": "token"},
+				Settings: map[string]interface{}{"projects": []interface{}{
+					map[string]interface{}{"project_id": "1", "ref": "main", "paths": []interface{}{"rfc-md"}},
+				}},
+			}
+			old := gitLabCursor(cursor{Projects: map[string]string{"1": "old-head"}})
+			connector := NewConnector()
+			var items []types.FetchedItem
+			var next *types.SyncCursor
+			var err error
+			if mode == "incremental" {
+				items, next, err = connector.FetchIncremental(context.Background(), cfg, old)
+			} else {
+				handler := &gitLabStreamRecorder{}
+				next, err = connector.FetchStream(context.Background(), cfg, old, handler)
+				items = handler.items
+			}
+			require.NoError(t, err)
+			require.True(t, treeCalled, "compare_overflow=true must trigger full repository tree scan")
+			require.Len(t, items, 2, "must include files omitted from truncated compare response")
+			require.Equal(t, "rfc-md/rfc9110.md", items[0].Metadata["gitlab_path"])
+			require.Equal(t, "rfc-md/rfc9111.md", items[1].Metadata["gitlab_path"])
+			require.Equal(t, "new-head", next.ConnectorCursor["projects"].(map[string]string)["1"])
+		})
+	}
+}

@@ -13,8 +13,11 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/datasource"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 )
+
+var errCompareOverflow = errors.New("gitlab compare overflow")
 
 var _ datasource.StreamingConnector = (*Connector)(nil)
 
@@ -190,25 +193,41 @@ func (c *Connector) FetchIncremental(ctx context.Context, ds *types.DataSourceCo
 			}
 		} else if previous != head {
 			diff, err := c.compareChanges(ctx, s.ProjectID, previous, head)
-			if err != nil {
-				return nil, nil, err
-			}
-			for _, d := range diff.Diffs {
-				if d.DeletedFile {
-					if c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
-						out = append(out, c.deleted(p, ref, d.OldPath))
-					}
-					continue
+			if errors.Is(err, errCompareOverflow) {
+				logger.Warnf(ctx,
+					"[GitLab] compare overflow project=%s from=%s to=%s; falling back to full file scan",
+					s.ProjectID, previous, head)
+				files, err := c.files(ctx, s.ProjectID, head, s.Paths)
+				if err != nil {
+					return nil, nil, err
 				}
-				if d.RenamedFile && c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
-					out = append(out, c.deleted(p, ref, d.OldPath))
-				}
-				if c.inScope(d.NewPath, s.Paths) && isSupportedFile(d.NewPath) {
-					item, err := c.item(ctx, p, ref, d.NewPath, head)
+				for _, f := range files {
+					item, err := c.item(ctx, p, ref, f, head)
 					if err != nil {
 						return nil, nil, err
 					}
 					out = append(out, item)
+				}
+			} else if err != nil {
+				return nil, nil, err
+			} else {
+				for _, d := range diff.Diffs {
+					if d.DeletedFile {
+						if c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
+							out = append(out, c.deleted(p, ref, d.OldPath))
+						}
+						continue
+					}
+					if d.RenamedFile && c.inScope(d.OldPath, s.Paths) && isSupportedFile(d.OldPath) {
+						out = append(out, c.deleted(p, ref, d.OldPath))
+					}
+					if c.inScope(d.NewPath, s.Paths) && isSupportedFile(d.NewPath) {
+						item, err := c.item(ctx, p, ref, d.NewPath, head)
+						if err != nil {
+							return nil, nil, err
+						}
+						out = append(out, item)
+					}
 				}
 			}
 		}
@@ -267,6 +286,12 @@ func (c *Connector) FetchStream(
 			err = c.streamFiles(ctx, project, ref, selection.Paths, h, head)
 		case previous != head:
 			err = c.streamChanges(ctx, project, ref, previous, head, selection.Paths, h)
+			if errors.Is(err, errCompareOverflow) {
+				logger.Warnf(ctx,
+					"[GitLab] compare overflow project=%s from=%s to=%s; falling back to full file scan",
+					selection.ProjectID, previous, head)
+				err = c.streamFiles(ctx, project, ref, selection.Paths, h, head)
+			}
 		}
 		if err != nil {
 			return nil, err
@@ -368,6 +393,10 @@ func (c *Connector) compareChanges(ctx context.Context, projectID, from, to stri
 	}
 	if diff.CompareTimeout {
 		return nil, fmt.Errorf("gitlab compare project %s timed out", projectID)
+	}
+	if diff.CompareOverflow {
+		logger.Warnf(ctx, "[GitLab] compare API reported compare_overflow for project %s", projectID)
+		return nil, errCompareOverflow
 	}
 	return diff, nil
 }
