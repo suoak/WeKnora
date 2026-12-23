@@ -189,7 +189,7 @@ func (a *PGBeginAdmission) Finalize(
 	}
 	var result FinalizedResult
 	err := a.pools.withBusinessTx(ctx, finalizeDeadline, inv.QueryID(),
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			// Revalidate owner user, key, and (if compiled) source/tables/
 			// grants/fields/policy in the normative Finalizer lock order.
 			finalCode, finalStatus, rpcBytes, err := a.finalizeDecision(txCtx, tx, inv, lease, cand)
@@ -223,8 +223,7 @@ WHERE query_id = $1 AND event_key = $2 FOR UPDATE`,
 				return codeError(CodeCoordinatorUnavailable)
 			}
 			// Decide final lease disposition (locks lease row after audit).
-			_, leasePhase, leaseTerminal, evidenceID, evidenceJSON, err :=
-				a.finalizeLeaseDisposition(txCtx, tx, lease, cand, finalStatus)
+			_, leasePhase, leaseTerminal, evidenceID, evidenceJSON, err := a.finalizeLeaseDisposition(txCtx, tx, lease, cand, finalStatus)
 			if err != nil {
 				return err
 			}
@@ -355,7 +354,7 @@ func (a *PGBeginAdmission) markOutboxConflict(ctx context.Context, eventKey stri
 		return
 	}
 	_ = a.pools.withMaintenanceTx(ctx, a.now().Add(PGTxBudgetCap), "",
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			_, err := tx.ExecContext(txCtx, `
 UPDATE business_data_usage_outbox
 SET state = 'conflicting', last_code = 'conflicting_writer', updated_at = clock_timestamp()

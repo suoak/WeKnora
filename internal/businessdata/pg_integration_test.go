@@ -278,8 +278,10 @@ WHERE source_id=$1 AND user_id=$2 AND table_id='sample_table'`, f.sourceID, f.us
 	candidate := mustEncodeSuccessCandidate(t, enc, inv.QueryID())
 	res, err := f.control.Finalize(ctx, attempt, &lease, FinalizationCandidate{
 		Code: "", Stage: StageEncoded, Dispatched: false, CleanFinish: true,
-		Snapshot: AuthoritySnapshot{UserID: f.userID, SourceID: f.sourceID, CatalogVersion: f.catalogVersion(),
-			SourceVersion: f.sourceGen, GrantVersion: f.grantVer},
+		Snapshot: AuthoritySnapshot{
+			UserID: f.userID, SourceID: f.sourceID, CatalogVersion: f.catalogVersion(),
+			SourceVersion: f.sourceGen, GrantVersion: f.grantVer,
+		},
 		TableID: "sample_table", CandidateRPC: candidate,
 		References:  f.admissionInput().References,
 		Disposition: LeaseDispositionTerminal, RequestID: RequestID{Int: 2},
@@ -334,8 +336,10 @@ func TestPG2bFinalizeBeforeRevokeCannotRecall(t *testing.T) {
 	candidate := mustEncodeSuccessCandidate(t, enc, inv.QueryID())
 	res, err := f.control.Finalize(ctx, attempt, &lease, FinalizationCandidate{
 		Code: "", Stage: StageEncoded, Dispatched: true, CleanFinish: true,
-		Snapshot: AuthoritySnapshot{UserID: f.userID, SourceID: f.sourceID, CatalogVersion: f.catalogVer,
-			SourceVersion: f.sourceGen, GrantVersion: f.grantVer},
+		Snapshot: AuthoritySnapshot{
+			UserID: f.userID, SourceID: f.sourceID, CatalogVersion: f.catalogVer,
+			SourceVersion: f.sourceGen, GrantVersion: f.grantVer,
+		},
 		TableID: "sample_table", CandidateRPC: candidate,
 		References:  f.admissionInput().References,
 		Disposition: LeaseDispositionTerminal, RequestID: RequestID{Int: 2},
@@ -678,8 +682,10 @@ func TestPG7ConfirmEvidenceKeepsQuotaUntilFinalize(t *testing.T) {
 	// Finalize with the confirmed evidence terminalizes and writes audit/outbox.
 	res, err := f.control.Finalize(ctx, attempt, &lease, FinalizationCandidate{
 		Code: CodeCanceled, Stage: StageDispatched, Dispatched: true,
-		Snapshot: AuthoritySnapshot{UserID: f.userID, SourceID: f.sourceID, CatalogVersion: f.catalogVer,
-			SourceVersion: f.sourceGen, GrantVersion: f.grantVer},
+		Snapshot: AuthoritySnapshot{
+			UserID: f.userID, SourceID: f.sourceID, CatalogVersion: f.catalogVer,
+			SourceVersion: f.sourceGen, GrantVersion: f.grantVer,
+		},
 		TableID: "sample_table", References: f.admissionInput().References,
 		Disposition: LeaseDispositionTerminal, EvidenceID: ev.EvidenceID(),
 		RequestID: RequestID{Int: 7}, FailureRPC: map[Code][]byte{},

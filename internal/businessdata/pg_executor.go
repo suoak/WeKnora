@@ -764,6 +764,8 @@ func fixedPublicError(err error, fallback Code) error {
 }
 
 // Keep deterministic ordering of keys in maps derived from fixed references.
-var _ = sort.Strings
-var _ = sha256.Sum256
-var _ = hex.EncodeToString
+var (
+	_ = sort.Strings
+	_ = sha256.Sum256
+	_ = hex.EncodeToString
+)

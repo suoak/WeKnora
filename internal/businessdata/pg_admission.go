@@ -80,7 +80,7 @@ func (a *PGBeginAdmission) AdmitExecution(
 	}
 	var lease LeaseHandle
 	err = a.pools.withBusinessTx(ctx, inv.AbsoluteDeadline(), inv.QueryID(),
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			// 1. owner user row (FOR UPDATE).
 			var active bool
 			var deletedAt sql.NullTime
@@ -466,7 +466,7 @@ func (a *PGBeginAdmission) MarkDispatchIntent(
 	}
 	var next LeaseHandle
 	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `
 UPDATE business_data_query_leases SET
@@ -514,7 +514,7 @@ func (a *PGBeginAdmission) RecordBusinessSQLStarted(
 	}
 	var next LeaseHandle
 	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
-		func(txCtx context.Context, tx *sql.Tx, timing pgTxTiming) error {
+		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `
 UPDATE business_data_query_leases SET
