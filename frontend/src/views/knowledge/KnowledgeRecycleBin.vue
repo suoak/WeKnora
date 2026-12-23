@@ -205,10 +205,19 @@ async function loadPersonalRecovery() {
   try {
     const response = await listPersonalKBRecovery({ page: personalPage.value, page_size: personalPageSize.value })
     if (current !== personalGeneration) return
+    const total = response.data?.total || 0
+    const lastPage = Math.max(1, Math.ceil(total / Math.max(1, personalPageSize.value)))
+    if (personalPage.value > lastPage) {
+      // Restoring the only row on the last page leaves the requested page out
+      // of range; clamp to the last valid page and reload with a fresh epoch.
+      personalPage.value = lastPage
+      await loadPersonalRecovery()
+      return
+    }
     personalTabVisible.value = true
     personalLoaded.value = true
     personalItems.value = response.data?.items || []
-    personalTotal.value = response.data?.total || 0
+    personalTotal.value = total
   } catch (e: any) {
     if (current !== personalGeneration) return
     personalItems.value = []
@@ -348,7 +357,7 @@ function resetForContext() {
   void loadPersonalRecovery()
 }
 
-watch([() => auth.effectiveTenantId, () => auth.currentTenantRole, () => auth.isSystemAdmin], resetForContext, { immediate: true })
+watch([() => auth.effectiveTenantId, () => auth.currentUserId, () => auth.currentTenantRole, () => auth.isSystemAdmin], resetForContext, { immediate: true })
 
 watch(activeScope, (next, previous) => {
   if (next === previous) return

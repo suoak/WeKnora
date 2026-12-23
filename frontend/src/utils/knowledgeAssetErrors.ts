@@ -91,18 +91,13 @@ const PERSONAL_RECOVERY_NOT_APPLICABLE_REASONS = new Set([
  * Recognize the backend's "personal container recovery does not apply to this
  * workspace" 403 from `GET /api/v1/knowledge-bases/recovery-bin`.
  *
- * Only the stable applicability reasons are accepted, plus the legacy
- * response emitted before those reasons were attached (`code: 1002` with the
- * exact fixed message and no details). Every other 403 (workspace membership,
- * role or API key denial), 401, 500 and transport error stays a real error so
- * the UI never silently swallows a genuine failure.
+ * Only the stable applicability reasons are accepted. A generic 403 / code
+ * 1002 (including the fixed `当前无权操作此个人知识库` message) without one of
+ * these reasons can also be emitted for live failures and must stay visible,
+ * as do 401, 500 and transport errors.
  */
 export function isPersonalKBRecoveryNotApplicable(error: any): boolean {
   const status = error?.status ?? error?.response?.status
   if (status !== 403) return false
-  const reason = knowledgeAssetErrorReason(error)
-  if (reason) return PERSONAL_RECOVERY_NOT_APPLICABLE_REASONS.has(reason)
-  const code = error?.error?.code ?? error?.response?.data?.error?.code
-  const message = error?.error?.message ?? error?.message ?? error?.response?.data?.error?.message
-  return code === 1002 && message === '当前无权操作此个人知识库'
+  return PERSONAL_RECOVERY_NOT_APPLICABLE_REASONS.has(knowledgeAssetErrorReason(error))
 }

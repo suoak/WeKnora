@@ -62,6 +62,7 @@ function mountBin(t: TestContext, options: {
   }
   const auth = vue.reactive({
     effectiveTenantId: options.tenantId ?? 1,
+    currentUserId: 'owner-1',
     currentTenantRole: options.role ?? 'owner',
     isSystemAdmin: options.isSystemAdmin ?? false,
   })
@@ -155,7 +156,9 @@ test('applicable personal space shows the personal tab with rows and paginates i
         }], total: 1, page: query.page, page_size: query.page_size } }
       },
       listPersonal: async (query) => (
-        { success: true, data: { items: [personalRow()], total: 1, page: query.page, page_size: query.page_size } }
+        query.page === 2
+          ? { success: true, data: { items: [personalRow({ id: 'rec-21', name: 'Second Page KB' })], total: 21, page: 2, page_size: query.page_size } }
+          : { success: true, data: { items: [personalRow()], total: 21, page: 1, page_size: query.page_size } }
       ),
     },
   })
@@ -164,7 +167,7 @@ test('applicable personal space shows the personal tab with rows and paginates i
   assert.equal(f.vm.personalTabVisible, true)
   assert.deepEqual(f.vm.personalItems.map((row: any) => row.name), ['My Personal KB'])
   assert.equal(f.vm.personalItems[0].document_count, 3)
-  assert.equal(f.vm.personalTotal, 1)
+  assert.equal(f.vm.personalTotal, 21)
   assert.equal(f.vm.personalError, '')
 
   f.vm.activeScope = 'personal-kb'
@@ -176,6 +179,8 @@ test('applicable personal space shows the personal tab with rows and paginates i
   f.vm.personalPage = 2
   await f.vm.loadPersonalRecovery()
   assert.deepEqual(f.personalCalls.at(-1), { page: 2, page_size: 20 })
+  assert.equal(f.vm.personalPage, 2)
+  assert.equal(f.vm.personalItems[0].name, 'Second Page KB')
   assert.equal(f.docCalls[0].scope, 'mine')
 
   f.vm.activeScope = 'mine'
@@ -187,15 +192,15 @@ test('applicable personal space shows the personal tab with rows and paginates i
   assert.equal(f.vm.page, 1)
 })
 
-test('genuine 500, network failure and unrelated 403 stay visible errors rather than silently hidden', async t => {
-  for (const failure of [
-    { status: 500, error: { code: 1007, message: '服务器内部错误' } },
-    new Error('Network Error'),
-    { status: 403, error: 'Forbidden: not a member of the target workspace' },
-    { status: 401, message: '登录或凭据已失效' },
-    { status: 403, error: { code: 1002, message: '当前无权操作此个人知识库', details: { reason: 'restore_window_denied' } } },
-  ]) {
-    await t.test(String((failure as any).status ?? 'network'), async child => {
+test('genuine 500, network failure and unrelated 403 stay visible errors with their displayed message', async t => {
+  for (const [name, failure, expected] of [
+    ['500', { status: 500, message: '服务器内部错误', error: { code: 1007, message: '服务器内部错误' } }, '服务器内部错误'],
+    ['network', new Error('Network Error'), 'Network Error'],
+    ['membership 403', { status: 403, message: 'Forbidden: not a member of the target workspace', error: 'Forbidden: not a member of the target workspace' }, 'Forbidden: not a member of the target workspace'],
+    ['401', { status: 401, message: '登录或凭据已失效' }, '登录或凭据已失效'],
+    ['other reason', { status: 403, error: { code: 1002, message: '当前无权操作此个人知识库', details: { reason: 'restore_window_denied' } } }, assetMessagesZh.personalReasonRestoreWindowDenied],
+  ] as const) {
+    await t.test(name, async child => {
       const f = mountBin(child, {
         query: { scope: 'personal-kb' },
         api: { listPersonal: async () => { throw failure } },
@@ -203,30 +208,27 @@ test('genuine 500, network failure and unrelated 403 stay visible errors rather 
       await flush()
       await flush()
       assert.equal(f.vm.personalTabVisible, true, 'real failure retains the personal tab')
-      assert.ok(f.vm.personalError, 'real failure must surface an error')
-      assert.notEqual((failure as any).message, 'network', 'network error is not swallowed')
+      assert.ok(f.vm.personalError.includes(expected), `expected displayed error to include ${expected}, got ${f.vm.personalError}`)
     })
   }
 })
 
-test('legacy applicability 403 without details.reason is silent for the exact fixed message', async t => {
-  const silent = mountBin(t, {
-    api: { listPersonal: async () => { throw notApplicable() } },
-  })
-  await flush()
-  await flush()
-  assert.equal(silent.vm.personalTabVisible, false)
-  assert.equal(silent.vm.personalError, '')
-})
-
-test('a 403 with the fixed code but a different message stays a visible error', async t => {
-  const visible = mountBin(t, {
-    api: { listPersonal: async () => { throw { status: 403, error: { code: 1002, message: 'Forbidden: insufficient workspace role' } } } },
-  })
-  await flush()
-  await flush()
-  assert.equal(visible.vm.personalTabVisible, true)
-  assert.ok(visible.vm.personalError)
+test('generic 403 with code 1002 and the fixed message but no details.reason stays visible', async t => {
+  for (const failure of [
+    notApplicable(),
+    { status: 403, error: { code: 1002, message: '当前无权操作此个人知识库' } },
+    { status: 403, error: { code: 1002, message: 'Forbidden: insufficient workspace role' } },
+  ]) {
+    await t.test(JSON.stringify(failure), async child => {
+      const f = mountBin(child, {
+        api: { listPersonal: async () => { throw failure } },
+      })
+      await flush()
+      await flush()
+      assert.equal(f.vm.personalTabVisible, true)
+      assert.ok(f.vm.personalError)
+    })
+  }
 })
 
 test('switching workspace clears stale personal rows, pagination, errors and applicability before new results arrive', async t => {
@@ -338,6 +340,72 @@ test('personal KB restore flow sends idempotency key and refreshes both lists', 
   assert.equal(f.vm.personalRestoreDialog, false)
   assert.equal(f.personalCalls.length, 2)
   assert.equal(f.docCalls.length, 0, 'personal restore refreshes only the active personal list')
+})
+
+test('switching user ID in the same workspace clears personal rows and rejects late old-user responses', async t => {
+  const oldRows = deferred<any>()
+  const newRows = deferred<any>()
+  let calls = 0
+  const f = mountBin(t, {
+    api: {
+      listPersonal: async () => {
+        calls++
+        return await (calls === 1 ? oldRows.promise : newRows.promise)
+      },
+    },
+  })
+  await flush()
+  assert.equal(calls, 1)
+  f.vm.personalPage = 3
+  f.vm.personalItems = [personalRow({ name: 'Old User KB' })]
+  f.vm.personalTotal = 40
+  f.vm.personalTabVisible = true
+
+  f.auth.currentUserId = 'owner-2'
+  await flush()
+  assert.equal(f.vm.personalPage, 1)
+  assert.equal(f.vm.personalItems.length, 0)
+  assert.equal(f.vm.personalTotal, 0)
+  assert.equal(f.vm.personalTabVisible, false)
+  assert.equal(calls, 2)
+
+  oldRows.resolve({ success: true, data: { items: [personalRow({ name: 'Late Old User KB' })], total: 9 } })
+  await flush()
+  assert.equal(f.vm.personalItems.length, 0, 'late response for the previous user is ignored')
+  newRows.resolve({ success: true, data: { items: [personalRow({ name: 'New User KB' })], total: 1 } })
+  await flush()
+  assert.equal(f.vm.personalTabVisible, true)
+  assert.deepEqual(f.vm.personalItems.map((row: any) => row.name), ['New User KB'])
+})
+
+test('restoring the only row on the last page clamps to the last valid page and reloads it', async t => {
+  const f = mountBin(t, {
+    query: { scope: 'personal-kb' },
+    api: {
+      listPersonal: async (query) => {
+        // Simulate 21 total rows (two pages); on page 2 the lone row has just been restored.
+        if (query.page === 2) {
+          return { success: true, data: { items: [], total: 20, page: query.page, page_size: query.page_size } }
+        }
+        return { success: true, data: { items: [
+          personalRow({ id: 'rec-19', name: 'Page 1 KB 19' }),
+          personalRow({ id: 'rec-20', name: 'Page 1 KB 20' }),
+        ], total: 20, page: query.page, page_size: query.page_size } }
+      },
+    },
+  })
+  await flush()
+  await flush()
+  f.vm.personalPage = 2
+  await f.vm.loadPersonalRecovery()
+  await flush()
+  await flush()
+  assert.equal(f.personalCalls.at(-1).page, 1, 'out-of-range page clamps to the last valid page')
+  assert.equal(f.vm.personalPage, 1)
+  assert.equal(f.vm.personalTotal, 20)
+  assert.deepEqual(f.vm.personalItems.map((row: any) => row.name), ['Page 1 KB 19', 'Page 1 KB 20'])
+  assert.equal(f.vm.personalTabVisible, true)
+  assert.equal(f.vm.personalLoading, false)
 })
 
 test('template renders personal KB name and document-count headers with no stacked document table', async t => {

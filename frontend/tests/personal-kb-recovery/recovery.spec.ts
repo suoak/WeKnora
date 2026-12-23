@@ -115,7 +115,13 @@ async function boot(page: Page, _query: Record<string, string>) {
         return route.fulfill({ status: state.failRestore.status, json: state.failRestore.error })
       }
       state.restored.push(id)
-      return route.fulfill({ json: { success: true, data: { status: 'restored', record_id: id } } })
+      const recordId = id === 'restore' ? (JSON.parse(request.postData() || '{}').record_id || '') : id
+      // Mirrors the backend: a restored personal container leaves the retained list.
+      state.personal = state.personal.filter(row => row.id !== recordId && row.id !== id)
+      for (const tenantKey of Object.keys(state.personalByTenant)) {
+        state.personalByTenant[tenantKey] = state.personalByTenant[tenantKey].filter(row => row.id !== recordId && row.id !== id)
+      }
+      return route.fulfill({ json: { success: true, data: { status: 'restored', record_id: recordId || id } } })
     }
     if (path === '/api/v1/knowledge-assets/recycle-bin') {
       return route.fulfill({ json: { success: true, data: { items: [], total: 0, page: 1, page_size: 20 } } })
@@ -286,7 +292,7 @@ test('personal container restore flow, pagination beyond 100, real restore error
   // response, then switch to a different tenant fixture while it is pending.
   await page.getByRole('button', { name: '恢复知识库' }).first().click()
   await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText('Personal KB 1')
+  await expect(dialog).toContainText('Personal KB 2')
   state.holdOldTenantList = true
   await page.locator('.recycle-heading').getByRole('button', { name: '刷新' }).evaluate((el: HTMLButtonElement) => el.click())
   await expect.poll(() => state.oldPending).toBe(1)
@@ -357,26 +363,58 @@ test('non-personal workspace hides the personal tab silently and does not refetc
   expect(state.personalQueries.length, 'switching doc scopes must not re-request recovery-bin').toBe(before)
 })
 
-test('legacy 403 applicability denial without reason is silent, while genuine 403 and 500 errors stay visible', async ({ page }) => {
+test('generic 403 without reason stays visible and an explicit refresh surfaces a real 500 message', async ({ page }) => {
   const state = await boot(page, {})
+  // Legacy/generic 403 with code 1002 and the fixed message but no details.reason must NOT be silent.
   state.failPersonalList = { status: 403, error: { success: false, error: { code: 1002, message: '当前无权操作此个人知识库' } } }
   await goto(page, { path: '/platform/knowledge-assets', role: 'owner' })
   await expect.poll(() => state.personalQueries.length).toBe(1)
-  await expect(page.locator('.recycle-scope-tabs .t-tabs__nav-item', { hasText: '已删个人知识库' })).toHaveCount(0)
-  await expect(page.locator('.recycle-error')).toHaveCount(0)
+  const personalTab = page.locator('.recycle-scope-tabs .t-tabs__nav-item', { hasText: '已删个人知识库' })
+  await expect(personalTab).toBeVisible({ timeout: 15000 })
+  await personalTab.click()
+  const genericAlert = page.locator('.personal-container-pane .recycle-error')
+  await expect(genericAlert).toBeVisible({ timeout: 15000 })
 
-  state.failPersonalList = { status: 403, error: { error: 'Forbidden: not a member of the target workspace' } }
-  await page.locator('.recycle-heading').getByRole('button', { name: '刷新' }).click()
-  await expect(page.locator('.recycle-scope-tabs .t-tabs__nav-item', { hasText: '已删个人知识库' })).toBeVisible({ timeout: 15000 })
   state.failPersonalList = { status: 500, error: { success: false, error: { code: 1007, message: '服务器内部错误' } } }
-  await page.locator('.recycle-scope-tabs .t-tabs__nav-item', { hasText: '已删个人知识库' }).click()
-  await expect(page.locator('.personal-container-pane .recycle-error')).toBeVisible({ timeout: 15000 })
+  const before500 = state.personalQueries.length
+  await page.locator('.recycle-heading').getByRole('button', { name: '刷新' }).click()
+  await expect.poll(() => state.personalQueries.length).toBeGreaterThan(before500)
+  await expect(genericAlert).toContainText('服务器内部错误', { timeout: 15000 })
+  await expect(genericAlert).not.toContainText('当前无权操作此个人知识库')
+})
+
+test('restoring the only row on the last personal page falls back to the previous valid page', async ({ page }) => {
+  const state = await boot(page, {})
+  state.personal = Array.from({ length: 21 }, (_, i) => ({
+    id: `rec-${i + 1}`, knowledge_base_id: `kb-${i + 1}`, tenant_id: 1,
+    name: `Personal KB ${i + 1}`, reason: '', trashed_at: '2026-12-22T02:00:00Z',
+    document_count: 1, status: 'trashed', can_restore: true,
+  }))
+  await goto(page, { path: '/platform/knowledge-assets?scope=personal-kb', role: 'owner' })
+  await expect(page.locator('.personal-container-pane tbody tr').first()).toContainText('Personal KB 1', { timeout: 15000 })
+  const next = page.locator('.personal-container-pane .t-pagination .t-pagination__btn-next')
+  await next.click()
+  await expect(page.locator('.personal-container-pane')).toContainText('Personal KB 21', { timeout: 15000 })
+  await expect(page.locator('.personal-container-pane tbody tr')).toHaveCount(1)
+
+  await page.locator('.personal-container-pane').getByRole('button', { name: '恢复知识库' }).first().click()
+  const dialog = page.locator('.t-dialog:visible')
+  await expect(dialog).toContainText('Personal KB 21')
+  await dialog.getByRole('button', { name: '恢复知识库' }).click()
+  await expect.poll(() => state.restored).toEqual(['rec-21'])
+  // After refresh the list clamps to page 1 with the 20 remaining rows.
+  await expect.poll(() => state.personalQueries.at(-1) || '').toContain('page=1')
+  await expect(page.locator('.personal-container-pane tbody tr')).toHaveCount(20)
+  await expect(page.locator('.personal-container-pane tbody tr').last()).toContainText('Personal KB 20', { timeout: 15000 })
+  const names = await page.locator('.personal-container-pane tbody tr td.document-name').allTextContents()
+  expect(names).not.toContain('Personal KB 21')
 })
 
 test('URL deep link to the personal tab falls back silently to mine when not applicable', async ({ page }) => {
   const state = await boot(page, {})
   state.failPersonalList = { status: 403, error: { success: false, error: { code: 1002, message: '当前无权操作此个人知识库', details: { reason: 'not_personal_home' } } } }
   await goto(page, { path: '/platform/knowledge-assets?scope=personal-kb', role: 'owner' })
+  await page.waitForFunction(() => Boolean((window as any).__kbRecoveryHarness), null, { timeout: 30000 })
   await expect.poll(() => page.evaluate(() => (window as any).__kbRecoveryHarness.router.currentRoute.value.query.scope))
     .toBe('mine')
   await expect(page.locator('.recycle-error')).toHaveCount(0)
