@@ -1601,13 +1601,13 @@ watch(eventStream, (stream) => {
 const isConversationDone = computed(() => isAssistantTurnComplete(props.session));
 const isSegmentDone = computed(() => Boolean(props.session?.steerForked) || isConversationDone.value);
 const failureTerminal = computed(() => {
-  const fromSession = (props.session as any)?.execution_terminal
+  const fromSession = props.session && props.session.execution_terminal
   if (fromSession && typeof fromSession === 'object') return fromSession
-  const event = eventStream.value.find((e: any) => e?.type === 'failure' && e?.terminal)
-  return event?.terminal && typeof event.terminal === 'object' ? event.terminal : null
+  const event = eventStream.value.find((e) => e && e.type === 'failure' && e.terminal)
+  return event && event.terminal && typeof event.terminal === 'object' ? event.terminal : null
 })
 const failureUsageUnknown = computed(() => {
-  const terminal: any = failureTerminal.value
+  const terminal = failureTerminal.value
   if (!terminal) return false
   if (terminal.usage_complete === true || terminal.usage) return false
   return true
@@ -3188,7 +3188,7 @@ const handleAddToKnowledge = (answerEvent: any) => {
     border-radius: var(--app-radius-md, 6px);
     background: color-mix(in srgb, var(--td-error-color) 6%, transparent);
     color: var(--td-error-color);
-    font-size: 14px;
+    font-size: var(--app-text-base);
     line-height: 1.5;
   }
 
@@ -3209,7 +3209,7 @@ const handleAddToKnowledge = (answerEvent: any) => {
 
   .execution-failure-detail {
     color: var(--td-text-color-secondary);
-    font-size: 13px;
+    font-size: var(--app-text-md);
   }
 
   display: flex;
