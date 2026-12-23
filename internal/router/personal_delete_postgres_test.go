@@ -178,6 +178,18 @@ VALUES(?,1,'Personal delete kb','document','','','A')`, kbID).Error)
 		TenantScopes: []types.APIKeyTenantScope{{TenantID: 1, KBScopeMode: types.APIKeyKBScopeAll}},
 	})
 	require.NoError(t, err)
+	// Legacy user_mcp rows could persist capability names that the create
+	// API no longer accepts (for example ingest). Persist that historical row
+	// directly so the live authorization path, not key creation, is exercised.
+	for _, capability := range caps {
+		if capability == "ingest" {
+			encodedCaps, marshalErr := json.Marshal(caps)
+			require.NoError(t, marshalErr)
+			require.NoError(t, db.Exec("UPDATE tenant_api_keys SET capabilities=? WHERE id=?",
+				string(encodedCaps), created.APIKey.ID).Error)
+			break
+		}
+	}
 
 	on := true
 	cfg := &config.Config{
