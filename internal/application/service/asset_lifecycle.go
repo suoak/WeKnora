@@ -175,6 +175,11 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 		if err != nil {
 			return err
 		}
+		// A retry may now observe the document already marked trashed by the
+		// operation it is replaying; the persisted operation record plus fresh
+		// authority checks below decide replay, so do not publish before locks.
+		// Fresh operations still have their rows loaded (including prior
+		// visibility) before the serialization lock below.
 		if request.KnowledgeBaseID != "" {
 			for _, row := range rows {
 				if row.KnowledgeBaseID != request.KnowledgeBaseID {
@@ -184,10 +189,10 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 		}
 		refs := assetResourceRefs(rows)
 		// replay validates a persisted operation record against the current
-		// actor, credential, payload and authority. The caller has already
-		// acquired the KB row lock (and credential lock when keyed), so a
-		// concurrent identical request that just committed is re-read here
-		// instead of racing into a fresh trash on a now-trashed document.
+		// actor, credential, payload and authority once this transaction holds
+		// the serialization locks. Any concurrent identical request therefore
+		// replays the committed record instead of attempting a fresh trash on
+		// a now-trashed document.
 		replay := func(previous []recycle.TrashRecord) ([]AssetOperationResult, bool, error) {
 			if len(previous) == 0 {
 				return nil, false, nil
@@ -232,22 +237,6 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 			}
 			return replayed, true, nil
 		}
-		if len(previous) > 0 {
-			if err := lockAssetOperation(ctx, tx, refs); err != nil {
-				return err
-			}
-			if keyedPersonal {
-				if err := lockAssetCredential(ctx, tx, keyScope, refs); err != nil {
-					return err
-				}
-			}
-			replayed, _, err := replay(previous)
-			if err != nil {
-				return err
-			}
-			results = replayed
-			return nil
-		}
 		managed, err := repository.ManagedFeishuTrashSelection(tx, ids)
 		if err != nil {
 			return err
@@ -270,20 +259,20 @@ func (s *AssetLifecycleService) Trash(ctx context.Context, request AssetTrashReq
 			if err := lockAssetCredential(ctx, tx, keyScope, refs); err != nil {
 				return err
 			}
-		}
-		// A concurrent request with the same operation_id may have committed
-		// while this transaction waited on the KB/credential rows. Re-read the
-		// operation record under those locks before authorizing a fresh trash.
-		if err := tx.Where("operation_id=? AND actor_id=?", operation,
-			types.CallerFromContext(ctx).UserID).Order("knowledge_id").Find(&previous).Error; err != nil {
-			return err
-		}
-		if len(previous) > 0 {
-			replayed, found, err := replay(previous)
-			if err != nil {
+			// Two concurrent keyed requests with one operation_id can both
+			// observe an empty pre-lock lookup; the second acquires the KB and
+			// credential row locks above only after the first commits. Re-read
+			// the operation under those locks and replay it before authorizing
+			// a fresh trash on the now-trashed document.
+			if err := tx.Where("operation_id=? AND actor_id=?", operation,
+				types.CallerFromContext(ctx).UserID).Order("knowledge_id").Find(&previous).Error; err != nil {
 				return err
 			}
-			if found {
+			if len(previous) > 0 {
+				replayed, _, replayErr := replay(previous)
+				if replayErr != nil {
+					return replayErr
+				}
 				results = replayed
 				return nil
 			}
