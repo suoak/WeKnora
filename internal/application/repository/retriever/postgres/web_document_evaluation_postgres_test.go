@@ -26,8 +26,10 @@ func exerciseWebEvaluationCandidates(ctx context.Context, t *testing.T, db *gorm
 	require.Len(t, before, 1)
 	// Old evaluation libraries can retain type=document. History, rather than
 	// the presentation type, must exclude them before the candidate cap.
-	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases(id,name,tenant_id,creator_id,type)
-SELECT 'aaa-evaluation-'||n,'synthetic',3,'sharer','document' FROM generate_series(1,129) n`).Error)
+	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases
+(id,name,tenant_id,creator_id,type,embedding_model_id,summary_model_id)
+SELECT 'aaa-evaluation-'||n,'synthetic',3,'sharer','document','synthetic','synthetic'
+FROM generate_series(1,129) n`).Error)
 	require.NoError(t, db.Exec(`INSERT INTO kb_shares(id,knowledge_base_id,organization_id,shared_by_user_id,
 source_tenant_id,permission) SELECT id,id,'org','sharer',3,'viewer' FROM knowledge_bases
 WHERE id LIKE 'aaa-evaluation-%'`).Error)
