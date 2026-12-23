@@ -462,15 +462,13 @@ FROM tenant_api_keys WHERE id = $1 FOR SHARE`, inv.KeyID()).
 			return "", "", nil, err
 		}
 		if denied {
+			// A previously-authorized query (candidate success or any
+			// compiled attempt) whose authorization was revoked before
+			// commit maps to REVOKED_BEFORE_RETURN. A pre-SQL fixed denial
+			// keeps its own denial code.
 			code := CodeRevokedBeforeReturn
-			if !cand.Dispatched {
-				// Pre-SQL denial: preserve the specific denial code where
-				// valid, otherwise treat as a pre-dispatch permission denial.
-				if cand.Code != "" && cand.Code.Valid() {
-					code = cand.Code
-				} else {
-					code = CodePermissionDenied
-				}
+			if !cand.Dispatched && cand.Code != "" && cand.Code.Valid() {
+				code = cand.Code
 			}
 			return code, fixedCodeToAuditStatus(code), failureRPC(inv, cand, code), nil
 		}

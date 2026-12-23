@@ -458,6 +458,19 @@ func TestPG4LeaseEvidenceAndQuarantine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// CheckDispatch is read-only: revision unchanged, before intent.
+	var revBefore int64
+	_ = f.admin.QueryRowContext(ctx,
+		`SELECT revision FROM business_data_query_leases WHERE query_id=$1`, inv.QueryID()).Scan(&revBefore)
+	if err := f.control.CheckDispatch(ctx, lease); err != nil {
+		t.Fatalf("check dispatch: %v", err)
+	}
+	var revAfter int64
+	_ = f.admin.QueryRowContext(ctx,
+		`SELECT revision FROM business_data_query_leases WHERE query_id=$1`, inv.QueryID()).Scan(&revAfter)
+	if revAfter != revBefore {
+		t.Fatalf("CheckDispatch changed revision %d -> %d", revBefore, revAfter)
+	}
 	// Mark dispatch intent: sql_started_at stays NULL.
 	lease2, err := f.control.MarkDispatchIntent(ctx, lease)
 	if err != nil {
@@ -475,18 +488,9 @@ func TestPG4LeaseEvidenceAndQuarantine(t *testing.T) {
 	if sqlStarted.Valid {
 		t.Fatalf("MarkDispatchIntent must not set sql_started_at")
 	}
-	// CheckDispatch is read-only: revision unchanged.
-	var revBefore int64
-	_ = f.admin.QueryRowContext(ctx,
-		`SELECT revision FROM business_data_query_leases WHERE query_id=$1`, inv.QueryID()).Scan(&revBefore)
-	if err := f.control.CheckDispatch(ctx, lease2); err != nil {
-		t.Fatalf("check dispatch: %v", err)
-	}
-	var revAfter int64
-	_ = f.admin.QueryRowContext(ctx,
-		`SELECT revision FROM business_data_query_leases WHERE query_id=$1`, inv.QueryID()).Scan(&revAfter)
-	if revAfter != revBefore {
-		t.Fatalf("CheckDispatch changed revision %d -> %d", revBefore, revAfter)
+	// After dispatch intent, CheckDispatch must refuse re-dispatch.
+	if err := f.control.CheckDispatch(ctx, lease2); err == nil {
+		t.Fatalf("possibly_sent lease must be rejected by CheckDispatch")
 	}
 	// Stale handle must fail CheckDispatch.
 	if err := f.control.CheckDispatch(ctx, lease); err == nil {
