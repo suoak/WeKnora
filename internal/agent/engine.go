@@ -12,6 +12,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/agent/skills"
 	agenttoken "github.com/Tencent/WeKnora/internal/agent/token"
 	agenttools "github.com/Tencent/WeKnora/internal/agent/tools"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/common"
 	appconfig "github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/event"
@@ -422,14 +423,21 @@ func (e *AgentEngine) Execute(
 	_, err := e.executeLoop(ctx, state, query, messages, tools, sessionID, messageID)
 	if err != nil {
 		logger.Errorf(ctx, "[Agent] Execution failed: %v", err)
+		failure := types.CloneMessageExecutionTerminal(state.LifecycleFailure)
+		if failure == nil {
+			failure = classifyExecutionFailure(ctx, state, err)
+			state.LifecycleFailure = failure
+		}
 		e.eventBus.Emit(ctx, event.Event{
 			ID:        generateEventID("error"),
 			Type:      event.EventError,
 			SessionID: sessionID,
 			Data: event.ErrorData{
-				Error:     err.Error(),
-				Stage:     "agent_execution",
-				SessionID: sessionID,
+				Error:          err.Error(),
+				Stage:          "agent_execution",
+				SessionID:      sessionID,
+				StopReason:     failure.StopReason,
+				DeadlineOrigin: failure.DeadlineOrigin,
 			},
 		})
 		finishAgentSpan(agentSpan, state, err)
@@ -707,6 +715,8 @@ func (t *turnExecution) finishSynthesis(err error) {
 }
 
 // executeLoop runs one turn. All events use the given sessionID.
+var errIncompleteAgentTurn = errors.New("agent turn ended without a validated answer")
+
 func (e *AgentEngine) executeLoop(
 	ctx context.Context,
 	state *types.AgentState,
@@ -715,12 +725,13 @@ func (e *AgentEngine) executeLoop(
 	tools []chat.Tool,
 	sessionID string,
 	messageID string,
-) (*types.AgentState, error) {
+) (retState *types.AgentState, retErr error) {
 	startTime := time.Now()
 	common.PipelineInfo(ctx, "Agent", "loop_start", map[string]interface{}{
 		"max_iterations": e.config.MaxIterations,
 	})
 
+	guards := &loopGuards{retrieval: retrievalProgress{budgets: e.retrievalBudgets}}
 	// Guarantee exactly-one EventAgentComplete emission on every exit path
 	// (normal finish, ctx cancel observed at the loop head, or iteration error
 	// bubbling up while ctx was cancelled). The emission triggers
@@ -734,11 +745,23 @@ func (e *AgentEngine) executeLoop(
 			return
 		}
 		completionEmitted = true
+		if state != nil {
+			if state.IsComplete {
+				state.LifecycleFailure = nil
+			} else if retErr != nil {
+				state.LifecycleFailure = e.lifecycleFailure(ctx, state, guards, retErr, startTime)
+			}
+		}
+		// If an early cancellation path returned before state was marked
+		// complete, completion is still a failure terminal rather than success.
+		if state != nil && !state.IsComplete && state.LifecycleFailure == nil {
+			state.LifecycleFailure = e.lifecycleFailure(ctx, state, guards,
+				errIncompleteAgentTurn, startTime)
+		}
 		e.emitCompletionEvent(context.WithoutCancel(ctx), state, sessionID, messageID, startTime)
 	}
 	defer emitCompletion()
 
-	guards := &loopGuards{retrieval: retrievalProgress{budgets: e.retrievalBudgets}}
 	turn := &turnExecution{parent: ctx, state: state, retrieval: &guards.retrieval}
 	ctx = context.WithValue(ctx, turnExecutionKey{}, turn)
 	if deadline, ok := ctx.Deadline(); ok {
@@ -1424,4 +1447,111 @@ func decodeDataURIBytes(dataURI string) ([]byte, error) {
 		decoded, err = base64.RawStdEncoding.DecodeString(raw)
 	}
 	return decoded, err
+}
+
+// lifecycleFailure builds whitelisted terminal metadata for an unsuccessful
+// executeLoop. It never copies raw provider errors or source-derived content.
+func (e *AgentEngine) lifecycleFailure(
+	ctx context.Context, state *types.AgentState, guards *loopGuards, err error, startTime time.Time,
+) *types.MessageExecutionTerminal {
+	failure := classifyExecutionFailure(ctx, state, err)
+	if failure == nil {
+		return nil
+	}
+	if guards != nil {
+		if reason := string(guards.retrieval.stopReason); reason != "" {
+			failure.StopReason = reason
+		}
+		if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
+			failure.DeadlineOrigin = origin
+		}
+	}
+	toolCalls, _ := stateToolCounts(state)
+	failure.TotalSteps = len(state.RoundSteps)
+	failure.ToolCalls = toolCalls
+	failure.DurationMs = time.Since(startTime).Milliseconds()
+	if usage := turnUsage(state); usage != nil {
+		failure.Usage = types.NormalizeTerminalUsage(usage)
+	}
+	return types.NormalizeMessageExecutionTerminal(failure)
+}
+
+// classifyExecutionFailure maps an execution error to safe whitelisted enums.
+func classifyExecutionFailure(
+	ctx context.Context, _ *types.AgentState, err error,
+) *types.MessageExecutionTerminal {
+	if err == nil {
+		return nil
+	}
+	terminal := &types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed,
+		Stage: "agent_execution",
+		Code:  "execution_error",
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		terminal.Code = "deadline_exceeded"
+		terminal.StopReason = "overall_deadline"
+		terminal.DeadlineOrigin = "parent"
+	case errors.Is(err, context.Canceled):
+		terminal.Code = "cancelled"
+		terminal.StopReason = "parent_cancelled"
+		terminal.DeadlineOrigin = "parent"
+	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized),
+		errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete):
+		terminal.Code = "access_denied"
+		terminal.StopReason = "access_denied"
+	case errors.Is(err, errRetrievalSynthesisRequestedTools),
+		errors.Is(err, errRetrievalSynthesisEmpty):
+		terminal.Stage = "final_answer"
+		terminal.Code = "synthesis_failed"
+		terminal.StopReason = "synthesis_failed"
+	}
+	if ctx != nil && ctx.Err() != nil && terminal.Code != "deadline_exceeded" && terminal.Code != "cancelled" {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			terminal.Code = "deadline_exceeded"
+			terminal.StopReason = "overall_deadline"
+			terminal.DeadlineOrigin = "parent"
+		} else if errors.Is(ctx.Err(), context.Canceled) {
+			terminal.Code = "cancelled"
+			terminal.StopReason = "parent_cancelled"
+			terminal.DeadlineOrigin = "parent"
+		}
+	}
+	return types.NormalizeMessageExecutionTerminal(terminal)
+}
+
+// stateToolCounts counts tool calls recorded in the turn's agent steps.
+func stateToolCounts(state *types.AgentState) (toolCalls int, steps int) {
+	if state == nil {
+		return 0, 0
+	}
+	for _, step := range state.RoundSteps {
+		steps++
+		toolCalls += len(step.ToolCalls)
+	}
+	return toolCalls, steps
+}
+
+// deadlineOrigin reports which bounded phase produced the stopping deadline.
+func (p *retrievalProgress) deadlineOrigin(now time.Time) string {
+	if p == nil || !p.active() {
+		return "none"
+	}
+	if p.parentExpiredAt(now) {
+		return "parent"
+	}
+	if p.phase == retrievalPhaseSynthesize {
+		if !p.overallDeadline().After(now) {
+			return "retrieval_overall"
+		}
+		return "synthesis"
+	}
+	if !p.overallDeadline().After(now) {
+		return "retrieval_overall"
+	}
+	if !p.retrievalDeadline().After(now) {
+		return "retrieval_child"
+	}
+	return "none"
 }

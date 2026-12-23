@@ -485,6 +485,9 @@ type AgentState struct {
 	FinalAnswer          string          `json:"final_answer"`   // The final answer to the query
 	KnowledgeRefs        []*SearchResult `json:"knowledge_refs"` // Collected knowledge references
 	TurnUsage            TokenUsage      `json:"turn_usage"`     // LLM usage accumulated across this turn
+	// LifecycleFailure is safe terminal metadata when the turn ended without
+	// a validated answer. Nil on every successful completion.
+	LifecycleFailure *MessageExecutionTerminal `json:"-"`
 }
 
 // FunctionDefinition represents a function definition for LLM function calling

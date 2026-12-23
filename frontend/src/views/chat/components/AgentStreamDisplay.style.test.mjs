@@ -150,3 +150,25 @@ test('agent mode shows a native placeholder before answer whenever nothing is pe
   assert.match(source, /t\('chat\.thinkingAlt'\)/)
   assert.match(source, /chat-timeline-loading\.less/)
 })
+
+test('failure terminal state suppresses the successful done row and marks unknown usage', () => {
+  const failureBlock = source.slice(
+    source.indexOf('const failureTerminal = computed'),
+    source.indexOf('const streamingMermaidSvgCache ='),
+  )
+  const props = reactive({ session: { execution_terminal: { state: 'failed', usage_complete: false } } })
+  const state = vm.runInNewContext(
+    `${failureBlock}\n({ failureTerminal, failureUsageUnknown })`,
+    { props, computed, eventStream: computed(() => props.session?.agentEventStream || []) },
+  )
+  assert.equal(state.failureTerminal.value.state, 'failed')
+  assert.equal(state.failureUsageUnknown.value, true)
+  props.session.execution_terminal.usage_complete = true
+  assert.equal(state.failureUsageUnknown.value, false)
+  props.session.execution_terminal = null
+  props.session.agentEventStream = [{ type: 'failure', terminal: { state: 'failed', usage: { total_tokens: 9 } } }]
+  assert.equal(state.failureTerminal.value.state, 'failed')
+  assert.equal(state.failureUsageUnknown.value, false)
+  assert.match(source, /v-if="isConversationDone && !failureTerminal" class="tree-child tree-child-last agent-step-done"/)
+  assert.match(source, /v-if="failureTerminal" class="execution-failure-note" role="alert"/)
+})

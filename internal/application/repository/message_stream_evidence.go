@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -11,7 +12,7 @@ import (
 )
 
 const streamAuthColumns = "id, session_id, request_id, role, is_completed, agent_tenant_id, " +
-	"knowledge_references, execution_context"
+	"knowledge_references, execution_context, usage"
 
 func loadStreamAuth(tx *gorm.DB, session, id string, lock bool) (*types.Message, error) {
 	query := tx.Select(streamAuthColumns).Where("session_id = ? AND id = ?", session, id)
@@ -115,4 +116,69 @@ func retainStreamProof(tx *gorm.DB, message *types.Message) (*types.Message, err
 		result.ExecutionContext.KnowledgeEvidence = nil
 	}
 	return &result, nil
+}
+
+// FinalizeMessageFailure persists safe terminal failure metadata and trusted
+// usage/counters on an already-sealed scoped row without reopening its scope,
+// content, references or source proof. The write is bound to the exact
+// session/message/request identity and is idempotent: an existing terminal for
+// the same request is returned unchanged, while a different request is refused.
+func (r *messageRepository) FinalizeMessageFailure(
+	ctx context.Context, session, id, requestID string, payload []byte,
+) error {
+	var terminal types.MessageExecutionTerminal
+	if err := json.Unmarshal(payload, &terminal); err != nil {
+		return access.ErrForbidden
+	}
+	normalized := types.NormalizeMessageExecutionTerminal(&terminal)
+	if normalized == nil || normalized.State != types.MessageExecutionTerminalStateFailed {
+		return access.ErrForbidden
+	}
+	if requestID == "" {
+		return access.ErrForbidden
+	}
+	normalized.RequestID = requestID
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		message, err := loadStreamAuth(tx, session, id, true)
+		if err != nil {
+			return err
+		}
+		if message.Role != "assistant" || message.SessionID != session || message.ID != id ||
+			message.RequestID != requestID {
+			return access.ErrForbidden
+		}
+		scoped := message.ExecutionContext.KnowledgeScope != nil
+		if existing := message.ExecutionContext.ExecutionTerminal; existing != nil {
+			if existing.RequestID == requestID && existing.State == types.MessageExecutionTerminalStateFailed {
+				return nil
+			}
+			return access.ErrForbidden
+		}
+		// A verified proof belongs to a successful answer; a failure terminal
+		// must never overwrite or clear it.
+		if message.ExecutionContext.KnowledgeEvidenceVerified {
+			return access.ErrForbidden
+		}
+		if scoped && !message.IsCompleted {
+			// Scoped rows are finalized only after the error/stop seal.
+			return access.ErrForbidden
+		}
+		execution := message.ExecutionContext
+		execution.ExecutionTerminal = normalized
+		usage := types.NormalizeTerminalUsage(message.Usage)
+		if usage == nil {
+			usage = types.NormalizeTerminalUsage(normalized.Usage)
+		}
+		query := tx.Model(&types.Message{}).
+			Where("session_id = ? AND id = ? AND request_id = ?", session, id, requestID)
+		if scoped {
+			query = query.Where("is_completed = ?", true)
+		}
+		return query.Updates(map[string]any{
+			"execution_context": execution,
+			"usage":             usage,
+			"is_completed":      true,
+			"updated_at":        time.Now(),
+		}).Error
+	})
 }

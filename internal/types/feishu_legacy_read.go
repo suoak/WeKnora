@@ -415,6 +415,7 @@ func (p *WikiPageRevision) AfterFind(tx *gorm.DB) error {
 }
 
 func (m *Message) AfterFind(tx *gorm.DB) error {
+	m.ProjectExecutionTerminal()
 	if !LegacyReadGuardsEnabled(tx) {
 		return nil
 	}
