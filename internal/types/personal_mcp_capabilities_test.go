@@ -28,7 +28,8 @@ func TestDeleteContentIsExplicitAndNeverImpliedByLegacyCapabilities(t *testing.T
 		require.NotContains(t, got, string(APIKeyCapabilityDeleteContent),
 			"persistence defaults must never add delete_content to legacy or add_content selections")
 		require.False(t, (TenantAPIKeyScope{Capabilities: legacy}).HasCapability(APIKeyCapabilityDeleteContent))
-		require.False(t, (TenantAPIKeyScope{Capabilities: legacy, FullAccess: true}).HasCapability(APIKeyCapabilityDeleteContent))
+		fullAccess := TenantAPIKeyScope{Capabilities: legacy, FullAccess: true}
+		require.False(t, fullAccess.HasCapability(APIKeyCapabilityDeleteContent))
 	}
 	// An explicit delete_only selection stays delete_only: deletion never
 	// implies creation, and retrieve remains the builtin read capability.

@@ -254,7 +254,9 @@ LEFT JOIN feishu_private_kbs p ON p.kb_id=kb.id WHERE kb.id IN ?`
 				return nil, access.ErrForbidden
 			}
 		}
-		parent := &types.KnowledgeBase{ID: kb.ID, TenantID: kb.TenantID, CreatorID: kb.CreatorID, PrivateOwnerID: kb.PrivateOwnerID}
+		parent := &types.KnowledgeBase{
+			ID: kb.ID, TenantID: kb.TenantID, CreatorID: kb.CreatorID, PrivateOwnerID: kb.PrivateOwnerID,
+		}
 		required := types.OrgRoleEditor
 		// Match the existing original-file route: download requires Editor,
 		// whereas parsed-content reading permits Viewer.

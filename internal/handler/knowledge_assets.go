@@ -127,7 +127,9 @@ func (h *KnowledgeHandler) trashKnownKnowledge(c *gin.Context, ids []string, rea
 	h.trashKnownKnowledgeWithOperation(c, ids, reason, kb, c.GetHeader("Idempotency-Key"))
 }
 
-func (h *KnowledgeHandler) trashKnownKnowledgeWithOperation(c *gin.Context, ids []string, reason, kb, operationID string) {
+func (h *KnowledgeHandler) trashKnownKnowledgeWithOperation(
+	c *gin.Context, ids []string, reason, kb, operationID string,
+) {
 	result, err := h.assets.Trash(types.WithLegacyReadScope(c.Request.Context()), service.AssetTrashRequest{
 		IDs: ids, Reason: reason, KnowledgeBaseID: kb, OperationID: operationID,
 	})

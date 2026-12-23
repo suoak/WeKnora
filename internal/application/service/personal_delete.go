@@ -71,7 +71,8 @@ func (s *PersonalContent) deleteCredential(ctx context.Context) (*types.TenantAP
 // authorizeDelete rechecks the persisted document target, live Key scope,
 // current membership, private owner, shares and KB write policy. No tenant,
 // KB or role supplied by the client is trusted.
-func (s *PersonalContent) authorizeDelete(ctx context.Context, knowledgeID string) (context.Context, *types.KnowledgeBase, error) {
+func (s *PersonalContent) authorizeDelete(ctx context.Context, knowledgeID string,
+) (context.Context, *types.KnowledgeBase, error) {
 	key, err := s.deleteCredential(ctx)
 	if err != nil {
 		return ctx, nil, err

@@ -843,7 +843,8 @@ func TestTrashKeyReplayRequiresSameCredentialAndLegacyUnkeyedFingerprintStable(t
 				t.Fatalf("unkeyed playback of a keyed record must conflict, got %v", err)
 			}
 			var count int64
-			must(t, db.Table("knowledge_trash_records").Where("operation_id IN ?", []string{"keyed-request"}).Count(&count).Error)
+			must(t, db.Table("knowledge_trash_records").
+				Where("operation_id IN ?", []string{"keyed-request"}).Count(&count).Error)
 			if count != 1 {
 				t.Fatal("cross-key conflict created or duplicated a record", count)
 			}

@@ -411,7 +411,9 @@ func lockAssetOperation(ctx context.Context, tx *gorm.DB, refs []access.Resource
 // revocation/rotation and organization-share removal. The credential and share
 // rows are locked before final re-authorization so a concurrently committed
 // revocation cannot slip between the check and this transaction's commit.
-func lockAssetCredential(ctx context.Context, tx *gorm.DB, scope types.TenantAPIKeyScope, refs []access.ResourceRef) error {
+func lockAssetCredential(ctx context.Context, tx *gorm.DB,
+	scope types.TenantAPIKeyScope, refs []access.ResourceRef,
+) error {
 	if scope.KeyID == 0 || scope.ScopeType != types.APIKeyScopeUserMCP {
 		return access.ErrForbidden
 	}

@@ -96,14 +96,28 @@ func TestRequireKBDeleteContentWriteIsExplicitAndKeyBound(t *testing.T) {
 		return logger.CloneContext(grant.Context(ctx))
 	}
 	require.NoError(t, RequireKBDeleteContentWrite(withGrant(base), kb))
+	personalCaps := func(caps ...string) types.StringArray { return types.StringArray(caps) }
 	for name, scope := range map[string]types.TenantAPIKeyScope{
-		"full access":    {FullAccess: true, Capabilities: types.StringArray{"delete_content"}},
-		"ingest only":    {KeyID: 9, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"ingest"}},
-		"add only":       {KeyID: 9, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"add_content"}},
-		"retrieve only":  {KeyID: 9, ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve"}},
-		"tenant key":     {KeyID: 9, ScopeType: types.APIKeyScopeTenant, Capabilities: types.StringArray{"delete_content", "ingest"}},
-		"platform key":   {KeyID: 9, ScopeType: types.APIKeyScopePlatform, Capabilities: types.StringArray{"delete_content"}},
-		"missing key id": {ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"delete_content"}},
+		"full access": {FullAccess: true, Capabilities: personalCaps("delete_content")},
+		"ingest only": {
+			KeyID: 9, ScopeType: types.APIKeyScopeUserMCP, Capabilities: personalCaps("ingest"),
+		},
+		"add only": {
+			KeyID: 9, ScopeType: types.APIKeyScopeUserMCP, Capabilities: personalCaps("add_content"),
+		},
+		"retrieve only": {
+			KeyID: 9, ScopeType: types.APIKeyScopeUserMCP, Capabilities: personalCaps("retrieve"),
+		},
+		"tenant key": {
+			KeyID: 9, ScopeType: types.APIKeyScopeTenant,
+			Capabilities: personalCaps("delete_content", "ingest"),
+		},
+		"platform key": {
+			KeyID: 9, ScopeType: types.APIKeyScopePlatform, Capabilities: personalCaps("delete_content"),
+		},
+		"missing key id": {
+			ScopeType: types.APIKeyScopeUserMCP, Capabilities: personalCaps("delete_content"),
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := types.WithTenantAPIKeyScope(callerContext(), scope)
@@ -111,8 +125,10 @@ func TestRequireKBDeleteContentWriteIsExplicitAndKeyBound(t *testing.T) {
 		})
 	}
 	require.ErrorIs(t, RequireKBDeleteContentWrite(types.WithTenantAPIKeyScope(callerContext(),
-		types.TenantAPIKeyScope{KeyID: 9, ScopeType: types.APIKeyScopeUserMCP,
-			Capabilities: types.StringArray{"delete_content"}}), kb), ErrForbidden,
+		types.TenantAPIKeyScope{
+			KeyID: 9, ScopeType: types.APIKeyScopeUserMCP,
+			Capabilities: types.StringArray{"delete_content"},
+		}), kb), ErrForbidden,
 		"an operation grant is still required")
 	// Other KB scope stays bounded.
 	granted := withGrant(base)

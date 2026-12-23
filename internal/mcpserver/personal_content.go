@@ -173,11 +173,13 @@ func (s *PersonalServer) callContent(ctx context.Context, r mcp.CallToolRequest)
 		}
 		knowledgeID, ok := args["knowledge_id"].(string)
 		if !ok {
-			return contentFailure(ctx, service.ErrPersonalContentArguments, "missing string argument: knowledge_id"), nil
+			return contentFailure(ctx, service.ErrPersonalContentArguments,
+				"missing string argument: knowledge_id"), nil
 		}
 		operationID, ok := args["operation_id"].(string)
 		if !ok {
-			return contentFailure(ctx, service.ErrPersonalContentArguments, "missing string argument: operation_id"), nil
+			return contentFailure(ctx, service.ErrPersonalContentArguments,
+				"missing string argument: operation_id"), nil
 		}
 		reason := ""
 		if value, present := args["reason"]; present {

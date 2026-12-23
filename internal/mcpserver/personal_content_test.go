@@ -65,14 +65,14 @@ func TestPersonalContentUsesSeparateRegistryAndAdmissionSlots(t *testing.T) {
 	require.Len(t, list(false, false), 10)
 	// add_content advertises the three content tools; delete_content only
 	// advertises delete_document and never implies content creation.
-	addOnly := types.WithTenantAPIKeyScope(
-		types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "owner"}),
-		types.TenantAPIKeyScope{ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "add_content"}},
-	)
-	deleteOnly := types.WithTenantAPIKeyScope(
-		types.WithPrincipal(context.Background(), types.Principal{Type: types.PrincipalWebUser, ID: "owner"}),
-		types.TenantAPIKeyScope{ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "delete_content"}},
-	)
+	principal := types.WithPrincipal(context.Background(),
+		types.Principal{Type: types.PrincipalWebUser, ID: "owner"})
+	addOnly := types.WithTenantAPIKeyScope(principal, types.TenantAPIKeyScope{
+		ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "add_content"},
+	})
+	deleteOnly := types.WithTenantAPIKeyScope(principal, types.TenantAPIKeyScope{
+		ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "delete_content"},
+	})
 	toolsFor := func(ctx context.Context) []string {
 		r := httptest.NewRequest("POST", personalPath,
 			bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)).WithContext(ctx)

@@ -41,7 +41,9 @@ type syntheticPersonalDeleteKnowledge struct {
 	db *gorm.DB
 }
 
-func (s *syntheticPersonalDeleteKnowledge) GetKnowledgeByIDOnly(ctx context.Context, id string) (*types.Knowledge, error) {
+func (s *syntheticPersonalDeleteKnowledge) GetKnowledgeByIDOnly(
+	ctx context.Context, id string,
+) (*types.Knowledge, error) {
 	var row types.Knowledge
 	if err := s.db.WithContext(ctx).Where("id=?", id).Take(&row).Error; err != nil {
 		return nil, err
@@ -49,7 +51,9 @@ func (s *syntheticPersonalDeleteKnowledge) GetKnowledgeByIDOnly(ctx context.Cont
 	return &row, nil
 }
 
-func (s *syntheticPersonalDeleteKnowledge) GetKnowledgeDeletionMetadata(ctx context.Context, id string) (*types.Knowledge, error) {
+func (s *syntheticPersonalDeleteKnowledge) GetKnowledgeDeletionMetadata(
+	ctx context.Context, id string,
+) (*types.Knowledge, error) {
 	if !types.IsKnowledgeDeletionMetadata(ctx, id) {
 		return nil, gorm.ErrRecordNotFound
 	}
@@ -58,7 +62,8 @@ func (s *syntheticPersonalDeleteKnowledge) GetKnowledgeDeletionMetadata(ctx cont
 		TenantID        uint64
 		KnowledgeBaseID string
 	}
-	if err := s.db.WithContext(ctx).Raw("SELECT id, tenant_id, knowledge_base_id FROM knowledges WHERE id=?", id).Scan(&row).Error; err != nil {
+	query := "SELECT id, tenant_id, knowledge_base_id FROM knowledges WHERE id=?"
+	if err := s.db.WithContext(ctx).Raw(query, id).Scan(&row).Error; err != nil {
 		return nil, err
 	}
 	return &types.Knowledge{ID: row.ID, TenantID: row.TenantID, KnowledgeBaseID: row.KnowledgeBaseID}, nil
@@ -99,7 +104,8 @@ func newPersonalDeletePostgresFixture(t *testing.T, caps []string, mode string) 
 	require.NoError(t, err)
 
 	require.NoError(t, db.Exec(`UPDATE tenant_members SET role='contributor' WHERE user_id='A' AND tenant_id=1`).Error)
-	require.NoError(t, db.Exec(`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active')`).Error)
+	require.NoError(t, db.Exec(
+		`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',1,'contributor','active')`).Error)
 	kbID, docID := "personal-delete-kb", "personal-delete-doc"
 	require.NoError(t, db.Exec(`INSERT INTO knowledge_bases
 (id,tenant_id,name,type,embedding_model_id,summary_model_id,creator_id)
@@ -128,13 +134,15 @@ VALUES(?,1,'Personal delete kb','document','','','A')`, kbID).Error)
 		FileSize: int64(len(content)), FileHash: hex.EncodeToString(digest[:]),
 		ParseStatus: types.ParseStatusCompleted, EnableStatus: "enabled", UpdatedAt: time.Now().UTC(),
 	}).Error)
-	require.NoError(t, catalog.Bind(ownerCtx, reference, types.ResourceOwnerKnowledge, docID, types.ResourceRelationSourceFile))
+	require.NoError(t, catalog.Bind(ownerCtx, reference,
+		types.ResourceOwnerKnowledge, docID, types.ResourceRelationSourceFile))
 
 	keyRepo := repository.NewTenantAPIKeyRepository(db)
 	shares := service.NewKBShareService(repository.NewKBShareRepository(db), repository.NewOrganizationRepository(db),
 		repository.NewKnowledgeBaseRepository(db), repository.NewKnowledgeRepository(db),
 		repository.NewChunkRepository(db), nil)
-	loader := service.NewAssetResourceAccessLoader(db, keyRepo, shares, nil, service.NewDocumentReadPolicy(false, nil), nil)
+	loader := service.NewAssetResourceAccessLoader(
+		db, keyRepo, shares, nil, service.NewDocumentReadPolicy(false, nil), nil)
 	assets := service.NewAssetLifecycleService(db, loader, repository.NewTenantRepository(db), nil, nil)
 	members := service.NewTenantMemberService(repository.NewTenantMemberRepository(db), nil, nil, nil)
 	tenants := service.NewTenantService(repository.NewTenantRepository(db), nil)
@@ -148,10 +156,12 @@ VALUES(?,1,'Personal delete kb','document','','','A')`, kbID).Error)
 	require.NotNil(t, contentSvc, "personal content requires live key repository")
 
 	keys := service.NewTenantAPIKeyService(keyRepo)
-	require.NoError(t, db.Exec("SELECT setval(pg_get_serial_sequence('tenant_api_keys','id'),(SELECT max(id) FROM tenant_api_keys))").Error)
+	require.NoError(t, db.Exec("SELECT setval(pg_get_serial_sequence('tenant_api_keys','id'),"+
+		"(SELECT max(id) FROM tenant_api_keys))").Error)
 	created, err := keys.CreateAPIKey(context.Background(), interfaces.TenantAPIKeyCreateRequest{
 		ScopeType: types.APIKeyScopeUserMCP, OwnerUserID: "A", Name: "synthetic delete", PersonalScopeMode: mode,
-		Capabilities: caps, TenantScopes: []types.APIKeyTenantScope{{TenantID: 1, KBScopeMode: types.APIKeyKBScopeAll}},
+		Capabilities: caps,
+		TenantScopes: []types.APIKeyTenantScope{{TenantID: 1, KBScopeMode: types.APIKeyKBScopeAll}},
 	})
 	require.NoError(t, err)
 
@@ -177,8 +187,10 @@ VALUES(?,1,'Personal delete kb','document','','','A')`, kbID).Error)
 	RegisterPersonalMCPRoutes(engine, personal, documentTestTenants{repo: repository.NewTenantRepository(db)},
 		documentTestUsers{repo: repository.NewUserRepository(db)},
 		documentTestMembers{repo: repository.NewTenantMemberRepository(db)}, keys, cfg)
-	return &personalDeletePostgresFixture{t: t, db: db, engine: engine, assets: assets, keys: keys,
-		keyID: created.APIKey.ID, docID: docID, kbID: kbID, owner: "A", deleteToken: created.Token, storageBase: base}
+	return &personalDeletePostgresFixture{
+		t: t, db: db, engine: engine, assets: assets, keys: keys,
+		keyID: created.APIKey.ID, docID: docID, kbID: kbID, owner: "A", deleteToken: created.Token, storageBase: base,
+	}
 }
 
 func (f *personalDeletePostgresFixture) restDelete(token, tenant, docID, opID string) *httptest.ResponseRecorder {
@@ -210,9 +222,12 @@ func (f *personalDeletePostgresFixture) trashed(docID string) (bool, int64) {
 	var row struct {
 		DeletedAt *time.Time
 	}
-	require.NoError(f.t, f.db.Raw("SELECT deleted_at FROM knowledges WHERE id=? AND tenant_id=1", docID).Scan(&row).Error)
+	require.NoError(f.t, f.db.Raw(
+		"SELECT deleted_at FROM knowledges WHERE id=? AND tenant_id=1", docID).Scan(&row).Error)
 	var count int64
-	require.NoError(f.t, f.db.Raw("SELECT count(*) FROM knowledge_trash_records WHERE tenant_id=1 AND knowledge_id=?", docID).Scan(&count).Error)
+	require.NoError(f.t, f.db.Raw(
+		"SELECT count(*) FROM knowledge_trash_records WHERE tenant_id=1 AND knowledge_id=?", docID).
+		Scan(&count).Error)
 	return row.DeletedAt != nil, count
 }
 
@@ -220,7 +235,8 @@ func TestPersonalDeletePostgresHTTPAndMCPAuthorizationMatrix(t *testing.T) {
 	f := newPersonalDeletePostgresFixture(t, []string{"retrieve", "delete_content"}, "dynamic_all")
 
 	status := f.mcpCall(f.deleteToken, "initialize", map[string]any{
-		"protocolVersion": "2025-03-26", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "synthetic", "version": "1"},
+		"protocolVersion": "2025-03-26", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "synthetic", "version": "1"},
 	})
 	require.Equal(t, 200, status.Code)
 	require.NotContains(t, status.Body.String(), "isError")
@@ -268,8 +284,9 @@ func TestPersonalDeletePostgresHTTPAndMCPAuthorizationMatrix(t *testing.T) {
 	require.NoError(t, f.db.Raw(`SELECT count(*) FROM audit_logs WHERE tenant_id=1 AND action=? AND target_id=?`,
 		types.AuditActionKnowledgeTrashed, f.docID).Scan(&auditCount).Error)
 	require.EqualValues(t, 1, auditCount)
-	require.NoError(t, f.db.Raw(`SELECT actor_user_id, details::text FROM audit_logs WHERE tenant_id=1 AND action=? AND target_id=?`,
-		types.AuditActionKnowledgeTrashed, f.docID).Row().Scan(&audit.ActorUserID, &audit.Details))
+	auditQuery := `SELECT actor_user_id, details::text FROM audit_logs WHERE tenant_id=1 AND action=? AND target_id=?`
+	require.NoError(t, f.db.Raw(auditQuery, types.AuditActionKnowledgeTrashed, f.docID).
+		Row().Scan(&audit.ActorUserID, &audit.Details))
 	require.Equal(t, "A", audit.ActorUserID)
 	require.Contains(t, audit.Details, `"credential_key_id"`)
 	require.Contains(t, audit.Details, `"credential_scope_type": "user_mcp"`)
@@ -280,9 +297,11 @@ func TestPersonalDeletePostgresHTTPAndMCPAuthorizationMatrix(t *testing.T) {
 	}})
 	require.Equal(t, 200, replay.Code, replay.Body.String())
 	require.NotContains(t, replay.Body.String(), "isError")
-	conflictOp := f.mcpCall(f.deleteToken, "tools/call", map[string]any{"name": "delete_document", "arguments": map[string]any{
-		"knowledge_id": f.docID, "operation_id": "mcp-delete-op-1", "reason": "different reason",
-	}})
+	conflictOp := f.mcpCall(f.deleteToken, "tools/call", map[string]any{
+		"name": "delete_document", "arguments": map[string]any{
+			"knowledge_id": f.docID, "operation_id": "mcp-delete-op-1", "reason": "different reason",
+		},
+	})
 	require.Contains(t, conflictOp.Body.String(), "isError")
 	require.Contains(t, conflictOp.Body.String(), "operation_id already used")
 	_, afterReplay := f.trashed(f.docID)
@@ -296,7 +315,8 @@ func TestPersonalDeletePostgresHTTPAndMCPAuthorizationMatrix(t *testing.T) {
 		FilePath  string
 		FileHash  string
 	}
-	require.NoError(t, f.db.Raw("SELECT deleted_at, file_path, file_hash FROM knowledges WHERE id=?", f.docID).Scan(&stored).Error)
+	require.NoError(t, f.db.Raw(
+		"SELECT deleted_at, file_path, file_hash FROM knowledges WHERE id=?", f.docID).Scan(&stored).Error)
 	require.NotNil(t, stored.DeletedAt)
 	require.NotEmpty(t, stored.FilePath)
 	require.NotEmpty(t, stored.FileHash)
@@ -350,9 +370,11 @@ func TestPersonalDeletePostgresRevocationCrossUserAndScopeBoundaries(t *testing.
 	require.NoError(t, err)
 	otherDelete := f.restDelete(other.Token, "1", f.docID, "other-op")
 	require.Equal(t, http.StatusForbidden, otherDelete.Code, otherDelete.Body.String())
-	otherMCP := f.mcpCall(other.Token, "tools/call", map[string]any{"name": "delete_document", "arguments": map[string]any{
-		"knowledge_id": f.docID, "operation_id": "other-mcp-op",
-	}})
+	otherMCP := f.mcpCall(other.Token, "tools/call", map[string]any{
+		"name": "delete_document", "arguments": map[string]any{
+			"knowledge_id": f.docID, "operation_id": "other-mcp-op",
+		},
+	})
 	require.Contains(t, otherMCP.Body.String(), "isError")
 
 	crossTenant := f.restDelete(f.deleteToken, "99", f.docID, "cross-op")
@@ -361,9 +383,11 @@ func TestPersonalDeletePostgresRevocationCrossUserAndScopeBoundaries(t *testing.
 	require.NoError(t, f.keys.(interfaces.UserMCPAPIKeyService).RevokeUserMCPAPIKey(context.Background(), "A", f.keyID))
 	revokedREST := f.restDelete(f.deleteToken, "1", f.docID, "revoked-op")
 	require.NotEqual(t, http.StatusOK, revokedREST.Code)
-	revokedMCP := f.mcpCall(f.deleteToken, "tools/call", map[string]any{"name": "delete_document", "arguments": map[string]any{
-		"knowledge_id": f.docID, "operation_id": "revoked-mcp-op",
-	}})
+	revokedMCP := f.mcpCall(f.deleteToken, "tools/call", map[string]any{
+		"name": "delete_document", "arguments": map[string]any{
+			"knowledge_id": f.docID, "operation_id": "revoked-mcp-op",
+		},
+	})
 	require.NotEqual(t, 200, revokedMCP.Code)
 	isTrashed, _ := f.trashed(f.docID)
 	require.False(t, isTrashed, "revoked credential cannot delete")
@@ -381,7 +405,8 @@ func TestPersonalDeletePostgresConcurrentRevocationAndAuditRollback(t *testing.T
 
 	revokeTx := f.db.Begin()
 	require.NoError(t, revokeTx.Error)
-	require.NoError(t, revokeTx.Exec("UPDATE tenant_api_keys SET revoked_at=? WHERE id=?", time.Now().UTC(), f.keyID).Error)
+	require.NoError(t, revokeTx.Exec(
+		"UPDATE tenant_api_keys SET revoked_at=? WHERE id=?", time.Now().UTC(), f.keyID).Error)
 
 	type outcome struct{ w http.ResponseWriter }
 	done := make(chan *httptest.ResponseRecorder, 1)
@@ -396,7 +421,8 @@ func TestPersonalDeletePostgresConcurrentRevocationAndAuditRollback(t *testing.T
 	case <-time.After(600 * time.Millisecond):
 	}
 	var waiting int
-	require.NoError(t, f.db.Raw(`SELECT count(*) FROM pg_stat_activity WHERE state <> 'idle' AND wait_event_type = 'Lock'`).Scan(&waiting).Error)
+	lockQuery := `SELECT count(*) FROM pg_stat_activity WHERE state <> 'idle' AND wait_event_type = 'Lock'`
+	require.NoError(t, f.db.Raw(lockQuery).Scan(&waiting).Error)
 	require.Positive(t, waiting, "delete transaction must wait on the key row lock")
 	require.NoError(t, revokeTx.Commit().Error)
 	res := <-done
@@ -442,7 +468,9 @@ func TestPersonalDeletePostgresConcurrentRevocationAndAuditRollback(t *testing.T
 	require.False(t, isTrashed, "audit failure must roll back the trash visibility change")
 	require.EqualValues(t, 0, records)
 	var events int64
-	require.NoError(t, broken.db.Raw("SELECT count(*) FROM knowledge_asset_events WHERE tenant_id=1 AND knowledge_id=?", broken.docID).Scan(&events).Error)
+	require.NoError(t, broken.db.Raw(
+		"SELECT count(*) FROM knowledge_asset_events WHERE tenant_id=1 AND knowledge_id=?",
+		broken.docID).Scan(&events).Error)
 	require.EqualValues(t, 0, events)
 	require.NoError(t, broken.db.Exec("ALTER TABLE audit_logs_rollback_fixture RENAME TO audit_logs").Error)
 }

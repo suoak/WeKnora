@@ -88,9 +88,11 @@ func TestPersonalDocumentDeleteAdmissionDefersOnlyToTrustedAssetPath(t *testing.
 			})
 			req := httptest.NewRequest("DELETE", "/knowledge/doc", nil)
 			if personal {
-				ctx := types.WithTenantAPIKeyScope(context.WithValue(req.Context(), types.TenantIDContextKey, uint64(7)),
-					types.TenantAPIKeyScope{KeyID: 9, ScopeType: types.APIKeyScopeUserMCP,
-						Capabilities: types.StringArray{"delete_content"}})
+				tenantCtx := context.WithValue(req.Context(), types.TenantIDContextKey, uint64(7))
+				ctx := types.WithTenantAPIKeyScope(tenantCtx, types.TenantAPIKeyScope{
+					KeyID: 9, ScopeType: types.APIKeyScopeUserMCP,
+					Capabilities: types.StringArray{"delete_content"},
+				})
 				ctx = types.WithCaller(ctx, types.Caller{TenantID: 7, UserID: "owner", Role: types.TenantRoleViewer})
 				req = req.WithContext(ctx)
 			} else {

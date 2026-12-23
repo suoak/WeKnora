@@ -161,7 +161,7 @@ func (h *SystemHandler) CreatePlatformAPIKey(c *gin.Context) {
 	}
 	for _, capability := range capabilities {
 		if types.APIKeyCapability(capability) == types.APIKeyCapabilityDeleteContent {
-			c.Error(apperrors.NewValidationError("delete_content requires a personal user_mcp key"))
+			_ = c.Error(apperrors.NewValidationError("delete_content requires a personal user_mcp key"))
 			return
 		}
 	}
