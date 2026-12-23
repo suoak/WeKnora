@@ -133,10 +133,14 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 				return nil, portalOperationFailure(ctx, perftrace.FailureMetadataHydration,
 					perftrace.CauseCandidateRejected, access.ErrForbidden)
 			}
+			hit, e := portalHit(target, canonical, nil)
+			if e != nil {
+				return nil, e
+			}
 			out.Documents = append(
 				out.Documents,
 				PortalMCPDocument{
-					PortalMCPHit: portalHit(target, canonical, nil),
+					PortalMCPHit: hit,
 					FileName:     file,
 					ParseStatus:  canonical.ParseStatus,
 					UpdatedAt:    canonical.UpdatedAt,

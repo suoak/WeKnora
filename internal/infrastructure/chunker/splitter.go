@@ -426,7 +426,7 @@ func buildUnitsWithProtectedRegions(
 		// If protected content is too large, forcibly split it
 		if protRuneLen > maxProtectedSize {
 			if p.fence != nil {
-				for _, fu := range splitOversizedFencedCode(protText, *p.fence, runePos, maxProtectedSize) {
+				for _, fu := range splitOversizedFencedCode(protText, runePos, maxProtectedSize) {
 					fu.isFence = true
 					units = append(units, fu)
 				}
@@ -557,7 +557,7 @@ func mergeUnits(units []splitUnit, chunkSize, chunkOverlap int, preserve ...bool
 		if u.isFence {
 			ht.headerEndedThisUnit = false
 			ht.pendingTableBreak = false
-			ht.clearTableHeader()
+			ht.forgetTableHeader()
 		} else {
 			ht.update(u.text)
 		}
@@ -836,17 +836,20 @@ func overlapProtectedSpans(text string) []span {
 		return base
 	}
 	fences := findFencedCodeSpans(text)
-	// Ignore inline matches that are already contained inside a top-level
-	// markdownFence span (e.g. a triple-backtick sample inside a 4-backtick
-	// block). Do NOT reject matches that merely overlap a later unclosed
-	// top-level fence: a mid-line ```go\n...\n``` causes findFencedCodeSpans
-	// to treat its closing ``` line as an unclosed opening fence.
-	containedInTopFence := func(s, e int) bool {
+	// Ignore inline matches that overlap a real closed top-level fence (for
+	// example a triple-backtick sample inside a 4-backtick block). A closed
+	// top-level fence must never be discarded in favor of an inline regex span.
+	// Inline matches that only overlap an unclosed pseudo-fence produced by a
+	// mid-line ``` opener are still allowed to win through the ordered merge.
+	overlapsClosedFence := func(s, e int) bool {
 		for _, fc := range fences {
-			if fc.start > s {
+			if fc.start >= e {
 				break
 			}
-			if s >= fc.start && e <= fc.end {
+			if !fc.closed {
+				continue
+			}
+			if s < fc.end && e > fc.start {
 				return true
 			}
 		}
@@ -854,7 +857,7 @@ func overlapProtectedSpans(text string) []span {
 	}
 	var added []span
 	for _, loc := range inlineFencedCodePattern.FindAllStringIndex(text, -1) {
-		if loc[1] > loc[0] && !containedInTopFence(loc[0], loc[1]) {
+		if loc[1] > loc[0] && !overlapsClosedFence(loc[0], loc[1]) {
 			added = append(added, span{start: loc[0], end: loc[1]})
 		}
 	}

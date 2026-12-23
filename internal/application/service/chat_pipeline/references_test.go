@@ -161,4 +161,5 @@ func TestPrepareMessagesWithModelContextIncludesHeaderAndCustomMetadata(t *testi
 	require.Contains(t, messages[1].Content, `<metadata>official_url: https://www.rfc-editor.org/rfc/rfc9110.html`)
 	require.Contains(t, messages[1].Content, `<context_header># RFC 9110`)
 	require.Contains(t, messages[1].Content, `&lt;safe&gt;</context_header>`)
+	require.NotContains(t, messages[1].Content, "custom_metadata")
 }

@@ -105,35 +105,168 @@ func TestSplit_HeadingPreservedWithLargeFencedCodeBlock(t *testing.T) {
 	}
 }
 
-func TestSplitText_OversizedFencedCodeRepairsFences(t *testing.T) {
-	open := "~~~yang-tree"
-	shut := "~~~"
-	line := "  +--rw interface-entry [name] {if-feature}?\n"
-	// Build > 8500 runes so it exceeds maxProtectedSize (7500).
-	body := strings.Repeat(line, 210)
-	doc := "Intro\n\n" + open + "\n" + body + shut + "\n\nOutro"
+// splitYAMLBody builds a YANG-like fenced block whose body exceeds 7500 runes,
+// so buildUnitsWithProtectedRegions splits it through splitOversizedFencedCode.
+func splitYAMLBody(lines int) (open, shut, line string, body string) {
+	open = "~~~yang-tree"
+	shut = "~~~"
+	line = "  +--rw interface-entry [name] {if-feature}?\n"
+	return open, shut, line, strings.Repeat(line, lines)
+}
+
+func TestSplitText_OversizedFencedCodePreservesSourceSpans(t *testing.T) {
+	_, _, _, body := splitYAMLBody(210)
+	doc := "Intro\n\n~~~yang-tree\n" + body + "~~~\n\nOutro"
 
 	chunks := SplitText(doc, SplitterConfig{
 		ChunkSize:    512,
 		ChunkOverlap: 0,
 		Separators:   []string{"\n\n", "\n"},
 	})
+	source := []rune(doc)
 	fencePieces := 0
 	for i, c := range chunks {
+		content := []rune(c.Content)
+		spanLen := c.End - c.Start
+		if spanLen != len(content) {
+			t.Fatalf("chunk %d breaks length invariant: span=%d content=%d", i, spanLen, len(content))
+		}
+		if string(source[c.Start:c.End]) != c.Content {
+			t.Fatalf("chunk %d content diverges from its source slice", i)
+		}
 		if !strings.Contains(c.Content, "+--rw interface-entry") {
 			continue
 		}
 		fencePieces++
-		trimmed := strings.TrimSpace(c.Content)
-		if !strings.HasPrefix(trimmed, open+"\n") {
-			t.Errorf("chunk %d missing reopened fence %q: start=%q", i, open, trimmed[:min(30, len(trimmed))])
-		}
-		if !strings.HasSuffix(trimmed, "\n"+shut) && trimmed != open+"\n"+shut {
-			t.Errorf("chunk %d missing closing fence %q: end=%q", i, shut, trimmed[max(0, len(trimmed)-30):])
-		}
 	}
 	if fencePieces < 2 {
-		t.Fatalf("expected oversized fenced code block to split into >=2 repaired pieces, got %d", fencePieces)
+		t.Fatalf("expected oversized fenced code block to split into >=2 pieces, got %d", fencePieces)
+	}
+	if restored := restoreTextFromChunks(chunks); restored != doc {
+		t.Fatalf("restoration mismatch: got %d runes, want %d", runeLen(restored), runeLen(doc))
+	}
+}
+
+func TestSplitParentChild_OversizedFencedCodeKeepsChildSpans(t *testing.T) {
+	_, _, _, body := splitYAMLBody(210)
+	doc := "Intro\n\n~~~yang-tree\n" + body + "~~~\n\nOutro"
+	parentCfg := SplitterConfig{
+		ChunkSize: 512, ChunkOverlap: 0, Separators: []string{"\n\n", "\n"},
+		Strategy: StrategyLegacy,
+	}
+	childCfg := SplitterConfig{
+		ChunkSize: 512, ChunkOverlap: 0, Separators: []string{"\n\n", "\n"},
+		Strategy: StrategyLegacy,
+	}
+	for _, splitter := range []struct {
+		name string
+		run  func() ParentChildResult
+	}{
+		{"legacy", func() ParentChildResult { return SplitTextParentChild(doc, parentCfg, childCfg) }},
+		{"adaptive", func() ParentChildResult { return SplitParentChild(doc, parentCfg, childCfg) }},
+	} {
+		result := splitter.run()
+		if len(result.Children) == 0 {
+			t.Fatalf("%s: expected child chunks", splitter.name)
+		}
+		source := []rune(doc)
+		for i, child := range result.Children {
+			if child.Start < 0 || child.End > len(source) || child.Start >= child.End {
+				t.Fatalf("%s child %d invalid span [%d,%d)", splitter.name, i, child.Start, child.End)
+			}
+			content := []rune(child.Content)
+			span := child.End - child.Start
+			if span > len(content) {
+				t.Fatalf("%s child %d span exceeds content", splitter.name, i)
+			}
+			if got, want := string(content[len(content)-span:]), string(source[child.Start:child.End]); got != want {
+				t.Fatalf("%s child %d source mismatch", splitter.name, i)
+			}
+		}
+	}
+}
+
+func TestFencedSpansMidlineFenceOverlap(t *testing.T) {
+	closedText := "see ```go\ncode\n``` and\n```py\nmore\n```"
+	spans := overlapProtectedSpans(closedText)
+	morePos := strings.Index(closedText, "more")
+	if morePos < 0 {
+		t.Fatal("fixture missing marker")
+	}
+	covered := false
+	for _, s := range spans {
+		if s.start <= morePos && morePos < s.end {
+			covered = true
+			break
+		}
+	}
+	if !covered {
+		t.Fatalf("closed top-level fence lost protection to mid-line inline match: spans=%v", spans)
+	}
+
+	unclosedText := "see ```go\ncode\n```"
+	unclosedSpans := overlapProtectedSpans(unclosedText)
+	codePos := strings.Index(unclosedText, "code")
+	codeCovered := false
+	for _, s := range unclosedSpans {
+		if s.start <= codePos && codePos < s.end {
+			codeCovered = true
+			break
+		}
+	}
+	if !codeCovered {
+		t.Fatalf("mid-line fenced block must stay protected: spans=%v", unclosedSpans)
+	}
+}
+
+func TestMergeUnitsFenceDoesNotHideFollowingTableHeader(t *testing.T) {
+	units := []splitUnit{
+		{text: "intro\n", start: 0, end: 6},
+		{
+			text:    "```\n| Fake | Header |\n| --- | --- |\n| fake | row |\n```\n",
+			start:   6,
+			end:     6 + runeLen("```\n| Fake | Header |\n| --- | --- |\n| fake | row |\n```\n"),
+			isFence: true,
+		},
+	}
+	next := units[1].end
+	header := "| A | B |\n| --- | --- |\n"
+	units = append(units, splitUnit{text: header, start: next, end: next + runeLen(header)})
+	next += runeLen(header)
+	for i := 0; i < 4; i++ {
+		row := "| value" + string(rune('0'+i)) + " | data |\n"
+		units = append(units, splitUnit{text: row, start: next, end: next + runeLen(row)})
+		next += runeLen(row)
+	}
+	chunks := mergeUnits(units, 60, 0)
+	found := false
+	for _, c := range chunks {
+		if strings.Contains(c.Content, "| value3 |") && strings.HasPrefix(c.Content, header) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("table header after fence must be tracked for later chunks: %+v", chunks)
+	}
+}
+
+func TestOversizedFencedCodePreservesCRLFAndSplitLines(t *testing.T) {
+	runes := []rune("x")
+	long := strings.Repeat(string(runes), 7600)
+	doc := "```\r\nintro\r\n" + long + "\r\n```"
+	units := splitOversizedFencedCode(doc, 0, 7500)
+	if len(units) < 2 {
+		t.Fatalf("expected an oversized single line to split, got %d units", len(units))
+	}
+	got := ""
+	for i, u := range units {
+		if u.end-u.start != runeLen(u.text) {
+			t.Fatalf("unit %d broke length invariant", i)
+		}
+		got += u.text
+	}
+	if got != doc {
+		t.Fatal("split units must preserve CRLF bytes and reconstruct source exactly")
 	}
 }
 

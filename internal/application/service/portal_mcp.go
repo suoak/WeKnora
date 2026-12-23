@@ -177,7 +177,11 @@ func (s *PortalMCPKnowledge) ListDocuments(ctx context.Context, kb string) ([]Po
 				}
 				return nil, e
 			}
-			out = append(out, portalHit(t, row, nil))
+			hit, e := portalHit(t, row, nil)
+			if e != nil {
+				return nil, e
+			}
+			out = append(out, hit)
 		}
 	}
 	if err = validatePortalTargets(ctx, targets); err != nil {
@@ -189,7 +193,7 @@ func (s *PortalMCPKnowledge) ListDocuments(ctx context.Context, kb string) ([]Po
 	return out, nil
 }
 
-func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) PortalMCPHit {
+func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) (PortalMCPHit, error) {
 	d := t.Descriptor()
 	h := PortalMCPHit{
 		TenantID:   d.TenantID,
@@ -217,12 +221,14 @@ func portalHit(t *access.PortalKBTarget, row *types.Knowledge, c *types.Chunk) P
 		h.SourceLocators = portalSourceLocators(c.SourceLocators)
 		h.StartAt, h.EndAt = c.StartAt, c.EndAt
 		if c.ContextHeader != "" {
-			if clean, err := access.SanitizePortalText(c.ContextHeader); err == nil {
-				h.ContextHeader = clean
+			clean, err := access.SanitizePortalText(c.ContextHeader)
+			if err != nil {
+				return PortalMCPHit{}, err
 			}
+			h.ContextHeader = clean
 		}
 	}
-	return h
+	return h, nil
 }
 
 func (s *PortalMCPKnowledge) ReadDocument(ctx context.Context, id string) ([]PortalMCPHit, error) {
@@ -271,7 +277,11 @@ func (s *PortalMCPKnowledge) ReadDocument(ctx context.Context, id string) ([]Por
 			}
 			copy := *c
 			copy.Content = text
-			out = append(out, portalHit(t, row, &copy))
+			hit, err := portalHit(t, row, &copy)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, hit)
 		}
 		if err = t.Revalidate(ctx); err != nil {
 			return nil, err
@@ -447,8 +457,11 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 					// Rank the complete authorized index candidate set first.
 					// Only final hits need canonical body/title reads; source and
 					// credential revalidation still precede every output boundary.
-					hit := portalHit(t, &types.Knowledge{ID: candidate.KnowledgeID},
+					hit, err := portalHit(t, &types.Knowledge{ID: candidate.KnowledgeID},
 						&types.Chunk{ID: candidate.ChunkID, Content: candidate.Content})
+					if err != nil {
+						return outcome, err
+					}
 					hit.canonicalDigest = candidate.PortalCandidateDigest
 					key := hit.Reference + ":" + candidate.ChunkID
 					if modeHits[key] == nil {
@@ -498,7 +511,10 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 				}
 				canonical := *chunk
 				canonical.Content = text
-				hit := portalHit(t, row, &canonical)
+				hit, e := portalHit(t, row, &canonical)
+				if e != nil {
+					return outcome, e
+				}
 				key := hit.Reference + ":" + chunk.ID
 				if modeHits[key] == nil {
 					modeHits[key] = &hit

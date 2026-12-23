@@ -61,7 +61,7 @@ func prepareMessagesWithModelContext(
 			row["context_header"] = result.ContextHeader
 		}
 		if result.KnowledgeCustomMetadata != "" {
-			row["custom_metadata"] = result.KnowledgeCustomMetadata
+			// modelcontext renders knowledge_metadata once per document group.
 			row["knowledge_metadata"] = result.KnowledgeCustomMetadata
 		}
 		knowledgeRows = append(knowledgeRows, row)

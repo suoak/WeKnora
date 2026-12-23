@@ -34,9 +34,10 @@ func TestPortalDocumentSourceVersion(t *testing.T) {
 				ID: "public-doc", Title: "version fixture", UpdatedAt: tc.date, FileHash: tc.hash,
 				FilePath: "/private/internal-path-must-not-be-exposed",
 			}
-			hit := portalHit(targets[0], row, &types.Chunk{
+			hit, hitErr := portalHit(targets[0], row, &types.Chunk{
 				ID: "source-chunk", Content: "rate 12%", ChunkType: types.ChunkTypeText,
 			})
+			require.NoError(t, hitErr)
 			body, err := json.Marshal(hit)
 			require.NoError(t, err)
 			var payload map[string]any

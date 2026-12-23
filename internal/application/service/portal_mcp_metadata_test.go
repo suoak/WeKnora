@@ -76,7 +76,8 @@ func TestPortalHitCarriesContextHeaderAndCustomMetadata(t *testing.T) {
 		ChunkType:     types.ChunkTypeText,
 		ContextHeader: "# RFC 9110\n## 9.3.1. GET",
 	}
-	hit := portalHit(targets[0], row, chunk)
+	hit, err := portalHit(targets[0], row, chunk)
+	require.NoError(t, err)
 	require.Equal(t, "# RFC 9110\n## 9.3.1. GET", hit.ContextHeader)
 	require.Equal(t, "rfc:9110", hit.CustomMetadata["rfc_id"])
 	require.Equal(t, "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1", hit.CustomMetadata["official_url"])
@@ -87,7 +88,43 @@ func TestPortalHitCarriesContextHeaderAndCustomMetadata(t *testing.T) {
 	require.Equal(t, "rfc:9110", hit.CustomMetadata["rfc_id"], "clonePortalHits must isolate CustomMetadata map")
 
 	// Empty metadata and header remain nil/empty (omitempty compatibility).
-	plain := portalHit(targets[0], &types.Knowledge{ID: "plain"}, nil)
+	plain, err := portalHit(targets[0], &types.Knowledge{ID: "plain"}, nil)
+	require.NoError(t, err)
 	require.Empty(t, plain.ContextHeader)
 	require.Nil(t, plain.CustomMetadata)
+
+	// A ContextHeader rejected by the output policy fails the whole hit closed.
+	unsafe, err := portalHit(targets[0], row, &types.Chunk{
+		ID:            "c-unsafe",
+		Content:       "GET semantics",
+		ChunkType:     types.ChunkTypeText,
+		ContextHeader: "![unfinished",
+	})
+	require.Error(t, err)
+	require.Empty(t, unsafe.ContextHeader)
+}
+
+func TestPortalListDocumentsPageCarriesCustomMetadata(t *testing.T) {
+	f := fixture.New(t)
+	f.PreparePublished(t)
+	ctx := types.WithLocalSourceContentRead(fixture.Key("A", 1, 1, true))
+	require.NoError(t, f.DB.Exec(
+		`UPDATE knowledges SET custom_metadata='{"rfc_id":"rfc:9110",`+
+			`"official_url":"https://www.rfc-editor.org/rfc/rfc9110.html"}' WHERE id='public-doc'`,
+	).Error)
+	s := publishedServiceM7(t, f)
+	targets, err := s.Resolve(ctx, []string{"public-kb"})
+	require.NoError(t, err)
+	require.Len(t, targets, 1)
+	page, err := s.ListDocumentsPage(ctx, targets, "", 1, 20)
+	require.NoError(t, err)
+	for _, doc := range page.Documents {
+		if doc.DocumentID != "public-doc" {
+			continue
+		}
+		require.Equal(t, "rfc:9110", doc.CustomMetadata["rfc_id"])
+		require.Equal(t, "https://www.rfc-editor.org/rfc/rfc9110.html", doc.CustomMetadata["official_url"])
+		return
+	}
+	t.Fatal("public-doc missing from ListDocumentsPage")
 }
