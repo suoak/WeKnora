@@ -131,26 +131,17 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ../evidence
-          npx tsx --test \
+          npx tsx --test --test-reporter tap \
             src/composables/useChatStreamHandler.integration.test.ts \
             src/views/chat/components/AgentStreamDisplay.style.test.mjs \
-            | tee ../evidence/ui-failure-terminal.txt
+            > ../evidence/ui-failure-terminal.tap 2>&1
+          tail -20 ../evidence/ui-failure-terminal.tap
           python3 - <<'PY'
-          import json
           from pathlib import Path
-          rows = []
-          for line in Path('../evidence/ui-failure-terminal.txt').read_text(errors='replace').splitlines():
-              line = line.strip()
-              if not line.startswith('{'):
-                  continue
-              try:
-                  value = json.loads(line)
-              except Exception:
-                  continue
-              if isinstance(value, dict):
-                  rows.append(value)
-          assert rows, 'no tsx test JSON events captured'
-          assert not any(r.get('status') == 'failed' or r.get('ok') is False for r in rows), 'UI failure terminal tests failed'
+          text = Path('../evidence/ui-failure-terminal.tap').read_text(errors='replace')
+          assert '# fail 0' in text, 'UI failure terminal tests reported failures'
+          assert '# pass ' in text and '# pass 0' not in text, 'no passing UI tests recorded'
+          assert '# skipped 0' in text, 'UI failure terminal tests must not skip'
           PY
       - uses: actions/upload-artifact@v6
         if: always()
