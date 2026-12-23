@@ -111,13 +111,22 @@ VALUES(?,?,?,'source-owner','synthetic','synthetic','document')`, kb.id, kb.id, 
 			SharedByUserID: "sharer", SourceTenantID: 3, Permission: types.OrgRoleViewer,
 		}).Error,
 	)
+	// Keep persisted body evidence independent of punctuated document identities:
+	// the orthogonal keyword/vector cases must not match ID punctuation tokens.
+	canonicalBodies := map[string]string{
+		"member-url":      "needle persisted original amber document",
+		"member-file_url": "needle persisted original blue document",
+		"shared-url":      "needle persisted original cedar document",
+		"shared-file_url": "needle persisted original dune document",
+	}
 	for _, kb := range []struct {
 		id     string
 		tenant uint64
 	}{{"member", 2}, {"shared", 3}} {
 		for _, kind := range []string{"url", "file_url"} {
 			id := kb.id + "-" + kind
-			body := "needle persisted original " + id
+			body := canonicalBodies[id]
+			require.NotEmpty(t, body)
 			exec(`INSERT INTO knowledges(id,tenant_id,knowledge_base_id,type,title,source,file_name,
 parse_status,enable_status,channel) VALUES(?,?,?,?,'Original title','synthetic',?,'completed','enabled','web')`,
 				id, kb.tenant, kb.id, kind, id+".txt")
@@ -202,7 +211,7 @@ content,dimension,embedding,is_enabled) VALUES(?,?,?,?,?,?,3,'[1,0,0]',true)`,
 					for _, hit := range group.Results {
 						count++
 						require.Equal(t, id, hit.KnowledgeID)
-						require.Equal(t, "needle persisted original "+id, hit.Content)
+						require.Equal(t, canonicalBodies[id], hit.Content)
 					}
 				}
 				require.Equal(t, 1, count, "real native SQL must admit the canonical URL body before TopK")

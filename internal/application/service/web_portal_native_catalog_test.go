@@ -30,13 +30,13 @@ func prepareWebPersonalSearchCatalog(t *testing.T, f *personalRecoveryFixture) {
 	}
 	for _, ddl := range []string{
 		`ALTER TABLE tenants ADD COLUMN IF NOT EXISTS name text DEFAULT 'Native fixture',
-ADD COLUMN IF NOT EXISTS retriever_engines jsonb DEFAULT
+ADD COLUMN IF NOT EXISTS retriever_engines json DEFAULT
 '{"engines":[{"retriever_engine_type":"postgres","retriever_type":"keywords"},
 {"retriever_engine_type":"postgres","retriever_type":"vector"}]}'`,
 		`ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS name text DEFAULT 'Published native fixture',
 ADD COLUMN IF NOT EXISTS type text DEFAULT 'document', ADD COLUMN IF NOT EXISTS is_temporary bool DEFAULT false,
 ADD COLUMN IF NOT EXISTS embedding_model_id text DEFAULT 'web-fixture-embedding',
-ADD COLUMN IF NOT EXISTS indexing_strategy jsonb DEFAULT '{"keyword_enabled":true,"vector_enabled":true}',
+ADD COLUMN IF NOT EXISTS indexing_strategy json DEFAULT '{"keyword_enabled":true,"vector_enabled":true}',
 ADD COLUMN IF NOT EXISTS vector_store_id text`,
 		`CREATE TABLE IF NOT EXISTS feishu_private_kbs(kb_id text PRIMARY KEY,owner_id text NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS tenant_portal_configs(tenant_id bigint PRIMARY KEY,status text)`,
@@ -53,12 +53,12 @@ organization_id text,shared_by_user_id text,permission text,deleted_at timestamp
 name=COALESCE(NULLIF(name,''),'Native fixture'),created_at=COALESCE(created_at,now()),
 updated_at=COALESCE(updated_at,now()),retriever_engines=
 '{"engines":[{"retriever_engine_type":"postgres","retriever_type":"keywords"},
-{"retriever_engine_type":"postgres","retriever_type":"vector"}]}'::jsonb`).Error)
+{"retriever_engine_type":"postgres","retriever_type":"vector"}]}'`).Error)
 	require.NoError(t, f.db.Exec(`UPDATE knowledge_bases SET
 name=COALESCE(NULLIF(name,''),'Published native fixture'),type=COALESCE(NULLIF(type,''),'document'),
 is_temporary=COALESCE(is_temporary,false),
 embedding_model_id=COALESCE(NULLIF(embedding_model_id,''),'web-fixture-embedding'),
-indexing_strategy=COALESCE(indexing_strategy,'{"keyword_enabled":true,"vector_enabled":true}'::jsonb),
+indexing_strategy=COALESCE(indexing_strategy,'{"keyword_enabled":true,"vector_enabled":true}'),
 created_at=COALESCE(created_at,now()),updated_at=COALESCE(updated_at,now())`).Error)
 }
 
