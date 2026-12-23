@@ -473,7 +473,8 @@ func TestPG8ExecutorUnknownOpenQuarantines(t *testing.T) {
 		t.Fatal(err)
 	}
 	if phase != "quarantined" || terminal.Valid {
-		t.Fatalf("unknown open failure lease must be quarantined active, got phase=%q terminal=%v", phase, terminal.Valid)
+		t.Fatalf("unknown open failure lease must stay quarantined active: phase=%q terminal=%v",
+			phase, terminal.Valid)
 	}
 }
 
