@@ -192,7 +192,7 @@ func TestRetrievalSynthesisGetsBoundedToolFreeWindow(t *testing.T) {
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 30 * time.Second, synthesis: 10 * time.Second, overall: 40 * time.Second,
 	}
-	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
 		return map[string]any{
 			"knowledge_base_id": "kb-1",
 			"results": []map[string]any{{
@@ -227,7 +227,7 @@ func TestRetrievalFirstToolBatchStartsClockBeforeExecution(t *testing.T) {
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 5 * time.Second, synthesis: 5 * time.Second, overall: 10 * time.Second,
 	}
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-new", "knowledge_id": "d1", "content": "x",
 		}}}
