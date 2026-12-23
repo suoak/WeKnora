@@ -816,6 +816,8 @@ func TestFeishuPersonalRecoveryCommitAuthorizationPostgres(t *testing.T) {
 			case "app_changed":
 				cfg, err := f.s.app(f.ctx)
 				require.NoError(t, err)
+				before := cfg.identityVersion(types.FeishuUserOAuth)
+				cfg.Secret = "synthetic-rotated-app-secret"
 				require.NoError(
 					t,
 					f.s.SaveApp(
@@ -823,6 +825,9 @@ func TestFeishuPersonalRecoveryCommitAuthorizationPostgres(t *testing.T) {
 						cfg,
 					),
 				)
+				saved, err := f.s.app(f.ctx)
+				require.NoError(t, err)
+				require.NotEqual(t, before, saved.identityVersion(types.FeishuUserOAuth))
 			case "grant_rotated":
 				require.NoError(
 					t,

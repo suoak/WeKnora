@@ -568,7 +568,7 @@ func PortalRetrievalGrouped(ctx context.Context) bool {
 func PortalRetrievalKBHasDocuments(ctx context.Context, kb string) bool {
 	scope, ok := ctx.Value(portalRetrievalKey{}).(portalRetrievalScope)
 	if !ok || scope.target == nil {
-		return false
+		return webPortalRetrievalKBHasDocuments(ctx, kb)
 	}
 	for _, target := range append([]*PortalKBTarget{scope.target}, scope.others...) {
 		if target.descriptor.ID == kb {
@@ -581,22 +581,31 @@ func PortalRetrievalKBHasDocuments(ctx context.Context, kb string) bool {
 func PortalRetrievalTenant(ctx context.Context) (uint64, bool) {
 	s, ok := ctx.Value(portalRetrievalKey{}).(portalRetrievalScope)
 	if !ok || s.target == nil {
-		return 0, false
+		return webPortalRetrievalTenant(ctx)
 	}
 	return s.target.descriptor.TenantID, true
 }
 
 func PortalRetrievalPublic(ctx context.Context) bool {
 	s, ok := ctx.Value(portalRetrievalKey{}).(portalRetrievalScope)
-	return ok && s.target != nil && s.target.public != nil
+	if !ok || s.target == nil {
+		return webPortalRetrievalPublic(ctx)
+	}
+	return s.target.public != nil
 }
 
 func PortalRetrievalHasDocuments(ctx context.Context) bool {
 	s, ok := ctx.Value(portalRetrievalKey{}).(portalRetrievalScope)
-	return ok && s.target != nil && len(s.target.DocumentIDs()) > 0
+	if !ok || s.target == nil {
+		return webPortalRetrievalHasDocuments(ctx)
+	}
+	return len(s.target.DocumentIDs()) > 0
 }
 
 func PortalRetrievalPublishedDefaults(ctx context.Context) bool {
 	s, ok := ctx.Value(portalRetrievalKey{}).(portalRetrievalScope)
-	return ok && s.target != nil && s.target.resolver.PublishedDefaults
+	if !ok || s.target == nil {
+		return webPortalRetrievalPublishedDefaults(ctx)
+	}
+	return s.target.resolver.PublishedDefaults
 }

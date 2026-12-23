@@ -348,6 +348,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	// PortalPersonalKnowledge, which requires this ownership adapter.
 	must(container.Provide(retriever.NewVectorStoreRepoOwnership))
 	must(container.Provide(service.NewPortalPersonalKnowledge))
+	must(container.Provide(service.NewWebDocumentSearchService))
 	must(container.Provide(service.NewAssetResourceAccessLoader))
 	must(container.Provide(service.NewAssetLifecycleService))
 	// The catalog mints and redeems resource capability URLs. Its authority
@@ -646,6 +647,7 @@ func BuildContainer(container *dig.Container) *dig.Container {
 	must(container.Provide(handler.NewKnowledgeBaseHandler))
 	must(container.Decorate(handler.ConfigureKnowledgeBaseAssetHandler))
 	must(container.Provide(handler.NewKnowledgeHandler))
+	must(container.Provide(handler.NewWebDocumentSearchHandler))
 	must(container.Decorate(handler.ConfigureKnowledgeAssetHandler))
 	must(container.Provide(handler.NewChunkHandler))
 	must(container.Provide(handler.NewFAQHandler))

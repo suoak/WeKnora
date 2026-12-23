@@ -27,7 +27,7 @@ const noop = () => {}
 // Execute the real setup-store source in the existing Vue fixture. The auth,
 // organization, menu, and chat-resource stores and both request coordinators are
 // real; only API calls, storage, i18n and unrelated platform services are mocked.
-async function setup(t: TestContext, options: { debounceMs?: number; manual?: boolean; componentLinkage?: boolean; agentsEnabled?: boolean } = {}) {
+async function setup(t: TestContext, options: { debounceMs?: number; manual?: boolean; componentLinkage?: boolean; unifiedDocuments?: boolean; agentsEnabled?: boolean } = {}) {
   const f = fixture(t)
   const p = pinia.createPinia(); pinia.setActivePinia(p)
   t.after(() => pinia.disposePinia(p))
@@ -35,7 +35,7 @@ async function setup(t: TestContext, options: { debounceMs?: number; manual?: bo
   const locale = vue.ref('en')
   const i18n = { global: { locale, t: (key: string) => `${locale.value}:${key}` } }
   const stores: Record<string, any> = {}
-  const requests: Record<string, any[]> = { ownKbs: [], sharedKbs: [], ownAgents: [], sharedAgents: [], chunks: [], files: [], messages: [] }
+  const requests: Record<string, any[]> = { ownKbs: [], sharedKbs: [], ownAgents: [], sharedAgents: [], chunks: [], files: [], messages: [], documents: [] }
   const manual = new Set(options.manual ? Object.keys(requests) : [])
   const replies: Record<string, any> = { ownKbs: ok([kb()]), sharedKbs: ok([shared()]), ownAgents: ok([{ id: 'agent', name: 'agent' }]), sharedAgents: ok([sharedAgent()]), chunks: ok([]), files: ok([]), messages: { success: true, data: { items: [], total: 0 } } }
   const network = (name: string) => (...args: any[]) => {
@@ -83,21 +83,21 @@ async function setup(t: TestContext, options: { debounceMs?: number; manual?: bo
   const menuModule = load('../../stores/menu.ts', { '@/stores/deploymentCapabilities': { useDeploymentCapabilitiesStore: () => ({ isSupported: () => true }) }, '@/types/knowledgeScope': { cloneKnowledgeScope: (value: any) => value } })
   stores.menu = menuModule.useMenuStore()
   stores.menu.updatemenuArr({ id: 'old-session', title: 'query old session' })
-  const module = load('./useSearch.ts', { '@/stores/menu': { useMenuStore: () => stores.menu }, '@/api/knowledge-base': knowledgeApi, '@/api/chat-history': { searchMessages: network('messages') } })
+  const module = load('./useSearch.ts', { '@/stores/menu': { useMenuStore: () => stores.menu }, '@/api/knowledge-base': knowledgeApi, '@/api/web-document-search': { searchWebDocuments: network('documents') }, '@/api/chat-history': { searchMessages: network('messages') } })
   const scope = vue.ref<string[]>([])
   const enabled = vue.ref(true)
   const agentsEnabled = vue.ref(options.agentsEnabled ?? true)
   const mounted = f.mount({ setup: () => {
-    if (!options.componentLinkage) return module.useCmdkSearch({ debounceMs: options.debounceMs ?? 100, lockedKbIds: () => scope.value, enabled: () => enabled.value, agentsEnabled: () => agentsEnabled.value })
+    if (!options.componentLinkage) return module.useCmdkSearch({ unifiedDocuments: options.unifiedDocuments, debounceMs: options.debounceMs ?? 100, lockedKbIds: () => scope.value, enabled: () => enabled.value, agentsEnabled: () => agentsEnabled.value })
     // Execute the real component scope ref, useCmdkSearch options, label watcher
     // and explicit clear action together; the composable and endpoints are real.
     const { descriptor } = parse(readFileSync(new URL('../GlobalCommandPalette.vue', import.meta.url), 'utf8'))
     const ast = ts.createSourceFile('palette.ts', descriptor.scriptSetup!.content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
     const statements = ast.statements.filter(node => {
-      if (ts.isVariableStatement(node)) return node.declarationList.declarations.some(decl => ['activeKbScope', 'scopeDismissed', 'clearKbScope'].includes(decl.name.getText(ast)) || (decl.initializer && ts.isCallExpression(decl.initializer) && decl.initializer.expression.getText(ast) === 'useCmdkSearch'))
+      if (ts.isVariableStatement(node)) return node.declarationList.declarations.some(decl => ['activeKbScope', 'scopeDismissed', 'clearKbScope', 'webDocumentId', 'webDocumentHitId', 'closeWebDocumentPreview'].includes(decl.name.getText(ast)) || (decl.initializer && ts.isCallExpression(decl.initializer) && decl.initializer.expression.getText(ast) === 'useCmdkSearch'))
       return ts.isExpressionStatement(node) && node.getText(ast).startsWith('watch(') && node.getText(ast).includes('list.find((k) => k.id === activeKbScope')
     }).map(node => node.getText(ast)).join('\n')
-    const linked = f.evaluate(`import { ref, watch, nextTick } from 'vue'; const inputRef = ref(null); import { useCmdkSearch, open, deploymentCapabilities } from 'link'; ${statements}; export const state = { query, loading, hasSearched, searchFailures, retrySearch, partial, hasMoreFiles, fileGroups, messageGroups, knowledgeBases, agentMatches, sessionMatches, totalChunks, totalMessages, clearResults, activeKbScope, clearKbScope };`, { vue, link: { useCmdkSearch: module.useCmdkSearch, open: enabled, deploymentCapabilities: { isSupported: () => agentsEnabled.value } } })
+    const linked = f.evaluate(`import { ref, watch, nextTick } from 'vue'; const inputRef = ref(null); import { useCmdkSearch, open, deploymentCapabilities } from 'link'; ${statements}; export const state = { query, loading, hasSearched, searchFailures, retrySearch, partial, hasMoreFiles, fileGroups, messageGroups, knowledgeBases, agentMatches, sessionMatches, totalChunks, totalMessages, clearResults, activeKbScope, clearKbScope, webDocumentId, webDocumentHitId, closeWebDocumentPreview };`, { vue, link: { useCmdkSearch: (input: any) => module.useCmdkSearch({ ...input, unifiedDocuments: options.unifiedDocuments ?? false }), open: enabled, deploymentCapabilities: { isSupported: () => agentsEnabled.value } } })
     return linked.state
   } })
   await flush()
@@ -635,4 +635,79 @@ test('background discovery error preserves an existing message failure and filen
   assert.equal(f.vm.hasMoreFiles, true)
   assert.equal(f.vm.partial, false, 'discarded semantic data no longer supplies a successful partial body result')
   assert.deepEqual(Array.from(f.vm.searchFailures), ['knowledge', 'messages'])
+})
+
+const documentReply = (id: string, partial = false) => ({ success: true, data: {
+  documents: [{ knowledge_id: id, knowledge_base_id: 'outside-catalog', knowledge_base_name: 'Server authorized',
+    workspace: 'Another workspace', title: '<script>original text</script>', snippet: 'original body', chunk_id: 'hit' }],
+  meta: { partial, truncated: partial, reasons: partial ? ['candidate_cap'] : [], has_more: partial },
+} })
+
+test('unified document channel uses server scope independently of catalog and keeps partial coverage', async t => {
+  const f = await setup(t, { unifiedDocuments: true })
+  f.replies.documents = documentReply('permitted', true)
+  f.replies.sharedKbs = new Error('Optional catalog unavailable')
+  await f.org.fetchSharedKnowledgeBases({ force: true })
+  f.vm.query = 'query'; await f.advance()
+  assert.deepEqual(f.requests.documents.at(-1).args, ['query', undefined])
+  assert.equal(f.requests.chunks.length, 0)
+  assert.equal(f.requests.files.length, 0)
+  assert.equal(f.vm.fileGroups[0].knowledgeId, 'permitted')
+  assert.equal(f.vm.fileGroups[0].workspace, 'Another workspace')
+  assert.equal(f.vm.fileGroups[0].webDocument, true)
+  assert.equal(f.vm.fileGroups[0].chunks[0].content, 'original body')
+  assert.equal(f.vm.partial, true)
+  assert.equal(f.vm.hasMoreFiles, true)
+  assert.deepEqual(Array.from(f.vm.coverageReasons), ['candidate_cap'])
+})
+
+test('unified real-store responses reject old identities and recover through retry', async t => {
+  const f = await setup(t, { unifiedDocuments: true })
+  f.manual.add('documents')
+  f.vm.query = 'old'; await f.advance()
+  const old = f.requests.documents.at(-1)
+  f.auth.setSelectedTenant(2)
+  old.resolve(documentReply('old-secret'))
+  await flush()
+  assert.equal(f.vm.fileGroups.length, 0)
+  await f.advance()
+  f.requests.documents.at(-1).reject(new Error('Forbidden'))
+  await flush()
+  assert.ok(f.vm.searchFailures.includes('knowledge'))
+  f.vm.retrySearch(); await flush()
+  f.requests.documents.at(-1).resolve(documentReply('current'))
+  await flush()
+  assert.equal(f.vm.fileGroups[0].knowledgeId, 'current')
+  assert.equal(f.vm.searchFailures.length, 0)
+})
+
+test('unified actual component current KB stays locked through 403 and missing catalogs', async t => {
+  const f = await setup(t, { componentLinkage: true, unifiedDocuments: true })
+  f.vm.activeKbScope = { id: 'missing-but-explicit', name: 'Selected' }
+  f.replies.documents = new Error('Forbidden')
+  f.vm.query = 'query'; await f.advance()
+  assert.deepEqual(f.requests.documents.at(-1).args, ['query', 'missing-but-explicit'])
+  assert.equal(f.vm.activeKbScope.id, 'missing-but-explicit')
+  assert.equal(f.requests.messages.length, 0)
+  f.vm.clearKbScope(); await f.advance()
+  assert.deepEqual(f.requests.documents.at(-1).args, ['query', undefined])
+})
+
+test('unified index coverage stays a status without a failure banner', async t => {
+  const f = await setup(t, { unifiedDocuments: true })
+  const reply = documentReply('permitted')
+  f.replies.documents = { ...reply, data: { ...reply.data, meta: { ...reply.data.meta, warnings: ['index_not_ready'] } } }
+  f.vm.query = 'query'; await f.advance()
+  assert.equal(f.vm.partial, false)
+  assert.deepEqual(Array.from(f.vm.searchFailures), [])
+  assert.deepEqual(Array.from(f.vm.coverageReasons), ['index_not_ready'])
+})
+
+test('actual palette close action clears the preview hit locator', async t => {
+  const linked = await setup(t, { componentLinkage: true, unifiedDocuments: true })
+  linked.vm.webDocumentId = 'document'
+  linked.vm.webDocumentHitId = 'old-hit'
+  linked.vm.closeWebDocumentPreview()
+  assert.equal(linked.vm.webDocumentId, '')
+  assert.equal(linked.vm.webDocumentHitId, '')
 })

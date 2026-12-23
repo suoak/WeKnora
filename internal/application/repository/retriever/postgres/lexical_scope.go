@@ -25,7 +25,10 @@ const maxPublishedLexicalCandidateIDs = 16384
 func (g *pgRepository) lexicalSearchScope(
 	ctx context.Context, where string, vars []interface{}, params types.RetrieveParams,
 ) (string, []interface{}, error) {
-	_, _, knowledge, kb, exact := types.ExactPublishedDocumentIdentity(ctx)
+	_, knowledge, kb, exact, err := types.ParsedPublicationReadTarget(ctx)
+	if err != nil {
+		return "", nil, err
+	}
 	if !exact {
 		if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
 			return g.portalLexicalSearchScope(ctx, tenant, where, vars, params)

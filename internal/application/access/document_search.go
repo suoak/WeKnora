@@ -30,6 +30,39 @@ func WithDocumentSearch(ctx context.Context, grants ...*DocumentReadGrant) conte
 }
 
 func GuardDocumentRetrieval(ctx context.Context, engine types.RetrieverEngineType, params types.RetrieveParams) (types.RetrieveParams, error) {
+	if value := ctx.Value(webTextTargetKey{}); value != nil {
+		t, ok := value.(*WebTextTarget)
+		if !ok || t == nil || engine != types.PostgresRetrieverEngineType ||
+			len(params.KnowledgeBaseIDs) != 1 || params.TopK < 1 || params.TopK > 100 ||
+			len(params.KnowledgeIDs) == 0 || len(params.KnowledgeIDs) > MaxDocumentAllowSet ||
+			params.AdditionalParams != nil || len(params.TagIDs) > 0 || len(params.Query) > 4096 {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		if profile, err := WebTextCanonicalProfileFromContext(ctx); err != nil || profile == nil {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		for _, id := range params.KnowledgeIDs {
+			if err := t.CheckDocumentID(ctx, id); err != nil {
+				return types.RetrieveParams{}, ErrDocumentFilterDenied
+			}
+		}
+		d := t.Descriptor()
+		selection, _, err := guardWebTextTarget(ctx, d.TenantID, params.KnowledgeBaseIDs[0])
+		if err != nil {
+			return types.RetrieveParams{}, err
+		}
+		if selection.Mode == WebDocumentsNone {
+			return types.RetrieveParams{}, ErrDocumentFilterDenied
+		}
+		if selection.Mode == WebDocumentsSelected {
+			set := AuthorizedDocumentSet{tenantID: d.TenantID, kbID: d.ID, ids: selection.IDs}
+			params, err = set.Constrain(d.TenantID, d.ID, params,
+				engine == types.PostgresRetrieverEngineType || engine == types.SQLiteRetrieverEngineType)
+			if err != nil {
+				return types.RetrieveParams{}, err
+			}
+		}
+	}
 	if web, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
 		if err != nil {
 			return types.RetrieveParams{}, err
@@ -60,6 +93,11 @@ func GuardDocumentRetrieval(ctx context.Context, engine types.RetrieverEngineTyp
 	params, portalErr = GuardPortalRetrieval(ctx, engine, params)
 	if portalErr != nil {
 		return types.RetrieveParams{}, portalErr
+	}
+	var webPortalErr error
+	params, webPortalErr = GuardWebPortalRetrieval(ctx, engine, params)
+	if webPortalErr != nil {
+		return types.RetrieveParams{}, webPortalErr
 	}
 	s, present := ctx.Value(documentSearchContextKey{}).(documentSearchScope)
 	if !present {

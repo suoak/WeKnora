@@ -53,6 +53,7 @@ async function setup(t: TestContext, options: {
   })
   const mod = f.evaluate(source, {
     vue,
+    '@/api/web-document-search': { searchWebDocuments: async () => ({ success: true, data: { documents: [], meta: {} } }) },
     '@/api/knowledge-base': {
       searchKnowledge: async () => ({ success: true, data: [] }),
       knowledgeSemanticSearch(params: { query: string; knowledge_base_ids: string[] }) {

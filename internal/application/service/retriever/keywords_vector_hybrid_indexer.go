@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	pgdriver "github.com/Tencent/WeKnora/internal/application/repository/retriever/postgres"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/embedding"
 	"github.com/Tencent/WeKnora/internal/models/utils"
@@ -62,12 +63,49 @@ func (v *KeywordsVectorHybridRetrieveEngineService) EngineType() types.Retriever
 	return v.engineType
 }
 
+// WebCanonicalDriver exposes only the actual sealed native repository, never a
+// capability inferred from an engine enum or from the caller's expected store.
+func (v *KeywordsVectorHybridRetrieveEngineService) WebCanonicalDriver() pgdriver.WebCanonicalRepository {
+	return pgdriver.NativeWebCanonicalRepository(v.indexRepository)
+}
+
+// NativeWebCanonicalEngine accepts the actual hybrid engine and native driver.
+// An interface-embedding wrapper cannot replace either body's Retrieve method.
+func NativeWebCanonicalEngine(engine access.DocumentRetriever) *KeywordsVectorHybridRetrieveEngineService {
+	native, ok := engine.(*KeywordsVectorHybridRetrieveEngineService)
+	if !ok || native == nil || native.engineType != types.PostgresRetrieverEngineType ||
+		native.WebCanonicalDriver() == nil {
+		return nil
+	}
+	return native
+}
+
+// RankWebDocuments forwards metadata selection only to the sealed native driver.
+func (v *KeywordsVectorHybridRetrieveEngineService) RankWebDocuments(ctx context.Context,
+	target *access.WebTextTargetUnion, params access.WebDocumentRankParams,
+) ([]access.WebDocumentRankCandidate, bool, error) {
+	driver := v.WebCanonicalDriver()
+	if driver == nil || v.engineType != types.PostgresRetrieverEngineType {
+		return nil, false, access.ErrDocumentFilterDenied
+	}
+	return driver.RankWebDocuments(ctx, target, params)
+}
+
 // Retrieve performs retrieval based on the provided parameters
 func (v *KeywordsVectorHybridRetrieveEngineService) Retrieve(ctx context.Context,
 	params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
 	var err error
-	params, err = access.GuardDocumentRetrieval(ctx, v.engineType, params)
+	if access.WebTextCanonicalBindingRequired(ctx) {
+		driver := v.WebCanonicalDriver()
+		if driver == nil || v.engineType != types.PostgresRetrieverEngineType {
+			return nil, access.ErrDocumentFilterDenied
+		}
+		// Each sealed native body entrypoint binds its own database namespace
+		// and checks the scope before SQL. Do not repeat that preparation here.
+	} else {
+		params, err = access.GuardDocumentRetrieval(ctx, v.engineType, params)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +197,11 @@ func (v *KeywordsVectorHybridRetrieveEngineService) BatchIndex(ctx context.Conte
 // batchEmbedWithBackoff calls BatchEmbedWithPool with exponential backoff on
 // transient failures (200 / 400 / 800 / 1600 / 3200 ms). It returns the last
 // embedding result on success or the last error if every attempt failed.
-func batchEmbedWithBackoff(ctx context.Context, embedder embedding.Embedder, contentList []string) ([][]float32, error) {
+func batchEmbedWithBackoff(
+	ctx context.Context,
+	embedder embedding.Embedder,
+	contentList []string,
+) ([][]float32, error) {
 	delay := embedRetryBaseDelay
 	var (
 		embeddings [][]float32
@@ -346,7 +388,13 @@ func (v *KeywordsVectorHybridRetrieveEngineService) CopyIndices(
 		sourceKnowledgeBaseID, targetKnowledgeBaseID, len(sourceToTargetChunkIDMap),
 	)
 	return v.indexRepository.CopyIndices(
-		ctx, sourceKnowledgeBaseID, sourceToTargetKBIDMap, sourceToTargetChunkIDMap, targetKnowledgeBaseID, dimension, knowledgeType,
+		ctx,
+		sourceKnowledgeBaseID,
+		sourceToTargetKBIDMap,
+		sourceToTargetChunkIDMap,
+		targetKnowledgeBaseID,
+		dimension,
+		knowledgeType,
 	)
 }
 

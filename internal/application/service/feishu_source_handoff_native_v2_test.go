@@ -78,14 +78,19 @@ func TestFeishuV2NativeHandoffRecoversWithoutReset(t *testing.T) {
 	ds, err := sources.GetDataSource(f.ctx, m.ID)
 	require.NoError(t, err)
 	require.Equal(t, types.DataSourceStatusPaused, ds.Status)
-	require.Equal(t, "0 */15 * * * *", ds.SyncSchedule)
+	require.Equal(t, "0 0 2 * * *", ds.SyncSchedule, "new sources default to daily Beijing 02:00")
 	require.False(t, ds.SyncDeletions)
 	checkpoint := types.JSON(`{"accepted":"must survive recovery"}`)
-	require.NoError(t, f.db.Model(ds).Update("last_sync_cursor", checkpoint).Error)
+	customSchedule := "0 */15 * * * *"
+	require.NoError(t, f.db.Model(ds).Updates(map[string]any{
+		"last_sync_cursor": checkpoint,
+		"sync_schedule":    customSchedule,
+	}).Error)
 	ds, err = f.s.EnableImportSource(f.ctx, "kb", m.ID, "")
 	require.NoError(t, err)
 	require.Equal(t, types.DataSourceStatusActive, ds.Status)
 	require.JSONEq(t, string(checkpoint), string(ds.LastSyncCursor))
+	require.Equal(t, customSchedule, ds.SyncSchedule, "recovery preserves an explicit custom schedule")
 	require.Equal(t, 1, sources.resumes)
 	var current types.FeishuPersonalImport
 	require.NoError(t, f.db.Where("id = ?", m.ID).First(&current).Error)
@@ -101,6 +106,7 @@ func TestFeishuV2NativeHandoffRecoversWithoutReset(t *testing.T) {
 	ds, err = f.s.EnableImportSource(f.ctx, "kb", m.ID, "")
 	require.NoError(t, err)
 	require.Equal(t, types.DataSourceStatusPaused, ds.Status)
+	require.Equal(t, customSchedule, ds.SyncSchedule)
 	require.Equal(t, 1, sources.resumes, "an existing paused source is never implicitly resumed")
 	_, err = f.s.EnableImportSource(f.userContext("B"), "kb", m.ID, "")
 	require.Error(t, err)

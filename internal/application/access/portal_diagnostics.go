@@ -2,8 +2,9 @@ package access
 
 import (
 	"context"
-	"github.com/Tencent/WeKnora/internal/types"
 	"sync"
+
+	"github.com/Tencent/WeKnora/internal/types"
 )
 
 type portalDiagnosticsKey struct{}
@@ -13,6 +14,26 @@ type portalDiagnosticsKey struct{}
 type PortalDiagnostics struct {
 	mu         sync.Mutex
 	restricted map[string]bool
+	truncated  bool
+}
+
+func recordWebPortalCandidateCap(ctx context.Context) {
+	recordPortalRestriction(ctx, "web_candidate_cap")
+	if d, ok := ctx.Value(portalDiagnosticsKey{}).(*PortalDiagnostics); ok {
+		d.mu.Lock()
+		d.truncated = true
+		d.mu.Unlock()
+	}
+}
+
+// Truncated reports an explicit Web candidate cap, without unavailable IDs or counts.
+func (d *PortalDiagnostics) Truncated() bool {
+	if d == nil {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.truncated
 }
 
 func WithPortalDiagnostics(ctx context.Context) (context.Context, *PortalDiagnostics) {
@@ -22,6 +43,7 @@ func WithPortalDiagnostics(ctx context.Context) (context.Context, *PortalDiagnos
 	d := &PortalDiagnostics{restricted: map[string]bool{}}
 	return context.WithValue(ctx, portalDiagnosticsKey{}, d), d
 }
+
 func recordPortalRestriction(ctx context.Context, kb string) {
 	types.RecordLegacyReadExclusion(ctx)
 	if d, ok := ctx.Value(portalDiagnosticsKey{}).(*PortalDiagnostics); ok {
@@ -30,6 +52,7 @@ func recordPortalRestriction(ctx context.Context, kb string) {
 		d.mu.Unlock()
 	}
 }
+
 func (d *PortalDiagnostics) Partial() bool {
 	if d == nil {
 		return false
@@ -39,4 +62,6 @@ func (d *PortalDiagnostics) Partial() bool {
 	return len(d.restricted) > 0
 }
 
-const PortalPartialWarning = "Partial knowledge scope: one or more sources require verification or have been revoked and were excluded. Results do not cover all knowledge."
+// PortalPartialWarning describes incomplete authorized source coverage.
+const PortalPartialWarning = "Partial knowledge scope: one or more sources require verification " +
+	"or have been revoked and were excluded. Results do not cover all knowledge."
