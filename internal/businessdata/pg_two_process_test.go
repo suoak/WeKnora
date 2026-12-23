@@ -190,6 +190,7 @@ VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd',$1,'sample_table','id',true,true,
 	// Child process B admits as user2, then exits abruptly without finalizing.
 	childCfg := helperConfigFromFixture(f, "user-synthetic-2", 43,
 		"aaaaaaaa-0000-0000-0000-000000000001", "evt-2p-child")
+	childCfg.KeyHash = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 	childCfg.ExitAfter = true
 	childLine := runPGHelper(t, childCfg)
 	if !strings.HasPrefix(childLine, "RESULT:ADMITTED:") {
@@ -245,6 +246,7 @@ VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff',$1,'sample_table','id',true,true,
 	// Child process C admits user3: active becomes 3.
 	childCfg3 := helperConfigFromFixture(f, "user-synthetic-3", 44,
 		"aaaaaaaa-0000-0000-0000-000000000003", "evt-2p-child3")
+	childCfg3.KeyHash = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 	childCfg3.HoldMS = 3000
 	childCfg3.ExitAfter = false
 	// Use async spawn so the lease stays active while we probe the 4th.

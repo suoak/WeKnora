@@ -788,13 +788,18 @@ WHERE event_key = $1 FOR UPDATE`, inv.EventKey()).
 }
 
 func projectionsEqual(a, b string) bool {
-	var pa, pb any
+	var pa, pb map[string]any
 	if err := json.Unmarshal([]byte(a), &pa); err != nil {
 		return false
 	}
 	if err := json.Unmarshal([]byte(b), &pb); err != nil {
 		return false
 	}
+	// occurred_at is derived from the terminal commit clock and may differ
+	// by microseconds across an idempotent re-entry; all authoritative fields
+	// must match exactly.
+	delete(pa, "occurred_at")
+	delete(pb, "occurred_at")
 	na, errA := json.Marshal(pa)
 	nb, errB := json.Marshal(pb)
 	if errA != nil || errB != nil {
