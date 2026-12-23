@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,6 +68,19 @@ func (s *syntheticPersonalDeleteKnowledge) GetKnowledgeDeletionMetadata(
 		return nil, err
 	}
 	return &types.Knowledge{ID: row.ID, TenantID: row.TenantID, KnowledgeBaseID: row.KnowledgeBaseID}, nil
+}
+
+// personalDeleteTestUsers keeps the real repository lookups while rejecting
+// JWT validation like the production user service does for an opaque personal
+// MCP token; the request then falls through to the live X-API-Key lookup.
+type personalDeleteTestUsers struct {
+	documentTestUsers
+}
+
+func (personalDeleteTestUsers) ValidateToken(
+	context.Context, string,
+) (*types.User, uint64, error) {
+	return nil, 0, errors.New("synthetic personal MCP token is not a JWT")
 }
 
 type personalDeletePostgresFixture struct {
@@ -180,12 +194,12 @@ VALUES(?,1,'Personal delete kb','document','','','A')`, kbID).Error)
 	engine := gin.New()
 	engine.Use(middleware.ErrorHandler())
 	engine.Use(middleware.Auth(documentTestTenants{repo: repository.NewTenantRepository(db)},
-		documentTestUsers{repo: repository.NewUserRepository(db)},
+		personalDeleteTestUsers{documentTestUsers{repo: repository.NewUserRepository(db)}},
 		documentTestMembers{repo: repository.NewTenantMemberRepository(db)}, keys, cfg))
 	engine.Use(guards.apiKeyAuthorizer.Middleware())
 	RegisterKnowledgeRoutes(engine.Group("/api/v1"), kh, guards)
 	RegisterPersonalMCPRoutes(engine, personal, documentTestTenants{repo: repository.NewTenantRepository(db)},
-		documentTestUsers{repo: repository.NewUserRepository(db)},
+		personalDeleteTestUsers{documentTestUsers{repo: repository.NewUserRepository(db)}},
 		documentTestMembers{repo: repository.NewTenantMemberRepository(db)}, keys, cfg)
 	return &personalDeletePostgresFixture{
 		t: t, db: db, engine: engine, assets: assets, keys: keys,
