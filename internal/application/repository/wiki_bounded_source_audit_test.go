@@ -35,12 +35,15 @@ func TestWikiBoundedSourceProvenanceRequiresCompleteCurrentEvidence(t *testing.T
 		return append([]wikiReadinessChunk(nil), valid...)
 	}
 	for name, mutate := range map[string]func([]wikiReadinessChunk) []wikiReadinessChunk{
-		"empty":            func([]wikiReadinessChunk) []wikiReadinessChunk { return nil },
-		"empty_content":    func(c []wikiReadinessChunk) []wikiReadinessChunk { c[0].Content = "  "; return c },
-		"disabled":         func(c []wikiReadinessChunk) []wikiReadinessChunk { c[2].IsEnabled = false; return c },
-		"processing_index": func(c []wikiReadinessChunk) []wikiReadinessChunk { c[3].IndexStatus = "processing"; return c },
-		"failed_index":     func(c []wikiReadinessChunk) []wikiReadinessChunk { c[0].IndexStatus = "failed"; return c },
-		"edited_revision":  func(c []wikiReadinessChunk) []wikiReadinessChunk { c[0].ContentRevision = 1; return c },
+		"empty":         func([]wikiReadinessChunk) []wikiReadinessChunk { return nil },
+		"empty_content": func(c []wikiReadinessChunk) []wikiReadinessChunk { c[0].Content = "  "; return c },
+		"disabled":      func(c []wikiReadinessChunk) []wikiReadinessChunk { c[2].IsEnabled = false; return c },
+		"processing_index": func(c []wikiReadinessChunk) []wikiReadinessChunk {
+			c[3].IndexStatus = "processing"
+			return c
+		},
+		"failed_index":    func(c []wikiReadinessChunk) []wikiReadinessChunk { c[0].IndexStatus = "failed"; return c },
+		"edited_revision": func(c []wikiReadinessChunk) []wikiReadinessChunk { c[0].ContentRevision = 1; return c },
 		"deleted_chunk": func(c []wikiReadinessChunk) []wikiReadinessChunk {
 			now := time.Now()
 			c[0].DeletedAt = &now

@@ -170,13 +170,16 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 		mutate func(t *testing.T, b *boundedAuditFixture)
 	}{
 		{"pending_not_one", func(t *testing.T, b *boundedAuditFixture) {
-			require.NoError(t, b.db.Model(&types.Knowledge{}).Where("id=?", b.co).Update("pending_subtasks_count", 2).Error)
+			require.NoError(t, b.db.Model(&types.Knowledge{}).
+				Where("id=?", b.co).Update("pending_subtasks_count", 2).Error)
 		}},
 		{"summary_not_completed", func(t *testing.T, b *boundedAuditFixture) {
-			require.NoError(t, b.db.Model(&types.Knowledge{}).Where("id=?", b.co).Update("summary_status", "failed").Error)
+			require.NoError(t, b.db.Model(&types.Knowledge{}).
+				Where("id=?", b.co).Update("summary_status", "failed").Error)
 		}},
 		{"disabled_doc", func(t *testing.T, b *boundedAuditFixture) {
-			require.NoError(t, b.db.Model(&types.Knowledge{}).Where("id=?", b.co).Update("enable_status", "disabled").Error)
+			require.NoError(t, b.db.Model(&types.Knowledge{}).
+				Where("id=?", b.co).Update("enable_status", "disabled").Error)
 		}},
 		{"deleted_doc", func(t *testing.T, b *boundedAuditFixture) {
 			require.NoError(t, b.db.Exec("UPDATE knowledges SET deleted_at=? WHERE id=?", b.now, b.co).Error)
@@ -194,13 +197,15 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 			)
 		}},
 		{"disabled_chunk", func(t *testing.T, b *boundedAuditFixture) {
-			require.NoError(t, b.db.Model(&types.Chunk{}).Where("knowledge_id=?", b.co).Update("is_enabled", false).Error)
+			require.NoError(t, b.db.Model(&types.Chunk{}).
+				Where("knowledge_id=?", b.co).Update("is_enabled", false).Error)
 		}},
 		{"empty_chunk", func(t *testing.T, b *boundedAuditFixture) {
 			require.NoError(t, b.db.Model(&types.Chunk{}).Where("knowledge_id=?", b.co).Update("content", "   ").Error)
 		}},
 		{"edited_revision", func(t *testing.T, b *boundedAuditFixture) {
-			require.NoError(t, b.db.Model(&types.Chunk{}).Where("knowledge_id=?", b.co).Update("content_revision", 1).Error)
+			require.NoError(t, b.db.Model(&types.Chunk{}).
+				Where("knowledge_id=?", b.co).Update("content_revision", 1).Error)
 		}},
 		{"deleted_chunk", func(t *testing.T, b *boundedAuditFixture) {
 			require.NoError(t, b.db.Exec("UPDATE chunks SET deleted_at=? WHERE knowledge_id=?", b.now, b.co).Error)
