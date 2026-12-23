@@ -182,8 +182,13 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 			g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.GetKnowledgeSpans)
 		kRead.GET("/:id/spans", middleware.KnowledgeProcessingMetadata(g.knowledgeService),
 			g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.GetKnowledgeSpans)
-		k.DELETE("/:id", middleware.KnowledgeDeletionMetadata(g.knowledgeService),
-			g.Viewer(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.DeleteKnowledge)
+		// Single-document recoverable deletion: ordinary ingest/full-access
+		// machine keys keep their historical route policy, while personal
+		// user_mcp keys need the explicit delete_content grant. Batch, clear,
+		// restore, purge and KB lifecycle routes intentionally do not accept it.
+		k.With(apiKeyDeleteContent(apiKeyIngest(apiKeyFullAccess()))).DELETE(
+			"/:id", middleware.KnowledgeDeletionMetadata(g.knowledgeService),
+			g.Viewer(), g.PersonalDocumentDeleteAdmission("id"), handler.DeleteKnowledge)
 		k.PUT(
 			"/:id",
 			g.Contributor(),

@@ -490,7 +490,7 @@ func TestTenantAPIKeyServiceUpdatesUserMCPCapabilitiesWithinAllowList(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(updated.Capabilities, ","); got != "retrieve,read_agents,add_content" {
+	if got := strings.Join(updated.Capabilities, ","); got != "retrieve,read_agents" {
 		t.Fatalf("capabilities = %s", got)
 	}
 	_, err = userSvc.ReplaceUserMCPAPIKey(ctx, "user-1", &types.TenantAPIKey{

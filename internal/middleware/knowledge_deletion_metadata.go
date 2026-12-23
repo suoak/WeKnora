@@ -12,6 +12,15 @@ import (
 // Only a metadata projection is requested, even for an unpublished document.
 func KnowledgeDeletionMetadata(lookup KnowledgeLookup) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// Personal user_mcp delete goes through the trusted asset lifecycle
+		// entry point (Trash), which re-authorizes the exact key/owner/KB from
+		// the persisted document itself and supports idempotent replay of an
+		// already-trashed target. It never inherits a route-context KB grant.
+		if scope, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context()); ok &&
+			scope.ScopeType == types.APIKeyScopeUserMCP {
+			c.Next()
+			return
+		}
 		reader, ok := lookup.(interface {
 			GetKnowledgeDeletionMetadata(context.Context, string) (*types.Knowledge, error)
 		})

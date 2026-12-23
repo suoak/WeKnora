@@ -1,13 +1,27 @@
-import type { MCPAccessKey, MCPKBRef, MCPKeyPayload, MCPScopeOption, MCPTenantScope } from '../../api/mcpAccessKeys'
+import type { MCPAccessKey, MCPCapability, MCPKBRef, MCPKeyPayload, MCPScopeOption, MCPTenantScope } from '../../api/mcpAccessKeys'
 
 // Client labels are preferences, never proof of personal/public authorization.
 export function isUnifiedPersonalKey(key: Pick<MCPAccessKey, 'scope_type' | 'capabilities'> & Partial<Pick<MCPAccessKey, 'client_type'>>): boolean {
   return key.scope_type === 'user_mcp' && Array.isArray(key.capabilities)
     && key.capabilities.includes('retrieve') && (key.capabilities.includes('enterprise_retrieve') || key.client_type === 'generic')
-    && key.capabilities.every(value => value === 'retrieve' || value === 'enterprise_retrieve' || value === 'add_content')
+    && key.capabilities.every(value => value === 'retrieve' || value === 'enterprise_retrieve' || value === 'add_content' || value === 'delete_content')
 }
 
 export type PersonalKnowledgeRange = 'default' | 'selected'
+
+export const PERSONAL_DELETE_CAPABILITY_LABEL = '删除文档（移入回收站）'
+
+// Edit keeps every existing stored capability and only toggles the explicit
+// delete_content grant. Legacy keys never gain delete_content by default.
+export function personalEditedCapabilities(existing: readonly string[] | null | undefined, deleteContent: boolean): MCPCapability[] {
+  const kept = (Array.isArray(existing) ? existing : []).filter(value => value !== 'delete_content')
+  const next = [...kept, ...(deleteContent ? ['delete_content'] : [])]
+  return [...new Set(next)] as MCPCapability[]
+}
+
+export function personalHasDeleteContent(capabilities: readonly string[] | null | undefined): boolean {
+  return Array.isArray(capabilities) && capabilities.includes('delete_content')
+}
 
 // Selected credentials deliberately omit enterprise_retrieve. The existing
 // server then requires private membership/share AND the exact persisted scope;
