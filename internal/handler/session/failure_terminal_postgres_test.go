@@ -53,7 +53,7 @@ func openFailureTerminalPostgres(t *testing.T) *gorm.DB {
 }
 
 func createSealedFailureMessage(
-	t *testing.T, ctx context.Context, db *gorm.DB, session *types.Session, requestID string,
+	ctx context.Context, t *testing.T, db *gorm.DB, session *types.Session, requestID string,
 ) *types.Message {
 	t.Helper()
 	message := &types.Message{
@@ -99,7 +99,7 @@ func TestWebHandlerFailureTerminalPostgres(t *testing.T) {
 
 	// Real repository seal -> completion defer twice -> one failure terminal and
 	// one real analytics row for the known provider usage.
-	message := createSealedFailureMessage(t, ctx, db, session, "pg-request")
+	message := createSealedFailureMessage(ctx, t, db, session, "pg-request")
 	assistant := *message
 	assistant.Usage = &types.TokenUsage{PromptTokens: 120, CompletionTokens: 30, TotalTokens: 150}
 	streamCtx := &sseStreamContext{assistantMessage: &assistant}
@@ -125,7 +125,7 @@ func TestWebHandlerFailureTerminalPostgres(t *testing.T) {
 
 	// Unknown usage is persisted as usage_complete=false and creates no
 	// zero-token analytics event.
-	unknown := createSealedFailureMessage(t, ctx, db, session, "pg-unknown-request")
+	unknown := createSealedFailureMessage(ctx, t, db, session, "pg-unknown-request")
 	unknownAssistant := *unknown
 	unknownStream := &sseStreamContext{assistantMessage: &unknownAssistant}
 	unknownStream.setFailureTerminal(&types.MessageExecutionTerminal{
@@ -143,7 +143,7 @@ func TestWebHandlerFailureTerminalPostgres(t *testing.T) {
 
 	// A mismatched request identity is refused by the repository finalizer and
 	// never records analytics or terminal metadata.
-	wrongRequest := createSealedFailureMessage(t, ctx, db, session, "pg-request-bound")
+	wrongRequest := createSealedFailureMessage(ctx, t, db, session, "pg-request-bound")
 	wrongAssistant := *wrongRequest
 	wrongAssistant.RequestID = "pg-request-other"
 	wrongStream := &sseStreamContext{assistantMessage: &wrongAssistant}
