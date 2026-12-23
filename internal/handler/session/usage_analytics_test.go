@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -74,6 +75,7 @@ type failureUsageRecorder struct {
 	calls          int
 	tenantID       uint64
 	message        *types.Message
+	err            error
 }
 
 func (r *failureUsageRecorder) RecordAssistantTurn(
@@ -84,7 +86,7 @@ func (r *failureUsageRecorder) RecordAssistantTurn(
 	}
 	r.calls++
 	r.tenantID, r.message = tenantID, message
-	return nil
+	return r.err
 }
 
 func TestWebPersistFailureTerminalRecordsKnownUsageOnceAfterFinalize(t *testing.T) {
@@ -154,4 +156,51 @@ func TestWebPersistFailureTerminalAnalyticsWaitsForFinalizeSuccess(t *testing.T)
 	h.persistFailureTerminal(ctx, stream)
 	require.Equal(t, 2, messages.finalizeCalls)
 	require.Equal(t, 1, recorder.calls, "later successful persistence records the failed turn once")
+}
+
+func TestWebPersistFailureTerminalRecordsKnownTerminalUsage(t *testing.T) {
+	messages := &failureTerminalMessageService{}
+	recorder := &failureUsageRecorder{messageService: messages}
+	h := &Handler{messageService: messages, usageAnalytics: recorder}
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(42))
+	message := &types.Message{
+		ID: "assistant-terminal-usage", SessionID: "session-1", RequestID: "request-1", Role: "assistant",
+	}
+	stream := &sseStreamContext{assistantMessage: message}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded", Stage: "agent_execution",
+		Usage: &types.TokenUsage{PromptTokens: 3, CompletionTokens: 4, TotalTokens: 7},
+	})
+	h.persistFailureTerminal(ctx, stream)
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Contains(t, string(messages.lastPayload), `"usage_complete":true`)
+	require.NotNil(t, message.Usage)
+	require.Equal(t, 7, message.Usage.TotalTokens)
+	require.Equal(t, 1, recorder.calls, "known terminal usage must be recorded once")
+	require.Equal(t, uint64(42), recorder.tenantID)
+}
+
+func TestWebPersistFailureTerminalRetriesAnalyticsAfterTransientFailure(t *testing.T) {
+	messages := &failureTerminalMessageService{}
+	recorder := &failureUsageRecorder{messageService: messages, err: errors.New("ledger unavailable")}
+	h := &Handler{messageService: messages, usageAnalytics: recorder}
+	ctx := context.WithValue(context.Background(), types.SessionTenantIDContextKey, uint64(42))
+	message := &types.Message{
+		ID: "assistant-analytics-retry", SessionID: "session-1", RequestID: "request-1", Role: "assistant",
+		Usage: &types.TokenUsage{PromptTokens: 5, CompletionTokens: 2, TotalTokens: 7},
+	}
+	stream := &sseStreamContext{assistantMessage: message}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "execution_error", Stage: "agent_execution",
+	})
+	h.persistFailureTerminal(ctx, stream)
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Equal(t, 1, recorder.calls)
+	recorder.err = nil
+	h.persistFailureTerminal(ctx, stream)
+	require.Equal(t, 2, messages.finalizeCalls)
+	require.Equal(t, 2, recorder.calls, "a failed analytics record releases the claim for a later duplicate retry")
+	h.persistFailureTerminal(ctx, stream)
+	require.Equal(t, 3, messages.finalizeCalls)
+	require.Equal(t, 2, recorder.calls, "a successful retry remains recorded once per stream")
 }

@@ -118,6 +118,7 @@ function setup(t: TestContext, mode: 'ordinary' | 'quick-timeline' | 'agent') {
   }
   return {
     message, loading, isReplying, currentAssistantMessageId, replies, turns, errors, img, requests, answer, send, revealed,
+    shouldRenderAssistantMessage: handler.shouldRenderAssistantMessage,
     persist: () => { persisted = true },
     render: () => hydrateProtectedFileImages(root, access()),
     flush: async () => {
@@ -235,6 +236,7 @@ test('history reload keeps a persisted failure terminal visible without a succes
   const row = messagesList[0]
   assert.equal(row.isAgentMode, true)
   assert.equal(row.hideContent, true)
+  assert.equal(handler.shouldRenderAssistantMessage(row), true, 'a failed terminal row stays visible after reload')
   const failures = ((row.agentEventStream || []) as Array<Record<string, unknown>>).filter((e) => e.type === 'failure')
   assert.equal(failures.length, 1, 'history reload synthesizes one failure event')
   assert.equal((failures[0].terminal as Record<string, unknown>).code, 'deadline_exceeded')
@@ -260,6 +262,7 @@ test('SSE error with a failure terminal keeps the safe failure visible', async t
   assert.equal(h.message.failure, true)
   assert.equal(h.message.hideContent, true)
   assert.equal(h.message.isAgentMode, true)
+  assert.equal(h.shouldRenderAssistantMessage(h.message), true, 'a live failed turn stays visible')
   assert.equal((h.message.execution_terminal as Record<string, unknown>).code, terminal.code)
   const failures = ((h.message.agentEventStream || []) as Array<Record<string, unknown>>).filter((e) => e.type === 'failure')
   assert.equal(failures.length, 1)
@@ -286,4 +289,24 @@ test('SSE complete with a failure payload reports failure instead of success', a
   assert.equal(h.errors.length, 1)
   const events = (h.message.agentEventStream || []) as Array<Record<string, unknown>>
   assert.equal(events.some((e) => e.type === 'failure'), true)
+})
+
+test('SSE stop with a failure payload keeps the cancellation terminal without success', async t => {
+  const h = setup(t, 'agent')
+  const terminal = {
+    state: 'failed', code: 'cancelled', stage: 'agent_execution',
+    stop_reason: 'parent_cancelled', deadline_origin: 'parent',
+    total_steps: 1, tool_calls: 0, usage_complete: false,
+  }
+  h.send('stop', '', true, { failure: terminal, reason: 'user_requested' })
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.failure, true)
+  assert.equal(h.shouldRenderAssistantMessage(h.message), true)
+  assert.equal((h.message.execution_terminal as Record<string, unknown>).code, 'cancelled')
+  const events = (h.message.agentEventStream || []) as Array<Record<string, unknown>>
+  assert.equal(events.some((e) => e.type === 'stop'), true)
+  assert.equal(events.some((e) => e.type === 'agent_complete'), false)
+  assert.equal(h.turns.length, 0)
+  assert.equal(h.replies.length, 0)
 })
