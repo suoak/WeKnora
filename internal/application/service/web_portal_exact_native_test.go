@@ -51,21 +51,40 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 			})
 			require.NoError(t, err)
 			require.NotEmpty(t, chunks)
+			var textChunk *types.Chunk
+			for _, chunk := range chunks {
+				if chunk.ChunkType == types.ChunkTypeText &&
+					(textChunk == nil || chunk.ChunkIndex < textChunk.ChunkIndex ||
+						chunk.ChunkIndex == textChunk.ChunkIndex && chunk.ID < textChunk.ID) {
+					textChunk = chunk
+				}
+			}
+			require.NotNil(t, textChunk, "canonical search and hit locators require an actual text chunk")
 			require.False(
 				t,
 				types.LocalSourceContentRead(read),
 				"strict native evidence does not use HTTP local-source admission",
 			)
-			words := strings.FieldsFunc(chunks[0].Content, func(r rune) bool { return !unicode.IsLetter(r) })
+			words := strings.FieldsFunc(textChunk.Content, func(r rune) bool { return !unicode.IsLetter(r) })
 			require.NotEmpty(t, words)
 			var encodedVector string
 			require.NoError(t, f.db.Table("embeddings").Select("embedding::text").
-				Where("knowledge_id=? AND embedding IS NOT NULL", proof.knowledge).Limit(1).Scan(&encodedVector).Error)
+				Where("knowledge_id=? AND chunk_id=? AND embedding IS NOT NULL", proof.knowledge, textChunk.ID).
+				Limit(1).Scan(&encodedVector).Error)
 			var vector []float32
 			require.NoError(t, json.Unmarshal([]byte(encodedVector), &vector))
 			require.NotEmpty(t, vector)
 			engine := retriever.NewKVHybridRetrieveEngine(pgretriever.NewPostgresRetrieveEngineRepository(f.db),
 				types.PostgresRetrieverEngineType)
+			summaryGroups, err := engine.Retrieve(read, types.RetrieveParams{
+				Query: "Summary", KnowledgeBaseIDs: []string{proof.kb}, KnowledgeIDs: []string{proof.knowledge},
+				TopK: 4, RetrieverType: types.KeywordsRetrieverType,
+			})
+			require.NoError(t, err)
+			for _, group := range summaryGroups {
+				require.NoError(t, group.Error)
+				require.Empty(t, group.Results, "generated summaries are excluded from canonical original-text search")
+			}
 			for _, mode := range []types.RetrieverType{types.KeywordsRetrieverType, types.VectorRetrieverType} {
 				groups, err := engine.Retrieve(read, types.RetrieveParams{
 					Query: words[0], Embedding: vector,
@@ -107,7 +126,7 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 			require.NotEmpty(t, combinedResult.Documents)
 			require.Equal(t, proof.knowledge, combinedResult.Documents[0].DocumentID)
 			require.NotEmpty(t, combinedResult.Documents[0].Snippet)
-			preview, err := combined.PreviewAt(viewer, proof.knowledge, chunks[0].ID)
+			preview, err := combined.PreviewAt(viewer, proof.knowledge, textChunk.ID)
 			require.NoError(t, err)
 			require.NotEmpty(t, preview.Chunks)
 			file, _, err := f.ks.GetKnowledgeFile(read, proof.knowledge)
