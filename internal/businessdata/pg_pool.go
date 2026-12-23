@@ -349,6 +349,7 @@ func sqlPlaceholders(start, n int) string {
 		if i > 0 {
 			b.WriteByte(',')
 		}
+		b.WriteByte('$')
 		b.WriteString(strconv.Itoa(start + i))
 	}
 	return b.String()

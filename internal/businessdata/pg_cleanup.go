@@ -48,11 +48,6 @@ func (a *PGBeginAdmission) CleanupQueryLogs(
 	deadline := a.now().Add(PGTxBudgetCap)
 	var out CleanupResult
 	err := a.pools.withMaintenanceTx(ctx, deadline, "", func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) (runErr error) {
-		defer func() {
-			if runErr != nil && a.testErrSink != nil {
-				a.testErrSink(runErr)
-			}
-		}()
 		var cutoff time.Time
 		if err := tx.QueryRowContext(txCtx, `
 SELECT date_trunc('second', clock_timestamp()) - ($1::int * INTERVAL '1 day')`,
@@ -199,9 +194,6 @@ WHERE operation_id = $1`, operationID, affected, cursorTime, cursorID); uerr != 
 		return nil
 	})
 	if err != nil {
-		if a.testErrSink != nil {
-			a.testErrSink(err)
-		}
 		return CleanupResult{}, err
 	}
 	return out, nil
