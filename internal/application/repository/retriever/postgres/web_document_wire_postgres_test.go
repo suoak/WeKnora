@@ -185,11 +185,11 @@ var (
 // Enrolled native pools have exact-type proofs and must never be decorated here.
 func installWebWirePool(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	pool, ok := db.Config.ConnPool.(*sql.DB)
+	pool, ok := db.ConnPool.(*sql.DB)
 	require.True(t, ok, "wire fixture requires the original ordinary sql.DB pool")
 	require.Same(t, pool, db.Statement.ConnPool)
 	wrapped := &webWireDB{webWireConn: &webWireConn{inner: pool}, db: pool}
-	db.Config.ConnPool = wrapped
+	db.ConnPool = wrapped
 	db.Statement.ConnPool = wrapped
 }
 
@@ -197,7 +197,7 @@ func withWebWireEvidence(ctx context.Context, t *testing.T, db *gorm.DB,
 	labels func(context.Context) []string,
 ) context.Context {
 	t.Helper()
-	if _, installed := db.Config.ConnPool.(*webWireDB); !installed {
+	if _, installed := db.ConnPool.(*webWireDB); !installed {
 		return ctx
 	}
 	evidence := &webWireEvidence{labels: labels, samples: map[string]webWireSample{}}
@@ -451,7 +451,7 @@ func (p *webWireConn) captureWebPlan(ctx context.Context, plan *webWirePlan, que
 	if err != nil {
 		return errWebWirePlanFailed
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var encoded []byte
 	if !rows.Next() || rows.Scan(&encoded) != nil || len(encoded) > 8*1024*1024 {
 		return errWebWirePlanFailed
@@ -736,7 +736,7 @@ func TestWebWireSQLiteTransactionsAndNamespaceIdentity(t *testing.T) {
 	config := db.Config
 	installWebWirePool(t, db)
 	require.Same(t, config, db.Config)
-	require.Same(t, db.Config.ConnPool, db.Statement.ConnPool)
+	require.Same(t, db.ConnPool, db.Statement.ConnPool)
 	evidence := &webWireEvidence{samples: map[string]webWireSample{}}
 	ctx := context.WithValue(context.Background(), webWireKey{}, evidence)
 	err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -746,7 +746,7 @@ func TestWebWireSQLiteTransactionsAndNamespaceIdentity(t *testing.T) {
 		require.NoError(t, tx.Exec("INSERT INTO evidence VALUES(?)", 1).Error)
 		stmt, err := tx.Statement.ConnPool.PrepareContext(ctx, "INSERT INTO evidence VALUES(?)")
 		require.NoError(t, err)
-		defer stmt.Close()
+		defer func() { require.NoError(t, stmt.Close()) }()
 		bound := tx.Statement.ConnPool.(gorm.Tx).StmtContext(ctx, stmt)
 		_, err = bound.ExecContext(ctx, 2)
 		return err
