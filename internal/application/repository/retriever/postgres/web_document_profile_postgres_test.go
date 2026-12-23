@@ -73,6 +73,7 @@ func TestWebTextCanonicalMemberAndSharedPostgres(t *testing.T) {
 	pool, err := db.DB()
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = pool.Close() })
+	installWebWirePool(t, db)
 	db = types.EnablePrivateKBGuards(types.EnableLegacyReadGuards(db))
 	exec := func(sql string, args ...any) { require.NoError(t, db.Exec(sql, args...).Error) }
 	for _, tenant := range []uint64{1, 2, 3} {

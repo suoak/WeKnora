@@ -85,6 +85,7 @@ func withWebStageEvidence(ctx context.Context, t *testing.T, db *gorm.DB) contex
 			snapshots[event.Stage] = count // Cumulative stage count at its most recent end boundary.
 		}
 	})
+	ctx = withWebWireEvidence(ctx, t, db, service.WebDocumentSearchStageLabels)
 	const callback = "web_stage_sql_evidence"
 	const startKey = "web_stage_sql_evidence_start"
 	before := func(tx *gorm.DB) { tx.Statement.Settings.Store(startKey, time.Now()) }
