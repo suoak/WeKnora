@@ -57,7 +57,11 @@ func TestPersonalMCPPersistenceAndLegacyRotationPreserveExplicitCapabilitiesAndS
 		updated.TenantScopes[0].KnowledgeBases[0].KnowledgeBaseID)
 	// Persist an explicitly supported delete-only key, revoke just deletion,
 	// then rotate and reload: no layer may restore creation privileges.
-	for _, remaining := range []types.StringArray{{"retrieve"}, {"retrieve", "add_content"}, {"retrieve", "enterprise_retrieve"}} {
+	for _, remaining := range []types.StringArray{
+		{"retrieve"},
+		{"retrieve", "add_content"},
+		{"retrieve", "enterprise_retrieve"},
+	} {
 		key.Capabilities = append(append(types.StringArray(nil), remaining...), "delete_content")
 		_, err = repo.ReplaceUserMCPAPIKey(context.Background(), owner, key)
 		require.NoError(t, err)
@@ -67,7 +71,8 @@ func TestPersonalMCPPersistenceAndLegacyRotationPreserveExplicitCapabilitiesAndS
 		saved, err := repo.GetUserMCPAPIKey(context.Background(), owner, key.ID)
 		require.NoError(t, err)
 		require.Equal(t, remaining, saved.Capabilities)
-		_, err = repo.RotateUserMCPAPIKey(context.Background(), owner, key.ID, saved.KeyHash, saved.KeyHash+"-next", "hint", nil)
+		_, err = repo.RotateUserMCPAPIKey(context.Background(), owner, key.ID, saved.KeyHash,
+			saved.KeyHash+"-next", "hint", nil)
 		require.NoError(t, err)
 		saved, err = repo.GetUserMCPAPIKey(context.Background(), owner, key.ID)
 		require.NoError(t, err)

@@ -53,7 +53,9 @@ func TestPersonalMCPCreateDefaultsAndReplaceExplicitCapabilities(t *testing.T) {
 
 func TestPersonalMCPRevokingDeleteNeverAddsCapabilities(t *testing.T) {
 	for _, remaining := range []types.StringArray{
-		{"retrieve"}, {"retrieve", "add_content"}, {"retrieve", "enterprise_retrieve"},
+		{"retrieve"},
+		{"retrieve", "add_content"},
+		{"retrieve", "enterprise_retrieve"},
 		{"retrieve", "chat", "read_agents"},
 	} {
 		repo := newFakeTenantAPIKeyRepo()
@@ -64,7 +66,8 @@ func TestPersonalMCPRevokingDeleteNeverAddsCapabilities(t *testing.T) {
 			TenantScopes: []types.APIKeyTenantScope{{TenantID: 7, KBScopeMode: types.APIKeyKBScopeAll}},
 		})
 		require.NoError(t, err)
-		updated, err := svc.(interfaces.UserMCPAPIKeyService).ReplaceUserMCPAPIKey(context.Background(), "owner", &types.TenantAPIKey{
+		userSvc := svc.(interfaces.UserMCPAPIKeyService)
+		updated, err := userSvc.ReplaceUserMCPAPIKey(context.Background(), "owner", &types.TenantAPIKey{
 			ID: created.APIKey.ID, Name: "revoked-delete", Capabilities: remaining,
 			TenantScopes: created.APIKey.TenantScopes,
 		})

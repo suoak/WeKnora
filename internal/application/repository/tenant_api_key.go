@@ -25,7 +25,14 @@ func NewTenantAPIKeyRepository(db *gorm.DB) interfaces.TenantAPIKeyRepository {
 
 func (r *tenantAPIKeyRepository) CreateAPIKey(ctx context.Context, key *types.TenantAPIKey) error {
 	if key.IsUserMCP() {
-		key.Capabilities = types.WithPersonalMCPBuiltinCapabilities(key.Capabilities)
+		if key.PreserveCapabilities && key.Capabilities != nil {
+			key.Capabilities = types.NormalizeAPIKeyCapabilities(key.Capabilities)
+			if len(key.Capabilities) == 0 {
+				return errors.New("at least one user_mcp capability is required")
+			}
+		} else {
+			key.Capabilities = types.WithPersonalMCPBuiltinCapabilities(key.Capabilities)
+		}
 		scopes := key.TenantScopes
 		return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			key.TenantScopes = nil

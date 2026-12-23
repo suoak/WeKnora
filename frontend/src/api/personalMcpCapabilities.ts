@@ -11,3 +11,14 @@ export function withPersonalMCPBuiltinCapabilities(capabilities: readonly MCPCap
   const hasDelete = selected.includes('delete_content')
   return [...new Set<MCPCapability>([...selected, 'retrieve', ...(hasDelete && !hasAdd ? [] : ['add_content' as const])])]
 }
+
+// Ordinary creation keeps the historical builtin defaults. Reconnect marks the
+// payload preserve_capabilities so a revoked credential's exact set (for
+// example retrieve-only after deleting delete_content) is never widened.
+export function createPayloadCapabilities(payload: {
+  capabilities?: readonly MCPCapability[]
+  preserve_capabilities?: boolean
+}): MCPCapability[] {
+  const selected = [...new Set<MCPCapability>(payload.capabilities ?? [])]
+  return payload.preserve_capabilities ? selected : withPersonalMCPBuiltinCapabilities(selected)
+}

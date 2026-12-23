@@ -77,7 +77,12 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 		// same bounded tools. Actual content writes still require live KB grants.
 		req.FullAccess = false
 		req.KnowledgeBaseIDs = nil
-		capabilities, err = normalizeUserMCPCapabilities(req.Capabilities, true)
+		// Reconnect creates a new credential from an existing revoked grant:
+		// preserve its exact capability set instead of re-adding builtin
+		// defaults. Omitted (nil) capabilities keep historical creation
+		// defaults; an explicit empty set fails validation.
+		preserveExact := req.PreserveCapabilities && req.Capabilities != nil
+		capabilities, err = normalizeUserMCPCapabilities(req.Capabilities, !preserveExact)
 		if err != nil {
 			return nil, err
 		}
@@ -112,19 +117,20 @@ func (s *tenantAPIKeyService) CreateAPIKey(
 		ownerUserID = &v
 	}
 	key := &types.TenantAPIKey{
-		PersonalScopeMode: mode,
-		TenantID:          tenantID,
-		ScopeType:         scopeType,
-		Name:              name,
-		ClientType:        clientType,
-		KeyHash:           hashTenantAPIKey(token),
-		APIKey:            token,
-		FullAccess:        req.FullAccess,
-		KnowledgeBaseIDs:  normalizeAPIKeyIDs(req.KnowledgeBaseIDs),
-		Capabilities:      capabilities,
-		ExpiresAt:         expiresAt,
-		OwnerUserID:       ownerUserID,
-		TenantScopes:      req.TenantScopes,
+		PersonalScopeMode:    mode,
+		TenantID:             tenantID,
+		ScopeType:            scopeType,
+		Name:                 name,
+		ClientType:           clientType,
+		KeyHash:              hashTenantAPIKey(token),
+		APIKey:               token,
+		FullAccess:           req.FullAccess,
+		KnowledgeBaseIDs:     normalizeAPIKeyIDs(req.KnowledgeBaseIDs),
+		Capabilities:         capabilities,
+		PreserveCapabilities: req.PreserveCapabilities,
+		ExpiresAt:            expiresAt,
+		OwnerUserID:          ownerUserID,
+		TenantScopes:         req.TenantScopes,
 	}
 	if scopeType == types.APIKeyScopeUserMCP {
 		key.APIKey, err = recoverableUserMCPSecret(token)

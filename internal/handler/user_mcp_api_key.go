@@ -31,15 +31,16 @@ type userMCPTenantScopeRequest struct {
 	KnowledgeBases []userMCPKBRequest      `json:"knowledge_bases"`
 }
 type userMCPKeyRequest struct {
-	// Optional selections cannot remove retrieve/add_content; the service
-	// normalizes every create/PUT/PATCH and persistence also fences rotation.
-	PersonalScopeMode string                      `json:"personal_scope_mode"`
-	Name              string                      `json:"name"`
-	ClientType        types.MCPClientType         `json:"client_type"`
-	Capabilities      []string                    `json:"capabilities"`
-	ExpiresAt         *int64                      `json:"expires_at_unix"`
-	NeverExpires      bool                        `json:"never_expires"`
-	TenantScopes      []userMCPTenantScopeRequest `json:"tenant_scopes"`
+	// Ordinary creation keeps historical builtin defaults; preserve_capabilities
+	// persists an exact set (used by reconnect). Updates never add capabilities.
+	PersonalScopeMode    string                      `json:"personal_scope_mode"`
+	Name                 string                      `json:"name"`
+	ClientType           types.MCPClientType         `json:"client_type"`
+	Capabilities         []string                    `json:"capabilities"`
+	PreserveCapabilities bool                        `json:"preserve_capabilities"`
+	ExpiresAt            *int64                      `json:"expires_at_unix"`
+	NeverExpires         bool                        `json:"never_expires"`
+	TenantScopes         []userMCPTenantScopeRequest `json:"tenant_scopes"`
 }
 
 type userMCPKeyPatchRequest struct {
@@ -305,6 +306,7 @@ func (h *TenantHandler) ListUserMCPAPIKeys(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, h.userMCPCollectionResponse(data))
 }
+
 func (h *TenantHandler) GetUserMCPAPIKey(c *gin.Context) {
 	id, e := strconv.ParseUint(c.Param("id"), 10, 64)
 	if e != nil {
@@ -374,6 +376,7 @@ func (h *TenantHandler) RevealUserMCPAPIKey(c *gin.Context) {
 	h.auditUserMCPKey(c, types.AuditActionUserMCPKeyRevealed, uid, key, key.TenantScopes)
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": gin.H{"token": key.APIKey}})
 }
+
 func (h *TenantHandler) CreateUserMCPAPIKey(c *gin.Context) {
 	var req userMCPKeyRequest
 	if e := c.ShouldBindJSON(&req); e != nil {
@@ -395,7 +398,12 @@ func (h *TenantHandler) CreateUserMCPAPIKey(c *gin.Context) {
 		c.Error(e)
 		return
 	}
-	result, e := h.apiKeyService.CreateAPIKey(c.Request.Context(), interfaces.TenantAPIKeyCreateRequest{PersonalScopeMode: req.PersonalScopeMode, ScopeType: types.APIKeyScopeUserMCP, OwnerUserID: uid, Name: req.Name, ClientType: req.ClientType, Capabilities: req.Capabilities, ExpiresAt: exp, TenantScopes: scopes})
+	result, e := h.apiKeyService.CreateAPIKey(c.Request.Context(), interfaces.TenantAPIKeyCreateRequest{
+		PersonalScopeMode: req.PersonalScopeMode, ScopeType: types.APIKeyScopeUserMCP,
+		OwnerUserID: uid, Name: req.Name, ClientType: req.ClientType,
+		Capabilities: req.Capabilities, PreserveCapabilities: req.PreserveCapabilities,
+		ExpiresAt: exp, TenantScopes: scopes,
+	})
 	if e != nil {
 		c.Error(errors.NewValidationError(e.Error()))
 		return
@@ -403,6 +411,7 @@ func (h *TenantHandler) CreateUserMCPAPIKey(c *gin.Context) {
 	h.auditUserMCPKey(c, types.AuditActionUserMCPKeyCreated, uid, result.APIKey, result.APIKey.TenantScopes)
 	c.JSON(http.StatusCreated, h.userMCPCreateResponse(result.APIKey, result.Token))
 }
+
 func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 	id, e := strconv.ParseUint(c.Param("id"), 10, 64)
 	if e != nil {
@@ -451,9 +460,16 @@ func (h *TenantHandler) UpdateUserMCPAPIKey(c *gin.Context) {
 		c.Error(e)
 		return
 	}
-	row, e := svc.ReplaceUserMCPAPIKey(c.Request.Context(), uid, &types.TenantAPIKey{ID: id, Name: strings.TrimSpace(req.Name), ClientType: clientType, Capabilities: capabilities, ExpiresAt: exp, TenantScopes: scopes})
+	row, e := svc.ReplaceUserMCPAPIKey(c.Request.Context(), uid, &types.TenantAPIKey{
+		ID: id, Name: strings.TrimSpace(req.Name), ClientType: clientType,
+		Capabilities: capabilities, ExpiresAt: exp, TenantScopes: scopes,
+	})
 	if e != nil {
-		c.Error(errors.NewNotFoundError("MCP API key not found"))
+		if oldKey == nil || stderrors.Is(e, apprepo.ErrTenantAPIKeyNotFound) {
+			c.Error(errors.NewNotFoundError("MCP API key not found"))
+		} else {
+			c.Error(errors.NewValidationError(e.Error()))
+		}
 		return
 	}
 	auditScopes := append([]types.APIKeyTenantScope{}, scopes...)
@@ -547,6 +563,7 @@ func (h *TenantHandler) PatchUserMCPAPIKey(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": userMCPResponse(row)})
 }
+
 func (h *TenantHandler) RevokeUserMCPAPIKey(c *gin.Context) {
 	id, e := strconv.ParseUint(c.Param("id"), 10, 64)
 	if e != nil {
@@ -644,6 +661,7 @@ func mergeUserMCPAuditScopes(a, b []types.APIKeyTenantScope) []types.APIKeyTenan
 	}
 	return out
 }
+
 func (h *TenantHandler) UserMCPAPIKeyScopeOptions(c *gin.Context) {
 	uid := c.GetString(types.UserIDContextKey.String())
 	if h.memberService == nil || h.service == nil || h.kbService == nil {

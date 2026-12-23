@@ -34,13 +34,16 @@ type TenantAPIKey struct {
 	// tenant infrastructure management, and history access). KB scoping
 	// (KnowledgeBaseIDs) still applies on top where a route targets knowledge
 	// bases.
-	Capabilities StringArray         `json:"capabilities" gorm:"type:jsonb;not null;default:'[]'"`
-	LastUsedAt   *time.Time          `json:"last_used_at,omitempty"`
-	ExpiresAt    *time.Time          `json:"expires_at,omitempty"`
-	RevokedAt    *time.Time          `json:"revoked_at,omitempty" gorm:"index"`
-	CreatedAt    time.Time           `json:"created_at"`
-	UpdatedAt    time.Time           `json:"updated_at"`
-	TenantScopes []APIKeyTenantScope `json:"tenant_scopes,omitempty" gorm:"foreignKey:APIKeyID"`
+	Capabilities StringArray `json:"capabilities" gorm:"type:jsonb;not null;default:'[]'"`
+	// PreserveCapabilities is a request-only create hint: when true, the
+	// supplied capabilities are persisted exactly without builtin defaults.
+	PreserveCapabilities bool                `json:"-" gorm:"-"`
+	LastUsedAt           *time.Time          `json:"last_used_at,omitempty"`
+	ExpiresAt            *time.Time          `json:"expires_at,omitempty"`
+	RevokedAt            *time.Time          `json:"revoked_at,omitempty" gorm:"index"`
+	CreatedAt            time.Time           `json:"created_at"`
+	UpdatedAt            time.Time           `json:"updated_at"`
+	TenantScopes         []APIKeyTenantScope `json:"tenant_scopes,omitempty" gorm:"foreignKey:APIKeyID"`
 }
 
 type MCPClientType string
