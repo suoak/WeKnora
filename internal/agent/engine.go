@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -81,6 +82,20 @@ type AgentEngine struct {
 	steerOverruns     int  // how many times this turn has already used the extra round
 	mcpUsageRecorder  func(context.Context, types.MCPUsageRecordRequest) error
 	workspaceLayout   sandbox.WorkspaceLayout
+
+	// now returns the time used for retrieval budget decisions. Tests replace
+	// it with a virtual clock; nil uses the wall clock.
+	now func() time.Time
+	// retrievalBudgets overrides the bounded retrieval defaults in tests.
+	// Zero values resolve to the production 180s/60s/240s limits.
+	retrievalBudgets retrievalBudgets
+}
+
+func (e *AgentEngine) currentTime() time.Time {
+	if e != nil && e.now != nil {
+		return e.now()
+	}
+	return time.Now()
 }
 
 // SetMCPUsageRecorder installs a best-effort hook at the logical Agent -> MCP
@@ -539,7 +554,16 @@ func (e *AgentEngine) finishStalledTurn(
 	sessionID string,
 	response *types.ChatResponse,
 	truncated bool,
-) {
+) error {
+	parentErr := func() error {
+		if turn := executionFromContext(ctx); turn != nil {
+			return turn.parentErr()
+		}
+		return ctx.Err()
+	}
+	if err := parentErr(); err != nil {
+		return err
+	}
 	// Text that arrived alongside tool calls is a preamble — "let me look that
 	// up" — from a round that meant to keep working. Presenting it as the final
 	// answer would show an opening line and call the turn finished, so the
@@ -575,9 +599,15 @@ func (e *AgentEngine) finishStalledTurn(
 			},
 		})
 	}
-	e.closeAnswerStream(ctx, sessionID, answerID, truncated)
+	// A provisional-text subscriber may cancel the original request. Check
+	// again before committing; a Done subscriber cancels after this point.
+	if err := parentErr(); err != nil {
+		return err
+	}
 	state.FinalAnswer = answer
 	state.IsComplete = true
+	e.closeAnswerStream(ctx, sessionID, answerID, truncated)
+	return nil
 }
 
 func (e *AgentEngine) maxIterationsDisplay() string {
@@ -591,8 +621,92 @@ func (e *AgentEngine) maxIterationsDisplay() string {
 	return fmt.Sprintf("%d", n)
 }
 
-// executeLoop executes the main ReAct loop
-// All events are emitted through EventBus with the given sessionID
+// turnExecution owns request authorization, forced-synthesis admission and
+// physical-call usage for one executeLoop invocation. It is carried only by
+// descendant contexts, never on the reusable engine or across requests.
+type forcedSynthesisPhase uint8
+
+const (
+	synthesisIdle forcedSynthesisPhase = iota
+	synthesisRunning
+	synthesisFinished
+)
+
+type turnExecution struct {
+	parent       context.Context
+	state        *types.AgentState
+	retrieval    *retrievalProgress
+	synthesis    forcedSynthesisPhase
+	synthesisErr error
+}
+
+type turnExecutionKey struct{}
+
+func executionFromContext(ctx context.Context) *turnExecution {
+	turn, _ := ctx.Value(turnExecutionKey{}).(*turnExecution)
+	return turn
+}
+
+func (t *turnExecution) parentErr() error {
+	if t.parent != nil {
+		return t.parent.Err()
+	}
+	return nil
+}
+
+var errSynthesisAlreadyAttempted = errors.New("forced synthesis was already attempted in this turn")
+
+// admitSynthesis is the sole admission point for error recovery, retrieval
+// boundaries and max_iterations. An attempt is consumed even when its stream
+// fails: retrying a possibly billed synthesis is not a new budget phase.
+func (t *turnExecution) admitSynthesis(
+	ctx context.Context,
+	now time.Time,
+) (context.Context, context.CancelFunc, error) {
+	if err := t.parentErr(); err != nil {
+		return nil, nil, err
+	}
+	if t.synthesis != synthesisIdle {
+		if t.synthesisErr != nil {
+			return nil, nil, t.synthesisErr
+		}
+		return nil, nil, errSynthesisAlreadyAttempted
+	}
+	if t.retrieval != nil && t.retrieval.accessDenied != nil {
+		return nil, nil, t.retrieval.accessDenied
+	}
+	t.synthesis = synthesisRunning
+	if t.retrieval != nil && t.retrieval.active() {
+		// Recover from the retrieval child, while retaining the original request's
+		// cancellation and authorization. The one synthesis gets its own bounded
+		// window, capped by the overall retrieval turn and original parent.
+		root := context.WithValue(t.parent, turnExecutionKey{}, t)
+		work, cancel, ok := t.retrieval.synthesisContext(root, now)
+		if !ok {
+			t.finishSynthesis(context.DeadlineExceeded)
+			return nil, nil, context.DeadlineExceeded
+		}
+		t.retrieval.markSynthesisStarted()
+		return work, cancel, nil
+	}
+	// Mixed/non-retrieval flows keep their existing caller/round deadline.
+	if err := ctx.Err(); err != nil {
+		t.finishSynthesis(err)
+		return nil, nil, err
+	}
+	work, cancel := context.WithCancel(ctx)
+	return work, cancel, nil
+}
+
+func (t *turnExecution) finishSynthesis(err error) {
+	t.synthesis = synthesisFinished
+	t.synthesisErr = err
+	if t.retrieval != nil {
+		t.retrieval.markFinished()
+	}
+}
+
+// executeLoop runs one turn. All events use the given sessionID.
 func (e *AgentEngine) executeLoop(
 	ctx context.Context,
 	state *types.AgentState,
@@ -624,29 +738,31 @@ func (e *AgentEngine) executeLoop(
 	}
 	defer emitCompletion()
 
-	guards := &loopGuards{}
+	guards := &loopGuards{retrieval: retrievalProgress{budgets: e.retrievalBudgets}}
+	turn := &turnExecution{parent: ctx, state: state, retrieval: &guards.retrieval}
+	ctx = context.WithValue(ctx, turnExecutionKey{}, turn)
+	if deadline, ok := ctx.Deadline(); ok {
+		guards.retrieval.parentDeadline = deadline
+	}
+	retrievalSynthesis := false
 loop:
 	for e.withinIterationBudget(state.CurrentRound) || e.allowSteerOverrun {
-		if guards.retrieval.exhausted(time.Now()) {
-			e.finishStalledTurn(ctx, state, sessionID, &types.ChatResponse{Content: "Knowledge retrieval stopped after reaching its progress/time budget. Please narrow the question or selected documents; no additional source access was granted."}, false)
+		if state.IsComplete {
+			break loop
+		}
+		// Cancellation and a shorter parent deadline take priority over the
+		// retrieval clock: never let a budget path turn a cancelled turn into
+		// a successful one or start new work.
+		if err := ctx.Err(); err != nil {
+			logger.Warnf(ctx, "[Agent] Context cancelled at round %d: %v",
+				state.CurrentRound+1, err)
+			return state, err
+		}
+		if guards.retrieval.active() && guards.retrieval.exhausted(e.currentTime()) {
+			retrievalSynthesis = true
 			break loop
 		}
 		e.allowSteerOverrun = false
-		// Check for context cancellation (request timeout, user cancel, etc.)
-		select {
-		case <-ctx.Done():
-			logger.Warnf(ctx, "[Agent] Context cancelled at round %d: %v",
-				state.CurrentRound+1, ctx.Err())
-			// Try to salvage existing results
-			if totalTC := countTotalToolCalls(state.RoundSteps); totalTC > 0 {
-				logger.Infof(ctx, "[Agent] Synthesizing final answer from %d existing tool results",
-					totalTC)
-				_ = e.streamFinalAnswerToEventBus(ctx, query, state, sessionID, messages)
-				state.IsComplete = true
-			}
-			return state, ctx.Err()
-		default:
-		}
 
 		// A slow startup, OAuth discovery or explicit refresh may have produced
 		// new definitions since the previous response. Publish them only here,
@@ -655,12 +771,8 @@ loop:
 			e.toolRegistry.RefreshMCPTools(ctx)
 			tools = e.buildToolsForLLM()
 		}
-		if guards.retrieval.needsSynthesis() {
-			guards.retrieval.synthesis = true
-			messages = append(messages, chat.Message{Role: "user", Content: "The bounded knowledge retrieval phase is finished. Give your final answer now using only the verified passages already returned, with source citations. If evidence is insufficient or access was denied, state that clearly. Do not request more tools."})
-		}
-		if guards.retrieval.synthesis {
-			tools = nil
+		if notice := guards.retrieval.takeNotice(); notice != "" {
+			messages = append(messages, chat.Message{Role: "user", Content: notice})
 		}
 
 		// Each iteration runs inside an "agent.round.<N>" Langfuse span.
@@ -669,18 +781,35 @@ loop:
 		// manual finish calls throughout the many branches below.
 		roundCtx := ctx
 		cancelRound := func() {}
-		if !guards.retrieval.disabled && !guards.retrieval.started.IsZero() {
-			roundCtx, cancelRound = context.WithDeadline(ctx, guards.retrieval.started.Add(retrievalTurnBudget))
+		if guards.retrieval.active() {
+			roundCtx, cancelRound = context.WithDeadline(ctx, guards.retrieval.retrievalDeadline())
 		}
-		outcome, iterErr := e.runReActIteration(roundCtx, state, &messages, tools,
+		outcome, iterErr := e.runReActIteration(ctx, roundCtx, state, &messages, tools,
 			sessionID, messageID, query, guards)
+		budgetExpired := roundCtx.Err() == context.DeadlineExceeded && ctx.Err() == nil
 		cancelRound()
-		if ctx.Err() == nil && guards.retrieval.exhausted(time.Now()) {
-			e.finishStalledTurn(ctx, state, sessionID, &types.ChatResponse{Content: "Knowledge retrieval stopped after reaching its progress/time budget. Please narrow the question or selected documents."}, false)
+		if state.IsComplete {
+			break loop
+		}
+		if iterErr != nil && turn.synthesis != synthesisIdle {
+			// An error-recovery synthesis already spent this turn's sole attempt.
+			// Its failure must not be reinterpreted as permission for another one.
+			if err := ctx.Err(); err != nil {
+				return state, err
+			}
+			return state, iterErr
+		}
+		if budgetExpired && guards.retrieval.active() {
+			guards.retrieval.markStop(e.currentTime(), retrievalStopNone)
+			retrievalSynthesis = true
 			break loop
 		}
 		if iterErr != nil {
 			return state, iterErr
+		}
+		if guards.retrieval.active() && guards.retrieval.exhausted(e.currentTime()) {
+			retrievalSynthesis = true
+			break loop
 		}
 		switch outcome {
 		case iterOutcomeContinue:
@@ -692,6 +821,20 @@ loop:
 		}
 	}
 
+	if !state.IsComplete && ctx.Err() != nil {
+		return state, ctx.Err()
+	}
+
+	if retrievalSynthesis && !state.IsComplete {
+		reason := guards.retrieval.stopReason
+		if reason == retrievalStopNone {
+			reason = guards.retrieval.stopReasonAt(e.currentTime())
+		}
+		if err := e.synthesizeRetrievalAnswer(ctx, query, state, sessionID, messages, guards, reason); err != nil {
+			return state, err
+		}
+	}
+
 	// If loop finished without final answer, generate one — but skip this
 	// when the context was cancelled (user pressed stop). In that case the
 	// fallback LLM call would fail on the already-cancelled ctx and set
@@ -699,12 +842,117 @@ loop:
 	// complete answer." message, which then leaks to the UI as the final
 	// answer for a conversation the user deliberately stopped.
 	if !state.IsComplete && ctx.Err() == nil {
-		if err := e.handleMaxIterations(ctx, query, state, sessionID, messages); err != nil {
+		if guards.retrieval.active() {
+			reason := guards.retrieval.stopReason
+			if reason == retrievalStopNone {
+				reason = retrievalStopMaxIterations
+			}
+			if err := e.synthesizeRetrievalAnswer(ctx, query, state, sessionID, messages, guards, reason); err != nil {
+				return state, err
+			}
+		} else if err := e.handleMaxIterations(ctx, query, state, sessionID, messages); err != nil {
 			return state, err
 		}
 	}
 
 	return state, nil
+}
+
+var (
+	errRetrievalSynthesisRequestedTools = errors.New("final answer synthesis requested tools")
+	errRetrievalSynthesisEmpty          = errors.New("final answer synthesis returned no visible answer")
+)
+
+// synthesizeRetrievalAnswer performs the single bounded tool-free synthesis
+// after retrieval stopped at a hard boundary. It derives its context from the
+// still-valid parent (never from the cancelled retrieval context), holds only
+// the existing verified transcript, and never dispatches a tool call.
+func (e *AgentEngine) synthesizeRetrievalAnswer(
+	ctx context.Context,
+	query string,
+	state *types.AgentState,
+	sessionID string,
+	messages []chat.Message,
+	guards *loopGuards,
+	reason retrievalStopReason,
+) error {
+	if state.IsComplete {
+		return nil
+	}
+	if executionFromContext(ctx) == nil {
+		ctx = context.WithValue(
+			ctx,
+			turnExecutionKey{},
+			&turnExecution{
+				parent:    ctx,
+				state:     state,
+				retrieval: &guards.retrieval,
+			})
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := guards.retrieval.accessDenied; err != nil {
+		// A revoked or incomplete source closure must fail closed rather than
+		// let a budget fallback synthesize over cached text.
+		return err
+	}
+	now := e.currentTime()
+	guards.retrieval.markStop(now, reason)
+
+	notice := retrievalSynthesisPrompt(reason)
+	common.PipelineWarn(ctx, "Agent", "retrieval_synthesis_start", map[string]interface{}{
+		"session_id": sessionID,
+		"phase":      string(guards.retrieval.phase),
+		"reason":     string(reason),
+		"calls":      guards.retrieval.calls,
+		"seen":       guards.retrieval.seenCount,
+		"elapsed_ms": guards.retrieval.elapsed(now).Milliseconds(),
+	})
+	if err := e.streamFinalAnswerWithPrompt(ctx, query, state, sessionID, messages, notice); err != nil {
+		if errors.Is(err, errRetrievalSynthesisRequestedTools) || errors.Is(err, errRetrievalSynthesisEmpty) {
+			logger.Warnf(ctx, "[Agent][FinalAnswer] Bounded synthesis did not produce an answer: %v", err)
+			return err
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		return err
+	}
+	guards.retrieval.markFinished()
+	common.PipelineInfo(ctx, "Agent", "retrieval_synthesis_done", map[string]interface{}{
+		"session_id":    sessionID,
+		"reason":        string(reason),
+		"answer_len":    len(state.FinalAnswer),
+		"elapsed_total": guards.retrieval.elapsed(e.currentTime()).Milliseconds(),
+	})
+	return nil
+}
+
+// retrievalSynthesisPrompt tells the tool-free synthesis what ended retrieval
+// and keeps the instruction limited to already-obtained verified evidence.
+func retrievalSynthesisPrompt(reason retrievalStopReason) string {
+	stop := "Retrieval stopped at its resource boundary. "
+	switch reason {
+	case retrievalStopNoProgress:
+		stop = "New retrieval stopped because recent calls repeated without new evidence. "
+	case retrievalStopCallLimit:
+		stop = "New retrieval stopped after reaching the retrieval tool-call limit. "
+	case retrievalStopRetrievalDeadline:
+		stop = "New retrieval stopped when the retrieval time window ended. "
+	case retrievalStopOverallDeadline:
+		stop = "New retrieval stopped when the turn time window ended. "
+	case retrievalStopMaxIterations:
+		stop = "New retrieval stopped at the agent iteration limit. "
+	case retrievalStopAccessDenied:
+		stop = "New retrieval stopped because a source authorization check denied access. "
+	}
+	return "Tool execution has ended for this run. " + stop +
+		"Respond to the current task, including the latest user corrections and source restrictions " +
+		"in the conversation. Base claims only on the evidence actually obtained; distinguish completed " +
+		"work from remaining work and state clearly what is incomplete or unverified. Cite the verified " +
+		"sources. Use the user's requested language and format. Do not claim that an unperformed action " +
+		"succeeded. Do not request more tools."
 }
 
 // iterOutcome directs executeLoop's control flow after one ReAct iteration.
@@ -730,7 +978,7 @@ const (
 // The mutable loop state (messages and the no-progress guards) is shared
 // across iterations so each round can see what the previous ones did.
 func (e *AgentEngine) runReActIteration(
-	parentCtx context.Context,
+	parentCtx, roundCtx context.Context,
 	state *types.AgentState,
 	messagesPtr *[]chat.Message,
 	tools []chat.Tool,
@@ -743,7 +991,10 @@ func (e *AgentEngine) runReActIteration(
 	// Open the round-level Langfuse span. Any chat/tool calls made inside
 	// this iteration will attach under it via ctx, giving the UI a clean
 	// trace → agent.execute → agent.round.N → (chat + tools) structure.
-	ctx, roundSpan := langfuse.GetManager().StartSpan(parentCtx, langfuse.SpanOptions{
+	// roundCtx carries the retrieval stage deadline; parentCtx carries user
+	// cancellation and any caller deadline and is what decides partial-step
+	// cancellation below.
+	ctx, roundSpan := langfuse.GetManager().StartSpan(roundCtx, langfuse.SpanOptions{
 		Name: fmt.Sprintf("agent.round.%d", round),
 		Input: map[string]interface{}{
 			"round":          round,
@@ -856,80 +1107,12 @@ func (e *AgentEngine) runReActIteration(
 	e.calibrateEstimator(ctx, round, *messagesPtr, tools, response.Usage, state)
 	if response.Usage.TotalTokens > 0 {
 		e.lastUsage = response.Usage
-		state.TurnUsage.Accumulate(response.Usage)
 		logger.Infof(ctx, "[Agent][Round-%d] Usage: prompt=%d, completion=%d, total=%d, "+
 			"cache_read=%d, cache_write=%d, cache_hit_rate=%.1f%%, cache_status=%s",
 			round, response.Usage.PromptTokens,
 			response.Usage.CompletionTokens, response.Usage.TotalTokens,
 			response.Usage.CacheReadTokens, response.Usage.CacheWriteTokens,
 			response.Usage.PromptCacheHitRate(), response.Usage.CacheStatus)
-	}
-
-	// Every round in a row that the provider cut off at the completion cap.
-	// A truncated *answer* already ends the turn in analyzeResponse, so a run
-	// of these means the truncation keeps landing inside tool-call arguments:
-	// act.go refuses the calls, the model is told to re-issue them, writes an
-	// even longer call, and hits the cap again. Give up rather than spend the
-	// whole round budget on it (#3446).
-	if isLengthFinishReason(response.FinishReason) {
-		guards.consecutiveLength++
-		if guards.consecutiveLength >= maxConsecutiveLengthRounds {
-			logger.Warnf(ctx, "[Agent][Round-%d] %d consecutive rounds cut off at the completion cap "+
-				"(finish=%s, completion=%d of %d); stopping",
-				round, guards.consecutiveLength, response.FinishReason,
-				response.Usage.CompletionTokens, e.getCompletionTokenBudget())
-			common.PipelineWarn(ctx, "Agent", "consecutive_length_stop", map[string]interface{}{
-				"iteration":          state.CurrentRound,
-				"round":              round,
-				"consecutive_length": guards.consecutiveLength,
-			})
-			// Record the round the way every other round is recorded. The
-			// refused tool calls are also what tells the UI that this round's
-			// plain text was a preamble: without them the "let me look that
-			// up" line stays sitting in the answer area, exactly as if it were
-			// the answer.
-			step := types.AgentStep{
-				Iteration:        state.CurrentRound,
-				Thought:          response.Content,
-				ReasoningContent: response.ReasoningContent,
-				ToolCalls:        make([]types.ToolCall, 0),
-				Timestamp:        time.Now(),
-				Truncated:        true,
-			}
-			if len(response.ToolCalls) > 0 {
-				e.failTruncatedToolCalls(ctx, response, &step, state.CurrentRound, sessionID)
-			}
-			state.RoundSteps = append(state.RoundSteps, step)
-			e.finishStalledTurn(ctx, state, sessionID, response, true)
-			return iterOutcomeBreak, nil
-		}
-	} else {
-		guards.consecutiveLength = 0
-	}
-
-	// Detect stuck loops: a round with no tool calls that repeats the previous
-	// such round is not making progress. An identical *lack* of content counts
-	// — a model burning its whole budget on reasoning returns empty every
-	// round, which used to land in the else branch and reset the counter, so
-	// the guard could never fire on the one shape that needs it most (#3446).
-	if len(response.ToolCalls) == 0 {
-		if guards.sawPlainRound && response.Content == guards.lastResponseContent {
-			guards.consecutiveSameContent++
-		} else {
-			guards.consecutiveSameContent = 0
-		}
-		guards.sawPlainRound = true
-		guards.lastResponseContent = response.Content
-		if guards.consecutiveSameContent >= maxRepeatedResponseRounds {
-			logger.Warnf(ctx, "[Agent][Round-%d] Detected stuck loop: same content repeated %d times (finish=%s), stopping",
-				round, guards.consecutiveSameContent+1, response.FinishReason)
-			e.finishStalledTurn(ctx, state, sessionID, response, false)
-			return iterOutcomeBreak, nil
-		}
-	} else {
-		guards.consecutiveSameContent = 0
-		guards.sawPlainRound = false
-		guards.lastResponseContent = ""
 	}
 
 	// Create agent step
@@ -955,13 +1138,93 @@ func (e *AgentEngine) runReActIteration(
 	// out of the loop without marking state.IsComplete. executeLoop's
 	// deferred emitCompletionEvent will persist the step onto
 	// Message.AgentSteps so it still appears in the tree on refresh.
-	if ctx.Err() != nil {
-		logger.Warnf(ctx, "[Agent][Round-%d] Context cancelled during LLM call; preserving partial step",
+	if err := parentCtx.Err(); err != nil {
+		logger.Warnf(ctx, "[Agent][Round-%d] Parent context cancelled during LLM call; preserving partial step",
 			round)
-		if step.Thought != "" || len(step.ToolCalls) > 0 || len(step.UserMessagesBefore) > 0 {
-			state.RoundSteps = append(state.RoundSteps, step)
+		for _, tc := range response.ToolCalls {
+			step.ToolCalls = append(step.ToolCalls, types.ToolCall{
+				ID: tc.ID, Name: tc.Function.Name,
+				Result: &types.ToolResult{Success: false, Error: err.Error()},
+			})
 		}
-		return iterOutcomeBreak, nil
+		state.RoundSteps = append(state.RoundSteps, step)
+		return iterOutcomeBreak, err
+	}
+
+	// Every round in a row that the provider cut off at the completion cap.
+	// A truncated *answer* already ends the turn in analyzeResponse, so a run
+	// of these means the truncation keeps landing inside tool-call arguments:
+	// act.go refuses the calls, the model is told to re-issue them, writes an
+	// even longer call, and hits the cap again. Give up rather than spend the
+	// whole round budget on it (#3446).
+	if isLengthFinishReason(response.FinishReason) {
+		guards.consecutiveLength++
+		if guards.consecutiveLength >= maxConsecutiveLengthRounds {
+			logger.Warnf(ctx, "[Agent][Round-%d] %d consecutive rounds cut off at the completion cap "+
+				"(finish=%s, completion=%d of %d); stopping",
+				round, guards.consecutiveLength, response.FinishReason,
+				response.Usage.CompletionTokens, e.getCompletionTokenBudget())
+			common.PipelineWarn(ctx, "Agent", "consecutive_length_stop", map[string]interface{}{
+				"iteration":          state.CurrentRound,
+				"round":              round,
+				"consecutive_length": guards.consecutiveLength,
+			})
+			// Record the round the way every other round is recorded. The
+			// refused tool calls are also what tells the UI that this round's
+			// plain text was a preamble: without them the "let me look that
+			// up" line stays sitting in the answer area, exactly as if it were
+			// the answer.
+			step.Truncated = true
+			if len(response.ToolCalls) > 0 {
+				e.failTruncatedToolCalls(ctx, response, &step, state.CurrentRound, sessionID)
+			}
+			state.RoundSteps = append(state.RoundSteps, step)
+			return iterOutcomeBreak, e.finishStalledTurn(ctx, state, sessionID, response, true)
+		}
+	} else {
+		guards.consecutiveLength = 0
+	}
+
+	// Detect stuck loops: a round with no tool calls that repeats the previous
+	// such round is not making progress. An identical *lack* of content counts
+	// — a model burning its whole budget on reasoning returns empty every
+	// round, which used to land in the else branch and reset the counter, so
+	// the guard could never fire on the one shape that needs it most (#3446).
+	if len(response.ToolCalls) == 0 {
+		if guards.sawPlainRound && response.Content == guards.lastResponseContent {
+			guards.consecutiveSameContent++
+		} else {
+			guards.consecutiveSameContent = 0
+		}
+		guards.sawPlainRound = true
+		guards.lastResponseContent = response.Content
+		if guards.consecutiveSameContent >= maxRepeatedResponseRounds {
+			logger.Warnf(ctx, "[Agent][Round-%d] Detected stuck loop: same content repeated %d times (finish=%s), stopping",
+				round, guards.consecutiveSameContent+1, response.FinishReason)
+			state.RoundSteps = append(state.RoundSteps, step)
+			return iterOutcomeBreak, e.finishStalledTurn(ctx, state, sessionID, response, false)
+		}
+	} else {
+		guards.consecutiveSameContent = 0
+		guards.sawPlainRound = false
+		guards.lastResponseContent = ""
+	}
+
+	if ctx.Err() != nil {
+		// Only the retrieval stage deadline expired. A legitimate completed
+		// natural/length answer that arrived before the deadline keeps its
+		// answer through analyzeResponse; anything else is partial and the
+		// caller's bounded synthesis owns the ending.
+		completedAnswer := len(response.ToolCalls) == 0 && strings.TrimSpace(response.Content) != "" &&
+			(isNaturalStopFinishReason(response.FinishReason) || isLengthFinishReason(response.FinishReason))
+		if !completedAnswer {
+			logger.Warnf(ctx, "[Agent][Round-%d] Retrieval stage deadline during LLM call; preserving partial step",
+				round)
+			if step.Thought != "" || len(step.ToolCalls) > 0 || len(step.UserMessagesBefore) > 0 {
+				state.RoundSteps = append(state.RoundSteps, step)
+			}
+			return iterOutcomeBreak, nil
+		}
 	}
 
 	// 2. Analyze: Check for stop conditions (natural stop with no tool calls)
@@ -988,31 +1251,8 @@ func (e *AgentEngine) runReActIteration(
 			// sole terminal answer event (#2906).
 			logger.Warnf(ctx, "[Agent][Round-%d] Empty content after %d retries - using fallback",
 				round, maxEmptyResponseRetries)
-			fallback := stalledAnswerFallback
-			answerID := generateEventID("answer")
-			_ = e.eventBus.Emit(ctx, event.Event{
-				ID:        answerID,
-				Type:      event.EventAgentFinalAnswer,
-				SessionID: sessionID,
-				Data: event.AgentFinalAnswerData{
-					Content: fallback,
-					Done:    false,
-				},
-			})
-			_ = e.eventBus.Emit(ctx, event.Event{
-				ID:        answerID,
-				Type:      event.EventAgentFinalAnswer,
-				SessionID: sessionID,
-				Data: event.AgentFinalAnswerData{
-					Content: "",
-					Done:    true,
-				},
-			})
-			state.FinalAnswer = fallback
-			state.IsComplete = true
 			state.RoundSteps = append(state.RoundSteps, verdict.step)
-			e.closeAnswerStream(ctx, sessionID, verdict.answerID, verdict.truncated)
-			return iterOutcomeBreak, nil
+			return iterOutcomeBreak, e.finishStalledTurn(ctx, state, sessionID, response, false)
 		}
 		// Loop-end inject: a user message queued while this finishing round
 		// ran should keep the agent going instead of emitting a final answer.
@@ -1042,6 +1282,9 @@ func (e *AgentEngine) runReActIteration(
 				}
 			}
 		}
+		if err := parentCtx.Err(); err != nil {
+			return iterOutcomeBreak, err
+		}
 		state.FinalAnswer = verdict.finalAnswer
 		state.IsComplete = true
 		state.RoundSteps = append(state.RoundSteps, verdict.step)
@@ -1061,13 +1304,40 @@ func (e *AgentEngine) runReActIteration(
 	// Thought.
 
 	// 3. Act: Execute tool calls
-	if guards.retrieval.synthesis && len(response.ToolCalls) > 0 {
-		e.finishStalledTurn(ctx, state, sessionID, &types.ChatResponse{Content: "The knowledge retrieval budget is exhausted and the model did not produce a final answer. Please narrow the question or selected documents."}, false)
-		return iterOutcomeBreak, nil
+	// Start the retrieval clock immediately before the first retrieval batch
+	// executes, not after it returns. A mixed batch (any non-retrieval tool)
+	// disables this detector before execution while keeping the round's
+	// existing parent/deadline context intact.
+	if !guards.retrieval.disabled {
+		now := e.currentTime()
+		guards.retrieval.beginRound(response.ToolCalls, now, guards.retrieval.parentDeadline)
+		if guards.retrieval.stopReasonAt(now) != retrievalStopNone {
+			return iterOutcomeBreak, nil
+		}
+		if len(response.ToolCalls) > 0 && ctx.Err() != nil {
+			// Preserve tool calls refused by the stage deadline as a step for
+			// the transcript, without executing or emitting a fixed budget
+			// answer over them. The caller's synthesis path owns the final
+			// answer for this stage.
+			e.failTruncatedToolCalls(ctx, response, &step, state.CurrentRound, sessionID)
+			state.RoundSteps = append(state.RoundSteps, step)
+			return iterOutcomeBreak, nil
+		}
 	}
-	e.executeToolCalls(ctx, response, &step, state.CurrentRound, sessionID, assistantMessageID)
+	// Bound the actual tool execution (including the first batch, whose
+	// retrieval clock started just above) by the retrieval and parent
+	// deadlines. The preceding LLM call used the parent context.
+	actCtx := ctx
+	actCancel := func() {}
+	if guards.retrieval.active() {
+		actCtx, actCancel = context.WithDeadline(ctx, guards.retrieval.retrievalDeadline())
+	}
+	e.executeToolCalls(actCtx, response, &step, state.CurrentRound, sessionID, assistantMessageID)
+	actCancel()
 	toolCallCount = len(step.ToolCalls)
-	guards.retrieval.observe(step.ToolCalls, time.Now())
+	if !guards.retrieval.disabled {
+		guards.retrieval.observe(step.ToolCalls, e.currentTime())
+	}
 
 	// 4. Observe: Add tool results to messages and write to context
 	state.RoundSteps = append(state.RoundSteps, step)

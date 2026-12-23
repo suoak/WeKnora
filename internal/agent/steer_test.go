@@ -198,6 +198,8 @@ func TestExecuteLoopInjectsBeforeNextLLMCall(t *testing.T) {
 					Type:     "function",
 					Function: types.FunctionCall{Name: "counting_tool", Arguments: "{}"},
 				}},
+				Done:         true,
+				FinishReason: "tool_calls",
 			},
 		}},
 		{chunks: []types.StreamResponse{
