@@ -63,6 +63,17 @@ func TestScopedStreamFailureTerminalAfterErrorSeal(t *testing.T) {
 		}
 		require.ErrorIs(t, repo.UpdateMessage(ctx, late), access.ErrForbidden,
 			"ordinary update must not reopen a sealed scoped row")
+		// Existing behavior: the failed defer write leaves the unsafe answer
+		// state with no safe terminal metadata and no billable usage.
+		sealedBefore, err := repo.GetMessageStreamAuth(ctx, sessionID, message.ID)
+		require.NoError(t, err)
+		require.True(t, sealedBefore.IsCompleted)
+		require.Empty(t, sealedBefore.Content)
+		require.Nil(t, sealedBefore.Usage, "the error seal itself has no answer usage")
+		beforeRaw, err := json.Marshal(sealedBefore.ExecutionContext)
+		require.NoError(t, err)
+		require.NotContains(t, string(beforeRaw), "execution_terminal",
+			"the error seal alone cannot record a safe failure terminal")
 
 		// Persisting the safe failure terminal must work on the sealed row.
 		payload, err := json.Marshal(map[string]interface{}{
@@ -74,16 +85,18 @@ func TestScopedStreamFailureTerminalAfterErrorSeal(t *testing.T) {
 			"duration_ms":     189573,
 			"total_steps":     7,
 			"tool_calls":      11,
-			"usage_complete":  false,
+			"usage":           map[string]interface{}{"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
+			"usage_complete":  true,
 		})
 		require.NoError(t, err)
-		require.NoError(t, db.Model(&types.Message{}).Where("id = ?", message.ID).Updates(map[string]any{
-			"usage": &types.TokenUsage{PromptTokens: 120, CompletionTokens: 30, TotalTokens: 150},
-		}).Error)
-		finalizer, ok := interface{}(repo).(scopedFailureFinalizer)
-		require.True(t, ok, "scoped failure terminal capability is missing")
-		require.NoError(t, finalizer.FinalizeMessageFailure(ctx, sessionID, message.ID, requestID, payload))
-
+		// The parent revision has only the ordinary defer path, which is
+		// rejected by retainStreamProof. Keep that attempt so the comparison
+		// exercises the existing chain before asserting the missing terminal.
+		if finalizer, ok := interface{}(repo).(scopedFailureFinalizer); ok {
+			require.NoError(t, finalizer.FinalizeMessageFailure(ctx, sessionID, message.ID, requestID, payload))
+		} else {
+			require.ErrorIs(t, repo.UpdateMessage(ctx, late), access.ErrForbidden)
+		}
 		projection, err := repo.GetMessageStreamAuth(ctx, sessionID, message.ID)
 		require.NoError(t, err)
 		require.True(t, projection.IsCompleted)
@@ -91,7 +104,7 @@ func TestScopedStreamFailureTerminalAfterErrorSeal(t *testing.T) {
 		require.Empty(t, projection.KnowledgeReferences)
 		require.False(t, projection.ExecutionContext.KnowledgeEvidenceVerified)
 		require.Nil(t, projection.ExecutionContext.KnowledgeEvidence)
-		require.NotNil(t, projection.Usage)
+		require.NotNil(t, projection.Usage, "failure usage must survive the error seal")
 		require.Equal(t, 150, projection.Usage.TotalTokens)
 
 		var stored types.Message
@@ -111,6 +124,8 @@ func TestScopedStreamFailureTerminalAfterErrorSeal(t *testing.T) {
 
 		// Duplicate error/defer finalization is idempotent for the same bound
 		// session/message/request and must not double usage or reopen proof.
+		finalizer, ok := interface{}(repo).(scopedFailureFinalizer)
+		require.True(t, ok, "scoped failure terminal capability is missing")
 		require.NoError(t, finalizer.FinalizeMessageFailure(ctx, sessionID, message.ID, requestID, payload))
 		require.ErrorIs(t, finalizer.FinalizeMessageFailure(ctx, sessionID, message.ID, "other-request", payload),
 			access.ErrForbidden)

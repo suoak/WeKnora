@@ -810,6 +810,31 @@ type sseStreamContext struct {
 	proofEvidence    types.References
 	proofSealed      bool
 	proofFinished    bool
+	// failureTerminal holds the single safe failure terminal for this stream.
+	// It is set by the error seal/engine error path and persisted once by the
+	// completion defer for the bound session/message/request.
+	failureMu       sync.Mutex
+	failureTerminal *types.MessageExecutionTerminal
+}
+
+func (s *sseStreamContext) setFailureTerminal(terminal *types.MessageExecutionTerminal) {
+	if s == nil || terminal == nil {
+		return
+	}
+	s.failureMu.Lock()
+	defer s.failureMu.Unlock()
+	if s.failureTerminal == nil {
+		s.failureTerminal = types.CloneMessageExecutionTerminal(terminal)
+	}
+}
+
+func (s *sseStreamContext) getFailureTerminal() *types.MessageExecutionTerminal {
+	if s == nil {
+		return nil
+	}
+	s.failureMu.Lock()
+	defer s.failureMu.Unlock()
+	return types.CloneMessageExecutionTerminal(s.failureTerminal)
 }
 
 // setKnowledgeEvidenceProvider records the server callback bound by the QA
@@ -1011,6 +1036,7 @@ func (h *Handler) setupSSEStream(reqCtx *qaRequestContext, generateTitle bool, m
 	// Setup stream handler
 	streamCtx.streamHandler = h.setupStreamHandler(asyncCtx, reqCtx.sessionID, reqCtx.assistantMessage.ID,
 		reqCtx.requestID, reqCtx.session.TenantID, reqCtx.receivedAt, reqCtx.assistantMessage, eventBus)
+	streamCtx.streamHandler.streamContext = streamCtx
 	if reqCtx.knowledgeScope != nil {
 		streamCtx.streamHandler.streamManager = &scopedProofStreamManager{
 			StreamManager: h.streamManager, handler: h, stream: streamCtx, tenant: reqCtx.session.TenantID,
@@ -2212,15 +2238,41 @@ func (h *Handler) sessionTenantInfoContext(ctx context.Context) (context.Context
 func (h *Handler) completeStreamAssistantMessage(
 	ctx context.Context, streamCtx *sseStreamContext, query, userMessageID string,
 ) {
+	if streamCtx == nil || streamCtx.assistantMessage == nil {
+		return
+	}
+	if streamCtx.getFailureTerminal() != nil {
+		h.persistFailureTerminal(ctx, streamCtx)
+		return
+	}
+	if streamCtx.proofSealed {
+		// The scoped stream was sealed by error/stop. The ordinary success-style
+		// UpdateMessage is forbidden by retainStreamProof; persist only safe
+		// terminal metadata and usage through the narrow failure capability.
+		streamCtx.setFailureTerminal(&types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "execution_error",
+			Stage: "agent_execution",
+		})
+		h.persistFailureTerminal(ctx, streamCtx)
+		return
+	}
 	if err := h.completeAssistantMessageWithEvidence(
 		ctx, streamCtx, streamCtx.assistantMessage, query, userMessageID,
 	); err != nil {
+		streamCtx.setFailureTerminal(&types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "persistence_error",
+			Stage: "message_persistence",
+		})
 		if streamCtx.streamHandler != nil {
 			_ = streamCtx.streamHandler.handleError(ctx, event.Event{
 				ID: uuid.New().String(), Type: event.EventError, SessionID: streamCtx.assistantMessage.SessionID,
-				Data: event.ErrorData{Stage: "message_persistence", Error: "Failed to save assistant message"},
+				Data: event.ErrorData{
+					Stage: "message_persistence", ErrorCode: "persistence_error",
+					Error: "Failed to save assistant message",
+				},
 			})
 		}
+		h.persistFailureTerminal(ctx, streamCtx)
 		return
 	}
 	if streamCtx.streamHandler != nil {
@@ -2228,6 +2280,94 @@ func (h *Handler) completeStreamAssistantMessage(
 			logger.Errorf(ctx, "Append persisted message completion failed: %v", err)
 		}
 	}
+}
+
+// persistFailureTerminal writes safe failure metadata and trusted usage once
+// for the bound session/message/request. It never reopens content, references
+// or source proof, and duplicate defer/error attempts are idempotent.
+func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStreamContext) {
+	if streamCtx == nil || streamCtx.assistantMessage == nil {
+		return
+	}
+	terminal := types.CloneMessageExecutionTerminal(streamCtx.getFailureTerminal())
+	if terminal == nil {
+		return
+	}
+	message := streamCtx.assistantMessage
+	if h.streamHandlerUsage(message) != nil && terminal.Usage == nil {
+		terminal.Usage = types.NormalizeTerminalUsage(message.Usage)
+	}
+	terminal.UsageComplete = terminal.Usage != nil
+	terminal.RequestID = message.RequestID
+	if streamCtx.streamHandler != nil {
+		streamCtx.streamHandler.mu.Lock()
+		if streamCtx.streamHandler.failureTerminal != nil {
+			if base := types.CloneMessageExecutionTerminal(streamCtx.streamHandler.failureTerminal); base != nil {
+				terminal.TotalSteps = max(terminal.TotalSteps, base.TotalSteps)
+				terminal.ToolCalls = max(terminal.ToolCalls, base.ToolCalls)
+				terminal.DurationMs = max(terminal.DurationMs, base.DurationMs)
+				if terminal.Usage == nil {
+					terminal.Usage = base.Usage
+					terminal.UsageComplete = base.Usage != nil
+				}
+				if base.Stage != "" && base.Stage != "unknown" {
+					terminal.Stage = base.Stage
+				}
+				if base.StopReason != "" {
+					terminal.StopReason = base.StopReason
+				}
+				if base.DeadlineOrigin != "" && base.DeadlineOrigin != "none" {
+					terminal.DeadlineOrigin = base.DeadlineOrigin
+				}
+				if base.Code != "" && base.Code != "unknown" && base.Code != "execution_error" {
+					terminal.Code = base.Code
+				}
+			}
+		}
+		streamCtx.streamHandler.mu.Unlock()
+	}
+	terminal = types.NormalizeMessageExecutionTerminal(terminal)
+	if terminal == nil {
+		return
+	}
+	message.ExecutionContext.ExecutionTerminal = terminal
+	message.ExecutionTerminal = types.CloneMessageExecutionTerminal(terminal)
+	message.UpdatedAt = time.Now()
+	if terminal.Usage != nil && message.Usage == nil {
+		message.Usage = types.CloneUsage(terminal.Usage)
+	}
+	persistCtx := context.WithValue(ctx, types.TenantIDContextKey,
+		func() uint64 {
+			if tenant, ok := types.TenantIDFromContext(ctx); ok {
+				return tenant
+			}
+			return 0
+		}())
+	persistCtx = context.WithoutCancel(persistCtx)
+	messageService := h.messageService
+	if finalizer, ok := messageService.(interfaces.MessageFailureTerminalService); ok {
+		payload, err := json.Marshal(terminal)
+		if err == nil {
+			err = finalizer.FinalizeMessageFailure(
+				persistCtx, message.SessionID, message.ID, message.RequestID, payload)
+		}
+		if err != nil {
+			logger.Warnf(persistCtx, "persist failure terminal %s failed: %v", message.ID, err)
+		}
+		return
+	}
+	// Legacy adapters without the scoped failure capability retain their
+	// ordinary update behavior for unscoped rows.
+	if err := messageService.UpdateMessage(persistCtx, message); err != nil {
+		logger.Warnf(persistCtx, "persist failure terminal %s failed: %v", message.ID, err)
+	}
+}
+
+func (h *Handler) streamHandlerUsage(message *types.Message) *types.TokenUsage {
+	if message == nil {
+		return nil
+	}
+	return types.NormalizeTerminalUsage(message.Usage)
 }
 
 // completeAssistantMessage marks an assistant message as complete, updates it,

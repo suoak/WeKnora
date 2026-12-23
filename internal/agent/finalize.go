@@ -221,6 +221,7 @@ func (e *AgentEngine) emitCompletionEvent(
 			TotalSteps:      len(state.RoundSteps),
 			TotalDurationMs: time.Since(startTime).Milliseconds(),
 			MessageID:       messageID, // Include message ID for proper message update
+			Failure:         types.CloneMessageExecutionTerminal(state.LifecycleFailure),
 		},
 	})
 

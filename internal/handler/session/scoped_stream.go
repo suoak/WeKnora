@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -81,7 +82,8 @@ func (h *Handler) emitScopedStreamEvent(ctx context.Context, c *gin.Context, eve
 		return emitStreamEvent(ctx, c, event, request, rewrite)
 	}
 	if event.Type == types.ResponseTypeError {
-		event.Content, event.Data = scopedStreamRetry, nil
+		event.Content = scopedStreamRetry
+		event.Data = safeScopedErrorData(event.Data)
 	} else if !streamSourceFree(event.Type) {
 		if err := h.checkScopedStreamFrame(ctx, session, message); err != nil {
 			scopedStreamFailure(c, request)
@@ -139,6 +141,16 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	}
 	if event.Type == types.ResponseTypeError || event.Type == "stop" {
 		s.proofSealed = true
+		if s.getFailureTerminal() == nil {
+			if event.Type == types.ResponseTypeError {
+				s.setFailureTerminal(safeStreamFailureTerminal(event, "execution_error"))
+			} else {
+				s.setFailureTerminal(&types.MessageExecutionTerminal{
+					State: types.MessageExecutionTerminalStateFailed, Code: "cancelled",
+					Stage: "agent_execution", StopReason: "parent_cancelled", DeadlineOrigin: "parent",
+				})
+			}
+		}
 		if s.cancel != nil {
 			s.cancel()
 		}
@@ -149,7 +161,8 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			return err
 		}
 		if event.Type == types.ResponseTypeError {
-			event.Content, event.Data = scopedStreamRetry, nil
+			event.Content = scopedStreamRetry
+			event.Data = map[string]interface{}{"failure": s.getFailureTerminal()}
 		}
 		return m.StreamManager.AppendEvent(context.WithoutCancel(store), session, message, event)
 	}
@@ -224,6 +237,10 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	service interfaces.MessageStreamEvidenceService,
 ) error {
 	m.stream.proofSealed = true
+	m.stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "access_denied",
+		Stage: "agent_execution", StopReason: "access_denied",
+	})
 	if m.stream.cancel != nil {
 		m.stream.cancel()
 	}
@@ -234,6 +251,74 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	}
 	_ = m.StreamManager.AppendEvent(clearCtx, session, message, interfaces.StreamEvent{
 		Type: types.ResponseTypeError, Content: scopedStreamRetry, Done: true, Timestamp: time.Now(),
+		Data: map[string]interface{}{"failure": m.stream.getFailureTerminal()},
 	})
 	return access.ErrForbidden
+}
+
+// safeScopedErrorData keeps only the whitelisted failure terminal on an SSE
+// error event; raw provider text and all other data are discarded.
+func safeScopedErrorData(data map[string]interface{}) map[string]interface{} {
+	if data == nil {
+		return nil
+	}
+	raw, ok := data["failure"]
+	if !ok {
+		return nil
+	}
+	switch value := raw.(type) {
+	case *types.MessageExecutionTerminal:
+		if terminal := types.CloneMessageExecutionTerminal(value); terminal != nil {
+			return map[string]interface{}{"failure": terminal}
+		}
+	case types.MessageExecutionTerminal:
+		if terminal := types.CloneMessageExecutionTerminal(&value); terminal != nil {
+			return map[string]interface{}{"failure": terminal}
+		}
+	case map[string]interface{}:
+		serialized, err := json.Marshal(value)
+		if err != nil {
+			return nil
+		}
+		var terminal types.MessageExecutionTerminal
+		if json.Unmarshal(serialized, &terminal) != nil {
+			return nil
+		}
+		if clean := types.CloneMessageExecutionTerminal(&terminal); clean != nil {
+			return map[string]interface{}{"failure": clean}
+		}
+	}
+	return nil
+}
+
+// safeStreamFailureTerminal extracts only whitelisted diagnostics from an error
+// event. Raw provider text and source content are never copied.
+func safeStreamFailureTerminal(
+	event interfaces.StreamEvent, fallbackCode string,
+) *types.MessageExecutionTerminal {
+	stage := "agent_execution"
+	stopReason := ""
+	deadlineOrigin := ""
+	if event.Data != nil {
+		if value, ok := event.Data["stage"].(string); ok && value != "" {
+			stage = value
+		}
+		if value, ok := event.Data["stop_reason"].(string); ok {
+			stopReason = value
+		}
+		if value, ok := event.Data["deadline_origin"].(string); ok {
+			deadlineOrigin = value
+		}
+	}
+	code := fallbackCode
+	if code == "" {
+		code = "execution_error"
+	}
+	if stage == "message_persistence" {
+		code = "persistence_error"
+	}
+	return types.NormalizeMessageExecutionTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: code, Stage: stage,
+		StopReason: stopReason, DeadlineOrigin: deadlineOrigin,
+	})
 }
