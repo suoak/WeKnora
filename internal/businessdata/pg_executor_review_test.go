@@ -141,7 +141,8 @@ JOIN business_data_usage_outbox o USING(query_id) WHERE q.query_id=$1`, req.Inv.
 		t.Fatal(err)
 	}
 	if status != "denied" || outboxStatus != status || phase != "terminal" || !terminal.Valid {
-		t.Fatalf("non-atomic policy denial: audit=%s outbox=%s phase=%s terminal=%v", status, outboxStatus, phase, terminal)
+		t.Fatalf("non-atomic policy denial: audit=%s outbox=%s phase=%s terminal=%v",
+			status, outboxStatus, phase, terminal)
 	}
 }
 
@@ -158,7 +159,8 @@ func TestPG8ExecutorAuthoritativePolicyVersion(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !mismatch {
-				if _, err := f.admin.ExecContext(ctx, `UPDATE business_data_quota_state SET policy_version=7`); err != nil {
+				_, err := f.admin.ExecContext(ctx, `UPDATE business_data_quota_state SET policy_version=7`)
+				if err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -205,10 +207,16 @@ func TestPG8ExecutorAuthorityGates(t *testing.T) {
 		{"revoked grant", `UPDATE business_data_grants SET revoked_at=clock_timestamp()`, CodeRevokedBeforeReturn},
 		{"grant version", `UPDATE business_data_grants SET version=8`, CodeRevokedBeforeReturn},
 		{"grant query action", `UPDATE business_data_grants SET actions=actions-'query'`, CodeRevokedBeforeReturn},
-		{"grant discover action", `UPDATE business_data_grants SET actions=actions-'discover'`, CodeRevokedBeforeReturn},
+		{
+			"grant discover action", `UPDATE business_data_grants SET actions=actions-'discover'`,
+			CodeRevokedBeforeReturn,
+		},
 		{"grant schema action", `UPDATE business_data_grants SET actions=actions-'schema'`, CodeRevokedBeforeReturn},
 		{"expired grant", `UPDATE business_data_grants SET expires_at=clock_timestamp()`, CodeRevokedBeforeReturn},
-		{"future grant", `UPDATE business_data_grants SET not_before=clock_timestamp()+interval '1 hour'`, CodeRevokedBeforeReturn},
+		{
+			"future grant", `UPDATE business_data_grants SET not_before=clock_timestamp()+interval '1 hour'`,
+			CodeRevokedBeforeReturn,
+		},
 		{"field project", `UPDATE business_data_field_grants SET project=false`, CodeRevokedBeforeReturn},
 	} {
 		for _, afterQuery := range []bool{false, true} {

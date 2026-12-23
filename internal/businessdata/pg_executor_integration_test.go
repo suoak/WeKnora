@@ -122,15 +122,19 @@ type typedNilPGTestSession struct{}
 func (s *typedNilPGTestSession) Explain(context.Context, string, []any) ([]byte, error) {
 	panic("typed-nil session method called")
 }
+
 func (s *typedNilPGTestSession) ArmTimeout(context.Context, int) error {
 	panic("typed-nil session method called")
 }
+
 func (s *typedNilPGTestSession) Query(context.Context, string, []any) (RowSource, error) {
 	panic("typed-nil session method called")
 }
+
 func (s *typedNilPGTestSession) ConnectionID() int64 {
 	panic("typed-nil session method called")
 }
+
 func (s *typedNilPGTestSession) Close() error {
 	panic("typed-nil session method called")
 }

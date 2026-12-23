@@ -54,6 +54,15 @@ SELECT date_trunc('second', clock_timestamp()) - ($1::int * INTERVAL '1 day')`,
 			retainDays).Scan(&cutoff); err != nil {
 			return classifyPGError(err)
 		}
+		// Read the authoritative policy version (FOR SHARE, policy before log
+		// rows per the normative lock order) so the run record states the
+		// policy version retention executed under, never a literal.
+		var policyVersion int64
+		if err := tx.QueryRowContext(txCtx, `
+SELECT version FROM business_data_policy WHERE namespace = $1 FOR SHARE`,
+			PGNamespaceDefault).Scan(&policyVersion); err != nil {
+			return classifyPGError(err)
+		}
 		// Record the run first (idempotent by operation_id). If it already
 		// completed, return the recorded outcome without re-deleting.
 		var state string
@@ -63,9 +72,9 @@ SELECT date_trunc('second', clock_timestamp()) - ($1::int * INTERVAL '1 day')`,
 		err := tx.QueryRowContext(txCtx, `
 INSERT INTO business_data_cleanup_runs
   (operation_id, fixed_cutoff, policy_version, cursor_time, cursor_id, deleted_logs, state, attempts)
-VALUES ($1, $2, 1, NULL, NULL, 0, 'running', 1)
+VALUES ($1, $2, $3, NULL, NULL, 0, 'running', 1)
 ON CONFLICT (operation_id) DO NOTHING
-RETURNING state, deleted_logs, cursor_time, cursor_id`, operationID, cutoff).
+RETURNING state, deleted_logs, cursor_time, cursor_id`, operationID, cutoff, policyVersion).
 			Scan(&state, &deleted, &cursorTime, &cursorID)
 		if errors.Is(err, sql.ErrNoRows) {
 			// Existing operation: either already completed (idempotent) or

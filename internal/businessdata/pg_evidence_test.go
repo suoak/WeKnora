@@ -133,7 +133,8 @@ func TestPG6LocalSlotsAndMaintenanceAcquireBound(t *testing.T) {
 		<-f.pools.bizSlots
 	}
 	if CodeOf(err) != CodeCoordinatorUnavailable || called || time.Since(start) > PGConnAcquireTimeout {
-		t.Fatalf("local slots did not refuse immediately: err=%v callback=%v elapsed=%v", err, called, time.Since(start))
+		t.Fatalf("local slots did not refuse immediately: err=%v callback=%v elapsed=%v",
+			err, called, time.Since(start))
 	}
 	conn, err := f.pools.maintenance.Conn(ctx)
 	if err != nil {
@@ -236,6 +237,27 @@ UPDATE business_data_query_logs SET ended_at = $2 WHERE query_id=$1`,
 	}
 	if res.Deleted != 2 || res.AlreadyDone {
 		t.Fatalf("first cleanup deleted=%d already=%v want 2/false", res.Deleted, res.AlreadyDone)
+	}
+	// The run record must carry the authoritative policy version, not a
+	// literal sentinel: bump the policy version and verify it is recorded.
+	if _, err := f.admin.ExecContext(ctx, `
+UPDATE business_data_policy SET version=7 WHERE namespace='business_data'`); err != nil {
+		t.Fatal(err)
+	}
+	cleanupAgain, err := f.control.CleanupQueryLogs(ctx, "cleanup-op-version", 90, 500)
+	if err != nil {
+		t.Fatalf("cleanup version run: %v", err)
+	}
+	if cleanupAgain.Deleted != 0 {
+		t.Fatalf("version run deleted=%d want 0 (rows already removed)", cleanupAgain.Deleted)
+	}
+	var recordedVersion int64
+	if err := f.admin.QueryRow(`SELECT policy_version FROM business_data_cleanup_runs WHERE operation_id=$1`,
+		"cleanup-op-version").Scan(&recordedVersion); err != nil {
+		t.Fatal(err)
+	}
+	if recordedVersion != 7 {
+		t.Fatalf("cleanup run policy_version=%d want authoritative 7 (not literal 1)", recordedVersion)
 	}
 	for _, tc := range []struct {
 		id     string
