@@ -427,6 +427,23 @@ func (s *knowledgeBaseService) ListKnowledgeBases(ctx context.Context) ([]*types
 	if userID, ok := types.UserIDFromContext(ctx); ok && userID != "" {
 		s.applyUserKBPins(ctx, tenantID, userID, kbs)
 	}
+	if s.assets != nil {
+		for _, kb := range kbs {
+			if kb == nil || kb.TenantID != tenantID {
+				continue
+			}
+			ok, _, hintErr := s.assets.PersonalKBRecycleHint(ctx, kb.ID)
+			if hintErr == nil && ok {
+				kb.PersonalKBRecycleHint = true
+			}
+			var recordID string
+			if lookupErr := s.assets.db.WithContext(ctx).Table("knowledge_base_trash_records").
+				Select("id").Where("tenant_id=? AND knowledge_base_id=? AND restored_at IS NULL", tenantID, kb.ID).
+				Scan(&recordID).Error; lookupErr == nil {
+				kb.PersonalKBRecoveryRecordID = recordID
+			}
+		}
+	}
 	return kbs, nil
 }
 

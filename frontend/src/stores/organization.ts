@@ -43,9 +43,9 @@ import {
   reviewJoinRequest as reviewJoinRequestApi,
   requestRoleUpgrade as requestRoleUpgradeApi
 } from '@/api/organization'
+import { useAuthStore } from '@/stores/auth'
 import { getCurrentLanguage } from '@/utils/request'
 import { createVersionedRequestCoordinator } from './versionedRequest'
-import { shouldForceLocalizedRefetch } from './localizedResourceCache'
 import {
   applyOrganizationResourceDelta,
   upsertById,
@@ -54,6 +54,14 @@ import {
 } from './organizationState'
 
 export const useOrganizationStore = defineStore('organization', () => {
+  const authStore = useAuthStore()
+  const sharedKnowledgeBasesStatus = ref({ generation: 0, valid: false, error: null as unknown })
+  const sharedAgentsStatus = ref({ generation: 0, valid: false, error: null as unknown })
+  const contextKey = () => JSON.stringify([authStore.user?.id, authStore.effectiveTenantId, authStore.isLoggedIn])
+  let kbNeedsFresh = false
+  let agentNeedsFresh = false
+  let kbPending: { generation: number; promise: Promise<void> } | null = null
+  let agentPending: { generation: number; promise: Promise<void> } | null = null
   // State
   const organizations = ref<Organization[]>([])
   const currentOrganization = ref<Organization | null>(null)
@@ -440,71 +448,105 @@ export const useOrganizationStore = defineStore('organization', () => {
    */
   const sharedKnowledgeBasesRequest = createVersionedRequestCoordinator(
     async () => {
+      const generation = sharedKnowledgeBasesStatus.value.generation
       loading.value = true
       error.value = null
       try {
-        return await listSharedKnowledgeBases()
+        if (!authStore.isLoggedIn) throw new Error('Authentication required')
+        const response = await listSharedKnowledgeBases()
+        if (!response?.success || !Array.isArray(response.data)) throw new Error(response?.message || 'Invalid shared knowledge base response')
+        return response.data.filter(s => s?.knowledge_base != null)
+      } catch (failure) {
+        if (generation === sharedKnowledgeBasesStatus.value.generation) {
+          sharedKnowledgeBasesStatus.value = { generation, valid: false, error: failure }
+          error.value = failure instanceof Error ? failure.message : String(failure)
+        }
+        throw failure
       } finally {
         loading.value = false
       }
     },
-    (response) => {
-      if (response.success && response.data) {
-        sharedKnowledgeBases.value = response.data.filter(s => s.knowledge_base != null)
-      } else {
-        error.value = response.message || 'Failed to fetch shared knowledge bases'
-      }
-    }
+    (rows) => {
+      sharedKnowledgeBases.value = rows
+      sharedKnowledgeBasesStatus.value = { ...sharedKnowledgeBasesStatus.value, valid: true, error: null }
+    },
   )
 
-  async function fetchSharedKnowledgeBases(options?: { force?: boolean }) {
-    await sharedKnowledgeBasesRequest.fetch(options?.force ?? false)
-    return sharedKnowledgeBases.value
+  async function fetchSharedKnowledgeBases(options?: { force?: boolean; strict?: boolean }) {
+    // The coordinator rejects internally; each caller chooses whether shared
+    // discovery is required or an optional best-effort companion to its own list.
+    try {
+      if (!authStore.isLoggedIn) throw new Error('Authentication required')
+      const generation = sharedKnowledgeBasesStatus.value.generation
+      if (!options?.force && kbPending?.generation === generation) {
+        await kbPending.promise
+      } else {
+        const promise = sharedKnowledgeBasesRequest.fetch(!!options?.force || kbNeedsFresh)
+        kbNeedsFresh = false
+        const pending = { generation, promise }
+        kbPending = pending
+        try { await promise } finally { if (kbPending === pending) kbPending = null }
+      }
+      if (generation !== sharedKnowledgeBasesStatus.value.generation || !sharedKnowledgeBasesStatus.value.valid) throw new Error('Shared knowledge base snapshot invalidated')
+      return sharedKnowledgeBases.value
+    } catch (error) {
+      if (options?.strict) throw error
+      return sharedKnowledgeBases.value
+    }
   }
 
-  /**
-   * Fetch shared agents (shared to me through organizations).
-   * 并发去重；快照只对拉取时的 UI 语言有效。
-   */
   const sharedAgentsRequest = createVersionedRequestCoordinator(
     async () => {
+      const generation = sharedAgentsStatus.value.generation
       const locale = getCurrentLanguage()
       sharedAgentsInflightLocale = locale
-      const response = await listSharedAgents()
-      return { response, locale }
-    },
-    ({ response, locale }) => {
-      if (response.success && response.data) {
-        sharedAgents.value = response.data.filter(s => s.agent != null)
-        sharedAgentsLoadedLocale = locale
+      try {
+        if (!authStore.isLoggedIn) throw new Error('Authentication required')
+        const response = await listSharedAgents()
+        if (!response?.success || !Array.isArray(response.data)) throw new Error('Invalid shared agent response')
+        return { rows: response.data.filter(s => s?.agent != null), locale }
+      } catch (error) {
+        if (generation === sharedAgentsStatus.value.generation) sharedAgentsStatus.value = { generation, valid: false, error }
+        throw error
       }
-    }
+    },
+    ({ rows, locale }) => {
+      sharedAgents.value = rows
+      sharedAgentsLoadedLocale = locale
+      sharedAgentsStatus.value = { ...sharedAgentsStatus.value, valid: true, error: null }
+    },
   )
 
   watch(
     () => getCurrentLanguage(),
     (locale) => {
-      if (sharedAgentsLoadedLocale && sharedAgentsLoadedLocale !== locale) {
-        sharedAgentsRequest.invalidate()
-        sharedAgentsLoadedLocale = ''
-        sharedAgentsInflightLocale = ''
-      }
+      if ((sharedAgentsLoadedLocale && sharedAgentsLoadedLocale !== locale) || (sharedAgentsInflightLocale && sharedAgentsInflightLocale !== locale)) invalidateOrganizationData({ sharedAgents: true })
     },
+    { flush: 'sync' },
   )
 
-  async function fetchSharedAgents(options?: { force?: boolean }) {
-    const locale = getCurrentLanguage()
-    const force = options?.force ?? false
-    // 飞行中的请求是用另一种语言发起的：不能复用它，排在它后面再发一次。
-    const mustForce =
-      force ||
-      shouldForceLocalizedRefetch(
-        sharedAgentsRequest.hasInFlightRequest(),
-        sharedAgentsInflightLocale,
-        locale,
-      )
-    await sharedAgentsRequest.fetch(mustForce)
-    return sharedAgents.value
+  async function fetchSharedAgents(options?: { force?: boolean; strict?: boolean }) {
+    // The coordinator rejects internally; each caller chooses whether shared
+    // discovery is required or an optional best-effort companion to its own list.
+    try {
+      if (!authStore.isLoggedIn) throw new Error('Authentication required')
+      const generation = sharedAgentsStatus.value.generation
+      const mustForce = !!options?.force || agentNeedsFresh
+      if (!options?.force && agentPending?.generation === generation) {
+        await agentPending.promise
+      } else {
+        const promise = sharedAgentsRequest.fetch(mustForce)
+        agentNeedsFresh = false
+        const pending = { generation, promise }
+        agentPending = pending
+        try { await promise } finally { if (agentPending === pending) agentPending = null }
+      }
+      if (generation !== sharedAgentsStatus.value.generation || !sharedAgentsStatus.value.valid) throw new Error('Shared agent snapshot invalidated')
+      return sharedAgents.value
+    } catch (error) {
+      if (options?.strict) throw error
+      return sharedAgents.value
+    }
   }
 
   interface InvalidateOrganizationDataOptions {
@@ -529,10 +571,14 @@ export const useOrganizationStore = defineStore('organization', () => {
       organizationsRequest.invalidate()
     }
     if (options.sharedKnowledgeBases) {
+      kbNeedsFresh = sharedKnowledgeBasesRequest.hasInFlightRequest()
       sharedKnowledgeBasesRequest.invalidate()
+      sharedKnowledgeBasesStatus.value = { generation: sharedKnowledgeBasesStatus.value.generation + 1, valid: false, error: null }
     }
     if (options.sharedAgents) {
+      agentNeedsFresh = sharedAgentsRequest.hasInFlightRequest()
       sharedAgentsRequest.invalidate()
+      sharedAgentsStatus.value = { generation: sharedAgentsStatus.value.generation + 1, valid: false, error: null }
       sharedAgentsLoadedLocale = ''
       sharedAgentsInflightLocale = ''
     }
@@ -608,7 +654,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       void Promise.all([
         fetchOrganizations({ force: true }),
         fetchSharedKnowledgeBases({ force: true })
-      ])
+      ]).catch(() => {})
     }
     return response
   }
@@ -625,7 +671,7 @@ export const useOrganizationStore = defineStore('organization', () => {
       void Promise.all([
         fetchOrganizations({ force: true }),
         fetchSharedKnowledgeBases({ force: true })
-      ])
+      ]).catch(() => {})
     }
     return response
   }
@@ -638,7 +684,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     const response = await updateSharePermissionApi(knowledgeBaseId, shareId, request)
     if (response.success) {
       invalidateOrganizationData({ sharedKnowledgeBases: true })
-      void fetchSharedKnowledgeBases({ force: true })
+      void fetchSharedKnowledgeBases({ force: true }).catch(() => {})
     }
     return response
   }
@@ -655,7 +701,7 @@ export const useOrganizationStore = defineStore('organization', () => {
         fetchOrganizations({ force: true }),
         fetchSharedAgents({ force: true }),
         fetchSharedKnowledgeBases({ force: true })
-      ])
+      ]).catch(() => {})
     }
     return response
   }
@@ -673,7 +719,7 @@ export const useOrganizationStore = defineStore('organization', () => {
         fetchOrganizations({ force: true }),
         fetchSharedAgents({ force: true }),
         fetchSharedKnowledgeBases({ force: true })
-      ])
+      ]).catch(() => {})
     }
     return response
   }
@@ -792,9 +838,14 @@ export const useOrganizationStore = defineStore('organization', () => {
     searchableOrganizationsQuery = ''
     searchableOrganizationCache.clear()
     organizationsRequest.invalidate()
-    sharedKnowledgeBasesRequest.invalidate()
-    sharedAgentsRequest.invalidate()
+    invalidateOrganizationData({ sharedKnowledgeBases: true, sharedAgents: true })
   }
+
+  watch(contextKey, () => {
+    invalidateOrganizationData({ sharedKnowledgeBases: true, sharedAgents: true })
+    sharedKnowledgeBases.value = []
+    sharedAgents.value = []
+  }, { flush: 'sync' })
 
   return {
     // State
@@ -802,6 +853,8 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization,
     currentMembers,
     sharedKnowledgeBases,
+    sharedKnowledgeBasesStatus,
+    sharedAgentsStatus,
     sharedAgents,
     searchableOrganizations,
     resourceCounts,

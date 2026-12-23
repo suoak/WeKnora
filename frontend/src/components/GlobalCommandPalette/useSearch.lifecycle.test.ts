@@ -43,12 +43,14 @@ async function setup(t: TestContext, options: {
   const knowledgeRequests: Request[] = []
   const messageRequests: Request[] = []
   const errors = t.mock.method(console, 'error', () => {})
-  const resources = {
-    ensureKnowledgeBases: t.mock.fn(() => kbs.promise),
+  const resources = vue.reactive({
+    knowledgeBasesStatus: { generation: 0, valid: false, error: null },
+    agentsStatus: { generation: 0, valid: false, error: null },
+    ensureKnowledgeBases: t.mock.fn(async () => { await kbs.promise; resources.knowledgeBasesStatus.valid = true }),
     rawKnowledgeBases: [{ id: 'kb-a', name: 'Library A' }, { id: 'kb-b', name: 'Library B' }],
-    ensureAgents: t.mock.fn(() => agentList.promise),
+    ensureAgents: t.mock.fn(async () => { await agentList.promise; resources.agentsStatus.valid = true }),
     agents: [{ id: 'agent-a', name: 'Assistant', is_builtin: false }],
-  }
+  })
   const mod = f.evaluate(source, {
     vue,
     '@/api/knowledge-base': {
@@ -66,7 +68,8 @@ async function setup(t: TestContext, options: {
         return request.promise
       },
     },
-    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [] }) },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 'user-a' }, effectiveTenantId: 'tenant-a', isLoggedIn: true }) },
+    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [], sharedKnowledgeBasesStatus: { generation: 0, valid: true, error: null }, sharedAgentsStatus: { generation: 0, valid: true, error: null }, fetchSharedKnowledgeBases: async () => [], fetchSharedAgents: async () => [] }) },
     '@/stores/chatResources': { useChatResourcesStore: () => resources },
     '@/stores/menu': { useMenuStore: () => ({ menuArr: [] }) },
   })
@@ -237,7 +240,7 @@ test('closing cancels an unsent debounce and immediately clears completed result
 })
 
 for (const action of ['close', 'unmount'] as const) {
-  test(`KB preload completion cannot dispatch after ${action}`, async t => {
+  test(`KB preload completion cannot dispatch semantic search or republish independent channels after ${action}`, async t => {
     const f = await setup(t, { pendingKbs: true })
     await f.start()
     assert.equal(f.vm.loading, true)
@@ -245,9 +248,10 @@ for (const action of ['close', 'unmount'] as const) {
     else f.close()
     f.assertCleared()
     f.kbs.resolve()
+    f.messageRequests[0].resolve({ success: true, data: { items: [message('late')], total: 1 } })
     await flush()
     assert.equal(f.knowledgeRequests.length, 0)
-    assert.equal(f.messageRequests.length, 0)
+    assert.equal(f.messageRequests.length, 1)
     f.assertCleared()
   })
 }
@@ -288,10 +292,11 @@ test('KB and agent preload rejections after unmount do not report obsolete error
   f.close()
   f.kbs.reject(new Error('late KB failure'))
   f.agentList.reject(new Error('late agent failure'))
+  f.messageRequests[0].resolve({ success: true, data: { items: [message('late')], total: 1 } })
   await flush()
   assert.equal(f.errors.mock.callCount(), 0)
   assert.equal(f.knowledgeRequests.length, 0)
-  assert.equal(f.messageRequests.length, 0)
+  assert.equal(f.messageRequests.length, 1)
   assert.equal(f.vm.knowledgeBases.length, 0)
   assert.equal(f.vm.agents.length, 0)
   f.assertCleared()

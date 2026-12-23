@@ -11,6 +11,8 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/assetlifecycle"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
@@ -30,6 +32,7 @@ import (
 // KnowledgeBaseHandler defines the HTTP handler for knowledge base operations
 type KnowledgeBaseHandler struct {
 	cfg                *config.Config
+	assets             *service.AssetLifecycleService
 	service            interfaces.KnowledgeBaseService
 	profileService     interfaces.KnowledgeBaseProfileService
 	knowledgeService   interfaces.KnowledgeService
@@ -910,8 +913,35 @@ func (h *KnowledgeBaseHandler) DeleteKnowledgeBase(c *gin.Context) {
 	logger.Infof(ctx, "Deleting knowledge base, ID: %s, name: %s",
 		secutils.SanitizeForLog(id), secutils.SanitizeForLog(kb.Name))
 
-	// Delete the knowledge base
+	// Governed deletion always enters the server-side personal container
+	// qualification. Organization/shared/published/protected KBs get an
+	// accurate 409 reason and never reach a blanket destructive path.
+	if h.assets != nil && h.service != nil {
+		result, err := h.assets.PersonalKBTrash(ctx, service.PersonalKBTrashRequest{
+			KnowledgeBaseID: id, OperationID: c.GetHeader("Idempotency-Key"),
+		})
+		if err != nil {
+			_ = c.Error(service.PersonalKBRecoveryHTTPError(err))
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{
+			"success": true, "message": "知识库已移入回收站",
+			"data": result,
+		})
+		return
+	}
 	if err := h.service.DeleteKnowledgeBase(ctx, id); err != nil {
+		if appErr, ok := apperrors.IsAppError(err); ok {
+			_ = c.Error(appErr)
+			return
+		}
+		if reason, ok := assetlifecycle.PersonalKBQualificationReason(err); ok {
+			_ = c.Error(&apperrors.AppError{
+				Code: apperrors.ErrConflict, HTTPCode: http.StatusConflict,
+				Message: personalKBReasonText(reason), Details: map[string]any{"reason": string(reason)},
+			})
+			return
+		}
 		logger.ErrorWithFields(ctx, err, nil)
 		_ = c.Error(apperrors.NewInternalServerError(err.Error()))
 		return

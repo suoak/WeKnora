@@ -17,14 +17,17 @@
         <KnowledgeFilterBar v-model:query="keyword" v-model:access="kbAccessFilter" v-model:status="kbStatusFilter"
           v-model:sort="kbSort" :access-options="kbAccessOptions" :status-options="kbStatusOptions" />
         <div class="kb-list-create-actions">
+        <t-button variant="outline" class="kb-recycle-entry-btn" style="--wails-draggable: no-drag"
+          @click="router.push('/platform/knowledge-assets')">
+          <template #icon><t-icon name="delete" /></template>{{ $t('assets.recycle') }}
+        </t-button>
         <t-button v-if="authStore.hasRole('contributor')" variant="outline" style="--wails-draggable: no-drag" @click="feishuImportVisible = true">导入飞书文档</t-button>
         <t-button v-if="authStore.hasRole('contributor')" theme="primary" class="kb-create-btn header-create-btn"
           data-guide="kb-list-create" style="--wails-draggable: no-drag" @click="handleCreateKnowledgeBase">
           <template #icon><t-icon name="folder-add" /></template>{{ $t('knowledgeList.create') }}
         </t-button>
-        <t-dropdown trigger="click" placement="bottom-right" attach="body"
+        <t-dropdown v-if="authStore.isSystemAdmin" trigger="click" placement="bottom-right" attach="body"
           :options="[
-            { content: $t('assets.recycle'), onClick: () => router.push('/platform/knowledge-assets') },
             ...(authStore.isSystemAdmin ? [{ content: $t('assets.enterpriseAssets'), onClick: () => router.push('/platform/knowledge-assets?scope=enterprise') }] : []),
           ]">
           <t-button variant="text" :aria-label="$t('common.expand')" style="--wails-draggable: no-drag">
@@ -80,7 +83,7 @@
           class="kb-card-wrap">
           <!-- 置顶分组标题 -->
           <div
-            v-if="filteredKnowledgeBases[0] && filteredKnowledgeBases[0].isMine && filteredKnowledgeBases[0].is_pinned"
+            v-if="filteredKnowledgeBases[0] && kbSectionOf(filteredKnowledgeBases[0]) === 'pinned'"
             class="kb-section-header kb-section-header-pinned" role="button" tabindex="0"
             :aria-expanded="!isKbSectionCollapsed('pinned')" @click="toggleKbSection('pinned')"
             @keydown.enter.prevent="toggleKbSection('pinned')"
@@ -98,11 +101,7 @@
           <template v-for="(kb, index) in filteredKnowledgeBases" :key="kb.id">
             <!-- 我创建的：第一张「我创建」非置顶卡片前打标题，
                  对所有角色显示，不受上方是否存在「已置顶」分组影响。 -->
-            <div v-if="kb.isMine
-              && isMyKb(kb as KB)
-              && !kb.is_pinned
-              && (index === 0
-                || (filteredKnowledgeBases[index - 1] as any).is_pinned)" class="kb-section-header" role="button"
+            <div v-if="kbSectionOf(kb) === 'mine' && isSectionStart(filteredKnowledgeBases, index, kbSectionOf)" class="kb-section-header" role="button"
               tabindex="0" :aria-expanded="!isKbSectionCollapsed('mine')" @click="toggleKbSection('mine')"
               @keydown.enter.prevent="toggleKbSection('mine')"
               @keydown.space.prevent="toggleKbSection('mine')">
@@ -116,13 +115,7 @@
                  当前卡片必须是非置顶（否则归在「已置顶」），且前一张要么
                  不存在、要么是「共享给我」、要么是我创建、要么是置顶卡片
                  （置顶→非置顶的过渡同样要打这个标题）。 -->
-            <div v-if="kb.isMine
-              && !isMyKb(kb as KB)
-              && !kb.is_pinned
-              && (index === 0
-                || !filteredKnowledgeBases[index - 1].isMine
-                || isMyKb(filteredKnowledgeBases[index - 1] as KB)
-                || (filteredKnowledgeBases[index - 1] as any).is_pinned)" class="kb-section-header" role="button"
+            <div v-if="kbSectionOf(kb) === 'tenantOthers' && isSectionStart(filteredKnowledgeBases, index, kbSectionOf)" class="kb-section-header" role="button"
               tabindex="0" :aria-expanded="!isKbSectionCollapsed('tenantOthers')" @click="toggleKbSection('tenantOthers')"
               @keydown.enter.prevent="toggleKbSection('tenantOthers')"
               @keydown.space.prevent="toggleKbSection('tenantOthers')">
@@ -133,9 +126,7 @@
                 :name="isKbSectionCollapsed('tenantOthers') ? 'chevron-right' : 'chevron-down'" size="14px" />
             </div>
             <!-- 共享给我 · 可编辑：从「我的（含同事）」首次过渡到共享 + 可编辑 -->
-            <div v-if="!kb.isMine
-              && isSharedKbEditable((kb as any).permission)
-              && (index === 0 || filteredKnowledgeBases[index - 1].isMine)" class="kb-section-header" role="button"
+            <div v-if="kbSectionOf(kb) === 'sharedEditable' && isSectionStart(filteredKnowledgeBases, index, kbSectionOf)" class="kb-section-header" role="button"
               tabindex="0" :aria-expanded="!isKbSectionCollapsed('sharedEditable')" @click="toggleKbSection('sharedEditable')"
               @keydown.enter.prevent="toggleKbSection('sharedEditable')"
               @keydown.space.prevent="toggleKbSection('sharedEditable')">
@@ -147,11 +138,7 @@
                 :name="isKbSectionCollapsed('sharedEditable') ? 'chevron-right' : 'chevron-down'" size="14px" />
             </div>
             <!-- 共享给我 · 仅查看：从「可编辑共享 / 我的」过渡到 viewer 共享 -->
-            <div v-if="!kb.isMine
-              && !isSharedKbEditable((kb as any).permission)
-              && (index === 0
-                || filteredKnowledgeBases[index - 1].isMine
-                || isSharedKbEditable((filteredKnowledgeBases[index - 1] as any).permission))"
+            <div v-if="kbSectionOf(kb) === 'sharedReadonly' && isSectionStart(filteredKnowledgeBases, index, kbSectionOf)"
               class="kb-section-header" role="button" tabindex="0" :aria-expanded="!isKbSectionCollapsed('sharedReadonly')" @click="toggleKbSection('sharedReadonly')"
               @keydown.enter.prevent="toggleKbSection('sharedReadonly')"
               @keydown.space.prevent="toggleKbSection('sharedReadonly')">
@@ -348,9 +335,7 @@
             <!-- 我创建的：第一张非置顶的我创建卡片前打标题，无论上方是否
                  有「已置顶」段都要显示，和「本空间 · 仅查看」对齐——见
                  「全部」tab 同处注释。 -->
-            <div v-if="isMyKb(kb)
-              && !kb.is_pinned
-              && (index === 0 || sortedMineKbs[index - 1].is_pinned)" class="kb-section-header" role="button"
+            <div v-if="kbSectionOf(kb) === 'mine' && isSectionStart(sortedMineKbs, index, kbSectionOf)" class="kb-section-header" role="button"
               tabindex="0" :aria-expanded="!isKbSectionCollapsed('mine')" @click="toggleKbSection('mine')"
               @keydown.enter.prevent="toggleKbSection('mine')"
               @keydown.space.prevent="toggleKbSection('mine')">
@@ -362,11 +347,7 @@
             </div>
             <!-- 本空间 · 仅查看：当前非置顶的同事 KB，且前一张要么不存在、
                  要么是我创建、要么是置顶卡片（置顶→非置顶过渡）。 -->
-            <div v-if="!isMyKb(kb)
-              && !kb.is_pinned
-              && (index === 0
-                || isMyKb(sortedMineKbs[index - 1])
-                || sortedMineKbs[index - 1].is_pinned)" class="kb-section-header" role="button" tabindex="0"
+            <div v-if="kbSectionOf(kb) === 'tenantOthers' && isSectionStart(sortedMineKbs, index, kbSectionOf)" class="kb-section-header" role="button" tabindex="0"
               :aria-expanded="!isKbSectionCollapsed('tenantOthers')" @click="toggleKbSection('tenantOthers')"
               @keydown.enter.prevent="toggleKbSection('tenantOthers')"
               @keydown.space.prevent="toggleKbSection('tenantOthers')">
@@ -482,7 +463,7 @@
           <template v-for="(shared, index) in sortedSpaceKbsList"
             :key="'shared-' + (shared.share_id || `agent-${shared.knowledge_base?.id}-${shared.source_from_agent?.agent_id || ''}`)">
             <!-- 我共享的：本空间下我自己创建并共享进来的条目，只在第一条 is_mine 上挂标题 -->
-            <div v-if="shared.is_mine && index === 0" class="kb-section-header"
+            <div v-if="spaceKbSectionOf(shared) === 'sharedByMe' && isSectionStart(sortedSpaceKbsList, index, spaceKbSectionOf)" class="kb-section-header"
               role="button" tabindex="0" :aria-expanded="!isKbSectionCollapsed('sharedByMe')" @click="toggleKbSection('sharedByMe')"
               @keydown.enter.prevent="toggleKbSection('sharedByMe')"
               @keydown.space.prevent="toggleKbSection('sharedByMe')">
@@ -493,9 +474,7 @@
                 :name="isKbSectionCollapsed('sharedByMe') ? 'chevron-right' : 'chevron-down'" size="14px" />
             </div>
             <!-- 共享给我 · 可编辑：从「我的」首次进入「共享 + 可编辑」 -->
-            <div v-if="!shared.is_mine
-              && isSharedKbEditable(shared.permission)
-              && (index === 0 || sortedSpaceKbsList[index - 1].is_mine)" class="kb-section-header"
+            <div v-if="spaceKbSectionOf(shared) === 'sharedEditable' && isSectionStart(sortedSpaceKbsList, index, spaceKbSectionOf)" class="kb-section-header"
               role="button" tabindex="0" :aria-expanded="!isKbSectionCollapsed('sharedEditable')" @click="toggleKbSection('sharedEditable')"
               @keydown.enter.prevent="toggleKbSection('sharedEditable')"
               @keydown.space.prevent="toggleKbSection('sharedEditable')">
@@ -507,11 +486,7 @@
                 :name="isKbSectionCollapsed('sharedEditable') ? 'chevron-right' : 'chevron-down'" size="14px" />
             </div>
             <!-- 共享给我 · 仅查看：从「可编辑共享 / 我的」首次进入「viewer」 -->
-            <div v-if="!shared.is_mine
-              && !isSharedKbEditable(shared.permission)
-              && (index === 0
-                || sortedSpaceKbsList[index - 1].is_mine
-                || isSharedKbEditable(sortedSpaceKbsList[index - 1].permission))" class="kb-section-header"
+            <div v-if="spaceKbSectionOf(shared) === 'sharedReadonly' && isSectionStart(sortedSpaceKbsList, index, spaceKbSectionOf)" class="kb-section-header"
               role="button" tabindex="0" :aria-expanded="!isKbSectionCollapsed('sharedReadonly')" @click="toggleKbSection('sharedReadonly')"
               @keydown.enter.prevent="toggleKbSection('sharedReadonly')"
               @keydown.space.prevent="toggleKbSection('sharedReadonly')">
@@ -722,6 +697,8 @@ import { takeFeishuDraft } from '@/utils/feishuOAuthFlow'
 import ResourceIcon from '@/components/icons/ResourceIcon.vue'
 import { useConfirmDelete } from '@/components/settings/useConfirmDelete'
 import { deleteKnowledgeBase, duplicateKnowledgeBase, togglePinKnowledgeBase } from '@/api/knowledge-base'
+import { makeSteerClientId } from '@/utils/steerId'
+import { knowledgeAssetErrorMessage } from '@/utils/knowledgeAssetErrors'
 import { useChatResourcesStore } from '@/stores/chatResources'
 import { formatStringDate } from '@/utils/index'
 import { useUIStore } from '@/stores/ui'
@@ -733,7 +710,8 @@ import KnowledgeBaseEditorModal from './KnowledgeBaseEditorModal.vue'
 import KbWikiBadge from './components/KbWikiBadge.vue'
 import KnowledgeBaseContentTime from '@/components/KnowledgeBaseContentTime.vue'
 import KnowledgeFilterBar from '@/components/KnowledgeFilterBar.vue'
-import { sortResourcesWithinGroups, RESOURCE_SORT_OPTIONS, type ResourceSortValue } from '@/utils/resourceSorting'
+import { RESOURCE_SORT_OPTIONS, type ResourceSortValue } from '@/utils/resourceSorting'
+import { CANONICAL_KB_SECTION_ORDER, CANONICAL_SPACE_KB_SECTION_ORDER, isSectionStart, hydrateAccessiblePinnedKnowledgeBases, sortKnowledgeBaseGroups, countKnowledgeBaseSections, type KnowledgeBaseSectionKey } from '@/utils/knowledgeListGrouping'
 import type { Ref } from 'vue'
 import ResourceListToolbar from '@/components/ResourceListToolbar.vue'
 import { matchesResourceQuery } from '@/utils/resourceListSearch'
@@ -752,6 +730,7 @@ import {
 } from './kbExperience'
 
 const router = useRouter()
+const newOperationID = () => makeSteerClientId()
 const feishuImportVisible = ref(false), feishuDraft = ref('')
 onMounted(() => {
   try {
@@ -844,8 +823,8 @@ const formatKbUpdatedAt = (value: string) => {
 // that might point at the old query — its display label is rebranded
 // via ListSpaceSidebar's workspaceLabel computed.
 function sortKnowledgeBaseItems<T>(items: T[], groupOf: (item: any) => string): T[] {
-  return sortResourcesWithinGroups(items, kbSort.value, groupOf,
-    [...new Set(items.map(groupOf))], {
+  return sortKnowledgeBaseGroups(items, kbSort.value, groupOf,
+    spaceSelectionOrgId.value ? CANONICAL_SPACE_KB_SECTION_ORDER : CANONICAL_KB_SECTION_ORDER, {
       getName: (item: any) => (item.knowledge_base || item).name,
       getUpdatedAt: (item: any) => (item.knowledge_base || item).content_updated_at,
       getCreatedAt: (item: any) => (item.knowledge_base || item).created_at,
@@ -857,10 +836,10 @@ function sortKnowledgeBaseItems<T>(items: T[], groupOf: (item: any) => string): 
 // are wired into card render and click handlers below.
 const pins = useResourcePins()
 const kbFavoritesCount = computed(
-  () => pins.favorites.value.filter((e) => e.type === 'kb').length
+  () => favoritesList.value.length
 )
 const kbRecentsCount = computed(
-  () => pins.recents.value.filter((e) => e.type === 'kb').length
+  () => recentsList.value.length
 )
 
 interface KB {
@@ -882,6 +861,7 @@ interface KB {
   question_generation_config?: { enabled?: boolean; question_count?: number };
   knowledge_count?: number;
   chunk_count?: number;
+  personal_kb_recycle_hint?: boolean;
   isProcessing?: boolean;
   processing_count?: number;
   share_count?: number;
@@ -908,7 +888,7 @@ let uploadRefreshTimer: ReturnType<typeof setTimeout> | null = null
 // not editable.
 const sharedKbs = computed<SharedKnowledgeBase[]>(() => orgStore.sharedKnowledgeBases || [])
 
-const allKnowledgeBases = computed(() => kbs.value.length + sharedKbs.value.length)
+const allKnowledgeBases = computed(() => kbResourceIndex.value.size)
 
 // 当前选中的是空间 ID（非全部、非我的、非收藏/最近这类伪 scope）
 // NB: keep the reserved-scope list in sync with ResourceListToolbar's
@@ -995,79 +975,19 @@ const effectiveSharedCountByOrg = computed<Record<string, number>>(() => {
   return merged
 })
 
-// Favorites / Recents views: hydrate pin entries by id against every KB
-// the user can already see in this page (own + cross-tenant shared). KBs
-// the user no longer has access to (deleted / share revoked) are dropped
-// silently — the pin survives until the next mutation, which keeps the
-// composable simple at the cost of harmless ghost entries.
-//
-// Order:
-//   - favorites: most recently starred first (PinEntry.ts desc)
-//   - recents: most recently opened first (also ts desc, already sorted)
-const kbResourceIndex = computed(() => {
-  const map = new Map<string, { kb: any; isMine: boolean; shared?: SharedKnowledgeBase }>()
-  for (const kb of kbs.value) {
-    map.set(kb.id, { kb, isMine: true })
-  }
-  for (const shared of sharedKbs.value) {
-    if (!shared.knowledge_base) continue
-    if (!map.has(shared.knowledge_base.id)) {
-      map.set(shared.knowledge_base.id, { kb: shared.knowledge_base, isMine: false, shared })
-    }
-  }
-  return map
-})
+// Hydrate favorites/recents against the same unique accessible merge as All.
+// Persisted unknown pins remain untouched; canonical grouping and the selected
+// resource sort determine presentation rather than local pin timestamps.
+const kbResourceIndex = computed(() => new Map(
+  mergeAllScopeKnowledgeBases(
+    kbs.value as unknown as OwnedKnowledgeBase[],
+    sharedKbs.value as unknown as SharedKnowledgeBaseLike[],
+    authStore.user?.id,
+  ).map(kb => [kb.id, kb]),
+))
+const favoritesList = computed(() => hydrateAccessiblePinnedKnowledgeBases(pins.favorites.value, kbResourceIndex.value))
+const recentsList = computed(() => hydrateAccessiblePinnedKnowledgeBases(pins.recents.value, kbResourceIndex.value))
 
-const favoritesList = computed(() => {
-  return pins.favorites.value
-    .filter((e) => e.type === 'kb')
-    .map((e) => {
-      const entry = kbResourceIndex.value.get(e.id)
-      if (!entry) return null
-      if (entry.isMine) {
-        return { ...entry.kb, isMine: true as const, _pinTs: e.ts }
-      }
-      const s = entry.shared!
-      return {
-        ...entry.kb,
-        isMine: false as const,
-        permission: s.permission,
-        shared_at: s.shared_at,
-        share_id: s.share_id,
-        org_name: s.org_name,
-        _pinTs: e.ts,
-      } as any
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null)
-})
-
-const recentsList = computed(() => {
-  return pins.recents.value
-    .filter((e) => e.type === 'kb')
-    .map((e) => {
-      const entry = kbResourceIndex.value.get(e.id)
-      if (!entry) return null
-      if (entry.isMine) {
-        return { ...entry.kb, isMine: true as const, _pinTs: e.ts }
-      }
-      const s = entry.shared!
-      return {
-        ...entry.kb,
-        isMine: false as const,
-        permission: s.permission,
-        shared_at: s.shared_at,
-        share_id: s.share_id,
-        org_name: s.org_name,
-        _pinTs: e.ts,
-      } as any
-    })
-    .filter((x): x is NonNullable<typeof x> => x !== null)
-})
-
-// 可编辑权限：editor / admin。viewer 进入「仅查看」组。
-// 用 share-level permission（不是空间角色）做判断——跨空间拿到 viewer 的，
-// 即便我在本空间是 owner 也确实改不动那个 KB；反过来跨空间拿到 editor 的，
-// 哪怕我在本空间是 contributor 也确实能改。
 const EDITABLE_PERMS = new Set(['admin', 'editor'])
 function isSharedKbEditable(perm: string | undefined): boolean {
   return !!perm && EDITABLE_PERMS.has(perm)
@@ -1105,7 +1025,7 @@ const tenantSectionIconName = computed(() =>
 // 分组折叠：ephemeral，只在当前会话里生效，不落 localStorage/服务器。
 // 之所以走"折叠集合"而不是"展开集合"，是因为默认全展开——空 Set
 // 即表示初始的全展开状态，避免每次新加分段还得回头维护默认值。
-type KbSectionKey = 'pinned' | 'mine' | 'tenantOthers' | 'sharedByMe' | 'sharedEditable' | 'sharedReadonly'
+type KbSectionKey = KnowledgeBaseSectionKey
 const collapsedKbSections = ref<Set<KbSectionKey>>(new Set())
 const isKbSectionCollapsed = (key: KbSectionKey) => collapsedKbSections.value.has(key)
 const toggleKbSection = (key: KbSectionKey) => {
@@ -1143,24 +1063,9 @@ const isSpaceKbCollapsed = (shared: any): boolean => isKbSectionCollapsed(spaceK
 
 // 每个分组里实际有多少张卡片——直接把分组判定函数复用一遍。组标题上展示
 // "(N)" 让用户一眼知道折叠后会藏掉多少，也方便核对筛选结果。
-const emptyKbCounts = (): Record<KbSectionKey, number> => ({
-  pinned: 0, mine: 0, tenantOthers: 0, sharedByMe: 0, sharedEditable: 0, sharedReadonly: 0,
-})
-const filteredKbSectionCounts = computed<Record<KbSectionKey, number>>(() => {
-  const c = emptyKbCounts()
-  filteredKnowledgeBases.value.forEach(kb => { c[kbSectionOf(kb)]++ })
-  return c
-})
-const mineKbSectionCounts = computed<Record<KbSectionKey, number>>(() => {
-  const c = emptyKbCounts()
-  sortedMineKbs.value.forEach(kb => { c[kbSectionOf(kb)]++ })
-  return c
-})
-const spaceKbSectionCounts = computed<Record<KbSectionKey, number>>(() => {
-  const c = emptyKbCounts()
-  sortedSpaceKbsList.value.forEach(shared => { c[spaceKbSectionOf(shared)]++ })
-  return c
-})
+const filteredKbSectionCounts = computed(() => countKnowledgeBaseSections(filteredKnowledgeBases.value, kbSectionOf))
+const mineKbSectionCounts = computed(() => countKnowledgeBaseSections(sortedMineKbs.value, kbSectionOf))
+const spaceKbSectionCounts = computed(() => countKnowledgeBaseSections(sortedSpaceKbsList.value, spaceKbSectionOf))
 
 // 收藏、最近、全部和工作空间都使用同一排序选项，同时保持原有分组顺序。
 const unsearchedFilteredKnowledgeBases = computed(() => {
@@ -1516,20 +1421,27 @@ const handleDelete = (kb: KB) => {
 }
 
 const requestDelete = (kb: KB) => {
+  const personal = kb.personal_kb_recycle_hint === true
+  const count = kb.knowledge_count || 0
+  const body = personal
+    ? (count > 0
+      ? t('assets.personalContainerDeleteConfirm', { name: kb.name, count })
+      : t('assets.personalContainerDeleteZero', { name: kb.name }))
+    : t('knowledgeList.delete.confirmMessage', { name: kb.name })
   confirmDelete({
-    title: t('knowledgeList.delete.confirmTitle'),
-    body: t('knowledgeList.delete.confirmMessage', { name: kb.name }),
+    title: t(personal ? 'assets.personalContainerDeleteTitle' : 'knowledgeList.delete.confirmTitle'),
+    body,
     onConfirm: async () => {
       try {
-        const res: any = await deleteKnowledgeBase(kb.id)
+        const res: any = await deleteKnowledgeBase(kb.id, newOperationID())
         if (res.success) {
-          MessagePlugin.success(t('knowledgeList.messages.deleted'))
+          MessagePlugin.success(t(personal ? 'assets.personalContainerTrashed' : 'knowledgeList.messages.deleted'))
           fetchList(true)
         } else {
           MessagePlugin.error(res.message || t('knowledgeList.messages.deleteFailed'))
         }
       } catch (e: any) {
-        MessagePlugin.error(e?.message || t('knowledgeList.messages.deleteFailed'))
+        MessagePlugin.error(knowledgeAssetErrorMessage(e, t('knowledgeList.messages.deleteFailed'), t))
       }
     },
   })
@@ -2464,6 +2376,127 @@ watch(keyword, () => { collapsedKbSections.value = new Set() })
 .resource-list-header();
 
 
+// Product surface polish: keep the list mechanics intact while restoring a
+// crisp, content-first hierarchy across the header, discovery bar and cards.
+.kb-list-content {
+  padding: 26px 0 0 32px;
+  background: var(--td-bg-color-page);
+}
+
+.header {
+  margin-bottom: 22px;
+  padding-right: 32px;
+
+  h2 {
+    font-size: 28px;
+    font-weight: 720;
+    line-height: 36px;
+    letter-spacing: -0.015em;
+  }
+}
+
+.header-subtitle {
+  color: color-mix(in srgb, var(--td-text-color-secondary) 82%, var(--td-text-color-primary));
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.header-create-btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9px;
+  box-shadow: 0 3px 9px color-mix(in srgb, var(--td-brand-color) 16%, transparent);
+}
+
+.kb-list-main {
+  padding-right: 32px;
+}
+
+.kb-discovery-bar {
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 11px 12px;
+  border-color: var(--td-component-border);
+  border-radius: 12px;
+  background: var(--td-bg-color-container);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.045);
+
+  :deep(.t-input) {
+    min-height: 36px;
+    border-color: var(--td-component-stroke);
+    background: var(--td-bg-color-container);
+    border-radius: 8px;
+    box-shadow: none;
+
+    &:hover,
+    &.t-is-focused {
+      border-color: color-mix(in srgb, var(--td-component-border) 68%, var(--td-brand-color));
+      background: var(--td-bg-color-container);
+    }
+  }
+}
+
+.kb-card-wrap {
+  gap: 18px;
+}
+
+.kb-card,
+.shared-kb-card {
+  height: 182px;
+  min-height: 182px;
+  padding: 17px 18px;
+  border-color: var(--td-component-border);
+  border-radius: 14px;
+  background: var(--td-bg-color-container) !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.055);
+
+  &.kb-type-document,
+  &.kb-type-faq {
+    background: var(--td-bg-color-container) !important;
+
+    &::after {
+      opacity: 0.12;
+    }
+  }
+
+  &:hover,
+  &.kb-type-document:hover,
+  &.kb-type-faq:hover {
+    border-color: color-mix(in srgb, var(--td-component-border) 84%, var(--td-text-color-secondary)) !important;
+    background: color-mix(in srgb, var(--td-bg-color-container) 99%, var(--td-bg-color-page)) !important;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.075) !important;
+  }
+
+  .card-title {
+    font-size: 17px;
+    font-weight: 680;
+    line-height: 24px;
+  }
+
+  .card-description {
+    color: color-mix(in srgb, var(--td-text-color-secondary) 84%, var(--td-text-color-primary));
+    font-size: 13.5px;
+    line-height: 20px;
+    min-height: 40px;
+  }
+
+  .card-bottom {
+    border-top-color: var(--td-component-stroke);
+  }
+}
+
+.kb-section-header {
+  color: color-mix(in srgb, var(--td-text-color-secondary) 78%, var(--td-text-color-primary));
+}
+
+@media (max-width: 700px) {
+  .kb-list-content { padding: 18px 0 0 16px; }
+  .header, .kb-list-main { padding-right: 16px; }
+  .header h2 { font-size: 24px; line-height: 32px; }
+  .kb-discovery-bar { padding: 10px; }
+}
+
+
 .kb-list-content { .knowledge-page-shell(); min-height: 0; box-sizing: border-box; }
 .header { .knowledge-navigation-panel(); }
 .header h2.kb-list-breadcrumb { display: flex; align-items: center; flex-wrap: wrap; gap: var(--app-space-2); min-width: 0; margin: 0; font-size: var(--app-text-xl); line-height: 24px; font-weight: 600; letter-spacing: normal; }
@@ -2669,126 +2702,6 @@ watch(keyword, () => { collapsedKbSections.value = new Set() })
     font-family: var(--app-font-family);
   }
 
-}
-
-// Product surface polish: keep the list mechanics intact while restoring a
-// crisp, content-first hierarchy across the header, discovery bar and cards.
-.kb-list-content {
-  padding: 26px 0 0 32px;
-  background: var(--td-bg-color-page);
-}
-
-.header {
-  margin-bottom: 22px;
-  padding-right: 32px;
-
-  h2 {
-    font-size: 28px;
-    font-weight: 720;
-    line-height: 36px;
-    letter-spacing: -0.015em;
-  }
-}
-
-.header-subtitle {
-  color: color-mix(in srgb, var(--td-text-color-secondary) 82%, var(--td-text-color-primary));
-  font-size: 14px;
-  line-height: 22px;
-}
-
-.header-create-btn {
-  height: 36px;
-  padding: 0 16px;
-  border-radius: 9px;
-  box-shadow: 0 3px 9px color-mix(in srgb, var(--td-brand-color) 16%, transparent);
-}
-
-.kb-list-main {
-  padding-right: 32px;
-}
-
-.kb-discovery-bar {
-  gap: 10px;
-  margin-bottom: 20px;
-  padding: 11px 12px;
-  border-color: var(--td-component-border);
-  border-radius: 12px;
-  background: var(--td-bg-color-container);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.045);
-
-  :deep(.t-input) {
-    min-height: 36px;
-    border-color: var(--td-component-stroke);
-    background: var(--td-bg-color-container);
-    border-radius: 8px;
-    box-shadow: none;
-
-    &:hover,
-    &.t-is-focused {
-      border-color: color-mix(in srgb, var(--td-component-border) 68%, var(--td-brand-color));
-      background: var(--td-bg-color-container);
-    }
-  }
-}
-
-.kb-card-wrap {
-  gap: 18px;
-}
-
-.kb-card,
-.shared-kb-card {
-  height: 182px;
-  min-height: 182px;
-  padding: 17px 18px;
-  border-color: var(--td-component-border);
-  border-radius: 14px;
-  background: var(--td-bg-color-container) !important;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.055);
-
-  &.kb-type-document,
-  &.kb-type-faq {
-    background: var(--td-bg-color-container) !important;
-
-    &::after {
-      opacity: 0.12;
-    }
-  }
-
-  &:hover,
-  &.kb-type-document:hover,
-  &.kb-type-faq:hover {
-    border-color: color-mix(in srgb, var(--td-component-border) 84%, var(--td-text-color-secondary)) !important;
-    background: color-mix(in srgb, var(--td-bg-color-container) 99%, var(--td-bg-color-page)) !important;
-    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.075) !important;
-  }
-
-  .card-title {
-    font-size: 17px;
-    font-weight: 680;
-    line-height: 24px;
-  }
-
-  .card-description {
-    color: color-mix(in srgb, var(--td-text-color-secondary) 84%, var(--td-text-color-primary));
-    font-size: 13.5px;
-    line-height: 20px;
-    min-height: 40px;
-  }
-
-  .card-bottom {
-    border-top-color: var(--td-component-stroke);
-  }
-}
-
-.kb-section-header {
-  color: color-mix(in srgb, var(--td-text-color-secondary) 78%, var(--td-text-color-primary));
-}
-
-@media (max-width: 700px) {
-  .kb-list-content { padding: 18px 0 0 16px; }
-  .header, .kb-list-main { padding-right: 16px; }
-  .header h2 { font-size: 24px; line-height: 32px; }
-  .kb-discovery-bar { padding: 10px; }
 }
 
 </style>

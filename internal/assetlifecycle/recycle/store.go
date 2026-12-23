@@ -26,6 +26,16 @@ import (
 // ErrIncomplete prevents trash when the original cannot be retained.
 var ErrIncomplete = errors.New("asset retention manifest is incomplete")
 
+// ErrPersonalContainerGrantInvalid rejects personal-container trash without
+// the exact server-persisted grant and container record binding this command.
+var ErrPersonalContainerGrantInvalid = errors.New("personal knowledge base recovery grant is invalid")
+
+// TrashRecordID returns the deterministic document trash record ID for an
+// operation and knowledge pair.
+func TrashRecordID(operationIDValue, knowledgeID string) string {
+	return operationID(operationIDValue, knowledgeID)
+}
+
 // ResourceReceipt identifies immutable bytes verified by the lifecycle service.
 type ResourceReceipt struct {
 	ID     string `json:"id"`
@@ -106,11 +116,60 @@ func operationID(request, knowledgeID string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+type personalContainerDigestItem struct {
+	KnowledgeID        string            `json:"knowledge_id"`
+	Version            int64             `json:"version"`
+	UpdatedAt          time.Time         `json:"updated_at"`
+	Resources          []ResourceReceipt `json:"resources"`
+	PermissionSnapshot json.RawMessage   `json:"permission_snapshot,omitempty"`
+	RecoveryMetadata   json.RawMessage   `json:"recovery_metadata,omitempty"`
+}
+
+type personalContainerDigestValue struct {
+	TenantID uint64                        `json:"tenant_id"`
+	KBID     string                        `json:"knowledge_base_id"`
+	ActorID  string                        `json:"actor_id"`
+	Items    []personalContainerDigestItem `json:"items"`
+}
+
+// PersonalContainerManifestDigest returns the exact canonical digest binding
+// the personal container record to the ordered document selections.
+func PersonalContainerManifestDigest(tenantID uint64, kbID, actorID string, items []Selection) (string, error) {
+	normalized := append([]Selection(nil), items...)
+	sort.Slice(normalized, func(i, j int) bool { return normalized[i].ID < normalized[j].ID })
+	value := personalContainerDigestValue{TenantID: tenantID, KBID: kbID, ActorID: actorID}
+	for _, item := range normalized {
+		resources := append([]ResourceReceipt{}, item.Resources...)
+		sort.Slice(resources, func(i, j int) bool { return resources[i].ID < resources[j].ID })
+		value.Items = append(value.Items, personalContainerDigestItem{
+			KnowledgeID: item.ID, Version: item.Version, UpdatedAt: item.UpdatedAt.UTC(),
+			Resources:          resources,
+			PermissionSnapshot: append(json.RawMessage(nil), item.PermissionSnapshot...),
+			RecoveryMetadata:   append(json.RawMessage(nil), item.RecoveryMetadata...),
+		})
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(encoded)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // Trash serializes risk admission on the KB, installs retention/suppression
 // first, then commits soft visibility and lifecycle/audit events atomically.
 // It does not call any destructive deletion service or adjust physical quota.
 func (s *Store) Trash(ctx context.Context, c TrashCommand) ([]TrashRecord, error) {
-	return s.trash(ctx, c, false)
+	return s.trash(ctx, c, false, false)
+}
+
+// TrashPersonalContainer is only called by the dedicated, server-qualified
+// personal knowledge-base container operation. It preserves every retention,
+// manifest, source-suppression, Wiki-hold and journal invariant while using
+// the reviewed container exemption instead of ordinary document batch risk.
+// Request DTOs can never reach this method directly.
+func (s *Store) TrashPersonalContainer(ctx context.Context, c TrashCommand) ([]TrashRecord, error) {
+	return s.trash(ctx, c, false, true)
 }
 
 // TrashManagedFeishuLocal is the fixed service composition's retained local
@@ -120,10 +179,12 @@ func (s *Store) TrashManagedFeishuLocal(ctx context.Context, c TrashCommand) ([]
 	if c.Cause != "" && c.Cause != assetlifecycle.UserTrash {
 		return nil, ErrIncomplete
 	}
-	return s.trash(ctx, c, true)
+	return s.trash(ctx, c, true, false)
 }
 
-func (s *Store) trash(ctx context.Context, c TrashCommand, managedLocal bool) ([]TrashRecord, error) {
+func (s *Store) trash(
+	ctx context.Context, c TrashCommand, managedLocal, personalContainer bool,
+) ([]TrashRecord, error) {
 	if c.Cause == "" {
 		c.Cause = assetlifecycle.UserTrash
 	}
@@ -252,15 +313,37 @@ AND a.knowledge_id=knowledges.id AND a.state<>'active')`).
 			Count(&previous).Error; err != nil {
 			return err
 		}
-		decision, err := p.EmployeeDeleteRisk(assetlifecycle.RiskBasis{
-			Selected: len(items), PreviouslyDeleted: int(previous),
-			ActiveInKB: int(active), CoreProtected: core,
-		})
-		if err != nil {
-			return err
-		}
-		if c.Cause == assetlifecycle.UserTrash {
-			if err = decision.AdmitP0(c.Reason); err != nil {
+		if !personalContainer {
+			decision, err := p.EmployeeDeleteRisk(assetlifecycle.RiskBasis{
+				Selected: len(items), PreviouslyDeleted: int(previous),
+				ActiveInKB: int(active), CoreProtected: core,
+			})
+			if err != nil {
+				return err
+			}
+			if c.Cause == assetlifecycle.UserTrash {
+				if err = decision.AdmitP0(c.Reason); err != nil {
+					return err
+				}
+			}
+		} else {
+			if core || c.Cause != assetlifecycle.UserTrash {
+				return ErrPersonalContainerGrantInvalid
+			}
+			// Re-read the exact KB updated_at only for the dedicated PG
+			// container path (SQLite's older fixture tables omit this column and
+			// still exercise the persisted grant's digest/count binding).
+			if tx.Name() == "postgres" {
+				var kbVersion struct{ UpdatedAt time.Time }
+				if err := tx.Table("knowledge_bases").Select("updated_at").
+					Where("id=? AND tenant_id=?", kb.ID, kb.TenantID).Take(&kbVersion).Error; err != nil {
+					return err
+				}
+				if err := verifyPersonalContainerGrant(tx, c, kb.ID, kb.TenantID,
+					kbVersion.UpdatedAt, items); err != nil {
+					return err
+				}
+			} else if err := verifyPersonalContainerGrantSQLite(tx, c, kb.ID, kb.TenantID, items); err != nil {
 				return err
 			}
 		}
@@ -790,4 +873,112 @@ WHERE p.tenant_id=? ORDER BY p.id`
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+func verifyPersonalContainerGrant(
+	tx *gorm.DB, c TrashCommand, kbID string, tenantID uint64,
+	kbUpdatedAt time.Time, items []Selection,
+) error {
+	var container struct {
+		ID              string
+		TenantID        uint64
+		KnowledgeBaseID string
+		ActorID         string
+		OperationID     string
+		Status          string
+		GrantID         string
+		KBUpdatedAt     time.Time
+		TrashedAt       time.Time
+		RestoredAt      *time.Time
+		DocumentCount   int
+		ManifestDigest  string
+	}
+	if err := tx.Table("knowledge_base_trash_records").Clauses(clause.Locking{Strength: "UPDATE"}).
+		Select("id,tenant_id,knowledge_base_id,actor_id,operation_id,status,grant_id,"+
+			"kb_updated_at,trashed_at,restored_at,document_count,manifest_digest").
+		Where("tenant_id=? AND knowledge_base_id=? AND actor_id=? AND operation_id=?",
+			tenantID, kbID, c.ActorID, c.OperationID).Take(&container).Error; err != nil {
+		return ErrPersonalContainerGrantInvalid
+	}
+	if container.Status != "trashed" || container.RestoredAt != nil || container.DocumentCount != len(items) ||
+		container.TrashedAt.IsZero() {
+		return ErrPersonalContainerGrantInvalid
+	}
+	var grant struct {
+		ID                  string
+		TenantID            uint64
+		KnowledgeBaseID     string
+		OwnerID             string
+		KBUpdatedAt         time.Time
+		ManifestDigest      string
+		QualificationDigest string
+		DocumentCount       int
+	}
+	if err := tx.Table("knowledge_base_personal_recovery_grants").Clauses(clause.Locking{Strength: "SHARE"}).
+		Select("id,tenant_id,knowledge_base_id,owner_id,kb_updated_at,manifest_digest,"+
+			"qualification_digest,document_count").
+		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND owner_id=?",
+			container.GrantID, tenantID, kbID, c.ActorID).Take(&grant).Error; err != nil {
+		return ErrPersonalContainerGrantInvalid
+	}
+	if grant.ID != container.GrantID || grant.DocumentCount != len(items) ||
+		!grant.KBUpdatedAt.Equal(container.KBUpdatedAt) || grant.KBUpdatedAt.IsZero() ||
+		!grant.KBUpdatedAt.Equal(kbUpdatedAt) ||
+		grant.ManifestDigest == "" || grant.ManifestDigest != container.ManifestDigest ||
+		grant.QualificationDigest == "" {
+		return ErrPersonalContainerGrantInvalid
+	}
+	digest, err := PersonalContainerManifestDigest(tenantID, kbID, c.ActorID, items)
+	if err != nil || digest != container.ManifestDigest {
+		return ErrPersonalContainerGrantInvalid
+	}
+	return nil
+}
+
+func verifyPersonalContainerGrantSQLite(
+	tx *gorm.DB, c TrashCommand, kbID string, tenantID uint64, items []Selection,
+) error {
+	var container struct {
+		ID             string
+		Status         string
+		GrantID        string
+		DocumentCount  int
+		ManifestDigest string
+		KBUpdatedAt    time.Time
+		RestoredAt     *time.Time
+	}
+	if err := tx.Table("knowledge_base_trash_records").
+		Select("id,status,grant_id,document_count,manifest_digest,kb_updated_at,restored_at").
+		Where("tenant_id=? AND knowledge_base_id=? AND actor_id=? AND operation_id=?",
+			tenantID, kbID, c.ActorID, c.OperationID).Take(&container).Error; err != nil {
+		return ErrPersonalContainerGrantInvalid
+	}
+	if container.Status != "trashed" || container.RestoredAt != nil || container.DocumentCount != len(items) ||
+		container.KBUpdatedAt.IsZero() {
+		return ErrPersonalContainerGrantInvalid
+	}
+	var grant struct {
+		ID                  string
+		KBUpdatedAt         time.Time
+		ManifestDigest      string
+		QualificationDigest string
+		DocumentCount       int
+	}
+	if err := tx.Table("knowledge_base_personal_recovery_grants").
+		Select("id,kb_updated_at,manifest_digest,qualification_digest,document_count").
+		Where("id=? AND tenant_id=? AND knowledge_base_id=? AND owner_id=?",
+			container.GrantID, tenantID, kbID, c.ActorID).Take(&grant).Error; err != nil {
+		return ErrPersonalContainerGrantInvalid
+	}
+	if grant.ID != container.GrantID || grant.DocumentCount != len(items) ||
+		!grant.KBUpdatedAt.Equal(container.KBUpdatedAt) || grant.KBUpdatedAt.IsZero() ||
+		grant.ManifestDigest == "" || grant.ManifestDigest != container.ManifestDigest ||
+		grant.QualificationDigest == "" {
+		return ErrPersonalContainerGrantInvalid
+	}
+	digest, err := PersonalContainerManifestDigest(tenantID, kbID, c.ActorID, items)
+	if err != nil || digest != container.ManifestDigest {
+		return ErrPersonalContainerGrantInvalid
+	}
+	return nil
 }
