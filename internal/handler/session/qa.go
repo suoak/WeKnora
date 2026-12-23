@@ -815,6 +815,37 @@ type sseStreamContext struct {
 	// completion defer for the bound session/message/request.
 	failureMu       sync.Mutex
 	failureTerminal *types.MessageExecutionTerminal
+	// failureAnalyticsClaimed makes the failed-turn usage analytics record
+	// once per stream even if duplicate error/defer completion attempts run.
+	analyticsMu             sync.Mutex
+	failureAnalyticsClaimed bool
+}
+
+// claimFailureAnalytics reports whether this stream may record failed-turn
+// usage analytics now. The first successful persistence claims it once.
+func (s *sseStreamContext) claimFailureAnalytics() bool {
+	if s == nil {
+		return false
+	}
+	s.analyticsMu.Lock()
+	defer s.analyticsMu.Unlock()
+	if s.failureAnalyticsClaimed {
+		return false
+	}
+	s.failureAnalyticsClaimed = true
+	return true
+}
+
+// releaseFailureAnalytics allows a later duplicate completion attempt to
+// retry a failed analytics record; the ledger's message event key remains
+// the durable idempotency boundary.
+func (s *sseStreamContext) releaseFailureAnalytics() {
+	if s == nil {
+		return
+	}
+	s.analyticsMu.Lock()
+	defer s.analyticsMu.Unlock()
+	s.failureAnalyticsClaimed = false
 }
 
 func (s *sseStreamContext) setFailureTerminal(terminal *types.MessageExecutionTerminal) {
@@ -2353,13 +2384,41 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 		}
 		if err != nil {
 			logger.Warnf(persistCtx, "persist failure terminal %s failed: %v", message.ID, err)
+			return
 		}
+		h.recordFailureTurnAnalytics(persistCtx, streamCtx, message)
 		return
 	}
 	// Legacy adapters without the scoped failure capability retain their
 	// ordinary update behavior for unscoped rows.
 	if err := messageService.UpdateMessage(persistCtx, message); err != nil {
 		logger.Warnf(persistCtx, "persist failure terminal %s failed: %v", message.ID, err)
+		return
+	}
+	h.recordFailureTurnAnalytics(persistCtx, streamCtx, message)
+}
+
+// recordFailureTurnAnalytics records a failed turn's real provider usage once
+// after its terminal metadata is persisted. Unknown usage stays unrecorded
+// rather than fabricating a zero-token event, and duplicate error/defer
+// finalization attempts cannot double-record the same stream.
+func (h *Handler) recordFailureTurnAnalytics(
+	ctx context.Context, streamCtx *sseStreamContext, message *types.Message,
+) {
+	if h.usageAnalytics == nil || message == nil || types.NormalizeTerminalUsage(message.Usage) == nil {
+		return
+	}
+	if !streamCtx.claimFailureAnalytics() {
+		return
+	}
+	tenantID, _ := types.SessionTenantIDFromContext(ctx)
+	if err := h.usageAnalytics.RecordAssistantTurn(ctx, tenantID, message); err != nil {
+		streamCtx.releaseFailureAnalytics()
+		logger.WarnWithFields(ctx, logger.Fields{
+			"message_id": message.ID,
+			"tenant_id":  tenantID,
+			"error":      err.Error(),
+		}, "usage analytics record failed")
 	}
 }
 

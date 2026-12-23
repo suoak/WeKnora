@@ -520,7 +520,7 @@ type MessageExecutionTerminal struct {
 	RequestID      string      `json:"request_id,omitempty"`
 }
 
-// MessageExecutionTerminalState labels an unsuccessful terminal.
+// MessageExecutionTerminalStateFailed labels an unsuccessful terminal.
 const MessageExecutionTerminalStateFailed = "failed"
 
 func allowedTerminalValue(value string, allowed map[string]bool, fallback string) string {

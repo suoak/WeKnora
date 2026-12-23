@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"sync"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
@@ -85,8 +86,10 @@ func TestScopedStreamFailureTerminalAfterErrorSeal(t *testing.T) {
 			"duration_ms":     189573,
 			"total_steps":     7,
 			"tool_calls":      11,
-			"usage":           map[string]interface{}{"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
-			"usage_complete":  true,
+			"usage": map[string]interface{}{
+				"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150,
+			},
+			"usage_complete": true,
 		})
 		require.NoError(t, err)
 		// The parent revision has only the ordinary defer path, which is
@@ -136,5 +139,92 @@ func TestScopedStreamFailureTerminalAfterErrorSeal(t *testing.T) {
 		require.NotNil(t, after.Usage)
 		require.Equal(t, 150, after.Usage.TotalTokens)
 		require.False(t, after.ExecutionContext.KnowledgeEvidenceVerified)
+	})
+}
+
+func TestWebScopedStreamFailureTerminalConcurrentFinalizeAndSeal(t *testing.T) {
+	userStatusBackends(t, func(t *testing.T, db *gorm.DB) {
+		require.NoError(t, db.AutoMigrate(&types.Message{}, &types.MessageArtifactRecord{}))
+		repo := NewMessageRepository(db).(*messageRepository)
+		ctx := context.Background()
+		message := &types.Message{
+			SessionID: "concurrent-failure-session", RequestID: "concurrent-request", Role: "assistant",
+			Content: "must stay hidden", ExecutionContext: types.MessageExecutionContext{
+				KnowledgeScope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
+			},
+		}
+		require.NoError(t, db.Create(message).Error)
+		evidence := types.References{{
+			KnowledgeID: "doc-source", KnowledgeBaseID: "kb-source",
+			Metadata: map[string]string{
+				"tenant_id": "2", "web_source_updated_at": "2026-12-15T01:00:00Z",
+			},
+		}}
+		require.NoError(t, repo.UpdatePendingMessageEvidence(ctx, message.SessionID, message.ID, evidence))
+		require.NoError(t, repo.ClearMessageEvidence(ctx, message.SessionID, message.ID))
+		payload, err := json.Marshal(map[string]interface{}{
+			"state": "failed", "stage": "agent_execution", "code": "deadline_exceeded",
+			"stop_reason": "retrieval_deadline", "deadline_origin": "retrieval_child",
+			"usage": map[string]interface{}{
+				"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150,
+			},
+			"usage_complete": true,
+		})
+		require.NoError(t, err)
+
+		if db.Name() == "postgres" {
+			// Real row locks must serialize repeated finalizers on separate
+			// connections; any request mismatch or partial overwrite is a failure.
+			const workers = 8
+			start := make(chan struct{})
+			errs := make(chan error, workers)
+			var wg sync.WaitGroup
+			for i := 0; i < workers; i++ {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					errs <- repo.FinalizeMessageFailure(ctx, message.SessionID, message.ID, message.RequestID, payload)
+				}()
+			}
+			close(start)
+			wg.Wait()
+			close(errs)
+			for err := range errs {
+				require.NoError(t, err)
+			}
+		} else {
+			require.NoError(t, repo.FinalizeMessageFailure(ctx, message.SessionID, message.ID, message.RequestID, payload))
+		}
+		projection, err := repo.GetMessageStreamAuth(ctx, message.SessionID, message.ID)
+		require.NoError(t, err)
+		require.Equal(t, 150, projection.Usage.TotalTokens)
+		require.NotNil(t, projection.ExecutionContext.ExecutionTerminal)
+		require.Equal(t, "concurrent-request", projection.ExecutionContext.ExecutionTerminal.RequestID)
+		require.False(t, projection.ExecutionContext.KnowledgeEvidenceVerified)
+		require.ErrorIs(t, repo.FinalizeMessageFailure(
+			ctx, message.SessionID, message.ID, "other-concurrent-request", payload), access.ErrForbidden)
+
+		// A pending row must never be finalized by a racing finalizer before
+		// its error seal commits, and the final sealed state must stay failed.
+		pending := &types.Message{
+			SessionID: "pending-failure-session", RequestID: "pending-request", Role: "assistant",
+			ExecutionContext: types.MessageExecutionContext{
+				KnowledgeScope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
+			},
+		}
+		require.NoError(t, db.Create(pending).Error)
+		require.NoError(t, repo.UpdatePendingMessageEvidence(ctx, pending.SessionID, pending.ID, evidence))
+		require.ErrorIs(t, repo.FinalizeMessageFailure(
+			ctx, pending.SessionID, pending.ID, pending.RequestID, payload), access.ErrForbidden,
+			"pending scoped rows require the error seal before failure finalization")
+		require.NoError(t, repo.ClearMessageEvidence(ctx, pending.SessionID, pending.ID))
+		require.NoError(t, repo.FinalizeMessageFailure(
+			ctx, pending.SessionID, pending.ID, pending.RequestID, payload))
+		sealed, err := repo.GetMessageStreamAuth(ctx, pending.SessionID, pending.ID)
+		require.NoError(t, err)
+		require.True(t, sealed.IsCompleted)
+		require.NotNil(t, sealed.ExecutionContext.ExecutionTerminal)
+		require.Nil(t, sealed.ExecutionContext.KnowledgeEvidence)
 	})
 }

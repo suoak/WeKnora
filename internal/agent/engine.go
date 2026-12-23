@@ -1478,7 +1478,7 @@ func (e *AgentEngine) lifecycleFailure(
 
 // classifyExecutionFailure maps an execution error to safe whitelisted enums.
 func classifyExecutionFailure(
-	ctx context.Context, state *types.AgentState, err error,
+	ctx context.Context, _ *types.AgentState, err error,
 ) *types.MessageExecutionTerminal {
 	if err == nil {
 		return nil

@@ -48,3 +48,108 @@ func TestCompleteAssistantMessagePersistsUsageThenRecordsFrozenSessionTenant(t *
 	require.Equal(t, uint64(42), recorder.tenantID, "resource execution tenant must not replace the caller/session tenant")
 	require.True(t, message.IsCompleted)
 }
+
+type failureTerminalMessageService struct {
+	interfaces.MessageService
+	finalizeCalls int
+	lastPayload   []byte
+	lastSession   string
+	lastMessageID string
+	lastRequestID string
+	err           error
+}
+
+func (s *failureTerminalMessageService) FinalizeMessageFailure(
+	_ context.Context, sessionID, messageID, requestID string, payload []byte,
+) error {
+	s.finalizeCalls++
+	s.lastSession, s.lastMessageID, s.lastRequestID = sessionID, messageID, requestID
+	s.lastPayload = append([]byte(nil), payload...)
+	return s.err
+}
+
+type failureUsageRecorder struct {
+	interfaces.UsageAnalyticsService
+	messageService *failureTerminalMessageService
+	calls          int
+	tenantID       uint64
+	message        *types.Message
+}
+
+func (r *failureUsageRecorder) RecordAssistantTurn(
+	_ context.Context, tenantID uint64, message *types.Message,
+) error {
+	if r.messageService.finalizeCalls == 0 {
+		panic("failure analytics recorded before terminal persistence")
+	}
+	r.calls++
+	r.tenantID, r.message = tenantID, message
+	return nil
+}
+
+func TestWebPersistFailureTerminalRecordsKnownUsageOnceAfterFinalize(t *testing.T) {
+	messages := &failureTerminalMessageService{}
+	recorder := &failureUsageRecorder{messageService: messages}
+	h := &Handler{messageService: messages, usageAnalytics: recorder}
+	ctx := types.WithCaller(context.Background(), types.Caller{TenantID: 1, UserID: "u"})
+	ctx = context.WithValue(ctx, types.TenantIDContextKey, uint64(999))
+	ctx = context.WithValue(ctx, types.SessionTenantIDContextKey, uint64(42))
+	message := &types.Message{
+		ID: "assistant-failed", SessionID: "session-1", RequestID: "request-1", Role: "assistant",
+		Usage: &types.TokenUsage{PromptTokens: 5, CompletionTokens: 2, TotalTokens: 7},
+	}
+	stream := &sseStreamContext{assistantMessage: message}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded", Stage: "agent_execution",
+	})
+	h.persistFailureTerminal(ctx, stream)
+	h.persistFailureTerminal(ctx, stream) // duplicate defer/error completion
+	require.Equal(t, 2, messages.finalizeCalls, "repository remains the durable idempotency boundary")
+	require.Equal(t, "session-1", messages.lastSession)
+	require.Equal(t, "assistant-failed", messages.lastMessageID)
+	require.Equal(t, "request-1", messages.lastRequestID)
+	require.Contains(t, string(messages.lastPayload), `"usage_complete":true`)
+	require.Equal(t, 1, recorder.calls, "duplicate error/defer must not double-record analytics")
+	require.Equal(t, uint64(42), recorder.tenantID)
+	require.Same(t, message, recorder.message)
+	require.Equal(t, 7, recorder.message.Usage.TotalTokens)
+}
+
+func TestWebPersistFailureTerminalUnknownUsageDoesNotFabricateAnalytics(t *testing.T) {
+	messages := &failureTerminalMessageService{}
+	recorder := &failureUsageRecorder{messageService: messages}
+	h := &Handler{messageService: messages, usageAnalytics: recorder}
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(42))
+	message := &types.Message{ID: "assistant-unknown", SessionID: "session-1", RequestID: "request-1", Role: "assistant"}
+	stream := &sseStreamContext{assistantMessage: message}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "cancelled", Stage: "agent_execution",
+	})
+	h.persistFailureTerminal(ctx, stream)
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Contains(t, string(messages.lastPayload), `"usage_complete":false`)
+	require.Zero(t, recorder.calls, "unknown usage must not create a zero-token analytics event")
+	require.Nil(t, message.Usage)
+}
+
+func TestWebPersistFailureTerminalAnalyticsWaitsForFinalizeSuccess(t *testing.T) {
+	messages := &failureTerminalMessageService{err: context.DeadlineExceeded}
+	recorder := &failureUsageRecorder{messageService: messages}
+	h := &Handler{messageService: messages, usageAnalytics: recorder}
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(42))
+	message := &types.Message{
+		ID: "assistant-retry", SessionID: "session-1", RequestID: "request-1", Role: "assistant",
+		Usage: &types.TokenUsage{PromptTokens: 3, CompletionTokens: 4, TotalTokens: 7},
+	}
+	stream := &sseStreamContext{assistantMessage: message}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "execution_error", Stage: "agent_execution",
+	})
+	h.persistFailureTerminal(ctx, stream)
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Zero(t, recorder.calls, "failed terminal persistence must not record analytics")
+	messages.err = nil
+	h.persistFailureTerminal(ctx, stream)
+	require.Equal(t, 2, messages.finalizeCalls)
+	require.Equal(t, 1, recorder.calls, "later successful persistence records the failed turn once")
+}

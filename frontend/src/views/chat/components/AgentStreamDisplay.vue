@@ -2091,6 +2091,9 @@ const intermediateEvents = computed(() => {
   const hidden = hiddenThinkingEventIds.value;
   return result.filter((e: any) => {
     if (e.type === 'answer' || e.type === 'agent_complete') return false;
+    // The failure terminal owns its own alert card above; stop is only a local
+    // lifecycle marker restored from history, not a renderable timeline node.
+    if (e.type === 'failure' || e.type === 'stop') return false;
     // Mid-run injected user messages render as normal user bubbles in the
     // message list, not inside the steps tree — the tree template has no
     // branch for this type and would otherwise emit an empty node.
@@ -2116,7 +2119,7 @@ const displayEvents = computed(() => {
     // Injected user messages render as normal user bubbles in the message
     // list — never inside the agent timeline (the template has no branch for
     // the type and would render an empty card).
-    (e: any) => e.type !== 'user_message_injected',
+    (e: any) => e.type !== 'user_message_injected' && e.type !== 'failure' && e.type !== 'stop',
   );
 
   // Quick-answer RAG: pipeline steps (including attachment prep) live in

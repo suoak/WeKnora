@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/middleware"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -26,6 +28,13 @@ type streamProofMessages struct {
 	order                 *[]string
 	onGet                 func(int)
 	readErr               error
+	finalizeCalls         int
+	finalizeSession       string
+	finalizeID            string
+	finalizeRequest       string
+	finalizePayloads      [][]byte
+	finalizeErr           error
+	messageUpdates        int
 }
 
 func (s *streamProofMessages) GetMessageStreamAuth(context.Context, string, string) (*types.Message, error) {
@@ -67,6 +76,39 @@ func (s *streamProofMessages) ClearMessageEvidence(context.Context, string, stri
 	s.row.IsCompleted = true
 	s.row.ExecutionContext.KnowledgeEvidenceVerified = false
 	s.row.ExecutionContext.KnowledgeEvidence = nil
+	return nil
+}
+
+func (s *streamProofMessages) FinalizeMessageFailure(
+	_ context.Context, sessionID, messageID, requestID string, payload []byte,
+) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.finalizeCalls++
+	s.finalizeSession, s.finalizeID, s.finalizeRequest = sessionID, messageID, requestID
+	s.finalizePayloads = append(s.finalizePayloads, append([]byte(nil), payload...))
+	if s.finalizeErr != nil {
+		return s.finalizeErr
+	}
+	var terminal types.MessageExecutionTerminal
+	if err := json.Unmarshal(payload, &terminal); err != nil {
+		return err
+	}
+	s.row.IsCompleted = true
+	s.row.ExecutionContext.ExecutionTerminal = types.NormalizeMessageExecutionTerminal(&terminal)
+	if s.row.Usage == nil && s.row.ExecutionContext.ExecutionTerminal.Usage != nil {
+		s.row.Usage = types.CloneUsage(s.row.ExecutionContext.ExecutionTerminal.Usage)
+	}
+	return nil
+}
+
+func (s *streamProofMessages) UpdateMessage(ctx context.Context, message *types.Message) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.messageUpdates++
+	s.row.IsCompleted = message.IsCompleted
+	s.row.Content = message.Content
+	s.row.ExecutionContext = message.ExecutionContext
 	return nil
 }
 
@@ -331,4 +373,191 @@ func TestScopedStreamReadFailureWithholdsWithoutClearingFinalEvidence(t *testing
 	require.Zero(t, messages.updates)
 	require.Empty(t, base.events)
 	require.True(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
+}
+
+func newScopedFailureStream(
+	t *testing.T, tenant uint64,
+) (*Handler, context.Context, *sseStreamContext, *streamProofMessages, *streamProofEvents, types.References) {
+	t.Helper()
+	h, ctx, stream, messages, base, _, refs := scopedStreamFixture(t)
+	stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) { return refs, nil })
+	streamCtx := context.WithValue(ctx, types.TenantIDContextKey, tenant)
+	streamCtx = context.WithValue(streamCtx, types.SessionTenantIDContextKey, tenant)
+	stream.asyncCtx = streamCtx
+	wrapped := &scopedProofStreamManager{StreamManager: base, handler: h, stream: stream, tenant: tenant}
+	h.streamManager = wrapped
+	stream.streamHandler = h.setupStreamHandler(
+		streamCtx, "s", "m", "r", tenant, time.Now(), stream.assistantMessage, event.NewEventBus(),
+	)
+	stream.streamHandler.streamContext = stream
+	stream.streamHandler.streamManager = wrapped
+	return h, streamCtx, stream, messages, base, refs
+}
+
+func TestWebScopedStreamErrorSealDeferPersistsFailureAndLateSuccessCannotOverride(t *testing.T) {
+	h, ctx, stream, messages, base, _ := newScopedFailureStream(t, 1)
+	assistant := stream.assistantMessage
+	assistant.Usage = &types.TokenUsage{PromptTokens: 120, CompletionTokens: 30, TotalTokens: 150}
+
+	require.NoError(t, stream.streamHandler.streamManager.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{
+		Type: types.ResponseTypeAnswer, Content: "partial private source",
+	}))
+	errEvent := event.Event{
+		ID: "err-1", Type: event.EventError, SessionID: "s",
+		Data: event.ErrorData{
+			Stage: "agent_execution", ErrorCode: "deadline_exceeded",
+			StopReason: "retrieval_deadline", DeadlineOrigin: "retrieval_child",
+			Error: "raw provider detail",
+		},
+	}
+	require.NoError(t, stream.streamHandler.handleError(ctx, errEvent))
+	require.NoError(t, stream.streamHandler.handleError(ctx, errEvent), "duplicate error must be a no-op")
+	require.True(t, stream.proofSealed)
+	terminal := stream.getFailureTerminal()
+	require.NotNil(t, terminal)
+	require.Equal(t, "deadline_exceeded", terminal.Code)
+	require.Equal(t, "retrieval_deadline", terminal.StopReason)
+	require.Equal(t, "retrieval_child", terminal.DeadlineOrigin)
+	require.Equal(t, 1, messages.clears, "the scoped error seal clears proof once")
+
+	// Late success chunks and a late completion without failure metadata must
+	// not turn a sealed failed leaf into a successful answer.
+	require.NoError(t, stream.streamHandler.handleFinalAnswer(ctx, event.Event{
+		ID: "late-answer", Type: event.EventAgentFinalAnswer, SessionID: "s",
+		Data: event.AgentFinalAnswerData{Content: "late answer", Done: true},
+	}))
+	require.NoError(t, stream.streamHandler.handleComplete(ctx, event.Event{
+		ID: "late-complete", Type: event.EventAgentComplete, SessionID: "s",
+		Data: event.AgentCompleteData{
+			MessageID: "m", FinalAnswer: "late full answer", TotalSteps: 4, Failure: nil,
+		},
+	}))
+	require.Empty(t, assistant.Content)
+	require.True(t, assistant.IsCompleted)
+	require.NotNil(t, assistant.ExecutionContext.ExecutionTerminal)
+	require.Equal(t, "deadline_exceeded", assistant.ExecutionContext.ExecutionTerminal.Code)
+	require.NotNil(t, stream.streamHandler.completionEvent)
+	completeFailure, ok := stream.streamHandler.completionEvent.Data["failure"].(*types.MessageExecutionTerminal)
+	require.True(t, ok)
+	require.Equal(t, "deadline_exceeded", completeFailure.Code)
+	require.Equal(t, "retrieval_deadline", completeFailure.StopReason)
+	eventsBeforeCompletion := len(base.events)
+	proofUpdatesBeforeCompletion := messages.updates
+	for _, e := range base.events {
+		require.NotContains(t, e.Content, "late answer")
+		require.NotContains(t, e.Content, "late full answer")
+		require.NotContains(t, e.Content, "raw provider detail")
+	}
+
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls, "defer persists sealed failure once")
+	require.Equal(t, "s", messages.finalizeSession)
+	require.Equal(t, "m", messages.finalizeID)
+	require.Equal(t, "r", messages.finalizeRequest)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"code":"deadline_exceeded"`)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"usage":{"prompt_tokens":120`)
+	require.Equal(t, 150, messages.row.Usage.TotalTokens)
+	require.Empty(t, messages.row.Content, "sealed failure never reopens answer content")
+	require.False(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
+	require.Nil(t, messages.row.ExecutionContext.KnowledgeEvidence)
+	require.Equal(t, proofUpdatesBeforeCompletion, messages.updates,
+		"failure persistence never runs the ordinary success update")
+	require.Zero(t, messages.messageUpdates, "failure persistence never writes through ordinary message update")
+	require.Equal(t, eventsBeforeCompletion, len(base.events), "sealed completion does not publish a success completion")
+}
+
+func TestWebScopedStreamSealedDeferWithoutTerminalPersistsExecutionError(t *testing.T) {
+	h, ctx, stream, messages, _, _ := newScopedFailureStream(t, 1)
+	// Seal without a terminal, as an interrupted stream would leave it.
+	require.NoError(t, messages.ClearMessageEvidence(ctx, "s", "m"))
+	stream.proofSealed = true
+	providerCalls := 0
+	stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) {
+		providerCalls++
+		return types.References{}, nil
+	})
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Zero(t, providerCalls, "sealed completion never invokes a success proof provider")
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"code":"execution_error"`)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"state":"failed"`)
+	require.Zero(t, messages.updates)
+}
+
+func TestWebScopedStreamRevocationFinalizesAccessDeniedOnDefer(t *testing.T) {
+	h, ctx, stream, messages, base, _, refs := scopedStreamFixture(t)
+	stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) { return refs, nil })
+	streamCtx := context.WithValue(ctx, types.TenantIDContextKey, uint64(1))
+	streamCtx = context.WithValue(streamCtx, types.SessionTenantIDContextKey, uint64(1))
+	stream.asyncCtx = streamCtx
+	wrapped := &scopedProofStreamManager{StreamManager: base, handler: h, stream: stream, tenant: 1}
+	h.streamManager = wrapped
+	stream.streamHandler = h.setupStreamHandler(
+		streamCtx, "s", "m", "r", 1, time.Now(), stream.assistantMessage, event.NewEventBus(),
+	)
+	stream.streamHandler.streamContext = stream
+	stream.streamHandler.streamManager = wrapped
+	require.NoError(t, wrapped.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{
+		Type: types.ResponseTypeAnswer, Content: "allowed before revocation",
+	}))
+	user := h.webWorkspaceAccess.Users.(*webScopeUsers).users["user-a"]
+	user.IsActive = false
+	require.ErrorIs(t, wrapped.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{
+		Type: types.ResponseTypeAnswer, Content: "revoked private source",
+	}), access.ErrForbidden)
+	require.True(t, stream.proofSealed)
+	terminal := stream.getFailureTerminal()
+	require.NotNil(t, terminal)
+	require.Equal(t, "access_denied", terminal.Code)
+	require.Equal(t, "access_denied", terminal.StopReason)
+
+	h.completeStreamAssistantMessage(streamCtx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"code":"access_denied"`)
+	require.NotContains(t, string(messages.finalizePayloads[0]), "revoked private source")
+	for _, e := range base.events {
+		require.NotContains(t, e.Content, "revoked private source")
+	}
+}
+
+func TestWebScopedStreamParentCancelStopFinalizesCancelledTerminal(t *testing.T) {
+	h, ctx, stream, messages, base, _ := newScopedFailureStream(t, 1)
+	require.NoError(t, stream.streamHandler.streamManager.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{
+		Type: "stop",
+	}))
+	require.True(t, stream.proofSealed)
+	terminal := stream.getFailureTerminal()
+	require.NotNil(t, terminal)
+	require.Equal(t, "cancelled", terminal.Code)
+	require.Equal(t, "parent_cancelled", terminal.StopReason)
+	require.Equal(t, "parent", terminal.DeadlineOrigin)
+	// A later generic error must not replace the first cancellation terminal.
+	require.NoError(t, stream.streamHandler.handleError(ctx, event.Event{
+		ID: "late-err", Type: event.EventError, SessionID: "s",
+		Data: event.ErrorData{Stage: "agent_execution", ErrorCode: "execution_error"},
+	}))
+	require.Equal(t, "cancelled", stream.getFailureTerminal().Code)
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"code":"cancelled"`)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"stop_reason":"parent_cancelled"`)
+	require.NotEmpty(t, base.events)
+}
+
+func TestWebVerifiedCompletedAnswerRejectsLateError(t *testing.T) {
+	streams := &capturingStreamManager{}
+	message := &types.Message{
+		ID: "m", SessionID: "s", Role: "assistant", IsCompleted: true,
+		ExecutionContext: types.MessageExecutionContext{KnowledgeEvidenceVerified: true},
+	}
+	h := NewAgentStreamHandler(
+		context.Background(), "s", "m", "r", 1, time.Now(), message, streams, nil, nil, nil, nil,
+	)
+	require.NoError(t, h.handleError(context.Background(), event.Event{
+		ID: "late-error", Type: event.EventError, SessionID: "s",
+		Data: event.ErrorData{Stage: "agent_execution", ErrorCode: "execution_error", Error: "late failure"},
+	}))
+	require.Empty(t, streams.events, "late error after verified success must not emit")
+	require.Nil(t, h.failureTerminal)
+	require.Nil(t, message.ExecutionContext.ExecutionTerminal)
 }
