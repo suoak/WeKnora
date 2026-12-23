@@ -26,12 +26,24 @@ func (g *pgRepository) portalOrderedKeywordSQL(
 	vars := append([]any(nil), proof.Vars...)
 	vars = append(vars, params.Query)
 	where := fmt.Sprintf("content ||| $%d", len(vars))
-	if !access.WebTextReadPresent(ctx) {
+	useScopedIDs := !access.WebTextReadPresent(ctx)
+	if !useScopedIDs {
+		_, _, _, publication, err := types.ParsedPublicationReadTarget(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		useScopedIDs = publication
+	}
+	if useScopedIDs {
 		var err error
 		where, vars, err = g.lexicalSearchScope(ctx, where, vars, params)
 		if err != nil {
 			return "", nil, err
 		}
+	} else {
+		// Keep coarse KB/document selectors within the materialized lexical
+		// relation. They never replace the full proof or impose a result limit.
+		where, vars = lexicalCandidateScope(where, vars, params)
 	}
 	cte := "WITH lexical AS MATERIALIZED (SELECT id,knowledge_base_id,paradedb.score(id) AS score " +
 		"FROM embeddings WHERE " + where + " ORDER BY score DESC,id) "

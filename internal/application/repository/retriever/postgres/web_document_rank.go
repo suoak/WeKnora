@@ -171,14 +171,17 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 			outer := q.Session(&gorm.Session{DryRun: true}).Table("embeddings").
 				Joins("JOIN web_lexical ON web_lexical.id=embeddings.id").Find(&rows).Statement
 			vars := append([]any{}, outer.Vars...)
-			vars = append(vars, p.Query)
+			vars = append(vars, d.ID, p.Query)
 			// Keep authorization outside ParadeDB custom scans. No chunk/corpus
 			// LIMIT precedes the document aggregation and live SQL predicates.
 			// Carry only lexical identities/scores across the materialization;
 			// canonical/source predicates still inspect the current complete row.
 			sql := "WITH web_lexical AS MATERIALIZED (SELECT id,paradedb.score(id) AS rank_score " +
-				"FROM embeddings WHERE content ||| $" + strconv.Itoa(len(vars)) + ") " + outer.SQL.String()
-			if err := g.db.WithContext(read).Raw("?", clause.Expr{SQL: sql, Vars: vars}).Scan(&rows).Error; err != nil {
+				"FROM embeddings WHERE knowledge_base_id=$" + strconv.Itoa(len(vars)-1) +
+				" AND content ||| $" + strconv.Itoa(len(vars)) + ") " + outer.SQL.String()
+			if err := portalKeywordQuerySession(g.db.WithContext(read), func(tx *gorm.DB) error {
+				return tx.Raw("?", clause.Expr{SQL: sql, Vars: vars}).Scan(&rows).Error
+			}); err != nil {
 				return err
 			}
 		} else if err := q.Find(&rows).Error; err != nil {

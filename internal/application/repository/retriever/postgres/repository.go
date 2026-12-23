@@ -838,8 +838,15 @@ func (g *pgRepository) vectorRetrieve(
 		return tx.Raw(querySQL, allVars...).Scan(&embeddingDBList).Error
 	}
 	var err error
+	protectedVectorSession := portalVectorQuerySession
+	if access.WebTextReadPresent(ctx) {
+		// The new bounded Web document reads carry correlated live proofs.
+		// Avoid spending their short branch budget compiling those expressions;
+		// this transaction-local execution setting changes no predicate or limit.
+		protectedVectorSession = portalKeywordQuerySession
+	}
 	if _, protected := access.PortalRetrievalTenant(ctx); protected {
-		err = portalVectorQuerySession(g.db.WithContext(ctx), vectorQuery)
+		err = protectedVectorSession(g.db.WithContext(ctx), vectorQuery)
 	} else {
 		err = g.db.WithContext(ctx).Transaction(vectorQuery)
 	}
@@ -852,7 +859,7 @@ func (g *pgRepository) vectorRetrieve(
 			strings.Contains(err.Error(), "hnsw.iterative_scan")) {
 		logger.GetLogger(ctx).Warnf("[Postgres] Retrying vector query without HNSW GUC overrides: %v", err)
 		if _, protected := access.PortalRetrievalTenant(ctx); protected {
-			err = portalVectorQuerySession(g.db.WithContext(ctx), func(tx *gorm.DB) error {
+			err = protectedVectorSession(g.db.WithContext(ctx), func(tx *gorm.DB) error {
 				return tx.Raw(querySQL, allVars...).Scan(&embeddingDBList).Error
 			})
 		} else {
