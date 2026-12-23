@@ -836,12 +836,17 @@ func overlapProtectedSpans(text string) []span {
 		return base
 	}
 	fences := findFencedCodeSpans(text)
-	overlapsTopFence := func(s, e int) bool {
+	// Ignore inline matches that are already contained inside a top-level
+	// markdownFence span (e.g. a triple-backtick sample inside a 4-backtick
+	// block). Do NOT reject matches that merely overlap a later unclosed
+	// top-level fence: a mid-line ```go\n...\n``` causes findFencedCodeSpans
+	// to treat its closing ``` line as an unclosed opening fence.
+	containedInTopFence := func(s, e int) bool {
 		for _, fc := range fences {
-			if fc.start >= e {
+			if fc.start > s {
 				break
 			}
-			if s < fc.end && e > fc.start {
+			if s >= fc.start && e <= fc.end {
 				return true
 			}
 		}
@@ -849,7 +854,7 @@ func overlapProtectedSpans(text string) []span {
 	}
 	var added []span
 	for _, loc := range inlineFencedCodePattern.FindAllStringIndex(text, -1) {
-		if loc[1] > loc[0] && !overlapsTopFence(loc[0], loc[1]) {
+		if loc[1] > loc[0] && !containedInTopFence(loc[0], loc[1]) {
 			added = append(added, span{start: loc[0], end: loc[1]})
 		}
 	}
