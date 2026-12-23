@@ -197,7 +197,9 @@ func (p *PGPools) withBusinessTx(
 	conn, err := p.business.Conn(acquireCtx)
 	cancelAcquire()
 	if err != nil {
-		return classifyPGError(err)
+		// Pool saturation/acquire timeout is a local coordinator resource
+		// refusal, never a query timeout or unbounded queue.
+		return codeError(CodeCoordinatorUnavailable)
 	}
 	defer func() { _ = conn.Close() }()
 	return p.runBoundedTx(ctx, conn, deadline, queryID, fn)
@@ -222,7 +224,7 @@ func (p *PGPools) withMaintenanceTx(
 	conn, err := p.maintenance.Conn(acquireCtx)
 	cancelAcquire()
 	if err != nil {
-		return classifyPGError(err)
+		return codeError(CodeCoordinatorUnavailable)
 	}
 	defer func() { _ = conn.Close() }()
 	return p.runBoundedTx(ctx, conn, deadline, queryID, fn)

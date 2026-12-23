@@ -50,7 +50,7 @@ func (a *PGBeginAdmission) CleanupQueryLogs(
 	err := a.pools.withMaintenanceTx(ctx, deadline, "", func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 		var cutoff time.Time
 		if err := tx.QueryRowContext(txCtx, `
-SELECT date_trunc('second', clock_timestamp()) - make_interval(days => $1)`,
+SELECT date_trunc('second', clock_timestamp()) - ($1::int * INTERVAL '1 day')`,
 			retainDays).Scan(&cutoff); err != nil {
 			return classifyPGError(err)
 		}
@@ -112,6 +112,7 @@ LIMIT $2`, cutoff, batchLimit)
 			return classifyPGError(err)
 		}
 		var ids []string
+		var lastEnded time.Time
 		for rows.Next() {
 			var id string
 			var ended time.Time
@@ -120,6 +121,7 @@ LIMIT $2`, cutoff, batchLimit)
 				return classifyPGError(serr)
 			}
 			ids = append(ids, id)
+			lastEnded = ended
 		}
 		if rerr := rows.Err(); rerr != nil {
 			_ = rows.Close()
@@ -164,13 +166,7 @@ WHERE q.query_id::text IN (`+placeholders+`)
 			return classifyPGError(aerr)
 		}
 		lastID := ids[len(ids)-1]
-		var lastEnded time.Time
-		if qerr := tx.QueryRowContext(txCtx, `
-SELECT ended_at FROM business_data_query_logs WHERE query_id::text = $1`, lastID).
-			Scan(&lastEnded); qerr == nil {
-			// Row deleted; cursor is the last deleted row's query id.
-			cursorTime = sql.NullTime{Time: lastEnded, Valid: true}
-		}
+		cursorTime = sql.NullTime{Time: lastEnded, Valid: true}
 		cursorID = sql.NullString{String: lastID, Valid: true}
 		if _, uerr := tx.ExecContext(txCtx, `
 UPDATE business_data_cleanup_runs SET state = 'done', ended_at = clock_timestamp(),

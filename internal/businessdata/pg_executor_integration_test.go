@@ -548,9 +548,13 @@ func TestPG8ExecutorReceiptRequirement(t *testing.T) {
 // outcome returns a fixed CoordinatorUnavailable with no bytes even though the
 // atomic state may have committed.
 func TestPG8ExecutorCommitUncertainDiscardsBytes(t *testing.T) {
-	f, exec, _, _ := newPGExecutorFixture(t)
+	f, exec, sessProv, _ := newPGExecutorFixture(t)
 	ctx := context.Background()
-	f.pools.testAfterCommitBeforeAck = func() error { return os.ErrDeadlineExceeded }
+	// Arm the lost-ack fault only after admission/query, immediately before
+	// the terminal Finalize transaction.
+	sessProv.session.onQuery = func() {
+		f.pools.testAfterCommitBeforeAck = func() error { return os.ErrDeadlineExceeded }
+	}
 	req := pgExecRequest(t, f, "aaaaaaaa-1111-1111-1111-111111111121", "evt-exec-uncertain")
 	res, err := exec.Execute(ctx, req)
 	f.pools.testAfterCommitBeforeAck = nil
