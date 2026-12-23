@@ -25,6 +25,13 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		p.Limit > 128 || len(p.Excluded) > 1024 || p.Query == "" || len(p.Query) > 4096 || len(p.Embedding) > 4096 {
 		return nil, false, access.ErrDocumentFilterDenied
 	}
+	threshold := p.Threshold
+	if threshold == 0 {
+		threshold = (*types.RetrievalConfig)(nil).GetEffectiveVectorThreshold()
+	}
+	if math.IsNaN(threshold) || math.IsInf(threshold, 0) || threshold < 0 || threshold > 1 {
+		return nil, false, access.ErrDocumentFilterDenied
+	}
 	bindings, err := target.Bindings(ctx, g.db.Config)
 	if err != nil {
 		return nil, false, err
@@ -66,6 +73,10 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 				"(embeddings.is_enabled IS NULL OR embeddings.is_enabled=true)", d.ID).
 			Where(branches).
 			Where("NOT (" + types.GeneratedQuestionRowPredicate("embeddings") + ")")
+		if predicate := types.EvaluationCorpusSQL(g.db, "embeddings.knowledge_base_id", "?", "?"); predicate != "" {
+			tenant, kb := types.EvaluationCorpusAccess(read)
+			q = q.Where(predicate, kb, tenant)
+		}
 		if len(p.Excluded) > 0 {
 			q = q.Where("embeddings.knowledge_id NOT IN ?", p.Excluded)
 		}
@@ -114,6 +125,10 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 			types.CallerFromContext(read).UserID, types.CallerFromContext(read).UserID).
 		Where("NOT EXISTS(SELECT 1 FROM feishu_private_kbs p WHERE p.kb_id=k.knowledge_base_id AND p.owner_id<>?)",
 			types.CallerFromContext(read).UserID)
+	if predicate := types.EvaluationCorpusSQL(g.db, "k.knowledge_base_id", "?", "?"); predicate != "" {
+		tenant, kb := types.EvaluationCorpusAccess(read)
+		nameQuery = nameQuery.Where(predicate, kb, tenant)
+	}
 	if len(p.Excluded) > 0 {
 		nameQuery = nameQuery.Where("k.id NOT IN ?", p.Excluded)
 	}
@@ -206,6 +221,7 @@ func (g *pgRepository) RankWebDocuments(ctx context.Context, target *access.WebT
 		// Aggregate the complete authorized current relation, rather than a
 		// chunk TopK that can starve all but one many-chunk document.
 		q := base().Where("dimension=? AND embedding IS NOT NULL", len(p.Embedding)).
+			Where("embedding::halfvec("+dimension+") <=> ?::halfvec("+dimension+") <= ?", string(vector), 1-threshold).
 			Select("embeddings.*,1-(embedding::halfvec("+dimension+") <=> ?::halfvec("+
 				dimension+")) AS rank_score", string(vector))
 		if err := collect(g.db.WithContext(read).Table("(?) AS embeddings", q), false); err != nil {

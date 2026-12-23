@@ -30,6 +30,14 @@ func (a *webDocumentAdapters) rankedDocuments(ctx context.Context, union *access
 	alternatives := union.Alternatives()
 	assigned := &webRankAssignment{IDs: make([][]string, len(alternatives)), Scores: map[string]float64{}}
 	var notes []string
+	observed := map[string]bool{}
+	trace := func(stage string, err error) {
+		if !observed[stage] {
+			observed[stage] = true
+			observeWebSearchFailure(ctx, stage, err)
+		}
+	}
+alternativeLoop:
 	for _, target := range alternatives {
 		config, err := a.store.LoadWebRetrievalConfig(ctx, target)
 		if err != nil {
@@ -49,7 +57,8 @@ func (a *webDocumentAdapters) rankedDocuments(ctx context.Context, union *access
 		}
 		params := access.WebDocumentRankParams{
 			Query: query, Limit: webRankPageSize,
-			Keyword: config.IndexingStrategy.KeywordEnabled,
+			Keyword:   config.IndexingStrategy.KeywordEnabled,
+			Threshold: webVectorThreshold(ctx),
 		}
 		var modelProof func(context.Context) error
 		if config.IndexingStrategy.VectorEnabled {
@@ -67,17 +76,29 @@ func (a *webDocumentAdapters) rankedDocuments(ctx context.Context, union *access
 			if errors.Is(err, access.ErrWebDocumentIndexNotReady) {
 				notes = append(notes, "index_not_ready")
 			} else if errors.Is(err, access.ErrWebDocumentIndexIncomplete) {
+				trace("rank_index", err)
 				notes = append(notes, "body_unavailable")
 			} else if err != nil {
+				trace("rank_query", err)
 				return nil, notes, true, err
 			}
 			fresh, err := a.store.LoadWebRetrievalConfig(access.WithoutPortalSnapshotReads(ctx), target)
 			if err != nil || !reflect.DeepEqual(config, fresh) {
-				return nil, notes, true, access.ErrForbidden
+				trace("rank_config", err)
+				notes = append(notes, "candidate_revalidation_failed")
+				assigned = &webRankAssignment{
+					IDs: make([][]string, len(alternatives)), Scores: map[string]float64{},
+				}
+				continue alternativeLoop
 			}
 			if modelProof != nil {
 				if err := modelProof(ctx); err != nil {
-					return nil, notes, true, err
+					trace("rank_model", err)
+					notes = append(notes, "candidate_revalidation_failed")
+					assigned = &webRankAssignment{
+						IDs: make([][]string, len(alternatives)), Scores: map[string]float64{},
+					}
+					continue alternativeLoop
 				}
 			}
 			candidateIDs := make([]string, 0, len(candidates))
@@ -92,9 +113,15 @@ func (a *webDocumentAdapters) rankedDocuments(ctx context.Context, union *access
 				for index, proof := range alternatives {
 					facts, err := a.store.LoadWebDocumentReadFactsBatch(ctx, proof, candidateIDs)
 					if err != nil {
+						trace("rank_facts", err)
 						continue
 					}
-					filters[index], _ = proof.FilterDocumentRankHints(ctx, candidateIDs, facts)
+					filters[index], err = proof.FilterDocumentRankHints(ctx, candidateIDs, facts)
+					if err != nil {
+						trace("rank_filter", err)
+					} else if len(filters[index]) == 0 {
+						trace("rank_filter_empty", access.ErrForbidden)
+					}
 				}
 			}
 			for _, candidate := range candidates {
@@ -111,6 +138,7 @@ func (a *webDocumentAdapters) rankedDocuments(ctx context.Context, union *access
 						continue
 					}
 					if _, _, err := a.document(ctx, proof, candidate.DocumentID); err != nil {
+						trace("rank_document", err)
 						continue
 					}
 					assigned.IDs[index] = append(assigned.IDs[index], candidate.DocumentID)

@@ -9,15 +9,16 @@ import (
 
 // ErrWebDocumentIndexIncomplete accompanies healthy metadata hints when one
 // native body-index channel failed or has an incompatible model dimension.
-var ErrWebDocumentIndexIncomplete = errors.New("Web document index is incomplete")
+var ErrWebDocumentIndexIncomplete = errors.New("web document index is incomplete")
 
 // ErrWebDocumentIndexNotReady is coverage status, not a retrieval failure.
-var ErrWebDocumentIndexNotReady = errors.New("Web document index is not ready")
+var ErrWebDocumentIndexNotReady = errors.New("web document index is not ready")
 
 // WebDocumentRankParams contains selection hints only, never document authority.
 type WebDocumentRankParams struct {
 	Query     string
 	Embedding []float32
+	Threshold float64
 	Keyword   bool
 	Limit     int
 	Excluded  []string

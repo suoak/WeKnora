@@ -178,6 +178,10 @@ func (a *webDocumentAdapters) resolve(
 func (a *webDocumentAdapters) searchAlternatives(ctx context.Context, alternatives []*access.WebTextTarget,
 	query string,
 ) ([]WebDocumentHit, []string, error) {
+	ctx, err := a.withVectorThreshold(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	union, err := access.NewWebTextTargetUnion(alternatives...)
 	if err != nil {
 		return nil, nil, err
@@ -293,12 +297,6 @@ func (a *webDocumentAdapters) targetDocuments(
 	ids, total, err := catalog.ListKnowledgePageIdentities(read, d.TenantID, d.ID,
 		&types.Pagination{Page: 1, PageSize: 256}, types.KnowledgeListFilter{})
 	return ids, total > int64(len(ids)), err
-}
-
-func (a *webDocumentAdapters) searchTarget(ctx context.Context, target *access.WebTextTarget,
-	query string,
-) ([]WebDocumentHit, []string, error) {
-	return a.searchAlternatives(ctx, []*access.WebTextTarget{target}, query)
 }
 
 func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *access.WebTextTarget,
@@ -417,6 +415,9 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			params := types.RetrieveParams{
 				Query: query, KnowledgeBaseIDs: []string{d.ID}, KnowledgeIDs: []string{id},
 				TopK: 4, RetrieverType: mode, Embedding: embedding, ExcludeGeneratedQuestionKBIDs: []string{d.ID},
+			}
+			if mode == types.VectorRetrieverType {
+				params.Threshold = webVectorThreshold(ctx)
 			}
 			if access.WebTextCanonicalBindingRequired(read) {
 				if retriever.NativeWebCanonicalEngine(engine) == nil {

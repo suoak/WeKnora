@@ -69,6 +69,10 @@ func (r *EnterpriseAccessRepository) ListWebSharedCandidates(ctx context.Context
 		Where("author.role IN ('owner','admin') OR (author.role='contributor' AND b.creator_id=author.user_id)").
 		Where("s.permission IN ('viewer','editor','admin') AND dst.role IN ('viewer','editor','admin')").
 		Where("NOT EXISTS(SELECT 1 FROM feishu_private_kbs p WHERE p.kb_id=b.id AND p.owner_id<>?)", ws.Caller().UserID)
+	if predicate := types.EvaluationCorpusSQL(r.db, "b.id", "?", "?"); predicate != "" {
+		tenant, kb := types.EvaluationCorpusAccess(ctx)
+		q = q.Where(predicate, kb, tenant)
+	}
 	if requested != "" {
 		q = q.Where("b.id=?", requested)
 	}
