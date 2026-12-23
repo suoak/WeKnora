@@ -52,7 +52,10 @@ func (stubPersonalRetriever) EngineType() types.RetrieverEngineType {
 	return types.PostgresRetrieverEngineType
 }
 
-func (r stubPersonalRetriever) Retrieve(ctx context.Context, params types.RetrieveParams) ([]*types.RetrieveResult, error) {
+func (r stubPersonalRetriever) Retrieve(ctx context.Context,
+	params types.RetrieveParams) ([]*types.RetrieveResult,
+	error,
+) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -75,10 +78,11 @@ func newPersonalClientServer(t *testing.T) (*PersonalServer, *fixture.Fixture) {
 		Chunks:    repository.NewChunkRepository(f.DB),
 		Wiki:      &repository.PersonalWikiStore{DB: f.DB},
 	}
-	knowledge.Engine = func(_ context.Context, d access.PortalKBDescriptor) (access.DocumentRetriever, error) {
+	knowledge.Engine = func(_ context.Context, _ access.PortalKBDescriptor) (access.DocumentRetriever, error) {
 		return stubPersonalRetriever{rows: func(params types.RetrieveParams) ([]*types.RetrieveResult, error) {
 			var chunks []*types.Chunk
-			if err := f.DB.Where("knowledge_base_id IN ? AND is_enabled = true", params.KnowledgeBaseIDs).Find(&chunks).Error; err != nil {
+			if err := f.DB.Where("knowledge_base_id IN ? AND is_enabled = true",
+				params.KnowledgeBaseIDs).Find(&chunks).Error; err != nil {
 				return nil, err
 			}
 			result := &types.RetrieveResult{
@@ -262,7 +266,10 @@ func (r *blockingPersonalRetriever) EngineType() types.RetrieverEngineType {
 	return types.PostgresRetrieverEngineType
 }
 
-func (r *blockingPersonalRetriever) Retrieve(ctx context.Context, _ types.RetrieveParams) ([]*types.RetrieveResult, error) {
+func (r *blockingPersonalRetriever) Retrieve(ctx context.Context,
+	_ types.RetrieveParams) ([]*types.RetrieveResult,
+	error,
+) {
 	r.once.Do(func() { close(r.started) })
 	<-ctx.Done()
 	select {
@@ -320,7 +327,7 @@ func TestPersonalMCPRealClientRequestDeadlineIsBounded(t *testing.T) {
 	c, err := client.NewStreamableHttpClient(httpServer.URL + personalPath)
 	require.NoError(t, err)
 	require.NoError(t, c.Start(context.Background()))
-	defer c.Close()
+	defer func() { require.NoError(t, c.Close()) }()
 	_, err = c.Initialize(context.Background(), mcp.InitializeRequest{
 		Params: mcp.InitializeParams{
 			ProtocolVersion: mcp.LATEST_PROTOCOL_VERSION,
@@ -343,7 +350,11 @@ func TestPersonalMCPRealClientRequestDeadlineIsBounded(t *testing.T) {
 		}},
 	})
 	elapsed := time.Since(begin)
-	require.Error(t, callErr, "a client deadline during a blocked retrieval must return an error, got result=%+v", result)
+	require.Error(t,
+		callErr,
+		"a client deadline during a blocked retrieval must return an error"+
+			", got result=%+v",
+		result)
 	require.NotEmpty(t, callErr.Error())
 	require.True(t, errors.Is(callErr, context.DeadlineExceeded) || errors.Is(callErr, context.Canceled) ||
 		strings.Contains(strings.ToLower(callErr.Error()), "deadline") ||
@@ -389,11 +400,30 @@ func TestWorkspaceMCPRealClientInitializeListAsk(t *testing.T) {
 			messages := &recordingAskMessageService{}
 			agent := &types.CustomAgent{
 				ID: "agent-1", TenantID: 1,
-				Config: types.CustomAgentConfig{AgentMode: mode.agentMode, KBSelectionMode: "selected", KnowledgeBases: []string{"kb-1"}},
+				Config: types.CustomAgentConfig{
+					AgentMode:       mode.agentMode,
+					KBSelectionMode: "selected",
+					KnowledgeBases:  []string{"kb-1"},
+				},
 			}
 			kbs := &stubKBService{kbs: map[string]*types.KnowledgeBase{"kb-1": {ID: "kb-1", TenantID: 1}}}
 			agents := &stubAgentService{agents: map[string]*types.CustomAgent{agent.ID: agent}}
-			srv := NewServer(kbs, nil, nil, nil, dispatchSessions, messages, agents, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+			srv := NewServer(kbs,
+				nil,
+				nil,
+				nil,
+				dispatchSessions,
+				messages,
+				agents,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil,
+				nil)
 			sessions := dispatchSessions
 			ep := askEndpoint("agent-1")
 			ginEngine := newGinMCPTestEngine(t, srv, ep)
@@ -404,7 +434,7 @@ func TestWorkspaceMCPRealClientInitializeListAsk(t *testing.T) {
 				transport.WithHTTPHeaders(map[string]string{"Authorization": "Bearer synthetic-endpoint-token"}))
 			require.NoError(t, err)
 			require.NoError(t, c.Start(context.Background()))
-			defer c.Close()
+			defer func() { require.NoError(t, c.Close()) }()
 			init, err := c.Initialize(context.Background(), mcp.InitializeRequest{
 				Params: mcp.InitializeParams{
 					ProtocolVersion: mcp.LATEST_PROTOCOL_VERSION,

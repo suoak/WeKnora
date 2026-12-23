@@ -3,19 +3,24 @@ package agent
 import (
 	"context"
 	"fmt"
+	"testing"
+	"time"
+
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/models/chat"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/stretchr/testify/require"
-	"testing"
-	"time"
 )
 
 // Model the actual guarded-chat cancellation contract: it closes its output
 // channel on ctx.Done without inventing a provider error chunk.
 type reviewClosingChat struct{ *mockChat }
 
-func (m *reviewClosingChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *reviewClosingChat) ChatStream(
+	ctx context.Context,
+	_ []chat.Message,
+	_ *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	ch := make(chan types.StreamResponse)
 	go func() {
 		defer close(ch)
@@ -82,7 +87,12 @@ func TestReviewNewKBNamespaceMustResetLoopStreak(t *testing.T) {
 		row["knowledge_base_id"] = fmt.Sprintf("kb-%d", i)
 		p.observe([]types.ToolCall{call}, now)
 	}
-	t.Logf("seen=%d identical=%d cyclic=%d noEvidence=%d reason=%s", p.seenCount, p.identical, p.cyclic, p.noEvidence, p.stopReasonAt(now))
+	t.Logf("seen=%d identical=%d cyclic=%d noEvidence=%d reason=%s",
+		p.seenCount,
+		p.identical,
+		p.cyclic,
+		p.noEvidence,
+		p.stopReasonAt(now))
 	require.Equal(t, 6, p.seenCount, "every authorized KB namespace supplied new evidence")
 	require.False(t, p.exhausted(now), "new namespaced evidence must clear the no-progress streak")
 }

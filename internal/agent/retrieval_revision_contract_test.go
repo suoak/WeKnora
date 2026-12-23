@@ -16,7 +16,11 @@ import (
 // partial answer, and finally waits for cancellation (closing the channel).
 type revisionEarlyTerminalChat struct{ *mockChat }
 
-func (m *revisionEarlyTerminalChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *revisionEarlyTerminalChat) ChatStream(
+	ctx context.Context,
+	_ []chat.Message,
+	_ *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	ch := make(chan types.StreamResponse)
 	go func() {
 		defer close(ch)
@@ -71,10 +75,17 @@ func TestRevisionDistinctEmptyDocumentHeadersAreVisibleProgress(t *testing.T) {
 	var last string
 	for i := 0; i < 8; i++ {
 		id := fmt.Sprintf("doc-%d", i)
-		call := types.ToolCall{Name: "read_document", Args: map[string]any{"id": id}, Result: &types.ToolResult{Success: true, Data: map[string]any{
-			"display_type": "knowledge_chunks_list", "knowledge_id": id, "knowledge_title": id,
-			"document": map[string]any{"knowledge_id": id, "title": id}, "chunks": []map[string]any{},
-		}}}
+		call := types.ToolCall{
+			Name: "read_document",
+			Args: map[string]any{"id": id},
+			Result: &types.ToolResult{
+				Success: true,
+				Data: map[string]any{
+					"display_type": "knowledge_chunks_list", "knowledge_id": id, "knowledge_title": id,
+					"document": map[string]any{"knowledge_id": id, "title": id}, "chunks": []map[string]any{},
+				},
+			},
+		}
 		view := e.modelContext.ModelToolResultForTool(call.Name, call.Result)
 		require.NotEqual(t, last, view)
 		last = view

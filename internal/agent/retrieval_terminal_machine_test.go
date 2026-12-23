@@ -35,7 +35,11 @@ func (c *assemblerChat) Chat(context.Context, []chat.Message, *chat.ChatOptions)
 	return nil, errors.New("not implemented")
 }
 
-func (c *assemblerChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (c *assemblerChat) ChatStream(ctx context.Context,
+	_ []chat.Message,
+	_ *chat.ChatOptions) (<-chan types.StreamResponse,
+	error,
+) {
 	providerCtx, cancelProvider := context.WithCancel(ctx)
 	inner := make(chan types.StreamResponse)
 	go func() {
@@ -80,7 +84,11 @@ func (c *controlledChat) Chat(context.Context, []chat.Message, *chat.ChatOptions
 	return nil, errors.New("not implemented")
 }
 
-func (c *controlledChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (c *controlledChat) ChatStream(ctx context.Context,
+	_ []chat.Message,
+	_ *chat.ChatOptions) (<-chan types.StreamResponse,
+	error,
+) {
 	ch := make(chan types.StreamResponse)
 	go func() {
 		defer close(ch)
@@ -106,24 +114,171 @@ func TestStreamTerminalStateMachineTransitions(t *testing.T) {
 		chunk types.StreamResponse
 		want  streamTerminalState
 	}{
-		{"thinking content stays open", streamStateOpen, types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: "think"}, streamStateOpen},
-		{"thinking done stays open", streamStateOpen, types.StreamResponse{ResponseType: types.ResponseTypeThinking, Done: true}, streamStateOpen},
-		{"tool call stays open", streamStateOpen, types.StreamResponse{ResponseType: types.ResponseTypeToolCall}, streamStateOpen},
-		{"answer sender completes open", streamStateOpen, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true}, streamStateCompleted},
+		{
+			"thinking content stays open",
+			streamStateOpen,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeThinking,
+				Content:      "think",
+			},
+			streamStateOpen,
+		},
+
+		{
+			"thinking done stays open",
+			streamStateOpen,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeThinking,
+				Done:         true,
+			},
+			streamStateOpen,
+		},
+
+		{
+			"tool call stays open",
+			streamStateOpen,
+			types.StreamResponse{ResponseType: types.ResponseTypeToolCall},
+			streamStateOpen,
+		},
+
+		{
+			"answer sender completes open",
+			streamStateOpen,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Done:         true,
+			},
+			streamStateCompleted,
+		},
+
 		{"legacy zero-type answer completes", streamStateOpen, types.StreamResponse{Done: true}, streamStateCompleted},
-		{"ollama empty finish reason completes", streamStateOpen, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: ""}, streamStateCompleted},
-		{"trailing empty usage answer keeps completed", streamStateCompleted, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: false, Usage: &types.TokenUsage{TotalTokens: 3}}, streamStateCompleted},
-		{"trailing empty done answer keeps completed", streamStateCompleted, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true}, streamStateCompleted},
-		{"new answer content reopens completed", streamStateCompleted, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "more"}, streamStateOpen},
-		{"new tool calls reopen completed", streamStateCompleted, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, ToolCalls: []types.LLMToolCall{{ID: "x"}}}, streamStateOpen},
-		{"empty thinking done keeps completed", streamStateCompleted, types.StreamResponse{ResponseType: types.ResponseTypeThinking, Done: true}, streamStateCompleted},
-		{"thinking content reopens completed", streamStateCompleted, types.StreamResponse{ResponseType: types.ResponseTypeThinking, Content: "late thought"}, streamStateOpen},
-		{"tool notification reopens completed", streamStateCompleted, types.StreamResponse{ResponseType: types.ResponseTypeToolCall}, streamStateOpen},
-		{"incomplete answer is incomplete", streamStateOpen, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: types.FinishReasonIncomplete}, streamStateIncomplete},
-		{"incomplete is irreversible", streamStateIncomplete, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "stop"}, streamStateIncomplete},
-		{"error is absorbing for answers", streamStateError, types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Done: true}, streamStateError},
-		{"error is absorbing for thinking", streamStateError, types.StreamResponse{ResponseType: types.ResponseTypeThinking, Done: true}, streamStateError},
-		{"open incomplete stays incomplete", streamStateIncomplete, types.StreamResponse{ResponseType: types.ResponseTypeToolCall}, streamStateIncomplete},
+		{
+			"ollama empty finish reason completes",
+			streamStateOpen,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Done:         true,
+				FinishReason: "",
+			},
+			streamStateCompleted,
+		},
+
+		{
+			"trailing empty usage answer keeps completed",
+			streamStateCompleted,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Done:         false,
+				Usage:        &types.TokenUsage{TotalTokens: 3},
+			},
+			streamStateCompleted,
+		},
+
+		{
+			"trailing empty done answer keeps completed",
+			streamStateCompleted,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Done:         true,
+			},
+			streamStateCompleted,
+		},
+
+		{
+			"new answer content reopens completed",
+			streamStateCompleted,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Content:      "more",
+			},
+			streamStateOpen,
+		},
+
+		{
+			"new tool calls reopen completed",
+			streamStateCompleted,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				ToolCalls:    []types.LLMToolCall{{ID: "x"}},
+			},
+			streamStateOpen,
+		},
+
+		{
+			"empty thinking done keeps completed",
+			streamStateCompleted,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeThinking,
+				Done:         true,
+			},
+			streamStateCompleted,
+		},
+
+		{
+			"thinking content reopens completed",
+			streamStateCompleted,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeThinking,
+				Content:      "late thought",
+			},
+			streamStateOpen,
+		},
+
+		{
+			"tool notification reopens completed",
+			streamStateCompleted,
+			types.StreamResponse{ResponseType: types.ResponseTypeToolCall},
+			streamStateOpen,
+		},
+
+		{
+			"incomplete answer is incomplete",
+			streamStateOpen,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Done:         true,
+				FinishReason: types.FinishReasonIncomplete,
+			},
+			streamStateIncomplete,
+		},
+
+		{
+			"incomplete is irreversible",
+			streamStateIncomplete,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Done:         true,
+				FinishReason: "stop",
+			},
+			streamStateIncomplete,
+		},
+
+		{
+			"error is absorbing for answers",
+			streamStateError,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeAnswer,
+				Done:         true,
+			},
+			streamStateError,
+		},
+
+		{
+			"error is absorbing for thinking",
+			streamStateError,
+			types.StreamResponse{
+				ResponseType: types.ResponseTypeThinking,
+				Done:         true,
+			},
+			streamStateError,
+		},
+
+		{
+			"open incomplete stays incomplete",
+			streamStateIncomplete,
+			types.StreamResponse{ResponseType: types.ResponseTypeToolCall},
+			streamStateIncomplete,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			chunk := tc.chunk
@@ -140,7 +295,14 @@ func TestStreamAssemblerThinkingToolCallTrailingPhaseCloseCompletes(t *testing.T
 	ch := make(chan types.StreamResponse, 16)
 	assembler.Process(ch, api.Delta{Reasoning: "plan"})
 	assembler.Process(ch, api.Delta{
-		ToolCalls:    []api.ToolCallDelta{{Index: 0, ID: "call-1", Type: "function", Name: "list_documents", Arguments: `{"knowledge_base_id":"kb-1"}`}},
+		ToolCalls: []api.ToolCallDelta{{
+			Index:     0,
+			ID:        "call-1",
+			Type:      "function",
+			Name:      "list_documents",
+			Arguments: `{"knowledge_base_id":"kb-1"}`,
+		}},
+
 		FinishReason: "tool_calls",
 	})
 	assembler.End(ch)
@@ -154,7 +316,8 @@ func TestStreamAssemblerThinkingToolCallTrailingPhaseCloseCompletes(t *testing.T
 	// empty thinking phase close, then the End chunk.
 	sawTerminal, sawTrailingThinking, sawEnd := false, false, false
 	for _, chunk := range chunks {
-		if chunk.ResponseType == types.ResponseTypeAnswer && chunk.Done && len(chunk.ToolCalls) > 0 && chunk.FinishReason == "tool_calls" {
+		if chunk.ResponseType == types.ResponseTypeAnswer && chunk.Done &&
+			len(chunk.ToolCalls) > 0 && chunk.FinishReason == "tool_calls" {
 			if sawTerminal {
 				sawEnd = true
 			} else {
@@ -162,7 +325,8 @@ func TestStreamAssemblerThinkingToolCallTrailingPhaseCloseCompletes(t *testing.T
 			}
 			continue
 		}
-		if sawTerminal && !sawEnd && chunk.ResponseType == types.ResponseTypeThinking && chunk.Done && chunk.Content == "" {
+		if sawTerminal && !sawEnd && chunk.ResponseType == types.ResponseTypeThinking &&
+			chunk.Done && chunk.Content == "" {
 			sawTrailingThinking = true
 		}
 	}
@@ -222,7 +386,10 @@ func TestStreamAssemblerReasoningPartialAnswerDeadlineLeavesNoComplete(t *testin
 
 func TestStreamAssemblerReasoningPartialAnswerCancelLeavesNoComplete(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	model := &assemblerChat{build: func(providerCtx context.Context, asm *api.StreamAssembler, ch chan<- types.StreamResponse) {
+	model := &assemblerChat{build: func(providerCtx context.Context,
+		asm *api.StreamAssembler,
+		ch chan<- types.StreamResponse,
+	) {
 		asm.Process(ch, api.Delta{Reasoning: "reasoning step"})
 		asm.Process(ch, api.Delta{Content: "unfinished answer"})
 		<-providerCtx.Done()
@@ -280,7 +447,12 @@ func TestStreamAssemblerReasoningPartialAnswerCancelLeavesNoComplete(t *testing.
 func TestStreamCompletedAfterDeadlineIsStillValidAnswer(t *testing.T) {
 	model := &controlledChat{
 		chunks: []types.StreamResponse{
-			{ResponseType: types.ResponseTypeAnswer, Content: "complete natural answer", Done: true, FinishReason: "stop"},
+			{
+				ResponseType: types.ResponseTypeAnswer,
+				Content:      "complete natural answer",
+				Done:         true,
+				FinishReason: "stop",
+			},
 		},
 	}
 	engine := newTestEngine(t, model)
@@ -329,10 +501,14 @@ func TestStreamCompletedAnswerThenNewPayloadCanceledIsNotComplete(t *testing.T) 
 
 func TestStreamCompletedAnswerThenErrorFrameRetainsErrorUsage(t *testing.T) {
 	errorChunks := []types.StreamResponse{
-		{ResponseType: types.ResponseTypeAnswer, Content: "partial", Done: true, FinishReason: "stop",
-			Usage: &types.TokenUsage{TotalTokens: 7}},
-		{ResponseType: types.ResponseTypeError, Content: "transport lost", Done: true,
-			Usage: &types.TokenUsage{TotalTokens: 9}},
+		{
+			ResponseType: types.ResponseTypeAnswer, Content: "partial", Done: true, FinishReason: "stop",
+			Usage: &types.TokenUsage{TotalTokens: 7},
+		},
+		{
+			ResponseType: types.ResponseTypeError, Content: "transport lost", Done: true,
+			Usage: &types.TokenUsage{TotalTokens: 9},
+		},
 	}
 	model := &mockChat{responses: []mockResponse{{chunks: errorChunks}, {chunks: errorChunks}}}
 	engine := newTestEngine(t, model)
@@ -362,8 +538,10 @@ func TestStreamCompletedAnswerThenErrorFrameRetainsErrorUsage(t *testing.T) {
 func TestStreamOllamaEmptyFinishReasonDoneCompletes(t *testing.T) {
 	model := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{
 		{ResponseType: types.ResponseTypeAnswer, Content: "ollama answer", Done: false},
-		{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "",
-			Usage: &types.TokenUsage{TotalTokens: 4}},
+		{
+			ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "",
+			Usage: &types.TokenUsage{TotalTokens: 4},
+		},
 	}}}}
 	engine := newTestEngine(t, model)
 	state := &types.AgentState{}
@@ -374,7 +552,13 @@ func TestStreamOllamaEmptyFinishReasonDoneCompletes(t *testing.T) {
 		}
 		return nil
 	})
-	require.NoError(t, engine.streamFinalAnswerWithPrompt(context.Background(), "q", state, "s", emptyMessages(), "final"))
+	require.NoError(t,
+		engine.streamFinalAnswerWithPrompt(context.Background(),
+			"q",
+			state,
+			"s",
+			emptyMessages(),
+			"final"))
 	require.Equal(t, "ollama answer", state.FinalAnswer)
 	require.Equal(t, 4, state.TurnUsage.TotalTokens)
 	require.Equal(t, 1, doneCount)
@@ -409,7 +593,11 @@ func (c *delayedChat) Chat(context.Context, []chat.Message, *chat.ChatOptions) (
 	return nil, errors.New("not implemented")
 }
 
-func (c *delayedChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (c *delayedChat) ChatStream(ctx context.Context,
+	messages []chat.Message,
+	opts *chat.ChatOptions) (<-chan types.StreamResponse,
+	error,
+) {
 	c.mu.Lock()
 	call := c.calls
 	c.calls++
@@ -432,7 +620,7 @@ func retrievalEngineWithModels(t *testing.T, model chat.Chat) (*AgentEngine, *vi
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 200 * time.Millisecond, synthesis: 2 * time.Second, overall: 10 * time.Second,
 	}
-	engine.toolRegistry.RegisterTool(newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	engine.toolRegistry.RegisterTool(newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{"results": []map[string]any{{
 			"chunk_id": "c-1", "knowledge_id": "d1", "content": "evidence",
 		}}}
@@ -615,7 +803,15 @@ func emptyReadDocumentCall(kbID, docID, title string, query string, offset int) 
 		data["offset"] = offset
 	}
 	args := map[string]any{"id": docID, "query": query, "offset": offset}
-	return types.ToolCall{Name: "read_document", Args: args, Result: &types.ToolResult{Success: true, Output: "empty", Data: data}}
+	return types.ToolCall{
+		Name: "read_document",
+		Args: args,
+		Result: &types.ToolResult{
+			Success: true,
+			Output:  "empty",
+			Data:    data,
+		},
+	}
 }
 
 func TestRevisionEmptyDocumentQueryAndOffsetChurnIsNotProgress(t *testing.T) {
@@ -631,7 +827,10 @@ func TestRevisionEmptyDocumentQueryAndOffsetChurnIsNotProgress(t *testing.T) {
 			require.False(t, p.exhausted(now), "round %d must not be counted as new evidence", i+1)
 		}
 	}
-	require.True(t, p.exhausted(now), "repeated same header with changing query/offset must still reach the no-progress stop")
+	require.True(t,
+		p.exhausted(now),
+		"repeated same header with changing query/offset must still reach "+
+			"the no-progress stop")
 	require.Equal(t, retrievalStopNoProgress, p.stopReasonAt(now))
 	require.Equal(t, 1, p.seenCount)
 	require.Equal(t, 0, p.noEvidence-maxCyclicRetrievalRounds, "progress never reset the no-evidence streak")
@@ -733,49 +932,6 @@ func TestStreamCompletedThenNewPayloadSilentCloseIsNotComplete(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), types.StreamEndedEarlyError)
 	require.Empty(t, state.FinalAnswer)
-}
-
-// SearchKnowledgeTool spawns one goroutine per embedding-model group, so
-// completion order across groups is nondeterministic. Hold the second group
-// until the first finished and recorded its evidence to prove one group cannot
-// erase the other's observed progress.
-type groupBarrierSearchKB struct {
-	*crossSpaceKBService
-	firstGroupStarted chan struct{}
-	secondGroupDone   chan struct{}
-	firstGroupDone    chan struct{}
-	slowDone          chan struct{}
-}
-
-func (s *groupBarrierSearchKB) HybridSearch(ctx context.Context, id string, params types.SearchParams) ([]*types.SearchResult, error) {
-	rows, err := s.crossSpaceKBService.HybridSearch(ctx, id, params)
-	if id == "kb-a" {
-		select {
-		case <-s.firstGroupStarted:
-		default:
-			close(s.firstGroupStarted)
-			go func() {
-				<-s.secondGroupDone
-				close(s.firstGroupDone)
-				<-s.slowDone
-			}()
-		}
-		<-s.firstGroupDone
-		return rows, err
-	}
-	if id == "kb-b" {
-		<-s.firstGroupStarted
-		// Let the first group finish recording its rows before returning the
-		// second group (simulating the production race).
-		close(s.secondGroupDone)
-		<-s.firstGroupDone
-		return rows, err
-	}
-	if id == "kb-c" {
-		<-s.firstGroupStarted
-		close(s.slowDone)
-	}
-	return rows, err
 }
 
 func TestSearchKnowledgeConcurrentGroupsWithSlowAndFastCompletes(t *testing.T) {

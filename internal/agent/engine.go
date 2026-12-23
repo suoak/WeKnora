@@ -659,7 +659,10 @@ var errSynthesisAlreadyAttempted = errors.New("forced synthesis was already atte
 // admitSynthesis is the sole admission point for error recovery, retrieval
 // boundaries and max_iterations. An attempt is consumed even when its stream
 // fails: retrying a possibly billed synthesis is not a new budget phase.
-func (t *turnExecution) admitSynthesis(ctx context.Context, now time.Time) (context.Context, context.CancelFunc, error) {
+func (t *turnExecution) admitSynthesis(
+	ctx context.Context,
+	now time.Time,
+) (context.Context, context.CancelFunc, error) {
 	if err := t.parentErr(); err != nil {
 		return nil, nil, err
 	}
@@ -877,7 +880,14 @@ func (e *AgentEngine) synthesizeRetrievalAnswer(
 		return nil
 	}
 	if executionFromContext(ctx) == nil {
-		ctx = context.WithValue(ctx, turnExecutionKey{}, &turnExecution{parent: ctx, state: state, retrieval: &guards.retrieval})
+		ctx = context.WithValue(
+			ctx,
+			turnExecutionKey{},
+			&turnExecution{
+				parent:    ctx,
+				state:     state,
+				retrieval: &guards.retrieval,
+			})
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1132,8 +1142,10 @@ func (e *AgentEngine) runReActIteration(
 		logger.Warnf(ctx, "[Agent][Round-%d] Parent context cancelled during LLM call; preserving partial step",
 			round)
 		for _, tc := range response.ToolCalls {
-			step.ToolCalls = append(step.ToolCalls, types.ToolCall{ID: tc.ID, Name: tc.Function.Name,
-				Result: &types.ToolResult{Success: false, Error: err.Error()}})
+			step.ToolCalls = append(step.ToolCalls, types.ToolCall{
+				ID: tc.ID, Name: tc.Function.Name,
+				Result: &types.ToolResult{Success: false, Error: err.Error()},
+			})
 		}
 		state.RoundSteps = append(state.RoundSteps, step)
 		return iterOutcomeBreak, err

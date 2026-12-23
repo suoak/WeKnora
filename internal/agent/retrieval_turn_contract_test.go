@@ -33,9 +33,16 @@ func TestTurnRegressionParentCancelDuringForcedSynthesisMustNotComplete(t *testi
 		}
 		return nil
 	})
-	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error { complete++; return nil })
+	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error { complete++; return nil })
 	s, err := e.executeLoop(parent, &types.AgentState{}, "q", emptyMessages(), nil, "s", "m")
-	t.Logf("parent=%v err=%v IsComplete=%v final=%q done=%d settlement=%d calls=%d", parent.Err(), err, s.IsComplete, s.FinalAnswer, done, complete, inner.callCount)
+	t.Logf("parent=%v err=%v IsComplete=%v final=%q done=%d settlement=%d calls=%d",
+		parent.Err(),
+		err,
+		s.IsComplete,
+		s.FinalAnswer,
+		done,
+		complete,
+		inner.callCount)
 	require.ErrorIs(t, err, context.Canceled)
 	require.False(t, s.IsComplete)
 	require.Empty(t, s.FinalAnswer)
@@ -44,7 +51,12 @@ func TestTurnRegressionParentCancelDuringForcedSynthesisMustNotComplete(t *testi
 }
 
 func TestTurnRegressionErrorFrameUsageSettlesNormalTurn(t *testing.T) {
-	m := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{{ResponseType: types.ResponseTypeError, Content: "nonretryable rejected", Done: true, Usage: &types.TokenUsage{TotalTokens: 9}}}}}}
+	m := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{{
+		ResponseType: types.ResponseTypeError,
+		Content:      "nonretryable rejected",
+		Done:         true,
+		Usage:        &types.TokenUsage{TotalTokens: 9},
+	}}}}}
 	e := newTestEngine(t, m)
 	state := &types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 5}}
 	var settled *types.TokenUsage
@@ -64,7 +76,11 @@ type turnRegressionFallbackChat struct {
 	calls, forced int
 }
 
-func (m *turnRegressionFallbackChat) ChatStream(ctx context.Context, msgs []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *turnRegressionFallbackChat) ChatStream(ctx context.Context,
+	msgs []chat.Message,
+	opts *chat.ChatOptions) (<-chan types.StreamResponse,
+	error,
+) {
 	n := m.calls
 	m.calls++
 	if opts != nil && opts.ToolChoice == "none" {
@@ -87,15 +103,27 @@ func (m *turnRegressionFallbackChat) ChatStream(ctx context.Context, msgs []chat
 		}()
 		return ch, nil
 	}
-	ch <- types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "second forced synthesis", Done: true, FinishReason: "stop"}
+	ch <- types.StreamResponse{
+		ResponseType: types.ResponseTypeAnswer,
+		Content:      "second forced synthesis",
+		Done:         true,
+		FinishReason: "stop",
+	}
 	close(ch)
 	return ch, nil
 }
+
 func TestTurnRegressionErrorRecoveryAndBudgetShareOneForcedSynthesis(t *testing.T) {
-	m := &turnRegressionFallbackChat{mockChat: &mockChat{responses: []mockResponse{retrievalToolResponse("c1", "search_knowledge", `{"query":"q"}`)}}}
+	m := &turnRegressionFallbackChat{mockChat: &mockChat{responses: []mockResponse{retrievalToolResponse("c1",
+		"search_knowledge",
+		`{"query":"q"}`)}}}
 	e, _ := retrievalEngineWithModels(t, m)
 	e.now = nil
-	e.retrievalBudgets = retrievalBudgets{retrieve: 100 * time.Millisecond, synthesis: 500 * time.Millisecond, overall: time.Second}
+	e.retrievalBudgets = retrievalBudgets{
+		retrieve:  100 * time.Millisecond,
+		synthesis: 500 * time.Millisecond,
+		overall:   time.Second,
+	}
 	s, err := e.executeLoop(context.Background(), &types.AgentState{}, "q", emptyMessages(), nil, "s", "m")
 	t.Logf("err=%v complete=%v final=%q physical=%d forced=%d", err, s.IsComplete, s.FinalAnswer, m.calls, m.forced)
 	require.LessOrEqual(t, m.forced, 1, "error fallback and budget synthesis must share the one-attempt guard")
@@ -116,7 +144,11 @@ func TestTurnPhysicalUsageAcrossEntrypoints(t *testing.T) {
 		return usageResponse(retrievalToolResponse("c1", "search_knowledge", `{"query":"q"}`), 2)
 	}
 	failure := func(text string, tokens int) mockResponse {
-		return mockResponse{chunks: []types.StreamResponse{{ResponseType: types.ResponseTypeError, Content: text, Usage: &types.TokenUsage{TotalTokens: tokens}}}}
+		return mockResponse{chunks: []types.StreamResponse{{
+			ResponseType: types.ResponseTypeError,
+			Content:      text,
+			Usage:        &types.TokenUsage{TotalTokens: tokens},
+		}}}
 	}
 	answer := func() mockResponse { return usageResponse(plainAnswerResponse("valid answer"), 11) }
 	for _, tc := range []struct {
@@ -128,16 +160,48 @@ func TestTurnPhysicalUsageAcrossEntrypoints(t *testing.T) {
 		{"natural", []mockResponse{answer()}, 5, 11, 0, false},
 		{"max_iterations", []mockResponse{tool(), answer()}, 1, 13, 1, false},
 		{"recovery", []mockResponse{tool(), failure("nonretryable rejected", 7), answer()}, 5, 20, 1, false},
-		{"failed_recovery", []mockResponse{tool(), failure("nonretryable rejected", 7), failure("rejected synthesis", 11)}, 5, 20, 1, true},
+		{
+			"failed_recovery",
+			[]mockResponse{
+				tool(),
+				failure("nonretryable rejected",
+					7),
+				failure("rejected synthesis",
+					11),
+			},
+			5,
+			20,
+			1,
+			true,
+		},
+
 		{"retry_then_success", []mockResponse{failure("server error 503", 7), answer()}, 5, 18, 0, false},
 		{"overflow_retry", []mockResponse{failure("maximum context length exceeded", 7), answer()}, 5, 18, 0, false},
-		{"retry_then_recovery", []mockResponse{tool(), failure("server error 503", 3), failure("nonretryable rejected", 7), answer()}, 5, 23, 1, false},
+		{
+			"retry_then_recovery",
+			[]mockResponse{
+				tool(),
+				failure("server error 503",
+					3),
+				failure("nonretryable rejected",
+					7),
+				answer(),
+			},
+			5,
+			23,
+			1,
+			false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := &mockChat{responses: tc.responses}
 			e, _ := retrievalEngineWithModels(t, m)
 			e.config.MaxIterations = tc.max
-			e.retrievalBudgets = retrievalBudgets{retrieve: 10 * time.Second, synthesis: time.Second, overall: 12 * time.Second}
+			e.retrievalBudgets = retrievalBudgets{
+				retrieve:  10 * time.Second,
+				synthesis: time.Second,
+				overall:   12 * time.Second,
+			}
 			done, settlements := 0, 0
 			var settled int
 			e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
@@ -151,7 +215,13 @@ func TestTurnPhysicalUsageAcrossEntrypoints(t *testing.T) {
 				settled = evt.Data.(event.AgentCompleteData).Usage.(*types.TokenUsage).TotalTokens
 				return nil
 			})
-			s, err := e.executeLoop(context.Background(), &types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 5}}, "q", emptyMessages(), nil, "s", "m")
+			s, err := e.executeLoop(context.Background(),
+				&types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 5}},
+				"q",
+				emptyMessages(),
+				nil,
+				"s",
+				"m")
 			if tc.failed {
 				require.Error(t, err)
 				require.False(t, s.IsComplete)
@@ -178,7 +248,13 @@ func TestTurnPhysicalUsageAcrossEntrypoints(t *testing.T) {
 
 func TestTurnUsageCumulativeFramesSettleOnlyLatest(t *testing.T) {
 	m := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{
-		{ResponseType: types.ResponseTypeAnswer, Content: "answer", Done: true, Usage: &types.TokenUsage{TotalTokens: 3}},
+		{
+			ResponseType: types.ResponseTypeAnswer,
+			Content:      "answer",
+			Done:         true,
+			Usage:        &types.TokenUsage{TotalTokens: 3},
+		},
+
 		{ResponseType: types.ResponseTypeAnswer, Usage: &types.TokenUsage{TotalTokens: 9}},
 	}}}}
 	e := newTestEngine(t, m)
@@ -213,7 +289,11 @@ type turnBoundaryChat struct {
 	before func(context.Context, int)
 }
 
-func (m *turnBoundaryChat) ChatStream(ctx context.Context, msgs []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *turnBoundaryChat) ChatStream(ctx context.Context,
+	msgs []chat.Message,
+	opts *chat.ChatOptions) (<-chan types.StreamResponse,
+	error,
+) {
 	if m.before != nil {
 		m.before(ctx, m.callCount)
 	}
@@ -221,9 +301,16 @@ func (m *turnBoundaryChat) ChatStream(ctx context.Context, msgs []chat.Message, 
 }
 
 func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
-	for _, entry := range []string{"max_iterations", "error_recovery", "repeat_budget", "mixed_max_iterations", "mixed_error_recovery"} {
+	for _, entry := range []string{
+		"max_iterations",
+		"error_recovery",
+		"repeat_budget",
+		"mixed_max_iterations",
+		"mixed_error_recovery",
+	} {
 		for _, ending := range []string{"cancel", "parent_deadline", "completed_stage_deadline"} {
-			if ending == "completed_stage_deadline" && (entry == "mixed_max_iterations" || entry == "mixed_error_recovery") {
+			if ending == "completed_stage_deadline" &&
+				(entry == "mixed_max_iterations" || entry == "mixed_error_recovery") {
 				continue
 			}
 			t.Run(entry+"/"+ending, func(t *testing.T) {
@@ -239,15 +326,24 @@ func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
 					toolName = "other_tool"
 				}
 				responses := []mockResponse{usageResponse(retrievalToolResponse("c1", toolName, `{"query":"q"}`), 2)}
-				max := 1
+				iterationLimit := 1
 				if entry == "error_recovery" || entry == "mixed_error_recovery" {
-					max = 10
-					responses = append(responses, mockResponse{chunks: []types.StreamResponse{{ResponseType: types.ResponseTypeError, Content: "nonretryable rejected", Usage: &types.TokenUsage{TotalTokens: 3}}}})
+					iterationLimit = 10
+					responses = append(responses,
+						mockResponse{chunks: []types.StreamResponse{{
+							ResponseType: types.ResponseTypeError,
+							Content:      "nonretryable rejected",
+							Usage:        &types.TokenUsage{TotalTokens: 3},
+						}}})
 				}
 				if entry == "repeat_budget" {
-					max = 10
+					iterationLimit = 10
 					for i := 1; i < 6; i++ {
-						responses = append(responses, usageResponse(retrievalToolResponse("repeat", toolName, `{"query":"q"}`), 2))
+						responses = append(responses,
+							usageResponse(retrievalToolResponse("repeat",
+								toolName,
+								`{"query":"q"}`),
+								2))
 					}
 				}
 				last := len(responses)
@@ -267,8 +363,12 @@ func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
 					}
 				}
 				e, _ := retrievalEngineWithModels(t, m)
-				e.config.MaxIterations = max
-				e.retrievalBudgets = retrievalBudgets{retrieve: time.Second, synthesis: 20 * time.Millisecond, overall: 2 * time.Second}
+				e.config.MaxIterations = iterationLimit
+				e.retrievalBudgets = retrievalBudgets{
+					retrieve:  time.Second,
+					synthesis: 20 * time.Millisecond,
+					overall:   2 * time.Second,
+				}
 				e.toolRegistry.RegisterTool(newCountingTool("other_tool"))
 				done, settled := 0, 0
 				e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
@@ -277,7 +377,13 @@ func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
 					}
 					return nil
 				})
-				e.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error { settled++; return nil })
+				e.eventBus.On(event.EventAgentComplete,
+					func(_ context.Context,
+						_ event.Event,
+					) error {
+						settled++
+						return nil
+					})
 				s, err := e.executeLoop(parent, &types.AgentState{}, "q", emptyMessages(), nil, "s", "m")
 				if ending == "completed_stage_deadline" {
 					require.NoError(t, err)
@@ -306,7 +412,11 @@ func TestTurnForcedEntrypointsAdjudicateOriginalParent(t *testing.T) {
 				if entry == "error_recovery" || entry == "mixed_error_recovery" {
 					expected += 3
 				}
-				require.Equal(t, expected, s.TurnUsage.TotalTokens, "completed physical call usage remains billable even after parent cancellation")
+				require.Equal(t,
+					expected,
+					s.TurnUsage.TotalTokens,
+					"completed physical call usage remains billable even after parent "+
+						"cancellation")
 			})
 		}
 	}

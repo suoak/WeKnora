@@ -780,7 +780,10 @@ func firstNonEmptyString(values ...string) string {
 // synthesisContext derives a bounded synthesis context from the still-valid
 // parent context. It never derives from a cancelled retrieval context and
 // never detaches from parent cancellation or authorization state.
-func (p *retrievalProgress) synthesisContext(parent context.Context, now time.Time) (context.Context, context.CancelFunc, bool) {
+func (p *retrievalProgress) synthesisContext(
+	parent context.Context,
+	now time.Time,
+) (context.Context, context.CancelFunc, bool) {
 	if parent == nil || parent.Err() != nil {
 		return nil, nil, false
 	}

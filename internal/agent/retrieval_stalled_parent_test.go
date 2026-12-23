@@ -44,7 +44,7 @@ func TestAdversarialParentCancelDuringStalledLengthFallbackMustNotComplete(t *te
 		}
 		return nil
 	})
-	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
+	e.eventBus.On(event.EventAgentComplete, func(_ context.Context, _ event.Event) error {
 		complete++
 		return nil
 	})
@@ -112,7 +112,11 @@ func TestAdversarialParentCancelDuringEmptyFallbackMustNotComplete(t *testing.T)
 	total := 1 + maxEmptyResponseRetries
 	responses := make([]mockResponse, total)
 	for i := range responses {
-		responses[i] = mockResponse{chunks: []types.StreamResponse{{ResponseType: types.ResponseTypeAnswer, Done: true, FinishReason: "stop"}}}
+		responses[i] = mockResponse{chunks: []types.StreamResponse{{
+			ResponseType: types.ResponseTypeAnswer,
+			Done:         true,
+			FinishReason: "stop",
+		}}}
 	}
 	inner := &mockChat{responses: responses}
 	model := &delayedChat{inner: inner, run: func(call int) {
@@ -149,7 +153,7 @@ func TestAdversarialParentCancelDuringContentFilterMustNotComplete(t *testing.T)
 	inner := &mockChat{responses: []mockResponse{{chunks: []types.StreamResponse{{
 		ResponseType: types.ResponseTypeAnswer, Content: "filtered", Done: true, FinishReason: "content_filter",
 	}}}}}
-	model := &delayedChat{inner: inner, run: func(call int) { cancel() }}
+	model := &delayedChat{inner: inner, run: func(_ int) { cancel() }}
 	e := newTestEngine(t, model, withMaxIterations(10))
 	done, complete := 0, 0
 	e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
@@ -180,7 +184,11 @@ type realRoundRaceChat struct {
 	calls, forced int
 }
 
-func (m *realRoundRaceChat) ChatStream(ctx context.Context, msgs []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *realRoundRaceChat) ChatStream(
+	ctx context.Context,
+	msgs []chat.Message,
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	n := m.calls
 	m.calls++
 	if opts != nil && opts.ToolChoice == "none" {
@@ -192,7 +200,13 @@ func (m *realRoundRaceChat) ChatStream(ctx context.Context, msgs []chat.Message,
 	ch := make(chan types.StreamResponse)
 	go func() {
 		defer close(ch)
-		ch <- types.StreamResponse{ResponseType: types.ResponseTypeAnswer, Content: "natural answer right before round deadline", Done: true, FinishReason: "stop", Usage: &types.TokenUsage{TotalTokens: 13}}
+		ch <- types.StreamResponse{
+			ResponseType: types.ResponseTypeAnswer,
+			Content:      "natural answer right before round deadline",
+			Done:         true,
+			FinishReason: "stop",
+			Usage:        &types.TokenUsage{TotalTokens: 13},
+		}
 		<-ctx.Done()
 	}()
 	return ch, nil
@@ -204,7 +218,11 @@ func TestAdversarialRoundDeadlineOnlyPreservesCompletedNaturalAnswer(t *testing.
 	}}}
 	e, _ := retrievalEngineWithModels(t, m)
 	e.now = nil
-	e.retrievalBudgets = retrievalBudgets{retrieve: 60 * time.Millisecond, synthesis: 500 * time.Millisecond, overall: time.Second}
+	e.retrievalBudgets = retrievalBudgets{
+		retrieve:  60 * time.Millisecond,
+		synthesis: 500 * time.Millisecond,
+		overall:   time.Second,
+	}
 	done, settled := 0, 0
 	var settledUsage int
 	e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {

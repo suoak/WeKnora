@@ -115,7 +115,11 @@ func TestRetrievalTwelveCallsNoticeDoesNotStopNewEvidence(t *testing.T) {
 	}, now, time.Time{})
 
 	for i := 0; i < 12; i++ {
-		progress.observe([]types.ToolCall{lmtChunkCall("search_knowledge", "kb-1", "doc-1", "c-"+string(rune('a'+i)))}, now)
+		progress.observe([]types.ToolCall{lmtChunkCall("search_knowledge",
+			"kb-1",
+			"doc-1",
+			"c-"+string(rune('a'+i)))},
+			now)
 	}
 	require.False(t, progress.exhausted(now), "12 calls alone must not stop retrieval")
 	notice := progress.takeNotice()
@@ -124,7 +128,11 @@ func TestRetrievalTwelveCallsNoticeDoesNotStopNewEvidence(t *testing.T) {
 
 	// A 13th call with new evidence still runs; the 24th call is the hard limit.
 	for i := 12; i < maxRetrievalToolCalls-1; i++ {
-		progress.observe([]types.ToolCall{lmtChunkCall("search_knowledge", "kb-1", "doc-1", "c-"+string(rune('a'+i)))}, now)
+		progress.observe([]types.ToolCall{lmtChunkCall("search_knowledge",
+			"kb-1",
+			"doc-1",
+			"c-"+string(rune('a'+i)))},
+			now)
 		require.False(t, progress.exhausted(now), "call %d is below the call limit", i+1)
 	}
 	progress.observe([]types.ToolCall{lmtChunkCall("search_knowledge", "kb-1", "doc-1", "c-final")}, now)
@@ -168,8 +176,10 @@ func TestRetrievalRepeatedBatchesFollowUpstreamThreeSixAndFourEight(t *testing.T
 	now := time.Unix(5000, 0)
 	t.Run("identical batches notify at 3 and stop at 6", func(t *testing.T) {
 		var progress retrievalProgress
-		call := types.ToolCall{Name: "search_knowledge", Args: map[string]any{"query": "q"},
-			Result: &types.ToolResult{Success: true, Output: "same output"}}
+		call := types.ToolCall{
+			Name: "search_knowledge", Args: map[string]any{"query": "q"},
+			Result: &types.ToolResult{Success: true, Output: "same output"},
+		}
 		for i := 1; i <= maxRepeatedRetrievalRounds; i++ {
 			progress.observe([]types.ToolCall{call}, now)
 			if i < repeatedRetrievalRoundNoticeAt {
@@ -187,10 +197,14 @@ func TestRetrievalRepeatedBatchesFollowUpstreamThreeSixAndFourEight(t *testing.T
 
 	t.Run("alternating calls notify at 4 repeated batches and stop at 8", func(t *testing.T) {
 		var progress retrievalProgress
-		a := types.ToolCall{Name: "search_knowledge", Args: map[string]any{"query": "a"},
-			Result: &types.ToolResult{Success: true, Output: "a"}}
-		b := types.ToolCall{Name: "search_knowledge", Args: map[string]any{"query": "b"},
-			Result: &types.ToolResult{Success: true, Output: "b"}}
+		a := types.ToolCall{
+			Name: "search_knowledge", Args: map[string]any{"query": "a"},
+			Result: &types.ToolResult{Success: true, Output: "a"},
+		}
+		b := types.ToolCall{
+			Name: "search_knowledge", Args: map[string]any{"query": "b"},
+			Result: &types.ToolResult{Success: true, Output: "b"},
+		}
 		var noticedAt int
 		// The first batch introduces the observations, so the repeated streak
 		// (upstream `repeated`) starts with the second batch, exactly as in
@@ -217,7 +231,12 @@ func TestRetrievalRepeatedBatchesFollowUpstreamThreeSixAndFourEight(t *testing.T
 func TestRetrievalRepeatingQueryOrOffsetWithoutNewEvidenceDoesNotEscape(t *testing.T) {
 	var progress retrievalProgress
 	now := time.Unix(6000, 0)
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "search_knowledge"}}}, now, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "search_knowledge"},
+	}},
+		now,
+		time.Time{})
 
 	// Changing query and offset changes the request, not the returned evidence.
 	// The first call establishes the evidence; eight no-new-evidence rounds
@@ -250,7 +269,12 @@ func TestRetrievalRepeatingQueryOrOffsetWithoutNewEvidenceDoesNotEscape(t *testi
 func TestRetrievalVisibleContentChangeIsProgress(t *testing.T) {
 	var progress retrievalProgress
 	now := time.Unix(7000, 0)
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "read_document"}}}, now, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "read_document"},
+	}},
+		now,
+		time.Time{})
 
 	for i := 0; i < maxCyclicRetrievalRounds+2; i++ {
 		call := lmtChunkCall("read_document", "kb-1", "doc-1", "chunk-same")
@@ -266,15 +290,22 @@ func TestRetrievalVisibleContentChangeIsProgress(t *testing.T) {
 func TestRetrievalDiagnosticNoiseIsNotProgress(t *testing.T) {
 	var progress retrievalProgress
 	now := time.Unix(8000, 0)
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "search_knowledge"}}}, now, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "search_knowledge"},
+	}},
+		now,
+		time.Time{})
 
 	for i := 0; i < maxCyclicRetrievalRounds; i++ {
-		call := types.ToolCall{Name: "search_knowledge", Args: map[string]any{"query": "same"},
+		call := types.ToolCall{
+			Name: "search_knowledge", Args: map[string]any{"query": "same"},
 			Result: &types.ToolResult{Success: true, Data: map[string]any{
 				"trace_id": "t-" + string(rune('a'+i)), "request_id": "r-" + string(rune('a'+i)),
 				"latency_ms": i * 7,
 				"results":    []map[string]any{{"chunk_id": "c1", "knowledge_id": "d1", "content": "body"}},
-			}}}
+			}},
+		}
 		progress.observe([]types.ToolCall{call}, now)
 	}
 	require.True(t, progress.exhausted(now))
@@ -284,11 +315,18 @@ func TestRetrievalDiagnosticNoiseIsNotProgress(t *testing.T) {
 func TestRetrievalFailureNormalizationAndMixedTools(t *testing.T) {
 	now := time.Unix(9000, 0)
 	var progress retrievalProgress
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "read_document"}}}, now, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "read_document"},
+	}},
+		now,
+		time.Time{})
 	for i := 0; i < maxRepeatedRetrievalRounds; i++ {
 		// Different diagnostic text on the same failing call is still one repeated failure.
-		call := types.ToolCall{Name: "read_document", Args: map[string]any{"id": "d1"},
-			Result: &types.ToolResult{Success: false, Error: "disk hiccup " + string(rune('a'+i))}}
+		call := types.ToolCall{
+			Name: "read_document", Args: map[string]any{"id": "d1"},
+			Result: &types.ToolResult{Success: false, Error: "disk hiccup " + string(rune('a'+i))},
+		}
 		progress.observe([]types.ToolCall{call}, now)
 	}
 	require.True(t, progress.exhausted(now))
@@ -307,7 +345,12 @@ func TestRetrievalFailureNormalizationAndMixedTools(t *testing.T) {
 func TestRetrievalDeadlineIncludesSynthesisAndParent(t *testing.T) {
 	start := time.Unix(10000, 0)
 	var progress retrievalProgress
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "search_knowledge"}}}, start, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "search_knowledge"},
+	}},
+		start,
+		time.Time{})
 
 	require.Equal(t, start.Add(180*time.Second), progress.retrievalDeadline())
 	require.Equal(t, start.Add(240*time.Second), progress.overallDeadline())
@@ -325,7 +368,12 @@ func TestRetrievalDeadlineIncludesSynthesisAndParent(t *testing.T) {
 	// A shorter parent deadline always wins.
 	parent := start.Add(90 * time.Second)
 	var bounded retrievalProgress
-	bounded.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "search_knowledge"}}}, start, parent)
+	bounded.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "search_knowledge"},
+	}},
+		start,
+		parent)
 	require.Equal(t, parent, bounded.overallDeadline())
 	require.Equal(t, start.Add(70*time.Second), bounded.synthesisDeadline(start.Add(10*time.Second)),
 		"the 60s synthesis budget is shorter than the remaining parent window")
@@ -348,7 +396,12 @@ func TestRetrievalDeadlineIncludesSynthesisAndParent(t *testing.T) {
 func TestRetrievalSynthesisContextRejectsCancelledParent(t *testing.T) {
 	start := time.Unix(11000, 0)
 	var progress retrievalProgress
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "search_knowledge"}}}, start, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "search_knowledge"},
+	}},
+		start,
+		time.Time{})
 
 	parent, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -376,7 +429,11 @@ func TestRetrievalPromptMatchesStopReason(t *testing.T) {
 // non-terminal answer must not become a completed final answer.
 type retrievalCancelClosingChat struct{ *mockChat }
 
-func (m *retrievalCancelClosingChat) ChatStream(ctx context.Context, _ []chat.Message, _ *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *retrievalCancelClosingChat) ChatStream(
+	ctx context.Context,
+	_ []chat.Message,
+	_ *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	ch := make(chan types.StreamResponse)
 	go func() {
 		defer close(ch)
@@ -450,7 +507,12 @@ func TestRetrievalNewKBNamespaceResetsLoopStreak(t *testing.T) {
 func TestRetrievalDeepReadVisibleChangeCountsAsProgress(t *testing.T) {
 	now := time.Now()
 	var progress retrievalProgress
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "read_document"}}}, now, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "read_document"},
+	}},
+		now,
+		time.Time{})
 
 	call := func(snippet, role string) types.ToolCall {
 		return types.ToolCall{Name: "read_document", Result: &types.ToolResult{Success: true, Data: map[string]any{
@@ -471,7 +533,12 @@ func TestRetrievalDeepReadVisibleChangeCountsAsProgress(t *testing.T) {
 	}
 	// Invisible-only change (same rendered view) must not reset progress.
 	var quiet retrievalProgress
-	quiet.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "read_document"}}}, now, time.Time{})
+	quiet.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "read_document"},
+	}},
+		now,
+		time.Time{})
 	for i := 0; i < maxCyclicRetrievalRounds+1; i++ {
 		row := call("same", "focus")
 		rows := row.Result.Data["chunks"].([]map[string]any)

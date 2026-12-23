@@ -96,8 +96,21 @@ func TestAskRoutesAgentModeToAgentQAAndQuickAnswerToKnowledgeQA(t *testing.T) {
 		wantKnowledge int
 		wantText      string
 	}{
-		{name: "agent mode runs AgentQA only", mode: types.AgentModeSmartReasoning, wantAgent: 1, wantKnowledge: 0, wantText: "agent reply"},
-		{name: "quick-answer runs KnowledgeQA only", mode: types.AgentModeQuickAnswer, wantAgent: 0, wantKnowledge: 1, wantText: "quick-answer reply"},
+		{
+			name:          "agent mode runs AgentQA only",
+			mode:          types.AgentModeSmartReasoning,
+			wantAgent:     1,
+			wantKnowledge: 0,
+			wantText:      "agent reply",
+		},
+
+		{
+			name:          "quick-answer runs KnowledgeQA only",
+			mode:          types.AgentModeQuickAnswer,
+			wantAgent:     0,
+			wantKnowledge: 1,
+			wantText:      "quick-answer reply",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, sessions := newAskDispatchServer(t, tc.mode)

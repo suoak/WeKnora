@@ -33,7 +33,11 @@ type synthesisWireObserver struct {
 	afterStream      func()
 }
 
-func (m *synthesisWireObserver) ChatStream(ctx context.Context, msgs []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *synthesisWireObserver) ChatStream(
+	ctx context.Context,
+	msgs []chat.Message,
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	m.calls.Add(1)
 	m.options <- *opts
 	upstream, err := m.synthesisWireChat.ChatStream(ctx, msgs, opts)
@@ -69,7 +73,9 @@ func TestFinalSynthesisThinkingWireSSRFIsolation(t *testing.T) {
 	utils.ResetSSRFWhitelistForTest()
 	assertPriorPolicy := func() {
 		t.Helper()
-		require.Error(t, utils.ValidateURLForSSRF("http://127.0.0.1/v1/chat/completions"), "loopback must stay denied outside its fixture")
+		require.Error(t,
+			utils.ValidateURLForSSRF("http://127.0.0.1/v1/chat/completions"),
+			"loopback must stay denied outside its fixture")
 		require.NoError(t, utils.ValidateURLForSSRF("http://10.11.12.13"), "restore the prior ENV policy")
 		require.NoError(t, utils.ValidateURLForSSRF("http://10.21.22.23"), "preserve the prior EXTRA policy")
 	}
@@ -98,10 +104,34 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 		{name: "off", effort: "off", wantEnabled: boolPtr(false)},
 		{name: "graded", effort: "high", wantEnabled: boolPtr(true), wantEffort: "high"},
 		{name: "off_over_true", thinking: boolPtr(true), effort: "off", wantEnabled: boolPtr(false)},
-		{name: "graded_over_false", thinking: boolPtr(false), effort: "high", wantEnabled: boolPtr(true), wantEffort: "high"},
-		{name: "invalid_effort_falls_back", thinking: boolPtr(false), effort: "not-a-level", wantEnabled: boolPtr(false)},
-		{name: "parent_cancel_before_commit", thinking: boolPtr(false), wantEnabled: boolPtr(false), cancelAt: "before_commit"},
-		{name: "cancel_after_done_keeps_success", thinking: boolPtr(false), wantEnabled: boolPtr(false), cancelAt: "after_done"},
+		{
+			name:        "graded_over_false",
+			thinking:    boolPtr(false),
+			effort:      "high",
+			wantEnabled: boolPtr(true),
+			wantEffort:  "high",
+		},
+
+		{
+			name:        "invalid_effort_falls_back",
+			thinking:    boolPtr(false),
+			effort:      "not-a-level",
+			wantEnabled: boolPtr(false),
+		},
+
+		{
+			name:        "parent_cancel_before_commit",
+			thinking:    boolPtr(false),
+			wantEnabled: boolPtr(false),
+			cancelAt:    "before_commit",
+		},
+
+		{
+			name:        "cancel_after_done_keeps_success",
+			thinking:    boolPtr(false),
+			wantEnabled: boolPtr(false),
+			cancelAt:    "after_done",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			requests := make(chan map[string]any, 2)
@@ -126,9 +156,29 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				// Deliberately return reasoning even when the wire asks for off.
 				// This tests consumption/accounting, not a claim of remote compliance.
-				fmt.Fprint(w, "data: {\"id\":\"local-only\",\"model\":\"loopback\",\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\"synthetic reasoning despite off\"},\"finish_reason\":null}]}\n\n")
-				fmt.Fprint(w, "data: {\"id\":\"local-only\",\"model\":\"loopback\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"verified answer\"},\"finish_reason\":null}]}\n\n")
-				fmt.Fprint(w, "data: {\"id\":\"local-only\",\"model\":\"loopback\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":9,\"total_tokens\":12,\"completion_tokens_details\":{\"reasoning_tokens\":2}}}\n\ndata: [DONE]\n\n")
+				if _, err := fmt.Fprint(w,
+					"data: {\"id\":\"local-only\",\"model\":\"loopback\",\"choices\":["+
+						"{\"index\":0,\"delta\":{\"reasoning_content\":\"synthetic reasoni"+
+						"ng despite off\"},\"finish_reason\":null}]}\n\n"); err != nil {
+					t.Errorf("write synthetic SSE: %v", err)
+					return
+				}
+				if _, err := fmt.Fprint(w,
+					"data: {\"id\":\"local-only\",\"model\":\"loopback\",\"choices\":["+
+						"{\"index\":0,\"delta\":{\"content\":\"verified answer\"},\"finish"+
+						"_reason\":null}]}\n\n"); err != nil {
+					t.Errorf("write synthetic SSE: %v", err)
+					return
+				}
+				if _, err := fmt.Fprint(w,
+					"data: {\"id\":\"local-only\",\"model\":\"loopback\",\"choices\":["+
+						"{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":"+
+						"{\"prompt_tokens\":3,\"completion_tokens\":9,\"total_tokens\":12,"+
+						"\"completion_tokens_details\":{\"reasoning_tokens\":2}}}\n\ndata:"+
+						" [DONE]\n\n"); err != nil {
+					t.Errorf("write synthetic SSE: %v", err)
+					return
+				}
 			}))
 			defer server.Close()
 			settings := api.DefaultOpenAICompletions()
@@ -138,7 +188,13 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			settings.SupportsReasoningEffort = true
 			// No credentials, provider factory/config mutation, or external host.
 			client := openaicompletions.New(openaicompletions.Config{
-				Endpoint: api.Endpoint{BaseURL: server.URL + "/v1", Model: "loopback", Auth: api.NoAuth(), Client: server.Client()},
+				Endpoint: api.Endpoint{
+					BaseURL: server.URL + "/v1",
+					Model:   "loopback",
+					Auth:    api.NoAuth(),
+					Client:  server.Client(),
+				},
+
 				Settings: settings,
 			})
 			parent, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -169,7 +225,13 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 				settledUsage = evt.Data.(event.AgentCompleteData).Usage.(*types.TokenUsage).TotalTokens
 				return nil
 			})
-			s, err := e.executeLoop(parent, &types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 5}}, "q", emptyMessages(), nil, "s", "m")
+			s, err := e.executeLoop(parent,
+				&types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 5}},
+				"q",
+				emptyMessages(),
+				nil,
+				"s",
+				"m")
 			if tc.cancelAt == "before_commit" {
 				require.ErrorIs(t, err, context.Canceled)
 				require.False(t, s.IsComplete)

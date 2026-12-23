@@ -71,7 +71,7 @@ func advanceStreamTerminal(state streamTerminalState, chunk *types.StreamRespons
 	}
 	switch chunk.ResponseType {
 	case types.ResponseTypeThinking:
-		if state == streamStateCompleted && !(chunk.Content == "" && chunk.Done) {
+		if state == streamStateCompleted && (chunk.Content != "" || !chunk.Done) {
 			return streamStateOpen
 		}
 		return state

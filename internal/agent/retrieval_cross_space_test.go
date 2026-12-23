@@ -35,7 +35,10 @@ type crossSpaceKBService struct {
 	modelGroups map[string]int
 }
 
-func (s *crossSpaceKBService) GetKnowledgeBasesByIDsOnly(_ context.Context, ids []string) ([]*types.KnowledgeBase, error) {
+func (s *crossSpaceKBService) GetKnowledgeBasesByIDsOnly(
+	_ context.Context,
+	ids []string,
+) ([]*types.KnowledgeBase, error) {
 	out := make([]*types.KnowledgeBase, 0, len(ids))
 	for _, id := range ids {
 		if kb, ok := s.KBs[id]; ok {
@@ -52,7 +55,9 @@ func (s *crossSpaceKBService) GetKnowledgeBaseByIDOnly(_ context.Context, id str
 	return nil, fmt.Errorf("kb %q not found", id)
 }
 
-func (s *crossSpaceKBService) ResolveEmbeddingModelKeys(_ context.Context, kbs []*types.KnowledgeBase) map[string]string {
+func (s *crossSpaceKBService) ResolveEmbeddingModelKeys(_ context.Context,
+	kbs []*types.KnowledgeBase,
+) map[string]string {
 	out := make(map[string]string, len(kbs))
 	for _, kb := range kbs {
 		if kb == nil {
@@ -77,7 +82,11 @@ func (s *crossSpaceKBService) GetQueryEmbedding(context.Context, string, string)
 	return []float32{0.1, 0.2}, nil
 }
 
-func (s *crossSpaceKBService) HybridSearch(ctx context.Context, id string, params types.SearchParams) ([]*types.SearchResult, error) {
+func (s *crossSpaceKBService) HybridSearch(
+	ctx context.Context,
+	id string,
+	params types.SearchParams,
+) ([]*types.SearchResult, error) {
 	s.mu.Lock()
 	if s.calls == nil {
 		s.calls = map[string]int{}
@@ -208,7 +217,7 @@ func TestSingleWorkspaceAndCrossWorkspaceProduceSameEvidence(t *testing.T) {
 		{docID: "doc-2", content: "Procedure part two"},
 		{docID: "doc-3", content: "Procedure part three"},
 	}
-	chunkOf := func(docIdx int) []*types.SearchResult {
+	chunkOf := func(_ int) []*types.SearchResult {
 		var rows []*types.SearchResult
 		for i, d := range docs {
 			rows = append(rows, syntheticResult("kb", d.docID, fmt.Sprintf("c-%d", i+1), d.content, float64(10-i)))
@@ -232,7 +241,11 @@ func TestSingleWorkspaceAndCrossWorkspaceProduceSameEvidence(t *testing.T) {
 		},
 		calls: map[string]int{},
 	}
-	singleTargets := types.SearchTargets{{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1}}
+	singleTargets := types.SearchTargets{{
+		Type:            types.SearchTargetTypeKnowledgeBase,
+		KnowledgeBaseID: "kb-1",
+		TenantID:        1,
+	}}
 
 	// Cross-workspace topology: same three docs mapped to two KBs in two tenants.
 	docsA := []*types.SearchResult{syntheticResult("kb-a", "doc-1", "c-1", "Procedure part one", 10)}
@@ -276,7 +289,12 @@ func TestCrossWorkspaceRetrievalProgressCountsSharedDocumentsOnce(t *testing.T) 
 	// document set cannot register as endless progress, while a distinct
 	// chunk still counts.
 	var progress retrievalProgress
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "search_knowledge"}}}, time.Now(), time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "search_knowledge"},
+	}},
+		time.Now(),
+		time.Time{})
 	for i := 0; i < 3; i++ {
 		progress.observe([]types.ToolCall{{Name: "search_knowledge", Result: &types.ToolResult{
 			Success: true,
@@ -370,7 +388,11 @@ func (scopePolicy) CheckKnowledgeBaseRead(context.Context, types.Caller, *types.
 	return nil
 }
 
-func (p scopePolicy) ResolveDocuments(_ context.Context, _ types.Caller, kb *types.KnowledgeBase) (access.WebDocumentSelection, error) {
+func (p scopePolicy) ResolveDocuments(
+	_ context.Context,
+	_ types.Caller,
+	kb *types.KnowledgeBase,
+) (access.WebDocumentSelection, error) {
 	if selection, ok := p[kb.ID]; ok {
 		return selection, nil
 	}
@@ -416,8 +438,21 @@ func TestWebScopedCrossWorkspaceRetrievalRespectsGrantAndRevocation(t *testing.T
 	kbA := newCrossSpaceKB("kb-a", 1)
 	kbB := newCrossSpaceKB("kb-b", 2)
 	docs := map[string]*types.Knowledge{
-		"doc-1": {ID: "doc-1", TenantID: 1, KnowledgeBaseID: "kb-a", Title: "Doc 1", ParseStatus: types.ParseStatusCompleted},
-		"doc-2": {ID: "doc-2", TenantID: 2, KnowledgeBaseID: "kb-b", Title: "Doc 2", ParseStatus: types.ParseStatusCompleted},
+		"doc-1": {
+			ID:              "doc-1",
+			TenantID:        1,
+			KnowledgeBaseID: "kb-a",
+			Title:           "Doc 1",
+			ParseStatus:     types.ParseStatusCompleted,
+		},
+
+		"doc-2": {
+			ID:              "doc-2",
+			TenantID:        2,
+			KnowledgeBaseID: "kb-b",
+			Title:           "Doc 2",
+			ParseStatus:     types.ParseStatusCompleted,
+		},
 	}
 	svc := &crossSpaceKBService{
 		KBs: map[string]*types.KnowledgeBase{"kb-a": kbA, "kb-b": kbB},
@@ -506,16 +541,22 @@ func TestWebScopedSingleAndCrossWorkspaceShareBudgetStateMachine(t *testing.T) {
 		},
 	}, singleMember, user.ID)
 
-	multi := resultFor([]*types.KnowledgeBase{newCrossSpaceKB("kb-a", 1), newCrossSpaceKB("kb-b", 2)}, types.SearchTargets{
-		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-a", TenantID: 1},
-		{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
-	}, map[string][]*types.SearchResult{
-		"kb-a": {syntheticResult("kb-a", "doc-1", "c-1", "Procedure part one", 10)},
-		"kb-b": {syntheticResult("kb-b", "doc-2", "c-2", "Procedure part two", 9)},
-	}, map[uint64]*types.TenantMember{
-		1: {UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-		2: {UserID: user.ID, TenantID: 2, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
-	}, user.ID)
+	multi := resultFor([]*types.KnowledgeBase{
+		newCrossSpaceKB("kb-a",
+			1),
+		newCrossSpaceKB("kb-b",
+			2),
+	},
+		types.SearchTargets{
+			{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-a", TenantID: 1},
+			{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-b", TenantID: 2},
+		}, map[string][]*types.SearchResult{
+			"kb-a": {syntheticResult("kb-a", "doc-1", "c-1", "Procedure part one", 10)},
+			"kb-b": {syntheticResult("kb-b", "doc-2", "c-2", "Procedure part two", 9)},
+		}, map[uint64]*types.TenantMember{
+			1: {UserID: user.ID, TenantID: 1, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+			2: {UserID: user.ID, TenantID: 2, Role: types.TenantRoleViewer, Status: types.TenantMemberStatusActive},
+		}, user.ID)
 	require.Equal(t, single, multi, "single and cross workspace must return the same evidence chunk set")
 	require.Equal(t, []string{"c-1", "c-2"}, single)
 }
@@ -532,16 +573,38 @@ func TestWebScopedRangeAmplificationDoesNotGrantOrLeak(t *testing.T) {
 	}
 	kbA, kbB, kbC := newCrossSpaceKB("kb-a", 1), newCrossSpaceKB("kb-b", 2), newCrossSpaceKB("kb-c", 3)
 	docs := map[string]*types.Knowledge{
-		"doc-a": {ID: "doc-a", TenantID: 1, KnowledgeBaseID: "kb-a", Title: "Doc A", ParseStatus: types.ParseStatusCompleted},
-		"doc-b": {ID: "doc-b", TenantID: 2, KnowledgeBaseID: "kb-b", Title: "Doc B", ParseStatus: types.ParseStatusCompleted},
-		"doc-c": {ID: "doc-c", TenantID: 3, KnowledgeBaseID: "kb-c", Title: "Doc C (revoked)", ParseStatus: types.ParseStatusCompleted},
+		"doc-a": {
+			ID:              "doc-a",
+			TenantID:        1,
+			KnowledgeBaseID: "kb-a",
+			Title:           "Doc A",
+			ParseStatus:     types.ParseStatusCompleted,
+		},
+
+		"doc-b": {
+			ID:              "doc-b",
+			TenantID:        2,
+			KnowledgeBaseID: "kb-b",
+			Title:           "Doc B",
+			ParseStatus:     types.ParseStatusCompleted,
+		},
+
+		"doc-c": {
+			ID:              "doc-c",
+			TenantID:        3,
+			KnowledgeBaseID: "kb-c",
+			Title:           "Doc C (revoked)",
+			ParseStatus:     types.ParseStatusCompleted,
+		},
 	}
 	svc := &crossSpaceKBService{
 		KBs: map[string]*types.KnowledgeBase{"kb-a": kbA, "kb-b": kbB, "kb-c": kbC},
 		Results: map[string][]*types.SearchResult{
 			"kb-a": {syntheticResult("kb-a", "doc-a", "c-a", "Procedure A", 10)},
-			"kb-b": {syntheticResult("kb-b", "doc-b", "c-b", "Procedure B", 9),
-				syntheticResult("kb-b", "doc-b", "c-b-dup", "Procedure B duplicate", 8)},
+			"kb-b": {
+				syntheticResult("kb-b", "doc-b", "c-b", "Procedure B", 9),
+				syntheticResult("kb-b", "doc-b", "c-b-dup", "Procedure B duplicate", 8),
+			},
 			"kb-c": {syntheticResult("kb-c", "doc-c", "c-c", "Procedure C secret", 10)},
 		},
 		calls: map[string]int{},

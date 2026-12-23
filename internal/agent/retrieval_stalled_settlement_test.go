@@ -51,7 +51,13 @@ func TestStalledGuardsCommitBeforeDoneCancellation(t *testing.T) {
 					usage = evt.Data.(event.AgentCompleteData).Usage.(*types.TokenUsage).TotalTokens
 					return nil
 				})
-				s, err := e.executeLoop(parent, &types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 5}}, "q", emptyMessages(), nil, "s", "m")
+				s, err := e.executeLoop(parent,
+					&types.AgentState{TurnUsage: types.TokenUsage{TotalTokens: 5}},
+					"q",
+					emptyMessages(),
+					nil,
+					"s",
+					"m")
 				if cancellation == "before_response" {
 					require.ErrorIs(t, err, context.Canceled)
 					require.False(t, s.IsComplete)
@@ -131,7 +137,13 @@ func TestSeparatedEmptyRetriesUseSharedStalledFinalizer(t *testing.T) {
 	defer cancel()
 	other := plainAnswerResponse("interlude")
 	other.chunks[0].FinishReason = "other_non_stop"
-	m := &mockChat{responses: []mockResponse{plainAnswerResponse(""), other, plainAnswerResponse(""), other, plainAnswerResponse("")}}
+	m := &mockChat{responses: []mockResponse{
+		plainAnswerResponse(""),
+		other,
+		plainAnswerResponse(""),
+		other,
+		plainAnswerResponse(""),
+	}}
 	e := newTestEngine(t, m, withMaxIterations(10))
 	done, settled := 0, 0
 	e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {

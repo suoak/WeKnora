@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,8 +23,6 @@ import (
 	sdkmcp "github.com/mark3labs/mcp-go/mcp"
 	sdkserver "github.com/mark3labs/mcp-go/server"
 	"github.com/stretchr/testify/require"
-	"net/http/httptest"
-	"sync/atomic"
 )
 
 // virtualClock lets tests advance time deterministically across an entire
@@ -192,7 +192,7 @@ func TestRetrievalSynthesisGetsBoundedToolFreeWindow(t *testing.T) {
 	engine.retrievalBudgets = retrievalBudgets{
 		retrieve: 30 * time.Second, synthesis: 10 * time.Second, overall: 40 * time.Second,
 	}
-	tool := newResultSequenceTool("search_knowledge", func(call int) map[string]any {
+	tool := newResultSequenceTool("search_knowledge", func(_ int) map[string]any {
 		return map[string]any{
 			"knowledge_base_id": "kb-1",
 			"results": []map[string]any{{
@@ -421,7 +421,10 @@ func TestRetrievalExternalToolBatchDisablesDetectorButKeepsParentDeadline(t *tes
 			ResponseType: types.ResponseTypeAnswer,
 			ToolCalls: []types.LLMToolCall{{
 				ID: "call-a", Type: "function",
-				Function: types.FunctionCall{Name: "call_mcp_tool", Arguments: `{"server_id":"s","tool_name":"t","arguments":{}}`},
+				Function: types.FunctionCall{
+					Name:      "call_mcp_tool",
+					Arguments: `{"server_id":"s","tool_name":"t","arguments":{}}`,
+				},
 			}},
 			Done: true, FinishReason: "tool_calls",
 		}}},
@@ -575,10 +578,8 @@ func TestRetrievalNaturalAnswerOnBoundaryRoundIsNotOverwritten(t *testing.T) {
 // deterministic catalogue so the detector consumes the actual Data shape.
 type fakeListKnowledgeService struct {
 	interfaces.KnowledgeService
-	byKB  map[string][]*types.Knowledge
-	byID  map[string]*types.Knowledge
-	page  int
-	total int64
+	byKB map[string][]*types.Knowledge
+	byID map[string]*types.Knowledge
 }
 
 func (f *fakeListKnowledgeService) ListPagedKnowledgeByKnowledgeBaseID(
@@ -629,7 +630,12 @@ func TestListDocumentsRealToolResultCountsAsProgress(t *testing.T) {
 
 	var progress retrievalProgress
 	now := time.Now()
-	progress.beginRound([]types.LLMToolCall{{ID: "a", Function: types.FunctionCall{Name: "list_documents"}}}, now, time.Time{})
+	progress.beginRound([]types.LLMToolCall{{
+		ID:       "a",
+		Function: types.FunctionCall{Name: "list_documents"},
+	}},
+		now,
+		time.Time{})
 	for page := 1; page <= 3; page++ {
 		args, _ := json.Marshal(map[string]any{"knowledge_base_id": "kb-1", "page": page, "page_size": 2})
 		res, err := tool.Execute(context.Background(), args)
@@ -687,7 +693,12 @@ func TestRetrievalSynthesisStreamErrorAfterPartialDoesNotEmitDone(t *testing.T) 
 		retrievalToolResponse("call-a", "search_knowledge", `{"query":"q"}`),
 		{chunks: []types.StreamResponse{
 			{ResponseType: types.ResponseTypeAnswer, Content: "partial synthesis text", Done: false},
-			{ResponseType: types.ResponseTypeError, Content: "provider stream broke", Done: true, FinishReason: types.FinishReasonIncomplete},
+			{
+				ResponseType: types.ResponseTypeError,
+				Content:      "provider stream broke",
+				Done:         true,
+				FinishReason: types.FinishReasonIncomplete,
+			},
 		}},
 	}}
 	clock := newVirtualClock()
@@ -726,7 +737,11 @@ type advancingAnswerChat struct {
 	syncMu     sync.Mutex
 }
 
-func (m *advancingAnswerChat) ChatStream(ctx context.Context, messages []chat.Message, opts *chat.ChatOptions) (<-chan types.StreamResponse, error) {
+func (m *advancingAnswerChat) ChatStream(
+	ctx context.Context,
+	messages []chat.Message,
+	opts *chat.ChatOptions,
+) (<-chan types.StreamResponse, error) {
 	m.syncMu.Lock()
 	call := m.callNumber
 	m.callNumber++
@@ -796,7 +811,12 @@ func TestRetrievalParallelBatchAcrossCallLimitKeepsPairing(t *testing.T) {
 			expectedIDs = append(expectedIDs, id)
 			calls[i] = types.LLMToolCall{
 				ID: id, Type: "function",
-				Function: types.FunctionCall{Name: "search_knowledge", Arguments: fmt.Sprintf(`{"query":"q%d-%d"}`, b, i)},
+				Function: types.FunctionCall{
+					Name: "search_knowledge",
+					Arguments: fmt.Sprintf(`{"query":"q%d-%d"}`,
+						b,
+						i),
+				},
 			}
 		}
 		model.responses = append(model.responses, mockResponse{chunks: []types.StreamResponse{{
@@ -1056,7 +1076,7 @@ func TestRealMCPToolRespectsShorterParentDeadline(t *testing.T) {
 	requireStartedBarrier(t, handler)
 	require.EqualValues(t, 1, attempts.Load(),
 		"the MCP handler must have been dispatched exactly once")
-	requireServerCtxCanceled(t, handler)
+	require.Error(t, requireServerCtxCanceled(t, handler))
 	require.GreaterOrEqual(t, elapsed, 200*time.Millisecond,
 		"the call waited for the parent deadline before failing")
 	require.Less(t, elapsed, 3*time.Second,
@@ -1117,7 +1137,7 @@ func TestRealMCPToolCancelAfterDispatchDoesNotRetry(t *testing.T) {
 	}
 	require.NotNil(t, result.Result)
 	require.False(t, result.Result.Success)
-	requireServerCtxCanceled(t, handler)
+	require.Error(t, requireServerCtxCanceled(t, handler))
 	require.Less(t, time.Since(start), 3*time.Second,
 		"cancellation must end the call promptly, not wait for the 60s default")
 	// The call has fully returned and the server handler has observed
@@ -1190,7 +1210,7 @@ func TestRealMCPToolAfterRetrievalInheritsRoundDeadline(t *testing.T) {
 	require.Equal(t, "bounded answer after mcp deadline", state.FinalAnswer)
 	requireStartedBarrier(t, handler)
 	require.EqualValues(t, 1, attempts.Load())
-	requireServerCtxCanceled(t, handler)
+	require.Error(t, requireServerCtxCanceled(t, handler))
 	require.GreaterOrEqual(t, elapsed, 500*time.Millisecond,
 		"the MCP call must be canceled by the retrieval deadline")
 	require.Less(t, elapsed, 3*time.Second,
@@ -1217,6 +1237,7 @@ func (g *racingApprovalGate) NeedsApproval(context.Context, uint64, string, stri
 func (g *racingApprovalGate) IsEnabled(context.Context, uint64, string, string) (bool, error) {
 	return true, nil
 }
+
 func (g *racingApprovalGate) RequestAndWait(ctx context.Context, _ approval.PendingRequest) (approval.Decision, error) {
 	select {
 	case <-g.requested:
@@ -1256,7 +1277,11 @@ func TestRealMCPToolApprovalRestoreDoesNotEscapeParentDeadline(t *testing.T) {
 	registry := agenttools.NewToolRegistry()
 	_, err := agenttools.RegisterMCPTools(ctx, registry, []*types.MCPService{service}, manager, gate, 0, nil, nil)
 	require.NoError(t, err)
-	raw, _ := json.Marshal(map[string]any{"mode": "describe", "server_id": "approval-mcp", "tool_name": "approval_tool"})
+	raw, _ := json.Marshal(map[string]any{
+		"mode":      "describe",
+		"server_id": "approval-mcp",
+		"tool_name": "approval_tool",
+	})
 	describeResult, err := registry.ExecuteTool(ctx, agenttools.ToolDiscoverMCPTools, raw)
 	require.NoError(t, err)
 	require.True(t, describeResult.Success, describeResult.Error)
