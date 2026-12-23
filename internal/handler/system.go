@@ -159,6 +159,12 @@ func (h *SystemHandler) CreatePlatformAPIKey(c *gin.Context) {
 		c.Error(apperrors.NewValidationError("valid capabilities are required"))
 		return
 	}
+	for _, capability := range capabilities {
+		if types.APIKeyCapability(capability) == types.APIKeyCapabilityDeleteContent {
+			_ = c.Error(apperrors.NewValidationError("delete_content requires a personal user_mcp key"))
+			return
+		}
+	}
 	var expiresAt *time.Time
 	if req.ExpiresAt != nil {
 		value := time.Unix(*req.ExpiresAt, 0).UTC()

@@ -161,6 +161,13 @@ type KnowledgeBase struct {
 	// 仅在列表场景由 handler 批量回填，不落库；为空表示创建者无法解析（用户已删除、
 	// CreatorID 为空的老数据等）。前端用它在卡片来源徽章上做 mine vs workspace 的二分。
 	CreatorName string `yaml:"-"                       json:"creator_name,omitempty"  gorm:"-"`
+	// PersonalKBRecycleHint is a server-computed UI hint only: the current
+	// caller may use the dedicated personal knowledge-base recycle path. The
+	// mutation re-evaluates all live authority and never trusts this flag.
+	PersonalKBRecycleHint bool `json:"personal_kb_recycle_hint,omitempty" gorm:"-"`
+	// PersonalKBRecoveryRecordID is the active retained personal container
+	// record for this KB, if any. It is metadata only and grants no restore.
+	PersonalKBRecoveryRecordID string `json:"personal_kb_recovery_record_id,omitempty" gorm:"-"`
 }
 
 // KnowledgeBaseConfig represents the knowledge base configuration

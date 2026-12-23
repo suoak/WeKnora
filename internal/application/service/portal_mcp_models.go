@@ -86,6 +86,16 @@ func BindPortalMCPAdapters(
 		}
 		return kb, nil
 	}
+	bindPortalRetrievalAdapters(s, tenants, models, registry, ownership, load)
+}
+
+// Credential admission stays in each caller. This helper shares only the
+// existing registry, ownership, model-identity and embedding implementation.
+func bindPortalRetrievalAdapters(s *PortalMCPKnowledge, tenants interfaces.TenantRepository,
+	models interfaces.ModelService, registry interfaces.RetrieveEngineRegistry,
+	ownership retriever.TenantStoreOwnership,
+	load func(context.Context, access.PortalKBDescriptor) (*types.KnowledgeBase, error),
+) {
 	s.SearchCapabilities = func(ctx context.Context, d access.PortalKBDescriptor) ([]string, error) {
 		kb, err := load(ctx, d)
 		if err != nil {

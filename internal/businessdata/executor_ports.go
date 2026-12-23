@@ -175,10 +175,22 @@ type PreReturnVerifier interface {
 }
 
 // ThreadIdentity identifies the MySQL server thread owned by one execution
-// connection on this source generation.
+// connection on this source generation. ServerUUID is the actual server UUID
+// observed on that execution connection itself (not the catalog value).
 type ThreadIdentity struct {
 	ConnectionID     int64
 	SourceGeneration int64
+	ServerUUID       string
+}
+
+// ExecutionServerIdentity is optionally implemented by ExecSession adapters
+// that can report the actual MySQL server UUID of the opened execution
+// connection (for example @@server_uuid read on that connection during
+// setup). The executor requires this identity before any business SQL launch
+// and compares it to the authoritative source row and to the independent
+// termination observer's observation.
+type ExecutionServerIdentity interface {
+	ExecutionServerUUID() string
 }
 
 // TerminationEvidence is produced only by a trusted observer that checked
@@ -236,7 +248,7 @@ func (e *SessionOpenError) Error() string {
 // state and must take the conservative termination/quarantine path.
 func (e *SessionOpenError) TrustedNotDispatched() bool {
 	if e == nil || e.Dispatched || e.Holder != nil ||
-		e.Thread.ConnectionID > 0 || e.Thread.SourceGeneration > 0 {
+		e.Thread.ConnectionID > 0 || e.Thread.SourceGeneration > 0 || e.Thread.ServerUUID != "" {
 		return false
 	}
 	switch e.Phase {

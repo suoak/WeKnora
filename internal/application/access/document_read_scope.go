@@ -32,7 +32,8 @@ func (r *DocumentReader) AuthorizeKBReads(ctx context.Context, kb string) (*Docu
 	}
 	keyID := uint64(0)
 	if key, exists := types.TenantAPIKeyScopeFromContext(ctx); exists {
-		if key.KeyID == 0 || key.ScopeType != types.APIKeyScopeUserMCP || key.FullAccess || !key.HasCapability(types.APIKeyCapabilityRetrieve) {
+		if key.KeyID == 0 || key.ScopeType != types.APIKeyScopeUserMCP || key.FullAccess ||
+			!key.HasCapability(types.APIKeyCapabilityRetrieve) {
 			return nil, ErrForbidden
 		}
 		keyID = key.KeyID
@@ -41,7 +42,10 @@ func (r *DocumentReader) AuthorizeKBReads(ctx context.Context, kb string) (*Docu
 	if err != nil {
 		return nil, err
 	}
-	if snapshot == nil || snapshot.UserID != p.ID || !snapshot.UserActive || !snapshot.TenantActive || snapshot.TenantID == 0 || snapshot.KBID != kb || len(snapshot.Documents) > MaxDocumentAllowSet {
+	if snapshot == nil || snapshot.UserID != p.ID || !snapshot.UserActive || !snapshot.TenantActive ||
+		snapshot.TenantID == 0 ||
+		snapshot.KBID != kb ||
+		len(snapshot.Documents) > MaxDocumentAllowSet {
 		return nil, ErrForbidden
 	}
 	if err := checkLiveDocumentCredential(snapshot, p.ID, keyID, keyID != 0); err != nil {
@@ -82,7 +86,8 @@ func (s *DocumentReadScope) Validate(ctx context.Context) error {
 	if s == nil || s.reader == nil || s.tenant == 0 {
 		return ErrForbidden
 	}
-	if p, ok := ctx.Value(types.PrincipalContextKey).(types.Principal); !ok || !reflect.DeepEqual(p, s.principal) || !reflect.DeepEqual(types.CallerFromContext(ctx), s.caller) {
+	if p, ok := ctx.Value(types.PrincipalContextKey).(types.Principal); !ok || !reflect.DeepEqual(p, s.principal) ||
+		!reflect.DeepEqual(types.CallerFromContext(ctx), s.caller) {
 		return ErrUnauthorized
 	}
 	var credential *types.TenantAPIKeyScope
@@ -104,7 +109,8 @@ func (s *DocumentReadScope) Validate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if snapshot == nil || !snapshot.UserActive || !snapshot.TenantActive || snapshot.TenantID != s.tenant || snapshot.KBID != s.kb {
+		if snapshot == nil || !snapshot.UserActive || !snapshot.TenantActive || snapshot.TenantID != s.tenant ||
+			snapshot.KBID != s.kb {
 			return ErrForbidden
 		}
 		if err = checkLiveDocumentCredential(snapshot, s.principal.ID, keyID, credential != nil); err != nil {
@@ -120,6 +126,26 @@ func (s *DocumentReadScope) Validate(ctx context.Context) error {
 }
 
 func GuardDocumentReadQuery(ctx context.Context, tenant uint64, kb string) ([]string, bool, error) {
+	if ctx.Value(webPortalRetrievalKey{}) != nil {
+		scope, ok := ctx.Value(webPortalRetrievalKey{}).(webPortalRetrievalScope)
+		active, bound := types.TenantIDFromContext(ctx)
+		if !ok || scope.grant == nil || !bound || active != tenant ||
+			scope.grant.descriptor.TenantID != tenant || scope.grant.descriptor.ID != kb {
+			return nil, true, ErrForbidden
+		}
+		if err := scope.grant.Revalidate(ctx); err != nil {
+			return nil, true, err
+		}
+		return scope.grant.DocumentIDs(), true, nil
+	}
+	if selection, present, err := guardWebTextTarget(ctx, tenant, kb); present {
+		if err != nil {
+			return nil, true, err
+		}
+		if selection.Mode != WebDocumentsInherit {
+			return append([]string{}, selection.IDs...), true, nil
+		}
+	}
 	if web, strict, err := WebKnowledgeReadScopeFromContext(ctx); strict {
 		if err != nil {
 			return nil, true, err

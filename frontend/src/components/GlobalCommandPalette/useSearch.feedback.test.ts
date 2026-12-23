@@ -25,8 +25,10 @@ async function setup(t: TestContext, options: { noKbs?: boolean; discoveryFails?
   const knowledge: Array<ReturnType<typeof deferred<Reply>> & { query: string }> = []
   const messages: Array<ReturnType<typeof deferred<Reply>> & { query: string }> = []
   t.mock.method(console, 'error', () => {})
+  const kbStatus = vue.reactive({ generation: 0, valid: false, error: null })
   const mod = f.evaluate(source, {
     vue,
+    '@/api/web-document-search': { searchWebDocuments: async () => ({ success: true, data: { documents: [], meta: {} } }) },
     '@/api/knowledge-base': { searchKnowledge: async () => { if (options.fileReply instanceof Error) throw options.fileReply; return options.fileReply ?? { success: true, data: [] } }, knowledgeSemanticSearch(params: { query: string }) {
       const request = { ...deferred<Reply>(), query: params.query }
       knowledge.push(request)
@@ -38,10 +40,12 @@ async function setup(t: TestContext, options: { noKbs?: boolean; discoveryFails?
       return request.promise
     } },
     '@/stores/chatResources': { useChatResourcesStore: () => ({
-      async ensureKnowledgeBases() { discoveries++; if (discoveryFails) throw new Error('Unavailable') },
+      knowledgeBasesStatus: kbStatus, agentsStatus: { generation: 0, valid: false, error: null },
+      async ensureKnowledgeBases() { discoveries++; if (discoveryFails) throw new Error('Unavailable'); kbStatus.valid = true },
       rawKnowledgeBases: options.noKbs ? [] : [{ id: 'kb', name: 'Library' }],
     }) },
-    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [] }) },
+    '@/stores/auth': { useAuthStore: () => ({ user: { id: 'user-a' }, effectiveTenantId: 'tenant-a', isLoggedIn: true }) },
+    '@/stores/organization': { useOrganizationStore: () => ({ sharedKnowledgeBases: [], sharedAgents: [], sharedKnowledgeBasesStatus: { generation: 0, valid: true, error: null }, sharedAgentsStatus: { generation: 0, valid: true, error: null }, fetchSharedKnowledgeBases: async () => [], fetchSharedAgents: async () => [] }) },
     '@/stores/menu': { useMenuStore: () => ({ menuArr: [] }) },
   })
   const mounted = f.mount({ setup: () => mod.useCmdkSearch({ agentsEnabled: () => false, lockedKbIds: () => scope.value }) })
@@ -246,3 +250,16 @@ test('partial body retrieval and failed filename retrieval never become an empty
   assert.equal(f.vm.partial, true)
   assert.equal(f.vm.fileGroups.length, 1)
 })
+
+for (const contentTime of [undefined, '2026-12-04T18:05:31Z']) {
+  test(`search result preserves only server content time (${contentTime ?? 'unknown'})`, async t => {
+    const f = await setup(t, { fileReply: { success: true, data: [
+      { id: 'document', knowledge_base_id: 'kb', updated_at: '2026-12-22T00:00:00Z' },
+    ] } })
+    await f.start()
+    f.knowledge[0].resolve({ success: true, data: [{ ...knowledgeHit.data[0], content_updated_at: contentTime, updated_at: '2026-12-21T00:00:00Z' }] })
+    f.messages[0].resolve(emptyMessages)
+    await flush()
+    assert.equal(f.vm.fileGroups[0].updatedAt, contentTime)
+  })
+}

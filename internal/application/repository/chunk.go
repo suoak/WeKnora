@@ -274,7 +274,10 @@ func (r *chunkRepository) GetChunkBySeqID(
 func (r *chunkRepository) ListChunksByID(
 	ctx context.Context, tenantID uint64, ids []string,
 ) ([]*types.Chunk, error) {
-	if _, tenant, _, _, exact := types.ExactPublishedDocumentIdentity(ctx); exact {
+	if tenant, _, _, exact, err := types.ParsedPublicationReadTarget(ctx); exact {
+		if err != nil {
+			return nil, err
+		}
 		if tenantID != tenant {
 			return nil, types.ErrExactDocumentScope
 		}
@@ -297,7 +300,10 @@ func (r *chunkRepository) ListChunksByID(
 
 // ListChunksByIDOnly retrieves multiple chunks by their IDs without tenant filter (for shared KB resolution).
 func (r *chunkRepository) ListChunksByIDOnly(ctx context.Context, ids []string) ([]*types.Chunk, error) {
-	if _, _, _, _, exact := types.ExactPublishedDocumentIdentity(ctx); exact {
+	if _, _, _, exact, err := types.ParsedPublicationReadTarget(ctx); exact {
+		if err != nil {
+			return nil, err
+		}
 		return r.listExactPublishedChunks(ctx, ids)
 	}
 	if len(ids) == 0 {
@@ -356,7 +362,10 @@ func (r *chunkRepository) listExactPublishedChunks(
 	ctx context.Context,
 	ids []string,
 ) ([]*types.Chunk, error) {
-	_, tenant, knowledge, kb, exact := types.ExactPublishedDocumentIdentity(ctx)
+	tenant, knowledge, kb, exact, proofErr := types.ParsedPublicationReadTarget(ctx)
+	if proofErr != nil {
+		return nil, proofErr
+	}
 	if !exact {
 		return nil, types.ErrExactDocumentScope
 	}
@@ -409,7 +418,7 @@ func (r *chunkRepository) ListChunksByKnowledgeID(
 	ctx context.Context, tenantID uint64, knowledgeID string,
 ) ([]*types.Chunk, error) {
 	if tenant, knowledge, kb, worker := types.ExactDocumentIdentity(ctx); worker {
-		if _, _, _, _, published := types.ExactPublishedDocumentIdentity(ctx); !published {
+		if _, _, _, published, _ := types.ParsedPublicationReadTarget(ctx); !published {
 			if tenantID != tenant || knowledgeID != knowledge {
 				return nil, types.ErrExactDocumentScope
 			}
@@ -482,7 +491,10 @@ func (r *chunkRepository) ListPagedChunksByKnowledgeID(
 	knowledgeType string,
 	isEnabled *bool,
 ) ([]*types.Chunk, int64, error) {
-	if _, boundTenant, _, _, exact := types.ExactPublishedDocumentIdentity(ctx); exact {
+	if boundTenant, _, _, exact, proofErr := types.ParsedPublicationReadTarget(ctx); exact {
+		if proofErr != nil {
+			return nil, 0, proofErr
+		}
 		if tenantID != boundTenant || page == nil || page.Limit() < 1 || page.Limit() > 100 {
 			return nil, 0, types.ErrExactDocumentScope
 		}

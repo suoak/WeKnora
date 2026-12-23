@@ -220,8 +220,11 @@ func (p *MySQLSessionProvider) Open(
 		}
 		_ = sess.Close()
 		return nil, &SessionOpenError{
-			Phase:      "setup",
-			Thread:     ThreadIdentity{ConnectionID: sess.connID, SourceGeneration: endpoint.Generation},
+			Phase: "setup",
+			Thread: ThreadIdentity{
+				ConnectionID: sess.connID, SourceGeneration: endpoint.Generation,
+				ServerUUID: sess.serverUUID,
+			},
 			Dispatched: true,
 			Holder:     sess,
 			Code:       code,
@@ -232,8 +235,11 @@ func (p *MySQLSessionProvider) Open(
 		p.mu.Unlock()
 		_ = sess.Close()
 		return nil, &SessionOpenError{
-			Phase:      "provider",
-			Thread:     ThreadIdentity{ConnectionID: sess.connID, SourceGeneration: endpoint.Generation},
+			Phase: "provider",
+			Thread: ThreadIdentity{
+				ConnectionID: sess.connID, SourceGeneration: endpoint.Generation,
+				ServerUUID: sess.serverUUID,
+			},
 			Dispatched: true,
 			Holder:     sess,
 			Code:       CodeSourceUnavailable,
@@ -423,6 +429,7 @@ type mysqlExecSession struct {
 	endpoint        SourceEndpoint
 	serverTimeoutMS int
 	connID          int64
+	serverUUID      string
 	tx              driver.Tx
 	currentRows     *driverRowsSource
 	lastCtx         context.Context
@@ -430,6 +437,42 @@ type mysqlExecSession struct {
 	closed          bool
 	permitHeld      bool
 	mu              sync.Mutex
+	// Business SELECT sent-point binding supplied by the executor via
+	// ArmBusinessSQLDispatch. It is invoked exactly once from Query only after
+	// the driver returned a row stream (the statement was handed to the
+	// driver/server). Setup and EXPLAIN never use or clear it.
+	dispatchBinding *SQLLaunchBinding
+	dispatchHook    func(SQLDispatchReceipt)
+	lastReceipt     SQLDispatchReceipt
+}
+
+// ArmBusinessSQLDispatch binds the per-dispatch receipt callback. The
+// adapter records a receipt only at the actual business SELECT send point
+// (Query after the driver returns a row stream). ArmTimeout/Explain/setup do
+// not emit receipts.
+func (s *mysqlExecSession) ArmBusinessSQLDispatch(binding SQLLaunchBinding, onSent func(SQLDispatchReceipt)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || onSent == nil || binding.queryID == "" || binding.token == "" || binding.nonce == "" {
+		s.dispatchBinding = nil
+		s.dispatchHook = nil
+		return
+	}
+	cp := binding
+	s.dispatchBinding = &cp
+	s.dispatchHook = onSent
+}
+
+// BusinessSQLSentReceipt returns the adapter-issued receipt for the most
+// recent business SELECT send point, if any. The executor uses this to prove
+// sql_started_at; adapter/setup/EXPLAIN never set it.
+func (s *mysqlExecSession) BusinessSQLSentReceipt() (SQLDispatchReceipt, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastReceipt.issued {
+		return s.lastReceipt, true
+	}
+	return SQLDispatchReceipt{}, false
 }
 
 func (s *mysqlExecSession) setSocketDeadline(ctx context.Context) {
@@ -460,11 +503,11 @@ func (s *mysqlExecSession) setup(ctx context.Context) error {
 		}
 	}
 	rows, err := queryer.QueryContext(ctx,
-		"SELECT @@session.transaction_read_only, @@session.max_execution_time, CONNECTION_ID()", nil)
+		"SELECT @@session.transaction_read_only, @@session.max_execution_time, CONNECTION_ID(), @@server_uuid", nil)
 	if err != nil {
 		return classifySetupError(ctx, err)
 	}
-	dest := make([]driver.Value, 3)
+	dest := make([]driver.Value, 4)
 	nextErr := rows.Next(dest)
 	_ = rows.Close()
 	if nextErr != nil {
@@ -473,10 +516,13 @@ func (s *mysqlExecSession) setup(ctx context.Context) error {
 	readOnly, ok1 := driverInt64(dest[0])
 	maxExec, ok2 := driverInt64(dest[1])
 	connID, ok3 := driverInt64(dest[2])
-	if !ok1 || !ok2 || !ok3 || readOnly != 1 || maxExec != int64(s.serverTimeoutMS) || connID <= 0 {
+	uuid, ok4 := driverStringValue(dest[3])
+	if !ok1 || !ok2 || !ok3 || !ok4 || readOnly != 1 ||
+		maxExec != int64(s.serverTimeoutMS) || connID <= 0 || uuid == "" || len(uuid) > 128 {
 		return codeError(CodeSourceUnavailable)
 	}
 	s.connID = connID
+	s.serverUUID = uuid
 	beginner, ok := s.pooled.conn.(driver.ConnBeginTx)
 	if !ok {
 		return codeError(CodeSourceUnavailable)
@@ -516,6 +562,18 @@ func driverInt64(v driver.Value) (int64, bool) {
 		return n, err == nil
 	default:
 		return 0, false
+	}
+}
+
+func driverStringValue(v driver.Value) (string, bool) {
+	switch x := v.(type) {
+	case string:
+		return x, x != ""
+	case []byte:
+		s := string(x)
+		return s, s != ""
+	default:
+		return "", false
 	}
 }
 
@@ -704,12 +762,30 @@ func (s *mysqlExecSession) Query(ctx context.Context, sqlText string, args []any
 		s.broken = true
 		return nil, err
 	}
+	// Business SELECT was handed to the driver and the server returned a row
+	// stream: issue the adapter-bound receipt exactly once at this point.
+	if s.dispatchBinding != nil && s.dispatchHook != nil {
+		b := *s.dispatchBinding
+		receipt := SQLDispatchReceipt{
+			issued: true, queryID: b.queryID, token: b.token, nonce: b.nonce,
+		}
+		s.lastReceipt = receipt
+		hook := s.dispatchHook
+		s.dispatchBinding = nil
+		s.dispatchHook = nil
+		hook(receipt)
+	}
 	src := &driverRowsSource{rows: rows}
 	s.currentRows = src
 	return src, nil
 }
 
 func (s *mysqlExecSession) ConnectionID() int64 { return s.connID }
+
+// ExecutionServerUUID returns the server UUID read on this execution
+// connection during setup. It is the actual server that ran the connection's
+// statements, not a catalog guess.
+func (s *mysqlExecSession) ExecutionServerUUID() string { return s.serverUUID }
 
 // Close fences the transport: it closes the current row stream, marks the
 // session broken and closes the underlying network connection immediately so
@@ -1048,14 +1124,29 @@ func (p *MySQLSessionProvider) observeWithReservation(
 	secret SecretMaterial,
 	target ThreadIdentity,
 ) (bool, error) {
+	active, _, err := p.observeWithReservationDetail(ctx, endpoint, secret, target, false)
+	return active, err
+}
+
+// observeWithReservationDetail is observeWithReservation with optional
+// server identity readback. When wantServerUUID is true it also reads
+// @@server_uuid on the same independent observer connection so the PG lease
+// evidence can bind the exact MySQL server that observed the thread.
+func (p *MySQLSessionProvider) observeWithReservationDetail(
+	ctx context.Context,
+	endpoint SourceEndpoint,
+	secret SecretMaterial,
+	target ThreadIdentity,
+	wantServerUUID bool,
+) (bool, string, error) {
 	if p == nil {
-		return true, codeError(CodeSourceUnavailable)
+		return true, "", codeError(CodeSourceUnavailable)
 	}
 	if err := endpoint.Validate(); err != nil {
-		return true, codeError(CodeSourceUnavailable)
+		return true, "", codeError(CodeSourceUnavailable)
 	}
 	if secret.Username == "" || secret.Generation != endpoint.Generation {
-		return true, codeError(CodeSourceUnavailable)
+		return true, "", codeError(CodeSourceUnavailable)
 	}
 	// Acquire the single controlled observer slot, waiting a bounded time
 	// (never unbounded; the observer context carries its own <=750ms
@@ -1065,7 +1156,7 @@ func (p *MySQLSessionProvider) observeWithReservation(
 		p.mu.Lock()
 		if p.closed {
 			p.mu.Unlock()
-			return true, codeError(CodeSourceUnavailable)
+			return true, "", codeError(CodeSourceUnavailable)
 		}
 		st, ok := p.sources[endpoint.SourceID]
 		if !ok {
@@ -1078,11 +1169,11 @@ func (p *MySQLSessionProvider) observeWithReservation(
 		}
 		p.mu.Unlock()
 		if ctx.Err() != nil {
-			return true, codeError(CodeSourceUnavailable)
+			return true, "", codeError(CodeSourceUnavailable)
 		}
 		select {
 		case <-ctx.Done():
-			return true, codeError(CodeSourceUnavailable)
+			return true, "", codeError(CodeSourceUnavailable)
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
@@ -1090,30 +1181,48 @@ func (p *MySQLSessionProvider) observeWithReservation(
 
 	conn, err := p.dial(ctx, endpoint, secret)
 	if err != nil {
-		return true, codeError(CodeSourceUnavailable)
+		return true, "", codeError(CodeSourceUnavailable)
 	}
 	defer closePooledConn(conn)
 	if conn.raw != nil {
 		_ = conn.raw.SetDeadline(deadlineFromContext(ctx, MaxAttemptTotal))
 	}
 	if err := execWithDriver(ctx, conn.conn, "SET SESSION max_execution_time = 1000"); err != nil {
-		return true, codeError(CodeSourceUnavailable)
+		return true, "", codeError(CodeSourceUnavailable)
+	}
+	serverUUID := ""
+	if wantServerUUID {
+		uuidRows, uerr := queryWithDriver(ctx, conn.conn, "SELECT @@server_uuid", nil)
+		if uerr != nil {
+			return true, "", codeError(CodeSourceUnavailable)
+		}
+		destUUID := make([]driver.Value, 1)
+		uNext := uuidRows.Next(destUUID)
+		_ = uuidRows.Close()
+		if uNext != nil {
+			return true, "", codeError(CodeSourceUnavailable)
+		}
+		uuidStr, ok := driverStringValue(destUUID[0])
+		if !ok || len(uuidStr) > 128 {
+			return true, "", codeError(CodeSourceUnavailable)
+		}
+		serverUUID = uuidStr
 	}
 	rows, err := queryWithDriver(ctx, conn.conn,
 		"SELECT ID FROM information_schema.PROCESSLIST WHERE ID = ?", []any{target.ConnectionID})
 	if err != nil {
-		return true, codeError(CodeSourceUnavailable)
+		return true, serverUUID, codeError(CodeSourceUnavailable)
 	}
 	defer func() { _ = rows.Close() }()
 	dest := make([]driver.Value, 1)
 	nextErr := rows.Next(dest)
 	if errors.Is(nextErr, io.EOF) {
-		return false, nil
+		return false, serverUUID, nil
 	}
 	if nextErr != nil {
-		return true, codeError(CodeSourceUnavailable)
+		return true, serverUUID, codeError(CodeSourceUnavailable)
 	}
-	return true, nil
+	return true, serverUUID, nil
 }
 
 // installTestGeneration seeds the provider's active generation for an endpoint
@@ -1332,6 +1441,58 @@ func (o *MySQLTerminationObserver) Observe(
 		select {
 		case <-observerCtx.Done():
 			return true, nil
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// ObserveThread implements PGThreadObserver with the same controlled observer
+// reservation and independent connection. The observation binds the server's
+// @@server_uuid so the PG lease evidence matches the exact MySQL server.
+func (o *MySQLTerminationObserver) ObserveThread(
+	ctx context.Context,
+	endpoint SourceEndpoint,
+	id ThreadIdentity,
+) (ThreadObservation, error) {
+	if o == nil || o.Provider == nil || o.Secrets == nil {
+		return ThreadObservation{}, codeError(CodeSourceUnavailable)
+	}
+	if id.ConnectionID <= 0 || id.SourceGeneration != endpoint.Generation {
+		return ThreadObservation{}, codeError(CodeSourceUnavailable)
+	}
+	secret, err := o.Secrets.Resolve(ctx, endpoint.SourceID, endpoint.Generation)
+	if err != nil || secret.Username == "" || secret.Generation != endpoint.Generation {
+		return ThreadObservation{}, codeError(CodeSourceUnavailable)
+	}
+	nowFn := o.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	deadline := nowFn().Add(750 * time.Millisecond)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	observerCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	makeObservation := func(active bool, serverUUID string) ThreadObservation {
+		return ThreadObservation{
+			SourceID: endpoint.SourceID, SourceGeneration: endpoint.Generation,
+			ServerUUID: serverUUID, ThreadID: id.ConnectionID,
+			Active: active, Method: ObserverProcesslist, ObservedAt: nowFn(),
+		}
+	}
+	for {
+		active, serverUUID, err := o.Provider.observeWithReservationDetail(
+			observerCtx, endpoint, secret, id, true)
+		if err != nil {
+			return ThreadObservation{}, err
+		}
+		if !active || !nowFn().Before(deadline) || observerCtx.Err() != nil {
+			return makeObservation(active, serverUUID), nil
+		}
+		select {
+		case <-observerCtx.Done():
+			return makeObservation(true, serverUUID), nil
 		case <-time.After(50 * time.Millisecond):
 		}
 	}

@@ -15,10 +15,48 @@ import (
 // WikiInputReceipt is the actual server-observed transitive closure, never a
 // citation-derived set. Fresh authority and generation fences still apply.
 type WikiInputReceipt struct {
-	Tenant   uint64            `json:"tenant"`
-	KB       string            `json:"kb"`
-	Sources  map[string]string `json:"sources"`
-	Checksum string            `json:"checksum"`
+	Tenant   uint64                 `json:"tenant"`
+	KB       string                 `json:"kb"`
+	Sources  map[string]string      `json:"sources"`
+	Checksum string                 `json:"checksum"`
+	Trace    *WikiInputReceiptTrace `json:"trace,omitempty"`
+}
+
+// WikiInputReceiptTrace describes observation quality, never read authority.
+// Legacy receipts have no marker and must never be presented as exact.
+type WikiInputReceiptTrace struct {
+	Version int    `json:"version"`
+	Mode    string `json:"mode"`
+	Reason  string `json:"reason"`
+}
+
+func mergeWikiReceiptMode(a, b string) string {
+	if a == "fallback" || b == "fallback" {
+		return "fallback"
+	}
+	if a == "broad" || b == "broad" {
+		return "broad"
+	}
+	return "exact"
+}
+
+func wikiInputReceiptChecksum(receipt WikiInputReceipt) (string, bool) {
+	values := []any{receipt.Tenant, receipt.KB, receipt.Sources}
+	if receipt.Trace != nil {
+		marker := receipt.Trace
+		if marker.Version != 1 {
+			return "", false
+		}
+		switch {
+		case marker.Mode == "exact" && marker.Reason == "observed":
+		case marker.Mode == "broad" && marker.Reason == "untraced_input":
+		case marker.Mode == "fallback" && marker.Reason == "legacy_receipt":
+		default:
+			return "", false
+		}
+		values = append(values, marker)
+	}
+	return wikiDigest(values), true
 }
 
 type wikiSourceMapCheckpoint struct {
@@ -51,6 +89,10 @@ func captureWikiInputReceipt(ctx context.Context) (*WikiInputReceipt, error) {
 	if p == nil || trace == nil || trace.proof != p {
 		return nil, ErrWikiMCPUnverified
 	}
+	// Capture quality and source membership from the same operation snapshot.
+	// A concurrent read must not produce an exact marker for a broader closure.
+	trace = SnapshotWikiInputTrace(ctx)
+	ctx = context.WithValue(ctx, wikiInputTraceKey{}, trace)
 	receipt := &WikiInputReceipt{Tenant: p.Tenant, KB: p.KB, Sources: map[string]string{}}
 	for id, version := range tracedWikiSources(ctx, p) {
 		receipt.Sources[id] = version
@@ -58,16 +100,36 @@ func captureWikiInputReceipt(ctx context.Context) (*WikiInputReceipt, error) {
 	if len(receipt.Sources) == 0 || len(receipt.Sources) > 2048 {
 		return nil, ErrWikiMCPUnverified
 	}
-	receipt.Checksum = wikiDigest([]any{receipt.Tenant, receipt.KB, receipt.Sources})
+	trace.mu.Lock()
+	mode := trace.receiptMode
+	if trace.broad || len(trace.ids) == 0 {
+		mode = mergeWikiReceiptMode(mode, "broad")
+	}
+	for id := range trace.ids {
+		if p.Sources[id] == "" {
+			mode = mergeWikiReceiptMode(mode, "broad")
+		}
+	}
+	trace.mu.Unlock()
+	marker := &WikiInputReceiptTrace{Version: 1, Mode: "exact", Reason: "observed"}
+	switch mode {
+	case "broad":
+		marker.Mode, marker.Reason = "broad", "untraced_input"
+	case "fallback":
+		marker.Mode, marker.Reason = "fallback", "legacy_receipt"
+	}
+	receipt.Trace = marker
+	receipt.Checksum, _ = wikiInputReceiptChecksum(*receipt)
 	return receipt, nil
 }
 
 func restoreWikiInputReceipt(ctx context.Context, repo interfaces.WikiPageRepository, receipt WikiInputReceipt) bool {
 	p, _ := ctx.Value(wikiGenerationProofKey{}).(*wikiGenerationProof)
 	trace, _ := ctx.Value(wikiInputTraceKey{}).(*WikiInputTrace)
+	checksum, valid := wikiInputReceiptChecksum(receipt)
 	if p == nil || trace == nil || trace.proof != p || receipt.Tenant != p.Tenant || receipt.KB != p.KB ||
 		len(receipt.Sources) == 0 || len(receipt.Sources) > 2048 ||
-		receipt.Checksum != wikiDigest([]any{receipt.Tenant, receipt.KB, receipt.Sources}) {
+		!valid || receipt.Checksum != checksum {
 		return false
 	}
 	for id, version := range receipt.Sources {
@@ -80,6 +142,11 @@ func restoreWikiInputReceipt(ctx context.Context, repo interfaces.WikiPageReposi
 	}
 	trace.mu.Lock()
 	defer trace.mu.Unlock()
+	mode := "fallback"
+	if receipt.Trace != nil {
+		mode = receipt.Trace.Mode
+	}
+	trace.receiptMode = mergeWikiReceiptMode(trace.receiptMode, mode)
 	for id := range receipt.Sources {
 		trace.ids[id] = true
 	}
@@ -151,6 +218,12 @@ func LoadWikiSourceMapCheckpoint(
 		}
 		var saved wikiSourceMapCheckpoint
 		if json.Unmarshal(row.Payload, &saved) != nil || saved.Base != base {
+			return nil, false, ErrWikiCheckpointConflict
+		}
+		checksum, valid := wikiInputReceiptChecksum(saved.Receipt)
+		if !valid || saved.Receipt.Checksum != checksum {
+			// An unknown or altered receipt is not a cache miss authorizing
+			// another model call. Retain the row and fail closed.
 			return nil, false, ErrWikiCheckpointConflict
 		}
 		hash, err := canonicalMapPayload(saved.Payload)

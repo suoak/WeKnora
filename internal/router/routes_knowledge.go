@@ -182,8 +182,13 @@ func RegisterKnowledgeRoutes(r *gin.RouterGroup, handler *handler.KnowledgeHandl
 			g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.GetKnowledgeSpans)
 		kRead.GET("/:id/spans", middleware.KnowledgeProcessingMetadata(g.knowledgeService),
 			g.Viewer(), g.KBAccessReadFromKnowledgeIDParam("id"), handler.GetKnowledgeSpans)
-		k.DELETE("/:id", middleware.KnowledgeDeletionMetadata(g.knowledgeService),
-			g.Viewer(), g.KBAccessWriteFromKnowledgeIDParam("id"), handler.DeleteKnowledge)
+		// Single-document recoverable deletion: ordinary ingest/full-access
+		// machine keys keep their historical route policy, while personal
+		// user_mcp keys need the explicit delete_content grant. Batch, clear,
+		// restore, purge and KB lifecycle routes intentionally do not accept it.
+		k.With(apiKeyDeleteContent(apiKeyIngest(apiKeyFullAccess()))).DELETE(
+			"/:id", middleware.KnowledgeDeletionMetadata(g.knowledgeService),
+			g.Viewer(), g.PersonalDocumentDeleteAdmission("id"), handler.DeleteKnowledge)
 		k.PUT(
 			"/:id",
 			g.Contributor(),
@@ -342,6 +347,12 @@ func RegisterKnowledgeBaseRoutes(r *gin.RouterGroup, handler *handler.KnowledgeB
 			handler.GenerateKnowledgeBaseProfile)
 		kbManagement.DELETE("/:id", middleware.KBDeletionMetadata(),
 			g.OwnedKBOrAdmin(), g.KBAccessWrite("id"), handler.DeleteKnowledgeBase)
+		// Dedicated personal knowledge-base container recovery is server
+		// qualified only; handlers recheck live Web identity, sole personal home
+		// ownership, organization/share/source/publication guards and exact
+		// persisted manifests. Existing organization delete paths stay closed.
+		kbManagement.GET("/recovery-bin", g.Viewer(), handler.ListPersonalKBRecovery)
+		kbManagement.POST("/recovery-bin/:id/restore", g.Contributor(), handler.PersonalKBRestore)
 		// 置顶/取消置顶知识库 — 创建者本人 OR Admin+ 且对 KB 有 write 权限
 		// Pin state is now per-(user, kb) (migration 000050). Anyone with
 		// at least Viewer-level read access to the KB — including users

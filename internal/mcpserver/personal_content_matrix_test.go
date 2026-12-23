@@ -45,6 +45,12 @@ func (f contentFixture) Upload(context.Context, service.PersonalUploadRequest) (
 	return f.row()
 }
 func (f contentFixture) Status(context.Context, string) (*types.Knowledge, error) { return f.row() }
+func (f contentFixture) Delete(context.Context, service.PersonalDeleteRequest) (*service.PersonalDeleteResult, error) {
+	if f.cause != nil {
+		return nil, f.cause
+	}
+	return &service.PersonalDeleteResult{KnowledgeID: "doc", RecordID: "record", State: "trashed", Version: 1}, nil
+}
 
 func TestPersonalContentResultUsageMatrix(t *testing.T) {
 	for _, name := range personalToolCatalog[10:] {
@@ -81,10 +87,12 @@ func TestPersonalContentResultUsageMatrix(t *testing.T) {
 					}
 				case "get_document_processing_status":
 					args = map[string]any{"document_id": "doc"}
+				case "delete_document":
+					args = map[string]any{"knowledge_id": "doc", "operation_id": "delete-operation-1"}
 				}
 				req.Params.Arguments = args
 				ctx := types.WithTenantAPIKeyScope(context.Background(), types.TenantAPIKeyScope{
-					Capabilities: types.StringArray{"add_content"},
+					Capabilities: types.StringArray{"add_content", "delete_content"},
 				})
 				result, err := s.observeContent()(ctx, req)
 				require.NoError(t, err)
