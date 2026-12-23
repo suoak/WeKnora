@@ -223,9 +223,10 @@ WHERE query_id = $1 AND event_key = $2 FOR UPDATE`,
 				return codeError(CodeCoordinatorUnavailable)
 			}
 			// Decide final lease disposition (locks lease row after audit).
-			_, leasePhase, leaseTerminal, evidenceID, evidenceJSON, err := a.finalizeLeaseDisposition(txCtx, tx, lease, cand, finalStatus)
-			if err != nil {
-				return err
+			_, leasePhase, leaseTerminal, evidenceID, evidenceJSON, dispErr := a.finalizeLeaseDisposition(
+				txCtx, tx, lease, cand, finalStatus)
+			if dispErr != nil {
+				return dispErr
 			}
 
 			endedAt := a.now()
