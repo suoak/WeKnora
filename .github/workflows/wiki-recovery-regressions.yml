@@ -187,7 +187,7 @@ jobs:
         run: |
           go test -race -count=1 -timeout=3m ./cmd/wiki-source-recover -run '^TestWikiBoundedSource'
           go test -race -count=1 -timeout=3m ./internal/application/service -run '^TestWikiSinglePageRefreshUnavailableRetainsAllWork$'
-          go test -race -count=1 -timeout=12m ./internal/application/service -run '^TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres$|^TestWikiBoundedSourceFinalizingIndex.*Postgres$'
+          go test -race -count=1 -timeout=12m ./internal/application/service -run '^TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres$|^TestWikiBoundedSourceFinalizingIndex.*Postgres$|^TestWikiBoundedSourceNonIndexKeepsCompletedOnlyRulePostgres$'
       - name: Verify ordinary abort settlement and backlog progress on PostgreSQL and Redis
         env:
           WIKI_SELECTION_NATIVE_TEST: "true"
