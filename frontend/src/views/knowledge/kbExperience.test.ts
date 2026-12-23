@@ -106,3 +106,10 @@ test('knowledge base list header breadcrumb matches detail page visual scale', (
     /\.kb-list-space\s*>\s*\.t-icon\s*\{[^}]*flex:\s*none;[^}]*font-size:\s*var\(--app-text-xl\);/,
   )
 })
+
+test('Wiki-only initialization requires summary and follows the indexing strategy for embedding', () => {
+  const wiki = { type: 'document', summary_model_id: 'llm', indexing_strategy: { wiki_enabled: true, vector_enabled: false, keyword_enabled: false } }
+  assert.equal(getKnowledgeBaseExperienceStatus(wiki), 'ready')
+  assert.equal(getKnowledgeBaseExperienceStatus({ ...wiki, summary_model_id: '' }), 'setup')
+  assert.equal(getKnowledgeBaseExperienceStatus({ ...wiki, indexing_strategy: { ...wiki.indexing_strategy, vector_enabled: true } }), 'setup')
+})
