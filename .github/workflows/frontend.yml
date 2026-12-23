@@ -131,7 +131,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ../evidence
-          npx tsx --test --test-reporter tap \
+          node --import tsx --test --test-reporter tap \
             src/composables/useChatStreamHandler.integration.test.ts \
             src/views/chat/components/AgentStreamDisplay.style.test.mjs \
             > ../evidence/ui-failure-terminal.tap 2>&1
