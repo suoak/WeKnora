@@ -25,7 +25,8 @@ func TestWebPortalParsedPersonalPublicationNative(t *testing.T) {
 		AssertPublished: func(f *personalRecoveryFixture, proof *personalExactDocument,
 			receipt types.PersonalExactReceipt,
 		) {
-			require.NoError(t, f.db.Exec("INSERT INTO tenants(id,status) VALUES(2,'active')").Error)
+			require.NoError(t, f.db.Exec(`INSERT INTO tenants(id,name,status,created_at,updated_at)
+VALUES(2,'Viewer workspace','active',now(),now())`).Error)
 			require.NoError(t, f.db.Exec("UPDATE users SET tenant_id=2 WHERE id='B'").Error)
 			require.NoError(t, f.db.Exec("DELETE FROM tenant_members WHERE user_id='B'").Error)
 			require.NoError(

@@ -20,6 +20,9 @@ import (
 // is weakened to make a later read pass.
 func prepareWebPersonalSearchCatalog(t *testing.T, f *personalRecoveryFixture) {
 	t.Helper()
+	// The original recovery fixture intentionally has minimal metadata tables.
+	// The actual Web resolver also reads full tenant/config and version fields.
+	require.NoError(t, f.db.AutoMigrate(&types.Tenant{}, &types.KnowledgeBase{}))
 	for _, migration := range []string{"003034_enterprise_publication", "003035_document_access"} {
 		data, err := os.ReadFile("../../../migrations/versioned/" + migration + ".up.sql")
 		require.NoError(t, err)
@@ -46,6 +49,17 @@ organization_id text,shared_by_user_id text,permission text,deleted_at timestamp
 	} {
 		require.NoError(t, f.db.Exec(ddl).Error)
 	}
+	require.NoError(t, f.db.Exec(`UPDATE tenants SET
+name=COALESCE(NULLIF(name,''),'Native fixture'),created_at=COALESCE(created_at,now()),
+updated_at=COALESCE(updated_at,now()),retriever_engines=
+'{"engines":[{"retriever_engine_type":"postgres","retriever_type":"keywords"},
+{"retriever_engine_type":"postgres","retriever_type":"vector"}]}'::jsonb`).Error)
+	require.NoError(t, f.db.Exec(`UPDATE knowledge_bases SET
+name=COALESCE(NULLIF(name,''),'Published native fixture'),type=COALESCE(NULLIF(type,''),'document'),
+is_temporary=COALESCE(is_temporary,false),
+embedding_model_id=COALESCE(NULLIF(embedding_model_id,''),'web-fixture-embedding'),
+indexing_strategy=COALESCE(indexing_strategy,'{"keyword_enabled":true,"vector_enabled":true}'::jsonb),
+created_at=COALESCE(created_at,now()),updated_at=COALESCE(updated_at,now())`).Error)
 }
 
 type webPersonalQueryModels struct {

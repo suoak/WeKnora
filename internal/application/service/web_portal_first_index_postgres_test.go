@@ -37,7 +37,8 @@ ADD COLUMN dimension int NOT NULL, ADD COLUMN embedding public.halfvec, ADD COLU
 ADD CONSTRAINT first_index_source_unique UNIQUE(source_id,source_type)`,
 		`CREATE INDEX first_index_web_bm25 ON embeddings USING bm25(id,knowledge_base_id,content,knowledge_id,chunk_id)
 WITH(key_field='id')`,
-		`INSERT INTO tenants(id,status) VALUES(2,'active')`,
+		`INSERT INTO tenants(id,name,status,created_at,updated_at)
+VALUES(2,'Viewer workspace','active',now(),now())`,
 		`UPDATE users SET tenant_id=2 WHERE id='B'`,
 		`DELETE FROM tenant_members WHERE user_id='B'`,
 		`INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('B',2,'viewer','active')`,
