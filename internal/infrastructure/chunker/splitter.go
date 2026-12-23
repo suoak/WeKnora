@@ -826,6 +826,56 @@ func findSemanticOverlapBoundary(text string) (int, bool) {
 // earliest-position rules only to candidates whose end-exclusive rune offset
 // is at least minEnd. Filtering before comparison prevents an earlier but
 // ineligible lookbehind separator from hiding a later eligible boundary.
+// inlineFencedCodePattern matches mid-line triple-backtick blocks that can
+// appear inside overlap windows without altering top-level markdownFence scans.
+var inlineFencedCodePattern = regexp.MustCompile("(?s)```[^`\\r\\n]*[\\r\\n].*?```")
+
+func overlapProtectedSpans(text string) []span {
+	base := protectedSpans(text)
+	if !strings.Contains(text, "```") {
+		return base
+	}
+	fences := findFencedCodeSpans(text)
+	overlapsTopFence := func(s, e int) bool {
+		for _, fc := range fences {
+			if fc.start >= e {
+				break
+			}
+			if s < fc.end && e > fc.start {
+				return true
+			}
+		}
+		return false
+	}
+	var added []span
+	for _, loc := range inlineFencedCodePattern.FindAllStringIndex(text, -1) {
+		if loc[1] > loc[0] && !overlapsTopFence(loc[0], loc[1]) {
+			added = append(added, span{start: loc[0], end: loc[1]})
+		}
+	}
+	if len(added) == 0 {
+		return base
+	}
+	merged := make([]span, 0, len(base)+len(added))
+	merged = append(merged, base...)
+	merged = append(merged, added...)
+	slices.SortFunc(merged, func(a, b span) int {
+		if a.start != b.start {
+			return cmp.Compare(a.start, b.start)
+		}
+		return cmp.Compare(b.end, a.end)
+	})
+	out := make([]span, 0, len(merged))
+	lastEnd := 0
+	for _, s := range merged {
+		if s.start >= lastEnd {
+			out = append(out, s)
+			lastEnd = s.end
+		}
+	}
+	return out
+}
+
 func findSemanticOverlapBoundaryEndingAtOrAfter(text string, minEnd int) (int, bool) {
 	runes := []rune(text)
 	if len(runes) == 0 {
@@ -838,7 +888,7 @@ func findSemanticOverlapBoundaryEndingAtOrAfter(text string, minEnd int) (int, b
 		return 0, false
 	}
 
-	protected := protectedSpansRune(text, protectedSpans(text))
+	protected := protectedSpansRune(text, overlapProtectedSpans(text))
 	insideProtected := func(pos int) bool {
 		for _, p := range protected {
 			if pos < p.start {

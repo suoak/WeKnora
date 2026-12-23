@@ -91,12 +91,17 @@ func TestConnectorCompareOverflowFallsBackToFullScan(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.EscapedPath() {
 				case "/api/v4/projects/1":
-					_, _ = fmt.Fprint(w, `{"id":1,"name":"rfc-mirror","path_with_namespace":"ietf/rfc-mirror","default_branch":"main","web_url":"https://gitlab.example/ietf/rfc-mirror"}`)
+					_, _ = fmt.Fprint(w, `{"id":1,"name":"rfc-mirror",`+
+						`"path_with_namespace":"ietf/rfc-mirror",`+
+						`"default_branch":"main",`+
+						`"web_url":"https://gitlab.example/ietf/rfc-mirror"}`)
 				case "/api/v4/projects/1/repository/commits/main":
 					_, _ = fmt.Fprint(w, `{"id":"new-head"}`)
 				case "/api/v4/projects/1/repository/compare":
 					// GitLab truncates diffs silently unless compare_overflow is handled.
-					_, _ = fmt.Fprint(w, `{"diffs":[{"old_path":"rfc-md/rfc9110.md","new_path":"rfc-md/rfc9110.md"}],"compare_timeout":false,"compare_overflow":true}`)
+					_, _ = fmt.Fprint(w, `{"diffs":[{"old_path":"rfc-md/rfc9110.md",`+
+						`"new_path":"rfc-md/rfc9110.md"}],`+
+						`"compare_timeout":false,"compare_overflow":true}`)
 				case "/api/v4/projects/1/repository/tree":
 					treeCalled = true
 					_, _ = fmt.Fprint(w, `[

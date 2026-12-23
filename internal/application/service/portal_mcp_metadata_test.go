@@ -64,9 +64,11 @@ func TestPortalHitCarriesContextHeaderAndCustomMetadata(t *testing.T) {
 	targets, err := f.Portal(t).Resolve(ctx, []string{"public-kb"})
 	require.NoError(t, err)
 	row := &types.Knowledge{
-		ID:             "rfc-doc",
-		Title:          "RFC 9110",
-		CustomMetadata: types.JSON(`{"rfc_id":"rfc:9110","official_url":"https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1","evil":"https://files.invalid/?token=SECRET"}`),
+		ID:    "rfc-doc",
+		Title: "RFC 9110",
+		CustomMetadata: types.JSON(`{"rfc_id":"rfc:9110",` +
+			`"official_url":"https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1",` +
+			`"evil":"https://files.invalid/?token=SECRET"}`),
 	}
 	chunk := &types.Chunk{
 		ID:            "c-1",

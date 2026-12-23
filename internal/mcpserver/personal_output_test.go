@@ -143,7 +143,11 @@ func TestPersonalOutputOfficialURLWhitelist(t *testing.T) {
 	require.Equal(t, "[link omitted]", got.OfficialURL)
 	require.Equal(t, "See [link omitted] and [link omitted]", got.Content)
 	require.Equal(t, "rfc:9110", got.Results[0].CustomMetadata["rfc_id"])
-	require.Equal(t, "https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1", got.Results[0].CustomMetadata["official_url"])
+	require.Equal(
+		t,
+		"https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.1",
+		got.Results[0].CustomMetadata["official_url"],
+	)
 	require.Equal(t, "[link omitted]", got.Results[0].CustomMetadata["other_url"])
 	require.Equal(t, "[link omitted]", got.Results[1].CustomMetadata["official_url"])
 	require.NotContains(t, string(clean), "SECRET")

@@ -10,16 +10,23 @@ import (
 )
 
 var (
-	portalImage            = regexp.MustCompile(`!\[[^\]\r\n]*\]\([^\r\n]*?\)|!\[[^\]\r\n]*\]\[[^\]\r\n]*\]`)
-	portalImageLabel       = regexp.MustCompile(`!\[[^\]\r\n]*\]`)
-	portalLink             = regexp.MustCompile(`\[([^\]\r\n]*)\]\([^\r\n]*?\)|\[([^\]\r\n]*)\]\[[^\]\r\n]*\]`)
-	portalDefinition       = regexp.MustCompile(`(?m)^\s{0,3}\[[^\]\r\n]+\]:[^\r\n]*`)
-	portalEntity           = regexp.MustCompile(`&(?:#[xX][0-9a-fA-F]+;?|#[0-9]+;?|[A-Za-z][A-Za-z0-9]*;?)`)
-	portalPercent          = regexp.MustCompile(`(?:%[0-9a-fA-F]{2})+`)
-	portalFormat           = regexp.MustCompile(`\p{Cf}`)
-	portalSchemeSlashes    = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*:)[\\/]+`)
-	portalLocation         = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*:/+|//|(?:resource|storage|backend|local|cos|s3|file|data|javascript):|/(?:files|r|api|preview|download|attachments?)(?:/|\?))[^\s<>"'\[\]{}]*`)
-	portalAbsolutePath     = regexp.MustCompile(`(^|[\s"'=:\x60(\[{])(?:[A-Za-z]:[\\/]|\\\\|/)[^\s<>"'\x60\[\]{}(),;!?，。；！？、]+`)
+	portalImage         = regexp.MustCompile(`!\[[^\]\r\n]*\]\([^\r\n]*?\)|!\[[^\]\r\n]*\]\[[^\]\r\n]*\]`)
+	portalImageLabel    = regexp.MustCompile(`!\[[^\]\r\n]*\]`)
+	portalLink          = regexp.MustCompile(`\[([^\]\r\n]*)\]\([^\r\n]*?\)|\[([^\]\r\n]*)\]\[[^\]\r\n]*\]`)
+	portalDefinition    = regexp.MustCompile(`(?m)^\s{0,3}\[[^\]\r\n]+\]:[^\r\n]*`)
+	portalEntity        = regexp.MustCompile(`&(?:#[xX][0-9a-fA-F]+;?|#[0-9]+;?|[A-Za-z][A-Za-z0-9]*;?)`)
+	portalPercent       = regexp.MustCompile(`(?:%[0-9a-fA-F]{2})+`)
+	portalFormat        = regexp.MustCompile(`\p{Cf}`)
+	portalSchemeSlashes = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*:)[\\/]+`)
+	portalLocation      = regexp.MustCompile(
+		`(?i)(?:[a-z][a-z0-9+.-]*:/+|//|` +
+			`(?:resource|storage|backend|local|cos|s3|file|data|javascript):|` +
+			`/(?:files|r|api|preview|download|attachments?)(?:/|\?))[^\s<>"'\[\]{}]*`,
+	)
+	portalAbsolutePath = regexp.MustCompile(
+		`(^|[\s"'=:\x60(\[{])(?:[A-Za-z]:[\\/]|\\\\|/)` +
+			`[^\s<>"'\x60\[\]{}(),;!?，。；！？、]+`,
+	)
 	rfcOfficialURLPath     = regexp.MustCompile(`^/(rfc|doc)/[A-Za-z0-9._-]+$`)
 	rfcOfficialURLFragment = regexp.MustCompile(`^(?:section|appendix)-[A-Za-z0-9._-]+$`)
 )
