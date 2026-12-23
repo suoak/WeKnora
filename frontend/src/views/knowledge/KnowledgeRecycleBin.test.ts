@@ -338,8 +338,16 @@ test('personal KB restore flow sends idempotency key and refreshes both lists', 
   await flush()
   assert.deepEqual(f.messages.at(-1), { type: 'success', text: assetMessagesZh.personalContainerRestored })
   assert.equal(f.vm.personalRestoreDialog, false)
+  assert.equal(f.vm.personalPending.name, 'My Personal KB', 'target stays populated until the dialog finishes closing')
+  f.vm.clearPersonalPending()
+  assert.equal(f.vm.personalPending, null)
   assert.equal(f.personalCalls.length, 2)
   assert.equal(f.docCalls.length, 0, 'personal restore refreshes only the active personal list')
+
+  // Guard against a stale @closed wiping a newly reopened target.
+  f.vm.confirmPersonalRestore(personalRow({ id: 'rec-2', name: 'Reopened KB' }))
+  f.vm.clearPersonalPending()
+  assert.equal(f.vm.personalPending.name, 'Reopened KB')
 })
 
 test('switching user ID in the same workspace clears personal rows and rejects late old-user responses', async t => {

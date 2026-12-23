@@ -153,6 +153,7 @@ async function boot(page: Page, _query: Record<string, string>) {
 async function goto(page: Page, query: Record<string, string> = {}) {
   const qs = new URLSearchParams({ role: 'owner', tenant: '1', ...query }).toString()
   await page.goto('/tests/personal-kb-recovery/index.html?' + qs, { waitUntil: 'domcontentloaded' })
+  await page.waitForFunction(() => Boolean((window as any).__kbRecoveryHarness), null, { timeout: 30000 })
 }
 
 test('recycle bin is reachable from the knowledge base list without a sidebar entry and opens the real recycle page', async ({ page }) => {
@@ -286,7 +287,11 @@ test('personal container restore flow, pagination beyond 100, real restore error
   state.failRestore = null
   await dialog.getByRole('button', { name: '恢复知识库' }).click()
   await expect.poll(() => state.restored).toEqual(['rec-1'])
-  await expect(dialog).not.toBeVisible()
+  await expect.poll(async () => {
+    const texts = await page.locator('.t-dialog:visible').allTextContents()
+    expect(texts.some(text => text.includes('恢复“”及其中 0 份文档'))).toBe(false)
+    return texts.length
+  }, { timeout: 15000 }).toBe(0)
 
   // Open a pending restore dialog on the old tenant, hold an old-tenant list
   // response, then switch to a different tenant fixture while it is pending.
@@ -302,7 +307,7 @@ test('personal container restore flow, pagination beyond 100, real restore error
   })
   await expect(page.locator('.personal-container-pane')).toContainText('Second Space KB', { timeout: 15000 })
   await expect(page.locator('.personal-container-pane')).not.toContainText('Personal KB 1')
-  await expect(dialog).not.toBeVisible()
+  await expect(dialog).not.toBeVisible({ timeout: 15000 })
   // A new row opens a fresh dialog, proving the old pending target was cleared.
   await page.locator('.personal-container-pane').getByRole('button', { name: '恢复知识库' }).first().click()
   await expect(dialog).toBeVisible()
@@ -350,7 +355,7 @@ test('non-personal workspace hides the personal tab silently and does not refetc
   const state = await boot(page, {})
   state.failPersonalList = { status: 403, error: { success: false, error: { code: 1002, message: '当前无权操作此个人知识库', details: { reason: 'not_sole_personal_owner' } } } }
   await goto(page, { path: '/platform/knowledge-assets', role: 'owner' })
-  await expect.poll(() => state.personalQueries.length).toBe(1)
+  await expect.poll(() => state.personalQueries.length, { timeout: 15000 }).toBe(1)
   await expect(page.locator('.recycle-scope-tabs .t-tabs__nav-item', { hasText: '已删个人知识库' })).toHaveCount(0)
   await expect(page.locator('.recycle-error')).toHaveCount(0)
   await expect(page.locator('.recycle-table')).toHaveCount(1)
@@ -368,17 +373,18 @@ test('generic 403 without reason stays visible and an explicit refresh surfaces 
   // Legacy/generic 403 with code 1002 and the fixed message but no details.reason must NOT be silent.
   state.failPersonalList = { status: 403, error: { success: false, error: { code: 1002, message: '当前无权操作此个人知识库' } } }
   await goto(page, { path: '/platform/knowledge-assets', role: 'owner' })
-  await expect.poll(() => state.personalQueries.length).toBe(1)
+  await expect.poll(() => state.personalQueries.length, { timeout: 15000 }).toBe(1)
   const personalTab = page.locator('.recycle-scope-tabs .t-tabs__nav-item', { hasText: '已删个人知识库' })
   await expect(personalTab).toBeVisible({ timeout: 15000 })
   await personalTab.click()
   const genericAlert = page.locator('.personal-container-pane .recycle-error')
   await expect(genericAlert).toBeVisible({ timeout: 15000 })
+  await expect(genericAlert).toContainText('当前无权操作此个人知识库', { timeout: 15000 })
 
   state.failPersonalList = { status: 500, error: { success: false, error: { code: 1007, message: '服务器内部错误' } } }
   const before500 = state.personalQueries.length
   await page.locator('.recycle-heading').getByRole('button', { name: '刷新' }).click()
-  await expect.poll(() => state.personalQueries.length).toBeGreaterThan(before500)
+  await expect.poll(() => state.personalQueries.length, { timeout: 15000 }).toBeGreaterThan(before500)
   await expect(genericAlert).toContainText('服务器内部错误', { timeout: 15000 })
   await expect(genericAlert).not.toContainText('当前无权操作此个人知识库')
 })

@@ -52,8 +52,10 @@ func TestPersonalKBRecycleListForbiddenBranchesSQLite(t *testing.T) {
 	}{
 		{
 			name: "home workspace mismatch", userTenant: 2, caller: 1,
-			members: []string{"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('owner-u',1,'owner','active')"},
-			reason:  string(assetlifecycle.KBReasonNotPersonalHome),
+			members: []string{
+				"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('owner-u',1,'owner','active')",
+			},
+			reason: string(assetlifecycle.KBReasonNotPersonalHome),
 		},
 		{
 			name: "second membership row", userTenant: 1, caller: 1,
@@ -65,13 +67,17 @@ func TestPersonalKBRecycleListForbiddenBranchesSQLite(t *testing.T) {
 		},
 		{
 			name: "owner role revoked", userTenant: 1, caller: 1,
-			members: []string{"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('owner-u',1,'viewer','active')"},
-			reason:  string(assetlifecycle.KBReasonNotSolePersonalOwner),
+			members: []string{
+				"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('owner-u',1,'viewer','active')",
+			},
+			reason: string(assetlifecycle.KBReasonNotSolePersonalOwner),
 		},
 		{
 			name: "owner status inactive", userTenant: 1, caller: 1,
-			members: []string{"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('owner-u',1,'owner','inactive')"},
-			reason:  string(assetlifecycle.KBReasonNotSolePersonalOwner),
+			members: []string{
+				"INSERT INTO tenant_members(user_id,tenant_id,role,status) VALUES('owner-u',1,'owner','inactive')",
+			},
+			reason: string(assetlifecycle.KBReasonNotSolePersonalOwner),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -79,9 +85,20 @@ func TestPersonalKBRecycleListForbiddenBranchesSQLite(t *testing.T) {
 				Logger: logger.Default.LogMode(logger.Silent),
 			})
 			require.NoError(t, err)
-			require.NoError(t, db.Exec(`CREATE TABLE users(id TEXT, tenant_id INTEGER, is_active BOOLEAN, deleted_at DATETIME)`).Error)
-			require.NoError(t, db.Exec(`CREATE TABLE tenant_members(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, tenant_id INTEGER, role TEXT, status TEXT, deleted_at DATETIME)`).Error)
-			require.NoError(t, db.Exec(`INSERT INTO users(id,tenant_id,is_active) VALUES('owner-u',?,TRUE)`, tc.userTenant).Error)
+			sqlDB, err := db.DB()
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = sqlDB.Close() })
+			require.NoError(t, db.Exec(
+				`CREATE TABLE users(id TEXT, tenant_id INTEGER, is_active BOOLEAN, deleted_at DATETIME)`,
+			).Error)
+			require.NoError(t, db.Exec(
+				`CREATE TABLE tenant_members(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, `+
+					`tenant_id INTEGER, role TEXT, status TEXT, deleted_at DATETIME)`,
+			).Error)
+			require.NoError(t, db.Exec(
+				`INSERT INTO users(id,tenant_id,is_active) VALUES('owner-u',?,TRUE)`,
+				tc.userTenant,
+			).Error)
 			for _, member := range tc.members {
 				require.NoError(t, db.Exec(member).Error)
 			}

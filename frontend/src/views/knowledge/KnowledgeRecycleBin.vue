@@ -117,7 +117,7 @@
     <t-dialog v-model:visible="personalRestoreDialog" :header="t('assets.personalContainerRestore')"
       :confirm-btn="{ content: t('assets.personalContainerRestore'), loading: personalRestoring }"
       :close-on-overlay-click="!personalRestoring" :close-btn="!personalRestoring"
-      :cancel-btn="personalRestoring ? null : undefined" @confirm="restorePersonal">
+      :cancel-btn="personalRestoring ? null : undefined" @confirm="restorePersonal" @closed="clearPersonalPending">
       <p>{{ t('assets.personalContainerRestoreConfirm', { name: personalPending?.name || '', count: personalPending?.document_count || 0 }) }}</p>
       <p class="muted">{{ t('assets.personalContainerRestoreHelp') }}</p>
     </t-dialog>
@@ -247,8 +247,13 @@ function confirmPersonalRestore(entry: PersonalKBRecoveryEntry) {
   personalOperationID = newOperationID()
   personalRestoreDialog.value = true
 }
+function clearPersonalPending() {
+  // Keep the confirmation target visible until the close transition finishes;
+  // guard against a quick reopen before the previous @closed fires.
+  if (!personalRestoreDialog.value) personalPending.value = null
+}
 async function restorePersonal() {
-  if (personalRestoring.value || !personalPending.value) return
+  if (personalRestoring.value || !personalPending.value || !personalRestoreDialog.value) return
   const current = personalRestoreGeneration
   const target = personalPending.value
   personalRestoring.value = true
@@ -257,7 +262,6 @@ async function restorePersonal() {
     if (current !== personalRestoreGeneration) return
     if (!response.success) throw new Error(response.message || t('assets.failed'))
     personalRestoreDialog.value = false
-    personalPending.value = null
     MessagePlugin.success(t('assets.personalContainerRestored'))
     await loadPersonalRecovery()
   } catch (e: any) {
