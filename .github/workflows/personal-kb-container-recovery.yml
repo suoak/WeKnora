@@ -1,0 +1,140 @@
+name: Personal KB container recovery
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - internal/assetlifecycle/**
+      - internal/application/service/personal_kb*.go
+      - internal/application/service/asset_resource_access.go
+      - internal/application/service/asset_composition.go
+      - internal/application/service/knowledgebase.go
+      - internal/handler/knowledge.go
+      - internal/handler/knowledge_assets.go
+      - internal/handler/knowledgebase.go
+      - internal/handler/personal_kb_recovery_test.go
+      - internal/router/personal_kb*.go
+      - internal/testutil/documentaccess/**
+      - internal/router/routes_knowledge.go
+      - internal/router/router_api_key_capabilities_test.go
+      - internal/types/knowledgebase.go
+      - internal/types/audit_log*.go
+      - internal/container/container.go
+      - migrations/**
+      - frontend/src/utils/knowledgeAssetErrors*
+      - frontend/src/views/knowledge/KnowledgeBaseList.vue
+      - frontend/src/views/knowledge/KnowledgeRecycleBin.vue
+      - frontend/src/i18n/assetMessages.ts
+      - frontend/src/i18n/auditActionRegistry.ts
+      - frontend/src/i18n/auditActionLocaleDefaults.ts
+      - frontend/src/i18n/locales/*.ts
+      - frontend/src/api/knowledge-assets.ts
+      - frontend/src/api/knowledge-base/index.ts
+      - frontend/src/utils/request.ts
+      - frontend/src/utils/knowledgeAssetErrors*
+      - frontend/src/config/navigation*.ts
+      - frontend/src/views/knowledge/KnowledgeBase.vue
+      - frontend/tests/personal-kb-recovery/**
+      - .github/workflows/personal-kb-container-recovery.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  recovery:
+    name: Personal KB SQLite and real PostgreSQL recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-personal-kb-only
+          POSTGRES_DB: feishu_atomic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d feishu_atomic_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-personal-kb-only@localhost:5432/feishu_atomic_test?sslmode=disable
+      REQUIRE_PERSONAL_KB_POSTGRES: '1'
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Native dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev postgresql-client
+      - name: Format and whitespace
+        run: |
+          git diff --check
+          test -z "$(gofmt -l internal/application/service/personal_kb_*.go internal/assetlifecycle internal/handler/personal_kb_recovery_test.go internal/router/personal_kb_recovery_*.go)"
+      - name: Migration governance and SQLite schema
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=5m ./internal/database -run 'TestMigrationGovernanceManifest|TestMigrationNumbersAreUniqueAndPaired|TestSQLiteMigrationsCreateVersionedSchema' | tee personal-kb-database.jsonl
+      - name: Asset lifecycle recycle invariants
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=5m ./internal/assetlifecycle/... | tee personal-kb-assetlifecycle.jsonl
+      - name: Document access migrated template parity and isolation
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=8m ./internal/testutil/documentaccess -run '^TestMigratedTemplate' | tee personal-kb-documentaccess.jsonl
+      - name: Personal KB real migration SQLite and PostgreSQL suite
+        run: |
+          set -o pipefail
+          test -n "$FEISHU_LEGACY_TEST_DSN"
+          go test -count=1 -timeout=12m ./internal/router -run '^TestPersonalKB' | tee personal-kb-router.jsonl
+      - name: Personal KB HTTP error contract
+        run: |
+          set -o pipefail
+          go test -count=1 -timeout=5m ./internal/handler -run 'TestPersonalKB|TestGovernedKBDelete' | tee personal-kb-handler.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: personal-kb-container-recovery
+          path: personal-kb-*.jsonl
+
+  browser:
+    name: Personal KB recycle-bin browser acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium for Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Frontend localization and navigation tests
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npx tsx --test src/config/navigation.test.ts src/utils/knowledgeAssetErrors.test.ts | tee ../personal-kb-browser-unit.jsonl
+      - name: Personal KB recovery browser acceptance
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npx playwright test --config tests/personal-kb-recovery/playwright.config.ts | tee ../personal-kb-browser.jsonl
+      - name: Frontend production build
+        working-directory: frontend
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: personal-kb-browser-evidence
+          path: |
+            personal-kb-browser*.jsonl
+            frontend/test-results/personal-kb-recovery/

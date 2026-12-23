@@ -54,10 +54,23 @@ test('feedback is a role-independent external destination and never becomes acti
 })
 
 
-test('all recycle views remain under knowledge bases without a sidebar entry', () => {
+test('recycle bin has no dedicated sidebar entry and highlights only Space Knowledge Bases', () => {
   assert.ok(!NAVIGATION_REGISTRY.some((entry) => entry.id === 'knowledge-recycle-bin'))
+  for (const role of ['viewer', 'contributor', 'admin', 'owner']) {
+    for (const isSystemAdmin of [false, true]) {
+      const entries = visibleNavigationEntries({ role, isSystemAdmin, supports: supported })
+      assert.ok(!entries.some((entry) => entry.id === 'knowledge-recycle-bin'), role)
+      assert.ok(!entries.some((entry) => entry.route?.startsWith('/platform/knowledge-assets')), role)
+    }
+  }
   const knowledge = NAVIGATION_REGISTRY.find((entry) => entry.id === 'knowledge-bases')!
   assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets'), true)
+  assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'mine'), true)
   assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'space'), true)
   assert.equal(isNavigationEntryActive(knowledge, '/platform/knowledge-assets', undefined, 'enterprise'), true)
+  assert.equal(
+    visibleNavigationEntries({ role: 'owner', isSystemAdmin: true, supports: supported })
+      .filter((entry) => isNavigationEntryActive(entry, '/platform/knowledge-assets')).map((entry) => entry.id).join(','),
+    'knowledge-bases',
+  )
 })

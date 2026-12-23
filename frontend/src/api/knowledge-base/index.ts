@@ -367,8 +367,10 @@ export function rebuildKBIndex(kbId: string) {
   return post(`/api/v1/knowledge-bases/${kbId}/rebuild-index`, {});
 }
 
-export function deleteKnowledgeBase(id: string) {
-  return del(`/api/v1/knowledge-bases/${id}`);
+export function deleteKnowledgeBase(id: string, operationID?: string) {
+  return del(`/api/v1/knowledge-bases/${id}`, undefined, {
+    headers: operationID ? { 'Idempotency-Key': operationID } : undefined,
+  });
 }
 
 export function copyKnowledgeBase(data: { source_id: string; target_id?: string }) {

@@ -15,6 +15,20 @@ import (
 	"gorm.io/gorm"
 )
 
+func mvpWikiDatabase(t *testing.T, extra ...any) *gorm.DB {
+	t.Helper()
+	db := syncdb.Open(t, "postgres")
+	syncdb.LiveParent(t, db, 1, "kb")
+	models := append([]any{
+		&types.WikiPage{},
+		&types.WikiPageRevision{},
+		&types.TaskPendingOp{},
+		&repository.WikiMCPProvenance{},
+	}, extra...)
+	require.NoError(t, db.AutoMigrate(models...))
+	return db
+}
+
 type mvpUnavailableIndexModel struct{ mvpChatAPI }
 
 func (*mvpUnavailableIndexModel) GetModelID() string   { return "mvp-unavailable-index-model" }
@@ -31,8 +45,7 @@ func (*mvpUnavailableIndexModel) Chat(
 func TestMVPWikiFinalizeMustNotSwallowGenerationFailurePostgres(t *testing.T) {
 	for _, previous := range []string{"", "existing human introduction"} {
 		t.Run(previous, func(t *testing.T) {
-			db := syncdb.Open(t, "postgres")
-			require.NoError(t, db.AutoMigrate(&types.WikiPage{}, &types.WikiPageRevision{}))
+			db := mvpWikiDatabase(t)
 			ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
 			ctx = context.WithValue(ctx, wikiFirstAddFinalizeKey{}, true)
 			repo := repository.NewWikiPageRepository(db)
@@ -159,8 +172,7 @@ func TestMVPWikiRetryExhaustionRemainsVisibleAfterServiceRestartPostgres(t *test
 func TestMVPWikiMetaLinkDependenciesPostgres(t *testing.T) {
 	for _, writer := range []string{"meta_source_refs", "automatic_link_body", "direct_sql_body", "manual_body"} {
 		t.Run(writer, func(t *testing.T) {
-			db := syncdb.Open(t, "postgres")
-			require.NoError(t, db.AutoMigrate(&types.WikiPage{}, &types.WikiPageRevision{}))
+			db := mvpWikiDatabase(t)
 			ctx := context.Background()
 			repo := repository.NewWikiPageRepository(db)
 			svc := NewWikiPageService(repo, nil, nil, nil, nil, nil)
@@ -229,8 +241,7 @@ func TestMVPWikiMetaLinkDependenciesPostgres(t *testing.T) {
 }
 
 func TestMVPWikiDependencyCheckAndCommitAreAtomicPostgres(t *testing.T) {
-	db := syncdb.Open(t, "postgres")
-	require.NoError(t, db.AutoMigrate(&types.WikiPage{}))
+	db := mvpWikiDatabase(t)
 	ctx := context.Background()
 	repo := repository.NewWikiPageRepository(db)
 	p := &types.WikiPage{ID: "P", KnowledgeBaseID: "kb", Slug: "shared", Content: "original", Version: 1}
@@ -271,11 +282,7 @@ func TestMVPWikiDependencyCheckAndCommitAreAtomicPostgres(t *testing.T) {
 }
 
 func TestMVPWikiFirstAddFreshRegenerationAndIdempotentContributionPostgres(t *testing.T) {
-	db := syncdb.Open(t, "postgres")
-	require.NoError(
-		t,
-		db.AutoMigrate(&types.WikiPage{}, &types.WikiPageRevision{}, &types.Knowledge{}, &types.Chunk{}),
-	)
+	db := mvpWikiDatabase(t, &types.Knowledge{}, &types.Chunk{})
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
 	kr := repository.NewKnowledgeRepository(db)
 	cr := repository.NewChunkRepository(db)
@@ -324,13 +331,15 @@ func TestMVPWikiFirstAddFreshRegenerationAndIdempotentContributionPostgres(t *te
 		},
 	}
 	model := &mvpEditDuringModel{response: "SUMMARY: first addition\nNEW CONTRIBUTION"}
-	model.edit = func() {
+	model.editWithError = func() error {
 		human, e := pages.GetPageBySlug(ctx, "kb", p.Slug)
-		require.NoError(t, e)
+		if e != nil {
+			return e
+		}
 		human.Content += "\nHUMAN EDIT"
 		human.SourceRefs = append(human.SourceRefs, "Kother|Other")
 		_, e = pages.UpdatePage(ctx, human)
-		require.NoError(t, e)
+		return e
 	}
 	_, _, _, err = s.reduceSlugUpdates(ctx, model, "kb", p.Slug, updates, 1, batch, nil)
 	require.NoError(t, err, "the current batch must retry with the fresh human edit")
@@ -342,6 +351,8 @@ func TestMVPWikiFirstAddFreshRegenerationAndIdempotentContributionPostgres(t *te
 	for _, ref := range []string{"Kold|Old", "Kother|Other", "Knew|New"} {
 		require.Contains(t, actual.SourceRefs, ref)
 	}
+	require.Equal(t, 3, actual.Version, "manual edit and first-add merge must both advance the versioned page")
+	require.JSONEq(t, `{"feishu_first_add":{"Knew":true}}`, string(actual.PageMetadata))
 	before := actual.Content
 	changed, _, _, err := s.reduceSlugUpdates(ctx, model, "kb", p.Slug, updates, 1, batch, nil)
 	require.NoError(t, err)

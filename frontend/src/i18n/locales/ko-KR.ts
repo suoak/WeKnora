@@ -4895,6 +4895,9 @@ const messages = {
         'kb.created': '지식 베이스 생성',
         'kb.updated': '지식 베이스 업데이트',
         'kb.deleted': '지식 베이스 삭제',
+        'kb.restoring': '지식 베이스 복원 중',
+        'kb.trashed': '지식 베이스를 휴지통으로 이동',
+        'kb.restored': '지식 베이스 복원됨',
         'kb.duplicated': '지식 베이스 복제',
         'kb.clone_started': '복제 시작',
         'kb.clone_completed': '복제 완료',
@@ -7931,7 +7934,7 @@ const messages = {
       references: '참조'
     }
   },
-  navigation: { evaluationCenter: 'Evaluation Center', main: 'Main navigation', openMenu: 'Open navigation', portalHome: 'Home', newChat: 'New chat', recentChats: 'Recent chats', recentAll: 'All', recentCollapse: 'Collapse', knowledgeBases: '공간 지식베이스', agents: 'Agents', allAgents: 'All agents', mcpAccess: 'MCP 연결', members: '공간 멤버', userHelp: '사용 도움말', feedback: '피드백', managementCenter: '관리 센터', integrations: 'Integrations', workspaceSettings: 'Workspace Settings', usageAnalytics: 'Usage Analytics', modelsDefaults: 'Models & Defaults', runtime: 'Runtime', audit: 'Audit', systemSettings: 'System Settings', platformApiKeys: 'Platform API Keys', groups: { global: '글로벌', workspace: '지식 공간', management: '관리', knowledge: 'Knowledge', ai: 'AI', system: 'System Administration' } },
+  navigation: { evaluationCenter: 'Evaluation Center', main: 'Main navigation', openMenu: 'Open navigation', portalHome: 'Home', newChat: 'New chat', recentChats: 'Recent chats', recentAll: 'All', recentCollapse: 'Collapse', knowledgeBases: '공간 지식베이스', recycleBin: '휴지통', agents: 'Agents', allAgents: 'All agents', mcpAccess: 'MCP 연결', members: '공간 멤버', userHelp: '사용 도움말', feedback: '피드백', managementCenter: '관리 센터', integrations: 'Integrations', workspaceSettings: 'Workspace Settings', usageAnalytics: 'Usage Analytics', modelsDefaults: 'Models & Defaults', runtime: 'Runtime', audit: 'Audit', systemSettings: 'System Settings', platformApiKeys: 'Platform API Keys', groups: { global: '글로벌', workspace: '지식 공간', management: '관리', knowledge: 'Knowledge', ai: 'AI', system: 'System Administration' } },
   spaceSwitcher: { currentSpace: 'Current space', search: 'Search spaces', current: 'Current space', unknown: 'Unknown space' },
   portalCard: { ask: 'Q&A', search: '지식 검색', responsible: '담당: {name}', unconfigured: '설정되지 않음', noSpaceDescription: '공간 설명이 없습니다' },
   portalExperience: { eyebrow: 'Knowledge panorama', heroTitle: 'CSBU full-process knowledge support platform', heroDescription: 'Built around the full IPD lifecycle, bringing research knowledge together for discovery, Q&A, and reuse.', scaleLabel: 'Currently visible R&D knowledge assets', scaleTooltip: 'Counts knowledge spaces and assets published to the CSBU Knowledge Portal. Access to specific content is controlled by space permissions.', spaces: 'Knowledge spaces', knowledgeBases: 'Knowledge bases', files: 'documents', searchPlaceholder: 'Search knowledge and documents, or ask a question', currentScope: 'Current space: {space}', noActiveScope: 'Select a knowledge space first', quickActionsLabel: 'Quick actions', selectSpaceFirst: 'Select a knowledge space before using this action.', quickActions: { search: 'Search knowledge', browse: 'Browse knowledge', agent: 'Agent', tools: 'AI tool access' } },

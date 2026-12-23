@@ -32,6 +32,8 @@ export interface NavigationContext {
 export const NAVIGATION_REGISTRY: readonly NavigationEntry[] = [
   { id: 'portal', labelKey: 'navigation.portalHome', icon: 'home', route: '/portal', group: 'global', order: 10 },
   { id: 'knowledge-bases', labelKey: 'navigation.knowledgeBases', icon: 'knowledge-base', route: '/platform/knowledge-bases', group: 'workspace', order: 20 },
+  // Recycle bin stays reachable from the knowledge base list toolbar and the
+  // knowledge base detail header; its page highlights "Space Knowledge Bases".
   { id: 'agents', labelKey: 'navigation.agents', icon: 'robot', route: '/platform/agents', group: 'workspace', requiredCapabilities: ['agents'], order: 30 },
   // User-scoped multi-space credentials: visibility and data scope must never
   // depend on the currently selected workspace.

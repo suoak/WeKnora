@@ -45,8 +45,11 @@ func contentFailure(ctx context.Context, cause error, message string) *mcp.CallT
 		code = "permission_denied"
 	case errors.Is(cause, service.ErrPersonalUpload),
 		errors.Is(cause, service.ErrPersonalContentConflict),
-		errors.Is(cause, service.ErrPersonalContentArguments):
+		errors.Is(cause, service.ErrPersonalContentArguments),
+		errors.Is(cause, service.ErrPersonalDeleteConflict):
 		code = "invalid_arguments"
+	case errors.Is(cause, service.ErrPersonalDeleteUnavailable):
+		code = "execution_error"
 	}
 	return usageFailure(ctx, code, message)
 }

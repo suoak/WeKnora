@@ -34,6 +34,7 @@ type PersonalContent struct {
 	Shares    interfaces.KBShareService
 	Tenants   interfaces.TenantService
 	Knowledge interfaces.KnowledgeService
+	Assets    *AssetLifecycleService
 	Employees access.EnterpriseEmployeeVerifier
 	Audit     interfaces.AuditLogService
 	Scanner   FileScanner
@@ -51,6 +52,7 @@ func NewPersonalContent(
 	knowledge interfaces.KnowledgeService,
 	portal *PortalMCPKnowledge,
 	audit interfaces.AuditLogService,
+	assets *AssetLifecycleService,
 ) *PersonalContent {
 	live, ok := keys.(interfaces.UserMCPAPIKeyRepository)
 	if !ok || portal == nil || portal.Resolver == nil {
@@ -68,6 +70,7 @@ func NewPersonalContent(
 		Shares:    shares,
 		Tenants:   tenants,
 		Knowledge: knowledge,
+		Assets:    assets,
 		Employees: portal.Resolver.Employees,
 		Audit:     audit,
 		Scanner:   scanner,

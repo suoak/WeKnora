@@ -1,0 +1,127 @@
+name: Personal delete_content capability
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - internal/application/access/kb_write*.go
+      - internal/application/service/personal_delete*.go
+      - internal/application/service/personal_content.go
+      - internal/application/service/asset_lifecycle.go
+      - internal/application/service/asset_resource_access.go
+      - internal/application/service/tenant_api_key.go
+      - internal/application/service/personal_mcp_capabilities_test.go
+      - internal/application/repository/tenant_api_key.go
+      - internal/application/repository/personal_mcp_capabilities_test.go
+      - internal/assetlifecycle/recycle/**
+      - internal/handler/knowledge*.go
+      - internal/handler/system.go
+      - internal/handler/tenant.go
+      - internal/mcpserver/personal_*.go
+      - internal/middleware/knowledge_deletion_metadata*.go
+      - internal/router/personal_delete_postgres_test.go
+      - internal/router/personal_reparse_test.go
+      - internal/router/rbac.go
+      - internal/router/routes_knowledge.go
+      - internal/types/personal_mcp_capabilities_test.go
+      - internal/types/tenant_api_key.go
+      - frontend/src/api/mcpAccessKeys.ts
+      - frontend/src/api/personalMcpCapabilities*.ts
+      - frontend/src/views/integrations/**
+      - frontend/tests/mcp-access/**
+      - .github/workflows/personal-delete-content.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-http-mcp:
+    name: Personal delete_content PostgreSQL HTTP MCP and race
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-personal-delete-only
+          POSTGRES_DB: feishu_atomic_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d feishu_atomic_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-personal-delete-only@localhost:5432/feishu_atomic_test?sslmode=disable
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Native dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential libsqlite3-dev postgresql-client
+      - name: Format and build
+        run: |
+          git diff --check
+          test -z "$(gofmt -l internal/application/access/kb_write.go internal/application/access/kb_write_test.go internal/application/service/personal_delete.go internal/application/service/personal_content.go internal/application/service/asset_lifecycle.go internal/application/service/asset_resource_access.go internal/handler/knowledge.go internal/handler/knowledge_assets.go internal/mcpserver/personal_content.go internal/mcpserver/personal_catalog.go internal/mcpserver/personal_content_test.go internal/middleware/knowledge_deletion_metadata.go internal/router/personal_delete_postgres_test.go internal/router/personal_reparse_test.go internal/router/rbac.go internal/router/routes_knowledge.go internal/types/personal_mcp_capabilities_test.go internal/types/tenant_api_key.go internal/assetlifecycle/recycle/store.go internal/assetlifecycle/recycle/store_test.go)"
+          go build -tags sqlite_fts5 ./cmd/server
+      - name: Unit and capability boundary regression with race
+        run: |
+          set -o pipefail
+          go test -race -count=1 -timeout=10m -tags sqlite_fts5 ./internal/types ./internal/application/access ./internal/assetlifecycle/recycle ./internal/mcpserver ./internal/middleware -run 'TestDeleteContent|TestPersonalMCPBuiltins|TestRequireKBDeleteContent|TestTrashKeyReplay|TestPersonalDeleteContent|TestPersonalContentUsesSeparateRegistry|TestPersonalUsageCatalogMatchesExternalRegistry|TestIsolatedPersonalRejectsAllWriteNames|TestKnowledgeDeletionMetadataKeepsGuardsAndExactScope' | tee personal-delete-unit.jsonl
+      - name: Personal delete PostgreSQL HTTP MCP transaction and replay suite
+        run: |
+          set -o pipefail
+          test -n "$FEISHU_LEGACY_TEST_DSN"
+          go test -race -count=1 -timeout=18m -tags sqlite_fts5 ./internal/router -run '^TestPersonalDeletePostgres' | tee personal-delete-postgres.jsonl
+      - name: Explicit capability update and persistence regression
+        run: |
+          set -o pipefail
+          go test -race -count=1 -timeout=10m -tags sqlite_fts5 ./internal/application/service ./internal/application/repository -run 'TestPersonalMCP|TestTenantAPIKeyService.*UserMCP' | tee personal-delete-capability-save.jsonl
+      - name: Admission router regression
+        run: |
+          set -o pipefail
+          go test -race -count=1 -timeout=8m -tags sqlite_fts5 ./internal/router -run 'TestPersonalDocumentDeleteAdmissionDefersOnlyToTrustedAssetPath|TestPersonalReparseAdmissionBeforeDestructiveHandler' | tee personal-delete-router.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: personal-delete-content-go
+          path: personal-delete-*.jsonl
+
+  browser:
+    name: Personal delete_content browser checkbox regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Install Chromium for Playwright
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: Capability unit tests
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npx tsx --test src/api/personalMcpCapabilities.test.ts src/views/integrations/personalMcpPresentation.test.ts | tee ../personal-delete-frontend.jsonl
+      - name: Personal delete capability browser regression
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npx playwright test --config tests/mcp-access/playwright.config.ts tests/mcp-access/delete-content.spec.ts | tee ../personal-delete-browser.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: personal-delete-content-evidence
+          path: |
+            personal-delete-*.jsonl
+            frontend/test-results/mcp-access-runs/

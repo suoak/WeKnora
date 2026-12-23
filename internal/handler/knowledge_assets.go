@@ -32,7 +32,11 @@ func knowledgeAssetError(err error) error {
 		errors.Is(err, gorm.ErrRecordNotFound):
 		return apperrors.NewForbiddenError("当前无权操作所选知识资产")
 	case errors.Is(err, assetlifecycle.ErrApprovalRequired):
-		return apperrors.NewConflictError("该操作涉及保护资产或高风险范围，须经组织授权；尚未删除任何文档")
+		return &apperrors.AppError{
+			Code: apperrors.ErrConflict, HTTPCode: http.StatusConflict,
+			Message: "该操作超出普通文档回收范围，尚未删除任何文档；请分批移入回收站",
+			Details: map[string]any{"reason": "document_batch_restricted"},
+		}
 	case errors.Is(err, journal.ErrConflict), errors.Is(err, journal.ErrReplayMismatch),
 		errors.Is(err, access.ErrResourceAuthorizationChanged):
 		return apperrors.NewConflictError("知识资产或当前权限已变化，请刷新后重试")
@@ -120,8 +124,14 @@ func (h *KnowledgeHandler) ListKnowledgeAssets(c *gin.Context) {
 // Deletion preflight metadata is intentionally discarded before lifecycle
 // admission; successful mutations do not disclose source bodies or file links.
 func (h *KnowledgeHandler) trashKnownKnowledge(c *gin.Context, ids []string, reason, kb string) {
+	h.trashKnownKnowledgeWithOperation(c, ids, reason, kb, c.GetHeader("Idempotency-Key"))
+}
+
+func (h *KnowledgeHandler) trashKnownKnowledgeWithOperation(
+	c *gin.Context, ids []string, reason, kb, operationID string,
+) {
 	result, err := h.assets.Trash(types.WithLegacyReadScope(c.Request.Context()), service.AssetTrashRequest{
-		IDs: ids, Reason: reason, KnowledgeBaseID: kb, OperationID: c.GetHeader("Idempotency-Key"),
+		IDs: ids, Reason: reason, KnowledgeBaseID: kb, OperationID: operationID,
 	})
 	if err != nil {
 		_ = c.Error(knowledgeAssetError(err))
@@ -130,4 +140,85 @@ func (h *KnowledgeHandler) trashKnownKnowledge(c *gin.Context, ids []string, rea
 	c.JSON(http.StatusOK, gin.H{"success": true, "message": "已移入回收站", "data": gin.H{
 		"records": result, "deleted_count": len(result),
 	}})
+}
+
+func personalKBReasonText(reason assetlifecycle.PersonalKBReason) string {
+	return service.PersonalKBReasonMessage(reason)
+}
+
+// ConfigureKnowledgeBaseAssetHandler installs the lifecycle service onto the
+// knowledge-base handler for the dedicated personal container recovery path.
+func ConfigureKnowledgeBaseAssetHandler(
+	h *KnowledgeBaseHandler, assets *service.AssetLifecycleService,
+) *KnowledgeBaseHandler {
+	h.assets = assets
+	return h
+}
+
+// PersonalKBTrash moves a server-qualified personal knowledge base to retention.
+func (h *KnowledgeBaseHandler) PersonalKBTrash(c *gin.Context) {
+	if h.assets == nil {
+		_ = c.Error(apperrors.NewServiceUnavailableError("知识资产服务不可用"))
+		return
+	}
+	id := c.Param("id")
+	if id == "" {
+		_ = c.Error(apperrors.NewBadRequestError("knowledge base ID is required"))
+		return
+	}
+	if err := types.AuthorizeTenantAPIKeyKnowledgeBases(c.Request.Context(), id); err != nil {
+		_ = c.Error(err) // caller should not reach this route with a key; fail closed
+		return
+	}
+	result, err := h.assets.PersonalKBTrash(c.Request.Context(), service.PersonalKBTrashRequest{
+		KnowledgeBaseID: id, OperationID: c.GetHeader("Idempotency-Key"),
+	})
+	if err != nil {
+		_ = c.Error(service.PersonalKBRecoveryHTTPError(err))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "知识库已移入回收站", "data": result})
+}
+
+// PersonalKBRestore restores a qualified personal knowledge-base container.
+func (h *KnowledgeBaseHandler) PersonalKBRestore(c *gin.Context) {
+	if h.assets == nil {
+		_ = c.Error(apperrors.NewServiceUnavailableError("知识资产服务不可用"))
+		return
+	}
+	var req struct {
+		RecordID string `json:"record_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		_ = c.Error(apperrors.NewBadRequestError("无效的恢复请求"))
+		return
+	}
+	if pathID := c.Param("id"); pathID == "" || pathID != req.RecordID {
+		_ = c.Error(apperrors.NewConflictError("恢复记录与请求路径不一致"))
+		return
+	}
+	result, err := h.assets.PersonalKBRestore(c.Request.Context(), service.PersonalKBRestoreRequest{
+		RecordID: req.RecordID, OperationID: c.GetHeader("Idempotency-Key"),
+	})
+	if err != nil {
+		_ = c.Error(service.PersonalKBRecoveryHTTPError(err))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "message": "个人知识库已恢复", "data": result})
+}
+
+// ListPersonalKBRecovery returns retained personal containers for the actor.
+func (h *KnowledgeBaseHandler) ListPersonalKBRecovery(c *gin.Context) {
+	if h.assets == nil {
+		_ = c.Error(apperrors.NewServiceUnavailableError("知识资产服务不可用"))
+		return
+	}
+	page, _ := strconv.Atoi(c.Query("page"))
+	size, _ := strconv.Atoi(c.Query("page_size"))
+	result, err := h.assets.PersonalKBRecycleList(c.Request.Context(), page, size)
+	if err != nil {
+		_ = c.Error(service.PersonalKBRecoveryHTTPError(err))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": result})
 }

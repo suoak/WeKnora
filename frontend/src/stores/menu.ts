@@ -22,6 +22,12 @@ interface MenuItem {
 const createMenuChildren = () => reactive<MenuChild[]>([])
 
 export const useMenuStore = defineStore('menuStore', () => {
+  const authStore = useAuthStore()
+  const contextKey = () => JSON.stringify([authStore.user?.id, authStore.effectiveTenantId, authStore.isLoggedIn])
+  // Existing sidebar producers carry no request provenance. After any auth
+  // transition, their writes cannot re-authorize quick session matches.
+  const sessionSnapshotContext = ref<string | null>(contextKey())
+  watch(contextKey, () => { sessionSnapshotContext.value = null }, { flush: 'sync' })
   const menuArr = reactive<MenuItem[]>([
     { title: '', titleKey: 'menu.portal', icon: 'portal', path: 'portal' },
     {
@@ -169,6 +175,7 @@ export const useMenuStore = defineStore('menuStore', () => {
 
   return {
     menuArr,
+    sessionSnapshotContext,
     visibleMenuArr,
     isFirstSession,
     firstQuery,

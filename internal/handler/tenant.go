@@ -833,6 +833,9 @@ func validateTenantAPIKeyRequest(
 		if types.NormalizeAPIKeyCapability(types.APIKeyCapability(cap)) == "" {
 			return errors.NewValidationError("capabilities contains an unknown capability")
 		}
+		if types.NormalizeAPIKeyCapability(types.APIKeyCapability(cap)) == types.APIKeyCapabilityDeleteContent {
+			return errors.NewValidationError("delete_content requires a personal user_mcp key")
+		}
 	}
 	return validateTenantAPIKeyKnowledgeBaseIDs(ctx, kbService, tenantID, req.KnowledgeBaseIDs)
 }

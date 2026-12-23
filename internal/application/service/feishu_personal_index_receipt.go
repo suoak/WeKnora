@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const personalIndexReceiptScope = "personal_index_receipt"
+const personalIndexReceiptScope = types.PersonalIndexReceiptScope
 
 // This receipt confirms the ordinary PG rows, not an immutable serving
 // generation or final Wiki success. No model call or index write is performed.

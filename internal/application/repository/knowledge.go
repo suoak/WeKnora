@@ -50,12 +50,23 @@ var omitFieldsOnUpdate = []string{"DeletedAt", "PendingSubtasksCount", "FolderPa
 
 // knowledgeRepository implements knowledge base and knowledge repository interface
 type knowledgeRepository struct {
-	db *gorm.DB
+	db                     *gorm.DB
+	documentDocuments      bool
+	documentContentClocks  bool
+	documentTaskPendingOps bool
 }
 
 // NewKnowledgeRepository creates a new knowledge repository
 func NewKnowledgeRepository(db *gorm.DB) interfaces.KnowledgeRepository {
-	return &knowledgeRepository{db: db}
+	_, documents, entries := detectContentClockFlags(db)
+	documents = documents && db.Migrator().HasColumn("knowledge_bases", "tenant_id") &&
+		db.Migrator().HasColumn("knowledge_bases", "deleted_at")
+	return &knowledgeRepository{
+		db:                     db,
+		documentDocuments:      documents,
+		documentContentClocks:  documents && entries,
+		documentTaskPendingOps: documents && entries && db.Migrator().HasTable("task_pending_ops"),
+	}
 }
 
 // CreateKnowledge creates knowledge

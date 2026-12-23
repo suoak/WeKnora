@@ -318,6 +318,9 @@ func (g *pgRepository) Retrieve(ctx context.Context, params types.RetrieveParams
 func (g *pgRepository) KeywordsRetrieve(ctx context.Context,
 	params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
+	if results, handled, err := g.readWebParsedPublication(ctx, params, g.keywordsRetrieve); handled {
+		return results, err
+	}
 	if _, err := types.CheckExactPublishedDocumentRead(ctx); err != nil {
 		return nil, err
 	}
@@ -335,7 +338,11 @@ func (g *pgRepository) keywordsRetrieve(
 	ctx context.Context, params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
 	var guardErr error
-	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
+	if access.WebTextCanonicalBindingRequired(ctx) {
+		ctx, params, guardErr = g.PrepareWebTextRetrieval(ctx, params)
+	} else {
+		params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
+	}
 	if guardErr != nil {
 		return nil, guardErr
 	}
@@ -354,7 +361,8 @@ func (g *pgRepository) keywordsRetrieve(
 		conds = append(conds, clause.Expr{SQL: legacySourceCandidatePredicate(ctx)})
 	}
 	if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
-		conds = append(conds, clause.Expr{SQL: portalCanonicalPredicate("?", access.PortalRetrievalPublic(ctx), access.PortalRetrievalPublishedDefaults(ctx)), Vars: []interface{}{tenant, types.ChunkSourceType}})
+		conds = append(conds, clause.Expr{SQL: portalReadCanonicalPredicate(ctx, "?", access.PortalRetrievalPublic(ctx),
+			access.PortalRetrievalPublishedDefaults(ctx)), Vars: []interface{}{tenant, types.ChunkSourceType}})
 	}
 
 	// KnowledgeBaseIDs and KnowledgeIDs use AND logic
@@ -413,10 +421,20 @@ func (g *pgRepository) keywordsRetrieve(
 		contentProjection = portalCanonicalTextProjection() + " AS content"
 	}
 	query := g.db.WithContext(ctx)
-	columns := []string{"paradedb.score(id) as score", "id", contentProjection, "source_id", "source_type", "chunk_id", "knowledge_id", "knowledge_base_id", "tag_id"}
+	columns := []string{
+		"paradedb.score(id) as score",
+		"id",
+		contentProjection,
+		"source_id",
+		"source_type",
+		"chunk_id",
+		"knowledge_id",
+		"knowledge_base_id",
+		"tag_id",
+	}
 	var err error
 	bm25Done := perftrace.Measure(ctx, perftrace.BM25SQL)
-	if portalProtected && bulkPortalVector(ctx) {
+	if portalProtected && (bulkPortalVector(ctx) || access.WebTextReadPresent(ctx)) {
 		sql, vars, buildErr := g.portalOrderedKeywordSQL(ctx, params, conds, columns)
 		if buildErr != nil {
 			bm25Done()
@@ -488,6 +506,9 @@ func (g *pgRepository) keywordsRetrieve(
 func (g *pgRepository) VectorRetrieve(ctx context.Context,
 	params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
+	if results, handled, err := g.readWebParsedPublication(ctx, params, g.vectorRetrieve); handled {
+		return results, err
+	}
 	if _, err := types.CheckExactPublishedDocumentRead(ctx); err != nil {
 		return nil, err
 	}
@@ -505,11 +526,16 @@ func (g *pgRepository) vectorRetrieve(
 	ctx context.Context, params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
 	var guardErr error
-	params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
+	if access.WebTextCanonicalBindingRequired(ctx) {
+		ctx, params, guardErr = g.PrepareWebTextRetrieval(ctx, params)
+	} else {
+		params, guardErr = access.GuardDocumentRetrieval(ctx, types.PostgresRetrieverEngineType, params)
+	}
 	if guardErr != nil {
 		return nil, guardErr
 	}
-	if _, protected := access.PortalRetrievalTenant(ctx); protected && (len(params.Embedding) == 0 || len(params.Embedding) > 4096) {
+	if _, protected := access.PortalRetrievalTenant(ctx); protected &&
+		(len(params.Embedding) == 0 || len(params.Embedding) > 4096) {
 		return nil, access.ErrDocumentFilterDenied
 	}
 	logger.GetLogger(ctx).Infof("[Postgres] Vector retrieval: dim=%d, topK=%d, threshold=%.4f",
@@ -517,6 +543,11 @@ func (g *pgRepository) vectorRetrieve(
 
 	dimension := len(params.Embedding)
 	queryVector := pgvector.NewHalfVector(params.Embedding)
+	bulkPortal := bulkPortalVector(ctx)
+	// The ordered-ID plan is independent of source policy. Web workspace and
+	// parsed reads retain their own source predicates, including receipt checks;
+	// only the canonical proof moves to the existing per-row lateral relation.
+	orderedPortalVector := bulkPortal || access.WebTextReadPresent(ctx)
 	if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
 		// Do not silently report a successful empty/partial vector search when
 		// the certified KB contains only a historical, incompatible dimension.
@@ -528,7 +559,7 @@ func (g *pgRepository) vectorRetrieve(
 		}
 		relation := func() *gorm.DB {
 			q := g.db.WithContext(ctx).Table("embeddings").Select("1").
-				Where(portalDimensionCanonicalPredicate("?", access.PortalRetrievalPublic(ctx),
+				Where(portalReadDimensionCanonicalPredicate(ctx, "?", access.PortalRetrievalPublic(ctx),
 					access.PortalRetrievalPublishedDefaults(ctx)), tenant, types.ChunkSourceType).
 				Where("knowledge_base_id IN ?", params.KnowledgeBaseIDs).
 				Where("is_enabled IS NULL OR is_enabled = true")
@@ -565,7 +596,6 @@ func (g *pgRepository) vectorRetrieve(
 
 	// Build WHERE conditions for filtering
 	whereParts := make([]string, 0)
-	bulkPortal := bulkPortalVector(ctx)
 	var portalTenantPlaceholder string
 	var portalChunkScopes []string
 	allVars := make([]interface{}, 0)
@@ -578,8 +608,8 @@ func (g *pgRepository) vectorRetrieve(
 	allVars = append(allVars, dimension)
 	if tenant, protected := access.PortalRetrievalTenant(ctx); protected {
 		portalTenantPlaceholder = fmt.Sprintf("$%d", len(allVars)+1)
-		if !bulkPortal {
-			whereParts = append(whereParts, portalCanonicalPredicate(portalTenantPlaceholder,
+		if !orderedPortalVector {
+			whereParts = append(whereParts, portalReadCanonicalPredicate(ctx, portalTenantPlaceholder,
 				access.PortalRetrievalPublic(ctx), access.PortalRetrievalPublishedDefaults(ctx)))
 		}
 		allVars = append(allVars, tenant, types.ChunkSourceType)
@@ -739,7 +769,7 @@ func (g *pgRepository) vectorRetrieve(
 	`, dimension, whereClause, subqueryLimitParam, thresholdParam, finalLimitParam)
 
 	if _, protected := access.PortalRetrievalTenant(ctx); protected {
-		if bulkPortal {
+		if orderedPortalVector {
 			// Qualify scalar scope columns because the canonical chunk relation
 			// carries the same names. Predicates already qualify other columns.
 			qualified := strings.ReplaceAll(whereClause, "WHERE dimension =", "WHERE embeddings.dimension =")
@@ -749,7 +779,8 @@ func (g *pgRepository) vectorRetrieve(
 			if access.PortalRetrievalGrouped(ctx) {
 				qualified += " AND embeddings.knowledge_base_id=scopes.kb"
 			}
-			querySQL = portalVectorSQL(dimension, portalTenantPlaceholder, strings.Join(portalChunkScopes, " AND "),
+			querySQL = portalReadVectorSQL(ctx, dimension, portalTenantPlaceholder,
+				strings.Join(portalChunkScopes, " AND "),
 				qualified, access.PortalRetrievalPublic(ctx), access.PortalRetrievalPublishedDefaults(ctx),
 				subqueryLimitParam, thresholdParam, finalLimitParam)
 		} else {
@@ -768,7 +799,7 @@ func (g *pgRepository) vectorRetrieve(
 	allVars = append(allVars, expandedTopK)       // LIMIT in subquery
 	allVars = append(allVars, 1-params.Threshold) // Distance threshold
 	allVars = append(allVars, params.TopK)        // Final LIMIT
-	groupedPortal := bulkPortal && access.PortalRetrievalGrouped(ctx)
+	groupedPortal := orderedPortalVector && access.PortalRetrievalGrouped(ctx)
 	if groupedPortal {
 		querySQL, allVars = portalGroupedVectorSQL(querySQL, params.KnowledgeBaseIDs, allVars)
 	}
@@ -811,8 +842,15 @@ func (g *pgRepository) vectorRetrieve(
 		return tx.Raw(querySQL, allVars...).Scan(&embeddingDBList).Error
 	}
 	var err error
+	protectedVectorSession := portalVectorQuerySession
+	if access.WebTextReadPresent(ctx) {
+		// The new bounded Web document reads carry correlated live proofs.
+		// Avoid spending their short branch budget compiling those expressions;
+		// this transaction-local execution setting changes no predicate or limit.
+		protectedVectorSession = portalKeywordQuerySession
+	}
 	if _, protected := access.PortalRetrievalTenant(ctx); protected {
-		err = portalVectorQuerySession(g.db.WithContext(ctx), vectorQuery)
+		err = protectedVectorSession(g.db.WithContext(ctx), vectorQuery)
 	} else {
 		err = g.db.WithContext(ctx).Transaction(vectorQuery)
 	}
@@ -825,7 +863,7 @@ func (g *pgRepository) vectorRetrieve(
 			strings.Contains(err.Error(), "hnsw.iterative_scan")) {
 		logger.GetLogger(ctx).Warnf("[Postgres] Retrying vector query without HNSW GUC overrides: %v", err)
 		if _, protected := access.PortalRetrievalTenant(ctx); protected {
-			err = portalVectorQuerySession(g.db.WithContext(ctx), func(tx *gorm.DB) error {
+			err = protectedVectorSession(g.db.WithContext(ctx), func(tx *gorm.DB) error {
 				return tx.Raw(querySQL, allVars...).Scan(&embeddingDBList).Error
 			})
 		} else {
