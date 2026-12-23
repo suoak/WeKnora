@@ -311,7 +311,7 @@ jobs:
           set -euo pipefail
           go test -json -race -count=1 -timeout=20m \
             ./internal/handler/session \
-            -run '^(TestWebHandlerFailureTerminalPostgres|TestWebScopedStreamErrorSealDeferPersistsFailureAndLateSuccessCannotOverride|TestWebScopedStreamRevocationFinalizesAccessDeniedOnDefer|TestWebScopedStreamParentCancelStopFinalizesCancelledTerminal|TestWebPersistFailureTerminal.*|TestCompleteAssistantMessagePersistsUsageThenRecordsFrozenSessionTenant)$' \
+            -run '^(TestWebHandlerFailureTerminalPostgres|TestWebScopedStreamErrorSealDeferPersistsFailureAndLateSuccessCannotOverride|TestWebScopedStreamRevocationFinalizesAccessDeniedOnDefer|TestWebScopedStreamParentCancelStopFinalizesCancelledTerminal|TestWebPersistFailureTerminal.*|TestCompleteAssistantMessagePersistsUsageThenRecordsFrozenSessionTenant|TestWebScopedStreamSealedDeferWithoutTerminalPersistsExecutionError|TestScopedStreamProducerRevocationStopsBeforeProtectedAppend|TestScopedStreamLivePollingWithholdsRevokedFrames|TestScopedStreamSealedCompletionDoesNotInvokeEvidenceProvider)$' \
             | tee evidence/handler.jsonl
       - name: Require real PostgreSQL execution and no skipped W1 tests
         shell: bash
