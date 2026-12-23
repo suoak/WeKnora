@@ -30,6 +30,7 @@ func (a *webDocumentAdapters) rankedDocuments(ctx context.Context, union *access
 	alternatives := union.Alternatives()
 	assigned := &webRankAssignment{IDs: make([][]string, len(alternatives)), Scores: map[string]float64{}}
 	var notes []string
+	nativeInvalidated := false
 	observed := map[string]bool{}
 	trace := func(stage string, err error) {
 		if !observed[stage] {
@@ -84,6 +85,7 @@ alternativeLoop:
 			}
 			fresh, err := a.store.LoadWebRetrievalConfig(access.WithoutPortalSnapshotReads(ctx), target)
 			if err != nil || !reflect.DeepEqual(config, fresh) {
+				nativeInvalidated = true
 				trace("rank_config", err)
 				notes = append(notes, "candidate_revalidation_failed")
 				assigned = &webRankAssignment{
@@ -93,6 +95,7 @@ alternativeLoop:
 			}
 			if modelProof != nil {
 				if err := modelProof(ctx); err != nil {
+					nativeInvalidated = true
 					trace("rank_model", err)
 					notes = append(notes, "candidate_revalidation_failed")
 					assigned = &webRankAssignment{
@@ -162,6 +165,11 @@ alternativeLoop:
 				return assigned, append(notes, "timeout"), true, ctx.Err()
 			}
 		}
+	}
+	if nativeInvalidated {
+		// Exhausted live alternatives must not re-enter compatibility body
+		// sampling after a native rank's config/model proof was invalidated.
+		return nil, notes, true, access.ErrForbidden
 	}
 	// A missing index/engine must preserve filename fallback. This is not a
 	// native ranking fallback to an arbitrary store or a broader source scope.
