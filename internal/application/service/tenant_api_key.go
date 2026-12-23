@@ -410,7 +410,14 @@ func normalizeUserMCPCapabilities(in []string, useDefault bool) (types.StringArr
 			return nil, errors.New("unsupported user_mcp capability")
 		}
 	}
-	return types.WithPersonalMCPBuiltinCapabilities(normalized), nil
+	if useDefault {
+		return types.WithPersonalMCPBuiltinCapabilities(normalized), nil
+	}
+	if len(normalized) == 0 {
+		return nil, errors.New("at least one user_mcp capability is required")
+	}
+	// Updates and secret rotation must never restore a revoked capability.
+	return normalized, nil
 }
 
 func uniqueNonEmptyUserMCPCapabilities(in []string) map[string]struct{} {

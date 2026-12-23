@@ -1,5 +1,4 @@
 import type { MCPAccessKey, MCPCapability, MCPKBRef, MCPKeyPayload, MCPScopeOption, MCPTenantScope } from '../../api/mcpAccessKeys'
-import { withPersonalMCPBuiltinCapabilities } from '../../api/personalMcpCapabilities'
 
 // Client labels are preferences, never proof of personal/public authorization.
 export function isUnifiedPersonalKey(key: Pick<MCPAccessKey, 'scope_type' | 'capabilities'> & Partial<Pick<MCPAccessKey, 'client_type'>>): boolean {
@@ -17,7 +16,7 @@ export const PERSONAL_DELETE_CAPABILITY_LABEL = '删除文档（移入回收站�
 export function personalEditedCapabilities(existing: readonly string[] | null | undefined, deleteContent: boolean): MCPCapability[] {
   const kept = (Array.isArray(existing) ? existing : []).filter(value => value !== 'delete_content')
   const next = [...kept, ...(deleteContent ? ['delete_content'] : [])]
-  return withPersonalMCPBuiltinCapabilities(next as MCPCapability[])
+  return [...new Set(next)] as MCPCapability[]
 }
 
 export function personalHasDeleteContent(capabilities: readonly string[] | null | undefined): boolean {

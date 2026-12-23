@@ -10,6 +10,7 @@ test('delete_content capability is an explicit unchecked opt-in that never backf
     tenant_scopes: [{ tenant_id: 1, kb_scope_mode: 'all', knowledge_bases: [] }],
     created_at: '2026-10-01T00:00:00Z', updated_at: '',
   })
+  api.rows.push({ ...api.rows.find(row => row.id === 9), id: 10, name: 'Delete-only regression', capabilities: ['retrieve', 'delete_content'] })
   await page.goto('/platform/mcp-access')
   const create = page.locator('.t-dialog:visible').filter({ has: page.getByPlaceholder('例如：个人知识检索') })
   const connection = page.locator('.t-dialog:visible').filter({ has: page.locator('.connection-identity') })
@@ -57,7 +58,7 @@ test('delete_content capability is an explicit unchecked opt-in that never backf
   await expect(create).toHaveCount(0)
   const legacySave = api.mutations[2].body
   expect(legacySave.capabilities).not.toContain('delete_content')
-  expect(legacySave.capabilities).toEqual(expect.arrayContaining(['retrieve', 'add_content']))
+  expect(legacySave.capabilities).toEqual(['retrieve'])
 
   // 4. A key that already has delete_content keeps it on edit.
   await page.getByPlaceholder('搜索 Key 名称').fill('删除权限 Key')
@@ -83,5 +84,23 @@ test('delete_content capability is an explicit unchecked opt-in that never backf
   expect(rotate).toBeTruthy()
   expect(rotate!.body).not.toHaveProperty('capabilities')
   expect(api.rows.find(row => row.id === 9).capabilities).toEqual(['retrieve', 'add_content', 'delete_content'])
+  await closeConnection()
+  // 6. Unchecking deletion on a delete-only key sends exactly retrieve through
+  // the real API wrapper. Unchecking on an add+delete key retains add_content.
+  for (const [id, name, expected] of [
+    [10, 'Delete-only regression', ['retrieve']],
+    [9, '删除权限 Key', ['retrieve', 'add_content']],
+  ] as const) {
+    await page.getByPlaceholder('搜索 Key 名称').fill(name)
+    await page.locator(`.personal-key-card[data-key-id="${id}"]`).getByRole('button', { name: '管理', exact: true }).click()
+    await page.locator('.t-drawer:visible').getByRole('button', { name: '修改范围', exact: true }).click()
+    const box = create.locator('.delete-capability .t-checkbox')
+    await expect(box).toHaveClass(/t-is-checked/)
+    await box.click()
+    await expect(box).not.toHaveClass(/t-is-checked/)
+    await create.getByRole('button', { name: '保存修改', exact: true }).click()
+    await expect(create).toHaveCount(0)
+    expect(api.mutations.at(-1)!.body.capabilities).toEqual(expected)
+  }
   expect(api.pageErrors).toEqual([])
 })

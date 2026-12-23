@@ -144,7 +144,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
-import { withPersonalMCPBuiltinCapabilities, createMCPAccessKey, getMCPAccessKeyScopeOptions, getMCPAccessKey, listMCPAccessKeys, revokeMCPAccessKey, revealMCPAccessKey, rotateMCPAccessKey, updateMCPAccessKey, type KBScopeMode, type MCPAccessKey, type MCPCapability, type MCPClientType, type MCPKBRef, type MCPScopeOption } from '@/api/mcpAccessKeys'
+import { createMCPAccessKey, getMCPAccessKeyScopeOptions, getMCPAccessKey, listMCPAccessKeys, revokeMCPAccessKey, revealMCPAccessKey, rotateMCPAccessKey, updateMCPAccessKey, type KBScopeMode, type MCPAccessKey, type MCPCapability, type MCPClientType, type MCPKBRef, type MCPScopeOption } from '@/api/mcpAccessKeys'
 import { copyWithToast } from '@/utils/clipboard'
 import { cssViewportSize } from '@/utils/zoom'
 import { stringifyMCPConfig, type MCPConfigSpace } from './mcpConfig'
@@ -274,7 +274,7 @@ const statusLabel = (value: ReturnType<typeof getCredentialLifecycleState>) => (
 const ownedRef = (id: string) => `owned:${id}`, sharedRef = (id: string, shareID: string) => `shared:${id}:${shareID}`
 function ensureDraft(id: number) { return draftScopes.value[id] ||= { mode: 'all', selected: [] } }
 function toggleTenant(id: number, checked: boolean) { ensureDraft(id); selectedTenantIds.value = checked ? [...new Set([...selectedTenantIds.value, id])] : selectedTenantIds.value.filter(item => item !== id) }
-function toggleCapability(value: MCPCapability, checked: boolean) { if (value === 'retrieve' || value === 'add_content' || value === 'delete_content') return; capabilities.value = withPersonalMCPBuiltinCapabilities(checked ? [...capabilities.value, value] : capabilities.value.filter(item => item !== value)) }
+function toggleCapability(value: MCPCapability, checked: boolean) { if (value === 'retrieve' || value === 'add_content' || value === 'delete_content') return; capabilities.value = checked ? [...capabilities.value, value] : capabilities.value.filter(item => item !== value) }
 function toggleDeleteCapability(checked: boolean) { capabilities.value = personalEditedCapabilities(capabilities.value, checked) }
 function invalidRefs(tenantID: number) { const option = options.value.find(item => item.tenant_id === tenantID); const available = availableKBRefs(option); return ensureDraft(tenantID).selected.filter(value => { const [source, id, shareID = ''] = value.split(':'); return !available.has(`${source}:${id}:${shareID}`) }) }
 function invalidRefLabel(value: string) { const [, id] = value.split(':'); return `知识库 #${id} · 已失效 / 无权限` }
@@ -302,7 +302,7 @@ function openPersonalCreate() {
 async function savePersonal() {
   if (saving.value) return
   if (!personalEditingID.value && !canCreatePersonal.value) return void MessagePlugin.warning(scopeError.value || PERSONAL_NO_WORKSPACE_MESSAGE)
-  const error = validation(0) || validation(4)
+  const error = validation(0) || validation(3) || validation(4)
   if (error) return void MessagePlugin.warning(error)
   let range: ReturnType<typeof personalKnowledgeRangePayload>
   try { range = personalKnowledgeRangePayload(personalRange.value, privateSelections.value, options.value) }
@@ -331,7 +331,7 @@ async function savePersonal() {
 function personalRangeLabel(key: MCPAccessKey) { return key.personal_scope_mode === 'dynamic_all' ? '默认范围' : key.capabilities.includes('enterprise_retrieve') ? '历史固定范围' : '指定范围' }
 function openEdit(key: MCPAccessKey) {
   if (!isUnifiedPersonalKey(key)) {
-    const draft = credentialToEditDraft(key); resetEditor(); editingID.value = draft.id; name.value = draft.name; clientType.value = draft.clientType; capabilities.value = withPersonalMCPBuiltinCapabilities(draft.capabilities); selectedTenantIds.value = draft.selectedTenantIds; draftScopes.value = draft.scopes; expiryMode.value = draft.expiryMode; customExpiry.value = draft.customExpiry; detailsVisible.value = false; editorVisible.value = true; return
+    const draft = credentialToEditDraft(key); resetEditor(); editingID.value = draft.id; name.value = draft.name; clientType.value = draft.clientType; capabilities.value = [...draft.capabilities]; selectedTenantIds.value = draft.selectedTenantIds; draftScopes.value = draft.scopes; expiryMode.value = draft.expiryMode; customExpiry.value = draft.customExpiry; detailsVisible.value = false; editorVisible.value = true; return
   }
   resetEditor()
   capabilities.value = personalEditedCapabilities(key.capabilities, personalHasDeleteContent(key.capabilities))
@@ -366,7 +366,7 @@ function validation(index: number) { if (index === 0 && !name.value.trim()) retu
 function nextStep() { const error = validation(step.value); if (error) MessagePlugin.warning(error); else step.value++ }
 function goToStep(index: number) { if (index <= step.value) step.value = index }
 function expiryPayload() { if (expiryMode.value === 'never') return { never_expires: true as const }; if (expiryMode.value === 'custom') return { expires_at_unix: Math.floor(new Date(customExpiry.value).getTime() / 1000) }; return { expires_at_unix: Math.floor(Date.now() / 1000) + 90 * 86400 } }
-async function save() { const error = validation(4); if (error) return void MessagePlugin.warning(error); if (!editingID.value) return; saving.value = true; try { const payload = { name: name.value.trim(), client_type: clientType.value, capabilities: capabilities.value, tenant_scopes: payloadScopes(), ...expiryPayload() }; await updateMCPAccessKey(editingID.value, payload); editorVisible.value = false; await load(); MessagePlugin.success('接入配置已更新') } catch (error) { MessagePlugin.error(apiErrorMessage(error, '保存失败')) } finally { saving.value = false } }
+async function save() { const error = validation(3) || validation(4); if (error) return void MessagePlugin.warning(error); if (!editingID.value) return; saving.value = true; try { const payload = { name: name.value.trim(), client_type: clientType.value, capabilities: capabilities.value, tenant_scopes: payloadScopes(), ...expiryPayload() }; await updateMCPAccessKey(editingID.value, payload); editorVisible.value = false; await load(); MessagePlugin.success('接入配置已更新') } catch (error) { MessagePlugin.error(apiErrorMessage(error, '保存失败')) } finally { saving.value = false } }
 function showSecret(data: MCPAccessKey & { token: string; mcp_public_url?: string }) { clearPlaintextToken(); personalConfig.value = isUnifiedPersonalKey(data); configStage.value = personalConfig.value ? 'clients' : 'config'; connectionKey.value = data; token.value = data.token; publicUrl.value = data.mcp_public_url || publicUrl.value; configSpaces.value = spacesForScopes(data.tenant_scopes); configClientType.value = data.client_type; configVisible.value = true }
 async function openDetails(key: MCPAccessKey) {
   selectedKey.value = key; detailsVisible.value = true

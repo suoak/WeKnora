@@ -440,6 +440,30 @@ func TestPersonalDeletePostgresRevocationCrossUserAndScopeBoundaries(t *testing.
 	require.Equal(t, http.StatusForbidden, missing.Code, missing.Body.String())
 }
 
+func TestPersonalDeletePostgresCapabilityRevocationDoesNotGrantCreation(t *testing.T) {
+	f := newPersonalDeletePostgresFixture(t, []string{"retrieve", "delete_content"}, "fixed")
+	ctx := context.Background()
+	keyService := f.keys.(interfaces.UserMCPAPIKeyService)
+	current, err := keyService.GetUserMCPAPIKey(ctx, f.owner, f.keyID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"retrieve", "delete_content"}, []string(current.Capabilities))
+	current.Capabilities = types.StringArray{"retrieve"}
+	updated, err := keyService.ReplaceUserMCPAPIKey(ctx, f.owner, current)
+	require.NoError(t, err)
+	require.Equal(t, types.StringArray{"retrieve"}, updated.Capabilities)
+	rotated, err := keyService.RotateUserMCPAPIKey(ctx, f.owner, f.keyID, interfaces.UserMCPAPIKeyRotateRequest{})
+	require.NoError(t, err)
+	require.Equal(t, types.StringArray{"retrieve"}, rotated.APIKey.Capabilities)
+	stored, err := keyService.GetUserMCPAPIKey(ctx, f.owner, f.keyID)
+	require.NoError(t, err)
+	require.Equal(t, types.StringArray{"retrieve"}, stored.Capabilities)
+	res := f.restDelete(rotated.Token, "1", f.docID, "revoked-delete-only")
+	require.NotEqual(t, http.StatusOK, res.Code, res.Body.String())
+	trashed, count := f.trashed(f.docID)
+	require.False(t, trashed)
+	require.Zero(t, count)
+}
+
 // TestPersonalDeletePostgresConcurrentRevocationAndAuditRollback exercises the
 // final transaction credential lock with a deterministic row-lock barrier and
 // proves that an audit write failure rolls the whole trash transaction back.

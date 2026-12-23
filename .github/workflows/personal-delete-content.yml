@@ -10,6 +10,9 @@ on:
       - internal/application/service/asset_lifecycle.go
       - internal/application/service/asset_resource_access.go
       - internal/application/service/tenant_api_key.go
+      - internal/application/service/personal_mcp_capabilities_test.go
+      - internal/application/repository/tenant_api_key.go
+      - internal/application/repository/personal_mcp_capabilities_test.go
       - internal/assetlifecycle/recycle/**
       - internal/handler/knowledge*.go
       - internal/handler/system.go
@@ -74,6 +77,10 @@ jobs:
           set -o pipefail
           test -n "$FEISHU_LEGACY_TEST_DSN"
           go test -race -count=1 -timeout=18m -tags sqlite_fts5 ./internal/router -run '^TestPersonalDeletePostgres' | tee personal-delete-postgres.jsonl
+      - name: Explicit capability update and persistence regression
+        run: |
+          set -o pipefail
+          go test -race -count=1 -timeout=10m -tags sqlite_fts5 ./internal/application/service ./internal/application/repository -run 'TestPersonalMCP|TestTenantAPIKeyService.*UserMCP' | tee personal-delete-capability-save.jsonl
       - name: Admission router regression
         run: |
           set -o pipefail

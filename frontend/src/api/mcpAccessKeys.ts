@@ -96,7 +96,7 @@ export interface MCPKeyResponse<T> {
 
 export const listMCPAccessKeys = () => get('/api/v1/mcp-api-keys') as Promise<MCPKeyResponse<MCPAccessKey[]>>
 export const createMCPAccessKey = (payload: MCPKeyPayload) => post('/api/v1/mcp-api-keys', { ...payload, capabilities: withPersonalMCPBuiltinCapabilities(payload.capabilities) }) as Promise<MCPKeyResponse<MCPSecretResult>>
-export const updateMCPAccessKey = (id: number, payload: MCPKeyPatchPayload) => patch(`/api/v1/mcp-api-keys/${id}`, { ...payload, ...(payload.capabilities === undefined ? {} : { capabilities: withPersonalMCPBuiltinCapabilities(payload.capabilities) }) }) as Promise<MCPKeyResponse<MCPAccessKey>>
+export const updateMCPAccessKey = (id: number, payload: MCPKeyPatchPayload) => patch(`/api/v1/mcp-api-keys/${id}`, payload) as Promise<MCPKeyResponse<MCPAccessKey>>
 export const rotateMCPAccessKey = (id: number, payload: MCPRotatePayload = {}) => post(`/api/v1/mcp-api-keys/${id}/rotate`, payload) as Promise<MCPKeyResponse<MCPSecretResult>>
 export const revealMCPAccessKey = (id: number) => post(`/api/v1/mcp-api-keys/${id}/reveal`, {}) as Promise<MCPKeyResponse<{ token: string }>>
 export const revokeMCPAccessKey = (id: number) => del(`/api/v1/mcp-api-keys/${id}`) as Promise<MCPKeyResponse<never>>
