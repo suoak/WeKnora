@@ -302,6 +302,8 @@ func (a *webDocumentAdapters) targetDocuments(
 func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *access.WebTextTarget,
 	query string, ids []string, filenameOnly bool,
 ) ([]WebDocumentHit, []string, error) {
+	ctx, finishBody := beginWebSearchStage(ctx, "body")
+	defer finishBody()
 	if len(ids) == 0 {
 		return []WebDocumentHit{}, nil, nil
 	}
@@ -325,11 +327,13 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			return
 		}
 		bodyInitialized = true
-		engine, engineErr = adapters.Engine(ctx, d)
+		engineCtx, finishEngine := beginWebSearchStage(ctx, "engine_prepare")
+		defer finishEngine()
+		engine, engineErr = adapters.Engine(engineCtx, d)
 		if config.IndexingStrategy.VectorEnabled && config.EmbeddingModelID != "" {
-			modelProof, err = a.modelReadProof(ctx, d)
+			modelProof, err = a.modelReadProof(engineCtx, d)
 			if err == nil {
-				embedding, err = adapters.Embed(ctx, d, query)
+				embedding, err = adapters.Embed(engineCtx, d, query)
 			}
 			if err != nil {
 				notes = append(notes, "embedding_unavailable")
@@ -344,7 +348,9 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			notes = append(notes, "timeout")
 			break
 		}
-		row, read, e := a.document(ctx, target, id)
+		documentCtx, finishDocument := beginWebSearchStage(ctx, "body_document")
+		row, read, e := a.document(documentCtx, target, id)
+		finishDocument()
 		if e != nil {
 			notes = append(notes, "document_unavailable")
 			continue
@@ -369,8 +375,9 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			continue
 		}
 		enabled := true
+		presenceCtx, finishPresence := beginWebSearchStage(read, "body_presence")
 		_, textChunks, readErr := a.chunks.ListPagedChunksByKnowledgeID(
-			read,
+			presenceCtx,
 			row.TenantID,
 			id,
 			&types.Pagination{
@@ -385,6 +392,7 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			row.Type,
 			&enabled,
 		)
+		finishPresence()
 		if readErr != nil {
 			observeWebSearchFailure(ctx, "chunk_page", readErr)
 			notes = append(notes, "body_unavailable")
@@ -426,7 +434,13 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 					continue
 				}
 			}
-			groups, e := engine.Retrieve(read, params)
+			stage := "keyword_retrieve"
+			if mode == types.VectorRetrieverType {
+				stage = "vector_retrieve"
+			}
+			retrieveCtx, finishRetrieve := beginWebSearchStage(read, stage)
+			groups, e := engine.Retrieve(retrieveCtx, params)
+			finishRetrieve()
 			if e != nil {
 				observeWebSearchFailure(ctx, "retrieve", e)
 				notes = append(notes, "body_unavailable")
@@ -447,7 +461,9 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 						candidate.SourceType != types.ChunkSourceType {
 						return nil, nil, access.ErrForbidden
 					}
-					chunk, e := a.chunks.GetChunkByID(read, d.TenantID, candidate.ChunkID)
+					chunkCtx, finishChunk := beginWebSearchStage(read, "chunk_hydrate")
+					chunk, e := a.chunks.GetChunkByID(chunkCtx, d.TenantID, candidate.ChunkID)
+					finishChunk()
 					if e != nil || chunk == nil || chunk.Content != candidate.Content {
 						observeWebSearchFailure(ctx, "canonical_chunk", e)
 						notes = append(notes, "body_unavailable")
@@ -477,6 +493,8 @@ func (a *webDocumentAdapters) searchDocuments(ctx context.Context, target *acces
 			return nil, nil, access.ErrForbidden
 		}
 	}
+	_, finishDedupe := beginWebSearchStage(ctx, "hit_dedupe")
+	defer finishDedupe()
 	best := map[string]WebDocumentHit{}
 	for _, hit := range hits {
 		prior, exists := best[hit.DocumentID]

@@ -27,6 +27,8 @@ type webRankAssignment struct {
 func (a *webDocumentAdapters) rankedDocuments(ctx context.Context, union *access.WebTextTargetUnion,
 	query string,
 ) (*webRankAssignment, []string, bool, error) {
+	ctx, finishRank := beginWebSearchStage(ctx, "rank")
+	defer finishRank()
 	alternatives := union.Alternatives()
 	assigned := &webRankAssignment{IDs: make([][]string, len(alternatives)), Scores: map[string]float64{}}
 	var notes []string
@@ -73,7 +75,9 @@ alternativeLoop:
 		}
 		selected := 0
 		for page := 0; page < webRankPageBudget; page++ {
-			candidates, more, err := ranker.RankWebDocuments(ctx, union, params)
+			queryCtx, finishQuery := beginWebSearchStage(ctx, "rank_query")
+			candidates, more, err := ranker.RankWebDocuments(queryCtx, union, params)
+			finishQuery()
 			if errors.Is(err, access.ErrWebDocumentIndexNotReady) {
 				notes = append(notes, "index_not_ready")
 			} else if errors.Is(err, access.ErrWebDocumentIndexIncomplete) {
@@ -114,12 +118,15 @@ alternativeLoop:
 			filters := make([]map[string]bool, len(alternatives))
 			if len(candidateIDs) > 0 {
 				for index, proof := range alternatives {
-					facts, err := a.store.LoadWebDocumentReadFactsBatch(ctx, proof, candidateIDs)
+					factsCtx, finishFacts := beginWebSearchStage(ctx, "rank_facts")
+					facts, err := a.store.LoadWebDocumentReadFactsBatch(factsCtx, proof, candidateIDs)
 					if err != nil {
+						finishFacts()
 						trace("rank_facts", err)
 						continue
 					}
-					filters[index], err = proof.FilterDocumentRankHints(ctx, candidateIDs, facts)
+					filters[index], err = proof.FilterDocumentRankHints(factsCtx, candidateIDs, facts)
+					finishFacts()
 					if err != nil {
 						trace("rank_filter", err)
 					} else if len(filters[index]) == 0 {
@@ -140,7 +147,10 @@ alternativeLoop:
 					if !filters[index][candidate.DocumentID] {
 						continue
 					}
-					if _, _, err := a.document(ctx, proof, candidate.DocumentID); err != nil {
+					documentCtx, finishDocument := beginWebSearchStage(ctx, "rank_document")
+					_, _, err := a.document(documentCtx, proof, candidate.DocumentID)
+					finishDocument()
+					if err != nil {
 						trace("rank_document", err)
 						continue
 					}

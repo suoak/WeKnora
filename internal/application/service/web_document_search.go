@@ -116,10 +116,14 @@ func (s *WebDocumentSearchService) Search(
 	if s == nil || s.resolve == nil {
 		return nil, access.ErrForbidden
 	}
+	ctx, finishSearch := beginWebSearchStage(ctx, "search")
+	defer finishSearch()
 	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	bounded = withPortalQueryEmbeddings(bounded)
-	targets, reasons, err := s.resolve(bounded, r)
+	resolveCtx, finishResolve := beginWebSearchStage(bounded, "resolve")
+	targets, reasons, err := s.resolve(resolveCtx, r)
+	finishResolve()
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +209,7 @@ func (s *WebDocumentSearchService) Search(
 	defer finalCancel()
 	// Authorization is checked again AFTER every branch completed, using the
 	// original request deadline rather than an expired retrieval budget.
+	finalCtx, finishValidation := beginWebSearchStage(finalCtx, "final_validation")
 	valid := result.Documents[:0]
 	for _, hit := range result.Documents {
 		validationErr := access.ErrForbidden
@@ -221,6 +226,7 @@ func (s *WebDocumentSearchService) Search(
 		}
 		valid = append(valid, hit)
 	}
+	finishValidation()
 	result.Documents = valid
 	sort.SliceStable(result.Documents, func(i, j int) bool {
 		a, b := result.Documents[i], result.Documents[j]

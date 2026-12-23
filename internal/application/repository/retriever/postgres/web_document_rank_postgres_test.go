@@ -158,7 +158,7 @@ FROM knowledges WHERE knowledge_base_id=? AND id LIKE ?`, owner.kb, owner.kb+"-s
 			started := time.Now()
 			var indexFailure atomic.Bool
 			traced := service.WithWebDocumentSearchDiagnostics(
-				ctx,
+				withWebStageEvidence(ctx, t, db),
 				func(stage, class string) {
 					if stage == "rank_index" {
 						indexFailure.Store(true)
@@ -195,7 +195,7 @@ FROM knowledges WHERE knowledge_base_id=? AND id LIKE ?`, owner.kb, owner.kb+"-s
 			for _, id := range []string{second, tail} {
 				before := allQueries.Load()
 				started := time.Now()
-				preview, err := search.PreviewAt(ctx, id, id+"-chunk")
+				preview, err := search.PreviewAt(traced, id, id+"-chunk")
 				t.Logf("real PG preview document=%s duration=%s queries=%d", id,
 					time.Since(started), allQueries.Load()-before)
 				require.NoError(t, err)

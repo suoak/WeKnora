@@ -55,6 +55,8 @@ func (a *webDocumentAdapters) engine(_ context.Context, target *access.WebTextTa
 func (a *webDocumentAdapters) readContext(ctx context.Context, target *access.WebTextTarget,
 	id string,
 ) (context.Context, error) {
+	ctx, finishParsed := beginWebSearchStage(ctx, "parsed_read")
+	defer finishParsed()
 	read, err := target.ParsedDocumentContext(ctx, id)
 	if err != nil {
 		return nil, err
@@ -172,6 +174,8 @@ func (a *webDocumentAdapters) hit(_ context.Context, target *access.WebTextTarge
 		KnowledgeID: row.ID, KnowledgeBaseID: row.KnowledgeBaseID, TenantID: row.TenantID,
 	}
 	hit.validate = func(current context.Context) error {
+		current, finishHit := beginWebSearchStage(current, "hit_validation")
+		defer finishHit()
 		fresh, read, err := a.document(current, target, id)
 		if err != nil {
 			return err

@@ -24,6 +24,8 @@ func (a *webDocumentAdapters) projectContentTimes(
 func projectWebDocumentContentTimes(
 	ctx context.Context, selected []WebDocumentHit, reader repository.ContentTimeRepository,
 ) ([]WebDocumentHit, []string) {
+	ctx, finishClocks := beginWebSearchStage(ctx, "clocks")
+	defer finishClocks()
 	if len(selected) == 0 {
 		return selected, nil
 	}
@@ -43,7 +45,10 @@ func projectWebDocumentContentTimes(
 			revoked = true
 			return false
 		}
-		if err := hit.validate(ctx); err != nil {
+		validationCtx, finishValidation := beginWebSearchStage(ctx, "clock_validation")
+		err := hit.validate(validationCtx)
+		finishValidation()
+		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 				timedOut = true
 			} else {
