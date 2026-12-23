@@ -3,10 +3,12 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,7 +39,7 @@ type webWireEvidence struct {
 
 func (e *webWireEvidence) record(ctx context.Context, method, query string, elapsed time.Duration) {
 	switch method {
-	case "query", "row", "exec", "prepare", "begin", "commit", "rollback", "stmt_bind":
+	case "query", "row", "exec", "prepare", "begin", "commit", "rollback", "stmt_bind", "plan_query":
 	default:
 		return
 	}
@@ -94,6 +96,9 @@ func observeWebWire(ctx context.Context, method, query string, elapsed time.Dura
 type webWireConn struct{ inner gorm.ConnPool }
 
 func (p *webWireConn) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if plan, _ := ctx.Value(webWirePlanKey{}).(*webWirePlan); plan != nil && webWireMainVector(query) {
+		return nil, p.captureWebPlan(ctx, plan, query, args...)
+	}
 	started := time.Now()
 	rows, err := p.inner.QueryContext(ctx, query, args...)
 	observeWebWire(ctx, "query", query, time.Since(started))
@@ -341,6 +346,10 @@ func webWireOuterRelation(rest string) string {
 		}
 		break
 	}
+	return webWireRelationName(name)
+}
+
+func webWireRelationName(name string) string {
 	switch strings.ToLower(name) {
 	case "tenants":
 		return "tenant"
@@ -367,6 +376,213 @@ func webWireOuterRelation(rest string) string {
 	default:
 		return "other"
 	}
+}
+
+type webWirePlanKey struct{}
+
+var (
+	errWebWirePlanDone   = errors.New("web test plan capture complete")
+	errWebWirePlanFailed = errors.New("web test plan capture failed")
+	errWebWirePlanReplay = errors.New("web test plan capture already attempted")
+)
+
+type webWirePlan struct {
+	used      atomic.Bool
+	captured  atomic.Bool
+	nodes     []webWirePlanNode
+	truncated bool
+	summary   webWirePlanSummary
+}
+
+type webWirePlanNode struct {
+	Depth                                         int
+	Kind, Relation                                string
+	PlannedRows, ActualRows, Loops                float64
+	Startup, Total                                float64
+	SharedHit, SharedRead, SharedDirty, SharedOut int64
+	TempRead, TempOut                             int64
+}
+
+type webWirePlanSummary struct {
+	Planning, Execution                                    float64
+	JITFunctions                                           int64
+	Generation, Inlining, Optimization, Emission, JITTotal float64
+}
+
+// This marker is test-only and conveys no authority. It recognizes only the
+// already-admitted main non-bulk vector query, never a preflight or denied query.
+func webWireMainVector(query string) bool {
+	return strings.HasPrefix(strings.TrimSpace(query), "WITH authorized AS MATERIALIZED (") &&
+		strings.Contains(query, "FROM authorized WHERE") && strings.Contains(query, "embedding::halfvec(") &&
+		strings.Contains(query, "<=>")
+}
+
+func (p *webWireConn) captureWebPlan(ctx context.Context, plan *webWirePlan, query string, args ...any) error {
+	if !plan.used.CompareAndSwap(false, true) {
+		return errWebWirePlanReplay
+	}
+	started := time.Now()
+	rows, err := p.inner.QueryContext(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query, args...)
+	observeWebWire(ctx, "plan_query", query, time.Since(started))
+	if err != nil {
+		return errWebWirePlanFailed
+	}
+	defer rows.Close()
+	var encoded []byte
+	if !rows.Next() || rows.Scan(&encoded) != nil || len(encoded) > 8*1024*1024 {
+		return errWebWirePlanFailed
+	}
+	if rows.Next() || rows.Err() != nil || rows.Close() != nil {
+		return errWebWirePlanFailed
+	}
+	if !decodeWebWirePlan(encoded, plan) {
+		return errWebWirePlanFailed
+	}
+	plan.captured.Store(true)
+	return errWebWirePlanDone
+}
+
+// Only these numeric fields and sanitized fixed labels survive JSON decoding.
+// Predicates, Output, aliases, index names, SQL and other plan text are discarded.
+func decodeWebWirePlan(encoded []byte, plan *webWirePlan) bool {
+	type rawNode struct {
+		Kind     string    `json:"Node Type"`
+		Relation string    `json:"Relation Name"`
+		Planned  float64   `json:"Plan Rows"`
+		Actual   float64   `json:"Actual Rows"`
+		Loops    float64   `json:"Actual Loops"`
+		Startup  float64   `json:"Actual Startup Time"`
+		Total    float64   `json:"Actual Total Time"`
+		Hit      int64     `json:"Shared Hit Blocks"`
+		Read     int64     `json:"Shared Read Blocks"`
+		Dirty    int64     `json:"Shared Dirtied Blocks"`
+		Out      int64     `json:"Shared Written Blocks"`
+		TempRead int64     `json:"Temp Read Blocks"`
+		TempOut  int64     `json:"Temp Written Blocks"`
+		Children []rawNode `json:"Plans"`
+	}
+	var documents []struct {
+		Plan      *rawNode `json:"Plan"`
+		Planning  float64  `json:"Planning Time"`
+		Execution float64  `json:"Execution Time"`
+		JIT       struct {
+			Functions int64 `json:"Functions"`
+			Timing    struct {
+				Generation   float64 `json:"Generation"`
+				Inlining     float64 `json:"Inlining"`
+				Optimization float64 `json:"Optimization"`
+				Emission     float64 `json:"Emission"`
+				Total        float64 `json:"Total"`
+			} `json:"Timing"`
+		} `json:"JIT"`
+	}
+	if json.Unmarshal(encoded, &documents) != nil || len(documents) != 1 || documents[0].Plan == nil {
+		return false
+	}
+	var walk func(rawNode, int)
+	walk = func(node rawNode, depth int) {
+		if depth > 32 || len(plan.nodes) >= 128 {
+			plan.truncated = true
+			return
+		}
+		plan.nodes = append(plan.nodes, webWirePlanNode{
+			Depth: depth, Kind: webWirePlanKind(node.Kind), Relation: webWireRelationName(node.Relation),
+			PlannedRows: node.Planned, ActualRows: node.Actual, Loops: node.Loops,
+			Startup: node.Startup, Total: node.Total,
+			SharedHit: node.Hit, SharedRead: node.Read, SharedDirty: node.Dirty, SharedOut: node.Out,
+			TempRead: node.TempRead, TempOut: node.TempOut,
+		})
+		for _, child := range node.Children {
+			walk(child, depth+1)
+		}
+	}
+	document := documents[0]
+	walk(*document.Plan, 0)
+	plan.summary = webWirePlanSummary{
+		Planning: document.Planning, Execution: document.Execution, JITFunctions: document.JIT.Functions,
+		Generation: document.JIT.Timing.Generation, Inlining: document.JIT.Timing.Inlining,
+		Optimization: document.JIT.Timing.Optimization, Emission: document.JIT.Timing.Emission,
+		JITTotal: document.JIT.Timing.Total,
+	}
+	return len(plan.nodes) > 0
+}
+
+func webWirePlanKind(kind string) string {
+	switch kind {
+	case "Aggregate", "CTE Scan", "Seq Scan", "Index Scan", "Index Only Scan", "Bitmap Heap Scan", "Bitmap Index Scan",
+		"Nested Loop", "Hash Join", "Merge Join", "Sort", "Limit", "Result", "Subquery Scan", "Gather", "Gather Merge",
+		"Materialize", "Memoize", "Hash", "Append", "Incremental Sort", "WindowAgg", "Group", "Unique", "SetOp",
+		"Recursive Union", "WorkTable Scan", "Function Scan", "Values Scan",
+		"Foreign Scan", "Custom Scan", "ProjectSet":
+		return kind
+	default:
+		return "other"
+	}
+}
+
+func TestWebWirePlanIsSingleReplacementAndDropsPrivatePlanFields(t *testing.T) {
+	pool, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherEqual))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pool.Close() })
+	wrapped := &webWireConn{inner: pool}
+	query := "WITH authorized AS MATERIALIZED (SELECT embedding::halfvec(3) FROM embeddings) " +
+		"SELECT * FROM authorized WHERE embedding::halfvec(3) <=> $1::halfvec(3) <= $2"
+	planJSON := `[{"Plan":{"Node Type":"Nested Loop","Relation Name":"private_relation",
+"Filter":"private SQL predicate and body","Output":["private locator"],"Actual Rows":2,"Actual Loops":1,
+"Plan Rows":4,"Actual Total Time":12.5,"Plans":[{"Node Type":"private kind","Relation Name":"chunks",
+"Actual Rows":201,"Actual Loops":2,"Shared Hit Blocks":17,"Index Name":"private index"}]},
+"Query":"private original SQL","Planning Time":1.5,"Execution Time":13,
+"JIT":{"Functions":4,"Timing":{"Generation":2,"Inlining":3,"Optimization":4,"Emission":5,"Total":14}}}]`
+	plan := &webWirePlan{}
+	ctx := context.WithValue(context.Background(), webWirePlanKey{}, plan)
+	// Without the marker, the same main statement remains entirely unchanged.
+	mock.ExpectQuery(query).WithArgs("private vector", 0.4).
+		WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(1)).RowsWillBeClosed()
+	rows, err := wrapped.QueryContext(context.Background(), query, "private vector", 0.4)
+	require.NoError(t, err)
+	require.NoError(t, rows.Close())
+	// Preflights are not eligible for replacement even with the marker.
+	mock.ExpectQuery("SELECT 1").WillReturnRows(sqlmock.NewRows([]string{"value"}).AddRow(1)).RowsWillBeClosed()
+	rows, err = wrapped.QueryContext(ctx, "SELECT 1")
+	require.NoError(t, err)
+	require.NoError(t, rows.Close())
+	require.False(t, plan.used.Load())
+	mock.ExpectQuery("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+query).WithArgs("private vector", 0.4).
+		WillReturnRows(sqlmock.NewRows([]string{"QUERY PLAN"}).AddRow(planJSON)).RowsWillBeClosed()
+	rows, err = wrapped.QueryContext(ctx, query, "private vector", 0.4)
+	require.Nil(t, rows)
+	require.ErrorIs(t, err, errWebWirePlanDone)
+	require.True(t, plan.captured.Load())
+	require.Len(t, plan.nodes, 2)
+	require.Equal(t, "other", plan.nodes[0].Relation)
+	require.Equal(t, "other", plan.nodes[1].Kind)
+	require.Equal(t, "chunk", plan.nodes[1].Relation)
+	require.Equal(t, float64(201), plan.nodes[1].ActualRows)
+	require.Equal(t, float64(14), plan.summary.JITTotal)
+	encoded, err := json.Marshal(struct {
+		Nodes   []webWirePlanNode
+		Summary webWirePlanSummary
+	}{plan.nodes, plan.summary})
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), "private")
+	_, err = wrapped.QueryContext(ctx, query, "private vector", 0.4)
+	require.ErrorIs(t, err, errWebWirePlanReplay)
+	require.NoError(t, mock.ExpectationsWereMet(), "neither the original SELECT nor EXPLAIN may be replayed")
+}
+
+func TestWebWirePlanTreeIsBounded(t *testing.T) {
+	children := make([]map[string]any, 200)
+	for i := range children {
+		children[i] = map[string]any{"Node Type": "Seq Scan", "Relation Name": "embeddings"}
+	}
+	encoded, err := json.Marshal([]any{map[string]any{
+		"Plan": map[string]any{"Node Type": "Append", "Plans": children},
+	}})
+	require.NoError(t, err)
+	plan := &webWirePlan{}
+	require.True(t, decodeWebWirePlan(encoded, plan))
+	require.True(t, plan.truncated)
+	require.Len(t, plan.nodes, 128)
 }
 
 type webWireFake struct {

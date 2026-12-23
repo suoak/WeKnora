@@ -3,6 +3,7 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -259,6 +260,82 @@ WHERE knowledge_id LIKE 'vector-irrelevant-%'`, types.ChunkSourceType).Error)
 					}
 				})
 			}
+			if profile.name == "hybrid" {
+				t.Run("fresh_authorized_vector_plan", func(t *testing.T) {
+					exerciseWebAuthorizedVectorPlan(ctx, t, db, resolver)
+				})
+			}
 		})
+	}
+}
+
+// This separate experiment is not a service acceptance result. Its fresh real
+// member grant admits the original driver statement before pool interception.
+func exerciseWebAuthorizedVectorPlan(ctx context.Context, t *testing.T, db *gorm.DB,
+	resolver *access.WebWorkspaceAccessResolver,
+) {
+	t.Helper()
+	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	store := repository.NewEnterpriseAccessRepository(db)
+	ws, err := resolver.Resolve(bounded, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces})
+	require.NoError(t, err)
+	lookup := store.WebMemberPolicyLookup(ws, 2)
+	kb, err := lookup.GetKnowledgeBaseByIDOnly(bounded, "member")
+	require.NoError(t, err)
+	rows := repository.NewKnowledgeRepository(db)
+	scope, err := access.NewWebKnowledgeReadScope(bounded, ws, []*types.KnowledgeBase{kb},
+		lookup, resolver.KnowledgePolicy(), rows)
+	require.NoError(t, err)
+	target, err := access.NewWebMemberTextTarget(bounded, scope, kb, store)
+	require.NoError(t, err)
+	const document = "member-tail-after-2048"
+	read, err := target.ParsedDocumentContext(bounded, document)
+	require.NoError(t, err)
+	require.True(t, types.WorkspaceWebReadTenant(read) != 0, "the genuine member context must select the non-bulk path")
+	plan := &webWirePlan{}
+	read = context.WithValue(withWebStageEvidence(read, t, db), webWirePlanKey{}, plan)
+	driver := retriever.NewKVHybridRetrieveEngine(pgdriver.NewPostgresRetrieveEngineRepository(db),
+		types.PostgresRetrieverEngineType)
+	_, err = driver.Retrieve(read, types.RetrieveParams{
+		Query: "irrelevant-vector-query", Embedding: []float32{0, 0, 1}, Threshold: 0.6,
+		KnowledgeBaseIDs: []string{"member"}, KnowledgeIDs: []string{document}, TopK: 4,
+		RetrieverType: types.VectorRetrieverType, ExcludeGeneratedQuestionKBIDs: []string{"member"},
+	})
+	require.True(t, errors.Is(err, errWebWirePlanDone), "diagnostic must terminate with the plan-only sentinel")
+	require.True(t, plan.captured.Load(), "the admitted main vector query must produce a sanitized plan")
+	var statistics []struct {
+		Relation                                   string
+		Live, Dead, AnalyzeCount, AutoAnalyzeCount int64
+		Analyzed, AutoAnalyzed                     bool
+		Age, AutoAge                               sql.NullFloat64
+	}
+	err = db.WithContext(bounded).Raw(`SELECT relname AS relation,n_live_tup AS live,n_dead_tup AS dead,
+ analyze_count,autoanalyze_count AS auto_analyze_count,last_analyze IS NOT NULL AS analyzed,
+ last_autoanalyze IS NOT NULL AS auto_analyzed,EXTRACT(EPOCH FROM now()-last_analyze) AS age,
+ EXTRACT(EPOCH FROM now()-last_autoanalyze) AS auto_age FROM pg_stat_all_tables
+ WHERE schemaname=current_schema() AND relname IN ('chunks','embeddings') ORDER BY relname`).Scan(&statistics).Error
+	require.True(t, target.CheckDocumentID(bounded, document) == nil,
+		"live authority must remain valid before plan emission")
+	require.True(t, types.CheckLegacySourceRead(db.WithContext(read), document, "member") == nil,
+		"source/private/lifecycle authority must remain valid before plan emission")
+	for _, node := range plan.nodes {
+		t.Logf("synthetic authorized vector plan node=%+v", node)
+	}
+	t.Logf("synthetic authorized vector plan summary=%+v truncated=%t", plan.summary, plan.truncated)
+	if err != nil {
+		t.Log("synthetic authorized vector table statistics unavailable")
+		return
+	}
+	for _, row := range statistics {
+		category := webWireRelationName(row.Relation)
+		if category == "chunk" || category == "embedding" {
+			t.Logf("synthetic table statistics category=%s live=%d dead=%d analyzed=%t age_valid=%t age=%g",
+				category, row.Live, row.Dead, row.Analyzed, row.Age.Valid, row.Age.Float64)
+			t.Logf("synthetic table analyze category=%s count=%d auto_count=%d auto_present=%t",
+				category, row.AnalyzeCount, row.AutoAnalyzeCount, row.AutoAnalyzed)
+			t.Logf("synthetic table analyze category=%s auto_age_valid=%t auto_age=%g",
+				category, row.AutoAge.Valid, row.AutoAge.Float64)
+		}
 	}
 }
