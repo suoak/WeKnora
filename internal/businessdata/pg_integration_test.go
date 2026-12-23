@@ -105,7 +105,7 @@ func newPGFixture(t *testing.T) *pgFixture {
 		keyID, userID, syntheticKeyHashHex)
 	execAll(`INSERT INTO business_data_sources (source_id, logical_id, enabled, host, port,
 		database_name, tls_mode, server_uuid, config_version, catalog_version)
-VALUES ($1,$1,true,'127.0.0.1',3306,'synth','',$2,3,1)`, sourceID, sourceUUID)
+VALUES ($1,$2,true,'127.0.0.1',3306,'synth','',$3,3,1)`, sourceID, sourceID, sourceUUID)
 	execAll(`INSERT INTO business_data_tables (source_id, table_id, physical_name, catalog_version,
 		query_enabled, stable_sort_key)
 VALUES ($1,'sample_table','sample_table',1,true,'["id"]'::jsonb)`, sourceID)
