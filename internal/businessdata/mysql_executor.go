@@ -430,6 +430,42 @@ type mysqlExecSession struct {
 	closed          bool
 	permitHeld      bool
 	mu              sync.Mutex
+	// Business SELECT sent-point binding supplied by the executor via
+	// ArmBusinessSQLDispatch. It is invoked exactly once from Query only after
+	// the driver returned a row stream (the statement was handed to the
+	// driver/server). Setup and EXPLAIN never use or clear it.
+	dispatchBinding *SQLLaunchBinding
+	dispatchHook    func(SQLDispatchReceipt)
+	lastReceipt     SQLDispatchReceipt
+}
+
+// ArmBusinessSQLDispatch binds the per-dispatch receipt callback. The
+// adapter records a receipt only at the actual business SELECT send point
+// (Query after the driver returns a row stream). ArmTimeout/Explain/setup do
+// not emit receipts.
+func (s *mysqlExecSession) ArmBusinessSQLDispatch(binding SQLLaunchBinding, onSent func(SQLDispatchReceipt)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || onSent == nil || binding.queryID == "" || binding.token == "" || binding.nonce == "" {
+		s.dispatchBinding = nil
+		s.dispatchHook = nil
+		return
+	}
+	cp := binding
+	s.dispatchBinding = &cp
+	s.dispatchHook = onSent
+}
+
+// BusinessSQLSentReceipt returns the adapter-issued receipt for the most
+// recent business SELECT send point, if any. The executor uses this to prove
+// sql_started_at; adapter/setup/EXPLAIN never set it.
+func (s *mysqlExecSession) BusinessSQLSentReceipt() (SQLDispatchReceipt, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lastReceipt.issued {
+		return s.lastReceipt, true
+	}
+	return SQLDispatchReceipt{}, false
 }
 
 func (s *mysqlExecSession) setSocketDeadline(ctx context.Context) {
@@ -703,6 +739,19 @@ func (s *mysqlExecSession) Query(ctx context.Context, sqlText string, args []any
 	if err != nil {
 		s.broken = true
 		return nil, err
+	}
+	// Business SELECT was handed to the driver and the server returned a row
+	// stream: issue the adapter-bound receipt exactly once at this point.
+	if s.dispatchBinding != nil && s.dispatchHook != nil {
+		b := *s.dispatchBinding
+		receipt := SQLDispatchReceipt{
+			issued: true, queryID: b.queryID, token: b.token, nonce: b.nonce,
+		}
+		s.lastReceipt = receipt
+		hook := s.dispatchHook
+		s.dispatchBinding = nil
+		s.dispatchHook = nil
+		hook(receipt)
 	}
 	src := &driverRowsSource{rows: rows}
 	s.currentRows = src

@@ -2,8 +2,11 @@ package businessdata
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -61,12 +64,26 @@ type PGTerminationEvidence struct {
 }
 
 // EvidenceID is a stable content-free identifier for a persisted evidence
-// record.
+// record, hashing all bound holder/identity/thread fields so it cannot be
+// confused across instances, boots, tokens, sources or threads.
 func (e PGTerminationEvidence) EvidenceID() string {
-	if e.QueryID == "" || !e.ObservedInactive || !e.HolderFenced {
+	if e.QueryID == "" || !e.ObservedInactive || !e.HolderFenced ||
+		e.InstanceID == "" || e.BootID == "" || e.AttemptToken == "" ||
+		e.SourceID == "" || e.SourceGeneration <= 0 || e.ServerUUID == "" ||
+		e.ThreadID <= 0 || e.LeaseRevision <= 0 {
 		return ""
 	}
-	return "term:" + e.QueryID + ":" + itoa64(e.LeaseRevision)
+	h := sha256.New()
+	for _, part := range []string{
+		e.QueryID, e.InstanceID, e.BootID, e.AttemptToken,
+		itoa64(e.LeaseRevision), e.SourceID, itoa64(e.SourceGeneration),
+		e.ServerUUID, itoa64(e.ThreadID), string(e.Method),
+		e.ObservedAt.UTC().Format(time.RFC3339Nano),
+	} {
+		h.Write([]byte{0})
+		h.Write([]byte(strings.TrimSpace(part)))
+	}
+	return "term:" + e.QueryID + ":" + hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 func itoa64(v int64) string {
@@ -127,7 +144,7 @@ func (a *PGBeginAdmission) mutateLeasePhase(
 		return LeaseHandle{}, codeError(CodePermissionDenied)
 	}
 	var next LeaseHandle
-	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
+	err := a.pools.withBusinessTx(ctx, a.leaseTxDeadline(lease), lease.queryID,
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			var err error
@@ -192,7 +209,7 @@ func (a *PGBeginAdmission) BindThreadIdentity(
 		return LeaseHandle{}, codeError(CodePermissionDenied)
 	}
 	var next LeaseHandle
-	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
+	err := a.pools.withBusinessTx(ctx, a.leaseTxDeadline(lease), lease.queryID,
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `
@@ -250,8 +267,14 @@ func (a *PGBeginAdmission) ConfirmTerminated(
 	if evidenceID == "" {
 		return LeaseHandle{}, codeError(CodePermissionDenied)
 	}
+	now := a.now()
+	// Bound observed evidence to the attempt/recovery window: not in the
+	// future and not older than the maximum attempt/recovery retention.
+	if ev.ObservedAt.After(now.Add(5*time.Second)) || ev.ObservedAt.Before(now.Add(-5*time.Minute)) {
+		return LeaseHandle{}, codeError(CodePermissionDenied)
+	}
 	var next LeaseHandle
-	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
+	err := a.pools.withBusinessTx(ctx, a.leaseTxDeadline(lease), lease.queryID,
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `
@@ -268,6 +291,7 @@ WHERE query_id = $1 AND holder_instance = $2 AND holder_boot = $3
   AND attempt_token = $4 AND revision = $5
   AND source_id = $6 AND source_generation = $7
   AND server_uuid = $8 AND thread_id = $9
+  AND evidence_id = ''
   AND phase IN ('terminating', 'quarantined') AND terminal_at IS NULL
 RETURNING revision`,
 				lease.queryID, lease.instance, lease.boot, lease.token, lease.revision,

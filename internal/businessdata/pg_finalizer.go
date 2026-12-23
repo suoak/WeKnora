@@ -132,7 +132,10 @@ func fixedCodeToAuditStatus(code Code) string {
 	case CodeCoordinatorUnavailable:
 		return "coordinator_unavailable"
 	case CodeAuditUnavailable:
-		return "audit_unavailable"
+		// AUDIT_UNAVAILABLE is never persisted as a terminal audit status; the
+		// started/executing row is left for interrupted recovery. Callers must
+		// not write a terminal row for this code.
+		return ""
 	case CodeSourceUnavailable:
 		return "source_error"
 	case CodeTimedOut:
@@ -146,6 +149,19 @@ func fixedCodeToAuditStatus(code Code) string {
 	default:
 		return "denied"
 	}
+}
+
+// policyGateCode returns the fixed denial code when the current authoritative
+// policy row denies this authenticated invocation (disabled business data or
+// an isolated entry point without allow_isolated_access).
+func policyGateCode(inv *VerifiedInvocation, enabled, allowIsolated bool) Code {
+	if !enabled {
+		return CodeBusinessDataDisabled
+	}
+	if inv != nil && inv.EntryPoint() == EntryPointIsolated && !allowIsolated {
+		return CodePermissionDenied
+	}
+	return ""
 }
 
 // Finalize performs the single READ COMMITTED terminal transaction. It
@@ -176,6 +192,12 @@ func (a *PGBeginAdmission) Finalize(
 		return FinalizedResult{}, codeError(CodePermissionDenied)
 	}
 	inv := attempt.inv
+	if cand.Code == CodeAuditUnavailable {
+		// AUDIT_UNAVAILABLE means the audit store itself is treated as
+		// unwritable: never persist a terminal row or claim audit success.
+		// The started/executing record remains for interrupted recovery.
+		return FinalizedResult{}, codeError(CodeAuditUnavailable)
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -196,17 +218,29 @@ func (a *PGBeginAdmission) Finalize(
 			if err != nil {
 				return err
 			}
-			// Policy version/audit-required revalidation (FOR SHARE) happens
-			// before the audit row lock per the Finalizer lock order.
+			// Policy version/audit/enabled/isolated flags revalidation (FOR
+			// SHARE) happens before the audit row lock per the Finalizer lock
+			// order. The authoritative policy row governs finalization: a
+			// disabled policy or disallowed isolated entry point converts a
+			// would-be success into a fixed denial before commit.
 			var policyVersion int64
-			var auditRequired bool
+			var auditRequired, policyEnabled, allowIsolated bool
 			if err := tx.QueryRowContext(txCtx, `
-SELECT version, audit_required FROM business_data_policy
-WHERE namespace = $1 FOR SHARE`, PGNamespaceDefault).Scan(&policyVersion, &auditRequired); err != nil {
+SELECT version, enabled, allow_isolated_access, audit_required FROM business_data_policy
+WHERE namespace = $1 FOR SHARE`, PGNamespaceDefault).
+				Scan(&policyVersion, &policyEnabled, &allowIsolated, &auditRequired); err != nil {
 				return classifyPGError(err)
 			}
 			if !auditRequired {
 				return codeError(CodeCoordinatorUnavailable)
+			}
+			if policyDecisionCode := policyGateCode(inv, policyEnabled, allowIsolated); policyDecisionCode != "" {
+				// Current authoritative policy denies this invocation: force the
+				// fixed policy denial regardless of candidate outcome, before any
+				// audit/outbox/lease write.
+				finalCode = policyDecisionCode
+				finalStatus = fixedCodeToAuditStatus(finalCode)
+				rpcBytes = failureRPC(inv, cand, finalCode)
 			}
 			// Lock own audit row FOR UPDATE (audit before lease) and confirm
 			// it is still non-terminal for this exact event key.
@@ -227,6 +261,16 @@ WHERE query_id = $1 AND event_key = $2 FOR UPDATE`,
 				txCtx, tx, lease, cand, finalStatus)
 			if dispErr != nil {
 				return dispErr
+			}
+			// Propagate adapter-recorded sql_started_at from the lease row;
+			// the executor never supplies a synthesized timestamp.
+			var leaseSQLStarted sql.NullTime
+			if lease != nil && lease.valid() {
+				if err := tx.QueryRowContext(txCtx, `
+SELECT sql_started_at FROM business_data_query_leases WHERE query_id = $1`,
+					inv.QueryID()).Scan(&leaseSQLStarted); err != nil {
+					return classifyPGError(err)
+				}
 			}
 
 			endedAt := a.now()
@@ -252,8 +296,8 @@ WHERE query_id = $1 AND event_key = $2 FOR UPDATE`,
 				}
 			}
 			var sqlStartedAt any
-			if cand.SQLStartedAt != nil && cand.Dispatched {
-				sqlStartedAt = *cand.SQLStartedAt
+			if leaseSQLStarted.Valid {
+				sqlStartedAt = leaseSQLStarted.Time
 			}
 			var sourceID any
 			if cand.Snapshot.SourceID != "" {
@@ -309,8 +353,8 @@ WHERE query_id = $1 AND ended_at IS NULL`,
 			// Apply the lease disposition in the same tx, CAS on the handle.
 			if lease != nil && lease.valid() {
 				sqlStartedText := ""
-				if cand.SQLStartedAt != nil && cand.Dispatched {
-					sqlStartedText = cand.SQLStartedAt.UTC().Format(time.RFC3339Nano)
+				if leaseSQLStarted.Valid {
+					sqlStartedText = leaseSQLStarted.Time.UTC().Format(time.RFC3339Nano)
 				}
 				if err := a.applyLeaseDisposition(txCtx, tx, *lease, leasePhase, leaseTerminal,
 					evidenceID, evidenceJSON, sqlStartedText); err != nil {
@@ -409,19 +453,24 @@ FROM tenant_api_keys WHERE id = $1 FOR SHARE`, inv.KeyID()).
 		return codeForStage(cand, CodePermissionDenied), "", failureRPC(inv, cand, CodePermissionDenied), nil
 	}
 
-	// 3. If compiled, revalidate source/grant/policy/field grants in order.
+	// 3. If compiled, revalidate source/table/grant/field grants in the
+	// Finalizer lock order. Policy flags (enabled/allow_isolated_access) are
+	// revalidated in the same transaction by the caller before commit.
 	if cand.Snapshot.SourceID != "" {
 		denied, err := revalidateCompiledAuthority(ctx, tx, inv, cand)
 		if err != nil {
 			return "", "", nil, err
 		}
 		if denied {
-			// When this attempt was already a pre-SQL denial (no SQL was
-			// dispatched), keep that denial; otherwise a previously-authorized
-			// query is revoked before return.
 			code := CodeRevokedBeforeReturn
-			if !cand.Dispatched && cand.Code != "" && cand.Code.Valid() {
-				code = cand.Code
+			if !cand.Dispatched {
+				// Pre-SQL denial: preserve the specific denial code where
+				// valid, otherwise treat as a pre-dispatch permission denial.
+				if cand.Code != "" && cand.Code.Valid() {
+					code = cand.Code
+				} else {
+					code = CodePermissionDenied
+				}
 			}
 			return code, fixedCodeToAuditStatus(code), failureRPC(inv, cand, code), nil
 		}

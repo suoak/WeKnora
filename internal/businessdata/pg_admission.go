@@ -12,7 +12,9 @@ import (
 
 // AdmissionInput carries the compiled authority snapshot for admission
 // revalidation. Every value is derived from the trusted catalog/grant, never
-// from client input.
+// from client input. PolicyVersion is retained for API compatibility only and
+// is ignored: the authoritative policy version, flags and quotas are always
+// read from business_data_policy inside the admission transaction.
 type AdmissionInput struct {
 	SourceID       string
 	TableID        string
@@ -34,20 +36,45 @@ const (
 	DispatchPossiblySent DispatchState = "possibly_sent"
 )
 
-// BusinessSQLSendProof is an opaque proof issued only by the trusted MySQL
-// session adapter when it can positively establish that the business SELECT
-// statement was sent. Setup/EXPLAIN never produce it. It is not constructible
-// by callers and is not persisted.
-type BusinessSQLSendProof struct {
-	issued  bool
+// SQLLaunchBinding is the per-dispatch binding derived from a validated lease
+// and handed by the executor to the trusted MySQL adapter. The adapter echoes
+// it in a SQLDispatchReceipt only after the business SELECT has actually been
+// sent to the server.
+type SQLLaunchBinding struct {
 	queryID string
+	token   string
+	nonce   string
 }
 
-// IssueBusinessSQLSendProof is called only by the trusted MySQL session
-// adapter after the business SELECT was actually sent to the server. The
-// proof is bound to the lease's query identifier.
-func IssueBusinessSQLSendProof(lease LeaseHandle) BusinessSQLSendProof {
-	return BusinessSQLSendProof{issued: lease.valid(), queryID: lease.queryID}
+// SQLDispatchReceipt is issued only by the trusted MySQL session adapter at
+// the point the driver sent the business SELECT. Setup/EXPLAIN never produce
+// it. It is not persisted and carries no SQL, arguments or results.
+type SQLDispatchReceipt struct {
+	issued  bool
+	queryID string
+	token   string
+	nonce   string
+}
+
+// SQLDispatchArming is optionally implemented by ExecSession adapters that
+// can report the actual business SELECT send point. The adapter must invoke
+// onSent exactly once, and only after the statement was handed to the driver
+// or server. An adapter that cannot provide this proof must not be used for
+// business dispatch (the executor fails closed before sending SQL).
+type SQLDispatchArming interface {
+	ArmBusinessSQLDispatch(binding SQLLaunchBinding, onSent func(SQLDispatchReceipt))
+}
+
+// NewSQLLaunchBinding creates a fresh dispatch binding for a validated lease.
+func (a *PGBeginAdmission) NewSQLLaunchBinding(lease LeaseHandle) (SQLLaunchBinding, error) {
+	if a == nil || a.pools == nil || !lease.valid() || lease.instance != a.instance || lease.boot != a.boot {
+		return SQLLaunchBinding{}, codeError(CodePermissionDenied)
+	}
+	nonce, err := randomToken()
+	if err != nil {
+		return SQLLaunchBinding{}, err
+	}
+	return SQLLaunchBinding{queryID: lease.queryID, token: lease.token, nonce: nonce}, nil
 }
 
 // AdmitExecution performs the one bounded READ COMMITTED admission
@@ -187,21 +214,25 @@ WHERE source_id = $1 AND user_id = $2 AND table_id = $3 FOR SHARE`,
 				}
 			}
 
-			// 7. policy row (FOR SHARE) and version.
+			// 7. policy row (FOR SHARE): authoritative version and flags. The
+			// caller-supplied PolicyVersion is ignored; the current persisted
+			// policy version and enabled/isolated/audit flags govern admission.
 			var policyVersion int64
 			var globalQPS, maxConcurrent, perUser int
-			var auditRequired bool
+			var auditRequired, policyEnabled, allowIsolated bool
 			if err := tx.QueryRowContext(txCtx, `
-SELECT version, global_qps, max_concurrent_queries, per_user_max_concurrent_queries, audit_required
+SELECT version, enabled, allow_isolated_access, global_qps, max_concurrent_queries,
+       per_user_max_concurrent_queries, audit_required
 FROM business_data_policy WHERE namespace = $1 FOR SHARE`, namespace).
-				Scan(&policyVersion, &globalQPS, &maxConcurrent, &perUser, &auditRequired); err != nil {
+				Scan(&policyVersion, &policyEnabled, &allowIsolated, &globalQPS,
+					&maxConcurrent, &perUser, &auditRequired); err != nil {
 				return codeError(CodeCoordinatorUnavailable)
 			}
 			if !auditRequired {
-				return codeError(CodePermissionDenied)
+				return codeError(CodeCoordinatorUnavailable)
 			}
-			if in.PolicyVersion > 0 && policyVersion != in.PolicyVersion {
-				return codeError(CodePermissionDenied)
+			if gate := policyGateCode(inv, policyEnabled, allowIsolated); gate != "" {
+				return codeError(gate)
 			}
 			if globalQPS < 1 || maxConcurrent < 1 || perUser < 1 {
 				return codeError(CodeCoordinatorUnavailable)
@@ -306,7 +337,7 @@ WHERE query_id = $1`,
 			}
 			lease = LeaseHandle{
 				queryID: inv.QueryID(), instance: a.instance, boot: a.boot,
-				token: token, revision: 1, generated: true,
+				token: token, revision: 1, generated: true, deadline: deadline,
 			}
 			return nil
 		})
@@ -323,7 +354,7 @@ func validAdmissionInput(in AdmissionInput) bool {
 	if in.TableID == "" || len(in.TableID) > 64 || containsControl(in.TableID) {
 		return false
 	}
-	if in.CatalogVersion < 1 || in.SourceVersion < 1 || in.GrantVersion < 1 || in.PolicyVersion < 1 {
+	if in.CatalogVersion < 1 || in.SourceVersion < 1 || in.GrantVersion < 1 {
 		return false
 	}
 	return len(in.References) > 0
@@ -433,16 +464,20 @@ FROM business_data_query_leases WHERE query_id = $1`, lease.queryID).
 		}
 		return classifyPGError(err)
 	}
-	if terminalAt.Valid || phase != "executing" || expired {
-		if expired && !terminalAt.Valid {
-			return codeError(CodeTimedOut)
-		}
+	if terminalAt.Valid || phase != "executing" {
 		return codeError(CodePermissionDenied)
+	}
+	if expired {
+		return codeError(CodeTimedOut)
 	}
 	if instance != lease.instance || boot != lease.boot || token != lease.token || revision != lease.revision {
 		return codeError(CodePermissionDenied)
 	}
-	_ = dispatchState
+	// A lease that already recorded dispatch intent may have sent SQL and
+	// must never be re-dispatched.
+	if dispatchState != string(DispatchNotSent) {
+		return codeError(CodePermissionDenied)
+	}
 	return nil
 }
 
@@ -451,6 +486,16 @@ func boundedReadContext(parent context.Context, d time.Duration) (context.Contex
 		parent = context.Background()
 	}
 	return context.WithTimeout(parent, d)
+}
+
+// leaseTxDeadline bounds lease mutations by the attempt's absolute deadline
+// and the per-transaction 1s cap, whichever is earlier.
+func (a *PGBeginAdmission) leaseTxDeadline(lease LeaseHandle) time.Time {
+	capDeadline := a.now().Add(PGTxBudgetCap)
+	if !lease.deadline.IsZero() && lease.deadline.Before(capDeadline) {
+		return lease.deadline
+	}
+	return capDeadline
 }
 
 // MarkDispatchIntent records, after the dispatch gate and before any MySQL
@@ -465,7 +510,7 @@ func (a *PGBeginAdmission) MarkDispatchIntent(
 		return LeaseHandle{}, codeError(CodePermissionDenied)
 	}
 	var next LeaseHandle
-	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
+	err := a.pools.withBusinessTx(ctx, a.leaseTxDeadline(lease), lease.queryID,
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `
@@ -498,22 +543,24 @@ RETURNING revision`,
 }
 
 // RecordBusinessSQLStarted records sql_started_at only when the trusted MySQL
-// session adapter supplies an opaque proof that the business SELECT was sent.
-// Preflight/EXPLAIN/setup never produce a proof; without it sql_started_at
-// stays NULL and no estimated timestamp is written.
+// session adapter issued a receipt proving the business SELECT was actually
+// sent. Preflight/EXPLAIN/setup and executor-synthesized values never qualify;
+// without a valid receipt sql_started_at stays NULL and no estimated timestamp
+// is written.
 func (a *PGBeginAdmission) RecordBusinessSQLStarted(
 	ctx context.Context,
 	lease LeaseHandle,
-	proof BusinessSQLSendProof,
+	receipt SQLDispatchReceipt,
 ) (LeaseHandle, error) {
 	if a == nil || a.pools == nil || !lease.valid() || lease.instance != a.instance || lease.boot != a.boot {
 		return LeaseHandle{}, codeError(CodePermissionDenied)
 	}
-	if !proof.issued || proof.queryID != lease.queryID {
+	if !receipt.issued || receipt.queryID != lease.queryID || receipt.token != lease.token ||
+		receipt.nonce == "" {
 		return LeaseHandle{}, codeError(CodePermissionDenied)
 	}
 	var next LeaseHandle
-	err := a.pools.withBusinessTx(ctx, a.now().Add(PGTxBudgetCap), lease.queryID,
+	err := a.pools.withBusinessTx(ctx, a.leaseTxDeadline(lease), lease.queryID,
 		func(txCtx context.Context, tx *sql.Tx, _ pgTxTiming) error {
 			var newRevision int64
 			err := tx.QueryRowContext(txCtx, `

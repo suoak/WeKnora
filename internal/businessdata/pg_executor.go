@@ -32,7 +32,9 @@ type PGExecutor struct {
 }
 
 // PGExecuteRequest is the trusted facade input. Inv is sealed by the server
-// identity assembly before Execute is called.
+// identity assembly before Execute is called. Attempt may be zero; Execute
+// then calls BeginAttempt itself before any parameter/query validation so the
+// authenticated attempt is durably persisted as started first.
 type PGExecuteRequest struct {
 	Attempt   AttemptHandle
 	Inv       *VerifiedInvocation
@@ -75,18 +77,12 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if req.Inv == nil || req.Attempt.inv == nil || req.Inv.QueryID() != req.Attempt.inv.QueryID() ||
-		req.Inv.UserID() != req.Attempt.inv.UserID() || req.Inv.KeyID() != req.Attempt.inv.KeyID() {
+	if req.Inv == nil || !validQueryID(req.Inv.QueryID()) {
 		return nil, codeError(CodeInvalidArguments)
 	}
-	if !validQueryID(req.Inv.QueryID()) {
+	if req.Attempt.inv != nil && (req.Inv.QueryID() != req.Attempt.inv.QueryID() ||
+		req.Inv.UserID() != req.Attempt.inv.UserID() || req.Inv.KeyID() != req.Attempt.inv.KeyID()) {
 		return nil, codeError(CodeInvalidArguments)
-	}
-	if _, err := ParseRequestID([]byte(idJSON(req.RequestID))); err != nil {
-		return nil, codeError(CodeInvalidArguments)
-	}
-	if x.Sources == nil || x.Secrets == nil || x.Sessions == nil || x.Observer == nil {
-		return nil, codeError(CodeSourceUnavailable)
 	}
 	inv := req.Inv
 	start := x.now()
@@ -110,19 +106,63 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	attemptCtx, cancelAttempt := context.WithDeadline(ctx, x.now().Add(remaining))
 	defer cancelAttempt()
 
+	// BeginAttempt is executor-owned when the caller did not supply one, and
+	// always runs BEFORE any parameter/query validation (RequestID, raw query,
+	// catalog, sources/secrets). Only the authenticated sealed invocation is
+	// validated enough to persist. If BeginAttempt fails, zero SQL is sent and
+	// no persisted audit is claimed.
+	attemptHandle := req.Attempt
+	if attemptHandle.inv == nil {
+		started, berr := x.Control.BeginAttempt(attemptCtx, inv)
+		if berr != nil {
+			return nil, fixedPublicError(berr, CodeAuditUnavailable)
+		}
+		attemptHandle = started
+	}
 	// Candidate state for Finalize.
 	cand := FinalizationCandidate{RequestID: req.RequestID, Disposition: LeaseDispositionQuarantined}
 	var lease *LeaseHandle
 	var compiled *CompiledQuery
 	var snapshot AuthoritySnapshot
 
+	// Parameter/route validation happens after the authenticated attempt is
+	// durably persisted as started; failures finalize terminal denial.
+	if _, perr := ParseRequestID([]byte(idJSON(req.RequestID))); perr != nil {
+		cand.Code = CodeInvalidArguments
+		cand.Stage = StageStarted
+		if _, ferr := x.Control.Finalize(ctx, attemptHandle, nil, cand); ferr != nil {
+			return nil, fixedPublicError(ferr, CodeInvalidArguments)
+		}
+		return nil, codeError(CodeInvalidArguments)
+	}
+	if x.Sources == nil || x.Secrets == nil || x.Sessions == nil || x.Observer == nil {
+		cand.Code = CodeSourceUnavailable
+		cand.Stage = StageStarted
+		if _, ferr := x.Control.Finalize(ctx, attemptHandle, nil, cand); ferr != nil {
+			return nil, fixedPublicError(ferr, CodeSourceUnavailable)
+		}
+		return nil, codeError(CodeSourceUnavailable)
+	}
+
 	// finalize failure: terminal fixed error, no bytes.
 	failFinalize := func(code Code) (*PGExecuteResult, error) {
+		if code == CodeAuditUnavailable {
+			// AUDIT_UNAVAILABLE must never persist a terminal audit row;
+			// leave started/executing for interrupted recovery.
+			return nil, codeError(CodeAuditUnavailable)
+		}
 		cand.Code = code
 		if cand.Stage == "" {
 			cand.Stage = StageStarted
 		}
-		_, ferr := x.Control.Finalize(ctx, req.Attempt, lease, cand)
+		if lease != nil && cand.Dispatched {
+			// SQL may have been sent; disposition stays quarantined unless the
+			// dispatch was durably terminated via evidence (not here).
+			cand.Disposition = LeaseDispositionQuarantined
+		} else {
+			cand.Disposition = LeaseDispositionTerminal
+		}
+		_, ferr := x.Control.Finalize(ctx, attemptHandle, lease, cand)
 		if ferr != nil {
 			return nil, fixedPublicError(ferr, code)
 		}
@@ -135,7 +175,7 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 		cand.ResultMeta = meta
 		cand.Stage = StageEncoded
 		cand.Disposition = LeaseDispositionTerminal
-		res, ferr := x.Control.Finalize(ctx, req.Attempt, lease, cand)
+		res, ferr := x.Control.Finalize(ctx, attemptHandle, lease, cand)
 		if ferr != nil {
 			return nil, fixedPublicError(ferr, CodeCoordinatorUnavailable)
 		}
@@ -179,14 +219,17 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	admitInput := AdmissionInput{
 		SourceID: snapshot.SourceID, TableID: compiled.TableID(),
 		CatalogVersion: snapshot.CatalogVersion, SourceVersion: snapshot.SourceVersion,
-		GrantVersion: snapshot.GrantVersion, PolicyVersion: 0,
+		GrantVersion: snapshot.GrantVersion, PolicyVersion: 0, // ignored; authoritative policy read in tx
 		References: compiled.References(),
 	}
 	cand.Stage = StageAdmitted
-	admitted, err := x.Control.AdmitExecution(attemptCtx, req.Attempt, admitInput)
+	admitted, err := x.Control.AdmitExecution(attemptCtx, attemptHandle, admitInput)
 	if err != nil {
 		code := portErrorCode(err, CodeCoordinatorUnavailable)
-		if !code.Valid() || code == CodeInvalidArguments {
+		if !code.Valid() {
+			code = CodeCoordinatorUnavailable
+		}
+		if code == CodeInvalidArguments {
 			code = CodeCoordinatorUnavailable
 		}
 		return failFinalize(code)
@@ -203,13 +246,13 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	if err != nil || endpoint.SourceID != snapshot.SourceID ||
 		endpoint.Generation != snapshot.SourceVersion || !validateTLSModeForLoopback(endpoint) {
 		return x.terminateAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, nil, nil, CodeSourceUnavailable)
 	}
 	secret, err := x.Secrets.Resolve(attemptCtx, snapshot.SourceID, endpoint.Generation)
 	if err != nil || secret.Username == "" || secret.Generation != endpoint.Generation {
 		return x.terminateAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, nil, nil, CodeSourceUnavailable)
 	}
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
@@ -217,7 +260,7 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	}
 	// Optional non-authoritative early check; never commits terminal state.
 	if x.Early != nil {
-		if eerr := x.Early.VerifyEarly(attemptCtx, req.Attempt, *lease, admitInput); eerr != nil {
+		if eerr := x.Early.VerifyEarly(attemptCtx, attemptHandle, *lease, admitInput); eerr != nil {
 			code := portErrorCode(eerr, CodePermissionDenied)
 			if !code.Valid() || code == CodeInvalidArguments {
 				code = CodePermissionDenied
@@ -257,7 +300,7 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			}
 		}
 		return x.terminateAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, holder, &thread, code)
 	}
 	sess := openResult
@@ -267,7 +310,7 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	}
 	if thread.ConnectionID <= 0 {
 		return x.terminateAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, &thread, CodeSourceUnavailable)
 	}
 
@@ -276,14 +319,14 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	serverUUID := x.serverUUIDFor(attemptCtx, snapshot.SourceID)
 	if serverUUID == "" {
 		return x.terminateAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, &thread, CodeSourceUnavailable)
 	}
 	bound, berr := x.Control.BindThreadIdentity(attemptCtx, *lease, snapshot.SourceID,
 		endpoint.Generation, serverUUID, thread.ConnectionID)
 	if berr != nil {
 		return x.terminateAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, &thread, portErrorCode(berr, CodePermissionDenied))
 	}
 	*lease = bound
@@ -292,35 +335,35 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	explainSQL := compiled.ExplainTemplate()
 	if err := verifyReadOnlyExplainSQL(explainSQL); err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, codeOfOr(err, CodePermissionDenied))
 	}
 	plan, err := sess.Explain(attemptCtx, explainSQL, compiled.BindArgs())
 	if err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, classifyRuntimeError(attemptCtx, budget, x.now(), err))
 	}
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, CodeOf(err))
 	}
 	if _, err := ValidateExplainPlan(plan, 1+len(q.Joins), len(q.Aggregates) > 0); err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, CodeQueryBudgetExceeded)
 	}
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, CodeOf(err))
 	}
 	// Recheck dispatch and arm the timeout, revalidating the lease handle each
 	// time; every handle returned by a mutation is threaded forward.
 	if err := x.Control.CheckDispatch(attemptCtx, *lease); err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, portErrorCode(err, CodePermissionDenied))
 	}
 	armedMS := 0
@@ -328,24 +371,24 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 		remainingMS, err := budget.ServerTimeoutMillis(x.now())
 		if err != nil || remainingMS < 1 {
 			return x.fenceAndFail(
-				attemptCtx, req.Attempt, lease, &cand,
+				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, CodeTimedOut)
 		}
 		if err := sess.ArmTimeout(attemptCtx, remainingMS); err != nil {
 			return x.fenceAndFail(
-				attemptCtx, req.Attempt, lease, &cand,
+				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, classifyRuntimeError(attemptCtx, budget, x.now(), err))
 		}
 		armedMS = remainingMS
 		if err := x.Control.CheckDispatch(attemptCtx, *lease); err != nil {
 			return x.fenceAndFail(
-				attemptCtx, req.Attempt, lease, &cand,
+				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, portErrorCode(err, CodePermissionDenied))
 		}
 		afterMS, err := budget.ServerTimeoutMillis(x.now())
 		if err != nil || afterMS < 1 {
 			return x.fenceAndFail(
-				attemptCtx, req.Attempt, lease, &cand,
+				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, CodeTimedOut)
 		}
 		if afterMS >= armedMS {
@@ -353,18 +396,18 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 		}
 		if attempt == 2 {
 			return x.fenceAndFail(
-				attemptCtx, req.Attempt, lease, &cand,
+				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, CodeTimedOut)
 		}
 	}
 	if armedMS <= 0 {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, CodeTimedOut)
 	}
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, CodeOf(err))
 	}
 
@@ -373,36 +416,55 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 	nextLease, err := x.Control.MarkDispatchIntent(attemptCtx, *lease)
 	if err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, portErrorCode(err, CodePermissionDenied))
 	}
 	*lease = nextLease
 	cand.Dispatched = true
 	cand.Stage = StageDispatched
 
-	// 6. Execute business SELECT. Only the trusted adapter proof records
-	// sql_started_at (we call RecordBusinessSQLStarted after Query returns a
-	// rows source, meaning the driver dispatched the statement).
+	// 6. Execute business SELECT. Only a receipt issued by the trusted MySQL
+	// session adapter at its actual send point may record sql_started_at.
 	execArgs := compiled.BindArgs()
 	if len(execArgs) >= 2 {
 		execArgs[len(execArgs)-2] = q.Limit + 1
 	}
+	binding, berr := x.Control.NewSQLLaunchBinding(*lease)
+	if berr != nil {
+		return x.fenceAndFail(
+			attemptCtx, attemptHandle, lease, &cand,
+			endpoint, sess, thread, portErrorCode(berr, CodePermissionDenied))
+	}
+	var adapterReceipt SQLDispatchReceipt
+	if arming, ok := sess.(SQLDispatchArming); ok {
+		arming.ArmBusinessSQLDispatch(binding, func(r SQLDispatchReceipt) {
+			adapterReceipt = r
+		})
+	}
 	rowSource, err := sess.Query(attemptCtx, compiled.SQLTemplate(), execArgs)
 	if err != nil {
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, classifyRuntimeError(attemptCtx, budget, x.now(), err))
 	}
-	// Adapter proof that the business SELECT was sent.
-	proof := IssueBusinessSQLSendProof(*lease)
-	if next, perr := x.Control.RecordBusinessSQLStarted(attemptCtx, *lease, proof); perr == nil {
-		*lease = next
-		now := x.now()
-		cand.SQLStartedAt = &now
-	} else {
-		// Proof CAS failed; do not claim a start time. Fence conservatively.
+	if !adapterReceipt.issued || adapterReceipt.queryID != binding.queryID {
+		// No adapter-issued proof of the business SELECT send point: do not
+		// record sql_started_at and fail closed before reading rows.
+		if rowSource != nil {
+			_ = rowSource.Close()
+		}
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
+			endpoint, sess, thread, CodeOutputEncodingError)
+	}
+	if next, perr := x.Control.RecordBusinessSQLStarted(attemptCtx, *lease, adapterReceipt); perr == nil {
+		*lease = next
+	} else {
+		if rowSource != nil {
+			_ = rowSource.Close()
+		}
+		return x.fenceAndFail(
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, portErrorCode(perr, CodePermissionDenied))
 	}
 	result, scanErr := ScanRows(attemptCtx, budget, x.Now, rowSource, compiled.Columns(), q.Limit, x.limits().MaxLimit)
@@ -414,7 +476,7 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			}
 		}
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, classifyRuntimeError(attemptCtx, budget, x.now(), errForClass))
 	}
 
@@ -425,7 +487,7 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			code = CodeSourceUnavailable
 		}
 		return x.fenceAndFail(
-			attemptCtx, req.Attempt, lease, &cand,
+			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, code)
 	}
 
@@ -579,8 +641,14 @@ func (x *PGExecutor) terminateAndFail(
 	code Code,
 ) (*PGExecuteResult, error) {
 	terminal := false
-	if holder != nil && lease != nil && thread != nil {
-		terminal = x.driveTermination(ctx, lease, cand, endpoint, holder, *thread)
+	if lease != nil && lease.valid() {
+		if usableSession(holder) && thread != nil {
+			terminal = x.driveTermination(ctx, lease, cand, endpoint, holder, *thread)
+		} else {
+			// No usable holder/thread (including typed-nil ExecSession) can be
+			// fenced; quarantine conservatively and retain quota.
+			x.quarantine(ctx, lease, cand, CodeSourceUnavailable)
+		}
 	}
 	cand.Code = code
 	cand.Stage = stageOr(cand.Stage, StageAdmitted)
@@ -615,10 +683,12 @@ func (x *PGExecutor) fenceAndFail(
 	cand.Code = code
 	cand.Stage = stageOr(cand.Stage, StageDispatched)
 	terminal := x.driveTermination(ctx, lease, cand, endpoint, sess, thread)
-	if err := sess.Close(); err != nil {
-		terminal = false
+	if usableSession(sess) {
+		if err := sess.Close(); err != nil {
+			terminal = false
+		}
 	}
-	if terminal {
+	if terminal && usableSession(sess) {
 		x.releaseConfirmed(sess)
 		cand.Disposition = LeaseDispositionTerminal
 	} else {
@@ -645,7 +715,7 @@ func (x *PGExecutor) driveTermination(
 	holder ExecSession,
 	thread ThreadIdentity,
 ) bool {
-	if lease == nil || !lease.valid() || holder == nil || thread.ConnectionID <= 0 ||
+	if lease == nil || !lease.valid() || !usableSession(holder) || thread.ConnectionID <= 0 ||
 		thread.SourceGeneration <= 0 || thread.SourceGeneration != endpoint.Generation {
 		x.quarantine(ctx, lease, cand, CodeSourceUnavailable)
 		return false
@@ -667,9 +737,9 @@ func (x *PGExecutor) driveTermination(
 	}
 	// Build bound evidence. The server_uuid must match the source record.
 	serverUUID := x.serverUUIDFor(ctx, endpoint.SourceID)
-	if serverUUID == "" || obs.SourceID != endpoint.SourceID ||
+	if serverUUID == "" || obs.ServerUUID == "" || obs.SourceID != endpoint.SourceID ||
 		obs.SourceGeneration != endpoint.Generation || obs.ThreadID != thread.ConnectionID ||
-		obs.ServerUUID != "" && obs.ServerUUID != serverUUID {
+		obs.ServerUUID != serverUUID || obs.Method != ObserverProcesslist {
 		x.quarantine(ctx, lease, cand, CodeSourceUnavailable)
 		return false
 	}
@@ -682,7 +752,8 @@ func (x *PGExecutor) driveTermination(
 		Method: ObserverProcesslist, ObservedAt: obs.ObservedAt,
 	}
 	if ev.ObservedAt.IsZero() {
-		ev.ObservedAt = x.now()
+		x.quarantine(ctx, lease, cand, CodeSourceUnavailable)
+		return false
 	}
 	next, err = x.Control.ConfirmTerminated(ctx, *lease, ev)
 	if err != nil {
@@ -727,12 +798,18 @@ func (x *PGExecutor) serverUUIDFor(ctx context.Context, sourceID string) string 
 }
 
 func (x *PGExecutor) releaseConfirmed(sess ExecSession) {
+	if !usableSession(sess) {
+		return
+	}
 	if rel, ok := sess.(confirmedReleaser); ok {
 		_ = rel.ReleaseConfirmed()
 	}
 }
 
 func finishCleanSession(sess ExecSession) error {
+	if !usableSession(sess) {
+		return codeError(CodeSourceUnavailable)
+	}
 	if rel, ok := sess.(permitReleaser); ok {
 		return rel.Release()
 	}

@@ -95,6 +95,7 @@ func TestPGContractCodeStatusTable(t *testing.T) {
 		CodeRateLimited:            "rate_limited",
 		CodeConcurrencyLimited:     "concurrency_limited",
 		CodeCoordinatorUnavailable: "coordinator_unavailable",
+		CodeAuditUnavailable:       "",
 		CodeSourceUnavailable:      "source_error",
 		CodeTimedOut:               "timed_out",
 		CodeCanceled:               "canceled",
@@ -122,10 +123,10 @@ func TestPGContractOpaqueHandles(t *testing.T) {
 	if ah.QueryID() != "" {
 		t.Fatalf("zero AttemptHandle must expose no query id")
 	}
-	// IssueBusinessSQLSendProof only marks a proof for a valid lease.
-	p := IssueBusinessSQLSendProof(LeaseHandle{})
+	// A receipt without an issued adapter flag is never accepted.
+	p := SQLDispatchReceipt{}
 	if p.issued {
-		t.Fatalf("zero lease must not produce an issued proof")
+		t.Fatalf("zero receipt must not be issued")
 	}
 	// key hash matching is constant-time and rejects malformed stored values.
 	sum := sha256.Sum256([]byte("key-material"))

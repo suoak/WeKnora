@@ -31,6 +31,7 @@ type LeaseHandle struct {
 	token     string
 	revision  int64
 	generated bool
+	deadline  time.Time
 }
 
 // QueryID returns the server-issued query identifier of the attempt.
@@ -61,6 +62,9 @@ type PGBeginAdmission struct {
 	boot     string
 	secrets  SecretProvider
 	observer TerminationObserver
+	// Alerts is an optional content-free fixed-code alert sink; nil disables
+	// alert emission without affecting fail-closed behavior.
+	Alerts AlertSink
 	// Test-only clock; never set by production construction.
 	now NowFunc
 }
