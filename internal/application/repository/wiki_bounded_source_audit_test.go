@@ -58,9 +58,15 @@ func TestWikiBoundedSourceProvenanceRequiresCompleteCurrentEvidence(t *testing.T
 		return append([]wikiReadinessChunk(nil), valid...)
 	}
 	for name, mutate := range map[string]func(*testing.T, []wikiReadinessChunk) []wikiReadinessChunk{
-		"empty":         func(*testing.T, []wikiReadinessChunk) []wikiReadinessChunk { return nil },
-		"empty_content": func(_ *testing.T, c []wikiReadinessChunk) []wikiReadinessChunk { c[0].Content = "  "; return c },
-		"disabled":      func(_ *testing.T, c []wikiReadinessChunk) []wikiReadinessChunk { c[2].IsEnabled = false; return c },
+		"empty": func(*testing.T, []wikiReadinessChunk) []wikiReadinessChunk { return nil },
+		"empty_content": func(_ *testing.T, c []wikiReadinessChunk) []wikiReadinessChunk {
+			c[0].Content = "  "
+			return c
+		},
+		"disabled": func(_ *testing.T, c []wikiReadinessChunk) []wikiReadinessChunk {
+			c[2].IsEnabled = false
+			return c
+		},
 		"processing_index": func(_ *testing.T, c []wikiReadinessChunk) []wikiReadinessChunk {
 			c[3].IndexStatus = "processing"
 			return c
@@ -156,9 +162,11 @@ func boundedPipelineSpans(attempt int, now time.Time) []wikiBoundedSpanRow {
 		span("embedding", types.SpanKindStage, types.StageEmbedding, types.SpanStatusDone),
 		span("multimodal", types.SpanKindStage, types.StageMultimodal, types.SpanStatusDone),
 		span("postprocess", types.SpanKindStage, types.StagePostProcess, types.SpanStatusDone),
-		{Attempt: attempt, SpanID: "image0", ParentID: "multimodal", Name: "multimodal.image[0]",
+		{
+			Attempt: attempt, SpanID: "image0", ParentID: "multimodal", Name: "multimodal.image[0]",
 			Kind: types.SpanKindGeneration, Status: types.SpanStatusDone,
-			Output: `{"outcome":"done","ocr_status":"ok"}`, StartedAt: &now, FinishedAt: &now, UpdatedAt: now},
+			Output: `{"outcome":"done","ocr_status":"ok"}`, StartedAt: &now, FinishedAt: &now, UpdatedAt: now,
+		},
 	}
 }
 
@@ -168,11 +176,15 @@ func TestWikiBoundedAttemptSpansBindsCurrentAttemptOnly(t *testing.T) {
 	now := time.Now().UTC()
 	current := boundedPipelineSpans(2, now)
 	currentWithHistory := append([]wikiBoundedSpanRow{
-		{Attempt: 1, SpanID: "old-root", Name: "knowledge_processing", Kind: types.SpanKindRoot,
-			Status: types.SpanStatusFailed, StartedAt: &now, FinishedAt: &now, UpdatedAt: now},
-		{Attempt: 1, SpanID: "old-image", ParentID: "old-multimodal", Name: "multimodal.image[0]",
+		{
+			Attempt: 1, SpanID: "old-root", Name: "knowledge_processing", Kind: types.SpanKindRoot,
+			Status: types.SpanStatusFailed, StartedAt: &now, FinishedAt: &now, UpdatedAt: now,
+		},
+		{
+			Attempt: 1, SpanID: "old-image", ParentID: "old-multimodal", Name: "multimodal.image[0]",
 			Kind: types.SpanKindGeneration, Status: types.SpanStatusFailed,
-			Output: `{"outcome":"partial_failure"}`, StartedAt: &now, FinishedAt: &now, UpdatedAt: now},
+			Output: `{"outcome":"partial_failure"}`, StartedAt: &now, FinishedAt: &now, UpdatedAt: now,
+		},
 	}, current...)
 	// The caller filters spans to the bound attempt before checking it. Old
 	// attempt rows stay historical evidence and never enter the bound set.

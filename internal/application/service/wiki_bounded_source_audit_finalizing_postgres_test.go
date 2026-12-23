@@ -127,8 +127,10 @@ func seedBoundedPipelineSpans(t *testing.T, db *gorm.DB, id string, attempt int)
 		{"embedding", "root", types.StageEmbedding, types.SpanKindStage, types.SpanStatusDone, `{}`},
 		{"multimodal", "root", types.StageMultimodal, types.SpanKindStage, types.SpanStatusDone, `{}`},
 		{"postprocess", "root", types.StagePostProcess, types.SpanKindStage, types.SpanStatusDone, `{}`},
-		{"image0", "multimodal", "multimodal.image[0]", types.SpanKindGeneration, types.SpanStatusDone,
-			`{"outcome":"done","ocr_status":"ok"}`},
+		{
+			"image0", "multimodal", "multimodal.image[0]", types.SpanKindGeneration, types.SpanStatusDone,
+			`{"outcome":"done","ocr_status":"ok"}`,
+		},
 	}
 	for _, row := range rows {
 		require.NoError(t, db.Exec(`INSERT INTO knowledge_processing_spans
@@ -193,10 +195,10 @@ func TestWikiBoundedSourceFinalizingIndexCoContributorPostgres(t *testing.T) {
 	require.NotEmpty(b.t, audit.SourceSpanFence[b.co])
 }
 
-// TestWikiBoundedSourceAttemptFenceIgnoresHistoricalFailurePostgres proves a
+// TestWikiBoundedSourceFinalizingIndexAttemptFencePostgres proves a
 // superseded attempt's failure never blocks a current successful attempt, and
 // a span-only change to the bound attempt invalidates later admission.
-func TestWikiBoundedSourceAttemptFenceIgnoresHistoricalFailurePostgres(t *testing.T) {
+func TestWikiBoundedSourceFinalizingIndexAttemptFencePostgres(t *testing.T) {
 	b := setupBoundedAuditFixture(t, "bounded-attempt-pos")
 	audit, err := b.audit()
 	require.NoError(b.t, err)
@@ -297,9 +299,10 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 				Update("content", "Changed after publication seal").Error)
 		}},
 		{"partial_multimodal", func(t *testing.T, b *boundedAuditFixture) {
+			partial := `{"outcome":"partial_failure","ocr_status":"failed"}`
 			require.NoError(t, b.db.Model(&types.KnowledgeProcessingSpan{}).
 				Where("knowledge_id=? AND name='multimodal.image[0]'", b.co).
-				Update("output", gorm.Expr(`CAST(? AS jsonb)`, `{"outcome":"partial_failure","ocr_status":"failed"}`)).Error)
+				Update("output", gorm.Expr(`CAST(? AS jsonb)`, partial)).Error)
 		}},
 		{"current_attempt_failed", func(t *testing.T, b *boundedAuditFixture) {
 			require.NoError(t, b.db.Model(&types.KnowledgeProcessingSpan{}).
