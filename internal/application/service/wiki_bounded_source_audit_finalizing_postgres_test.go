@@ -68,7 +68,10 @@ func setupBoundedAuditFixture(t *testing.T, kbPrefix string) *boundedAuditFixtur
 	require.NoError(t, db.Where("id='public-two'").Take(&anchor).Error)
 	anchor.ID, anchor.Name = kb, kb
 	require.NoError(t, db.Create(&anchor).Error)
-	bf := &boundedAuditFixture{t: t, db: db, ctx: ctx, repo: repo, kb: kb, source: source, co: co, indexID: indexID, now: time.Now().UTC()}
+	bf := &boundedAuditFixture{
+		t: t, db: db, ctx: ctx, repo: repo, kb: kb, source: source, co: co,
+		indexID: indexID, now: time.Now().UTC(),
+	}
 	bf.addDoc(source, types.ParseStatusFinalizing)
 	bf.addDoc(co, types.ParseStatusFinalizing)
 	genCtx, _, err := repository.BeginWikiDocumentRefreshGeneration(ctx, repo, kb)
@@ -122,7 +125,10 @@ func (b *boundedAuditFixture) makeBlocked() {
 	block.RetryAfter = time.Now().UTC().Add(-time.Minute)
 	raw, err := json.Marshal(block)
 	require.NoError(b.t, err)
-	require.NoError(b.t, b.db.Model(&types.TaskPendingOp{}).Where("id=?", row.ID).Update("payload", json.RawMessage(raw)).Error)
+	require.NoError(
+		b.t,
+		b.db.Model(&types.TaskPendingOp{}).Where("id=?", row.ID).Update("payload", json.RawMessage(raw)).Error,
+	)
 }
 
 func (b *boundedAuditFixture) audit() (*repository.WikiBoundedSourceAudit, error) {
@@ -181,7 +187,11 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 				b.indexID, "trash-"+b.co, b.co, b.now).Error)
 		}},
 		{"nonready_chunk", func(t *testing.T, b *boundedAuditFixture) {
-			require.NoError(t, b.db.Model(&types.Chunk{}).Where("knowledge_id=?", b.co).Update("index_status", "processing").Error)
+			require.NoError(
+				t,
+				b.db.Model(&types.Chunk{}).Where("knowledge_id=?", b.co).
+					Update("index_status", "processing").Error,
+			)
 		}},
 		{"disabled_chunk", func(t *testing.T, b *boundedAuditFixture) {
 			require.NoError(t, b.db.Model(&types.Chunk{}).Where("knowledge_id=?", b.co).Update("is_enabled", false).Error)
@@ -204,8 +214,10 @@ func TestWikiBoundedSourceFinalizingIndexRejectsUnprovenCoContributorPostgres(t 
 		}},
 		{"partial_multimodal", func(t *testing.T, b *boundedAuditFixture) {
 			require.NoError(t, b.db.Exec(`INSERT INTO knowledge_processing_spans
- (knowledge_id,attempt,span_id,parent_span_id,name,kind,status,input,output,metadata,started_at,finished_at,created_at,updated_at)
- VALUES (?,1,'s1','','multimodal.image[0]','generation','done','{}','{"outcome":"partial_failure","ocr_status":"failed"}','{}',?,?,?,?)`,
+ (knowledge_id,attempt,span_id,parent_span_id,name,kind,status,input,output,metadata,
+  started_at,finished_at,created_at,updated_at)
+ VALUES (?,1,'s1','','multimodal.image[0]','generation','done','{}',
+ '{"outcome":"partial_failure","ocr_status":"failed"}','{}',?,?,?,?)`,
 				b.co, b.now, b.now, b.now, b.now).Error)
 		}},
 		{"caption_without_ocr", func(t *testing.T, b *boundedAuditFixture) {

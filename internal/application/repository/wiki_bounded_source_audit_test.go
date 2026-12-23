@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func boundedChunk(chunkType, status, content string) wikiReadinessChunk {
+func boundedChunk(chunkType, _ string, content string) wikiReadinessChunk {
 	return wikiReadinessChunk{
 		ChunkType: chunkType, IsEnabled: true, IndexStatus: "ready",
 		ContentRevision: 0, Content: content,
@@ -94,7 +94,9 @@ func TestWikiBoundedSourceAuditFinalizingRuleIsNarrowAndReadOnly(t *testing.T) {
 	require.Contains(t, source, `wikiBoundedSourceReadinessError("multimodal_partial_or_failed")`)
 	require.Contains(t, source, `strings.TrimSpace(c.Content) == ""`)
 	// This file must not acquire a write path while widening an audit.
-	for _, forbidden := range []string{"tx.Create(", "tx.Updates(", "tx.Delete(", "tx.Exec(", ".Update(", "ParseStatusFinalizing"} {
+	for _, forbidden := range []string{
+		"tx.Create(", "tx.Updates(", "tx.Delete(", "tx.Exec(", ".Update(", "ParseStatusFinalizing",
+	} {
 		require.False(t, strings.Contains(source, forbidden), "audit must remain read-only: %s", forbidden)
 	}
 }
