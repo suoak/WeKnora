@@ -119,9 +119,12 @@ func BusinessFamilyActive(cfg AssemblyConfig) bool {
 type OriginDecision string
 
 const (
-	OriginAbsent      OriginDecision = "absent"
+	// OriginAbsent means the request carried no Origin header (native client).
+	OriginAbsent OriginDecision = "absent"
+	// OriginSingleValid means exactly one well-formed http(s) Origin was sent.
 	OriginSingleValid OriginDecision = "single_valid"
-	OriginMalformed   OriginDecision = "malformed"
+	// OriginMalformed means any other present Origin shape (empty, null, multi).
+	OriginMalformed OriginDecision = "malformed"
 )
 
 // ClassifyOrigin classifies raw Origin header values per the D0 contract:
@@ -224,21 +227,21 @@ type ServiceDependencies struct {
 	Encoder  *Encoder
 }
 
-// BusinessDataService is the default-off application service boundary. It
-// owns identity sealing, module/origin/entry gating and delegation to the
-// reviewed PGExecutor. It never auto-enables and never reads real secrets.
-type BusinessDataService struct {
+// Service is the default-off application service boundary. It owns identity
+// sealing, module/origin/entry gating and delegation to the reviewed
+// PGExecutor. It never auto-enables and never reads real secrets.
+type Service struct {
 	cfg      AssemblyConfig
 	control  *PGBeginAdmission
 	executor *PGExecutor
 	now      NowFunc
 }
 
-// NewBusinessDataService builds the boundary. Invalid configuration, a
-// missing PG control plane or a disabled module produces a service that
-// fails closed with fixed codes and never touches the database.
-func NewBusinessDataService(cfg AssemblyConfig, deps ServiceDependencies) *BusinessDataService {
-	svc := &BusinessDataService{cfg: cfg, control: deps.Control, executor: deps.Executor}
+// NewService builds the boundary. Invalid configuration, a missing PG control
+// plane or a disabled module produces a service that fails closed with fixed
+// codes and never touches the database.
+func NewService(cfg AssemblyConfig, deps ServiceDependencies) *Service {
+	svc := &Service{cfg: cfg, control: deps.Control, executor: deps.Executor}
 	if svc.now == nil {
 		svc.now = defaultNow()
 	}
@@ -252,19 +255,19 @@ func defaultNow() NowFunc { return time.Now }
 
 // Enabled reports whether business tool execution is active under the
 // assembly contract.
-func (s *BusinessDataService) Enabled() bool {
+func (s *Service) Enabled() bool {
 	return s != nil && BusinessFamilyActive(s.cfg) && s.control != nil && s.executor != nil
 }
 
 // RoutesActive reports whether the Personal identity routes must mount
 // authentication regardless of tool-family state.
-func (s *BusinessDataService) RoutesActive() bool {
+func (s *Service) RoutesActive() bool {
 	return s != nil && RoutesActive(s.cfg)
 }
 
 // Tools returns the recognized business tools. An inactive service advertises
 // no executable tools so callers cannot rely on list filtering for security.
-func (s *BusinessDataService) Tools() []ToolName {
+func (s *Service) Tools() []ToolName {
 	if !s.Enabled() {
 		return []ToolName{}
 	}
@@ -309,7 +312,7 @@ type ServiceCallResult struct {
 // or capability rejection; unsupported metadata tools are audited and never
 // executed. A disabled Personal total switch has no authenticated query
 // identity and therefore never fabricates a BEGIN.
-func (s *BusinessDataService) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallResult, error) {
+func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallResult, error) {
 	if s == nil || !s.cfg.PersonalMCPEnabled {
 		return nil, codeError(CodeBusinessDataDisabled)
 	}
@@ -390,7 +393,7 @@ func (s *BusinessDataService) Call(ctx context.Context, in ServiceCallInput) (*S
 
 // sealCallInvocation seals a short-lived invocation for an audited denial
 // path that runs before any parameter or origin validation.
-func (s *BusinessDataService) sealCallInvocation(in ServiceCallInput) (*VerifiedInvocation, error) {
+func (s *Service) sealCallInvocation(in ServiceCallInput) (*VerifiedInvocation, error) {
 	now := s.now()
 	deadline := in.AbsoluteDeadline
 	if deadline.IsZero() || !deadline.After(now) || deadline.After(now.Add(MaxAttemptTotal)) {
@@ -415,7 +418,7 @@ func (s *BusinessDataService) sealCallInvocation(in ServiceCallInput) (*Verified
 
 // finalizeDenied persists a terminal denial for an authenticated attempt that
 // was rejected before any lease or MySQL I/O.
-func (s *BusinessDataService) finalizeDenied(
+func (s *Service) finalizeDenied(
 	ctx context.Context,
 	inv *VerifiedInvocation,
 	requestID RequestID,

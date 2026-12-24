@@ -91,7 +91,7 @@ func TestBusinessDataAssemblyDefaultOffFailsClosed(t *testing.T) {
 	if PersonalFamilyEnabled(cfg) || RoutesActive(cfg) || BusinessFamilyActive(cfg) {
 		t.Fatal("default assembly enabled a family or route")
 	}
-	svc := NewBusinessDataService(cfg, ServiceDependencies{})
+	svc := NewService(cfg, ServiceDependencies{})
 	if svc.Enabled() || svc.RoutesActive() || len(svc.Tools()) != 0 {
 		t.Fatal("default service advertised business execution")
 	}
@@ -234,7 +234,7 @@ func TestPG8ExecutorAssemblyDefaultOffAuditsDeniedAttempt(t *testing.T) {
 	if err != nil || identity == nil {
 		t.Fatalf("resolve fixture identity: %v", err)
 	}
-	svc := NewBusinessDataService(AssemblyConfig{
+	svc := NewService(AssemblyConfig{
 		PersonalMCPEnabled: true, IdentityAvailable: true,
 	}, ServiceDependencies{Control: f.control})
 	if svc.Enabled() || !svc.RoutesActive() || len(svc.Tools()) != 0 {
@@ -251,19 +251,21 @@ func TestPG8ExecutorAssemblyDefaultOffAuditsDeniedAttempt(t *testing.T) {
 	}
 	var queryIDs []string
 	rows, qerr := f.admin.QueryContext(context.Background(),
-		`SELECT query_id::text, status, error_code FROM business_data_query_logs`)
+		`SELECT query_id::text FROM business_data_query_logs`)
 	if qerr != nil {
 		t.Fatal(qerr)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var id, status, code string
-		if serr := rows.Scan(&id, &status, &code); serr != nil {
+		var id string
+		if serr := rows.Scan(&id); serr != nil {
 			t.Fatal(serr)
 		}
 		queryIDs = append(queryIDs, id)
-		if status != "denied" || code != string(CodeBusinessDataDisabled) {
-			t.Fatalf("default-off denial audit status=%q code=%q", status, code)
+		row := assemblyReadAudit(t, f, id)
+		if row.status != "denied" || row.code != string(CodeBusinessDataDisabled) ||
+			!row.ended.Valid || row.sqlTemplate != "" || row.sqlStarted.Valid {
+			t.Fatalf("default-off denial audit row=%+v", row)
 		}
 		if outbox, leases := assemblyOutboxAndLeaseCounts(t, f, id); outbox != 1 || leases != 0 {
 			t.Fatalf("default-off denial outbox=%d leases=%d want 1/0", outbox, leases)
@@ -285,7 +287,7 @@ func TestPG8ExecutorAssemblyConfiguredWithoutExecutor(t *testing.T) {
 	f := newPGFixture(t)
 	identity := assemblyIdentityFor(t, f)
 	exec := &PGExecutor{Control: f.control}
-	svc := NewBusinessDataService(AssemblyConfig{
+	svc := NewService(AssemblyConfig{
 		PersonalMCPEnabled: true, IdentityAvailable: true, BusinessFamilyConfigured: true,
 	}, ServiceDependencies{Control: f.control, Executor: exec})
 	if !svc.Enabled() {
@@ -311,6 +313,10 @@ func TestPG8ExecutorAssemblyConfiguredWithoutExecutor(t *testing.T) {
 	}
 	if status != "source_error" || code != string(CodeSourceUnavailable) {
 		t.Fatalf("unwired executor audit status=%q code=%q", status, code)
+	}
+	row := assemblyReadAudit(t, f, queryID)
+	if !row.ended.Valid || row.sqlTemplate != "" || row.sqlStarted.Valid {
+		t.Fatalf("unwired executor audit must end before SQL: %+v", row)
 	}
 	if outbox, leases := assemblyOutboxAndLeaseCounts(t, f, queryID); outbox != 1 || leases != 0 {
 		t.Fatalf("unwired executor outbox=%d leases=%d want 1/0", outbox, leases)
@@ -346,7 +352,7 @@ func TestPG8ExecutorAssemblyOriginAndIsolatedDenied(t *testing.T) {
 			f := newPGFixture(t)
 			identity := assemblyIdentityFor(t, f)
 			exec := &PGExecutor{Control: f.control}
-			svc := NewBusinessDataService(AssemblyConfig{
+			svc := NewService(AssemblyConfig{
 				PersonalMCPEnabled: true, IdentityAvailable: true, BusinessFamilyConfigured: true,
 				AllowedOrigins: tc.allowed, AllowIsolated: tc.allowIso,
 			}, ServiceDependencies{Control: f.control, Executor: exec})
@@ -367,6 +373,10 @@ func TestPG8ExecutorAssemblyOriginAndIsolatedDenied(t *testing.T) {
 			if status != "denied" || code != string(CodePermissionDenied) {
 				t.Fatalf("audit status=%q code=%q", status, code)
 			}
+			row := assemblyReadAudit(t, f, queryID)
+			if !row.ended.Valid || row.sqlTemplate != "" || row.sqlStarted.Valid {
+				t.Fatalf("origin/isolated denial must not dispatch SQL: %+v", row)
+			}
 			if outbox, leases := assemblyOutboxAndLeaseCounts(t, f, queryID); outbox != 1 || leases != 0 {
 				t.Fatalf("outbox=%d leases=%d want 1/0", outbox, leases)
 			}
@@ -382,7 +392,7 @@ func TestPG8ExecutorAssemblyMetaToolsUnsupported(t *testing.T) {
 			f := newPGFixture(t)
 			identity := assemblyIdentityFor(t, f)
 			exec := &PGExecutor{Control: f.control}
-			svc := NewBusinessDataService(AssemblyConfig{
+			svc := NewService(AssemblyConfig{
 				PersonalMCPEnabled: true, IdentityAvailable: true, BusinessFamilyConfigured: true,
 			}, ServiceDependencies{Control: f.control, Executor: exec})
 			res, err := svc.Call(context.Background(), ServiceCallInput{
@@ -400,6 +410,10 @@ func TestPG8ExecutorAssemblyMetaToolsUnsupported(t *testing.T) {
 			}
 			if status != "denied" || code != string(CodeBusinessDataUnsupported) || loggedTool != string(tool) {
 				t.Fatalf("meta audit status=%q code=%q tool=%q", status, code, loggedTool)
+			}
+			row := assemblyReadAudit(t, f, queryID)
+			if !row.ended.Valid || row.sqlTemplate != "" || row.sqlStarted.Valid {
+				t.Fatalf("meta unsupported denial must not dispatch SQL: %+v", row)
 			}
 			if outbox, leases := assemblyOutboxAndLeaseCounts(t, f, queryID); outbox != 1 || leases != 0 {
 				t.Fatalf("outbox=%d leases=%d want 1/0", outbox, leases)
@@ -420,7 +434,7 @@ func TestPG8ExecutorAssemblyIdentityGrantBoundary(t *testing.T) {
 		t.Fatal("identity-only principal must be valid for business")
 	}
 	exec := &PGExecutor{Control: f.control}
-	svc := NewBusinessDataService(AssemblyConfig{
+	svc := NewService(AssemblyConfig{
 		PersonalMCPEnabled: true, IdentityAvailable: true, BusinessFamilyConfigured: true,
 	}, ServiceDependencies{Control: f.control, Executor: exec})
 	wrongOwner := syntheticGrant()
@@ -441,6 +455,10 @@ func TestPG8ExecutorAssemblyIdentityGrantBoundary(t *testing.T) {
 	}
 	if status != "denied" || code != string(CodePermissionDenied) {
 		t.Fatalf("mismatched owner audit status=%q code=%q", status, code)
+	}
+	row := assemblyReadAudit(t, f, queryID)
+	if !row.ended.Valid || row.sqlTemplate != "" || row.sqlStarted.Valid {
+		t.Fatalf("mismatched owner denial must not dispatch SQL: %+v", row)
 	}
 	if outbox, leases := assemblyOutboxAndLeaseCounts(t, f, queryID); outbox != 1 || leases != 0 {
 		t.Fatalf("outbox=%d leases=%d want 1/0", outbox, leases)
