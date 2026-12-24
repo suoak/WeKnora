@@ -3026,7 +3026,10 @@ export default {
       sessionMissing: 'Session ID does not exist',
       messageMissing: 'Unable to get message ID. Please refresh the page and try again.',
       stopSuccess: 'Generation stopped',
-      stopFailed: 'Failed to stop. Please try again.'
+      stopFailed: 'Failed to stop. Please try again.',
+      activeTurnRunning: 'A response is already being processed; this message was not sent. Wait for the current response to finish and try again.',
+      activeTurnNotSent: 'Not sent',
+      scopedEvidencePending: 'Source evidence is still pending; unverified content is not shown. Refresh the read-only status later.',
     },
     webSearchDisabledByAgent: 'Web search is disabled by the current agent',
     kbLockedByAgent: 'Knowledge base configuration is locked by the current agent',

@@ -14,6 +14,7 @@ import {
   runStreamWithAuthRetry,
 } from '@/utils/authRefresh';
 import { validateKnowledgeScope, type KnowledgeScope } from '@/types/knowledgeScope';
+import { classifyStreamConflict, type StreamConflictMeta } from '@/utils/streamConflict';
 
 interface StreamOptions {
   // 请求方法 (默认POST)
@@ -26,12 +27,41 @@ interface StreamOptions {
   chunkInterval?: number
 }
 
+async function readBoundedResponseText(res: Response, limit: number): Promise<string> {
+  const body = res.body;
+  if (!body) return '';
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let out = '';
+  let total = 0;
+  try {
+    while (total < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = limit - total;
+      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      out += decoder.decode(slice, { stream: true });
+      total += slice.byteLength;
+    }
+    out += decoder.decode();
+  } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // The body is only used for safe 409 classification.
+    }
+  }
+  return out;
+}
+
 export function useStream() {
   // 响应式状态
   const output = ref('')              // 显示内容
   const isStreaming = ref(false)      // 流状态
   const isLoading = ref(false)        // 初始加载
   const error = ref<string | null>(null)// 错误信息
+  const conflict = ref<StreamConflictMeta | null>(null)
   const lastStreamRequest = ref<StreamRequestMeta | null>(null)
   let controller = new AbortController()
   let streamGeneration = 0
@@ -47,6 +77,7 @@ export function useStream() {
     // 重置状态
     output.value = '';
     error.value = null;
+    conflict.value = null;
     isStreaming.value = true;
     isLoading.value = true;
 
@@ -199,7 +230,17 @@ export function useStream() {
         onopen: async (res) => {
           // 401 is recoverable (refresh + replay); everything else is not.
           if (res.status === 401) throw new StreamAuthError(res.status);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) {
+            if (res.status === 409) {
+              // Capture only a bounded body for the two proven backend
+              // conflict producers; unknown/HTML bodies classify as generic.
+              const bodyText = await readBoundedResponseText(res, 4096);
+              conflict.value = classifyStreamConflict({
+                status: res.status, method: params.method, url, bodyText, requestId: requestID,
+              });
+            }
+            throw new Error(`HTTP ${res.status}`);
+          }
           // Mirror fetch-event-source's media type contract so proxy/error HTML
           // never reaches the SSE JSON parser. Legal parameters and mixed-case
           // media types stay accepted, while 401/409 classification above wins.
@@ -286,6 +327,7 @@ export function useStream() {
     isStreaming,     // 是否在流式传输中
     isLoading,       // 初始连接状态
     error,
+    conflict,
     lastStreamRequest,
     onChunk,
     startStream,     // 启动流

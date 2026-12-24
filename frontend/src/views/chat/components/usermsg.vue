@@ -43,6 +43,7 @@
         <div class="user_msg">
             {{ content }}
         </div>
+        <div v-if="notSent" class="user_msg_not_sent" role="status">{{ t('input.messages.activeTurnNotSent') }}</div>
         <div v-if="timestamp || content || canFork || canRewind" class="user_msg_meta">
             <time v-if="timestamp" class="user_msg_time" :datetime="timestamp.datetime" :title="fullTimestamp">
                 {{ timestamp.kind === 'today' ? timestamp.time : fullTimestamp }}
@@ -112,6 +113,7 @@ const mentionTagIcon = (item) => {
 
 const props = defineProps({
     steerFailed: { type: Boolean, default: false },
+    notSent: { type: Boolean, default: false },
     content: {
         type: String,
         required: false
@@ -498,5 +500,12 @@ html[theme-mode="dark"] {
     .user_msg_meta {
         transition: none;
     }
+}
+
+.user_msg_not_sent {
+    margin-top: 2px;
+    color: var(--td-warning-color, #e37318);
+    font-size: 12px;
+    text-align: right;
 }
 </style>

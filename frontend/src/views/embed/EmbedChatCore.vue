@@ -59,6 +59,8 @@
               :embeddedMode="true"
               :embed-channel-id="channelId"
               :embed-token="token"
+              :not-sent="Boolean(session._notSent)"
+              :not-sent-label="notSentLabel"
             />
           </div>
           <div v-if="session.role === 'assistant' && shouldRenderAssistantMessage(session)" class="message-row">
@@ -100,7 +102,14 @@
     </transition>
 
     <div class="embed-chat__input">
+      <div v-if="streamConflictNotice" class="embed-chat__conflict" role="status">
+        <span>{{ streamConflictNotice.text || t(streamConflictNotice.messageKey) }}</span>
+        <button v-if="streamConflictNotice.showRefresh" type="button" @click="refreshScopedPendingStatus">
+          {{ streamConflictNotice.refreshLabel || t('input.messages.streamConflictRefresh') }}
+        </button>
+      </div>
       <EmbedInputField
+        ref="embedInputRef"
         :isReplying="isReplying"
         :show-web-search-toggle="showWebSearchToggle"
         v-model:web-search-enabled="webSearchEnabled"
@@ -116,6 +125,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import embedI18n from '@/i18n/embed'
 import {
   ensureEmbedMessageSuggestions,
   getEmbedMessageSuggestions,
@@ -272,6 +282,9 @@ const {
   onClickScrollToBottom,
   sendMsg,
   handleStopGeneration,
+  streamConflictNotice,
+  streamInputField,
+  refreshScopedPendingStatus,
   setSuggestionAttribution,
 } = useEmbedChatSession({
   sessionId: sessionIdRef,
@@ -292,6 +305,14 @@ const {
   },
   onTurnComplete: (message) => { void loadFollowUpSuggestions(message, true) },
   onMessagesLoaded: loadPersistedFollowUps,
+})
+
+const embedInputRef = ref<{ isDraftEmpty?: () => boolean; prefill?: (text: string) => void } | null>(null)
+watch(embedInputRef, (value) => { streamInputField.value = value }, { immediate: true })
+
+const notSentLabel = computed(() => {
+  const embedValue = embedI18n.global.t('input.messages.activeTurnNotSent')
+  return embedValue !== 'input.messages.activeTurnNotSent' ? embedValue : t('input.messages.activeTurnNotSent')
 })
 
 const welcomeText = computed(() => props.welcomeMessage?.trim() || '')
@@ -548,6 +569,29 @@ watch(
   flex-shrink: 0;
   padding: 8px 16px 16px;
   box-sizing: border-box;
+}
+
+.embed-chat__conflict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--td-warning-color-border, #ffe58f);
+  border-radius: 6px;
+  background: var(--td-warning-color-light, #fffbe6);
+  color: var(--td-text-color-primary);
+  font-size: 13px;
+}
+
+.embed-chat__conflict button {
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px 8px;
+  font-size: 12px;
 }
 
 .msg-skeleton-list {

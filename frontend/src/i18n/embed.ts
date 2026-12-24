@@ -570,7 +570,11 @@ const messages = {
         "sessionMissing": "会话 ID 不存在",
         "messageMissing": "无法获取消息 ID，请刷新页面后重试",
         "stopSuccess": "已停止生成",
-        "stopFailed": "停止失败，请重试"
+        "stopFailed": "停止失败，请重试",
+        "streamConflictRefresh": "刷新状态",
+        "activeTurnRunning": "已有回答正在处理中，本次消息未发送；请等待当前回答结束后重试。",
+        "activeTurnNotSent": "未发送",
+        "scopedEvidencePending": "来源证据仍在准备中，未展示未验证内容；可稍后只读刷新查看状态。"
       }
     },
     "knowledgeEditor": {
@@ -1156,7 +1160,11 @@ const messages = {
         "sessionMissing": "セッションIDが存在しません",
         "messageMissing": "メッセージIDを取得できません。ページを更新して再試行してください。",
         "stopSuccess": "生成を停止しました",
-        "stopFailed": "停止に失敗しました。再試行してください。"
+        "stopFailed": "停止に失敗しました。再試行してください。",
+        "streamConflictRefresh": "状態を更新",
+        "activeTurnRunning": "別の回答を処理中です。このメッセージは送信されませんでした。現在の回答が終了してから再試行してください。",
+        "activeTurnNotSent": "未送信",
+        "scopedEvidencePending": "ソースの証拠を準備中です。未検証の内容は表示しません。後で読み取り専用の状態更新を実行してください。"
       }
     },
     "knowledgeEditor": {
@@ -1742,7 +1750,11 @@ const messages = {
         "sessionMissing": "Session ID does not exist",
         "messageMissing": "Unable to get message ID. Please refresh the page and try again.",
         "stopSuccess": "Generation stopped",
-        "stopFailed": "Failed to stop. Please try again."
+        "stopFailed": "Failed to stop. Please try again.",
+        "streamConflictRefresh": "Refresh status",
+        "activeTurnRunning": "A response is already being processed; this message was not sent. Wait for the current response to finish and try again.",
+        "activeTurnNotSent": "Not sent",
+        "scopedEvidencePending": "Source evidence is still pending; unverified content is not shown. Refresh the read-only status later."
       }
     },
     "knowledgeEditor": {
@@ -1873,6 +1885,10 @@ const koEmbedPublish = {
       webSearchDisabled: '웹 검색이 꺼졌습니다',
       stopSuccess: '생성이 중지되었습니다',
       stopFailed: '중지에 실패했습니다. 다시 시도하세요',
+      streamConflictRefresh: '상태 새로고침',
+      activeTurnRunning: '이미 다른 답변을 처리 중입니다. 이 메시지는 전송되지 않았습니다. 현재 답변이 끝난 후 다시 시도하세요.',
+      activeTurnNotSent: '전송되지 않음',
+      scopedEvidencePending: '출처 증거가 아직 준비 중입니다. 검증되지 않은 내용은 표시하지 않습니다. 나중에 읽기 전용 상태를 새로고침하세요.',
     },
   },
   agentStream: {
@@ -2012,6 +2028,10 @@ const ruEmbedPublish = {
       webSearchDisabled: 'Веб-поиск выключен',
       stopSuccess: 'Генерация остановлена',
       stopFailed: 'Не удалось остановить. Попробуйте снова.',
+      streamConflictRefresh: 'Обновить статус',
+      activeTurnRunning: 'Уже обрабатывается другой ответ; это сообщение не отправлено. Дождитесь завершения текущего ответа и повторите попытку.',
+      activeTurnNotSent: 'Не отправлено',
+      scopedEvidencePending: 'Исходные доказательства ещё не готовы; непроверенное содержимое не показано. Позже обновите статус только для чтения.',
     },
   },
   agentStream: {

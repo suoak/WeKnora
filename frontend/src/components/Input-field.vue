@@ -2933,6 +2933,9 @@ defineExpose({
    */
   prefill(text: string) {
     query.value = text;
+  },
+  isDraftEmpty() {
+    return query.value.trim().length === 0;
   }
 });
 

@@ -2932,7 +2932,10 @@ const messages = {
       sessionMissing: 'セッションIDが存在しません',
       messageMissing: 'メッセージIDを取得できません。ページを更新して再試行してください。',
       stopSuccess: '生成を停止しました',
-      stopFailed: '停止に失敗しました。再試行してください。'
+      stopFailed: '停止に失敗しました。再試行してください。',
+      activeTurnRunning: '別の回答を処理中です。このメッセージは送信されませんでした。現在の回答が終了してから再試行してください。',
+      activeTurnNotSent: '未送信',
+      scopedEvidencePending: 'ソースの証拠を準備中です。未検証の内容は表示しません。後で読み取り専用の状態更新を実行してください。',
     },
     webSearchDisabledByAgent: '現在のエージェントによりWeb検索が無効になっています',
     kbLockedByAgent: '現在のエージェントによりナレッジベース設定がロックされています',
