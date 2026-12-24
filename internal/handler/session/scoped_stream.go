@@ -84,6 +84,8 @@ func (h *Handler) emitScopedStreamEvent(ctx context.Context, c *gin.Context, eve
 	if event.Type == types.ResponseTypeError {
 		event.Content = scopedStreamRetry
 		event.Data = safeScopedErrorData(event.Data)
+	} else if event.Type == "stop" {
+		event.Data = safeStopStreamData(event.Data)
 	} else if !streamSourceFree(event.Type) {
 		if err := h.checkScopedStreamFrame(ctx, session, message); err != nil {
 			scopedStreamFailure(c, request)
@@ -145,10 +147,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			if event.Type == types.ResponseTypeError {
 				s.setFailureTerminal(safeStreamFailureTerminal(event, "execution_error"))
 			} else {
-				s.setFailureTerminal(&types.MessageExecutionTerminal{
-					State: types.MessageExecutionTerminalStateFailed, Code: "cancelled",
-					Stage: "agent_execution", StopReason: "parent_cancelled", DeadlineOrigin: "parent",
-				})
+				s.setFailureTerminal(stopFailureTerminal(event.Data))
 			}
 		}
 		if s.cancel != nil {
@@ -163,6 +162,12 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 		if event.Type == types.ResponseTypeError {
 			event.Content = scopedStreamRetry
 			event.Data = map[string]interface{}{"failure": s.getFailureTerminal()}
+		} else {
+			event.Data = safeStopStreamData(map[string]interface{}{
+				"failure":    s.getFailureTerminal(),
+				"session_id": event.Data["session_id"],
+				"message_id": event.Data["message_id"],
+			})
 		}
 		return m.StreamManager.AppendEvent(context.WithoutCancel(store), session, message, event)
 	}
@@ -256,25 +261,14 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 	return access.ErrForbidden
 }
 
-// safeScopedErrorData keeps only the whitelisted failure terminal on an SSE
-// error event; raw provider text and all other data are discarded.
-func safeScopedErrorData(data map[string]interface{}) map[string]interface{} {
-	if data == nil {
-		return nil
-	}
-	raw, ok := data["failure"]
-	if !ok {
-		return nil
-	}
+// safeFailureTerminalValue normalizes a whitelisted terminal carried in event
+// data. Raw provider text, extra keys and source content are discarded.
+func safeFailureTerminalValue(raw interface{}) *types.MessageExecutionTerminal {
 	switch value := raw.(type) {
 	case *types.MessageExecutionTerminal:
-		if terminal := types.CloneMessageExecutionTerminal(value); terminal != nil {
-			return map[string]interface{}{"failure": terminal}
-		}
+		return types.CloneMessageExecutionTerminal(value)
 	case types.MessageExecutionTerminal:
-		if terminal := types.CloneMessageExecutionTerminal(&value); terminal != nil {
-			return map[string]interface{}{"failure": terminal}
-		}
+		return types.CloneMessageExecutionTerminal(&value)
 	case map[string]interface{}:
 		serialized, err := json.Marshal(value)
 		if err != nil {
@@ -284,11 +278,62 @@ func safeScopedErrorData(data map[string]interface{}) map[string]interface{} {
 		if json.Unmarshal(serialized, &terminal) != nil {
 			return nil
 		}
-		if clean := types.CloneMessageExecutionTerminal(&terminal); clean != nil {
-			return map[string]interface{}{"failure": clean}
+		return types.CloneMessageExecutionTerminal(&terminal)
+	default:
+		return nil
+	}
+}
+
+// safeScopedErrorData keeps only the whitelisted failure terminal on an SSE
+// error event; raw provider text and all other data are discarded.
+func safeScopedErrorData(data map[string]interface{}) map[string]interface{} {
+	if data == nil {
+		return nil
+	}
+	terminal := safeFailureTerminalValue(data["failure"])
+	if terminal == nil {
+		return nil
+	}
+	return map[string]interface{}{"failure": terminal}
+}
+
+// safeStopFailureTerminal returns the normalized safe cancellation terminal for
+// a user-requested stop. It never carries raw provider errors or source text.
+func safeStopFailureTerminal() *types.MessageExecutionTerminal {
+	return types.NormalizeMessageExecutionTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "cancelled",
+		Stage: "agent_execution", StopReason: "parent_cancelled", DeadlineOrigin: "parent",
+	})
+}
+
+// stopFailureTerminal derives the safe terminal for a stop event. A whitelisted
+// cancellation terminal supplied on the event is retained; anything else falls
+// back to the fixed cancellation metadata.
+func stopFailureTerminal(data map[string]interface{}) *types.MessageExecutionTerminal {
+	if data != nil {
+		if terminal := safeFailureTerminalValue(data["failure"]); terminal != nil &&
+			terminal.Code != "unknown" {
+			return terminal
 		}
 	}
-	return nil
+	return safeStopFailureTerminal()
+}
+
+// safeStopStreamData keeps only the safe cancellation terminal and fixed reason
+// on a stop frame. Older producers that emitted no failure still receive the
+// default cancellation terminal instead of a success-looking stop frame.
+func safeStopStreamData(data map[string]interface{}) map[string]interface{} {
+	terminal := stopFailureTerminal(data)
+	out := map[string]interface{}{"failure": terminal, "reason": "user_requested"}
+	if data != nil {
+		if value, ok := data["session_id"].(string); ok && value != "" {
+			out["session_id"] = value
+		}
+		if value, ok := data["message_id"].(string); ok && value != "" {
+			out["message_id"] = value
+		}
+	}
+	return out
 }
 
 // safeStreamFailureTerminal extracts only whitelisted diagnostics from an error

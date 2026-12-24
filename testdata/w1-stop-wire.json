@@ -1,0 +1,21 @@
+{
+  "id": "request",
+  "response_type": "stop",
+  "content": "Generation stopped by user",
+  "done": true,
+  "data": {
+    "failure": {
+      "state": "failed",
+      "code": "cancelled",
+      "stage": "agent_execution",
+      "stop_reason": "parent_cancelled",
+      "deadline_origin": "parent",
+      "total_steps": 0,
+      "tool_calls": 0,
+      "usage_complete": false
+    },
+    "reason": "user_requested",
+    "session_id": "s",
+    "message_id": "m"
+  }
+}

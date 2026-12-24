@@ -108,10 +108,27 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
     return undefined
   }
 
+  const defaultStopFailureTerminal = () => ({
+    state: 'failed',
+    code: 'cancelled',
+    stage: 'agent_execution',
+    stop_reason: 'parent_cancelled',
+    deadline_origin: 'parent',
+    total_steps: 0,
+    tool_calls: 0,
+    usage_complete: false,
+  })
+
   const markAssistantStopped = (message: ChatMessage) => {
     if (!message || message.is_completed) return
     message.is_completed = true
     if (message.isAgentMode) {
+      const terminal =
+        message.execution_terminal && typeof message.execution_terminal === 'object'
+          ? (message.execution_terminal as ChatMessage)
+          : defaultStopFailureTerminal()
+      message.execution_terminal = terminal
+      message.failure = true
       if (!message.agentEventStream) message.agentEventStream = []
       const stream = message.agentEventStream as ChatMessage[]
       if (!stream.some((e) => e.type === 'stop')) {
@@ -119,6 +136,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
           type: 'stop',
           timestamp: Date.now(),
           reason: 'user_requested',
+          terminal,
         })
       }
     }
@@ -473,6 +491,10 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
             item.usage,
           ),
         )
+        if (item.execution_terminal && typeof item.execution_terminal === 'object') {
+          const rebuiltStop = (item.agentEventStream as ChatMessage[]).find((event) => event?.type === 'stop')
+          if (rebuiltStop) rebuiltStop.terminal = item.execution_terminal
+        }
         item.hideContent = true
         if (agentStepsAreTruncated(item.agent_steps as unknown[])) item.truncated = true
       }
@@ -484,11 +506,16 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
       if (item.execution_terminal && typeof item.execution_terminal === 'object') {
         item.isAgentMode = true
         item.hideContent = true
+        item.failure = true
         if (!Array.isArray(item.agentEventStream)) item.agentEventStream = markRaw([])
-        if (!(item.agentEventStream as ChatMessage[]).some((event) => event?.type === 'stop' || event?.type === 'failure')) {
-          ;(item.agentEventStream as ChatMessage[]).push({
+        const stream = item.agentEventStream as ChatMessage[]
+        const terminal = item.execution_terminal as ChatMessage
+        const stopEvent = stream.find((event) => event?.type === 'stop')
+        if (stopEvent && !stopEvent.terminal) stopEvent.terminal = terminal
+        if (!stream.some((event) => event?.type === 'stop' || event?.type === 'failure')) {
+          stream.push({
             type: 'failure',
-            terminal: item.execution_terminal,
+            terminal,
           })
         }
       }
@@ -902,7 +929,9 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
             const errorMsg = String(data.content || t('chat.processError'))
             const failure = dataPayload.failure as ChatMessage | undefined
             if (failure && typeof failure === 'object') {
-              message.execution_terminal = failure
+              if (!message.execution_terminal || typeof message.execution_terminal !== 'object') {
+                message.execution_terminal = failure
+              }
               message.failure = true
               message.hideContent = true
               message.isAgentMode = true
@@ -1060,7 +1089,9 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
         log('[Agent] Complete event received')
         const completionFailure = dataPayload?.failure as ChatMessage | undefined
         if (completionFailure && typeof completionFailure === 'object') {
-          message.execution_terminal = completionFailure
+          if (!message.execution_terminal || typeof message.execution_terminal !== 'object') {
+            message.execution_terminal = completionFailure
+          }
           message.failure = true
           message.is_completed = true
           message.thinking = false
@@ -1119,16 +1150,40 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
         log('[Agent] Stop event received')
         if (!message.agentEventStream) message.agentEventStream = []
         const stopFailure = dataPayload?.failure as ChatMessage | undefined
-        if (stopFailure && typeof stopFailure === 'object') {
-          message.execution_terminal = stopFailure
-          message.failure = true
+        const suppliedTerminal = stopFailure && typeof stopFailure === 'object' ? stopFailure : undefined
+        // Real stop frames carry a safe cancellation terminal. Legacy frames
+        // without one still must not present the turn as a successful finish.
+        const existingTerminal =
+          message.execution_terminal && typeof message.execution_terminal === 'object'
+            ? (message.execution_terminal as ChatMessage)
+            : undefined
+        const stopTerminal =
+          existingTerminal ||
+          suppliedTerminal || {
+            state: 'failed',
+            code: 'cancelled',
+            stage: 'agent_execution',
+            stop_reason: 'parent_cancelled',
+            deadline_origin: 'parent',
+            total_steps: 0,
+            tool_calls: 0,
+            usage_complete: false,
+          }
+        message.execution_terminal = stopTerminal
+        message.failure = true
+        const stream = message.agentEventStream as ChatMessage[]
+        const stopEvent = stream.find((event) => event?.type === 'stop')
+        if (stopEvent) {
+          stopEvent.terminal = stopTerminal
+          stopEvent.reason = dataPayload?.reason || stopEvent.reason || 'user_requested'
+        } else {
+          stream.push({
+            type: 'stop',
+            timestamp: Date.now(),
+            reason: dataPayload?.reason || 'user_requested',
+            terminal: stopTerminal,
+          })
         }
-        ;(message.agentEventStream as ChatMessage[]).push({
-          type: 'stop',
-          timestamp: Date.now(),
-          reason: dataPayload?.reason || 'user_requested',
-          terminal: stopFailure && typeof stopFailure === 'object' ? stopFailure : undefined,
-        })
         message.is_completed = true
         loading.value = false
         isReplying.value = false
@@ -1163,7 +1218,9 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
         message.persistence_error = errorMsg
         const failure = (data.data as ChatMessage | undefined)?.failure as ChatMessage | undefined
         if (failure && typeof failure === 'object') {
-          message.execution_terminal = failure
+          if (!message.execution_terminal || typeof message.execution_terminal !== 'object') {
+            message.execution_terminal = failure
+          }
           message.failure = true
         }
         message.is_completed = true
@@ -1306,7 +1363,18 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
         if (item.request_id === data.id) return true
         return item.id === data.id
       })
-      if (stoppedMessage) stoppedMessage.is_completed = true
+      if (stoppedMessage) {
+        const stopFailure = (data.data as ChatMessage | undefined)?.failure as ChatMessage | undefined
+        const stopTerminal =
+          stoppedMessage.execution_terminal && typeof stoppedMessage.execution_terminal === 'object'
+            ? (stoppedMessage.execution_terminal as ChatMessage)
+            : stopFailure && typeof stopFailure === 'object'
+              ? stopFailure
+              : defaultStopFailureTerminal()
+        stoppedMessage.execution_terminal = stopTerminal
+        stoppedMessage.failure = true
+        stoppedMessage.is_completed = true
+      }
       loading.value = false
       isReplying.value = false
       fullContent.value = ''
