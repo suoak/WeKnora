@@ -1,0 +1,4 @@
+{
+  "keepalive": ": keep-alive\n\n",
+  "thinking_frame": "event:message\ndata:{\"id\":\"request\",\"response_type\":\"thinking\",\"content\":\"x\",\"done\":false}\n\n"
+}

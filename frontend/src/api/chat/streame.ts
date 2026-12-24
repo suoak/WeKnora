@@ -200,12 +200,21 @@ export function useStream() {
           // 401 is recoverable (refresh + replay); everything else is not.
           if (res.status === 401) throw new StreamAuthError(res.status);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const contentType = res.headers.get('content-type') || '';
+          if (!contentType.startsWith('text/event-stream')) {
+            throw new Error(`Expected content-type to be text/event-stream, Actual: ${contentType || 'none'}`);
+          }
           console.log(`[TTFB] response:headers request_id=${requestID} elapsed_ms=${(performance.now() - sentAt).toFixed(1)}`);
           isLoading.value = false;
         },
 
         onmessage: (ev) => {
           if (myGeneration !== streamGeneration) return
+          // fetch-event-source dispatches comment-only/empty SSE blocks
+          // (including the server's ": keep-alive" comments) with data === "".
+          // They carry no model event; only the exact empty string is ignored,
+          // while non-empty malformed JSON still surfaces as a stream error.
+          if (ev.data === '') return
           const parsed = JSON.parse(ev.data);
           // Log first answer chunk for end-to-end TTFB measurement.
           // Filter by event type so non-answer events (references, tool
