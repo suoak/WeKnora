@@ -1,6 +1,7 @@
 package access
 
 import (
+	"fmt"
 	"html"
 	"net/url"
 	"regexp"
@@ -17,9 +18,95 @@ var (
 	portalPercent       = regexp.MustCompile(`(?:%[0-9a-fA-F]{2})+`)
 	portalFormat        = regexp.MustCompile(`\p{Cf}`)
 	portalSchemeSlashes = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*:)[\\/]+`)
-	portalLocation      = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*:/+|//|(?:resource|storage|backend|local|cos|s3|file|data|javascript):|/(?:files|r|api|preview|download|attachments?)(?:/|\?))[^\s<>"'\[\]{}]*`)
-	portalAbsolutePath  = regexp.MustCompile(`(^|[\s"'=:\x60(\[{])(?:[A-Za-z]:[\\/]|\\\\|/)[^\s<>"'\x60\[\]{}(),;!?，。；！？、]+`)
+	portalLocation      = regexp.MustCompile(
+		`(?i)(?:[a-z][a-z0-9+.-]*:/+|//|` +
+			`(?:resource|storage|backend|local|cos|s3|file|data|javascript):|` +
+			`/(?:files|r|api|preview|download|attachments?)(?:/|\?))[^\s<>"'\[\]{}]*`,
+	)
+	portalAbsolutePath = regexp.MustCompile(
+		`(^|[\s"'=:\x60(\[{])(?:[A-Za-z]:[\\/]|\\\\|/)` +
+			`[^\s<>"'\x60\[\]{}(),;!?，。；！？、]+`,
+	)
+	rfcOfficialURLPath     = regexp.MustCompile(`^/(rfc|doc)/[A-Za-z0-9._-]+$`)
+	rfcOfficialURLFragment = regexp.MustCompile(`^(?:section|appendix)-[A-Za-z0-9._-]+$`)
 )
+
+// IsAllowedRFCOfficialURL reports whether raw is a strictly validated,
+// credential-free and query-free official RFC URL permitted to bypass URL
+// redaction solely under the controlled custom_metadata.official_url field.
+func IsAllowedRFCOfficialURL(raw string) bool {
+	if raw == "" || !strings.HasPrefix(raw, "https://") {
+		return false
+	}
+	if strings.ContainsAny(raw, " \t\r\n\\?%@\x00") || strings.HasSuffix(raw, "#") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "https" || u.User != nil || u.Opaque != "" {
+		return false
+	}
+	if u.Host != "www.rfc-editor.org" && u.Host != "datatracker.ietf.org" {
+		return false
+	}
+	if u.RawQuery != "" || u.ForceQuery || u.RawPath != "" {
+		return false
+	}
+	if strings.Contains(u.Path, "..") || !rfcOfficialURLPath.MatchString(u.Path) {
+		return false
+	}
+	if u.Fragment != "" {
+		if strings.Contains(u.Fragment, "..") || !rfcOfficialURLFragment.MatchString(u.Fragment) {
+			return false
+		}
+	}
+	return true
+}
+
+// SanitizePortalCustomMetadata projects Knowledge.CustomMetadata values into
+// inert strings safe for Personal MCP responses. Only a strictly validated
+// official_url value is preserved verbatim; every other key and value passes
+// through SanitizePortalText, and invalid entries are omitted.
+func SanitizePortalCustomMetadata(raw map[string]any) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(raw))
+	for k, v := range raw {
+		if v == nil {
+			continue
+		}
+		key := strings.TrimSpace(k)
+		if key == "" {
+			continue
+		}
+		cleanKey, err := SanitizePortalText(key)
+		if err != nil || cleanKey == "" {
+			continue
+		}
+		str := strings.TrimSpace(fmt.Sprint(v))
+		if str == "" {
+			continue
+		}
+		if cleanKey == "official_url" {
+			if rawStr, ok := v.(string); ok && IsAllowedRFCOfficialURL(strings.TrimSpace(rawStr)) {
+				out[cleanKey] = strings.TrimSpace(rawStr)
+				continue
+			}
+		}
+		cleanVal, err := SanitizePortalText(str)
+		if err != nil || cleanVal == "" {
+			continue
+		}
+		out[cleanKey] = cleanVal
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // SanitizePortalText projects already-authorized text to link-free inert text.
 // All destinations are removed, including ordinary HTTP links: without a file

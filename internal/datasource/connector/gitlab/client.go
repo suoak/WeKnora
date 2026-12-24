@@ -104,8 +104,9 @@ type comparison struct {
 		DeletedFile bool   `json:"deleted_file"`
 		RenamedFile bool   `json:"renamed_file"`
 	} `json:"diffs"`
-	CompareTimeout bool `json:"compare_timeout"`
-	CompareSameRef bool `json:"compare_same_ref"`
+	CompareTimeout  bool `json:"compare_timeout"`
+	CompareOverflow bool `json:"compare_overflow"`
+	CompareSameRef  bool `json:"compare_same_ref"`
 }
 
 func newClient(baseURL, token string) (*client, error) {

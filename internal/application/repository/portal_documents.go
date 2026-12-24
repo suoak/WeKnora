@@ -12,6 +12,7 @@ import (
 
 // LoadPortalDocumentMetadata reads a bounded, explicit set of authorized
 // identities. No content, storage paths, source URLs or credentials are loaded.
+// custom_metadata is user-authored descriptive metadata safe for output.
 func (r *knowledgeRepository) LoadPortalDocumentMetadata(
 	ctx context.Context, tenant uint64, kb string, ids []string, titlesOnly bool,
 ) ([]*types.Knowledge, error) {
@@ -24,7 +25,7 @@ func (r *knowledgeRepository) LoadPortalDocumentMetadata(
 	}
 	columns := "id,tenant_id,knowledge_base_id,title"
 	if !titlesOnly {
-		columns += ",file_name,file_type,type,parse_status,created_at,updated_at"
+		columns += ",file_name,file_type,type,parse_status,created_at,updated_at,custom_metadata"
 	}
 	err := r.db.WithContext(ctx).Model(&types.Knowledge{}).Select(columns).
 		Where("tenant_id=? AND knowledge_base_id=? AND id IN ?", tenant, kb, ids).Find(&rows).Error

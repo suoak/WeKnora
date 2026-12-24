@@ -203,6 +203,15 @@ func (ht *headerTracker) clearTableHeader() {
 	delete(ht.pendingExtend, markdownTableHookPriority)
 }
 
+// forgetTableHeader drops active table state without marking the hook ended.
+// Fenced code must not inherit a table header, but a real table immediately
+// after the fence still needs to be recognized and tracked.
+func (ht *headerTracker) forgetTableHeader() {
+	delete(ht.activeHeaders, markdownTableHookPriority)
+	delete(ht.pendingExtend, markdownTableHookPriority)
+	delete(ht.endedHeaders, markdownTableHookPriority)
+}
+
 func (ht *headerTracker) endTableHeaderOnColumnMismatch(split string) {
 	header, ok := ht.activeHeaders[markdownTableHookPriority]
 	if !ok {

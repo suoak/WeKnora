@@ -285,6 +285,12 @@ type DataSourceConfig struct {
 	// ingesting an image into a KB without VLM is rejected, so image extraction is
 	// skipped when this is false.
 	MultimodalEnabled bool `json:"-"`
+	// SyncDeletions mirrors the owning DataSource.SyncDeletions flag for the
+	// current sync run. The service populates it before each fetch; it is never
+	// persisted (json:"-"). Nil means deletion sync is assumed enabled so direct
+	// callers and tests keep conservative error handling by default; connectors
+	// read an explicit false to permit loss-free-of-deletions fallbacks.
+	SyncDeletions *bool `json:"-"`
 }
 
 // HasCredentials reports whether the credentials map carries any value at

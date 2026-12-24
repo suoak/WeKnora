@@ -273,6 +273,13 @@ func apiKeyIngest(base middleware.APIKeyRoutePolicy) middleware.APIKeyRoutePolic
 	return base.WithCapability(types.APIKeyCapabilityIngest)
 }
 
+// apiKeyDeleteContent layers the explicit "delete_content" capability on a
+// base policy. It admits recoverable single-document deletion for personal
+// user_mcp keys; it never implies ingest/content-write or any other operation.
+func apiKeyDeleteContent(base middleware.APIKeyRoutePolicy) middleware.APIKeyRoutePolicy {
+	return base.WithCapability(types.APIKeyCapabilityDeleteContent)
+}
+
 // apiKeyManageKnowledgeBases layers the "manage_kbs" capability on top of a
 // base policy so a scoped key can manage the KB lifecycle (create/copy/
 // duplicate/update/delete + config). Existing-KB operations stay bounded by
@@ -630,6 +637,23 @@ func (g *rbacGuards) KBAccessWriteFromKnowledgeIDParam(param string) gin.Handler
 		g.agentShareService,
 		g.cfg,
 	)
+}
+
+// PersonalDocumentDeleteAdmission keeps the ordinary route guard for every
+// non-personal caller. A personal user_mcp delete_content Key skips the
+// route-context KB grant and relies on the asset lifecycle Trash entry, which
+// rechecks the live key, owner, membership, KB scope, share and write grant
+// from the persisted document without inheriting context authority.
+func (g *rbacGuards) PersonalDocumentDeleteAdmission(param string) gin.HandlerFunc {
+	ordinary := g.KBAccessWriteFromKnowledgeIDParam(param)
+	return func(c *gin.Context) {
+		if scope, ok := types.TenantAPIKeyScopeFromContext(c.Request.Context()); ok &&
+			scope.ScopeType == types.APIKeyScopeUserMCP {
+			c.Next()
+			return
+		}
+		ordinary(c)
+	}
 }
 
 // KBAccessReadFromChunkIDParam walks chunk_id -> kb_id (using the

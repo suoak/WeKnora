@@ -61,6 +61,12 @@ type TrashCommand struct {
 	ActorID     string
 	OperationID string
 	Reason      string
+	// CredentialKeyID / CredentialScopeType bind a keyed operation to the
+	// authenticated credential that authorized it. They are server-set audit
+	// and replay evidence, never client input. Omitted when unkeyed so legacy
+	// request fingerprints stay byte-identical.
+	CredentialKeyID     uint64 `json:"credential_key_id,omitempty"`
+	CredentialScopeType string `json:"credential_scope_type,omitempty"`
 	// Cause is server-produced. HTTP lifecycle DTOs never contain this field.
 	// Non-user causes require the caller's persisted source-operation proof.
 	Cause assetlifecycle.Cause
@@ -244,6 +250,11 @@ func (s *Store) trash(
 			return err
 		}
 		if len(existing) > 0 {
+			// Same-tenant operation IDs are not enough: a replay must match the
+			// exact actor and payload. For a keyed invocation the request hash
+			// also binds the server-authenticated credential, so another key (or
+			// an unkeyed web request) with the same operation_id conflicts instead
+			// of retrieving someone else's previous result.
 			if len(existing) != len(items) {
 				return journal.ErrReplayMismatch
 			}
@@ -255,6 +266,9 @@ func (s *Store) trash(
 			}
 			records = existing
 			return nil
+		}
+		if c.CredentialKeyID != 0 && c.CredentialScopeType != "user_mcp" {
+			return errors.New("invalid trash credential binding")
 		}
 		// Serialize employee 24h admission across KBs as well as credentials.
 		// The actor row is created transactionally and retained as a lock key.

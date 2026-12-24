@@ -72,6 +72,9 @@ export function credentialToReconnectPayload(
     name: credential.name,
     client_type: credential.client_type,
     capabilities: Array.isArray(credential.capabilities) ? [...credential.capabilities] : [],
+    // Reconnect creates a new key from an existing revoked grant: keep the
+    // exact capability set instead of re-adding builtin creation defaults.
+    preserve_capabilities: true,
     tenant_scopes: cloneTenantScopes(credential.tenant_scopes),
   }
   // Explicit dynamic opt-in survives reconnect. Missing historical metadata

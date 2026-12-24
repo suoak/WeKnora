@@ -1319,6 +1319,11 @@ func (s *DataSourceService) processSyncAttempt(ctx context.Context, task *asynq.
 	// Surface the KB's multimodal/VLM state to the connector so it only extracts
 	// embedded images for OCR when the KB can actually ingest them (never persisted).
 	config.MultimodalEnabled = kb.IsMultimodalEnabled()
+	// Surface deletion-sync permission so lossy fallbacks (e.g. GitLab compare
+	// overflow full scan) are only used when the source does not promise to
+	// reconcile deletions.
+	syncDeletions := ds.SyncDeletions
+	config.SyncDeletions = &syncDeletions
 	ctx, err = s.withWikiIdentityHistory(ctx, ds, config)
 	if err != nil {
 		return s.failSyncAttempt(ctx, ds, syncLog, err, "Wiki identity history unavailable")

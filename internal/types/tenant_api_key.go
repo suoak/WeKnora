@@ -34,13 +34,16 @@ type TenantAPIKey struct {
 	// tenant infrastructure management, and history access). KB scoping
 	// (KnowledgeBaseIDs) still applies on top where a route targets knowledge
 	// bases.
-	Capabilities StringArray         `json:"capabilities" gorm:"type:jsonb;not null;default:'[]'"`
-	LastUsedAt   *time.Time          `json:"last_used_at,omitempty"`
-	ExpiresAt    *time.Time          `json:"expires_at,omitempty"`
-	RevokedAt    *time.Time          `json:"revoked_at,omitempty" gorm:"index"`
-	CreatedAt    time.Time           `json:"created_at"`
-	UpdatedAt    time.Time           `json:"updated_at"`
-	TenantScopes []APIKeyTenantScope `json:"tenant_scopes,omitempty" gorm:"foreignKey:APIKeyID"`
+	Capabilities StringArray `json:"capabilities" gorm:"type:jsonb;not null;default:'[]'"`
+	// PreserveCapabilities is a request-only create hint: when true, the
+	// supplied capabilities are persisted exactly without builtin defaults.
+	PreserveCapabilities bool                `json:"-" gorm:"-"`
+	LastUsedAt           *time.Time          `json:"last_used_at,omitempty"`
+	ExpiresAt            *time.Time          `json:"expires_at,omitempty"`
+	RevokedAt            *time.Time          `json:"revoked_at,omitempty" gorm:"index"`
+	CreatedAt            time.Time           `json:"created_at"`
+	UpdatedAt            time.Time           `json:"updated_at"`
+	TenantScopes         []APIKeyTenantScope `json:"tenant_scopes,omitempty" gorm:"foreignKey:APIKeyID"`
 }
 
 type MCPClientType string
@@ -168,6 +171,10 @@ const (
 	APIKeyCapabilityIngest APIKeyCapability = "ingest"
 	// APIKeyCapabilityAddContent permits only Personal MCP creation, never REST ingest.
 	APIKeyCapabilityAddContent APIKeyCapability = "add_content"
+	// APIKeyCapabilityDeleteContent permits only recoverable single-document
+	// deletion through the trusted Personal MCP owner credential path. It is
+	// never implied by full_access, ingest, add_content, rotation or legacy rows.
+	APIKeyCapabilityDeleteContent APIKeyCapability = "delete_content"
 	// APIKeyCapabilityManageKnowledgeBases lets a scoped key manage the full
 	// knowledge-base lifecycle: create, copy, duplicate, rename/reconfigure,
 	// and delete. For operations that target an existing KB (copy/duplicate
@@ -257,6 +264,8 @@ func NormalizeAPIKeyCapability(c APIKeyCapability) APIKeyCapability {
 		return APIKeyCapabilityReadAgents
 	case APIKeyCapabilityAddContent:
 		return APIKeyCapabilityAddContent
+	case APIKeyCapabilityDeleteContent:
+		return APIKeyCapabilityDeleteContent
 	case APIKeyCapabilityIngest:
 		return APIKeyCapabilityIngest
 	case APIKeyCapabilityManageKnowledgeBases:
@@ -328,9 +337,29 @@ func NormalizeAPIKeyCapabilities(in StringArray) StringArray {
 // WithPersonalMCPBuiltinCapabilities adds the fixed Personal MCP capabilities.
 // Call only when persisting a user_mcp key, never when authorizing a request:
 // an old stored credential must not gain permissions through a read-time default.
+// An explicit delete_content selection without add_content is preserved as a
+// delete-only grant: deletion never implies creation. All other selections keep
+// the historical retrieve + add_content persistence defaults, and no stored
+// legacy capability ever gains delete_content here.
 func WithPersonalMCPBuiltinCapabilities(in StringArray) StringArray {
-	capabilities := append(StringArray(nil), in...)
-	capabilities = append(capabilities, string(APIKeyCapabilityRetrieve), string(APIKeyCapabilityAddContent))
+	capabilities := NormalizeAPIKeyCapabilities(append(StringArray(nil), in...))
+	hasRetrieve, hasAdd, hasDelete := false, false, false
+	for _, capability := range capabilities {
+		switch APIKeyCapability(capability) {
+		case APIKeyCapabilityRetrieve:
+			hasRetrieve = true
+		case APIKeyCapabilityAddContent:
+			hasAdd = true
+		case APIKeyCapabilityDeleteContent:
+			hasDelete = true
+		}
+	}
+	if !hasRetrieve {
+		capabilities = append(capabilities, string(APIKeyCapabilityRetrieve))
+	}
+	if !hasAdd && !hasDelete {
+		capabilities = append(capabilities, string(APIKeyCapabilityAddContent))
+	}
 	return NormalizeAPIKeyCapabilities(capabilities)
 }
 

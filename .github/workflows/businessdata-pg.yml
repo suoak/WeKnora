@@ -1,0 +1,108 @@
+name: Business data PostgreSQL control plane
+
+# Dedicated Linux verification for the P0 PG control-plane slice against an
+# isolated synthetic PostgreSQL service. The database contains only synthetic
+# fixture rows created by the tests; no enterprise schema, real business data,
+# production hosts or credentials are involved. It does not change shared CI
+# guards, timeouts, dependencies or account configuration.
+
+on:
+  pull_request:
+    paths:
+      - internal/businessdata/**
+      - .github/workflows/businessdata-pg.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GO_VERSION: "1.26.11"
+  BUSINESSDATA_TEST_PG_DSN: postgres://postgres:synthetic-pg-password@127.0.0.1:5432/synthetic_business_data?sslmode=disable
+
+jobs:
+  businessdata-pg:
+    name: businessdata synthetic PostgreSQL 17 two-process slice
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-pg-password
+          POSTGRES_DB: synthetic_business_data
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d synthetic_business_data"
+          --health-interval 3s
+          --health-timeout 5s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Wait for synthetic PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres -d synthetic_business_data; then
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Run synthetic PostgreSQL control-plane tests (must not skip)
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath' 2>&1 | tee pg-test.log
+          for name in TestPG1AdmissionAndConcurrencyLimit TestPG2RevocationAndFinalizeOrdering \
+            TestPG3FinalizeAtomicityAndCommitUncertainty TestPG4LeaseEvidenceAndQuarantine \
+            TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
+            TestPG7ConfirmEvidenceKeepsQuotaUntilFinalize TestPG7ConfirmObservedAtWindow TestPG9AuditUnavailableNeverPersists \
+            TestPG6PoolSaturationAcquireBound TestPG6CleanupRetentionBoundary \
+            TestPG6LocalSlotsAndMaintenanceAcquireBound \
+            TestPG8ExecutorEndToEndSuccess TestPG8ExecutorDisabledPolicyDeniesWithoutSQL \
+            TestPG8ExecutorIsolatedPolicyGate TestPG8ExecutorRevokedGrantDenied \
+            TestPG8ExecutorTypedNilSessionNoPanicQuarantines TestPG8ExecutorTrustedNotDispatchedOpenError \
+            TestPG8ExecutorUnknownOpenQuarantines TestPG8ExecutorQueryErrorObserverPaths \
+            TestPG8ExecutorReceiptRequirement TestPG8ExecutorCommitUncertainDiscardsBytes \
+            TestPG8ExecutorFinalizePolicyFlip TestPG8ExecutorAdmissionLimitsThroughExecute \
+            TestPG8ExecutorUnsupportedReceiptRefusesBeforeSQL TestPG8ExecutorBeginBeforeParameterValidation \
+            TestPG8ExecutorObserverIdentityMismatchKeepsQuota TestPG8ExecutorFinalizeIsolatedPolicyFlip \
+            TestPG8ExecutorAuthoritativePolicyVersion \
+            TestPG8ExecutorAuthorityGates \
+            TestPGExecutorNoLocksHeldOutsideTx \
+            TestPGTwoProcessAdmissionAndCrashLease TestLitePathHasNoPGAdapters; do
+            grep -q -- "--- PASS: $name " pg-test.log
+            if grep -q -- "--- SKIP: $name " pg-test.log; then
+              echo "required test skipped: $name"
+              exit 1
+            fi
+          done
+
+      - name: Run PostgreSQL paths under race detector
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath' 2>&1 | tee pg-race-test.log
+
+      - name: Preserve synthetic PostgreSQL evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: businessdata-pg-${{ github.sha }}
+          path: |
+            pg-test.log
+            pg-race-test.log

@@ -26,6 +26,27 @@ func RequireKBWrite(ctx context.Context, kb *types.KnowledgeBase) error {
 	return nil
 }
 
+// RequireKBDeleteContentWrite consumes the explicit personal delete grant.
+// It never derives deletion from full-access, ingest, add_content or a legacy
+// credential; tenant/platform keys are rejected.
+func RequireKBDeleteContentWrite(ctx context.Context, kb *types.KnowledgeBase) error {
+	if kb == nil || kb.ID == "" || kb.TenantID == 0 {
+		return ErrNotFound
+	}
+	if kb.PrivateOwnerID != "" && kb.PrivateOwnerID != types.CallerFromContext(ctx).UserID {
+		return ErrForbidden
+	}
+	scope, ok := types.TenantAPIKeyScopeFromContext(ctx)
+	if !ok || scope.FullAccess || scope.ScopeType != types.APIKeyScopeUserMCP || scope.KeyID == 0 ||
+		!scope.HasCapability(types.APIKeyCapabilityDeleteContent) {
+		return ErrForbidden
+	}
+	if !HasKBGrant(ctx, kb.ID, kb.TenantID, types.OrgRoleEditor) {
+		return ErrForbidden
+	}
+	return nil
+}
+
 // WithKBTaskWrite is for trusted workers continuing an admitted operation.
 // The worker supplies a server-loaded KB and verifies its child-resource
 // bindings before any side effects. It grants only this KB, preserves the
