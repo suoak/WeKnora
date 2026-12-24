@@ -227,7 +227,7 @@ func TestBusinessDataAssemblyIdentityShape(t *testing.T) {
 // Personal enabled but business not configured: a recognized authenticated
 // business call is durably denied before any parameter/origin handling and
 // creates no lease/outbox.
-func TestBusinessDataServiceDefaultOffAuditsDeniedAttempt(t *testing.T) {
+func TestPG8ExecutorAssemblyDefaultOffAuditsDeniedAttempt(t *testing.T) {
 	f := newPGFixture(t)
 	identityProvider := &assemblyFakeIdentity{identity: assemblyIdentityFor(t, f)}
 	identity, err := identityProvider.ResolvePersonalIdentity(context.Background(), "opaque")
@@ -281,7 +281,7 @@ func TestBusinessDataServiceDefaultOffAuditsDeniedAttempt(t *testing.T) {
 // SOURCE_UNAVAILABLE, audits source_error and never opens MySQL or creates a
 // lease (the same default-off wiring pattern proved by the reviewed combined
 // E2E fixture, now via the service boundary).
-func TestBusinessDataServiceConfiguredWithoutExecutorFailsClosed(t *testing.T) {
+func TestPG8ExecutorAssemblyConfiguredWithoutExecutor(t *testing.T) {
 	f := newPGFixture(t)
 	identity := assemblyIdentityFor(t, f)
 	exec := &PGExecutor{Control: f.control}
@@ -319,7 +319,7 @@ func TestBusinessDataServiceConfiguredWithoutExecutorFailsClosed(t *testing.T) {
 
 // Origin and isolated gates are applied locally but still produce an audited
 // terminal denial; no SQL is sent and no lease is created.
-func TestBusinessDataServiceOriginAndIsolatedDeniedAudited(t *testing.T) {
+func TestPG8ExecutorAssemblyOriginAndIsolatedDenied(t *testing.T) {
 	cases := []struct {
 		name     string
 		origin   []string
@@ -376,7 +376,7 @@ func TestBusinessDataServiceOriginAndIsolatedDeniedAudited(t *testing.T) {
 
 // Metadata tools are recognized but have no reviewed PG metadata-lease path;
 // the service must audit an unsupported denial rather than guess a path.
-func TestBusinessDataServiceMetaToolsAuditedUnsupported(t *testing.T) {
+func TestPG8ExecutorAssemblyMetaToolsUnsupported(t *testing.T) {
 	for _, tool := range []ToolName{ToolListDataTables, ToolGetTableSchema} {
 		t.Run(string(tool), func(t *testing.T) {
 			f := newPGFixture(t)
@@ -412,7 +412,7 @@ func TestBusinessDataServiceMetaToolsAuditedUnsupported(t *testing.T) {
 // use a business grant: the service boundary never derives business access
 // from capabilities, scope mode or identity_only, and rejects a grant whose
 // user differs from the verified key owner.
-func TestBusinessDataServiceIdentityDoesNotGrantBusinessAccess(t *testing.T) {
+func TestPG8ExecutorAssemblyIdentityGrantBoundary(t *testing.T) {
 	f := newPGFixture(t)
 	identity := assemblyIdentityFor(t, f)
 	// Identity with empty capabilities and empty tenant scopes is valid.
