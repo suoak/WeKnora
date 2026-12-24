@@ -1363,18 +1363,7 @@ export function useChatStreamHandler(options: UseChatStreamHandlerOptions) {
         if (item.request_id === data.id) return true
         return item.id === data.id
       })
-      if (stoppedMessage) {
-        const stopFailure = (data.data as ChatMessage | undefined)?.failure as ChatMessage | undefined
-        const stopTerminal =
-          stoppedMessage.execution_terminal && typeof stoppedMessage.execution_terminal === 'object'
-            ? (stoppedMessage.execution_terminal as ChatMessage)
-            : stopFailure && typeof stopFailure === 'object'
-              ? stopFailure
-              : defaultStopFailureTerminal()
-        stoppedMessage.execution_terminal = stopTerminal
-        stoppedMessage.failure = true
-        stoppedMessage.is_completed = true
-      }
+      if (stoppedMessage) stoppedMessage.is_completed = true
       loading.value = false
       isReplying.value = false
       fullContent.value = ''
