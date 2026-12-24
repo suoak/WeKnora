@@ -382,21 +382,43 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 	}
 	// Arm the positive server timeout and read it back, then re-read the
 	// real current clock: remaining must still be >=200ms and the armed
-	// millisecond value must not exceed the remaining budget. Slow
-	// ArmTimeout/readback paths trigger a bounded conservative re-arm; if
-	// the clock keeps moving ahead of the armed value we refuse rather than
-	// dispatch with a stale timeout.
+	// millisecond value must not exceed the remaining budget. Conservative
+	// effective budget: reserve a bounded dispatch allowance out of
+	// MAX_EXECUTION_TIME so the final blocking ticket revalidation RTT can
+	// complete while the armed value remains <= the remaining attempt budget.
+	// Re-arms only tighten (never widen) the armed millisecond value; a
+	// blocking revalidation that costs more than the reserve raises the
+	// reserve by the observed overshoot and re-arms, and after three passes
+	// the executor still refuses with zero SQL and an intact 200ms window.
+	const dispatchReserveMS = 50
+	minStartMS := int(MinRemainingToStart / time.Millisecond)
+	reserveMS := dispatchReserveMS
 	armedMS := 0
 	for attempt := 0; attempt < 3; attempt++ {
 		remainingMS, err := budget.ServerTimeoutMillis(x.now())
 		if err != nil || remainingMS < 1 {
 			return fenceAndTerminate(CodeTimedOut)
 		}
-		if err := sess.ArmTimeout(attemptCtx, remainingMS); err != nil {
+		// The effective server budget is remaining minus the reserved
+		// dispatch allowance. When little budget is left, the reserve is
+		// capped so the effective timeout never falls below the 200ms start
+		// floor and the armed value still never exceeds remaining.
+		appliedReserveMS := reserveMS
+		if maxReserve := remainingMS - minStartMS; appliedReserveMS > maxReserve {
+			appliedReserveMS = maxReserve
+		}
+		effectiveMS := remainingMS - appliedReserveMS
+		if effectiveMS < 1 {
+			effectiveMS = 1
+		}
+		if armedMS > 0 && effectiveMS > armedMS {
+			effectiveMS = armedMS
+		}
+		if err := sess.ArmTimeout(attemptCtx, effectiveMS); err != nil {
 			code := classifyRuntimeError(attemptCtx, budget, x.now(), err)
 			return fenceAndTerminate(code)
 		}
-		armedMS = remainingMS
+		armedMS = effectiveMS
 		// Ticket revalidation is a blocking trusted port; the budget and
 		// 200ms dispatch threshold are re-checked against the real clock
 		// after it returns, immediately before the actual SELECT dispatch.
@@ -407,12 +429,19 @@ func (x *Executor) Execute(ctx context.Context, req ExecuteRequest) (*ExecutionR
 		if err != nil || afterMS < 1 {
 			return fenceAndTerminate(CodeTimedOut)
 		}
-		if afterMS >= armedMS {
+		// Safe when the blocking ticket revalidation cost no more than the
+		// applied reserve: afterMS remains >= armedMS. A costly check raises
+		// the reserve by the observed overshoot and re-arms (never widening
+		// the armed value); there is no zero-elapsed-time requirement because
+		// a real clock always advances.
+		elapsedMS := remainingMS - afterMS
+		if elapsedMS <= appliedReserveMS {
 			break
 		}
 		if attempt == 2 {
 			return fenceAndTerminate(CodeTimedOut)
 		}
+		reserveMS = elapsedMS + 1
 	}
 	if armedMS <= 0 {
 		return fenceAndTerminate(CodeTimedOut)
