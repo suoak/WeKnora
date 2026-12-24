@@ -107,6 +107,15 @@ func ActivateWikiSourceRecovery(
 	if latest > 0 && latest != plan.Attempt {
 		return ctx, ErrWikiMCPInputsChanged
 	}
+	if plan.BoundedSource != nil {
+		if plan.BoundedSource.SourceAttempts[source] != plan.Attempt || latest != plan.Attempt {
+			return ctx, ErrWikiMCPInputsChanged
+		}
+		attempt, fence, err := wikiBoundedAttemptFence(r.db.WithContext(ctx), proof.Tenant, proof.KB, source)
+		if err != nil || attempt != plan.Attempt || fence != plan.BoundedSource.SourceSpanFence[source] {
+			return ctx, ErrWikiMCPInputsChanged
+		}
+	}
 	if plan.PageRefresh != nil {
 		if !identity.DerivedRefreshOnly || plan.MaxModelCalls != 1 {
 			return ctx, ErrWikiCheckpointConflict

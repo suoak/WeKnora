@@ -105,6 +105,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 					IsEnabled:   true,
 					IndexStatus: "ready",
 				}).Error)
+				seedBoundedPipelineSpans(t, db, id, 1)
 			}
 			for _, id := range []string{first, second, outside} {
 				addTarget(id)
@@ -643,7 +644,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 			// Revoke authority AFTER a real CLI apply. No mutation may reach a
 			// model or claim another source, even with a real persisted plan ID.
 			for _, race := range []string{
-				"source", "epoch", "claim", "op", "block", "unknown", "unknown-reduce",
+				"source", "epoch", "span-only", "claim", "op", "block", "unknown", "unknown-reduce",
 				"inflight", "before-http-crash", "retired-finalize", "hold",
 			} {
 				negative := uuid.NewString()
@@ -731,6 +732,15 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 							Update("updated_at", time.Now().Add(time.Second)).
 							Error,
 					)
+				case "span-only":
+					// Change only the co-source processing span tree; no knowledge
+					// or chunk row (and therefore no source version/epoch) changes.
+					require.NoError(t, db.Model(&types.KnowledgeProcessingSpan{}).
+						Where("knowledge_id=? AND attempt=1 AND span_id='image0'", negative).
+						Updates(map[string]any{
+							"status": types.SpanStatusFailed,
+							"output": `{"outcome":"partial_failure","ocr_status":"failed"}`,
+						}).Error)
 				case "claim":
 					require.NoError(
 						t,

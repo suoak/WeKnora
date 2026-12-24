@@ -193,6 +193,13 @@ func validateWikiBoundedSource(ctx context.Context, tx *gorm.DB) error {
 		a.SourceEpochs[g.Source] != a.SourceEpoch {
 		return ErrWikiCheckpointConflict
 	}
+	if len(a.SourceAttempts) != len(a.SourceVersions) || len(a.SourceSpanFence) != len(a.SourceVersions) {
+		return ErrWikiCheckpointConflict
+	}
+	sourceAttempt, ok := a.SourceAttempts[g.Source]
+	if !ok || (sourceAttempt != 0 && sourceAttempt != plan.Attempt) {
+		return ErrWikiCheckpointConflict
+	}
 	ids := map[string]bool{}
 	for id := range a.SourceVersions {
 		ids[id] = true
@@ -207,6 +214,13 @@ func validateWikiBoundedSource(ctx context.Context, tx *gorm.DB) error {
 			return err
 		}
 		if proof.Tenant != g.Tenant || proof.Sources[id] != version || epoch != a.SourceEpochs[id] {
+			return ErrWikiMCPInputsChanged
+		}
+		attempt, spanFence, err := wikiBoundedAttemptFence(tx, g.Tenant, g.KB, id)
+		if err != nil {
+			return err
+		}
+		if a.SourceAttempts[id] != attempt || a.SourceSpanFence[id] != spanFence {
 			return ErrWikiMCPInputsChanged
 		}
 	}
