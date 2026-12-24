@@ -166,6 +166,9 @@ func (h *Handler) ContinueStream(c *gin.Context) {
 		if !h.emitScopedStreamEvent(ctx, c, evt, message.RequestID, resourceRewriter, scoped, sessionID, messageID) {
 			return
 		}
+		if evt.Type == "stop" {
+			return
+		}
 	}
 
 	// If stream is already completed, send final event and return
@@ -209,6 +212,9 @@ func (h *Handler) ContinueStream(c *gin.Context) {
 
 				if !h.emitScopedStreamEvent(ctx, c, evt, message.RequestID,
 					resourceRewriter, scoped, sessionID, messageID) {
+					return
+				}
+				if evt.Type == "stop" {
 					return
 				}
 			}
@@ -323,18 +329,20 @@ func (h *Handler) StopSession(c *gin.Context) {
 		}
 	}
 
-	// Write stop event to StreamManager for distributed support
+	// Write stop event to StreamManager for distributed support. The safe
+	// cancellation terminal travels with the event so both live SSE and
+	// continue-stream replay carry explicit stop metadata.
 	stopEvent := interfaces.StreamEvent{
 		ID:        fmt.Sprintf("stop-%d", time.Now().UnixNano()),
 		Type:      types.ResponseType(event.EventStop),
 		Content:   "",
 		Done:      true,
 		Timestamp: time.Now(),
-		Data: map[string]interface{}{
+		Data: safeStopStreamData(map[string]interface{}{
 			"session_id": sessionID,
 			"message_id": assistantMessageID,
 			"reason":     "user_requested",
-		},
+		}),
 	}
 
 	if err := h.streamManager.AppendEvent(ctx, sessionID, assistantMessageID, stopEvent); err != nil {
@@ -430,12 +438,15 @@ func (h *Handler) handleAgentEventsForSSE(
 						return
 					}
 
-					// Send stop notification to frontend
+					// Send stop notification to frontend. A stopped turn is not
+					// a successful finish; carry the safe cancellation terminal
+					// so clients never render a success marker for it.
 					writeStreamResponse(c, &types.StreamResponse{
 						ID:           requestID,
 						ResponseType: "stop",
 						Content:      "Generation stopped by user",
 						Done:         true,
+						Data:         safeStopStreamData(evt.Data),
 					})
 					return
 				}

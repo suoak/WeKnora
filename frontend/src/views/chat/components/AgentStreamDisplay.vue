@@ -1,6 +1,16 @@
 <template>
   <div ref="rootElement" class="agent-stream-display" :class="{ 'is-embedded': embeddedMode, 'is-rag-mode': ragMode, 'is-steer-prefix': session?.steerForked }">
 
+    <!-- Execution terminal: a failed turn must never look like a successful answer. -->
+    <div v-if="failureTerminal" class="execution-failure-note" role="alert">
+      <t-icon class="execution-failure-icon" name="error-circle" />
+      <div class="execution-failure-copy">
+        <span class="execution-failure-title">{{ t('chat.executionFailed') }}</span>
+        <span v-if="failureTerminal" class="execution-failure-detail">{{ t('chat.executionFailedUnverified') }}</span>
+        <span v-if="failureUsageUnknown" class="execution-failure-detail">{{ t('chat.executionFailedUsageUnknown') }}</span>
+      </div>
+    </div>
+
     <!-- Collapsed intermediate steps (tree root) -->
     <div v-if="shouldShowCollapsedSteps" class="tree-container">
       <div class="tool-event">
@@ -236,7 +246,7 @@
             </div>
           </div>
         </template>
-        <div v-if="isConversationDone" class="tree-child tree-child-last agent-step-done">
+        <div v-if="isConversationDone && !failureTerminal" class="tree-child tree-child-last agent-step-done">
           <div class="tree-branch"></div>
           <div class="tree-child-content">
             <div class="action-card">
@@ -1590,6 +1600,18 @@ watch(eventStream, (stream) => {
 // A steer boundary stops local animation without completing or folding the task.
 const isConversationDone = computed(() => isAssistantTurnComplete(props.session));
 const isSegmentDone = computed(() => Boolean(props.session?.steerForked) || isConversationDone.value);
+const failureTerminal = computed(() => {
+  const fromSession = props.session && props.session.execution_terminal
+  if (fromSession && typeof fromSession === 'object') return fromSession
+  const event = eventStream.value.find((e) => e && e.type === 'failure' && e.terminal)
+  return event && event.terminal && typeof event.terminal === 'object' ? event.terminal : null
+})
+const failureUsageUnknown = computed(() => {
+  const terminal = failureTerminal.value
+  if (!terminal) return false
+  if (terminal.usage_complete === true || terminal.usage) return false
+  return true
+})
 
 const streamingMermaidSvgCache = ref<string[]>([]);
 let streamingMermaidRenderTask: Promise<void> | null = null;
@@ -2069,6 +2091,9 @@ const intermediateEvents = computed(() => {
   const hidden = hiddenThinkingEventIds.value;
   return result.filter((e: any) => {
     if (e.type === 'answer' || e.type === 'agent_complete') return false;
+    // The failure terminal owns its own alert card above; stop is only a local
+    // lifecycle marker restored from history, not a renderable timeline node.
+    if (e.type === 'failure' || e.type === 'stop') return false;
     // Mid-run injected user messages render as normal user bubbles in the
     // message list, not inside the steps tree — the tree template has no
     // branch for this type and would otherwise emit an empty node.
@@ -2094,7 +2119,7 @@ const displayEvents = computed(() => {
     // Injected user messages render as normal user bubbles in the message
     // list — never inside the agent timeline (the template has no branch for
     // the type and would render an empty card).
-    (e: any) => e.type !== 'user_message_injected',
+    (e: any) => e.type !== 'user_message_injected' && e.type !== 'failure' && e.type !== 'stop',
   );
 
   // Quick-answer RAG: pipeline steps (including attachment prep) live in
@@ -3156,6 +3181,40 @@ const handleAddToKnowledge = (answerEvent: any) => {
 @import '../../../components/css/chat-timeline-loading.less';
 
 .agent-stream-display {
+  .execution-failure-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--td-error-color) 35%, transparent);
+    border-radius: var(--app-radius-md, 6px);
+    background: color-mix(in srgb, var(--td-error-color) 6%, transparent);
+    color: var(--td-error-color);
+    font-size: var(--app-text-base);
+    line-height: 1.5;
+  }
+
+  .execution-failure-icon {
+    flex: none;
+    margin-top: 2px;
+  }
+
+  .execution-failure-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .execution-failure-title {
+    font-weight: 600;
+  }
+
+  .execution-failure-detail {
+    color: var(--td-text-color-secondary);
+    font-size: var(--app-text-md);
+  }
+
   display: flex;
   flex-direction: column;
   gap: 0;

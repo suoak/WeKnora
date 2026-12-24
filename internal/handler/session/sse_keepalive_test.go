@@ -2,12 +2,17 @@ package session
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
 )
@@ -69,4 +74,35 @@ func TestSSEKeepAliveStopsOnDisconnectAndWriteFailure(t *testing.T) {
 		require.False(t, keepAlive.pulse(c, start.Add(15*time.Second)))
 		require.Empty(t, recorder.Body.String())
 	}
+}
+
+// The keepalive comment bytes and a normal event frame are shared with the
+// frontend real-parser regression via a checked-in fixture. This test binds
+// that fixture to the actual handler writer so the JS test cannot drift onto
+// a hand-written producer string.
+func TestSSEKeepAliveWireFixtureMatchesProductionBytes(t *testing.T) {
+	c, recorder, keepAlive, start := keepAliveFixture(t)
+	require.True(t, keepAlive.pulse(c, start.Add(15*time.Second)))
+
+	frameRecorder := httptest.NewRecorder()
+	frameCtx, _ := gin.CreateTestContext(frameRecorder)
+	frameCtx.Request = httptest.NewRequest(http.MethodGet, "/", nil)
+	setSSEHeaders(frameCtx)
+	require.True(t, writeStreamResponse(frameCtx, &types.StreamResponse{
+		ID: "request", ResponseType: types.ResponseTypeThinking, Content: "x", Done: false,
+	}))
+
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "testdata", "w1-sse-keepalive.json"))
+	require.NoError(t, err)
+	var fixture struct {
+		KeepAlive     string `json:"keepalive"`
+		ThinkingFrame string `json:"thinking_frame"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &fixture))
+	require.Equal(t, fixture.KeepAlive, recorder.Body.String(),
+		"fixture keepalive bytes must equal the handler keepalive writer output")
+	require.Equal(t, fixture.ThinkingFrame, frameRecorder.Body.String(),
+		"fixture event frame must equal the production SSE writer output")
+	require.Equal(t, ": keep-alive\n\n", fixture.KeepAlive)
+	require.True(t, strings.HasPrefix(fixture.ThinkingFrame, "event:message\ndata:"))
 }

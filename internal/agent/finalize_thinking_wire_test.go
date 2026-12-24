@@ -208,6 +208,7 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			e.config.Thinking = tc.thinking
 			e.config.ReasoningEffort = tc.effort
 			done, settlements, settledUsage := 0, 0, 0
+			var settledFailure *types.MessageExecutionTerminal
 			var emitted string
 			e.eventBus.On(event.EventAgentFinalAnswer, func(_ context.Context, evt event.Event) error {
 				d := evt.Data.(event.AgentFinalAnswerData)
@@ -222,7 +223,9 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 			})
 			e.eventBus.On(event.EventAgentComplete, func(_ context.Context, evt event.Event) error {
 				settlements++
-				settledUsage = evt.Data.(event.AgentCompleteData).Usage.(*types.TokenUsage).TotalTokens
+				complete := evt.Data.(event.AgentCompleteData)
+				settledUsage = complete.Usage.(*types.TokenUsage).TotalTokens
+				settledFailure = complete.Failure
 				return nil
 			})
 			s, err := e.executeLoop(parent,
@@ -237,11 +240,18 @@ func TestFinalSynthesisThinkingWireContract(t *testing.T) {
 				require.False(t, s.IsComplete)
 				require.Empty(t, s.FinalAnswer)
 				require.Zero(t, done)
+				require.NotNil(t, settledFailure, "parent cancellation carries safe failure terminal")
+				require.Equal(t, "cancelled", settledFailure.Code)
+				require.Equal(t, "parent_cancelled", settledFailure.StopReason)
+				require.Equal(t, "parent", settledFailure.DeadlineOrigin)
+				require.NotNil(t, settledFailure.Usage)
+				require.Equal(t, 17, settledFailure.Usage.TotalTokens)
 			} else {
 				require.NoError(t, err)
 				require.True(t, s.IsComplete)
 				require.Equal(t, "verified answer", s.FinalAnswer)
 				require.Equal(t, 1, done)
+				require.Nil(t, settledFailure, "successful completion never carries a failure terminal")
 			}
 			require.EqualValues(t, 1, observer.calls.Load(), "one physical forced-synthesis call")
 			require.Equal(t, 1, settlements)

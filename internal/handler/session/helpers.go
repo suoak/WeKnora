@@ -198,6 +198,12 @@ func buildStreamResponse(evt interfaces.StreamEvent, requestID string) *types.St
 		Usage:        evt.Usage,
 	}
 
+	// A stop frame always carries the safe cancellation terminal so clients
+	// never present a user-stopped turn as a successful finish.
+	if evt.Type == "stop" {
+		response.Data = safeStopStreamData(evt.Data)
+	}
+
 	// Extract session_id and assistant_message_id for agent_query events
 	if evt.Type == types.ResponseTypeAgentQuery {
 		if sid, ok := evt.Data["session_id"].(string); ok {

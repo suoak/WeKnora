@@ -165,6 +165,15 @@ func (u *TokenUsage) Scan(value interface{}) error {
 	return json.Unmarshal(b, u)
 }
 
+// CloneUsage returns a detached copy of reported usage, or nil when absent.
+func CloneUsage(in *TokenUsage) *TokenUsage {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	return &out
+}
+
 // LLMToolCall represents a function/tool call from the LLM
 type LLMToolCall struct {
 	ID               string           `json:"id"`

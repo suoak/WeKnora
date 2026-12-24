@@ -109,3 +109,42 @@ jobs:
 
       - name: Test embed and MCP proxy routes
         run: python3 scripts/test_embed_nginx.py weknora-ui:ci
+
+
+  failure-terminal-ui:
+    name: W1 failure terminal UI reload and SSE contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+      - name: Run W1 failure terminal history reload and SSE behavior tests
+        working-directory: frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../evidence
+          node --import tsx --test --test-reporter tap \
+            src/composables/useChatStreamHandler.integration.test.ts \
+            src/views/chat/components/AgentStreamDisplay.style.test.mjs \
+            > ../evidence/ui-failure-terminal.tap 2>&1
+          tail -20 ../evidence/ui-failure-terminal.tap
+          python3 - <<'PY'
+          from pathlib import Path
+          text = Path('../evidence/ui-failure-terminal.tap').read_text(errors='replace')
+          assert '# fail 0' in text, 'UI failure terminal tests reported failures'
+          assert '# pass ' in text and '# pass 0' not in text, 'no passing UI tests recorded'
+          assert '# skipped 0' in text, 'UI failure terminal tests must not skip'
+          PY
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: w1-failure-terminal-ui-${{ github.sha }}
+          path: evidence/

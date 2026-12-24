@@ -66,6 +66,9 @@ type AgentStreamHandler struct {
 	finalAnswer     string
 	answerSegments  []*answerSegment     // Per-answer-event-ID accumulation, so superseded preambles can be dropped
 	eventStartTimes map[string]time.Time // Track start time for duration calculation
+	failureTerminal *types.MessageExecutionTerminal
+	errorEmitted    bool
+	streamContext   *sseStreamContext
 	mu              sync.Mutex
 }
 
@@ -530,8 +533,12 @@ func (h *AgentStreamHandler) handleFinalAnswer(ctx context.Context, evt event.Ev
 	}
 
 	h.mu.Lock()
-
-	// Track start time on first chunk
+	if h.failureTerminal != nil || h.errorEmitted {
+		// Once the turn failed, late answer chunks must not populate content
+		// or turn a partial stream into the final answer.
+		h.mu.Unlock()
+		return nil
+	}
 	if _, exists := h.eventStartTimes[evt.ID]; !exists {
 		h.eventStartTimes[evt.ID] = time.Now()
 	}
@@ -638,6 +645,40 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 		"stage": data.Stage,
 		"error": data.Error,
 	}
+	if data.StopReason != "" {
+		metadata["stop_reason"] = data.StopReason
+	}
+	if data.DeadlineOrigin != "" {
+		metadata["deadline_origin"] = data.DeadlineOrigin
+	}
+
+	// A late error must never clear an already verified successful answer or
+	// replace its terminal with a failure projection.
+	h.mu.Lock()
+	if h.assistantMessage != nil && h.assistantMessage.IsCompleted &&
+		h.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified {
+		h.mu.Unlock()
+		return nil
+	}
+
+	// Record safe failure metadata for the single terminal write and ignore
+	// duplicate error emissions from engine/service layers.
+	duplicate := h.errorEmitted && h.failureTerminal != nil
+	if !duplicate {
+		h.errorEmitted = true
+		code := safeExecutionErrorCode(data.ErrorCode)
+		h.failureTerminal = types.NormalizeMessageExecutionTerminal(&types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: code,
+			Stage: data.Stage, StopReason: data.StopReason, DeadlineOrigin: data.DeadlineOrigin,
+		})
+	}
+	h.mu.Unlock()
+	if duplicate {
+		return nil
+	}
+	if s := h.streamContext; s != nil {
+		s.setFailureTerminal(h.failureTerminal)
+	}
 
 	// Append error event to stream
 	if err := h.streamManager.AppendEvent(h.ctx, h.sessionID, h.assistantMessageID, interfaces.StreamEvent{
@@ -724,9 +765,28 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		// h.assistantMessage.Content = data.FinalAnswer
 		h.assistantMessage.IsCompleted = true
 		h.assistantMessage.AgentDurationMs = data.TotalDurationMs
+		failed := data.Failure != nil
+		if failed {
+			terminal := types.CloneMessageExecutionTerminal(data.Failure)
+			h.assistantMessage.ExecutionContext.ExecutionTerminal = terminal
+		} else if h.failureTerminal != nil && !h.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified {
+			// The engine already emitted the failure; retain the safe terminal
+			// instead of showing a successful completion for a failed turn.
+			failed = true
+			terminal := types.CloneMessageExecutionTerminal(h.failureTerminal)
+			h.assistantMessage.ExecutionContext.ExecutionTerminal = terminal
+		}
+		if h.failureTerminal == nil && h.assistantMessage.ExecutionContext.ExecutionTerminal != nil {
+			h.failureTerminal = types.CloneMessageExecutionTerminal(
+				h.assistantMessage.ExecutionContext.ExecutionTerminal)
+		}
+		if h.streamContext != nil && h.failureTerminal != nil {
+			h.streamContext.setFailureTerminal(h.failureTerminal)
+		}
 
-		// Update knowledge references if provided
-		if len(data.KnowledgeRefs) > 0 {
+		// Update knowledge references if provided. A failed terminal never
+		// carries answer content or source references.
+		if !failed && len(data.KnowledgeRefs) > 0 {
 			knowledgeRefs := make([]*types.SearchResult, 0, len(data.KnowledgeRefs))
 			for _, ref := range data.KnowledgeRefs {
 				if sr, ok := ref.(*types.SearchResult); ok {
@@ -736,7 +796,9 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 			h.assistantMessage.KnowledgeReferences = knowledgeRefs
 		}
 
-		h.assistantMessage.Content += data.FinalAnswer
+		if !failed {
+			h.assistantMessage.Content += data.FinalAnswer
+		}
 
 		// Update agent steps if provided
 		if data.AgentSteps != nil {
@@ -851,7 +913,9 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 	// Fallback: if no answer events were streamed but we have a final answer,
 	// emit it as answer events so the frontend can render it properly.
 	// This guards against edge cases where the LLM stops without calling final_answer.
-	if h.finalAnswer == "" && data.FinalAnswer != "" {
+	if data.Failure == nil && h.failureTerminal == nil &&
+		!h.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified &&
+		h.finalAnswer == "" && data.FinalAnswer != "" {
 		logger.GetLogger(h.ctx).Warnf(
 			"No answer events were streamed, emitting fallback answer (len=%d). "+
 				"This typically happens when: (1) model stopped naturally and content was sent as thought events, "+
@@ -911,6 +975,11 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 	if turnUsage != nil {
 		completeData["usage"] = turnUsage
 	}
+	if data.Failure != nil {
+		completeData["failure"] = types.CloneMessageExecutionTerminal(data.Failure)
+	} else if terminal := h.failureTerminalForComplete(); terminal != nil {
+		completeData["failure"] = terminal
+	}
 	h.completionEvent = &interfaces.StreamEvent{
 		ID:        evt.ID,
 		Type:      types.ResponseTypeComplete,
@@ -922,6 +991,31 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 	}
 
 	return nil
+}
+
+// failureTerminalForComplete returns the locked handler's safe failure terminal.
+// Callers must hold h.mu.
+func (h *AgentStreamHandler) failureTerminalForComplete() *types.MessageExecutionTerminal {
+	if h == nil {
+		return nil
+	}
+	if h.failureTerminal != nil {
+		return types.CloneMessageExecutionTerminal(h.failureTerminal)
+	}
+	if h.assistantMessage != nil && h.assistantMessage.ExecutionContext.ExecutionTerminal != nil {
+		return types.CloneMessageExecutionTerminal(h.assistantMessage.ExecutionContext.ExecutionTerminal)
+	}
+	return nil
+}
+
+func safeExecutionErrorCode(code string) string {
+	switch code {
+	case "deadline_exceeded", "cancelled", "access_denied", "execution_error",
+		"persistence_error", "synthesis_failed", "unknown":
+		return code
+	default:
+		return "execution_error"
+	}
 }
 
 // publishCompletion is called only after UpdateMessage succeeds. Keep it

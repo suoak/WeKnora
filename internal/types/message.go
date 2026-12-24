@@ -420,6 +420,9 @@ type Message struct {
 	// ExecutionContext stores the non-secret per-turn scope required to safely
 	// generate contextual follow-up questions after the main stream completes.
 	ExecutionContext MessageExecutionContext `json:"-" gorm:"type:jsonb;column:execution_context"`
+	// ExecutionTerminal projects safe terminal failure metadata for history reads.
+	// It is a presentation projection of ExecutionContext, never stored directly.
+	ExecutionTerminal *MessageExecutionTerminal `json:"execution_terminal,omitempty" gorm:"-"`
 	// KnowledgeScopeBound directs Web clients to message-bound source routes.
 	// It is projected from server execution metadata and conveys no permission.
 	KnowledgeScopeBound bool `json:"knowledge_scope_bound,omitempty" gorm:"-"`
@@ -494,6 +497,125 @@ type MessageExecutionContext struct {
 	// completed, including a proven empty set. It is false when the message is
 	// legacy, interrupted, or proof was unavailable/errored; clients never set it.
 	KnowledgeEvidenceVerified bool `json:"knowledge_evidence_verified,omitempty"`
+	// ExecutionTerminal is the server-owned safe terminal metadata for an
+	// unsuccessful agent execution. It distinguishes execution failure from a
+	// successful answer and never carries prompt, answer or source bodies.
+	ExecutionTerminal *MessageExecutionTerminal `json:"execution_terminal,omitempty"`
+}
+
+// MessageExecutionTerminal is the safe, fixed-schema terminal summary of an
+// unsuccessful execution. All enum fields are whitelisted; raw provider errors
+// and source-derived content must never be placed here.
+type MessageExecutionTerminal struct {
+	State          string      `json:"state"`
+	Code           string      `json:"code"`
+	Stage          string      `json:"stage,omitempty"`
+	StopReason     string      `json:"stop_reason,omitempty"`
+	DeadlineOrigin string      `json:"deadline_origin,omitempty"`
+	DurationMs     int64       `json:"duration_ms,omitempty"`
+	TotalSteps     int         `json:"total_steps"`
+	ToolCalls      int         `json:"tool_calls"`
+	UsageComplete  bool        `json:"usage_complete"`
+	Usage          *TokenUsage `json:"usage,omitempty"`
+	RequestID      string      `json:"request_id,omitempty"`
+}
+
+// MessageExecutionTerminalStateFailed labels an unsuccessful terminal.
+const MessageExecutionTerminalStateFailed = "failed"
+
+func allowedTerminalValue(value string, allowed map[string]bool, fallback string) string {
+	if allowed[value] {
+		return value
+	}
+	return fallback
+}
+
+var (
+	allowedExecutionCodes = map[string]bool{
+		"deadline_exceeded": true, "cancelled": true, "access_denied": true,
+		"execution_error": true, "persistence_error": true, "synthesis_failed": true,
+		"unknown": true,
+	}
+	allowedExecutionStages = map[string]bool{
+		"agent_execution": true, "final_answer": true, "message_persistence": true,
+		"knowledge_qa": true, "agent_qa": true, "unknown": true,
+	}
+	allowedStopReasons = map[string]bool{
+		"no_progress": true, "call_limit": true, "retrieval_deadline": true,
+		"overall_deadline": true, "max_iterations": true, "access_denied": true,
+		"parent_cancelled": true, "synthesis_failed": true, "unknown": true,
+	}
+	allowedDeadlineOrigins = map[string]bool{
+		"retrieval_child": true, "retrieval_overall": true, "synthesis": true,
+		"parent": true, "none": true, "unknown": true,
+	}
+)
+
+// NormalizeMessageExecutionTerminal returns a detached copy with only safe
+// whitelisted values, non-negative counters and sanitized usage. Unknown enum
+// values collapse to a safe marker instead of echoing raw text.
+func NormalizeMessageExecutionTerminal(in *MessageExecutionTerminal) *MessageExecutionTerminal {
+	if in == nil {
+		return nil
+	}
+	out := *in
+	out.State = MessageExecutionTerminalStateFailed
+	out.Code = allowedTerminalValue(in.Code, allowedExecutionCodes, "unknown")
+	out.Stage = allowedTerminalValue(in.Stage, allowedExecutionStages, "unknown")
+	out.StopReason = allowedTerminalValue(in.StopReason, allowedStopReasons, "")
+	out.DeadlineOrigin = allowedTerminalValue(in.DeadlineOrigin, allowedDeadlineOrigins, "none")
+	if out.DurationMs < 0 {
+		out.DurationMs = 0
+	}
+	if out.TotalSteps < 0 {
+		out.TotalSteps = 0
+	}
+	if out.ToolCalls < 0 {
+		out.ToolCalls = 0
+	}
+	out.Usage = NormalizeTerminalUsage(in.Usage)
+	out.UsageComplete = out.Usage != nil
+	return &out
+}
+
+// NormalizeTerminalUsage keeps only real reported token counters. Unknown or
+// unreported usage becomes nil rather than a synthetic zero.
+func NormalizeTerminalUsage(in *TokenUsage) *TokenUsage {
+	if in == nil || (in.TotalTokens <= 0 && in.PromptTokens+in.CompletionTokens <= 0) {
+		return nil
+	}
+	out := *in
+	clamp := func(v int) int {
+		if v < 0 {
+			return 0
+		}
+		return v
+	}
+	out.PromptTokens = clamp(out.PromptTokens)
+	out.CompletionTokens = clamp(out.CompletionTokens)
+	out.TotalTokens = clamp(out.TotalTokens)
+	if out.TotalTokens == 0 {
+		out.TotalTokens = out.PromptTokens + out.CompletionTokens
+	}
+	return &out
+}
+
+// ProjectExecutionTerminal projects safe failure terminal metadata into the
+// JSON-safe presentation field and fixes a nil usage from the persisted
+// terminal. The source of truth remains ExecutionContext.ExecutionTerminal.
+func (m *Message) ProjectExecutionTerminal() {
+	if m == nil {
+		return
+	}
+	m.ExecutionTerminal = CloneMessageExecutionTerminal(m.ExecutionContext.ExecutionTerminal)
+	if m.Usage == nil && m.ExecutionTerminal != nil && m.ExecutionTerminal.Usage != nil {
+		m.Usage = CloneUsage(m.ExecutionTerminal.Usage)
+	}
+}
+
+// CloneMessageExecutionTerminal returns a detached normalized copy.
+func CloneMessageExecutionTerminal(in *MessageExecutionTerminal) *MessageExecutionTerminal {
+	return NormalizeMessageExecutionTerminal(in)
 }
 
 func (c MessageExecutionContext) Value() (driver.Value, error) {

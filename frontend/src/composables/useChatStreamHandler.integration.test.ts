@@ -118,6 +118,7 @@ function setup(t: TestContext, mode: 'ordinary' | 'quick-timeline' | 'agent') {
   }
   return {
     message, loading, isReplying, currentAssistantMessageId, replies, turns, errors, img, requests, answer, send, revealed,
+    shouldRenderAssistantMessage: handler.shouldRenderAssistantMessage,
     persist: () => { persisted = true },
     render: () => hydrateProtectedFileImages(root, access()),
     flush: async () => {
@@ -214,4 +215,231 @@ test('completion retries preserve the embed authentication plane', async t => {
   assert.ok(h.requests.every(request => request.url.startsWith('/api/v1/embed/channel/files?')))
   assert.deepEqual(h.requests[1].headers, { Authorization: 'Embed embed-token' })
   assert.match(h.img.src, /^blob:/)
+})
+
+test('history reload keeps a persisted failure terminal visible without a successful finish', async () => {
+  const messagesList = vue.reactive<Record<string, unknown>[]>([])
+  const handler = useChatStreamHandler({
+    messagesList, loading: vue.ref(false), isReplying: vue.ref(false),
+    currentAssistantMessageId: vue.ref(''), fullContent: vue.ref(''),
+    isAgentStreamSession: () => true, scrollToBottom() {},
+  })
+  const terminal = {
+    state: 'failed', code: 'deadline_exceeded', stage: 'agent_execution',
+    stop_reason: 'retrieval_deadline', deadline_origin: 'retrieval_child',
+    total_steps: 3, tool_calls: 2, usage_complete: false,
+  }
+  await handler.handleMsgList([
+    { id: 'failed-row', role: 'assistant', request_id: 'request-1', content: '', is_completed: true,
+      usage: null, execution_terminal: terminal },
+  ])
+  const row = messagesList[0]
+  assert.equal(row.isAgentMode, true)
+  assert.equal(row.hideContent, true)
+  assert.equal(handler.shouldRenderAssistantMessage(row), true, 'a failed terminal row stays visible after reload')
+  const failures = ((row.agentEventStream || []) as Array<Record<string, unknown>>).filter((e) => e.type === 'failure')
+  assert.equal(failures.length, 1, 'history reload synthesizes one failure event')
+  assert.equal((failures[0].terminal as Record<string, unknown>).code, 'deadline_exceeded')
+  assert.equal((failures[0].terminal as Record<string, unknown>).usage_complete, false)
+  assert.equal(
+    ((row.agentEventStream || []) as Array<Record<string, unknown>>).some((e) => e.type === 'agent_complete'),
+    false,
+    'failed terminal must not become a successful completion event',
+  )
+})
+
+test('SSE error with a failure terminal keeps the safe failure visible', async t => {
+  const h = setup(t, 'agent')
+  const terminal = {
+    state: 'failed', code: 'access_denied', stage: 'agent_execution',
+    stop_reason: 'access_denied', total_steps: 1, tool_calls: 0, usage_complete: true,
+  }
+  h.send('error', 'Knowledge access changed or source evidence is unavailable; please retry.', true, {
+    stage: 'agent_execution', failure: terminal,
+  })
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.failure, true)
+  assert.equal(h.message.hideContent, true)
+  assert.equal(h.message.isAgentMode, true)
+  assert.equal(h.shouldRenderAssistantMessage(h.message), true, 'a live failed turn stays visible')
+  assert.equal((h.message.execution_terminal as Record<string, unknown>).code, terminal.code)
+  const failures = ((h.message.agentEventStream || []) as Array<Record<string, unknown>>).filter((e) => e.type === 'failure')
+  assert.equal(failures.length, 1)
+  assert.equal((failures[0].terminal as Record<string, unknown>).code, terminal.code)
+  assert.equal(h.replies.length, 0)
+  assert.equal(h.turns.length, 0)
+  assert.equal(h.errors.length, 1)
+})
+
+test('SSE complete with a failure payload reports failure instead of success', async t => {
+  const h = setup(t, 'agent')
+  const terminal = {
+    state: 'failed', code: 'deadline_exceeded', stage: 'agent_execution',
+    stop_reason: 'retrieval_deadline', total_steps: 2, tool_calls: 1, usage_complete: true,
+    usage: { prompt_tokens: 10, completion_tokens: 4, total_tokens: 14 },
+  }
+  h.send('complete', '', true, { failure: terminal, final_content: 'must be ignored' })
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.failure, true)
+  assert.equal((h.message.execution_terminal as Record<string, unknown>).code, terminal.code)
+  assert.equal(h.turns.length, 0, 'failed completion must not report a successful turn')
+  assert.equal(h.replies.length, 0)
+  assert.equal(h.errors.length, 1)
+  const events = (h.message.agentEventStream || []) as Array<Record<string, unknown>>
+  assert.equal(events.some((e) => e.type === 'failure'), true)
+})
+
+test('SSE stop with a failure payload keeps the cancellation terminal without success', async t => {
+  const h = setup(t, 'agent')
+  const terminal = {
+    state: 'failed', code: 'cancelled', stage: 'agent_execution',
+    stop_reason: 'parent_cancelled', deadline_origin: 'parent',
+    total_steps: 1, tool_calls: 0, usage_complete: false,
+  }
+  h.send('stop', '', true, { failure: terminal, reason: 'user_requested' })
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.failure, true)
+  assert.equal(h.shouldRenderAssistantMessage(h.message), true)
+  assert.equal((h.message.execution_terminal as Record<string, unknown>).code, 'cancelled')
+  const events = (h.message.agentEventStream || []) as Array<Record<string, unknown>>
+  assert.equal(events.some((e) => e.type === 'stop'), true)
+  assert.equal(events.some((e) => e.type === 'agent_complete'), false)
+  assert.equal(h.turns.length, 0)
+  assert.equal(h.replies.length, 0)
+})
+
+const stopWireFixture = JSON.parse(
+  readFileSync(new URL('../../../testdata/w1-stop-wire.json', import.meta.url), 'utf8'),
+) as { id: string; response_type: string; content: string; done: boolean; data: Record<string, unknown> }
+const componentSource = readFileSync(
+  new URL('../views/chat/components/AgentStreamDisplay.vue', import.meta.url), 'utf8')
+const failureComputedSource = componentSource.slice(
+  componentSource.indexOf('const failureTerminal = computed'),
+  componentSource.indexOf('const streamingMermaidSvgCache ='),
+)
+
+function componentFailureTerminal(session: Record<string, unknown>) {
+  const props = vue.reactive({ session })
+  const eventStream = vue.computed(() => (session.agentEventStream as unknown[]) || [])
+  return vm.runInNewContext(
+    `${failureComputedSource};\n({ failureTerminal, failureUsageUnknown })`,
+    { props, computed: vue.computed, eventStream },
+  ) as { failureTerminal: { value: Record<string, unknown> | null }; failureUsageUnknown: { value: boolean } }
+}
+
+function showsSuccessfulFinishRow(session: Record<string, unknown>) {
+  const terminal = componentFailureTerminal(session).failureTerminal.value
+  return steering.isAssistantTurnComplete(session) && !terminal
+}
+
+test('real stop wire frame produced by the server handler shows failure, not the success finish row', async t => {
+  const h = setup(t, 'agent')
+  h.send('thinking', 'in progress', false, { event_id: 'think-1' })
+  h.send(stopWireFixture.response_type, stopWireFixture.content, stopWireFixture.done, stopWireFixture.data)
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.failure, true)
+  const terminal = h.message.execution_terminal as Record<string, unknown>
+  assert.equal(terminal.code, 'cancelled')
+  assert.equal(terminal.stop_reason, 'parent_cancelled')
+  assert.equal(terminal.state, 'failed')
+  const events = (h.message.agentEventStream || []) as Array<Record<string, unknown>>
+  const stopEvents = events.filter((event) => event.type === 'stop')
+  assert.equal(stopEvents.length, 1)
+  assert.equal((stopEvents[0].terminal as Record<string, unknown>).code, 'cancelled')
+  assert.equal(showsSuccessfulFinishRow(h.message), false, 'stopped partial turn must not show check-circle finish row')
+  assert.equal(componentFailureTerminal(h.message).failureTerminal.value?.code, 'cancelled')
+  assert.equal(h.turns.length, 0)
+  assert.equal(h.replies.length, 0)
+})
+
+test('real stop wire frame with no steps shows the failure note without a success finish row', async t => {
+  const h = setup(t, 'agent')
+  h.send(stopWireFixture.response_type, stopWireFixture.content, stopWireFixture.done, stopWireFixture.data)
+  await h.flush()
+  assert.equal(h.message.failure, true)
+  assert.equal((h.message.execution_terminal as Record<string, unknown>).code, 'cancelled')
+  assert.equal(showsSuccessfulFinishRow(h.message), false)
+})
+
+test('legacy stop wire frame without failure stays compatible and is not presented as success', async t => {
+  const h = setup(t, 'agent')
+  h.send('thinking', 'in progress', false, { event_id: 'think-legacy' })
+  h.send('stop', 'Generation stopped by user', true, { reason: 'user_requested' })
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.failure, true)
+  assert.equal((h.message.execution_terminal as Record<string, unknown>).code, 'cancelled')
+  const stopEvent = ((h.message.agentEventStream || []) as Array<Record<string, unknown>>)
+    .find((event) => event.type === 'stop')
+  assert.ok(stopEvent)
+  assert.equal((stopEvent!.terminal as Record<string, unknown>).code, 'cancelled')
+  assert.equal(showsSuccessfulFinishRow(h.message), false)
+})
+
+test('duplicate stop frames and a late error keep the first cancellation terminal once', async t => {
+  const h = setup(t, 'agent')
+  h.send('thinking', 'in progress', false, { event_id: 'think-dup' })
+  h.send(stopWireFixture.response_type, stopWireFixture.content, stopWireFixture.done, stopWireFixture.data)
+  h.send(stopWireFixture.response_type, stopWireFixture.content, stopWireFixture.done, stopWireFixture.data)
+  h.send('error', 'late failure', true, {
+    stage: 'agent_execution',
+    failure: {
+      state: 'failed', code: 'execution_error', stage: 'agent_execution',
+      stop_reason: 'no_progress', total_steps: 2, tool_calls: 1, usage_complete: false,
+    },
+  })
+  await h.flush()
+  const events = (h.message.agentEventStream || []) as Array<Record<string, unknown>>
+  assert.equal(events.filter((event) => event.type === 'stop').length, 1, 'duplicate stop frames keep one stop marker')
+  const terminal = h.message.execution_terminal as Record<string, unknown>
+  assert.equal(terminal.code, 'cancelled')
+  assert.equal(terminal.stop_reason, 'parent_cancelled')
+  assert.equal(showsSuccessfulFinishRow(h.message), false)
+})
+
+test('a successful completion still shows the finish row without a failure terminal', async t => {
+  const h = setup(t, 'agent')
+  h.send('thinking', 'completed thought', false, { event_id: 'think-success' })
+  h.send('thinking', '', true, { event_id: 'think-success', done: true })
+  h.send('answer', 'complete answer', false, { event_id: 'answer-1' })
+  h.send('answer', '', true, { event_id: 'answer-1', done: true })
+  h.persist()
+  h.send('complete', '', true, { final_content: 'complete answer' })
+  await h.flush()
+  assert.equal(h.message.is_completed, true)
+  assert.equal(h.message.execution_terminal, undefined)
+  assert.equal(showsSuccessfulFinishRow(h.message), true)
+})
+
+test('reload of a persisted cancelled terminal keeps failure visible without the success finish row', async () => {
+  const messagesList = vue.reactive<Record<string, unknown>[]>([])
+  const handler = useChatStreamHandler({
+    messagesList, loading: vue.ref(false), isReplying: vue.ref(false),
+    currentAssistantMessageId: vue.ref(''), fullContent: vue.ref(''),
+    isAgentStreamSession: () => true, scrollToBottom() {},
+  })
+  const terminal = {
+    state: 'failed', code: 'cancelled', stage: 'agent_execution',
+    stop_reason: 'parent_cancelled', deadline_origin: 'parent',
+    total_steps: 1, tool_calls: 0, usage_complete: false,
+  }
+  await handler.handleMsgList([
+    {
+      id: 'stopped-row', role: 'assistant', request_id: 'request-stop', content: '',
+      is_completed: true, usage: null, execution_terminal: terminal,
+      agent_steps: [{ iteration: 1, reasoning_content: 'partial thought', tool_calls: [] }],
+    },
+  ])
+  const row = messagesList[0]
+  assert.equal(row.failure, true)
+  assert.equal(handler.shouldRenderAssistantMessage(row), true)
+  const stream = (row.agentEventStream || []) as Array<Record<string, unknown>>
+  const stopEvent = stream.find((event) => event.type === 'stop')
+  assert.ok(stopEvent, 'rebuilt history keeps the stop lifecycle marker')
+  assert.equal((stopEvent!.terminal as Record<string, unknown>).code, 'cancelled')
+  assert.equal(showsSuccessfulFinishRow(row), false)
 })

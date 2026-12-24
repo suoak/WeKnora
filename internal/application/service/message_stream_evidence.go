@@ -56,7 +56,10 @@ func (s *messageService) GetMessageStreamAuth(ctx context.Context, session, id s
 	return &types.Message{
 		ID: message.ID, SessionID: message.SessionID, RequestID: message.RequestID,
 		Role: message.Role, IsCompleted: message.IsCompleted, AgentTenantID: message.AgentTenantID,
-		KnowledgeReferences: references, ExecutionContext: types.MessageExecutionContext{
+		Usage:               types.NormalizeTerminalUsage(message.Usage),
+		KnowledgeReferences: references,
+		ExecutionTerminal:   types.CloneMessageExecutionTerminal(message.ExecutionContext.ExecutionTerminal),
+		ExecutionContext: types.MessageExecutionContext{
 			KnowledgeScope: message.ExecutionContext.KnowledgeScope.Clone(), KnowledgeEvidence: evidence,
 			KnowledgeEvidenceVerified: message.ExecutionContext.KnowledgeEvidenceVerified,
 		},
@@ -105,4 +108,24 @@ func (s *messageService) ClearMessageEvidence(ctx context.Context, session, id s
 		return err
 	}
 	return repository.ClearMessageEvidence(ctx, session, id)
+}
+
+type messageFailureFinalizer interface {
+	FinalizeMessageFailure(ctx context.Context, session, id, requestID string, payload []byte) error
+}
+
+// FinalizeMessageFailure persists safe failure terminal metadata and trusted
+// usage on an already-sealed scoped message for the exact session/message/request.
+func (s *messageService) FinalizeMessageFailure(
+	ctx context.Context, session, id, requestID string, payload []byte,
+) error {
+	repository, err := s.streamEvidenceRepository(ctx, session)
+	if err != nil {
+		return err
+	}
+	finalizer, ok := repository.(messageFailureFinalizer)
+	if !ok {
+		return access.ErrForbidden
+	}
+	return finalizer.FinalizeMessageFailure(ctx, session, id, requestID, payload)
 }

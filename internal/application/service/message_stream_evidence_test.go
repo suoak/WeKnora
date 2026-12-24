@@ -2,12 +2,16 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/application/repository"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 )
 
 type streamProofRepo struct {
@@ -73,4 +77,65 @@ func TestWebPendingStreamEvidenceLiveGateAndProjection(t *testing.T) {
 	user.IsActive = false
 	require.Error(t, service.UpdatePendingMessageEvidence(fresh, "session", "answer", evidence))
 	require.Equal(t, 1, repo.writes, "revoked principal fails before storage mutation")
+}
+
+func TestWebFinalizeMessageFailureRejectsWrongOwnerSessionAndRequest(t *testing.T) {
+	failureTerminalBackends(t, func(t *testing.T, db *gorm.DB) {
+		require.NoError(t, db.AutoMigrate(&types.Session{}, &types.Message{}, &types.MessageArtifactRecord{}))
+		ctx := context.Background()
+		session := &types.Session{ID: "session-owned", TenantID: 1, UserID: "alice", Title: "owned"}
+		require.NoError(t, db.Create(session).Error)
+		message := &types.Message{
+			SessionID: session.ID, RequestID: "request-bound", Role: "assistant",
+			ExecutionContext: types.MessageExecutionContext{
+				KnowledgeScope: &types.KnowledgeScope{Mode: types.KnowledgeScopeModeAllAccessibleWorkspaces},
+			},
+		}
+		require.NoError(t, db.Create(message).Error)
+		messageRepo := repository.NewMessageRepository(db)
+		evidenceRepo := messageRepo.(interfaces.MessageStreamEvidenceRepository)
+		require.NoError(t, evidenceRepo.UpdatePendingMessageEvidence(
+			ctx, session.ID, message.ID, types.References{}))
+		require.NoError(t, evidenceRepo.ClearMessageEvidence(ctx, session.ID, message.ID))
+
+		svc := &messageService{
+			messageRepo: messageRepo,
+			sessionRepo: repository.NewSessionRepository(db),
+		}
+		payload, err := json.Marshal(types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "execution_error", Stage: "agent_execution",
+		})
+		require.NoError(t, err)
+
+		aliceCtx := context.WithValue(ctx, types.TenantIDContextKey, uint64(1))
+		aliceCtx = context.WithValue(aliceCtx, types.UserIDContextKey, "alice")
+		bobCtx := context.WithValue(ctx, types.TenantIDContextKey, uint64(1))
+		bobCtx = context.WithValue(bobCtx, types.UserIDContextKey, "bob")
+
+		assertUnchanged := func() {
+			t.Helper()
+			projection, err := evidenceRepo.GetMessageStreamAuth(ctx, session.ID, message.ID)
+			require.NoError(t, err)
+			require.Nil(t, projection.ExecutionContext.ExecutionTerminal)
+			require.Nil(t, projection.Usage)
+		}
+		require.ErrorIs(t, svc.FinalizeMessageFailure(
+			bobCtx, session.ID, message.ID, "request-bound", payload), apperrors.ErrSessionNotFound,
+			"another user's session must be rejected before the finalizer")
+		assertUnchanged()
+		require.ErrorIs(t, svc.FinalizeMessageFailure(
+			aliceCtx, "session-other", message.ID, "request-bound", payload), apperrors.ErrSessionNotFound,
+			"wrong session must be rejected before the finalizer")
+		assertUnchanged()
+		require.ErrorIs(t, svc.FinalizeMessageFailure(
+			aliceCtx, session.ID, message.ID, "request-other", payload), access.ErrForbidden,
+			"wrong request must be rejected by the bound repository write")
+		assertUnchanged()
+		require.NoError(t, svc.FinalizeMessageFailure(
+			aliceCtx, session.ID, message.ID, "request-bound", payload))
+		projection, err := evidenceRepo.GetMessageStreamAuth(ctx, session.ID, message.ID)
+		require.NoError(t, err)
+		require.NotNil(t, projection.ExecutionContext.ExecutionTerminal)
+		require.Equal(t, "request-bound", projection.ExecutionContext.ExecutionTerminal.RequestID)
+	})
 }

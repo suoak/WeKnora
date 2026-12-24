@@ -23,14 +23,19 @@ func (s *messageService) authorizeScopedMessageBodies(ctx context.Context, messa
 			continue
 		}
 		// Never retain artifacts, tool output, citations or a compaction summary
-		// when the producing answer has lost its source proof.
+		// when the producing answer has lost its source proof. Safe failure
+		// terminal metadata and aggregate usage are not source-derived content
+		// and stay visible so a failed turn is not mistaken for a completed one.
 		result[i] = &types.Message{
 			ID: message.ID, SessionID: message.SessionID, RequestID: message.RequestID,
 			Role: message.Role, IsCompleted: message.IsCompleted,
 			KnowledgeScopeBound: true,
+			Usage:               types.NormalizeTerminalUsage(message.Usage),
+			ExecutionTerminal:   types.CloneMessageExecutionTerminal(message.ExecutionContext.ExecutionTerminal),
 			CreatedAt:           message.CreatedAt, UpdatedAt: message.UpdatedAt,
 			ExecutionContext: types.MessageExecutionContext{
-				KnowledgeScope: message.ExecutionContext.KnowledgeScope.Clone(),
+				KnowledgeScope:    message.ExecutionContext.KnowledgeScope.Clone(),
+				ExecutionTerminal: types.CloneMessageExecutionTerminal(message.ExecutionContext.ExecutionTerminal),
 			},
 		}
 	}
