@@ -117,7 +117,6 @@
                                     :can-fork="!embeddedMode && forkAffordanceOf(session.id).canFork"
                                     :can-rewind="canRewindMessage(session.id)"
                                     :steer-failed="Boolean(session._steerFailed)"
-                                    :not-sent="Boolean(session._notSent)"
                                     @retry-steer="handleRetrySteer(session.steer_id)"
                                     @remove-steer="handleRemoveSteer(session.steer_id)"
                                     @fork="handleFork"
@@ -153,8 +152,6 @@
                         </div>
                         <div v-if="streamConflictNotice" class="chat-stream-conflict" role="status">
                             <span>{{ t(streamConflictNotice.messageKey) }}</span>
-                            <button v-if="streamConflictNotice.showRefresh" type="button" class="chat-stream-conflict__refresh"
-                                @click="refreshScopedPendingStatus">{{ t(streamConflictNotice.refreshLabelKey || 'common.refresh') }}</button>
                         </div>
                     </div>
                 </div>
@@ -303,10 +300,10 @@ const focusComposerOnMount = Boolean(firstQuery.value);
 const { onChunk, error, conflict, isStreaming, startStream, stopStream, lastStreamRequest } = useStream();
 /** Snapshot of the in-flight HTTP request for attaching to the next assistant message. */
 const pendingStreamDebug = ref(null);
-/** Local-only notice for classified 409 stream conflicts (never success). */
+/** Fixed non-destructive notice for a classified 409 conflict (never success). */
 const streamConflictNotice = ref(null);
-/** Exact optimistic row/request created by the in-flight send, if any. */
-let pendingSendAttempt = null;
+/** Immutable identity of the current stream attempt; never rebuilt from lastStreamRequest. */
+let streamConflictAttempt = null;
 
 const buildStreamDebugPayload = () => {
     const meta = lastStreamRequest.value;
@@ -940,7 +937,8 @@ watch([() => route.params], async (newvalue) => {
         currentAssistantMessageId.value = '';
         userHasScrolledUp.value = false;
         streamConflictNotice.value = null;
-        pendingSendAttempt = null;
+        streamConflictAttempt = null;
+        conflict.value = null;
 
         // 跨会话切换：先把旧会话覆盖前的全局默认还原，再让新会话重新拍快照
         // 并应用自己的 last_request_state（在 loadSessionAndHydrate 内部完成）。
@@ -1102,7 +1100,11 @@ const {
             // coming. Web/api replies keep the original behaviour (a real failure to
             // resume the stream still surfaces as an error) — we don't touch them.
             isAttachingImStream.value = lastMessage.channel === 'im';
+            streamConflictNotice.value = null;
+            const attempt = { attemptKey: `resume-${Date.now()}-${Math.random().toString(36).slice(2)}`, sessionId: String(session_id.value || '') };
+            streamConflictAttempt = attempt;
             await startStream({
+                attemptKey: attempt.attemptKey,
                 session_id: session_id.value,
                 query: resumeId,
                 method: 'GET',
@@ -1527,7 +1529,11 @@ const attachSteerFollowUp = async (completedAssistantId) => {
 
                 currentAssistantMessageId.value = newAssistant.id;
                 attachedAssistantId = newAssistant.id;
+                streamConflictNotice.value = null;
+                const attempt = { attemptKey: `followup-${Date.now()}-${Math.random().toString(36).slice(2)}`, sessionId: String(sessionId || '') };
+                streamConflictAttempt = attempt;
                 await startStream({
+                    attemptKey: attempt.attemptKey,
                     session_id: sessionId,
                     query: newAssistant.id,
                     method: 'GET',
@@ -1729,9 +1735,7 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
     }
 
     // 将@提及的知识库和文件信息存入用户消息
-    const optimisticUserRow = { content: value, role: 'user', mentioned_items: effectiveMentionedItems, images: userImages, attachments: attachmentFiles.map(a => ({ id: a.documentId, file_name: a.name, file_size: a.size, file_type: '.' + a.name.split('.').pop()?.toLowerCase() })), channel: 'web', created_at: new Date().toISOString() });
-    messagesList.push(optimisticUserRow);
-    streamConflictNotice.value = null;
+    messagesList.push({ content: value, role: 'user', mentioned_items: effectiveMentionedItems, images: userImages, attachments: attachmentFiles.map(a => ({ id: a.documentId, file_name: a.name, file_size: a.size, file_type: '.' + a.name.split('.').pop()?.toLowerCase() })), channel: 'web', created_at: new Date().toISOString() });
     userHasScrolledUp.value = false;
     scrollToBottom(true);
 
@@ -1784,10 +1788,13 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
     const suggestionAttribution = pendingSuggestionAttribution;
     pendingSuggestionAttribution = null;
     pendingSuggestionKnowledgeBaseIds = [];
-    // Associate the optimistic row with the exact POST. A 409 may only
-    // remove/prefill it when the response echoes this request id.
-    pendingSendAttempt = { row: optimisticUserRow, sessionId: String(session_id.value || ''), requestId: '', content: value };
+    streamConflictNotice.value = null;
+    // Immutable identity for this startStream call; never inferred later from
+    // mutable lastStreamRequest.
+    const attempt = { attemptKey: `post-${Date.now()}-${Math.random().toString(36).slice(2)}`, sessionId: String(session_id.value || '') };
+    streamConflictAttempt = attempt;
     await startStream({
+        attemptKey: attempt.attemptKey,
         session_id: session_id.value,
         ...(validatedWebScope ? { knowledge_scope: validatedWebScope } : {}),
         knowledge_base_ids: kbIds,
@@ -1812,9 +1819,6 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
         method: 'POST',
         url: endpoint,
     });
-    // The error watcher handles conflicts; keep the attempt until it has run
-    // when startStream surfaced an error.
-    if (!error.value) pendingSendAttempt = null;
 }
 
 // Quietly recover an in-flight IM reply we couldn't attach to (it's generated on
@@ -1864,62 +1868,27 @@ const recoverIncompleteMessage = () => {
     recoverPollTimer = setTimeout(poll, RECOVER_POLL_INTERVAL);
 };
 
-const applyStreamConflict = (meta) => {
-    const attempt = pendingSendAttempt && lastStreamRequest.value?.requestId
-        ? { ...pendingSendAttempt, requestId: lastStreamRequest.value.requestId }
-        : pendingSendAttempt;
-    const notice = handleStreamConflict({
-        meta,
-        activeSessionId: String(session_id.value || ''),
-        pendingAttempt: attempt,
-        messagesList,
-        inputField: inputFieldRef.value,
-    });
-    pendingSendAttempt = null;
-    if (!notice) return false;
-    streamConflictNotice.value = notice;
-    loading.value = false;
-    isReplying.value = false;
-    if (notice.kind === 'scoped_evidence_pending') {
-        // Keep the assistant message id so the explicit read-only refresh can
-        // reload and render the server-owned safe terminal.
-        return true;
-    }
-    currentAssistantMessageId.value = '';
-    return true;
-};
-
-/** Read-only history refresh for an evidence-pending conflict. Never POSTs. */
-const refreshScopedPendingStatus = async () => {
-    if (!session_id.value || streamConflictNotice.value?.kind !== 'scoped_evidence_pending') return;
-    const targetSession = String(session_id.value);
-    try {
-        const res = await getMessageList({ session_id: targetSession, limit: limit.value, created_at: '' });
-        if (String(session_id.value) !== targetSession) return;
-        const batch = Array.isArray(res?.data) ? res.data : [];
-        messagesList.splice(0);
-        created_at.value = '';
-        hasMoreHistory.value = false;
-        if (batch.length) {
-            created_at.value = batch[0].created_at;
-            await handleMsgList(batch, false);
-        }
-        streamConflictNotice.value = null;
-    } catch (e) {
-        console.warn('[Stream Conflict] Read-only refresh failed:', e);
-    }
-};
-
 // Watch for stream errors and show message
 watch(error, (newError) => {
     if (!newError) return;
-    // Classified 409 conflicts use their proven safe branch; no generic
-    // stream-failure toast, no automatic POST or retry.
-    if (applyStreamConflict(conflict.value)) {
+    // A classified, identity-matched 409 gets a fixed non-destructive notice;
+    // no row, draft, history or transcript mutation and no automatic retry.
+    const notice = handleStreamConflict({
+        meta: conflict.value,
+        activeSessionId: String(session_id.value || ''),
+        attempt: streamConflictAttempt,
+    });
+    if (notice) {
+        streamConflictNotice.value = notice;
         conflict.value = null;
+        streamConflictAttempt = null;
+        loading.value = false;
+        isReplying.value = false;
+        currentAssistantMessageId.value = '';
         return;
     }
-    pendingSendAttempt = null;
+    conflict.value = null;
+    streamConflictAttempt = null;
     streamConflictNotice.value = null;
     // A failed attach to an in-flight IM reply isn't a real error — the answer is
     // produced on the IM side and never streams here. Recover quietly by polling to
@@ -2049,7 +2018,8 @@ const clearData = () => {
     if (recoverPollTimer) { clearTimeout(recoverPollTimer); recoverPollTimer = null; }
     isImRecovering.value = false;
     streamConflictNotice.value = null;
-    pendingSendAttempt = null;
+    streamConflictAttempt = null;
+    conflict.value = null;
 }
 onUnmounted(() => {
     if (!props.embeddedMode) sessionActivity.detach(activitySessionId.value);
@@ -2449,16 +2419,6 @@ onBeforeRouteUpdate((to, from, next) => {
         display: flex;
         align-items: center;
         gap: 8px;
-    }
-
-    .chat-stream-conflict__refresh {
-        border: 1px solid currentColor;
-        border-radius: 4px;
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
-        padding: 2px 8px;
-        font-size: 12px;
     }
 
     .chat-global-wait {

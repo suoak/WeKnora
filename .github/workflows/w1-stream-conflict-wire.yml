@@ -1,0 +1,62 @@
+name: W1 stream 409 wire fixtures
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "internal/handler/session/**"
+      - "internal/middleware/error_handler.go"
+      - "testdata/w1-stream-conflict-*.json"
+      - "frontend/src/api/chat/streame.ts"
+      - "frontend/src/utils/streamConflict.ts"
+      - "frontend/src/utils/streamConflictHandling.ts"
+      - ".github/workflows/w1-stream-conflict-wire.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  conflict-wire:
+    name: Real Go 409 producer serializer fixtures on Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
+      - name: Generate and bind real 409 producer fixtures to source
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$PWD/evidence/w1-stream-conflict-wire"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-commit.txt"
+          git rev-parse 'HEAD^{tree}' > "$out/source-tree.txt"
+          sha256sum \
+            internal/handler/session/conflict_wire_test.go \
+            internal/handler/session/scoped_stream.go \
+            internal/handler/session/stream.go \
+            internal/middleware/error_handler.go \
+            testdata/w1-stream-conflict-get.json \
+            testdata/w1-stream-conflict-post.json \
+            frontend/src/api/chat/streame.ts \
+            frontend/src/utils/streamConflict.ts \
+            frontend/src/utils/streamConflictHandling.ts \
+            > "$out/source-fixtures.sha256"
+          W1_CONFLICT_WIRE_OUT_DIR="$out" \
+            go test -json -count=1 -timeout=10m ./internal/handler/session \
+            -run '^TestW1StreamConflictWireFixturesFromRealProducers$' \
+            | tee "$out/go-test.jsonl"
+          diff -u testdata/w1-stream-conflict-get.json "$out/get-409.body.json"
+          diff -u testdata/w1-stream-conflict-post.json "$out/post-409.body.json"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: w1-stream-conflict-wire-${{ github.sha }}
+          path: evidence/w1-stream-conflict-wire/

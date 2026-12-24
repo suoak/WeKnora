@@ -5339,9 +5339,8 @@ export default {
       messageMissing: '无法获取消息 ID，请刷新页面后重试',
       stopSuccess: '已停止生成',
       stopFailed: '停止失败，请重试',
-      activeTurnRunning: '已有回答正在处理中，本次消息未发送；请等待当前回答结束后重试。',
-      activeTurnNotSent: '未发送',
-      scopedEvidencePending: '来源证据仍在准备中，未展示未验证内容；可稍后只读刷新查看状态。',
+      activeTurnRunning: '已有回答正在处理中，本次消息未发送；请稍候查看。',
+      scopedEvidencePending: '来源证据仍在准备中，暂不展示内容；请稍候查看。',
     },
     webSearch: {
       toggleOn: '开启网络搜索',

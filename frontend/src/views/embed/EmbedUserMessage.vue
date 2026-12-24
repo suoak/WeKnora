@@ -13,7 +13,6 @@
       </div>
     </div>
     <div class="user_msg">{{ content }}</div>
-    <div v-if="notSent" class="embed-user-msg__not-sent" role="status">{{ notSentLabel || 'Not sent' }}</div>
     <picturePreview :reviewImg="reviewImg" :reviewUrl="reviewUrl" @closePreImg="closePreImg" />
   </div>
 </template>
@@ -35,8 +34,6 @@ const props = withDefaults(
     embeddedMode?: boolean
     embedChannelId?: string
     embedToken?: string
-    notSent?: boolean
-    notSentLabel?: string
   }>(),
   {
     content: '',
@@ -46,8 +43,6 @@ const props = withDefaults(
     embeddedMode: true,
     embedChannelId: '',
     embedToken: '',
-    notSent: false,
-    notSentLabel: '',
   },
 )
 
@@ -177,11 +172,5 @@ const formatFileSize = (bytes: number): string => {
 html[theme-mode='dark'] .user_msg {
   background: var(--td-bg-color-secondarycontainer);
   color: var(--td-text-color-primary);
-}
-
-.embed-user-msg__not-sent {
-  margin-left: auto;
-  color: var(--td-warning-color, #e37318);
-  font-size: 12px;
 }
 </style>

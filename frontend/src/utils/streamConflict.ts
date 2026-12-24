@@ -1,14 +1,15 @@
 /**
- * Safe classification of HTTP 409 responses from the chat stream client.
+ * Safe classification of HTTP 409 conflict responses from the chat stream
+ * client. Only the two proven backend producers are recognized:
+ * - POST chat endpoint: active turn conflict (AppError code 1005 with the
+ *   fixed message from the live-run guard).
+ * - GET continue-stream: scoped source evidence pending (the fixed safe
+ *   retry response from scopedStreamHTTPError, with no extra keys).
  *
- * Only the two real producers proven in the backend are classified:
- * - POST chat endpoint: the session already has an active turn (error code
- *   1005 with the fixed conflict message).
- * - GET continue-stream: scoped source evidence is still pending (the fixed
- *   safe retry reason emitted by scopedStreamHTTPError).
- *
- * Every other 409 (including unknown bodies, HTML pages, other endpoints or
- * other methods) stays generic and must not be guessed into either branch.
+ * Every other 409 (unknown body, HTML page, other route, or a path that only
+ * ends like one of these routes) stays 'other' and uses the generic stream
+ * error path. Matching is against the parsed URL pathname, strictly anchored
+ * to the registered route shape.
  */
 export type StreamConflictKind = 'active_turn' | 'scoped_evidence_pending' | 'other'
 
@@ -17,17 +18,20 @@ export interface StreamConflictMeta {
   status: number
   method: string
   path: string
-  code?: number | string
+  sessionId: string
+  code?: number
   requestId?: string
+  attemptKey?: string
 }
 
 export const ACTIVE_TURN_CONFLICT_MESSAGE = 'another turn is already running in this session'
 export const SCOPED_PENDING_RETRY_REASON = 'Source evidence unavailable; retry the request'
 
-const CHAT_POST_PATH = /\/api\/v1\/(?:embed\/[^/]+\/)?(?:agent-chat|knowledge-chat)\/[^/]+\/?$/
-const CONTINUE_STREAM_PATH = /\/api\/v1\/sessions\/continue-stream\/[^/]+\/?$/
+const CHAT_POST_PATH = /^\/api\/v1\/(?:embed\/[^/]+\/)?(?:agent-chat|knowledge-chat)\/([^/]+)$/
+const CONTINUE_STREAM_PATH = /^\/api\/v1\/sessions\/continue-stream\/([^/]+)$/
 
 export function safeStreamPath(url: string): string {
+  if (!/^https?:\/\//i.test(url) && !url.startsWith('/')) return ''
   try {
     return new URL(url, 'http://local').pathname
   } catch {
@@ -53,34 +57,40 @@ export function classifyStreamConflict(input: {
   url: string
   bodyText?: string
   requestId?: string
+  attemptKey?: string
 }): StreamConflictMeta | null {
   if (input.status !== 409) return null
   const method = (input.method || 'GET').toUpperCase()
   const path = safeStreamPath(input.url)
-  const base = { status: input.status, method, path, requestId: input.requestId }
+  const base = {
+    status: input.status, method, path, sessionId: '',
+    requestId: input.requestId, attemptKey: input.attemptKey,
+  }
   const parsed = parseJSONObject(input.bodyText)
 
-  if (method === 'GET' && CONTINUE_STREAM_PATH.test(path)) {
-    // Match only the exact current producer body:
-    // {"error":"Source evidence unavailable; retry the request"}.
-    // No extra keys or guessed codes are accepted for pending evidence.
-    const keys = parsed ? Object.keys(parsed) : []
-    if (keys.length === 1 && keys[0] === 'error' && parsed?.error === SCOPED_PENDING_RETRY_REASON) {
-      return { ...base, kind: 'scoped_evidence_pending' }
+  const continueMatch = CONTINUE_STREAM_PATH.exec(path)
+  if (method === 'GET' && continueMatch && parsed) {
+    const keys = Object.keys(parsed)
+    if (keys.length === 1 && keys[0] === 'error' && parsed.error === SCOPED_PENDING_RETRY_REASON) {
+      return { ...base, sessionId: continueMatch[1], kind: 'scoped_evidence_pending' }
     }
   }
 
-  if (method === 'POST' && CHAT_POST_PATH.test(path) && parsed) {
-    // Match only the proven AppError envelope emitted by the active-turn
-    // producers: {"success":false,"error":{"code":1005,"message":"another
-    // turn is already running in this session","details":...}}.
+  const chatMatch = CHAT_POST_PATH.exec(path)
+  if (method === 'POST' && chatMatch && parsed) {
+    const topKeys = Object.keys(parsed)
     const errorObject = parsed.error && typeof parsed.error === 'object' && !Array.isArray(parsed.error)
       ? parsed.error as Record<string, unknown>
       : null
-    if (errorObject?.code === 1005 && errorObject?.message === ACTIVE_TURN_CONFLICT_MESSAGE &&
+    const errorKeys = errorObject ? Object.keys(errorObject) : []
+    const isEnvelope = topKeys.length === 2 && topKeys.includes('success') && topKeys.includes('error')
+    const hasOnlyErrorFields = errorKeys.every((key) =>
+      key === 'code' || key === 'message' || key === 'details')
+    if (isEnvelope && hasOnlyErrorFields && errorObject?.code === 1005 &&
+        errorObject?.message === ACTIVE_TURN_CONFLICT_MESSAGE &&
         parsed.success === false && (parsed.details === undefined || parsed.details === null ||
           typeof parsed.details === 'object')) {
-      return { ...base, kind: 'active_turn', code: 1005 }
+      return { ...base, sessionId: chatMatch[1], kind: 'active_turn', code: 1005 }
     }
   }
 

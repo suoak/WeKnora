@@ -259,15 +259,6 @@ const onKeydown = (_val: string, ctx: { e: KeyboardEvent }) => {
 onUnmounted(() => {
   uploadedImages.value.forEach((img) => URL.revokeObjectURL(img.preview))
 })
-
-defineExpose({
-  isDraftEmpty() {
-    return query.value.trim().length === 0
-  },
-  prefill(text: string) {
-    query.value = text
-  },
-})
 </script>
 
 <style scoped lang="less">
