@@ -150,6 +150,9 @@
                             :aria-label="t('chat.thinkingAlt')">
                             <span class="chat-global-wait__spinner" aria-hidden="true"></span>
                         </div>
+                        <div v-if="streamConflictNotice" class="chat-stream-conflict" role="status">
+                            <span>{{ t(streamConflictNotice.messageKey) }}</span>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -205,6 +208,7 @@ import { getMessageList, getSession, forkSession, rewindSession } from "@/api/ch
 import { resolveForkAffordance } from './forkPoint';
 import { rewindSkipMessage } from './rewindNotice';
 import { rewindPrefillText, rewindBlockedByOutgoingWork, canReplaceRewindTranscript, shouldApplyRewindLocally, rewindHistoryHasMore, keepMessagesThroughRewindPoint, rewindableMessageIds, rewindHttpConflictCode, rewindConflictI18nKey } from './rewindView';
+import { handleStreamConflict } from '@/utils/streamConflictHandling';
 import { getSuggestedQuestions } from "@/api/agent/index";
 import { questionOriginFromSuggestion } from '@/utils/questionOrigin';
 import { deleteTemporaryAttachment, uploadTemporaryAttachment } from '@/api/chat/temporary-attachments';
@@ -293,9 +297,13 @@ const { t } = useI18n();
 const { firstQuery, firstMentionedItems, firstModelId, firstImageFiles, firstAttachmentFiles, firstQuestionOrigin, firstKnowledgeScope } = storeToRefs(usemenuStore);
 // Capture before the initial send consumes firstQuery; the child focuses after mounting.
 const focusComposerOnMount = Boolean(firstQuery.value);
-const { onChunk, error, isStreaming, startStream, stopStream, lastStreamRequest } = useStream();
+const { onChunk, error, conflict, isStreaming, startStream, stopStream, lastStreamRequest } = useStream();
 /** Snapshot of the in-flight HTTP request for attaching to the next assistant message. */
 const pendingStreamDebug = ref(null);
+/** Fixed non-destructive notice for a classified 409 conflict (never success). */
+const streamConflictNotice = ref(null);
+/** Immutable identity of the current stream attempt; never rebuilt from lastStreamRequest. */
+let streamConflictAttempt = null;
 
 const buildStreamDebugPayload = () => {
     const meta = lastStreamRequest.value;
@@ -928,6 +936,9 @@ watch([() => route.params], async (newvalue) => {
         isReplying.value = false;
         currentAssistantMessageId.value = '';
         userHasScrolledUp.value = false;
+        streamConflictNotice.value = null;
+        streamConflictAttempt = null;
+        conflict.value = null;
 
         // 跨会话切换：先把旧会话覆盖前的全局默认还原，再让新会话重新拍快照
         // 并应用自己的 last_request_state（在 loadSessionAndHydrate 内部完成）。
@@ -1089,7 +1100,11 @@ const {
             // coming. Web/api replies keep the original behaviour (a real failure to
             // resume the stream still surfaces as an error) — we don't touch them.
             isAttachingImStream.value = lastMessage.channel === 'im';
+            streamConflictNotice.value = null;
+            const attempt = { attemptKey: `resume-${Date.now()}-${Math.random().toString(36).slice(2)}`, sessionId: String(session_id.value || '') };
+            streamConflictAttempt = attempt;
             await startStream({
+                attemptKey: attempt.attemptKey,
                 session_id: session_id.value,
                 query: resumeId,
                 method: 'GET',
@@ -1514,7 +1529,11 @@ const attachSteerFollowUp = async (completedAssistantId) => {
 
                 currentAssistantMessageId.value = newAssistant.id;
                 attachedAssistantId = newAssistant.id;
+                streamConflictNotice.value = null;
+                const attempt = { attemptKey: `followup-${Date.now()}-${Math.random().toString(36).slice(2)}`, sessionId: String(sessionId || '') };
+                streamConflictAttempt = attempt;
                 await startStream({
+                    attemptKey: attempt.attemptKey,
                     session_id: sessionId,
                     query: newAssistant.id,
                     method: 'GET',
@@ -1769,7 +1788,13 @@ const sendMsg = async (value, modelId = '', mentionedItems = [], imageFiles = []
     const suggestionAttribution = pendingSuggestionAttribution;
     pendingSuggestionAttribution = null;
     pendingSuggestionKnowledgeBaseIds = [];
+    streamConflictNotice.value = null;
+    // Immutable identity for this startStream call; never inferred later from
+    // mutable lastStreamRequest.
+    const attempt = { attemptKey: `post-${Date.now()}-${Math.random().toString(36).slice(2)}`, sessionId: String(session_id.value || '') };
+    streamConflictAttempt = attempt;
     await startStream({
+        attemptKey: attempt.attemptKey,
         session_id: session_id.value,
         ...(validatedWebScope ? { knowledge_scope: validatedWebScope } : {}),
         knowledge_base_ids: kbIds,
@@ -1846,6 +1871,25 @@ const recoverIncompleteMessage = () => {
 // Watch for stream errors and show message
 watch(error, (newError) => {
     if (!newError) return;
+    // A classified, identity-matched 409 gets a fixed non-destructive notice;
+    // no row, draft, history or transcript mutation and no automatic retry.
+    const notice = handleStreamConflict({
+        meta: conflict.value,
+        activeSessionId: String(session_id.value || ''),
+        attempt: streamConflictAttempt,
+    });
+    if (notice) {
+        streamConflictNotice.value = notice;
+        conflict.value = null;
+        streamConflictAttempt = null;
+        loading.value = false;
+        isReplying.value = false;
+        currentAssistantMessageId.value = '';
+        return;
+    }
+    conflict.value = null;
+    streamConflictAttempt = null;
+    streamConflictNotice.value = null;
     // A failed attach to an in-flight IM reply isn't a real error — the answer is
     // produced on the IM side and never streams here. Recover quietly by polling to
     // completion instead of flashing a "stream failed" toast. Web/api replies fall
@@ -1973,6 +2017,9 @@ const clearData = () => {
     // Stop any IM-reply recovery poll for the session we're leaving/switching.
     if (recoverPollTimer) { clearTimeout(recoverPollTimer); recoverPollTimer = null; }
     isImRecovering.value = false;
+    streamConflictNotice.value = null;
+    streamConflictAttempt = null;
+    conflict.value = null;
 }
 onUnmounted(() => {
     if (!props.embeddedMode) sessionActivity.detach(activitySessionId.value);
@@ -2359,6 +2406,19 @@ onBeforeRouteUpdate((to, from, next) => {
         width: 24px;
         height: 18px;
         margin-left: 16px;
+    }
+
+    .chat-stream-conflict {
+        margin: 8px 16px;
+        padding: 8px 12px;
+        border: 1px solid var(--td-warning-color-3);
+        border-radius: var(--app-radius-sm);
+        background: var(--td-warning-color-light);
+        color: var(--td-text-color-primary);
+        font-size: var(--app-text-md);
+        display: flex;
+        align-items: center;
+        gap: 8px;
     }
 
     .chat-global-wait {

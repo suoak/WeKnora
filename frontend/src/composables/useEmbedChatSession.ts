@@ -21,6 +21,12 @@ import { fileToDataURI } from '@/utils/embedFile'
 import { useI18n } from 'vue-i18n'
 import { useChatStreamHandler } from '@/composables/useChatStreamHandler'
 import { useStickyBottomOnResize } from '@/composables/useStickyBottomOnResize'
+import { handleStreamConflict, type StreamConflictNotice } from '@/utils/streamConflictHandling'
+import i18n from '@/i18n/embed'
+
+interface EmbedStreamConflictNotice extends StreamConflictNotice {
+  text: string
+}
 
 export function useEmbedChatSession(options: {
   sessionId: Ref<string>
@@ -39,10 +45,17 @@ export function useEmbedChatSession(options: {
   onMessagesLoaded?: (messages: Record<string, unknown>[]) => void
 }) {
   const { t } = useI18n()
-  const { onChunk, error, startStream, stopStream } = useStream()
+  const { onChunk, error, conflict, startStream, stopStream } = useStream()
 
   const isAgentStreamSession = () =>
     !!(options.agentId && options.agentId !== 'builtin-quick-answer')
+
+  /** Resolve the embed runtime bundle first, then the app bundle. */
+  const streamConflictMessage = (key: string) => {
+    const embedValue = i18n.global.t(key)
+    if (embedValue !== key) return embedValue
+    return t(key)
+  }
 
   const limit = ref(20)
   const messagesList = reactive<Record<string, unknown>[]>([])
@@ -62,6 +75,8 @@ export function useEmbedChatSession(options: {
   const created_at = ref('')
   const fullContent = ref('')
   let pendingSuggestionAttribution: { suggestion_set_id: string; question_id: string } | null = null
+  const streamConflictNotice = ref<EmbedStreamConflictNotice | null>(null)
+  let streamConflictAttempt: { attemptKey: string; sessionId: string } | null = null
   const scrollContainer = ref<HTMLElement | null>(null)
   const userHasScrolledUp = ref(false)
   const SCROLL_BOTTOM_THRESHOLD = 80
@@ -306,7 +321,14 @@ export function useEmbedChatSession(options: {
 
     const suggestionAttribution = pendingSuggestionAttribution
     pendingSuggestionAttribution = null
+    streamConflictNotice.value = null
+    const attempt = {
+      attemptKey: `embed-post-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      sessionId: String(options.sessionId.value || ''),
+    }
+    streamConflictAttempt = attempt
     await startStream({
+      attemptKey: attempt.attemptKey,
       session_id: options.sessionId.value,
       knowledge_base_ids: options.kbIds,
       knowledge_ids: [],
@@ -329,12 +351,28 @@ export function useEmbedChatSession(options: {
   }
 
   watch(error, (newError) => {
-    if (newError) {
-      embedToast(newError)
+    if (!newError) return
+    const notice = handleStreamConflict({
+      meta: conflict.value,
+      activeSessionId: String(options.sessionId.value || ''),
+      attempt: streamConflictAttempt,
+    })
+    if (notice) {
+      conflict.value = null
+      streamConflictAttempt = null
+      streamConflictNotice.value = { ...notice, text: streamConflictMessage(notice.messageKey) }
       isReplying.value = false
       loading.value = false
       currentAssistantMessageId.value = ''
+      return
     }
+    conflict.value = null
+    streamConflictAttempt = null
+    streamConflictNotice.value = null
+    embedToast(newError)
+    isReplying.value = false
+    loading.value = false
+    currentAssistantMessageId.value = ''
   })
 
   onChunk((data) => {
@@ -349,6 +387,10 @@ export function useEmbedChatSession(options: {
   })
 
   const resetAndLoad = (sid: string) => {
+    stopStream()
+    streamConflictNotice.value = null
+    streamConflictAttempt = null
+    conflict.value = null
     messagesList.splice(0)
     historyLoading.value = true
     historyLoadingMore.value = false
@@ -399,6 +441,7 @@ export function useEmbedChatSession(options: {
     onClickScrollToBottom,
     sendMsg,
     handleStopGeneration,
+    streamConflictNotice,
     setSuggestionAttribution: (suggestionSetId: string, questionId: string) => {
       pendingSuggestionAttribution = { suggestion_set_id: suggestionSetId, question_id: questionId }
     },

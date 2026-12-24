@@ -570,7 +570,9 @@ const messages = {
         "sessionMissing": "会话 ID 不存在",
         "messageMissing": "无法获取消息 ID，请刷新页面后重试",
         "stopSuccess": "已停止生成",
-        "stopFailed": "停止失败，请重试"
+        "stopFailed": "停止失败，请重试",
+        "activeTurnRunning": "已有回答正在处理中，本次消息未发送；请稍候查看。",
+        "scopedEvidencePending": "来源证据仍在准备中，暂不展示内容；请稍候查看。"
       }
     },
     "knowledgeEditor": {
@@ -1156,7 +1158,9 @@ const messages = {
         "sessionMissing": "セッションIDが存在しません",
         "messageMissing": "メッセージIDを取得できません。ページを更新して再試行してください。",
         "stopSuccess": "生成を停止しました",
-        "stopFailed": "停止に失敗しました。再試行してください。"
+        "stopFailed": "停止に失敗しました。再試行してください。",
+        "activeTurnRunning": "別の回答を処理中です。このメッセージは送信されませんでした。しばらくしてから確認してください。",
+        "scopedEvidencePending": "ソースの証拠を準備中です。内容はまだ表示されません。しばらくしてから確認してください。"
       }
     },
     "knowledgeEditor": {
@@ -1742,7 +1746,9 @@ const messages = {
         "sessionMissing": "Session ID does not exist",
         "messageMissing": "Unable to get message ID. Please refresh the page and try again.",
         "stopSuccess": "Generation stopped",
-        "stopFailed": "Failed to stop. Please try again."
+        "stopFailed": "Failed to stop. Please try again.",
+        "activeTurnRunning": "A response is already being processed; this message was not sent. Check again shortly.",
+        "scopedEvidencePending": "Source evidence is still pending; content is hidden for now. Check again shortly."
       }
     },
     "knowledgeEditor": {
@@ -1873,6 +1879,8 @@ const koEmbedPublish = {
       webSearchDisabled: '웹 검색이 꺼졌습니다',
       stopSuccess: '생성이 중지되었습니다',
       stopFailed: '중지에 실패했습니다. 다시 시도하세요',
+      activeTurnRunning: '이미 다른 답변을 처리 중입니다. 이 메시지는 전송되지 않았습니다. 잠시 후 다시 확인하세요.',
+      scopedEvidencePending: '출처 증거가 아직 준비 중입니다. 내용은 표시되지 않습니다. 잠시 후 다시 확인하세요.',
     },
   },
   agentStream: {
@@ -2012,6 +2020,8 @@ const ruEmbedPublish = {
       webSearchDisabled: 'Веб-поиск выключен',
       stopSuccess: 'Генерация остановлена',
       stopFailed: 'Не удалось остановить. Попробуйте снова.',
+      activeTurnRunning: 'Уже обрабатывается другой ответ; это сообщение не отправлено. Проверьте позже.',
+      scopedEvidencePending: 'Исходные доказательства ещё не готовы; содержимое скрыто. Проверьте позже.',
     },
   },
   agentStream: {

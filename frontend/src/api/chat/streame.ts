@@ -14,6 +14,91 @@ import {
   runStreamWithAuthRetry,
 } from '@/utils/authRefresh';
 import { validateKnowledgeScope, type KnowledgeScope } from '@/types/knowledgeScope';
+import { classifyStreamConflict, type StreamConflictMeta } from '@/utils/streamConflict';
+
+const CONFLICT_BODY_READ_LIMIT = 4096
+const CONFLICT_BODY_READ_TIMEOUT_MS = 2000
+
+/**
+ * Reads a bounded 409 diagnostic body with a finite deadline. The byte limit
+ * is strict and fail-closed: any response whose raw body reaches or exceeds
+ * the limit is treated as oversized and never truncated for classification.
+ * Any timeout, cancellation, oversize or read failure returns null so the
+ * caller leaves conflict unset and uses the generic HTTP 409 path.
+ */
+function readConflictChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+): Promise<ReadableStreamReadResult<Uint8Array> | null> {
+  if (signal.aborted) return Promise.resolve(null)
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      resolve(null)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    reader.read().then(
+      (result) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        resolve(result)
+      },
+      (err) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
+}
+
+async function readBoundedConflictBody(res: Response, signal: AbortSignal): Promise<string | null> {
+  if (signal.aborted) return null
+  const body = res.body
+  if (!body) return ''
+  const controller = new AbortController()
+  const onAbort = () => controller.abort()
+  signal.addEventListener('abort', onAbort, { once: true })
+  const timer = setTimeout(() => controller.abort(), CONFLICT_BODY_READ_TIMEOUT_MS)
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
+  try {
+    reader = body.getReader()
+    const decoder = new TextDecoder()
+    let out = ''
+    let total = 0
+    while (true) {
+      const chunk = await readConflictChunk(reader, controller.signal)
+      if (chunk === null) return null
+      if (chunk.done) {
+        out += decoder.decode()
+        if (reader) {
+          const current = reader
+          reader = null
+          void current.cancel().catch(() => undefined)
+        }
+        return out
+      }
+      const value = chunk.value
+      if (!value || value.byteLength === 0) continue
+      // Oversized raw bytes fail closed. Never decode or classify a prefix.
+      if (total + value.byteLength >= CONFLICT_BODY_READ_LIMIT) return null
+      out += decoder.decode(value, { stream: true })
+      total += value.byteLength
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', onAbort)
+    if (reader) {
+      void reader.cancel().catch(() => undefined)
+    }
+  }
+}
 
 interface StreamOptions {
   // 请求方法 (默认POST)
@@ -32,6 +117,7 @@ export function useStream() {
   const isStreaming = ref(false)      // 流状态
   const isLoading = ref(false)        // 初始加载
   const error = ref<string | null>(null)// 错误信息
+  const conflict = ref<StreamConflictMeta | null>(null)
   const lastStreamRequest = ref<StreamRequestMeta | null>(null)
   let controller = new AbortController()
   let streamGeneration = 0
@@ -41,12 +127,14 @@ export function useStream() {
   let renderTimer: number | null = null
 
   // 启动流式请求
-  const startStream = async (params: { session_id: any; query: any; knowledge_scope?: KnowledgeScope; knowledge_base_ids?: string[]; knowledge_ids?: string[]; tag_ids?: string[]; agent_enabled?: boolean; agent_id?: string; agent_source_tenant_id?: string | number; web_search_enabled?: boolean; local_browser_enabled?: boolean; summary_model_id?: string; reasoning_effort?: string; mcp_service_ids?: string[]; skill_names?: string[]; mentioned_items?: Array<{id: string; name: string; type: string; kb_type?: string; kb_id?: string; kb_name?: string; service_id?: string; skill_name?: string}>; images?: Array<{data: string}>; attachment_uploads?: Array<{data: string; file_name: string; file_size: number}>; attachment_ids?: string[]; suggestion_attribution?: { suggestion_set_id: string; question_id: string }; question_origin?: { knowledge_base_id: string; knowledge_id?: string }; method: string; url: string; embed_token?: string; embed_session_sig?: string; embed_visitor_id?: string }) => {
+  const startStream = async (params: { session_id: any; query: any; knowledge_scope?: KnowledgeScope; knowledge_base_ids?: string[]; knowledge_ids?: string[]; tag_ids?: string[]; agent_enabled?: boolean; agent_id?: string; agent_source_tenant_id?: string | number; web_search_enabled?: boolean; local_browser_enabled?: boolean; summary_model_id?: string; reasoning_effort?: string; mcp_service_ids?: string[]; skill_names?: string[]; mentioned_items?: Array<{id: string; name: string; type: string; kb_type?: string; kb_id?: string; kb_name?: string; service_id?: string; skill_name?: string}>; images?: Array<{data: string}>; attachment_uploads?: Array<{data: string; file_name: string; file_size: number}>; attachment_ids?: string[]; suggestion_attribution?: { suggestion_set_id: string; question_id: string }; question_origin?: { knowledge_base_id: string; knowledge_id?: string }; method: string; url: string; embed_token?: string; embed_session_sig?: string; embed_visitor_id?: string; attemptKey?: string }) => {
     const myGeneration = ++streamGeneration
     const streamAbort = controller
     // 重置状态
     output.value = '';
     error.value = null;
+    conflict.value = null;
+    const conflictAttemptKey = params.attemptKey || `attempt-${streamGeneration}-${Date.now()}-${Math.random().toString(36).slice(2)}`
     isStreaming.value = true;
     isLoading.value = true;
 
@@ -199,7 +287,22 @@ export function useStream() {
         onopen: async (res) => {
           // 401 is recoverable (refresh + replay); everything else is not.
           if (res.status === 401) throw new StreamAuthError(res.status);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) {
+            if (res.status === 409 && myGeneration === streamGeneration) {
+              const bodyText = await readBoundedConflictBody(res, streamAbort.signal)
+              if (myGeneration === streamGeneration) {
+                // Timed-out or unreadable body leaves conflict null so the
+                // caller uses the generic stream failure path.
+                conflict.value = bodyText === null
+                  ? null
+                  : classifyStreamConflict({
+                    status: res.status, method: params.method, url, bodyText,
+                    requestId: requestID, attemptKey: conflictAttemptKey,
+                  })
+              }
+            }
+            throw new Error(`HTTP ${res.status}`);
+          }
           // Mirror fetch-event-source's media type contract so proxy/error HTML
           // never reaches the SSE JSON parser. Legal parameters and mixed-case
           // media types stay accepted, while 401/409 classification above wins.
@@ -257,6 +360,7 @@ export function useStream() {
         reloginMessage: i18n.global.t('error.pleaseRelogin'),
       });
     } catch (err) {
+      if (myGeneration !== streamGeneration) return
       error.value = err instanceof Error ? err.message : String(err)
       stopStream()
     }
@@ -286,6 +390,7 @@ export function useStream() {
     isStreaming,     // 是否在流式传输中
     isLoading,       // 初始连接状态
     error,
+    conflict,
     lastStreamRequest,
     onChunk,
     startStream,     // 启动流

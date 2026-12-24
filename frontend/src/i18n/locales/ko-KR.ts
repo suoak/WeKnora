@@ -5257,7 +5257,9 @@ const messages = {
       sessionMissing: '세션 ID가 존재하지 않습니다',
       messageMissing: '메시지 ID를 가져올 수 없습니다. 페이지를 새로고침한 후 다시 시도해주세요',
       stopSuccess: '생성이 중지되었습니다',
-      stopFailed: '중지 실패, 다시 시도해주세요'
+      stopFailed: '중지 실패, 다시 시도해주세요',
+      activeTurnRunning: '이미 다른 답변을 처리 중입니다. 이 메시지는 전송되지 않았습니다. 잠시 후 다시 확인하세요.',
+      scopedEvidencePending: '출처 증거가 아직 준비 중입니다. 내용은 표시되지 않습니다. 잠시 후 다시 확인하세요.',
     },
     webSearch: {
       toggleOn: '웹 검색 켜기',

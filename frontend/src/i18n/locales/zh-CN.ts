@@ -5338,7 +5338,9 @@ export default {
       sessionMissing: '会话 ID 不存在',
       messageMissing: '无法获取消息 ID，请刷新页面后重试',
       stopSuccess: '已停止生成',
-      stopFailed: '停止失败，请重试'
+      stopFailed: '停止失败，请重试',
+      activeTurnRunning: '已有回答正在处理中，本次消息未发送；请稍候查看。',
+      scopedEvidencePending: '来源证据仍在准备中，暂不展示内容；请稍候查看。',
     },
     webSearch: {
       toggleOn: '开启网络搜索',

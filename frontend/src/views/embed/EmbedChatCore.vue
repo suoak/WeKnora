@@ -100,6 +100,9 @@
     </transition>
 
     <div class="embed-chat__input">
+      <div v-if="streamConflictNotice" class="embed-chat__conflict" role="status">
+        <span>{{ streamConflictNotice.text || t(streamConflictNotice.messageKey) }}</span>
+      </div>
       <EmbedInputField
         :isReplying="isReplying"
         :show-web-search-toggle="showWebSearchToggle"
@@ -272,6 +275,7 @@ const {
   onClickScrollToBottom,
   sendMsg,
   handleStopGeneration,
+  streamConflictNotice,
   setSuggestionAttribution,
 } = useEmbedChatSession({
   sessionId: sessionIdRef,
@@ -548,6 +552,19 @@ watch(
   flex-shrink: 0;
   padding: 8px 16px 16px;
   box-sizing: border-box;
+}
+
+.embed-chat__conflict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--td-warning-color-3);
+  border-radius: var(--app-radius-sm);
+  background: var(--td-warning-color-light);
+  color: var(--td-text-color-primary);
+  font-size: var(--app-text-md);
 }
 
 .msg-skeleton-list {
