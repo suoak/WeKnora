@@ -200,9 +200,12 @@ export function useStream() {
           // 401 is recoverable (refresh + replay); everything else is not.
           if (res.status === 401) throw new StreamAuthError(res.status);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          const contentType = res.headers.get('content-type') || '';
-          if (!contentType.startsWith('text/event-stream')) {
-            throw new Error(`Expected content-type to be text/event-stream, Actual: ${contentType || 'none'}`);
+          // Mirror fetch-event-source's media type contract so proxy/error HTML
+          // never reaches the SSE JSON parser. Legal parameters and mixed-case
+          // media types stay accepted, while 401/409 classification above wins.
+          const mediaType = (res.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase();
+          if (mediaType !== 'text/event-stream') {
+            throw new Error(`Expected content-type to be text/event-stream, Actual: ${res.headers.get('content-type') || 'none'}`);
           }
           console.log(`[TTFB] response:headers request_id=${requestID} elapsed_ms=${(performance.now() - sentAt).toFixed(1)}`);
           isLoading.value = false;

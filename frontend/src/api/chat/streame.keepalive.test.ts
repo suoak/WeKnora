@@ -163,10 +163,48 @@ test('non-empty malformed JSON still surfaces a stream error and is not dispatch
   assert.deepEqual(result.parsed, [])
 })
 
-test('proxy HTML is still rejected by content type, not swallowed as keepalive', async () => {
-  const result = await runWire(['<html><body>502 Bad Gateway</body></html>\n\n'], 'text/html')
+test('proxy HTML is still rejected by media type, not swallowed as keepalive', async () => {
+  const result = await runWire(['<html><body>502 Bad Gateway</body></html>\n\n'], 'text/html; charset=utf-8')
   assert.match(result.error || '', /流式连接失败: Error: Expected content-type to be text\/event-stream/)
   assert.deepEqual(result.parsed, [])
+})
+
+test('SSE media type accepts legal parameters and mixed case', async () => {
+  const result = await runWire(
+    [fixture.keepalive, fixture.thinking_frame],
+    'Text/Event-Stream; charset=utf-8',
+  )
+  assert.equal(result.error, null)
+  assert.equal(result.parsed.length, 1)
+})
+
+test('HTTP 401/409 keep status classification before media type', async () => {
+  for (const status of [401, 409]) {
+    const calls: string[] = []
+    const fakeFetch = async (url: RequestInfo | URL) => {
+      calls.push(String(url))
+      return new Response('<html>error</html>', { status, headers: { 'content-type': 'text/html' } })
+    }
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { clearTimeout, setTimeout, fetch: fakeFetch, location: { pathname: '/', href: 'http://localhost/' } },
+    })
+    let stream!: ReturnType<typeof useStream>
+    await renderToString(createSSRApp({ setup() { stream = useStream(); return () => null } }))
+    try {
+      await stream.startStream({
+        session_id: 'session', query: 'question', method: 'POST', url: '/api/v1/agent-chat',
+      })
+      assert.equal(calls.length, 1)
+      if (status === 401) {
+        assert.match(stream.error.value || '', /HTTP 401/)
+      } else {
+        assert.equal(stream.error.value, '流式连接失败: Error: HTTP 409')
+      }
+    } finally {
+      stream.stopStream()
+    }
+  }
 })
 
 test('EOF-truncated event without a blank line is not promoted to a parsed event', async () => {
