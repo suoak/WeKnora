@@ -2411,11 +2411,11 @@ onBeforeRouteUpdate((to, from, next) => {
     .chat-stream-conflict {
         margin: 8px 16px;
         padding: 8px 12px;
-        border: 1px solid var(--td-warning-color-border, #ffe58f);
-        border-radius: 6px;
-        background: var(--td-warning-color-light, #fffbe6);
+        border: 1px solid var(--td-warning-color-3);
+        border-radius: var(--app-radius-sm);
+        background: var(--td-warning-color-light);
         color: var(--td-text-color-primary);
-        font-size: 13px;
+        font-size: var(--app-text-md);
         display: flex;
         align-items: center;
         gap: 8px;

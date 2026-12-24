@@ -73,7 +73,7 @@ async function requestConflict(params: {
   method: 'GET' | 'POST'
   url: string
   status: number
-  body: string
+  body: string | ReadableStream<Uint8Array>
   contentType?: string
   attemptKey?: string
 }) {
@@ -89,6 +89,13 @@ async function requestConflict(params: {
     configurable: true,
     value: { clearTimeout, setTimeout, fetch: fakeFetch, location: { pathname: '/', href: 'http://localhost/' } },
   })
+  return runStreamRequest(params, calls)
+}
+
+async function runStreamRequest(
+  params: { method: 'GET' | 'POST'; url: string; attemptKey?: string },
+  calls: string[],
+) {
   let stream!: ReturnType<typeof useStream>
   await renderToString(createSSRApp({ setup() { stream = useStream(); return () => null } }))
   try {
@@ -112,6 +119,41 @@ const ACTIVE_TURN_BODY = readFileSync(
 const PENDING_EVIDENCE_BODY = readFileSync(
   new URL('../../../../testdata/w1-stream-conflict-get.json', import.meta.url), 'utf8',
 ).trim()
+const encoder = new TextEncoder()
+const splitBytes = (text: string, chunkSize: number) => {
+  const bytes = encoder.encode(text)
+  const chunks: Uint8Array[] = []
+  for (let offset = 0; offset < bytes.byteLength; offset += chunkSize) {
+    chunks.push(bytes.slice(offset, offset + chunkSize))
+  }
+  return chunks
+}
+const streamFromChunks = (
+  chunks: Uint8Array[],
+  hooks: { onCancel?: () => void } = {},
+) => new ReadableStream<Uint8Array>({
+  start(controller) {
+    for (const chunk of chunks) controller.enqueue(chunk)
+    controller.close()
+  },
+  cancel() { hooks.onCancel?.() },
+})
+const streamFromChunksSlow = (
+  chunks: Uint8Array[],
+  hooks: { onCancel?: () => void; onRead?: () => void; keepOpen?: boolean } = {},
+) => {
+  let index = 0
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      hooks.onRead?.()
+      if (index < chunks.length) controller.enqueue(chunks[index++])
+      else if (!hooks.keepOpen) controller.close()
+    },
+    cancel() { hooks.onCancel?.() },
+  })
+}
+const streamFromChunksOpen = (chunks: Uint8Array[], hooks: { onCancel?: () => void } = {}) =>
+  streamFromChunksSlow(chunks, { ...hooks, keepOpen: true })
 
 test('exact active-turn 409 from real POST chat route is classified and still errors', async () => {
   const result = await requestConflict({
@@ -176,6 +218,160 @@ test('401 keeps auth classification before media type and is not a conflict', as
   })
   assert.equal(result.conflict, null)
   assert.match(result.error || '', /HTTP 401/)
+})
+
+test('409 raw body below the byte limit classifies the exact producer envelope', async () => {
+  const padded = ACTIVE_TURN_BODY + ' '.repeat(4095 - encoder.encode(ACTIVE_TURN_BODY).byteLength)
+  assert.equal(encoder.encode(padded).byteLength, 4095)
+  const result = await requestConflict({
+    method: 'POST', url: '/api/v1/agent-chat', status: 409,
+    body: streamFromChunks([encoder.encode(padded)]), attemptKey: 'attempt-4095',
+  })
+  assert.equal(result.conflict?.kind, 'active_turn')
+  assert.equal(result.error, '流式连接失败: Error: HTTP 409')
+})
+
+test('409 raw body at or above the exact byte limit is oversized and falls back generic', async () => {
+  const baseBytes = encoder.encode(ACTIVE_TURN_BODY).byteLength
+  for (const size of [4096, 4097]) {
+    let cancelled = 0
+    const exact = ACTIVE_TURN_BODY + ' '.repeat(size - baseBytes)
+    assert.equal(encoder.encode(exact).byteLength, size)
+    const result = await requestConflict({
+      method: 'POST', url: '/api/v1/agent-chat', status: 409,
+      body: streamFromChunksOpen([encoder.encode(exact)], { onCancel: () => { cancelled++ } }),
+      attemptKey: `attempt-${size}`,
+    })
+    assert.equal(result.conflict, null, `size=${size}`)
+    assert.equal(result.error, '流式连接失败: Error: HTTP 409')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(cancelled, 1, `oversized reader is cancelled size=${size}`)
+  }
+})
+
+test('409 raw body over the byte limit with valid JSON prefix and trailing garbage is oversized', async () => {
+  const tail = 'TRAILING_NON_JSON'
+  const full = ACTIVE_TURN_BODY.padEnd(4096, ' ') + tail
+  assert.equal(encoder.encode(full).byteLength, 4096 + tail.length)
+  for (const chunks of [
+    [encoder.encode(full)],
+    splitBytes(full, 7),
+    splitBytes(full, 512),
+    [...splitBytes(full.slice(0, 4096), 64), encoder.encode(tail)],
+  ]) {
+    let cancelled = 0
+    const result = await requestConflict({
+      method: 'POST', url: '/api/v1/agent-chat', status: 409,
+      body: streamFromChunksOpen(chunks, { onCancel: () => { cancelled++ } }),
+      attemptKey: 'attempt-over',
+    })
+    assert.equal(result.conflict, null, `chunks=${chunks.length}`)
+    assert.equal(result.error, '流式连接失败: Error: HTTP 409')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.equal(cancelled, 1, `oversized reader cancelled chunks=${chunks.length}`)
+  }
+})
+
+test('oversized GET pending response with trailing bytes is not specialized', async () => {
+  const full = PENDING_EVIDENCE_BODY.padEnd(4096, ' ') + 'junk'
+  const result = await requestConflict({
+    method: 'GET', url: '/api/v1/sessions/continue-stream', status: 409,
+    body: streamFromChunks(splitBytes(full, 13)), attemptKey: 'attempt-get-over',
+  })
+  assert.equal(result.conflict, null)
+  assert.equal(result.error, '流式连接失败: Error: HTTP 409')
+})
+
+test('multi-byte UTF-8 split across chunks uses byte count, stays bounded and generic', async () => {
+  // First prove byte-counting, not character counting: 4090 ASCII chars plus
+  // two 3-byte UTF-8 chars is 4096 bytes even though it is only 4092 chars.
+  const boundary = 'x'.repeat(4090) + '中文'
+  assert.equal(boundary.length, 4092)
+  assert.equal(encoder.encode(boundary).byteLength, 4096)
+  let cancelled = 0
+  const exactBytes = await requestConflict({
+    method: 'GET', url: '/api/v1/sessions/continue-stream', status: 409,
+    body: streamFromChunksOpen(splitBytes(boundary, 5), { onCancel: () => { cancelled++ } }),
+    attemptKey: 'attempt-utf8-boundary',
+  })
+  assert.equal(exactBytes.conflict, null)
+  assert.equal(exactBytes.error, '流式连接失败: Error: HTTP 409')
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  assert.equal(cancelled, 1)
+
+  // 4095 bytes is still under the raw-byte limit and must be read to EOF.
+  const under = 'x'.repeat(4089) + '中文'
+  assert.equal(encoder.encode(under).byteLength, 4095)
+  const underLimit = await requestConflict({
+    method: 'GET', url: '/api/v1/sessions/continue-stream', status: 409,
+    body: streamFromChunks(splitBytes(under, 4)), attemptKey: 'attempt-utf8-under',
+  })
+  assert.equal(underLimit.conflict?.kind, 'other')
+  assert.equal(underLimit.error, '流式连接失败: Error: HTTP 409')
+
+  // Split multibyte characters themselves across chunks and keep the stream
+  // open behind them: the decoder/reader must neither hang nor classify a
+  // partial/whole unknown UTF-8 JSON body as a producer conflict.
+  const utf8Body = '{"error":"来源证据待定","extra":"é中文"}'
+  const splitInsideCharacters = splitBytes(utf8Body, 2)
+  const result = await requestConflict({
+    method: 'GET', url: '/api/v1/sessions/continue-stream', status: 409,
+    body: streamFromChunksSlow(splitInsideCharacters), attemptKey: 'attempt-utf8-split',
+  })
+  assert.equal(result.conflict?.kind, 'other')
+  assert.equal(result.error, '流式连接失败: Error: HTTP 409')
+})
+
+test('valid producer bodies split across single-byte or multi-chunk streams still classify', async () => {
+  const activeByteChunks = splitBytes(ACTIVE_TURN_BODY, 1)
+  const active = await requestConflict({
+    method: 'POST', url: '/api/v1/agent-chat', status: 409,
+    body: streamFromChunksSlow(activeByteChunks), attemptKey: 'attempt-active-byte',
+  })
+  assert.equal(active.conflict?.kind, 'active_turn')
+  assert.equal(active.error, '流式连接失败: Error: HTTP 409')
+
+  const pendingChunks = splitBytes(PENDING_EVIDENCE_BODY, 3)
+  const pending = await requestConflict({
+    method: 'GET', url: '/api/v1/sessions/continue-stream', status: 409,
+    body: streamFromChunksSlow(pendingChunks), attemptKey: 'attempt-pending-multi',
+  })
+  assert.equal(pending.conflict?.kind, 'scoped_evidence_pending')
+  assert.equal(pending.error, '流式连接失败: Error: HTTP 409')
+})
+
+test('oversized raw body stuck open after limit is rejected immediately and cancelled', async () => {
+  let cancelled = 0
+  const chunk = encoder.encode('x'.repeat(4096))
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(chunk)
+      // Never close or enqueue again: the reader must not wait for EOF.
+    },
+    cancel() { cancelled++ },
+  })
+  const fakeFetch = async () => new Response(body, {
+    status: 409, headers: { 'content-type': 'application/json' },
+  })
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { clearTimeout, setTimeout, fetch: fakeFetch, location: { pathname: '/', href: 'http://localhost/' } },
+  })
+  let stream!: ReturnType<typeof useStream>
+  await renderToString(createSSRApp({ setup() { stream = useStream(); return () => null } }))
+  const startedAt = Date.now()
+  try {
+    await stream.startStream({
+      session_id: 'session-1', query: 'question', method: 'POST', url: '/api/v1/agent-chat',
+      attemptKey: 'attempt-open-oversize',
+    })
+    assert.ok(Date.now() - startedAt < 500, 'oversized response must return without waiting for deadline/EOF')
+    assert.equal(stream.conflict.value, null)
+    assert.equal(stream.error.value, '流式连接失败: Error: HTTP 409')
+    assert.equal(cancelled, 1)
+  } finally {
+    stream.stopStream()
+  }
 })
 
 test('unfinished 409 body times out to generic error without hanging or leaking body', async () => {

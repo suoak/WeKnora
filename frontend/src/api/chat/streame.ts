@@ -20,11 +20,42 @@ const CONFLICT_BODY_READ_LIMIT = 4096
 const CONFLICT_BODY_READ_TIMEOUT_MS = 2000
 
 /**
- * Reads a bounded 409 diagnostic body with a finite deadline. Any timeout,
- * cancellation or read failure returns null so the caller leaves conflict
- * unset and uses the generic HTTP 409 path instead of hanging on an
- * unfinished response body.
+ * Reads a bounded 409 diagnostic body with a finite deadline. The byte limit
+ * is strict and fail-closed: any response whose raw body reaches or exceeds
+ * the limit is treated as oversized and never truncated for classification.
+ * Any timeout, cancellation, oversize or read failure returns null so the
+ * caller leaves conflict unset and uses the generic HTTP 409 path.
  */
+function readConflictChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+): Promise<ReadableStreamReadResult<Uint8Array> | null> {
+  if (signal.aborted) return Promise.resolve(null)
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const onAbort = () => {
+      if (settled) return
+      settled = true
+      resolve(null)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    reader.read().then(
+      (result) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        resolve(result)
+      },
+      (err) => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      },
+    )
+  })
+}
+
 async function readBoundedConflictBody(res: Response, signal: AbortSignal): Promise<string | null> {
   if (signal.aborted) return null
   const body = res.body
@@ -39,27 +70,25 @@ async function readBoundedConflictBody(res: Response, signal: AbortSignal): Prom
     const decoder = new TextDecoder()
     let out = ''
     let total = 0
-    while (total < CONFLICT_BODY_READ_LIMIT) {
-      const read = reader.read()
-      const aborted = new Promise<null>((resolve) => {
-        if (controller.signal.aborted) resolve(null)
-        else controller.signal.addEventListener('abort', () => resolve(null), { once: true })
-      })
-      const chunk = await Promise.race([read, aborted])
-      if (chunk === null) {
-        void read.catch(() => undefined)
-        return null
+    while (true) {
+      const chunk = await readConflictChunk(reader, controller.signal)
+      if (chunk === null) return null
+      if (chunk.done) {
+        out += decoder.decode()
+        if (reader) {
+          const current = reader
+          reader = null
+          void current.cancel().catch(() => undefined)
+        }
+        return out
       }
-      if (chunk.done) break
       const value = chunk.value
       if (!value || value.byteLength === 0) continue
-      const remaining = CONFLICT_BODY_READ_LIMIT - total
-      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value
-      out += decoder.decode(slice, { stream: true })
-      total += slice.byteLength
+      // Oversized raw bytes fail closed. Never decode or classify a prefix.
+      if (total + value.byteLength >= CONFLICT_BODY_READ_LIMIT) return null
+      out += decoder.decode(value, { stream: true })
+      total += value.byteLength
     }
-    out += decoder.decode()
-    return out
   } catch {
     return null
   } finally {
