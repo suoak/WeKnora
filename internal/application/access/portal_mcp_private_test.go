@@ -237,3 +237,61 @@ func TestPortalMCPResolverSilentlySkipsForeignPrivateKnowledgeBase(t *testing.T)
 		require.False(t, diagnostics.Partial())
 	})
 }
+
+func TestPortalMCPResolverSkipsOversizedCandidateWithoutDiagnostics(t *testing.T) {
+	oversized := PortalKBDescriptor{
+		TenantID: 99, ID: "oversized-kb", Name: "Oversized KB", SpaceName: "Space", Type: "document",
+	}
+	t.Run("healthy KBs remain readable when an oversized candidate exists", func(t *testing.T) {
+		f := newPortalMCPFixture(true, portalMCPOwnCandidate, oversized)
+		f.store.snapshots["own-kb"] = portalMCPOwnSnapshot()
+		f.store.errs["oversized-kb"] = types.ErrDocumentSnapshotBudgetExceeded
+		ctx, diagnostics := WithPortalDiagnostics(portalMCPContext())
+
+		targets, err := f.resolver.Resolve(ctx, nil)
+		require.NoError(t, err)
+		require.Len(t, targets, 1)
+		require.Equal(t, "own-kb", targets[0].Descriptor().ID)
+		require.False(t, diagnostics.Partial())
+	})
+
+	t.Run("only an oversized candidate yields an empty scope", func(t *testing.T) {
+		f := newPortalMCPFixture(true, oversized)
+		f.store.errs["oversized-kb"] = types.ErrDocumentSnapshotBudgetExceeded
+		ctx, diagnostics := WithPortalDiagnostics(portalMCPContext())
+
+		targets, err := f.resolver.Resolve(ctx, nil)
+		require.NoError(t, err)
+		require.Empty(t, targets)
+		require.False(t, diagnostics.Partial())
+	})
+
+	t.Run("explicit request for the oversized candidate is denied", func(t *testing.T) {
+		f := newPortalMCPFixture(true, portalMCPOwnCandidate, oversized)
+		f.store.snapshots["own-kb"] = portalMCPOwnSnapshot()
+		f.store.errs["oversized-kb"] = types.ErrDocumentSnapshotBudgetExceeded
+		ctx, diagnostics := WithPortalDiagnostics(portalMCPContext())
+
+		targets, err := f.resolver.Resolve(ctx, []string{"oversized-kb"})
+		require.ErrorIs(t, err, ErrForbidden)
+		require.Nil(t, targets)
+		require.False(t, diagnostics.Partial())
+
+		targets, err = f.resolver.Resolve(ctx, []string{"own-kb", "oversized-kb"})
+		require.ErrorIs(t, err, ErrForbidden)
+		require.Nil(t, targets)
+	})
+
+	t.Run("unknown errors still abort resolution", func(t *testing.T) {
+		f := newPortalMCPFixture(true, oversized)
+		f.store.errs["oversized-kb"] = errors.New("driver unavailable")
+		ctx, _ := WithPortalDiagnostics(portalMCPContext())
+
+		targets, err := f.resolver.Resolve(ctx, nil)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrForbidden)
+		require.NotErrorIs(t, err, types.ErrLegacySourceRestricted)
+		require.NotErrorIs(t, err, types.ErrDocumentSnapshotBudgetExceeded)
+		require.Nil(t, targets)
+	})
+}

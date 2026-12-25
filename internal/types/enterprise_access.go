@@ -17,6 +17,11 @@ const (
 
 var ErrEnterprisePolicyConflict = errors.New("enterprise policy revision conflict")
 
+// ErrDocumentSnapshotBudgetExceeded reports a candidate KB whose document set
+// exceeds the bounded snapshot read budget. Callers may skip the candidate
+// without granting or exposing any document from it.
+var ErrDocumentSnapshotBudgetExceeded = errors.New("document snapshot resource budget exceeded: HOLD")
+
 // EnterprisePolicy contains only trusted policy data, never source metadata.
 // A missing record is pending review. Zero values never authorize reading.
 type EnterprisePolicy struct {
