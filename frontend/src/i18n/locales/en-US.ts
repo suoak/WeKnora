@@ -4307,6 +4307,7 @@ export default {
     wikiAffectedCount: '{count} page link(s) updated',
     processError: 'Processing error',
     executionFailed: 'The response did not complete successfully. Retry or check the conversation for details.',
+    executionCoverageTimeout: 'The knowledge search timed out before covering every source. Narrow the knowledge base scope or retry later.',
     executionFailedUnverified: 'The response did not complete successfully. Any partial output above is not a complete answer.',
     executionFailedUsageUnknown: 'Token usage was not reported for this failed turn.',
     sessionExcerpt: 'Session Excerpt',

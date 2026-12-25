@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -92,13 +91,51 @@ func (s *knowledgeBaseService) computeWebQueryEmbedding(
 	return vector, nil
 }
 
+// webScopedGroupValidatedKey marks a strict Web group context whose same-tenant
+// and same-embedding-identity membership was already validated by the grouping
+// key, so the generic multi-KB consistency guard does not re-resolve models.
+type webScopedGroupValidatedKey struct{}
+
+// webKnowledgeSearchFanoutLimit bounds concurrent strict Web knowledge-base
+// search groups. Groups are already co-located by tenant, embedding identity
+// and document-filter semantics, so this stays well below the previous
+// per-knowledge-base fan-out while keeping bounded pressure on shared stores.
+const webKnowledgeSearchFanoutLimit = 6
+
+// webSearchGroupKey is the safety key for grouping strict Web KB branches.
+// Tenants are never combined: each group runs in exactly one KB owner tenant.
+// Embedding identity must be resolved and shareable for vector groups; an
+// unresolved identity stays isolated so a query vector is never shared across
+// unproven model configurations. The document-filter key keeps an explicit
+// document selection from widening a full-KB branch (or vice versa), and the
+// KB type keeps FAQ index routing separate from document retrieval.
+type webSearchGroupKey struct {
+	tenantID    uint64
+	modelKey    string
+	filterKey   string
+	kbType      string
+	needsVector bool
+	isolatedID  string
+}
+
+type webSearchGroup struct {
+	key    webSearchGroupKey
+	tenant uint64
+	ids    []string
+	filter []string
+	kbs    []*types.KnowledgeBase
+}
+
 // Web searches split by authoritative KB owner and policy before reaching a
 // driver. The caller and chat-model contexts stay attached to every branch.
+// Compatible KBs are searched in bounded same-tenant groups; an explicit
+// document filter is never merged into a full-KB branch for another KB.
 func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, primaryID string,
 	ids []string, params types.SearchParams,
 ) ([]*types.SearchResult, error) {
 	// Bound authorization, identity resolution and retrieval with one deadline.
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// A shorter caller/parent deadline always wins (context.WithTimeout keeps it).
+	ctx, cancel := context.WithTimeout(ctx, access.WebKnowledgeSearchTimeout())
 	defer cancel()
 	scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx)
 	if scopeErr != nil {
@@ -195,64 +232,131 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 		}
 	}
 
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	var firstErr error
-	var results []*types.SearchResult
-	semaphore := make(chan struct{}, 4)
+	// Build same-tenant, same-identity and same-document-filter groups. Vector
+	// groups require a resolved shareable identity; unresolved identities and
+	// non-shareable configurations stay on isolated single-KB branches, so a
+	// query vector is never reused across unproven model configurations.
+	// Non-vector (keyword-only / wiki / graph) KBs stay isolated single-KB
+	// branches too: they never join a vector group and never trigger extra
+	// embedding-model metadata resolution.
+	groupsByKey := make(map[webSearchGroupKey]*webSearchGroup)
+	groupOrder := make([]webSearchGroupKey, 0, len(targetIDs))
 	for _, id := range targetIDs {
 		if !active[id] {
 			continue
 		}
+		kb := loaded[id]
+		filter := uniqueNonEmptyStrings(documentFilters[id])
+		filterKey := ""
+		if len(filter) > 0 {
+			sorted := slices.Clone(filter)
+			slices.Sort(sorted)
+			filterKey = strings.Join(sorted, "\x00")
+		}
+		key := webSearchGroupKey{
+			tenantID: kb.TenantID, modelKey: keys[id], filterKey: filterKey,
+			kbType: kb.Type, needsVector: needsVector[id],
+		}
+		if key.needsVector && !shareableWebEmbeddingKey(key.modelKey) {
+			key.isolatedID = id
+		}
+		if !key.needsVector {
+			// Non-vector (keyword-only / wiki / graph) KBs keep their existing
+			// single-KB branch: never merged with vector groups and never
+			// triggering extra embedding-model metadata resolution.
+			key.isolatedID = id
+		}
+		group := groupsByKey[key]
+		if group == nil {
+			group = &webSearchGroup{key: key, tenant: kb.TenantID, filter: filter}
+			groupsByKey[key] = group
+			groupOrder = append(groupOrder, key)
+		}
+		group.ids = append(group.ids, id)
+		group.kbs = append(group.kbs, kb)
+	}
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var firstTimeoutErr error
+	var firstOtherErr error
+	var results []*types.SearchResult
+	semaphore := make(chan struct{}, webKnowledgeSearchFanoutLimit)
+	recordErr := func(err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		// An explicit authorization/coverage denial is never relabeled a
+		// timeout, even if the shared budget expired around the same moment.
+		if errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized) ||
+			errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) &&
+				!access.IsWebKnowledgeCoverageTimeout(err) {
+			if firstOtherErr == nil {
+				firstOtherErr = err
+			}
+			return
+		}
+		// A group failing because the search budget or a provider call hit its
+		// deadline is a coverage timeout, never an authorization denial.
+		if access.IsWebKnowledgeCoverageTimeout(err) || errors.Is(err, context.DeadlineExceeded) ||
+			ctx.Err() == context.DeadlineExceeded || pgRetrievalTimeout(err) {
+			if firstTimeoutErr == nil {
+				firstTimeoutErr = err
+			}
+			return
+		}
+		if firstOtherErr == nil {
+			firstOtherErr = err
+		}
+	}
+	for _, key := range groupOrder {
+		group := groupsByKey[key]
+		if len(group.ids) == 0 {
+			continue
+		}
 		wg.Add(1)
-		go func(id string) {
+		go func(group *webSearchGroup) {
 			defer wg.Done()
 			select {
 			case semaphore <- struct{}{}:
 				defer func() { <-semaphore }()
 			case <-ctx.Done():
-				mu.Lock()
-				if firstErr == nil {
-					firstErr = ctx.Err()
-				}
-				mu.Unlock()
+				recordErr(ctx.Err())
 				return
 			}
+			groupPrimary := group.ids[0]
+			if slices.Contains(group.ids, primaryID) {
+				groupPrimary = primaryID
+			}
 			branch := params
-			branch.KnowledgeBaseIDs = []string{id}
-			branch.KnowledgeIDs = append([]string(nil), documentFilters[id]...)
-			if needsVector[id] {
-				key := keys[id]
-				cacheKey := "isolated:" + id
-				kb := loaded[id]
-				if shareableWebEmbeddingKey(key) {
-					cacheKey = key
-					kb = representative[key]
+			branch.KnowledgeBaseIDs = append([]string(nil), group.ids...)
+			branch.KnowledgeIDs = append([]string(nil), group.filter...)
+			if group.key.needsVector {
+				cacheKey := group.key.modelKey
+				kb := representative[group.key.modelKey]
+				if group.key.isolatedID != "" {
+					cacheKey = "isolated:" + group.key.isolatedID
+					kb = loaded[group.key.isolatedID]
 				}
 				vector, err := cache.get(cacheKey, func() ([]float32, error) {
 					return s.computeWebQueryEmbedding(ctx, kb, params.QueryText)
 				})
 				if err != nil {
-					mu.Lock()
-					if firstErr == nil {
-						firstErr = err
-					}
-					mu.Unlock()
+					recordErr(err)
 					return
 				}
 				branch.QueryEmbedding = vector
 			} else {
 				branch.QueryEmbedding = nil
 			}
-			rows, err := s.HybridSearch(ctx, id, branch)
-			mu.Lock()
-			defer mu.Unlock()
+			rows, err := s.hybridSearchScopedWebGroup(ctx, groupPrimary, group.kbs, group.filter, branch, scope)
 			if err != nil {
-				if firstErr == nil {
-					firstErr = err
-				}
+				recordErr(err)
 				return
 			}
+			mu.Lock()
 			for rank, row := range rows {
 				if row != nil {
 					resultCopy := *row
@@ -260,16 +364,33 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 					results = append(results, &resultCopy)
 				}
 			}
-		}(id)
+			mu.Unlock()
+		}(group)
 	}
 	wg.Wait()
-	if firstErr != nil {
-		// Never present a failed authorized space as a complete empty search.
-		return nil, fmt.Errorf("knowledge coverage incomplete: %w", firstErr)
+	mu.Lock()
+	timeoutErr, otherErr := firstTimeoutErr, firstOtherErr
+	mu.Unlock()
+	if otherErr != nil {
+		// A non-timeout failure is a coverage/authorization failure, not a
+		// budget timeout, and keeps the access_denied classification.
+		return nil, fmt.Errorf("knowledge coverage incomplete: %w",
+			errors.Join(otherErr, access.ErrWebKnowledgeCoverageIncomplete))
+	}
+	if timeoutErr != nil {
+		return nil, fmt.Errorf("knowledge coverage incomplete: %w",
+			access.NewWebKnowledgeCoverageTimeoutError(timeoutErr))
 	}
 	// Recheck the combined closure after all branches finish, including empty
 	// searches. Earlier successful branches may have outlived a permission change.
 	if err := scope.ValidateOutput(ctx); err != nil {
+		if ctx.Err() == context.DeadlineExceeded || access.IsWebKnowledgeCoverageTimeout(err) {
+			return nil, fmt.Errorf("knowledge coverage incomplete: %w",
+				access.NewWebKnowledgeCoverageTimeoutError(err))
+		}
+		if errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
+			return nil, fmt.Errorf("knowledge coverage incomplete: %w", err)
+		}
 		return nil, err
 	}
 	slices.SortStableFunc(results, func(a, b *types.SearchResult) int {
@@ -297,6 +418,123 @@ func (s *knowledgeBaseService) searchWebKnowledgeBases(ctx context.Context, prim
 		}
 	}
 	return unique[:min(len(unique), normalizedMatchCount(params.MatchCount))], nil
+}
+
+// pgRetrievalTimeout reports a Postgres retrieval error whose text carries a
+// timeout/deadline wording (the repository logs and returns the driver error;
+// AppError wrapping in store fan-out can hide the sentinel from errors.Is).
+func pgRetrievalTimeout(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "context deadline exceeded") ||
+		strings.Contains(msg, "timeout:") ||
+		strings.Contains(msg, "timed out")
+}
+
+// hybridSearchScopedWebGroup executes one strict Web group in exactly one
+// tenant. It repeats live KB and document authorization, then runs the same
+// retrieval/fusion/result-validation path as HybridSearch without dispatching
+// back into searchWebKnowledgeBases (no recursive multi-KB dispatch).
+func (s *knowledgeBaseService) hybridSearchScopedWebGroup(
+	ctx context.Context,
+	primaryID string,
+	kbs []*types.KnowledgeBase,
+	filterIDs []string,
+	params types.SearchParams,
+	scope *access.WebKnowledgeReadScope,
+) ([]*types.SearchResult, error) {
+	if len(kbs) == 0 || scope == nil {
+		return nil, access.ErrForbidden
+	}
+	tenantID := kbs[0].TenantID
+	groupIDs := make([]string, 0, len(kbs))
+	allowedKB := make(map[string]bool, len(kbs))
+	for _, kb := range kbs {
+		if kb == nil || kb.TenantID != tenantID {
+			return nil, access.ErrForbidden
+		}
+		if err := scope.CheckKnowledgeBase(ctx, kb.ID, kb.TenantID); err != nil {
+			return nil, err
+		}
+		// Re-read the live document selection so a narrowed/denied selection
+		// cannot be widened by a stale prevalidated group filter.
+		selection, err := scope.Documents(ctx, kb.ID, kb.TenantID)
+		if err != nil {
+			return nil, err
+		}
+		if selection.Mode == access.WebDocumentsNone {
+			return nil, access.ErrForbidden
+		}
+		if selection.Mode == access.WebDocumentsSelected {
+			// A narrowed live selection cannot be widened by a stale group
+			// filter: either the filter is absent (would become whole-KB) or it
+			// names a document outside the live allow-set.
+			if len(filterIDs) == 0 {
+				return nil, access.ErrForbidden
+			}
+			for _, documentID := range filterIDs {
+				if !slices.Contains(selection.IDs, documentID) {
+					return nil, access.ErrForbidden
+				}
+			}
+		}
+		groupIDs = append(groupIDs, kb.ID)
+		allowedKB[kb.ID] = true
+	}
+	for _, documentID := range filterIDs {
+		row, err := s.kgRepo.GetKnowledgeByIDOnly(ctx, documentID)
+		if err != nil || row == nil || !allowedKB[row.KnowledgeBaseID] || row.TenantID != tenantID {
+			return nil, access.ErrForbidden
+		}
+		if err := scope.CheckDocument(ctx, row); err != nil {
+			return nil, err
+		}
+	}
+	params.KnowledgeBaseIDs = groupIDs
+	if len(filterIDs) > 0 {
+		params.KnowledgeIDs = append([]string(nil), filterIDs...)
+	} else {
+		params.KnowledgeIDs = nil
+	}
+	groupCtx := types.WithExecutionTenant(ctx, tenantID)
+	// Group formation already proved every member shares one resolved embedding
+	// identity and tenant (or is an isolated single-KB group); avoid resolving
+	// the same model keys a second time inside hybridSearchCandidates.
+	if len(groupIDs) > 1 {
+		groupCtx = context.WithValue(groupCtx, webScopedGroupValidatedKey{}, true)
+	}
+	if handled, results, err := s.exactRecoveryHybridSearch(groupCtx, primaryID, params); handled {
+		if err == nil {
+			return s.validateWebSearchResults(groupCtx, scope, results)
+		}
+		return results, err
+	}
+	var err error
+	groupCtx, err = s.exactSearchContext(groupCtx, primaryID, params)
+	if err != nil {
+		return nil, err
+	}
+	if s.documentACL != nil && s.documentACL.enabled {
+		if _, _, _, _, exact := types.ExactPublishedDocumentIdentity(groupCtx); !exact {
+			return nil, access.ErrForbidden
+		}
+	}
+	params.MatchCount = normalizedMatchCount(params.MatchCount)
+	chunks, err := s.hybridSearchCandidates(groupCtx, primaryID, params)
+	if err != nil || len(chunks) == 0 {
+		return nil, err
+	}
+	results, err := s.processSearchResultsSelected(groupCtx, chunks, params.MatchCount,
+		params.SkipContextEnrichment, nil, searchSelection(params))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := types.CheckExactPublishedDocumentRead(groupCtx); err != nil {
+		return nil, err
+	}
+	return s.validateWebSearchResults(groupCtx, scope, results)
 }
 
 // prevalidateWebSearchDocuments validates current per-KB document selections

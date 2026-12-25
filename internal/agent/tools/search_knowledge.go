@@ -238,13 +238,25 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 		"[Tool][SearchKnowledge] query=%q mode=%s limit=%d top_k=%d targets=%d kbs=%d",
 		query, mode, limit, topK, len(searchTargets), len(kbIDs))
 
-	allResults, searchFailures, searchCalls, embedFallbacks := t.concurrentSearchByTargets(ctx, query, mode,
-		kbModes, searchTargets, kbList, topK, vectorThreshold, keywordThreshold, kbTypeMap)
+	allResults, searchFailures, failureErrs, searchCalls, embedFallbacks := t.concurrentSearchByTargets(
+		ctx, query, mode, kbModes, searchTargets, kbList, topK, vectorThreshold, keywordThreshold, kbTypeMap)
 	if scope, strict, scopeErr := access.WebKnowledgeReadScopeFromContext(ctx); strict {
 		if scopeErr != nil {
 			return nil, scopeErr
 		}
 		if len(searchFailures) > 0 {
+			var timeoutCause error
+			for _, searchErr := range failureErrs {
+				if isStrictWebCoverageTimeout(searchErr) {
+					timeoutCause = searchErr
+					break
+				}
+			}
+			if timeoutCause != nil {
+				cause := access.NewWebKnowledgeCoverageTimeoutError(timeoutCause)
+				scope.RecordCoverageTimeout(cause)
+				return &types.ToolResult{Success: false, Error: cause.Error()}, cause
+			}
 			scope.RecordCoverageFailure()
 			return &types.ToolResult{Success: false, Error: access.ErrWebKnowledgeCoverageIncomplete.Error()},
 				access.ErrWebKnowledgeCoverageIncomplete
@@ -563,7 +575,7 @@ func (t *SearchKnowledgeTool) concurrentSearchByTargets(
 	topK int,
 	vectorThreshold, keywordThreshold float64,
 	kbTypeMap map[string]string,
-) (_ []*searchResultWithMeta, failures []string, calls int, embedFallbacks map[string]string) {
+) (_ []*searchResultWithMeta, failures []string, failureErrs []error, calls int, embedFallbacks map[string]string) {
 	// Filter out non-searchable KBs (wiki-only / graph-only). Feeding a
 	// wiki-only KB into HybridSearch causes spurious "model ID cannot be
 	// empty" errors because such KBs have no EmbeddingModelID configured.
@@ -595,7 +607,7 @@ func (t *SearchKnowledgeTool) concurrentSearchByTargets(
 			st.KnowledgeBaseID)
 	}
 	if len(filteredTargets) == 0 {
-		return nil, nil, 0, nil
+		return nil, nil, nil, 0, nil
 	}
 	searchTargets = filteredTargets
 
@@ -617,6 +629,7 @@ func (t *SearchKnowledgeTool) concurrentSearchByTargets(
 		mu.Lock()
 		defer mu.Unlock()
 		failures = append(failures, fmt.Sprintf("%v: %v", kbIDs, err))
+		failureErrs = append(failureErrs, err)
 	}
 	attempt := func() {
 		mu.Lock()
@@ -800,7 +813,22 @@ func (t *SearchKnowledgeTool) concurrentSearchByTargets(
 		}(modelKey, targets)
 	}
 	wg.Wait()
-	return allResults, failures, calls, embedFallbacks
+	return allResults, failures, failureErrs, calls, embedFallbacks
+}
+
+// isStrictWebCoverageTimeout reports a strict Web retrieval failure caused by
+// a deadline/short search budget (including a raw context deadline or a store
+// timeout surfaced as text) rather than by an authorization denial.
+func isStrictWebCoverageTimeout(err error) bool {
+	if err == nil {
+		return false
+	}
+	if access.IsWebKnowledgeCoverageTimeout(err) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "context deadline exceeded") ||
+		strings.Contains(msg, "timed out")
 }
 
 // rerankResults scores all search results (including FAQ entries) with the

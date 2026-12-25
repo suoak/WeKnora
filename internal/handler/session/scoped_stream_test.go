@@ -562,3 +562,110 @@ func TestWebVerifiedCompletedAnswerRejectsLateError(t *testing.T) {
 	require.Nil(t, h.failureTerminal)
 	require.Nil(t, message.ExecutionContext.ExecutionTerminal)
 }
+
+// --- coverage timeout seal keeps fail-closed and never reports access_denied ---
+
+func TestWebScopedStreamCoverageTimeoutSealPersistsCauseAndCounters(t *testing.T) {
+	h, ctx, stream, messages, base, _ := newScopedFailureStream(t, 1)
+	assistant := stream.assistantMessage
+	assistant.Usage = &types.TokenUsage{PromptTokens: 120, CompletionTokens: 30, TotalTokens: 150}
+	stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) {
+		return nil, access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded)
+	})
+	// A non-source-free frame (tool result / answer progress) asks for proof;
+	// the scope is already coverage-timed-out, so the proof cannot be produced.
+	require.ErrorIs(t, stream.streamHandler.streamManager.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{
+		Type: types.ResponseTypeToolResult, Content: "partial tool output",
+	}), access.ErrForbidden)
+	require.True(t, stream.proofSealed)
+	require.Equal(t, 1, messages.clears)
+
+	// failLocked cancels asyncCtx; the engine then reports context canceled.
+	// The sealed coverage-cause must survive and the generic cancel must not
+	// overwrite it with access_denied or parent_cancelled.
+	require.NoError(t, stream.streamHandler.handleError(ctx, event.Event{
+		ID: "err-chain", Type: event.EventError, SessionID: "s",
+		Data: event.ErrorData{
+			Stage: "agent_execution", ErrorCode: "cancelled",
+			StopReason: "parent_cancelled", DeadlineOrigin: "parent",
+			Error: "context canceled",
+		},
+	}))
+	terminal := stream.getFailureTerminal()
+	require.NotNil(t, terminal)
+	require.Equal(t, "coverage_timeout", terminal.Code)
+	require.Equal(t, "coverage_timeout", terminal.StopReason)
+	require.Equal(t, "web_search_budget", terminal.DeadlineOrigin)
+	require.NotEqual(t, "access_denied", terminal.Code)
+
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	payload := string(messages.finalizePayloads[0])
+	require.Contains(t, payload, `"code":"coverage_timeout"`)
+	require.Contains(t, payload, `"stop_reason":"coverage_timeout"`)
+	require.NotContains(t, payload, `"code":"access_denied"`)
+	require.NotContains(t, payload, `"stop_reason":"parent_cancelled"`)
+	require.Empty(t, messages.row.Content, "sealed failure never reopens answer content")
+	require.False(t, messages.row.ExecutionContext.KnowledgeEvidenceVerified)
+	require.Nil(t, messages.row.ExecutionContext.KnowledgeEvidence)
+	require.Zero(t, messages.updates)
+	require.Zero(t, messages.messageUpdates)
+	_ = base
+}
+
+func TestWebScopedStreamCoverageTimeoutKeepsRealCountersFromFailedRound(t *testing.T) {
+	h, ctx, stream, messages, _, _ := newScopedFailureStream(t, 1)
+	assistant := stream.assistantMessage
+	assistant.Usage = &types.TokenUsage{PromptTokens: 120, CompletionTokens: 30, TotalTokens: 150}
+	stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) {
+		return nil, access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded)
+	})
+	// The round executed one step with two tool calls lasting ~31s before the
+	// strict search budget expired; the error event carries the safe counters.
+	require.NoError(t, stream.streamHandler.handleError(ctx, event.Event{
+		ID: "err-counters", Type: event.EventError, SessionID: "s",
+		Data: event.ErrorData{
+			Stage: "agent_execution", ErrorCode: "coverage_timeout",
+			StopReason: "coverage_timeout", DeadlineOrigin: "web_search_budget",
+			TotalSteps: 1, ToolCalls: 2, DurationMs: 31412,
+			Error: "authorized knowledge coverage timed out; retry this question with a narrower scope",
+		},
+	}))
+	require.True(t, stream.proofSealed)
+	terminal := stream.getFailureTerminal()
+	require.NotNil(t, terminal)
+	require.Equal(t, 1, terminal.TotalSteps)
+	require.Equal(t, 2, terminal.ToolCalls)
+	require.EqualValues(t, 31412, terminal.DurationMs)
+
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	payload := string(messages.finalizePayloads[0])
+	require.Contains(t, payload, `"code":"coverage_timeout"`)
+	require.Contains(t, payload, `"total_steps":1`)
+	require.Contains(t, payload, `"tool_calls":2`)
+	require.Contains(t, payload, `"duration_ms":31412`)
+	require.NotContains(t, payload, `"tool_calls":0`)
+	require.Empty(t, messages.row.Content, "sealed failure never reopens answer content")
+	require.Empty(t, messages.row.KnowledgeReferences)
+}
+
+func TestWebScopedStreamAccessDeniedStillClassifiedAsAccessDenied(t *testing.T) {
+	h, ctx, stream, messages, _, _ := newScopedFailureStream(t, 1)
+	stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) {
+		return nil, access.ErrForbidden
+	})
+	require.ErrorIs(t, stream.streamHandler.streamManager.AppendEvent(ctx, "s", "m", interfaces.StreamEvent{
+		Type: types.ResponseTypeAnswer, Content: "must not leak",
+	}), access.ErrForbidden)
+	require.True(t, stream.proofSealed)
+	terminal := stream.getFailureTerminal()
+	require.NotNil(t, terminal)
+	require.Equal(t, "access_denied", terminal.Code)
+	require.Equal(t, "access_denied", terminal.StopReason)
+
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	require.Contains(t, string(messages.finalizePayloads[0]), `"code":"access_denied"`)
+	require.NotContains(t, string(messages.finalizePayloads[0]), "must not leak")
+}

@@ -129,6 +129,10 @@ func (p *PluginSearch) OnEvent(ctx context.Context,
 			return ErrSearch.WithError(scopeErr)
 		}
 		if kbSearchErr != nil {
+			if access.IsWebKnowledgeCoverageTimeout(kbSearchErr) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				scope.RecordCoverageTimeout(kbSearchErr)
+				return ErrSearch.WithError(access.ErrWebKnowledgeCoverageTimeout)
+			}
 			scope.RecordCoverageFailure()
 			return ErrSearch.WithError(access.ErrWebKnowledgeCoverageIncomplete)
 		}

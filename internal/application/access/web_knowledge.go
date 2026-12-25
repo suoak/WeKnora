@@ -64,6 +64,7 @@ type WebKnowledgeReadScope struct {
 	observed           map[string]webDocumentBinding
 	observationVersion uint64
 	coverageIncomplete bool
+	coverageTimeout    bool
 	graphSlots         chan struct{}
 	nativeUses         uint64
 	nativeReservation  *webScopeReservation
@@ -82,6 +83,28 @@ func (s *WebKnowledgeReadScope) RecordCoverageFailure() {
 	s.observedMu.Lock()
 	s.coverageFailureLocked()
 	s.observedMu.Unlock()
+}
+
+// RecordCoverageTimeout records a sticky incomplete coverage caused by the
+// strict search time budget expiring rather than an authorization denial. The
+// scope stays fail-closed; only the public failure classification differs.
+func (s *WebKnowledgeReadScope) RecordCoverageTimeout(_ error) {
+	if s == nil {
+		return
+	}
+	s.observedMu.Lock()
+	s.coverageTimeout = true
+	s.coverageFailureLocked()
+	s.observedMu.Unlock()
+}
+
+// coverageErrorLocked returns the fail-closed coverage sentinel matching the
+// recorded cause. Callers must hold observedMu.
+func (s *WebKnowledgeReadScope) coverageErrorLocked() error {
+	if s.coverageTimeout {
+		return ErrWebKnowledgeCoverageTimeout
+	}
+	return ErrWebKnowledgeCoverageIncomplete
 }
 
 type webDocumentBinding struct {
@@ -697,9 +720,14 @@ func (s *WebKnowledgeReadScope) evidenceSnapshotAdmitted(use *webScopeUse, ctx c
 		return nil, err
 	}
 	s.observedMu.Lock()
-	stable := version == s.observationVersion && epoch == s.coverageEpoch && !s.coverageIncomplete
+	incomplete := s.coverageIncomplete
+	stable := version == s.observationVersion && epoch == s.coverageEpoch && !incomplete
+	cause := s.coverageErrorLocked()
 	s.observedMu.Unlock()
 	if !stable {
+		if incomplete {
+			return nil, cause
+		}
 		return nil, ErrForbidden
 	}
 	return evidence, nil
@@ -729,7 +757,7 @@ func (s *WebKnowledgeReadScope) validateOutputAdmitted(use *webScopeUse, ctx con
 	epoch := s.coverageEpoch
 	s.observedMu.Unlock()
 	if incomplete {
-		return ErrWebKnowledgeCoverageIncomplete
+		return s.coverageErrorLocked()
 	}
 	if err := s.revalidateNamespace(ctx); err != nil {
 		return err
@@ -779,9 +807,10 @@ func (s *WebKnowledgeReadScope) validateOutputAdmitted(use *webScopeUse, ctx con
 	}
 	s.observedMu.Lock()
 	stable := epoch == s.coverageEpoch && !s.coverageIncomplete
+	cause := s.coverageErrorLocked()
 	s.observedMu.Unlock()
 	if !stable {
-		return ErrWebKnowledgeCoverageIncomplete
+		return cause
 	}
 	return nil
 }

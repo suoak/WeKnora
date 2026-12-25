@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/agent/compaction"
+	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/browserskill"
 	"github.com/Tencent/WeKnora/internal/models/api"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -81,6 +82,19 @@ const truncatedAnswerFallback = "Sorry, this answer kept hitting the model's per
 // stalledAnswerFallback is delivered when a no-progress guard stopped the turn
 // and the round that tripped it produced no text.
 const stalledAnswerFallback = "I'm sorry, I was unable to generate a response. Please try again."
+
+// strictWebSearchToolReserve leaves headroom beyond the strict Web search
+// budget so the tool can return a structured coverage-timeout result instead
+// of the generic per-tool wrapper cancelling it first. The retrieval/overall
+// and parent (WEKNORA_CHAT_TIMEOUT) deadlines still take precedence because
+// context.WithTimeout never extends a shorter parent deadline.
+const strictWebSearchToolReserve = 5 * time.Second
+
+// strictWebSearchToolTimeout is the per-tool timeout for search_knowledge
+// under a strict Web knowledge scope.
+func strictWebSearchToolTimeout() time.Duration {
+	return access.WebKnowledgeSearchTimeout() + strictWebSearchToolReserve
+}
 
 func toolExecutionTimeout(toolName string, arguments ...string) time.Duration {
 	if toolName == "local_browser" && len(arguments) > 0 {

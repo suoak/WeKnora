@@ -883,20 +883,31 @@ func (s *sseStreamContext) setKnowledgeEvidenceProvider(provider types.Knowledge
 // a deep private copy plus whether a non-nil snapshot was proven. Empty proven
 // closures are non-nil slices; nil/error/cancelled rounds are unproven.
 func (s *sseStreamContext) resolveKnowledgeEvidence(ctx context.Context) (types.References, bool) {
+	refs, proven, _ := s.resolveKnowledgeEvidenceDetail(ctx)
+	return refs, proven
+}
+
+// resolveKnowledgeEvidenceDetail behaves like resolveKnowledgeEvidence and
+// also returns the provider error so the scoped stream can classify a
+// coverage timeout separately from an authorization denial. The error is only
+// inspected with access classification helpers and is never persisted.
+func (s *sseStreamContext) resolveKnowledgeEvidenceDetail(
+	ctx context.Context,
+) (types.References, bool, error) {
 	if s == nil || ctx == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	s.evidenceMu.Lock()
 	provider := s.evidenceProvider
 	s.evidenceMu.Unlock()
 	if provider == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	refs, err := provider(ctx)
 	if err != nil || refs == nil {
-		return nil, false
+		return nil, false, err
 	}
-	return cloneEvidenceReferences(refs), true
+	return cloneEvidenceReferences(refs), true, nil
 }
 
 // cloneEvidenceReferences copies the server-produced evidence snapshot so later
@@ -2344,18 +2355,43 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 				if base.Stage != "" && base.Stage != "unknown" {
 					terminal.Stage = base.Stage
 				}
-				if base.StopReason != "" {
-					terminal.StopReason = base.StopReason
+				// The first terminal recorded by the scoped stream seal (for
+				// example coverage_timeout or access_denied) is the real cause.
+				// A later generic engine cancellation ("parent_cancelled" /
+				// "cancelled") must not overwrite it.
+				firstCause := base.Code == "coverage_timeout" || base.Code == "access_denied"
+				if firstCause || terminal.StopReason == "" {
+					if base.StopReason != "" {
+						terminal.StopReason = base.StopReason
+					}
+					if base.DeadlineOrigin != "" && base.DeadlineOrigin != "none" {
+						terminal.DeadlineOrigin = base.DeadlineOrigin
+					}
 				}
-				if base.DeadlineOrigin != "" && base.DeadlineOrigin != "none" {
-					terminal.DeadlineOrigin = base.DeadlineOrigin
-				}
-				if base.Code != "" && base.Code != "unknown" && base.Code != "execution_error" {
+				// A generic engine cancellation after a scoped seal must not
+				// replace the sealed cause with "cancelled".
+				genericCancel := base.Code == "cancelled" && (terminal.Code == "coverage_timeout" ||
+					terminal.Code == "access_denied")
+				if !genericCancel && base.Code != "" && base.Code != "unknown" && base.Code != "execution_error" {
 					terminal.Code = base.Code
 				}
 			}
 		}
 		streamCtx.streamHandler.mu.Unlock()
+	}
+	// A stream sealed by a scoped cause must keep that cause even if the
+	// engine's generic cancellation arrived afterwards (for example because
+	// failLocked cancelled the stream context). Only a real scoped cause may
+	// override; user stop keeps "cancelled" when it sealed the stream first.
+	if sealed := streamCtx.getFailureTerminal(); sealed != nil &&
+		(sealed.Code == "coverage_timeout" || sealed.Code == "access_denied") {
+		terminal.Code = sealed.Code
+		if sealed.StopReason != "" {
+			terminal.StopReason = sealed.StopReason
+		}
+		if sealed.DeadlineOrigin != "" && sealed.DeadlineOrigin != "none" {
+			terminal.DeadlineOrigin = sealed.DeadlineOrigin
+		}
 	}
 	terminal = types.NormalizeMessageExecutionTerminal(terminal)
 	if terminal == nil {

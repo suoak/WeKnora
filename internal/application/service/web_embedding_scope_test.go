@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -467,7 +468,7 @@ func TestWebEmbeddingScopeSameCompatibleModelEmbedsOnce(t *testing.T) {
 	for _, lookup := range lookups {
 		deadline, bounded := lookup.ctx.Deadline()
 		require.True(t, bounded, "model identity resolution shares the query deadline")
-		require.LessOrEqual(t, time.Until(deadline), 30*time.Second)
+		require.LessOrEqual(t, time.Until(deadline), access.WebKnowledgeSearchTimeout()+2*time.Second)
 		assert.Equal(t, expectedLookupTenant[lookup.modelID], types.MustTenantIDFromContext(lookup.ctx),
 			"model metadata for %s must load under its owner tenant", lookup.modelID)
 		fixture.assertIdentityPreserved(lookup.ctx, t, "model lookup "+lookup.modelID)
@@ -852,4 +853,194 @@ func TestWebEmbeddingScopeCacheCopiesVectorsPerBranch(t *testing.T) {
 	})
 	require.ErrorIs(t, err, errWebQueryEmbeddingEmpty)
 	assert.Equal(t, 1, emptyLoads)
+}
+
+// --- strict Web same-tenant grouping and timeout budget contracts -----------
+
+// webScopeGroupEngine records every Retrieve call with its KB IDs and context
+// deadline so grouping can be asserted without any real store or model.
+func TestWebStrictSearchGroupsSameTenantSameModelAndFilter(t *testing.T) {
+	models := newWebEmbeddingRecordingModelService()
+	for _, id := range []string{"m-a", "m-b"} {
+		models.addModel(id, "https://embed.example/v1", "shared-secret", "bge-m3", []float32{1, 2, 3})
+	}
+	// Sub-case A: same tenant + same model + same filter + same store are
+	// merged into one retrieval; other tenants and explicit document filters are
+	// never merged with the full-KB group.
+	t.Run("same tenant model filter merged; cross-tenant and mixed filter kept separate", func(t *testing.T) {
+		sharedStore := "store-t1"
+		t1a := newVectorOnlyScopeKB("t1a", 1, "m-a")
+		t1a.VectorStoreID = &sharedStore
+		t1b := newVectorOnlyScopeKB("t1b", 1, "m-a")
+		t1b.VectorStoreID = &sharedStore
+		kbs := map[string]*types.KnowledgeBase{
+			"t1a": t1a,
+			"t1b": t1b,
+			"t2a": newVectorOnlyScopeKB("t2a", 2, "m-b"),
+			"t1c": newVectorOnlyScopeKB("t1c", 1, "m-a"),
+		}
+		documents := map[string]*types.Knowledge{
+			"doc-t1c": {ID: "doc-t1c", TenantID: 1, KnowledgeBaseID: "t1c"},
+		}
+		policy := webQAPolicy{
+			"t1c": {Mode: access.WebDocumentsSelected, IDs: []string{"doc-t1c"}},
+		}
+		fixture := newWebScopeTestFixtureWithPolicy(t, models, kbs, policy, documents,
+			"t1a", "t1b", "t2a", "t1c")
+		_, err := fixture.svc.HybridSearch(fixture.ctx, "t1a", types.SearchParams{
+			QueryText: "q", KnowledgeBaseIDs: []string{"t1a", "t1b", "t2a", "t1c"},
+			DisableKeywordsMatch: true,
+		})
+		require.NoError(t, err)
+
+		var sharedRecords []webScopeRetrieveRecord
+		for id, engine := range fixture.engines {
+			for _, rec := range engine.recordsFor(types.VectorRetrieverType) {
+				if slices.Contains(rec.params.KnowledgeBaseIDs, "t1a") || slices.Contains(rec.params.KnowledgeBaseIDs, "t1b") {
+					sharedRecords = append(sharedRecords, rec)
+				}
+				_ = id
+			}
+		}
+		require.Len(t, sharedRecords, 1,
+			"same tenant/model/full-KB/store KBs must merge into one retrieval call")
+		require.ElementsMatch(t, []string{"t1a", "t1b"}, sharedRecords[0].params.KnowledgeBaseIDs)
+		require.Empty(t, sharedRecords[0].params.KnowledgeIDs)
+		require.Equal(t, uint64(1), types.MustTenantIDFromContext(sharedRecords[0].ctx))
+
+		// t1c has an explicit selected-document filter: never merged into the
+		// full-KB group (no widening) and stays in tenant 1.
+		cRecords := fixture.engines["t1c"].recordsFor(types.VectorRetrieverType)
+		require.Len(t, cRecords, 1)
+		require.Equal(t, []string{"t1c"}, cRecords[0].params.KnowledgeBaseIDs)
+		require.Equal(t, []string{"doc-t1c"}, cRecords[0].params.KnowledgeIDs)
+		require.Equal(t, uint64(1), types.MustTenantIDFromContext(cRecords[0].ctx))
+
+		// t2a is in another tenant and is never merged with tenant-1 KBs.
+		dRecords := fixture.engines["t2a"].recordsFor(types.VectorRetrieverType)
+		require.Len(t, dRecords, 1)
+		require.Equal(t, []string{"t2a"}, dRecords[0].params.KnowledgeBaseIDs)
+		require.Equal(t, uint64(2), types.MustTenantIDFromContext(dRecords[0].ctx))
+		assert.Equal(t, 1, models.embedCount(),
+			"same tenant/model/full-KB group shares one query embedding")
+	})
+
+	t.Run("each group executes in its own KB owner tenant", func(t *testing.T) {
+		kbs := map[string]*types.KnowledgeBase{
+			"t1a": newVectorOnlyScopeKB("t1a", 1, "m-a"),
+			"t2a": newVectorOnlyScopeKB("t2a", 2, "m-b"),
+		}
+		fixture := newWebScopeTestFixture(t, models, kbs, "t1a", "t2a")
+		_, err := fixture.svc.HybridSearch(fixture.ctx, "t1a", types.SearchParams{
+			QueryText: "q", KnowledgeBaseIDs: []string{"t1a", "t2a"}, DisableKeywordsMatch: true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, uint64(1), types.MustTenantIDFromContext(
+			fixture.engines["t1a"].recordsFor(types.VectorRetrieverType)[0].ctx))
+		require.Equal(t, uint64(2), types.MustTenantIDFromContext(
+			fixture.engines["t2a"].recordsFor(types.VectorRetrieverType)[0].ctx))
+	})
+
+	t.Run("unresolved embedding identity is never shared across KBs", func(t *testing.T) {
+		kbs := map[string]*types.KnowledgeBase{
+			"u1": newVectorOnlyScopeKB("u1", 1, "missing-model"),
+			"u2": newVectorOnlyScopeKB("u2", 1, "missing-model"),
+		}
+		unresolved := newWebEmbeddingRecordingModelService()
+		unresolved.addEmbedderWithoutModel("missing-model", "missing", []float32{4, 4, 4}, nil)
+		fixture := newWebScopeTestFixture(t, unresolved, kbs, "u1", "u2")
+		_, err := fixture.svc.HybridSearch(fixture.ctx, "u1", types.SearchParams{
+			QueryText: "q", KnowledgeBaseIDs: []string{"u1", "u2"}, DisableKeywordsMatch: true,
+		})
+		require.NoError(t, err)
+		require.Len(t, fixture.engines["u1"].recordsFor(types.VectorRetrieverType), 1)
+		require.Len(t, fixture.engines["u2"].recordsFor(types.VectorRetrieverType), 1)
+		assert.Equal(t, 2, unresolved.embedCount(),
+			"unresolved identities must not share a query vector even in one tenant")
+	})
+}
+
+func TestWebStrictSearchBudgetAndTimeoutClassification(t *testing.T) {
+	models := newWebEmbeddingRecordingModelService()
+	models.addModel("m-a", "https://embed.example/v1", "shared-secret", "bge-m3", []float32{1, 2, 3})
+	models.addModel("m-b", "https://embed.example/v1", "shared-secret", "bge-m3", []float32{1, 2, 3})
+
+	t.Run("configured budget replaces the old hard-coded 30s", func(t *testing.T) {
+		t.Setenv(access.WebKnowledgeSearchTimeoutEnv, "77")
+		kbs := map[string]*types.KnowledgeBase{
+			"t1a": newVectorOnlyScopeKB("t1a", 1, "m-a"),
+			"t2a": newVectorOnlyScopeKB("t2a", 2, "m-b"),
+		}
+		fixture := newWebScopeTestFixture(t, models, kbs, "t1a", "t2a")
+		start := time.Now()
+		_, err := fixture.svc.HybridSearch(fixture.ctx, "t1a", types.SearchParams{
+			QueryText: "q", KnowledgeBaseIDs: []string{"t1a", "t2a"}, DisableKeywordsMatch: true,
+		})
+		require.NoError(t, err)
+		for _, id := range []string{"t1a", "t2a"} {
+			record := fixture.engines[id].recordsFor(types.VectorRetrieverType)[0]
+			deadline, ok := record.ctx.Deadline()
+			require.True(t, ok)
+			require.Greater(t, deadline.Sub(start), 40*time.Second,
+				"configured 77s budget must not remain the old hard-coded 30s")
+			require.LessOrEqual(t, deadline.Sub(start), 77*time.Second+2*time.Second)
+		}
+	})
+
+	t.Run("strict coverage timeout keeps fail-closed and a distinct error", func(t *testing.T) {
+		models := newWebEmbeddingRecordingModelService()
+		models.addModelWithEmbedError("m-a", "https://embed.example/v1", "shared-secret", "bge-m3",
+			[]float32{1, 1, 1}, context.DeadlineExceeded)
+		models.addModel("m-b", "https://embed.example/v1", "shared-secret", "bge-m3", []float32{1, 1, 1})
+		kbs := map[string]*types.KnowledgeBase{
+			"t1a": newVectorOnlyScopeKB("t1a", 1, "m-a"),
+			"t2a": newVectorOnlyScopeKB("t2a", 2, "m-b"),
+		}
+		fixture := newWebScopeTestFixture(t, models, kbs, "t1a", "t2a")
+		results, err := fixture.svc.HybridSearch(fixture.ctx, "t1a", types.SearchParams{
+			QueryText: "q", KnowledgeBaseIDs: []string{"t1a", "t2a"}, DisableKeywordsMatch: true,
+		})
+		require.Error(t, err)
+		require.Nil(t, results)
+		require.True(t, access.IsWebKnowledgeCoverageTimeout(err), "deadline cause must classify as timeout: %v", err)
+		require.ErrorIs(t, err, access.ErrWebKnowledgeCoverageTimeout)
+		require.ErrorIs(t, err, access.ErrWebKnowledgeCoverageIncomplete)
+		require.Zero(t, fixture.totalRetrieveCalls(),
+			"a timeout-coverage failure must not return partial results as complete")
+	})
+
+	t.Run("non-timeout failure keeps access-denied coverage classification", func(t *testing.T) {
+		models := newWebEmbeddingRecordingModelService()
+		models.addModelWithEmbedError("m-a", "https://embed.example/v1", "shared-secret", "bge-m3",
+			[]float32{1, 1, 1}, errors.New("embedding backend rejected"))
+		models.addModel("m-b", "https://embed.example/v1", "shared-secret", "bge-m3", []float32{1, 1, 1})
+		kbs := map[string]*types.KnowledgeBase{
+			"t1a": newVectorOnlyScopeKB("t1a", 1, "m-a"),
+			"t2a": newVectorOnlyScopeKB("t2a", 2, "m-b"),
+		}
+		fixture := newWebScopeTestFixture(t, models, kbs, "t1a", "t2a")
+		_, err := fixture.svc.HybridSearch(fixture.ctx, "t1a", types.SearchParams{
+			QueryText: "q", KnowledgeBaseIDs: []string{"t1a", "t2a"}, DisableKeywordsMatch: true,
+		})
+		require.Error(t, err)
+		require.False(t, access.IsWebKnowledgeCoverageTimeout(err),
+			"a non-deadline failure must not be relabeled coverage_timeout: %v", err)
+		require.ErrorIs(t, err, access.ErrWebKnowledgeCoverageIncomplete)
+	})
+
+	t.Run("short parent deadline wins over configured budget", func(t *testing.T) {
+		t.Setenv(access.WebKnowledgeSearchTimeoutEnv, "90")
+		kbs := map[string]*types.KnowledgeBase{
+			"t1a": newVectorOnlyScopeKB("t1a", 1, "m-a"),
+			"t2a": newVectorOnlyScopeKB("t2a", 2, "m-b"),
+		}
+		fixture := newWebScopeTestFixture(t, models, kbs, "t1a", "t2a")
+		parent, cancel := context.WithTimeout(fixture.ctx, 25*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		_, _ = fixture.svc.HybridSearch(parent, "t1a", types.SearchParams{
+			QueryText: "q", KnowledgeBaseIDs: []string{"t1a", "t2a"}, DisableKeywordsMatch: true,
+		})
+		require.Less(t, time.Since(start), 3*time.Second)
+	})
 }
