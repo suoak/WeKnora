@@ -62,7 +62,9 @@ type realTCPStreamStore struct {
 	later  []interfaces.StreamEvent
 }
 
-func (s *realTCPStreamStore) GetEvents(_ context.Context, _, _ string, fromOffset int) ([]interfaces.StreamEvent, int, error) {
+func (s *realTCPStreamStore) GetEvents(
+	_ context.Context, _, _ string, fromOffset int,
+) ([]interfaces.StreamEvent, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	all := append(append([]interfaces.StreamEvent(nil), s.events...), s.later...)
@@ -72,30 +74,43 @@ func (s *realTCPStreamStore) GetEvents(_ context.Context, _, _ string, fromOffse
 	out := append([]interfaces.StreamEvent(nil), all[fromOffset:]...)
 	return out, len(all), nil
 }
+
 func (s *realTCPStreamStore) AppendEvent(context.Context, string, string, interfaces.StreamEvent) error {
 	return nil
 }
+
 func (s *realTCPStreamStore) AppendSteerEvents(context.Context, string, string, []interfaces.StreamEvent) error {
 	return nil
 }
-func (s *realTCPStreamStore) GetSteerEvents(context.Context, string, string, int) ([]interfaces.StreamEvent, int, error) {
+
+func (s *realTCPStreamStore) GetSteerEvents(
+	context.Context, string, string, int,
+) ([]interfaces.StreamEvent, int, error) {
 	return nil, 0, nil
 }
-func (s *realTCPStreamStore) UpdateSteerEventData(context.Context, string, string, string, map[string]interface{}) (bool, error) {
+
+func (s *realTCPStreamStore) UpdateSteerEventData(
+	context.Context, string, string, string, map[string]interface{},
+) (bool, error) {
 	return false, nil
 }
+
 func (s *realTCPStreamStore) DeleteSteerEvent(context.Context, string, string, string) (bool, error) {
 	return false, nil
 }
+
 func (s *realTCPStreamStore) SetLiveRun(context.Context, string, string, string) error {
 	return nil
 }
+
 func (s *realTCPStreamStore) ClaimLiveRun(context.Context, string, string, string) error {
 	return nil
 }
+
 func (s *realTCPStreamStore) GetLiveRun(context.Context, string) (string, string, error) {
 	return "", "", nil
 }
+
 func (s *realTCPStreamStore) ClearLiveRun(context.Context, string, string) error {
 	return nil
 }
@@ -117,6 +132,7 @@ type realTCPFileService struct{ interfaces.FileService }
 func (s *realTCPFileService) GetFile(context.Context, string) (io.ReadCloser, error) {
 	return nil, errors.New("not used")
 }
+
 func (s *realTCPFileService) GetFileURL(context.Context, string) (string, error) {
 	return "", errors.New("not used")
 }
@@ -143,7 +159,7 @@ func TestRealTCPSSEProducerIdleKeepAliveAndReader(t *testing.T) {
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	srv := &http.Server{Handler: r}
 	serveDone := make(chan struct{})
 	go func() { defer close(serveDone); _ = srv.Serve(ln) }()
@@ -157,9 +173,13 @@ func TestRealTCPSSEProducerIdleKeepAliveAndReader(t *testing.T) {
 	started := time.Now()
 	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(24 * time.Second))
-	reqText := fmt.Sprintf("GET /sessions/continue-stream/sess-real-tcp-1?message_id=msg-real-tcp-1 HTTP/1.1\r\nHost: %s\r\nAccept: text/event-stream\r\n\r\n", ln.Addr().String())
+	reqText := fmt.Sprintf(
+		"GET /sessions/continue-stream/sess-real-tcp-1?message_id=msg-real-tcp-1 HTTP/1.1\r\n"+
+			"Host: %s\r\nAccept: text/event-stream\r\n\r\n",
+		ln.Addr().String(),
+	)
 	_, err = io.WriteString(conn, reqText)
 	require.NoError(t, err)
 
@@ -286,7 +306,7 @@ func TestRealTCPSSEProducerFixtureServerForReader(t *testing.T) {
 			// Bounded EOF without a terminal frame: the context must survive
 			// past the production keepalive at 15s, then cancel, so the
 			// production handler stops without emitting a fabricated completion.
-			ctx, cancel := context.WithTimeout(c.Request.Context(), sseKeepAliveInterval+250*time.Millisecond)
+			ctx, cancel := context.WithTimeout(c.Request.Context(), sseKeepAliveInterval+1500*time.Millisecond)
 			c.Request = c.Request.WithContext(ctx)
 			reqCtx = ctx
 			defer cancel()
@@ -335,9 +355,10 @@ func TestRealTCPSSEProducerFixtureServerForReader(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(fixtureURL+"\n"), 0o644))
 	}
 	// Keep the production handler alive while the cross-language reader runs.
-	// The reader completes at ~15.2s; this bounded 17s fixture server window
+	// The normal reader completes at ~15.2s and the no-complete case cancels
+	// at sseKeepAliveInterval+1.5s; this bounded 19s fixture server window
 	// leaves margin and always tears down, even if a remote runner dies.
-	<-time.After(17 * time.Second)
+	<-time.After(19 * time.Second)
 }
 
 // TestRealTCPSSEPeerResetStopsHandlerWithoutFabricatedCompletion closes a real
@@ -364,11 +385,24 @@ func TestRealTCPSSEPeerResetStopsHandlerWithoutFabricatedCompletion(t *testing.T
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	srv := &http.Server{Handler: r}
-	go srv.Serve(ln)
-	defer func() { _ = srv.Close(); _ = ln.Close() }()
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = ln.Close()
+		err := <-serveErr
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			t.Errorf("unexpected Serve error: %v", err)
+		}
+	})
 	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
 	require.NoError(t, err)
-	_, err = io.WriteString(conn, fmt.Sprintf("GET /sessions/continue-stream/sess-reset?message_id=msg-reset HTTP/1.1\r\nHost: %s\r\nAccept: text/event-stream\r\n\r\n", ln.Addr().String()))
+	reqText := fmt.Sprintf(
+		"GET /sessions/continue-stream/sess-reset?message_id=msg-reset HTTP/1.1\r\n"+
+			"Host: %s\r\nAccept: text/event-stream\r\n\r\n",
+		ln.Addr().String(),
+	)
+	_, err = io.WriteString(conn, reqText)
 	require.NoError(t, err)
 	br := bufio.NewReader(conn)
 	_, err = br.ReadString('\n') // status

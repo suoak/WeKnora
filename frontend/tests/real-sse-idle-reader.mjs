@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createServer } from 'vite'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
@@ -230,7 +230,7 @@ const evidence = {
 const outPath = process.env.W1_SSE_READER_EVIDENCE_PATH
 if (outPath) {
   const fs = await import('node:fs')
-  fs.mkdirSync(new URL('.', `file://${outPath}`), { recursive: true })
+  fs.mkdirSync(new URL('.', pathToFileURL(outPath)), { recursive: true })
   fs.writeFileSync(outPath, `${JSON.stringify(evidence)}\n`)
 }
 console.log(`REAL_SSE_READER_EVIDENCE=${JSON.stringify(evidence)}`)
