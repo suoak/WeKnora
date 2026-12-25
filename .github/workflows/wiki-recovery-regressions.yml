@@ -288,12 +288,43 @@ jobs:
         env:
           WIKI_FINALIZE_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable
         run: go test -race -count=1 -timeout=3m ./internal/application/repository -run '^TestWikiFinalizeBatchPostgres$'
-      - name: Verify authenticated manual Wiki provenance on real PostgreSQL
+  wiki-proof:
+    name: Wiki OCR and private proof PostgreSQL regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
         env:
-          WIKI_HISTORY_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable
-        run: >-
-          go test -race -count=3 -timeout=8m ./internal/application/service
-          -run '^TestWikiManualProvenancePostgres$'
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-wiki-only
+          POSTGRES_DB: wiki_regression
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wiki_regression"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
+      - name: Create isolated Wiki source regression database
+        env:
+          PGPASSWORD: synthetic-wiki-only
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE feishu_atomic_test'
       - name: Verify private proof diagnostics and input receipts on PostgreSQL
         env:
           WIKI_SELECTION_NATIVE_TEST: "true"
@@ -301,9 +332,15 @@ jobs:
           REQUIRE_WIKI_PROOF_DIAGNOSTICS_POSTGRES: "1"
           REQUIRE_WIKI_OCR_LINEAGE_POSTGRES: "1"
         run: >-
-          go test -race -count=1 -timeout=5m
+          go test -race -v -count=1 -timeout=5m
           ./internal/application/repository ./internal/application/service ./internal/mcpserver
           -run 'TestWikiProofInputDiagnosticsPostgres|TestWikiOCRLineagePostgres|TestWikiPrivateProofDiagnosticsPostgres|TestWikiCitationKindsPreserveOrphanOCR|TestWikiCitationChunkTypesAreExplicitAndImmutable|TestWikiInputReceiptObservationMarkers|TestWikiReadInternalDiagnostics|TestPersonalWikiProofDiagnosticsOpaque'
+      - name: Verify authenticated manual Wiki provenance on real PostgreSQL
+        env:
+          WIKI_HISTORY_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable
+        run: >-
+          go test -race -count=3 -timeout=8m ./internal/application/service
+          -run '^TestWikiManualProvenancePostgres$'
       - name: Build operator regeneration command
         run: |
           mkdir -p operator-artifacts
