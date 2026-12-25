@@ -1,10 +1,10 @@
 package businessdata
 
 import (
+	"bytes"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"encoding/hex"
 	"errors"
 	"strings"
 	"testing"
@@ -238,9 +238,8 @@ func TestAESGCMCredentialSealValidationAndCanary(t *testing.T) {
 	if err != nil && (strings.Contains(err.Error(), passCanary) || strings.Contains(err.Error(), "user-canary")) {
 		t.Fatalf("error leaked credential material: %v", err)
 	}
-	if got := resolver.ResolveCredential; got == nil {
-		// compile-time guard that the method set implements CredentialResolver
-		t.Fatal("ResolveCredential missing")
+	if resolver == nil {
+		t.Fatal("resolver must be constructed")
 	}
 	var _ CredentialResolver = resolver
 }
@@ -326,7 +325,9 @@ func TestAESGCMCredentialAADFraming(t *testing.T) {
 		t.Fatal("unexpected prefix content")
 	}
 	// AAD must be deterministic.
-	if hex.EncodeToString(credentialAAD("s", "k", 7)) != hex.EncodeToString(credentialAAD("s", "k", 7)) {
+	first := credentialAAD("s", "k", 7)
+	second := credentialAAD("s", "k", 7)
+	if !bytes.Equal(first, second) {
 		t.Fatal("AAD must be deterministic")
 	}
 }
@@ -392,8 +393,9 @@ INSERT INTO business_data_sources
  (source_id, logical_id, enabled, host, port, database_name, tls_mode, server_uuid,
   config_version, catalog_version, credential_key_id, credential_version,
   credential_ciphertext)
-VALUES ($1, $1, true, '127.0.0.1', 3306, 'synth', '', 'uuid-synthetic-source-2',
-        3, 1, $2, $3, $4)`, secondSource, keyID, version, sealed); err != nil {
+VALUES ($1, $2, true, '127.0.0.1', 3306, 'synth', '', 'uuid-synthetic-source-2',
+        3, 1, $3, $4, $5)`,
+		secondSource, secondSource, keyID, version, sealed); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := resolver.ResolveCredential(ctx, secondSource, keyID, version); CodeOf(err) != CodeSourceUnavailable {
