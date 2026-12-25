@@ -57,7 +57,9 @@ func (d *subjectFilterDirectory) ListPortalMCPCandidatesForSubject(
 	return append([]PortalKBDescriptor(nil), d.filtered...), nil
 }
 
-func newPrefilterFixture(t *testing.T) (*PortalMCPResolver, *countingPortalStore, *subjectFilterDirectory, *fakeWebPortalStore, context.Context) {
+func newPrefilterFixture(
+	t *testing.T,
+) (*PortalMCPResolver, *countingPortalStore, *subjectFilterDirectory, *fakeWebPortalStore, context.Context) {
 	t.Helper()
 	base := &fakeWebPortalStore{
 		snapshots: map[string]*types.EnterpriseReadSnapshot{},
@@ -184,6 +186,7 @@ func TestPortalMCPResolverPrefiltersParameterlessCandidates(t *testing.T) {
 		)
 		base.snapshots["own-kb"] = portalMCPLegacyApprovedSnapshot("own-kb")
 		base.snapshots["own-kb"].Documents[0].Channel = "web"
+		base.errs["foreign-private"] = types.ErrPrivateKnowledgeBase
 		ctx = types.WithTenantAPIKeyScope(ctx, types.TenantAPIKeyScope{
 			KeyID: 1, ScopeType: types.APIKeyScopeUserMCP,
 			Capabilities: types.StringArray{"retrieve"},

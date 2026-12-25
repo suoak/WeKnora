@@ -74,7 +74,8 @@ func (r *EnterpriseAccessRepository) ListPortalMCPCandidatesForSubject(
 	if len(subjectTenants) > 0 {
 		if err := r.db.WithContext(ctx).Table("kb_shares s").
 			Joins("JOIN organizations o ON o.id=s.organization_id AND o.deleted_at IS NULL").
-			Joins("JOIN organization_tenant_members src ON src.organization_id=s.organization_id AND src.tenant_id=s.source_tenant_id").
+			Joins("JOIN organization_tenant_members src "+
+				"ON src.organization_id=s.organization_id AND src.tenant_id=s.source_tenant_id").
 			Joins("JOIN organization_tenant_members dst ON dst.organization_id=s.organization_id").
 			Where("s.deleted_at IS NULL AND dst.tenant_id IN ?", subjectTenants).
 			Distinct("s.knowledge_base_id").Pluck("s.knowledge_base_id", &sharedKBIDs).Error; err != nil {
@@ -83,9 +84,11 @@ func (r *EnterpriseAccessRepository) ListPortalMCPCandidatesForSubject(
 		var agentTenants []uint64
 		if err := r.db.WithContext(ctx).Table("agent_shares a").
 			Joins("JOIN organizations o ON o.id=a.organization_id AND o.deleted_at IS NULL").
-			Joins("JOIN organization_tenant_members src ON src.organization_id=a.organization_id AND src.tenant_id=a.source_tenant_id").
+			Joins("JOIN organization_tenant_members src "+
+				"ON src.organization_id=a.organization_id AND src.tenant_id=a.source_tenant_id").
 			Joins("JOIN organization_tenant_members dst ON dst.organization_id=a.organization_id").
-			Joins("JOIN custom_agents ca ON ca.id=a.agent_id AND ca.tenant_id=a.source_tenant_id AND ca.deleted_at IS NULL").
+			Joins("JOIN custom_agents ca ON ca.id=a.agent_id "+
+				"AND ca.tenant_id=a.source_tenant_id AND ca.deleted_at IS NULL").
 			Where("a.deleted_at IS NULL AND dst.tenant_id IN ?", subjectTenants).
 			Distinct("a.source_tenant_id").Pluck("a.source_tenant_id", &agentTenants).Error; err != nil {
 			return fallback()

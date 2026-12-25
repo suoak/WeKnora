@@ -31,7 +31,8 @@ func TestListPortalMCPCandidatesForSubjectIsSupersetAndHonorsTenantScope(t *test
 		`CREATE TABLE organization_tenant_members (id TEXT PRIMARY KEY, organization_id TEXT, tenant_id INTEGER, role TEXT)`,
 		`CREATE TABLE kb_shares (id TEXT PRIMARY KEY, knowledge_base_id TEXT, organization_id TEXT,
 		 shared_by_user_id TEXT, source_tenant_id INTEGER, permission TEXT, deleted_at DATETIME)`,
-		`CREATE TABLE custom_agents (id TEXT, tenant_id INTEGER, is_builtin BOOLEAN, deleted_at DATETIME, PRIMARY KEY (id, tenant_id))`,
+		`CREATE TABLE custom_agents (id TEXT, tenant_id INTEGER, is_builtin BOOLEAN, deleted_at DATETIME,
+		 PRIMARY KEY (id, tenant_id))`,
 		`CREATE TABLE agent_shares (id TEXT PRIMARY KEY, agent_id TEXT, organization_id TEXT,
 		 shared_by_user_id TEXT, source_tenant_id INTEGER, permission TEXT, deleted_at DATETIME)`,
 		`INSERT INTO tenants VALUES (1,'One','active',NULL),(2,'Two','active',NULL),(3,'Three','active',NULL)`,
@@ -48,8 +49,10 @@ func TestListPortalMCPCandidatesForSubjectIsSupersetAndHonorsTenantScope(t *test
 	}
 	repo := NewEnterpriseAccessRepository(db)
 	ctx := context.Background()
-	scope := types.TenantAPIKeyScope{KeyID: 1, ScopeType: types.APIKeyScopeUserMCP,
-		Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"}}
+	scope := types.TenantAPIKeyScope{
+		KeyID: 1, ScopeType: types.APIKeyScopeUserMCP,
+		Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"},
+	}
 
 	rows, err := repo.ListPortalMCPCandidatesForSubject(ctx, "alice", scope)
 	require.NoError(t, err)
@@ -86,7 +89,8 @@ func TestListPortalMCPCandidatesForSubjectIsSupersetAndHonorsTenantScope(t *test
 	// Shared agents from an active source tenant add that tenant as a superset.
 	for _, statement := range []string{
 		`INSERT INTO custom_agents(id,tenant_id,is_builtin,deleted_at) VALUES ('agent-1',3,0,NULL)`,
-		`INSERT INTO agent_shares(id,agent_id,organization_id,shared_by_user_id,source_tenant_id,permission,deleted_at) VALUES ('as-1','agent-1','org-1','bob',3,'viewer',NULL)`,
+		`INSERT INTO agent_shares(id,agent_id,organization_id,shared_by_user_id,source_tenant_id,permission,deleted_at)
+		 VALUES ('as-1','agent-1','org-1','bob',3,'viewer',NULL)`,
 		`INSERT INTO organization_tenant_members(id,organization_id,tenant_id,role) VALUES ('m3','org-1',3,'viewer')`,
 	} {
 		require.NoError(t, db.Exec(statement).Error, statement)
