@@ -343,16 +343,26 @@ type ServiceDependencies struct {
 	Control  *PGBeginAdmission
 	Executor *PGExecutor
 	Identity PersonalIdentityProvider
+	// Metadata optionally enables list_data_tables/get_data_table_schema
+	// through the reviewed PG metadata-lease executor. When nil those tools
+	// stay fail-closed as BUSINESS_DATA_UNSUPPORTED.
+	Metadata *MetadataExecutor
+	// SourceID is the server-approved logical source for metadata calls. An
+	// empty value leaves metadata tools fail-closed.
+	SourceID string
 }
 
 // Service is the default-off application service boundary. It owns identity
 // resolution, sealing, module/origin/entry gating and delegation to the
-// reviewed PGExecutor. It never auto-enables and never reads real secrets.
+// reviewed PGExecutor (query) and MetadataExecutor (list/schema). It never
+// auto-enables and never reads real secrets.
 type Service struct {
 	cfg      AssemblyConfig
 	control  *PGBeginAdmission
 	executor *PGExecutor
 	identity PersonalIdentityProvider
+	metadata *MetadataExecutor
+	sourceID string
 	now      NowFunc
 }
 
@@ -363,6 +373,7 @@ type Service struct {
 func NewService(cfg AssemblyConfig, deps ServiceDependencies) *Service {
 	svc := &Service{
 		control: deps.Control, executor: deps.Executor, identity: deps.Identity,
+		metadata: deps.Metadata, sourceID: deps.SourceID,
 	}
 	if svc.now == nil {
 		svc.now = defaultNow()
@@ -385,9 +396,11 @@ func defaultNow() NowFunc { return time.Now }
 
 // Enabled reports whether business tool execution is fully wired and active
 // under the assembly contract. A configured family with a nil or incomplete
-// executor is not reported as enabled.
+// executor is not reported as enabled; the metadata lease executor alone
+// enables metadata tools without advertising the MySQL query tool.
 func (s *Service) Enabled() bool {
-	return s != nil && BusinessFamilyActive(s.cfg) && s.control != nil && s.executorReady()
+	return s != nil && BusinessFamilyActive(s.cfg) && s.control != nil &&
+		(s.executorReady() || s.metadataReady())
 }
 
 func (s *Service) executorReady() bool {
@@ -396,25 +409,42 @@ func (s *Service) executorReady() bool {
 		e.Sessions != nil && e.Observer != nil
 }
 
+// metadataReady reports whether the metadata lease executor is wired. It is
+// independent of the MySQL query executor: metadata calls never open MySQL.
+func (s *Service) metadataReady() bool {
+	return s != nil && s.metadata != nil && s.metadata.Control != nil &&
+		s.sourceID != "" && s.control != nil
+}
+
 // RoutesActive reports whether the Personal identity routes must mount
 // authentication regardless of tool-family state.
 func (s *Service) RoutesActive() bool {
 	return s != nil && RoutesActive(s.cfg)
 }
 
-// Tools returns the recognized business tools. An inactive service advertises
-// no executable tools so callers cannot rely on list filtering for security.
+// Tools returns the executable business tools for the current wiring. A
+// default-off or unwired service advertises none; list/schema are advertised
+// only when the PG metadata-lease executor is wired and the query tool only
+// when the full MySQL executor path is ready. Callers still enforce per-user
+// grant visibility on every request; this list is never an authorization
+// substitute.
 func (s *Service) Tools() []ToolName {
-	if !s.Enabled() {
+	if s == nil || !BusinessFamilyActive(s.cfg) || s.control == nil {
 		return []ToolName{}
 	}
-	names := BusinessToolNames()
-	out := make([]ToolName, 0, len(names))
-	for _, name := range names {
-		// Only query_business_data has a complete reviewed executor path.
-		// Metadata tools are recognized but reported unsupported, never guessed.
-		if name == ToolQueryBusinessData {
-			out = append(out, name)
+	out := make([]ToolName, 0, 3)
+	queryReady := s.executorReady()
+	metadataReady := s.metadataReady()
+	for _, name := range BusinessToolNames() {
+		switch name {
+		case ToolQueryBusinessData:
+			if queryReady {
+				out = append(out, name)
+			}
+		case ToolListDataTables, ToolGetTableSchema:
+			if metadataReady {
+				out = append(out, name)
+			}
 		}
 	}
 	return out
@@ -424,14 +454,18 @@ func (s *Service) Tools() []ToolName {
 // Identity is never accepted from the caller: only the opaque bearer is
 // resolved through the configured PersonalIdentityProvider.
 type ServiceCallInput struct {
-	OpaqueBearer     string
-	EntryPoint       EntryPoint
-	ToolName         ToolName
-	RequestID        RequestID
-	OriginHeaders    []string
-	RawQuery         []byte
-	Catalog          Catalog
-	Grant            VerifiedGrant
+	OpaqueBearer  string
+	EntryPoint    EntryPoint
+	ToolName      ToolName
+	RequestID     RequestID
+	OriginHeaders []string
+	RawQuery      []byte
+	Catalog       Catalog
+	Grant         VerifiedGrant
+	// TableID is the bounded owner-provided table identifier for
+	// get_data_table_schema; it is validated against live grants by the
+	// metadata admission transaction, never trusted as authorization.
+	TableID          string
 	ClientName       string
 	ClientVersion    string
 	ClientSource     string
@@ -500,10 +534,23 @@ func (s *Service) Call(ctx context.Context, in ServiceCallInput) (*ServiceCallRe
 		return s.finalizeDenied(ctx, inv, in.RequestID, CodePermissionDenied)
 	}
 	if in.ToolName != ToolQueryBusinessData {
-		// list_data_tables and get_data_table_schema have catalog/encoder
-		// helpers but no reviewed PG metadata-lease path yet. Fail closed
-		// after BEGIN so the attempt is accurately audited as unsupported.
-		return s.finalizeDenied(ctx, inv, in.RequestID, CodeBusinessDataUnsupported)
+		// list_data_tables and get_data_table_schema use the reviewed PG
+		// metadata-lease executor when wired; otherwise they stay fail-closed
+		// as unsupported so the attempt is accurately audited as denied and
+		// never guessed or executed.
+		if !s.metadataReady() {
+			return s.finalizeDenied(ctx, inv, in.RequestID, CodeBusinessDataUnsupported)
+		}
+		res, merr := s.metadata.Execute(ctx, MetadataRequest{
+			Inv: inv, RequestID: in.RequestID, SourceID: s.sourceID, TableID: in.TableID,
+		})
+		if merr != nil {
+			return nil, fixedPublicError(merr, CodeOf(merr))
+		}
+		if res == nil {
+			return nil, codeError(CodeOutputEncodingError)
+		}
+		return &ServiceCallResult{QueryID: res.QueryID, Status: res.Status, RPCBytes: res.RPCBytes}, nil
 	}
 	if s.executor == nil || s.executor.Control == nil {
 		return s.finalizeDenied(ctx, inv, in.RequestID, CodeCoordinatorUnavailable)
