@@ -247,7 +247,7 @@ func (s *strictWebFailingKBService) HybridSearch(
 	return nil, s.err
 }
 
-func strictWebSearchToolContext(t *testing.T, err error) (context.Context, *access.WebKnowledgeReadScope) {
+func strictWebSearchToolContext(t *testing.T) (context.Context, *access.WebKnowledgeReadScope) {
 	t.Helper()
 	u := &types.User{ID: "strict-user", IsActive: true}
 	ctx := types.WithCaller(context.Background(), types.Caller{
@@ -316,7 +316,7 @@ func (l *strictToolLookup) GetKnowledgeBaseByIDOnly(context.Context, string) (*t
 
 func TestStrictWebSearchClassifiesCoverageTimeoutDistinctly(t *testing.T) {
 	t.Run("coverage timeout keeps fail-closed and timeout sentinel", func(t *testing.T) {
-		ctx, scope := strictWebSearchToolContext(t, nil)
+		ctx, scope := strictWebSearchToolContext(t)
 		timeoutErr := access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded)
 		tool := NewSearchKnowledgeTool(
 			&strictWebFailingKBService{err: timeoutErr}, nil, nil,
@@ -337,7 +337,7 @@ func TestStrictWebSearchClassifiesCoverageTimeoutDistinctly(t *testing.T) {
 	})
 
 	t.Run("non-timeout coverage failure keeps authorization classification", func(t *testing.T) {
-		ctx, scope := strictWebSearchToolContext(t, nil)
+		ctx, scope := strictWebSearchToolContext(t)
 		aclErr := errors.New("vector store unavailable")
 		tool := NewSearchKnowledgeTool(
 			&strictWebFailingKBService{err: aclErr}, nil, nil,

@@ -15,10 +15,12 @@ const (
 	// previous hard-coded 30s per-call deadline, which could not cover a
 	// cross-workspace fan-out spanning many tenants and knowledge bases.
 	DefaultWebKnowledgeSearchTimeout = 90 * time.Second
-	// MinWebKnowledgeSearchTimeout and MaxWebKnowledgeSearchTimeout bound the
-	// operator override so an invalid or extreme value cannot disable the
-	// retrieval budget. Parent/tool deadlines still take precedence.
+	// MinWebKnowledgeSearchTimeout bounds the operator override from below so
+	// a tiny value cannot disable the retrieval budget. Parent/tool deadlines
+	// still take precedence.
 	MinWebKnowledgeSearchTimeout = 1 * time.Second
+	// MaxWebKnowledgeSearchTimeout bounds the operator override from above so
+	// an extreme value cannot stall a turn beyond the bounded wrapper budget.
 	MaxWebKnowledgeSearchTimeout = 600 * time.Second
 
 	// WebKnowledgeSearchTimeoutEnv overrides the strict Web search budget in

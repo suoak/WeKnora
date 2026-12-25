@@ -894,12 +894,12 @@ func TestWebStrictSearchGroupsSameTenantSameModelAndFilter(t *testing.T) {
 		require.NoError(t, err)
 
 		var sharedRecords []webScopeRetrieveRecord
-		for id, engine := range fixture.engines {
+		for _, engine := range fixture.engines {
 			for _, rec := range engine.recordsFor(types.VectorRetrieverType) {
-				if slices.Contains(rec.params.KnowledgeBaseIDs, "t1a") || slices.Contains(rec.params.KnowledgeBaseIDs, "t1b") {
+				if slices.Contains(rec.params.KnowledgeBaseIDs, "t1a") ||
+					slices.Contains(rec.params.KnowledgeBaseIDs, "t1b") {
 					sharedRecords = append(sharedRecords, rec)
 				}
-				_ = id
 			}
 		}
 		require.Len(t, sharedRecords, 1,
