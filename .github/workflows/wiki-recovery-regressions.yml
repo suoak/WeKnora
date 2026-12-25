@@ -141,6 +141,37 @@ jobs:
           test "$result" -ne 0
           grep -F 'expired publication must settle the original retained source' "$log"
           grep -F 'wiki first-add post-processing ownership read failed [deadline_exceeded]' "$log"
+      - name: Reproduce OCR lineage and private diagnostics gaps on c21c8e5
+        env:
+          REQUIRE_WIKI_OCR_LINEAGE_POSTGRES: "1"
+        run: |
+          lineage=internal/application/repository/wiki_source_lineage.go
+          personal=internal/application/service/portal_mcp_wiki.go
+          saved_lineage=$(mktemp)
+          saved_personal=$(mktemp)
+          log=$(mktemp)
+          cp "$lineage" "$saved_lineage"
+          cp "$personal" "$saved_personal"
+          trap 'cp "$saved_lineage" "$lineage"; cp "$saved_personal" "$personal"; rm -f "$saved_lineage" "$saved_personal" "$log"' EXIT
+          git fetch --no-tags --depth=1 origin c21c8e553202367d2f7942c18342a9925a356af2
+          git show c21c8e553202367d2f7942c18342a9925a356af2:"$lineage" > "$lineage"
+          git show c21c8e553202367d2f7942c18342a9925a356af2:"$personal" > "$personal"
+          set +e
+          go test -race -v -count=1 -timeout=5m ./internal/application/service \
+            -run '^TestWikiOCRLineagePostgres/valid_ocr$' > "$log" 2>&1
+          result=$?
+          set -e
+          cat "$log"
+          test "$result" -ne 0
+          grep -F 'current OCR citations must be complete' "$log"
+          set +e
+          go test -race -v -count=1 -timeout=5m ./internal/application/service \
+            -run '^TestWikiPrivateProofDiagnosticsPostgres$' > "$log" 2>&1
+          result=$?
+          set -e
+          cat "$log"
+          test "$result" -ne 0
+          grep -F 'private proof reasons must remain observable' "$log"
   wiki:
     name: Wiki recovery and provenance regression
     runs-on: ubuntu-24.04
@@ -257,21 +288,59 @@ jobs:
         env:
           WIKI_FINALIZE_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable
         run: go test -race -count=1 -timeout=3m ./internal/application/repository -run '^TestWikiFinalizeBatchPostgres$'
+  wiki-proof:
+    name: Wiki OCR and private proof PostgreSQL regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+      postgres:
+        image: paradedb/paradedb:v0.22.2-pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: synthetic-wiki-only
+          POSTGRES_DB: wiki_regression
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wiki_regression"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26.8"
+          cache: true
+      - name: Create isolated Wiki source regression database
+        env:
+          PGPASSWORD: synthetic-wiki-only
+        run: psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE feishu_atomic_test'
+      - name: Verify private proof diagnostics and input receipts on PostgreSQL
+        env:
+          WIKI_SELECTION_NATIVE_TEST: "true"
+          FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
+          REQUIRE_WIKI_PROOF_DIAGNOSTICS_POSTGRES: "1"
+          REQUIRE_WIKI_OCR_LINEAGE_POSTGRES: "1"
+        run: >-
+          go test -race -v -count=1 -timeout=5m
+          ./internal/application/repository ./internal/application/service ./internal/mcpserver
+          -run 'TestWikiProofInputDiagnosticsPostgres|TestWikiOCRLineagePostgres|TestWikiPrivateProofDiagnosticsPostgres|TestWikiCitationKindsPreserveOrphanOCR|TestWikiCitationChunkTypesAreExplicitAndImmutable|TestWikiInputReceiptObservationMarkers|TestWikiReadInternalDiagnostics|TestPersonalWikiProofDiagnosticsOpaque'
       - name: Verify authenticated manual Wiki provenance on real PostgreSQL
         env:
           WIKI_HISTORY_POSTGRES_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/wiki_regression?sslmode=disable
         run: >-
           go test -race -count=3 -timeout=8m ./internal/application/service
           -run '^TestWikiManualProvenancePostgres$'
-      - name: Verify private proof diagnostics and input receipts on PostgreSQL
-        env:
-          WIKI_SELECTION_NATIVE_TEST: "true"
-          FEISHU_LEGACY_TEST_DSN: postgres://postgres:synthetic-wiki-only@127.0.0.1:5432/feishu_atomic_test?sslmode=disable
-          REQUIRE_WIKI_PROOF_DIAGNOSTICS_POSTGRES: "1"
-        run: >-
-          go test -race -count=1 -timeout=5m
-          ./internal/application/repository ./internal/application/service ./internal/mcpserver
-          -run 'TestWikiProofInputDiagnosticsPostgres|TestWikiInputReceiptObservationMarkers|TestWikiReadInternalDiagnostics|TestPersonalWikiProofDiagnosticsOpaque'
       - name: Build operator regeneration command
         run: |
           mkdir -p operator-artifacts

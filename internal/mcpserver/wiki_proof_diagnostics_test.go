@@ -7,6 +7,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/application/repository"
+	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/perftrace"
 	"github.com/mark3labs/mcp-go/mcp"
 	"github.com/stretchr/testify/require"
@@ -21,6 +22,7 @@ func TestPersonalWikiProofDiagnosticsOpaque(t *testing.T) {
 	} {
 		t.Run(reason, func(t *testing.T) {
 			ctx, _ := perftrace.New(context.Background())
+			ctx = logger.WithPrivatePayload(ctx)
 			ctx, d := repository.WithWikiReadDiagnostics(ctx)
 			repository.RecordWikiReadFailure(ctx, "seal", reason)
 			result, err := personalFailure(ctx, perftrace.FailureMetadataHydration, access.ErrForbidden)
