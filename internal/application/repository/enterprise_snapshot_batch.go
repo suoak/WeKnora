@@ -50,7 +50,7 @@ func populateDocumentSnapshotVersions(
 		return nil
 	}
 	if len(docs) > 2048 {
-		return errors.New("document snapshot resource budget exceeded: HOLD")
+		return types.ErrDocumentSnapshotBudgetExceeded
 	}
 	ids := make([]string, 0, len(docs))
 	for _, d := range docs {

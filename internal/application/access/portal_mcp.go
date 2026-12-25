@@ -176,6 +176,11 @@ candidateLoop:
 				// skip it without diagnostics so it cannot be used as an oracle.
 				continue candidateLoop
 			}
+			if errors.Is(err, types.ErrDocumentSnapshotBudgetExceeded) {
+				// An oversized candidate remains readable nowhere; skip it
+				// silently so one large KB cannot block unrelated reads.
+				continue candidateLoop
+			}
 			if errors.Is(err, types.ErrLegacySourceRestricted) {
 				recordPortalRestriction(ctx, kb.ID)
 				delete(wanted, kb.ID)
