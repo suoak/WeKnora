@@ -3,6 +3,8 @@ package businessdata
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -32,6 +34,11 @@ func TestPGCatalogTypeParser(t *testing.T) {
 		{"text", TypeText},
 		{"mediumtext", TypeText},
 		{"longtext", TypeLongText},
+		{"varchar(10000)", TypeVarchar},
+		{"varchar(65535)", TypeVarchar},
+		{"int(10)", TypeInt},
+		{"bigint(20) unsigned", TypeBigIntUnsigned},
+		{"tinyint(1)", TypeTinyInt},
 	}
 	for _, tc := range okCases {
 		got, _, _, ok := parseCatalogMySQLType(tc.raw)
@@ -53,6 +60,9 @@ func TestPGCatalogTypeParser(t *testing.T) {
 		"int unsigned", "double unsigned", "decimal(8)", "decimal(0,0)", "decimal(8,9)",
 		"varchar", "varchar(0)", "varchar(65536)", "varchar(10) unsigned",
 		"datetime(9)", "bigint unsigned unsigned", "decimal(8,2) trailing",
+		"int(abc)", "int()", "int(0)", "int(256)", "int(11) unsigned",
+		"bigint(abc)", "double(10,2)", "float(10,2)", "text(999)", "mediumtext(1)",
+		"longtext(1)", "varchar()", "decimal()", "varchar(10000) trailing",
 	} {
 		if _, _, _, ok := parseCatalogMySQLType(bad); ok {
 			t.Fatalf("parseCatalogMySQLType(%q) should be rejected/omitted", bad)
@@ -92,6 +102,43 @@ func TestPGAggregateOpsParser(t *testing.T) {
 	}
 }
 
+func TestBusinessDataAssemblyMetadataReadiness(t *testing.T) {
+	serve := NewService(AssemblyConfig{
+		PersonalMCPEnabled: true, IdentityAvailable: true, BusinessFamilyConfigured: true,
+	}, ServiceDependencies{})
+	if serve.metadataReady() {
+		t.Fatal("default service must not report metadata ready")
+	}
+	ctrl := &PGBeginAdmission{}
+	otherCtrl := &PGBeginAdmission{}
+	for _, tc := range []struct {
+		name string
+		svc  *Service
+		want bool
+	}{
+		{"valid", &Service{control: ctrl, metadata: &MetadataExecutor{Control: ctrl}, sourceID: "source-1"}, true},
+		{"empty source", &Service{control: ctrl, metadata: &MetadataExecutor{Control: ctrl}, sourceID: ""}, false},
+		{"oversized source", &Service{
+			control: ctrl, metadata: &MetadataExecutor{Control: ctrl},
+			sourceID: strings.Repeat("a", 129),
+		}, false},
+		{"control char source", &Service{
+			control: ctrl, metadata: &MetadataExecutor{Control: ctrl},
+			sourceID: "source\x00x",
+		}, false},
+		{"mismatched control", &Service{
+			control: ctrl, metadata: &MetadataExecutor{Control: otherCtrl},
+			sourceID: "source-1",
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.svc.metadataReady(); got != tc.want {
+				t.Fatalf("metadataReady()=%v want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPGSourceConfigsNilControlFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	cfg := NewPGSourceConfigs(nil)
@@ -115,6 +162,7 @@ func TestPGSourceConfigsNilControlFailsClosed(t *testing.T) {
 // generation. It is never used outside tests.
 type fakeCredentialResolver struct {
 	material SecretMaterial
+	err      error
 	calls    int
 	lastID   string
 	lastKey  string
@@ -126,8 +174,8 @@ func (f *fakeCredentialResolver) ResolveCredential(
 ) (SecretMaterial, error) {
 	f.calls++
 	f.lastID, f.lastKey, f.lastVer = sourceID, keyID, version
-	if f.material.Username == "" {
-		return SecretMaterial{}, codeError(CodeSourceUnavailable)
+	if f.err != nil {
+		return SecretMaterial{}, f.err
 	}
 	return f.material, nil
 }
@@ -327,6 +375,35 @@ func TestPGSourceCatalogLoadsAuthorizedMetadata(t *testing.T) {
 	}
 }
 
+// seedSecondGrantedTable adds a second discoverable/granted table so list
+// visibility includes more than one table (for partial revocation regression).
+func seedSecondGrantedTable(t *testing.T, f *pgFixture) {
+	t.Helper()
+	ctx := context.Background()
+	execAll := func(q string, args ...any) {
+		t.Helper()
+		if _, err := f.admin.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("seed second table: %v", err)
+		}
+	}
+	const secondGrant = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+	execAll(`INSERT INTO business_data_tables (source_id, table_id, physical_name, catalog_version,
+		query_enabled, stable_sort_key)
+VALUES ($1, 'second_table', 'second_table', 1, true, '["id"]'::jsonb)`, f.sourceID)
+	execAll(`INSERT INTO business_data_fields (source_id, table_id, field_id, ordinal,
+		physical_name, mysql_type, nullable, encoding)
+VALUES ($1, 'second_table', 'id', 1, 'id', 'bigint', false, 'string')`, f.sourceID)
+	execAll(`INSERT INTO business_data_grants (grant_id, source_id, user_id, table_id, actions, version)
+VALUES ($1::uuid, $2, $3, 'second_table',
+  '{"discover":true,"schema":true,"query":true,"count_rows":false}'::jsonb, 7)`,
+		secondGrant, f.sourceID, f.userID)
+	execAll(`INSERT INTO business_data_field_grants
+ (grant_id, source_id, table_id, field_id, discover, schema, project, filter,
+  "order", "group", "join", aggregate_ops)
+VALUES ($1::uuid, $2, 'second_table', 'id', true, true, true, false,
+  false, false, false, '[]'::jsonb)`, secondGrant, f.sourceID)
+}
+
 // ---- PG metadata lease executor tests (real synthetic PG) ----
 
 func metadataExecutorFor(t *testing.T, f *pgFixture) *MetadataExecutor {
@@ -477,6 +554,7 @@ func TestPGMetadataExecutorUnauthorizedDeniedAndAudited(t *testing.T) {
 }
 
 func TestPGMetadataExecutorDisabledPolicyAndIsolated(t *testing.T) {
+	pgTestDSN(t)
 	ctx := context.Background()
 	t.Run("disabled policy", func(t *testing.T) {
 		f := newPGFixture(t)
@@ -521,6 +599,7 @@ func TestPGMetadataExecutorDisabledPolicyAndIsolated(t *testing.T) {
 }
 
 func TestPGMetadataExecutorQuotaAndFinalizeRevocation(t *testing.T) {
+	pgTestDSN(t)
 	ctx := context.Background()
 	t.Run("second metadata call hits user concurrency", func(t *testing.T) {
 		f := newPGFixture(t)
@@ -548,7 +627,7 @@ func TestPGMetadataExecutorQuotaAndFinalizeRevocation(t *testing.T) {
 			t.Fatalf("limited metadata audit row=%+v", row)
 		}
 	})
-	t.Run("grant revoked after admission denies before release", func(t *testing.T) {
+	t.Run("grant revoked before execute denies at admission", func(t *testing.T) {
 		f := newPGFixture(t)
 		seedMetadataFixture(t, f)
 		inv := sealMetadataInvocation(t, f, ToolListDataTables,
@@ -698,6 +777,304 @@ func TestPGMetadataExecutorInvalidArgumentsAudited(t *testing.T) {
 			row := assemblyReadAudit(t, f, inv.QueryID())
 			if row.status != "invalid" || !row.ended.Valid || row.sqlTemplate != "" {
 				t.Fatalf("%s audit row=%+v", tc.name, row)
+			}
+		})
+	}
+}
+
+// Partial revocation cases: revoking one of two tables or one of several
+// schema fields between AdmitMetadata and Finalize must fail closed with
+// REVOKED_BEFORE_RETURN and release zero payload bytes.
+func TestPGMetadataExecutorPartialRevocationDenies(t *testing.T) {
+	pgTestDSN(t)
+	ctx := context.Background()
+	t.Run("list two tables revoke one", func(t *testing.T) {
+		f := newPGFixture(t)
+		seedMetadataFixture(t, f)
+		seedSecondGrantedTable(t, f)
+		inv := sealMetadataInvocation(t, f, ToolListDataTables,
+			"c0000000-0000-0000-0000-000000000001", "evt-meta-partial-list")
+		attempt, err := f.control.BeginAttempt(ctx, inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, auth, aerr := f.control.AdmitMetadata(ctx, attempt,
+			MetadataAdmissionInput{SourceID: f.sourceID})
+		if aerr != nil {
+			t.Fatalf("admit metadata: %v", aerr)
+		}
+		if len(VisibleTables(auth.Catalog, auth.Grant)) != 2 {
+			t.Fatalf("expected 2 visible tables before revocation")
+		}
+		// Revoke only second_table; sample_table remains visible.
+		if _, rerr := f.admin.ExecContext(ctx, `
+UPDATE business_data_grants SET revoked_at = clock_timestamp()
+WHERE source_id = $1 AND user_id = $2 AND table_id = 'second_table'`,
+			f.sourceID, f.userID); rerr != nil {
+			t.Fatal(rerr)
+		}
+		cand := FinalizationCandidate{
+			Code: "", Stage: StageEncoded, CandidateRPC: []byte(`{"jsonrpc":"2.0","id":1}`),
+			Snapshot: auth.Snapshot, TableID: "", MetadataHash: auth.VisibilityHash,
+			Disposition: LeaseDispositionTerminal, RequestID: RequestID{Int: 1},
+		}
+		res, ferr := f.control.Finalize(ctx, attempt, &lease, cand)
+		if ferr != nil {
+			t.Fatalf("finalize: %v", ferr)
+		}
+		if res.Status != "revoked_before_return" || res.Code != CodeRevokedBeforeReturn ||
+			len(res.RPCBytes) != 0 {
+			t.Fatalf("partial revocation returned status=%q code=%q bytes=%d",
+				res.Status, res.Code, len(res.RPCBytes))
+		}
+		row := assemblyReadAudit(t, f, inv.QueryID())
+		if row.status != "revoked_before_return" || !row.ended.Valid {
+			t.Fatalf("partial revocation audit row=%+v", row)
+		}
+	})
+	t.Run("schema multiple fields revoke one", func(t *testing.T) {
+		f := newPGFixture(t)
+		seedMetadataFixture(t, f)
+		inv := sealMetadataInvocation(t, f, ToolGetTableSchema,
+			"c0000000-0000-0000-0000-000000000002", "evt-meta-partial-schema")
+		attempt, err := f.control.BeginAttempt(ctx, inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, auth, aerr := f.control.AdmitMetadata(ctx, attempt,
+			MetadataAdmissionInput{SourceID: f.sourceID, TableID: "sample_table"})
+		if aerr != nil {
+			t.Fatalf("admit schema metadata: %v", aerr)
+		}
+		if len(VisibleFields(auth.Catalog, auth.Grant, "sample_table")) != 3 {
+			t.Fatalf("expected 3 schema fields before revocation")
+		}
+		// Revoke schema grant for only amount; id/label remain schema-visible.
+		if _, rerr := f.admin.ExecContext(ctx, `
+UPDATE business_data_field_grants SET schema = false
+WHERE grant_id = $1::uuid AND table_id = 'sample_table' AND field_id = 'amount'`,
+			combinedGrantID); rerr != nil {
+			t.Fatal(rerr)
+		}
+		cand := FinalizationCandidate{
+			Code: "", Stage: StageEncoded, CandidateRPC: []byte(`{"jsonrpc":"2.0","id":1}`),
+			Snapshot: auth.Snapshot, TableID: "sample_table", MetadataHash: auth.VisibilityHash,
+			Disposition: LeaseDispositionTerminal, RequestID: RequestID{Int: 1},
+		}
+		res, ferr := f.control.Finalize(ctx, attempt, &lease, cand)
+		if ferr != nil {
+			t.Fatalf("finalize: %v", ferr)
+		}
+		if res.Status != "revoked_before_return" || res.Code != CodeRevokedBeforeReturn ||
+			len(res.RPCBytes) != 0 {
+			t.Fatalf("partial field revocation returned status=%q code=%q bytes=%d",
+				res.Status, res.Code, len(res.RPCBytes))
+		}
+		row := assemblyReadAudit(t, f, inv.QueryID())
+		if row.status != "revoked_before_return" || !row.ended.Valid {
+			t.Fatalf("partial field audit row=%+v", row)
+		}
+	})
+	t.Run("unchanged metadata hash still succeeds", func(t *testing.T) {
+		f := newPGFixture(t)
+		seedMetadataFixture(t, f)
+		inv := sealMetadataInvocation(t, f, ToolListDataTables,
+			"c0000000-0000-0000-0000-000000000003", "evt-meta-hash-ok")
+		attempt, err := f.control.BeginAttempt(ctx, inv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease, auth, aerr := f.control.AdmitMetadata(ctx, attempt,
+			MetadataAdmissionInput{SourceID: f.sourceID})
+		if aerr != nil {
+			t.Fatalf("admit metadata: %v", aerr)
+		}
+		res, ferr := f.control.Finalize(ctx, attempt, &lease, FinalizationCandidate{
+			Code: "", Stage: StageEncoded, CandidateRPC: []byte(`{"jsonrpc":"2.0","id":1}`),
+			Snapshot: auth.Snapshot, MetadataHash: auth.VisibilityHash,
+			Disposition: LeaseDispositionTerminal, RequestID: RequestID{Int: 1},
+		})
+		if ferr != nil || res.Status != "succeeded" || len(res.RPCBytes) == 0 {
+			t.Fatalf("unchanged metadata finalize res=%+v err=%v", res, ferr)
+		}
+	})
+}
+
+// finalizeMetadataFailure must surface the authoritative Finalize code and
+// query id when live revalidation overrides the originally requested code.
+func TestPGMetadataFinalizeFailureReportsAuthoritativeCode(t *testing.T) {
+	pgTestDSN(t)
+	f := newPGFixture(t)
+	seedMetadataFixture(t, f)
+	ctx := context.Background()
+	inv := sealMetadataInvocation(t, f, ToolListDataTables,
+		"c0000000-0000-0000-0000-000000000004", "evt-meta-finalize-fail")
+	attempt, err := f.control.BeginAttempt(ctx, inv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, auth, aerr := f.control.AdmitMetadata(ctx, attempt,
+		MetadataAdmissionInput{SourceID: f.sourceID})
+	if aerr != nil {
+		t.Fatalf("admit metadata: %v", aerr)
+	}
+	if _, derr := f.admin.ExecContext(ctx,
+		`UPDATE business_data_policy SET enabled=false WHERE namespace='business_data'`); derr != nil {
+		t.Fatal(derr)
+	}
+	cand := FinalizationCandidate{
+		Snapshot: auth.Snapshot, TableID: "", MetadataHash: auth.VisibilityHash,
+		RequestID: RequestID{Int: 1},
+	}
+	x := metadataExecutorFor(t, f)
+	res, ferr := x.finalizeMetadataFailure(ctx, attempt, &lease, &cand, CodeTimedOut)
+	if res != nil || ferr == nil || CodeOf(ferr) != CodeBusinessDataDisabled {
+		t.Fatalf("authoritative finalize failure res=%v err=%v want BUSINESS_DATA_DISABLED", res, ferr)
+	}
+	var be *Error
+	if !errors.As(ferr, &be) || be.QueryID != inv.QueryID() {
+		t.Fatalf("error missing query id: %v", ferr)
+	}
+	row := assemblyReadAudit(t, f, inv.QueryID())
+	if row.status != "denied" || row.code != string(CodeBusinessDataDisabled) || !row.ended.Valid {
+		t.Fatalf("authoritative finalize failure audit row=%+v", row)
+	}
+}
+
+// Nonexistent table vs ungranted private table must be indistinguishable:
+// same error code and same redacted text, both audited denied with no lease.
+func TestPGMetadataExecutorExistenceOracleAndPolicies(t *testing.T) {
+	pgTestDSN(t)
+	ctx := context.Background()
+	t.Run("nonexistent vs private indistinguishable", func(t *testing.T) {
+		f := newPGFixture(t)
+		seedMetadataFixture(t, f)
+		x := metadataExecutorFor(t, f)
+		invPrivate := sealMetadataInvocation(t, f, ToolGetTableSchema,
+			"c0000000-0000-0000-0000-000000000005", "evt-meta-oracle-private")
+		resPrivate, errPrivate := x.Execute(ctx, MetadataRequest{
+			Inv: invPrivate, RequestID: RequestID{Int: 1}, SourceID: f.sourceID, TableID: "private_table",
+		})
+		invMissing := sealMetadataInvocation(t, f, ToolGetTableSchema,
+			"c0000000-0000-0000-0000-000000000006", "evt-meta-oracle-missing")
+		resMissing, errMissing := x.Execute(ctx, MetadataRequest{
+			Inv: invMissing, RequestID: RequestID{Int: 1}, SourceID: f.sourceID, TableID: "nonexistent_table",
+		})
+		if resPrivate != nil || resMissing != nil ||
+			CodeOf(errPrivate) != CodePermissionDenied || CodeOf(errMissing) != CodePermissionDenied {
+			t.Fatalf("oracle mismatch private=%v/%v missing=%v/%v",
+				resPrivate, errPrivate, resMissing, errMissing)
+		}
+		// Error text must be identical fixed code (+ each query id), with no
+		// table identifiers or existence distinction.
+		if strings.Contains(errPrivate.Error(), "private") || strings.Contains(errPrivate.Error(), "nonexistent") ||
+			strings.Contains(errMissing.Error(), "private") || strings.Contains(errMissing.Error(), "nonexistent") {
+			t.Fatalf("existence oracle leaked table name: %q / %q", errPrivate.Error(), errMissing.Error())
+		}
+		for _, id := range []string{invPrivate.QueryID(), invMissing.QueryID()} {
+			row := assemblyReadAudit(t, f, id)
+			if row.status != "denied" || row.code != string(CodePermissionDenied) || !row.ended.Valid ||
+				row.sqlTemplate != "" || row.sqlStarted.Valid {
+				t.Fatalf("oracle audit row=%+v", row)
+			}
+		}
+	})
+	t.Run("row policy table hidden fail closed", func(t *testing.T) {
+		f := newPGFixture(t)
+		seedMetadataFixture(t, f)
+		// Attach a row policy id to the sample_table grant; row policies are
+		// unsupported and must make the table invisible / denied.
+		if _, err := f.admin.ExecContext(ctx, `
+INSERT INTO business_data_row_policies (row_policy_id, server_template_enum, enabled)
+VALUES ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'synthetic_deny', true)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.admin.ExecContext(ctx, `
+UPDATE business_data_grants SET row_policy_id='dddddddd-dddd-dddd-dddd-dddddddddddd'
+WHERE source_id=$1 AND user_id=$2 AND table_id='sample_table'`, f.sourceID, f.userID); err != nil {
+			t.Fatal(err)
+		}
+		x := metadataExecutorFor(t, f)
+		inv := sealMetadataInvocation(t, f, ToolListDataTables,
+			"c0000000-0000-0000-0000-000000000007", "evt-meta-rowpolicy")
+		res, err := x.Execute(ctx, MetadataRequest{Inv: inv, RequestID: RequestID{Int: 1}, SourceID: f.sourceID})
+		if res != nil || CodeOf(err) != CodePermissionDenied {
+			t.Fatalf("row-policy metadata res=%v err=%v want PERMISSION_DENIED", res, err)
+		}
+	})
+	t.Run("tombstone source denied", func(t *testing.T) {
+		f := newPGFixture(t)
+		seedMetadataFixture(t, f)
+		if _, err := f.admin.ExecContext(ctx, `
+UPDATE business_data_sources SET tombstone_at=clock_timestamp() WHERE source_id=$1`, f.sourceID); err != nil {
+			t.Fatal(err)
+		}
+		configs := NewPGSourceConfigs(f.control)
+		if _, err := configs.ApprovedSource(ctx, f.sourceID); CodeOf(err) != CodeSourceUnavailable {
+			t.Fatalf("tombstoned ApprovedSource err=%v want SOURCE_UNAVAILABLE", err)
+		}
+		catalog := NewPGSourceCatalog(configs)
+		if _, err := catalog.Load(ctx, f.sourceID); CodeOf(err) != CodeSourceUnavailable {
+			t.Fatalf("tombstoned Load err=%v want SOURCE_UNAVAILABLE", err)
+		}
+		x := metadataExecutorFor(t, f)
+		inv := sealMetadataInvocation(t, f, ToolListDataTables,
+			"c0000000-0000-0000-0000-000000000008", "evt-meta-tombstone")
+		res, err := x.Execute(ctx, MetadataRequest{Inv: inv, RequestID: RequestID{Int: 1}, SourceID: f.sourceID})
+		if res != nil || CodeOf(err) != CodePermissionDenied {
+			t.Fatalf("tombstoned metadata res=%v err=%v want PERMISSION_DENIED", res, err)
+		}
+	})
+	t.Run("non-loopback clear TLS denied; TLS accepted", func(t *testing.T) {
+		f := newPGFixture(t)
+		configs := NewPGSourceConfigs(f.control)
+		// Non-loopback host with empty TLSMode must fail closed.
+		if _, err := f.admin.ExecContext(ctx, `
+UPDATE business_data_sources SET host='10.1.2.3', tls_mode='' WHERE source_id=$1`, f.sourceID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := configs.ApprovedSource(ctx, f.sourceID); CodeOf(err) != CodeSourceUnavailable {
+			t.Fatalf("non-loopback clear TLS err=%v want SOURCE_UNAVAILABLE", err)
+		}
+		// Explicit TLS modes are accepted for non-loopback endpoints.
+		for _, mode := range []string{"true", "skip-verify"} {
+			if _, err := f.admin.ExecContext(ctx, `
+UPDATE business_data_sources SET tls_mode=$2 WHERE source_id=$1`, f.sourceID, mode); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := configs.ApprovedSource(ctx, f.sourceID); err != nil {
+				t.Fatalf("non-loopback TLS %q err=%v want nil", mode, err)
+			}
+		}
+	})
+}
+
+// SecretProvider resolver error paths fail closed with no plaintext fallback.
+func TestPGMetadataSecretResolverErrors(t *testing.T) {
+	pgTestDSN(t)
+	f := newPGFixture(t)
+	ctx := context.Background()
+	if _, err := f.admin.ExecContext(ctx, `
+UPDATE business_data_sources SET credential_key_id='synthetic-key-id', credential_version=2
+WHERE source_id=$1`, f.sourceID); err != nil {
+		t.Fatal(err)
+	}
+	configs := NewPGSourceConfigs(f.control)
+	cases := []struct {
+		name  string
+		error error
+		mat   SecretMaterial
+	}{
+		{"resolver error", errors.New("synthetic resolver failure"), SecretMaterial{}},
+		{"wrong generation", nil, SecretMaterial{Username: "u", Password: "p", Generation: f.sourceGen + 1}},
+		{"empty username", nil, SecretMaterial{Username: "", Password: "p", Generation: f.sourceGen}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resolver := &fakeCredentialResolver{material: tc.mat, err: tc.error}
+			secrets := NewPGSecretProvider(configs, resolver)
+			if _, err := secrets.Resolve(ctx, f.sourceID, f.sourceGen); CodeOf(err) != CodeSourceUnavailable {
+				t.Fatalf("%s Resolve err=%v want SOURCE_UNAVAILABLE", tc.name, err)
 			}
 		})
 	}

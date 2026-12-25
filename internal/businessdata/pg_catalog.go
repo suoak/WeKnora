@@ -422,49 +422,63 @@ func parseCatalogMySQLType(raw string) (FieldType, *DecimalPrecision, int, bool)
 	}
 	base := lower
 	args := ""
+	hasArgs := false
 	if i := strings.IndexByte(lower, '('); i >= 0 {
 		if !strings.HasSuffix(lower, ")") {
 			return "", nil, 0, false
 		}
 		base = strings.TrimSpace(lower[:i])
 		args = strings.TrimSpace(lower[i+1 : len(lower)-1])
+		hasArgs = true
+	}
+	displayWidthOK := func() bool {
+		if !hasArgs {
+			return true
+		}
+		n, ok := parseSingleIntArg(args)
+		return ok && n >= 1 && n <= 255
 	}
 	switch base {
 	case "bigint":
+		if !displayWidthOK() {
+			return "", nil, 0, false
+		}
 		if unsigned {
 			return TypeBigIntUnsigned, nil, 0, true
 		}
 		return TypeBigInt, nil, 0, true
 	case "int", "integer", "tinyint":
-		if unsigned {
+		if unsigned || !displayWidthOK() {
 			// Only bigint unsigned is in the closed D0 type set; other
-			// unsigned integer types are unsupported rather than guessed.
+			// unsigned integer types and malformed display widths are
+			// unsupported rather than guessed.
 			return "", nil, 0, false
 		}
 		if base == "tinyint" {
 			return TypeTinyInt, nil, 0, true
 		}
 		return TypeInt, nil, 0, true
-	case "double":
-		if unsigned {
+	case "double", "float":
+		if unsigned || hasArgs {
 			return "", nil, 0, false
+		}
+		if base == "float" {
+			return TypeFloat, nil, 0, true
 		}
 		return TypeDouble, nil, 0, true
-	case "float":
-		if unsigned {
-			return "", nil, 0, false
-		}
-		return TypeFloat, nil, 0, true
 	case "datetime":
 		if unsigned {
 			return "", nil, 0, false
 		}
 		if args == "" || args == "0" || args == "3" || args == "6" {
+			if hasArgs && args == "" {
+				return "", nil, 0, false
+			}
 			return TypeDateTime, nil, 0, true
 		}
 		return "", nil, 0, false
 	case "decimal", "numeric":
-		if unsigned {
+		if unsigned || !hasArgs {
 			return "", nil, 0, false
 		}
 		dec, ok := parseDecimalArgs(args)
@@ -473,7 +487,7 @@ func parseCatalogMySQLType(raw string) (FieldType, *DecimalPrecision, int, bool)
 		}
 		return TypeDecimal, dec, 0, true
 	case "varchar":
-		if unsigned {
+		if unsigned || !hasArgs {
 			return "", nil, 0, false
 		}
 		n, ok := parseSingleIntArg(args)
@@ -482,12 +496,12 @@ func parseCatalogMySQLType(raw string) (FieldType, *DecimalPrecision, int, bool)
 		}
 		return TypeVarchar, nil, n, true
 	case "text", "mediumtext", "tinytext":
-		if unsigned {
+		if unsigned || hasArgs {
 			return "", nil, 0, false
 		}
 		return TypeText, nil, 0, true
 	case "longtext":
-		if unsigned {
+		if unsigned || hasArgs {
 			return "", nil, 0, false
 		}
 		return TypeLongText, nil, 0, true
@@ -513,7 +527,7 @@ func parseDecimalArgs(args string) (*DecimalPrecision, bool) {
 
 func parseSingleIntArg(raw string) (int, bool) {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || len(raw) > 4 {
+	if raw == "" || len(raw) > 5 {
 		return 0, false
 	}
 	for i := 0; i < len(raw); i++ {

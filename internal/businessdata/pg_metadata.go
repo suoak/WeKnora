@@ -2,6 +2,8 @@ package businessdata
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -23,6 +25,56 @@ type MetadataAuthority struct {
 	Snapshot AuthoritySnapshot
 	Catalog  Catalog
 	Grant    VerifiedGrant
+	// VisibilityHash binds the exact visible metadata set at admission; it
+	// is an in-memory fingerprint only and is never persisted or returned.
+	VisibilityHash [32]byte
+}
+
+// metadataVisibilityHash computes a canonical SHA-256 fingerprint of the
+// exact visible metadata entries for one metadata tool/catalog/grant
+// snapshot. It returns false when the visible set is empty, so callers fail
+// closed. Byte-for-byte set equality at Finalize prevents partial revocation
+// of one table/field from being overlooked while other entries remain.
+func metadataVisibilityHash(
+	tool ToolName, tableID string, catalog Catalog, grant VerifiedGrant,
+) ([32]byte, bool) {
+	var zero [32]byte
+	if !validAuthoritySnapshot(catalog, grant) {
+		return zero, false
+	}
+	var payload struct {
+		Tool      ToolName          `json:"tool"`
+		TableID   string            `json:"table_id,omitempty"`
+		Tables    []VisibleTable    `json:"tables,omitempty"`
+		Fields    []VisibleField    `json:"fields,omitempty"`
+		Relations []VisibleRelation `json:"relations,omitempty"`
+	}
+	switch tool {
+	case ToolListDataTables:
+		tables := VisibleTables(catalog, grant)
+		if len(tables) == 0 {
+			return zero, false
+		}
+		payload.Tool, payload.Tables = tool, tables
+	case ToolGetTableSchema:
+		if !IsValidIdentifier(tableID) {
+			return zero, false
+		}
+		fields := VisibleFields(catalog, grant, tableID)
+		relations := VisibleRelations(catalog, grant, tableID)
+		if len(fields) == 0 && len(relations) == 0 {
+			return zero, false
+		}
+		payload.Tool, payload.TableID = tool, tableID
+		payload.Fields, payload.Relations = fields, relations
+	default:
+		return zero, false
+	}
+	canonical, err := json.Marshal(payload)
+	if err != nil {
+		return zero, false
+	}
+	return sha256.Sum256(canonical), true
 }
 
 // AdmitMetadata performs the one bounded READ COMMITTED admission transaction
@@ -152,14 +204,9 @@ FROM business_data_policy WHERE namespace = $1 FOR SHARE`, namespace).
 			}
 
 			// 5b. metadata visibility evaluated against the locked live rows.
-			if tool == ToolListDataTables {
-				if len(VisibleTables(catalog, grant)) == 0 {
-					return codeError(CodePermissionDenied)
-				}
-			} else {
-				if len(VisibleFields(catalog, grant, in.TableID)) == 0 {
-					return codeError(CodePermissionDenied)
-				}
+			visibilityHash, vok := metadataVisibilityHash(tool, in.TableID, catalog, grant)
+			if !vok {
+				return codeError(CodePermissionDenied)
 			}
 
 			// 6. own audit row FOR UPDATE, must still be non-terminal.
@@ -271,8 +318,9 @@ WHERE query_id = $1`,
 					CatalogVersion: src.CatalogVersion, SourceVersion: src.ConfigVersion,
 					GrantVersion: grant.GrantVersion,
 				},
-				Catalog: catalog,
-				Grant:   grant,
+				Catalog:        catalog,
+				Grant:          grant,
+				VisibilityHash: visibilityHash,
 			}
 			return nil
 		})
@@ -315,13 +363,16 @@ func revalidateMetadataAuthority(
 	if gerr != nil {
 		return false, gerr
 	}
-	if inv.ToolName() == ToolListDataTables {
-		if len(VisibleTables(catalog, grant)) == 0 {
-			return true, nil
-		}
-		return false, nil
+	if grant.GrantVersion != cand.Snapshot.GrantVersion {
+		return true, nil
 	}
-	if cand.TableID == "" || len(VisibleFields(catalog, grant, cand.TableID)) == 0 {
+	currentHash, ok := metadataVisibilityHash(inv.ToolName(), cand.TableID, catalog, grant)
+	if !ok {
+		return true, nil
+	}
+	var zero [32]byte
+	if subtle.ConstantTimeCompare(cand.MetadataHash[:], zero[:]) == 1 ||
+		subtle.ConstantTimeCompare(currentHash[:], cand.MetadataHash[:]) != 1 {
 		return true, nil
 	}
 	return false, nil

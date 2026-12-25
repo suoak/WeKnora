@@ -156,6 +156,7 @@ func (x *MetadataExecutor) Execute(ctx context.Context, req MetadataRequest) (*M
 	cand.Stage = StageAdmitted
 	cand.Snapshot = authority.Snapshot
 	cand.TableID = req.TableID
+	cand.MetadataHash = authority.VisibilityHash
 	if err := budget.CheckContext(attemptCtx, x.now()); err != nil {
 		return x.finalizeMetadataFailure(attemptCtx, started, &lease, &cand, CodeOf(err))
 	}
@@ -246,9 +247,12 @@ func (x *MetadataExecutor) finalizeMetadataFailure(
 	cand.Stage = StageEncoded
 	cand.Disposition = LeaseDispositionTerminal
 	cand.CandidateRPC = nil
-	_, ferr := x.Control.Finalize(ctx, attempt, lease, *cand)
+	res, ferr := x.Control.Finalize(ctx, attempt, lease, *cand)
 	if ferr != nil {
 		return nil, fixedPublicError(ferr, code)
+	}
+	if res.Code != "" {
+		return nil, &Error{Code: res.Code, QueryID: attempt.QueryID()}
 	}
 	return nil, fixedPublicError(codeError(code), code)
 }

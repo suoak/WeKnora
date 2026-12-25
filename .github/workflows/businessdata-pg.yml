@@ -66,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath' 2>&1 | tee pg-test.log
+          go test -count=1 -v -timeout=10m ./internal/businessdata/ -run 'TestPGContract|TestPG1|TestPG2|TestPG3|TestPG4|TestPG5|TestPG6|TestPG7|TestPG8Executor|TestPG9|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-test.log
           for name in TestPG1AdmissionAndConcurrencyLimit TestPG2RevocationAndFinalizeOrdering \
             TestPG3FinalizeAtomicityAndCommitUncertainty TestPG4LeaseEvidenceAndQuarantine \
             TestPG5OutboxConflictAndCleanupBoundary TestPG6IdempotentOutboxAndAuthenticatedDenial \
@@ -84,9 +84,16 @@ jobs:
             TestPG8ExecutorAuthoritativePolicyVersion \
             TestPG8ExecutorAuthorityGates \
             TestPGExecutorNoLocksHeldOutsideTx \
-            TestPGTwoProcessAdmissionAndCrashLease TestLitePathHasNoPGAdapters; do
+            TestPGTwoProcessAdmissionAndCrashLease TestLitePathHasNoPGAdapters \
+            TestPGSourceProviderAndSecretResolver TestPGSourceCatalogLoadsAuthorizedMetadata \
+            TestPGMetadataExecutorListTablesAudited TestPGMetadataExecutorGetSchemaFiltersUnauthorized \
+            TestPGMetadataExecutorUnauthorizedDeniedAndAudited TestPGMetadataExecutorDisabledPolicyAndIsolated \
+            TestPGMetadataExecutorQuotaAndFinalizeRevocation TestPGMetadataFinalizeRevocationDeniesAfterAdmission \
+            TestPGMetadataServiceWiringAndDefaultOff TestPGMetadataExecutorInvalidArgumentsAudited \
+            TestPGMetadataExecutorPartialRevocationDenies TestPGMetadataExecutorExistenceOracleAndPolicies \
+            TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors; do
             grep -q -- "--- PASS: $name " pg-test.log
-            if grep -q -- "--- SKIP: $name " pg-test.log; then
+            if grep -q -- "--- SKIP: $name" pg-test.log; then
               echo "required test skipped: $name"
               exit 1
             fi
@@ -96,7 +103,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath' 2>&1 | tee pg-race-test.log
+          go test -race -count=1 -v -timeout=8m ./internal/businessdata/ -run 'TestPGContract|TestPG[1-9]|TestPGExecutorNoLocksHeldOutsideTx|TestPGTwoProcess|TestLitePath|TestPGSource|TestPGMetadata' 2>&1 | tee pg-race-test.log
+          for name in TestPGSourceProviderAndSecretResolver TestPGSourceCatalogLoadsAuthorizedMetadata \
+            TestPGMetadataExecutorListTablesAudited TestPGMetadataExecutorGetSchemaFiltersUnauthorized \
+            TestPGMetadataExecutorUnauthorizedDeniedAndAudited TestPGMetadataExecutorDisabledPolicyAndIsolated \
+            TestPGMetadataExecutorQuotaAndFinalizeRevocation TestPGMetadataFinalizeRevocationDeniesAfterAdmission \
+            TestPGMetadataServiceWiringAndDefaultOff TestPGMetadataExecutorInvalidArgumentsAudited \
+            TestPGMetadataExecutorPartialRevocationDenies TestPGMetadataExecutorExistenceOracleAndPolicies \
+            TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors; do
+            grep -q -- "--- PASS: $name " pg-race-test.log
+            if grep -q -- "--- SKIP: $name" pg-race-test.log; then
+              echo "required race test skipped: $name"
+              exit 1
+            fi
+          done
 
       - name: Preserve synthetic PostgreSQL evidence
         if: always()

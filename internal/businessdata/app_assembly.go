@@ -413,7 +413,8 @@ func (s *Service) executorReady() bool {
 // independent of the MySQL query executor: metadata calls never open MySQL.
 func (s *Service) metadataReady() bool {
 	return s != nil && s.metadata != nil && s.metadata.Control != nil &&
-		s.sourceID != "" && s.control != nil
+		s.control != nil && s.metadata.Control == s.control &&
+		s.sourceID != "" && len(s.sourceID) <= 128 && !containsControl(s.sourceID)
 }
 
 // RoutesActive reports whether the Personal identity routes must mount
