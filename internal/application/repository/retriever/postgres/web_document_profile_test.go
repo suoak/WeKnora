@@ -14,14 +14,14 @@ import (
 func TestWebTextDefaultCanonicalProfileDoesNotAdmitURLs(t *testing.T) {
 	for _, public := range []bool{false, true} {
 		for _, defaults := range []bool{false, true} {
-			original := portalCanonicalPredicate("?", public, defaults)
+			original := portalCanonicalPredicate(nil, "?", public, defaults)
 			require.NotContains(t, original, "'url'")
 			require.NotContains(t, original, "'file_url'")
-			require.Equal(t, original, portalReadCanonicalPredicate(context.Background(), "?", public, defaults))
-			require.Equal(t, portalDimensionCanonicalPredicate("?", public, defaults),
-				portalReadDimensionCanonicalPredicate(context.Background(), "?", public, defaults))
-			require.Equal(t, portalVectorSQL(3, "$3", "", "WHERE true", public, defaults, 7, 8, 9),
-				portalReadVectorSQL(context.Background(), 3, "$3", "", "WHERE true", public, defaults, 7, 8, 9))
+			require.Equal(t, original, portalReadCanonicalPredicate(context.Background(), nil, "?", public, defaults))
+			require.Equal(t, portalDimensionCanonicalPredicate(nil, "?", public, defaults),
+				portalReadDimensionCanonicalPredicate(context.Background(), nil, "?", public, defaults))
+			require.Equal(t, portalVectorSQL(nil, 3, "$3", "", "WHERE true", public, defaults, 7, 8, 9),
+				portalReadVectorSQL(context.Background(), nil, 3, "$3", "", "WHERE true", public, defaults, 7, 8, 9))
 		}
 	}
 }
@@ -53,7 +53,7 @@ knowledge_id text,knowledge_base_id text,content text)`,
 	for _, kind := range []string{"url", "file_url", "file", "manual"} {
 		require.NoError(t, db.Exec("UPDATE knowledges SET type=?", kind).Error)
 		var count int64
-		require.NoError(t, db.Table("embeddings").Where(portalCanonicalPredicate("?", false, false),
+		require.NoError(t, db.Table("embeddings").Where(portalCanonicalPredicate(db, "?", false, false),
 			1, types.ChunkSourceType).Count(&count).Error)
 		if kind == "file" || kind == "manual" {
 			require.EqualValues(t, 1, count)

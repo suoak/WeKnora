@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/perftrace"
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
@@ -296,8 +297,11 @@ func (b *portalBatchEngine) retrieve(ctx context.Context, params types.RetrieveP
 		for _, candidate := range row.Results {
 			if candidate == nil || byKB[candidate.KnowledgeBaseID] == nil ||
 				!portalContains(byKB[candidate.KnowledgeBaseID], candidate.KnowledgeID) {
+				rejected := portalOperationFailure(ctx,
+					perftrace.FailureCanonicalCandidate, perftrace.CauseCandidateRejected,
+					access.ErrForbidden)
 				for id := range byKB {
-					call.errors[id] = access.ErrForbidden
+					call.errors[id] = rejected
 				}
 				return
 			}

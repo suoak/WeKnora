@@ -461,7 +461,9 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 				if candidate == nil || !portalContains(t, candidate.KnowledgeID) ||
 					candidate.KnowledgeBaseID != descriptor.ID ||
 					candidate.SourceType != types.ChunkSourceType {
-					return outcome, access.ErrForbidden
+					return outcome, portalOperationFailure(ctx,
+						perftrace.FailureCanonicalCandidate, perftrace.CauseCandidateRejected,
+						access.ErrForbidden)
 				}
 				if mode != "grep" {
 					// Rank the complete authorized index candidate set first.
