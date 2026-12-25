@@ -171,7 +171,12 @@ candidateLoop:
 		}
 		snapshot, err := loadPortalDocumentSnapshot(ctx, r.Store, r.PublishedDefaults, p.ID, key.KeyID, kb.ID)
 		if err != nil {
-			if errors.Is(err, types.ErrLegacySourceRestricted) || errors.Is(err, types.ErrPrivateKnowledgeBase) {
+			if errors.Is(err, types.ErrPrivateKnowledgeBase) {
+				// Another user's private KB is invisible, not a partial scope:
+				// skip it without diagnostics so it cannot be used as an oracle.
+				continue candidateLoop
+			}
+			if errors.Is(err, types.ErrLegacySourceRestricted) {
 				recordPortalRestriction(ctx, kb.ID)
 				delete(wanted, kb.ID)
 				continue candidateLoop
@@ -193,7 +198,10 @@ candidateLoop:
 				if _, e := portalPublishedDocuments(snapshot); e == nil {
 					grant, e := r.Public.Authorize(ctx, kb.ID)
 					if e != nil {
-						if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
+						if errors.Is(e, types.ErrPrivateKnowledgeBase) {
+							continue candidateLoop
+						}
+						if errors.Is(e, types.ErrLegacySourceRestricted) {
 							recordPortalRestriction(ctx, kb.ID)
 							delete(wanted, kb.ID)
 							continue candidateLoop
@@ -218,7 +226,10 @@ candidateLoop:
 					continue
 				}
 				if e != nil {
-					if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
+					if errors.Is(e, types.ErrPrivateKnowledgeBase) {
+						continue candidateLoop
+					}
+					if errors.Is(e, types.ErrLegacySourceRestricted) {
 						recordPortalRestriction(ctx, kb.ID)
 						delete(wanted, kb.ID)
 						continue candidateLoop
@@ -227,7 +238,10 @@ candidateLoop:
 				}
 			}
 			if e := target.Revalidate(ctx); e != nil {
-				if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
+				if errors.Is(e, types.ErrPrivateKnowledgeBase) {
+					continue candidateLoop
+				}
+				if errors.Is(e, types.ErrLegacySourceRestricted) {
 					recordPortalRestriction(ctx, kb.ID)
 					delete(wanted, kb.ID)
 					continue candidateLoop
@@ -250,7 +264,10 @@ candidateLoop:
 			if clean {
 				g, e := r.Public.Authorize(ctx, kb.ID)
 				if e != nil {
-					if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
+					if errors.Is(e, types.ErrPrivateKnowledgeBase) {
+						continue candidateLoop
+					}
+					if errors.Is(e, types.ErrLegacySourceRestricted) {
 						recordPortalRestriction(ctx, kb.ID)
 						delete(wanted, kb.ID)
 						continue candidateLoop
@@ -282,8 +299,6 @@ candidateLoop:
 			}
 			if err != nil {
 				if errors.Is(err, types.ErrPrivateKnowledgeBase) {
-					recordPortalRestriction(ctx, kb.ID)
-					delete(wanted, kb.ID)
 					continue candidateLoop
 				}
 				return nil, err
@@ -291,8 +306,6 @@ candidateLoop:
 		}
 		if err := target.Revalidate(ctx); err != nil {
 			if errors.Is(err, types.ErrPrivateKnowledgeBase) {
-				recordPortalRestriction(ctx, kb.ID)
-				delete(wanted, kb.ID)
 				continue candidateLoop
 			}
 			return nil, err
