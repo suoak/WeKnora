@@ -2,6 +2,7 @@ package businessdata
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -123,6 +124,55 @@ func TestHandleTerminationActiveNilStaysQuarantined(t *testing.T) {
 	}
 	if len(lease.confirmed) != 0 || len(lease.quarantined) != 1 {
 		t.Fatalf("lease confirms=%d quarantines=%d want 0/1", len(lease.confirmed), len(lease.quarantined))
+	}
+}
+
+// Caller-bounded shorter timeout must never be swallowed into (true, nil):
+// with a caller deadline shorter than observeWindow and the control slot
+// held, Observe must report active=true plus SOURCE_UNAVAILABLE.
+func TestObserveCallerShorterTimeoutReturnsActiveError(t *testing.T) {
+	p, ep, secret := newObservedProviderForBoundary()
+	p.mu.Lock()
+	p.sources[ep.SourceID].controlActive = true
+	p.mu.Unlock()
+	obs := boundaryObserver(p, secret, 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	active, err := obs.Observe(ctx, ep, ThreadIdentity{ConnectionID: 77, SourceGeneration: 3})
+	if !active {
+		t.Fatalf("caller shorter timeout active=%v err=%v want active=true", active, err)
+	}
+	if err == nil {
+		t.Fatal("caller shorter timeout must not be swallowed as (true, nil)")
+	}
+	if CodeOf(err) != CodeSourceUnavailable {
+		t.Fatalf("caller shorter timeout code=%q want SOURCE_UNAVAILABLE", CodeOf(err))
+	}
+}
+
+// ObserveThread must stay fail-closed SOURCE_UNAVAILABLE when the control
+// slot wait ends on deadline, without leaking the internal sentinel error.
+func TestObserveThreadControlDeadlineFailsClosed(t *testing.T) {
+	p, ep, secret := newObservedProviderForBoundary()
+	p.mu.Lock()
+	p.sources[ep.SourceID].controlActive = true
+	p.mu.Unlock()
+	obs := boundaryObserver(p, secret, 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	got, err := obs.ObserveThread(ctx, ep, ThreadIdentity{ConnectionID: 77, SourceGeneration: 3})
+	if err == nil {
+		t.Fatalf("ObserveThread deadline returned nil error (observation=%+v)", got)
+	}
+	if CodeOf(err) != CodeSourceUnavailable {
+		t.Fatalf("ObserveThread deadline code=%q want SOURCE_UNAVAILABLE", CodeOf(err))
+	}
+	if errors.Is(err, errObserverControlDeadline) {
+		t.Fatal("ObserveThread leaked internal errObserverControlDeadline sentinel")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("ObserveThread boundary took too long: %v", elapsed)
 	}
 }
 

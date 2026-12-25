@@ -1448,8 +1448,10 @@ func (o *MySQLTerminationObserver) Observe(
 		return true, codeError(CodeSourceUnavailable)
 	}
 	deadline := time.Now().Add(o.pollWindow())
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+	callerBounded := false
+	if d, ok := ctx.Deadline(); ok && !d.After(deadline) {
 		deadline = d
+		callerBounded = true
 	}
 	observerCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
@@ -1462,18 +1464,23 @@ func (o *MySQLTerminationObserver) Observe(
 		// while the caller's context is still alive after an active probe,
 		// is an unverified observation: report conservative active=true
 		// (caller quarantines) instead of a raw SOURCE_UNAVAILABLE error.
+		// A caller cancellation or a caller-bounded shorter deadline is never
+		// an internal-window success: it stays fail-closed SOURCE_UNAVAILABLE.
 		if observerCtx.Err() != nil || !time.Now().Before(deadline) {
+			if ctx.Err() != nil || callerBounded {
+				return true, codeError(CodeSourceUnavailable)
+			}
 			return true, nil
 		}
 		active, err := o.Provider.observeWithReservation(observerCtx, endpoint, secret, id)
 		if err != nil {
 			if errors.Is(err, errObserverControlDeadline) {
-				if ctx.Err() == nil {
+				if ctx.Err() == nil && !callerBounded {
 					return true, nil
 				}
 				return true, codeError(CodeSourceUnavailable)
 			}
-			if ctx.Err() == nil && hadActive &&
+			if ctx.Err() == nil && !callerBounded && hadActive &&
 				errors.Is(observerCtx.Err(), context.DeadlineExceeded) {
 				return true, nil
 			}
@@ -1487,10 +1494,18 @@ func (o *MySQLTerminationObserver) Observe(
 		}
 		hadActive = true
 		if time.Now().After(deadline) || observerCtx.Err() != nil {
+			if ctx.Err() != nil || callerBounded {
+				return true, codeError(CodeSourceUnavailable)
+			}
 			return true, nil
 		}
 		select {
+		case <-ctx.Done():
+			return true, codeError(CodeSourceUnavailable)
 		case <-observerCtx.Done():
+			if ctx.Err() != nil || callerBounded {
+				return true, codeError(CodeSourceUnavailable)
+			}
 			return true, nil
 		case <-time.After(50 * time.Millisecond):
 		}
