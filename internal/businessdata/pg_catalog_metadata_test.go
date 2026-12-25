@@ -476,7 +476,8 @@ SELECT phase, sql_started_at, terminal_at FROM business_data_query_leases WHERE 
 		t.Fatal(qerr)
 	}
 	if leasePhase != "terminal" || !terminal.Valid || leaseSQLStarted.Valid {
-		t.Fatalf("metadata lease phase=%q terminal=%v sql_started=%v", leasePhase, terminal.Valid, leaseSQLStarted.Valid)
+		t.Fatalf("metadata lease phase=%q terminal=%v sql_started=%v",
+			leasePhase, terminal.Valid, leaseSQLStarted.Valid)
 	}
 	if outbox, leases := assemblyOutboxAndLeaseCounts(t, f, inv.QueryID()); outbox != 1 || leases != 1 {
 		t.Fatalf("metadata outbox=%d leases=%d want 1/1", outbox, leases)
@@ -613,7 +614,9 @@ func TestPGMetadataExecutorQuotaAndFinalizeRevocation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, aerr := f.control.AdmitMetadata(ctx, attempt, MetadataAdmissionInput{SourceID: f.sourceID}); aerr != nil {
+		_, _, aerr := f.control.AdmitMetadata(ctx, attempt,
+			MetadataAdmissionInput{SourceID: f.sourceID})
+		if aerr != nil {
 			t.Fatalf("admit metadata hold: %v", aerr)
 		}
 		x := metadataExecutorFor(t, f)

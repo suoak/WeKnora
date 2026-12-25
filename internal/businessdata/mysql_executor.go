@@ -1113,6 +1113,13 @@ func (p *MySQLSessionProvider) releaseProbeSlot(sourceID string) {
 	}
 }
 
+// errObserverControlDeadline marks the controlled observer slot wait ending
+// because the internal observer context reached its own deadline. It is an
+// internal control signal: Observe maps it to a conservative active result
+// only when the caller's context is still alive; ObserveThread keeps the
+// fail-closed SOURCE_UNAVAILABLE contract.
+var errObserverControlDeadline = errors.New("observer control slot wait deadline")
+
 // observeWithReservation checks whether target thread exists using one
 // controlled observer connection reserved inside the source physical budget
 // (one reserved slot is kept outside exec/probe capacity so observation
@@ -1168,11 +1175,17 @@ func (p *MySQLSessionProvider) observeWithReservationDetail(
 			break
 		}
 		p.mu.Unlock()
-		if ctx.Err() != nil {
+		if err := ctx.Err(); err != nil {
+			if errors.Is(err, context.DeadlineExceeded) {
+				return true, "", errObserverControlDeadline
+			}
 			return true, "", codeError(CodeSourceUnavailable)
 		}
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return true, "", errObserverControlDeadline
+			}
 			return true, "", codeError(CodeSourceUnavailable)
 		case <-time.After(10 * time.Millisecond):
 		}
@@ -1401,6 +1414,16 @@ type MySQLTerminationObserver struct {
 	Provider *MySQLSessionProvider
 	Secrets  SecretProvider
 	Now      NowFunc
+	// observeWindow overrides the default 750ms poll/deadline window for
+	// deterministic tests in this package; production leaves it zero.
+	observeWindow time.Duration
+}
+
+func (o *MySQLTerminationObserver) pollWindow() time.Duration {
+	if o != nil && o.observeWindow > 0 {
+		return o.observeWindow
+	}
+	return 750 * time.Millisecond
 }
 
 // Observe returns true when the identified thread still exists on the server.
@@ -1421,20 +1444,48 @@ func (o *MySQLTerminationObserver) Observe(
 	if err != nil || secret.Username == "" || secret.Generation != endpoint.Generation {
 		return true, codeError(CodeSourceUnavailable)
 	}
-	deadline := time.Now().Add(750 * time.Millisecond)
+	if ctx.Err() != nil {
+		return true, codeError(CodeSourceUnavailable)
+	}
+	deadline := time.Now().Add(o.pollWindow())
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
 	observerCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	hadActive := false
 	for {
+		if ctx.Err() != nil {
+			return true, codeError(CodeSourceUnavailable)
+		}
+		// Reaching the internal observer deadline before another probe, or
+		// while the caller's context is still alive after an active probe,
+		// is an unverified observation: report conservative active=true
+		// (caller quarantines) instead of a raw SOURCE_UNAVAILABLE error.
+		if observerCtx.Err() != nil || !time.Now().Before(deadline) {
+			return true, nil
+		}
 		active, err := o.Provider.observeWithReservation(observerCtx, endpoint, secret, id)
 		if err != nil {
+			if errors.Is(err, errObserverControlDeadline) {
+				if ctx.Err() == nil {
+					return true, nil
+				}
+				return true, codeError(CodeSourceUnavailable)
+			}
+			if ctx.Err() == nil && hadActive &&
+				errors.Is(observerCtx.Err(), context.DeadlineExceeded) {
+				return true, nil
+			}
+			if ctx.Err() != nil {
+				return true, codeError(CodeSourceUnavailable)
+			}
 			return true, err
 		}
 		if !active {
 			return false, nil
 		}
+		hadActive = true
 		if time.Now().After(deadline) || observerCtx.Err() != nil {
 			return true, nil
 		}
@@ -1485,6 +1536,9 @@ func (o *MySQLTerminationObserver) ObserveThread(
 		active, serverUUID, err := o.Provider.observeWithReservationDetail(
 			observerCtx, endpoint, secret, id, true)
 		if err != nil {
+			if errors.Is(err, errObserverControlDeadline) {
+				return ThreadObservation{}, codeError(CodeSourceUnavailable)
+			}
 			return ThreadObservation{}, err
 		}
 		if !active || !nowFn().Before(deadline) || observerCtx.Err() != nil {
