@@ -283,9 +283,20 @@ WHERE source_id=$1`, f.sourceID); err != nil {
 	if _, err := secrets.Resolve(ctx, f.sourceID, f.sourceGen+1); CodeOf(err) != CodeSourceUnavailable {
 		t.Fatalf("wrong generation err=%v want SOURCE_UNAVAILABLE", err)
 	}
-	// Missing credential_key_id must deny before the resolver is consulted.
+	// An enabled source cannot lose its credential reference or ciphertext:
+	// the migration CHECK fails closed at the storage layer.
 	if _, err := f.admin.ExecContext(ctx,
-		`UPDATE business_data_sources SET credential_key_id='' WHERE source_id=$1`, f.sourceID); err != nil {
+		`UPDATE business_data_sources SET credential_key_id='' WHERE source_id=$1`, f.sourceID); err == nil {
+		t.Fatal("clearing credential_key_id on an enabled source must be rejected by CHECK")
+	}
+	if _, err := f.admin.ExecContext(ctx,
+		`UPDATE business_data_sources SET credential_ciphertext=NULL WHERE source_id=$1`, f.sourceID); err == nil {
+		t.Fatal("clearing credential_ciphertext on an enabled source must be rejected by CHECK")
+	}
+	// Missing credential reference on a disabled source must deny before the
+	// resolver is consulted.
+	if _, err := f.admin.ExecContext(ctx, `
+UPDATE business_data_sources SET enabled=false, credential_key_id='' WHERE source_id=$1`, f.sourceID); err != nil {
 		t.Fatal(err)
 	}
 	callsBefore := resolver.calls

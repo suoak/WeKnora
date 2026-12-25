@@ -78,7 +78,7 @@ func TestWikiBoundedSourceCLIBlockedIngestFinalizePostgres(t *testing.T) {
 				Dirty   bool
 			}
 			require.NoError(t, db.Table("schema_migrations").Take(&migration).Error)
-			require.EqualValues(t, 3074, migration.Version)
+			require.EqualValues(t, 3075, migration.Version)
 			require.False(t, migration.Dirty)
 			kb, first, second, outside := uuid.NewString(), uuid.NewString(), uuid.NewString(), uuid.NewString()
 			prefix := kb[:8]

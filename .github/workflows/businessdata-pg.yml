@@ -91,7 +91,8 @@ jobs:
             TestPGMetadataExecutorQuotaAndFinalizeRevocation TestPGMetadataFinalizeRevocationDeniesAfterAdmission \
             TestPGMetadataServiceWiringAndDefaultOff TestPGMetadataExecutorInvalidArgumentsAudited \
             TestPGMetadataExecutorPartialRevocationDenies TestPGMetadataExecutorExistenceOracleAndPolicies \
-            TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors; do
+            TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors \
+            TestPGSourceLoadGrant TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
             grep -q -- "--- PASS: $name " pg-test.log
             if grep -q -- "--- SKIP: $name" pg-test.log; then
               echo "required test skipped: $name"
@@ -110,7 +111,8 @@ jobs:
             TestPGMetadataExecutorQuotaAndFinalizeRevocation TestPGMetadataFinalizeRevocationDeniesAfterAdmission \
             TestPGMetadataServiceWiringAndDefaultOff TestPGMetadataExecutorInvalidArgumentsAudited \
             TestPGMetadataExecutorPartialRevocationDenies TestPGMetadataExecutorExistenceOracleAndPolicies \
-            TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors; do
+            TestPGMetadataFinalizeFailureReportsAuthoritativeCode TestPGMetadataSecretResolverErrors \
+            TestPGSourceLoadGrant TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
             grep -q -- "--- PASS: $name " pg-race-test.log
             if grep -q -- "--- SKIP: $name" pg-race-test.log; then
               echo "required race test skipped: $name"

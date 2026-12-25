@@ -47,7 +47,7 @@ func personalKBPostgresFixture(
 	var version int
 	var dirty bool
 	require.NoError(t, db.Raw("SELECT version,dirty FROM schema_migrations").Row().Scan(&version, &dirty))
-	require.Equal(t, 3074, version)
+	require.Equal(t, 3075, version)
 	require.False(t, dirty)
 	exec := func(q string, args ...any) { require.NoError(t, db.Exec(q, args...).Error) }
 	exec("INSERT INTO tenants(id,name,business,status) VALUES" +
