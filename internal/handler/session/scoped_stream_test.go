@@ -669,3 +669,154 @@ func TestWebScopedStreamAccessDeniedStillClassifiedAsAccessDenied(t *testing.T) 
 	require.Contains(t, string(messages.finalizePayloads[0]), `"code":"access_denied"`)
 	require.NotContains(t, string(messages.finalizePayloads[0]), "must not leak")
 }
+
+// --- P2-2: bare context deadline from frame checks/DB must not be attributed
+// to web_search_budget -------------------------------------------------------
+
+func TestScopedStreamFailLockedBareDeadlineIsNotWebSearchBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// produce triggers failLocked with a bare context deadline (not a
+		// strict Web coverage timeout sentinel).
+		produce func(t *testing.T, ctx context.Context, stream *sseStreamContext,
+			messages *streamProofMessages, wrapped *scopedProofStreamManager)
+	}{
+		{
+			name: "frame check bare deadline on live recheck",
+			produce: func(_ *testing.T, _ context.Context, _ *sseStreamContext,
+				messages *streamProofMessages, _ *scopedProofStreamManager,
+			) {
+				// First reads succeed (proof persisted); the late live check
+				// read fails with a bare deadline, reaching failLocked.
+				// GetMessageStreamAuth checks readErr before calling onGet, so
+				// the error set after read #2 surfaces on the live frame check
+				// read (#3) and reaches failLocked.
+				messages.onGet = func(n int) {
+					if n >= 2 {
+						messages.readErr = context.DeadlineExceeded
+					}
+				}
+			},
+		},
+		{
+			name: "evidence provider bare deadline",
+			produce: func(_ *testing.T, _ context.Context, stream *sseStreamContext,
+				_ *streamProofMessages, _ *scopedProofStreamManager,
+			) {
+				stream.setKnowledgeEvidenceProvider(func(context.Context) (types.References, error) {
+					return nil, context.DeadlineExceeded
+				})
+			},
+		},
+		{
+			name: "failLocked direct bare deadline cause",
+			produce: func(t *testing.T, ctx context.Context, stream *sseStreamContext,
+				messages *streamProofMessages, wrapped *scopedProofStreamManager,
+			) {
+				// Call failLocked directly with a bare deadline cause: this is
+				// the exact frame-check/DB-read shape P2-2 describes.
+				err := wrapped.failLocked(ctx, "s", "m", messages, context.DeadlineExceeded)
+				require.ErrorIs(t, err, access.ErrForbidden)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, ctx, stream, messages, base, _ := newScopedFailureStream(t, 1)
+			wrapped, _ := stream.streamHandler.streamManager.(*scopedProofStreamManager)
+			require.NotNil(t, wrapped)
+			tc.produce(t, ctx, stream, messages, wrapped)
+			if !stream.proofSealed {
+				require.ErrorIs(t, stream.streamHandler.streamManager.AppendEvent(ctx, "s", "m",
+					interfaces.StreamEvent{Type: types.ResponseTypeToolResult, Content: "tool output"}),
+					access.ErrForbidden)
+			}
+			require.True(t, stream.proofSealed)
+			terminal := stream.getFailureTerminal()
+			require.NotNil(t, terminal)
+			require.NotEqual(t, "coverage_timeout", terminal.Code,
+				"a bare context deadline is not a strict Web coverage timeout")
+			require.Equal(t, "access_denied", terminal.Code)
+			require.NotEqual(t, "web_search_budget", terminal.DeadlineOrigin)
+
+			h.completeStreamAssistantMessage(ctx, stream, "", "")
+			require.Equal(t, 1, messages.finalizeCalls)
+			payload := string(messages.finalizePayloads[0])
+			require.NotContains(t, payload, `"code":"coverage_timeout"`)
+			require.NotContains(t, payload, `"deadline_origin":"web_search_budget"`)
+			require.Contains(t, payload, `"code":"access_denied"`)
+			_ = base
+		})
+	}
+}
+
+// --- P2-3: persistFailureTerminal merges cause fields as one consistent pair --
+
+func TestPersistFailureTerminalSealedAccessDeniedClearsStaleDeadlineOrigin(t *testing.T) {
+	h, ctx, stream, messages, _, _ := newScopedFailureStream(t, 1)
+	assistant := stream.assistantMessage
+	assistant.Usage = &types.TokenUsage{PromptTokens: 10, CompletionTokens: 2, TotalTokens: 12}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "access_denied",
+		Stage: "agent_execution", StopReason: "access_denied",
+	})
+	// A prior error event carried a coverage_timeout with a stale deadline origin.
+	stream.streamHandler.failureTerminal = &types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "coverage_timeout",
+		Stage: "agent_execution", StopReason: "coverage_timeout",
+		DeadlineOrigin: "web_search_budget",
+	}
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	var got types.MessageExecutionTerminal
+	require.NoError(t, json.Unmarshal(messages.finalizePayloads[0], &got))
+	require.Equal(t, "access_denied", got.Code)
+	require.Equal(t, "access_denied", got.StopReason)
+	require.NotEqual(t, "web_search_budget", got.DeadlineOrigin,
+		"an access_denied terminal must not keep a stale web_search_budget origin")
+	require.Equal(t, "none", got.DeadlineOrigin)
+}
+
+func TestPersistFailureTerminalSealedCancelKeepsPairedStopReason(t *testing.T) {
+	h, ctx, stream, messages, _, _ := newScopedFailureStream(t, 1)
+	assistant := stream.assistantMessage
+	assistant.Usage = &types.TokenUsage{PromptTokens: 10, CompletionTokens: 2, TotalTokens: 12}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "cancelled",
+		Stage: "agent_execution", StopReason: "parent_cancelled", DeadlineOrigin: "parent",
+	})
+	// A deadlined base must not flip Code to deadline_exceeded while keeping
+	// StopReason parent_cancelled.
+	stream.streamHandler.failureTerminal = &types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
+		Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "parent",
+	}
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	var got types.MessageExecutionTerminal
+	require.NoError(t, json.Unmarshal(messages.finalizePayloads[0], &got))
+	require.Equal(t, "cancelled", got.Code)
+	require.Equal(t, "parent_cancelled", got.StopReason)
+	require.Equal(t, "parent", got.DeadlineOrigin)
+}
+
+func TestPersistFailureTerminalScopedCauseBeatsGenericDeadline(t *testing.T) {
+	h, ctx, stream, messages, _, _ := newScopedFailureStream(t, 1)
+	assistant := stream.assistantMessage
+	assistant.Usage = &types.TokenUsage{PromptTokens: 10, CompletionTokens: 2, TotalTokens: 12}
+	stream.setFailureTerminal(&types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "coverage_timeout",
+		Stage: "agent_execution", StopReason: "coverage_timeout",
+		DeadlineOrigin: "web_search_budget",
+	})
+	stream.streamHandler.failureTerminal = &types.MessageExecutionTerminal{
+		State: types.MessageExecutionTerminalStateFailed, Code: "deadline_exceeded",
+		Stage: "agent_execution", StopReason: "overall_deadline", DeadlineOrigin: "parent",
+	}
+	h.completeStreamAssistantMessage(ctx, stream, "", "")
+	require.Equal(t, 1, messages.finalizeCalls)
+	var got types.MessageExecutionTerminal
+	require.NoError(t, json.Unmarshal(messages.finalizePayloads[0], &got))
+	require.Equal(t, "coverage_timeout", got.Code)
+	require.Equal(t, "coverage_timeout", got.StopReason)
+	require.Equal(t, "web_search_budget", got.DeadlineOrigin)
+}

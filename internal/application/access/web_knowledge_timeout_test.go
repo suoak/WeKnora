@@ -105,3 +105,55 @@ func TestWebKnowledgeReadScopeRecordsTimeoutAsCoverageFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestWebKnowledgeCoverageDenialWinsOverEarlierTimeout(t *testing.T) {
+	newScope := func(t *testing.T) *WebKnowledgeReadScope {
+		t.Helper()
+		resolver, _, _, _ := newWebWorkspaceFixture()
+		ctx := webUserContext("user-a", 1, types.TenantRoleAdmin)
+		ws, err := resolver.Resolve(ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace})
+		require.NoError(t, err)
+		scope, err := NewWebKnowledgeReadScope(ctx, ws, nil, webKBLookup{}, nil)
+		require.NoError(t, err)
+		return scope
+	}
+	t.Run("timeout then real coverage denial keeps authorization failure", func(t *testing.T) {
+		scope := newScope(t)
+		scope.RecordCoverageTimeout(context.DeadlineExceeded)
+		require.ErrorIs(t, scope.ValidateOutput(context.Background()), ErrWebKnowledgeCoverageTimeout)
+		scope.RecordCoverageFailure()
+		err := scope.ValidateOutput(context.Background())
+		require.ErrorIs(t, err, ErrWebKnowledgeCoverageIncomplete)
+		require.False(t, IsWebKnowledgeCoverageTimeout(err),
+			"a recorded non-timeout denial must win over an earlier timeout")
+		_, snapErr := scope.EvidenceSnapshot(context.Background())
+		require.ErrorIs(t, snapErr, ErrWebKnowledgeCoverageIncomplete)
+		require.False(t, IsWebKnowledgeCoverageTimeout(snapErr))
+	})
+	t.Run("denial then timeout keeps authorization failure", func(t *testing.T) {
+		scope := newScope(t)
+		scope.RecordCoverageFailure()
+		scope.RecordCoverageTimeout(context.DeadlineExceeded)
+		err := scope.ValidateOutput(context.Background())
+		require.ErrorIs(t, err, ErrWebKnowledgeCoverageIncomplete)
+		require.False(t, IsWebKnowledgeCoverageTimeout(err))
+	})
+}
+
+func TestWebKnowledgeFailurePrecedenceHelpers(t *testing.T) {
+	require.False(t, IsWebKnowledgeAuthorizationDenial(nil))
+	require.True(t, IsWebKnowledgeAuthorizationDenial(ErrForbidden))
+	require.True(t, IsWebKnowledgeAuthorizationDenial(ErrUnauthorized))
+	require.False(t, IsWebKnowledgeAuthorizationDenial(ErrWebKnowledgeCoverageTimeout))
+	require.True(t, IsWebKnowledgeAuthorizationDenial(errors.Join(ErrForbidden, ErrWebKnowledgeCoverageTimeout)))
+
+	timeoutErr := NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded)
+	require.False(t, IsNonTimeoutWebKnowledgeCoverageFailure(timeoutErr),
+		"a timeout error also matches the incomplete sentinel and must not count as non-timeout")
+	require.True(t, IsNonTimeoutWebKnowledgeCoverageFailure(ErrWebKnowledgeCoverageIncomplete))
+	require.False(t, IsNonTimeoutWebKnowledgeCoverageFailure(ErrForbidden))
+	require.True(t, IsNonTimeoutWebKnowledgeCoverageFailure(
+		errors.Join(ErrWebKnowledgeCoverageIncomplete, timeoutErr)))
+	require.False(t, IsNonTimeoutWebKnowledgeCoverageFailure(
+		errors.Join(ErrForbidden, timeoutErr)))
+}

@@ -278,6 +278,7 @@ func strictWebSearchToolContext(t *testing.T) (context.Context, *access.WebKnowl
 type strictToolLookup struct {
 	user *types.User
 	kb   *types.KnowledgeBase
+	kbs  []*types.KnowledgeBase
 }
 
 func (l *strictToolLookup) GetUserByID(context.Context, string) (*types.User, error) {
@@ -309,9 +310,18 @@ func (l *strictToolLookup) GetTenantsByIDs(_ context.Context, ids []uint64) (map
 	return out, nil
 }
 
-func (l *strictToolLookup) GetKnowledgeBaseByIDOnly(context.Context, string) (*types.KnowledgeBase, error) {
-	clone := *l.kb
-	return &clone, nil
+func (l *strictToolLookup) GetKnowledgeBaseByIDOnly(_ context.Context, id string) (*types.KnowledgeBase, error) {
+	for _, kb := range l.kbs {
+		if kb != nil && kb.ID == id {
+			clone := *kb
+			return &clone, nil
+		}
+	}
+	if l.kb != nil {
+		clone := *l.kb
+		return &clone, nil
+	}
+	return nil, access.ErrNotFound
 }
 
 func TestStrictWebSearchClassifiesCoverageTimeoutDistinctly(t *testing.T) {
@@ -354,4 +364,153 @@ func TestStrictWebSearchClassifiesCoverageTimeoutDistinctly(t *testing.T) {
 		require.ErrorIs(t, scope.ValidateOutput(ctx), access.ErrWebKnowledgeCoverageIncomplete)
 		require.False(t, access.IsWebKnowledgeCoverageTimeout(scope.ValidateOutput(ctx)))
 	})
+}
+
+// strictWebGroupErrorKBService returns one error per embedding model group so
+// the cross-group precedence rule can be tested without a live store.
+type strictWebGroupErrorKBService struct {
+	stubKnowledgeBaseService
+	kbs       []*types.KnowledgeBase
+	modelKeys map[string]string
+	errByKB   map[string]error
+}
+
+func (s *strictWebGroupErrorKBService) GetKnowledgeBasesByIDsOnly(
+	context.Context, []string,
+) ([]*types.KnowledgeBase, error) {
+	return s.kbs, nil
+}
+
+func (s *strictWebGroupErrorKBService) ResolveEmbeddingModelKeys(
+	context.Context, []*types.KnowledgeBase,
+) map[string]string {
+	return s.modelKeys
+}
+
+func (s *strictWebGroupErrorKBService) GetQueryEmbedding(
+	_ context.Context, _ string, _ string,
+) ([]float32, error) {
+	// The embedding succeeds; each KB's HybridSearch returns its own group
+	// error so both model groups report through concurrentSearchByTargets.
+	return []float32{1, 2, 3}, nil
+}
+
+func (s *strictWebGroupErrorKBService) HybridSearch(
+	_ context.Context, id string, _ types.SearchParams,
+) ([]*types.SearchResult, error) {
+	if err := s.errByKB[id]; err != nil {
+		return nil, err
+	}
+	return nil, nil
+}
+
+func strictWebTwoKBService(t *testing.T, firstErr, secondErr error) (
+	context.Context, *access.WebKnowledgeReadScope, *strictWebGroupErrorKBService,
+) {
+	t.Helper()
+	u := &types.User{ID: "strict-user", IsActive: true}
+	ctx := types.WithCaller(context.Background(), types.Caller{
+		UserID: u.ID, TenantID: 1, Role: types.TenantRoleViewer,
+	})
+	ctx = types.WithPrincipal(ctx, types.Principal{Type: types.PrincipalWebUser, ID: u.ID})
+	ctx = types.WithExecutionTenant(ctx, 1)
+	kbs := []*types.KnowledgeBase{
+		{
+			ID: "kb-1", TenantID: 1, Type: types.KnowledgeBaseTypeDocument,
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+		},
+		{
+			ID: "kb-2", TenantID: 1, Type: types.KnowledgeBaseTypeDocument,
+			IndexingStrategy: types.IndexingStrategy{VectorEnabled: true, KeywordEnabled: true},
+		},
+	}
+	lookup := &strictToolLookup{user: u, kbs: kbs}
+	ws, err := access.NewWebWorkspaceAccessResolver(lookup, lookup, lookup).Resolve(
+		ctx, &types.KnowledgeScope{Mode: types.KnowledgeScopeModeCurrentWorkspace})
+	require.NoError(t, err)
+	ctx, err = ws.Context(ctx)
+	require.NoError(t, err)
+	scope, err := access.NewWebKnowledgeReadScope(ctx, ws, kbs, lookup, nil)
+	require.NoError(t, err)
+	ctx, err = scope.Context(ctx)
+	require.NoError(t, err)
+	svc := &strictWebGroupErrorKBService{
+		kbs:       kbs,
+		modelKeys: map[string]string{"kb-1": "group-1", "kb-2": "group-2"},
+		errByKB:   map[string]error{"kb-1": firstErr, "kb-2": secondErr},
+	}
+	return ctx, scope, svc
+}
+
+func TestStrictWebSearchTimeoutDoesNotMaskAnotherGroupDenial(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		firstErr  error
+		secondErr error
+	}{
+		{
+			name:      "group1 timeout then group2 forbidden",
+			firstErr:  access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded),
+			secondErr: access.ErrForbidden,
+		},
+		{
+			name:      "group1 forbidden then group2 timeout",
+			firstErr:  access.ErrForbidden,
+			secondErr: access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded),
+		},
+		{
+			name:      "group1 timeout then group2 non-timeout incomplete coverage",
+			firstErr:  access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded),
+			secondErr: access.ErrWebKnowledgeCoverageIncomplete,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, scope, svc := strictWebTwoKBService(t, tc.firstErr, tc.secondErr)
+			// Use a single multi-model group decision: force both targets into
+			// the same HybridSearch call set by disabling keyword-only shortcuts
+			// is unnecessary; the per-group errors are exercised through
+			// concurrentSearchByTargets.
+			tool := NewSearchKnowledgeTool(
+				svc, nil, nil,
+				types.SearchTargets{
+					{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1},
+					{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-2", TenantID: 1},
+				},
+				nil, &config.Config{Conversation: &config.ConversationConfig{}},
+			)
+			res, err := tool.Execute(ctx, json.RawMessage(`{"query":"q"}`))
+			require.Error(t, err)
+			require.ErrorIs(t, err, access.ErrWebKnowledgeCoverageIncomplete)
+			require.False(t, access.IsWebKnowledgeCoverageTimeout(err),
+				"non-timeout failure must win over timeout: %v", err)
+			require.NotErrorIs(t, err, access.ErrWebKnowledgeCoverageTimeout)
+			require.NotNil(t, res)
+			require.False(t, res.Success)
+			// Scope stays fail-closed with the authorization/coverage cause.
+			outErr := scope.ValidateOutput(ctx)
+			require.ErrorIs(t, outErr, access.ErrWebKnowledgeCoverageIncomplete)
+			require.False(t, access.IsWebKnowledgeCoverageTimeout(outErr))
+		})
+	}
+}
+
+func TestStrictWebSearchAllGroupTimeoutsStillReportCoverageTimeout(t *testing.T) {
+	ctx, scope, svc := strictWebTwoKBService(t,
+		access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded),
+		access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded))
+	tool := NewSearchKnowledgeTool(
+		svc, nil, nil,
+		types.SearchTargets{
+			{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-1", TenantID: 1},
+			{Type: types.SearchTargetTypeKnowledgeBase, KnowledgeBaseID: "kb-2", TenantID: 1},
+		},
+		nil, &config.Config{Conversation: &config.ConversationConfig{}},
+	)
+	res, err := tool.Execute(ctx, json.RawMessage(`{"query":"q"}`))
+	require.Error(t, err)
+	require.True(t, access.IsWebKnowledgeCoverageTimeout(err))
+	require.ErrorIs(t, err, access.ErrWebKnowledgeCoverageIncomplete)
+	require.NotNil(t, res)
+	require.False(t, res.Success)
+	require.True(t, access.IsWebKnowledgeCoverageTimeout(scope.ValidateOutput(ctx)))
 }

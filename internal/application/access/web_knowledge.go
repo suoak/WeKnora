@@ -65,6 +65,10 @@ type WebKnowledgeReadScope struct {
 	observationVersion uint64
 	coverageIncomplete bool
 	coverageTimeout    bool
+	// coverageNonTimeout records an explicit authorization/ACL or non-timeout
+	// coverage denial. It is sticky and always takes precedence over
+	// coverageTimeout so a later or earlier timeout never masks a real denial.
+	coverageNonTimeout bool
 	graphSlots         chan struct{}
 	nativeUses         uint64
 	nativeReservation  *webScopeReservation
@@ -81,6 +85,7 @@ func (s *WebKnowledgeReadScope) RecordCoverageFailure() {
 		return
 	}
 	s.observedMu.Lock()
+	s.coverageNonTimeout = true
 	s.coverageFailureLocked()
 	s.observedMu.Unlock()
 }
@@ -99,8 +104,13 @@ func (s *WebKnowledgeReadScope) RecordCoverageTimeout(_ error) {
 }
 
 // coverageErrorLocked returns the fail-closed coverage sentinel matching the
-// recorded cause. Callers must hold observedMu.
+// recorded cause. A recorded authorization/ACL or non-timeout coverage denial
+// always wins over a recorded timeout, whichever arrived first. Callers must
+// hold observedMu.
 func (s *WebKnowledgeReadScope) coverageErrorLocked() error {
+	if s.coverageNonTimeout {
+		return ErrWebKnowledgeCoverageIncomplete
+	}
 	if s.coverageTimeout {
 		return ErrWebKnowledgeCoverageTimeout
 	}

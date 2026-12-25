@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -551,4 +552,56 @@ func TestRetrievalDeepReadVisibleChangeCountsAsProgress(t *testing.T) {
 		quiet.observe([]types.ToolCall{row}, now)
 	}
 	require.True(t, quiet.exhausted(now), "unchanged rendered deep-read must reach a bound")
+}
+
+func TestObserveAccessDeniedNonTimeoutPrecedence(t *testing.T) {
+	callErr := func(err error) types.ToolCall {
+		return types.ToolCall{Name: "search_knowledge", Result: &types.ToolResult{
+			Success: false, Error: err.Error(),
+		}}
+	}
+	t.Run("authorization denial then timeout keeps denial", func(t *testing.T) {
+		var progress retrievalProgress
+		progress.observeAccessDenied(callErr(access.ErrForbidden))
+		progress.observeAccessDenied(callErr(access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded)))
+		require.ErrorIs(t, progress.accessDenied, access.ErrForbidden)
+		require.False(t, access.IsWebKnowledgeCoverageTimeout(progress.accessDenied))
+	})
+	t.Run("timeout then authorization denial keeps denial", func(t *testing.T) {
+		var progress retrievalProgress
+		progress.observeAccessDenied(callErr(access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded)))
+		progress.observeAccessDenied(callErr(access.ErrForbidden))
+		require.ErrorIs(t, progress.accessDenied, access.ErrForbidden)
+		require.False(t, access.IsWebKnowledgeCoverageTimeout(progress.accessDenied))
+	})
+	t.Run("errors.Join denial and timeout keeps denial", func(t *testing.T) {
+		joined := errors.Join(access.ErrForbidden,
+			access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded))
+		var progress retrievalProgress
+		progress.observeAccessDenied(callErr(joined))
+		require.ErrorIs(t, progress.accessDenied, access.ErrForbidden)
+		require.False(t, access.IsWebKnowledgeCoverageTimeout(progress.accessDenied))
+	})
+	t.Run("non-timeout incomplete coverage wins over timeout", func(t *testing.T) {
+		var progress retrievalProgress
+		progress.observeAccessDenied(callErr(access.NewWebKnowledgeCoverageTimeoutError(context.DeadlineExceeded)))
+		progress.observeAccessDenied(callErr(access.ErrWebKnowledgeCoverageIncomplete))
+		require.ErrorIs(t, progress.accessDenied, access.ErrWebKnowledgeCoverageIncomplete)
+		require.False(t, access.IsWebKnowledgeCoverageTimeout(progress.accessDenied))
+	})
+}
+
+func TestClassifyRetrievalAccessErrorPrecedence(t *testing.T) {
+	for _, message := range []string{
+		"kb_access: forbidden; authorized knowledge coverage timed out; retry this question",
+		"kb_access: unauthorized: authorized knowledge coverage is incomplete; retry this question",
+	} {
+		err := classifyRetrievalAccessError(message)
+		require.ErrorIs(t, err, access.ErrForbidden, message)
+		require.False(t, access.IsWebKnowledgeCoverageTimeout(err), message)
+	}
+	require.False(t, access.IsWebKnowledgeCoverageTimeout(
+		classifyRetrievalAccessError("authorized knowledge coverage is incomplete; retry this question")))
+	require.True(t, access.IsWebKnowledgeCoverageTimeout(
+		classifyRetrievalAccessError("authorized knowledge coverage timed out; retry this question with a narrower scope")))
 }

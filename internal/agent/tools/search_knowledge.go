@@ -245,14 +245,27 @@ func (t *SearchKnowledgeTool) Execute(ctx context.Context, args json.RawMessage)
 			return nil, scopeErr
 		}
 		if len(searchFailures) > 0 {
+			// Scan every model group before deciding the cause. Any real
+			// authorization/ACL denial, non-timeout coverage failure or other
+			// non-timeout error always wins over a timeout: a slow group must
+			// never mask an access_denied failure from another group.
 			var timeoutCause error
+			nonTimeout := false
 			for _, searchErr := range failureErrs {
-				if isStrictWebCoverageTimeout(searchErr) {
-					timeoutCause = searchErr
+				if searchErr == nil {
+					continue
+				}
+				if access.IsWebKnowledgeAuthorizationDenial(searchErr) ||
+					access.IsNonTimeoutWebKnowledgeCoverageFailure(searchErr) ||
+					!isStrictWebCoverageTimeout(searchErr) {
+					nonTimeout = true
 					break
 				}
+				if timeoutCause == nil {
+					timeoutCause = searchErr
+				}
 			}
-			if timeoutCause != nil {
+			if !nonTimeout && timeoutCause != nil {
 				cause := access.NewWebKnowledgeCoverageTimeoutError(timeoutCause)
 				scope.RecordCoverageTimeout(cause)
 				return &types.ToolResult{Success: false, Error: cause.Error()}, cause

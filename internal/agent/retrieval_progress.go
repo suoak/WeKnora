@@ -442,21 +442,50 @@ func (p *retrievalProgress) observeAccessDenied(call types.ToolCall) {
 	if call.Result == nil || call.Result.Success {
 		return
 	}
-	if err := classifyRetrievalAccessError(call.Result.Error); err != nil {
-		// A coverage timeout is an incomplete-coverage failure too. Keep it
-		// distinct when it is the recorded cause so terminal metadata reports
-		// coverage_timeout instead of a generic authorization denial.
-		if p.accessDenied == nil || errors.Is(err, access.ErrWebKnowledgeCoverageTimeout) ||
-			errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete) {
-			p.accessDenied = err
-		}
+	err := classifyRetrievalAccessError(call.Result.Error)
+	if err == nil {
+		return
 	}
+	// A real authorization denial or non-timeout coverage failure is sticky:
+	// a later or earlier coverage timeout must never overwrite it.
+	if isNonTimeoutAccessDenied(err) {
+		p.accessDenied = err
+		return
+	}
+	if p.accessDenied == nil || !isNonTimeoutAccessDenied(p.accessDenied) {
+		p.accessDenied = err
+	}
+}
+
+// isNonTimeoutAccessDenied reports an authorization/ACL denial or an explicit
+// non-timeout coverage failure that always takes precedence over a coverage
+// timeout in the recorded retrieval failure.
+func isNonTimeoutAccessDenied(err error) bool {
+	if err == nil {
+		return false
+	}
+	return access.IsWebKnowledgeAuthorizationDenial(err) ||
+		access.IsNonTimeoutWebKnowledgeCoverageFailure(err) ||
+		errors.Is(err, access.ErrForbidden) || errors.Is(err, access.ErrUnauthorized)
 }
 
 func classifyRetrievalAccessError(message string) error {
 	msg := strings.ToLower(strings.TrimSpace(message))
 	if msg == "" {
 		return nil
+	}
+	// Real authorization/ACL denial markers win over any timeout wording that
+	// may appear alongside them (for example a joined error message).
+	for _, marker := range []string{
+		strings.ToLower(access.ErrForbidden.Error()),
+		strings.ToLower(access.ErrUnauthorized.Error()),
+		"knowledge access changed",
+		"knowledge access cannot be verified",
+		"tool unavailable for this knowledge scope",
+	} {
+		if strings.Contains(msg, marker) {
+			return access.ErrForbidden
+		}
 	}
 	if strings.Contains(msg, strings.ToLower(access.ErrWebKnowledgeCoverageTimeout.Error())) ||
 		strings.Contains(msg, "coverage timed out") {
@@ -470,17 +499,6 @@ func classifyRetrievalAccessError(message string) error {
 			return access.ErrWebKnowledgeCoverageTimeout
 		}
 		return access.ErrWebKnowledgeCoverageIncomplete
-	}
-	for _, marker := range []string{
-		strings.ToLower(access.ErrForbidden.Error()),
-		strings.ToLower(access.ErrUnauthorized.Error()),
-		"knowledge access changed",
-		"knowledge access cannot be verified",
-		"tool unavailable for this knowledge scope",
-	} {
-		if strings.Contains(msg, marker) {
-			return access.ErrForbidden
-		}
 	}
 	return nil
 }

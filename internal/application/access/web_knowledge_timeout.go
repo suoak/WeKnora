@@ -121,6 +121,44 @@ func IsWebKnowledgeCoverageFailure(err error) bool {
 		IsWebKnowledgeCoverageTimeout(err)
 }
 
+// IsWebKnowledgeAuthorizationDenial reports a real authorization/ACL denial
+// (ErrForbidden / ErrUnauthorized). Such a denial always takes precedence over
+// a strict Web coverage timeout, including in errors.Join combinations.
+func IsWebKnowledgeAuthorizationDenial(err error) bool {
+	if err == nil {
+		return false
+	}
+	return errors.Is(err, ErrForbidden) || errors.Is(err, ErrUnauthorized)
+}
+
+// IsNonTimeoutWebKnowledgeCoverageFailure reports an explicit non-timeout
+// incomplete-coverage sentinel. A timeout coverage error matches
+// ErrWebKnowledgeCoverageIncomplete too, so the plain sentinel must be present
+// as its own error-chain branch (including inside errors.Join combinations).
+func IsNonTimeoutWebKnowledgeCoverageFailure(err error) bool {
+	return containsPlainCoverageIncomplete(err)
+}
+
+func containsPlainCoverageIncomplete(err error) bool {
+	if err == nil {
+		return false
+	}
+	if err == ErrWebKnowledgeCoverageIncomplete {
+		return true
+	}
+	switch unwrapped := err.(type) {
+	case interface{ Unwrap() []error }:
+		for _, child := range unwrapped.Unwrap() {
+			if containsPlainCoverageIncomplete(child) {
+				return true
+			}
+		}
+	case interface{ Unwrap() error }:
+		return containsPlainCoverageIncomplete(unwrapped.Unwrap())
+	}
+	return false
+}
+
 // WebKnowledgeCoverageErrorMessage returns the safe public message for the
 // given coverage failure so clients never see raw provider errors.
 func WebKnowledgeCoverageErrorMessage(err error) string {

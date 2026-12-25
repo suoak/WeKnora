@@ -2355,43 +2355,17 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 				if base.Stage != "" && base.Stage != "unknown" {
 					terminal.Stage = base.Stage
 				}
-				// The first terminal recorded by the scoped stream seal (for
-				// example coverage_timeout or access_denied) is the real cause.
-				// A later generic engine cancellation ("parent_cancelled" /
-				// "cancelled") must not overwrite it.
-				firstCause := base.Code == "coverage_timeout" || base.Code == "access_denied"
-				if firstCause || terminal.StopReason == "" {
-					if base.StopReason != "" {
-						terminal.StopReason = base.StopReason
-					}
-					if base.DeadlineOrigin != "" && base.DeadlineOrigin != "none" {
-						terminal.DeadlineOrigin = base.DeadlineOrigin
-					}
-				}
-				// A generic engine cancellation after a scoped seal must not
-				// replace the sealed cause with "cancelled".
-				genericCancel := base.Code == "cancelled" && (terminal.Code == "coverage_timeout" ||
-					terminal.Code == "access_denied")
-				if !genericCancel && base.Code != "" && base.Code != "unknown" && base.Code != "execution_error" {
-					terminal.Code = base.Code
-				}
+				mergeFailureCause(terminal, base)
 			}
 		}
 		streamCtx.streamHandler.mu.Unlock()
 	}
 	// A stream sealed by a scoped cause must keep that cause even if the
 	// engine's generic cancellation arrived afterwards (for example because
-	// failLocked cancelled the stream context). Only a real scoped cause may
-	// override; user stop keeps "cancelled" when it sealed the stream first.
-	if sealed := streamCtx.getFailureTerminal(); sealed != nil &&
-		(sealed.Code == "coverage_timeout" || sealed.Code == "access_denied") {
-		terminal.Code = sealed.Code
-		if sealed.StopReason != "" {
-			terminal.StopReason = sealed.StopReason
-		}
-		if sealed.DeadlineOrigin != "" && sealed.DeadlineOrigin != "none" {
-			terminal.DeadlineOrigin = sealed.DeadlineOrigin
-		}
+	// failLocked cancelled the stream context). The cause fields are always
+	// merged as one consistent pair.
+	if sealed := streamCtx.getFailureTerminal(); sealed != nil {
+		mergeFailureCause(terminal, sealed)
 	}
 	terminal = types.NormalizeMessageExecutionTerminal(terminal)
 	if terminal == nil {
@@ -2432,6 +2406,67 @@ func (h *Handler) persistFailureTerminal(ctx context.Context, streamCtx *sseStre
 		return
 	}
 	h.recordFailureTurnAnalytics(persistCtx, streamCtx, message)
+}
+
+// failureCausePriority ranks safe failure causes so a more authoritative cause
+// always wins during terminal merges: a real authorization/non-timeout denial
+// beats a strict Web coverage timeout, which beats a cancellation or generic
+// deadline, which beats a generic execution error.
+func failureCausePriority(code string) int {
+	switch code {
+	case "access_denied":
+		return 3
+	case "coverage_timeout":
+		return 2
+	case "cancelled", "deadline_exceeded", "synthesis_failed", "persistence_error":
+		return 1
+	default:
+		return 0
+	}
+}
+
+// isScopedFailureCause reports the two causes written by the scoped stream
+// seal (access_denied and coverage_timeout).
+func isScopedFailureCause(code string) bool {
+	return code == "access_denied" || code == "coverage_timeout"
+}
+
+// mergeFailureCause adopts src's code, stop_reason and deadline_origin as one
+// consistent set when src outranks dst. A generic engine cancellation after a
+// scoped seal cannot replace it, a real user stop keeps its paired
+// cancellation fields, and an access_denied cause never inherits a stale
+// deadline_origin from another cause.
+func mergeFailureCause(dst, src *types.MessageExecutionTerminal) {
+	if dst == nil || src == nil || src.Code == "" || src.Code == "unknown" {
+		return
+	}
+	dstPriority, srcPriority := failureCausePriority(dst.Code), failureCausePriority(src.Code)
+	switch {
+	case srcPriority > dstPriority:
+		applyFailureCauseFields(dst, src)
+	case srcPriority < dstPriority:
+		return
+	case isScopedFailureCause(dst.Code):
+		return
+	case dst.Code == "cancelled":
+		return
+	case src.StopReason != "" || dst.StopReason == "":
+		applyFailureCauseFields(dst, src)
+	}
+}
+
+func applyFailureCauseFields(dst, src *types.MessageExecutionTerminal) {
+	dst.Code = src.Code
+	dst.StopReason = src.StopReason
+	if src.Code == "access_denied" {
+		dst.DeadlineOrigin = "none"
+		return
+	}
+	if src.DeadlineOrigin != "" && src.DeadlineOrigin != "none" {
+		dst.DeadlineOrigin = src.DeadlineOrigin
+		return
+	}
+	dst.DeadlineOrigin = "none"
 }
 
 // recordFailureTurnAnalytics records a failed turn's real provider usage once

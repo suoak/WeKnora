@@ -246,7 +246,11 @@ func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, mess
 ) error {
 	var failure *types.MessageExecutionTerminal
 	for _, err := range cause {
-		if err != nil && (access.IsWebKnowledgeCoverageTimeout(err) || errors.Is(err, context.DeadlineExceeded)) {
+		// Only an explicit strict Web coverage timeout (or a typed web search
+		// timeout) is attributed to web_search_budget. A bare
+		// context.DeadlineExceeded from a frame check or a DB read is not a
+		// web search timeout and keeps the access_denied default below.
+		if err != nil && access.IsWebKnowledgeCoverageTimeout(err) {
 			failure = &types.MessageExecutionTerminal{
 				State: types.MessageExecutionTerminalStateFailed, Code: "coverage_timeout",
 				Stage: "agent_execution", StopReason: "coverage_timeout",

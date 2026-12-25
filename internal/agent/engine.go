@@ -1472,16 +1472,24 @@ func (e *AgentEngine) lifecycleFailure(
 		// A strict Web coverage timeout recorded on the tool batch is the real
 		// first cause. The scoped stream seal cancels the turn context, which
 		// would otherwise classify the ending as a generic parent cancellation.
-		if access.IsWebKnowledgeCoverageTimeout(guards.retrieval.accessDenied) {
+		// A real authorization/non-timeout denial always wins over the timeout.
+		coverageTimeout := access.IsWebKnowledgeCoverageTimeout(guards.retrieval.accessDenied) &&
+			!access.IsWebKnowledgeAuthorizationDenial(guards.retrieval.accessDenied) &&
+			!access.IsNonTimeoutWebKnowledgeCoverageFailure(guards.retrieval.accessDenied)
+		if coverageTimeout {
 			failure.Code = "coverage_timeout"
 			failure.StopReason = "coverage_timeout"
 			failure.DeadlineOrigin = "web_search_budget"
 		}
-		if reason := string(guards.retrieval.stopReason); reason != "" {
-			failure.StopReason = reason
-		}
-		if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
-			failure.DeadlineOrigin = origin
+		// A coverage_timeout terminal keeps its paired stop reason and deadline
+		// origin; other recorded guards values must not overwrite them.
+		if !coverageTimeout {
+			if reason := string(guards.retrieval.stopReason); reason != "" {
+				failure.StopReason = reason
+			}
+			if origin := guards.retrieval.deadlineOrigin(e.currentTime()); origin != "none" {
+				failure.DeadlineOrigin = origin
+			}
 		}
 	}
 	toolCalls, _ := stateToolCounts(state)
@@ -1507,6 +1515,13 @@ func classifyExecutionFailure(
 		Code:  "execution_error",
 	}
 	switch {
+	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized),
+		access.IsNonTimeoutWebKnowledgeCoverageFailure(err):
+		// Real authorization/ACL denial or explicit non-timeout coverage
+		// failure always wins over a strict Web coverage timeout, including
+		// errors.Join combinations of the two.
+		terminal.Code = "access_denied"
+		terminal.StopReason = "access_denied"
 	case errors.Is(err, access.ErrWebKnowledgeCoverageTimeout):
 		// A strict Web coverage timeout must not be misclassified as a
 		// generic parent deadline or an authorization denial.
@@ -1529,8 +1544,7 @@ func classifyExecutionFailure(
 		terminal.Code = "cancelled"
 		terminal.StopReason = "parent_cancelled"
 		terminal.DeadlineOrigin = "parent"
-	case errors.Is(err, access.ErrForbidden), errors.Is(err, access.ErrUnauthorized),
-		errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete):
+	case errors.Is(err, access.ErrWebKnowledgeCoverageIncomplete):
 		terminal.Code = "access_denied"
 		terminal.StopReason = "access_denied"
 	case errors.Is(err, errRetrievalSynthesisRequestedTools),
