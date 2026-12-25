@@ -1,0 +1,6 @@
+{
+  "keepalive": ": keep-alive\n\n",
+  "initial_frame": "event:message\ndata:{\"id\":\"request\",\"response_type\":\"thinking\",\"content\":\"fixture-initial\",\"done\":false}\n\n",
+  "followup_frame": "event:message\ndata:{\"id\":\"request\",\"response_type\":\"answer\",\"content\":\"fixture-after-idle\",\"done\":false}\n\n",
+  "complete_frame": "event:message\ndata:{\"id\":\"request\",\"response_type\":\"complete\",\"content\":\"\",\"done\":true}\n\n"
+}
