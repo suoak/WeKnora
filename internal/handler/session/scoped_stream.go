@@ -198,7 +198,7 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	if row == nil || row.IsCompleted {
 		return access.ErrForbidden
 	}
-	refs, proven := s.resolveKnowledgeEvidence(ctx)
+	refs, proven, evidenceErr := s.resolveKnowledgeEvidenceDetail(ctx)
 	if !proven {
 		s.evidenceMu.Lock()
 		bound := s.evidenceProvider != nil
@@ -209,15 +209,15 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 			// an empty proof or aborting that source-free preprocessing.
 			return access.ErrScopedStreamEvidencePending
 		}
-		return m.failLocked(store, session, message, service)
+		return m.failLocked(store, session, message, service, evidenceErr)
 	}
 	clean, err := types.CanonicalKnowledgeEvidence(refs)
 	if err != nil {
-		return m.failLocked(store, session, message, service)
+		return m.failLocked(store, session, message, service, err)
 	}
 	if !s.proofReady || !sameStreamEvidence(s.proofEvidence, clean) {
 		if err := service.UpdatePendingMessageEvidence(store, session, message, clean); err != nil {
-			return m.failLocked(store, session, message, service)
+			return m.failLocked(store, session, message, service, err)
 		}
 		s.proofReady, s.proofEvidence = true, clean
 	}
@@ -233,19 +233,40 @@ func (m *scopedProofStreamManager) AppendEvent(ctx context.Context, session, mes
 	// Includes cross-process terminal clearing and live grant revocation even
 	// when this producer's closure has not changed since the last append.
 	if err := m.handler.checkScopedStreamFrame(store, session, message); err != nil {
-		return m.failLocked(store, session, message, service)
+		return m.failLocked(store, session, message, service, err)
 	}
 	return m.StreamManager.AppendEvent(ctx, session, message, event)
 }
 
+// failLocked seals a scoped stream whose source proof cannot be verified. The
+// terminal distinguishes a strict coverage timeout (no authorization denial)
+// from an authorization/revocation denial while keeping both fail-closed.
 func (m *scopedProofStreamManager) failLocked(ctx context.Context, session, message string,
-	service interfaces.MessageStreamEvidenceService,
+	service interfaces.MessageStreamEvidenceService, cause ...error,
 ) error {
+	var failure *types.MessageExecutionTerminal
+	for _, err := range cause {
+		// Only an explicit strict Web coverage timeout (or a typed web search
+		// timeout) is attributed to web_search_budget. A bare
+		// context.DeadlineExceeded from a frame check or a DB read is not a
+		// web search timeout and keeps the access_denied default below.
+		if err != nil && access.IsWebKnowledgeCoverageTimeout(err) {
+			failure = &types.MessageExecutionTerminal{
+				State: types.MessageExecutionTerminalStateFailed, Code: "coverage_timeout",
+				Stage: "agent_execution", StopReason: "coverage_timeout",
+				DeadlineOrigin: "web_search_budget",
+			}
+			break
+		}
+	}
+	if failure == nil {
+		failure = &types.MessageExecutionTerminal{
+			State: types.MessageExecutionTerminalStateFailed, Code: "access_denied",
+			Stage: "agent_execution", StopReason: "access_denied",
+		}
+	}
 	m.stream.proofSealed = true
-	m.stream.setFailureTerminal(&types.MessageExecutionTerminal{
-		State: types.MessageExecutionTerminalStateFailed, Code: "access_denied",
-		Stage: "agent_execution", StopReason: "access_denied",
-	})
+	m.stream.setFailureTerminal(failure)
 	if m.stream.cancel != nil {
 		m.stream.cancel()
 	}

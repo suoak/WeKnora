@@ -76,6 +76,12 @@ type ErrorData struct {
 	// bounded agent phase; they never carry prompt, answer or source text.
 	StopReason     string `json:"stop_reason,omitempty"`
 	DeadlineOrigin string `json:"deadline_origin,omitempty"`
+	// TotalSteps, ToolCalls and DurationMs preserve safe numeric execution
+	// counters on a failed turn so terminal metadata does not collapse to zero
+	// when an error event outlives the completion event.
+	TotalSteps int   `json:"total_steps,omitempty"`
+	ToolCalls  int   `json:"tool_calls,omitempty"`
+	DurationMs int64 `json:"duration_ms,omitempty"`
 }
 
 // NewEvent creates a new Event with metadata

@@ -533,7 +533,8 @@ func allowedTerminalValue(value string, allowed map[string]bool, fallback string
 var (
 	allowedExecutionCodes = map[string]bool{
 		"deadline_exceeded": true, "cancelled": true, "access_denied": true,
-		"execution_error": true, "persistence_error": true, "synthesis_failed": true,
+		"coverage_timeout": true,
+		"execution_error":  true, "persistence_error": true, "synthesis_failed": true,
 		"unknown": true,
 	}
 	allowedExecutionStages = map[string]bool{
@@ -543,11 +544,13 @@ var (
 	allowedStopReasons = map[string]bool{
 		"no_progress": true, "call_limit": true, "retrieval_deadline": true,
 		"overall_deadline": true, "max_iterations": true, "access_denied": true,
+		"coverage_timeout": true,
 		"parent_cancelled": true, "synthesis_failed": true, "unknown": true,
 	}
 	allowedDeadlineOrigins = map[string]bool{
 		"retrieval_child": true, "retrieval_overall": true, "synthesis": true,
-		"parent": true, "none": true, "unknown": true,
+		"web_search_budget": true,
+		"parent":            true, "none": true, "unknown": true,
 	}
 )
 

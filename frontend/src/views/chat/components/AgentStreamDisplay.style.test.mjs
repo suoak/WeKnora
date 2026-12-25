@@ -172,3 +172,23 @@ test('failure terminal state suppresses the successful done row and marks unknow
   assert.match(source, /v-if="isConversationDone && !failureTerminal" class="tree-child tree-child-last agent-step-done"/)
   assert.match(source, /v-if="failureTerminal" class="execution-failure-note" role="alert"/)
 })
+
+test('coverage_timeout failure shows an actionable timeout detail without the success row', () => {
+  const failureBlock = source.slice(
+    source.indexOf('const failureTerminal = computed'),
+    source.indexOf('const streamingMermaidSvgCache ='),
+  )
+  const props = reactive({
+    session: { execution_terminal: { state: 'failed', code: 'coverage_timeout', usage_complete: true } },
+  })
+  const state = vm.runInNewContext(
+    `${failureBlock};\n({ failureTerminal, failureCoverageTimeout })`,
+    { props, computed, eventStream: computed(() => props.session?.agentEventStream || []) },
+  )
+  assert.equal(state.failureTerminal.value.code, 'coverage_timeout')
+  assert.equal(state.failureCoverageTimeout.value, true)
+  assert.match(source, /v-if="failureCoverageTimeout" class="execution-failure-detail">\{\{ t\('chat\.executionCoverageTimeout'\) \}\}/)
+  assert.match(source, /v-if="failureTerminal" class="execution-failure-note" role="alert"/)
+  props.session.execution_terminal.code = 'access_denied'
+  assert.equal(state.failureCoverageTimeout.value, false, 'other failure codes keep the generic detail')
+})

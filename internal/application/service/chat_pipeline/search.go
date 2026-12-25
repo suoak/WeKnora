@@ -129,6 +129,16 @@ func (p *PluginSearch) OnEvent(ctx context.Context,
 			return ErrSearch.WithError(scopeErr)
 		}
 		if kbSearchErr != nil {
+			// A real authorization/ACL denial or explicit non-timeout coverage
+			// failure always wins over a concurrent context deadline, so a
+			// timeout never masks an access_denied failure.
+			nonTimeout := access.IsWebKnowledgeAuthorizationDenial(kbSearchErr) ||
+				access.IsNonTimeoutWebKnowledgeCoverageFailure(kbSearchErr)
+			if !nonTimeout && (access.IsWebKnowledgeCoverageTimeout(kbSearchErr) ||
+				errors.Is(ctx.Err(), context.DeadlineExceeded)) {
+				scope.RecordCoverageTimeout(kbSearchErr)
+				return ErrSearch.WithError(access.ErrWebKnowledgeCoverageTimeout)
+			}
 			scope.RecordCoverageFailure()
 			return ErrSearch.WithError(access.ErrWebKnowledgeCoverageIncomplete)
 		}

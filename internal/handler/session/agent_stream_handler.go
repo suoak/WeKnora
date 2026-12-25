@@ -670,6 +670,7 @@ func (h *AgentStreamHandler) handleError(ctx context.Context, evt event.Event) e
 		h.failureTerminal = types.NormalizeMessageExecutionTerminal(&types.MessageExecutionTerminal{
 			State: types.MessageExecutionTerminalStateFailed, Code: code,
 			Stage: data.Stage, StopReason: data.StopReason, DeadlineOrigin: data.DeadlineOrigin,
+			TotalSteps: data.TotalSteps, ToolCalls: data.ToolCalls, DurationMs: data.DurationMs,
 		})
 	}
 	h.mu.Unlock()
@@ -768,6 +769,19 @@ func (h *AgentStreamHandler) handleComplete(ctx context.Context, evt event.Event
 		failed := data.Failure != nil
 		if failed {
 			terminal := types.CloneMessageExecutionTerminal(data.Failure)
+			// Keep the real safe execution counters on a failed turn: the
+			// completion event still knows the steps/duration the failed round
+			// actually performed.
+			terminal.TotalSteps = max(terminal.TotalSteps, data.TotalSteps)
+			terminal.DurationMs = max(terminal.DurationMs, data.TotalDurationMs)
+			if steps, ok := data.AgentSteps.([]types.AgentStep); ok && len(steps) > 0 {
+				terminal.TotalSteps = max(terminal.TotalSteps, len(steps))
+				toolCalls := 0
+				for _, step := range steps {
+					toolCalls += len(step.ToolCalls)
+				}
+				terminal.ToolCalls = max(terminal.ToolCalls, toolCalls)
+			}
 			h.assistantMessage.ExecutionContext.ExecutionTerminal = terminal
 		} else if h.failureTerminal != nil && !h.assistantMessage.ExecutionContext.KnowledgeEvidenceVerified {
 			// The engine already emitted the failure; retain the safe terminal
@@ -1010,8 +1024,8 @@ func (h *AgentStreamHandler) failureTerminalForComplete() *types.MessageExecutio
 
 func safeExecutionErrorCode(code string) string {
 	switch code {
-	case "deadline_exceeded", "cancelled", "access_denied", "execution_error",
-		"persistence_error", "synthesis_failed", "unknown":
+	case "deadline_exceeded", "cancelled", "access_denied", "coverage_timeout",
+		"execution_error", "persistence_error", "synthesis_failed", "unknown":
 		return code
 	default:
 		return "execution_error"
