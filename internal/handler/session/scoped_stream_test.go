@@ -710,7 +710,7 @@ func TestScopedStreamFailLockedBareDeadlineIsNotWebSearchBudget(t *testing.T) {
 		},
 		{
 			name: "failLocked direct bare deadline cause",
-			produce: func(t *testing.T, ctx context.Context, stream *sseStreamContext,
+			produce: func(t *testing.T, ctx context.Context, _ *sseStreamContext,
 				messages *streamProofMessages, wrapped *scopedProofStreamManager,
 			) {
 				// Call failLocked directly with a bare deadline cause: this is

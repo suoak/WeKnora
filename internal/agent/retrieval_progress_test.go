@@ -603,5 +603,6 @@ func TestClassifyRetrievalAccessErrorPrecedence(t *testing.T) {
 	require.False(t, access.IsWebKnowledgeCoverageTimeout(
 		classifyRetrievalAccessError("authorized knowledge coverage is incomplete; retry this question")))
 	require.True(t, access.IsWebKnowledgeCoverageTimeout(
-		classifyRetrievalAccessError("authorized knowledge coverage timed out; retry this question with a narrower scope")))
+		classifyRetrievalAccessError(
+			"authorized knowledge coverage timed out; retry this question with a narrower scope")))
 }
