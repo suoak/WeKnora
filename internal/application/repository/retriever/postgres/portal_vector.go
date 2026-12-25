@@ -8,6 +8,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/application/access"
 	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/gorm"
 )
 
 func bulkPortalVector(ctx context.Context) bool {
@@ -47,14 +48,15 @@ func portalOrdinarySourcePredicate() string {
 	}, " AND ")
 }
 
-func portalVectorSQL(dimension int, tenantPlaceholder, chunkScope, whereClause string,
+func portalVectorSQL(db *gorm.DB, dimension int, tenantPlaceholder, chunkScope, whereClause string,
 	public, defaults bool, poolParam, thresholdParam, limitParam int,
 ) string {
 	return portalVectorSQLWithRelation(dimension, tenantPlaceholder, chunkScope, whereClause,
-		portalCanonicalChunkRelation(tenantPlaceholder, public, defaults), poolParam, thresholdParam, limitParam)
+		portalCanonicalChunkRelation(db, tenantPlaceholder, public, defaults), poolParam, thresholdParam, limitParam)
 }
 
-func portalReadVectorSQL(ctx context.Context, dimension int, tenantPlaceholder, chunkScope, whereClause string,
+func portalReadVectorSQL(
+	ctx context.Context, db *gorm.DB, dimension int, tenantPlaceholder, chunkScope, whereClause string,
 	public, defaults bool, poolParam, thresholdParam, limitParam int,
 ) string {
 	return portalVectorSQLWithRelation(
@@ -64,6 +66,7 @@ func portalReadVectorSQL(ctx context.Context, dimension int, tenantPlaceholder, 
 		whereClause,
 		portalReadCanonicalChunkRelation(
 			ctx,
+			db,
 			tenantPlaceholder,
 			public,
 			defaults,

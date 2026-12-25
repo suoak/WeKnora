@@ -7,13 +7,15 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/application/access"
+	"github.com/Tencent/WeKnora/internal/types"
+	"gorm.io/gorm"
 )
 
 // Runs inside the candidate SQL WHERE, before BM25/vector LIMIT. The canonical
 // Current canonical forms reject stale index bodies and synthetic question rows.
-func portalCanonicalPredicate(tenantPlaceholder string, public bool, publishedDefaults ...bool) string {
+func portalCanonicalPredicate(db *gorm.DB, tenantPlaceholder string, public bool, publishedDefaults ...bool) string {
 	return portalPredicateWithCanonicalRelation(tenantPlaceholder,
-		portalCanonicalChunkRelation(tenantPlaceholder, public, publishedDefaults...))
+		portalCanonicalChunkRelation(db, tenantPlaceholder, public, publishedDefaults...))
 }
 
 func portalPredicateWithCanonicalRelation(tenantPlaceholder, relation string) string {
@@ -31,11 +33,14 @@ func portalPredicateWithCanonicalRelation(tenantPlaceholder, relation string) st
 
 // This is the same canonical relation for correlated probes and bulk vector
 // candidates. Keep authorization and current content predicates before ranking.
-func portalCanonicalChunkRelation(tenantPlaceholder string, public bool, publishedDefaults ...bool) string {
-	return portalCanonicalRelationWithSourceTypes(tenantPlaceholder, public, "('file','manual')", publishedDefaults...)
+func portalCanonicalChunkRelation(
+	db *gorm.DB, tenantPlaceholder string, public bool, publishedDefaults ...bool,
+) string {
+	return portalCanonicalRelationWithSourceTypes(
+		db, tenantPlaceholder, public, "('file','manual')", publishedDefaults...)
 }
 
-func portalCanonicalRelationWithSourceTypes(tenantPlaceholder string, public bool, sourceTypes string,
+func portalCanonicalRelationWithSourceTypes(db *gorm.DB, tenantPlaceholder string, public bool, sourceTypes string,
 	publishedDefaults ...bool,
 ) string {
 	policy := portalCanonicalPolicy(public, publishedDefaults...)
@@ -49,7 +54,26 @@ func portalCanonicalRelationWithSourceTypes(tenantPlaceholder string, public boo
  AND acl_owner.deleted_at IS NULL AND acl_owner.status='active'
 	AND acl_k.type IN ` + sourceTypes + `
  AND acl_k.parse_status='completed' AND acl_c.is_enabled=true AND acl_c.chunk_type='text'
- ` + policy
+ ` + policy + portalAssetVisibilityGuards(db)
+}
+
+// portalAssetVisibilityGuards mirrors the GORM asset lifecycle plugin for the
+// Raw SQL portal relation. Raw SQL bypasses those callbacks; without the same
+// guards, a revoked data source or non-active lifecycle row can enter BM25 and
+// vector candidates after the snapshot excluded its document. When the guards
+// are not installed on db (partial test schemas) it adds nothing. The predicate
+// text has no bound parameters, so existing placeholder numbering is unchanged.
+func portalAssetVisibilityGuards(db *gorm.DB) string {
+	if !types.AssetLifecycleGuardsEnabled(db) {
+		return ""
+	}
+	guards := ` AND NOT EXISTS (SELECT 1 FROM knowledge_asset_lifecycles acl_l
+ WHERE acl_l.tenant_id=acl_k.tenant_id AND acl_l.knowledge_id=acl_k.id AND acl_l.state<>'active')`
+	source, err := types.AssetSourceReadPredicate(db, "acl_k")
+	if err != nil {
+		return " AND FALSE"
+	}
+	return guards + " AND (" + source.SQL + ")"
 }
 
 func portalCanonicalPolicy(public bool, publishedDefaults ...bool) string {
@@ -90,29 +114,35 @@ func portalCanonicalPolicy(public bool, publishedDefaults ...bool) string {
 	return policy
 }
 
-func portalReadCanonicalChunkRelation(ctx context.Context, tenant string, public bool, defaults ...bool) string {
+func portalReadCanonicalChunkRelation(
+	ctx context.Context, db *gorm.DB, tenant string, public bool, defaults ...bool,
+) string {
 	profile, err := access.WebTextCanonicalProfileFromContext(ctx)
 	if err != nil {
-		return portalCanonicalChunkRelation(tenant, public, defaults...) + " AND FALSE"
+		return portalCanonicalChunkRelation(db, tenant, public, defaults...) + " AND FALSE"
 	}
 	if profile == nil {
-		return portalCanonicalChunkRelation(tenant, public, defaults...)
+		return portalCanonicalChunkRelation(db, tenant, public, defaults...)
 	}
 	if public {
-		return portalCanonicalChunkRelation(tenant, public, defaults...) + " AND FALSE"
+		return portalCanonicalChunkRelation(db, tenant, public, defaults...) + " AND FALSE"
 	}
-	return portalCanonicalRelationWithSourceTypes(tenant, false, "('file','manual','url','file_url')", defaults...)
+	return portalCanonicalRelationWithSourceTypes(db, tenant, false, "('file','manual','url','file_url')", defaults...)
 }
 
-func portalReadCanonicalPredicate(ctx context.Context, tenant string, public bool, defaults ...bool) string {
+func portalReadCanonicalPredicate(
+	ctx context.Context, db *gorm.DB, tenant string, public bool, defaults ...bool,
+) string {
 	return portalPredicateWithCanonicalRelation(
 		tenant,
-		portalReadCanonicalChunkRelation(ctx, tenant, public, defaults...),
+		portalReadCanonicalChunkRelation(ctx, db, tenant, public, defaults...),
 	)
 }
 
-func portalReadDimensionCanonicalPredicate(ctx context.Context, tenant string, public bool, defaults ...bool) string {
-	predicate := portalReadCanonicalPredicate(ctx, tenant, public, defaults...)
+func portalReadDimensionCanonicalPredicate(
+	ctx context.Context, db *gorm.DB, tenant string, public bool, defaults ...bool,
+) string {
+	predicate := portalReadCanonicalPredicate(ctx, db, tenant, public, defaults...)
 	return strings.TrimSuffix(predicate, ")") + " OFFSET 0)"
 }
 
@@ -153,7 +183,7 @@ func portalCanonicalTextProjection() string {
 // PostgreSQL flatten the canonical relation into a misestimated whole-KB join.
 // OFFSET 0 does not remove predicates or limit the authorized relation. The
 // candidate BM25/vector query shape is deliberately unchanged.
-func portalDimensionCanonicalPredicate(tenant string, public bool, defaults ...bool) string {
-	predicate := portalCanonicalPredicate(tenant, public, defaults...)
+func portalDimensionCanonicalPredicate(db *gorm.DB, tenant string, public bool, defaults ...bool) string {
+	predicate := portalCanonicalPredicate(db, tenant, public, defaults...)
 	return strings.TrimSuffix(predicate, ")") + " OFFSET 0)"
 }
