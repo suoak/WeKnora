@@ -171,7 +171,7 @@ candidateLoop:
 		}
 		snapshot, err := loadPortalDocumentSnapshot(ctx, r.Store, r.PublishedDefaults, p.ID, key.KeyID, kb.ID)
 		if err != nil {
-			if errors.Is(err, types.ErrLegacySourceRestricted) {
+			if errors.Is(err, types.ErrLegacySourceRestricted) || errors.Is(err, types.ErrPrivateKnowledgeBase) {
 				recordPortalRestriction(ctx, kb.ID)
 				delete(wanted, kb.ID)
 				continue candidateLoop
@@ -193,7 +193,7 @@ candidateLoop:
 				if _, e := portalPublishedDocuments(snapshot); e == nil {
 					grant, e := r.Public.Authorize(ctx, kb.ID)
 					if e != nil {
-						if errors.Is(e, types.ErrLegacySourceRestricted) {
+						if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
 							recordPortalRestriction(ctx, kb.ID)
 							delete(wanted, kb.ID)
 							continue candidateLoop
@@ -218,7 +218,7 @@ candidateLoop:
 					continue
 				}
 				if e != nil {
-					if errors.Is(e, types.ErrLegacySourceRestricted) {
+					if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
 						recordPortalRestriction(ctx, kb.ID)
 						delete(wanted, kb.ID)
 						continue candidateLoop
@@ -227,7 +227,7 @@ candidateLoop:
 				}
 			}
 			if e := target.Revalidate(ctx); e != nil {
-				if errors.Is(e, types.ErrLegacySourceRestricted) {
+				if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
 					recordPortalRestriction(ctx, kb.ID)
 					delete(wanted, kb.ID)
 					continue candidateLoop
@@ -250,6 +250,11 @@ candidateLoop:
 			if clean {
 				g, e := r.Public.Authorize(ctx, kb.ID)
 				if e != nil {
+					if errors.Is(e, types.ErrLegacySourceRestricted) || errors.Is(e, types.ErrPrivateKnowledgeBase) {
+						recordPortalRestriction(ctx, kb.ID)
+						delete(wanted, kb.ID)
+						continue candidateLoop
+					}
 					return nil, e
 				}
 				target.public = g
@@ -276,10 +281,20 @@ candidateLoop:
 				continue
 			}
 			if err != nil {
+				if errors.Is(err, types.ErrPrivateKnowledgeBase) {
+					recordPortalRestriction(ctx, kb.ID)
+					delete(wanted, kb.ID)
+					continue candidateLoop
+				}
 				return nil, err
 			}
 		}
 		if err := target.Revalidate(ctx); err != nil {
+			if errors.Is(err, types.ErrPrivateKnowledgeBase) {
+				recordPortalRestriction(ctx, kb.ID)
+				delete(wanted, kb.ID)
+				continue candidateLoop
+			}
 			return nil, err
 		}
 		out = append(out, target)
