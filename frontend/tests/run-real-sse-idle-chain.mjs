@@ -22,22 +22,21 @@ try { mkdirSync(path.dirname(urlFile), { recursive: true }) } catch {}
 try { rmSync(urlFile, { force: true }) } catch {}
 const started = Date.now()
 
+const goEnv = {
+  ...process.env,
+  W1_SSE_FIXTURE_SERVER: '1',
+  W1_SSE_FIXTURE_URL_FILE: urlFile,
+}
+// Keep caller toolchain/cache policy intact; in particular do not invent
+// offline flags or a GOTMPDIR that does not exist. Linux CI sets GOTOOLCHAIN
+// and uses normal npm/go caches.
 const go = spawn(goBin, [
   'test', './internal/handler/session',
   '-run', '^TestRealTCPSSEProducerFixtureServerForReader$',
   '-count=1', '-v', '-vet=off', '-timeout=50s',
 ], {
   cwd: root,
-  env: {
-    ...process.env,
-    W1_SSE_FIXTURE_SERVER: '1',
-    W1_SSE_FIXTURE_URL_FILE: urlFile,
-    GOTOOLCHAIN: process.env.GOTOOLCHAIN || 'local',
-    GOSUMDB: process.env.GOSUMDB || 'sum.golang.org',
-    GOPROXY: process.env.GOPROXY || 'https://proxy.golang.org,direct',
-    GOCACHE: process.env.GOCACHE || path.join(tmpdir(), 'w1-sse-go-cache'),
-    GOTMPDIR: process.env.GOTMPDIR || path.join(tmpdir(), 'w1-sse-go-tmp'),
-  },
+  env: goEnv,
   stdio: ['ignore', 'pipe', 'pipe'],
 })
 

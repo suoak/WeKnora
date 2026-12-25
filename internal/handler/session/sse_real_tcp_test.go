@@ -335,9 +335,9 @@ func TestRealTCPSSEProducerFixtureServerForReader(t *testing.T) {
 		require.NoError(t, os.WriteFile(path, []byte(fixtureURL+"\n"), 0o644))
 	}
 	// Keep the production handler alive while the cross-language reader runs.
-	// The reader completes at ~15s; this bounded 20s fixture server window leaves
-	// margin and always tears down, even if a remote runner dies.
-	<-time.After(20 * time.Second)
+	// The reader completes at ~15.2s; this bounded 17s fixture server window
+	// leaves margin and always tears down, even if a remote runner dies.
+	<-time.After(17 * time.Second)
 }
 
 // TestRealTCPSSEPeerResetStopsHandlerWithoutFabricatedCompletion closes a real
