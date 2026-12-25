@@ -43,9 +43,18 @@ CREATE TABLE IF NOT EXISTS business_data_sources (
     catalog_version BIGINT NOT NULL CHECK (catalog_version > 0),
     credential_key_id TEXT NOT NULL DEFAULT '',
     credential_version BIGINT NOT NULL DEFAULT 1,
+    credential_ciphertext BYTEA,
     tombstone_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT chk_bd_sources_enabled_credential CHECK (
+        enabled = false OR (
+            credential_ciphertext IS NOT NULL
+            AND octet_length(credential_ciphertext) > 0
+            AND length(credential_key_id) > 0
+            AND credential_version > 0
+        )
+    )
 );
 
 CREATE TABLE IF NOT EXISTS business_data_tables (
