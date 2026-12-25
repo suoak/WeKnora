@@ -4,8 +4,6 @@ import (
 	"context"
 	"sync"
 	"time"
-
-	secutils "github.com/Tencent/WeKnora/internal/utils"
 )
 
 // RuntimeAssemblyConfig is the trusted, server-owned input for building the
@@ -23,10 +21,15 @@ type RuntimeAssemblyConfig struct {
 	// SourceID is the server-approved logical source for metadata tools.
 	// Empty keeps metadata tools fail-closed.
 	SourceID string
-	// SystemKey overrides the system AES key for trusted tests. When nil the
-	// existing SYSTEM_AES_KEY is read once via utils.GetAESKey. A non-nil
-	// invalid key fails closed with SOURCE_UNAVAILABLE.
+	// SystemKey overrides the AES-256 key for trusted tests. When nil and the
+	// assembly is enabled, SystemKeyFunc is consulted once. A non-nil invalid
+	// key fails closed with SOURCE_UNAVAILABLE without consulting the func.
 	SystemKey []byte
+	// SystemKeyFunc supplies the system AES key when SystemKey is nil (for
+	// example the application wiring passes a closure over its existing
+	// system-key getter). It is never called for a default-off/disabled
+	// assembly. A nil or panicking function fails closed with SOURCE_UNAVAILABLE.
+	SystemKeyFunc func() []byte
 	// Identity is the optional Personal identity provider. When nil the
 	// service still fails closed on every authenticated call.
 	Identity PersonalIdentityProvider
@@ -72,7 +75,7 @@ func (r *RuntimeAssembly) Enabled() bool {
 //
 // Enabled non-postgres DSNs (Lite/SQLite) fail closed with
 // BUSINESS_DATA_UNSUPPORTED. A configured environment without a valid
-// AES-256 key fails closed with SOURCE_UNAVAILABLE.
+// AES-256 key (SystemKey or SystemKeyFunc) fails closed with SOURCE_UNAVAILABLE.
 func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*RuntimeAssembly, error) {
 	if err := ValidateAssemblyConfig(cfg.Assembly); err != nil {
 		return nil, err
@@ -97,7 +100,14 @@ func BuildRuntimeAssembly(ctx context.Context, cfg RuntimeAssemblyConfig) (*Runt
 	}
 	key := cfg.SystemKey
 	if key == nil {
-		key = secutils.GetAESKey()
+		if cfg.SystemKeyFunc == nil {
+			return nil, codeError(CodeSourceUnavailable)
+		}
+		fetched, ok := safeFetchAES256Key(cfg.SystemKeyFunc)
+		if !ok {
+			return nil, codeError(CodeSourceUnavailable)
+		}
+		key = fetched
 	}
 	copiedKey, ok := copyAES256Key(key)
 	if !ok {

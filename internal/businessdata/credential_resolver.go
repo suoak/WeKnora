@@ -10,8 +10,6 @@ import (
 	"io"
 	"strconv"
 	"unicode/utf8"
-
-	secutils "github.com/Tencent/WeKnora/internal/utils"
 )
 
 // AES-GCM credential envelope (version 1). The envelope is stored in
@@ -46,11 +44,12 @@ func credentialInvalidArgs() error { return codeError(CodeInvalidArguments) }
 func credentialCoordinator() error { return codeError(CodeCoordinatorUnavailable) }
 
 // AESGCMCredentialResolver implements CredentialResolver with AES-256-GCM
-// and an AAD-bound versioned envelope. The 32-byte key is a private copy of
-// the system AES key (SYSTEM_AES_KEY via utils.GetAESKey) or an explicit key
-// supplied by trusted wiring/tests. A nil, wrong-length or all-zero key fails
-// closed with SOURCE_UNAVAILABLE; there is no plaintext fallback and failures
-// never include credentials, ciphertext or key material.
+// and an AAD-bound versioned envelope. The 32-byte key is a private copy of a
+// trusted key value supplied by the application wiring (for example through a
+// key-fetch function that reads the system AES key outside this package) or by
+// tests. A nil, wrong-length or all-zero key fails closed with
+// SOURCE_UNAVAILABLE; there is no plaintext fallback and failures never
+// include credentials, ciphertext or key material.
 type AESGCMCredentialResolver struct {
 	configs *PGSourceConfigs
 	key     []byte
@@ -67,11 +66,33 @@ func NewAESGCMCredentialResolver(configs *PGSourceConfigs, key []byte) (*AESGCMC
 	return &AESGCMCredentialResolver{configs: configs, key: copied}, nil
 }
 
-// NewSystemAESGCMCredentialResolver builds a resolver using the existing
-// system AES key (SYSTEM_AES_KEY, read-only via utils.GetAESKey). A missing or
-// wrong-length system key fails closed with SOURCE_UNAVAILABLE.
-func NewSystemAESGCMCredentialResolver(configs *PGSourceConfigs) (*AESGCMCredentialResolver, error) {
-	return NewAESGCMCredentialResolver(configs, secutils.GetAESKey())
+// NewAESGCMCredentialResolverFromFunc builds a resolver from a trusted
+// key-fetch function. The function is invoked exactly once here; a nil function,
+// a panic, or a returned nil/wrong-length/all-zero key fails closed with
+// SOURCE_UNAVAILABLE. This lets the application wiring supply the system AES
+// key without importing the wider application utility package into this
+// package.
+func NewAESGCMCredentialResolverFromFunc(
+	configs *PGSourceConfigs, keyFn func() []byte,
+) (*AESGCMCredentialResolver, error) {
+	if keyFn == nil {
+		return nil, credentialUnavailable()
+	}
+	key, ok := safeFetchAES256Key(keyFn)
+	if !ok {
+		return nil, credentialUnavailable()
+	}
+	return NewAESGCMCredentialResolver(configs, key)
+}
+
+func safeFetchAES256Key(keyFn func() []byte) (key []byte, ok bool) {
+	defer func() {
+		if recover() != nil {
+			key = nil
+			ok = false
+		}
+	}()
+	return keyFn(), true
 }
 
 // SealCredential encrypts one synthetic or real source credential into the
@@ -225,7 +246,8 @@ func validCredentialKeyID(keyID string) bool {
 }
 
 func validCredentialSourceID(sourceID string) bool {
-	return sourceID != "" && len(sourceID) <= 128 && !containsControl(sourceID)
+	return sourceID != "" && len(sourceID) <= 128 &&
+		utf8.ValidString(sourceID) && !containsControl(sourceID)
 }
 
 func validCredentialUsername(username string) bool {
@@ -263,7 +285,7 @@ func encodeCredentialPayload(username, password string) ([]byte, error) {
 }
 
 func decodeCredentialPayload(payload []byte) (string, string, error) {
-	if len(payload) < 3 {
+	if len(payload) < 4 {
 		return "", "", credentialUnavailable()
 	}
 	nameLen := int(binary.BigEndian.Uint16(payload[:2]))

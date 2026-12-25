@@ -7,10 +7,15 @@ import (
 
 func TestRuntimeAssemblyDefaultOffHasZeroSideEffects(t *testing.T) {
 	ctx := context.Background()
-	// A broken/missing system AES key must never be touched or rejected when
-	// the assembly is default-off: the disabled path returns before any key or
-	// DSN handling.
+	// A broken/missing system AES key and a key-fetch function must never be
+	// touched or rejected when the assembly is default-off: the disabled path
+	// returns before any key, key func or DSN handling.
 	t.Setenv("SYSTEM_AES_KEY", "bad")
+	keyFuncCalls := 0
+	keyFunc := func() []byte {
+		keyFuncCalls++
+		return testCredentialKey()
+	}
 	for _, tc := range []struct {
 		name string
 		cfg  RuntimeAssemblyConfig
@@ -25,10 +30,16 @@ func TestRuntimeAssemblyDefaultOffHasZeroSideEffects(t *testing.T) {
 		}},
 		{"disabled ignores sqlite dsn", RuntimeAssemblyConfig{
 			Assembly: DefaultAssemblyConfig(), PGDSN: "sqlite3:///tmp/x.db",
+			SystemKeyFunc: keyFunc,
 		}},
 		{"disabled ignores postgres dsn", RuntimeAssemblyConfig{
 			Assembly: DefaultAssemblyConfig(), PGDSN: "postgres://u:p@127.0.0.1:1/db",
-			InstanceID: "instance-x", SourceID: "source-x",
+			InstanceID: "instance-x", SourceID: "source-x", SystemKeyFunc: keyFunc,
+		}},
+		{"disabled with business family but personal switch off", RuntimeAssemblyConfig{
+			Assembly: AssemblyConfig{BusinessFamilyConfigured: true},
+			PGDSN:    "postgres://u:p@127.0.0.1:1/db", InstanceID: "instance-x",
+			SourceID: "source-x", SystemKeyFunc: keyFunc,
 		}},
 	} {
 		assembly, err := BuildRuntimeAssembly(ctx, tc.cfg)
@@ -83,6 +94,9 @@ func TestRuntimeAssemblyDefaultOffHasZeroSideEffects(t *testing.T) {
 	if nilAssembly.Enabled() {
 		t.Fatal("nil assembly must not report Enabled")
 	}
+	if keyFuncCalls != 0 {
+		t.Fatalf("default-off assembly must never call SystemKeyFunc (calls=%d)", keyFuncCalls)
+	}
 }
 
 func TestRuntimeAssemblyEnabledRejectsUnsupportedAndInvalidInput(t *testing.T) {
@@ -102,7 +116,6 @@ func TestRuntimeAssemblyEnabledRejectsUnsupportedAndInvalidInput(t *testing.T) {
 	}
 	// Missing/invalid AES key fails closed before opening pools.
 	for _, key := range [][]byte{nil, make([]byte, 31), make([]byte, 32)} {
-		t.Setenv("SYSTEM_AES_KEY", "")
 		_, err := BuildRuntimeAssembly(ctx, RuntimeAssemblyConfig{
 			Assembly: enabled(), PGDSN: "postgres://u:p@127.0.0.1:1/db",
 			InstanceID: "instance-1", SourceID: "source-1", SystemKey: key,
@@ -111,13 +124,30 @@ func TestRuntimeAssemblyEnabledRejectsUnsupportedAndInvalidInput(t *testing.T) {
 			t.Fatalf("key len=%d err=%v want SOURCE_UNAVAILABLE", len(key), err)
 		}
 	}
-	// Environment key is also rejected when missing/invalid; no fallback.
-	t.Setenv("SYSTEM_AES_KEY", "short")
+	// No key and no SystemKeyFunc fails closed; an invalid SystemKeyFunc result
+	// or a panicking func also fails closed.
 	if _, err := BuildRuntimeAssembly(ctx, RuntimeAssemblyConfig{
 		Assembly: enabled(), PGDSN: "postgres://u:p@127.0.0.1:1/db",
 		InstanceID: "instance-1", SourceID: "source-1",
 	}); CodeOf(err) != CodeSourceUnavailable {
-		t.Fatalf("missing env key err=%v want SOURCE_UNAVAILABLE", err)
+		t.Fatalf("missing key func err=%v want SOURCE_UNAVAILABLE", err)
+	}
+	for _, tc := range []struct {
+		name string
+		fn   func() []byte
+	}{
+		{"short func key", func() []byte { return make([]byte, 16) }},
+		{"all zero func key", func() []byte { return make([]byte, 32) }},
+		{"nil func key", func() []byte { return nil }},
+		{"panicking func", func() []byte { panic("synthetic panic") }},
+	} {
+		_, err := BuildRuntimeAssembly(ctx, RuntimeAssemblyConfig{
+			Assembly: enabled(), PGDSN: "postgres://u:p@127.0.0.1:1/db",
+			InstanceID: "instance-1", SourceID: "source-1", SystemKeyFunc: tc.fn,
+		})
+		if CodeOf(err) != CodeSourceUnavailable {
+			t.Fatalf("%s: err=%v want SOURCE_UNAVAILABLE", tc.name, err)
+		}
 	}
 	// Invalid instance/source/origins are rejected before any connection.
 	for _, tc := range []struct {
