@@ -76,6 +76,10 @@ type FinalizationCandidate struct {
 	SQLStartedAt  *time.Time
 	// Evidence present when the bound termination evidence was persisted.
 	Evidence *PGTerminationEvidence
+	// MetadataHash is the pure in-memory visibility fingerprint for metadata
+	// tools (list_data_tables/get_data_table_schema), used by Finalize to
+	// require exact visible-set equality. It is never persisted.
+	MetadataHash [32]byte
 }
 
 // RedactedParameter is one ordered, classified parameter placeholder. Its
@@ -457,11 +461,15 @@ FROM tenant_api_keys WHERE id = $1 FOR SHARE`, inv.KeyID()).
 		return denial(CodePermissionDenied)
 	}
 
-	// 3. If compiled, revalidate source/table/grant/field grants in the
-	// Finalizer lock order. Policy flags (enabled/allow_isolated_access) are
-	// revalidated in the same transaction by the caller before commit.
+	// 3. If compiled or metadata, revalidate source/table/grant/field grants in
+	// the Finalizer lock order. Policy flags (enabled/allow_isolated_access)
+	// are revalidated in the same transaction by the caller before commit.
 	if cand.Snapshot.SourceID != "" {
-		denied, err := revalidateCompiledAuthority(ctx, tx, inv, cand)
+		revalidate := revalidateCompiledAuthority
+		if inv.ToolName() == ToolListDataTables || inv.ToolName() == ToolGetTableSchema {
+			revalidate = revalidateMetadataAuthority
+		}
+		denied, err := revalidate(ctx, tx, inv, cand)
 		if err != nil {
 			return "", "", nil, err
 		}

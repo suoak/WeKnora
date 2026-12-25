@@ -380,6 +380,16 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 			attemptCtx, attemptHandle, lease, &cand,
 			endpoint, sess, thread, portErrorCode(err, CodePermissionDenied))
 	}
+	// Conservative effective budget: reserve a bounded dispatch allowance out
+	// of MAX_EXECUTION_TIME so the final blocking CheckDispatch RTT can
+	// complete while the armed value remains <= the remaining attempt budget.
+	// Re-arms only tighten (never widen) the armed millisecond value; a
+	// blocking check that costs more than the reserve raises the reserve by
+	// the observed overshoot and re-arms, and after three passes the exec
+	// still refuses with zero SQL and an intact 200ms minimum window.
+	const dispatchReserveMS = 50
+	minStartMS := int(MinRemainingToStart / time.Millisecond)
+	reserveMS := dispatchReserveMS
 	armedMS := 0
 	for attempt := 0; attempt < 3; attempt++ {
 		remainingMS, err := budget.ServerTimeoutMillis(x.now())
@@ -388,12 +398,27 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, CodeTimedOut)
 		}
-		if err := sess.ArmTimeout(attemptCtx, remainingMS); err != nil {
+		// The effective server budget is remaining minus the reserved
+		// dispatch allowance. When little budget is left, the reserve is
+		// capped so the effective timeout never falls below the 200ms start
+		// floor and the armed value still never exceeds remaining.
+		appliedReserveMS := reserveMS
+		if maxReserve := remainingMS - minStartMS; appliedReserveMS > maxReserve {
+			appliedReserveMS = maxReserve
+		}
+		effectiveMS := remainingMS - appliedReserveMS
+		if effectiveMS < 1 {
+			effectiveMS = 1
+		}
+		if armedMS > 0 && effectiveMS > armedMS {
+			effectiveMS = armedMS
+		}
+		if err := sess.ArmTimeout(attemptCtx, effectiveMS); err != nil {
 			return x.fenceAndFail(
 				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, classifyRuntimeError(attemptCtx, budget, x.now(), err))
 		}
-		armedMS = remainingMS
+		armedMS = effectiveMS
 		if err := x.Control.CheckDispatch(attemptCtx, *lease); err != nil {
 			return x.fenceAndFail(
 				attemptCtx, attemptHandle, lease, &cand,
@@ -405,7 +430,13 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, CodeTimedOut)
 		}
-		if afterMS >= armedMS {
+		// Safe when the blocking CheckDispatch cost no more than the applied
+		// reserve: afterMS remains >= armedMS. A costly check raises the
+		// reserve by the observed overshoot and re-arms (never widening the
+		// armed value); there is no zero-elapsed-time requirement because a
+		// real clock always advances.
+		elapsedMS := remainingMS - afterMS
+		if elapsedMS <= appliedReserveMS {
 			break
 		}
 		if attempt == 2 {
@@ -413,6 +444,7 @@ func (x *PGExecutor) Execute(ctx context.Context, req PGExecuteRequest) (*PGExec
 				attemptCtx, attemptHandle, lease, &cand,
 				endpoint, sess, thread, CodeTimedOut)
 		}
+		reserveMS = elapsedMS + 1
 	}
 	if armedMS <= 0 {
 		return x.fenceAndFail(
