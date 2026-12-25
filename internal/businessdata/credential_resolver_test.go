@@ -58,34 +58,54 @@ func TestAESGCMCredentialResolverKeyValidation(t *testing.T) {
 	}
 }
 
-func TestSystemAESGCMCredentialResolverReadsSystemKey(t *testing.T) {
+func TestAESGCMCredentialResolverFromFunc(t *testing.T) {
 	cfg := NewPGSourceConfigs(nil)
-	t.Setenv("SYSTEM_AES_KEY", "")
-	if _, err := NewSystemAESGCMCredentialResolver(cfg); CodeOf(err) != CodeSourceUnavailable {
-		t.Fatalf("missing SYSTEM_AES_KEY err=%v want SOURCE_UNAVAILABLE", err)
+	// A nil function fails closed.
+	if _, err := NewAESGCMCredentialResolverFromFunc(cfg, nil); CodeOf(err) != CodeSourceUnavailable {
+		t.Fatalf("nil key func err=%v want SOURCE_UNAVAILABLE", err)
 	}
-	t.Setenv("SYSTEM_AES_KEY", "short")
-	if _, err := NewSystemAESGCMCredentialResolver(cfg); CodeOf(err) != CodeSourceUnavailable {
-		t.Fatalf("short SYSTEM_AES_KEY err=%v want SOURCE_UNAVAILABLE", err)
+	// A panicking function fails closed without leaking.
+	if _, err := NewAESGCMCredentialResolverFromFunc(cfg, func() []byte {
+		panic("synthetic key fetch panic")
+	}); CodeOf(err) != CodeSourceUnavailable {
+		t.Fatalf("panicking key func err=%v want SOURCE_UNAVAILABLE", err)
 	}
-	t.Setenv("SYSTEM_AES_KEY", string(testCredentialKey()))
-	sysResolver, err := NewSystemAESGCMCredentialResolver(cfg)
+	for _, tc := range []struct {
+		name string
+		key  []byte
+	}{
+		{"nil key", nil},
+		{"short key", make([]byte, 31)},
+		{"long key", make([]byte, 33)},
+		{"all zero key", make([]byte, 32)},
+	} {
+		_, err := NewAESGCMCredentialResolverFromFunc(cfg, func() []byte { return tc.key })
+		if CodeOf(err) != CodeSourceUnavailable {
+			t.Fatalf("%s err=%v want SOURCE_UNAVAILABLE", tc.name, err)
+		}
+	}
+	// The function is invoked exactly once and the returned key is copied.
+	calls := 0
+	fetched := testCredentialKey()
+	resolver, err := NewAESGCMCredentialResolverFromFunc(cfg, func() []byte {
+		calls++
+		return fetched
+	})
 	if err != nil {
-		t.Fatalf("valid SYSTEM_AES_KEY rejected: %v", err)
+		t.Fatalf("valid key func rejected: %v", err)
 	}
-	env, err := sysResolver.SealCredential("source-1", "key-1", 1, "synthetic-ro", "synthetic-pass")
+	if calls != 1 {
+		t.Fatalf("key func calls=%d want 1", calls)
+	}
+	env, err := resolver.SealCredential("source-1", "key-1", 1, "synthetic-ro", "synthetic-pass")
 	if err != nil {
 		t.Fatal(err)
 	}
-	explicit, err := NewAESGCMCredentialResolver(cfg, testCredentialKey())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if explicit == nil || sysResolver == nil {
-		t.Fatal("resolvers must be constructed")
+	for i := range fetched {
+		fetched[i] = 0
 	}
 	if err := sameSealedPlain(env, "source-1", "key-1", 1, "synthetic-ro", "synthetic-pass"); err != nil {
-		t.Fatalf("system and explicit key envelopes diverged: %v", err)
+		t.Fatalf("func-supplied key envelopes diverged: %v", err)
 	}
 }
 
@@ -198,6 +218,7 @@ func TestAESGCMCredentialSealValidationAndCanary(t *testing.T) {
 	}{
 		{"empty source", "", "key-1", 1, "u", "p"},
 		{"source control char", "src\x00x", "key-1", 1, "u", "p"},
+		{"source invalid utf8", "src\xff", "key-1", 1, "u", "p"},
 		{"oversized source", strings.Repeat("s", 129), "key-1", 1, "u", "p"},
 		{"empty key id", "source-1", "", 1, "u", "p"},
 		{"key id whitespace", "source-1", "key 1", 1, "u", "p"},

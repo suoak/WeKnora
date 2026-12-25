@@ -1,9 +1,11 @@
 name: Business data core Linux race
 
-# Dedicated Linux race verification for the pure internal/businessdata core.
-# The package is stdlib-only, so this job runs it directly without any
-# database, network service, credentials or other module build. It does not
-# change shared CI guards, timeouts, dependencies or account configuration.
+# Dedicated Linux race verification for the internal/businessdata package.
+# The package depends only on Go stdlib, pgx and the MySQL driver (no
+# internal/utils or pg_query_go CGO dependency), so this job runs the race
+# detector directly without any database, network service, credentials or
+# other module build. It does not change shared CI guards, timeouts,
+# dependencies or account configuration.
 
 on:
   pull_request:

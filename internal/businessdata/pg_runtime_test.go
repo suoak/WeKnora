@@ -54,6 +54,9 @@ func TestBusinessDataParseOutboxProjection(t *testing.T) {
 	if _, err := parseOutboxProjection("bd-1", "aaaaaaaa-0000-0000-0000-000000000001", unknown); err == nil {
 		t.Fatal("unknown projection fields must be rejected")
 	}
+	if _, err := parseOutboxProjection("bd-1", "aaaaaaaa-0000-0000-0000-000000000001", raw+" {}"); err == nil {
+		t.Fatal("trailing JSON token must be rejected")
+	}
 }
 
 func TestPGSourceLoadGrantInvalidInputs(t *testing.T) {
