@@ -2,7 +2,7 @@ name: Wiki source diagnostic gates
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, validation/live488-diag-base]
     paths:
       - "cmd/wiki-source-diagnose/**"
       - "internal/application/repository/wiki_source_diagnostics*"
@@ -41,10 +41,86 @@ jobs:
       CGO_ENABLED: '1'
       GOMAXPROCS: '2'
     steps:
+      - name: Guard the fixed-live488 validation PR before checkout
+        if: github.base_ref == 'validation/live488-diag-base'
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+          PR_HEAD_REF: ${{ github.head_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_EVENT_NAME" = pull_request ]
+          [ "$GITHUB_REPOSITORY_ID" = 1341379570 ]
+          [ "$GITHUB_REPOSITORY" = suoak/WeKnora ]
+          [ "$PR_BASE_REPO_ID" = 1341379570 ]
+          [ "$PR_HEAD_REPO_ID" = 1341379570 ]
+          [ "$GITHUB_BASE_REF" = validation/live488-diag-base ]
+          [ "$PR_BASE_SHA" = 48810a43448f5dba834d6258b0b3ab839a0f03f9 ]
+          [ "$PR_HEAD_REF" = ci/live488-diagnostic-pr-gate ]
+          [[ "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+          fetch-depth: ${{ github.base_ref == 'validation/live488-diag-base' && 2 || 1 }}
+      - name: Prove CI child lineage and preserve distinct tested-source provenance
+        if: github.base_ref == 'validation/live488-diag-base'
+        env:
+          EXPECTED_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          python3 -I - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+
+          SOURCE = 'e3a37912456918abdfba31df63aec906f2db537b'
+          SOURCE_TREE = '9aceabf60e17eb2d7ca95617f140f19b57c1484f'
+          BASE = '48810a43448f5dba834d6258b0b3ab839a0f03f9'
+          WORKFLOW = '.github/workflows/wiki-source-diagnostics.yml'
+
+          def git(*args):
+              return subprocess.check_output(['git', '-c', 'core.fsmonitor=false', *args], timeout=30)
+
+          head = git('rev-parse', 'HEAD').decode().strip()
+          assert re.fullmatch('[0-9a-f]{40}', os.environ['EXPECTED_PR_HEAD'])
+          assert head == os.environ['EXPECTED_PR_HEAD']
+          assert os.environ['EXPECTED_PR_BASE'] == BASE
+          assert git('show', '-s', '--format=%P', 'HEAD').decode().strip() == SOURCE
+          assert git('rev-parse', SOURCE + '^{tree}').decode().strip() == SOURCE_TREE
+          assert git('diff', '--name-only', SOURCE, 'HEAD', '--').decode().splitlines() == [WORKFLOW]
+          assert not git('status', '--porcelain=v1', '--untracked-files=all')
+          runner = {}
+          for name in ('run.sh', 'check_go_json.py', 'required-regression-tests.json'):
+              path = 'scripts/ci/wiki_source_diagnostics/' + name
+              original = git('show', SOURCE + ':' + path)
+              tested = git('show', head + ':' + path)
+              assert original == tested
+              runner[path] = hashlib.sha256(tested).hexdigest()
+          record = {
+              'repository_id': '1341379570', 'fixed_base_sha': BASE,
+              'tested_head_sha': head,
+              'tested_head_tree': git('rev-parse', 'HEAD^{tree}').decode().strip(),
+              'production_source_sha': SOURCE, 'production_source_tree': SOURCE_TREE,
+              'ci_only_difference': [WORKFLOW], 'all_other_git_paths_identical': True,
+              'runner_sha256': runner,
+              'github_event_sha_not_checkout_identity': os.environ['GITHUB_SHA'],
+              'github_workflow_sha': os.environ['GITHUB_WORKFLOW_SHA'],
+              'github_workflow_ref': os.environ['GITHUB_WORKFLOW_REF'],
+              'source_shas_are_distinct': True,
+          }
+          out = Path(os.environ['RUNNER_TEMP']).resolve(strict=True) / 'wiki-source-diagnostics'
+          assert not out.is_symlink()
+          out.mkdir(exist_ok=True)
+          (out / 'source-lineage.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+          PY
       - uses: actions/setup-go@v6
         with:
           go-version: '1.26.8'
