@@ -85,8 +85,9 @@ VALUES ('phase1-source','sample_table','sample_table',1,true,'["id"]')`)
 	exec(`INSERT INTO business_data_fields
 (source_id,table_id,field_id,ordinal,physical_name,mysql_type,nullable,encoding)
 VALUES ('phase1-source','sample_table','id',1,'id','bigint',false,'string')`)
-	exec(`INSERT INTO business_data_policy(namespace,enabled,allowed_origins,version)
-VALUES ('business_data',true,'["https://business.example"]',1)`)
+	// Explicitly enable both isolated-entry gates only in this private CI fixture.
+	exec(`INSERT INTO business_data_policy(namespace,enabled,allow_isolated_access,allowed_origins,version)
+VALUES ('business_data',true,true,'["https://business.example"]',1)`)
 	exec(`INSERT INTO business_data_quota_state(namespace,policy_version) VALUES ('business_data',1)`)
 	exec(`INSERT INTO business_data_grants(grant_id,source_id,user_id,table_id,actions,version)
 VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','phase1-source','phase1-owner','sample_table',
@@ -100,6 +101,7 @@ VALUES ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','phase1-source','sample_table','i
 	require.NoError(t, err)
 	svc := businessdata.NewService(businessdata.AssemblyConfig{
 		PersonalMCPEnabled: true, BusinessFamilyConfigured: true, IdentityAvailable: true,
+		AllowIsolated:  true,
 		AllowedOrigins: []string{"https://business.example"},
 	}, businessdata.ServiceDependencies{
 		Control: control, Executor: &businessdata.PGExecutor{Control: control}, SourceID: "phase1-source",
@@ -123,7 +125,10 @@ func TestPersonalPhase1SystemAdminPostgresSharedHTTP(t *testing.T) {
 	})
 	post := func(bearer, body, origin string) (int, string) {
 		t.Helper()
-		r := httptest.NewRequest(http.MethodPost, "https://service.example"+personalPath, strings.NewReader(body))
+		// Knowledge Origin isolation belongs to the dedicated isolated route;
+		// the legacy personalPath intentionally retains its compatibility policy.
+		r := httptest.NewRequest(http.MethodPost,
+			"https://service.example"+isolatedPersonalPath, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer "+bearer)
 		r.Header.Set("Content-Type", "application/json")
 		// None of these client claims can replace the authoritative PG flag.
@@ -164,6 +169,13 @@ WHERE status='denied' AND error_code='PERMISSION_DENIED' AND sql_started_at IS N
 	_, body = post("synthetic-personal", discovery, "https://business.example")
 	require.Contains(t, body, "list_data_tables")
 	require.NotContains(t, body, knowledgeCanary)
+	knowledgeStatus, knowledgeBody := post("synthetic-personal",
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_document","arguments":{}}}`,
+		"https://business.example")
+	require.Equal(t, http.StatusForbidden, knowledgeStatus)
+	require.NotContains(t, knowledgeBody, knowledgeCanary)
+	_, body = post("synthetic-personal", discovery, "https://service.example")
+	require.Contains(t, body, knowledgeCanary, "same-Origin knowledge discovery must remain available")
 	for _, tool := range []string{"list_data_tables", "get_data_table_schema"} {
 		args := `{}`
 		if tool == "get_data_table_schema" {
@@ -180,6 +192,9 @@ WHERE status='denied' AND error_code='PERMISSION_DENIED' AND sql_started_at IS N
 	require.NotContains(t, body, "list_data_tables")
 	require.NotContains(t, body, "query_business_data")
 	require.Contains(t, body, knowledgeCanary)
+	_, body = post("synthetic-personal", discovery, "https://business.example")
+	require.NotContains(t, body, "list_data_tables")
+	require.NotContains(t, body, knowledgeCanary)
 	status, _ := post("eyJ.synthetic.stale-admin-jwt", discovery, "")
 	require.Equal(t, http.StatusUnauthorized, status, "Personal transport never accepts JWT as a personnel key")
 }
