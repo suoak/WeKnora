@@ -239,7 +239,7 @@ func (p *PGSourceCatalog) Load(ctx context.Context, sourceID string) (Catalog, e
 				return codeError(CodeSourceUnavailable)
 			}
 			var lerr error
-			catalog, lerr = loadCatalogTx(txCtx, tx, sourceID, row.CatalogVersion, false)
+			catalog, lerr = loadCatalogTx(txCtx, tx, sourceID, row.CatalogVersion, row.ConfigVersion, false)
 			return lerr
 		})
 	if err != nil {
@@ -255,9 +255,9 @@ func (p *PGSourceCatalog) Load(ctx context.Context, sourceID string) (Catalog, e
 // When lock is true, table/field rows are locked FOR SHARE to keep the
 // snapshot stable across the admission/finalization transaction.
 func loadCatalogTx(
-	ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion int64, lock bool,
+	ctx context.Context, tx *sql.Tx, sourceID string, catalogVersion, sourceVersion int64, lock bool,
 ) (Catalog, error) {
-	if catalogVersion < 1 {
+	if catalogVersion < 1 || sourceVersion < 1 {
 		return Catalog{}, codeError(CodeSchemaChanged)
 	}
 	lockSQL := ""
@@ -265,7 +265,9 @@ func loadCatalogTx(
 		lockSQL = " FOR SHARE"
 	}
 	tableQuery := `SELECT table_id, physical_name, catalog_version, query_enabled,
-       semantics_state, stable_sort_key::text
+       semantics_state, stable_sort_key::text, estimated_rows, primary_key::text,
+       verified_indexes::text, cost_metadata_version, cost_metadata_verified_at,
+       cost_metadata_source, estimated_rows_kind, cost_metadata_source_version
 FROM business_data_tables WHERE source_id = $1 ORDER BY table_id` + lockSQL
 	tRows, err := tx.QueryContext(ctx, tableQuery, sourceID)
 	if err != nil {
@@ -274,12 +276,15 @@ FROM business_data_tables WHERE source_id = $1 ORDER BY table_id` + lockSQL
 	defer func() { _ = tRows.Close() }()
 	catalog := Catalog{SourceID: sourceID, Version: catalogVersion}
 	knownTables := make(map[string]bool)
+	costs := make(map[string]pgCatalogCost)
 	for tRows.Next() {
 		var tableID, physicalName, semantics, stableKey string
 		var rowCatalog int64
 		var queryEnabled bool
+		var cost pgCatalogCost
 		if serr := tRows.Scan(&tableID, &physicalName, &rowCatalog, &queryEnabled,
-			&semantics, &stableKey); serr != nil {
+			&semantics, &stableKey, &cost.rows, &cost.primary, &cost.indexes,
+			&cost.version, &cost.verifiedAt, &cost.source, &cost.estimateKind, &cost.sourceVersion); serr != nil {
 			return Catalog{}, classifyPGError(serr)
 		}
 		// Catalog drift or unverified semantics: omit the table, never widen.
@@ -298,6 +303,7 @@ FROM business_data_tables WHERE source_id = $1 ORDER BY table_id` + lockSQL
 			StableSortKey: key,
 		})
 		knownTables[tableID] = true
+		costs[tableID] = cost
 	}
 	if rerr := tRows.Err(); rerr != nil {
 		_ = tRows.Close()
@@ -357,6 +363,9 @@ FROM business_data_fields WHERE source_id = $1 ORDER BY table_id, ordinal` + loc
 	// table has no verified stable key and queries/ordered paging deny.
 	for i := range catalog.Tables {
 		t := &catalog.Tables[i]
+		if !applyPGCatalogCost(t, costs[t.TableID], catalogVersion, sourceVersion) {
+			return Catalog{}, codeError(CodeSchemaChanged)
+		}
 		if len(t.StableSortKey) == 0 {
 			continue
 		}

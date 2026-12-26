@@ -165,7 +165,7 @@ FROM tenant_api_keys WHERE id = $1 FOR UPDATE`,
 			// grant-id/field order, matching the Finalizer revalidation lock
 			// sequence; metadata authorization is evaluated against these
 			// live rows.
-			catalog, lerr := loadCatalogTx(txCtx, tx, in.SourceID, src.CatalogVersion, true)
+			catalog, lerr := loadCatalogTx(txCtx, tx, in.SourceID, src.CatalogVersion, src.ConfigVersion, true)
 			if lerr != nil {
 				if code := CodeOf(lerr); code.Valid() && code != CodeInvalidArguments {
 					return codeError(code)
@@ -356,7 +356,7 @@ func revalidateMetadataAuthority(
 		row.CatalogVersion != src.CatalogVersion || row.ConfigVersion != src.SourceVersion {
 		return true, nil
 	}
-	catalog, lerr := loadCatalogTx(ctx, tx, src.SourceID, row.CatalogVersion, true)
+	catalog, lerr := loadCatalogTx(ctx, tx, src.SourceID, row.CatalogVersion, row.ConfigVersion, true)
 	if lerr != nil {
 		return true, nil
 	}

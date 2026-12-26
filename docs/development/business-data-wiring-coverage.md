@@ -61,6 +61,24 @@ unknown cardinality cannot pass the verified-index requirement through the produ
 Additive metadata persistence and an authorized metadata import are required in the management
 increment. Do not infer indexes from stable sorting, invent row counts, or relax compiler rejection.
 
+Local 003076 increment now adds verified index/PK/nullable approximate estimate persistence,
+catalog/source-generation binding, strict loading and guarded rollback. Its management importer,
+independent review and real PG execution are still pending; this is not closure of the management gap.
+
+## Owner-authorized real MySQL read-only checkpoint
+
+The specified DPAPI material checksum was verified and decrypted only in the current-user process,
+then passed through anonymous stdin to a bounded probe. No plaintext credential or business row
+was written or emitted. The connection matched the authorized target, login succeeded, and explicit
+read-only session/transaction plus MAX_EXECUTION_TIME=5000 were read back successfully.
+Nine authorized tables yielded 192 column metadata entries, with per-table counts
+52/21/9/15/20/24/31/12/8. Bounded schema projection SHA256:
+`237279b72a386ca86330b8be4832aafdb0580a75d053ee593f9f6265e60f3e5b`.
+The existing connection did not negotiate TLS. No business rows, heavy query, account change,
+source write or write probe was attempted. This proves this probe's read-only controls and metadata
+connectivity, not account least privilege, approved business semantics, production suitability or
+different-personnel-Key end-to-end acceptance. Current index/PK/estimate import remains unperformed.
+
 Required Linux commands (in an authorized isolated checkout with native dependencies installed):
 
 ```sh

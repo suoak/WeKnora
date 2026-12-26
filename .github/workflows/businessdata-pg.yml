@@ -10,6 +10,8 @@ on:
   pull_request:
     paths:
       - internal/businessdata/**
+      - migrations/versioned/003076_business_data_cost_metadata.*.sql
+      - migrations/migration-map.json
       - internal/config/business_data*
       - internal/config/config.go
       - internal/container/business_data*
@@ -186,6 +188,7 @@ jobs:
             TestPGMetadataPersonalOriginRecheckedAtFinalize TestPGMetadataPersonalOriginDeniedAtAdmission \
             TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
             TestPGMetadataPersonalCancelAfterBeginIsFinalized \
+            TestPGSourceCostMetadataVersionBinding TestPGSourceCostMetadataMigrationRollback \
             TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
             grep -q -- "--- PASS: $name " pg-test.log
             if grep -q -- "--- SKIP: $name" pg-test.log; then
@@ -211,6 +214,7 @@ jobs:
             TestPGMetadataPersonalOriginRecheckedAtFinalize TestPGMetadataPersonalOriginDeniedAtAdmission \
             TestPGMetadataPersonalNeutralAndCanceledAttempts TestPGMetadataPersonalDeliveryIsSeparateAndIdempotent \
             TestPGMetadataPersonalCancelAfterBeginIsFinalized \
+            TestPGSourceCostMetadataVersionBinding TestPGSourceCostMetadataMigrationRollback \
             TestPGSourceLoadGrant TestPGSourceAESCredentialRoundTrip TestPGMetadataOutboxDelivery TestPGMetadataOutboxDeliveryInvalidInputs; do
             grep -q -- "--- PASS: $name " pg-race-test.log
             if grep -q -- "--- SKIP: $name" pg-race-test.log; then

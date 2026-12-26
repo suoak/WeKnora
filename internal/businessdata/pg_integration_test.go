@@ -36,7 +36,15 @@ func pgTestSchema(t *testing.T) string {
 	if err != nil {
 		t.Fatalf("read test schema: %v", err)
 	}
-	return string(raw)
+	// Apply the actual additive migration after the frozen 003075 fixture.
+	// This keeps test schema and production column/constraint definitions aligned.
+	costMigration := filepath.Join("..", "..", "migrations", "versioned",
+		"003076_business_data_cost_metadata.up.sql")
+	costRaw, err := os.ReadFile(costMigration)
+	if err != nil {
+		t.Fatalf("read cost metadata migration: %v", err)
+	}
+	return string(raw) + "\n" + string(costRaw)
 }
 
 // pgResetSchema recreates the synthetic schema in a clean state.

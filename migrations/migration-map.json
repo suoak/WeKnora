@@ -43,7 +43,7 @@
     "versioned": {
       "directory": "migrations/versioned",
       "database": "postgresql",
-      "current_latest": 3075,
+      "current_latest": 3076,
       "existing_knowhub_baseline": 3000,
       "immutable_through": 96,
       "immutable_file_count": 194,
@@ -60,6 +60,7 @@
     }
   },
   "logical_parity": [
+    {"logical_id": "business_data_cost_metadata", "versioned": 3076, "sqlite": null, "sqlite_note": "PostgreSQL-only verified catalog cost metadata. Default unknown, no source enablement or inference; Lite/SQLite retains its existing schema and key/knowledge paths."},
     {"logical_id": "business_data_governance", "versioned": 3075, "sqlite": null, "sqlite_note": "PostgreSQL-only default-off business-data control plane and immutable identity_only credential category. Lite/SQLite does not run this migration; business data is unsupported there and existing Lite key/knowledge flows stay unchanged."},
     {"logical_id": "personal_kb_container_recovery", "versioned": 3074, "sqlite": 3073},
     {"logical_id": "feishu_recoverable_trash", "versioned": 3073, "sqlite": null, "sqlite_note": "PostgreSQL-only native managed Feishu recoverable Trash admission; SQLite retains the original fail-closed Feishu knowledge write fence."},
