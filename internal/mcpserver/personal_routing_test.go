@@ -27,7 +27,7 @@ func TestPersonalRoutingKeepsLargeContentAndBusinessSeparate(t *testing.T) {
 	}{
 		{
 			`{"jsonrpc":"2.0","method":"tools/call","params":{"name":"query_business_data","arguments":{}} ,"id":7}`,
-			personalBusinessFamily, false,
+			personalBusinessRPCFamily, false,
 		},
 		{`{"jsonrpc":"2.0","method":"tools/list","id":7}`, personalProtocolFamily, false},
 		{
