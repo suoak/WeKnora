@@ -31,6 +31,18 @@ type PortalManifestGrant struct {
 	store     types.PortalPublishedManifestStore
 }
 
+func nilManifestDependency(value any) bool {
+	if value == nil {
+		return true
+	}
+	v := reflect.ValueOf(value)
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	}
+	return false
+}
+
 func (g *PortalManifestGrant) EvidenceKind() types.PortalEvidenceKind {
 	if g == nil {
 		return ""
@@ -60,7 +72,7 @@ func (r *PortalManifestReader) admission(ctx context.Context) (types.Principal, 
 	p, present := ctx.Value(types.PrincipalContextKey).(types.Principal)
 	c := types.CallerFromContext(ctx)
 	s, scoped := types.TenantAPIKeyScopeFromContext(ctx)
-	if r == nil || !r.Enabled || !r.PublishedDefaults || r.MaxDocuments <= 0 || r.Store == nil || r.Employees == nil || r.Base == nil ||
+	if r == nil || !r.Enabled || !r.PublishedDefaults || r.MaxDocuments <= 0 || nilManifestDependency(r.Store) || nilManifestDependency(r.Employees) || nilManifestDependency(r.Base) ||
 		!present || p.Type != types.PrincipalWebUser || p.ID == "" || c.UserID != p.ID ||
 		!scoped || s.KeyID == 0 || s.ScopeType != types.APIKeyScopeUserMCP || s.FullAccess || s.KnowledgeBaseRestricted ||
 		!s.HasCapability(types.APIKeyCapabilityRetrieve) || !s.HasCapability(types.APIKeyCapabilityEnterpriseRetrieve) {

@@ -125,6 +125,21 @@ func (s *PortalMCPKnowledge) document(
 	t *access.PortalKBTarget,
 	id string,
 ) (*types.Knowledge, error) {
+	if s == nil || t == nil {
+		return nil, access.ErrForbidden
+	}
+	if grant := t.ManifestGrant(); grant != nil {
+		metadata, err := grant.DocumentMetadata(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		row := portalManifestKnowledge(*metadata)
+		row.Title, err = access.SanitizePortalText(row.Title)
+		if err != nil {
+			return nil, err
+		}
+		return row, nil
+	}
 	if s.Knowledge == nil || !portalContains(t, id) {
 		return nil, access.ErrForbidden
 	}
@@ -250,6 +265,20 @@ func (s *PortalMCPKnowledge) ReadDocument(ctx context.Context, id string) ([]Por
 		return nil, err
 	}
 	for _, t := range targets {
+		if grant := t.ManifestGrant(); grant != nil {
+			page, err := grant.ReadDocument(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			hits, err := manifestContentHits(t, page)
+			if err != nil {
+				return nil, err
+			}
+			if err := validatePortalManifestHits(ctx, targets, hits); err != nil {
+				return nil, err
+			}
+			return hits, nil
+		}
 		if !portalContains(t, id) {
 			continue
 		}
@@ -422,7 +451,11 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 				continue
 			}
 		}
-		params, e = access.GuardPortalRetrieval(execution, engine.EngineType(), params)
+		if grant := t.ManifestGrant(); grant != nil {
+			params, e = grant.PrepareRetrieval(modeCtx, engine.EngineType(), params)
+		} else {
+			params, e = access.GuardPortalRetrieval(execution, engine.EngineType(), params)
+		}
 		if e != nil {
 			cancelMode()
 			return outcome, e
@@ -461,7 +494,7 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 			}
 			for _, candidate := range g.Results {
 				rank++
-				if candidate == nil || !portalContains(t, candidate.KnowledgeID) ||
+				if candidate == nil || t.ManifestGrant() == nil && !portalContains(t, candidate.KnowledgeID) ||
 					candidate.KnowledgeBaseID != descriptor.ID ||
 					candidate.SourceType != types.ChunkSourceType {
 					return outcome, portalOperationFailure(ctx,
@@ -497,6 +530,22 @@ func (s *PortalMCPKnowledge) searchPortalTarget(
 				}
 				// Completeness/canonical equality is enforced in SQL before candidates.
 				// Re-read canonical title/content after obtaining the live target lease.
+				if t.ManifestGrant() != nil {
+					hit, err := canonicalManifestHit(ctx, t, PortalMCPHit{TenantID: descriptor.TenantID, KBID: descriptor.ID, DocumentID: candidate.KnowledgeID, ChunkID: candidate.ChunkID, Text: candidate.Content, canonicalDigest: candidate.PortalCandidateDigest})
+					if err != nil {
+						return outcome, err
+					}
+					if !pattern.MatchString(hit.Text) {
+						continue
+					}
+					key := hit.Reference + ":" + hit.ChunkID
+					if modeHits[key] != nil {
+						continue
+					}
+					hit.RankScore = 1 / float64(60+rank)
+					modeHits[key] = &hit
+					continue
+				}
 				row, e := s.document(ctx, t, candidate.KnowledgeID)
 				if e != nil {
 					return outcome, e
@@ -798,7 +847,7 @@ func (s *PortalMCPKnowledge) search(
 		if e := validatePortalManifestHits(ctx, targets, result.Results); e != nil {
 			return nil, e
 		}
-		if e := s.validatePublishedPortalHits(ctx, result.Results); e != nil {
+		if e := s.validatePublishedPortalTargetHits(ctx, targets, result.Results); e != nil {
 			return nil, e
 		}
 		if e := validatePortalTargets(ctx, targets); e != nil {
@@ -817,7 +866,7 @@ func (s *PortalMCPKnowledge) search(
 	if e := validatePortalManifestHits(ctx, targets, result.Results); e != nil {
 		return nil, e
 	}
-	if e := s.validatePublishedPortalHits(ctx, result.Results); e != nil {
+	if e := s.validatePublishedPortalTargetHits(ctx, targets, result.Results); e != nil {
 		return nil, e
 	}
 	return result, nil

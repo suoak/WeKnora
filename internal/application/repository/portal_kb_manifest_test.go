@@ -20,6 +20,16 @@ func manifestTestPointer[T any](v T) *T { return &v }
 func manifestTestRequest() types.PortalManifestRequest {
 	return types.PortalManifestRequest{UserID: "alice", KeyID: 1, TenantID: 99, CallerTenantID: 99, KBID: "kb", MaxDocuments: 9886}
 }
+
+func TestPortalManifestRepositoryNilContextHasNoFallback(t *testing.T) {
+	r := &PortalPublishedManifestRepository{}
+	_, err := r.LoadPortalPublishedManifest(nil, manifestTestRequest())
+	require.ErrorIs(t, err, access.ErrForbidden)
+	_, err = r.CheckPortalManifestDocuments(nil, manifestTestRequest(), []string{"doc"})
+	require.ErrorIs(t, err, access.ErrForbidden)
+	_, err = r.ReadPortalManifestContent(nil, manifestTestRequest(), types.PortalManifestContentQuery{Kind: types.PortalManifestContentMetadata, DocumentID: "doc"})
+	require.ErrorIs(t, err, access.ErrForbidden)
+}
 func manifestTestDocument() manifestDocument {
 	return manifestDocument{ID: "doc", TenantID: 99, KBID: "kb", Type: manifestTestPointer("file"), ParseStatus: manifestTestPointer("completed"), EnableStatus: manifestTestPointer("enabled"), Channel: manifestTestPointer("api"), Generation: manifestTestPointer(int64(1)), Incarnation: manifestTestPointer(strings.Repeat("a", 32)), UpdatedAt: manifestTestPointer(time.Date(2026, 12, 26, 0, 0, 0, 123000, time.UTC)), Readable: true}
 }
@@ -115,7 +125,7 @@ func TestPortalManifestAnchorUnsupportedAndCredentialGates(t *testing.T) {
 	req := manifestTestRequest()
 	now := time.Now()
 	valid := func() manifestAnchor {
-		return manifestAnchor{UserID: "alice", UserActive: true, TenantID: 99, KBID: "kb", KBType: "document", TenantStatus: "active", PortalStatus: "published", EmployeeProof: true, CallerMember: true, Credential: manifestCredential{PersonalScopeMode: "dynamic_all", EnterpriseCredential: types.EnterpriseCredential{ID: 1, OwnerUserID: manifestTestPointer("alice"), ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"}}}}
+		return manifestAnchor{UserID: "alice", UserActive: true, TenantID: 99, KBID: "kb", KBType: "document", TenantStatus: "active", PortalStatus: "published", CallerMember: true, Credential: manifestCredential{PersonalScopeMode: "dynamic_all", EnterpriseCredential: types.EnterpriseCredential{ID: 1, OwnerUserID: manifestTestPointer("alice"), ScopeType: types.APIKeyScopeUserMCP, Capabilities: types.StringArray{"retrieve", "enterprise_retrieve"}}}}
 	}
 	a := valid()
 	require.True(t, a.validFor(req, now))
@@ -130,7 +140,6 @@ func TestPortalManifestAnchorUnsupportedAndCredentialGates(t *testing.T) {
 		{"faq", func(a *manifestAnchor) { a.KBType = "faq" }},
 		{"legacy_source", func(a *manifestAnchor) { a.ManagedSource = true }},
 		{"unpublished", func(a *manifestAnchor) { a.PortalStatus = "archived" }},
-		{"inactive_employee", func(a *manifestAnchor) { a.EmployeeProof = false }},
 		{"caller_membership_revoked", func(a *manifestAnchor) { a.CallerMember = false }},
 		{"source_wrong_tenant", func(a *manifestAnchor) { a.SourceIdentityInvalid = true }},
 		{"inactive_user", func(a *manifestAnchor) { a.UserActive = false }},

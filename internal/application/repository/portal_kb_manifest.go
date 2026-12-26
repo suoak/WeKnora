@@ -108,19 +108,19 @@ type manifestCredential struct {
 	Physical          string
 }
 type manifestAnchor struct {
-	UserID                                                                     string
-	UserActive                                                                 bool
-	UserPhysical                                                               string
-	Credential                                                                 manifestCredential
-	TenantID                                                                   uint64
-	KBID, KBType, TenantStatus, PortalStatus                                   string
-	KBTemporary                                                                bool
-	KBPhysical, TenantPhysical, PortalPhysical                                 string
-	Space, KB                                                                  *manifestPolicy
-	Private, Evaluation, ManagedSource, EmployeeProof                          bool
-	CallerMember                                                               bool
-	SourceIdentityInvalid                                                      bool
-	EmployeeFacts, IdentityFacts, MemberFacts, TenantScopes, KBScopes, Sources []manifestPhysical
+	UserID                                       string
+	UserActive                                   bool
+	UserPhysical                                 string
+	Credential                                   manifestCredential
+	TenantID                                     uint64
+	KBID, KBType, TenantStatus, PortalStatus     string
+	KBTemporary                                  bool
+	KBPhysical, TenantPhysical, PortalPhysical   string
+	Space, KB                                    *manifestPolicy
+	Private, Evaluation, ManagedSource           bool
+	CallerMember                                 bool
+	SourceIdentityInvalid                        bool
+	MemberFacts, TenantScopes, KBScopes, Sources []manifestPhysical
 }
 
 type manifestSource struct {
@@ -201,6 +201,9 @@ func (r *PortalPublishedManifestRepository) read(ctx context.Context, req types.
 // consume is repository-owned and runs only after the complete preflight/fence
 // in this same transaction. It must never call a network/model adapter.
 func (r *PortalPublishedManifestRepository) readAndConsume(ctx context.Context, req types.PortalManifestRequest, ids []string, consume func(*gorm.DB, *types.PortalKBManifest) error) (*types.PortalManifestDocumentCheck, error) {
+	if ctx == nil {
+		return nil, access.ErrForbidden
+	}
 	if r == nil || !req.Valid() {
 		return nil, types.ErrPortalManifestUnavailable
 	}
@@ -349,6 +352,11 @@ func encodeManifestFact(e *json.Encoder, fact any) error {
 }
 
 func readManifestAnchor(tx *gorm.DB, req types.PortalManifestRequest) (*manifestAnchor, error) {
+	// Formal Personal composition uses KnowHubPersonalUserVerifier: account
+	// eligibility is active/non-deleted user + authenticated user_mcp identity,
+	// not SourceID employment/ownership. The Reader still invokes that live
+	// collaborator; this transaction independently rereads its local account
+	// fact along with credential/member/publication facts below.
 	physical := func(table, alias, condition string) string {
 		return `ARRAY(SELECT jsonb_build_object('ID',` + alias + `.id::text,'Epoch',` + alias + `.xmin::text) FROM ` + table + ` ` + alias + ` WHERE ` + condition + ` ORDER BY ` + alias + `.id)`
 	}
@@ -363,9 +371,6 @@ func readManifestAnchor(tx *gorm.DB, req types.PortalManifestRequest) (*manifest
  'ManagedSource',EXISTS(SELECT 1 FROM data_sources d WHERE d.knowledge_base_id=b.id AND d.legacy_access_state IS DISTINCT FROM 'unmanaged') OR EXISTS(SELECT 1 FROM feishu_legacy_resources l WHERE l.knowledge_base_id=b.id),
  'SourceIdentityInvalid',EXISTS(SELECT 1 FROM data_sources d WHERE d.knowledge_base_id=b.id AND (d.tenant_id IS NULL OR d.tenant_id<>b.tenant_id)),
  'CallerMember',EXISTS(SELECT 1 FROM tenant_members member JOIN tenants caller_tenant ON caller_tenant.id=member.tenant_id AND caller_tenant.status='active' AND caller_tenant.deleted_at IS NULL WHERE member.user_id=u.id AND member.tenant_id=? AND member.status='active' AND member.deleted_at IS NULL AND member.role IN ('owner','admin','contributor','viewer')),
- 'EmployeeProof',EXISTS(SELECT 1 FROM source_id_account_ownership o JOIN external_identities e ON e.user_id=o.user_id AND e.issuer=o.issuer AND e.employee_no=o.employee_no AND e.provider='sourceid' WHERE o.user_id=u.id AND o.status='active' AND o.revision>0 AND o.valid_until>statement_timestamp() AND o.verified_at<=statement_timestamp() AND e.subject<>'' AND e.employee_no<>''),
- 'EmployeeFacts',` + physical("source_id_account_ownership", "o", "o.user_id=u.id") + `,
- 'IdentityFacts',` + physical("external_identities", "e", "e.user_id=u.id") + `,
  'MemberFacts',` + physical("tenant_members", "m", "m.user_id=u.id") + `,
  'TenantScopes',` + physical("api_key_tenant_scopes", "s", "s.api_key_id=a.id") + `,
  'KBScopes',` + physical("api_key_kb_scopes", "s", "s.api_key_id=a.id") + `,
@@ -398,7 +403,7 @@ func (a *manifestAnchor) validFor(req types.PortalManifestRequest, now time.Time
 	s := types.TenantAPIKeyScope{ScopeType: k.ScopeType, Capabilities: k.Capabilities}
 	if a.UserID != req.UserID || !a.UserActive || k.ID != req.KeyID || k.OwnerUserID == nil || *k.OwnerUserID != req.UserID || k.ScopeType != types.APIKeyScopeUserMCP || k.FullAccess || k.RevokedAt != nil || (k.ExpiresAt != nil && !now.Before(*k.ExpiresAt)) || k.PersonalScopeMode != "dynamic_all" ||
 		!s.HasCapability(types.APIKeyCapabilityRetrieve) || !s.HasCapability(types.APIKeyCapabilityEnterpriseRetrieve) ||
-		a.TenantID != req.TenantID || a.KBID != req.KBID || a.KBType != "document" || a.KBTemporary || a.TenantStatus != "active" || a.PortalStatus != "published" || a.Private || a.Evaluation || a.ManagedSource || a.SourceIdentityInvalid || !a.EmployeeProof || !a.CallerMember || a.Space.blocked() || a.KB.blocked() {
+		a.TenantID != req.TenantID || a.KBID != req.KBID || a.KBType != "document" || a.KBTemporary || a.TenantStatus != "active" || a.PortalStatus != "published" || a.Private || a.Evaluation || a.ManagedSource || a.SourceIdentityInvalid || !a.CallerMember || a.Space.blocked() || a.KB.blocked() {
 		return false
 	}
 	return true

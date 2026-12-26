@@ -88,8 +88,10 @@ func TestPortalManifestAdmissionGates(t *testing.T) {
 		{"no_capability", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Store = nil }},
 		{"typed_nil_capability", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Store = (*manifestStoreFake)(nil) }},
 		{"no_employee", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Employees = nil }},
+		{"typed_nil_employee", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Employees = (*manifestEmployeeFake)(nil) }},
 		{"inactive_employee", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Employees = &manifestEmployeeFake{} }},
 		{"no_base", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Base = nil }},
+		{"typed_nil_base", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Base = (*manifestBaseFake)(nil) }},
 		{"base_denied", func(r *PortalManifestReader, _ *manifestStoreFake) { r.Base = &manifestBaseFake{err: ErrForbidden} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

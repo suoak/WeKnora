@@ -200,7 +200,7 @@ func (s *PortalMCPKnowledge) SearchDocuments(
 			ctx, perftrace.FailureFinalAuthorization, perftrace.CauseUnknown, err,
 		)
 	}
-	if err = s.validatePublishedPortalHits(ctx, hits); err != nil {
+	if err = s.validatePublishedPortalTargetHits(ctx, targets, hits); err != nil {
 		return nil, portalOperationFailure(ctx, perftrace.FailureFinalPublication, perftrace.CauseUnknown, err)
 	}
 	if diagnostics.Partial() {
