@@ -186,7 +186,7 @@ func TestBusinessDataGovernanceMigrationShape(t *testing.T) {
 	// Migration map metadata: versioned latest advanced, SQLite explicitly not
 	// applicable, immutable history untouched.
 	manifest := loadMigrationManifest(t, root)
-	require.Equal(t, 3075, manifest.Dialects.Versioned.CurrentLatest)
+	require.Equal(t, 3076, manifest.Dialects.Versioned.CurrentLatest)
 	require.Equal(t, 3073, manifest.Dialects.SQLite.CurrentLatest)
 	var found bool
 	for _, parity := range manifest.LogicalParity {
