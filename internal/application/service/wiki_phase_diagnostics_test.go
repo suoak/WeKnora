@@ -244,8 +244,10 @@ func BenchmarkWikiPhaseDiagnosticBoundaryOff(b *testing.B) {
 		wikiBeginPhase(ctx, "generation_read", "")(nil)
 	}
 }
-func phaseBenchmarkDeferred(ctx context.Context) {
-	defer wikiBeginPhase(ctx, "generation_read", "")(nil)
+func phaseBenchmarkDeferred(ctx context.Context) (retErr error) {
+	done := wikiBeginPhase(ctx, "generation_read", "")
+	defer func() { done(retErr) }()
+	return nil
 }
 func BenchmarkWikiPhaseDiagnosticBoundaryOffDeepDefer(b *testing.B) {
 	ctx := context.Background()

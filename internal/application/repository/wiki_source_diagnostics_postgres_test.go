@@ -92,10 +92,13 @@ func TestWikiSourceDiagnosticPostgres(t *testing.T) {
 	exec(t, `INSERT INTO task_pending_ops(tenant_id,scope,scope_id,task_type,op,dedup_key) SELECT $1,'knowledge_base',$2,'wiki:ingest','ingest','same-kb-other-'||n FROM generate_series(1,1000)n`, s.Tenant, s.KB)
 	exec(t, `INSERT INTO knowledge_processing_spans(knowledge_id,attempt,span_id,kind,name,status,started_at,finished_at) SELECT $1,1,'page-'||n,'subspan','postprocess.wiki.page['||n||']','done',now(),now()-interval '1 hour' FROM generate_series(1,129)n`, s.Source)
 	// Exactly fitSpanName's rune-aware storage shape; suffix lacks a closing ].
-	raw := "postprocess.wiki.page[" + strings.Repeat("?", 400) + "]"
+	raw := "postprocess.wiki.page[" + strings.Repeat("\u4e2d", 400) + "]"
 	sum := sha256.Sum256([]byte(raw))
 	suffix := fmt.Sprintf("~%x", sum[:4])
 	truncated := string([]rune(raw)[:255-len([]rune(suffix))]) + suffix
+	if len([]rune(truncated)) != 255 || len(truncated) <= 255 || strings.HasSuffix(truncated, "]") {
+		t.Fatal("fixture must exercise multibyte rune-aware truncation")
+	}
 	finished := time.Now().UTC().Truncate(time.Microsecond)
 	exec(t, `INSERT INTO knowledge_processing_spans(knowledge_id,attempt,span_id,kind,name,status,started_at,finished_at) VALUES($1,1,'truncated-page','subspan',$2,'done',now(),$3)`, s.Source, truncated, finished)
 	for i, name := range []string{"postprocess.wiki.pages[not-page]", "postprocess.wiki.pageant[not-page]", "postprocess.wiki.page", "postprocess.wiki.page_count"} {
@@ -116,7 +119,7 @@ func TestWikiSourceDiagnosticPostgres(t *testing.T) {
 	t.Run("truncated_page_and_nonpage", func(t *testing.T) {
 		out := DiagnoseWikiSource(ctx, db, s, time.Second)
 		encoded, _ := json.Marshal(out)
-		if out.Status != "observed" || out.Document == nil || out.Document.NonWikiRootPresent || !out.Truncated["wiki_spans"] || out.LastCompletedPageSpanAt == nil || !out.LastCompletedPageSpanAt.Equal(finished) || strings.Contains(string(encoded), canary) || strings.Contains(string(encoded), "?") {
+		if out.Status != "observed" || out.Document == nil || out.Document.NonWikiRootPresent || !out.Truncated["wiki_spans"] || out.LastCompletedPageSpanAt == nil || !out.LastCompletedPageSpanAt.Equal(finished) || strings.Contains(string(encoded), canary) || strings.Contains(string(encoded), "\u4e2d") {
 			t.Fatal("bounded/truncated/private projection failed")
 		}
 		var longID int64
