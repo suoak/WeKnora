@@ -65,6 +65,7 @@ type TenantRepository interface {
 }
 
 type TenantAPIKeyCreateRequest struct {
+	IdentityOnly      bool
 	PersonalScopeMode string
 	TenantID          uint64
 	ScopeType         types.APIKeyScopeType
@@ -148,6 +149,7 @@ type UserMCPAPIKeyRepository interface {
 }
 
 type UserMCPAPIKeyRotateRequest struct {
+	IdentityOnly *bool
 	// ExpirySpecified distinguishes preserving the current policy from an
 	// explicit never-expires request, whose ExpiresAt value is nil.
 	ExpirySpecified bool
@@ -161,4 +163,17 @@ type UserMCPAPIKeyService interface {
 	ReplaceUserMCPAPIKey(ctx context.Context, userID string, key *types.TenantAPIKey) (*types.TenantAPIKey, error)
 	RotateUserMCPAPIKey(ctx context.Context, userID string, id uint64, req UserMCPAPIKeyRotateRequest) (*TenantAPIKeyCreateResult, error)
 	RevokeUserMCPAPIKey(ctx context.Context, userID string, id uint64) error
+}
+
+// UserMCPAPIKeyAccessAuditor gates empty-scope metadata/secret release on a
+// committed system-scope audit tied to the current credential generation.
+type UserMCPAPIKeyAccessAuditor interface {
+	CommitUserMCPKeyAccess(context.Context, string, uint64, string, types.AuditAction) error
+}
+
+// UserMCPIdentityKeyRotator compares the server-read credential snapshot before
+// rotating an immutable identity key, including concurrent expiry/name changes.
+type UserMCPIdentityKeyRotator interface {
+	RotateIdentityOnlyUserMCPAPIKey(context.Context, string, uint64, string, time.Time,
+		string, string, *time.Time, string) (*types.TenantAPIKey, error)
 }

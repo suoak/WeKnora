@@ -15,6 +15,9 @@ func ConfigureTenantPersonalContent(h *TenantHandler, content *service.PersonalC
 func (h *TenantHandler) personalContentDetails(c *gin.Context, key *types.TenantAPIKey) gin.H {
 	data := userMCPResponse(key)
 	data["writable_knowledge_bases"] = []service.WritableKnowledgeBase{}
+	if key.IdentityOnly {
+		return data
+	}
 	if h.personalContent == nil || key.OwnerUserID == nil ||
 		c.GetString(types.UserIDContextKey.String()) != *key.OwnerUserID {
 		return data
