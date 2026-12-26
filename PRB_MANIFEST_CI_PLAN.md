@@ -1,5 +1,17 @@
 # PR-B 隔离 Linux / PG17 验证接线方案（未授权执行）
 
+## Increment 4：本地已实现的接线草稿
+
+以下是932658db6之后的新审阅差异，未改写该固定独审对象，准确commit见 `PRB_MANIFEST_INCREMENT4.md`。新增 `.github/workflows/prb-manifest-isolated.yml` 只有 `workflow_dispatch`，没有push/PR触发；本地尚未执行workflow、构建Linux镜像或启动PG容器。
+
+`scripts/ci/prb_manifest_run.sh` 使用精确受审40位SHA和另行批准的 `paradedb/paradedb@sha256:...` 输入，复用原native builder，冻结recipe hash，编译8个race测试二进制。每job唯一loopback PG17和*_test库，短期密码立即mask、仅进受限临时env文件和测试进程，非superuser fixture角色建随机schema、池最多4连接；cleanup删除本job容器及匿名volume。原始测试Output只在临时目录，发布工件前全部剔除，禁止DSN/环境dump/任意正文进入工件。
+
+`prb_manifest_required.json` 冻结实际存在的测试名，Go静态测试验证workflow合同和源码声明，Python证据解析器要求所有必测名唯一PASS与package PASS，任意skip/fail/缺失/重复PASS均失败。构建/测试/资源失败不会产生验收PASS。
+
+本地已写、真实执行仍NOT_RUN：0/1/256/2048/2049/9886的PG逐ID oracle与<=2048旧授权差分、2049旧snapshot预算拒绝、2049页无漏重/空页total、matches邻接差分、epoch/跨租户/wholeKB deny/private/evaluation/receipt负例、真实双连接commit barrier、300 stale candidates的keyword/vector preTopK，以及真实认证Personal路由的发现/metadata/list/search/read/page/matches/grep/mixed/off/Wiki/撤权/并发。HTTP使用PG，不需要SQLite FTS才能编译本fixture；Linux仍沿既有native标签合同编译。新的PG fixture是合成DDL和触发器，不调用迁移或AutoMigrate。
+
+后文“NOT_IMPLEMENTED”表保留增量3历史状态；以上范围已补代码，并不表示实际SQL、HTTP或Linux race通过。Unicode/filter/rank全差分、key/source/lifecycle/ABA完整PG并发矩阵、取消释放与成本测量等仍待补齐。production继续默认off未装配；仍需后续独审与Home批准具体source SHA/镜像digest的单次执行。
+
 本方案是本地供独审的计划，不是 workflow、push、Draft PR 或 dispatch 授权。代码增量 parent 为 `128977cdc5d4b6da180f1dafc240a2298afd1f91`；准确受审 source SHA 由本增量报告记录。实际执行前，Home 批准一次明确 SHA 的 dispatch，且完成不同模型独审。production composition 仍未装配 manifest，配置默认 off。
 
 ## Source / native build 合同

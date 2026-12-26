@@ -1,0 +1,36 @@
+name: PR-B isolated manifest qualification
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact independently reviewed PR-B source SHA
+        required: true
+        type: string
+      pg_image_digest:
+        description: Approved ParadeDB PG17 image as paradedb/paradedb@sha256 digest
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  qualification:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      PRB_PG_IMAGE: ${{ inputs.pg_image_digest }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+      - name: Qualify exact source with isolated native build and PG17
+        shell: bash
+        run: bash scripts/ci/prb_manifest_run.sh
+      - name: Upload source-bound sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prb-manifest-${{ inputs.source_sha }}
+          path: prb-evidence/
+          if-no-files-found: error
